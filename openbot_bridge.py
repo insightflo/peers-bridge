@@ -156,6 +156,8 @@ def list_openbot_agents(
         proc = subprocess.run(
             argv,
             text=True,
+            encoding="utf-8",  # openbot-cli prints UTF-8; console code pages (cp949) would break Korean names
+            errors="replace",
             shell=False,
             capture_output=True,
             timeout=timeout,
@@ -588,6 +590,8 @@ class OpenBotPeersDaemon:
                 argv,
                 input=prompt,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 shell=False,
                 capture_output=True,
                 timeout=self.run_timeout,
