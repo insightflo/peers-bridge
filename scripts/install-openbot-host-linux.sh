@@ -222,7 +222,7 @@ install_packages() {
         fi
     fi
 
-    if [ $need_xvfb -eq 0 ] && [ $need_fuse -eq 0 ] && [ $need_x11vnc -eq 0 ]; then
+    if [ $need_xvfb -eq 0 ] && [ $need_fuse -eq 0 ] && [ $need_electron -eq 0 ] && [ $need_x11vnc -eq 0 ]; then
         say 'packages: all required binaries/libraries are already present'
         return 0
     fi
@@ -268,7 +268,7 @@ install_packages() {
         fi
     else
         if [ $DRY_RUN -eq 1 ]; then
-            say 'would install missing packages with dnf (xorg-x11-server-Xvfb fuse fuse-libs gtk3 … x11vnc) or apt (xvfb libfuse2/libfuse2t64 libgtk-3-0 … x11vnc), depending on the host package manager'
+            say 'would install missing packages with dnf (xorg-x11-server-Xvfb fuse fuse-libs gtk3 libnotify … x11vnc) or apt (xvfb libfuse2/libfuse2t64 libgtk-3-0 … x11vnc), depending on the host package manager'
         else
             die "missing required packages:$missing_items, and neither dnf nor apt-get was found"
         fi
