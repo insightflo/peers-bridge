@@ -160,7 +160,7 @@ APP_IMAGE="$DEST/OpenBot.AppImage"
 VERSION_FILE="$DEST/VERSION"
 
 say "plan: repo=$REPO dest=$DEST name=$NAME broker-url=$BROKER_URL arch=$ARCH"
-say 'package plan: Xvfb plus FUSE2 (dnf: fuse fuse-libs; apt: libfuse2 or libfuse2t64); x11vnc is included only with --vnc'
+say 'package plan: Xvfb, FUSE2 (dnf: fuse fuse-libs; apt: libfuse2 or libfuse2t64), Electron runtime libraries (GTK3 and friends); x11vnc is included only with --vnc'
 
 fuse2_present() {
     command -v ldconfig >/dev/null 2>&1 || return 2
@@ -184,6 +184,7 @@ install_packages() {
     missing_items=''
     need_xvfb=0
     need_fuse=0
+    need_electron=0
     need_x11vnc=0
 
     if command -v Xvfb >/dev/null 2>&1; then
@@ -202,6 +203,15 @@ install_packages() {
             missing_items="$missing_items FUSE2"
             ;;
     esac
+
+    # Electron (OpenBot) needs GTK3 and friends that minimal server images omit;
+    # without libgtk-3.so.0 the AppImage mount helper exits 127.
+    if command -v ldconfig >/dev/null 2>&1 && ldconfig -p 2>/dev/null | grep -q 'libgtk-3\.so\.0'; then
+        say 'check: GTK3 runtime library is present'
+    else
+        need_electron=1
+        missing_items="$missing_items Electron-runtime-libs"
+    fi
 
     if [ $VNC -eq 1 ]; then
         if command -v x11vnc >/dev/null 2>&1; then
@@ -228,6 +238,7 @@ install_packages() {
         if [ $need_fuse -eq 1 ]; then
             pkgs="$pkgs fuse fuse-libs"
         fi
+        [ $need_electron -eq 1 ] && pkgs="$pkgs gtk3 libnotify libXScrnSaver libgbm alsa-lib nss at-spi2-atk libdrm libxkbcommon libXcomposite libXdamage libXrandr"
         [ $need_x11vnc -eq 1 ] && pkgs="$pkgs x11vnc"
         if [ $DRY_RUN -eq 1 ]; then
             say "would run: sudo dnf install -y$pkgs"
@@ -244,6 +255,7 @@ install_packages() {
         pkgs=''
         [ $need_xvfb -eq 1 ] && pkgs="$pkgs xvfb"
         [ $need_fuse -eq 1 ] && pkgs="$pkgs $fuse_pkg"
+        [ $need_electron -eq 1 ] && pkgs="$pkgs libgtk-3-0 libnotify4 libxss1 libgbm1 libasound2 libnss3 libatk-bridge2.0-0 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxrandr2"
         [ $need_x11vnc -eq 1 ] && pkgs="$pkgs x11vnc"
         if [ $DRY_RUN -eq 1 ]; then
             say "would run: sudo apt-get update"
@@ -256,7 +268,7 @@ install_packages() {
         fi
     else
         if [ $DRY_RUN -eq 1 ]; then
-            say 'would install missing packages with dnf (xorg-x11-server-Xvfb fuse fuse-libs x11vnc) or apt (xvfb libfuse2/libfuse2t64 x11vnc), depending on the host package manager'
+            say 'would install missing packages with dnf (xorg-x11-server-Xvfb fuse fuse-libs gtk3 … x11vnc) or apt (xvfb libfuse2/libfuse2t64 libgtk-3-0 … x11vnc), depending on the host package manager'
         else
             die "missing required packages:$missing_items, and neither dnf nor apt-get was found"
         fi
@@ -555,7 +567,8 @@ After=peers-xvfb.service
 
 [Service]
 Environment=DISPLAY=:99
-ExecStart=x11vnc -display :99 -localhost -forever -shared -passwdfile $VNC_PASSWD
+# -rfbauth reads the 8-byte file written by `x11vnc -storepasswd` (-passwdfile expects plaintext).
+ExecStart=x11vnc -display :99 -localhost -forever -shared -rfbauth $VNC_PASSWD
 Restart=always
 
 [Install]
