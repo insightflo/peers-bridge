@@ -219,7 +219,7 @@ bash scripts/install-openbot-host-linux.sh --repo "$PWD" --name <alias> --broker
 
 스크립트는 OpenBot AppImage를 `~/.local/opt/openbot` 아래에 설치하고, `openbot-cli.mjs`를 추출하며, `~/.config/peers-bridge/openbot-<name>.env`를 쓰고, systemd 사용자 유닛 `peers-xvfb`, `peers-openbot`, `peers-openbot-bridge`를 만듭니다. `--vnc`를 붙이면 `peers-x11vnc`도 만들고, 포트 5900의 VNC로 한 번 로그인하라는 안내를 출력합니다.
 
-한 번만 사람이 할 작업: 안내에 따라 `x11vnc -storepasswd …`로 VNC 비밀번호를 만들고, VNC 클라이언트로 A1의 포트 5900에 접속해 OpenBot에 한 번 로그인한 뒤 에이전트마다 **Local scripts**를 켭니다. 이후 대시보드에 `openbot-<host>`가 에이전트를 가진 온라인 호스트로 표시되어야 합니다.
+한 번만 사람이 할 작업: 안내에 따라 `x11vnc -storepasswd …`로 VNC 비밀번호를 만들고, SSH 터널을 먼저 열고(`ssh -L 5900:localhost:5900 a1`) VNC 클라이언트로 `localhost:5900`에 접속해(x11vnc는 localhost에서만 수신) OpenBot에 한 번 로그인한 뒤 에이전트마다 **Local scripts**를 켭니다. 이후 대시보드에 `openbot-<host>`가 에이전트를 가진 온라인 호스트로 표시되어야 합니다.
 
 서비스와 등록 상태를 확인합니다:
 
@@ -326,7 +326,7 @@ Attachments:
 | 업로드 거절(`File type … is not allowed` / `File exceeds … the byte limit`) | MIME이 허용 목록 밖이거나 `CLAUDE_PEERS_ATTACHMENT_MAX_BYTES`(기본 20 MB) 초과. 파일을 압축하거나 변환하세요 |
 | 등록 시 `host not found` / `host is not an OpenBot host` | `host_id`가 실행 중인 OpenBot 호스트를 가리키지 않습니다. 데몬부터 등록하세요. Hermes 피어를 가리키면 안 됩니다 |
 | A1 호스트가 offline으로 표시됨 | `systemctl --user status peers-openbot peers-openbot-bridge`와 `~/.config/OpenBot/automation/url`을 확인하세요 |
-| VNC에 연결할 수 없음 | `peers-x11vnc` 유닛, `x11vnc -storepasswd …`로 만든 비밀번호 파일, 포트 5900이 열려 있는지 확인하세요 |
+| VNC에 연결할 수 없음 | `peers-x11vnc` 유닛, `x11vnc -storepasswd …`로 만든 비밀번호 파일, SSH 터널 경로로 접속하고 있는지 확인하세요 — x11vnc는 localhost에서만 수신하며 5900 포트는 외부에 열려 있으면 안 됩니다 |
 | AppImage가 시작되지 않음 | OpenBot에는 FUSE 2가 필요합니다(`libfuse.so.2`; EL9는 `fuse-libs`, Debian은 `libfuse2` 패키지). 없으면 설치 스크립트는 추출된 `~/.local/opt/openbot/squashfs-root/AppRun`으로 폴백합니다. 로그에 샌드박스 문제가 보이면 유닛의 `--no-sandbox` 설정을 확인하고, `journalctl --user -u peers-openbot`을 살펴보세요 |
 
 ## 실시간 SSE Push 및 이벤트 기반 깨우기

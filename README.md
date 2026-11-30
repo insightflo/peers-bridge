@@ -219,7 +219,7 @@ The installer interface accepts `--repo <dir>`, `--name <host alias>`, `--broker
 
 It installs the OpenBot AppImage under `~/.local/opt/openbot`, extracts `openbot-cli.mjs`, writes `~/.config/peers-bridge/openbot-<name>.env`, and creates the systemd user units `peers-xvfb`, `peers-openbot`, and `peers-openbot-bridge`. With `--vnc` it also creates `peers-x11vnc` and prints a one-time-login notice for VNC on port 5900.
 
-One-time human step: create the VNC password with `x11vnc -storepasswd …` when prompted, connect a VNC client to A1 on port 5900, log in to OpenBot once, then enable **Local scripts** for each agent. After that the dashboard should show `openbot-<host>` as an online host with its agents.
+One-time human step: create the VNC password with `x11vnc -storepasswd …` when prompted, open an SSH tunnel first (`ssh -L 5900:localhost:5900 a1`), connect a VNC client to `localhost:5900` (x11vnc listens on localhost only), log in to OpenBot once, then enable **Local scripts** for each agent. After that the dashboard should show `openbot-<host>` as an online host with its agents.
 
 Verify the services and registration:
 
@@ -326,7 +326,7 @@ Retention on the hub: uploads referenced by no message are deleted after 24 h; f
 | Upload rejected (`File type … is not allowed` / `File exceeds … the byte limit`) | MIME outside the allowlist or over `CLAUDE_PEERS_ATTACHMENT_MAX_BYTES` (20 MB default). Compress or convert the file |
 | `host not found` / `host is not an OpenBot host` when registering | The `host_id` doesn't point at a running OpenBot host — register the daemon first, don't point at a Hermes peer |
 | A1 host shows offline | Check `systemctl --user status peers-openbot peers-openbot-bridge` and `~/.config/OpenBot/automation/url` |
-| VNC cannot connect | Check the `peers-x11vnc` unit, the password file created with `x11vnc -storepasswd …`, and that port 5900 is open |
+| VNC cannot connect | Check the `peers-x11vnc` unit, the password file created with `x11vnc -storepasswd …`, and that you are connecting through the SSH tunnel — x11vnc binds to localhost only, port 5900 must not be open publicly |
 | AppImage fails to start | OpenBot needs FUSE 2 (`libfuse.so.2`; package `fuse-libs` on EL9, `libfuse2` on Debian). Without it the installer falls back to the extracted `~/.local/opt/openbot/squashfs-root/AppRun`. If the log mentions sandboxing, check the unit's `--no-sandbox` setting; inspect `journalctl --user -u peers-openbot` |
 
 ## Real-Time SSE Push & Event-Driven Wake-up
