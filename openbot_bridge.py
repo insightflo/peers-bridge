@@ -129,6 +129,17 @@ def _load_env_defaults() -> None:
         break
 
 
+def default_automation_dir() -> Path:
+    """OpenBot's per-user automation folder (`url`, `token`, `headers`), same rule as openbot-cli."""
+    if sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    elif os.name == "nt":
+        base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
+    else:
+        base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    return base / "OpenBot" / "automation"
+
+
 def _default_cli_path() -> str:
     candidates = [
         "/Applications/OpenBot.app/Contents/Resources/cli/openbot-cli.mjs",
@@ -140,38 +151,21 @@ def _default_cli_path() -> str:
     return candidates[0]
 
 
-def list_openbot_agents(
-    node_bin: str,
-    cli_path: str,
-    timeout: float = LIST_AGENTS_TIMEOUT_SECONDS,
-) -> tuple[list[dict[str, str]], str | None]:
-    """Return `({id, name}` agents reported by `openbot-cli list --json` and an error message.
+class OpenBotApiError(Exception):
+    """A failed call to OpenBot's local API.
 
-    Never raises: an unreachable OpenBot, non-zero exit or malformed output yields
-    `([], error)` so the host daemon can keep running and report an empty list.
-    Entries are trimmed, de-duplicated by id and capped to the broker's limits.
+    `stale`: the url/token may be old (OpenBot restarted, new port) → re-read once.
+    `incompatible`: OpenBot answered, but not the way openbot-cli expects → fall back to the CLI.
     """
-    argv = [node_bin, cli_path, "list", "--json"]
-    try:
-        proc = subprocess.run(
-            argv,
-            text=True,
-            encoding="utf-8",  # openbot-cli prints UTF-8; console code pages (cp949) would break Korean names
-            errors="replace",
-            shell=False,
-            capture_output=True,
-            timeout=timeout,
-        )
-    except Exception as exc:
-        return [], f"openbot-cli list failed: {exc}"
-    if proc.returncode != 0:
-        err = (proc.stderr or proc.stdout or "").strip()
-        return [], f"openbot-cli list exit {proc.returncode}: {err[:200]}"
-    try:
-        data = json.loads(proc.stdout.decode("utf-8", errors="replace") if isinstance(proc.stdout, bytes) else proc.stdout)
-        raw_agents = data.get("agents") if isinstance(data, dict) else None
-    except ValueError as exc:
-        return [], f"openbot-cli list returned invalid JSON: {exc}"
+
+    def __init__(self, message: str, *, stale: bool = False, incompatible: bool = False) -> None:
+        super().__init__(message)
+        self.stale = stale
+        self.incompatible = incompatible
+
+
+def _sanitise_agents(raw_agents: Any) -> list[dict[str, str]]:
+    """Normalise `[{id, name}]`: trim, drop entries without an id, de-duplicate, cap to the broker's limits."""
     agents: list[dict[str, str]] = []
     seen: set[str] = set()
     for entry in raw_agents if isinstance(raw_agents, list) else []:
@@ -185,11 +179,229 @@ def list_openbot_agents(
         agents.append({"id": agent_id[:MAX_AGENT_FIELD_LENGTH], "name": name})
         if len(agents) >= MAX_HOST_AGENTS:
             break
-    return agents, None
+    return agents
 
+
+def _find_agent(agents: Any, reference: str) -> dict[str, str]:
+    """The agent with this id, or the single agent with this name (case-insensitive) — openbot-cli's rule."""
+    if not isinstance(agents, list) or not all(isinstance(entry, dict) for entry in agents):
+        raise OpenBotApiError("OpenBot API GET /v1/agents returned no list", incompatible=True)
+    by_id = next((entry for entry in agents if str(entry.get("id") or "") == reference), None)
+    if by_id is not None:
+        return {"id": str(by_id["id"]), "name": str(by_id.get("name") or "")}
+    wanted = reference.strip().casefold()
+    named = [entry for entry in agents if str(entry.get("name") or "").strip().casefold() == wanted]
+    if len(named) == 1:
+        return {"id": str(named[0].get("id") or ""), "name": str(named[0].get("name") or "")}
+    if len(named) > 1:
+        raise OpenBotApiError(f'{len(named)} agents are named "{reference}". Use the agent ID.')
+    raise OpenBotApiError(f'No agent "{reference}" with Local scripts on.')
+
+
+class OpenBotClient:
+    """Calls this machine's OpenBot: the local automation API first, `openbot-cli` as the fallback.
+
+    The API is what `openbot-cli.mjs` calls itself: OpenBot writes `url` and `token`
+    into its automation folder on every start and expects `Authorization: Bearer`.
+    Both files are re-read per call (and once more after an unreachable/401 answer)
+    because the port changes between runs. Unlike the CLI this spawns no process,
+    so there is no node start-up, no exit-code parsing and no console encoding.
+
+    `transport`: "api" (never run the CLI), "cli" (always run it, the pre-API
+    behaviour) or "auto" (API, CLI only when the API answered in an unexpected
+    shape, i.e. an OpenBot update changed the routes). An unreachable OpenBot is
+    reported as-is in every mode: the CLI would fail the same way.
+    """
+
+    TRANSPORTS = ("auto", "api", "cli")
+
+    def __init__(
+        self,
+        *,
+        cli_path: str = "",
+        node_bin: str = "",
+        automation_dir: Path | str | None = None,
+        transport: str | None = None,
+        opener: Any = None,
+    ) -> None:
+        self.cli_path = cli_path.strip() or os.environ.get("OPENBOT_CLI_PATH", "").strip() or _default_cli_path()
+        self.node_bin = node_bin.strip() or os.environ.get("OPENBOT_NODE_BIN", "").strip() or "node"
+        self.automation_dir = Path(
+            automation_dir or os.environ.get("OPENBOT_AUTOMATION_DIR", "").strip() or default_automation_dir()
+        ).expanduser()
+        chosen = (transport or os.environ.get("OPENBOT_TRANSPORT", "")).strip().lower()
+        self.transport = chosen if chosen in self.TRANSPORTS else "auto"
+        # Injectable for tests; the production opener is urllib's global one.
+        self._opener = opener or urllib.request.urlopen
+
+    def _connection(self) -> tuple[str, str]:
+        try:
+            url = (self.automation_dir / "url").read_text(encoding="utf-8").strip()
+            token = (self.automation_dir / "token").read_text(encoding="utf-8").strip()
+        except OSError as exc:
+            raise OpenBotApiError(f"OpenBot automation folder {self.automation_dir} unreadable: {exc}") from exc
+        if not url or not token:
+            raise OpenBotApiError(f"OpenBot automation folder {self.automation_dir} has no url/token yet")
+        return url, token
+
+    def _request(self, method: str, path: str, body: dict[str, Any] | None, timeout: float) -> Any:
+        """One API call; when the url/token were stale, re-read them and try once more."""
+        url, token = self._connection()
+        try:
+            return self._request_once(url, token, method, path, body, timeout)
+        except OpenBotApiError as exc:
+            if not exc.stale:
+                raise
+            fresh_url, fresh_token = self._connection()
+            if (fresh_url, fresh_token) == (url, token):
+                raise
+            return self._request_once(fresh_url, fresh_token, method, path, body, timeout)
+
+    def _request_once(
+        self, url: str, token: str, method: str, path: str, body: dict[str, Any] | None, timeout: float
+    ) -> Any:
+        headers = {"User-Agent": USER_AGENT, "Accept": "application/json", "Authorization": f"Bearer {token}"}
+        data: bytes | None = None
+        if body is not None:
+            data = json.dumps(body).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(url.rstrip("/") + path, data=data, headers=headers, method=method)
+        try:
+            with self._opener(req, timeout=timeout) as resp:
+                raw = resp.read()
+        except urllib.error.HTTPError as exc:
+            reason = f"HTTP {exc.code}"
+            try:
+                err_body = json.loads(exc.read().decode("utf-8", errors="replace") or "null")
+                if isinstance(err_body, dict) and isinstance(err_body.get("error"), str):
+                    reason += f" {err_body['error']}"
+            except ValueError:
+                pass
+            raise OpenBotApiError(
+                f"OpenBot API {method} {path}: {reason}",
+                stale=exc.code == 401,
+                incompatible=exc.code in (400, 404, 405, 415, 422),
+            ) from exc
+        except OSError as exc:  # URLError, timeouts, dropped connections
+            raise OpenBotApiError(f"OpenBot API unreachable at {url}: {exc}", stale=True) from exc
+        try:
+            return json.loads(raw.decode("utf-8")) if raw else None
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise OpenBotApiError(f"OpenBot API {method} {path}: invalid JSON", incompatible=True) from exc
+
+    def _cli_fallback(self, exc: OpenBotApiError, what: str) -> bool:
+        if self.transport != "auto" or not exc.incompatible:
+            return False
+        print(f"[openbot-bridge] {what}: {exc}; retrying through openbot-cli", file=sys.stderr, flush=True)
+        return True
+
+    def list_agents(self, timeout: float = LIST_AGENTS_TIMEOUT_SECONDS) -> tuple[list[dict[str, str]], str | None]:
+        """Return `({id, name}, ...)` and an error message; never raises (`([], error)` on failure)."""
+        if self.transport != "cli":
+            try:
+                return _sanitise_agents(self._request("GET", "/v1/agents", None, timeout)), None
+            except OpenBotApiError as exc:
+                if not self._cli_fallback(exc, "agent list"):
+                    return [], str(exc)
+        return self._cli_list(timeout)
+
+    def send(
+        self,
+        agent_ref: str,
+        text: str,
+        *,
+        client_message_id: str,
+        env: dict[str, str] | None = None,
+        timeout: float = 30.0,
+    ) -> tuple[str, str | None]:
+        """Queue `text` for the agent → `(agent_id, None)` or `("", error)`; never raises.
+
+        `client_message_id` is OpenBot's retry key, so a re-dispatch of the same
+        broker message carries the same id. `env` only reaches the CLI fallback.
+        """
+        if self.transport != "cli":
+            try:
+                agent = _find_agent(self._request("GET", "/v1/agents", None, timeout), agent_ref)
+                path = f"/v1/agents/{urllib.parse.quote(agent['id'], safe='')}/messages"
+                receipt = self._request("POST", path, {"text": text, "clientMessageId": client_message_id}, timeout)
+                if not isinstance(receipt, dict):
+                    raise OpenBotApiError("OpenBot API POST messages returned no receipt", incompatible=True)
+                deliveries = receipt.get("deliveries")
+                queued = isinstance(deliveries, list) and any(
+                    isinstance(item, dict) and item.get("recipientAgentId") == agent["id"] for item in deliveries
+                )
+                if not queued:
+                    return "", "OpenBot did not queue the message"
+                return agent["id"], None
+            except OpenBotApiError as exc:
+                if not self._cli_fallback(exc, f"message to {agent_ref}"):
+                    return "", str(exc)
+        return self._cli_run(agent_ref, text, client_message_id, env, timeout)
+
+    # --- openbot-cli fallback (node start-up per call; kept for API drift) ---------------------
+
+    def _cli_list(self, timeout: float) -> tuple[list[dict[str, str]], str | None]:
+        argv = [self.node_bin, self.cli_path, "list", "--json"]
+        try:
+            proc = subprocess.run(
+                argv,
+                text=True,
+                encoding="utf-8",  # openbot-cli prints UTF-8; console code pages (cp949) would break Korean names
+                errors="replace",
+                shell=False,
+                capture_output=True,
+                timeout=timeout,
+            )
+        except Exception as exc:
+            return [], f"openbot-cli list failed: {exc}"
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or "").strip()
+            return [], f"openbot-cli list exit {proc.returncode}: {err[:200]}"
+        try:
+            data = json.loads(proc.stdout.decode("utf-8", errors="replace") if isinstance(proc.stdout, bytes) else proc.stdout)
+            raw_agents = data.get("agents") if isinstance(data, dict) else None
+        except ValueError as exc:
+            return [], f"openbot-cli list returned invalid JSON: {exc}"
+        return _sanitise_agents(raw_agents), None
+
+    def _cli_run(
+        self, agent_ref: str, text: str, client_message_id: str, env: dict[str, str] | None, timeout: float
+    ) -> tuple[str, str | None]:
+        argv = [self.node_bin, self.cli_path, "run", agent_ref, "-", "--id", client_message_id]
+        try:
+            proc = subprocess.run(
+                argv,
+                input=text,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                shell=False,
+                capture_output=True,
+                timeout=timeout,
+                env=env,
+            )
+        except Exception as exc:
+            return "", f"openbot-cli execution failed: {exc}"
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or "").strip()
+            return "", f"openbot-cli exit {proc.returncode}: {err[:200]}"
+        return agent_ref, None
+
+
+def client_message_id_for(message: dict[str, Any]) -> str:
+    """OpenBot retry key for a broker message: stable per (recipient, message id), random without an id.
+
+    The id must be short and identifier-safe (`requiredString` in OpenBot) and must
+    not leak the hub token, so only the ids are hashed.
+    """
+    to_id = str(message.get("to_id") or "")
+    msg_id = message.get("id")
+    if msg_id is None or str(msg_id) == "":
+        return f"pb-{uuid.uuid4().hex}"
+    return f"pb-{uuid.uuid5(uuid.NAMESPACE_URL, f'peers-bridge:{to_id}:{msg_id}').hex}"
 
 class OpenBotPeersDaemon:
-    """Maintain SSE connection to peers-bridge hub and dispatch messages to OpenBot CLI."""
+    """Maintain SSE connection to peers-bridge hub and dispatch messages to OpenBot (see `OpenBotClient`)."""
 
     def __init__(
         self,
@@ -199,8 +411,7 @@ class OpenBotPeersDaemon:
         alias: str,
         summary: str,
         agent: str | None,
-        cli_path: str,
-        node_bin: str = "node",
+        client: "OpenBotClient",
         heartbeat_interval: float = 15.0,
         safety_poll_interval: float = 30.0,
         run_timeout: float = 30.0,
@@ -219,8 +430,7 @@ class OpenBotPeersDaemon:
         self.alias = alias
         self.summary = summary
         self.agent = (agent or "").strip() or None
-        self.cli_path = cli_path
-        self.node_bin = node_bin
+        self.client = client
         self.heartbeat_interval = heartbeat_interval
         self.safety_poll_interval = safety_poll_interval
         self.run_timeout = run_timeout
@@ -306,7 +516,7 @@ class OpenBotPeersDaemon:
             self._agents_dirty = True
 
     def refresh_agents(self, *, force: bool = False) -> None:
-        """Host mode: re-run `openbot-cli list --json` when the refresh interval elapsed.
+        """Host mode: refresh the OpenBot agent list when the refresh interval elapsed.
 
         Failures keep the previous list (the broker treats an omitted `agents` as
         "unchanged") and only record `last_error`, so a transient OpenBot outage
@@ -318,7 +528,7 @@ class OpenBotPeersDaemon:
         if not force and self._last_agents_refresh and now - self._last_agents_refresh < self.agents_refresh_seconds:
             return
         self._last_agents_refresh = now
-        agents, error = list_openbot_agents(self.node_bin, self.cli_path)
+        agents, error = self.client.list_agents()
         if error:
             self.last_error = error
             print(f"[openbot-bridge] {error}", file=sys.stderr, flush=True)
@@ -378,7 +588,7 @@ class OpenBotPeersDaemon:
         self._send_heartbeat(body)
 
     def refresh_served(self) -> None:
-        """Heartbeat without the agent-list refresh (no CLI subprocess).
+        """Heartbeat without the agent-list refresh (no OpenBot call).
 
         Used when a poll reveals a child id that is not in `served` yet, so a
         freshly registered agent is served immediately instead of after the
@@ -559,7 +769,7 @@ class OpenBotPeersDaemon:
         message: dict[str, Any],
         local_attachments: list[dict[str, Any]] | None = None,
     ) -> bool:
-        """Run the agent with the formatted prompt; `local_attachments` come from `_download_attachments`."""
+        """Queue the formatted prompt for the agent; `local_attachments` come from `_download_attachments`."""
         to_id = str(message.get("to_id") or "")
         with self._lock:
             served = self.served.get(to_id)
@@ -575,9 +785,8 @@ class OpenBotPeersDaemon:
             self_alias=reply_alias if self.host_mode else None,
             local_attachments=local_attachments,
         )
-        argv = [self.node_bin, self.cli_path, "run", agent, "-"]
-        # Explicit identity for the agent's own `peers-send` replies: broker access
-        # plus the child peer alias so /list-peers resolves to the child id.
+        # The CLI fallback only: identity for an agent-side `peers-send` started from that
+        # process (broker access plus the child alias). The API path needs none of this.
         env = os.environ.copy()
         env["CLAUDE_PEERS_BROKER_URL"] = self.broker_url
         if self.broker_auth:
@@ -585,29 +794,19 @@ class OpenBotPeersDaemon:
         else:
             env.pop("CLAUDE_PEERS_BROKER_AUTH", None)
         env["CLAUDE_PEERS_NAME"] = reply_alias
-        try:
-            proc = subprocess.run(
-                argv,
-                input=prompt,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                shell=False,
-                capture_output=True,
-                timeout=self.run_timeout,
-                env=env,
-            )
-        except Exception as exc:
-            self.last_error = f"openbot-cli execution failed: {exc}"
-            print(f"[openbot-bridge] {self.last_error}", file=sys.stderr, flush=True)
-            return False
-        if proc.returncode != 0:
-            err = (proc.stderr or proc.stdout or "").strip()
-            self.last_error = f"openbot-cli exit {proc.returncode}: {err[:200]}"
-            print(f"[openbot-bridge] {self.last_error}", file=sys.stderr, flush=True)
+        agent_id, error = self.client.send(
+            agent,
+            prompt,
+            client_message_id=client_message_id_for(message),
+            env=env,
+            timeout=self.run_timeout,
+        )
+        if error:
+            self.last_error = error
+            print(f"[openbot-bridge] {error}", file=sys.stderr, flush=True)
             return False
         print(
-            f"[openbot-bridge] delivered msg={message.get('id')} to agent={agent}",
+            f"[openbot-bridge] delivered msg={message.get('id')} to agent={agent_id}",
             flush=True,
         )
         return True
@@ -1031,8 +1230,7 @@ def main(argv: list[str] | None = None) -> int:
     summary = os.environ.get("CLAUDE_PEERS_SUMMARY", "").strip()
     if not summary:
         summary = f"OpenBot ({agent})" if agent else "OpenBot host"
-    cli_path = os.environ.get("OPENBOT_CLI_PATH", "").strip() or _default_cli_path()
-    node_bin = os.environ.get("OPENBOT_NODE_BIN", "node").strip() or "node"
+    client = OpenBotClient()
     try:
         agents_refresh_seconds = float(os.environ.get("OPENBOT_AGENTS_REFRESH_SECONDS", "").strip() or DEFAULT_AGENTS_REFRESH_SECONDS)
     except ValueError:
@@ -1044,8 +1242,7 @@ def main(argv: list[str] | None = None) -> int:
         alias=alias,
         summary=summary,
         agent=agent,
-        cli_path=cli_path,
-        node_bin=node_bin,
+        client=client,
         agents_refresh_seconds=agents_refresh_seconds,
     )
 

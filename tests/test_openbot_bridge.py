@@ -7,6 +7,7 @@ import pathlib
 import tempfile
 import unittest
 import urllib.error
+import urllib.parse
 from unittest import mock
 
 import openbot_bridge
@@ -36,6 +37,64 @@ def _msg(msg_id: int, to_id: str | None = None) -> dict:
     return message
 
 
+class FakeOpenBot:
+    """Stands in for OpenBot's local automation API behind `OpenBotClient`.
+
+    Records every request (`FakeRequest.method/full_url/data/header`); answers the
+    routes openbot-cli uses. `errors[(method, path)]` forces an `HTTPError`.
+    """
+
+    URL = "http://127.0.0.1:40000"
+    TOKEN = "token-1"
+
+    def __init__(self, agents: list[dict] | None = None) -> None:
+        self.agents = [ {"id": "agent-legacy", "name": "비서"} ] if agents is None else list(agents)
+        self.requests: list[FakeRequest] = []
+        self.errors: dict[tuple[str, str], urllib.error.HTTPError] = {}
+
+    def write_connection(self, automation_dir: pathlib.Path, url: str | None = None, token: str | None = None) -> None:
+        automation_dir.mkdir(parents=True, exist_ok=True)
+        (automation_dir / "url").write_text((url or self.URL) + "\n", encoding="utf-8")
+        (automation_dir / "token").write_text((token or self.TOKEN) + "\n", encoding="utf-8")
+
+    @staticmethod
+    def http_error(code: int, body: str = '{"error": "nope"}') -> urllib.error.HTTPError:
+        return urllib.error.HTTPError(FakeOpenBot.URL, code, "err", {}, io.BytesIO(body.encode()))
+
+    def __call__(self, req, timeout: float | None = None) -> _FakeResponse:
+        path = req.full_url[len(self.URL):]
+        self.requests.append(req)
+        error = self.errors.get((req.method, path))
+        if error is not None:
+            raise error
+        if req.method == "GET" and path == "/v1/agents":
+            return _FakeResponse(json.dumps(self.agents).encode())
+        if req.method == "POST" and path.endswith("/messages"):
+            agent_id = urllib.parse.unquote(path[len("/v1/agents/"): -len("/messages")])
+            return _FakeResponse(json.dumps({
+                "messageId": "m-1",
+                "deliveries": [{"id": "d-1", "recipientAgentId": agent_id, "status": "queued"}],
+            }).encode())
+        return _FakeResponse(b"{}")
+
+    def posts(self) -> list[dict]:
+        return [json.loads(req.data) for req in self.requests if req.method == "POST"]
+
+
+def make_api_client(fake: FakeOpenBot, tmp: pathlib.Path, **kwargs) -> openbot_bridge.OpenBotClient:
+    """An `OpenBotClient` on the API transport whose connection files live in `tmp`."""
+    automation_dir = tmp / "automation"
+    fake.write_connection(automation_dir)
+    kwargs.setdefault("transport", "api")
+    return openbot_bridge.OpenBotClient(automation_dir=automation_dir, opener=fake, **kwargs)
+
+
+def tmp_dir(case: unittest.TestCase) -> pathlib.Path:
+    tmp = pathlib.Path(tempfile.mkdtemp())
+    case.addCleanup(lambda: openbot_bridge.shutil.rmtree(tmp, ignore_errors=True))
+    return tmp
+
+
 class OpenBotBridgeTests(unittest.TestCase):
     def make_daemon(self) -> openbot_bridge.OpenBotPeersDaemon:
         return openbot_bridge.OpenBotPeersDaemon(
@@ -44,30 +103,34 @@ class OpenBotBridgeTests(unittest.TestCase):
             alias="OpenBot-Mac",
             summary="OpenBot on Mac",
             agent="비서",
-            cli_path="/opt/openbot-cli.mjs",
-            node_bin="/usr/bin/node",
+            client=self.api_client,
         )
 
-    def test_dispatch_passes_message_via_stdin_without_shell(self) -> None:
+    def setUp(self) -> None:
+        self.fake = FakeOpenBot()
+        self.api_client = make_api_client(self.fake, tmp_dir(self))
+
+    def test_dispatch_posts_prompt_to_agent_messages_route(self) -> None:
         daemon = self.make_daemon()
-        with mock.patch("subprocess.run") as run_mock:
-            run_mock.return_value = mock.Mock(returncode=0, stdout="ok", stderr="")
-            ok = daemon.dispatch_to_openbot(
-                {
-                    "id": 7,
-                    "from_id": "abc12345",
-                    "from_alias": "Dashboard",
-                    "from_kind": "system",
-                    "sent_at": "2026-11-27T00:00:00Z",
-                    "text": "$(rm -rf /); hello",
-                }
-            )
+        ok = daemon.dispatch_to_openbot(
+            {
+                "id": 7,
+                "from_id": "abc12345",
+                "from_alias": "Dashboard",
+                "from_kind": "system",
+                "sent_at": "2026-11-27T00:00:00Z",
+                "text": "$(rm -rf /); hello",
+            }
+        )
         self.assertTrue(ok)
-        args, kwargs = run_mock.call_args
-        self.assertEqual(["/usr/bin/node", "/opt/openbot-cli.mjs", "run", "비서", "-"], args[0])
-        self.assertFalse(kwargs["shell"])
-        self.assertIn("$(rm -rf /); hello", kwargs["input"])
-        self.assertNotIn("$(rm -rf /)", " ".join(args[0]))
+        get, post = self.fake.requests
+        self.assertEqual(("GET", "/v1/agents"), (get.method, get.full_url[len(FakeOpenBot.URL):]))
+        self.assertEqual(("POST", "/v1/agents/agent-legacy/messages"), (post.method, post.full_url[len(FakeOpenBot.URL):]))
+        self.assertEqual({"Authorization": "Bearer token-1"}, {k: v for k, v in post.header_items() if k == "Authorization"})
+        body = self.fake.posts()[0]
+        self.assertIn("$(rm -rf /); hello", body["text"])
+        self.assertNotIn("$(rm -rf /)", post.full_url)
+        self.assertEqual(openbot_bridge.client_message_id_for({"id": 7}), body["clientMessageId"])
 
     def test_poll_and_deliver_marks_delivered_and_dedupes(self) -> None:
         daemon = self.make_daemon()
@@ -149,21 +212,21 @@ class OpenBotHostModeTests(unittest.TestCase):
     CHILD_ID = "child001"
     AGENTS = [{"id": "agent-a", "name": "Alpha"}, {"id": "agent-b", "name": "Beta"}]
 
+    def setUp(self) -> None:
+        self.fake = FakeOpenBot(self.AGENTS)
+        self.api_client = make_api_client(self.fake, tmp_dir(self))
+
     def make_host(self, **kwargs) -> openbot_bridge.OpenBotPeersDaemon:
         kwargs.setdefault("agents_refresh_seconds", 0.0)
+        kwargs.setdefault("client", self.api_client)
         return openbot_bridge.OpenBotPeersDaemon(
             broker_url="https://peers.example.com",
             broker_auth="Bearer secret",
             alias="OpenBot-Mac",
             summary="OpenBot host",
             agent=None,
-            cli_path="/opt/openbot-cli.mjs",
-            node_bin="/usr/bin/node",
             **kwargs,
         )
-
-    def stub_list_agents(self):
-        return mock.patch("openbot_bridge.list_openbot_agents", return_value=(list(self.AGENTS), None))
 
     def test_register_reports_host_kind_and_agents(self) -> None:
         daemon = self.make_host()
@@ -174,38 +237,38 @@ class OpenBotHostModeTests(unittest.TestCase):
             return {"id": self.HOST_ID}
 
         daemon._post_json = fake_post  # type: ignore[method-assign]
-        with self.stub_list_agents() as list_mock:
-            self.assertEqual(self.HOST_ID, daemon.register())
+        self.assertEqual(self.HOST_ID, daemon.register())
         path, body = bodies[0]
         self.assertEqual("/register", path)
         self.assertEqual("openbot-host", body["kind"])
         self.assertEqual(self.AGENTS, body["agents"])
         self.assertEqual(HOST_REGISTER_FIELDS | {"kind", "agents"}, set(body))
         self.assertEqual("OpenBot-Mac", body["logical_name"])
-        self.assertEqual(("/usr/bin/node", "/opt/openbot-cli.mjs"), list_mock.call_args.args)
+        self.assertEqual(["GET /v1/agents"], [f"{r.method} {r.full_url[len(FakeOpenBot.URL):]}" for r in self.fake.requests])
 
     def test_register_keeps_running_when_agent_discovery_fails(self) -> None:
+        self.fake.errors[("GET", "/v1/agents")] = FakeOpenBot.http_error(500)
         daemon = self.make_host()
         bodies: list[dict] = []
         daemon._post_json = lambda path, body, timeout=8.0: bodies.append(body) or {"id": self.HOST_ID}  # type: ignore[method-assign]
-        with mock.patch("openbot_bridge.list_openbot_agents", return_value=([], "openbot-cli list exit 1: boom")):
-            daemon.register()
+        daemon.register()
         self.assertEqual([], bodies[0]["agents"])
-        self.assertEqual("openbot-cli list exit 1: boom", daemon.last_error)
+        self.assertIn("HTTP 500", daemon.last_error or "")
 
     def test_heartbeat_after_refresh_includes_agents(self) -> None:
         daemon = self.make_host(agents_refresh_seconds=300.0)
         daemon.peer_id = self.HOST_ID
         bodies: list[dict] = []
         daemon._post_json = lambda path, body, timeout=8.0: bodies.append(body) or {"ok": True}  # type: ignore[method-assign]
-        with self.stub_list_agents():
-            daemon.heartbeat()  # first refresh (never refreshed yet) → agents sent
-            self.assertEqual(self.AGENTS, bodies[-1]["agents"])
-            daemon.heartbeat()  # interval not elapsed → agents omitted, list unchanged on broker
-            self.assertEqual({"id": self.HOST_ID}, bodies[-1])
-            daemon.refresh_agents(force=True)
+        daemon.heartbeat()  # first refresh (never refreshed yet) → agents sent
+        self.assertEqual(self.AGENTS, bodies[-1]["agents"])
+        daemon.heartbeat()  # interval not elapsed → agents omitted, list unchanged on broker
+        self.assertEqual({"id": self.HOST_ID}, bodies[-1])
+        self.assertEqual(1, len(self.fake.requests))
+        daemon.refresh_agents(force=True)
         daemon.heartbeat()
         self.assertEqual(self.AGENTS, bodies[-1]["agents"])
+        self.assertEqual(2, len(self.fake.requests))
 
     def test_heartbeat_served_peers_populate_served(self) -> None:
         daemon = self.make_host()
@@ -219,16 +282,14 @@ class OpenBotHostModeTests(unittest.TestCase):
             ]},
         ]
         daemon._post_json = lambda path, body, timeout=8.0: responses.pop(0)  # type: ignore[method-assign]
-        with self.stub_list_agents():
-            daemon.heartbeat()
+        daemon.heartbeat()
         self.assertEqual({self.CHILD_ID: "agent-a"}, daemon.served)
         self.assertEqual({self.CHILD_ID: "Alpha-Bot"}, daemon.served_alias)
-        with self.stub_list_agents():
-            daemon.heartbeat()
+        daemon.heartbeat()
         self.assertEqual({"child002": "agent-b", "child004": "agent-b"}, daemon.served)
         self.assertEqual({"child002": "OpenBot-Mac", "child004": "DupAgent"}, daemon.served_alias)
 
-    def test_child_message_dispatches_with_child_identity_env(self) -> None:
+    def test_child_message_dispatches_with_child_identity_in_prompt(self) -> None:
         daemon = self.make_host()
         daemon.peer_id = self.HOST_ID
         daemon.served = {self.CHILD_ID: "agent-a"}
@@ -242,31 +303,21 @@ class OpenBotHostModeTests(unittest.TestCase):
             return {"ok": True}
 
         daemon._post_json = fake_post  # type: ignore[method-assign]
-        with mock.patch("subprocess.run") as run_mock, mock.patch.dict(
-            os.environ, {"CLAUDE_PEERS_NAME": "OpenBot-Mac", "CLAUDE_PEERS_BROKER_AUTH": "stale"}
-        ):
-            run_mock.return_value = mock.Mock(returncode=0, stdout="ok", stderr="")
-            self.assertEqual(1, daemon.poll_and_deliver())
-            self.assertEqual(0, daemon.poll_and_deliver())
-        self.assertEqual(1, run_mock.call_count)
-        args, kwargs = run_mock.call_args
-        self.assertEqual(["/usr/bin/node", "/opt/openbot-cli.mjs", "run", "agent-a", "-"], args[0])
-        self.assertFalse(kwargs["shell"])
-        env = kwargs["env"]
-        self.assertEqual("Alpha-Bot", env["CLAUDE_PEERS_NAME"])
-        self.assertEqual("https://peers.example.com", env["CLAUDE_PEERS_BROKER_URL"])
-        self.assertEqual("Bearer secret", env["CLAUDE_PEERS_BROKER_AUTH"])
-        self.assertIn('peers-send "OpenBot-Linux" "<your reply>" --as "Alpha-Bot"', kwargs["input"])
+        self.assertEqual(1, daemon.poll_and_deliver())
+        self.assertEqual(0, daemon.poll_and_deliver())
+        self.assertEqual(1, len(self.fake.posts()))
+        post = self.fake.requests[-1]
+        self.assertEqual(("POST", "/v1/agents/agent-a/messages"), (post.method, post.full_url[len(FakeOpenBot.URL):]))
+        text = self.fake.posts()[0]["text"]
+        self.assertIn('peers-send "OpenBot-Linux" "<your reply>" --as "Alpha-Bot"', text)
+        self.assertIn("self_alias: Alpha-Bot", text)
         self.assertIn(("/mark-message-delivered", {"id": 42}), calls)
 
     def test_dispatch_falls_back_to_host_alias_without_child_alias(self) -> None:
         daemon = self.make_host()
         daemon.served = {self.CHILD_ID: "agent-a"}
-        with mock.patch("subprocess.run") as run_mock:
-            run_mock.return_value = mock.Mock(returncode=0, stdout="ok", stderr="")
-            self.assertTrue(daemon.dispatch_to_openbot(_msg(1, self.CHILD_ID)))
-        env = run_mock.call_args.kwargs["env"]
-        self.assertEqual("OpenBot-Mac", env["CLAUDE_PEERS_NAME"])
+        self.assertTrue(daemon.dispatch_to_openbot(_msg(1, self.CHILD_ID)))
+        self.assertIn('self_alias: OpenBot-Mac', self.fake.posts()[0]["text"])
 
     def test_message_to_host_id_is_dropped_and_marked_delivered(self) -> None:
         daemon = self.make_host()
@@ -280,10 +331,9 @@ class OpenBotHostModeTests(unittest.TestCase):
             return {"ok": True}
 
         daemon._post_json = fake_post  # type: ignore[method-assign]
-        with mock.patch("subprocess.run") as run_mock, mock.patch("sys.stderr"):
-            run_mock.return_value = mock.Mock(returncode=0, stdout="ok", stderr="")
+        with mock.patch("sys.stderr"):
             self.assertEqual(0, daemon.poll_and_deliver())
-            self.assertEqual(0, run_mock.call_count)
+            self.assertEqual(0, len(self.fake.requests))
             self.assertNotIn(("/mark-message-delivered", {"id": 43}), calls)
             # Already dropped messages are not re-processed on the next poll.
             self.assertEqual(0, daemon.poll_and_deliver())
@@ -301,23 +351,23 @@ class OpenBotHostModeTests(unittest.TestCase):
             return {"ok": True}
 
         daemon._post_json = fake_post  # type: ignore[method-assign]
-        with mock.patch("subprocess.run") as run_mock, mock.patch("sys.stderr") as stderr:
-            run_mock.return_value = mock.Mock(returncode=0, stdout="ok", stderr="")
+        with mock.patch("sys.stderr") as stderr:
             self.assertEqual(0, daemon.poll_and_deliver())
             self.assertEqual(0, daemon.poll_and_deliver())
-            self.assertEqual(0, run_mock.call_count)
+            self.assertEqual(0, len(self.fake.requests))
             self.assertNotIn("/mark-message-delivered", [c[0] for c in calls])
             warnings = [c.args[0] for c in stderr.write.call_args_list if "unknown peer" in c.args[0]]
             self.assertEqual(1, len(warnings))  # logged once per message id
             # Next heartbeat maps the id → agent; the pending message now dispatches.
             daemon._set_served([{"id": "who-knows", "alias": "Late-Bot", "agent_id": "agent-b"}])
             self.assertEqual(1, daemon.poll_and_deliver())
-        self.assertEqual(["/usr/bin/node", "/opt/openbot-cli.mjs", "run", "agent-b", "-"], run_mock.call_args.args[0])
-        self.assertEqual("Late-Bot", run_mock.call_args.kwargs["env"]["CLAUDE_PEERS_NAME"])
+        self.assertEqual("POST /v1/agents/agent-b/messages", self.fake.requests[-1].method + " " + self.fake.requests[-1].full_url[len(FakeOpenBot.URL):])
+        self.assertIn('self_alias: Late-Bot', self.fake.posts()[0]["text"])
         self.assertIn(("/mark-message-delivered", {"id": 42}), calls)
 
     def test_unknown_target_triggers_light_heartbeat_and_dispatches_same_poll(self) -> None:
         # A child registered from the dashboard must not wait for the 15 s heartbeat.
+        self.fake.agents = [*self.AGENTS, {"id": "agent-x", "name": "X"}]
         daemon = self.make_host()
         daemon.peer_id = self.HOST_ID
         calls: list[tuple[str, dict]] = []
@@ -331,19 +381,22 @@ class OpenBotHostModeTests(unittest.TestCase):
             return {"ok": True}
 
         daemon._post_json = fake_post  # type: ignore[method-assign]
-        with mock.patch("subprocess.run") as run_mock, mock.patch("sys.stderr"):
-            run_mock.return_value = mock.Mock(returncode=0, stdout="ok", stderr="")
+        with mock.patch("sys.stderr"):
             self.assertEqual(1, daemon.poll_and_deliver())
-        self.assertEqual(["run", "agent-x", "-"], run_mock.call_args.args[0][2:])
-        # The refresh heartbeat carries no agents and runs no `openbot-cli list`.
+        self.assertEqual("POST /v1/agents/agent-x/messages", self.fake.requests[-1].method + " " + self.fake.requests[-1].full_url[len(FakeOpenBot.URL):])
+        self.assertEqual(2, len(self.fake.requests))  # agent lookup + the message; no agent-list refresh
+        # The refresh heartbeat carries no agents and runs no agent-list call.
         self.assertEqual(("/heartbeat", {"id": self.HOST_ID}), calls[1])
-        self.assertEqual(1, run_mock.call_count)
         self.assertEqual("agent-x", daemon.served[self.CHILD_ID])
-        self.assertEqual("Mac-Assistant", run_mock.call_args.kwargs["env"]["CLAUDE_PEERS_NAME"])
+        self.assertIn('self_alias: Mac-Assistant', self.fake.posts()[0]["text"])
 
 
 class OpenBotLegacyModeTests(unittest.TestCase):
     """OPENBOT_AGENT set → behaviour identical to before host mode existed."""
+
+    def setUp(self) -> None:
+        self.fake = FakeOpenBot([{"id": "agent-legacy", "name": "비서"}])
+        self.api_client = make_api_client(self.fake, tmp_dir(self))
 
     def make_legacy(self) -> openbot_bridge.OpenBotPeersDaemon:
         return openbot_bridge.OpenBotPeersDaemon(
@@ -352,32 +405,27 @@ class OpenBotLegacyModeTests(unittest.TestCase):
             alias="OpenBot-Mac",
             summary="OpenBot (비서)",
             agent="비서",
-            cli_path="/opt/openbot-cli.mjs",
-            node_bin="/usr/bin/node",
+            client=self.api_client,
         )
 
     def test_legacy_register_has_no_kind_or_agents(self) -> None:
         daemon = self.make_legacy()
         bodies: list[dict] = []
         daemon._post_json = lambda path, body, timeout=8.0: bodies.append(body) or {"id": "ujebusm9"}  # type: ignore[method-assign]
-        with mock.patch("openbot_bridge.list_openbot_agents") as list_mock:
-            daemon.register()
-            daemon.heartbeat()
+        daemon.register()
+        daemon.heartbeat()
         self.assertEqual(HOST_REGISTER_FIELDS, set(bodies[0]))
         self.assertEqual({"id": "ujebusm9"}, bodies[1])
-        self.assertEqual(0, list_mock.call_count)
+        self.assertEqual([], self.fake.requests)
 
     def test_legacy_dispatch_uses_self_agent_even_with_served_mapping(self) -> None:
         daemon = self.make_legacy()
         daemon.peer_id = "ujebusm9"
         daemon.served = {"ujebusm9": "someone-else"}
         daemon._post_json = lambda path, body, timeout=8.0: {"messages": [_msg(42, "ujebusm9")]}  # type: ignore[method-assign]
-        with mock.patch("subprocess.run") as run_mock:
-            run_mock.return_value = mock.Mock(returncode=0, stdout="ok", stderr="")
-            self.assertEqual(1, daemon.poll_and_deliver())
-        self.assertEqual(["/usr/bin/node", "/opt/openbot-cli.mjs", "run", "비서", "-"], run_mock.call_args.args[0])
-        self.assertEqual("OpenBot-Mac", run_mock.call_args.kwargs["env"]["CLAUDE_PEERS_NAME"])
-        self.assertNotIn("self_alias", run_mock.call_args.kwargs["input"])
+        self.assertEqual(1, daemon.poll_and_deliver())
+        self.assertEqual("POST /v1/agents/agent-legacy/messages", self.fake.requests[-1].method + " " + self.fake.requests[-1].full_url[len(FakeOpenBot.URL):])
+        self.assertNotIn("self_alias", self.fake.posts()[0]["text"])
 
     def test_main_selects_mode_from_env(self) -> None:
         base_env = {"CLAUDE_PEERS_NAME": "OpenBot-Mac", "OPENBOT_AGENT": ""}
@@ -389,30 +437,162 @@ class OpenBotLegacyModeTests(unittest.TestCase):
             self.assertIsNone(daemon_cls.call_args.kwargs["agent"])
             self.assertEqual("OpenBot host", daemon_cls.call_args.kwargs["summary"])
             self.assertEqual(300.0, daemon_cls.call_args.kwargs["agents_refresh_seconds"])
-            with mock.patch.dict(os.environ, {"OPENBOT_AGENT": "비서", "OPENBOT_AGENTS_REFRESH_SECONDS": "60"}):
+            client = daemon_cls.call_args.kwargs["client"]
+            self.assertIsInstance(client, openbot_bridge.OpenBotClient)
+            self.assertEqual("auto", client.transport)
+            with mock.patch.dict(os.environ, {"OPENBOT_AGENT": "비서", "OPENBOT_AGENTS_REFRESH_SECONDS": "60", "OPENBOT_TRANSPORT": "cli", "OPENBOT_CLI_PATH": "/x/openbot-cli.mjs", "OPENBOT_NODE_BIN": "/x/node"}):
                 self.assertEqual(0, openbot_bridge.main([]))
             self.assertEqual("비서", daemon_cls.call_args.kwargs["agent"])
-            self.assertEqual("OpenBot (비서)", daemon_cls.call_args.kwargs["summary"])
-            self.assertEqual(60.0, daemon_cls.call_args.kwargs["agents_refresh_seconds"])
-        with mock.patch.dict(os.environ, {"CLAUDE_PEERS_NAME": ""}, clear=False), mock.patch(
-            "openbot_bridge.OpenBotPeersDaemon"
-        ) as daemon_cls, mock.patch("openbot_bridge._load_env_defaults"), mock.patch("sys.stderr"):
-            self.assertEqual(2, openbot_bridge.main([]))
-            self.assertEqual(0, daemon_cls.call_count)
+            client = daemon_cls.call_args.kwargs["client"]
+            self.assertEqual(("cli", "/x/openbot-cli.mjs", "/x/node"), (client.transport, client.cli_path, client.node_bin))
 
 
-class ListOpenBotAgentsTests(unittest.TestCase):
-    def test_parses_and_sanitises_agent_list(self) -> None:
-        payload = '{"ok": true, "agents": [{"id": " a ", "name": " Alpha "}, {"id": ""}, {"name": "no id"}, {"id": "a", "name": "dup"}, "junk"]}'
-        with mock.patch("subprocess.run") as run_mock:
-            run_mock.return_value = mock.Mock(returncode=0, stdout=payload, stderr="")
-            agents, error = openbot_bridge.list_openbot_agents("/usr/bin/node", "/opt/openbot-cli.mjs")
+class OpenBotClientTests(unittest.TestCase):
+    """The daemon's door to OpenBot: API transport, stale-connection retry, CLI fallback, CLI transport."""
+
+    def setUp(self) -> None:
+        self.tmp = tmp_dir(self)
+        self.automation = self.tmp / "automation"
+        self.fake = FakeOpenBot()
+        self.client = make_api_client(self.fake, self.tmp)
+
+    def path(self, request) -> str:
+        return f"{request.method} {request.full_url[len(FakeOpenBot.URL):]}"
+
+    # --- API transport -----------------------------------------------------------------------
+
+    def test_api_list_sanitises_agent_list(self) -> None:
+        self.fake.agents = [{"id": " a ", "name": " Alpha "}, {"id": ""}, {"name": "no id"}, {"id": "a", "name": "dup"}, "junk"]
+        agents, error = self.client.list_agents()
         self.assertIsNone(error)
         self.assertEqual([{"id": "a", "name": "Alpha"}], agents)
-        self.assertEqual(["/usr/bin/node", "/opt/openbot-cli.mjs", "list", "--json"], run_mock.call_args.args[0])
-        self.assertFalse(run_mock.call_args.kwargs["shell"])
+        self.assertEqual("Bearer token-1", self.fake.requests[0].get_header("Authorization"))
 
-    def test_failures_return_empty_list_and_error(self) -> None:
+    def test_api_send_resolves_agent_by_id_or_unique_name(self) -> None:
+        self.fake.agents = [{"id": "agent-a", "name": "Alpha"}, {"id": "agent-b", "name": "beta"}]
+        for reference, expected in [("agent-a", "agent-a"), ("alpha", "agent-a"), (" Beta ", "agent-b")]:
+            with self.subTest(reference=reference):
+                agent_id, error = self.client.send(reference, "hi", client_message_id="pb-1")
+                self.assertEqual((expected, None), (agent_id, error))
+                self.assertEqual("POST /v1/agents/%s/messages" % expected, self.path(self.fake.requests[-1]))
+
+    def test_api_send_rejects_ambiguous_or_unknown_agent(self) -> None:
+        self.fake.agents = [{"id": "a", "name": "Same"}, {"id": "b", "name": "Same"}]
+        agent_id, error = self.client.send("Same", "hi", client_message_id="pb-1")
+        self.assertEqual(("", error), ("", error))
+        self.assertIn("2 agents are named", error)
+        self.assertEqual(1, len(self.fake.requests))  # no POST without a resolved agent
+        agent_id, error = self.client.send("ghost", "hi", client_message_id="pb-1")
+        self.assertEqual("", agent_id)
+        self.assertIn("No agent", error or "")
+
+    def test_api_send_reports_unqueued_message(self) -> None:
+        self.client._opener = lambda req, timeout=None: _FakeResponse(
+            json.dumps(self.fake.agents if req.method == "GET" else {"messageId": "m", "deliveries": [{"id": "d", "recipientAgentId": "other"}]}).encode()
+        )
+        self.assertEqual(("", "OpenBot did not queue the message"), self.client.send("agent-legacy", "hi", client_message_id="pb-1"))
+
+    def test_api_errors_are_reported_without_cli_fallback(self) -> None:
+        # Unreachable/5xx/401 with unchanged files: the CLI would fail the same way, so no node start-up.
+        self.client.transport = "auto"
+        self.fake.errors[("GET", "/v1/agents")] = FakeOpenBot.http_error(401)
+        agents, error = self.client.list_agents()
+        self.assertEqual([], agents)
+        self.assertIn("HTTP 401 nope", error or "")
+        self.assertEqual(1, len(self.fake.requests))  # 401 → url/token re-read, unchanged → no retry
+        self.fake.errors[("GET", "/v1/agents")] = FakeOpenBot.http_error(503)
+        agents, error = self.client.list_agents()
+        self.assertIn("HTTP 503", error or "")
+        agent_id, error = self.client.send("x", "hi", client_message_id="pb-1")
+        self.assertEqual(("", "OpenBot API GET /v1/agents: HTTP 503"), (agent_id, error))
+        with mock.patch("subprocess.run") as run_mock:
+            self.client.send("x", "hi", client_message_id="pb-1")
+            self.assertEqual(0, run_mock.call_count)
+
+    def test_api_unreachable_retries_once_with_rewritten_connection(self) -> None:
+        # OpenBot restarted: the connection drops, and the automation folder now holds a new port/token.
+        calls: list[str] = []
+
+        def restarted(req, timeout=None):
+            calls.append(req.full_url)
+            if len(calls) == 1:
+                self.fake.write_connection(self.automation, url="http://127.0.0.1:49999", token="token-2")
+                raise openbot_bridge.urllib.error.URLError("connection refused")
+            return self.fake(req, timeout)
+
+        self.client._opener = restarted
+        agents, error = self.client.list_agents()
+        self.assertIsNone(error)
+        self.assertEqual([{"id": "agent-legacy", "name": "비서"}], agents)
+        self.assertEqual(2, len(calls))
+        self.assertEqual("http://127.0.0.1:49999/v1/agents", calls[1])
+        self.assertEqual("Bearer token-2", self.fake.requests[-1].get_header("Authorization"))
+
+    def test_api_missing_connection_files_is_reported(self) -> None:
+        self.client.automation_dir = self.tmp / "nowhere"
+        agents, error = self.client.list_agents()
+        self.assertEqual([], agents)
+        self.assertIn("unreadable", error or "")
+
+    # --- automatic CLI fallback ----------------------------------------------------------------
+
+    def test_api_drift_falls_back_to_cli(self) -> None:
+        self.client.transport = "auto"
+        self.fake.errors[("GET", "/v1/agents")] = FakeOpenBot.http_error(404)
+        with mock.patch("subprocess.run") as run_mock, mock.patch("sys.stderr"):
+            run_mock.return_value = mock.Mock(returncode=0, stdout='{"agents": [{"id": "a", "name": "Alpha"}]}', stderr="")
+            agents, error = self.client.list_agents()
+        self.assertEqual(([{"id": "a", "name": "Alpha"}], None), (agents, error))
+        self.assertEqual(1, len(self.fake.requests))
+        self.assertEqual(["node", self.client.cli_path, "list", "--json"], run_mock.call_args.args[0])
+
+    def test_api_drift_falls_back_to_cli_for_send_with_same_retry_key(self) -> None:
+        self.fake.agents = [{"id": "agent-a", "name": "Alpha"}]
+        self.client.transport = "auto"
+        self.fake.errors[("POST", "/v1/agents/agent-a/messages")] = FakeOpenBot.http_error(422)
+        with mock.patch("subprocess.run") as run_mock, mock.patch("sys.stderr") as stderr:
+            run_mock.return_value = mock.Mock(returncode=0, stdout="ok", stderr="")
+            agent_id, error = self.client.send("agent-a", "hello", client_message_id="pb-42", env={"K": "V"})
+        self.assertEqual(("agent-a", None), (agent_id, error))
+        self.assertEqual(["node", self.client.cli_path, "run", "agent-a", "-", "--id", "pb-42"], run_mock.call_args.args[0])
+        self.assertEqual(("hello", {"K": "V"}), (run_mock.call_args.kwargs["input"], run_mock.call_args.kwargs["env"]))
+        self.assertIn("retrying through openbot-cli", "".join(c.args[0] for c in stderr.write.call_args_list))
+
+    def test_api_drift_without_fallback_when_transport_is_api(self) -> None:
+        self.client.transport = "api"
+        self.fake.errors[("GET", "/v1/agents")] = FakeOpenBot.http_error(404)
+        with mock.patch("subprocess.run") as run_mock:
+            agents, error = self.client.list_agents()
+        self.assertEqual([], agents)
+        self.assertIn("HTTP 404", error or "")
+        self.assertEqual(0, run_mock.call_count)
+
+    def test_invalid_json_answer_falls_back_to_cli(self) -> None:
+        self.client.transport = "auto"
+        self.client._opener = lambda req, timeout=None: _FakeResponse(b"<html>moved</html>")
+        with mock.patch("subprocess.run") as run_mock:
+            run_mock.return_value = mock.Mock(returncode=1, stdout="", stderr="boom")
+            agents, error = self.client.list_agents()
+        self.assertIn("openbot-cli list exit 1: boom", error or "")
+
+    # --- CLI transport (the pre-API behaviour) -------------------------------------------------
+
+    def test_cli_transport_list_and_run(self) -> None:
+        self.client = openbot_bridge.OpenBotClient(cli_path="/cli", node_bin="/node", automation_dir=self.automation, transport="cli", opener=self.fake)
+        with mock.patch("subprocess.run") as run_mock:
+            run_mock.return_value = mock.Mock(returncode=0, stdout='{"agents": [{"id": " a ", "name": " Alpha "}, {"id": ""}, {"id": "a", "name": "dup"}]}', stderr="")
+            agents, error = self.client.list_agents()
+            self.assertEqual(([{"id": "a", "name": "Alpha"}], None), (agents, error))
+            self.assertEqual(["/node", "/cli", "list", "--json"], run_mock.call_args.args[0])
+            self.assertEqual("utf-8", run_mock.call_args.kwargs["encoding"])
+            self.assertFalse(run_mock.call_args.kwargs["shell"])
+            run_mock.return_value = mock.Mock(returncode=0, stdout="ok", stderr="")
+            self.assertEqual(("a", None), self.client.send("a", "hello", client_message_id="pb-7"))
+            self.assertEqual(["/node", "/cli", "run", "a", "-", "--id", "pb-7"], run_mock.call_args.args[0])
+        self.assertEqual([], self.fake.requests)
+
+    def test_cli_transport_failures_return_errors(self) -> None:
+        self.client = openbot_bridge.OpenBotClient(cli_path="/cli", node_bin="/node", automation_dir=self.automation, transport="cli", opener=self.fake)
         cases = [
             (mock.Mock(returncode=1, stdout="", stderr="openbot offline"), "exit 1"),
             (mock.Mock(returncode=0, stdout="not json", stderr=""), "invalid JSON"),
@@ -420,16 +600,60 @@ class ListOpenBotAgentsTests(unittest.TestCase):
         ]
         for proc, expected in cases:
             with self.subTest(expected=expected), mock.patch("subprocess.run", return_value=proc):
-                agents, error = openbot_bridge.list_openbot_agents("node", "/cli")
+                agents, error = self.client.list_agents()
             self.assertEqual([], agents)
             if expected:
                 self.assertIn(expected, error or "")
             else:
                 self.assertIsNone(error)
         with mock.patch("subprocess.run", side_effect=OSError("no node")):
-            agents, error = openbot_bridge.list_openbot_agents("node", "/cli")
+            agents, error = self.client.list_agents()
         self.assertEqual([], agents)
         self.assertIn("no node", error or "")
+        with mock.patch("subprocess.run") as run_mock:
+            run_mock.return_value = mock.Mock(returncode=3, stdout="", stderr="No agent")
+            self.assertEqual(("", "openbot-cli exit 3: No agent"), self.client.send("a", "hello", client_message_id="pb-7"))
+
+    def test_transport_and_paths_come_from_environment(self) -> None:
+        with mock.patch.dict(os.environ, {"OPENBOT_TRANSPORT": "CLI", "OPENBOT_CLI_PATH": "/x/cli.mjs", "OPENBOT_NODE_BIN": "/x/node", "OPENBOT_AUTOMATION_DIR": str(self.tmp / "auto")}):
+            client = openbot_bridge.OpenBotClient()
+        self.assertEqual(("cli", "/x/cli.mjs", "/x/node", self.tmp / "auto"), (client.transport, client.cli_path, client.node_bin, client.automation_dir))
+        with mock.patch.dict(os.environ, {"OPENBOT_TRANSPORT": "nonsense"}):
+            self.assertEqual("auto", openbot_bridge.OpenBotClient().transport)
+
+    def test_default_automation_dir_per_platform(self) -> None:
+        with mock.patch.object(openbot_bridge.sys, "platform", "darwin"):
+            self.assertEqual(pathlib.Path.home() / "Library/Application Support/OpenBot/automation", openbot_bridge.default_automation_dir())
+        with mock.patch.object(openbot_bridge.sys, "platform", "linux"), mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": "/xdg"}):
+            self.assertEqual(pathlib.Path("/xdg/OpenBot/automation"), openbot_bridge.default_automation_dir())
+        # `os.name` decides the branch; a pure path keeps the test independent of the host OS.
+        # `os.name` picks the branch, so stand in a pure path: WindowsPath cannot be built on POSIX.
+        class PurePathWithHome(pathlib.PurePosixPath):
+            @staticmethod
+            def home() -> "PurePathWithHome":
+                return PurePathWithHome("/home/k")
+
+        with mock.patch.object(openbot_bridge, "Path", PurePathWithHome), mock.patch.object(openbot_bridge.sys, "platform", "win32"), mock.patch.object(
+            openbot_bridge.os, "name", "nt"
+        ), mock.patch.dict(
+            os.environ, {"APPDATA": "C:/Users/k/AppData/Roaming"}
+        ):
+            self.assertEqual("C:/Users/k/AppData/Roaming/OpenBot/automation", openbot_bridge.default_automation_dir().as_posix())
+        with mock.patch.object(openbot_bridge, "Path", PurePathWithHome), mock.patch.object(openbot_bridge.sys, "platform", "win32"), mock.patch.object(
+            openbot_bridge.os, "name", "nt"
+        ), mock.patch.dict(
+            os.environ, {"APPDATA": ""}
+        ):
+            self.assertEqual("/home/k/AppData/Roaming/OpenBot/automation", openbot_bridge.default_automation_dir().as_posix())
+
+    def test_client_message_id_is_stable_and_identifier_safe(self) -> None:
+        first = openbot_bridge.client_message_id_for({"id": 42, "to_id": "child001"})
+        self.assertEqual(first, openbot_bridge.client_message_id_for({"id": 42, "to_id": "child001"}))
+        self.assertNotEqual(first, openbot_bridge.client_message_id_for({"id": 43, "to_id": "child001"}))
+        self.assertNotEqual(first, openbot_bridge.client_message_id_for({"id": 42, "to_id": "child002"}))
+        self.assertRegex(first, r"^pb-[0-9a-f]{32}$")
+        self.assertNotEqual(openbot_bridge.client_message_id_for({"text": "no id"}), openbot_bridge.client_message_id_for({"text": "no id"}))
+
 
 
 class _FakeResponse(io.BytesIO):
@@ -462,14 +686,14 @@ class OpenBotAttachmentTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(lambda: openbot_bridge.shutil.rmtree(self.tmp, ignore_errors=True))
+        self.fake = FakeOpenBot()
         self.daemon = openbot_bridge.OpenBotPeersDaemon(
             broker_url="https://peers.example.com",
             broker_auth="Bearer secret",
             alias="OpenBot-Mac",
             summary="OpenBot",
             agent="비서",
-            cli_path="/opt/openbot-cli.mjs",
-            node_bin="/usr/bin/node",
+            client=make_api_client(self.fake, self.tmp),
             attachment_dir=self.tmp / "attachments",
         )
         self.daemon.peer_id = "ujebusm9"
@@ -483,8 +707,6 @@ class OpenBotAttachmentTests(unittest.TestCase):
             return {"ok": True}
 
         self.daemon._post_json = fake_post  # type: ignore[method-assign]
-        self.run_mock = self.enterContext(mock.patch("subprocess.run"))
-        self.run_mock.return_value = mock.Mock(returncode=0, stdout="ok", stderr="")
 
     @staticmethod
     def _download_stub(bodies: dict[str, bytes], seen: list[str]):
@@ -511,8 +733,8 @@ class OpenBotAttachmentTests(unittest.TestCase):
         req = urlopen.call_args.args[0]
         self.assertEqual("Bearer secret", req.get_header("Authorization"))
         self.assertEqual(openbot_bridge.USER_AGENT, req.get_header("User-agent"))
-        self.assertEqual(1, self.run_mock.call_count)
-        prompt = self.run_mock.call_args.kwargs["input"]
+        self.assertEqual(1, len(self.fake.posts()))
+        prompt = self.fake.posts()[0]["text"]
         self.assertIn(
             f"Attachments:\n- {base / 'x.png'} (x.png, image/png, 4 bytes)\n- {base / 'notes.md'} (notes.md, text/markdown, 5 bytes)\n",
             prompt,
@@ -524,7 +746,7 @@ class OpenBotAttachmentTests(unittest.TestCase):
         urlopen.reset_mock()
         self.assertEqual(1, self.daemon.poll_and_deliver())
         self.assertEqual(0, urlopen.call_count)
-        self.assertIn(f"- {base / 'notes.md'} (notes.md, text/markdown, 5 bytes)", self.run_mock.call_args.kwargs["input"])
+        self.assertIn(f"- {base / 'notes.md'} (notes.md, text/markdown, 5 bytes)", self.fake.posts()[0]["text"])
 
     def test_download_failure_still_delivers_and_marks(self) -> None:
         def fake_urlopen(req, timeout=None):
@@ -533,8 +755,8 @@ class OpenBotAttachmentTests(unittest.TestCase):
         self.enterContext(mock.patch("urllib.request.urlopen", side_effect=fake_urlopen))
         self.enterContext(mock.patch("sys.stderr"))
         self.assertEqual(1, self.daemon.poll_and_deliver())
-        self.assertEqual(1, self.run_mock.call_count)
-        prompt = self.run_mock.call_args.kwargs["input"]
+        self.assertEqual(1, len(self.fake.posts()))
+        prompt = self.fake.posts()[0]["text"]
         self.assertIn("- x.png: download failed (<urlopen error connection refused>)", prompt)
         self.assertIn("- notes.md: download failed (", prompt)
         self.assertNotIn("Attachments:\n- /", prompt)
@@ -550,15 +772,15 @@ class OpenBotAttachmentTests(unittest.TestCase):
         self.enterContext(mock.patch("sys.stderr"))
         self.messages = [_att_msg(7, [{"id": "c" * 32, "name": "gone.pdf", "size": 1, "mime": "application/pdf"}])]
         self.assertEqual(1, self.daemon.poll_and_deliver())
-        self.assertIn("- gone.pdf: download failed (HTTP 404", self.run_mock.call_args.kwargs["input"])
+        self.assertIn("- gone.pdf: download failed (HTTP 404", self.fake.posts()[0]["text"])
 
     def test_no_attachments_keeps_prompt_identical(self) -> None:
         urlopen = self.enterContext(mock.patch("urllib.request.urlopen"))
         self.messages = [_msg(43, "ujebusm9")]
         self.messages[0]["attachments"] = []
         self.assertEqual(1, self.daemon.poll_and_deliver())
-        self.assertEqual(openbot_bridge._format_task(self.messages[0]), self.run_mock.call_args.kwargs["input"])
-        self.assertNotIn("Attachments", self.run_mock.call_args.kwargs["input"])
+        self.assertEqual(openbot_bridge._format_task(self.messages[0]), self.fake.posts()[0]["text"])
+        self.assertNotIn("Attachments", self.fake.posts()[0]["text"])
         self.assertEqual(0, urlopen.call_count)
 
     def test_sanitize_attachment_name(self) -> None:

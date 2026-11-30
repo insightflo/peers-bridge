@@ -142,7 +142,7 @@ claude_peers_send_message(to_id="CloudVM", message="ping — ACK 부탁해")
 
 ### 5. OpenBot 머신 (선택 사항)
 
-OpenBot 머신은 Hermes 플러그인 대신 독립 데몬 `openbot_bridge.py`를 실행합니다 (Python 3만 있으면 되고 의존성 없음, `openbot-cli`용 `node` 필요). **머신당 데몬 1개**만 띄웁니다. 데몬은 OpenBot *호스트*로 등록해 `openbot-cli list --json` 결과의 에이전트 목록을 허브에 보고하고, 나중에 대시보드에서 등록한 에이전트 피어의 작업을 실행합니다.
+OpenBot 머신은 Hermes 플러그인 대신 독립 데몬 `openbot_bridge.py`를 실행합니다 (Python 3만 있으면 되고 의존성 없음). **머신당 데몬 1개**만 띄웁니다. 데몬은 OpenBot *호스트*로 등록해 OpenBot 로컬 API(`GET /v1/agents`)로 에이전트 목록을 허브에 보고하고, 나중에 대시보드에서 등록한 에이전트 피어의 작업을 큐에 넣습니다. `node`는 `openbot-cli` 폴백에만 필요합니다(`OPENBOT_TRANSPORT` 참고).
 
 ```bash
 git clone https://github.com/insightflo/peers-bridge.git "$HOME/Projects/peers-bridge"
@@ -151,7 +151,6 @@ cat > ~/.config/peers-bridge/openbot-mac.env <<EOF
 CLAUDE_PEERS_BROKER_URL=https://your-broker.example.com
 CLAUDE_PEERS_BROKER_AUTH=<허브-토큰>
 CLAUDE_PEERS_NAME=OpenBot-Mac
-OPENBOT_NODE_BIN=$(command -v node)
 EOF
 chmod 600 ~/.config/peers-bridge/openbot-mac.env
 python3 ~/Projects/peers-bridge/openbot_bridge.py
@@ -165,9 +164,11 @@ python3 ~/Projects/peers-bridge/openbot_bridge.py
 | `CLAUDE_PEERS_BROKER_AUTH` | 허브 토큰. 값 전체가 `Authorization` 헤더로 전송되므로 `Bearer `를 포함해 쓰세요 |
 | `CLAUDE_PEERS_NAME` | 필수. **호스트 모드**에서는 호스트 별명, 구버전 단일 에이전트 모드에서는 피어 별명 |
 | `OPENBOT_AGENT` | 선택. 미설정 → **호스트 모드**. 에이전트 id를 설정하면 모든 메시지가 그 에이전트로 가는 구버전 단일 에이전트 데몬 |
-| `OPENBOT_CLI_PATH` | 선택. `openbot-cli.mjs` 경로. 표준 OpenBot.app 설치 경로에서 자동 탐지 |
-| `OPENBOT_NODE_BIN` | 선택. node 바이너리 (기본 `node`). 셸 `PATH`가 없는 launchd/systemd에서는 절대 경로로 쓰세요 |
-| `OPENBOT_AGENTS_REFRESH_SECONDS` | 선택. 호스트가 `openbot-cli list --json`를 다시 실행하는 주기. 기본 `300` |
+| `OPENBOT_TRANSPORT` | 선택. `auto`(기본): OpenBot 로컬 API를 호출하고, API가 예상과 다른 형식으로 답할 때만(OpenBot 업데이트) `openbot-cli`로 폴백. `api`: CLI를 절대 실행하지 않음. `cli`: 항상 CLI 실행(이전 동작) |
+| `OPENBOT_AUTOMATION_DIR` | 선택. OpenBot의 `url`/`token` 폴더. 기본값은 macOS `~/Library/Application Support/OpenBot/automation`, Windows `%APPDATA%\OpenBot\automation`, Linux `$XDG_CONFIG_HOME/OpenBot/automation`. OpenBot 재시작 때마다 포트가 바뀌므로 호출마다 다시 읽습니다 |
+| `OPENBOT_CLI_PATH` | 선택(CLI 폴백 전용). `openbot-cli.mjs` 경로. 표준 OpenBot.app 설치 경로에서 자동 탐지 |
+| `OPENBOT_NODE_BIN` | 선택(CLI 폴백 전용). node 바이너리 (기본 `node`). 셸 `PATH`가 없는 launchd/systemd에서는 절대 경로로 쓰세요 |
+| `OPENBOT_AGENTS_REFRESH_SECONDS` | 선택. 호스트가 에이전트 목록을 갱신하는 주기. 기본 `300` |
 | `PEERS_BRIDGE_ATTACHMENT_DIR`, `PEERS_BRIDGE_ATTACHMENT_KEEP_HOURS` | 수신 첨부 파일 캐시 — [첨부 파일](#첨부-파일-파일--이미지) 참고 |
 
 macOS에서 서비스로 실행하려면:
@@ -217,7 +218,7 @@ bash scripts/install-openbot-host-linux.sh --repo "$PWD" --name <alias> --broker
 
 설치 스크립트 인터페이스는 `--repo <dir>`, `--name <host alias>`, `--broker-url`, `--broker-auth`, `--version`, `--dest`, `--no-packages`, `--vnc`, `--dry-run`입니다. `--broker-url` 기본값은 `https://your-hub.example.com`입니다.
 
-스크립트는 OpenBot AppImage를 `~/.local/opt/openbot` 아래에 설치하고, `openbot-cli.mjs`를 추출하며, `~/.config/peers-bridge/openbot-<name>.env`를 쓰고, systemd 사용자 유닛 `peers-xvfb`, `peers-openbot`, `peers-openbot-bridge`를 만듭니다. `--vnc`를 붙이면 `peers-x11vnc`도 만들고, 포트 5900의 VNC로 한 번 로그인하라는 안내를 출력합니다.
+스크립트는 OpenBot AppImage를 `~/.local/opt/openbot` 아래에 설치하고, `openbot-cli.mjs`(CLI 폴백용)를 추출하며, `~/.config/peers-bridge/openbot-<name>.env`를 쓰고, systemd 사용자 유닛 `peers-xvfb`, `peers-openbot`, `peers-openbot-bridge`를 만듭니다. `--vnc`를 붙이면 `peers-x11vnc`도 만들고, 포트 5900의 VNC로 한 번 로그인하라는 안내를 출력합니다.
 
 한 번만 사람이 할 작업: 안내에 따라 `x11vnc -storepasswd …`로 VNC 비밀번호를 만들고, SSH 터널을 먼저 열고(`ssh -L 5900:localhost:5900 a1`) VNC 클라이언트로 `localhost:5900`에 접속해(x11vnc는 localhost에서만 수신) OpenBot에 한 번 로그인한 뒤 에이전트마다 **Local scripts**를 켭니다. 이후 대시보드에 `openbot-<host>`가 에이전트를 가진 온라인 호스트로 표시되어야 합니다.
 
@@ -257,7 +258,7 @@ systemctl --user is-active peers-x11vnc   # --vnc로 설치한 경우
 
 ### OpenBot 에이전트
 
-OpenBot 에이전트에게는 위 도구 표가 없습니다. 데몬이 수신 메시지를 프롬프트로 조립해 `openbot-cli run <agent> -`로 실행하고, 프롬프트 끝에는 답장 힌트 `Reply command: peers-send "<from_alias>" "<your reply>" --as "<child alias>"`가 붙습니다. 에이전트는 이 명령을 **나중에 자기 프로세스에서** 실행하므로 데몬의 환경변수가 전달되지 않습니다. 브로커 주소·토큰은 env 파일(`~/.config/peers-bridge/openbot-mac.env`)에서 읽고, 보내는 신원은 `--as`가 지정합니다(호스트 모드에서 자식 별명). `CLAUDE_PEERS_BROKER_AUTH`는 `Bearer <token>` 또는 토큰 값만 써도 됩니다. 같은 스크립트가 CLI 역할도 합니다:
+OpenBot 에이전트에게는 위 도구 표가 없습니다. 데몬이 수신 메시지를 프롬프트로 조립해 OpenBot 로컬 API(`POST /v1/agents/<id>/messages`, 재시도 키 `clientMessageId`는 브로커 메시지 id에서 생성)로 큐에 넣고(폴백일 때만 `openbot-cli run <agent> -`), 프롬프트 끝에는 답장 힌트 `Reply command: peers-send "<from_alias>" "<your reply>" --as "<child alias>"`가 붙습니다. 에이전트는 이 명령을 **나중에 자기 프로세스에서** 실행하므로 데몬의 환경변수가 전달되지 않습니다. 브로커 주소·토큰은 env 파일(`~/.config/peers-bridge/openbot-mac.env`)에서 읽고, 보내는 신원은 `--as`가 지정합니다(호스트 모드에서 자식 별명). `CLAUDE_PEERS_BROKER_AUTH`는 `Bearer <token>` 또는 토큰 값만 써도 됩니다. 같은 스크립트가 CLI 역할도 합니다:
 
 ```bash
 python3 ~/Projects/peers-bridge/openbot_bridge.py list                          # 허브의 모든 피어 (peers-list도 같은 명령)

@@ -142,7 +142,7 @@ The remote agent should receive the message in its home-channel session and repl
 
 ### 5. OpenBot machines (optional)
 
-An OpenBot machine runs the standalone `openbot_bridge.py` daemon instead of the Hermes plugin (Python 3 only, no dependencies, plus `node` for `openbot-cli`). Run **one daemon per machine** — it registers as an OpenBot *host*, reports the machine's agents from `openbot-cli list --json`, and later runs tasks for the agent peers you register from the dashboard.
+An OpenBot machine runs the standalone `openbot_bridge.py` daemon instead of the Hermes plugin (Python 3 only, no dependencies). Run **one daemon per machine** — it registers as an OpenBot *host*, reports the machine's agents from OpenBot's local API (`GET /v1/agents`), and later queues tasks for the agent peers you register from the dashboard. `node` is only needed for the `openbot-cli` fallback (see `OPENBOT_TRANSPORT`).
 
 ```bash
 git clone https://github.com/insightflo/peers-bridge.git "$HOME/Projects/peers-bridge"
@@ -151,7 +151,6 @@ cat > ~/.config/peers-bridge/openbot-mac.env <<EOF
 CLAUDE_PEERS_BROKER_URL=https://your-broker.example.com
 CLAUDE_PEERS_BROKER_AUTH=<hub-token>
 CLAUDE_PEERS_NAME=OpenBot-Mac
-OPENBOT_NODE_BIN=$(command -v node)
 EOF
 chmod 600 ~/.config/peers-bridge/openbot-mac.env
 python3 ~/Projects/peers-bridge/openbot_bridge.py
@@ -165,9 +164,11 @@ The daemon reads `~/.config/peers-bridge/openbot-mac.env`, then `/etc/openbot-pe
 | `CLAUDE_PEERS_BROKER_AUTH` | Hub token — the raw value is sent as the `Authorization` header, so include `Bearer ` |
 | `CLAUDE_PEERS_NAME` | Required. Host alias in **host mode**; the peer alias in legacy single-agent mode |
 | `OPENBOT_AGENT` | Optional. Unset → **host mode**. Set to an agent id → legacy single-agent daemon (all messages go to that agent) |
-| `OPENBOT_CLI_PATH` | Optional. `openbot-cli.mjs` path; auto-detected from the standard OpenBot.app locations |
-| `OPENBOT_NODE_BIN` | Optional. Node binary (default `node`). Use an absolute path under launchd/systemd, which have no shell `PATH` |
-| `OPENBOT_AGENTS_REFRESH_SECONDS` | Optional. How often the host re-runs `openbot-cli list --json`. Default `300` |
+| `OPENBOT_TRANSPORT` | Optional. `auto` (default): call OpenBot's local automation API and fall back to `openbot-cli` only when the API answers in an unexpected shape (OpenBot update). `api`: never run the CLI. `cli`: always run the CLI (previous behaviour) |
+| `OPENBOT_AUTOMATION_DIR` | Optional. Folder holding OpenBot's `url`/`token`; defaults to `~/Library/Application Support/OpenBot/automation` (macOS), `%APPDATA%\OpenBot\automation` (Windows), `$XDG_CONFIG_HOME/OpenBot/automation` (Linux). Re-read on every call because the port changes when OpenBot restarts |
+| `OPENBOT_CLI_PATH` | Optional (CLI fallback only). `openbot-cli.mjs` path; auto-detected from the standard OpenBot.app locations |
+| `OPENBOT_NODE_BIN` | Optional (CLI fallback only). Node binary (default `node`). Use an absolute path under launchd/systemd, which have no shell `PATH` |
+| `OPENBOT_AGENTS_REFRESH_SECONDS` | Optional. How often the host refreshes the agent list. Default `300` |
 | `PEERS_BRIDGE_ATTACHMENT_DIR`, `PEERS_BRIDGE_ATTACHMENT_KEEP_HOURS` | Received attachment cache — see [Attachments](#attachments-files--images) |
 
 To run it as a service on macOS:
@@ -217,7 +218,7 @@ bash scripts/install-openbot-host-linux.sh --repo "$PWD" --name <alias> --broker
 
 The installer interface accepts `--repo <dir>`, `--name <host alias>`, `--broker-url`, `--broker-auth`, `--version`, `--dest`, `--no-packages`, `--vnc`, and `--dry-run`. `--broker-url` defaults to `https://your-hub.example.com`.
 
-It installs the OpenBot AppImage under `~/.local/opt/openbot`, extracts `openbot-cli.mjs`, writes `~/.config/peers-bridge/openbot-<name>.env`, and creates the systemd user units `peers-xvfb`, `peers-openbot`, and `peers-openbot-bridge`. With `--vnc` it also creates `peers-x11vnc` and prints a one-time-login notice for VNC on port 5900.
+It installs the OpenBot AppImage under `~/.local/opt/openbot`, extracts `openbot-cli.mjs` (CLI fallback), writes `~/.config/peers-bridge/openbot-<name>.env`, and creates the systemd user units `peers-xvfb`, `peers-openbot`, and `peers-openbot-bridge`. With `--vnc` it also creates `peers-x11vnc` and prints a one-time-login notice for VNC on port 5900.
 
 One-time human step: create the VNC password with `x11vnc -storepasswd …` when prompted, open an SSH tunnel first (`ssh -L 5900:localhost:5900 a1`), connect a VNC client to `localhost:5900` (x11vnc listens on localhost only), log in to OpenBot once, then enable **Local scripts** for each agent. After that the dashboard should show `openbot-<host>` as an online host with its agents.
 
@@ -257,7 +258,7 @@ Aliases are 1–64 ASCII characters (letters, digits, spaces, `.`, `_`, `@`, `-`
 
 ### OpenBot agents
 
-OpenBot agents don't have the tool table above. Their daemon formats the incoming message as a prompt and runs `openbot-cli run <agent> -`; the prompt ends with a reply hint, `Reply command: peers-send "<from_alias>" "<your reply>" --as "<child alias>"`. The agent runs that command **later, in its own process**, so the daemon's environment is not inherited: the broker URL/token come from the env file (`~/.config/peers-bridge/openbot-mac.env`) and the sender identity comes from `--as` (the child alias in host mode). `CLAUDE_PEERS_BROKER_AUTH` may be `Bearer <token>` or the bare token. The same script doubles as the CLI:
+OpenBot agents don't have the tool table above. Their daemon formats the incoming message as a prompt and queues it through OpenBot's local API (`POST /v1/agents/<id>/messages`, retry key `clientMessageId` derived from the broker message id; `openbot-cli run <agent> -` only as the fallback); the prompt ends with a reply hint, `Reply command: peers-send "<from_alias>" "<your reply>" --as "<child alias>"`. The agent runs that command **later, in its own process**, so the daemon's environment is not inherited: the broker URL/token come from the env file (`~/.config/peers-bridge/openbot-mac.env`) and the sender identity comes from `--as` (the child alias in host mode). `CLAUDE_PEERS_BROKER_AUTH` may be `Bearer <token>` or the bare token. The same script doubles as the CLI:
 
 ```bash
 python3 ~/Projects/peers-bridge/openbot_bridge.py list                          # all peers on the hub (peers-list also works)
