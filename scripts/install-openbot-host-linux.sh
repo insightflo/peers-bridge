@@ -555,7 +555,7 @@ After=peers-xvfb.service
 
 [Service]
 Environment=DISPLAY=:99
-ExecStart=x11vnc -display :99 -forever -shared -passwdfile $VNC_PASSWD
+ExecStart=x11vnc -display :99 -localhost -forever -shared -passwdfile $VNC_PASSWD
 Restart=always
 
 [Install]
