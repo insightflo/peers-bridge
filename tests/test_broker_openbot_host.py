@@ -257,15 +257,17 @@ class BrokerOpenBotHostTests(unittest.TestCase):
         child = self.create_child(host_id, "beta", alias="Beta")
 
         self.post("/send-message", {"from_id": "cli", "from_pid": 1, "to_id": "beta", "text": "for beta"})
-        self.post("/send-message", {"from_id": "cli", "from_pid": 1, "to_id": host_id,
-                                    "text": "for host"})
+        # A message for the machine goes to its representative agent, never to the host's own queue.
+        sent = self.post("/send-message", {"from_id": "cli", "from_pid": 1, "to_id": host_id, "text": "for host"})
+        self.assertEqual({"ok": True, "to_id": child["id"], "to_alias": "Beta"}, sent)
 
         via_host = self.post("/poll-messages", {"id": host_id, "mark_delivered": False})["messages"]
-        self.assertEqual({(child["id"], "for beta"), (host_id, "for host")},
+        self.assertEqual({(child["id"], "for beta"), (child["id"], "for host")},
                          {(msg["to_id"], msg["text"]) for msg in via_host})
 
         via_child = self.post("/poll-messages", {"id": child["id"], "mark_delivered": False})["messages"]
-        self.assertEqual([("for beta", child["id"])], [(m["text"], m["to_id"]) for m in via_child])
+        self.assertEqual({("for beta", child["id"]), ("for host", child["id"])},
+                         {(m["text"], m["to_id"]) for m in via_child})
 
         delivered = self.post("/poll-messages", {"id": host_id})["messages"]
         self.assertEqual(2, len(delivered))
@@ -303,6 +305,34 @@ class BrokerOpenBotHostTests(unittest.TestCase):
         while time.time() < deadline and len(events) < 1:
             time.sleep(0.02)
         self.assertEqual([{"type": "messages", "peer_id": child["id"]}], [json.loads(e) for e in events])
+
+    def test_message_to_host_needs_an_agent_peer(self) -> None:
+        host_id = self.register_host()
+        sent = self.post("/send-message", {"from_id": "cli", "from_pid": 1, "to_id": host_id, "text": "anyone?"})
+        self.assertEqual(False, sent["ok"])
+        self.assertIn("no agent peer", sent["error"])
+        # Nothing is queued for a machine that cannot read it.
+        self.assertEqual([], self.post("/poll-messages", {"id": host_id})["messages"])
+        rejected = self.post("/api/messages", {"to_id": host_id, "text": "from dashboard"}, 404)
+        self.assertIn("no agent peer", rejected["message"])
+
+    def test_message_to_host_prefers_an_online_representative(self) -> None:
+        host_id = self.register_host()
+        first = self.create_child(host_id, "alpha", alias="Alpha")
+        second = self.create_child(host_id, "beta", alias="Beta")
+        # Children follow their host; register_host left both online, so the first registered wins.
+        self.assertEqual(first["id"], self.post("/send-message", {"from_id": "cli", "from_pid": 1, "to_id": host_id,
+                                                                  "text": "one"})["to_id"])
+        with sqlite3.connect(self.db_path) as db:
+            db.execute("UPDATE peers SET status = 'offline' WHERE id = ?", (first["id"],))
+        self.assertEqual(second["id"], self.post("/send-message", {"from_id": "cli", "from_pid": 1, "to_id": host_id,
+                                                                   "text": "two"})["to_id"])
+        # The machine alias resolves the same way as its id, and its children are untouched by routing.
+        host_alias = self.peers()[host_id]["alias"]  # "Mac"
+        by_alias = self.post("/send-message", {"from_id": "cli", "from_pid": 1, "to_id": host_alias, "text": "three"})
+        self.assertEqual(("Beta", second["id"]), (by_alias["to_alias"], by_alias["to_id"]))
+        direct = self.post("/send-message", {"from_id": "cli", "from_pid": 1, "to_id": "Alpha", "text": "four"})
+        self.assertEqual(first["id"], direct["to_id"])
 
     def test_host_offline_and_back_online_propagates_to_children(self) -> None:
         host_id = self.register_host()

@@ -241,6 +241,8 @@ Preconditions enforced by the broker (HTTP 400, shown verbatim in the dashboard)
 
 Alias rule: `<prefix>-<agent name>`, where the prefix defaults to the host alias. Broker aliases accept ASCII letters, digits, spaces and `. _ @ -` (≤64 chars), so an agent name with non-ASCII characters (e.g. Korean) falls back to `<prefix>-<agent id>`. Change the prefix before registering if you want a different scheme. (The alias can be edited later with **Peer settings**.)
 
+Messages addressed to a **host** (its alias or id, e.g. `peers-send OpenBot-Mac "…"`) are delivered to that host's representative agent instead: the first registered agent peer, online ones first. A host with no agent peer rejects the message (`… is an OpenBot host with no agent peer`), so nothing is queued that nobody would read.
+
 ## Usage
 
 Agent tools provided by the plugin:

@@ -439,6 +439,28 @@ function resolvePeer(address: string): PeerWithAlias | null {
     .get(aliasKey(address)) as PeerWithAlias | null;
 }
 
+// The agent peer that reads messages addressed to a machine: its first registered
+// child, online children first. A host never runs messages itself, so a host
+// address means "whoever represents this machine" (one agent per host in practice).
+function representativeChild(hostId: string): { id: string; alias: string | null } | null {
+  return db.query(`SELECT id, alias FROM peers WHERE host_id = ? AND kind = 'openbot'
+    ORDER BY CASE status WHEN 'online' THEN 0 ELSE 1 END, registered_at, id LIMIT 1`).get(hostId) as
+      { id: string; alias: string | null } | null;
+}
+
+// Where a message to `address` must go: the peer itself, or the representative
+// agent when the address names an OpenBot host.
+function resolveRecipient(address: string): PeerWithAlias | null {
+  const peer = resolvePeer(address);
+  if (!peer || peer.kind !== "openbot-host") return peer;
+  const child = representativeChild(peer.id);
+  if (!child) {
+    throw new PeerNotFoundError(`Peer ${peer.alias ?? peer.id} is an OpenBot host with no agent peer; ` +
+      "register one from the dashboard first");
+  }
+  return { ...peer, id: child.id, alias: child.alias, kind: "openbot" };
+}
+
 function normalizeAlias(value: unknown): string | null {
   if (value === undefined || value === null) {
     return null;
@@ -729,12 +751,15 @@ function handleSendMessage(
     alias: string | null;
   } | null;
 
-  // Preserve exact-ID compatibility, then resolve a human-readable alias.
-  const target = (db.query("SELECT id, alias FROM peers WHERE id = ?").get(body.to_id) ??
-    db.query("SELECT id, alias FROM peers WHERE alias_key = ?").get(aliasKey(body.to_id))) as {
-      id: string;
-      alias: string | null;
-    } | null;
+  // Preserve exact-ID compatibility, then resolve a human-readable alias. A host
+  // address resolves to the host's representative agent (see resolveRecipient).
+  let target: PeerWithAlias | null = null;
+  try {
+    target = resolveRecipient(body.to_id);
+  } catch (error) {
+    if (!(error instanceof PeerNotFoundError)) throw error;
+    return { ok: false, error: error.message };
+  }
   if (!target) {
     return { ok: false, error: `Peer ${body.to_id} not found` };
   }
@@ -1441,7 +1466,7 @@ async function route(req: Request, url: URL): Promise<Response> {
           if (typeof body.to_id !== "string" || typeof body.text !== "string") {
             throw new RequestValidationError("to_id and text must be strings");
           }
-          const target = resolvePeer(body.to_id);
+          const target = resolveRecipient(body.to_id);
           if (!target) throw new PeerNotFoundError("Peer not found");
           const attachments = resolveAttachmentIds(body.attachments);
           const id = insertMessageRow("dashboard", target.id, body.text, "Dashboard", "system", attachments);
