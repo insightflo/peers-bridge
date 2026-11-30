@@ -599,9 +599,9 @@ if [ -f "$HOME/.config/OpenBot/automation/url" ]; then
     say 'OpenBot automation metadata exists: ~/.config/OpenBot/automation/url'
 else
     if [ $VNC -eq 1 ]; then
-        say "OpenBot needs a one-time login: connect with VNC to $(hostname -s 2>/dev/null || hostname):5900; then enable 'Local scripts' for each agent"
+        say "OpenBot needs a one-time login: open an SSH tunnel first (ssh -L 5900:localhost:5900 <this-host>), then connect a VNC client to localhost:5900 (x11vnc listens on localhost only); then enable 'Local scripts' for each agent"
     else
-        say "OpenBot needs a one-time login: connect with VNC to $(hostname -s 2>/dev/null || hostname):5900 if you rerun with --vnc, or run the app once on a desktop; then enable 'Local scripts' for each agent"
+        say "OpenBot needs a one-time login: rerun with --vnc, open an SSH tunnel (ssh -L 5900:localhost:5900 <this-host>) and connect a VNC client to localhost:5900, or run the app once on a desktop; then enable 'Local scripts' for each agent"
     fi
 fi
 
@@ -619,7 +619,7 @@ else
 fi
 
 if [ $VNC -eq 1 ]; then
-    say 'VNC display port: 5900'
+    say 'VNC: localhost only; reach it with: ssh -L 5900:localhost:5900 <this-host>, then connect to localhost:5900'
     say "VNC password file path: $VNC_PASSWD"
     if [ ! -f "$VNC_PASSWD" ]; then
         say 'VNC password file is missing. Create it with: x11vnc -storepasswd <password> ~/.config/openbot/vnc.passwd'
