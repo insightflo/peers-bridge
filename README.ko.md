@@ -197,6 +197,37 @@ env 파일을 고친 뒤에는 `launchctl unload <plist> && launchctl load <plis
 
 확인: 약 15초 안에 그 머신이 대시보드 Peer sessions에 에이전트 수가 표시된 온라인 호스트로 나타나야 합니다. 그 이후에만 에이전트를 등록할 수 있습니다 (다음 섹션).
 
+#### A1(헤드리스 리눅스)를 메인 OpenBot 호스트로
+
+A1은 OpenBot 구성의 중심입니다. 허브 브로커와 상시 가동 OpenBot 호스트가 같은 Oracle Linux aarch64 서버에서 실행됩니다. 메인 호스트를 A1에 두면 절전·이동하는 노트북에 의존하지 않아도 되고, 에이전트가 22 GB RAM을 쓸 수 있으며, OpenBot의 Linux aarch64 AppImage를 사용할 수 있습니다. Mac·Windows 노트북도 보조 호스트로 둘 수 있지만, Instabox는 디스크/메모리가 부족해 사용하지 않습니다.
+
+| 머신 | 역할 |
+|------|------|
+| A1 | 허브 브로커 + 메인 OpenBot 호스트(상시 가동) |
+| Mac / Windows 노트북 | 선택적 보조 호스트. 오프라인이 될 수 있고, 자식 에이전트는 호스트 상태를 따라갑니다 |
+| Instabox | 사용하지 않음 |
+
+A1에서 이 저장소 체크아웃 안쪽에서 설치 스크립트를 실행합니다:
+
+```bash
+git clone https://github.com/insightflo/peers-bridge.git
+cd peers-bridge
+bash scripts/install-openbot-host-linux.sh --repo "$PWD" --name <alias> --broker-auth <token> --vnc
+```
+
+설치 스크립트 인터페이스는 `--repo <dir>`, `--name <host alias>`, `--broker-url`, `--broker-auth`, `--version`, `--dest`, `--no-packages`, `--vnc`, `--dry-run`입니다. `--broker-url` 기본값은 `https://your-hub.example.com`입니다.
+
+스크립트는 OpenBot AppImage를 `~/.local/opt/openbot` 아래에 설치하고, `openbot-cli.mjs`를 추출하며, `~/.config/peers-bridge/openbot-<name>.env`를 쓰고, systemd 사용자 유닛 `peers-xvfb`, `peers-openbot`, `peers-openbot-bridge`를 만듭니다. `--vnc`를 붙이면 `peers-x11vnc`도 만들고, 포트 5900의 VNC로 한 번 로그인하라는 안내를 출력합니다.
+
+한 번만 사람이 할 작업: 안내에 따라 `x11vnc -storepasswd …`로 VNC 비밀번호를 만들고, SSH 터널을 먼저 열고(`ssh -L 5900:localhost:5900 a1`) VNC 클라이언트로 `localhost:5900`에 접속해(x11vnc는 localhost에서만 수신) OpenBot에 한 번 로그인한 뒤 에이전트마다 **Local scripts**를 켭니다. 이후 대시보드에 `openbot-<host>`가 에이전트를 가진 온라인 호스트로 표시되어야 합니다.
+
+서비스와 등록 상태를 확인합니다:
+
+```bash
+systemctl --user is-active peers-xvfb peers-openbot peers-openbot-bridge
+systemctl --user is-active peers-x11vnc   # --vnc로 설치한 경우
+```
+
 ### 6. 대시보드에서 OpenBot 에이전트 등록
 
 `https://your-broker.example.com/dashboard` → **+ Register Peer** → Kind **OpenBot agent**. 호스트를 고르고 공개할 에이전트를 체크해 등록하면, 체크한 에이전트마다 `openbot` 피어(역할 `openbot`)가 하나씩 생기고 다른 피어가 별명으로 호출할 수 있습니다.
@@ -267,6 +298,8 @@ Attachments:
 | 서브에이전트 (kanban / delegate) | 등록 제외 |
 | OpenBot 호스트 데몬 (`openbot_bridge.py`, 호스트 모드) | 원격 허브 — `kind: "openbot-host"`로 등록, 자식 피어를 대신해 폴링 |
 
+**배치 형태**: A1이 허브이면서 메인 OpenBot 호스트입니다. Mac·Windows 노트북은 선택적 보조 호스트입니다. 호스트가 끊기면 그 자식 에이전트는 호스트가 돌아올 때까지 오프라인이며, 다른 호스트로 넘어가지 않습니다.
+
 허브의 **피어 종류(kind)**: `peer`(Hermes 브리지와 대시보드 주소록 항목), `openbot-host`(OpenBot 머신당 1개, 오래되어도 지워지지 않는 managed 항목), `openbot`(호스트 아래 등록된 에이전트, `host_id` + `agent_id`). 자식은 스스로 오래되지 않고 호스트 하트비트를 따라 상태가 바뀌며, 호스트의 하트비트 응답이 자식 목록(`served_peers`)을 실어 주므로 데몬은 재시작 없이 새 등록을 알게 됩니다. 자식에게 온 메시지는 호스트의 SSE 연결을 깨우고, 호스트는 `to_id IN (호스트, 자식…)`으로 폴링해 `to_id`로 라우팅한 뒤 `openbot-cli run <agent_id> -`를 프롬프트에 자식 별명을 넣어 실행합니다. 호스트를 삭제하면 자식과 자식의 미전달 메시지도 삭제됩니다.
 
 **첨부 파일**: 업로드는 `<ATTACHMENT_DIR>/<id>`로 저장되고 `attachments` 테이블(`id`, `name`, `size`, `mime`, `sha256`, `uploaded_by`)에 행이 생깁니다. `messages.attachments`는 참조 JSON 배열이고, 브로커가 모든 조회(`poll-messages`, `/api/messages`, 스냅샷, SSE `message`)에서 메타데이터로 해석해 줍니다. Bun의 `formData()`는 파일명으로 `File.type`을 추론해 MIME 허용 목록을 적용할 수 없게 하므로, 업로드에는 자체 소형 multipart 파서를 씁니다.
@@ -292,14 +325,25 @@ Attachments:
 | 대시보드에서 OpenBot 에이전트 등록이 거절됨 | `host is offline…` → 호스트 데몬을 먼저 시작. `agent not found on host` → 에이전트가 최근 `openbot-cli list` 보고에 없음(다음 갱신 `OPENBOT_AGENTS_REFRESH_SECONDS`까지 기다리거나 데몬 재시작) |
 | 업로드 거절(`File type … is not allowed` / `File exceeds … the byte limit`) | MIME이 허용 목록 밖이거나 `CLAUDE_PEERS_ATTACHMENT_MAX_BYTES`(기본 20 MB) 초과. 파일을 압축하거나 변환하세요 |
 | 등록 시 `host not found` / `host is not an OpenBot host` | `host_id`가 실행 중인 OpenBot 호스트를 가리키지 않습니다. 데몬부터 등록하세요. Hermes 피어를 가리키면 안 됩니다 |
+| A1 호스트가 offline으로 표시됨 | `systemctl --user status peers-openbot peers-openbot-bridge`와 `~/.config/OpenBot/automation/url`을 확인하세요 |
+| VNC에 연결할 수 없음 | `peers-x11vnc` 유닛, `x11vnc -storepasswd …`로 만든 비밀번호 파일, SSH 터널 경로로 접속하고 있는지 확인하세요 — x11vnc는 localhost에서만 수신하며 5900 포트는 외부에 열려 있으면 안 됩니다 |
+| AppImage가 시작되지 않음 | OpenBot에는 FUSE 2가 필요합니다(`libfuse.so.2`; EL9는 `fuse-libs`, Debian은 `libfuse2` 패키지). 없으면 설치 스크립트는 추출된 `~/.local/opt/openbot/squashfs-root/AppRun`으로 폴백합니다. 로그에 샌드박스 문제가 보이면 유닛의 `--no-sandbox` 설정을 확인하고, `journalctl --user -u peers-openbot`을 살펴보세요 |
 
-## 대시보드 (`/dashboard`)
+## 실시간 SSE Push 및 이벤트 기반 깨우기
+
+브리지는 기본적으로 1초 폴링 대신 SSE push(`CLAUDE_PEERS_BRIDGE_TRANSPORT=sse`)를 사용합니다:
+
+- **유휴 상태 무폴링**: `bridge.py`가 `GET /events?id=<peer_id>`에 `Authorization: Bearer ...`로 연결하고, 메시지 도착 시 가벼운 `event: wake` 힌트를 받습니다. 본문은 `/poll-messages`(`mark_delivered: false`)로 가져오고 `POST /mark-message-delivered`로 확인합니다. 느린 안전 폴링(`CLAUDE_PEERS_BRIDGE_SAFETY_POLL_SEC=30`)이 조용한 터널 단절을 감시합니다.
+- **이벤트 기반 깨우기**: `ctx.inject_message()`가 `False`를 반환하면 브리지는 게이트웨이 홈채널 전달(`_inject_via_gateway`)을 시도하고, 필요하면 `ctx.wake_session()`, `ctx.notify()`, `CLAUDE_PEERS_WAKE_CMD`(`shlex.split`, `shell=False`) 또는 `CLAUDE_PEERS_WAKE_WEBHOOK`(최소 메타데이터만)을 디바운스(`CLAUDE_PEERS_WAKE_DEBOUNCE_SEC=0.25`)와 함께 사용합니다.
+- **강제 삭제 철회**: 온라인 피어를 `DELETE /api/peers/:id?force=1`로 삭제하면 `event: revoked`를 보내고 `410 Gone`을 반환해, 브리지가 다시 등록하며 살아나는 대신 깨끗하게 멈춥니다.
+
+## 피어 레지스트리 CRUD & 라이브 대시보드 (`/dashboard`)
 
 `broker.remote-hub.ts`(를 `broker.ts`로)와 `dashboard.html`을 브로커 디렉터리에 함께 둡니다. 대시보드는 `GET /api/stream`·`GET /api/snapshot`으로 실시간 갱신되며, `CLAUDE_PEERS_HUB_TOKEN`이 설정되어 있으면 Bearer 토큰을 요청합니다.
 
 - **피어 CRUD API**: `GET /api/peers`(호스트는 보고한 `agents` 포함), `POST /api/peers`(주소록 항목 또는 OpenBot 에이전트 `kind: "openbot"` + `host_id` + `agent_id`), `PATCH /api/peers/:id`, `DELETE /api/peers/:id`(온라인은 `?force=1`; 호스트 삭제 시 자식 에이전트도 삭제), `POST /api/messages`(`attachments: [id, …]` 선택), `POST /api/attachments`(multipart, 필드 `file` → `201 {id, name, size, mime, sha256}`).
 - **OpenBot 등록 폼**: Kind **OpenBot agent**를 고르면 선택한 온라인 호스트의 에이전트가 나열됩니다(체크한 에이전트당 피어 1개, *Select all* 있음). 오프라인 호스트는 목록에서 비활성화되고, 호스트가 없으면 설치 패널로 안내합니다.
-- **Install bridge on a machine 패널**: OpenBot 머신용 복사 가능한 단계(클론, env 파일, launchd plist + `launchctl load`, 검증)와 Linux systemd 사용자 유닛. 브로커 URL은 페이지 주소로 채워집니다. Hermes 머신은 이 README의 §2–§4로 안내합니다.
+- **Install bridge on a machine 패널**: 권장되는 헤드리스 리눅스 서버 설치 스크립트(Option A), macOS launchd 설정(Option B), 수동 Linux systemd 사용자 유닛의 복사 가능한 단계. 브로커 URL은 페이지 주소로 채워집니다. Hermes 머신은 이 README의 §2–§4로 안내합니다.
 
 ## 라이선스
 
