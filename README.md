@@ -197,6 +197,37 @@ After editing the env file, reload with `launchctl unload <plist> && launchctl l
 
 Verify: within ~15 s the machine shows up in the dashboard's Peer sessions as an online host with its agent count. Only then can its agents be registered (next section).
 
+#### A1 (headless Linux) as the main OpenBot host
+
+A1 is the centre of the OpenBot setup: the hub broker and an always-on OpenBot host run on the same Oracle Linux aarch64 server. Keeping the main host on A1 avoids depending on laptops that sleep or roam, gives the agents 22 GB RAM, and uses OpenBot's Linux aarch64 AppImage. Mac and Windows laptops can still be secondary hosts; Instabox is not used because it has too little disk/memory.
+
+| Machine | Role |
+|---------|------|
+| A1 | Hub broker + main OpenBot host (always-on) |
+| Mac / Windows laptops | Optional secondary hosts; they may go offline, and their child agents follow the host status |
+| Instabox | Not used |
+
+Run the installer from a checkout of this repository on A1:
+
+```bash
+git clone https://github.com/insightflo/peers-bridge.git
+cd peers-bridge
+bash scripts/install-openbot-host-linux.sh --repo "$PWD" --name <alias> --broker-auth <token> --vnc
+```
+
+The installer interface accepts `--repo <dir>`, `--name <host alias>`, `--broker-url`, `--broker-auth`, `--version`, `--dest`, `--no-packages`, `--vnc`, and `--dry-run`. `--broker-url` defaults to `https://your-hub.example.com`.
+
+It installs the OpenBot AppImage under `~/.local/opt/openbot`, extracts `openbot-cli.mjs`, writes `~/.config/peers-bridge/openbot-<name>.env`, and creates the systemd user units `peers-xvfb`, `peers-openbot`, and `peers-openbot-bridge`. With `--vnc` it also creates `peers-x11vnc` and prints a one-time-login notice for VNC on port 5900.
+
+One-time human step: create the VNC password with `x11vnc -storepasswd …` when prompted, connect a VNC client to A1 on port 5900, log in to OpenBot once, then enable **Local scripts** for each agent. After that the dashboard should show `openbot-<host>` as an online host with its agents.
+
+Verify the services and registration:
+
+```bash
+systemctl --user is-active peers-xvfb peers-openbot peers-openbot-bridge
+systemctl --user is-active peers-x11vnc   # when installed with --vnc
+```
+
 ### 6. Register OpenBot agents from the dashboard
 
 Open `https://your-broker.example.com/dashboard` → **+ Register Peer** → Kind **OpenBot agent**. Pick the host, check the agents to expose, and register; each checked agent becomes one `openbot` peer (role `openbot`) that other peers can address by alias.
@@ -267,6 +298,8 @@ Retention on the hub: uploads referenced by no message are deleted after 24 h; f
 | Subagent (kanban / delegate) | Registration skipped |
 | OpenBot host daemon (`openbot_bridge.py`, host mode) | Remote hub — registers `kind: "openbot-host"`, polls on behalf of its children |
 
+**Deployment shape**: A1 is both the hub and the main OpenBot host. Mac and Windows laptops are optional secondary hosts. When a host flaps, its child agents are offline until that host returns; they do not fail over to another host.
+
 **Peer kinds** on the hub: `peer` (Hermes bridges and dashboard address-book entries), `openbot-host` (one per OpenBot machine; a managed entry that survives going stale), and `openbot` (an agent registered under a host; `host_id` + `agent_id`). Children never go stale on their own — their status follows the host's heartbeat — and the host's heartbeat response carries the list of children (`served_peers`) so the daemon learns new registrations without a restart. Messages to a child wake the host's SSE connection; the host polls `to_id IN (host, children…)`, routes by `to_id`, and runs `openbot-cli run <agent_id> -` with the child's alias in the prompt. Deleting a host deletes its children and their undelivered messages.
 
 **Attachments**: uploads live as `<ATTACHMENT_DIR>/<id>` with a row in an `attachments` table (`id`, `name`, `size`, `mime`, `sha256`, `uploaded_by`); `messages.attachments` stores the JSON array of references, which the broker resolves to metadata on every projection (`poll-messages`, `/api/messages`, snapshot, SSE `message`). Uploads use a small built-in multipart parser because Bun's `formData()` infers `File.type` from the filename and would make the MIME allowlist unenforceable.
@@ -292,6 +325,9 @@ Retention on the hub: uploads referenced by no message are deleted after 24 h; f
 | Dashboard rejects an OpenBot agent registration | `host is offline…` → start the host daemon first; `agent not found on host` → the agent isn't in the last `openbot-cli list` report (wait for the next refresh, `OPENBOT_AGENTS_REFRESH_SECONDS`, or restart the daemon) |
 | Upload rejected (`File type … is not allowed` / `File exceeds … the byte limit`) | MIME outside the allowlist or over `CLAUDE_PEERS_ATTACHMENT_MAX_BYTES` (20 MB default). Compress or convert the file |
 | `host not found` / `host is not an OpenBot host` when registering | The `host_id` doesn't point at a running OpenBot host — register the daemon first, don't point at a Hermes peer |
+| A1 host shows offline | Check `systemctl --user status peers-openbot peers-openbot-bridge` and `~/.config/OpenBot/automation/url` |
+| VNC cannot connect | Check the `peers-x11vnc` unit, the password file created with `x11vnc -storepasswd …`, and that port 5900 is open |
+| AppImage fails to start | OpenBot needs FUSE 2 (`libfuse.so.2`; package `fuse-libs` on EL9, `libfuse2` on Debian). Without it the installer falls back to the extracted `~/.local/opt/openbot/squashfs-root/AppRun`. If the log mentions sandboxing, check the unit's `--no-sandbox` setting; inspect `journalctl --user -u peers-openbot` |
 
 ## Real-Time SSE Push & Event-Driven Wake-up
 
@@ -314,7 +350,7 @@ Copy both `broker.remote-hub.ts` (as `broker.ts`) and `dashboard.html` to your b
   - `POST /api/messages` — send a system message directly from the dashboard to any peer (`attachments: [id, …]` optional)
   - `POST /api/attachments` — upload a file (multipart, field `file`) → `201 {id, name, size, mime, sha256}`
 - **OpenBot registration form**: Kind **OpenBot agent** lists the selected online host's agents (one peer per checked agent; *Select all* available). Offline hosts are disabled in the list; with no host registered the form points to the install panel.
-- **Install bridge on a machine** panel: copyable step-by-step for OpenBot machines (clone, env file, launchd plist with `launchctl load`, verify) plus a Linux systemd user unit; the broker URL is filled in from the page origin. Hermes machines are directed to §2–§4 of this README.
+- **Install bridge on a machine** panel: copyable step-by-step for the recommended headless Linux server installer (Option A), macOS launchd setup (Option B), and a manual Linux systemd user unit; the broker URL is filled in from the page origin. Hermes machines are directed to §2–§4 of this README.
 
 ## License
 
