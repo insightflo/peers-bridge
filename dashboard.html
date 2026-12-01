@@ -7,7 +7,7 @@
 <title>peers-bridge · Live Signal Hub</title>
 <style>
 :root{color-scheme:dark;--bg:#090c12;--panel:#0e1420;--card:#131c2b;--border:#263248;--text:#e8eef8;--soft:#a9b8cf;--muted:#7c8da6;--teal:#2dd4bf;--cyan:#38bdf8;--amber:#f59e0b;--rose:#fb7185}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}button,input,textarea,select{font:inherit}button,summary{cursor:pointer}button{color:var(--soft);background:#141e2d;border:1px solid var(--border);border-radius:8px;padding:7px 11px;transition:border-color .15s,background .15s}button:hover{border-color:var(--cyan);color:var(--text)}button:disabled{opacity:.45;cursor:wait}:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}.primary{background:#10332f;border-color:#28635a;color:#9bf5e5}.danger{color:var(--rose);border-color:#713746}.active,button[aria-selected=true],button[aria-pressed=true]{color:#a8e8f8;background:#122737;border-color:#31586d}.app{height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr)}.chrome{background:#0b101a;border-bottom:1px solid var(--border);z-index:2}.topline{min-height:65px;display:flex;align-items:center;justify-content:space-between;gap:20px;padding:12px 24px}.brand{display:flex;align-items:center;gap:12px}.brandmark{width:29px;height:29px;color:var(--teal)}.brand b{font-size:17px;letter-spacing:-.4px}.brand small{display:block;color:var(--muted);font-size:10px;letter-spacing:1.7px;text-transform:uppercase}.dot{display:inline-block;width:7px;height:7px;background:var(--teal);border-radius:50%;box-shadow:0 0 10px #2dd4bf66;flex-shrink:0}.dot.off{background:var(--muted);box-shadow:none}.dot.warn{background:var(--amber);box-shadow:0 0 9px #f59e0b44}.group{display:flex;align-items:center;gap:7px}.pills{border:1px solid var(--border);padding:3px;border-radius:10px;background:#0b111b}.pills button{background:transparent;border-color:transparent;padding:5px 13px}.pills button[aria-pressed=true]{background:#142936;border-color:#2c5360;color:#a8eee3}.instruments{display:flex;align-items:center;gap:23px;padding:10px 24px;border-top:1px solid #1b2535;min-height:77px}.lights{display:flex;gap:8px}.light,.badge{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:5px;padding:4px 7px;font:10px ui-monospace,SFMono-Regular,monospace;letter-spacing:.4px;color:var(--soft)}.light strong{font-size:15px;margin-left:4px;color:var(--text)}.light.online{border-color:#234b47}.light.warn,.badge.warn{border-color:#664b24;color:var(--amber)}.badge.ok{color:var(--teal);border-color:#28554d}.dial{display:flex;align-items:center;gap:9px;border-left:1px solid var(--border);padding-left:20px}.dial svg{width:65px;height:49px}.metric-label,.eyebrow{font:10px ui-monospace,SFMono-Regular,monospace;letter-spacing:1.4px;text-transform:uppercase;color:var(--muted)}.dial strong{font:20px ui-monospace,SFMono-Regular,monospace}.delivery{min-width:125px}.delivery strong{font:17px ui-monospace,SFMono-Regular,monospace;color:var(--teal)}.fuel{height:5px;background:#263248;border-radius:3px;overflow:hidden;margin-top:7px}.fuel span{display:block;height:100%;width:0;background:var(--teal);transition:width .4s}.clients{white-space:nowrap;color:var(--soft);font:11px ui-monospace,SFMono-Regular,monospace}.switches{margin-left:auto;display:flex;gap:12px}.switches .pills button{font-size:10px;padding:4px 8px}.switch-label{font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:3px}.workspace{display:grid;grid-template-columns:minmax(0,1fr) 380px;min-height:0}.canvas{position:relative;overflow:auto;min-height:0;background:radial-gradient(ellipse at 50% 48%,#102c3433,transparent 57%),radial-gradient(#a1b3cc20 .8px,transparent .8px);background-size:auto,22px 22px}.canvas-head{display:flex;justify-content:space-between;gap:12px;padding:25px 28px 0}.canvas-head h1{font-size:20px;font-weight:500;letter-spacing:-.6px;margin:5px 0}.canvas-head p{margin:0;color:var(--muted);font-size:11px}.live-label{color:var(--teal);font:10px ui-monospace,SFMono-Regular,monospace;letter-spacing:1px}.topology{display:block;width:100%;min-height:440px;height:calc(100% - 160px)}.canvas-foot{display:flex;justify-content:space-between;gap:10px;padding:12px 28px;color:var(--muted);font:10px ui-monospace,SFMono-Regular,monospace}.legend{display:flex;gap:15px}.legend span{display:flex;align-items:center;gap:5px}.wire{fill:none;stroke-width:1.4;stroke:#38bdf8;opacity:.35}.wire.offline{stroke:#607089;stroke-dasharray:4 7;opacity:.28}.wire.traffic{stroke:var(--teal);opacity:.75;stroke-width:2}.peer-node{cursor:pointer;outline:none}.peer-node rect{fill:#101a28;stroke:#2b4654;stroke-width:1}.peer-node:hover rect,.peer-node:focus-visible rect{stroke:var(--cyan)}.peer-node.selected rect{stroke:var(--teal);stroke-width:2}.peer-node.offline rect{fill:#0f1520;stroke:#2d3747;stroke-dasharray:4 3}.peer-node text{fill:var(--text);font-family:inherit;font-size:13px}.peer-node .sub{fill:var(--muted);font-size:10px}.hub-ring{fill:none;stroke:var(--teal);stroke-width:1;opacity:.2}.hub-ring.live{animation:breathe 3s ease-in-out infinite}.hub-shell{fill:#0c1b25;stroke:#2b6565;stroke-width:1.5}.hub-title{fill:var(--text);font-size:18px;font-weight:600}.hub-sub{fill:var(--muted);font:10px ui-monospace,monospace}.hub-count{fill:var(--teal);font:24px ui-monospace,monospace}.signal{fill:none;stroke:var(--teal);stroke-width:3;stroke-linecap:round;stroke-dasharray:8 30;filter:drop-shadow(0 0 3px #2dd4bf);animation:packet 1.2s linear infinite}.signal.pulse{stroke-width:5;stroke-dasharray:35 140;opacity:.65;animation-duration:1.8s}.paused *{animation-play-state:paused!important}.live-flows{margin:0 28px 10px;border:1px solid #233e48;border-radius:9px;background:#0d1722cc;padding:8px 11px;max-height:126px;overflow:hidden}.live-flows-title{font:9px ui-monospace,SFMono-Regular,monospace;letter-spacing:1.2px;text-transform:uppercase;color:var(--muted);margin-bottom:4px}.live-flows ol{list-style:none;margin:0;padding:0}.live-flows li{display:flex;align-items:baseline;gap:8px;color:var(--soft);font:10px ui-monospace,SFMono-Regular,monospace;padding:2px 0;transition:opacity 1s linear}.live-flows time{color:var(--muted);flex-shrink:0}.live-flow-label{color:#c8fff4;white-space:nowrap}.live-flow-preview{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.flow-arc{fill:none;stroke:#b2fff0;stroke-width:2;filter:drop-shadow(0 0 4px #2dd4bf66)}.flow-label text{fill:#dffff7;font-size:11px;paint-order:stroke;stroke:#090c12;stroke-width:4px}.flow-label .sub{fill:var(--muted);font-size:10px}.notice{margin:12px 24px;padding:9px 12px;border:1px solid #664b24;border-radius:8px;color:#f6c87c;background:#261e10;font-size:12px}.error{color:#ffacba;border-color:#713746;background:#2a1720;white-space:pre-wrap;overflow-wrap:anywhere}.success{color:#91ead7;border-color:#28554d;background:#102922}.inspector{border-left:1px solid var(--border);background:#0c121d;min-height:0;display:flex;flex-direction:column}.inspector-title{display:flex;justify-content:space-between;align-items:center;padding:22px 20px 16px}.inspector-title strong{font-size:13px;font-weight:600}.tabs{display:flex;border-bottom:1px solid var(--border);padding:0 14px;gap:6px}.tabs button{border-radius:7px 7px 0 0;border-color:transparent;background:transparent;flex:1;padding:10px 5px;font-size:11px}.tabs button[aria-selected=true]{background:#13212e;border-color:#294553;border-bottom-color:var(--cyan)}.tab-panel{overflow:auto;padding:18px;flex:1;min-height:0}.tab-panel[hidden],[hidden]{display:none!important}.section-title{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}.section-title h2{margin:0;font-size:13px}.section-title small{color:var(--muted);font-size:10px}.form{display:grid;gap:11px;margin:12px 0}.form label{display:grid;gap:5px;font-size:11px;color:var(--soft)}input,select,textarea{width:100%;border:1px solid var(--border);border-radius:7px;background:#090f19;color:var(--text);padding:9px;min-width:0}textarea{resize:vertical;min-height:72px}.form .group>*{flex:1}details{border:1px solid var(--border);border-radius:9px;padding:10px 12px;margin-bottom:18px}summary{font-size:12px;color:var(--cyan)}.peer-card{padding:12px;border:1px solid #233145;border-radius:10px;background:linear-gradient(150deg,#142031,#101723);margin:9px 0;overflow-wrap:anywhere}.peer-card.selected{border-color:#3c7b77;background:#12272c}.peer-card .select-peer{display:block;width:100%;padding:0;border:0;text-align:left;background:transparent;color:var(--text)}.peer-card header{display:flex;align-items:center;justify-content:space-between;gap:8px}.peer-name{font-weight:600}.peer-id{font:10px ui-monospace,monospace;color:var(--muted);margin:3px 0 9px}.peer-card p{color:var(--soft);font-size:11px;margin:9px 0}.peer-card footer{display:flex;gap:5px;align-items:center;flex-wrap:wrap}.peer-card small{display:block;color:var(--muted);font-size:10px;margin-top:8px}.editor{border-bottom:1px solid var(--border);padding-bottom:16px;margin-bottom:18px}.editor h3{font-size:13px;margin:0}.form-note{font-size:11px;color:var(--muted);margin:0}.inline-status{padding:8px 10px;border-radius:7px;white-space:pre-wrap;overflow-wrap:anywhere;margin:9px 0;font-size:11px;border:1px solid var(--border)}.check{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--soft);margin:12px 0}.check input{width:auto;accent-color:var(--teal)}.flow-filters{position:sticky;top:-18px;background:#0c121d;padding:2px 0 9px;z-index:1}.flow-item{border-left:2px solid #2a5b54;background:#101b27;border-radius:0 8px 8px 0;margin:10px 0;padding:12px;overflow-wrap:anywhere}.flow-item.queued{border-color:var(--amber)}.flow-item header{font-size:11px;color:var(--text);font-weight:600;margin-bottom:8px}.flow-item p{font-size:12px;color:var(--soft);white-space:pre-wrap;margin:8px 0}.flow-item footer{display:flex;align-items:center;gap:6px}.flow-item time{margin-left:auto;color:var(--muted);font-size:10px}.empty{padding:28px 10px;text-align:center;color:var(--muted);font-size:12px}.send-hint{padding:14px;background:#111e2c;border:1px solid var(--border);border-radius:8px;font-size:11px;color:var(--soft)}dialog{width:min(420px,calc(100% - 32px));border:1px solid #315268;border-radius:15px;background:#0e1725;color:var(--text);padding:26px;box-shadow:0 20px 100px #0009}dialog::backdrop{background:#03070dc9;backdrop-filter:blur(5px)}dialog h2{font-size:20px;margin:0 0 8px}dialog p{color:var(--soft);font-size:12px}dialog .group{margin-top:14px}dialog .group button{flex:1}@keyframes packet{to{stroke-dashoffset:-76}}@keyframes breathe{50%{opacity:.65;stroke-width:2}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}button,input,textarea,select{font:inherit}button,summary{cursor:pointer}button{color:var(--soft);background:#141e2d;border:1px solid var(--border);border-radius:8px;padding:7px 11px;transition:border-color .15s,background .15s}button:hover{border-color:var(--cyan);color:var(--text)}button:disabled{opacity:.45;cursor:wait}:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}.primary{background:#10332f;border-color:#28635a;color:#9bf5e5}.danger{color:var(--rose);border-color:#713746}.active,button[aria-selected=true],button[aria-pressed=true]{color:#a8e8f8;background:#122737;border-color:#31586d}.app{height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr)}.chrome{background:#0b101a;border-bottom:1px solid var(--border);z-index:2}.topline{min-height:65px;display:flex;align-items:center;justify-content:space-between;gap:20px;padding:12px 24px}.brand{display:flex;align-items:center;gap:12px}.brandmark{width:29px;height:29px;color:var(--teal)}.brand b{font-size:17px;letter-spacing:-.4px}.brand small{display:block;color:var(--muted);font-size:10px;letter-spacing:1.7px;text-transform:uppercase}.dot{display:inline-block;width:7px;height:7px;background:var(--teal);border-radius:50%;box-shadow:0 0 10px #2dd4bf66;flex-shrink:0}.dot.off{background:var(--muted);box-shadow:none}.dot.warn{background:var(--amber);box-shadow:0 0 9px #f59e0b44}.group{display:flex;align-items:center;gap:7px}.pills{border:1px solid var(--border);padding:3px;border-radius:10px;background:#0b111b}.pills button{background:transparent;border-color:transparent;padding:5px 13px}.pills button[aria-pressed=true]{background:#142936;border-color:#2c5360;color:#a8eee3}.instruments{display:flex;align-items:center;gap:23px;padding:10px 24px;border-top:1px solid #1b2535;min-height:77px}.lights{display:flex;gap:8px}.light,.badge{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:5px;padding:4px 7px;font:10px ui-monospace,SFMono-Regular,monospace;letter-spacing:.4px;color:var(--soft)}.light strong{font-size:15px;margin-left:4px;color:var(--text)}.light.online{border-color:#234b47}.light.warn,.badge.warn{border-color:#664b24;color:var(--amber)}.badge.ok{color:var(--teal);border-color:#28554d}.dial{display:flex;align-items:center;gap:9px;border-left:1px solid var(--border);padding-left:20px}.dial svg{width:65px;height:49px}.metric-label,.eyebrow{font:10px ui-monospace,SFMono-Regular,monospace;letter-spacing:1.4px;text-transform:uppercase;color:var(--muted)}.dial strong{font:20px ui-monospace,SFMono-Regular,monospace}.delivery{min-width:125px}.delivery strong{font:17px ui-monospace,SFMono-Regular,monospace;color:var(--teal)}.fuel{height:5px;background:#263248;border-radius:3px;overflow:hidden;margin-top:7px}.fuel span{display:block;height:100%;width:0;background:var(--teal);transition:width .4s}.clients{white-space:nowrap;color:var(--soft);font:11px ui-monospace,SFMono-Regular,monospace}.switches{margin-left:auto;display:flex;gap:12px}.switches .pills button{font-size:10px;padding:4px 8px}.switch-label{font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:3px}.workspace{display:grid;grid-template-columns:minmax(0,1fr) 380px;min-height:0}.canvas{position:relative;overflow:auto;min-height:0;background:radial-gradient(ellipse at 50% 48%,#102c3433,transparent 57%),radial-gradient(#a1b3cc20 .8px,transparent .8px);background-size:auto,22px 22px}.canvas-head{display:flex;justify-content:space-between;gap:12px;padding:25px 28px 0}.canvas-head h1{font-size:20px;font-weight:500;letter-spacing:-.6px;margin:5px 0}.canvas-head p{margin:0;color:var(--muted);font-size:11px}.live-label{color:var(--teal);font:10px ui-monospace,SFMono-Regular,monospace;letter-spacing:1px}.topology{display:block;width:100%;min-height:440px;height:calc(100% - 160px)}.canvas-foot{display:flex;justify-content:space-between;gap:10px;padding:12px 28px;color:var(--muted);font:10px ui-monospace,SFMono-Regular,monospace}.legend{display:flex;gap:15px}.legend span{display:flex;align-items:center;gap:5px}.wire{fill:none;stroke-width:1.4;stroke:#38bdf8;opacity:.35}.wire.offline{stroke:#607089;stroke-dasharray:4 7;opacity:.28}.wire.traffic{stroke:var(--teal);opacity:.75;stroke-width:2}.peer-node{cursor:pointer;outline:none}.peer-node rect{fill:#101a28;stroke:#2b4654;stroke-width:1}.peer-node:hover rect,.peer-node:focus-visible rect{stroke:var(--cyan)}.peer-node.selected rect{stroke:var(--teal);stroke-width:2}.peer-node.offline rect{fill:#0f1520;stroke:#2d3747;stroke-dasharray:4 3}.peer-node text{fill:var(--text);font-family:inherit;font-size:13px}.peer-node .sub{fill:var(--muted);font-size:10px}.hub-ring{fill:none;stroke:var(--teal);stroke-width:1;opacity:.2}.hub-ring.live{animation:breathe 3s ease-in-out infinite}.hub-shell{fill:#0c1b25;stroke:#2b6565;stroke-width:1.5}.hub-title{fill:var(--text);font-size:18px;font-weight:600}.hub-sub{fill:var(--muted);font:10px ui-monospace,monospace}.hub-count{fill:var(--teal);font:24px ui-monospace,monospace}.signal{fill:none;stroke:var(--teal);stroke-width:3;stroke-linecap:round;stroke-dasharray:8 30;filter:drop-shadow(0 0 3px #2dd4bf);animation:packet 1.2s linear infinite}.signal.pulse{stroke-width:5;stroke-dasharray:35 140;opacity:.65;animation-duration:1.8s}.paused *{animation-play-state:paused!important}.live-flows{margin:0 28px 10px;border:1px solid #233e48;border-radius:9px;background:#0d1722cc;padding:8px 11px;max-height:126px;overflow:hidden}.live-flows-title{font:9px ui-monospace,SFMono-Regular,monospace;letter-spacing:1.2px;text-transform:uppercase;color:var(--muted);margin-bottom:4px}.live-flows ol{list-style:none;margin:0;padding:0}.live-flows li{display:flex;align-items:baseline;gap:8px;color:var(--soft);font:10px ui-monospace,SFMono-Regular,monospace;padding:2px 0;transition:opacity 1s linear}.live-flows time{color:var(--muted);flex-shrink:0}.live-flow-label{color:#c8fff4;white-space:nowrap}.live-flow-preview{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.flow-arc{fill:none;stroke:#b2fff0;stroke-width:2;filter:drop-shadow(0 0 4px #2dd4bf66)}.flow-label text{fill:#dffff7;font-size:11px;paint-order:stroke;stroke:#090c12;stroke-width:4px}.flow-label .sub{fill:var(--muted);font-size:10px}.pair-link{fill:none;stroke:#b2fff0;stroke-linecap:round}.pair-link.fresh{opacity:.95}.pair-link.recent{opacity:.6}.pair-link.old{opacity:.28}.link-badge text{font:10px ui-monospace,SFMono-Regular,monospace;paint-order:stroke;stroke:#090c12;stroke-width:3px}.link-badge.time text{fill:var(--muted);opacity:.8}.message-bubble{cursor:pointer;outline:none}.message-bubble rect{fill:#0d1b1a;stroke:#28554d;stroke-width:1}.message-bubble:hover rect,.message-bubble:focus-visible rect{stroke:var(--teal)}.message-bubble .bubble-title{fill:#2dd4bf;font-size:10px}.message-bubble .bubble-text{fill:#d7e5e0;font-size:12px}.notice{margin:12px 24px;padding:9px 12px;border:1px solid #664b24;border-radius:8px;color:#f6c87c;background:#261e10;font-size:12px}.error{color:#ffacba;border-color:#713746;background:#2a1720;white-space:pre-wrap;overflow-wrap:anywhere}.success{color:#91ead7;border-color:#28554d;background:#102922}.inspector{border-left:1px solid var(--border);background:#0c121d;min-height:0;display:flex;flex-direction:column}.inspector-title{display:flex;justify-content:space-between;align-items:center;padding:22px 20px 16px}.inspector-title strong{font-size:13px;font-weight:600}.tabs{display:flex;border-bottom:1px solid var(--border);padding:0 14px;gap:6px}.tabs button{border-radius:7px 7px 0 0;border-color:transparent;background:transparent;flex:1;padding:10px 5px;font-size:11px}.tabs button[aria-selected=true]{background:#13212e;border-color:#294553;border-bottom-color:var(--cyan)}.tab-panel{overflow:auto;padding:18px;flex:1;min-height:0}.tab-panel[hidden],[hidden]{display:none!important}.section-title{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}.section-title h2{margin:0;font-size:13px}.section-title small{color:var(--muted);font-size:10px}.form{display:grid;gap:11px;margin:12px 0}.form label{display:grid;gap:5px;font-size:11px;color:var(--soft)}input,select,textarea{width:100%;border:1px solid var(--border);border-radius:7px;background:#090f19;color:var(--text);padding:9px;min-width:0}textarea{resize:vertical;min-height:72px}.form .group>*{flex:1}details{border:1px solid var(--border);border-radius:9px;padding:10px 12px;margin-bottom:18px}summary{font-size:12px;color:var(--cyan)}.peer-card{padding:12px;border:1px solid #233145;border-radius:10px;background:linear-gradient(150deg,#142031,#101723);margin:9px 0;overflow-wrap:anywhere}.peer-card.selected{border-color:#3c7b77;background:#12272c}.peer-card .select-peer{display:block;width:100%;padding:0;border:0;text-align:left;background:transparent;color:var(--text)}.peer-card header{display:flex;align-items:center;justify-content:space-between;gap:8px}.peer-name{font-weight:600}.peer-id{font:10px ui-monospace,monospace;color:var(--muted);margin:3px 0 9px}.peer-card p{color:var(--soft);font-size:11px;margin:9px 0}.peer-card footer{display:flex;gap:5px;align-items:center;flex-wrap:wrap}.peer-card small{display:block;color:var(--muted);font-size:10px;margin-top:8px}.editor{border-bottom:1px solid var(--border);padding-bottom:16px;margin-bottom:18px}.editor h3{font-size:13px;margin:0}.form-note{font-size:11px;color:var(--muted);margin:0}.inline-status{padding:8px 10px;border-radius:7px;white-space:pre-wrap;overflow-wrap:anywhere;margin:9px 0;font-size:11px;border:1px solid var(--border)}.check{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--soft);margin:12px 0}.check input{width:auto;accent-color:var(--teal)}.flow-filters{position:sticky;top:-18px;background:#0c121d;padding:2px 0 9px;z-index:1}.flow-item{border-left:2px solid #2a5b54;background:#101b27;border-radius:0 8px 8px 0;margin:10px 0;padding:12px;overflow-wrap:anywhere}.flow-item.queued{border-color:var(--amber)}.flow-item header{font-size:11px;color:var(--text);font-weight:600;margin-bottom:8px}.flow-item p{font-size:12px;color:var(--soft);white-space:pre-wrap;margin:8px 0}.flow-item footer{display:flex;align-items:center;gap:6px}.flow-item time{margin-left:auto;color:var(--muted);font-size:10px}.empty{padding:28px 10px;text-align:center;color:var(--muted);font-size:12px}.send-hint{padding:14px;background:#111e2c;border:1px solid var(--border);border-radius:8px;font-size:11px;color:var(--soft)}dialog{width:min(420px,calc(100% - 32px));border:1px solid #315268;border-radius:15px;background:#0e1725;color:var(--text);padding:26px;box-shadow:0 20px 100px #0009}dialog::backdrop{background:#03070dc9;backdrop-filter:blur(5px)}dialog h2{font-size:20px;margin:0 0 8px}dialog p{color:var(--soft);font-size:12px}dialog .group{margin-top:14px}dialog .group button{flex:1}@keyframes packet{to{stroke-dashoffset:-76}}@keyframes breathe{50%{opacity:.65;stroke-width:2}}
 .badge.host{color:var(--cyan);border-color:#31586d}.badge.openbot{color:#c4b5fd;border-color:#4c3f6b}.peer-card.child{margin-left:18px}.agent-id{font:10px ui-monospace,monospace;color:var(--muted)}
 #openbotFields{display:grid;gap:11px}.form .check{display:flex}.form-note button{font-size:10px;padding:3px 8px;margin-left:6px}.field-label{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--soft)}.field-label button{font-size:10px;padding:3px 8px}.agent-list{display:grid;gap:2px;max-height:190px;overflow:auto;border:1px solid var(--border);border-radius:7px;padding:6px}.agent-list .check{margin:2px 0}.agent-list .empty{padding:12px 6px}.agent-name{flex:1}
 .attachments{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0}.attachment{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:7px;padding:4px 8px;font-size:11px;color:var(--cyan);text-decoration:none;overflow-wrap:anywhere}.attachment:hover{border-color:var(--cyan)}.attachment img{width:38px;height:38px;object-fit:cover;border-radius:4px;display:block;flex-shrink:0}
@@ -28,7 +28,7 @@
   <div class="dial"><svg viewBox="0 0 80 60" role="img" aria-label="Message velocity gauge"><path d="M10 48 A32 32 0 1 1 70 48" fill="none" stroke="#263248" stroke-width="5" stroke-linecap="round"/><path id="velocityArc" d="M10 48 A32 32 0 1 1 70 48" fill="none" stroke="#38bdf8" stroke-width="5" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100"/><path id="needle" d="M40 36 L18 44" stroke="#e8eef8" stroke-width="1.5"/><circle cx="40" cy="36" r="3" fill="#38bdf8"/></svg><div><strong id="velocity">—</strong><div class="metric-label">msg/min <span id="gaugeScale">/ 60</span></div></div></div>
   <div class="delivery"><div class="group"><span class="metric-label">Delivery</span><strong id="deliveryRate">—</strong></div><div class="fuel" role="meter" aria-label="Delivery rate" aria-valuemin="0" aria-valuemax="100" id="deliveryMeter"><span id="deliveryBar"></span></div></div>
   <span class="clients" id="clients">SSE · — clients</span>
-  <div class="switches"><div><div class="switch-label">Wire routing</div><div class="pills group" id="routing"><button type="button" data-value="bezier" aria-pressed="true">Bezier</button><button type="button" data-value="rounded" aria-pressed="false">Rounded</button></div></div><div><div class="switch-label">Signal motion</div><div class="pills group" id="motion"><button type="button" data-value="packet" aria-pressed="true">Packet</button><button type="button" data-value="pulse" aria-pressed="false">Pulse</button></div></div></div>
+   <div class="switches"><div><div class="switch-label">Wire routing</div><div class="pills group" id="routing"><button type="button" data-value="bezier" aria-pressed="true">Bezier</button><button type="button" data-value="rounded" aria-pressed="false">Rounded</button></div></div><div><div class="switch-label">Signal motion</div><div class="pills group" id="motion"><button type="button" data-value="packet" aria-pressed="true">Packet</button><button type="button" data-value="pulse" aria-pressed="false">Pulse</button></div></div><div><div class="switch-label">Pair links</div><div class="pills group" id="pairLinks"><button type="button" data-value="on" aria-pressed="true">On</button><button type="button" data-value="off" aria-pressed="false">Off</button></div></div><div><div class="switch-label">Bubbles</div><div class="pills group" id="messageBubbles"><button type="button" data-value="on" aria-pressed="true">On</button><button type="button" data-value="off" aria-pressed="false">Off</button></div></div></div>
  </div>
 </header>
 <main class="workspace">
@@ -187,6 +187,92 @@ function flowArc(from,to) {
  const labelDistance = Math.max(distance + 18,112), lx = cx + rx / distance * labelDistance, ly = cy + ry / distance * labelDistance;
  return {d:'M ' + sx + ' ' + sy + ' Q ' + qx + ' ' + qy + ' ' + ex + ' ' + ey,sx,sy,ex,ey,qx,qy,lx,ly};
 }
+function linkAge(lastSentAt, now) {
+ const stamp = Date.parse(lastSentAt);
+ return Number.isFinite(stamp) ? Math.max(0, now - stamp) : Infinity;
+}
+function pairLinkClass(age) { return age < 120000 ? 'fresh' : age < 900000 ? 'recent' : 'old'; }
+function pairLinkWidth(count) { return 1.5 + Math.min(num(count),20) / 10; }
+function localHourMinute(value) {
+ const stamp = Date.parse(value);
+ if (!Number.isFinite(stamp)) return '';
+ const date = new Date(stamp);
+ return String(date.getHours()).padStart(2,'0') + ':' + String(date.getMinutes()).padStart(2,'0');
+}
+function buildPairLinkModels(edges, paths, now, nameFor, relativeTime) {
+ const usable = [];
+ for (const edge of Array.isArray(edges) ? edges : []) {
+  if (!edge || typeof edge !== 'object') continue;
+  const from = paths.get(text(edge.from_id)), to = paths.get(text(edge.to_id));
+  if (!from || !to) continue;
+  const stamp = Date.parse(edge.last_sent_at);
+  usable.push({edge,from,to,stamp:Number.isFinite(stamp) ? stamp : 0});
+ }
+ // The 12-link cap keeps dense peer-to-peer traffic readable instead of covering the canvas in arcs.
+ usable.sort((a,b) => b.stamp - a.stamp);
+ return usable.slice(0,12).map(item => {
+  const edge = item.edge, age = linkAge(edge.last_sent_at,now), count = num(edge.count), queued = num(edge.undelivered);
+  const fromLabel = nameFor(edge.from_id,edge.from_alias), toLabel = nameFor(edge.to_id,edge.to_alias);
+  let badge = null;
+  if (queued > 0) badge = {kind:'queued',label:Math.min(queued,999) + ' queued'};
+  else if (age < 900000) { const clock = localHourMinute(edge.last_sent_at); if (clock) badge = {kind:'time',label:'last ' + clock}; }
+  return {edge,arc:flowArc(item.from,item.to),className:'pair-link ' + pairLinkClass(age),width:pairLinkWidth(count),title:fromLabel + ' → ' + toLabel + ' · ' + count + ' messages · last ' + relativeTime(edge.last_sent_at),badge};
+ });
+}
+function linkBadgePosition(arc, center) {
+ const dx = arc.lx - center, dy = arc.ly - center, length = Math.hypot(dx,dy) || 1;
+ return {x:arc.ex + dx / length * 14,y:arc.ey + dy / length * 14};
+}
+function cleanBubbleText(value) { return text(value).replace(/[\x00-\x1f\x7f]+/g,' ').replace(/\s+/g,' ').trim(); }
+function bubbleUnits(char) { return /[\u1100-\u11ff\u3130-\u318f\u2e80-\u2eff\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/u.test(char) ? 2 : 1; }
+function bubbleUnitCount(value) { return [...text(value)].reduce((sum,char) => sum + bubbleUnits(char),0); }
+function trimToUnits(value, max) {
+ let out = '', units = 0;
+ for (const char of text(value)) { const width = bubbleUnits(char); if (units + width > max) break; units += width; out += char; }
+ return out;
+}
+function wrapBubbleText(value) {
+ const clean = cleanBubbleText(value), chars = [...clean], lines = [];
+ let line = '', units = 0, index = 0;
+ while (index < chars.length && lines.length < 3) {
+  const char = chars[index], width = bubbleUnits(char);
+  if (!line && char === ' ') { index++; continue; }
+  if (units + width > 28 && line) { lines.push(line.trimEnd()); line = ''; units = 0; continue; }
+  line += char; units += width; index++;
+ }
+ if (line && lines.length < 3) lines.push(line.trimEnd());
+ const truncated = index < chars.length;
+ if (truncated) { while (lines.length < 3) lines.push(''); lines[2] = trimToUnits(lines[2],27).trimEnd() + '…'; }
+ return {lines,truncated,clean};
+}
+function bubbleHeight(lineCount) { return 18 + 14 * lineCount; }
+function bubbleOpacity(age) { return Math.min(1,Math.max(0,(BUBBLE_LIFETIME - age) / BUBBLE_FADE)) * .96; }
+function layoutBubbles(items, paths, center, size, now) {
+ const counts = new Map(), offsets = new Map(), laid = [];
+ for (const bubble of Array.isArray(items) ? items : []) {
+  if (!bubble || now - num(bubble.at) >= BUBBLE_LIFETIME) continue;
+  const anchor = paths.has(bubble.from_id) ? bubble.from_id : paths.has(bubble.to_id) ? bubble.to_id : '';
+  if (!anchor) continue;
+  const slot = counts.get(anchor) || 0;
+  if (slot >= 3) continue;
+  counts.set(anchor,slot + 1);
+  const wrap = wrapBubbleText(bubble.text), width = 190, totalLines = 1 + wrap.lines.length, height = bubbleHeight(totalLines);
+  laid.push({bubble,anchor,slot,wrap,width,height,opacity:bubbleOpacity(now - num(bubble.at))});
+  if (laid.length >= 12) break;
+ }
+ for (const item of laid) {
+  const point = paths.get(item.anchor), dx = num(point.x) - center, dy = num(point.y) - center, length = Math.hypot(dx,dy) || 1, ux = dx / length, uy = dy / length;
+  const offset = offsets.get(item.anchor) || 0;
+  offsets.set(item.anchor,offset + item.height + 10);
+  let x, y;
+  if (Math.abs(ux) >= .6) { x = ux >= 0 ? point.x + 95 : point.x - 95 - item.width; y = point.y - item.height / 2; }
+  else { x = point.x - item.width / 2; y = uy >= 0 ? point.y + 47 : point.y - 47 - item.height; }
+  x += ux * offset; y += uy * offset;
+  item.x = Math.min(Math.max(6,x),size - item.width - 6);
+  item.y = Math.min(Math.max(6,y),size - item.height - 6);
+ }
+ return laid;
+}
 const agentCount = peer => Array.isArray(peer.agents) ? peer.agents.length : 0;
 function hosts() { return peers().filter(isHost); }
 function orderedPeers() {
@@ -223,11 +309,17 @@ async function uploadFiles(fileList, statusId) {
 }
 function pickedFiles(form) { const input = form.elements.namedItem('files'); return input && input.files ? [...input.files] : []; }
 let token = ''; try { token = localStorage.getItem('peers_bridge.token') || ''; } catch { status('globalError', 'Browser storage is unavailable. Tokens will be kept only for this page session.'); }
+let pairLinks = 'on', messageBubbles = 'on';
+try {
+ pairLinks = localStorage.getItem('peers_bridge.pairLinks') === 'off' ? 'off' : 'on';
+ messageBubbles = localStorage.getItem('peers_bridge.bubbles') === 'off' ? 'off' : 'on';
+} catch { pairLinks = 'on'; messageBubbles = 'on'; }
+function savePreference(key, value) { try { localStorage.setItem(key,value); } catch { status('globalError','Browser storage is unavailable. This preference will last only for this page session.'); } }
 let latest = null, displayed = null, source = null, generation = 0, paused = false, live = false;
 let selected = '', filter = 'all', routing = 'bezier', motion = 'packet', tab = 'peers';
-let paths = new Map(), signalLayer = null, flowLayer = null, deferredPulses = [], probing = false;
-let liveFlows = [], flowTimer = null, flowSeq = 0;
-const FLOW_LIFETIME = 12000;
+let paths = new Map(), signalLayer = null, flowLayer = null, linkLayer = null, bubbleLayer = null, topologySize = 0, deferredPulses = [], probing = false;
+let liveFlows = [], flowTimer = null, flowSeq = 0, bubbles = [], bubbleSeq = 0;
+const FLOW_LIFETIME = 12000, BUBBLE_LIFETIME = 60000, BUBBLE_FADE = 15000;
 const peers = () => displayed ? displayed.peers : [];
 function filtered() { return orderedPeers().filter(peer => filter === 'all' || (filter === 'online' && online(peer)) || (filter === 'offline' && !online(peer)) || (filter === 'managed' && managed(peer))); }
 function normalize(data) { if (!data || typeof data !== 'object' || !Array.isArray(data.peers)) throw new Error('Invalid broker snapshot'); return {...data, peers: data.peers.filter(p => p && typeof p.id === 'string'), recent_messages: Array.isArray(data.recent_messages) ? data.recent_messages.filter(m => m && typeof m === 'object') : [], topology_edges: Array.isArray(data.topology_edges) ? data.topology_edges.filter(e => e && typeof e === 'object') : []}; }
@@ -259,7 +351,7 @@ function connect(epoch) {
   if (epoch !== generation || source !== stream) return;
   try {
    const message = JSON.parse(event.data); if (!message || typeof message !== 'object') return;
-   flowBetween(message);
+   flowBetween(message); recordBubble(message);
    if (paused) deferredPulses = [...deferredPulses.slice(-49), message];
    else { pulse(message); if (displayed) { const messages = displayed.recent_messages; if (message.id == null || !messages.some(m => m.id === message.id)) displayed = {...displayed, recent_messages: [message, ...messages].slice(0,100)}; renderFlow(); renderSelectedMessages(); } }
   } catch { status('globalError', 'Could not read a live message event.'); }
@@ -356,13 +448,16 @@ function renderFlow() {
 function renderTopology() {
  const root = $('topology'), visible = filtered(), count = visible.length;
  const transientSignals = signalLayer ? [...signalLayer.querySelectorAll('.transient-signal')] : [];
- // Expand the view box rather than overlapping cards as session count grows.
- const radius = Math.max(285, count * 185 / (2*Math.PI)), size = radius * 2 + 250, center = size/2;
+ // The wider margin reserves room for stacked bubbles without clipping them at the viewBox edge.
+ const radius = Math.max(285, count * 185 / (2*Math.PI)), size = radius * 2 + 620, center = size/2;
+ topologySize = size;
  root.setAttribute('viewBox','0 0 ' + size + ' ' + size); root.replaceChildren(); paths = new Map();
  const defs = svg('defs'), marker = svg('marker',{id:'flowArrow',viewBox:'0 0 10 10',refX:8,refY:5,markerWidth:6,markerHeight:6,orient:'auto'});
  marker.append(svg('path',{d:'M 0 0 L 10 5 L 0 10 z',fill:'#b2fff0'})); defs.append(marker);
  root.append(defs,svg('circle',{cx:center,cy:center,r:radius,fill:'none',stroke:'#22384b','stroke-dasharray':'2 12',opacity:'.6'}));
- const wires = svg('g'), flow = svg('g'), directFlows = svg('g',{class:'direct-flows'}), nodes = svg('g'); signalLayer = flow; flowLayer = directFlows; flow.append(...transientSignals); root.append(wires,flow,directFlows,nodes);
+ const wires = svg('g'), links = pairLinks === 'on' ? svg('g',{class:'pair-links'}) : null, flow = svg('g'), directFlows = svg('g',{class:'direct-flows'}), nodes = svg('g'), bubbleNodes = messageBubbles === 'on' ? svg('g',{class:'message-bubbles'}) : null;
+ signalLayer = flow; flowLayer = directFlows; linkLayer = links; bubbleLayer = bubbleNodes; flow.append(...transientSignals);
+ root.append(wires); if (links) root.append(links); root.append(flow,nodes,directFlows); if (bubbleNodes) root.append(bubbleNodes);
  const active = new Set(); for (const edge of displayed ? displayed.topology_edges : []) { const age = Date.now() - Date.parse(edge.last_sent_at); if (num(edge.count) && age >= 0 && age < 60000) { active.add(edge.from_id); active.add(edge.to_id); } }
  visible.forEach((peer,index) => {
   const angle = -Math.PI/2 + index * 2*Math.PI/Math.max(1,count), x = center + Math.cos(angle)*radius, y = center + Math.sin(angle)*radius;
@@ -382,24 +477,63 @@ function renderTopology() {
  const hub = displayed ? displayed.hub || {} : {}, stats = displayed ? displayed.stats || {} : {};
  root.append(svg('circle',{cx:center,cy:center,r:99,class:'hub-ring' + (live ? ' live' : ''),id:'hubRing'}),svg('circle',{cx:center,cy:center,r:88,class:'hub-shell'}),svg('circle',{cx:center,cy:center,r:78,fill:'none',stroke:'#233e4b'}),svg('text',{x:center,y:center-28,'text-anchor':'middle',class:'hub-sub'},'PORT '+text(hub.port ?? '—')+' / '+(hub.remote ? 'REMOTE' : 'LOCAL')),svg('text',{x:center,y:center-2,'text-anchor':'middle',class:'hub-title'},'Broker Hub'),svg('text',{x:center,y:center+28,'text-anchor':'middle',class:'hub-count'},num(stats.messages_total).toLocaleString()),svg('text',{x:center,y:center+48,'text-anchor':'middle',class:'hub-sub'},'TOTAL MESSAGES'));
  if (!count) root.append(svg('text',{x:center,y:center+155,'text-anchor':'middle',class:'hub-sub'},displayed ? 'No peers in this view' : 'Waiting for the broker…'));
- drawFlows();
+ drawPairLinks(); drawBubbles(); drawFlows();
  $('visibleCount').textContent = count + ' peers visible';
  if (paused && root.pauseAnimations) root.pauseAnimations();
+}
+function drawPairLinks() {
+ if (!linkLayer) return;
+ linkLayer.replaceChildren();
+ const models = buildPairLinkModels(displayed ? displayed.topology_edges : [],paths,Date.now(),displayName,relative);
+ for (const model of models) {
+  const path = svg('path',{d:model.arc.d,class:model.className,'stroke-width':model.width.toFixed(2),'marker-end':'url(#flowArrow)'});
+  path.append(svg('title',{},model.title)); linkLayer.append(path);
+  if (!model.badge) continue;
+  const center = num(paths.get(text(model.edge.to_id)).center), position = linkBadgePosition(model.arc,center), badge = svg('g',{class:'link-badge ' + model.badge.kind,transform:'translate(' + position.x + ' ' + position.y + ')'});
+  if (model.badge.kind === 'queued') badge.append(svg('rect',{x:-35,y:-10,width:70,height:20,rx:7,style:'fill:#382810;stroke:#806025'}),svg('text',{y:4,'text-anchor':'middle',style:'fill:#f59e0b;font-size:10px'},model.badge.label));
+  else badge.append(svg('text',{y:4,'text-anchor':'middle'},model.badge.label));
+  linkLayer.append(badge);
+ }
 }
 function pruneFlows() {
  const now = Date.now(), before = liveFlows.length;
  liveFlows = liveFlows.filter(flow => now - flow.at <= FLOW_LIFETIME).slice(0,8);
  return liveFlows.length !== before;
 }
+function pruneBubbles() {
+ const now = Date.now(), before = bubbles.length;
+ bubbles = bubbles.filter(bubble => now - bubble.at < BUBBLE_LIFETIME);
+ return bubbles.length !== before;
+}
 function startFlowTimer() {
  if (flowTimer) return;
- flowTimer = setInterval(() => { pruneFlows(); if (!paused) drawFlows(); renderLiveFlows(); },1000);
+ flowTimer = setInterval(() => { pruneFlows(); pruneBubbles(); if (!paused) drawFlows(); drawBubbles(); renderLiveFlows(); },1000);
 }
 function flowBetween(message) {
  const names = flowNames(message), now = Date.now(); flowSeq += 1;
  const flow = {id:text(message.id || 'live-' + now + '-' + flowSeq),from_id:text(message.from_id || ''),to_id:text(message.to_id || ''),label:names.label,text:flowPreview(message.text),sent_at:text(message.sent_at || ''),at:now};
  liveFlows = [flow,...liveFlows.filter(item => item.id !== flow.id && now - item.at <= FLOW_LIFETIME)].slice(0,8);
  startFlowTimer(); if (!paused) drawFlows(); renderLiveFlows();
+}
+function recordBubble(message) {
+ if (messageBubbles !== 'on') return;
+ const names = flowNames(message), now = Date.now(); bubbleSeq += 1;
+ const bubble = {id:text(message.id || 'bubble-' + now + '-' + bubbleSeq),from_id:text(message.from_id || ''),to_id:text(message.to_id || ''),text:text(message.text),sent_at:text(message.sent_at || ''),at:now,label:names.label};
+ bubbles = [bubble,...bubbles.filter(item => item.id !== bubble.id && now - item.at < BUBBLE_LIFETIME)].slice(0,12);
+ startFlowTimer(); drawBubbles();
+}
+function drawBubbles() {
+ if (!bubbleLayer) return;
+ bubbleLayer.replaceChildren();
+ const items = layoutBubbles(bubbles,paths,topologySize/2,topologySize,Date.now());
+ for (const item of items) {
+  const bubble = item.bubble, anchorName = displayName(item.anchor,item.anchor), preview = [...item.wrap.clean].slice(0,200).join('');
+  const group = svg('g',{class:'message-bubble',transform:'translate(' + item.x + ' ' + item.y + ')',opacity:item.opacity.toFixed(3),role:'button',tabindex:'0','aria-label':'Inspect ' + anchorName});
+  group.append(svg('title',{},bubble.label + '\n' + preview + '\n' + relative(bubble.sent_at)),svg('rect',{x:0,y:0,width:item.width,height:item.height,rx:9}),svg('text',{x:8,y:17,class:'bubble-title'},bubble.label));
+  item.wrap.lines.forEach((line,index) => group.append(svg('text',{x:8,y:32 + index * 14,class:'bubble-text'},line)));
+  group.addEventListener('click',() => selectPeer(item.anchor)); group.addEventListener('keydown',event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectPeer(item.anchor); } });
+  bubbleLayer.append(group);
+ }
 }
 function flowClock(flow) {
  const sent = Date.parse(flow.sent_at), stamp = Number.isFinite(sent) ? sent : flow.at, date = new Date(stamp);
@@ -545,7 +679,9 @@ $('clearSelection').addEventListener('click',() => { selected = ''; fillEditor()
 $('pause').addEventListener('click',() => { paused = !paused; $('pause').textContent = paused ? 'Resume' : 'Pause'; $('pause').setAttribute('aria-pressed',String(paused)); $('app').classList.toggle('paused',paused); $('pauseNotice').hidden = !paused; const root = $('topology'); if (paused && root.pauseAnimations) root.pauseAnimations(); if (!paused) { if (root.unpauseAnimations) root.unpauseAnimations(); if (latest) { displayed = latest; render(); } const pending = deferredPulses; deferredPulses = []; pending.forEach(pulse); } });
 for (const button of document.querySelectorAll('[data-tab]')) { button.addEventListener('click',() => setTab(button.dataset.tab)); button.addEventListener('keydown',event => { const tabs = ['peers','flow','send']; if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return; event.preventDefault(); const index = event.key === 'Home' ? 0 : event.key === 'End' ? 2 : (tabs.indexOf(tab)+(event.key === 'ArrowRight'?1:2))%3; setTab(tabs[index]); $('tab-'+tabs[index]).focus(); }); }
 for (const button of $('viewFilters').querySelectorAll('button')) button.addEventListener('click',() => { filter = button.dataset.filter; for (const candidate of $('viewFilters').querySelectorAll('button')) candidate.setAttribute('aria-pressed',String(candidate === button)); renderPeers(); renderTopology(); });
-for (const id of ['routing','motion']) for (const button of $(id).querySelectorAll('button')) button.addEventListener('click',() => { if (id === 'routing') routing = button.dataset.value; else motion = button.dataset.value; for (const candidate of $(id).querySelectorAll('button')) candidate.setAttribute('aria-pressed',String(candidate === button)); renderTopology(); });
+function syncPills(id, value) { for (const candidate of $(id).querySelectorAll('button')) candidate.setAttribute('aria-pressed',String(candidate.dataset.value === value)); }
+for (const id of ['routing','motion','pairLinks','messageBubbles']) for (const button of $(id).querySelectorAll('button')) button.addEventListener('click',() => { const value = button.dataset.value; if (id === 'routing') routing = value; else if (id === 'motion') motion = value; else if (id === 'pairLinks') { pairLinks = value === 'off' ? 'off' : 'on'; savePreference('peers_bridge.pairLinks',pairLinks); } else { messageBubbles = value === 'off' ? 'off' : 'on'; savePreference('peers_bridge.bubbles',messageBubbles); } syncPills(id,value); renderTopology(); });
+syncPills('pairLinks',pairLinks); syncPills('messageBubbles',messageBubbles);
 $('flowPeer').addEventListener('change',renderFlow); $('undeliveredOnly').addEventListener('change',renderFlow);
 $('tokenButton').addEventListener('click',() => openToken()); $('closeToken').addEventListener('click',() => $('tokenDialog').close());
 function saveToken(value) { token = value; try { if (value) localStorage.setItem('peers_bridge.token',value); else localStorage.removeItem('peers_bridge.token'); } catch { status('globalError','Browser storage is unavailable. This token will last only for this page session.'); } $('tokenInput').value = ''; $('tokenDialog').close(); bootstrap(); }
