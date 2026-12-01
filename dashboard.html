@@ -225,7 +225,6 @@ function linkBadgePosition(arc, center) {
 }
 function cleanBubbleText(value) { return text(value).replace(/[\x00-\x1f\x7f]+/g,' ').replace(/\s+/g,' ').trim(); }
 function bubbleUnits(char) { return /[\u1100-\u11ff\u3130-\u318f\u2e80-\u2eff\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/u.test(char) ? 2 : 1; }
-function bubbleUnitCount(value) { return [...text(value)].reduce((sum,char) => sum + bubbleUnits(char),0); }
 function trimToUnits(value, max) {
  let out = '', units = 0;
  for (const char of text(value)) { const width = bubbleUnits(char); if (units + width > max) break; units += width; out += char; }
@@ -449,7 +448,7 @@ function renderTopology() {
  const root = $('topology'), visible = filtered(), count = visible.length;
  const transientSignals = signalLayer ? [...signalLayer.querySelectorAll('.transient-signal')] : [];
  // The wider margin reserves room for stacked bubbles without clipping them at the viewBox edge.
- const radius = Math.max(285, count * 185 / (2*Math.PI)), size = radius * 2 + 620, center = size/2;
+ const radius = Math.max(285, count * 185 / (2*Math.PI)), size = radius * 2 + (messageBubbles === 'on' ? 620 : 250), center = size/2; // extra margin only while bubbles are shown
  topologySize = size;
  root.setAttribute('viewBox','0 0 ' + size + ' ' + size); root.replaceChildren(); paths = new Map();
  const defs = svg('defs'), marker = svg('marker',{id:'flowArrow',viewBox:'0 0 10 10',refX:8,refY:5,markerWidth:6,markerHeight:6,orient:'auto'});
