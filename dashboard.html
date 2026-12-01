@@ -38,7 +38,7 @@
   <div class="notice" id="pauseNotice" role="status" hidden>View paused. The stream stays connected; resume to see the latest state.</div>
   <svg class="topology" id="topology" viewBox="0 0 1000 760" role="group" aria-label="Broker hub and connected peers" tabindex="0"></svg>
   <div class="live-flows" id="liveFlows" hidden><div class="live-flows-title">Live flows</div><ol id="liveFlowList"></ol></div>
-  <div class="canvas-foot"><div class="legend"><span><i class="dot"></i> Online</span><span><i class="dot off"></i> Offline</span><span><i class="dot warn"></i> Queued</span><span><i class="grad"></i> Line = sender → receiver colour</span></div><span id="visibleCount">0 peers visible</span></div>
+  <div class="canvas-foot"><div class="legend"><span><i class="dot"></i> Online</span><span><i class="dot off"></i> Offline</span><span><i class="dot warn"></i> Queued</span><span><i class="grad"></i> Line end = the other peer's colour (arrow = sender)</span></div><span id="visibleCount">0 peers visible</span></div>
  </section>
  <aside class="inspector" aria-label="Peer inspector">
   <div class="inspector-title"><strong>Signal inspector</strong><span class="eyebrow" id="peerTotal">— sessions</span></div>
@@ -232,7 +232,8 @@ function flowArc(from,to) {
  return {d:'M ' + sx + ' ' + sy + ' Q ' + qx + ' ' + qy + ' ' + ex + ' ' + ey,sx,sy,ex,ey,qx,qy,lx,ly};
 }
 function gradientPaintModel(prefix, serial, arc, fromColor, toColor) {
- return {gradientId:prefix + '-grad-' + serial,arrowId:prefix + '-arrow-' + serial,x1:arc.sx,y1:arc.sy,x2:arc.ex,y2:arc.ey,stops:[fromColor,toColor],arrowColor:toColor};
+ // Each end of a line shows the OTHER side's colour: the sender sees the receiver's colour at its own card, the receiver sees the sender's colour at its card (arrowhead included).
+ return {gradientId:prefix + '-grad-' + serial,arrowId:prefix + '-arrow-' + serial,x1:arc.sx,y1:arc.sy,x2:arc.ex,y2:arc.ey,stops:[toColor,fromColor],arrowColor:fromColor};
 }
 function appendGradientPaint(container, model) {
  const gradient = svg('linearGradient',{id:model.gradientId,gradientUnits:'userSpaceOnUse',x1:model.x1,y1:model.y1,x2:model.x2,y2:model.y2});
