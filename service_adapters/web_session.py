@@ -358,12 +358,12 @@ const readResponses = () => page.evaluate((sels) => {{
       host.appendChild(clone);
       document.body.appendChild(host);
       try {{
-        body = (clone.innerText || clone.textContent || "").replace(/^어시스턴트 메시지:\\s*/, "").trim();
+        body = (clone.innerText || clone.textContent || "").replace(/^(?:어시스턴트 메시지|Assistant message):\\s*/i, "").trim();
       }} finally {{
         host.remove();
       }}
     }} else {{
-      body = (node.innerText || "").replace(/^어시스턴트 메시지:\\s*/, "").trim();
+      body = (node.innerText || "").replace(/^(?:어시스턴트 메시지|Assistant message):\\s*/i, "").trim();
       if (!body) {{
         try {{
           const clone = node.cloneNode(true);
@@ -578,12 +578,12 @@ if (gate) {{
       host.appendChild(clone);
       document.body.appendChild(host);
       try {
-        body = (clone.innerText || clone.textContent || "").replace(/^어시스턴트 메시지:\s*/, "").trim();
+        body = (clone.innerText || clone.textContent || "").replace(/^(?:어시스턴트 메시지|Assistant message):\s*/i, "").trim();
       } finally {
         host.remove();
       }
     } else {
-      body = (node.innerText || "").replace(/^어시스턴트 메시지:\s*/, "").trim();
+      body = (node.innerText || "").replace(/^(?:어시스턴트 메시지|Assistant message):\s*/i, "").trim();
     }
     if (choices.length) {
       const block = "[선택지]\n" + choices.map((c) => "- " + c).join("\n");
@@ -623,7 +623,49 @@ if (gate) {{
         return []
 
     def _is_busy(self, page: Any) -> bool:
+        js = r"""(sels) => {
+  const trulyActive = (el) => {
+    if (!el || el.disabled) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return false;
+    let cur = el;
+    for (let depth = 0; cur && depth < 6; depth++, cur = cur.parentElement) {
+      if (cur.getAttribute && cur.getAttribute("aria-hidden") === "true") return false;
+      const cs = getComputedStyle(cur);
+      if (cs.display === "none" || cs.visibility === "hidden") return false;
+      if (parseFloat(cs.opacity) <= 0.05) return false;
+      if (depth === 0 && cs.pointerEvents === "none") return false;
+    }
+    return true;
+  };
+  for (const s of sels) {
+    try {
+      for (const el of document.querySelectorAll(s)) {
+        if (trulyActive(el)) return true;
+      }
+    } catch {}
+  }
+  return false;
+}"""
+        try:
+            res = page.evaluate(js, self.busy_selectors)
+            if isinstance(res, bool):
+                return res
+        except Exception:
+            pass
         return self._first_visible(page, self.busy_selectors) is not None
+
+    def _wait_composer_ready(self, page: Any, timeout_sec: float = 6.0) -> str | None:
+        deadline = time.monotonic() + timeout_sec
+        block: str | None = None
+        while time.monotonic() < deadline:
+            block = self._detect_auth_or_gate_block(page)
+            if block is None:
+                return None
+            if "Login redirect" in block or "Human verification" in block or "Login screen" in block:
+                return block
+            time.sleep(0.5)
+        return block
 
     def check_auth(self) -> tuple[bool, str]:
         if self.driver == "ego":
@@ -634,8 +676,7 @@ if (gate) {{
         page = self._ensure_browser(headless=self.headless)
         if not str(page.url or "").startswith(self.url.rstrip("/")):
             page.goto(self.url, wait_until="domcontentloaded", timeout=30_000)
-            time.sleep(1.2)
-        block = self._detect_auth_or_gate_block(page)
+        block = self._wait_composer_ready(page, timeout_sec=6.0)
         if block:
             self._save_session_meta("needs_login", block)
             return False, block
@@ -694,14 +735,14 @@ if (gate) {{
 
         while time.monotonic() < deadline:
             block = self._detect_auth_or_gate_block(page)
-            if block:
+            if block and ("Login redirect" in block or "Human verification" in block or "Login screen" in block):
                 self._save_session_meta("needs_login", block)
                 raise NeedsLoginError(block, f"Run --login for {self.name}")
 
             current = self._extract_responses(page)
             candidate = ""
             if len(current) > before_count:
-                candidate = current[-1]
+                candidate = "\n\n".join(x for x in current[before_count:] if x.strip()).strip()
             elif current and current[-1] != before_last and current[-1] != prompt_text:
                 candidate = current[-1]
 
@@ -730,9 +771,15 @@ if (gate) {{
         page = self._ensure_browser(headless=self.headless)
         if not str(page.url or "").startswith(self.url.rstrip("/")):
             page.goto(self.url, wait_until="domcontentloaded", timeout=30_000)
-            time.sleep(1.0)
 
-        block = self._detect_auth_or_gate_block(page)
+        block = self._wait_composer_ready(page, timeout_sec=5.0)
+        if block and "Chat composer not found" in block:
+            # Stale SPA tab after long idle — reload once and re-check before declaring needs_login.
+            try:
+                page.goto(self.url, wait_until="domcontentloaded", timeout=30_000)
+                block = self._wait_composer_ready(page, timeout_sec=8.0)
+            except Exception:
+                pass
         if block:
             self._save_session_meta("needs_login", block)
             raise NeedsLoginError(block, f"Run --login for {self.name}")

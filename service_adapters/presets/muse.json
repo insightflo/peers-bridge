@@ -22,6 +22,8 @@
   "composer_selectors": [
     "textarea[aria-label='메시지 보내기']",
     "textarea[placeholder='메시지 보내기']",
+    "textarea[aria-label='Message']",
+    "textarea[placeholder='Message']",
     "textarea[placeholder]",
     "div[contenteditable='true'][role='textbox']",
     "div[contenteditable='true']",
