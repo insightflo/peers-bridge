@@ -240,7 +240,9 @@ class PeersClient:
         })
 
     def list_peers(self) -> list[dict[str, Any]]:
-        res = self.request_json("GET", "/api/peers")
+        res = self.request_json("POST", "/list-peers", {"scope": "machine", "cwd": "/"})
+        if isinstance(res, list):
+            return res
         return list(res.get("peers") or [])
 
     def poll_inbox(self, peek: bool = False, download_files: bool = True) -> list[dict[str, Any]]:
