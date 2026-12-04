@@ -97,6 +97,12 @@ const STALE_PEER_TIMEOUT_MS = parseInt(
   process.env.CLAUDE_PEERS_STALE_TIMEOUT_MS ?? "90000",
   10,
 );
+// Cron-based cloud bots (e.g. Muse 30-min inbox schedule) check in periodically rather than
+// heartbeating every 20s; give them a 90-minute grace window before marking offline.
+const CLOUD_PEER_STALE_TIMEOUT_MS = parseInt(
+  process.env.CLAUDE_PEERS_CLOUD_STALE_TIMEOUT_MS ?? String(90 * 60 * 1000),
+  10,
+);
 // Attachment storage limits. Files live on disk next to the DB; only metadata is in SQLite.
 function envNumber(name: string, fallback: number): number {
   const raw = process.env[name];
@@ -299,6 +305,10 @@ migrateAliases();
 // Offline managed entries are durable address-book entries, not live processes.
 function cleanStalePeers() {
   const peers = db.query("SELECT * FROM peers").all() as PeerWithAlias[];
+  const cloudConnectedIds = new Set(
+    (db.query("SELECT peer_id FROM service_bots WHERE cloud_connected = 1").all() as { peer_id: string }[])
+      .map((r) => r.peer_id),
+  );
   let changed = false;
   for (const peer of peers) {
     if (peer.status === "offline") continue;
@@ -307,7 +317,8 @@ function cleanStalePeers() {
     let stale = false;
     if (REMOTE_HUB) {
       const lastSeen = Date.parse(peer.last_seen);
-      stale = !Number.isFinite(lastSeen) || Date.now() - lastSeen > STALE_PEER_TIMEOUT_MS;
+      const timeoutMs = cloudConnectedIds.has(peer.id) ? CLOUD_PEER_STALE_TIMEOUT_MS : STALE_PEER_TIMEOUT_MS;
+      stale = !Number.isFinite(lastSeen) || Date.now() - lastSeen > timeoutMs;
     } else if (peer.pid > 0) {
       try {
         process.kill(peer.pid, 0);
@@ -323,6 +334,26 @@ function cleanStalePeers() {
       deletePeerCascade(peer.id);
     }
     changed = true;
+  }
+  if (changed) broadcastSnapshot();
+}
+
+function restoreRecentCloudPeers() {
+  if (!REMOTE_HUB) return;
+  const rows = db.query(`
+    SELECT p.id, p.kind, p.last_seen FROM peers p
+    INNER JOIN service_bots s ON s.peer_id = p.id
+    WHERE s.cloud_connected = 1 AND p.status = 'offline'
+  `).all() as { id: string; kind: string; last_seen: string }[];
+  const now = Date.now();
+  let changed = false;
+  for (const row of rows) {
+    const lastSeen = Date.parse(row.last_seen);
+    if (Number.isFinite(lastSeen) && now - lastSeen <= CLOUD_PEER_STALE_TIMEOUT_MS) {
+      db.run("UPDATE peers SET status = 'online' WHERE id = ?", [row.id]);
+      if (row.kind === "openbot-host") setHostChildrenStatus(row.id, "online");
+      changed = true;
+    }
   }
   if (changed) broadcastSnapshot();
 }
@@ -1283,20 +1314,43 @@ function handleSendMessage(
 
 function handlePollMessages(body: PollMessagesRequest & { mark_delivered?: boolean }): PollMessagesResponse {
   const peer = getPeer(body.id);
+  let statusChanged = false;
+  if (peer) {
+    const now = new Date().toISOString();
+    if (peer.status !== "online") {
+      db.run("UPDATE peers SET last_seen = ?, status = 'online' WHERE id = ?", [now, peer.id]);
+      if (peer.kind === "openbot-host") setHostChildrenStatus(peer.id, "online");
+      statusChanged = true;
+    } else {
+      db.run("UPDATE peers SET last_seen = ? WHERE id = ?", [now, peer.id]);
+    }
+  }
   const messages = peer?.kind === "openbot-host"
     ? selectUndeliveredForHost(peer.id)
     : selectUndeliveredMessages(body.id);
 
   if (body.mark_delivered !== false) {
     for (const msg of messages) markDelivered.run(msg.id);
-    if (messages.length) broadcastSnapshot();
+    if (messages.length || statusChanged) broadcastSnapshot();
+  } else if (statusChanged) {
+    broadcastSnapshot();
   }
 
   return { messages };
 }
 
-function handleUnregister(body: { id: string }): void {
+function handleUnregister(body: { id: string; bridge_mode?: string }): void {
   const peer = getPeer(body.id);
+  if (peer) {
+    const svc = getServiceBot(peer.id);
+    // Stopping a temporary local browser bridge should not knock an already cloud-connected bot offline.
+    if (svc && Number(svc.cloud_connected) === 1 && body.bridge_mode !== "cloud") {
+      const lastSeen = Date.parse(peer.last_seen);
+      if (Number.isFinite(lastSeen) && Date.now() - lastSeen <= CLOUD_PEER_STALE_TIMEOUT_MS) {
+        return;
+      }
+    }
+  }
   if (peer?.managed || peer?.kind === "openbot-host") {
     db.run("UPDATE peers SET status = 'offline', pid = 0, activity = 'idle', activity_detail = '' WHERE id = ?", [body.id]);
     if (peer?.kind === "openbot-host") setHostChildrenStatus(body.id, "offline");
@@ -1605,6 +1659,16 @@ async function testServicePeer(peerId: string): Promise<Response> {
   if (!cfg) throw new RequestValidationError("This peer has no service_config");
   const started = Date.now();
   if (cfg.adapter === "web") {
+    if (Number(cfg.cloud_connected) === 1) {
+      const onlineNow = peer.status === "online";
+      return Response.json({
+        ok: onlineNow,
+        latency_ms: Date.now() - started,
+        detail: onlineNow
+          ? `Cloud connected (direct hub sync · no local browser needed)`
+          : `Cloud bot offline — awaiting next cron check-in (or run peers_client.py heartbeat)`,
+      });
+    }
     const driverLabel = cfg.driver === "playwright" ? "Playwright" : (cfg.driver === "ego" ? "Ego Lite" : "default browser");
     return Response.json({
       ok: peer.status === "online",
@@ -2859,6 +2923,7 @@ async function route(req: Request, url: URL): Promise<Response> {
   }
 }
 
+restoreRecentCloudPeers();
 cleanStalePeers();
 setInterval(cleanStalePeers, 30_000);
 gcAttachments();

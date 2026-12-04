@@ -599,6 +599,12 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         self.assertEqual(reply["text"], "클라우드에서 확인 완료!")
         self.assertEqual(reply["attachments"][0]["name"], "report.md")
 
+        # Cloud-connected bot passes /test with "Cloud connected" and stays online even if local bridge unregisters
+        self.hub.post_json("/unregister", {"id": pid})
+        test_res = self.hub.post_json(f"/api/peers/{pid}/test", {})
+        self.assertTrue(test_res["ok"])
+        self.assertIn("Cloud connected", test_res["detail"])
+
         # Simulate container reset/restart with a brand-new PeersClient pointing at persisted state_dir
         client2 = PeersClient(self.base, self.token, name="MuseCloud", state_dir=state_dir)
         # Force register() (not heartbeat) to verify 409 reclaim works
