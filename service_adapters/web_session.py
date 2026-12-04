@@ -319,14 +319,64 @@ const checkGate = () => page.evaluate((c) => {{
   return "Chat composer not visible — sign in to " + c.url + " in Ego Lite";
 }}, CFG);
 const readResponses = () => page.evaluate((sels) => {{
+  const IGNORE_BTN = /^(?:예약된 작업 보기|업그레이드|upgrade|복사|copy|다시 시도|retry|공유|share|좋아요|싫어요|like|dislike|더 보기|more|닫기|close|취소|cancel|편집|edit|삭제|delete|작업 중지|stop)$/i;
+  const extractChoices = (node) => {{
+    const seen = new Set();
+    const out = [];
+    for (const btn of node.querySelectorAll("button")) {{
+      try {{
+        if (btn.disabled) continue;
+        const r = btn.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) continue;
+        const cs = getComputedStyle(btn);
+        if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) <= 0.05) continue;
+        const label = (btn.innerText || btn.textContent || "").replace(/\\s+/g, " ").trim();
+        if (!label || label.length > 100 || IGNORE_BTN.test(label) || seen.has(label)) continue;
+        seen.add(label);
+        out.push(label);
+      }} catch {{}}
+    }}
+    return out.length <= 8 ? out : [];
+  }};
   const cleanText = (node) => {{
-    const raw = (node.innerText || "").replace(/^어시스턴트 메시지:\s*/, "").trim();
-    if (raw) return raw;
-    try {{
+    const choices = extractChoices(node);
+    const allBtns = [...node.querySelectorAll("button")];
+    const removeIdx = new Set();
+    const choiceSet = new Set(choices);
+    allBtns.forEach((btn, idx) => {{
+      const label = (btn.innerText || btn.textContent || "").replace(/\\s+/g, " ").trim();
+      if (choiceSet.has(label) || IGNORE_BTN.test(label)) removeIdx.add(idx);
+    }});
+    let body = "";
+    if (removeIdx.size) {{
+      const host = document.createElement("div");
+      host.style.cssText = "position:fixed;left:-99999px;top:0;visibility:hidden;pointer-events:none;white-space:normal;";
       const clone = node.cloneNode(true);
+      const cloneBtns = [...clone.querySelectorAll("button")];
+      for (const idx of removeIdx) if (cloneBtns[idx]) cloneBtns[idx].remove();
       clone.querySelectorAll("[data-message-accessibility-surrogate], .sr-only").forEach((s) => s.remove());
-      return (clone.textContent || "").trim();
-    }} catch {{ return ""; }}
+      host.appendChild(clone);
+      document.body.appendChild(host);
+      try {{
+        body = (clone.innerText || clone.textContent || "").replace(/^어시스턴트 메시지:\\s*/, "").trim();
+      }} finally {{
+        host.remove();
+      }}
+    }} else {{
+      body = (node.innerText || "").replace(/^어시스턴트 메시지:\\s*/, "").trim();
+      if (!body) {{
+        try {{
+          const clone = node.cloneNode(true);
+          clone.querySelectorAll("[data-message-accessibility-surrogate], .sr-only").forEach((s) => s.remove());
+          body = (clone.textContent || "").trim();
+        }} catch {{ body = ""; }}
+      }}
+    }}
+    if (choices.length) {{
+      const block = "[선택지]\\n" + choices.map((c) => "- " + c).join("\\n");
+      return body ? body + "\\n\\n" + block : block;
+    }}
+    return body;
   }};
   for (const s of sels) {{
     try {{
@@ -488,6 +538,73 @@ if (gate) {{
         return "Chat composer not found — session may need re-login or selector update"
 
     def _extract_responses(self, page: Any) -> list[str]:
+        js = r"""(sels) => {
+  const IGNORE_BTN = /^(?:예약된 작업 보기|업그레이드|upgrade|복사|copy|다시 시도|retry|공유|share|좋아요|싫어요|like|dislike|더 보기|more|닫기|close|취소|cancel|편집|edit|삭제|delete|작업 중지|stop)$/i;
+  const extractChoices = (node) => {
+    const seen = new Set();
+    const out = [];
+    for (const btn of node.querySelectorAll("button")) {
+      try {
+        if (btn.disabled) continue;
+        const r = btn.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) continue;
+        const cs = getComputedStyle(btn);
+        if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) <= 0.05) continue;
+        const label = (btn.innerText || btn.textContent || "").replace(/\s+/g, " ").trim();
+        if (!label || label.length > 100 || IGNORE_BTN.test(label) || seen.has(label)) continue;
+        seen.add(label);
+        out.push(label);
+      } catch {}
+    }
+    return out.length <= 8 ? out : [];
+  };
+  const cleanText = (node) => {
+    const choices = extractChoices(node);
+    const allBtns = [...node.querySelectorAll("button")];
+    const removeIdx = new Set();
+    const choiceSet = new Set(choices);
+    allBtns.forEach((btn, idx) => {
+      const label = (btn.innerText || btn.textContent || "").replace(/\s+/g, " ").trim();
+      if (choiceSet.has(label) || IGNORE_BTN.test(label)) removeIdx.add(idx);
+    });
+    let body = "";
+    if (removeIdx.size) {
+      const host = document.createElement("div");
+      host.style.cssText = "position:fixed;left:-99999px;top:0;visibility:hidden;pointer-events:none;white-space:normal;";
+      const clone = node.cloneNode(true);
+      const cloneBtns = [...clone.querySelectorAll("button")];
+      for (const idx of removeIdx) if (cloneBtns[idx]) cloneBtns[idx].remove();
+      clone.querySelectorAll("[data-message-accessibility-surrogate], .sr-only").forEach((s) => s.remove());
+      host.appendChild(clone);
+      document.body.appendChild(host);
+      try {
+        body = (clone.innerText || clone.textContent || "").replace(/^어시스턴트 메시지:\s*/, "").trim();
+      } finally {
+        host.remove();
+      }
+    } else {
+      body = (node.innerText || "").replace(/^어시스턴트 메시지:\s*/, "").trim();
+    }
+    if (choices.length) {
+      const block = "[선택지]\n" + choices.map((c) => "- " + c).join("\n");
+      return body ? body + "\n\n" + block : block;
+    }
+    return body;
+  };
+  for (const s of sels) {
+    try {
+      const nodes = [...document.querySelectorAll(s)].map(cleanText).filter(Boolean);
+      if (nodes.length) return nodes;
+    } catch {}
+  }
+  return [];
+}"""
+        try:
+            res = page.evaluate(js, self.response_selectors)
+            if isinstance(res, list):
+                return [str(x) for x in res if str(x).strip()]
+        except Exception:
+            pass
         for sel in self.response_selectors:
             try:
                 loc = page.locator(sel)

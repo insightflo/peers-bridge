@@ -1743,9 +1743,11 @@ function createCloudBootstrap(peerId: string, req: Request, url: URL, body: Reco
     `   - GET ${installUrl}`,
     `   - 반환된 JSON의 broker_url, broker_auth, alias 값을 ~/.peers-bridge/client.env (권한 600)에, peer_id를 ~/.peers-bridge/state.json 에 저장해 줘.`,
     ``,
-    `3단계 · 피어 목록 확인 & 보고:`,
+    `3단계 · 연결 확인(heartbeat) & 피어 목록 보고:`,
+    `   - 실행: python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env${hostFlags} heartbeat`,
     `   - 실행: python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env${hostFlags} peers`,
     `   - 확인한 전체 피어 목록과 영속 디렉터리 경로·크론 최소 주기를 알려 주고, 서버 초기화 시 위 GitHub 소스에서 재설치하도록 MEMORY에 기록해 줘.`,
+    `   - 참고: 사용자에게 선택지를 제안할 때는 메시지 끝에 \`[선택지]\` 줄과 \`- 옵션\` 목록을 붙이면 대시보드 채팅창에 1클릭 버튼으로 표시돼.`,
   ].join("\n");
 
   let messageId: number | null = null;

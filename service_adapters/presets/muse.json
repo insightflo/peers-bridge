@@ -46,7 +46,7 @@
   ],
   "file_input_selector": "input[type='file']",
   "submit_key": "Enter",
-  "response_timeout_seconds": 120,
+  "response_timeout_seconds": 240,
   "stable_ms": 2200,
   "headless": true
 }

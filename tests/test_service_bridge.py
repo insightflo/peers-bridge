@@ -622,6 +622,8 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         self.assertTrue(boot["sent"])
         self.assertNotIn(self.token, boot["prompt"])
         self.assertNotIn("| sh", boot["prompt"])
+        self.assertIn("heartbeat", boot["prompt"])
+        self.assertIn("[선택지]", boot["prompt"])
         self.assertIn("/bootstrap/", boot["install_url"])
 
         # First fetch returns transparent auditable JSON config (no curl|sh!)
