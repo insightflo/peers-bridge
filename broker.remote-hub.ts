@@ -2743,9 +2743,26 @@ async function route(req: Request, url: URL): Promise<Response> {
           cleanStalePeers();
           return openStream(req, dashboardSubscribers, () => event("snapshot", snapshot()), 20_000);
         case "/api/messages": {
-          // Dashboard history (same projection as snapshot.recent_messages).
+          // Dashboard history (same projection as snapshot.recent_messages),
+          // with optional bidirectional pair filtering (`pair_a`, `pair_b` as comma-separated peer IDs).
           const requested = Number(url.searchParams.get("limit") ?? "200");
           const limit = Number.isInteger(requested) && requested > 0 ? Math.min(requested, 500) : 200;
+          const rawA = (url.searchParams.get("pair_a") ?? "").trim();
+          const rawB = (url.searchParams.get("pair_b") ?? "").trim();
+          if (rawA && rawB) {
+            const idsA = Array.from(new Set(rawA.split(",").map((s) => s.trim()).filter(Boolean))).slice(0, 32);
+            const idsB = Array.from(new Set(rawB.split(",").map((s) => s.trim()).filter(Boolean))).slice(0, 32);
+            if (!idsA.length || !idsB.length) return Response.json({ messages: [] });
+            const phA = idsA.map(() => "?").join(", ");
+            const phB = idsB.map(() => "?").join(", ");
+            const rows = db.query(
+              `${messageProjection}
+               WHERE (m.from_id IN (${phA}) AND m.to_id IN (${phB}))
+                  OR (m.from_id IN (${phB}) AND m.to_id IN (${phA}))
+               ORDER BY m.id DESC LIMIT ?`,
+            ).all(...idsA, ...idsB, ...idsB, ...idsA, limit) as MessageRow[];
+            return Response.json({ messages: rows.map(toMessage) });
+          }
           return Response.json({ messages: recentMessages(limit) });
         }
         case "/api/link-preview": {

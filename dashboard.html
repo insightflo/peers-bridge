@@ -1292,11 +1292,31 @@ function replayPopoverMessage(message) {
  drawBubbles();
  closePairPopover(false);
 }
+function endpointGroupIds(endpointId) {
+ const canonical = linkEndpointId(endpointId), ids = new Set([canonical]);
+ for (const peer of peers()) {
+  if (linkEndpointId(peer.id) === canonical) ids.add(peer.id);
+ }
+ return [...ids];
+}
+function mergeMessagesById(primary, secondary) {
+ const byId = new Map();
+ for (const list of [secondary, primary]) {
+  if (!Array.isArray(list)) continue;
+  for (const m of list) {
+   if (!m || typeof m !== 'object') continue;
+   const key = m.id != null ? 'id:' + m.id : (text(m.from_id) + '|' + text(m.to_id) + '|' + text(m.sent_at) + '|' + text(m.text));
+   byId.set(key, m);
+  }
+ }
+ return [...byId.values()];
+}
 function renderPairPopoverContent(scrollToBottom = false) {
  const popover = $('pairPopover'), list = $('pairPopoverList');
  if (!popover || !list || !pairPopoverState.left_id || !pairPopoverState.right_id) return;
  const leftId = pairPopoverState.left_id, rightId = pairPopoverState.right_id;
- const matches = pairMessagesFor(displayed ? displayed.recent_messages : [],leftId,rightId);
+ const pool = mergeMessagesById(displayed ? displayed.recent_messages : [], pairPopoverState.fetchedMessages || []);
+ const matches = pairMessagesFor(pool,leftId,rightId);
  const leftCount = matches.filter(message => linkEndpointId(message.from_id) === leftId).length;
  const title = $('pairPopoverTitle');
  title.replaceChildren();
@@ -1309,11 +1329,13 @@ function renderPairPopoverContent(scrollToBottom = false) {
   return pill;
  };
  title.append(makePill(leftId,'left-side'),el('span','kt-head-arrow','↔'),makePill(rightId,'right-side'));
- $('pairPopoverMeta').textContent = matches.length + ' messages (' + leftCount + ' / ' + (matches.length - leftCount) + ') · last ' + (matches.length ? relative(matches[0].sent_at) : 'never');
+ $('pairPopoverMeta').textContent = pairPopoverState.loading && !matches.length
+  ? t('대화 내역 불러오는 중…','Loading messages…')
+  : (matches.length + ' messages (' + leftCount + ' / ' + (matches.length - leftCount) + ') · last ' + (matches.length ? relative(matches[0].sent_at) : 'never'));
  const wasNearBottom = scrollToBottom || (list.scrollHeight - list.scrollTop - list.clientHeight < 48);
  list.replaceChildren();
  if (!matches.length) {
-  list.append(el('p','empty','No messages between these peers yet.'));
+  list.append(el('p','empty', pairPopoverState.loading ? t('대화 내역을 불러오는 중입니다…','Loading conversation history…') : t('이 피어 간 메시지가 아직 없습니다.','No messages between these peers yet.')));
   return;
  }
  const chronological = matches.slice(0,40).reverse();
@@ -1398,6 +1420,7 @@ function refreshOpenPairPopover() {
  const popover = $('pairPopover');
  if (popover && !popover.hidden && pairPopoverState.left_id && pairPopoverState.right_id) renderPairPopoverContent(false);
 }
+let pairPopoverFetchSeq = 0;
 function openPairPopover(fromId,toId,clientX,clientY) {
  const popover = $('pairPopover'), canvas = document.querySelector('.canvas'), list = $('pairPopoverList');
  if (!popover || !canvas || !list) return;
@@ -1405,7 +1428,8 @@ function openPairPopover(fromId,toId,clientX,clientY) {
  const a = linkEndpointId(fromId), b = linkEndpointId(toId);
  const leftId = selected && selected === a ? b : a;
  const rightId = leftId === a ? b : a;
- pairPopoverState = {from_id:a,to_id:b,left_id:leftId,right_id:rightId,returnFocus:document.activeElement};
+ const fetchSeq = ++pairPopoverFetchSeq;
+ pairPopoverState = {from_id:a,to_id:b,left_id:leftId,right_id:rightId,returnFocus:document.activeElement,loading:true,fetchedMessages:[]};
  popover.hidden = false;
  renderPairPopoverContent(true);
  const rect = canvas.getBoundingClientRect(), x = clientX - rect.left, y = clientY - rect.top;
@@ -1413,6 +1437,18 @@ function openPairPopover(fromId,toId,clientX,clientY) {
  popover.style.left = (position.x + canvas.scrollLeft) + 'px'; popover.style.top = (position.y + canvas.scrollTop) + 'px';
  list.scrollTop = list.scrollHeight;
  $('pairPopoverClose').focus();
+ const qA = encodeURIComponent(endpointGroupIds(leftId).join(','));
+ const qB = encodeURIComponent(endpointGroupIds(rightId).join(','));
+ api('/api/messages?pair_a=' + qA + '&pair_b=' + qB + '&limit=100').then(res => {
+  if (fetchSeq !== pairPopoverFetchSeq || popover.hidden) return;
+  pairPopoverState.loading = false;
+  pairPopoverState.fetchedMessages = Array.isArray(res && res.messages) ? res.messages : [];
+  renderPairPopoverContent(true);
+ }).catch(() => {
+  if (fetchSeq !== pairPopoverFetchSeq || popover.hidden) return;
+  pairPopoverState.loading = false;
+  renderPairPopoverContent(false);
+ });
 }
 function showPairInFlow() {
  const from = pairPopoverState.from_id;
