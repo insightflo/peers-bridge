@@ -1,0 +1,46 @@
+{
+  "preset": "grokbot",
+  "url": "https://grok.com/product/bot",
+  "driver": "auto",
+  "headless": false,
+  "login_url_patterns": [
+    "accounts.x.ai",
+    "accounts.google.com",
+    "/sign-in",
+    "/login",
+    "/auth"
+  ],
+  "login_selectors": [
+    "button:has-text('Sign in')",
+    "button:has-text('Log in')",
+    "a:has-text('Sign in')",
+    "input[type='password']"
+  ],
+  "composer_selectors": [
+    "textarea[placeholder*='Ask']",
+    "textarea[placeholder*='Message']",
+    "textarea[placeholder*='Grok']",
+    "div[contenteditable='true'][role='textbox']",
+    "textarea"
+  ],
+  "send_button_selectors": [
+    "button[type='submit']",
+    "button[aria-label*='Send']",
+    "button[aria-label*='Submit']"
+  ],
+  "response_selectors": [
+    "[data-message-author-role='assistant']",
+    "[data-testid*='response']",
+    "[data-testid*='assistant']",
+    "main article",
+    "article"
+  ],
+  "busy_selectors": [
+    "button[aria-label*='Stop']",
+    "[aria-busy='true']"
+  ],
+  "file_input_selector": "input[type='file']",
+  "submit_key": "Enter",
+  "response_timeout_seconds": 180,
+  "stable_ms": 2500
+}

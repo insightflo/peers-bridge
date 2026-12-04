@@ -141,6 +141,12 @@ class TestWebSessionAndPresets(unittest.TestCase):
         self.assertEqual(muse["url"], "https://muse.ai/")
         self.assertEqual(muse["driver"], "auto")
         self.assertIn("kauth.kakao.com", muse["login_url_patterns"])
+        grokbot = load_web_preset("grokbot")
+        self.assertEqual(grokbot["preset"], "grokbot")
+        self.assertEqual(grokbot["url"], "https://grok.com/product/bot")
+        pickle = load_web_preset("pickle")
+        self.assertEqual(pickle["preset"], "pickle")
+        self.assertEqual(pickle["url"], "https://pickle.com/")
         generic = load_web_preset("generic-web")
         self.assertEqual(generic["preset"], "generic-web")
 

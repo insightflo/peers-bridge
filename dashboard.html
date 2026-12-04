@@ -284,7 +284,7 @@ dialog.media-lightbox.html-mode{width:min(94vw,1240px);height:min(90dvh,860px)}
   <section class="tab-panel" id="panel-peers" role="tabpanel" aria-labelledby="tab-peers">
    <section class="panel-card"><header><h2>Register a peer</h2></header><div class="panel-card-body">
    <details id="registerDetails"><summary>+ Register Peer</summary><form class="form" id="registerForm">
-    <label><span id="registerKindLabel">Kind</span><select name="kind" id="registerKind"><option value="peer">Peer (address-book entry)</option><option value="openbot">OpenBot agent</option><option value="service">Service Bot (Grok · Muse · Webhook)</option></select></label>
+    <label><span id="registerKindLabel">Kind</span><select name="kind" id="registerKind"><option value="peer">Peer (address-book entry)</option><option value="openbot">OpenBot agent</option><option value="service">Service Bot (Muse · GrokBot · Pickle · API)</option></select></label>
     <div id="openbotFields" hidden>
      <label id="hostField">Host<select name="host_id" id="hostSelect"></select></label>
      <div class="form-note" id="noHost" hidden>No OpenBot host connected yet. Run the bridge setup commands directly on that machine first so it connects out to this hub.<button type="button" id="openInstall">View setup guide</button></div>
@@ -293,7 +293,7 @@ dialog.media-lightbox.html-mode{width:min(94vw,1240px);height:min(90dvh,860px)}
      <label>Alias prefix<input name="alias_prefix" id="aliasPrefix" maxlength="64" autocomplete="off" placeholder="Host alias"></label>
     </div>
     <div id="serviceFields" hidden>
-     <label><span id="svcPresetLabel">Service preset</span><select name="service_preset" id="servicePreset"><option value="grok">Grok API (xAI · Hub-hosted)</option><option value="openai">OpenAI-compatible API (Hub-hosted)</option><option value="openrouter">OpenRouter API (Hub-hosted)</option><option value="webhook">Webhook Bot — Pickle / Custom (Hub-hosted)</option><option value="muse">Muse (muse.ai · 사용자 기본 브라우저)</option><option value="web">Web Login Bot — OAuth / Kakao (기본 브라우저)</option></select></label>
+     <label><span id="svcPresetLabel">Service preset</span><select name="service_preset" id="servicePreset"><option value="muse">Muse (muse.ai · 사용자 기본 브라우저)</option><option value="grokbot">GrokBot (grok.com/product/bot · 사용자 기본 브라우저)</option><option value="pickle">Pickle 피클 (pickle.com · 사용자 기본 브라우저)</option><option value="web">기타 웹 로그인 봇 — OAuth / 카카오 / ID·PW</option><option value="grok">xAI Grok API (REST API · Hub-hosted)</option><option value="openai">OpenAI-compatible API (Hub-hosted)</option><option value="openrouter">OpenRouter API (Hub-hosted)</option><option value="webhook">Webhook Bot (Custom · Hub-hosted)</option></select></label>
      <label id="svcEndpointField"><span id="svcEndpointLabel">Endpoint URL</span><input name="service_endpoint" id="svcEndpoint" type="url" autocomplete="off" placeholder="https://api.x.ai/v1"></label>
      <label id="svcModelField"><span id="svcModelLabel">Model</span><input name="service_model" id="svcModel" maxlength="128" autocomplete="off" placeholder="grok-4"></label>
      <label id="svcApiKeyField"><span id="svcApiKeyLabel">API Key / Token</span><input name="service_api_key" id="svcApiKey" type="password" autocomplete="new-password" placeholder="xai-... (stored in hub SQLite)"></label>
@@ -1903,12 +1903,14 @@ let registerKind = 'peer';
 let lastAutoServicePreset = '';
 const checkedAgents = new Map();
 const SERVICE_PRESETS = {
- grok: { adapter: 'api', provider: 'grok', endpoint: 'https://api.x.ai/v1', model: 'grok-4', alias: 'GrokBot', role: 'grok', summary: 'xAI Grok API bot (hub-hosted)', driver: 'auto', keyPh: 'xai-...' },
+ muse: { adapter: 'web', provider: 'muse', endpoint: 'https://muse.ai/', model: '', alias: 'Muse', role: 'muse', summary: 'Muse (muse.ai) agent via user default browser', driver: 'auto', keyPh: '' },
+ grokbot: { adapter: 'web', provider: 'grokbot', endpoint: 'https://grok.com/product/bot', model: '', alias: 'GrokBot', role: 'grokbot', summary: 'GrokBot (grok.com/product/bot) agent via user default browser', driver: 'auto', keyPh: '' },
+ pickle: { adapter: 'web', provider: 'pickle', endpoint: 'https://pickle.com/', model: '', alias: 'Pickle', role: 'pickle', summary: 'Pickle (pickle.com) agent via user default browser', driver: 'auto', keyPh: '' },
+ web: { adapter: 'web', provider: 'web', endpoint: 'https://', model: '', alias: 'WebBot', role: 'web', summary: 'Web-login service bot via user default browser', driver: 'auto', keyPh: '' },
+ grok: { adapter: 'api', provider: 'grok', endpoint: 'https://api.x.ai/v1', model: 'grok-4', alias: 'xAI-Grok-API', role: 'grok-api', summary: 'xAI Grok REST API bot (hub-hosted)', driver: 'auto', keyPh: 'xai-...' },
  openai: { adapter: 'api', provider: 'openai', endpoint: 'https://api.openai.com/v1', model: 'gpt-4o-mini', alias: 'OpenAI-Bot', role: 'openai', summary: 'OpenAI-compatible API bot (hub-hosted)', driver: 'auto', keyPh: 'sk-...' },
  openrouter: { adapter: 'api', provider: 'openrouter', endpoint: 'https://openrouter.ai/api/v1', model: 'x-ai/grok-4', alias: 'OpenRouter-Bot', role: 'openrouter', summary: 'OpenRouter API bot (hub-hosted)', driver: 'auto', keyPh: 'sk-or-...' },
- webhook: { adapter: 'webhook', provider: 'webhook', endpoint: 'https://', model: '', alias: 'PickleBot', role: 'webhook', summary: 'Webhook service bot (hub-hosted)', driver: 'auto', keyPh: 'Optional Bearer token' },
- muse: { adapter: 'web', provider: 'muse', endpoint: 'https://muse.ai/', model: '', alias: 'Muse', role: 'muse', summary: 'Muse (muse.ai) web bot via user default browser', driver: 'auto', keyPh: '' },
- web: { adapter: 'web', provider: 'web', endpoint: 'https://', model: '', alias: 'WebBot', role: 'web', summary: 'Web-login service bot via user default browser', driver: 'auto', keyPh: '' },
+ webhook: { adapter: 'webhook', provider: 'webhook', endpoint: 'https://', model: '', alias: 'WebhookBot', role: 'webhook', summary: 'Custom HTTP Webhook bot (hub-hosted)', driver: 'auto', keyPh: 'Optional Bearer token' },
 };
 function shQuote(val) {
  const s = text(val);
@@ -1920,11 +1922,14 @@ function buildWebBridgeCommands(alias, cfg) {
  const provider = text(cfg && cfg.provider || 'muse').trim() || 'muse';
  const driver = (cfg && cfg.driver === 'playwright') ? 'playwright' : 'auto';
  const endpoint = text(cfg && cfg.endpoint || '').trim();
- const presetArg = provider === 'muse' ? ' --preset muse' : ' --preset generic-web';
- const urlArg = (provider !== 'muse' && endpoint && endpoint !== 'https://') || (provider === 'muse' && endpoint && endpoint !== 'https://muse.ai/' && endpoint !== 'https://muse.ai')
+ const builtinWeb = ['muse', 'grokbot', 'pickle'];
+ const presetName = builtinWeb.includes(provider) ? provider : 'generic-web';
+ const defaultEp = SERVICE_PRESETS[provider] ? SERVICE_PRESETS[provider].endpoint : '';
+ const normUrl = u => text(u).replace(/\/+$/, '');
+ const urlArg = endpoint && endpoint !== 'https://' && normUrl(endpoint) !== normUrl(defaultEp)
   ? ' --url ' + shQuote(endpoint) : '';
  const envPrefix = 'CLAUDE_PEERS_BROKER_URL=' + shQuote(origin) + ' CLAUDE_PEERS_BROKER_AUTH=' + shQuote('<HUB_TOKEN>');
- const base = envPrefix + ' python3 service_bridge.py --adapter web' + presetArg + urlArg + ' --driver ' + driver + ' --name ' + shQuote(name);
+ const base = envPrefix + ' python3 service_bridge.py --adapter web --preset ' + presetName + urlArg + ' --driver ' + driver + ' --name ' + shQuote(name);
  return { login: base + ' --login', run: base };
 }
 function updateServicePreviewCmd() {
@@ -2247,7 +2252,7 @@ function applyStaticLang() {
  const kindOpts = $('registerKind') ? $('registerKind').options : [];
  if (kindOpts[0]) kindOpts[0].textContent = t('일반 피어 (주소록)', 'Peer (address-book entry)');
  if (kindOpts[1]) kindOpts[1].textContent = t('OpenBot 에이전트', 'OpenBot agent');
- if (kindOpts[2]) kindOpts[2].textContent = t('서비스 봇 (Grok · Muse · Webhook)', 'Service Bot (Grok · Muse · Webhook)');
+ if (kindOpts[2]) kindOpts[2].textContent = t('서비스 봇 (Muse · GrokBot · 피클 · API)', 'Service Bot (Muse · GrokBot · Pickle · API)');
  setRegisterKind(registerKind);
  if (selected) fillEditor();
  const inspBtn = $('toggleInspector');
