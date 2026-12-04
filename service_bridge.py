@@ -173,6 +173,7 @@ class ServiceBridgeDaemon:
         self.safety_poll_sec = safety_poll_sec
 
         self.peer_id: str | None = None
+        self._saved_peer_id: str | None = None
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._revoked = False
@@ -187,6 +188,9 @@ class ServiceBridgeDaemon:
             data = json.loads(self.state_file.read_text(encoding="utf-8"))
             seen = data.get("seen_message_ids") or []
             self._seen_ids = {int(x) for x in seen[-500:] if isinstance(x, int)}
+            saved_id = data.get("peer_id")
+            if isinstance(saved_id, str) and saved_id.strip():
+                self._saved_peer_id = saved_id.strip()
         except Exception:
             self._seen_ids = set()
 
@@ -206,13 +210,25 @@ class ServiceBridgeDaemon:
         os.replace(tmp, self.state_file)
 
     def register(self) -> str:
-        res = self.hub.post_json("/register", {
+        payload = {
             "logical_name": self.alias,
             "pid": os.getpid(),
             "cwd": str(self.state_dir),
             "summary": self.summary,
-        })
+        }
+        try:
+            res = self.hub.post_json("/register", payload)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 409 and self._saved_peer_id:
+                try:
+                    self.hub.post_json("/unregister", {"id": self._saved_peer_id})
+                except Exception:
+                    pass
+                res = self.hub.post_json("/register", payload)
+            else:
+                raise
         self.peer_id = str(res["id"])
+        self._saved_peer_id = self.peer_id
         self._save_state("ok")
         return self.peer_id
 
