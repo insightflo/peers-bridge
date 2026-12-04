@@ -22,6 +22,10 @@ dialog.svc-guide-dialog{width:min(560px,calc(100vw - 28px));max-height:min(88dvh
 .svc-guide-status.online{border-color:var(--ok-border);background:var(--success-bg);color:var(--success-text)}
 .svc-step{border:1px solid var(--border);border-radius:10px;padding:12px 14px;background:var(--panel-card-head);margin:10px 0;display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 .svc-step>*{min-width:0;max-width:100%}
+.svc-cmd-box{margin:2px 0;padding:10px 12px;background:var(--input-bg);border:1px solid var(--border);border-radius:8px;font:11.5px/1.55 ui-monospace,SFMono-Regular,monospace;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;user-select:all}
+.svc-cmd-actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}
+#svcWebBox .code pre,#editSvcWebCmds .code pre{padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+#svcWebBox .code .copy,#editSvcWebCmds .code .copy{position:static;margin-top:6px;display:inline-flex}
 .svc-step-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:12.5px;font-weight:700;color:var(--text)}
 .svc-step-num{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:999px;background:var(--primary-bg);border:1px solid var(--primary-border);color:var(--primary-text);font-size:11px;font-weight:700;margin-right:6px}
 .svc-guide-foot{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}
@@ -468,15 +472,16 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
   </div>
   <button type="button" id="svcGuideCloseX" aria-label="Close">×</button>
  </div>
- <section class="svc-step">
+ <section class="svc-step" id="svcGuideStep1">
   <div class="svc-step-head"><span><i class="svc-step-num">1</i><span id="svcGuideStep1Title">기본 브라우저에서 로그인 확인</span></span><a id="svcGuideOpenLink" class="attachment" href="#" target="_blank" rel="noopener noreferrer">🌐 사이트 열기</a></div>
   <p class="svc-inline-note" id="svcGuideStep1Desc">사용자 기본 브라우저(맥 Ego Lite · 크롬 · 사파리 등)에서 해당 서비스에 로그인되어 있는지 확인하세요. 이미 로그인되어 있다면 바로 2단계로 넘어가세요.</p>
  </section>
- <section class="svc-step">
+ <section class="svc-step" id="svcGuideStep2">
   <div class="svc-step-head"><span><i class="svc-step-num">2</i><span id="svcGuideStep2Title">내 PC 터미널에서 브릿지 연결 실행</span></span><div class="pills group" id="svcGuideMode"><button type="button" data-mode="env" aria-pressed="true">기존 Mac 설정 (추천)</button><button type="button" data-mode="direct" aria-pressed="false">토큰 직접 입력</button></div></div>
-  <p class="svc-inline-note" id="svcGuideStep2Desc">peers-bridge 폴더에서 아래 1줄 명령을 실행하면 이 창과 토폴로지가 자동으로 초록불(ONLINE)로 바뀝니다.</p>
-  <div class="code"><pre><code id="svcGuideRunCmd"></code></pre><button type="button" class="copy" id="svcGuideRunCopy">복사</button></div>
-  <details class="sub" id="svcGuideLoginDetails"><summary id="svcGuideLoginSummary">아직 로그인 전이라면? (브라우저 로그인 창 열기 명령)</summary><div class="code"><pre><code id="svcGuideLoginCmd"></code></pre><button type="button" class="copy" id="svcGuideLoginCopy">복사</button></div></details>
+  <p class="svc-inline-note" id="svcGuideStep2Desc">아래 명령어를 복사해 터미널에서 실행하면 이 창과 토폴로지가 자동으로 초록불(ONLINE)로 바뀝니다.</p>
+  <pre class="svc-cmd-box"><code id="svcGuideRunCmd"></code></pre>
+  <div class="svc-cmd-actions"><span class="form-note" id="svcGuideDirHint">실행 위치: peers-bridge 폴더</span><button type="button" class="primary" id="svcGuideRunCopy">📋 명령어 복사</button></div>
+  <details class="sub" id="svcGuideLoginDetails"><summary id="svcGuideLoginSummary">아직 로그인 전이라면? (브라우저 로그인 창 열기 명령)</summary><pre class="svc-cmd-box"><code id="svcGuideLoginCmd"></code></pre><div class="svc-cmd-actions"><span></span><button type="button" id="svcGuideLoginCopy">📋 로그인 명령 복사</button></div></details>
  </section>
  <div id="svcGuideTestStatus" class="inline-status" role="status" hidden></div>
  <div class="svc-guide-foot">
@@ -1980,22 +1985,28 @@ function renderServiceGuide() {
  const dlg = $('svcGuideDialog'); if (!dlg) return;
  const peer = peers().find(p => p.id === svcGuidePeerId);
  if (!peer || !peer.service_config) return;
- const svc = peer.service_config, isLive = online(peer), label = peerLabel(peer);
- $('svcGuideTitle').textContent = t(label + ' 연결하기 (2단계)', 'Connect ' + label + ' (2 steps)');
+ const svc = peer.service_config, isLive = online(peer), isWeb = svc.adapter === 'web', label = peerLabel(peer);
+ $('svcGuideTitle').textContent = isLive
+  ? t(label + ' 연결 완료! 바로 대화하시겠습니까?', label + ' is connected! Start chatting?')
+  : t(label + ' 등록 완료! 지금 연결하시겠습니까?', label + ' registered! Connect now?');
  const pill = $('svcGuideStatus'), dot = $('svcGuideDot'), stText = $('svcGuideStatusText');
  pill.classList.toggle('online', isLive);
  dot.className = isLive ? 'dot' : 'dot off';
  stText.textContent = isLive
   ? t('연결 완료! ONLINE — 지금 바로 대화방에서 대화할 수 있습니다.', 'Connected! ONLINE — ready to chat now.')
-  : t('브릿지 대기 중 (오프라인) — 아래 2단계를 실행하면 자동으로 초록불이 켜집니다.', 'Waiting for bridge (offline) — run Step 2 below to bring online.');
+  : t('브릿지 대기 중 (오프라인) — 아래 2단계를 진행하면 자동으로 초록불이 켜집니다.', 'Waiting for bridge (offline) — complete the 2 steps below to bring online.');
+ $('svcGuideStep1').hidden = !isWeb;
+ $('svcGuideStep2').hidden = !isWeb;
  const openLink = $('svcGuideOpenLink');
  const safeUrl = /^https?:\/\//i.test(text(svc.endpoint)) ? text(svc.endpoint) : '';
  openLink.hidden = !safeUrl;
  if (safeUrl) { openLink.href = safeUrl; openLink.textContent = '🌐 ' + safeUrl.replace(/^https?:\/\//, '').replace(/\/$/, '') + t(' 열기', ' Open'); }
- const cmds = buildWebBridgeCommands(peer.alias || peer.id, svc);
- $('svcGuideRunCmd').textContent = svcGuideCmdMode === 'direct' ? cmds.run : cmds.envRun;
- $('svcGuideLoginCmd').textContent = svcGuideCmdMode === 'direct' ? cmds.login : cmds.envLogin;
- for (const b of $('svcGuideMode').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.mode === svcGuideCmdMode));
+ if (isWeb) {
+  const cmds = buildWebBridgeCommands(peer.alias || peer.id, svc);
+  $('svcGuideRunCmd').textContent = svcGuideCmdMode === 'direct' ? cmds.run : cmds.envRun;
+  $('svcGuideLoginCmd').textContent = svcGuideCmdMode === 'direct' ? cmds.login : cmds.envLogin;
+  for (const b of $('svcGuideMode').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.mode === svcGuideCmdMode));
+ }
 }
 function renderServiceGuideIfOpen() {
  const dlg = $('svcGuideDialog');
@@ -2114,13 +2125,15 @@ async function registerOpenbotPeers(form) {
  await syncAfterMutation('registerStatus');
 }
 async function copyTextWithFeedback(button, value) {
+ const orig = button.dataset.origLabel || button.textContent;
+ button.dataset.origLabel = orig;
  let copied = false;
  try { await navigator.clipboard.writeText(value); copied = true; } catch {
   const pre = button.parentElement && button.parentElement.querySelector('pre');
   if (pre) { const range = document.createRange(); range.selectNodeContents(pre); const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range); }
  }
- button.textContent = copied ? t('복사됨','Copied') : 'Selected · ⌘C'; button.classList.add('done');
- setTimeout(() => { button.textContent = t('복사','Copy'); button.classList.remove('done'); }, 1500);
+ button.textContent = copied ? t('복사됨 ✓','Copied ✓') : 'Selected · ⌘C'; button.classList.add('done');
+ setTimeout(() => { button.textContent = orig; button.classList.remove('done'); }, 1500);
 }
 $('svcWebPreviewCopy').addEventListener('click', () => copyTextWithFeedback($('svcWebPreviewCopy'), $('svcWebPreviewCmd').textContent));
 $('editSvcLoginCopy').addEventListener('click', () => copyTextWithFeedback($('editSvcLoginCopy'), $('editSvcLoginCmd').textContent));
@@ -2156,7 +2169,7 @@ $('registerForm').addEventListener('submit',event => {
    if (created && created.id) {
     $('registerDetails').open = false;
     selectPeer(created.id);
-    if (preset.adapter === 'web') openServiceGuide(created.id);
+    openServiceGuide(created.id);
    }
   });
   return;
@@ -2346,7 +2359,10 @@ function applyStaticLang() {
  setTxt('#svcGuideStep1Title', '기본 브라우저에서 로그인 확인', 'Confirm login in your default browser');
  setTxt('#svcGuideStep1Desc', '사용자 기본 브라우저(맥 Ego Lite · 크롬 · 사파리 등)에서 해당 서비스에 로그인되어 있는지 확인하세요. 이미 로그인되어 있다면 바로 2단계로 넘어가세요.', 'Make sure you are signed in via your default browser (Ego Lite, Chrome, Safari, etc.). If already signed in, jump straight to Step 2.');
  setTxt('#svcGuideStep2Title', '내 PC 터미널에서 브릿지 연결 실행', 'Run the bridge command on your computer');
- setTxt('#svcGuideStep2Desc', 'peers-bridge 폴더에서 아래 1줄 명령을 실행하면 이 창과 토폴로지가 자동으로 초록불(ONLINE)로 바뀝니다.', 'Run this 1-line command in your peers-bridge folder — this dialog and the topology will automatically flip to green ONLINE.');
+ setTxt('#svcGuideStep2Desc', '아래 명령어를 복사해 터미널에서 실행하면 이 창과 토폴로지가 자동으로 초록불(ONLINE)로 바뀝니다.', 'Copy and run this command in your terminal — this dialog and topology automatically flip to green ONLINE.');
+ setTxt('#svcGuideDirHint', '실행 위치: peers-bridge 폴더', 'Run from: peers-bridge folder');
+ setTxt('#svcGuideRunCopy', '📋 명령어 복사', '📋 Copy Command');
+ setTxt('#svcGuideLoginCopy', '📋 로그인 명령 복사', '📋 Copy Login Command');
  setTxt('#svcGuideLoginSummary', '아직 로그인 전이라면? (브라우저 로그인 창 열기 명령)', 'Not signed in yet? (Command to open login tab)');
  setTxt('#svcGuideTestBtn', '🔌 연결 상태 확인', '🔌 Check Status');
  setTxt('#svcGuideChatBtn', '💬 대화방 열기', '💬 Open Chat');
