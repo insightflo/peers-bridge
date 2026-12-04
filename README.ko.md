@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="#15초-소개">15초 소개</a> ·
+  <a href="#20초-소개">20초 소개</a> ·
   <a href="#실화면-프리뷰">실화면 프리뷰</a> ·
   <a href="#아키텍처">아키텍처</a> ·
   <a href="#빠른-시작">빠른 시작</a> ·
@@ -26,10 +26,10 @@
 
 ---
 
-## 15초 소개
+## 20초 소개
 
 <p align="center">
-  <a href="https://gitreels.com/insightflo/peers-bridge"><img src="https://gitreels.com/insightflo/peers-bridge.webp" alt="insightflo/peers-bridge in 15 seconds" width="100%"></a>
+  <a href="https://gitreels.com/insightflo/peers-bridge"><img src="https://gitreels.com/insightflo/peers-bridge.webp" alt="insightflo/peers-bridge in 20 seconds" width="100%"></a>
   <br>
   <a href="https://gitreels.com"><img src="https://gitreels.com/badge.svg" alt="Made with GitReels" height="24"></a>
 </p>
