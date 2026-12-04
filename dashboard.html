@@ -2058,7 +2058,7 @@ function buildWebBridgeCommands(alias, cfg) {
  return { login: directBase + ' --login', run: directBase, envLogin: envFileBase + ' --login', envRun: envFileBase };
 }
 function buildCloudAgentPrompt(alias, svc) {
- const origin = text(location.origin || 'https://your-hub.example.com');
+ const origin = text(location.origin || 'http://127.0.0.1:7899');
  const name = text(alias || 'Muse').trim() || 'Muse';
  const subs = svc && Array.isArray(svc.sub_agents) ? svc.sub_agents : [];
  const isMulti = !!(svc && (svc.provider === 'grokbot' || subs.length));

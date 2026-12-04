@@ -1490,7 +1490,7 @@ def _normalize_broker_auth(value: str) -> str | None:
 def main(argv: list[str] | None = None) -> int:
     _load_env_defaults()
     args = list(sys.argv[1:] if argv is None else argv)
-    broker_url = os.environ.get("CLAUDE_PEERS_BROKER_URL", "https://your-hub.example.com").strip()
+    broker_url = os.environ.get("CLAUDE_PEERS_BROKER_URL", "http://127.0.0.1:7899").strip()
     broker_auth = _normalize_broker_auth(os.environ.get("CLAUDE_PEERS_BROKER_AUTH", ""))
     alias = os.environ.get("CLAUDE_PEERS_NAME", "").strip()
 

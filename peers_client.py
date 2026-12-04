@@ -37,7 +37,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-DEFAULT_BROKER_URL = "https://your-hub.example.com"
+DEFAULT_BROKER_URL = "http://127.0.0.1:7899"
 
 
 def slugify(name: str) -> str:

@@ -921,13 +921,13 @@ class CliSendAttachmentTests(unittest.TestCase):
                 mock.patch("openbot_bridge.cli_send", side_effect=lambda *a, **k: captured.append({"args": a, "kwargs": k}) or 0):
             self.assertEqual(0, openbot_bridge.main(["send", "--file=/tmp/a.png", "Target", "hello", "-f", "/tmp/b.png", "world", "--file", "/tmp/c.pdf"]))
             self.assertEqual(
-                {"args": ("https://your-hub.example.com", None, "Mac", "Target", "hello world"), "kwargs": {}},
+                {"args": ("http://127.0.0.1:7899", None, "Mac", "Target", "hello world"), "kwargs": {}},
                 captured[-1],
             ) if False else None
             self.assertEqual(0, openbot_bridge.main(["send", "Target", "hello"]))
-            self.assertEqual(("https://your-hub.example.com", None, "Mac", "Target", "hello world"), captured[-2]["args"][:5])
+            self.assertEqual(("http://127.0.0.1:7899", None, "Mac", "Target", "hello world"), captured[-2]["args"][:5])
             self.assertEqual(["/tmp/a.png", "/tmp/b.png", "/tmp/c.pdf"], captured[-2]["args"][5])
-            self.assertEqual(("https://your-hub.example.com", None, "Mac", "Target", "hello"), captured[-1]["args"][:5])
+            self.assertEqual(("http://127.0.0.1:7899", None, "Mac", "Target", "hello"), captured[-1]["args"][:5])
             self.assertIsNone(captured[-1]["args"][5])
             with mock.patch("sys.stderr"):
                 self.assertEqual(2, openbot_bridge.main(["send", "--file"]))
@@ -942,7 +942,7 @@ class CliSendAttachmentTests(unittest.TestCase):
                 mock.patch("openbot_bridge.cli_list", return_value=0) as list_mock:
             # `peers-send` is the name the reply hint gives; a bare token gets the Bearer scheme.
             self.assertEqual(0, openbot_bridge.main(["peers-send", "OpenBot-Linux", "hi", "--as", "Mac-Assistant"]))
-            self.assertEqual("https://your-hub.example.com", captured[-1][0])
+            self.assertEqual("http://127.0.0.1:7899", captured[-1][0])
             self.assertEqual("Bearer secret123", captured[-1][1])
             self.assertEqual("Mac-Assistant", captured[-1][6])
             self.assertEqual(0, openbot_bridge.main(["peers-send", "X", "hi", "--as=Mac-Helper"]))

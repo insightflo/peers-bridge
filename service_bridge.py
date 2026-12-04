@@ -47,7 +47,7 @@ from service_adapters.base import default_state_dir, slugify
 from service_adapters.webhook import WebhookAdapter
 
 USER_AGENT = "peers-bridge-service/1.0"
-DEFAULT_BROKER_URL = "https://your-hub.example.com"
+DEFAULT_BROKER_URL = "http://127.0.0.1:7899"
 DEFAULT_HEARTBEAT_SEC = 15.0
 DEFAULT_SAFETY_POLL_SEC = 20.0
 DEFAULT_ATTACHMENT_DIR = os.path.expanduser("~/.peers-bridge/attachments")
