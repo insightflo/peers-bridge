@@ -415,10 +415,55 @@ class BrokerOpenBotHostTests(unittest.TestCase):
     def test_schema_gains_openbot_columns_and_host_agents_table(self) -> None:
         db = sqlite3.connect(self.db_path)
         peer_columns = {row[1] for row in db.execute("PRAGMA table_info(peers)")}
+        msg_columns = {row[1] for row in db.execute("PRAGMA table_info(messages)")}
         host_agent_columns = [row[1] for row in db.execute("PRAGMA table_info(host_agents)")]
         db.close()
-        self.assertTrue({"kind", "host_id", "agent_id"} <= peer_columns)
+        self.assertTrue({"kind", "host_id", "agent_id", "activity", "activity_detail", "activity_updated_at"} <= peer_columns)
+        self.assertIn("room_id", msg_columns)
         self.assertEqual(["host_id", "agent_id", "name"], host_agent_columns)
+
+    def test_activity_updates_host_children_and_resets_offline_and_room_id_persists(self) -> None:
+        host_id = self.post("/register", {
+            "pid": LIVE_PID, "logical_name": "OpenBot-Mac", "cwd": "/host/mac",
+            "kind": "openbot-host", "agents": AGENTS,
+        })["id"]
+        child_id = self.post("/api/peers", {
+            "kind": "openbot", "host_id": host_id, "agent_id": AGENTS[0]["id"],
+            "alias": "OpenBot-Mac-Alpha",
+        }, 201)["id"]
+        me_id = self.post("/api/peers", {"alias": "CEO", "role": "human"}, 201)["id"]
+
+        # Push working activity for child via host /activity endpoint.
+        res = self.post("/activity", {
+            "id": host_id,
+            "activity": "working",
+            "activity_detail": "1개 작업중",
+            "child_activities": {child_id: {"state": "working", "detail": "작업중"}},
+        })
+        self.assertTrue(res["ok"])
+        peers = self.peers()
+        self.assertEqual("working", peers[host_id]["activity"])
+        self.assertEqual("working", peers[child_id]["activity"])
+        self.assertEqual("작업중", peers[child_id]["activity_detail"])
+
+        # Send messages tagged with room_id and verify snapshot preserves room_id.
+        m_all = self.post("/api/messages", {
+            "from_id": me_id, "to_id": child_id, "text": "전체 공지", "room_id": "all",
+        }, 201)
+        m_dm = self.post("/api/messages", {
+            "from_id": me_id, "to_id": child_id, "text": "개별 지시", "room_id": f"direct:{child_id}",
+        }, 201)
+        self.assertEqual("all", m_all["room_id"])
+        self.assertEqual(f"direct:{child_id}", m_dm["room_id"])
+        snap_msgs = {m["id"]: m for m in self.request("GET", "/api/snapshot")["recent_messages"]}
+        self.assertEqual("all", snap_msgs[m_all["id"]]["room_id"])
+        self.assertEqual(f"direct:{child_id}", snap_msgs[m_dm["id"]]["room_id"])
+
+        # Unregistering host resets both host and child activity to idle.
+        self.post("/unregister", {"id": host_id})
+        peers = self.peers()
+        self.assertEqual("idle", peers[host_id]["activity"])
+        self.assertEqual("idle", peers[child_id]["activity"])
 
 
 if __name__ == "__main__":

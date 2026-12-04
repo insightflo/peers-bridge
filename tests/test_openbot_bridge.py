@@ -953,6 +953,49 @@ class CliSendAttachmentTests(unittest.TestCase):
             self.assertEqual(0, openbot_bridge.main(["peers-list"]))
             list_mock.assert_called_once()
 
+    def test_poll_activity_tracks_working_waiting_and_idle(self) -> None:
+        delivery_state = {"status": "running"}
+        pending_payload = {"prompts": [], "approvals": [], "browserTakeovers": []}
+
+        class TrackingOpenBot(FakeOpenBot):
+            def __call__(self, req, timeout=None):
+                path = req.full_url[len(self.URL):]
+                if req.method == "GET" and "/deliveries/" in path:
+                    return _FakeResponse(json.dumps({"id": "d-1", "status": delivery_state["status"]}).encode())
+                if req.method == "GET" and path.endswith("/pending"):
+                    return _FakeResponse(json.dumps(pending_payload).encode())
+                return super().__call__(req, timeout=timeout)
+
+        fake = TrackingOpenBot([{"id": "ag-1", "name": "클라우드봇"}])
+        client = make_api_client(fake, tmp_dir(self))
+        daemon = openbot_bridge.OpenBotPeersDaemon(
+            broker_url="https://peers.example.com",
+            broker_auth="Bearer secret",
+            alias="OpenBot-Cloud",
+            summary="A1",
+            agent=None,
+            client=client,
+        )
+        daemon.peer_id = "host0001"
+        daemon.served = {"child001": "ag-1"}
+        daemon.served_alias = {"child001": "OpenBot-Cloud-Rep"}
+        pushed: list[tuple[str, dict]] = []
+        with mock.patch.object(daemon, "_post_json", side_effect=lambda p, b, timeout=8.0: pushed.append((p, dict(b))) or {"ok": True}):
+            self.assertTrue(daemon.dispatch_to_openbot(_msg(99, to_id="child001")))
+            self.assertEqual("/activity", pushed[-1][0])
+            self.assertEqual("working", pushed[-1][1]["child_activities"]["child001"]["state"])
+
+            # Transition to waiting when approval is pending
+            pending_payload["approvals"] = [{"id": "ap-1"}]
+            self.assertTrue(daemon.poll_activity())
+            self.assertEqual("waiting", pushed[-1][1]["child_activities"]["child001"]["state"])
+
+            # Transition back to idle when completed
+            delivery_state["status"] = "completed"
+            self.assertTrue(daemon.poll_activity())
+            self.assertEqual("idle", pushed[-1][1]["child_activities"]["child001"]["state"])
+            self.assertEqual({}, daemon._active_deliveries)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -29,6 +29,9 @@ MAX_ATTACHMENT_NAME_LENGTH = 128
 BACKOFF_SECONDS = (1.0, 2.0, 5.0, 15.0)
 DEFAULT_AGENTS_REFRESH_SECONDS = 300.0
 LIST_AGENTS_TIMEOUT_SECONDS = 15.0
+ACTIVITY_POLL_SECONDS = 2.5
+ACTIVITY_MAX_TRACK_SECONDS = 900.0
+ENDED_DELIVERY_STATES = frozenset({"completed", "failed", "interrupted", "cancelled"})
 MAX_HOST_AGENTS = 200
 MAX_AGENT_FIELD_LENGTH = 128
 
@@ -233,6 +236,7 @@ class OpenBotClient:
         self.transport = chosen if chosen in self.TRANSPORTS else "auto"
         # Injectable for tests; the production opener is urllib's global one.
         self._opener = opener or urllib.request.urlopen
+        self.last_delivery_id: str | None = None
 
     def _connection(self) -> tuple[str, str]:
         try:
@@ -319,6 +323,7 @@ class OpenBotClient:
         `client_message_id` is OpenBot's retry key, so a re-dispatch of the same
         broker message carries the same id. `env` only reaches the CLI fallback.
         """
+        self.last_delivery_id = None
         if self.transport != "cli":
             try:
                 agent = _find_agent(self._request("GET", "/v1/agents", None, timeout), agent_ref)
@@ -327,16 +332,57 @@ class OpenBotClient:
                 if not isinstance(receipt, dict):
                     raise OpenBotApiError("OpenBot API POST messages returned no receipt", incompatible=True)
                 deliveries = receipt.get("deliveries")
-                queued = isinstance(deliveries, list) and any(
-                    isinstance(item, dict) and item.get("recipientAgentId") == agent["id"] for item in deliveries
+                matched = next(
+                    (
+                        item
+                        for item in (deliveries if isinstance(deliveries, list) else [])
+                        if isinstance(item, dict) and item.get("recipientAgentId") == agent["id"]
+                    ),
+                    None,
                 )
-                if not queued:
+                if matched is None:
                     return "", "OpenBot did not queue the message"
+                delivery_id = str(matched.get("id") or "").strip()
+                self.last_delivery_id = delivery_id or None
                 return agent["id"], None
             except OpenBotApiError as exc:
                 if not self._cli_fallback(exc, f"message to {agent_ref}"):
                     return "", str(exc)
         return self._cli_run(agent_ref, text, client_message_id, env, timeout)
+
+    def delivery_status(self, agent_id: str, delivery_id: str, timeout: float = 5.0) -> tuple[str | None, str | None]:
+        """Query OpenBot delivery state (`queued`, `running`, `completed`, `failed`, ...)."""
+        if self.transport == "cli" or not agent_id or not delivery_id:
+            return None, None
+        path = (
+            f"/v1/agents/{urllib.parse.quote(agent_id, safe='')}"
+            f"/deliveries/{urllib.parse.quote(delivery_id, safe='')}"
+        )
+        try:
+            data = self._request("GET", path, None, timeout)
+        except OpenBotApiError as exc:
+            return None, str(exc)
+        if not isinstance(data, dict):
+            return None, "invalid delivery payload"
+        raw = str(data.get("status") or "").strip().lower()
+        return raw or None, None
+
+    def has_pending(self, agent_id: str, timeout: float = 5.0) -> bool:
+        """Return True when the OpenBot agent is waiting on user approval/prompt/takeover."""
+        if self.transport == "cli" or not agent_id:
+            return False
+        path = f"/v1/agents/{urllib.parse.quote(agent_id, safe='')}/pending"
+        try:
+            data = self._request("GET", path, None, timeout)
+        except OpenBotApiError:
+            return False
+        if not isinstance(data, dict):
+            return False
+        for key in ("prompts", "approvals", "browserTakeovers"):
+            val = data.get(key)
+            if isinstance(val, list) and len(val) > 0:
+                return True
+        return False
 
     # --- openbot-cli fallback (node start-up per call; kept for API drift) ---------------------
 
@@ -465,6 +511,9 @@ class OpenBotPeersDaemon:
         self._wake_event = threading.Event()
         self._delivered_ids: set[int] = set()
         self._sse_thread: threading.Thread | None = None
+        # Live delivery activity tracking: target_peer_id -> (agent_id, delivery_id, started_monotonic)
+        self._active_deliveries: dict[str, tuple[str, str, float]] = {}
+        self._activity_state: dict[str, tuple[str, str]] = {}
 
     def _headers(self, *, json_body: bool = False, accept_sse: bool = False) -> dict[str, str]:
         headers = {"User-Agent": USER_AGENT}
@@ -585,7 +634,99 @@ class OpenBotPeersDaemon:
                 if self._agents_dirty:
                     body["agents"] = list(self.agents)
                     self._agents_dirty = False
+        self._attach_activity_fields(body)
         self._send_heartbeat(body)
+
+    def _attach_activity_fields(self, body: dict[str, Any]) -> bool:
+        """Add active work states to a heartbeat or /activity payload; returns True if non-empty."""
+        with self._lock:
+            snapshot = dict(self._activity_state)
+            peer_id = self.peer_id
+        if not snapshot or not peer_id:
+            return False
+        if self.host_mode:
+            children = {
+                cid: {"state": st, "detail": detail}
+                for cid, (st, detail) in snapshot.items()
+                if cid != peer_id
+            }
+            if not children:
+                return False
+            body["child_activities"] = children
+            states = [entry["state"] for entry in children.values()]
+            if "waiting" in states:
+                body["activity"] = "waiting"
+                body["activity_detail"] = "승인 대기"
+            elif "working" in states:
+                cnt = sum(1 for s in states if s == "working")
+                body["activity"] = "working"
+                body["activity_detail"] = f"{cnt}개 작업중"
+            else:
+                body["activity"] = "idle"
+                body["activity_detail"] = ""
+            return True
+        st, detail = snapshot.get(peer_id, ("idle", ""))
+        body["activity"] = st
+        body["activity_detail"] = detail
+        return True
+
+    def _push_activity(self) -> None:
+        with self._lock:
+            peer_id = self.peer_id
+        if not peer_id:
+            return
+        body: dict[str, Any] = {"id": peer_id}
+        if not self._attach_activity_fields(body):
+            return
+        try:
+            self._post_json("/activity", body, timeout=4.0)
+        except Exception:
+            pass  # Older brokers without /activity or transient errors are non-fatal.
+
+    def poll_activity(self) -> bool:
+        """Poll OpenBot for active deliveries and push transitions (`working`/`waiting`/`idle`)."""
+        with self._lock:
+            tracked = list(self._active_deliveries.items())
+        if not tracked:
+            return False
+        now = time.monotonic()
+        changed = False
+        for target_id, (agent_id, delivery_id, started_at) in tracked:
+            next_state: str | None = None
+            next_detail = ""
+            if now - started_at >= ACTIVITY_MAX_TRACK_SECONDS:
+                next_state = "idle"
+            else:
+                status, err = self.client.delivery_status(agent_id, delivery_id)
+                if err is not None:
+                    # Keep tracking unless OpenBot explicitly says delivery is gone (404).
+                    if "HTTP 404" in err:
+                        next_state = "idle"
+                elif status in ENDED_DELIVERY_STATES:
+                    next_state = "idle"
+                elif status in ("running", "queued"):
+                    if self.client.has_pending(agent_id):
+                        next_state = "waiting"
+                        next_detail = "승인/입력 대기"
+                    else:
+                        next_state = "working"
+                        next_detail = "작업중" if status == "running" else "대기열 처리중"
+            if next_state is None:
+                continue
+            with self._lock:
+                prev = self._activity_state.get(target_id)
+                if prev != (next_state, next_detail):
+                    self._activity_state[target_id] = (next_state, next_detail)
+                    changed = True
+                if next_state == "idle":
+                    self._active_deliveries.pop(target_id, None)
+        if changed:
+            self._push_activity()
+            # Drop idle entries after reporting them once so future heartbeats stay compact.
+            with self._lock:
+                for tid in [k for k, (st, _) in self._activity_state.items() if st == "idle" and k not in self._active_deliveries]:
+                    self._activity_state.pop(tid, None)
+        return changed
 
     def refresh_served(self) -> None:
         """Heartbeat without the agent-list refresh (no OpenBot call).
@@ -809,6 +950,15 @@ class OpenBotPeersDaemon:
             f"[openbot-bridge] delivered msg={message.get('id')} to agent={agent_id}",
             flush=True,
         )
+        delivery_id = getattr(self.client, "last_delivery_id", None)
+        if delivery_id:
+            with self._lock:
+                target_id = to_id if (self.host_mode and to_id) else (self.peer_id or "")
+                if target_id:
+                    self._active_deliveries[target_id] = (agent_id, delivery_id, time.monotonic())
+                    self._activity_state[target_id] = ("working", "작업중")
+            if self.peer_id:
+                self._push_activity()
         return True
 
     def _sse_loop(self) -> None:
@@ -885,6 +1035,7 @@ class OpenBotPeersDaemon:
         self._sse_thread.start()
         last_heartbeat = 0.0
         last_poll = 0.0
+        last_activity_poll = 0.0
         try:
             while not self._stop_event.is_set():
                 try:
@@ -900,6 +1051,11 @@ class OpenBotPeersDaemon:
                         self._wake_event.clear()
                         self.poll_and_deliver()
                         last_poll = time.monotonic()
+                    with self._lock:
+                        has_active = bool(self._active_deliveries)
+                    if has_active and time.monotonic() - last_activity_poll >= ACTIVITY_POLL_SECONDS:
+                        self.poll_activity()
+                        last_activity_poll = time.monotonic()
                 except Exception as exc:
                     self.last_error = str(exc)
                     print(f"[openbot-bridge] loop error: {exc}", file=sys.stderr, flush=True)
@@ -910,7 +1066,12 @@ class OpenBotPeersDaemon:
                 next_hb = max(0.2, self.heartbeat_interval - (time.monotonic() - last_heartbeat))
                 poll_gap = self.safety_poll_interval if self.sse_connected else 2.0
                 next_poll = max(0.2, poll_gap - (time.monotonic() - last_poll))
-                self._wake_event.wait(min(next_hb, next_poll))
+                wait_for = min(next_hb, next_poll)
+                with self._lock:
+                    if self._active_deliveries:
+                        next_act = max(0.2, ACTIVITY_POLL_SECONDS - (time.monotonic() - last_activity_poll))
+                        wait_for = min(wait_for, next_act)
+                self._wake_event.wait(wait_for)
         finally:
             self.stop()
 

@@ -115,10 +115,16 @@ if (!hasColumn("messages", "from_kind")) {
 if (!hasColumn("messages", "attachments")) {
   db.run("ALTER TABLE messages ADD COLUMN attachments TEXT");
 }
+if (!hasColumn("messages", "room_id")) {
+  db.run("ALTER TABLE messages ADD COLUMN room_id TEXT");
+}
 for (const [column, definition] of [
   ["kind", "TEXT NOT NULL DEFAULT 'peer'"],
   ["host_id", "TEXT"],
   ["agent_id", "TEXT"],
+  ["activity", "TEXT NOT NULL DEFAULT 'idle'"],
+  ["activity_detail", "TEXT NOT NULL DEFAULT ''"],
+  ["activity_updated_at", "TEXT"],
 ]) {
   if (!hasColumn("peers", column)) {
     db.run(`ALTER TABLE peers ADD COLUMN ${column} ${definition}`);
@@ -212,7 +218,7 @@ function cleanStalePeers() {
     }
     if (!stale) continue;
     if (peer.managed || peer.kind === "openbot-host") {
-      db.run("UPDATE peers SET status = 'offline', pid = 0 WHERE id = ?", [peer.id]);
+      db.run("UPDATE peers SET status = 'offline', pid = 0, activity = 'idle', activity_detail = '' WHERE id = ?", [peer.id]);
       if (peer.kind === "openbot-host") setHostChildrenStatus(peer.id, "offline");
     } else {
       deletePeerCascade(peer.id);
@@ -262,8 +268,8 @@ const selectPeersByGitRoot = db.prepare(`
 `);
 
 const insertMessage = db.prepare(`
-  INSERT INTO messages (from_id, to_id, text, sent_at, delivered, from_alias, from_kind, attachments)
-  VALUES (?, ?, ?, ?, 0, ?, ?, ?)
+  INSERT INTO messages (from_id, to_id, text, sent_at, delivered, from_alias, from_kind, attachments, room_id)
+  VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)
 `);
 
 const insertAttachment = db.prepare(`
@@ -314,7 +320,7 @@ function selectUndeliveredMessages(peerId: string): MessageWithAttachments[] {
 
 // OpenBot hosts poll on behalf of their children; the IN list varies per host,
 // so the statement is built from the resolved child IDs (never from input).
-type MessageRow = Message & { from_alias: string | null; attachments?: string | null };
+type MessageRow = Message & { from_alias: string | null; attachments?: string | null; room_id?: string | null };
 
 // Every message payload the broker hands out carries `attachments` as a parsed array.
 type MessageWithAttachments = Omit<MessageRow, "attachments"> & { attachments: AttachmentRef[] };
@@ -335,9 +341,9 @@ function toMessage(row: MessageRow): MessageWithAttachments {
 }
 
 function insertMessageRow(fromId: string, toId: string, text: string, fromAlias: string | null,
-  fromKind: string, attachments: AttachmentRef[]): number {
+  fromKind: string, attachments: AttachmentRef[], roomId: string | null = null): number {
   const inserted = insertMessage.run(fromId, toId, text, new Date().toISOString(), fromAlias, fromKind,
-    attachments.length ? JSON.stringify(attachments) : null);
+    attachments.length ? JSON.stringify(attachments) : null, roomId);
   return Number(inserted.lastInsertRowid);
 }
 
@@ -374,6 +380,80 @@ type RegisterWithAliasRequest = RegisterRequest & {
 };
 type PeerKind = "peer" | "openbot-host" | "openbot";
 type HostAgent = { id: string; name: string };
+type ActivityState = "idle" | "working" | "waiting";
+const ACTIVITY_STATES = new Set<string>(["idle", "working", "waiting"]);
+const ACTIVITY_STALE_MS = 10 * 60_000;
+const MAX_ACTIVITY_DETAIL_LENGTH = 120;
+
+function normalizeActivityState(value: unknown): ActivityState | null {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value !== "string" || !ACTIVITY_STATES.has(value)) {
+    throw new RequestValidationError("activity must be one of idle, working, waiting");
+  }
+  return value as ActivityState;
+}
+
+function normalizeActivityDetail(value: unknown): string {
+  if (value === undefined || value === null) return "";
+  if (typeof value !== "string") {
+    throw new RequestValidationError("activity_detail must be a string");
+  }
+  return value.replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, MAX_ACTIVITY_DETAIL_LENGTH);
+}
+
+function normalizeRoomId(value: unknown): string | null {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value !== "string") {
+    throw new RequestValidationError("room_id must be a string");
+  }
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > 64 || /[\x00-\x1f\x7f]/.test(trimmed)) {
+    throw new RequestValidationError("room_id must be at most 64 printable characters");
+  }
+  return trimmed;
+}
+
+function setPeerActivity(peerId: string, state: ActivityState, detail: string): boolean {
+  const current = db.query("SELECT activity, activity_detail FROM peers WHERE id = ?").get(peerId) as
+    { activity: string; activity_detail: string } | null;
+  if (!current) return false;
+  const now = new Date().toISOString();
+  const nextDetail = state === "idle" ? "" : detail;
+  db.run("UPDATE peers SET activity = ?, activity_detail = ?, activity_updated_at = ? WHERE id = ?", [
+    state, nextDetail, now, peerId,
+  ]);
+  return current.activity !== state || current.activity_detail !== nextDetail;
+}
+
+function applyActivityPayload(peer: PeerWithAlias, body: Record<string, unknown>): boolean {
+  let changed = false;
+  const explicitState = normalizeActivityState(body.activity);
+  const explicitDetail = "activity_detail" in body ? normalizeActivityDetail(body.activity_detail) : "";
+  if (explicitState) {
+    if (setPeerActivity(peer.id, explicitState, explicitDetail)) changed = true;
+  }
+  if (peer.kind === "openbot-host" && body.child_activities !== undefined && body.child_activities !== null) {
+    if (typeof body.child_activities !== "object" || Array.isArray(body.child_activities)) {
+      throw new RequestValidationError("child_activities must be an object");
+    }
+    const allowedChildren = new Set(hostChildren(peer.id).map((child) => child.id));
+    for (const [childId, raw] of Object.entries(body.child_activities as Record<string, unknown>)) {
+      if (!allowedChildren.has(childId)) continue;
+      if (typeof raw === "string") {
+        const state = normalizeActivityState(raw);
+        if (state && setPeerActivity(childId, state, "")) changed = true;
+      } else if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+        const entry = raw as Record<string, unknown>;
+        const state = normalizeActivityState(entry.state ?? entry.activity);
+        const detail = normalizeActivityDetail(entry.detail ?? entry.activity_detail);
+        if (state && setPeerActivity(childId, state, detail)) changed = true;
+      }
+    }
+  }
+  return changed;
+}
+
 type PeerWithAlias = Peer & {
   alias: string | null;
   managed: number;
@@ -382,6 +462,9 @@ type PeerWithAlias = Peer & {
   kind: PeerKind;
   host_id: string | null;
   agent_id: string | null;
+  activity?: ActivityState;
+  activity_detail?: string;
+  activity_updated_at?: string | null;
 };
 type SetAliasRequest = { id: string; alias: string };
 type AttachmentRow = {
@@ -571,8 +654,13 @@ function hostChildren(hostId: string): { id: string; alias: string | null; agent
 }
 
 function setHostChildrenStatus(hostId: string, status: "online" | "offline") {
-  db.run("UPDATE peers SET status = ?, pid = 0 WHERE host_id = ? AND kind = 'openbot' AND status <> ?",
-    [status, hostId, status]);
+  if (status === "offline") {
+    db.run("UPDATE peers SET status = 'offline', pid = 0, activity = 'idle', activity_detail = '' WHERE host_id = ? AND kind = 'openbot' AND (status <> 'offline' OR activity <> 'idle')",
+      [hostId]);
+  } else {
+    db.run("UPDATE peers SET status = ?, pid = 0 WHERE host_id = ? AND kind = 'openbot' AND status <> ?",
+      [status, hostId, status]);
+  }
 }
 
 // Removes a peer plus, for a host, its children and their undelivered messages.
@@ -670,7 +758,12 @@ function handleRegister(body: RegisterWithAliasRequest): RegisterResponse & { al
   return { id, alias };
 }
 
-function handleHeartbeat(body: HeartbeatRequest & { agents?: HostAgent }): {
+function handleHeartbeat(body: HeartbeatRequest & {
+  agents?: HostAgent;
+  activity?: string;
+  activity_detail?: string;
+  child_activities?: Record<string, unknown>;
+}): {
   ok: boolean; reregister?: boolean; served_peers?: { id: string; alias: string | null; agent_id: string | null }[];
 } {
   if (isRevoked(body.id)) throw new PeerRevokedError();
@@ -691,9 +784,23 @@ function handleHeartbeat(body: HeartbeatRequest & { agents?: HostAgent }): {
   }
   updateLastSeen.run(new Date().toISOString(), body.id);
   if (agents) replaceHostAgents(existing.id, agents);
+  applyActivityPayload(existing, body as unknown as Record<string, unknown>);
   broadcastSnapshot();
   if (existing.kind !== "openbot-host") return { ok: true };
   return { ok: true, served_peers: hostChildren(existing.id) };
+}
+
+function handleActivity(body: Record<string, unknown>): { ok: boolean; reregister?: boolean } {
+  const id = typeof body.id === "string" ? body.id : "";
+  if (!id) throw new RequestValidationError("id must be a non-empty string");
+  if (isRevoked(id)) throw new PeerRevokedError();
+  const existing = getPeer(id);
+  if (!existing || existing.status !== "online") {
+    return { ok: false, reregister: true };
+  }
+  const changed = applyActivityPayload(existing, body);
+  if (changed) broadcastSnapshot();
+  return { ok: true };
 }
 
 function handleSetSummary(body: SetSummaryRequest): void {
@@ -794,7 +901,7 @@ function handlePollMessages(body: PollMessagesRequest & { mark_delivered?: boole
 function handleUnregister(body: { id: string }): void {
   const peer = getPeer(body.id);
   if (peer?.managed || peer?.kind === "openbot-host") {
-    db.run("UPDATE peers SET status = 'offline', pid = 0 WHERE id = ?", [body.id]);
+    db.run("UPDATE peers SET status = 'offline', pid = 0, activity = 'idle', activity_detail = '' WHERE id = ?", [body.id]);
     if (peer?.kind === "openbot-host") setHostChildrenStatus(body.id, "offline");
   } else {
     deletePeerCascade(body.id);
@@ -813,17 +920,25 @@ const encoder = new TextEncoder();
 function dashboardPeers() {
   const peers = db.query(`SELECT p.id, p.alias, p.pid, p.cwd, p.git_root, p.tty, p.summary,
     p.role, p.managed, p.status, p.registered_at, p.last_seen, p.kind, p.host_id, p.agent_id,
+    p.activity, p.activity_detail, p.activity_updated_at,
     (SELECT COUNT(*) FROM messages m WHERE m.to_id = p.id AND m.delivered = 0)
       AS undelivered_count FROM peers p ORDER BY p.registered_at, p.id`).all() as
         (PeerWithAlias & { undelivered_count: number; agents: HostAgent[] })[];
+  const now = Date.now();
   for (const peer of peers) {
     peer.agents = peer.kind === "openbot-host" ? hostAgents(peer.id) : [];
+    const updatedMs = peer.activity_updated_at ? Date.parse(peer.activity_updated_at) : NaN;
+    const staleActivity = !Number.isFinite(updatedMs) || now - updatedMs > ACTIVITY_STALE_MS;
+    if (peer.status !== "online" || (peer.activity && peer.activity !== "idle" && staleActivity)) {
+      peer.activity = "idle";
+      peer.activity_detail = "";
+    }
   }
   return peers;
 }
 
 const messageProjection = `SELECT m.id, m.from_id, m.from_alias, m.from_kind,
-  m.to_id, p.alias AS to_alias, m.text, m.sent_at, m.delivered, m.attachments
+  m.to_id, p.alias AS to_alias, m.text, m.sent_at, m.delivered, m.attachments, m.room_id
   FROM messages m LEFT JOIN peers p ON p.id = m.to_id`;
 
 const selectRecentMessages = db.prepare(`${messageProjection} ORDER BY m.id DESC LIMIT ?`);
@@ -1491,6 +1606,7 @@ async function route(req: Request, url: URL): Promise<Response> {
             }
           }
           const attachments = resolveAttachmentIds(body.attachments);
+          const roomId = normalizeRoomId(body.room_id);
           if (Array.isArray(body.to_ids)) {
             if (body.to_ids.length === 0 || body.to_ids.length > 50) {
               throw new RequestValidationError("to_ids must contain 1 to 50 peer IDs");
@@ -1512,20 +1628,20 @@ async function route(req: Request, url: URL): Promise<Response> {
             }
             const sent: { id: number; to_id: string; to_alias: string | null }[] = [];
             for (const target of targets) {
-              const id = insertMessageRow(fromId, target.id, body.text, fromAlias, fromKind, attachments);
+              const id = insertMessageRow(fromId, target.id, body.text, fromAlias, fromKind, attachments, roomId);
               notifyMessage(target.id, id);
               sent.push({ id, to_id: target.id, to_alias: target.alias });
             }
-            return Response.json({ ok: true, sent, count: sent.length, from_id: fromId, from_alias: fromAlias }, { status: 201 });
+            return Response.json({ ok: true, sent, count: sent.length, from_id: fromId, from_alias: fromAlias, room_id: roomId }, { status: 201 });
           }
           if (typeof body.to_id !== "string") {
             throw new RequestValidationError("to_id and text must be strings");
           }
           const target = resolveRecipient(body.to_id);
           if (!target) throw new PeerNotFoundError("Peer not found");
-          const id = insertMessageRow(fromId, target.id, body.text, fromAlias, fromKind, attachments);
+          const id = insertMessageRow(fromId, target.id, body.text, fromAlias, fromKind, attachments, roomId);
           notifyMessage(target.id, id);
-          return Response.json({ ok: true, id, from_id: fromId, from_alias: fromAlias, to_id: target.id, to_alias: target.alias }, { status: 201 });
+          return Response.json({ ok: true, id, from_id: fromId, from_alias: fromAlias, to_id: target.id, to_alias: target.alias, room_id: roomId }, { status: 201 });
         }
         case "/api/messages/read": {
           if (!Array.isArray(body.ids) || body.ids.length > 100) {
@@ -1546,6 +1662,8 @@ async function route(req: Request, url: URL): Promise<Response> {
           return Response.json(handleRegister(body));
         case "/heartbeat":
           return Response.json(handleHeartbeat(body));
+        case "/activity":
+          return Response.json(handleActivity(body));
         case "/set-summary":
           handleSetSummary(body);
           return Response.json({ ok: true });
