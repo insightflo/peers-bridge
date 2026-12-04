@@ -695,5 +695,86 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         self.assertTrue(all(c["status"] == "online" for c in children2))
 
 
+class TestGrokBotBridgeAndClientFallback(unittest.TestCase):
+    def test_grokbot_waits_past_interim_bubble_while_activity_mark_busy(self):
+        import grokbot_bridge
+
+        class _FakeLocator:
+            @property
+            def first(self):
+                return self
+
+            def click(self, timeout=5000):
+                pass
+
+        class _FakeKeyboard:
+            def insert_text(self, text):
+                pass
+
+            def press(self, key):
+                pass
+
+        class _FakePage:
+            def __init__(self):
+                self.keyboard = _FakeKeyboard()
+
+            def locator(self, sel):
+                return _FakeLocator()
+
+        client = grokbot_bridge.GrokBotCdpClient(stable_ms=100, response_timeout_sec=15.0)
+        client._get_page = lambda: _FakePage()
+        client.select_bot = lambda name: None
+
+        snaps = [
+            (10, [{"idx": 10, "key": "old", "text": "prev"}], False, ""),
+            (11, [{"idx": 10, "key": "old", "text": "prev"}, {"idx": 11, "key": "m1", "text": "먼저 확인할게요."}], True, "터미널 명령어 실행 중"),
+            (11, [{"idx": 10, "key": "old", "text": "prev"}, {"idx": 11, "key": "m1", "text": "먼저 확인할게요."}], True, "명령어 실행 중"),
+            (12, [{"idx": 10, "key": "old", "text": "prev"}, {"idx": 11, "key": "m1", "text": "먼저 확인할게요."}, {"idx": 12, "key": "m2", "text": "최종 결과: 완료!"}], False, ""),
+        ]
+        idx = {"n": 0}
+
+        def fake_snap():
+            res = snaps[min(idx["n"], len(snaps) - 1)]
+            idx["n"] += 1
+            return res
+
+        client._snapshot_transcript = fake_snap
+        progress: list[str] = []
+        reply = client.send_and_wait("Grok Bot", "test", on_progress=progress.append)
+        self.assertIn("먼저 확인할게요.", reply)
+        self.assertIn("최종 결과: 완료!", reply)
+        self.assertTrue(any("터미널 명령어 실행 중" in p for p in progress))
+
+    def test_peers_client_shared_state_fallback_and_409_adoption(self):
+        from unittest import mock
+        from peers_client import PeersClient
+
+        with tempfile.TemporaryDirectory() as td:
+            home = Path(td)
+            shared = home / ".peers-bridge" / "state.json"
+            shared.parent.mkdir(parents=True, exist_ok=True)
+            shared.write_text(json.dumps({"peer_id": "abc12345", "alias": "TestBot"}), encoding="utf-8")
+            with mock.patch.object(Path, "home", return_value=home):
+                c = PeersClient("https://example.test", "tok", "TestBot")
+                self.assertEqual(c.peer_id, "abc12345")
+
+            shared.unlink()
+            with mock.patch.object(Path, "home", return_value=home):
+                c2 = PeersClient("https://example.test", "tok", "TestBot")
+                self.assertEqual(c2.peer_id, "")
+
+                def fake_req(method, path, payload=None):
+                    if path == "/register":
+                        raise urllib.error.HTTPError("https://example.test/register", 409, "Conflict", {}, None)
+                    if path == "/list-peers":
+                        return [{"id": "70gey445", "alias": "TestBot"}]
+                    if path == "/heartbeat":
+                        return {"ok": True}
+                    raise AssertionError(path)
+
+                c2.request_json = fake_req
+                self.assertEqual(c2.register(), "70gey445")
+
+
 if __name__ == "__main__":
     unittest.main()

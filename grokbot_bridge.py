@@ -264,7 +264,7 @@ class GrokBotCdpClient:
             time.sleep(0.15)
         time.sleep(0.35)
 
-    def _snapshot_transcript(self) -> tuple[int, list[dict[str, Any]], bool]:
+    def _snapshot_transcript(self) -> tuple[int, list[dict[str, Any]], bool, str]:
         page = self._get_page()
         data = page.evaluate(
             """() => {
@@ -278,6 +278,7 @@ class GrokBotCdpClient:
                 const idx = parseInt(row.getAttribute('data-index') || '-1', 10);
                 if (Number.isFinite(idx) && idx > maxIdx) maxIdx = idx;
                 if (row.getAttribute('data-role') === 'user') continue;
+                if (row.querySelector('.sand-activity-mark, .sand-activity-slot') && !row.querySelector('.sand-message-prose')) continue;
                 const key = row.getAttribute('data-row-key') || String(idx);
                 const block = row.querySelector('.sand-message-block') || row;
                 // Extract visible choice buttons inside assistant block if any
@@ -303,13 +304,13 @@ class GrokBotCdpClient:
                   const clone = block.cloneNode(true);
                   const cloneBtns = [...clone.querySelectorAll('button')];
                   for (const i of removeIdx) if (cloneBtns[i]) cloneBtns[i].remove();
-                  clone.querySelectorAll('time, [data-find-skip], [hidden]').forEach(n => n.remove());
+                  clone.querySelectorAll('time, [data-find-skip], [hidden], .sand-activity-slot, .sand-activity-mark').forEach(n => n.remove());
                   host.appendChild(clone);
                   document.body.appendChild(host);
                   try { body = (clone.innerText || clone.textContent || '').trim(); } finally { host.remove(); }
                 } else {
                   const clone = block.cloneNode(true);
-                  clone.querySelectorAll('time, [data-find-skip], [hidden]').forEach(n => n.remove());
+                  clone.querySelectorAll('time, [data-find-skip], [hidden], .sand-activity-slot, .sand-activity-mark').forEach(n => n.remove());
                   const host = document.createElement('div');
                   host.style.cssText = 'position:fixed;left:-99999px;top:0;visibility:hidden;pointer-events:none;';
                   host.appendChild(clone);
@@ -324,22 +325,39 @@ class GrokBotCdpClient:
                 if (finalText) assistants.push({ idx, key, text: finalText });
               }
               assistants.sort((a, b) => a.idx - b.idx);
-              // Busy detection: visible Stop / Cancel generation button in composer area
+              // Busy detection:
+              // 1) Grok Bot renders .sand-activity-slot / .sand-activity-mark / .sand-shimmer-text
+              //    while thinking or executing tools (even after posting an interim status bubble).
+              // 2) Fallback: visible Stop / Cancel generation button in composer area.
+              const isVisible = (el) => {
+                const r = el.getBoundingClientRect();
+                if (r.width <= 0 || r.height <= 0 || r.x < 240) return false;
+                const cs = getComputedStyle(el);
+                return cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity) > 0.05;
+              };
               let busy = false;
-              for (const b of document.querySelectorAll('button[aria-label*="Stop" i], button[aria-label*="Cancel" i], button[aria-label*="중지"]')) {
-                if (b.disabled) continue;
-                const r = b.getBoundingClientRect();
-                if (r.width <= 0 || r.height <= 0 || r.x < 240) continue;
-                const cs = getComputedStyle(b);
-                if (cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity) > 0.05 && cs.pointerEvents !== 'none') {
-                  busy = true;
-                  break;
+              let busyLabel = '';
+              for (const el of document.querySelectorAll('.sand-activity-mark, .sand-activity-slot, .sand-shimmer-text')) {
+                if (!isVisible(el)) continue;
+                busy = true;
+                const lblEl = el.querySelector?.('.sand-activity-mark__label, .sand-shimmer-text') || el;
+                const txt = (lblEl.innerText || lblEl.textContent || '').replace(/\\s+/g, ' ').trim();
+                if (txt && !busyLabel) busyLabel = txt;
+              }
+              if (!busy) {
+                for (const b of document.querySelectorAll('button[aria-label*="Stop" i], button[aria-label*="Cancel" i], button[aria-label*="중지"]')) {
+                  if (b.disabled) continue;
+                  const cs = getComputedStyle(b);
+                  if (isVisible(b) && cs.pointerEvents !== 'none') {
+                    busy = true;
+                    break;
+                  }
                 }
               }
-              return { maxIdx, assistants, busy };
+              return { maxIdx, assistants, busy, busyLabel };
             }"""
         )
-        return int(data["maxIdx"]), list(data["assistants"]), bool(data["busy"])
+        return int(data["maxIdx"]), list(data["assistants"]), bool(data["busy"]), str(data.get("busyLabel") or "")
 
     def send_and_wait(
         self,
@@ -349,7 +367,7 @@ class GrokBotCdpClient:
     ) -> str:
         page = self._get_page()
         self.select_bot(bot_name)
-        max_idx_before, before_assistants, _ = self._snapshot_transcript()
+        max_idx_before, before_assistants, _, _ = self._snapshot_transcript()
         before_keys = {a["key"] for a in before_assistants}
 
         composer = page.locator('div[role="textbox"][aria-label="Prompt"], div[contenteditable="true"][role="textbox"], textarea').first
@@ -362,16 +380,26 @@ class GrokBotCdpClient:
             on_progress(f"{bot_name} 응답 생성 중…")
 
         deadline = time.monotonic() + self.response_timeout_sec
-        stable_sec = self.stable_ms / 1000.0
+        stable_sec = max(self.stable_ms / 1000.0, 2.5)
+        post_busy_grace_sec = 2.4
         last_joined = ""
         last_change = time.monotonic()
+        last_busy_at = 0.0
+        last_progress_label = ""
         saw_busy = False
 
         while time.monotonic() < deadline:
             time.sleep(0.8)
-            _, assistants, busy = self._snapshot_transcript()
+            _, assistants, busy, busy_label = self._snapshot_transcript()
+            now = time.monotonic()
             if busy:
                 saw_busy = True
+                last_busy_at = now
+                if on_progress:
+                    detail = f"{bot_name}: {busy_label}" if busy_label else f"{bot_name} 작업 실행 중…"
+                    if detail != last_progress_label:
+                        last_progress_label = detail
+                        on_progress(detail)
             new_rows = [
                 a for a in assistants
                 if a["idx"] > max_idx_before and a["key"] not in before_keys
@@ -379,12 +407,19 @@ class GrokBotCdpClient:
             joined = "\n\n".join(a["text"] for a in new_rows if a["text"].strip()).strip()
             if joined and joined != last_joined:
                 last_joined = joined
-                last_change = time.monotonic()
-                if on_progress:
-                    on_progress(f"{bot_name} 응답 작성 중…")
-            elif last_joined and not busy and (time.monotonic() - last_change) >= stable_sec:
-                return last_joined
-            elif saw_busy and not busy and last_joined and (time.monotonic() - last_change) >= 1.2:
+                last_change = now
+                if on_progress and not busy:
+                    detail = f"{bot_name} 응답 작성 중…"
+                    if detail != last_progress_label:
+                        last_progress_label = detail
+                        on_progress(detail)
+                continue
+            if not last_joined or busy:
+                continue
+            # Require BOTH text stability AND a quiet window after the last busy indicator
+            # so interim status bubbles ("먼저 확인할게요.") wait for follow-up tool execution.
+            quiet_after_busy = (now - last_busy_at) if saw_busy else stable_sec
+            if (now - last_change) >= stable_sec and quiet_after_busy >= post_busy_grace_sec:
                 return last_joined
 
         if last_joined:
