@@ -2346,7 +2346,7 @@ async function route(req: Request, url: URL): Promise<Response> {
   const method = req.method;
   // Same-origin checks and no-store headers apply to the dashboard-facing API surface.
   const api = path.startsWith("/api/") || path.startsWith("/attachments");
-  const publicShell = method === "GET" && (path === "/health" || path === "/dashboard");
+  const publicShell = method === "GET" && (path === "/" || path === "/health" || path === "/dashboard");
   const attachmentDownload = method === "GET" || method === "HEAD" ? /^\/attachments\/([^/]+)$/.exec(path) : null;
   if (HUB_TOKEN && !publicShell) {
     const auth = req.headers.get("Authorization") ?? "";
@@ -2382,6 +2382,8 @@ async function route(req: Request, url: URL): Promise<Response> {
     if (isUpload) return await handleUploadAttachment(req);
     if (method === "GET") {
       switch (path) {
+        case "/":
+          return new Response(null, { status: 302, headers: { "Location": "/dashboard", "Referrer-Policy": "no-referrer" } });
         case "/health":
           return Response.json({ status: "ok", peers: (selectAllPeers.all() as Peer[]).length });
         case "/dashboard": {
