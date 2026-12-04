@@ -350,4 +350,8 @@ Attachments:
 
 ## 라이선스
 
-[Apache License 2.0](./LICENSE). 브로커는 [claude-peers-mcp](https://github.com/louislva/claude-peers-mcp)를 기반으로 합니다 — 해당 저장소의 라이선스를 참고하세요.
+[PolyForm Noncommercial License 1.0.0](./LICENSE) (`PolyForm-Noncommercial-1.0.0`) — **비상업적 용도 전용(Non-commercial only)**. 상업적 이용에는 InsightFlo와의 별도 라이선스 계약이 필요합니다.
+
+> Required Notice: Copyright 2026 InsightFlo (https://github.com/insightflo/peers-bridge)
+
+브로커는 [claude-peers-mcp](https://github.com/louislva/claude-peers-mcp)를 기반으로 합니다 — 해당 저장소의 라이선스를 참고하세요.

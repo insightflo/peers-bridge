@@ -357,4 +357,8 @@ Copy both `broker.remote-hub.ts` (as `broker.ts`) and `dashboard.html` to your b
 
 ## License
 
-[Apache License 2.0](./LICENSE). The broker builds on [claude-peers-mcp](https://github.com/louislva/claude-peers-mcp) — see that repository for its license.
+[PolyForm Noncommercial License 1.0.0](./LICENSE) (`PolyForm-Noncommercial-1.0.0`) — **noncommercial use only**. Commercial use requires a separate license from InsightFlo.
+
+> Required Notice: Copyright 2026 InsightFlo (https://github.com/insightflo/peers-bridge)
+
+The broker builds on [claude-peers-mcp](https://github.com/louislva/claude-peers-mcp) — see that repository for its license.
