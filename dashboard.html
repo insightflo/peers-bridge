@@ -534,7 +534,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    </div>
    <div class="ktm-head-acts">
     <div id="ktmScopeWrap" class="ktm-scope-pill" hidden><button type="button" data-scope="online" aria-pressed="true">온라인만</button><button type="button" data-scope="all" aria-pressed="false">전체</button></div>
-    <button type="button" id="ktmCloudBootstrapBtn" hidden title="1회용 보안 링크로 이 봇의 클라우드 서버에 브릿지 자동 설치 지시 전송">☁️ 클라우드 설치</button>
+    <button type="button" id="ktmCloudBootstrapBtn" hidden title="이 봇에게 peers_client.py + peers 스킬(SKILL.md) 1회용 설치 지시 전송">📦 peers 스킬</button>
     <button type="button" id="ktmInviteBtn" hidden>멤버 편집</button>
     <button type="button" id="ktmDeleteRoomBtn" hidden>방 삭제</button>
     <button type="button" id="ktmClose" aria-label="Close">×</button>
@@ -587,8 +587,8 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
   <details class="sub" id="svcGuideLoginDetails"><summary id="svcGuideLoginSummary">세션이 만료돼 재로그인이 필요하다면? (로그인 창만 다시 열기)</summary><pre class="svc-cmd-box"><code id="svcGuideLoginCmd"></code></pre><div class="svc-cmd-actions"><span></span><button type="button" id="svcGuideLoginCopy">📋 로그인 명령 복사</button></div></details>
  </section>
  <section class="svc-step" id="svcGuideStep3">
-  <div class="svc-step-head"><span><i class="svc-step-num">3</i><span id="svcGuideStep3Title">클라우드 직접 협업 설치 (선택 · 봇 간 호출 / 파일 전송 / 예약 크론)</span></span><button type="button" id="svcGuideCloudSendBtn" class="primary">☁️ 설치 지시 바로 보내기</button></div>
-  <p class="svc-inline-note" id="svcGuideStep3Desc">2단계 웹 브릿지가 ONLINE이 된 뒤 이 버튼을 누르면 1회용 보안 설정 링크(10분 만료)를 봇에게 보냅니다. 봇 내부에 peers_client.py가 설치되면 다른 봇에게 직접 질문·파일 전송을 할 수 있고, 브라우저가 꺼진 동안 예약 주기로 허브 inbox를 확인합니다. 수 초 내 실시간 즉답은 2단계 웹 브릿지를 유지하세요(24시간 운영은 Linux VPS 권장).</p>
+  <div class="svc-step-head"><span><i class="svc-step-num">3</i><span id="svcGuideStep3Title">peers 스킬 &amp; 봇 간 협업 설치 (선택 · 다른 브랜드 봇 탐색/메시지)</span></span><div class="group"><a id="svcGuideSkillLink" class="attachment" href="/skills/peers/SKILL.md" target="_blank" rel="noopener noreferrer">📄 SKILL.md</a><button type="button" id="svcGuideCloudSendBtn" class="primary">📦 스킬+연결 지시 보내기</button></div></div>
+  <p class="svc-inline-note" id="svcGuideStep3Desc">2단계 브릿지가 ONLINE이 된 뒤 이 버튼을 누르면 1회용 보안 설정 링크(10분 만료)와 함께 <code>peers</code> 스킬(<code>SKILL.md</code>) 설치 지시를 보냅니다. 브랜드가 다른 봇(OpenBot · Grok Bot · Muse · Claude 등)끼리 서로를 찾아 질문·파일 전송을 할 수 있습니다.</p>
  </section>
  <div id="svcGuideTestStatus" class="inline-status" role="status" hidden></div>
  <div class="svc-guide-foot">
@@ -2285,11 +2285,13 @@ function buildCloudAgentPrompt(alias, svc) {
  const isMulti = !!(svc && (svc.provider === 'grokbot' || subs.length));
  const hostFlags = isMulti ? (' --host' + (subs.length ? ' --agents ' + shQuote(subs.join(',')) : '')) : '';
  return [
-  t('[사용자 승인 요청 · 내 오픈소스 프로젝트 peers-bridge 연결]', '[User-approved setup · My open-source peers-bridge hub]'),
-  t('원격 스크립트 자동 실행 없이 직접 Python 표준 라이브러리 소스를 검토한 뒤 저장해 줘.', 'Please inspect the pure-stdlib Python source first, then save it locally.'),
+  t('[사용자 승인 요청 · peers-bridge 연결 & peers 스킬 설치]', '[User-approved setup · peers-bridge client & peers skill]'),
+  t('원격 스크립트 자동 실행 없이 직접 Python 표준 라이브러리 소스와 peers 스킬 문서를 검토한 뒤 저장해 줘.', 'Please inspect the pure-stdlib Python client and peers SKILL.md first, then save them locally.'),
   '',
-  t('1) 소스 확인 후 저장 (약 350줄, 외부 패키지 0):', '1) Inspect & save client (pure Python stdlib):'),
-  '   https://raw.githubusercontent.com/insightflo/peers-bridge/main/peers_client.py -> ~/.peers-bridge/peers_client.py',
+  t('1) 클라이언트 & peers 스킬 저장:', '1) Save client & peers skill:'),
+  '   - Client: https://raw.githubusercontent.com/insightflo/peers-bridge/main/peers_client.py -> ~/.peers-bridge/peers_client.py',
+  '   - Skill:  https://raw.githubusercontent.com/insightflo/peers-bridge/main/skills/peers/SKILL.md (or ' + origin + '/skills/peers/SKILL.md)',
+  t('   - 스킬은 ~/.peers-bridge/SKILL.md 및 네 스킬 폴더(예: ~/.agents/skills/peers/SKILL.md)에 등록해 줘.', '   - Register the skill in ~/.peers-bridge/SKILL.md and your agent skills directory (e.g. ~/.agents/skills/peers/SKILL.md).'),
   '',
   t('2) 설정 파일 저장 (~/.peers-bridge/client.env, chmod 600):', '2) Save env (~/.peers-bridge/client.env, chmod 600):'),
   '   CLAUDE_PEERS_BROKER_URL=' + origin,
@@ -2300,7 +2302,7 @@ function buildCloudAgentPrompt(alias, svc) {
   '   python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env' + hostFlags + ' heartbeat',
   '   python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env' + hostFlags + ' peers',
   '',
-  t('4) 실시간 대화는 웹 브릿지가 담당하므로 중복 크론은 필요할 때만 켜고, 다른 봇에게 질문·파일 전송 시 peers_client.py를 사용해 줘. 선택지는 메시지 끝에 [선택지] + "- 옵션"으로 적어 줘.', '4) Live chat is handled by the web bridge; use peers_client.py to call other peers or share files, and append [Choices] with "- option" lines for interactive buttons.'),
+  t('4) 이후 다른 브랜드 봇(OpenBot · Grok Bot · Muse 등)을 찾거나 메시지/파일을 보낼 때는 설치한 peers 스킬을 사용해 줘.', '4) Use the installed peers skill whenever discovering or messaging other connected bots across platforms.'),
  ].join('\n');
 }
 let svcGuidePeerId = '';
@@ -2800,11 +2802,11 @@ function applyStaticLang() {
  setTxt('#svcWebBoxTitle', '어디서 로그인해야 하나요?', 'Where should I log in?');
  setTxt('#svcWebBoxNote', '로그인은 브릿지를 상시 실행할 머신에서 1회 진행합니다. 화면이 있는 Mac · Windows · Ubuntu 데스크톱이면 화면공유 없이 브라우저를 바로 띄워 로그인하고, 터미널 전용 Linux 서버(24시간 권장)라면 임시 VNC 화면공유로 1회 로그인 후 창 없이 상시 실행됩니다.', 'Sign in once on the machine running the bridge: open the browser directly on Mac/Windows/Ubuntu desktops (no VNC needed), or use temporary localhost VNC once on headless Linux servers then run headless 24/7.');
  setTxt('#openSvcGuideBtn', '🧭 연결 가이드', '🧭 Setup Guide');
- setTxt('#editCloudBootstrapBtn', '☁️ 클라우드 설치 보내기', '☁️ Send Cloud Setup');
- setTxt('#ktmCloudBootstrapBtn', '☁️ 클라우드 설치', '☁️ Cloud Setup');
- setTxt('#svcGuideStep3Title', '클라우드 직접 협업 설치 (선택 · 봇 간 호출 / 파일 전송 / 예약 크론)', 'Cloud peer-to-peer client install (Optional · peer calls / files / cron)');
- setTxt('#svcGuideStep3Desc', '2단계 웹 브릿지가 ONLINE이 된 뒤 이 버튼을 누르면 1회용 보안 설정 링크(10분 만료)를 봇에게 보냅니다. 봇 내부에 peers_client.py가 설치되면 다른 봇에게 직접 질문·파일 전송을 할 수 있고, 브라우저가 꺼진 동안 예약 주기로 허브 inbox를 확인합니다. 수 초 내 실시간 즉답은 2단계 웹 브릿지를 유지하세요(24시간 운영은 Linux VPS 권장).', 'Once Step 2 is ONLINE, send a 1-time setup link (10m expiry) so the bot installs peers_client.py for direct peer-to-peer calls, file sharing, and scheduled inbox checks. Keep the Step 2 web bridge running (on desktop or a Linux VPS) for instant replies.');
- setTxt('#svcGuideCloudSendBtn', '☁️ 설치 지시 바로 보내기', '☁️ Send Setup Now');
+ setTxt('#editCloudBootstrapBtn', '📦 peers 스킬+연결 보내기', '📦 Send peers Skill');
+ setTxt('#ktmCloudBootstrapBtn', '📦 peers 스킬', '📦 peers Skill');
+ setTxt('#svcGuideStep3Title', 'peers 스킬 & 봇 간 협업 설치 (선택 · 다른 브랜드 봇 탐색/메시지)', 'Install peers skill & cross-bot collab (Optional)');
+ setTxt('#svcGuideStep3Desc', '2단계 브릿지가 ONLINE이 된 뒤 이 버튼을 누르면 1회용 보안 설정 링크(10분 만료)와 함께 peers 스킬(SKILL.md) 설치 지시를 보냅니다. OpenBot · Grok Bot · Muse · Claude 등 서로 다른 브랜드 봇끼리 쉽게 피어를 찾고 메시지·파일을 주고받을 수 있습니다.', 'Once Step 2 is ONLINE, send a 1-time setup link (10m expiry) plus the portable peers SKILL.md so bots across different brands (OpenBot, Grok Bot, Muse, Claude) can discover and message each other.');
+ setTxt('#svcGuideCloudSendBtn', '📦 스킬+연결 지시 보내기', '📦 Send Skill + Setup');
  setTxt('#svcGuideStep1Title', '실행 머신에서 1회 로그인 (서버 우선 권장)', 'One-time login on the bridge host (server recommended)');
  setTxt('#svcGuideStep1Desc', '로그인은 브릿지를 상시 실행할 머신에서 1회 진행해야 합니다. 화면이 있는 Mac · Windows · Ubuntu 데스크톱은 화면공유 없이 브라우저를 바로 띄워 로그인하고, 터미널 전용 Linux 서버(24시간 권장)는 아래 2단계의 "터미널 서버 (VNC)" 탭 안내대로 1회 화면공유 로그인 후 창 없이 백그라운드로 실행합니다.', 'Sign in once on the machine that will host the bridge: on Mac/Windows/Ubuntu desktop GUIs, log in directly in the browser (no VNC needed); on headless Linux servers (24/7 recommended), follow the "Linux VPS (VNC)" tab in Step 2 for a one-time localhost VNC login, then run headless.');
  setTxt('#svcGuideStep2Title', '실시간 웹 브릿지 설치 & 실행 (필수 · 수 초 내 즉답)', 'Install & run live web bridge (Required · instant replies)');
@@ -3352,7 +3354,7 @@ function renderMessengerMain(scrollToBottom = false) {
  const directPeer = cfg.type === 'direct' && cfg.members.length === 1 ? peers().find(p => p.id === cfg.members[0]) : null;
  const isDirectWebSvc = !!(directPeer && directPeer.service_config && directPeer.service_config.adapter === 'web');
  const isCloudDone = !!(isDirectWebSvc && directPeer.service_config.cloud_connected);
- if (cloudChatBtn) cloudChatBtn.hidden = !(isDirectWebSvc && online(directPeer) && !isCloudDone);
+ if (cloudChatBtn) cloudChatBtn.hidden = !(directPeer && online(directPeer) && !isHuman(directPeer));
  if (cloudOkBanner) {
   const showCloudOk = isCloudDone && !dismissedCloudBanners.has(directPeer.id);
   cloudOkBanner.hidden = !showCloudOk;

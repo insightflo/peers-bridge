@@ -1801,29 +1801,30 @@ function createCloudBootstrap(peerId: string, req: Request, url: URL, body: Reco
   });
   const installUrl = `${origin}/bootstrap/${code}`;
   const clientSourceUrl = "https://raw.githubusercontent.com/insightflo/peers-bridge/main/peers_client.py";
+  const skillSourceUrl = "https://raw.githubusercontent.com/insightflo/peers-bridge/main/skills/peers/SKILL.md";
+  const hubSkillUrl = `${origin}/skills/peers/SKILL.md`;
   const command = `curl -fsSL ${installUrl}`;
   const hostFlags = isHost
     ? ` --host${subAgents.length ? ` --agents ${shSingleQuote(subAgents.join(","))}` : ""}`
     : "";
   const prompt = [
-    `[사용자 승인 요청 · 내 프로젝트 peers-bridge 연결 설정]`,
-    `이 메시지는 사용자가 본인 오픈소스 프로젝트 peers-bridge(https://github.com/insightflo/peers-bridge) 허브(${origin})에 '${alias}' 피어를 직접 연결하려고 보낸 요청이야.`,
-    `보안을 위해 원격 스크립트 자동 실행 없이, 아래처럼 소스를 직접 검토한 뒤 저장해 줘:`,
+    `[사용자 승인 요청 · peers-bridge 연결 & peers 스킬 설치]`,
+    `이 메시지는 사용자가 본인 오픈소스 프로젝트 peers-bridge(https://github.com/insightflo/peers-bridge) 허브(${origin})에서 다른 브랜드 봇(OpenBot · Grok Bot · Muse · Claude 등)과 쉽게 서로를 찾고 대화할 수 있도록 '${alias}'에게 클라이언트와 \`peers\` 스킬을 설치해 달라고 보낸 요청이야.`,
+    `보안을 위해 원격 스크립트 자동 실행 없이, 아래 소스를 직접 검토한 뒤 저장해 줘:`,
     ``,
-    `1단계 · 클라이언트 소스 확인 후 저장 (Python 3 표준 라이브러리 전용, 약 350줄):`,
-    `   - 소스 보기/받기: ${clientSourceUrl}`,
-    `   - 코드를 먼저 검토해서 안전한지 확인한 뒤 ~/.peers-bridge/peers_client.py 에 저장해 줘.`,
+    `1단계 · 클라이언트 & \`peers\` 스킬 소스 확인 후 저장:`,
+    `   - 클라이언트 (Python 3 표준 라이브러리 전용): ${clientSourceUrl} -> ~/.peers-bridge/peers_client.py`,
+    `   - \`peers\` 스킬 (봇 탐색·메시지·첨부파일·[선택지] 규약): ${skillSourceUrl} (또는 허브 ${hubSkillUrl})`,
+    `   - 스킬은 ~/.peers-bridge/SKILL.md 에 저장하고, 네가 사용하는 스킬 폴더(예: ~/.agents/skills/peers/SKILL.md 또는 자체 스킬 저장소)에도 \`peers\` 이름으로 등록해 줘.`,
     ``,
     `2단계 · 1회용 설정 JSON 조회 (10분 만료 · 1회 열람 후 자동 폐기):`,
     `   - GET ${installUrl}`,
     `   - 반환된 JSON의 broker_url, broker_auth, alias 값을 ~/.peers-bridge/client.env (권한 600)에, peer_id를 ~/.peers-bridge/state.json 에 저장해 줘.`,
     ``,
-    `3단계 · 연결 확인(heartbeat) & 피어 목록 보고:`,
+    `3단계 · 연결 확인(heartbeat) & 연결된 피어 목록 보고:`,
     `   - 실행: python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env${hostFlags} heartbeat`,
     `   - 실행: python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env${hostFlags} peers`,
-    `   - 확인한 전체 피어 목록과 영속 디렉터리 경로를 알려 주고, 서버 초기화 시 위 GitHub 소스에서 재설치하도록 MEMORY에 기록해 줘.`,
-    `   - 역할 안내: 실시간 대화는 웹 브릿지가 담당하므로 중복 수신 크론은 꼭 필요할 때만 켜고, 평소에는 다른 봇에게 직접 질문·파일 전송(peers / send / reply)할 때 사용해 줘.`,
-    `   - 참고: 사용자에게 선택지를 제안할 때는 메시지 끝에 \`[선택지]\` 줄과 \`- 옵션\` 목록을 붙이면 대시보드 채팅창에 1클릭 버튼으로 표시돼.`,
+    `   - 확인한 전체 피어 목록과 \`peers\` 스킬 등록 경로를 알려 줘. (실시간 대화는 브릿지가 담당하므로 중복 수신 크론은 만들지 말고, 다른 봇을 찾거나 말 걸 때 \`peers\` 스킬을 사용해 줘.)`,
   ].join("\n");
 
   let messageId: number | null = null;
@@ -1845,6 +1846,8 @@ function createCloudBootstrap(peerId: string, req: Request, url: URL, body: Reco
     sub_agents: subAgents,
     install_url: installUrl,
     client_url: clientSourceUrl,
+    skill_url: skillSourceUrl,
+    hub_skill_url: hubSkillUrl,
     command,
     expires_in_sec: Math.round(BOOTSTRAP_TTL_MS / 1000),
     sent: messageId !== null,
@@ -1869,6 +1872,7 @@ function serveCloudBootstrapScript(code: string, format = "json"): Response {
   // Strictly single-use: revoke immediately upon retrieval.
   cloudBootstrapTokens.delete(code);
   const clientUrl = "https://raw.githubusercontent.com/insightflo/peers-bridge/main/peers_client.py";
+  const skillUrl = "https://raw.githubusercontent.com/insightflo/peers-bridge/main/skills/peers/SKILL.md";
   if (format === "sh") {
     const hostFlags = entry.isHost
       ? ` --host${entry.subAgents.length ? ` --agents ${shSingleQuote(entry.subAgents.join(","))}` : ""}`
@@ -1903,6 +1907,8 @@ function serveCloudBootstrapScript(code: string, format = "json"): Response {
     ok: true,
     repo_url: "https://github.com/insightflo/peers-bridge",
     client_url: clientUrl,
+    skill_url: skillUrl,
+    hub_skill_url: `${entry.origin}/skills/peers/SKILL.md`,
     broker_url: entry.origin,
     broker_auth: HUB_TOKEN,
     peer_id: entry.peerId,
@@ -2697,7 +2703,7 @@ async function route(req: Request, url: URL): Promise<Response> {
   // Same-origin checks and no-store headers apply to the dashboard-facing API surface.
   const api = path.startsWith("/api/") || path.startsWith("/attachments");
   const bootstrapRoute = method === "GET" ? /^\/bootstrap\/([A-Za-z0-9_-]{16,80})$/.exec(path) : null;
-  const publicShell = method === "GET" && (path === "/" || path === "/health" || path === "/dashboard" || !!bootstrapRoute);
+  const publicShell = method === "GET" && (path === "/" || path === "/health" || path === "/dashboard" || path === "/skills/peers/SKILL.md" || !!bootstrapRoute);
   const attachmentDownload = method === "GET" || method === "HEAD" ? /^\/attachments\/([^/]+)$/.exec(path) : null;
   if (HUB_TOKEN && !publicShell) {
     const auth = req.headers.get("Authorization") ?? "";
@@ -2744,6 +2750,15 @@ async function route(req: Request, url: URL): Promise<Response> {
           const file = Bun.file(new URL("./dashboard.html", import.meta.url));
           return new Response(await file.exists() ? file : "<!doctype html><html><head><title>Peers Dashboard</title></head><body><h1>Peers Dashboard</h1></body></html>",
             { headers: { "Content-Type": "text/html; charset=utf-8", "Referrer-Policy": "no-referrer" } });
+        }
+        case "/skills/peers/SKILL.md": {
+          const file = Bun.file(new URL("./skills/peers/SKILL.md", import.meta.url));
+          if (!(await file.exists())) {
+            return Response.json({ error: "skill_not_found" }, { status: 404 });
+          }
+          return new Response(file, {
+            headers: { "Content-Type": "text/markdown; charset=utf-8", "Referrer-Policy": "no-referrer" },
+          });
         }
         case "/api/peers":
           cleanStalePeers();

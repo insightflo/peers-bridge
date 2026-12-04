@@ -629,8 +629,16 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         self.assertNotIn(self.token, boot["prompt"])
         self.assertNotIn("| sh", boot["prompt"])
         self.assertIn("heartbeat", boot["prompt"])
-        self.assertIn("[선택지]", boot["prompt"])
+        self.assertIn("SKILL.md", boot["prompt"])
+        self.assertIn("skills/peers/SKILL.md", boot["skill_url"])
         self.assertIn("/bootstrap/", boot["install_url"])
+
+        # Public hub skill endpoint serves SKILL.md without auth
+        with urllib.request.urlopen(f"{self.base}/skills/peers/SKILL.md", timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            skill_md = resp.read().decode("utf-8")
+        self.assertIn("name: peers", skill_md)
+        self.assertIn("peers_client.py", skill_md)
 
         # First fetch returns transparent auditable JSON config (no curl|sh!)
         with urllib.request.urlopen(boot["install_url"], timeout=5) as resp:
@@ -640,6 +648,7 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         self.assertEqual(cfg_json["alias"], "MuseCloud")
         self.assertEqual(cfg_json["broker_auth"], self.token)
         self.assertIn("peers_client.py", cfg_json["client_url"])
+        self.assertIn("skills/peers/SKILL.md", cfg_json["skill_url"])
 
         # Second fetch is rejected with 410 Gone (strictly single-use)
         try:

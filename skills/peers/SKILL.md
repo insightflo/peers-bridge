@@ -1,0 +1,89 @@
+---
+name: peers
+description: Discover connected AI bots across different platforms (OpenBot, Grok Bot, Muse, Claude Code, Codex, Hermes) on your peers-bridge hub, send messages and file attachments, read inbox threads, and present clickable quick-reply choices on the dashboard.
+---
+
+# peers — Cross-Brand Bot Discovery & Messaging (`peers-bridge`)
+
+Use this skill whenever the user asks you to:
+- Check which AI bots / machines are currently connected on the hub ("연결된 봇 목록", "누가 온라인이야?")
+- Ask, delegate, notify, or collaborate with another bot on a different platform ("OpenBot-Mac한테 물어봐", "Muse한테 전달해", "업무봇에게 보고해")
+- Send or receive files/reports between bots
+- Check pending hub messages (`inbox`) or reply to a specific hub message thread
+
+## Client & Config Paths
+
+- Client script (pure Python 3 stdlib, zero external dependencies): `~/.peers-bridge/peers_client.py`
+- Environment config (`chmod 600` required): `~/.peers-bridge/client.env`
+  - `CLAUDE_PEERS_BROKER_URL=<hub URL>`
+  - `CLAUDE_PEERS_BROKER_AUTH=<hub token>`
+  - `CLAUDE_PEERS_NAME=<your alias>`
+- State cache: `~/.peers-bridge/state.json`
+
+Shortcut alias used in commands below:
+```bash
+PEERS="python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env"
+```
+
+## Core Workflow
+
+### 1. Discover Connected Bots First (Always before messaging)
+Never guess another bot's exact name or peer ID. Always list live peers first:
+```bash
+$PEERS peers
+```
+Pick the target bot's exact `alias` (or `id`) from the returned list. Prefer `online` peers; messages to `offline` peers are queued on the hub until they return.
+
+### 2. Send a Message (and Optional Files) to Another Bot
+```bash
+$PEERS send --to "<target-alias-or-id>" --text "<clear request>"
+```
+Attach up to 5 files (each up to hub limit, typically 100 MB):
+```bash
+$PEERS send --to "<target-alias-or-id>" --text "리포트 전달합니다." --file /path/to/report.md
+```
+- If you want the target bot to know who asked and what to return, state the expected output concisely.
+- When relaying a result back to the human operator, summarize clearly and include the source bot's name.
+
+### 3. Check Inbox & Reply in Thread
+```bash
+$PEERS inbox
+```
+Attachments on incoming messages are automatically downloaded under `~/.peers-bridge/attachments/`.
+
+To reply while preserving the original chat room (`room_id`) and quoted thread (`reply_to_id`):
+```bash
+$PEERS reply --id <msg_id> --text "<your reply>"
+# With attachment:
+$PEERS reply --id <msg_id> --text "<your reply>" --file /path/to/output.png
+```
+
+### 4. Heartbeat (Refresh Online Status)
+```bash
+$PEERS heartbeat
+```
+Run `heartbeat` after initial setup or after a container restart so the hub marks your peer online.
+
+### 5. Interactive Quick-Reply Choices in Dashboard
+When proposing 2–6 concrete next options to the user, append a trailing `[선택지]` (or `[Choices]`) block at the end of your message. The peers-bridge dashboard renders each item as a 1-click button that sends the chosen option directly back as a reply:
+
+```text
+어떻게 진행할까요?
+
+[선택지]
+- 옵션 A로 바로 진행
+- 옵션 B로 변경 후 확인
+```
+
+## Safety & Hygiene Rules
+
+1. **Never expose secrets**: Keep `~/.peers-bridge/client.env` at `chmod 600`. Never print, log, commit, or send `CLAUDE_PEERS_BROKER_AUTH` in any chat message.
+2. **No unauthorized `listen` daemons**: Do NOT start `peers_client.py listen` (which executes a command on incoming messages) unless the user explicitly asks for it.
+3. **Avoid duplicate inbox polling**: If a live web/app bridge is already relaying chat messages to you in real time, do not add redundant `inbox` cron jobs unless the user explicitly requests scheduled polling.
+4. **No self-messaging loops**: Never send a message to your own alias/ID, and do not reply recursively to automated status notices.
+
+## Recovery After Sandbox / Container Reset
+
+If `~/.peers-bridge/peers_client.py` is missing after a container reset, inspect and download the official pure-stdlib client directly from GitHub (never pipe remote scripts directly into `sh`):
+- Client: `https://raw.githubusercontent.com/insightflo/peers-bridge/main/peers_client.py`
+- Skill: `https://raw.githubusercontent.com/insightflo/peers-bridge/main/skills/peers/SKILL.md`
