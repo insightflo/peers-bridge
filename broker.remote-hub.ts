@@ -16,7 +16,7 @@
  */
 
 import { Database } from "bun:sqlite";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns/promises";
 import { mkdirSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -1577,6 +1577,139 @@ async function testServicePeer(peerId: string): Promise<Response> {
   }
 }
 
+const BOOTSTRAP_TTL_MS = 10 * 60_000;
+const BOOTSTRAP_MAX_ENTRIES = 200;
+interface CloudBootstrapEntry {
+  peerId: string;
+  alias: string;
+  origin: string;
+  expiresAt: number;
+}
+const cloudBootstrapTokens = new Map<string, CloudBootstrapEntry>();
+
+function pruneCloudBootstraps() {
+  const now = Date.now();
+  for (const [k, v] of cloudBootstrapTokens.entries()) {
+    if (v.expiresAt <= now) cloudBootstrapTokens.delete(k);
+  }
+}
+
+function shSingleQuote(val: string): string {
+  return `'${val.replace(/'/g, "'\\''")}'`;
+}
+
+function inferPublicOrigin(req: Request, url: URL): string {
+  const originHdr = (req.headers.get("Origin") ?? "").trim();
+  if (/^https?:\/\/[^/\s]+$/i.test(originHdr)) return originHdr;
+  const host = (req.headers.get("Host") ?? url.host ?? "").trim();
+  const protoHdr = (req.headers.get("X-Forwarded-Proto") ?? "").split(",")[0].trim().toLowerCase();
+  const proto = protoHdr === "https" || protoHdr === "http"
+    ? protoHdr
+    : (host && !host.startsWith("127.0.0.1") && !host.startsWith("localhost") ? "https" : url.protocol.replace(/:$/, ""));
+  return `${proto}://${host || url.host}`;
+}
+
+function createCloudBootstrap(peerId: string, req: Request, url: URL, body: Record<string, unknown>): Response {
+  const peer = getPeer(peerId);
+  if (!peer) throw new PeerNotFoundError(`Peer ${peerId} not found`);
+  pruneCloudBootstraps();
+  if (cloudBootstrapTokens.size >= BOOTSTRAP_MAX_ENTRIES) {
+    const oldest = cloudBootstrapTokens.keys().next().value;
+    if (oldest) cloudBootstrapTokens.delete(oldest);
+  }
+  const code = randomBytes(24).toString("base64url");
+  const origin = inferPublicOrigin(req, url);
+  const alias = peer.alias || peer.id;
+  cloudBootstrapTokens.set(code, {
+    peerId: peer.id,
+    alias,
+    origin,
+    expiresAt: Date.now() + BOOTSTRAP_TTL_MS,
+  });
+  const installUrl = `${origin}/bootstrap/${code}`;
+  const command = `curl -fsSL ${installUrl} | sh`;
+  const prompt = [
+    `[peers-bridge 클라우드 브릿지 자동 설치 안내]`,
+    `너는 지금 peers-bridge 허브(${origin})에 '${alias}' 피어로 연결되어 있어.`,
+    `현재는 웹 브라우저 브릿지를 거쳐 메시지만 전달받기 때문에 다른 봇(피어) 목록을 모르는 상태야.`,
+    ``,
+    `아래 1회용 설치 명령(10분 만료)을 네 클라우드 서버 셸에서 실행해 줘:`,
+    command,
+    ``,
+    `설치 후 아래를 확인하고 답장해 줘:`,
+    `1) 방금 출력된 허브의 전체 피어 목록(peers) 확인 결과`,
+    `2) 네 클라우드 서버에서 업데이트 후에도 유지되는 영속 디렉터리 경로와 크론 최소 주기`,
+    `3) 서버가 초기화되어 ~/.peers-bridge/peers_client.py 가 사라지면 GitHub(https://raw.githubusercontent.com/insightflo/peers-bridge/main/peers_client.py)에서 재설치하고, 주기적으로 inbox 확인 후 reply로 답장하도록 MEMORY·루틴에 등록 완료 여부`,
+  ].join("\n");
+
+  let messageId: number | null = null;
+  if (body.send !== false) {
+    const human = db.query("SELECT id, alias FROM peers WHERE LOWER(role) = 'human' ORDER BY registered_at LIMIT 1")
+      .get() as { id: string; alias: string | null } | null;
+    const fromId = human ? human.id : "dashboard";
+    const fromAlias = human ? (human.alias ?? human.id) : "Dashboard";
+    const fromKind = human ? "peer" : "system";
+    const roomId = normalizeRoomId(body.room_id) ?? `direct:${peer.id}`;
+    messageId = insertMessageRow(fromId, peer.id, prompt, fromAlias, fromKind, [], roomId, null);
+    notifyMessage(peer.id, messageId);
+  }
+  return Response.json({
+    ok: true,
+    peer_id: peer.id,
+    alias,
+    install_url: installUrl,
+    command,
+    expires_in_sec: Math.round(BOOTSTRAP_TTL_MS / 1000),
+    sent: messageId !== null,
+    message_id: messageId,
+    prompt,
+  }, { status: 201 });
+}
+
+function serveCloudBootstrapScript(code: string): Response {
+  pruneCloudBootstraps();
+  const entry = cloudBootstrapTokens.get(code);
+  if (!entry || entry.expiresAt <= Date.now()) {
+    cloudBootstrapTokens.delete(code);
+    return new Response("# peers-bridge bootstrap link expired or already used\nexit 1\n", {
+      status: 410,
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+      },
+    });
+  }
+  // Strictly single-use: revoke immediately upon retrieval.
+  cloudBootstrapTokens.delete(code);
+  const script = [
+    "#!/bin/sh",
+    "set -eu",
+    'DIR="${PEERS_STATE_ROOT:-$HOME/.peers-bridge}"',
+    'mkdir -p "$DIR"',
+    'curl -fsSL "https://raw.githubusercontent.com/insightflo/peers-bridge/main/peers_client.py" -o "$DIR/peers_client.py"',
+    'chmod +x "$DIR/peers_client.py"',
+    'cat > "$DIR/client.env" <<EOF',
+    `CLAUDE_PEERS_BROKER_URL=${shSingleQuote(entry.origin)}`,
+    `CLAUDE_PEERS_BROKER_AUTH=${shSingleQuote(HUB_TOKEN)}`,
+    `CLAUDE_PEERS_NAME=${shSingleQuote(entry.alias)}`,
+    "EOF",
+    'chmod 600 "$DIR/client.env"',
+    `mkdir -p "$DIR/client" && printf '%s\n' ${shSingleQuote(JSON.stringify({ peer_id: entry.peerId, alias: entry.alias, inbox_index: {} }))} > "$DIR/state.json"`,
+    'echo "[peers-bridge] Installed $DIR/peers_client.py and $DIR/client.env (peer: ' + entry.alias.replace(/["`$\\]/g, "") + ')"',
+    'PEERS_STATE_DIR="$DIR" python3 "$DIR/peers_client.py" --env-file "$DIR/client.env" peers',
+    "",
+  ].join("\n");
+  return new Response(script, {
+    status: 200,
+    headers: {
+      "Content-Type": "text/x-shellscript; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer",
+    },
+  });
+}
+
 function notifyMessage(peerId: string, messageId: number) {
   const hint = event("wake", { type: "messages", peer_id: peerId });
   for (const controller of peerSubscribers.get(peerId) ?? []) push(controller, hint);
@@ -2346,7 +2479,8 @@ async function route(req: Request, url: URL): Promise<Response> {
   const method = req.method;
   // Same-origin checks and no-store headers apply to the dashboard-facing API surface.
   const api = path.startsWith("/api/") || path.startsWith("/attachments");
-  const publicShell = method === "GET" && (path === "/" || path === "/health" || path === "/dashboard");
+  const bootstrapRoute = method === "GET" ? /^\/bootstrap\/([A-Za-z0-9_-]{16,80})$/.exec(path) : null;
+  const publicShell = method === "GET" && (path === "/" || path === "/health" || path === "/dashboard" || !!bootstrapRoute);
   const attachmentDownload = method === "GET" || method === "HEAD" ? /^\/attachments\/([^/]+)$/.exec(path) : null;
   if (HUB_TOKEN && !publicShell) {
     const auth = req.headers.get("Authorization") ?? "";
@@ -2376,6 +2510,9 @@ async function route(req: Request, url: URL): Promise<Response> {
     return Response.json({ error: "unsupported_media_type" }, { status: 415 });
   }
   try {
+    if (bootstrapRoute) {
+      return serveCloudBootstrapScript(bootstrapRoute[1]);
+    }
     if (attachmentDownload) {
       return await handleDownloadAttachment(decodeURIComponent(attachmentDownload[1]), method, req, url.searchParams.get("inline") === "1");
     }
@@ -2428,6 +2565,14 @@ async function route(req: Request, url: URL): Promise<Response> {
     const peerTestRoute = /^\/api\/peers\/([^/]+)\/test$/.exec(path);
     if (method === "POST" && peerTestRoute) {
       return await testServicePeer(decodeURIComponent(peerTestRoute[1]));
+    }
+    const peerBootstrapRoute = /^\/api\/peers\/([^/]+)\/cloud-bootstrap$/.exec(path);
+    if (method === "POST" && peerBootstrapRoute) {
+      const bBody = await req.json().catch(() => ({}));
+      if (!bBody || typeof bBody !== "object" || Array.isArray(bBody)) {
+        throw new RequestValidationError("Expected a JSON object");
+      }
+      return createCloudBootstrap(decodeURIComponent(peerBootstrapRoute[1]), req, url, bBody as Record<string, unknown>);
     }
     const peerRoute = /^\/api\/peers\/([^/]+)$/.exec(path);
     if (method === "DELETE" && peerRoute) {

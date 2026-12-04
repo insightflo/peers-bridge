@@ -300,7 +300,7 @@ dialog.media-lightbox.html-mode{width:min(94vw,1240px);height:min(90dvh,860px)}
   <div class="tabs" role="tablist" aria-label="Inspector tools"><button type="button" role="tab" id="tab-peers" data-tab="peers" aria-selected="true" aria-controls="panel-peers">봇 관리</button><button type="button" role="tab" id="tab-flow" data-tab="flow" aria-selected="false" aria-controls="panel-flow" tabindex="-1">전달 로그</button></div>
   <section class="tab-panel" id="panel-peers" role="tabpanel" aria-labelledby="tab-peers">
    <section class="panel-card"><header class="section-title" style="margin-bottom:0"><h2 id="peerListCardTitle">등록된 봇</h2><div class="group"><small id="listCount">0 registered</small><button type="button" id="inspectorAddPeer" class="primary" style="padding:3px 8px;font-size:11px">+ 추가</button></div></header><div class="panel-card-body">
-   <div id="editor" class="editor" hidden><div class="section-title"><h3 id="editTitle">Selected peer</h3><div class="group"><button type="button" id="openDirectChat" class="chat-launch" style="padding:4px 9px;font-size:11px">💬 대화방</button><button type="button" id="clearSelection">Clear</button></div></div><p class="peer-id" id="editId"></p><p class="form-note" id="editKind" hidden></p><div id="editServiceBanner" class="svc-box" hidden><div class="svc-box-title"><span id="editSvcBadge">Service Bot</span><div class="group"><button type="button" id="openSvcGuideBtn" class="primary" hidden>🧭 연결 가이드</button><a id="editSvcOpenLink" class="attachment" href="#" target="_blank" rel="noopener noreferrer" hidden>🌐 기본 브라우저로 열기</a><button type="button" id="testServicePeer">🔌 연결 테스트</button></div></div><p class="svc-inline-note" id="editSvcSummary"></p><div class="inline-status" id="serviceTestStatus" role="status" hidden></div><div id="editSvcWebCmds" hidden><div class="svc-code-label" id="editSvcLoginLabel">1 · 최초 로그인 (사용자 기본 브라우저)</div><div class="code"><pre><code id="editSvcLoginCmd"></code></pre><button type="button" class="copy" id="editSvcLoginCopy">Copy</button></div><div class="svc-code-label" id="editSvcRunLabel">2 · 브릿지 연결 실행 (대화방 자동 응답)</div><div class="code"><pre><code id="editSvcRunCmd"></code></pre><button type="button" class="copy" id="editSvcRunCopy">Copy</button></div></div></div><div class="section-title"><h3>Send / Receive</h3><small id="peerMsgCount">0 messages</small></div><div id="peerMsgList"></div><details id="peerSettingsDetails"><summary>Peer settings (Edit / Delete)</summary><form class="form" id="editForm"><label>Alias<input name="alias" required maxlength="64" autocomplete="off"></label><label>Tag<input name="role" maxlength="64" autocomplete="off" placeholder="e.g. openbot, gateway, mac"></label><label>Summary<textarea name="summary"></textarea></label><label id="editCwdField">Working directory<input name="cwd"></label><div id="editServiceFields" hidden><label><span id="editSvcEndpointLabel">Endpoint URL</span><input name="service_endpoint" id="editSvcEndpoint" type="url" autocomplete="off"></label><label id="editSvcModelField"><span id="editSvcModelLabel">Model</span><input name="service_model" id="editSvcModel" maxlength="128" autocomplete="off"></label><label id="editSvcApiKeyField"><span id="editSvcApiKeyLabel">API Key / Token</span><input name="service_api_key" id="editSvcApiKey" type="password" autocomplete="new-password" placeholder="Leave blank to keep saved key"></label><label id="editSvcSystemField"><span id="editSvcSystemLabel">System prompt</span><textarea name="service_system_prompt" id="editSvcSystemPrompt"></textarea></label><label id="editSvcDriverField" hidden><span id="editSvcDriverLabel">Browser driver</span><select name="service_driver" id="editSvcDriver"><option value="auto">사용자 기본 브라우저 (자동 감지 · 권장)</option><option value="playwright">Playwright (헤드리스 Linux 서버용)</option></select></label></div><div class="group"><button type="submit" class="primary">Save changes</button><button type="button" class="danger" id="deletePeer">Delete</button></div></form><div class="inline-status" id="editStatus" role="status" hidden></div><p class="form-note" id="hostDeleteNote" hidden></p><div id="forceConfirm" hidden><p class="form-note" id="forceNote">This peer is online. Force deletion disconnects it and discards its queued messages.</p><div class="group"><button type="button" class="danger" id="forceDelete">Force delete</button><button type="button" id="cancelDelete">Cancel</button></div></div></details></div>
+   <div id="editor" class="editor" hidden><div class="section-title"><h3 id="editTitle">Selected peer</h3><div class="group"><button type="button" id="openDirectChat" class="chat-launch" style="padding:4px 9px;font-size:11px">💬 대화방</button><button type="button" id="clearSelection">Clear</button></div></div><p class="peer-id" id="editId"></p><p class="form-note" id="editKind" hidden></p><div id="editServiceBanner" class="svc-box" hidden><div class="svc-box-title"><span id="editSvcBadge">Service Bot</span><div class="group"><button type="button" id="openSvcGuideBtn" class="primary" hidden>🧭 연결 가이드</button><button type="button" id="editCloudBootstrapBtn" hidden>☁️ 클라우드 설치 보내기</button><a id="editSvcOpenLink" class="attachment" href="#" target="_blank" rel="noopener noreferrer" hidden>🌐 기본 브라우저로 열기</a><button type="button" id="testServicePeer">🔌 연결 테스트</button></div></div><p class="svc-inline-note" id="editSvcSummary"></p><div class="inline-status" id="serviceTestStatus" role="status" hidden></div><div id="editSvcWebCmds" hidden><div class="svc-code-label" id="editSvcLoginLabel">1 · 최초 로그인 (사용자 기본 브라우저)</div><div class="code"><pre><code id="editSvcLoginCmd"></code></pre><button type="button" class="copy" id="editSvcLoginCopy">Copy</button></div><div class="svc-code-label" id="editSvcRunLabel">2 · 브릿지 연결 실행 (대화방 자동 응답)</div><div class="code"><pre><code id="editSvcRunCmd"></code></pre><button type="button" class="copy" id="editSvcRunCopy">Copy</button></div></div></div><div class="section-title"><h3>Send / Receive</h3><small id="peerMsgCount">0 messages</small></div><div id="peerMsgList"></div><details id="peerSettingsDetails"><summary>Peer settings (Edit / Delete)</summary><form class="form" id="editForm"><label>Alias<input name="alias" required maxlength="64" autocomplete="off"></label><label>Tag<input name="role" maxlength="64" autocomplete="off" placeholder="e.g. openbot, gateway, mac"></label><label>Summary<textarea name="summary"></textarea></label><label id="editCwdField">Working directory<input name="cwd"></label><div id="editServiceFields" hidden><label><span id="editSvcEndpointLabel">Endpoint URL</span><input name="service_endpoint" id="editSvcEndpoint" type="url" autocomplete="off"></label><label id="editSvcModelField"><span id="editSvcModelLabel">Model</span><input name="service_model" id="editSvcModel" maxlength="128" autocomplete="off"></label><label id="editSvcApiKeyField"><span id="editSvcApiKeyLabel">API Key / Token</span><input name="service_api_key" id="editSvcApiKey" type="password" autocomplete="new-password" placeholder="Leave blank to keep saved key"></label><label id="editSvcSystemField"><span id="editSvcSystemLabel">System prompt</span><textarea name="service_system_prompt" id="editSvcSystemPrompt"></textarea></label><label id="editSvcDriverField" hidden><span id="editSvcDriverLabel">Browser driver</span><select name="service_driver" id="editSvcDriver"><option value="auto">사용자 기본 브라우저 (자동 감지 · 권장)</option><option value="playwright">Playwright (헤드리스 Linux 서버용)</option></select></label></div><div class="group"><button type="submit" class="primary">Save changes</button><button type="button" class="danger" id="deletePeer">Delete</button></div></form><div class="inline-status" id="editStatus" role="status" hidden></div><p class="form-note" id="hostDeleteNote" hidden></p><div id="forceConfirm" hidden><p class="form-note" id="forceNote">This peer is online. Force deletion disconnects it and discards its queued messages.</p><div class="group"><button type="button" class="danger" id="forceDelete">Force delete</button><button type="button" id="cancelDelete">Cancel</button></div></div></details></div>
    <div id="peerList"><p class="empty">Waiting for peers…</p></div>
    </div></section>
    <section class="panel-card"><header><h2 id="connectMachineTitle">새 머신 연결 (설치 가이드)</h2></header><div class="panel-card-body">
@@ -446,6 +446,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    </div>
    <div class="ktm-head-acts">
     <div id="ktmScopeWrap" class="ktm-scope-pill" hidden><button type="button" data-scope="online" aria-pressed="true">온라인만</button><button type="button" data-scope="all" aria-pressed="false">전체</button></div>
+    <button type="button" id="ktmCloudBootstrapBtn" hidden title="1회용 보안 링크로 이 봇의 클라우드 서버에 브릿지 자동 설치 지시 전송">☁️ 클라우드 설치</button>
     <button type="button" id="ktmInviteBtn" hidden>멤버 편집</button>
     <button type="button" id="ktmDeleteRoomBtn" hidden>방 삭제</button>
     <button type="button" id="ktmClose" aria-label="Close">×</button>
@@ -495,6 +496,10 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
   <pre class="svc-cmd-box"><code id="svcGuideRunCmd"></code></pre>
   <div class="svc-cmd-actions"><span class="form-note" id="svcGuideDirHint">실행 위치: peers-bridge 폴더</span><button type="button" class="primary" id="svcGuideRunCopy">📋 명령어 복사</button></div>
   <details class="sub" id="svcGuideLoginDetails"><summary id="svcGuideLoginSummary">아직 로그인 전이라면? (브라우저 로그인 창 열기 명령)</summary><pre class="svc-cmd-box"><code id="svcGuideLoginCmd"></code></pre><div class="svc-cmd-actions"><span></span><button type="button" id="svcGuideLoginCopy">📋 로그인 명령 복사</button></div></details>
+ </section>
+ <section class="svc-step" id="svcGuideStep3">
+  <div class="svc-step-head"><span><i class="svc-step-num">3</i><span id="svcGuideStep3Title">클라우드 서버 내부 브릿지 자동 설치 (권장 · 24시간 무인)</span></span><button type="button" id="svcGuideCloudSendBtn" class="primary">☁️ 설치 지시 바로 보내기</button></div>
+  <p class="svc-inline-note" id="svcGuideStep3Desc">웹 연결로 온라인이 되면 이 버튼을 눌러 1회용 보안 설치 URL(10분 만료)을 봇에게 보냅니다. 봇이 자기 클라우드 서버에 브릿지를 설치하고 전체 피어 목록을 알게 되면 맥 브라우저를 꺼도 됩니다.</p>
  </section>
  <div id="svcGuideTestStatus" class="inline-status" role="status" hidden></div>
  <div class="svc-guide-foot">
@@ -1379,8 +1384,9 @@ function fillEditor() { const peer = peers().find(p => p.id === selected); $('ed
   const isApi = svc.adapter === 'api', isWeb = svc.adapter === 'web';
   $('editSvcBadge').textContent = isWeb ? t('🌐 웹 로그인 브릿지 · ','🌐 Web Login Bridge · ') + text(svc.provider || 'web') : (isApi ? t('⚡ 허브 내장 API 봇 · ','⚡ Hub-hosted API Bot · ') + text(svc.provider || 'api') : t('🔗 허브 내장 Webhook 봇','🔗 Hub-hosted Webhook Bot'));
   $('editSvcSummary').textContent = [text(svc.endpoint), isApi && svc.model ? svc.model : '', isWeb ? t('드라이버: ','Driver: ') + (svc.driver === 'playwright' ? 'Playwright' : t('사용자 기본 브라우저','Default browser')) : (svc.has_api_key ? t('API 키 저장됨','API key saved') : t('API 키 없음','No API key'))].filter(Boolean).join(' · ');
-  const openLink = $('editSvcOpenLink'), guideBtn = $('openSvcGuideBtn');
+  const openLink = $('editSvcOpenLink'), guideBtn = $('openSvcGuideBtn'), cloudBtn = $('editCloudBootstrapBtn');
   if (guideBtn) guideBtn.hidden = !isWeb;
+  if (cloudBtn) cloudBtn.hidden = !isWeb;
   if (openLink) {
    const safeUrl = /^https?:\/\//i.test(text(svc.endpoint)) ? text(svc.endpoint) : '';
    openLink.hidden = !isWeb || !safeUrl;
@@ -2037,6 +2043,9 @@ function renderServiceGuide() {
   : t('브릿지 대기 중 (오프라인) — 아래 2단계를 진행하면 자동으로 초록불이 켜집니다.', 'Waiting for bridge (offline) — complete the 2 steps below to bring online.');
  $('svcGuideStep1').hidden = !isWeb;
  $('svcGuideStep2').hidden = !isWeb;
+ $('svcGuideStep3').hidden = !isWeb;
+ const cloudSendBtn = $('svcGuideCloudSendBtn');
+ if (cloudSendBtn) cloudSendBtn.disabled = !isLive;
  const openLink = $('svcGuideOpenLink');
  const safeUrl = /^https?:\/\//i.test(text(svc.endpoint)) ? text(svc.endpoint) : '';
  openLink.hidden = !safeUrl;
@@ -2287,7 +2296,40 @@ $('testServicePeer').addEventListener('click',async () => {
   status('serviceTestStatus', '⚠️ ' + error.message, 'error');
  } finally { btn.disabled = false; }
 });
+async function triggerCloudBootstrap(peerId, statusId, buttonEl, openChatAfter = false) {
+ if (!peerId) return;
+ if (buttonEl) buttonEl.disabled = true;
+ if (statusId) status(statusId, t('1회용 보안 설치 링크를 발급해 전송 중…','Issuing 1-time install link and sending…'), '');
+ try {
+  const res = await api('/api/peers/' + encodeURIComponent(peerId) + '/cloud-bootstrap', {
+   method: 'POST',
+   body: JSON.stringify({ send: true, room_id: 'direct:' + peerId }),
+  });
+  await refresh();
+  const okMsg = t('✅ 1회용 클라우드 설치 지시(10분 만료)를 전송했습니다! 대화방에서 설치 결과를 확인하세요.', '✅ Sent 1-time cloud bootstrap (expires in 10m)! Check the chat room for installation output.');
+  if (statusId) status(statusId, okMsg, 'success');
+  if (openChatAfter) {
+   const gd = $('svcGuideDialog'); if (gd && gd.open) gd.close();
+   openMessengerRoom('direct:' + peerId);
+  } else {
+   renderMessengerIfOpen();
+  }
+  return res;
+ } catch (error) {
+  if (statusId) status(statusId, '⚠️ ' + error.message, 'error');
+ } finally {
+  if (buttonEl) buttonEl.disabled = false;
+  renderServiceGuideIfOpen();
+ }
+}
 $('openSvcGuideBtn').addEventListener('click',() => { if (selected) openServiceGuide(selected); });
+$('editCloudBootstrapBtn').addEventListener('click',() => { if (selected) triggerCloudBootstrap(selected, 'serviceTestStatus', $('editCloudBootstrapBtn'), false); });
+$('svcGuideCloudSendBtn').addEventListener('click',() => { if (svcGuidePeerId) triggerCloudBootstrap(svcGuidePeerId, 'svcGuideTestStatus', $('svcGuideCloudSendBtn'), true); });
+$('ktmCloudBootstrapBtn').addEventListener('click',() => {
+ const cfg = roomConfig(activeRoomId);
+ const targetId = cfg.type === 'direct' && cfg.members[0] ? cfg.members[0] : '';
+ if (targetId) triggerCloudBootstrap(targetId, 'ktmStatus', $('ktmCloudBootstrapBtn'), false);
+});
 $('svcGuideCloseX').addEventListener('click',() => $('svcGuideDialog').close());
 $('svcGuideCloseBtn').addEventListener('click',() => $('svcGuideDialog').close());
 $('svcGuideDialog').addEventListener('click',event => { if (event.target === $('svcGuideDialog')) $('svcGuideDialog').close(); });
@@ -2423,6 +2465,11 @@ function applyStaticLang() {
  setTxt('#svcWebBoxTitle', '사용자 기본 브라우저 연결 안내', 'Connect via your default browser');
  setTxt('#svcWebBoxNote', 'Google OAuth · 카카오 · ID/PW 로그인 세션은 내 PC의 사용자 기본 브라우저(맥 Ego Lite 등)에 안전하게 보관됩니다. 등록 후 아래 명령으로 바로 연결할 수 있습니다.', 'Google OAuth / Kakao / ID+PW sessions stay safely in your local default browser (e.g. Ego Lite on macOS). After registering, run the command below to connect.');
  setTxt('#openSvcGuideBtn', '🧭 연결 가이드', '🧭 Setup Guide');
+ setTxt('#editCloudBootstrapBtn', '☁️ 클라우드 설치 보내기', '☁️ Send Cloud Setup');
+ setTxt('#ktmCloudBootstrapBtn', '☁️ 클라우드 설치', '☁️ Cloud Setup');
+ setTxt('#svcGuideStep3Title', '클라우드 서버 내부 브릿지 자동 설치 (권장 · 24시간 무인)', 'Auto-install cloud bridge inside bot server (Recommended)');
+ setTxt('#svcGuideStep3Desc', '웹 연결로 온라인이 되면 이 버튼을 눌러 1회용 보안 설치 URL(10분 만료)을 봇에게 보냅니다. 봇이 자기 클라우드 서버에 브릿지를 설치하고 전체 피어 목록을 알게 되면 맥 브라우저를 꺼도 됩니다.', 'Once online via browser, click to send a 1-time expiring install URL (10m). After the bot installs peers_client.py on its cloud server and discovers all peers, you can close your Mac browser.');
+ setTxt('#svcGuideCloudSendBtn', '☁️ 설치 지시 바로 보내기', '☁️ Send Setup Now');
  setTxt('#svcGuideStep1Title', '기본 브라우저에서 로그인 확인', 'Confirm login in your default browser');
  setTxt('#svcGuideStep1Desc', '사용자 기본 브라우저(맥 Ego Lite · 크롬 · 사파리 등)에서 해당 서비스에 로그인되어 있는지 확인하세요. 이미 로그인되어 있다면 바로 2단계로 넘어가세요.', 'Make sure you are signed in via your default browser (Ego Lite, Chrome, Safari, etc.). If already signed in, jump straight to Step 2.');
  setTxt('#svcGuideStep2Title', '연결 방식 선택', 'Choose connection mode');
@@ -2962,9 +3009,12 @@ function renderMessengerMain(scrollToBottom = false) {
  $('ktmInviteBtn').textContent = cfg.type === 'direct' ? t('+ 그룹 초대','+ Invite to Group') : t('멤버 편집','Edit Members');
  $('ktmDeleteRoomBtn').hidden = cfg.type !== 'group';
  const offBanner = $('ktmOfflineSvcBanner');
+ const cloudChatBtn = $('ktmCloudBootstrapBtn');
+ const directPeer = cfg.type === 'direct' && cfg.members.length === 1 ? peers().find(p => p.id === cfg.members[0]) : null;
+ const isDirectWebSvc = !!(directPeer && directPeer.service_config && directPeer.service_config.adapter === 'web');
+ if (cloudChatBtn) cloudChatBtn.hidden = !(isDirectWebSvc && online(directPeer));
  if (offBanner) {
-  const directPeer = cfg.type === 'direct' && cfg.members.length === 1 ? peers().find(p => p.id === cfg.members[0]) : null;
-  const showOffSvc = !!(directPeer && directPeer.service_config && directPeer.service_config.adapter === 'web' && !online(directPeer));
+  const showOffSvc = !!(isDirectWebSvc && !online(directPeer));
   offBanner.hidden = !showOffSvc;
   if (showOffSvc) {
    $('ktmOfflineSvcText').textContent = t('⚠️ ' + peerLabel(directPeer) + ' 브릿지가 아직 오프라인입니다. 2단계 연결 가이드를 따라 내 PC에서 브릿지를 켜면 온라인이 됩니다.', '⚠️ ' + peerLabel(directPeer) + ' bridge is offline. Open the 2-step guide to connect from your computer.');

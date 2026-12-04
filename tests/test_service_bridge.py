@@ -605,6 +605,39 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         pid2 = client2.register()
         self.assertEqual(pid2, pid)
 
+        # Verify 1-time cloud bootstrap endpoint: auth required, single-use, never leaks HUB_TOKEN in chat text
+        try:
+            urllib.request.urlopen(urllib.request.Request(
+                f"{self.base}/api/peers/{pid}/cloud-bootstrap",
+                data=b"{}",
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            ), timeout=5)
+            self.fail("Expected 401 without auth")
+        except urllib.error.HTTPError as exc:
+            self.assertEqual(exc.code, 401)
+
+        boot = self.hub.post_json(f"/api/peers/{pid}/cloud-bootstrap", {"send": True})
+        self.assertTrue(boot["ok"])
+        self.assertTrue(boot["sent"])
+        self.assertNotIn(self.token, boot["prompt"])
+        self.assertIn("/bootstrap/", boot["install_url"])
+
+        # First fetch succeeds with shell script
+        with urllib.request.urlopen(boot["install_url"], timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            script_txt = resp.read().decode("utf-8")
+        self.assertIn("peers_client.py", script_txt)
+        self.assertIn("MuseCloud", script_txt)
+        self.assertIn(self.token, script_txt)
+
+        # Second fetch is rejected with 410 Gone (strictly single-use)
+        try:
+            urllib.request.urlopen(boot["install_url"], timeout=5)
+            self.fail("Expected 410 on second bootstrap fetch")
+        except urllib.error.HTTPError as exc:
+            self.assertEqual(exc.code, 410)
+
 
 if __name__ == "__main__":
     unittest.main()

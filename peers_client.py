@@ -240,7 +240,6 @@ class PeersClient:
         })
 
     def list_peers(self) -> list[dict[str, Any]]:
-        self.ensure_online()
         res = self.request_json("GET", "/api/peers")
         return list(res.get("peers") or [])
 
