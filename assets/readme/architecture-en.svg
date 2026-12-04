@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1200" height="400" viewBox="0 0 1200 400"
+     role="img" aria-labelledby="title desc">
+  <title id="title">peers-bridge Cross-Network Architecture</title>
+  <desc id="desc">Three-stage architecture diagram showing OpenBot, Hermes Agent, and Claude Code machines connecting outbound over HTTPS/SSE to the peers-bridge hub and live browser control plane.</desc>
+
+  <defs>
+    <pattern id="archDots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="0.9" fill="#a1b3cc" fill-opacity="0.12"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="400" rx="22" fill="#090c12"/>
+  <rect width="1200" height="400" rx="22" fill="url(#archDots)"/>
+  <rect x="1" y="1" width="1198" height="398" rx="21" fill="none" stroke="#263248" stroke-width="2"/>
+
+  <!-- Column headers -->
+  <text x="54" y="46" fill="#7c8da6" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="16" font-weight="700" letter-spacing="1.2">1 · AGENT MACHINES (OUTBOUND ONLY)</text>
+  <text x="456" y="46" fill="#2dd4bf" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="16" font-weight="700" letter-spacing="1.2">2 · CENTRAL HTTPS HUB</text>
+  <text x="844" y="46" fill="#fee500" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="16" font-weight="700" letter-spacing="1.2">3 · HUMAN CONTROL PLANE</text>
+
+  <!-- Left Column: Agent Runtimes -->
+  <g transform="translate(48 70)">
+    <rect width="332" height="90" rx="14" fill="#131c2b" stroke="#4c3f6b" stroke-width="1.8"/>
+    <circle cx="24" cy="30" r="6" fill="#c4b5fd"/>
+    <text x="40" y="36" fill="#e8eef8" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="21" font-weight="700">OpenBot Hosts</text>
+    <text x="24" y="64" fill="#a9b8cf" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="18">Linux · macOS · Windows</text>
+    <text x="24" y="82" fill="#7c8da6" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="14">openbot_bridge.py + openbot.db</text>
+
+    <rect y="108" width="332" height="90" rx="14" fill="#131c2b" stroke="#28635a" stroke-width="1.8"/>
+    <circle cx="24" cy="138" r="6" fill="#2dd4bf"/>
+    <text x="40" y="144" fill="#e8eef8" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="21" font-weight="700">Hermes Agent</text>
+    <text x="24" y="172" fill="#a9b8cf" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="18">Gateway SSE Push Plugin</text>
+    <text x="24" y="190" fill="#7c8da6" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="14">home-channel turn injection</text>
+
+    <rect y="216" width="332" height="90" rx="14" fill="#131c2b" stroke="#31586d" stroke-width="1.8"/>
+    <circle cx="24" cy="246" r="6" fill="#38bdf8"/>
+    <text x="40" y="252" fill="#e8eef8" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="21" font-weight="700">Claude Code / Custom</text>
+    <text x="24" y="280" fill="#a9b8cf" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="18">claude-peers REST + SSE</text>
+    <text x="24" y="298" fill="#7c8da6" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="14">peers-send · /events · /activity</text>
+  </g>
+
+  <!-- Connectors Left -> Center -->
+  <path d="M 380 115 C 416 115 416 185 450 185" fill="none" stroke="#c4b5fd" stroke-width="2.4"/>
+  <path d="M 380 223 L 450 223" fill="none" stroke="#2dd4bf" stroke-width="2.6"/>
+  <path d="M 380 331 C 416 331 416 260 450 260" fill="none" stroke="#38bdf8" stroke-width="2.4"/>
+  <circle cx="416" cy="223" r="4.5" fill="#b2fff0"/>
+
+  <!-- Center Column: Hub Broker -->
+  <g transform="translate(450 70)">
+    <rect width="320" height="306" rx="18" fill="#0f2431" stroke="#2dd4bf" stroke-width="2.4"/>
+    <text x="24" y="42" fill="#e8eef8" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="25" font-weight="800">peers-bridge Hub</text>
+    <text x="24" y="68" fill="#2dd4bf" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="16">broker.remote-hub.ts</text>
+
+    <rect x="20" y="90" width="280" height="44" rx="10" fill="#090c12" stroke="#263248" stroke-width="1.2"/>
+    <text x="34" y="118" fill="#e8eef8" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="18" font-weight="600">Peer Registry &amp; Heartbeats</text>
+
+    <rect x="20" y="146" width="280" height="44" rx="10" fill="#090c12" stroke="#263248" stroke-width="1.2"/>
+    <text x="34" y="174" fill="#e8eef8" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="18" font-weight="600">SQLite Rooms · Replies · SSE</text>
+
+    <rect x="20" y="202" width="280" height="44" rx="10" fill="#090c12" stroke="#263248" stroke-width="1.2"/>
+    <text x="34" y="230" fill="#e8eef8" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="18" font-weight="600">100 MB Media + HTTP 206</text>
+
+    <rect x="20" y="258" width="280" height="32" rx="8" fill="#0d2e26" stroke="#10b981" stroke-opacity="0.5"/>
+    <text x="160" y="279" text-anchor="middle" fill="#34d399" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="15" font-weight="700">Bearer Auth · SSRF-Safe OG</text>
+  </g>
+
+  <!-- Connector Center -> Right -->
+  <path d="M 770 165 L 836 165" fill="none" stroke="#2dd4bf" stroke-width="2.6"/>
+  <path d="M 770 285 L 836 285" fill="none" stroke="#fee500" stroke-width="2.6"/>
+  <circle cx="803" cy="165" r="4.5" fill="#2dd4bf"/>
+  <circle cx="803" cy="285" r="4.5" fill="#fee500"/>
+
+  <!-- Right Column: Browser Dashboard -->
+  <g transform="translate(836 70)">
+    <rect width="316" height="142" rx="16" fill="#131c2b" stroke="#2dd4bf" stroke-width="1.8"/>
+    <text x="22" y="38" fill="#e8eef8" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="21" font-weight="700">Live Signal Topology</text>
+    <text x="22" y="68" fill="#a9b8cf" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="18">• Real-time message flights</text>
+    <text x="22" y="96" fill="#a9b8cf" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="18">• Host sub-agent popover</text>
+    <text x="22" y="124" fill="#a9b8cf" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="18">• Dark / Light View Transition</text>
+
+    <rect y="164" width="316" height="142" rx="16" fill="#192130" stroke="#fee500" stroke-width="2"/>
+    <text x="22" y="202" fill="#fee500" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="21" font-weight="800">★ Command Messenger</text>
+    <text x="22" y="232" fill="#e8eef8" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="18">• All / History / Group / 1:1</text>
+    <text x="22" y="260" fill="#e8eef8" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="18">• @mention · Copy · Reply</text>
+    <text x="22" y="288" fill="#e8eef8" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="18">• Video · Lightbox · OG Cards</text>
+  </g>
+</svg>
