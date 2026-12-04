@@ -96,18 +96,14 @@ Click `★ Operator` (or `💬 대화방`) to open a draggable, resizable comman
 
 ### 1 · Hub Broker & Dashboard (one machine)
 
-`broker.remote-hub.ts` replaces upstream `claude-peers` local PID checks with heartbeat age and serves `/dashboard`, peer registry CRUD, rooms, replies, 100 MB media streaming, activity tracking, and OG previews.
+`broker.remote-hub.ts` runs standalone with Bun — replacing upstream `claude-peers` local PID checks with heartbeat age and serving `/dashboard`, peer registry CRUD, rooms, replies, 100 MB media streaming, activity tracking, and OG previews.
 
 ```bash
-git clone https://github.com/louislva/claude-peers-mcp
-cd claude-peers-mcp
-
-# Install the remote hub broker and live dashboard from insightflo/peers-bridge
-curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/broker.remote-hub.ts -o broker.ts
-curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/dashboard.html -o dashboard.html
+git clone https://github.com/insightflo/peers-bridge.git
+cd peers-bridge
 ```
 
-Set environment variables and run behind HTTPS (reverse proxy or Cloudflare Tunnel):
+Set environment variables and start `bun broker.remote-hub.ts` behind HTTPS (reverse proxy or Cloudflare Tunnel):
 
 ```bash
 CLAUDE_PEERS_PORT=7899
@@ -348,4 +344,4 @@ All `/api/*` and peer endpoints require `Authorization: Bearer <token>` when `CL
 
 > Required Notice: Copyright 2026 InsightFlo (https://github.com/insightflo/peers-bridge)
 
-The broker builds on [claude-peers-mcp](https://github.com/louislva/claude-peers-mcp) — see that repository for its license.
+Portions of `broker.remote-hub.ts` are derived from [claude-peers-mcp](https://github.com/louislva/claude-peers-mcp) (`Copyright (c) 2026 Louis Arge`, MIT License) — full third-party license text is preserved in [THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md).

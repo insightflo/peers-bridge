@@ -1,12 +1,18 @@
 #!/usr/bin/env bun
 /**
- * claude-peers broker daemon
+ * peers-bridge remote hub broker daemon
  *
- * A singleton HTTP server on localhost:7899 backed by SQLite.
- * Tracks all registered Claude Code peers and routes messages between them.
+ * A standalone HTTP/SSE hub backed by SQLite serving cross-network AI peers
+ * (OpenBot, Hermes Agent, Claude Code / claude-peers, custom workers) and
+ * the live browser dashboard (/dashboard).
  *
- * Auto-launched by the MCP server if not already running.
- * Run directly: bun broker.ts
+ * Portions derived from claude-peers-mcp (https://github.com/louislva/claude-peers-mcp):
+ * Copyright (c) 2026 Louis Arge — MIT License (see THIRD_PARTY_LICENSES.md).
+ *
+ * Remote-hub, dashboard, media, room, activity, and link-preview extensions:
+ * Copyright (c) 2026 InsightFlo — PolyForm Noncommercial License 1.0.0 (see LICENSE).
+ *
+ * Run standalone: bun broker.remote-hub.ts
  */
 
 import { Database } from "bun:sqlite";
@@ -14,18 +20,71 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns/promises";
 import { mkdirSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type {
-  RegisterRequest,
-  RegisterResponse,
-  HeartbeatRequest,
-  SetSummaryRequest,
-  ListPeersRequest,
-  SendMessageRequest,
-  PollMessagesRequest,
-  PollMessagesResponse,
-  Peer,
-  Message,
-} from "./shared/types.ts";
+
+// Inlined claude-peers protocol types (standalone — no external ./shared/types.ts needed)
+type PeerId = string;
+
+interface Peer {
+  id: PeerId;
+  pid: number;
+  cwd: string;
+  git_root: string | null;
+  tty: string | null;
+  summary: string;
+  registered_at: string;
+  last_seen: string;
+}
+
+interface Message {
+  id: number;
+  from_id: PeerId;
+  to_id: PeerId;
+  text: string;
+  sent_at: string;
+  delivered: boolean;
+}
+
+interface RegisterRequest {
+  pid: number;
+  cwd: string;
+  git_root: string | null;
+  tty: string | null;
+  summary: string;
+}
+
+interface RegisterResponse {
+  id: PeerId;
+}
+
+interface HeartbeatRequest {
+  id: PeerId;
+}
+
+interface SetSummaryRequest {
+  id: PeerId;
+  summary: string;
+}
+
+interface ListPeersRequest {
+  scope: "machine" | "directory" | "repo";
+  cwd: string;
+  git_root: string | null;
+  exclude_id?: PeerId;
+}
+
+interface SendMessageRequest {
+  from_id: PeerId;
+  to_id: PeerId;
+  text: string;
+}
+
+interface PollMessagesRequest {
+  id: PeerId;
+}
+
+interface PollMessagesResponse {
+  messages: Message[];
+}
 
 const PORT = parseInt(process.env.CLAUDE_PEERS_PORT ?? "7899", 10);
 const DB_PATH = process.env.CLAUDE_PEERS_DB ?? `${process.env.HOME}/.claude-peers.db`;

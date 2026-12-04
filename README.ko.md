@@ -96,18 +96,14 @@ Linux·macOS·Windows·클라우드 VM 간의 실시간 메시지 흐름을 한�
 
 ### 1 · 허브 브로커 & 대시보드 설치 (머신 1대)
 
-`broker.remote-hub.ts`는 업스트림 `claude-peers`의 로컬 PID 확인을 하트비트 나이로 대체하고 `/dashboard`, 피어 CRUD, 대화방, 답장, 100 MB 미디어 스트리밍, 활동 추적, OG 링크 미리보기를 제공합니다.
+`broker.remote-hub.ts`는 별도 외부 저장소 클론 없이 Bun으로 단독 실행됩니다. 업스트림 `claude-peers`의 로컬 PID 확인을 하트비트 나이로 대체하고 `/dashboard`, 피어 CRUD, 대화방, 답장, 100 MB 미디어 스트리밍, 활동 추적, OG 링크 미리보기를 제공합니다.
 
 ```bash
-git clone https://github.com/louislva/claude-peers-mcp
-cd claude-peers-mcp
-
-# insightflo/peers-bridge의 원격 허브 브로커와 대시보드 설치
-curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/broker.remote-hub.ts -o broker.ts
-curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/dashboard.html -o dashboard.html
+git clone https://github.com/insightflo/peers-bridge.git
+cd peers-bridge
 ```
 
-환경 변수를 설정하고 HTTPS(리버스 프록시 또는 Cloudflare Tunnel) 뒤에서 실행합니다:
+환경 변수를 설정한 뒤 HTTPS(리버스 프록시 또는 Cloudflare Tunnel) 뒤에서 `bun broker.remote-hub.ts`를 실행합니다:
 
 ```bash
 CLAUDE_PEERS_PORT=7899
@@ -348,4 +344,4 @@ Hermes CLI: `hermes claude-peers send <대상> "<메시지>" --file <경로>`.
 
 > Required Notice: Copyright 2026 InsightFlo (https://github.com/insightflo/peers-bridge)
 
-브로커는 [claude-peers-mcp](https://github.com/louislva/claude-peers-mcp)를 기반으로 합니다 — 해당 저장소의 라이선스를 참고하세요.
+`broker.remote-hub.ts`의 일부는 [claude-peers-mcp](https://github.com/louislva/claude-peers-mcp)(`Copyright (c) 2026 Louis Arge`, MIT License)에서 파생되었으며, 제3자 라이선스 전문은 [THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md)에 수록되어 있습니다.
