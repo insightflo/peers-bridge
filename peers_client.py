@@ -100,11 +100,24 @@ class PeersClient:
         self.state: dict[str, Any] = self._load_state()
 
     def _load_state(self) -> dict[str, Any]:
-        if self.state_file.is_file():
+        candidates = [self.state_file]
+        shared_state = Path.home() / ".peers-bridge" / "state.json"
+        if shared_state != self.state_file:
+            candidates.append(shared_state)
+        for path in candidates:
+            if not path.is_file():
+                continue
             try:
-                data = json.loads(self.state_file.read_text(encoding="utf-8"))
-                if isinstance(data, dict):
-                    return data
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if not isinstance(data, dict):
+                    continue
+                if path != self.state_file:
+                    saved_alias = str(data.get("alias") or "").strip().lower()
+                    if saved_alias and saved_alias != self.name.strip().lower():
+                        continue
+                    if not str(data.get("peer_id") or "").strip():
+                        continue
+                return data
             except Exception:
                 pass
         return {"peer_id": "", "alias": self.name, "inbox_index": {}}
@@ -240,11 +253,40 @@ class PeersClient:
                 except Exception:
                     pass
                 res = self.request_json("POST", "/register", payload)
+            elif exc.code == 409:
+                # Reclaim existing peer registered under the same alias (e.g. first-run bootstrap)
+                adopted_id = self._adopt_existing_peer_by_alias()
+                if not adopted_id:
+                    raise
+                self.state["peer_id"] = adopted_id
+                self._save_state()
+                return self.peer_id
             else:
                 raise
         self.state["peer_id"] = str(res["id"])
         self._save_state()
         return self.peer_id
+
+    def _adopt_existing_peer_by_alias(self) -> str:
+        try:
+            peers = self.request_json("POST", "/list-peers", {})
+        except Exception:
+            return ""
+        want = self.name.strip().lower()
+        for peer in peers if isinstance(peers, list) else []:
+            alias = str(peer.get("alias") or peer.get("logical_name") or "").strip().lower()
+            pid = str(peer.get("id") or "").strip()
+            if pid and alias == want:
+                hb_payload: dict[str, Any] = {"id": pid, "bridge_mode": "cloud"}
+                if self.is_host and self.agents:
+                    hb_payload["agents"] = self.agents
+                try:
+                    hb = self.request_json("POST", "/heartbeat", hb_payload)
+                    if hb.get("ok"):
+                        return pid
+                except Exception:
+                    continue
+        return ""
 
     def set_activity(self, state: str, detail: str = "") -> dict[str, Any]:
         pid = self.ensure_online()

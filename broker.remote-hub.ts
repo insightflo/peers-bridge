@@ -1819,7 +1819,7 @@ function createCloudBootstrap(peerId: string, req: Request, url: URL, body: Reco
     ``,
     `2단계 · 1회용 설정 JSON 조회 (10분 만료 · 1회 열람 후 자동 폐기):`,
     `   - GET ${installUrl}`,
-    `   - 반환된 JSON의 broker_url, broker_auth, alias 값을 ~/.peers-bridge/client.env (권한 600)에, peer_id를 ~/.peers-bridge/state.json 에 저장해 줘.`,
+    `   - 반환된 JSON의 broker_url, broker_auth, alias 값(및 PEERS_STATE_DIR=~/.peers-bridge)을 ~/.peers-bridge/client.env (권한 600)에, peer_id·alias를 ~/.peers-bridge/state.json 에 저장해 줘.`,
     ``,
     `3단계 · 연결 확인(heartbeat) & 연결된 피어 목록 보고:`,
     `   - 실행: python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env${hostFlags} heartbeat`,
