@@ -1,0 +1,764 @@
+#!/usr/bin/env python3
+"""Grok Bot multi-agent bridge for peers-bridge.
+
+Connects a single logged-in Grok Bot desktop/server Electron app (via localhost CDP,
+default http://127.0.0.1:9223) as an `openbot-host` peer on the peers-bridge hub.
+Unlike OpenBot (where each server has its own independent agents), Grok Bot syncs
+all of a user's Bots across devices from one account, so a single Grok Bot terminal
+host exposes every synced Bot as a selectable agent on the topology.
+
+Usage:
+  # 1) Launch Grok Bot with localhost-only CDP:
+  #    grok-bot --remote-debugging-port=9223 --remote-debugging-address=127.0.0.1
+  # 2) Check connection & discovered Bots:
+  #    python3 grokbot_bridge.py --env-file ~/.config/peers-bridge/hub.env --check
+  # 3) Run 24/7 bridge daemon:
+  #    python3 grokbot_bridge.py --env-file ~/.config/peers-bridge/hub.env
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import signal
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+USER_AGENT = "peers-bridge-grokbot/1.0"
+DEFAULT_BROKER_URL = "http://127.0.0.1:7899"
+DEFAULT_CDP_URL = "http://127.0.0.1:9223"
+DEFAULT_HEARTBEAT_SEC = 20.0
+DEFAULT_SAFETY_POLL_SEC = 15.0
+DEFAULT_AGENT_REFRESH_SEC = 60.0
+DEFAULT_RESPONSE_TIMEOUT_SEC = 180.0
+DEFAULT_STABLE_MS = 2500
+AGENT_ID_PREFIX = "grokbot:"
+
+
+def _normalize_auth(raw: str) -> str:
+    val = (raw or "").strip()
+    if not val:
+        return ""
+    if " " not in val and not val.lower().startswith("bearer "):
+        return f"Bearer {val}"
+    return val
+
+
+def load_env_file(env_path: str | None = None) -> str | None:
+    candidates: list[Path] = []
+    if env_path:
+        candidates.append(Path(env_path).expanduser())
+    explicit = os.environ.get("PEERS_BRIDGE_ENV_FILE", "").strip()
+    if explicit:
+        candidates.append(Path(explicit).expanduser())
+    candidates.extend([
+        Path.home() / ".config" / "peers-bridge" / "hub.env",
+        Path.home() / ".config" / "peers-bridge" / "grokbot.env",
+        Path.home() / ".config" / "peers-bridge" / "openbot-mac.env",
+        Path("/etc/openbot-peers-bridge.env"),
+    ])
+    for path in candidates:
+        if not path.is_file():
+            continue
+        for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            key = key.strip()
+            val = val.strip().strip('"').strip("'")
+            if key and key not in os.environ:
+                os.environ[key] = val
+        return str(path)
+    return None
+
+
+def bot_name_to_agent_id(name: str) -> str:
+    clean = " ".join(str(name or "").split()).strip()
+    return f"{AGENT_ID_PREFIX}{clean}"[:128]
+
+
+def agent_id_to_bot_name(agent_id: str) -> str:
+    val = str(agent_id or "").strip()
+    if val.startswith(AGENT_ID_PREFIX):
+        return val[len(AGENT_ID_PREFIX):].strip()
+    return val
+
+
+class HubClient:
+    def __init__(self, broker_url: str, auth: str) -> None:
+        self.broker_url = broker_url.rstrip("/")
+        self.auth = _normalize_auth(auth)
+
+    def _headers(self, content_type: str | None = "application/json") -> dict[str, str]:
+        h: dict[str, str] = {"User-Agent": USER_AGENT}
+        if self.auth:
+            h["Authorization"] = self.auth
+        if content_type:
+            h["Content-Type"] = content_type
+        return h
+
+    def post_json(self, path: str, payload: dict[str, Any], timeout: float = 15.0) -> dict[str, Any]:
+        req = urllib.request.Request(
+            f"{self.broker_url}{path}",
+            data=json.dumps(payload).encode("utf-8"),
+            headers=self._headers("application/json"),
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8")
+            return json.loads(raw) if raw.strip() else {}
+
+
+class GrokBotCdpClient:
+    """Thread-affine Playwright CDP driver for a running Grok Bot Electron app."""
+
+    def __init__(
+        self,
+        cdp_url: str = DEFAULT_CDP_URL,
+        response_timeout_sec: float = DEFAULT_RESPONSE_TIMEOUT_SEC,
+        stable_ms: int = DEFAULT_STABLE_MS,
+    ) -> None:
+        self.cdp_url = cdp_url.rstrip("/")
+        self.response_timeout_sec = response_timeout_sec
+        self.stable_ms = stable_ms
+        self._pw: Any = None
+        self._browser: Any = None
+
+    def close(self) -> None:
+        try:
+            if self._browser is not None:
+                self._browser.close()
+        except Exception:
+            pass
+        try:
+            if self._pw is not None:
+                self._pw.stop()
+        except Exception:
+            pass
+        self._browser = None
+        self._pw = None
+
+    def _get_page(self) -> Any:
+        from playwright.sync_api import sync_playwright
+
+        if self._browser is not None:
+            try:
+                if self._browser.contexts and self._browser.contexts[0].pages:
+                    page = self._browser.contexts[0].pages[0]
+                    if not page.is_closed():
+                        return page
+            except Exception:
+                self.close()
+        self._pw = sync_playwright().start()
+        self._browser = self._pw.chromium.connect_over_cdp(self.cdp_url)
+        for ctx in self._browser.contexts:
+            for page in ctx.pages:
+                if not page.is_closed() and ("Grok Bot" in (page.title() or "") or "renderer/index.html" in (page.url or "")):
+                    return page
+        if self._browser.contexts and self._browser.contexts[0].pages:
+            return self._browser.contexts[0].pages[0]
+        raise RuntimeError(f"No Grok Bot page found at {self.cdp_url}")
+
+    def check_ready(self) -> tuple[bool, str, list[dict[str, str]]]:
+        page = self._get_page()
+        bots = self.list_bots()
+        has_prompt = bool(page.evaluate(
+            """() => {
+              const el = document.querySelector('div[role="textbox"][aria-label="Prompt"], div[contenteditable="true"][role="textbox"], textarea');
+              if (!el) return false;
+              const r = el.getBoundingClientRect();
+              return r.width > 0 && r.height > 0;
+            }"""
+        ))
+        if not bots and not has_prompt:
+            return False, "Grok Bot app is not signed in (no bots or prompt visible)", []
+        return True, f"Grok Bot connected via {self.cdp_url} ({len(bots)} bots)", bots
+
+    def list_bots(self) -> list[dict[str, str]]:
+        page = self._get_page()
+        names: list[str] = page.evaluate(
+            """() => {
+              const out = [];
+              const seen = new Set();
+              const add = (n) => {
+                const clean = (n || '').replace(/\\s+/g, ' ').trim();
+                if (clean && !seen.has(clean)) { seen.add(clean); out.push(clean); }
+              };
+              const mainBtn = document.querySelector('button[aria-label*="Main Bot"]');
+              if (mainBtn) {
+                const raw = (mainBtn.getAttribute('aria-label') || '').split(',')[0].trim();
+                add(raw || 'Grok Bot');
+              }
+              for (const item of document.querySelectorAll('div[role="listitem"]')) {
+                const btn = item.querySelector('button[aria-label]');
+                if (!btn) continue;
+                const label = (btn.getAttribute('aria-label') || '').trim();
+                if (label) add(label);
+              }
+              return out;
+            }"""
+        ) or []
+        return [{"id": bot_name_to_agent_id(n), "name": n} for n in names if str(n).strip()]
+
+    def select_bot(self, bot_name: str) -> None:
+        page = self._get_page()
+        target = (bot_name or "Grok Bot").strip()
+        clicked = page.evaluate(
+            """(name) => {
+              const norm = (s) => (s || '').replace(/\\s+/g, ' ').trim();
+              const want = norm(name).toLowerCase();
+              const mainBtn = document.querySelector('button[aria-label*="Main Bot"]');
+              if (mainBtn) {
+                const mainName = norm((mainBtn.getAttribute('aria-label') || '').split(',')[0]);
+                if (want === 'grok bot' || want === mainName.toLowerCase()) {
+                  mainBtn.click();
+                  return true;
+                }
+              }
+              for (const item of document.querySelectorAll('div[role="listitem"]')) {
+                const btn = item.querySelector('button[aria-label]');
+                if (!btn) continue;
+                if (norm(btn.getAttribute('aria-label')).toLowerCase() === want) {
+                  btn.scrollIntoView({ block: 'center' });
+                  btn.click();
+                  return true;
+                }
+              }
+              return false;
+            }""",
+            target,
+        )
+        if not clicked:
+            raise RuntimeError(f"Grok Bot '{target}' not found in sidebar")
+        # Wait briefly for conversation view to settle
+        deadline = time.monotonic() + 4.0
+        while time.monotonic() < deadline:
+            cur = page.evaluate(
+                """() => {
+                  const h = document.querySelector('.sand-chat-header__name, header [role="heading"]');
+                  return h ? (h.innerText || '').trim() : '';
+                }"""
+            )
+            if cur and cur.strip().lower() == target.lower():
+                break
+            time.sleep(0.15)
+        time.sleep(0.35)
+
+    def _snapshot_transcript(self) -> tuple[int, list[dict[str, Any]], bool]:
+        page = self._get_page()
+        data = page.evaluate(
+            """() => {
+              const log = document.querySelector('div[role="log"][aria-label="Conversation transcript"]');
+              if (log) log.scrollTop = log.scrollHeight;
+              const IGNORE_BTN = /^(?:copy|복사|retry|다시 시도|share|공유|like|dislike|좋아요|싫어요|edit|편집|delete|삭제|more|더 보기|close|닫기|stop|중지|cancel|취소|composer actions|start voice input|start voice chat)$/i;
+              const rows = [...document.querySelectorAll('div.sand-virtual-transcript__row[role="article"]')];
+              let maxIdx = -1;
+              const assistants = [];
+              for (const row of rows) {
+                const idx = parseInt(row.getAttribute('data-index') || '-1', 10);
+                if (Number.isFinite(idx) && idx > maxIdx) maxIdx = idx;
+                if (row.getAttribute('data-role') === 'user') continue;
+                const key = row.getAttribute('data-row-key') || String(idx);
+                const block = row.querySelector('.sand-message-block') || row;
+                // Extract visible choice buttons inside assistant block if any
+                const choices = [];
+                const seen = new Set();
+                const removeIdx = new Set();
+                const allBtns = [...block.querySelectorAll('button')];
+                allBtns.forEach((btn, i) => {
+                  const lbl = (btn.innerText || btn.textContent || '').replace(/\\s+/g, ' ').trim();
+                  if (!lbl || IGNORE_BTN.test(lbl)) { removeIdx.add(i); return; }
+                  const r = btn.getBoundingClientRect();
+                  const cs = getComputedStyle(btn);
+                  if (!btn.disabled && r.width > 0 && r.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden' && lbl.length <= 100 && !seen.has(lbl)) {
+                    seen.add(lbl);
+                    choices.push(lbl);
+                    removeIdx.add(i);
+                  }
+                });
+                let body = '';
+                if (removeIdx.size) {
+                  const host = document.createElement('div');
+                  host.style.cssText = 'position:fixed;left:-99999px;top:0;visibility:hidden;pointer-events:none;';
+                  const clone = block.cloneNode(true);
+                  const cloneBtns = [...clone.querySelectorAll('button')];
+                  for (const i of removeIdx) if (cloneBtns[i]) cloneBtns[i].remove();
+                  clone.querySelectorAll('time, [data-find-skip], [hidden]').forEach(n => n.remove());
+                  host.appendChild(clone);
+                  document.body.appendChild(host);
+                  try { body = (clone.innerText || clone.textContent || '').trim(); } finally { host.remove(); }
+                } else {
+                  const clone = block.cloneNode(true);
+                  clone.querySelectorAll('time, [data-find-skip], [hidden]').forEach(n => n.remove());
+                  const host = document.createElement('div');
+                  host.style.cssText = 'position:fixed;left:-99999px;top:0;visibility:hidden;pointer-events:none;';
+                  host.appendChild(clone);
+                  document.body.appendChild(host);
+                  try { body = (clone.innerText || clone.textContent || '').trim(); } finally { host.remove(); }
+                }
+                let finalText = body;
+                if (choices.length && choices.length <= 8) {
+                  const choiceBlock = '[선택지]\\n' + choices.map(c => '- ' + c).join('\\n');
+                  finalText = body ? body + '\\n\\n' + choiceBlock : choiceBlock;
+                }
+                if (finalText) assistants.push({ idx, key, text: finalText });
+              }
+              assistants.sort((a, b) => a.idx - b.idx);
+              // Busy detection: visible Stop / Cancel generation button in composer area
+              let busy = false;
+              for (const b of document.querySelectorAll('button[aria-label*="Stop" i], button[aria-label*="Cancel" i], button[aria-label*="중지"]')) {
+                if (b.disabled) continue;
+                const r = b.getBoundingClientRect();
+                if (r.width <= 0 || r.height <= 0 || r.x < 240) continue;
+                const cs = getComputedStyle(b);
+                if (cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity) > 0.05 && cs.pointerEvents !== 'none') {
+                  busy = true;
+                  break;
+                }
+              }
+              return { maxIdx, assistants, busy };
+            }"""
+        )
+        return int(data["maxIdx"]), list(data["assistants"]), bool(data["busy"])
+
+    def send_and_wait(
+        self,
+        bot_name: str,
+        prompt_text: str,
+        on_progress: Callable[[str], None] | None = None,
+    ) -> str:
+        page = self._get_page()
+        self.select_bot(bot_name)
+        max_idx_before, before_assistants, _ = self._snapshot_transcript()
+        before_keys = {a["key"] for a in before_assistants}
+
+        composer = page.locator('div[role="textbox"][aria-label="Prompt"], div[contenteditable="true"][role="textbox"], textarea').first
+        composer.click(timeout=5000)
+        page.keyboard.insert_text(prompt_text)
+        time.sleep(0.15)
+        page.keyboard.press("Enter")
+
+        if on_progress:
+            on_progress(f"{bot_name} 응답 생성 중…")
+
+        deadline = time.monotonic() + self.response_timeout_sec
+        stable_sec = self.stable_ms / 1000.0
+        last_joined = ""
+        last_change = time.monotonic()
+        saw_busy = False
+
+        while time.monotonic() < deadline:
+            time.sleep(0.8)
+            _, assistants, busy = self._snapshot_transcript()
+            if busy:
+                saw_busy = True
+            new_rows = [
+                a for a in assistants
+                if a["idx"] > max_idx_before and a["key"] not in before_keys
+            ]
+            joined = "\n\n".join(a["text"] for a in new_rows if a["text"].strip()).strip()
+            if joined and joined != last_joined:
+                last_joined = joined
+                last_change = time.monotonic()
+                if on_progress:
+                    on_progress(f"{bot_name} 응답 작성 중…")
+            elif last_joined and not busy and (time.monotonic() - last_change) >= stable_sec:
+                return last_joined
+            elif saw_busy and not busy and last_joined and (time.monotonic() - last_change) >= 1.2:
+                return last_joined
+
+        if last_joined:
+            return last_joined
+        raise TimeoutError(f"Grok Bot '{bot_name}' did not reply within {int(self.response_timeout_sec)}s")
+
+
+class GrokBotBridgeDaemon:
+    def __init__(
+        self,
+        hub: HubClient,
+        cdp: GrokBotCdpClient,
+        alias: str = "GrokBot",
+        heartbeat_sec: float = DEFAULT_HEARTBEAT_SEC,
+        safety_poll_sec: float = DEFAULT_SAFETY_POLL_SEC,
+    ) -> None:
+        self.hub = hub
+        self.cdp = cdp
+        self.alias = alias
+        self.heartbeat_sec = heartbeat_sec
+        self.safety_poll_sec = safety_poll_sec
+        self.state_dir = Path.home() / ".peers-bridge" / "services" / "grokbot"
+        self.state_file = self.state_dir / "bridge-state.json"
+
+        self.host_id: str | None = None
+        self._saved_host_id: str | None = None
+        self._agents: list[dict[str, str]] = []
+        self._served_peers: dict[str, dict[str, Any]] = {}  # peer_id -> {id, alias, agent_id}
+        self._seen_ids: set[int] = set()
+        self._stop = threading.Event()
+        self._wake = threading.Event()
+        self._revoked = False
+        self._last_agent_refresh = 0.0
+        self._load_state()
+
+    def _load_state(self) -> None:
+        if not self.state_file.is_file():
+            return
+        try:
+            data = json.loads(self.state_file.read_text(encoding="utf-8"))
+            if isinstance(data.get("peer_id"), str) and data["peer_id"].strip():
+                self._saved_host_id = data["peer_id"].strip()
+            seen = data.get("seen_message_ids") or []
+            self._seen_ids = {int(x) for x in seen[-500:] if isinstance(x, int)}
+        except Exception:
+            pass
+
+    def _save_state(self) -> None:
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "alias": self.alias,
+            "peer_id": self.host_id,
+            "agents": self._agents,
+            "seen_message_ids": sorted(self._seen_ids)[-500:],
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        tmp = self.state_file.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, self.state_file)
+
+    def _update_served_peers(self, served: Any) -> None:
+        if not isinstance(served, list):
+            return
+        mapping: dict[str, dict[str, Any]] = {}
+        for item in served:
+            if isinstance(item, dict) and item.get("id"):
+                mapping[str(item["id"])] = item
+        self._served_peers = mapping
+
+    def register(self) -> str:
+        self._agents = self.cdp.list_bots()
+        self._last_agent_refresh = time.monotonic()
+
+        if self._saved_host_id:
+            try:
+                hb = self.hub.post_json("/heartbeat", {
+                    "id": self._saved_host_id,
+                    "agents": self._agents,
+                })
+                if hb.get("ok") and not hb.get("reregister"):
+                    self.host_id = self._saved_host_id
+                    self._update_served_peers(hb.get("served_peers"))
+                    self._save_state()
+                    return self.host_id
+            except Exception:
+                pass
+
+        payload = {
+            "logical_name": self.alias,
+            "kind": "openbot-host",
+            "pid": os.getpid(),
+            "cwd": str(self.state_dir),
+            "summary": f"Grok Bot synced terminal host ({len(self._agents)} bots)",
+            "agents": self._agents,
+        }
+        try:
+            res = self.hub.post_json("/register", payload)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 409:
+                existing_id = self._saved_host_id
+                if not existing_id:
+                    try:
+                        listed = self.hub.post_json("/list-peers", {"scope": "machine"})
+                        arr = listed.get("peers") if isinstance(listed, dict) else listed
+                        if isinstance(arr, list):
+                            for p in arr:
+                                if isinstance(p, dict) and str(p.get("alias") or "").strip().lower() == self.alias.strip().lower():
+                                    existing_id = str(p.get("id") or "").strip() or None
+                                    break
+                    except Exception:
+                        pass
+                if existing_id:
+                    try:
+                        hb = self.hub.post_json("/heartbeat", {"id": existing_id, "agents": self._agents})
+                        if hb.get("ok") and not hb.get("reregister"):
+                            self.host_id = existing_id
+                            self._saved_host_id = existing_id
+                            self._update_served_peers(hb.get("served_peers"))
+                            self._save_state()
+                            return self.host_id
+                    except Exception:
+                        pass
+                    try:
+                        self.hub.post_json("/unregister", {"id": existing_id})
+                    except Exception:
+                        pass
+                    res = self.hub.post_json("/register", payload)
+                else:
+                    raise
+            else:
+                raise
+
+        self.host_id = str(res["id"])
+        self._saved_host_id = self.host_id
+        self._update_served_peers(res.get("served_peers"))
+        self._save_state()
+        return self.host_id
+
+    def _report_activity(self, peer_id: str, state: str, detail: str = "") -> None:
+        try:
+            self.hub.post_json("/activity", {
+                "id": peer_id,
+                "activity": state,
+                "activity_detail": detail[:120],
+            })
+        except Exception:
+            pass
+
+    def _resolve_target_bot(self, to_id: str) -> tuple[str, str]:
+        """Return (reply_from_peer_id, grokbot_sidebar_name)."""
+        if to_id in self._served_peers:
+            info = self._served_peers[to_id]
+            name = agent_id_to_bot_name(str(info.get("agent_id") or info.get("alias") or "Grok Bot"))
+            return to_id, name or "Grok Bot"
+        # Refresh served_peers once via heartbeat in case a new child peer was just added
+        if self.host_id:
+            try:
+                hb = self.hub.post_json("/heartbeat", {"id": self.host_id})
+                self._update_served_peers(hb.get("served_peers"))
+                if to_id in self._served_peers:
+                    info = self._served_peers[to_id]
+                    name = agent_id_to_bot_name(str(info.get("agent_id") or info.get("alias") or "Grok Bot"))
+                    return to_id, name or "Grok Bot"
+            except Exception:
+                pass
+        return self.host_id or to_id, "Grok Bot"
+
+    def _format_prompt(self, msg: dict[str, Any]) -> str:
+        lines: list[str] = []
+        reply_txt = str(msg.get("reply_to_text") or "").strip()
+        if reply_txt:
+            who = str(msg.get("reply_to_alias") or "이전 메시지")
+            lines.append(f"> [{who}] {reply_txt}")
+        body = str(msg.get("text") or "").strip()
+        if body:
+            lines.append(body)
+        return "\n".join(lines).strip() or "(empty)"
+
+    def poll_once(self) -> int:
+        if not self.host_id:
+            return 0
+        # Periodically sync sidebar bots so newly added Grok Bots show up automatically
+        if time.monotonic() - self._last_agent_refresh >= DEFAULT_AGENT_REFRESH_SEC:
+            try:
+                fresh = self.cdp.list_bots()
+                if fresh:
+                    self._agents = fresh
+                    self._last_agent_refresh = time.monotonic()
+                    hb = self.hub.post_json("/heartbeat", {"id": self.host_id, "agents": self._agents})
+                    self._update_served_peers(hb.get("served_peers"))
+            except Exception:
+                pass
+
+        res = self.hub.post_json("/poll-messages", {"id": self.host_id, "mark_delivered": False})
+        messages = res.get("messages") or []
+        handled = 0
+        for msg in messages:
+            msg_id = int(msg["id"])
+            if msg_id in self._seen_ids:
+                try:
+                    self.hub.post_json("/mark-message-delivered", {"id": msg_id})
+                except Exception:
+                    pass
+                continue
+            self._seen_ids.add(msg_id)
+            try:
+                self.hub.post_json("/mark-message-delivered", {"id": msg_id})
+            except Exception:
+                pass
+
+            to_id = str(msg.get("to_id") or self.host_id)
+            from_id = str(msg.get("from_id") or "")
+            room_id = msg.get("room_id")
+            reply_from_id, bot_name = self._resolve_target_bot(to_id)
+            prompt = self._format_prompt(msg)
+
+            self._report_activity(reply_from_id, "working", f"{bot_name} 처리 중…")
+            try:
+                reply_text = self.cdp.send_and_wait(
+                    bot_name,
+                    prompt,
+                    on_progress=lambda d: self._report_activity(reply_from_id, "working", d),
+                )
+                out: dict[str, Any] = {
+                    "from_id": reply_from_id,
+                    "to_id": from_id,
+                    "text": reply_text,
+                    "reply_to_id": msg_id,
+                }
+                if room_id:
+                    out["room_id"] = room_id
+                self.hub.post_json("/send-message", out)
+                self._report_activity(reply_from_id, "idle", "")
+                handled += 1
+            except Exception as exc:
+                self._report_activity(reply_from_id, "idle", "")
+                try:
+                    err_out: dict[str, Any] = {
+                        "from_id": reply_from_id,
+                        "to_id": from_id,
+                        "text": f"⚠️ [{bot_name}] 처리 중 오류: {exc}",
+                        "reply_to_id": msg_id,
+                    }
+                    if room_id:
+                        err_out["room_id"] = room_id
+                    self.hub.post_json("/send-message", err_out)
+                except Exception:
+                    pass
+            finally:
+                self._save_state()
+        return handled
+
+    def _heartbeat_loop(self) -> None:
+        while not self._stop.wait(self.heartbeat_sec):
+            if not self.host_id:
+                continue
+            try:
+                hb = self.hub.post_json("/heartbeat", {"id": self.host_id})
+                if hb.get("reregister"):
+                    self._wake.set()
+                else:
+                    self._update_served_peers(hb.get("served_peers"))
+            except urllib.error.HTTPError as exc:
+                if exc.code == 410:
+                    self._revoked = True
+                    self._stop.set()
+                    return
+            except Exception:
+                pass
+
+    def _sse_loop(self) -> None:
+        while not self._stop.is_set():
+            if not self.host_id:
+                time.sleep(1.0)
+                continue
+            url = f"{self.hub.broker_url}/events?id={urllib.parse.quote(self.host_id, safe='')}"
+            req = urllib.request.Request(url, headers=self.hub._headers(None), method="GET")
+            try:
+                with urllib.request.urlopen(req, timeout=65.0) as resp:
+                    event_name = ""
+                    for raw_line in resp:
+                        if self._stop.is_set():
+                            return
+                        line = raw_line.decode("utf-8", errors="replace").strip()
+                        if line.startswith("event:"):
+                            event_name = line[6:].strip()
+                        elif line == "":
+                            if event_name == "wake":
+                                self._wake.set()
+                            elif event_name == "revoked":
+                                self._revoked = True
+                                self._stop.set()
+                                return
+                            event_name = ""
+            except urllib.error.HTTPError as exc:
+                if exc.code == 410:
+                    self._revoked = True
+                    self._stop.set()
+                    return
+                time.sleep(2.0)
+            except Exception:
+                time.sleep(2.0)
+
+    def run_forever(self) -> None:
+        ok, detail, _ = self.cdp.check_ready()
+        if not ok:
+            print(f"[{self.alias}] Warning: {detail}", file=sys.stderr, flush=True)
+        self.register()
+        if self.host_id:
+            self._report_activity(self.host_id, "idle", "")
+        print(f"[{self.alias}] Online as host {self.host_id} ({len(self._agents)} bots: {[a['name'] for a in self._agents]})", flush=True)
+
+        hb = threading.Thread(target=self._heartbeat_loop, daemon=True)
+        sse = threading.Thread(target=self._sse_loop, daemon=True)
+        hb.start()
+        sse.start()
+
+        try:
+            while not self._stop.is_set():
+                try:
+                    self.poll_once()
+                except Exception as exc:
+                    print(f"[{self.alias}] Poll error: {exc}", file=sys.stderr, flush=True)
+                self._wake.wait(self.safety_poll_sec)
+                self._wake.clear()
+        finally:
+            self.stop()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._wake.set()
+        if self.host_id and not self._revoked:
+            try:
+                self.hub.post_json("/unregister", {"id": self.host_id})
+            except Exception:
+                pass
+        self.cdp.close()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Grok Bot multi-agent host bridge for peers-bridge")
+    parser.add_argument("--env-file", default=None, help="Env file with CLAUDE_PEERS_BROKER_URL / CLAUDE_PEERS_BROKER_AUTH")
+    parser.add_argument("--name", default=None, help="Host alias on hub (default: GrokBot)")
+    parser.add_argument("--cdp-url", default=None, help=f"Grok Bot localhost CDP URL (default: {DEFAULT_CDP_URL})")
+    parser.add_argument("--timeout", type=float, default=DEFAULT_RESPONSE_TIMEOUT_SEC, help="Reply timeout seconds")
+    parser.add_argument("--check", action="store_true", help="Check CDP connection and print discovered bots")
+    parser.add_argument("--once", action="store_true", help="Register, process pending messages once, and exit")
+    args = parser.parse_args(argv)
+
+    load_env_file(args.env_file)
+    broker_url = os.environ.get("CLAUDE_PEERS_BROKER_URL", DEFAULT_BROKER_URL)
+    auth = os.environ.get("CLAUDE_PEERS_BROKER_AUTH") or os.environ.get("CLAUDE_PEERS_HUB_TOKEN", "")
+    alias = args.name or os.environ.get("GROKBOT_HOST_NAME") or "GrokBot"
+    cdp_url = args.cdp_url or os.environ.get("GROKBOT_CDP_URL") or DEFAULT_CDP_URL
+
+    cdp = GrokBotCdpClient(cdp_url=cdp_url, response_timeout_sec=args.timeout)
+    if args.check:
+        try:
+            ok, detail, bots = cdp.check_ready()
+            print(("OK: " if ok else "NOT READY: ") + detail)
+            for b in bots:
+                print(f"  - {b['name']} ({b['id']})")
+            return 0 if ok else 2
+        finally:
+            cdp.close()
+
+    hub = HubClient(broker_url, auth)
+    daemon = GrokBotBridgeDaemon(hub, cdp, alias=alias)
+
+    def _sig(_signum: int, _frame: Any) -> None:
+        daemon._stop.set()
+        daemon._wake.set()
+
+    signal.signal(signal.SIGINT, _sig)
+    signal.signal(signal.SIGTERM, _sig)
+
+    if args.once:
+        daemon.register()
+        daemon.poll_once()
+        daemon.stop()
+        return 0
+
+    daemon.run_forever()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

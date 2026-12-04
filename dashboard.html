@@ -2114,7 +2114,7 @@ let lastAutoServicePreset = '';
 const checkedAgents = new Map();
 const SERVICE_PRESETS = {
  muse: { adapter: 'web', provider: 'muse', endpoint: 'https://muse.ai/', model: '', alias: 'Muse', role: 'muse', summary: 'Muse (muse.ai) web bridge agent', driver: 'playwright', keyPh: '' },
- grokbot: { adapter: 'web', provider: 'grokbot', endpoint: 'https://grok.com/product/bot', model: '', alias: 'GrokBot', role: 'grokbot', summary: 'GrokBot (grok.com/product/bot) multi-agent host', driver: 'playwright', keyPh: '' },
+ grokbot: { adapter: 'web', provider: 'grokbot', endpoint: 'https://grok.com/bot/download', model: '', alias: 'GrokBot', role: 'grokbot', summary: 'Grok Bot app terminal host (single synced account, multi-agent)', driver: 'playwright', keyPh: '' },
  pickle: { adapter: 'web', provider: 'pickle', endpoint: 'https://pickle.com/', model: '', alias: 'Pickle', role: 'pickle', summary: 'Pickle (pickle.com) web bridge agent', driver: 'playwright', keyPh: '' },
  web: { adapter: 'web', provider: 'web', endpoint: 'https://', model: '', alias: 'WebBot', role: 'web', summary: 'Web-login service bot', driver: 'playwright', keyPh: '' },
  grok: { adapter: 'api', provider: 'grok', endpoint: 'https://api.x.ai/v1', model: 'grok-4', alias: 'xAI-Grok-API', role: 'grok-api', summary: 'xAI Grok REST API bot (hub-hosted)', driver: 'auto', keyPh: 'xai-...' },
@@ -2138,6 +2138,46 @@ function buildWebBridgeCommands(alias, cfg) {
  const normUrl = u => text(u).replace(/\/+$/, '');
  const urlArg = endpoint && endpoint !== 'https://' && normUrl(endpoint) !== normUrl(defaultEp)
   ? ' --url ' + shQuote(endpoint) : '';
+ if (provider === 'grokbot') {
+  const bridgeCmd = 'python3 grokbot_bridge.py --env-file ~/.config/peers-bridge/hub.env --name ' + shQuote(name);
+  const vpsRun = [
+   '# 1) 서버 터미널 (최초 1회): Grok Bot 앱(Linux AppImage) + peers-bridge 설치',
+   '#    다운로드: https://grok.com/bot/download (Linux x64/arm64 AppImage -> ~/.local/opt/grokbot/Grok_Bot.AppImage)',
+   'git clone https://github.com/insightflo/peers-bridge.git ~/peers-bridge && cd ~/peers-bridge',
+   'pip install playwright',
+   'mkdir -p ~/.config/peers-bridge',
+   "cat > ~/.config/peers-bridge/hub.env <<'EOF'",
+   'CLAUDE_PEERS_BROKER_URL=' + origin,
+   'CLAUDE_PEERS_BROKER_AUTH=<YOUR_HUB_TOKEN>',
+   'EOF',
+   'chmod 600 ~/.config/peers-bridge/hub.env',
+   '',
+   '# 2) 서버 터미널: 가상화면에서 Grok Bot 앱 실행 (로컬 전용 CDP 9223) + 1회 VNC 로그인',
+   'Xvfb :99 -screen 0 1280x840x24 -nolisten tcp &',
+   'DISPLAY=:99 ~/.local/opt/grokbot/squashfs-root/grok-bot --no-sandbox --disable-gpu --remote-debugging-port=9223 --remote-debugging-address=127.0.0.1 &',
+   '#    (터미널 서버라면 임시 x11vnc -localhost로 1회 앱 로그인 후 VNC 종료)',
+   '',
+   '# 3) 서버 터미널: Grok Bot 멀티 에이전트 브릿지 실행 (계정의 모든 봇 자동 동기화)',
+   bridgeCmd,
+  ].join('\n');
+  const desktopRun = [
+   '# 1) 데스크톱(Mac·Win·Ubuntu): Grok Bot 앱 설치 (https://grok.com/bot/download) 후 로그인',
+   '#    로컬 전용 CDP 포트로 앱 실행:',
+   '#    macOS: "/Applications/Grok Bot.app/Contents/MacOS/Grok Bot" --remote-debugging-port=9223 --remote-debugging-address=127.0.0.1',
+   '',
+   '# 2) 허브 설정 및 Grok Bot 멀티 에이전트 브릿지 실행',
+   'git clone https://github.com/insightflo/peers-bridge.git ~/peers-bridge && cd ~/peers-bridge',
+   'mkdir -p ~/.config/peers-bridge',
+   "cat > ~/.config/peers-bridge/hub.env <<'EOF'",
+   'CLAUDE_PEERS_BROKER_URL=' + origin,
+   'CLAUDE_PEERS_BROKER_AUTH=<YOUR_HUB_TOKEN>',
+   'EOF',
+   'chmod 600 ~/.config/peers-bridge/hub.env',
+   bridgeCmd,
+  ].join('\n');
+  const checkCmd = bridgeCmd + ' --check';
+  return { login: checkCmd, vpsLogin: checkCmd, desktopLogin: checkCmd, run: desktopRun, vpsRun, desktopRun, envLogin: checkCmd, envRun: bridgeCmd };
+ }
  const tailAuto = ' --adapter web --preset ' + presetName + urlArg + ' --driver auto --name ' + shQuote(name);
  const tailPw = ' --adapter web --preset ' + presetName + urlArg + ' --driver playwright --name ' + shQuote(name);
  const tail = driver === 'playwright' ? tailPw : tailAuto;
@@ -2315,7 +2355,7 @@ function applyServicePreset(presetKey, forceFill = false) {
  $('svcWebBox').hidden = !isWeb;
  if (isWeb) {
   $('svcWebBoxNote').textContent = presetKey === 'grokbot'
-   ? t('GrokBot은 OpenBot처럼 호스트 1개 아래 여러 에이전트를 묶어 표시합니다. 로그인은 브릿지를 상시 실행할 머신(데스크톱은 브라우저 직접, 터미널 Linux 서버는 임시 VNC 1회)에서 진행합니다.', 'Like OpenBot, GrokBot groups sub-agents under one host. Sign in once on the machine running the bridge (browser directly on GUI desktops, or temporary VNC on headless Linux servers).')
+   ? t('Grok Bot은 웹이 아니라 데스크톱/서버 앱입니다. OpenBot처럼 각 서버가 개별로 나뉘지 않고, 1개의 단말(호스트)에 로그인하면 계정의 모든 봇이 하위 에이전트로 자동 동기화됩니다.', 'Grok Bot is a native app (not a web login). Unlike OpenBot (one host per server), a single logged-in Grok Bot terminal host automatically syncs all bots from your account as child agents.')
    : t('로그인은 브릿지를 상시 실행할 머신에서 1회 진행합니다. 화면이 있는 Mac · Windows · Ubuntu 데스크톱은 화면공유 없이 브라우저를 바로 띄우고, 터미널 전용 Linux 서버(24시간 권장)는 임시 VNC 화면공유로 1회 로그인 후 창 없이 상시 실행됩니다.', 'Sign in once on the machine that will run the bridge 24/7: open the browser directly on Mac/Windows/Ubuntu desktops (no VNC), or use temporary localhost VNC once on a headless Linux server then run headless.');
  }
  $('svcEndpoint').required = true;
