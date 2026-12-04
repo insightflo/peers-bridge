@@ -445,11 +445,11 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    <label id="svcModelField"><span id="svcModelLabel">모델명</span><input name="service_model" id="svcModel" maxlength="128" autocomplete="off" placeholder="grok-4"></label>
    <label id="svcApiKeyField"><span id="svcApiKeyLabel">API 키 / 토큰</span><input name="service_api_key" id="svcApiKey" type="password" autocomplete="new-password" placeholder="xai-... (허브 SQLite에 안전 저장)"></label>
    <label id="svcSystemField"><span id="svcSystemLabel">시스템 프롬프트</span><textarea name="service_system_prompt" id="svcSystemPrompt" placeholder="Optional instructions for this bot"></textarea></label>
-   <label id="svcDriverField" hidden><span id="svcDriverLabel">브라우저 드라이버</span><select name="service_driver" id="svcDriver"><option value="auto">사용자 기본 브라우저 (자동 감지 · 권장)</option><option value="playwright">Playwright (헤드리스 Linux 서버용)</option></select></label>
+   <label id="svcDriverField" hidden><span id="svcDriverLabel">브릿지 실행 환경</span><select name="service_driver" id="svcDriver"><option value="playwright">터미널 전용 서버 · 헤드리스 Linux VPS (24시간 권장 · 1회 VNC 로그인)</option><option value="auto">화면 있는 PC · Mac / Windows / Ubuntu 데스크톱 (브라우저 직접 로그인)</option></select></label>
    <label id="svcSubAgentsField" hidden><span id="svcSubAgentsLabel">하위 에이전트 (쉼표 구분 · 선택)</span><input name="service_sub_agents" id="svcSubAgents" autocomplete="off" placeholder="예: Sales, Research, Ops (OpenBot처럼 호스트로 묶임)"></label>
    <div id="svcWebBox" class="svc-box" hidden>
-    <div class="svc-box-title" id="svcWebBoxTitle">사용자 기본 브라우저 연결 안내</div>
-    <p class="svc-inline-note" id="svcWebBoxNote">등록 버튼을 누르면 바로 2단계 연결 가이드 창이 열립니다. (Google OAuth · 카카오 · ID/PW 로그인 세션은 내 PC 기본 브라우저에 안전하게 보관됩니다.)</p>
+    <div class="svc-box-title" id="svcWebBoxTitle">어디서 로그인해야 하나요?</div>
+    <p class="svc-inline-note" id="svcWebBoxNote">로그인은 브릿지를 상시 실행할 머신에서 1회 진행합니다. 화면이 있는 Mac · Windows · Ubuntu 데스크톱이면 화면공유 없이 브라우저를 바로 띄워 로그인하고, 터미널 전용 Linux 서버(24시간 권장)라면 임시 VNC 화면공유로 1회 로그인 후 창 없이 상시 실행됩니다.</p>
     <code id="svcWebPreviewCmd" hidden></code>
     <button type="button" class="copy" id="svcWebPreviewCopy" hidden>Copy</button>
    </div>
@@ -536,15 +536,15 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
   <button type="button" id="svcGuideCloseX" aria-label="Close">×</button>
  </div>
  <section class="svc-step" id="svcGuideStep1">
-  <div class="svc-step-head"><span><i class="svc-step-num">1</i><span id="svcGuideStep1Title">서비스 로그인 확인 (최초 1회)</span></span><a id="svcGuideOpenLink" class="attachment" href="#" target="_blank" rel="noopener noreferrer">🌐 사이트 열기</a></div>
-  <p class="svc-inline-note" id="svcGuideStep1Desc">사용 중인 브라우저(macOS Ego Lite · Chrome 등)에서 해당 서비스에 로그인되어 있는지 확인하세요. 서버(Playwright) 환경이라면 2단계의 '최초 1회 로그인 창 열기' 명령으로 한 번만 로그인하면 세션이 저장됩니다.</p>
+  <div class="svc-step-head"><span><i class="svc-step-num">1</i><span id="svcGuideStep1Title">실행 머신에서 1회 로그인 (서버 우선 권장)</span></span><a id="svcGuideOpenLink" class="attachment" href="#" target="_blank" rel="noopener noreferrer">🌐 사이트 열기</a></div>
+  <p class="svc-inline-note" id="svcGuideStep1Desc">로그인은 브릿지를 상시 실행할 머신에서 1회 진행해야 합니다. 화면이 있는 Mac · Windows · Ubuntu 데스크톱은 화면공유 없이 브라우저를 바로 띄워 로그인하고, 터미널 전용 Linux 서버(24시간 권장)는 아래 2단계의 '터미널 서버 (VNC)' 탭 안내대로 1회 화면공유 로그인 후 창 없이 백그라운드로 실행합니다.</p>
  </section>
  <section class="svc-step" id="svcGuideStep2">
-  <div class="svc-step-head"><span><i class="svc-step-num">2</i><span id="svcGuideStep2Title">실시간 웹 브릿지 연결 (필수 · 수 초 내 즉답)</span></span><div class="pills group" id="svcGuideMode"><button type="button" data-mode="first" aria-pressed="true">처음 연결 (전체)</button><button type="button" data-mode="env" aria-pressed="false">1줄 빠른 실행</button><button type="button" data-mode="cloud" aria-pressed="false">☁️ 클라우드 협업 (수동)</button></div></div>
-  <p class="svc-inline-note" id="svcGuideStep2Desc">처음 연결할 때는 아래 명령을 터미널에 순서대로 실행하세요(&lt;YOUR_HUB_TOKEN&gt;만 본인 허브 토큰으로 교체). 실행되면 이 창과 토폴로지가 자동으로 초록불(ONLINE)로 바뀌고 수 초 내 즉답이 시작됩니다.</p>
+  <div class="svc-step-head"><span><i class="svc-step-num">2</i><span id="svcGuideStep2Title">실시간 웹 브릿지 설치 &amp; 실행 (필수 · 수 초 내 즉답)</span></span><div class="pills group" id="svcGuideMode"><button type="button" data-mode="vps" aria-pressed="true">☁️ 터미널 서버 (VNC)</button><button type="button" data-mode="desktop" aria-pressed="false">🖥️ 데스크톱 (Mac·Win·Ubuntu)</button><button type="button" data-mode="env" aria-pressed="false">⚡ 1줄 빠른 실행</button><button type="button" data-mode="cloud" aria-pressed="false">🤝 클라우드 협업</button></div></div>
+  <p class="svc-inline-note" id="svcGuideStep2Desc">24시간 상시 실행할 터미널 전용 Linux 서버에서 아래 순서대로 1회 VNC 로그인 후 창 없이(headless) 실행하세요(&lt;YOUR_HUB_TOKEN&gt;만 본인 허브 토큰으로 교체).</p>
   <pre class="svc-cmd-box"><code id="svcGuideRunCmd"></code></pre>
-  <div class="svc-cmd-actions"><span class="form-note" id="svcGuideDirHint">실행 위치: 내 PC 또는 24시간 Linux 서버 터미널</span><button type="button" class="primary" id="svcGuideRunCopy">📋 명령어 복사</button></div>
-  <details class="sub" id="svcGuideLoginDetails"><summary id="svcGuideLoginSummary">아직 로그인 전이거나 서버(Playwright)라면? (최초 1회 로그인 창 열기)</summary><pre class="svc-cmd-box"><code id="svcGuideLoginCmd"></code></pre><div class="svc-cmd-actions"><span></span><button type="button" id="svcGuideLoginCopy">📋 로그인 명령 복사</button></div></details>
+  <div class="svc-cmd-actions"><span class="form-note" id="svcGuideDirHint">실행 위치: 브릿지를 상시 실행할 서버 터미널</span><button type="button" class="primary" id="svcGuideRunCopy">📋 명령어 복사</button></div>
+  <details class="sub" id="svcGuideLoginDetails"><summary id="svcGuideLoginSummary">세션이 만료돼 재로그인이 필요하다면? (로그인 창만 다시 열기)</summary><pre class="svc-cmd-box"><code id="svcGuideLoginCmd"></code></pre><div class="svc-cmd-actions"><span></span><button type="button" id="svcGuideLoginCopy">📋 로그인 명령 복사</button></div></details>
  </section>
  <section class="svc-step" id="svcGuideStep3">
   <div class="svc-step-head"><span><i class="svc-step-num">3</i><span id="svcGuideStep3Title">클라우드 직접 협업 설치 (선택 · 봇 간 호출 / 파일 전송 / 예약 크론)</span></span><button type="button" id="svcGuideCloudSendBtn" class="primary">☁️ 설치 지시 바로 보내기</button></div>
@@ -2067,10 +2067,10 @@ let registerKind = 'service';
 let lastAutoServicePreset = '';
 const checkedAgents = new Map();
 const SERVICE_PRESETS = {
- muse: { adapter: 'web', provider: 'muse', endpoint: 'https://muse.ai/', model: '', alias: 'Muse', role: 'muse', summary: 'Muse (muse.ai) agent via user default browser', driver: 'auto', keyPh: '' },
- grokbot: { adapter: 'web', provider: 'grokbot', endpoint: 'https://grok.com/product/bot', model: '', alias: 'GrokBot', role: 'grokbot', summary: 'GrokBot (grok.com/product/bot) agent via user default browser', driver: 'auto', keyPh: '' },
- pickle: { adapter: 'web', provider: 'pickle', endpoint: 'https://pickle.com/', model: '', alias: 'Pickle', role: 'pickle', summary: 'Pickle (pickle.com) agent via user default browser', driver: 'auto', keyPh: '' },
- web: { adapter: 'web', provider: 'web', endpoint: 'https://', model: '', alias: 'WebBot', role: 'web', summary: 'Web-login service bot via user default browser', driver: 'auto', keyPh: '' },
+ muse: { adapter: 'web', provider: 'muse', endpoint: 'https://muse.ai/', model: '', alias: 'Muse', role: 'muse', summary: 'Muse (muse.ai) web bridge agent', driver: 'playwright', keyPh: '' },
+ grokbot: { adapter: 'web', provider: 'grokbot', endpoint: 'https://grok.com/product/bot', model: '', alias: 'GrokBot', role: 'grokbot', summary: 'GrokBot (grok.com/product/bot) multi-agent host', driver: 'playwright', keyPh: '' },
+ pickle: { adapter: 'web', provider: 'pickle', endpoint: 'https://pickle.com/', model: '', alias: 'Pickle', role: 'pickle', summary: 'Pickle (pickle.com) web bridge agent', driver: 'playwright', keyPh: '' },
+ web: { adapter: 'web', provider: 'web', endpoint: 'https://', model: '', alias: 'WebBot', role: 'web', summary: 'Web-login service bot', driver: 'playwright', keyPh: '' },
  grok: { adapter: 'api', provider: 'grok', endpoint: 'https://api.x.ai/v1', model: 'grok-4', alias: 'xAI-Grok-API', role: 'grok-api', summary: 'xAI Grok REST API bot (hub-hosted)', driver: 'auto', keyPh: 'xai-...' },
  openai: { adapter: 'api', provider: 'openai', endpoint: 'https://api.openai.com/v1', model: 'gpt-4o-mini', alias: 'OpenAI-Bot', role: 'openai', summary: 'OpenAI-compatible API bot (hub-hosted)', driver: 'auto', keyPh: 'sk-...' },
  openrouter: { adapter: 'api', provider: 'openrouter', endpoint: 'https://openrouter.ai/api/v1', model: 'x-ai/grok-4', alias: 'OpenRouter-Bot', role: 'openrouter', summary: 'OpenRouter API bot (hub-hosted)', driver: 'auto', keyPh: 'sk-or-...' },
@@ -2092,12 +2092,16 @@ function buildWebBridgeCommands(alias, cfg) {
  const normUrl = u => text(u).replace(/\/+$/, '');
  const urlArg = endpoint && endpoint !== 'https://' && normUrl(endpoint) !== normUrl(defaultEp)
   ? ' --url ' + shQuote(endpoint) : '';
- const tail = ' --adapter web --preset ' + presetName + urlArg + ' --driver ' + driver + ' --name ' + shQuote(name);
+ const tailAuto = ' --adapter web --preset ' + presetName + urlArg + ' --driver auto --name ' + shQuote(name);
+ const tailPw = ' --adapter web --preset ' + presetName + urlArg + ' --driver playwright --name ' + shQuote(name);
+ const tail = driver === 'playwright' ? tailPw : tailAuto;
  const envFileBase = 'python3 service_bridge.py --env-file ~/.config/peers-bridge/hub.env' + tail;
- const firstRun = [
-  '# 1) 최초 1회: peers-bridge 받기 & 허브 연결 설정 저장',
-  'git clone https://github.com/insightflo/peers-bridge.git ~/peers-bridge',
-  'cd ~/peers-bridge',
+ const desktopBase = 'python3 service_bridge.py --env-file ~/.config/peers-bridge/hub.env' + tailAuto;
+ const vpsBase = 'python3 service_bridge.py --env-file ~/.config/peers-bridge/hub.env' + tailPw;
+ const vpsRun = [
+  '# 1) 서버 터미널 (최초 1회): 설치 및 허브 연결 설정',
+  'git clone https://github.com/insightflo/peers-bridge.git ~/peers-bridge && cd ~/peers-bridge',
+  'pip install playwright && python3 -m playwright install chromium',
   'mkdir -p ~/.config/peers-bridge',
   "cat > ~/.config/peers-bridge/hub.env <<'EOF'",
   'CLAUDE_PEERS_BROKER_URL=' + origin,
@@ -2105,10 +2109,36 @@ function buildWebBridgeCommands(alias, cfg) {
   'EOF',
   'chmod 600 ~/.config/peers-bridge/hub.env',
   '',
-  '# 2) 실시간 웹 브릿지 실행 (실행 중 수 초 내 즉답)',
-  envFileBase,
+  '# 2) 서버 터미널 (최초 1회): 가상화면 + 로컬 전용 VNC로 로그인 창 띄우기',
+  'mkdir -p ~/.vnc && x11vnc -storepasswd ~/.vnc/login.pass',
+  'Xvfb :99 -screen 0 1280x840x24 -nolisten tcp &',
+  'x11vnc -display :99 -localhost -rfbport 5901 -forever -shared -rfbauth ~/.vnc/login.pass &',
+  'DISPLAY=:99 ' + vpsBase + ' --login',
+  '',
+  '# 3) 내 PC(Mac/Win): SSH 터널 후 화면공유(vnc://127.0.0.1:15901)로 1회 로그인',
+  '#    ssh -N -L 127.0.0.1:15901:127.0.0.1:5901 <user>@<your-server>',
+  '#    (로그인 완료 후 창이 자동 닫힘 -> VNC/Xvfb 종료)',
+  '',
+  '# 4) 서버 터미널: 창 없이(headless) 24시간 실시간 브릿지 실행 (systemd 등록 권장)',
+  vpsBase,
  ].join('\n');
- return { login: envFileBase + ' --login', run: firstRun, envLogin: envFileBase + ' --login', envRun: envFileBase };
+ const desktopRun = [
+  '# 1) 데스크톱 터미널 (최초 1회): 설치 및 허브 연결 설정 (화면공유 불필요)',
+  'git clone https://github.com/insightflo/peers-bridge.git ~/peers-bridge && cd ~/peers-bridge',
+  'mkdir -p ~/.config/peers-bridge',
+  "cat > ~/.config/peers-bridge/hub.env <<'EOF'",
+  'CLAUDE_PEERS_BROKER_URL=' + origin,
+  'CLAUDE_PEERS_BROKER_AUTH=<YOUR_HUB_TOKEN>',
+  'EOF',
+  'chmod 600 ~/.config/peers-bridge/hub.env',
+  '',
+  '# 2) 최초 1회: 이 PC 브라우저를 직접 띄워 로그인',
+  desktopBase + ' --login',
+  '',
+  '# 3) 실시간 웹 브릿지 실행 (실행 중 수 초 내 즉답)',
+  desktopBase,
+ ].join('\n');
+ return { login: envFileBase + ' --login', vpsLogin: 'DISPLAY=:99 ' + vpsBase + ' --login', desktopLogin: desktopBase + ' --login', run: desktopRun, vpsRun, desktopRun, envLogin: envFileBase + ' --login', envRun: envFileBase };
 }
 function buildCloudAgentPrompt(alias, svc) {
  const origin = text(location.origin || 'http://127.0.0.1:7899');
@@ -2136,7 +2166,7 @@ function buildCloudAgentPrompt(alias, svc) {
  ].join('\n');
 }
 let svcGuidePeerId = '';
-let svcGuideCmdMode = 'first';
+let svcGuideCmdMode = 'vps';
 function renderServiceGuide() {
  const dlg = $('svcGuideDialog'); if (!dlg) return;
  const peer = peers().find(p => p.id === svcGuidePeerId);
@@ -2167,16 +2197,23 @@ function renderServiceGuide() {
  if (isWeb) {
   const cmds = buildWebBridgeCommands(peer.alias || peer.id, svc);
   const isCloud = svcGuideCmdMode === 'cloud';
-  const isFirst = svcGuideCmdMode === 'first';
-  $('svcGuideRunCmd').textContent = isCloud ? buildCloudAgentPrompt(peer.alias || peer.id, svc) : (isFirst ? cmds.run : cmds.envRun);
-  $('svcGuideLoginCmd').textContent = cmds.envLogin;
+  const isVps = svcGuideCmdMode === 'vps';
+  const isDesktop = svcGuideCmdMode === 'desktop';
+  $('svcGuideRunCmd').textContent = isCloud
+   ? buildCloudAgentPrompt(peer.alias || peer.id, svc)
+   : (isVps ? cmds.vpsRun : (isDesktop ? cmds.desktopRun : cmds.envRun));
+  $('svcGuideLoginCmd').textContent = isVps ? cmds.vpsLogin : (isDesktop ? cmds.desktopLogin : cmds.envLogin);
   $('svcGuideLoginDetails').hidden = isCloud;
   $('svcGuideStep2Desc').textContent = isCloud
    ? t('봇의 클라우드 환경에서 다른 봇을 직접 호출·협업할 때 사용하는 수동 설치 프롬프트입니다. 복사해 ' + label + ' 채팅창에 붙여넣어 주세요(<YOUR_HUB_TOKEN>만 교체).', 'Manual setup prompt for direct cloud peer-to-peer calls. Copy and paste into ' + label + ' chat (replace <YOUR_HUB_TOKEN>).')
-   : (isFirst
-    ? t('처음 연결할 때는 아래 명령을 터미널에 순서대로 실행하세요(<YOUR_HUB_TOKEN>만 본인 허브 토큰으로 교체). 실행되면 자동으로 초록불(ONLINE)로 바뀌고 수 초 내 즉답이 시작됩니다.', 'First-time setup: run these commands in your terminal (replace <YOUR_HUB_TOKEN>). Once running, status flips to ONLINE with instant replies.')
-    : t('이미 hub.env 설정이 끝난 환경이라면 ~/peers-bridge 폴더에서 아래 1줄만 실행하면 바로 ONLINE으로 연결됩니다.', 'Already configured hub.env? Run this single command from ~/peers-bridge to bring the bridge ONLINE.'));
-  $('svcGuideDirHint').textContent = isCloud ? t('붙여넣기 위치: ' + label + ' 대화창', 'Paste into: ' + label + ' chat') : (isFirst ? t('실행 위치: 내 PC 또는 24시간 Linux 서버 터미널', 'Run in: your desktop or always-on Linux server terminal') : t('실행 위치: ~/peers-bridge 폴더', 'Run from: ~/peers-bridge folder'));
+   : (isVps
+    ? t('화면이 없는 Linux 서버(24시간 권장)에서 임시 VNC 화면공유로 1회 로그인한 뒤 창 없이 상시 실행하는 전체 과정입니다(<YOUR_HUB_TOKEN>만 교체).', 'Headless Linux server (24/7 recommended): one-time login via temporary localhost VNC, then run headless 24/7 (replace <YOUR_HUB_TOKEN>).')
+    : (isDesktop
+     ? t('화면이 있는 Mac · Windows · Ubuntu 데스크톱에서는 화면공유 없이 바로 브라우저를 띄워 1회 로그인 후 실행하면 됩니다(<YOUR_HUB_TOKEN>만 교체).', 'On Mac, Windows, or Ubuntu desktop (GUI): sign in directly in your browser with no VNC needed, then start the bridge (replace <YOUR_HUB_TOKEN>).')
+     : t('이미 hub.env와 1회 로그인이 끝난 머신이라면 ~/peers-bridge 폴더에서 아래 1줄만 실행하면 바로 ONLINE으로 연결됩니다.', 'Already configured hub.env and logged in? Run this single line from ~/peers-bridge to bring the bridge ONLINE.')));
+  $('svcGuideDirHint').textContent = isCloud
+   ? t('붙여넣기 위치: ' + label + ' 대화창', 'Paste into: ' + label + ' chat')
+   : (isVps ? t('실행 위치: 24시간 Linux 서버 터미널 (1회 로그인만 화면공유)', 'Run on: always-on Linux server (VNC only for 1-time login)') : (isDesktop ? t('실행 위치: Mac / Windows / Ubuntu 데스크톱 터미널', 'Run on: Mac / Windows / Ubuntu desktop terminal') : t('실행 위치: ~/peers-bridge 폴더', 'Run from: ~/peers-bridge folder')));
   $('svcGuideRunCopy').textContent = isCloud ? t('📋 클라우드 협업 프롬프트 복사', '📋 Copy Cloud Collab Prompt') : t('📋 명령어 복사', '📋 Copy Command');
   $('svcGuideRunCopy').dataset.origLabel = $('svcGuideRunCopy').textContent;
   for (const b of $('svcGuideMode').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.mode === svcGuideCmdMode));
@@ -2189,6 +2226,9 @@ function renderServiceGuideIfOpen() {
 function openServiceGuide(peerId) {
  const dlg = $('svcGuideDialog'); if (!dlg || !peerId) return;
  svcGuidePeerId = text(peerId);
+ const peer = peers().find(p => p.id === svcGuidePeerId);
+ const drv = peer && peer.service_config ? peer.service_config.driver : 'playwright';
+ svcGuideCmdMode = drv === 'playwright' ? 'vps' : 'desktop';
  status('svcGuideTestStatus', '');
  renderServiceGuide();
  if (!dlg.open) dlg.showModal();
@@ -2227,8 +2267,8 @@ function applyServicePreset(presetKey, forceFill = false) {
  $('svcWebBox').hidden = !isWeb;
  if (isWeb) {
   $('svcWebBoxNote').textContent = presetKey === 'grokbot'
-   ? t('GrokBot은 OpenBot처럼 호스트 1개 아래 여러 에이전트를 묶어 표시합니다. 위 칸에 하위 에이전트 이름을 넣으면 토폴로지에 GrokBot 호스트 + 하위 에이전트가 함께 생성됩니다.', 'Like OpenBot, GrokBot groups multiple sub-agents under one workspace host on the topology. Enter sub-agent names above (or let the bridge report them automatically).')
-   : t('등록 버튼을 누르면 연결 가이드 창이 열립니다. 2단계 웹 브릿지로 수 초 내 실시간 즉답을 켜고, 필요 시 3단계로 다른 봇 직접 호출용 클라우드 클라이언트도 설치할 수 있습니다.', 'After registering, the connection guide opens. Use Step 2 web bridge for instant replies, and optionally Step 3 for direct cloud peer-to-peer calls.');
+   ? t('GrokBot은 OpenBot처럼 호스트 1개 아래 여러 에이전트를 묶어 표시합니다. 로그인은 브릿지를 상시 실행할 머신(데스크톱은 브라우저 직접, 터미널 Linux 서버는 임시 VNC 1회)에서 진행합니다.', 'Like OpenBot, GrokBot groups sub-agents under one host. Sign in once on the machine running the bridge (browser directly on GUI desktops, or temporary VNC on headless Linux servers).')
+   : t('로그인은 브릿지를 상시 실행할 머신에서 1회 진행합니다. 화면이 있는 Mac · Windows · Ubuntu 데스크톱은 화면공유 없이 브라우저를 바로 띄우고, 터미널 전용 Linux 서버(24시간 권장)는 임시 VNC 화면공유로 1회 로그인 후 창 없이 상시 실행됩니다.', 'Sign in once on the machine that will run the bridge 24/7: open the browser directly on Mac/Windows/Ubuntu desktops (no VNC), or use temporary localhost VNC once on a headless Linux server then run headless.');
  }
  $('svcEndpoint').required = true;
  $('svcModel').required = isApi;
@@ -2469,7 +2509,7 @@ $('svcGuideCloseBtn').addEventListener('click',() => $('svcGuideDialog').close()
 $('svcGuideDialog').addEventListener('click',event => { if (event.target === $('svcGuideDialog')) $('svcGuideDialog').close(); });
 $('svcGuideRunCopy').addEventListener('click',() => copyTextWithFeedback($('svcGuideRunCopy'), $('svcGuideRunCmd').textContent));
 $('svcGuideLoginCopy').addEventListener('click',() => copyTextWithFeedback($('svcGuideLoginCopy'), $('svcGuideLoginCmd').textContent));
-for (const b of $('svcGuideMode').querySelectorAll('button')) b.addEventListener('click',() => { svcGuideCmdMode = b.dataset.mode === 'cloud' ? 'cloud' : (b.dataset.mode === 'env' ? 'env' : 'first'); renderServiceGuide(); });
+for (const b of $('svcGuideMode').querySelectorAll('button')) b.addEventListener('click',() => { const m = b.dataset.mode; svcGuideCmdMode = (m === 'cloud' || m === 'env' || m === 'desktop') ? m : 'vps'; renderServiceGuide(); });
 $('svcGuideTestBtn').addEventListener('click',async () => {
  if (!svcGuidePeerId) return;
  const btn = $('svcGuideTestBtn'); btn.disabled = true;
@@ -2612,40 +2652,43 @@ function applyStaticLang() {
  setTxt('#svcModelLabel', '모델명', 'Model');
  setTxt('#svcApiKeyLabel', 'API 키 / 토큰', 'API Key / Token');
  setTxt('#svcSystemLabel', '시스템 프롬프트', 'System prompt');
- setTxt('#svcDriverLabel', '브라우저 드라이버', 'Browser driver');
+ setTxt('#svcDriverLabel', '브릿지 실행 환경', 'Bridge host environment');
  setTxt('#svcSubAgentsLabel', '하위 에이전트 (쉼표 구분 · 선택)', 'Sub-agents (comma-separated, optional)');
  setTxt('#editSvcSubAgentsLabel', '하위 에이전트 (쉼표 구분)', 'Sub-agents (comma-separated)');
- setTxt('#svcWebBoxTitle', '사용자 기본 브라우저 연결 안내', 'Connect via your default browser');
- setTxt('#svcWebBoxNote', 'Google OAuth · 카카오 · ID/PW 로그인 세션은 내 PC의 사용자 기본 브라우저(맥 Ego Lite 등)에 안전하게 보관됩니다. 등록 후 아래 명령으로 바로 연결할 수 있습니다.', 'Google OAuth / Kakao / ID+PW sessions stay safely in your local default browser (e.g. Ego Lite on macOS). After registering, run the command below to connect.');
+ setTxt('#svcWebBoxTitle', '어디서 로그인해야 하나요?', 'Where should I log in?');
+ setTxt('#svcWebBoxNote', '로그인은 브릿지를 상시 실행할 머신에서 1회 진행합니다. 화면이 있는 Mac · Windows · Ubuntu 데스크톱이면 화면공유 없이 브라우저를 바로 띄워 로그인하고, 터미널 전용 Linux 서버(24시간 권장)라면 임시 VNC 화면공유로 1회 로그인 후 창 없이 상시 실행됩니다.', 'Sign in once on the machine running the bridge: open the browser directly on Mac/Windows/Ubuntu desktops (no VNC needed), or use temporary localhost VNC once on headless Linux servers then run headless 24/7.');
  setTxt('#openSvcGuideBtn', '🧭 연결 가이드', '🧭 Setup Guide');
  setTxt('#editCloudBootstrapBtn', '☁️ 클라우드 설치 보내기', '☁️ Send Cloud Setup');
  setTxt('#ktmCloudBootstrapBtn', '☁️ 클라우드 설치', '☁️ Cloud Setup');
  setTxt('#svcGuideStep3Title', '클라우드 직접 협업 설치 (선택 · 봇 간 호출 / 파일 전송 / 예약 크론)', 'Cloud peer-to-peer client install (Optional · peer calls / files / cron)');
  setTxt('#svcGuideStep3Desc', '2단계 웹 브릿지가 ONLINE이 된 뒤 이 버튼을 누르면 1회용 보안 설정 링크(10분 만료)를 봇에게 보냅니다. 봇 내부에 peers_client.py가 설치되면 다른 봇에게 직접 질문·파일 전송을 할 수 있고, 브라우저가 꺼진 동안 예약 주기로 허브 inbox를 확인합니다. 수 초 내 실시간 즉답은 2단계 웹 브릿지를 유지하세요(24시간 운영은 Linux VPS 권장).', 'Once Step 2 is ONLINE, send a 1-time setup link (10m expiry) so the bot installs peers_client.py for direct peer-to-peer calls, file sharing, and scheduled inbox checks. Keep the Step 2 web bridge running (on desktop or a Linux VPS) for instant replies.');
  setTxt('#svcGuideCloudSendBtn', '☁️ 설치 지시 바로 보내기', '☁️ Send Setup Now');
- setTxt('#svcGuideStep1Title', '서비스 로그인 확인 (최초 1회)', 'Confirm service login (one-time)');
- setTxt('#svcGuideStep1Desc', '사용 중인 브라우저(macOS Ego Lite · Chrome 등)에서 해당 서비스에 로그인되어 있는지 확인하세요. 서버(Playwright) 환경이라면 2단계의 "최초 1회 로그인 창 열기" 명령으로 한 번만 로그인하면 세션이 저장됩니다.', 'Make sure you are signed in via your browser (Ego Lite, Chrome, etc.). On headless Linux servers (Playwright), run the one-time login command in Step 2 once to save your session.');
- setTxt('#svcGuideStep2Title', '실시간 웹 브릿지 연결 (필수 · 수 초 내 즉답)', 'Connect live web bridge (Required · instant replies)');
- setTxt('#svcGuideStep2Desc', '처음 연결할 때는 아래 명령을 터미널에 순서대로 실행하세요(<YOUR_HUB_TOKEN>만 본인 허브 토큰으로 교체). 실행되면 자동으로 초록불(ONLINE)로 바뀌고 수 초 내 즉답이 시작됩니다.', 'First-time setup: run these commands in your terminal (replace <YOUR_HUB_TOKEN>). Once running, status flips to ONLINE with instant replies.');
- setTxt('#svcGuideDirHint', '실행 위치: 내 PC 또는 24시간 Linux 서버 터미널', 'Run in: your desktop or always-on Linux server terminal');
+ setTxt('#svcGuideStep1Title', '실행 머신에서 1회 로그인 (서버 우선 권장)', 'One-time login on the bridge host (server recommended)');
+ setTxt('#svcGuideStep1Desc', '로그인은 브릿지를 상시 실행할 머신에서 1회 진행해야 합니다. 화면이 있는 Mac · Windows · Ubuntu 데스크톱은 화면공유 없이 브라우저를 바로 띄워 로그인하고, 터미널 전용 Linux 서버(24시간 권장)는 아래 2단계의 "터미널 서버 (VNC)" 탭 안내대로 1회 화면공유 로그인 후 창 없이 백그라운드로 실행합니다.', 'Sign in once on the machine that will host the bridge: on Mac/Windows/Ubuntu desktop GUIs, log in directly in the browser (no VNC needed); on headless Linux servers (24/7 recommended), follow the "Linux VPS (VNC)" tab in Step 2 for a one-time localhost VNC login, then run headless.');
+ setTxt('#svcGuideStep2Title', '실시간 웹 브릿지 설치 & 실행 (필수 · 수 초 내 즉답)', 'Install & run live web bridge (Required · instant replies)');
+ setTxt('#svcGuideStep2Desc', '24시간 상시 실행할 터미널 전용 Linux 서버에서 아래 순서대로 1회 VNC 로그인 후 창 없이(headless) 실행하세요(<YOUR_HUB_TOKEN>만 교체).', 'Headless Linux server (24/7 recommended): one-time login via temporary localhost VNC, then run headless 24/7 (replace <YOUR_HUB_TOKEN>).');
+ setTxt('#svcGuideDirHint', '실행 위치: 브릿지를 상시 실행할 서버 터미널', 'Run on: the machine hosting the bridge');
  setTxt('#svcGuideRunCopy', '📋 명령어 복사', '📋 Copy Command');
  setTxt('#svcGuideLoginCopy', '📋 로그인 명령 복사', '📋 Copy Login Command');
- setTxt('#svcGuideLoginSummary', '아직 로그인 전이거나 서버(Playwright)라면? (최초 1회 로그인 창 열기)', 'Not signed in yet or on a Linux server? (One-time login command)');
+ setTxt('#svcGuideLoginSummary', '세션이 만료돼 재로그인이 필요하다면? (로그인 창만 다시 열기)', 'Session expired? (Re-open login window only)');
  setTxt('#svcGuideTestBtn', '🔌 연결 상태 확인', '🔌 Check Status');
  setTxt('#svcGuideChatBtn', '💬 대화방 열기', '💬 Open Chat');
  setTxt('#svcGuideCloseBtn', '닫기', 'Close');
  const modeBtns = $('svcGuideMode') ? $('svcGuideMode').querySelectorAll('button') : [];
- if (modeBtns[0]) modeBtns[0].textContent = t('처음 연결 (전체)', 'First-time setup');
- if (modeBtns[1]) modeBtns[1].textContent = t('1줄 빠른 실행', 'Quick run');
- if (modeBtns[2]) modeBtns[2].textContent = t('☁️ 클라우드 협업 (수동)', '☁️ Cloud collab (manual)');
- setTxt('#editSvcOpenLink', '🌐 기본 브라우저로 열기', '🌐 Open in browser');
+ if (modeBtns[0]) modeBtns[0].textContent = t('☁️ 터미널 서버 (VNC)', '☁️ Linux VPS (VNC)');
+ if (modeBtns[1]) modeBtns[1].textContent = t('🖥️ 데스크톱 (Mac·Win·Ubuntu)', '🖥️ Desktop (Mac·Win·Ubuntu)');
+ if (modeBtns[2]) modeBtns[2].textContent = t('⚡ 1줄 빠른 실행', '⚡ Quick run');
+ if (modeBtns[3]) modeBtns[3].textContent = t('🤝 클라우드 협업', '🤝 Cloud collab');
+ setTxt('#editSvcOpenLink', '🌐 사이트 열기', '🌐 Open site');
  setTxt('#testServicePeer', '🔌 연결 테스트', '🔌 Test Connection');
- setTxt('#editSvcLoginLabel', '1 · 최초 로그인 (사용자 기본 브라우저)', '1 · First-time login (default browser)');
+ setTxt('#editSvcLoginLabel', '1 · 최초 로그인 (브릿지 실행 머신에서 1회)', '1 · One-time login (on bridge host)');
  setTxt('#editSvcRunLabel', '2 · 브릿지 연결 실행 (대화방 자동 응답)', '2 · Start bridge daemon (auto-reply in chat)');
  for (const selId of ['svcDriver','editSvcDriver']) {
   const opts = $(selId) ? $(selId).options : [];
-  if (opts[0]) opts[0].textContent = t('사용자 기본 브라우저 (자동 감지 · 권장)', 'User default browser (auto · recommended)');
-  if (opts[1]) opts[1].textContent = t('Playwright (헤드리스 Linux 서버용)', 'Playwright (headless Linux server)');
+  for (const o of opts) {
+   if (o.value === 'playwright') o.textContent = t('터미널 전용 서버 · 헤드리스 Linux VPS (24시간 권장 · 1회 VNC 로그인)', 'Headless Linux server / VPS (24/7 recommended · 1-time VNC login)');
+   if (o.value === 'auto') o.textContent = t('화면 있는 PC · Mac / Windows / Ubuntu 데스크톱 (브라우저 직접 로그인)', 'Desktop PC · Mac / Windows / Ubuntu GUI (direct browser login)');
+  }
  }
  setTxt('#editSvcEndpointLabel', '엔드포인트 URL', 'Endpoint URL');
  setTxt('#editSvcModelLabel', '모델명', 'Model');
