@@ -112,6 +112,26 @@ dialog.kt-messenger.dragging .ktm-side-head,dialog.kt-messenger.dragging .ktm-he
 .ktm-room-time{font-size:10px;color:var(--muted);flex-shrink:0}
 .ktm-room-sub{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:2px}
 .ktm-room-prev{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ktm-room-prev.typing{color:var(--cyan);font-weight:600;display:inline-flex;align-items:center;gap:5px}
+.ktm-room-prev.typing.waiting{color:var(--amber)}
+.ktm-room-prev.typing.queued{color:var(--teal)}
+.kt-typing-row{animation:ktTypingIn .18s ease-out}
+.kt-typing-bubble{cursor:default!important;display:inline-flex;align-items:center;gap:9px;padding:9px 13px;min-height:36px;max-width:340px}
+.kt-typing-bubble:hover{filter:none!important}
+.kt-typing-bubble:active{transform:none!important}
+.kt-typing-dots{display:inline-flex;align-items:center;gap:4px;height:14px;flex-shrink:0}
+.kt-typing-dots i{display:block;width:6px;height:6px;border-radius:50%;background:var(--cyan);opacity:.4;animation:ktTypingBounce 1.25s ease-in-out infinite}
+.kt-typing-dots i:nth-child(2){animation-delay:.18s}
+.kt-typing-dots i:nth-child(3){animation-delay:.36s}
+.kt-typing-row.waiting .kt-typing-dots i,.ktm-room-prev.typing.waiting .kt-typing-dots i{background:var(--amber)}
+.kt-typing-row.queued .kt-typing-dots i,.ktm-room-prev.typing.queued .kt-typing-dots i{background:var(--teal)}
+.ktm-room-prev.typing .kt-typing-dots{gap:2.5px;height:10px}
+.ktm-room-prev.typing .kt-typing-dots i{width:4px;height:4px}
+.kt-typing-label{font-size:11.5px;line-height:1.35;color:var(--kt-sender-text);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:240px}
+.kt-typing-elapsed{font:9.5px ui-monospace,SFMono-Regular,monospace;color:var(--kt-time-text);white-space:nowrap;flex-shrink:0}
+@keyframes ktTypingBounce{0%,60%,100%{transform:translateY(0);opacity:.35}30%{transform:translateY(-4px);opacity:1}}
+@keyframes ktTypingIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.kt-typing-dots i,.kt-typing-row{animation:none!important;opacity:.85}}
 .ktm-main{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--kt-bg)}
 .ktm-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid var(--kt-head-border);background:var(--kt-head-bg);color:var(--kt-head-text);flex-shrink:0;cursor:grab;user-select:none}
 .ktm-head-left{min-width:0;flex:1}
@@ -2209,13 +2229,82 @@ async function markIncomingRead(messages) {
  try { await api('/api/messages/read',{method:'POST',body:JSON.stringify({ids})}); } catch {}
  finally { for (const id of ids) readAckInFlight.delete(id); }
 }
+const EXPLICIT_ROOM_TYPING_WINDOW_MS = 10 * 60 * 1000;
+function formatTypingElapsed(sinceMs) {
+ if (!sinceMs) return '';
+ const sec = Math.max(0, Math.floor((Date.now() - sinceMs) / 1000));
+ if (sec < 3) return '';
+ if (sec < 60) return sec + '초';
+ const min = Math.floor(sec / 60), rem = sec % 60;
+ return rem ? (min + '분 ' + rem + '초') : (min + '분');
+}
+function roomTypingPeers(cfg, raw) {
+ if (!cfg || cfg.type === 'history') return [];
+ const now = Date.now(), allPeers = peers(), msgs = Array.isArray(raw) ? raw : [];
+ const out = [];
+ for (const memberId of cfg.members) {
+  const bot = allPeers.find(p => p.id === memberId);
+  if (!bot || !online(bot) || isHuman(bot)) continue;
+  let lastMeMs = 0, lastMeDelivered = false, lastBotMs = 0;
+  for (const m of msgs) {
+   if (!m) continue;
+   const ms = Date.parse(m.sent_at) || 0;
+   if (!ms) continue;
+   const fromId = linkEndpointId(m.from_id), toId = linkEndpointId(m.to_id);
+   if (isMeSender(m.from_id) && toId === bot.id && ms >= lastMeMs) {
+    lastMeMs = ms; lastMeDelivered = delivered(m);
+   }
+   if (fromId === bot.id && ms > lastBotMs) lastBotMs = ms;
+  }
+  const awaitingReply = lastMeMs > 0 && lastBotMs < lastMeMs;
+  const awaitingRecent = awaitingReply && (now - lastMeMs) < INFERRED_WORK_WINDOW_MS;
+  const awaitingExplicit = awaitingReply && (now - lastMeMs) < EXPLICIT_ROOM_TYPING_WINDOW_MS;
+  const act = peerActivity(bot);
+  let phase = '', label = '', since = 0;
+  if (act.explicit && act.state === 'waiting' && (cfg.type === 'direct' || awaitingExplicit)) {
+   phase = 'waiting';
+   label = (act.detail && act.detail !== '승인/입력 대기' && act.detail !== '승인대기') ? act.detail : '승인 대기 중…';
+   since = act.since || lastMeMs;
+  } else if (act.explicit && act.state === 'working' && (cfg.type === 'direct' || awaitingExplicit)) {
+   phase = 'working';
+   label = (act.detail && act.detail !== '작업중' && act.detail !== '응답 대기중') ? act.detail : '답변 작성 중…';
+   since = act.since || lastMeMs;
+  } else if (awaitingRecent && !lastMeDelivered) {
+   phase = 'queued';
+   label = '메시지 전달 중…';
+   since = lastMeMs;
+  } else if (awaitingRecent && lastMeDelivered) {
+   phase = 'thinking';
+   label = '답변 준비 중…';
+   since = lastMeMs;
+  }
+  if (phase) out.push({bot,id:bot.id,name:peerLabel(bot),phase,label,since});
+ }
+ return out;
+}
+function makeTypingDots() {
+ const dots = el('span','kt-typing-dots');
+ dots.setAttribute('aria-hidden','true');
+ dots.append(el('i'),el('i'),el('i'));
+ return dots;
+}
+function makeTypingSidebarEl(typingList, isDirect) {
+ if (!typingList || !typingList.length) return null;
+ const first = typingList[0];
+ const span = el('span','ktm-room-prev typing ' + first.phase);
+ const txt = isDirect
+  ? (first.phase === 'waiting' ? '승인 대기 중…' : (first.phase === 'queued' ? '전달 중…' : '답변 입력 중…'))
+  : (typingList.length === 1 ? (first.name + ' 입력 중…') : (first.name + ' 외 ' + (typingList.length - 1) + '명 입력 중…'));
+ span.append(makeTypingDots(), el('span','',txt));
+ return span;
+}
 function renderMessengerSidebar() {
  const me = mePeer(), bots = botPeers(), list = $('ktmRoomList');
  $('ktmMeBanner').hidden = !!me;
  list.replaceChildren();
  const allMsgs = displayed ? displayed.recent_messages : [];
  const roomIdx = buildRoomIndex(allMsgs);
- const addRoomItem = (cfg, avKind, avLabel, avColor, isOnline, unreadCnt, subtitle, lastTime, activityState = '') => {
+ const addRoomItem = (cfg, avKind, avLabel, avColor, isOnline, unreadCnt, subtitle, lastTime, activityState = '', typingList = null) => {
   const btn = el('button','ktm-room-item' + (activeRoomId === cfg.id ? ' active' : '') + (isOnline === false ? ' offline' : ''));
   btn.type = 'button';
   const av = el('div','ktm-room-av ' + avKind,avLabel);
@@ -2230,7 +2319,8 @@ function renderMessengerSidebar() {
   }
   top.append(nameWrap,el('span','ktm-room-time',lastTime));
   const sub = el('div','ktm-room-sub');
-  sub.append(el('span','ktm-room-prev',subtitle));
+  const typingSub = makeTypingSidebarEl(typingList, cfg.type === 'direct');
+  sub.append(typingSub || el('span','ktm-room-prev',subtitle));
   if (unreadCnt > 0) sub.append(el('span','unread-dot',unreadCnt > 99 ? '99+' : String(unreadCnt)));
   info.append(top,sub);
   btn.append(av,info);
@@ -2241,8 +2331,9 @@ function renderMessengerSidebar() {
  const allCfg = roomConfig('all'), allRaw = roomRawMessages(allCfg,roomIdx), allTimeline = groupRoomTimeline(allRaw,allCfg,roomIdx.map);
  const allLast = allTimeline[allTimeline.length - 1];
  const allUnread = unreadForMe(allRaw).length;
+ const allTyping = roomTypingPeers(allCfg, allRaw);
  const onlineBotsCount = bots.filter(online).length;
- addRoomItem(allCfg,'all-av','📢','',null,allUnread,allLast ? clipText(allLast.text,26) : ('전체 봇 동시 지시 · 온라인 ' + onlineBotsCount + '/' + bots.length),allLast ? (localHourMinute(allLast.sent_at) || relative(allLast.sent_at)) : '');
+ addRoomItem(allCfg,'all-av','📢','',null,allUnread,allLast ? clipText(allLast.text,26) : ('전체 봇 동시 지시 · 온라인 ' + onlineBotsCount + '/' + bots.length),allLast ? (localHourMinute(allLast.sent_at) || relative(allLast.sent_at)) : '','',allTyping);
  // 2) Complete conversation log (전체 대화기록)
  const histCfg = roomConfig('history'), histRaw = roomRawMessages(histCfg,roomIdx), histTimeline = groupRoomTimeline(histRaw,histCfg,roomIdx.map);
  const histLast = histTimeline[histTimeline.length - 1];
@@ -2253,7 +2344,8 @@ function renderMessengerSidebar() {
   for (const grp of customRooms) {
    const cfg = roomConfig(grp.id), raw = roomRawMessages(cfg,roomIdx), tl = groupRoomTimeline(raw,cfg,roomIdx.map), last = tl[tl.length - 1];
    const unreadCnt = unreadForMe(raw).length;
-   addRoomItem(cfg,'grp-av',String(cfg.members.length),'',null,unreadCnt,last ? clipText(last.text,26) : cfg.members.map(id => displayName(id)).join(', '),last ? (localHourMinute(last.sent_at) || relative(last.sent_at)) : '');
+   const grpTyping = roomTypingPeers(cfg, raw);
+   addRoomItem(cfg,'grp-av',String(cfg.members.length),'',null,unreadCnt,last ? clipText(last.text,26) : cfg.members.map(id => displayName(id)).join(', '),last ? (localHourMinute(last.sent_at) || relative(last.sent_at)) : '','',grpTyping);
   }
  }
  // 4) Direct 1:1 bot rooms
@@ -2269,8 +2361,9 @@ function renderMessengerSidebar() {
   const cfg = roomConfig('direct:' + bot.id), raw = roomRawMessages(cfg,roomIdx), tl = groupRoomTimeline(raw,cfg,roomIdx.map), last = tl[tl.length - 1];
   const unreadCnt = unreadForMe(raw).length;
   const label = peerLabel(bot), color = colorForEndpoint(bot.id), act = peerActivity(bot);
+  const directTyping = roomTypingPeers(cfg, raw);
   const sub = last ? clipText(last.text,26) : (act.state === 'working' || act.state === 'waiting' ? act.detail : (online(bot) ? '온라인 · 1:1 지시 가능' : '오프라인 · 큐 대기'));
-  addRoomItem(cfg,'',peerInitials(label),color,online(bot),unreadCnt,sub,last ? (localHourMinute(last.sent_at) || relative(last.sent_at)) : '',act.state);
+  addRoomItem(cfg,'',peerInitials(label),color,online(bot),unreadCnt,sub,last ? (localHourMinute(last.sent_at) || relative(last.sent_at)) : '',act.state,directTyping);
  }
 }
 function renderMessengerMain(scrollToBottom = false) {
@@ -2302,9 +2395,10 @@ function renderMessengerMain(scrollToBottom = false) {
  const raw = roomRawMessages(cfg,roomIdx);
  if (!isHistory) markIncomingRead(raw);
  const timeline = groupRoomTimeline(raw,cfg,roomIdx.map);
+ const typingPeers = isHistory ? [] : roomTypingPeers(cfg, raw);
  const wasNearBottom = scrollToBottom || (log.scrollHeight - log.scrollTop - log.clientHeight < 64);
  log.replaceChildren();
- if (!timeline.length) {
+ if (!timeline.length && !typingPeers.length) {
   const emptyText = cfg.type === 'all' ? '전체 봇 대상 대화가 아직 없습니다. 아래에 전체 지시를 입력해 보세요. (개별 1:1 지시는 전체 대화기록에서 볼 수 있습니다)'
    : (isHistory ? '아직 기록된 대화가 없습니다.' : cfg.name + ' 대화방에 아직 메시지가 없습니다. 첫 지시를 보내보세요.');
   log.append(el('p','empty',emptyText));
@@ -2403,6 +2497,36 @@ function renderMessengerMain(scrollToBottom = false) {
    acts.append(copyBtn);
    wrap.append(bubble,meta,acts); col.append(wrap); row.append(col); log.append(row);
    prevSender = senderKey; prevMinute = minuteKey;
+  }
+ }
+ if (typingPeers.length) {
+  const visible = typingPeers.slice(0, 4);
+  for (const tp of visible) {
+   const row = el('div','kt-row left first kt-typing-row ' + tp.phase);
+   row.setAttribute('role','status');
+   row.setAttribute('aria-live','polite');
+   row.dataset.typingPeerId = tp.id;
+   const av = el('div','kt-avatar',peerInitials(tp.name));
+   const color = colorForEndpoint(tp.id);
+   av.style.background = color; av.style.color = contrastTextForHex(color); av.title = tp.name;
+   const col = el('div','kt-col');
+   col.append(el('div','kt-sender',tp.name));
+   const wrap = el('div','kt-bubble-wrap');
+   const bubble = el('div','kt-bubble kt-typing-bubble');
+   bubble.append(makeTypingDots(), el('span','kt-typing-label',clipText(tp.label, 42)));
+   const elapsed = formatTypingElapsed(tp.since);
+   wrap.append(bubble);
+   if (elapsed) {
+    const meta = el('div','kt-meta');
+    meta.append(el('span','kt-typing-elapsed',elapsed));
+    wrap.append(meta);
+   }
+   col.append(wrap); row.append(av,col); log.append(row);
+  }
+  if (typingPeers.length > visible.length) {
+   const more = el('div','kt-date-row');
+   more.append(el('span','kt-date','외 ' + (typingPeers.length - visible.length) + '명 답변 준비 중…'));
+   log.append(more);
   }
  }
  if (wasNearBottom) log.scrollTop = log.scrollHeight;
@@ -2960,7 +3084,8 @@ $('ktmForm').addEventListener('submit',async event => {
 setInterval(() => {
  if (!displayed || paused) return;
  const hasActive = peers().some(p => { const s = peerActivity(p).state; return s === 'working' || s === 'waiting'; });
- if (hasActive || Number($('workingCount').textContent) > 0) { updateWorkingLight(); renderTopology(); refreshOpenHostPopover(); renderMessengerIfOpen(); }
+ const hasTypingDom = !!($('ktmLog') && $('ktmLog').querySelector('.kt-typing-row'));
+ if (hasActive || hasTypingDom || Number($('workingCount').textContent) > 0) { updateWorkingLight(); renderTopology(); refreshOpenHostPopover(); renderMessengerIfOpen(); }
 },5000);
 renderTopology(); bootstrap();
 })();
