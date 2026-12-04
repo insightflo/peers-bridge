@@ -582,6 +582,44 @@ document.documentElement.lang = lang;
 const t = (ko, en) => lang === 'en' ? en : ko;
 // Untrusted strings enter text nodes or form values only, never markup or selectors.
 const text = value => value == null ? '' : String(value);
+let pointerSelectingText = false;
+const deferredSelectionRenders = new Set();
+function setTextIfChanged(node, next) {
+ const str = text(next);
+ if (node && node.textContent !== str) node.textContent = str;
+}
+function hasSelectionInside(container) {
+ if (!container) return false;
+ if (pointerSelectingText) return true;
+ const sel = window.getSelection && window.getSelection();
+ if (!sel || sel.isCollapsed || !sel.rangeCount) return false;
+ const anchor = sel.anchorNode, focus = sel.focusNode;
+ return (anchor && container.contains(anchor)) || (focus && container.contains(focus));
+}
+function flushDeferredSelectionRenders() {
+ if (pointerSelectingText || !deferredSelectionRenders.size) return;
+ const sel = window.getSelection && window.getSelection();
+ if (sel && !sel.isCollapsed) return;
+ const jobs = [...deferredSelectionRenders];
+ deferredSelectionRenders.clear();
+ for (const job of jobs) {
+  if (job === 'messenger') renderMessengerIfOpen();
+  else if (job === 'pair') refreshOpenPairPopover();
+  else if (job === 'flow') renderFlow();
+  else if (job === 'history') renderSelectedMessages();
+ }
+}
+document.addEventListener('pointerdown', e => {
+ if (e.target && e.target.closest && e.target.closest('pre,code,.kt-bubble,.ktm-log,.popover-body,#flowList,#peerMsgList,.install,.svc-cmd-box')) pointerSelectingText = true;
+}, true);
+document.addEventListener('pointerup', () => { if (pointerSelectingText) { pointerSelectingText = false; flushDeferredSelectionRenders(); } }, true);
+document.addEventListener('pointercancel', () => { if (pointerSelectingText) { pointerSelectingText = false; flushDeferredSelectionRenders(); } }, true);
+document.addEventListener('selectionchange', () => {
+ if (!pointerSelectingText && deferredSelectionRenders.size) {
+  const sel = window.getSelection && window.getSelection();
+  if (!sel || sel.isCollapsed) flushDeferredSelectionRenders();
+ }
+});
 const num = value => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
 function el(tag, className, content) { const node = document.createElement(tag); if (className) node.className = className; if (content != null) node.textContent = text(content); return node; }
 function svg(tag, attrs = {}, content) { const node = document.createElementNS(NS, tag); for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, text(value)); if (content != null) node.textContent = text(content); return node; }
@@ -1332,6 +1370,10 @@ function renderPairPopoverContent(scrollToBottom = false) {
  $('pairPopoverMeta').textContent = pairPopoverState.loading && !matches.length
   ? t('대화 내역 불러오는 중…','Loading messages…')
   : (matches.length + ' messages (' + leftCount + ' / ' + (matches.length - leftCount) + ') · last ' + (matches.length ? relative(matches[0].sent_at) : 'never'));
+ const pairSig = [leftId, rightId, pairPopoverState.loading ? '1' : '0', ...matches.slice(0,40).map(m => text(m.id) + ':' + (delivered(m) ? '1' : '0'))].join('|');
+ if (!scrollToBottom && list.dataset.renderSig === pairSig) return;
+ if (!scrollToBottom && hasSelectionInside(list)) { deferredSelectionRenders.add('pair'); return; }
+ list.dataset.renderSig = pairSig;
  const wasNearBottom = scrollToBottom || (list.scrollHeight - list.scrollTop - list.clientHeight < 48);
  list.replaceChildren();
  if (!matches.length) {
@@ -1511,7 +1553,9 @@ function fillEditor() { const peer = peers().find(p => p.id === selected); $('ed
  $('forceNote').textContent = 'This peer is online. Force deletion disconnects it and discards its queued messages.' + (isHost(peer) ? ' Its agent peers are deleted with it.' : '');
 }
 function renderSelectedMessages() {
- const list = $('peerMsgList'); if (!list) return; list.replaceChildren();
+ const list = $('peerMsgList'); if (!list) return;
+ if (hasSelectionInside(list)) { deferredSelectionRenders.add('history'); return; }
+ list.replaceChildren();
  const cntEl = $('peerMsgCount');
  if (!selected) { if (cntEl) cntEl.textContent = '0'; return; }
  const peer = peers().find(p => p.id === selected);
@@ -1791,7 +1835,9 @@ function renderPeers() {
  }
 }
 function renderFlow() {
- const list = $('flowList'), panel = $('panel-flow'), top = panel.scrollTop; list.replaceChildren();
+ const list = $('flowList'), panel = $('panel-flow'), top = panel.scrollTop;
+ if (hasSelectionInside(list)) { deferredSelectionRenders.add('flow'); return; }
+ list.replaceChildren();
  const peerId = $('flowPeer').value, undelivered = $('undeliveredOnly').checked;
  const messages = (displayed ? displayed.recent_messages : []).filter(m => (!peerId || m.from_id === peerId || m.to_id === peerId) && (!undelivered || !delivered(m))).slice().sort((a,b) => (Date.parse(b.sent_at)||0) - (Date.parse(a.sent_at)||0));
  if (!messages.length) list.append(el('p','empty','No messages match this conversation.'));
@@ -2199,22 +2245,24 @@ function renderServiceGuide() {
   const isCloud = svcGuideCmdMode === 'cloud';
   const isVps = svcGuideCmdMode === 'vps';
   const isDesktop = svcGuideCmdMode === 'desktop';
-  $('svcGuideRunCmd').textContent = isCloud
+  const nextRunCmd = isCloud
    ? buildCloudAgentPrompt(peer.alias || peer.id, svc)
    : (isVps ? cmds.vpsRun : (isDesktop ? cmds.desktopRun : cmds.envRun));
-  $('svcGuideLoginCmd').textContent = isVps ? cmds.vpsLogin : (isDesktop ? cmds.desktopLogin : cmds.envLogin);
+  const nextLoginCmd = isVps ? cmds.vpsLogin : (isDesktop ? cmds.desktopLogin : cmds.envLogin);
+  setTextIfChanged($('svcGuideRunCmd'), nextRunCmd);
+  setTextIfChanged($('svcGuideLoginCmd'), nextLoginCmd);
   $('svcGuideLoginDetails').hidden = isCloud;
-  $('svcGuideStep2Desc').textContent = isCloud
+  setTextIfChanged($('svcGuideStep2Desc'), isCloud
    ? t('봇의 클라우드 환경에서 다른 봇을 직접 호출·협업할 때 사용하는 수동 설치 프롬프트입니다. 복사해 ' + label + ' 채팅창에 붙여넣어 주세요(<YOUR_HUB_TOKEN>만 교체).', 'Manual setup prompt for direct cloud peer-to-peer calls. Copy and paste into ' + label + ' chat (replace <YOUR_HUB_TOKEN>).')
    : (isVps
     ? t('화면이 없는 Linux 서버(24시간 권장)에서 임시 VNC 화면공유로 1회 로그인한 뒤 창 없이 상시 실행하는 전체 과정입니다(<YOUR_HUB_TOKEN>만 교체).', 'Headless Linux server (24/7 recommended): one-time login via temporary localhost VNC, then run headless 24/7 (replace <YOUR_HUB_TOKEN>).')
     : (isDesktop
      ? t('화면이 있는 Mac · Windows · Ubuntu 데스크톱에서는 화면공유 없이 바로 브라우저를 띄워 1회 로그인 후 실행하면 됩니다(<YOUR_HUB_TOKEN>만 교체).', 'On Mac, Windows, or Ubuntu desktop (GUI): sign in directly in your browser with no VNC needed, then start the bridge (replace <YOUR_HUB_TOKEN>).')
-     : t('이미 hub.env와 1회 로그인이 끝난 머신이라면 ~/peers-bridge 폴더에서 아래 1줄만 실행하면 바로 ONLINE으로 연결됩니다.', 'Already configured hub.env and logged in? Run this single line from ~/peers-bridge to bring the bridge ONLINE.')));
-  $('svcGuideDirHint').textContent = isCloud
+     : t('이미 hub.env와 1회 로그인이 끝난 머신이라면 ~/peers-bridge 폴더에서 아래 1줄만 실행하면 바로 ONLINE으로 연결됩니다.', 'Already configured hub.env and logged in? Run this single line from ~/peers-bridge to bring the bridge ONLINE.'))));
+  setTextIfChanged($('svcGuideDirHint'), isCloud
    ? t('붙여넣기 위치: ' + label + ' 대화창', 'Paste into: ' + label + ' chat')
-   : (isVps ? t('실행 위치: 24시간 Linux 서버 터미널 (1회 로그인만 화면공유)', 'Run on: always-on Linux server (VNC only for 1-time login)') : (isDesktop ? t('실행 위치: Mac / Windows / Ubuntu 데스크톱 터미널', 'Run on: Mac / Windows / Ubuntu desktop terminal') : t('실행 위치: ~/peers-bridge 폴더', 'Run from: ~/peers-bridge folder')));
-  $('svcGuideRunCopy').textContent = isCloud ? t('📋 클라우드 협업 프롬프트 복사', '📋 Copy Cloud Collab Prompt') : t('📋 명령어 복사', '📋 Copy Command');
+   : (isVps ? t('실행 위치: 24시간 Linux 서버 터미널 (1회 로그인만 화면공유)', 'Run on: always-on Linux server (VNC only for 1-time login)') : (isDesktop ? t('실행 위치: Mac / Windows / Ubuntu 데스크톱 터미널', 'Run on: Mac / Windows / Ubuntu desktop terminal') : t('실행 위치: ~/peers-bridge 폴더', 'Run from: ~/peers-bridge folder'))));
+  setTextIfChanged($('svcGuideRunCopy'), isCloud ? t('📋 클라우드 협업 프롬프트 복사', '📋 Copy Cloud Collab Prompt') : t('📋 명령어 복사', '📋 Copy Command'));
   $('svcGuideRunCopy').dataset.origLabel = $('svcGuideRunCopy').textContent;
   for (const b of $('svcGuideMode').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.mode === svcGuideCmdMode));
  }
@@ -3243,6 +3291,15 @@ function renderMessengerMain(scrollToBottom = false) {
  if (!isHistory) markIncomingRead(raw);
  const timeline = groupRoomTimeline(raw,cfg,roomIdx.map);
  const typingPeers = isHistory ? [] : roomTypingPeers(cfg, raw);
+ const logSig = [
+  cfg.id,
+  lang,
+  ...timeline.map(it => text(it.id) + ':' + (it.ids ? it.ids.join(',') : '') + ':' + it.undelivered),
+  'T:' + typingPeers.map(tp => tp.id + ':' + tp.phase + ':' + tp.label + ':' + formatTypingElapsed(tp.since)).join(','),
+ ].join('|');
+ if (!scrollToBottom && log.dataset.renderSig === logSig) return;
+ if (!scrollToBottom && hasSelectionInside(log)) { deferredSelectionRenders.add('messenger'); return; }
+ log.dataset.renderSig = logSig;
  const wasNearBottom = scrollToBottom || (log.scrollHeight - log.scrollTop - log.clientHeight < 64);
  log.replaceChildren();
  if (!timeline.length && !typingPeers.length) {
