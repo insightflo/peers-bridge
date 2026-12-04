@@ -420,7 +420,7 @@ class BrokerOpenBotHostTests(unittest.TestCase):
         db.close()
         self.assertTrue({"kind", "host_id", "agent_id", "activity", "activity_detail", "activity_updated_at"} <= peer_columns)
         self.assertIn("room_id", msg_columns)
-        self.assertEqual(["host_id", "agent_id", "name"], host_agent_columns)
+        self.assertEqual(["host_id", "agent_id", "name", "activity", "activity_detail", "activity_updated_at"], host_agent_columns)
 
     def test_activity_updates_host_children_and_resets_offline_and_room_id_persists(self) -> None:
         host_id = self.post("/register", {
@@ -464,6 +464,54 @@ class BrokerOpenBotHostTests(unittest.TestCase):
         peers = self.peers()
         self.assertEqual("idle", peers[host_id]["activity"])
         self.assertEqual("idle", peers[child_id]["activity"])
+
+    def test_unregistered_subagent_activity_and_range_streaming(self) -> None:
+        host_id = self.post("/register", {
+            "pid": LIVE_PID, "logical_name": "OpenBot-Win", "cwd": "C:/win",
+            "kind": "openbot-host", "agents": AGENTS,
+        })["id"]
+        # Mark unregistered sub-agent AGENTS[1] working via agent_activities.
+        self.post("/activity", {
+            "id": host_id,
+            "activity": "working",
+            "activity_detail": "작업중: Beta",
+            "agent_activities": {AGENTS[1]["id"]: {"state": "working", "detail": "루틴: 요약"}},
+        })
+        agents = {a["id"]: a for a in self.peers()[host_id]["agents"]}
+        self.assertNotIn("activity", agents[AGENTS[0]["id"]])
+        self.assertEqual("working", agents[AGENTS[1]["id"]]["activity"])
+        self.assertEqual("루틴: 요약", agents[AGENTS[1]["id"]]["activity_detail"])
+
+        # Upload a small video payload and verify HTTP 206 Range + inline disposition.
+        boundary = "----pbtest"
+        payload = (
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="file"; filename="clip.mp4"\r\n'
+            "Content-Type: video/mp4\r\n\r\n"
+        ).encode() + b"0123456789ABCDEF" + f"\r\n--{boundary}--\r\n".encode()
+        up_req = urllib.request.Request(
+            f"{self.base_url}/attachments",
+            data=payload,
+            method="POST",
+            headers={
+                "Authorization": f"Bearer {TOKEN}",
+                "Content-Type": f"multipart/form-data; boundary={boundary}",
+            },
+        )
+        with urllib.request.urlopen(up_req, timeout=2) as resp:
+            self.assertEqual(201, resp.status)
+            att_id = json.loads(resp.read().decode())["id"]
+
+        range_req = urllib.request.Request(
+            f"{self.base_url}/attachments/{att_id}?inline=1",
+            headers={"Authorization": f"Bearer {TOKEN}", "Range": "bytes=2-7"},
+        )
+        with urllib.request.urlopen(range_req, timeout=2) as resp:
+            self.assertEqual(206, resp.status)
+            self.assertEqual("bytes 2-7/16", resp.headers.get("Content-Range"))
+            self.assertEqual("bytes", resp.headers.get("Accept-Ranges"))
+            self.assertTrue((resp.headers.get("Content-Disposition") or "").startswith("inline;"))
+            self.assertEqual(b"234567", resp.read())
 
 
 if __name__ == "__main__":

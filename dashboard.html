@@ -138,6 +138,32 @@ dialog.kt-messenger.dragging .ktm-side-head,dialog.kt-messenger.dragging .ktm-he
 .ktm-mention-sub{font:10px ui-monospace,SFMono-Regular,monospace;color:var(--muted)}
 .kt-mention{font-weight:700;color:var(--cyan);background:rgba(56,189,248,.12);padding:0 3px;border-radius:4px}
 .kt-row.right .kt-mention{color:#0f4c81;background:rgba(0,0,0,.09)}
+.kt-link{color:var(--cyan);text-decoration:underline;text-underline-offset:2px;word-break:break-all}
+.kt-row.right .kt-link{color:#0b4a6f}
+.kt-media-stack{display:grid;gap:6px;margin-top:6px}
+.kt-media-stack.no-text{margin-top:0}
+.kt-media-img-btn{display:block;padding:0;border:0;background:transparent;border-radius:10px;overflow:hidden;cursor:zoom-in;max-width:100%}
+.kt-media-img-btn:hover{filter:brightness(1.03)}
+.kt-media-img-btn:active{transform:none}
+.kt-media-img{display:block;min-width:64px;min-height:48px;max-width:min(300px,100%);max-height:240px;width:auto;height:auto;border-radius:10px;object-fit:contain;background:rgba(0,0,0,.08);outline:1px solid var(--img-outline);outline-offset:-1px}
+.kt-media-video{display:block;width:min(320px,100%);max-height:240px;border-radius:10px;background:#000;outline:1px solid var(--img-outline)}
+.kt-media-audio{display:block;width:min(280px,100%);height:34px}
+.kt-media-cap{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;color:inherit;opacity:.78;text-decoration:none;margin-top:2px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kt-media-cap:hover{opacity:1;text-decoration:underline}
+.kt-yt-card{position:relative;display:block;width:min(320px,100%);aspect-ratio:16/9;border-radius:10px;overflow:hidden;border:1px solid var(--border);background:#000;margin-top:6px;padding:0;cursor:pointer}
+.kt-yt-card:active{transform:none}
+.kt-yt-thumb{width:100%;height:100%;object-fit:cover;display:block;opacity:.88;transition:opacity .15s}
+.kt-yt-card:hover .kt-yt-thumb{opacity:1}
+.kt-yt-play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border-radius:999px;background:rgba(15,23,42,.86);color:#fff;font-size:11.5px;font-weight:700;box-shadow:0 4px 16px rgba(0,0,0,.45)}
+.kt-yt-frame{display:block;width:min(340px,100%);aspect-ratio:16/9;border:0;border-radius:10px;margin-top:6px;background:#000}
+.ktm-main{position:relative}
+.ktm-drop-overlay{position:absolute;inset:0;z-index:25;display:flex;align-items:center;justify-content:center;background:rgba(15,23,42,.78);backdrop-filter:blur(3px);border:2px dashed var(--cyan);border-radius:0 16px 16px 0;color:#e0f2fe;font-size:15px;font-weight:700;pointer-events:none}
+dialog.media-lightbox{width:auto;max-width:min(94vw,1120px);max-height:92dvh;padding:12px;border-radius:14px;background:var(--dialog-bg);border:1px solid var(--dialog-border);box-shadow:var(--kt-shadow)}
+dialog.media-lightbox[open]{display:flex;flex-direction:column;gap:10px}
+.mlb-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.mlb-head strong{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mlb-body{display:flex;align-items:center;justify-content:center;min-height:0;overflow:auto}
+.mlb-body img{max-width:90vw;max-height:78dvh;border-radius:8px;display:block}
 .ktm-mention-pill{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;background:var(--work-bg);color:var(--work-text);border:1px solid var(--work-stroke);font-size:10px;font-weight:700;margin-right:4px}
 .ktm-target-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:var(--muted)}
 .ktm-target-bar strong{color:var(--text)}
@@ -272,7 +298,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    </div></section>
   </section>
   <section class="tab-panel" id="panel-flow" role="tabpanel" aria-labelledby="tab-flow" hidden><div class="flow-filters"><label class="form-note" for="flowPeer">Conversation</label><select id="flowPeer"><option value="">All peers</option></select><label class="check"><input type="checkbox" id="undeliveredOnly">Undelivered only</label><p class="form-note">Newest messages first · last 100</p></div><div id="flowList"></div></section>
-  <section class="tab-panel" id="panel-send" role="tabpanel" aria-labelledby="tab-send" hidden><div class="section-title"><h2>Direct conversation</h2><span class="badge ok">SYSTEM</span></div><p class="send-hint">Send a message through the Broker Hub. Offline peers receive it in their queue.</p><form class="form" id="sendForm"><label>Recipient<select name="to_id" id="recipient" required><option value="">Choose a peer…</option></select></label><label>Message<textarea name="text" required rows="7" placeholder="Write a message…"></textarea></label><label>Attachments<input type="file" name="files" multiple></label><p class="form-note">Optional · up to 5 files · 20 MB each.</p><button type="submit" class="primary" id="sendButton" disabled>Send Message</button></form><div id="sendStatus" class="inline-status" role="status" hidden></div></section>
+  <section class="tab-panel" id="panel-send" role="tabpanel" aria-labelledby="tab-send" hidden><div class="section-title"><h2>Direct conversation</h2><span class="badge ok">SYSTEM</span></div><p class="send-hint">Send a message through the Broker Hub. Offline peers receive it in their queue.</p><form class="form" id="sendForm"><label>Recipient<select name="to_id" id="recipient" required><option value="">Choose a peer…</option></select></label><label>Message<textarea name="text" required rows="7" placeholder="Write a message…"></textarea></label><label>Attachments<input type="file" name="files" multiple></label><p class="form-note">Optional · up to 5 files · 100 MB each.</p><button type="submit" class="primary" id="sendButton" disabled>Send Message</button></form><div id="sendStatus" class="inline-status" role="status" hidden></div></section>
  </aside>
 </main>
 </div>
@@ -304,6 +330,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    </div>
   </header>
   <div id="ktmLog" class="ktm-log kt-chat"></div>
+  <div id="ktmDropOverlay" class="ktm-drop-overlay" hidden>📎 여기에 파일·이미지·영상을 놓아 첨부하세요</div>
   <form id="ktmForm" class="ktm-compose">
    <div id="ktmMentionMenu" class="ktm-mention-menu" role="listbox" aria-label="Mention target" hidden></div>
    <div id="ktmReplyBar" class="ktm-reply-bar" hidden><div class="ktm-reply-info"><strong id="ktmReplyWho"></strong><span id="ktmReplyPrev"></span></div><button type="button" id="ktmReplyCancel" class="ktm-reply-cancel" aria-label="Cancel reply" title="답장 취소">×</button></div>
@@ -312,7 +339,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    <div id="ktmStatus" class="inline-status" role="status" hidden></div>
    <div class="ktm-input-row">
     <input type="file" id="ktmFileInput" multiple hidden>
-    <button type="button" id="ktmAttachBtn" class="ktm-attach-btn" title="파일 첨부 (최대 5개)" aria-label="Attach files">📎</button>
+    <button type="button" id="ktmAttachBtn" class="ktm-attach-btn" title="파일·이미지·영상 첨부 (최대 5개 · 각 100MB · 드래그앤드롭 / ⌘V 지원)" aria-label="Attach files">📎</button>
     <textarea id="ktmInput" rows="2" placeholder="메시지 입력… (Enter 전송 · Shift+Enter 줄바꿈)"></textarea>
     <button type="submit" id="ktmSend" class="ktm-send-btn">전송</button>
    </div>
@@ -322,6 +349,10 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
  <div class="ktm-resize-r" data-resize="e" aria-hidden="true"></div>
  <div class="ktm-resize-b" data-resize="s" aria-hidden="true"></div>
  <div class="ktm-resize-se" data-resize="se" title="드래그하여 크기 조절 (헤더 더블클릭 시 위치·크기 초기화)" aria-hidden="true"></div>
+</dialog>
+<dialog id="mediaLightbox" class="media-lightbox" aria-labelledby="mlbTitle">
+ <header class="mlb-head"><strong id="mlbTitle">이미지</strong><div class="group"><a id="mlbDownload" class="attachment" href="#" download>⬇ 다운로드</a><button type="button" id="mlbClose" aria-label="Close">×</button></div></header>
+ <div class="mlb-body"><img id="mlbImg" alt=""></div>
 </dialog>
 <script>
 (() => {
@@ -602,25 +633,79 @@ function linkEndpointId(peerId) {
  const representative = hostChildren(id)[0];
  return representative ? representative.id : id;
 }
-const MAX_FILES = 5, MAX_FILE_BYTES = 20 * 1024 * 1024;
-// Downloads accept the SSE-style query token so <a> and <img> work when a hub token is stored; cookie-based hubs need nothing.
-function attachmentUrl(id) { return API_BASE + '/attachments/' + encodeURIComponent(text(id)) + (token ? '?token=' + encodeURIComponent(token) : ''); }
+const MAX_FILES = 5, DEFAULT_MAX_FILE_BYTES = 100 * 1024 * 1024;
+function attachmentMaxBytes() {
+ const raw = displayed && displayed.hub && displayed.hub.attachment_max_bytes;
+ return Number.isFinite(Number(raw)) && Number(raw) > 0 ? Number(raw) : DEFAULT_MAX_FILE_BYTES;
+}
+// Downloads accept the SSE-style query token so <a>, <img>, <video>, and <audio> work when a hub token is stored.
+function attachmentUrl(id, inline = false) {
+ const params = [];
+ if (inline) params.push('inline=1');
+ if (token) params.push('token=' + encodeURIComponent(token));
+ return API_BASE + '/attachments/' + encodeURIComponent(text(id)) + (params.length ? '?' + params.join('&') : '');
+}
 function fileSize(size) { const n = num(size); return n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB'; }
-function attachmentList(message) {
+function openImageLightbox(url, name, downloadUrl) {
+ const dlg = $('mediaLightbox'); if (!dlg) return;
+ $('mlbTitle').textContent = text(name || '이미지');
+ $('mlbImg').src = url; $('mlbImg').alt = text(name || '');
+ const dl = $('mlbDownload'); dl.href = downloadUrl || url; dl.download = text(name || 'image');
+ if (!dlg.open) dlg.showModal();
+}
+function attachmentList(message, rich = false) {
  const items = Array.isArray(message.attachments) ? message.attachments.filter(a => a && typeof a.id === 'string') : []; if (!items.length) return null;
- const wrap = el('div','attachments');
- for (const item of items) {
-  const link = document.createElement('a'); link.className = 'attachment'; link.href = attachmentUrl(item.id); link.title = text(item.mime || '') + ' · download';
-  if (typeof item.mime === 'string' && item.mime.startsWith('image/')) { const img = document.createElement('img'); img.loading = 'lazy'; img.alt = text(item.name); img.src = link.href; link.append(img); }
-  link.append(document.createTextNode(text(item.name) + ' · ' + fileSize(item.size))); wrap.append(link);
+ if (!rich) {
+  const wrap = el('div','attachments');
+  for (const item of items) {
+   const link = document.createElement('a'); link.className = 'attachment'; link.href = attachmentUrl(item.id); link.title = text(item.mime || '') + ' · download';
+   if (typeof item.mime === 'string' && item.mime.startsWith('image/')) { const img = document.createElement('img'); img.loading = 'lazy'; img.alt = text(item.name); img.src = attachmentUrl(item.id,true); link.append(img); }
+   link.append(document.createTextNode(text(item.name) + ' · ' + fileSize(item.size))); wrap.append(link);
+  }
+  return wrap;
  }
- return wrap;
+ const stack = el('div','kt-media-stack' + (!text(message.text).trim() ? ' no-text' : ''));
+ const filePills = [];
+ for (const item of items) {
+  const mime = text(item.mime || '').toLowerCase(), inlineHref = attachmentUrl(item.id,true), dlHref = attachmentUrl(item.id,false), label = text(item.name || 'file');
+  if (mime.startsWith('image/')) {
+   const box = el('div');
+   const btn = el('button','kt-media-img-btn'); btn.type = 'button'; btn.title = '클릭하여 원본 확대';
+   const img = document.createElement('img'); img.className = 'kt-media-img'; img.loading = 'lazy'; img.alt = label; img.src = inlineHref;
+   btn.append(img);
+   btn.addEventListener('click',event => { event.stopPropagation(); openImageLightbox(inlineHref,label,dlHref); });
+   const cap = document.createElement('a'); cap.className = 'kt-media-cap'; cap.href = dlHref; cap.download = label; cap.textContent = '🖼 ' + label + ' · ' + fileSize(item.size);
+   cap.addEventListener('click',event => event.stopPropagation());
+   box.append(btn,cap); stack.append(box);
+  } else if (mime.startsWith('video/')) {
+   const box = el('div');
+   const video = document.createElement('video'); video.className = 'kt-media-video'; video.controls = true; video.playsInline = true; video.preload = 'metadata'; video.src = inlineHref;
+   video.addEventListener('click',event => event.stopPropagation());
+   const cap = document.createElement('a'); cap.className = 'kt-media-cap'; cap.href = dlHref; cap.download = label; cap.textContent = '🎬 ' + label + ' · ' + fileSize(item.size) + ' (다운로드)';
+   cap.addEventListener('click',event => event.stopPropagation());
+   box.append(video,cap); stack.append(box);
+  } else if (mime.startsWith('audio/')) {
+   const box = el('div');
+   const audio = document.createElement('audio'); audio.className = 'kt-media-audio'; audio.controls = true; audio.preload = 'metadata'; audio.src = inlineHref;
+   audio.addEventListener('click',event => event.stopPropagation());
+   const cap = document.createElement('a'); cap.className = 'kt-media-cap'; cap.href = dlHref; cap.download = label; cap.textContent = '🎵 ' + label + ' · ' + fileSize(item.size);
+   cap.addEventListener('click',event => event.stopPropagation());
+   box.append(audio,cap); stack.append(box);
+  } else {
+   const link = document.createElement('a'); link.className = 'attachment'; link.href = dlHref; link.download = label; link.title = mime + ' · download';
+   link.textContent = '📄 ' + label + ' · ' + fileSize(item.size);
+   link.addEventListener('click',event => event.stopPropagation());
+   filePills.push(link);
+  }
+ }
+ if (filePills.length) { const pills = el('div','attachments'); pills.append(...filePills); stack.append(pills); }
+ return stack;
 }
 // Uploads run sequentially so progress can be reported per file; limits are enforced before any request.
 async function uploadFiles(fileList, statusId) {
- const files = [...fileList];
+ const files = [...fileList], maxBytes = attachmentMaxBytes();
  if (files.length > MAX_FILES) throw new Error('Up to ' + MAX_FILES + ' files per message (' + files.length + ' selected).');
- const oversized = files.filter(file => file.size > MAX_FILE_BYTES); if (oversized.length) throw new Error('File exceeds 20 MB: ' + oversized.map(file => text(file.name)).join(', '));
+ const oversized = files.filter(file => file.size > maxBytes); if (oversized.length) throw new Error('File exceeds ' + fileSize(maxBytes) + ': ' + oversized.map(file => text(file.name)).join(', '));
  const ids = [];
  for (const [index, file] of files.entries()) { status(statusId, 'Uploading ' + (index + 1) + '/' + files.length + ' · ' + text(file.name), 'progress'); const data = new FormData(); data.append('file', file); const result = await api('/api/attachments', {method: 'POST', body: data}); ids.push(result.id); }
  return ids;
@@ -1025,12 +1110,11 @@ function renderPairPopoverContent(scrollToBottom = false) {
   const bubble = el('article','kt-bubble');
   bubble.tabIndex = 0; bubble.setAttribute('role','button');
   bubble.title = 'Click to replay bubble on topology';
-  bubble.append(el('p','kt-text',message.text));
-  const files = attachmentList(message);
-  if (files) {
-   for (const link of files.querySelectorAll('a')) link.addEventListener('click',event => event.stopPropagation());
-   bubble.append(files);
-  }
+  bubble.append(renderMentionParagraph(message.text));
+  const files = attachmentList(message,true);
+  if (files) bubble.append(files);
+  const ytCards = renderYouTubeCards(message.text);
+  if (ytCards) bubble.append(ytCards);
   bubble.addEventListener('click',() => replayPopoverMessage(message));
   bubble.addEventListener('keydown',event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); replayPopoverMessage(message); } });
   const meta = el('div','kt-meta');
@@ -1127,19 +1211,45 @@ function formatElapsed(sinceMs) {
  const sec = Math.max(0, Math.floor((Date.now() - sinceMs) / 1000));
  return sec < 60 ? sec + 's' : Math.floor(sec / 60) + 'm ' + (sec % 60) + 's';
 }
+function hostAgentActivity(agent, childPeer) {
+ if (childPeer) {
+  const ca = peerActivity(childPeer);
+  if (ca.state === 'working' || ca.state === 'waiting') return ca;
+ }
+ const st = text(agent && agent.activity);
+ if (st === 'working' || st === 'waiting') {
+  return {state:st,label:st === 'waiting' ? '승인대기' : '작업중',detail:text(agent.activity_detail) || (st === 'waiting' ? '승인/입력 대기' : '작업중'),since:Date.parse(agent.activity_updated_at) || 0,explicit:true};
+ }
+ return {state:'idle',label:'',detail:'',since:0};
+}
 function peerActivity(peer) {
  if (!peer || !online(peer) || isHuman(peer)) return {state:'idle',label:'',detail:'',since:0};
  if (isHost(peer)) {
-  const kids = hostChildren(peer.id);
-  let workingKids = 0, waitingKids = 0, earliest = 0;
+  const kids = hostChildren(peer.id), childByAgent = new Map(kids.map(c => [text(c.agent_id),c]));
+  const activeWorking = [], activeWaiting = [];
+  let earliest = 0;
+  const seenAgentIds = new Set();
+  for (const agent of Array.isArray(peer.agents) ? peer.agents : []) {
+   const aid = text(agent && agent.id);
+   if (aid) seenAgentIds.add(aid);
+   const aa = hostAgentActivity(agent, childByAgent.get(aid) || null);
+   if (aa.state === 'waiting') { activeWaiting.push(text(agent.name || aid)); if (aa.since && (!earliest || aa.since < earliest)) earliest = aa.since; }
+   else if (aa.state === 'working') { activeWorking.push(text(agent.name || aid)); if (aa.since && (!earliest || aa.since < earliest)) earliest = aa.since; }
+  }
   for (const child of kids) {
+   if (seenAgentIds.has(text(child.agent_id))) continue;
    const ca = peerActivity(child);
-   if (ca.state === 'waiting') { waitingKids += 1; if (ca.since && (!earliest || ca.since < earliest)) earliest = ca.since; }
-   else if (ca.state === 'working') { workingKids += 1; if (ca.since && (!earliest || ca.since < earliest)) earliest = ca.since; }
+   if (ca.state === 'waiting') { activeWaiting.push(peerLabel(child)); if (ca.since && (!earliest || ca.since < earliest)) earliest = ca.since; }
+   else if (ca.state === 'working') { activeWorking.push(peerLabel(child)); if (ca.since && (!earliest || ca.since < earliest)) earliest = ca.since; }
   }
   const explicit = text(peer.activity);
-  if (waitingKids > 0 || explicit === 'waiting') return {state:'waiting',label:'승인대기',detail:text(peer.activity_detail) || '승인/입력 대기',since:earliest || Date.parse(peer.activity_updated_at) || 0};
-  if (workingKids > 0 || explicit === 'working') return {state:'working',label:'작업중',detail:text(peer.activity_detail) || (workingKids ? workingKids + '개 작업중' : '작업중'),since:earliest || Date.parse(peer.activity_updated_at) || 0};
+  if (activeWaiting.length > 0 || explicit === 'waiting') {
+   const names = activeWaiting.concat(activeWorking);
+   return {state:'waiting',label:'승인대기',detail:names.length ? ('승인대기: ' + names.slice(0,2).join(', ') + (names.length > 2 ? ' +' + (names.length - 2) : '')) : (text(peer.activity_detail) || '승인/입력 대기'),since:earliest || Date.parse(peer.activity_updated_at) || 0};
+  }
+  if (activeWorking.length > 0 || explicit === 'working') {
+   return {state:'working',label:'작업중',detail:activeWorking.length ? ('작업중: ' + activeWorking.slice(0,2).join(', ') + (activeWorking.length > 2 ? ' +' + (activeWorking.length - 2) : '')) : (text(peer.activity_detail) || '작업중'),since:earliest || Date.parse(peer.activity_updated_at) || 0};
+  }
   return {state:'idle',label:'',detail:'',since:0};
  }
  const explicit = text(peer.activity);
@@ -1189,25 +1299,31 @@ function renderHostPopoverContent() {
   list.append(el('p','empty','이 서버에서 보고된 하위 에이전트가 없습니다.'));
  } else {
   const sorted = agents.slice().sort((a,b) => {
+   const aa = hostAgentActivity(a, childByAgent.get(text(a.id)) || null);
+   const ab = hostAgentActivity(b, childByAgent.get(text(b.id)) || null);
+   const ba = aa.state === 'waiting' ? 0 : (aa.state === 'working' ? 1 : 2);
+   const bb = ab.state === 'waiting' ? 0 : (ab.state === 'working' ? 1 : 2);
+   if (ba !== bb) return ba - bb;
    const ra = childByAgent.has(text(a.id)) ? 0 : 1, rb = childByAgent.has(text(b.id)) ? 0 : 1;
    return ra - rb || text(a.name || a.id).localeCompare(text(b.name || b.id));
   });
   for (const agent of sorted) {
    const aid = text(agent.id), aname = text(agent.name || aid);
    const childPeer = childByAgent.get(aid) || null;
+   const agAct = hostAgentActivity(agent, childPeer);
+   const isAgBusy = agAct.state === 'working' || agAct.state === 'waiting';
    const row = el('div','host-agent-row');
    const info = el('div','host-agent-info');
    const nameLine = el('div','host-agent-name');
    const adot = el('i','kt-peer-dot');
-   adot.style.background = childPeer ? (online(childPeer) ? 'var(--live-dot)' : 'var(--dead-dot)') : 'var(--border)';
+   adot.style.background = agAct.state === 'waiting' ? 'var(--amber)' : (agAct.state === 'working' ? 'var(--cyan)' : (childPeer ? (online(childPeer) ? 'var(--live-dot)' : 'var(--dead-dot)') : 'var(--border)'));
    nameLine.append(adot,el('span','',aname));
-   if (childPeer) {
-    const ca = peerActivity(childPeer);
-    if (ca.state === 'working' || ca.state === 'waiting') nameLine.append(el('span','act-badge ' + ca.state,ca.label));
-   } else {
-    nameLine.append(el('span','badge','미등록'));
-   }
-   info.append(nameLine,el('div','host-agent-id',childPeer ? (text(childPeer.alias || childPeer.id) + ' · ' + aid) : aid));
+   if (isAgBusy) nameLine.append(el('span','act-badge ' + agAct.state,agAct.label));
+   if (!childPeer) nameLine.append(el('span','badge','미등록'));
+   const subParts = [];
+   if (isAgBusy && agAct.detail && agAct.detail !== agAct.label) subParts.push(agAct.detail);
+   subParts.push(childPeer ? (text(childPeer.alias || childPeer.id) + ' · ' + aid) : aid);
+   info.append(nameLine,el('div','host-agent-id',subParts.join(' · ')));
    const acts = el('div','host-agent-acts');
    if (childPeer) {
     const chatBtn = el('button','chat-launch','💬 대화');
@@ -1261,10 +1377,29 @@ function updateCanvasSubtitle() {
  elSub.textContent = text(hub.remote ? 'Remote hub' : 'Local hub') + ' · PORT ' + text(hub.port ?? '—') + (inspectorCollapsed ? ' · click ★ 나/bot to chat · click host for agents' : ' · click ★ 나 to chat · click host for agents · click peer to inspect');
 }
 function updateWorkingLight() {
- const workingBots = botPeers().filter(p => { const s = peerActivity(p).state; return s === 'working' || s === 'waiting'; }).length;
- $('workingCount').textContent = workingBots;
- $('workingLight').classList.toggle('working', workingBots > 0);
- $('workingDot').className = workingBots > 0 ? 'dot working' : 'dot off';
+ const activeLabels = [], seenAgentKeys = new Set();
+ for (const bot of botPeers()) {
+  const s = peerActivity(bot).state;
+  if (s === 'working' || s === 'waiting') {
+   activeLabels.push(peerLabel(bot));
+   if (bot.host_id && bot.agent_id) seenAgentKeys.add(bot.host_id + ':' + bot.agent_id);
+  }
+ }
+ for (const host of hosts().filter(online)) {
+  for (const agent of Array.isArray(host.agents) ? host.agents : []) {
+   const key = host.id + ':' + text(agent && agent.id);
+   if (seenAgentKeys.has(key)) continue;
+   const st = text(agent && agent.activity);
+   if (st === 'working' || st === 'waiting') {
+    seenAgentKeys.add(key);
+    activeLabels.push(text(agent.name || agent.id) + ' (' + peerLabel(host) + ')');
+   }
+  }
+ }
+ $('workingCount').textContent = activeLabels.length;
+ $('workingLight').classList.toggle('working', activeLabels.length > 0);
+ $('workingDot').className = activeLabels.length > 0 ? 'dot working' : 'dot off';
+ $('workingLight').title = activeLabels.length ? ('활동중 (' + activeLabels.length + '): ' + activeLabels.join(', ')) : '현재 작업 중인 에이전트 없음';
 }
 function render() {
  const data = displayed; if (!data) return;
@@ -2190,9 +2325,11 @@ function renderMessengerMain(scrollToBottom = false) {
    } else if (isRight && item.recipients.length > 1) {
     bubble.title = item.recipients.map(r => displayName(r.id) + ': ' + (r.delivered ? '전달됨' : '대기중')).join(' · ');
    }
-   bubble.append(renderMentionParagraph(item.text));
-   const files = attachmentList(item);
+   if (text(item.text).trim()) bubble.append(renderMentionParagraph(item.text));
+   const files = attachmentList(item,true);
    if (files) bubble.append(files);
+   const ytCards = renderYouTubeCards(item.text);
+   if (ytCards) bubble.append(ytCards);
    const meta = el('div','kt-meta');
    if (item.undelivered > 0) {
     const unread = el('span','kt-unread',String(item.undelivered));
@@ -2418,9 +2555,8 @@ $('ktmCreateMe').addEventListener('click',async () => {
 });
 $('ktmAttachBtn').addEventListener('click',() => $('ktmFileInput').click());
 $('ktmFileInput').addEventListener('change',event => {
- const picked = [...(event.target.files || [])];
- ktmPendingFiles = [...ktmPendingFiles,...picked].slice(0,MAX_FILES);
- event.target.value = ''; renderKtmFiles();
+ addKtmFiles(event.target.files);
+ event.target.value = '';
 });
 let ktmReplyTo = null;
 async function copyPlainText(value, btn) {
@@ -2473,17 +2609,105 @@ let mentionState = {open:false,start:0,end:0,items:[],index:0};
 function renderMentionParagraph(rawText) {
  const p = el('p','kt-text');
  const str = text(rawText);
- const re = /(^|\s)(@[^\s@]+)/g;
+ const re = /(https?:\/\/[^\s<>"]+)|((?:^|\s)@[^\s@]+)/g;
  let last = 0, m;
  while ((m = re.exec(str)) !== null) {
-  const lead = m[1], token = m[2], idx = m.index + lead.length;
-  if (idx > last) p.append(document.createTextNode(str.slice(last, idx)));
-  p.append(el('span','kt-mention',token));
-  last = idx + token.length;
+  if (m[1]) {
+   let url = m[1], trail = '';
+   while (url.length > 8 && /[.,!?;:)\]}'"]$/.test(url)) { trail = url.slice(-1) + trail; url = url.slice(0,-1); }
+   if (m.index > last) p.append(document.createTextNode(str.slice(last, m.index)));
+   const a = document.createElement('a');
+   a.className = 'kt-link'; a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = url;
+   a.addEventListener('click',event => event.stopPropagation());
+   p.append(a);
+   if (trail) p.append(document.createTextNode(trail));
+   last = m.index + m[1].length;
+  } else if (m[2]) {
+   const full = m[2], lead = /^\s/.test(full) ? full[0] : '', token = lead ? full.slice(1) : full;
+   const idx = m.index + lead.length;
+   if (idx > last) p.append(document.createTextNode(str.slice(last, idx)));
+   p.append(el('span','kt-mention',token));
+   last = idx + token.length;
+  }
  }
  if (last < str.length) p.append(document.createTextNode(str.slice(last)));
  return p;
 }
+function extractYouTubeIds(rawText) {
+ const ids = [], re = /https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?(?:[^\s&#]*&)*v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})\b/g;
+ let m;
+ while ((m = re.exec(text(rawText))) !== null && ids.length < 2) {
+  if (!ids.includes(m[1])) ids.push(m[1]);
+ }
+ return ids;
+}
+function renderYouTubeCards(rawText) {
+ const ids = extractYouTubeIds(rawText);
+ if (!ids.length) return null;
+ const frag = document.createDocumentFragment();
+ for (const id of ids) {
+  const card = el('button','kt-yt-card'); card.type = 'button'; card.title = '클릭하여 YouTube 영상 바로 재생';
+  const thumb = document.createElement('img'); thumb.className = 'kt-yt-thumb'; thumb.loading = 'lazy'; thumb.alt = 'YouTube preview';
+  thumb.src = 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg';
+  const play = el('span','kt-yt-play','▶ YouTube 바로 재생');
+  card.append(thumb,play);
+  card.addEventListener('click',event => {
+   event.stopPropagation();
+   const iframe = document.createElement('iframe');
+   iframe.className = 'kt-yt-frame';
+   iframe.src = 'https://www.youtube-nocookie.com/embed/' + id + '?autoplay=1';
+   iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
+   iframe.allowFullscreen = true;
+   iframe.referrerPolicy = 'strict-origin-when-cross-origin';
+   card.replaceWith(iframe);
+  });
+  frag.append(card);
+ }
+ return frag;
+}
+$('mlbClose').addEventListener('click',() => $('mediaLightbox').close());
+$('mediaLightbox').addEventListener('click',event => { if (event.target === $('mediaLightbox')) $('mediaLightbox').close(); });
+function addKtmFiles(fileList) {
+ const incoming = [...(fileList || [])].filter(Boolean);
+ if (!incoming.length) return;
+ ktmPendingFiles = [...ktmPendingFiles, ...incoming].slice(0, MAX_FILES);
+ renderKtmFiles();
+ status('ktmStatus','');
+}
+(() => {
+ const main = document.querySelector('.ktm-main'), overlay = $('ktmDropOverlay');
+ if (!main || !overlay) return;
+ let depth = 0;
+ const hasFiles = ev => ev.dataTransfer && [...(ev.dataTransfer.types || [])].includes('Files');
+ main.addEventListener('dragenter',ev => { if (!hasFiles(ev) || roomConfig(activeRoomId).type === 'history') return; ev.preventDefault(); depth += 1; overlay.hidden = false; });
+ main.addEventListener('dragover',ev => { if (!hasFiles(ev) || roomConfig(activeRoomId).type === 'history') return; ev.preventDefault(); ev.dataTransfer.dropEffect = 'copy'; });
+ main.addEventListener('dragleave',ev => { if (!hasFiles(ev)) return; depth = Math.max(0, depth - 1); if (!depth) overlay.hidden = true; });
+ main.addEventListener('drop',ev => {
+  depth = 0; overlay.hidden = true;
+  if (roomConfig(activeRoomId).type === 'history') return;
+  if (ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files.length) {
+   ev.preventDefault();
+   addKtmFiles(ev.dataTransfer.files);
+   $('ktmInput').focus();
+  }
+ });
+})();
+$('ktmInput').addEventListener('paste',event => {
+ const items = event.clipboardData && event.clipboardData.items ? [...event.clipboardData.items] : [];
+ const pasted = [];
+ for (const item of items) {
+  if (item.kind !== 'file') continue;
+  const f = item.getAsFile();
+  if (!f) continue;
+  if (!f.name || f.name === 'image.png') {
+   const ext = (f.type.split('/')[1] || 'png').replace(/[^a-z0-9]/gi,'') || 'png';
+   const stamp = new Date().toTimeString().slice(0,8).replace(/:/g,'');
+   try { pasted.push(new File([f], 'pasted-' + stamp + '.' + ext, {type: f.type || 'image/png'})); }
+   catch { pasted.push(f); }
+  } else pasted.push(f);
+ }
+ if (pasted.length) { event.preventDefault(); addKtmFiles(pasted); }
+});
 function mentionCandidatesForRoom(cfg, query = '') {
  if (!cfg || (cfg.type !== 'all' && cfg.type !== 'group')) return [];
  const q = text(query).trim().toLowerCase();
@@ -2604,7 +2828,7 @@ $('ktmForm').addEventListener('submit',async event => {
  event.preventDefault();
  closeMentionMenu();
  const cfg = roomConfig(activeRoomId), input = $('ktmInput'), textVal = input.value.trim();
- if (!textVal) return;
+ if (!textVal && !ktmPendingFiles.length) return;
  const resolved = resolveEffectiveTargets(textVal, cfg), sendTargets = resolved.targets;
  if (!sendTargets.length) { status('ktmStatus','전송할 대상 봇이 없습니다.'); return; }
  const sendBtn = $('ktmSend'); sendBtn.disabled = true; status('ktmStatus','');

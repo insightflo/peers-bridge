@@ -44,7 +44,7 @@ function envNumber(name: string, fallback: number): number {
   const value = Number(raw);
   return Number.isFinite(value) && value > 0 ? value : fallback;
 }
-const ATTACHMENT_MAX_BYTES = envNumber("CLAUDE_PEERS_ATTACHMENT_MAX_BYTES", 20 * 1024 * 1024);
+const ATTACHMENT_MAX_BYTES = envNumber("CLAUDE_PEERS_ATTACHMENT_MAX_BYTES", 100 * 1024 * 1024);
 const ATTACHMENT_DIR = process.env.CLAUDE_PEERS_ATTACHMENT_DIR ?? join(dirname(DB_PATH), "attachments");
 const ATTACHMENT_RETENTION_HOURS = envNumber("CLAUDE_PEERS_ATTACHMENT_RETENTION_HOURS", 168);
 const ATTACHMENT_GC_MS = Math.max(100, envNumber("CLAUDE_PEERS_ATTACHMENT_GC_SECONDS", 300) * 1000);
@@ -142,6 +142,15 @@ db.run(`
     PRIMARY KEY (host_id, agent_id)
   )
 `);
+for (const [column, definition] of [
+  ["activity", "TEXT NOT NULL DEFAULT 'idle'"],
+  ["activity_detail", "TEXT NOT NULL DEFAULT ''"],
+  ["activity_updated_at", "TEXT"],
+]) {
+  if (!hasColumn("host_agents", column)) {
+    db.run(`ALTER TABLE host_agents ADD COLUMN ${column} ${definition}`);
+  }
+}
 db.run(`
   CREATE TRIGGER IF NOT EXISTS peers_host_agents_cleanup
   AFTER DELETE ON peers
@@ -401,7 +410,13 @@ type RegisterWithAliasRequest = RegisterRequest & {
   agent_id?: string;
 };
 type PeerKind = "peer" | "openbot-host" | "openbot";
-type HostAgent = { id: string; name: string };
+type HostAgent = {
+  id: string;
+  name: string;
+  activity?: ActivityState;
+  activity_detail?: string;
+  activity_updated_at?: string | null;
+};
 type ActivityState = "idle" | "working" | "waiting";
 const ACTIVITY_STATES = new Set<string>(["idle", "working", "waiting"]);
 const ACTIVITY_STALE_MS = 10 * 60_000;
@@ -479,6 +494,34 @@ function applyActivityPayload(peer: PeerWithAlias, body: Record<string, unknown>
         const state = normalizeActivityState(entry.state ?? entry.activity);
         const detail = normalizeActivityDetail(entry.detail ?? entry.activity_detail);
         if (state && setPeerActivity(childId, state, detail)) changed = true;
+      }
+    }
+  }
+  if (peer.kind === "openbot-host" && body.agent_activities !== undefined && body.agent_activities !== null) {
+    if (typeof body.agent_activities !== "object" || Array.isArray(body.agent_activities)) {
+      throw new RequestValidationError("agent_activities must be an object");
+    }
+    const now = new Date().toISOString();
+    const existingRows = db.query("SELECT agent_id, activity, activity_detail FROM host_agents WHERE host_id = ?")
+      .all(peer.id) as { agent_id: string; activity: string; activity_detail: string }[];
+    const existingMap = new Map(existingRows.map((row) => [row.agent_id, row]));
+    const incoming = body.agent_activities as Record<string, unknown>;
+    for (const [agentId, current] of existingMap.entries()) {
+      const raw = incoming[agentId];
+      let nextState: ActivityState = "idle";
+      let nextDetail = "";
+      if (typeof raw === "string") {
+        nextState = normalizeActivityState(raw) ?? "idle";
+      } else if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+        const entry = raw as Record<string, unknown>;
+        nextState = normalizeActivityState(entry.state ?? entry.activity) ?? "idle";
+        nextDetail = nextState === "idle" ? "" : normalizeActivityDetail(entry.detail ?? entry.activity_detail);
+      }
+      if (current.activity !== nextState || current.activity_detail !== nextDetail || nextState !== "idle") {
+        db.run("UPDATE host_agents SET activity = ?, activity_detail = ?, activity_updated_at = ? WHERE host_id = ? AND agent_id = ?", [
+          nextState, nextDetail, now, peer.id, agentId,
+        ]);
+        if (current.activity !== nextState || current.activity_detail !== nextDetail) changed = true;
       }
     }
   }
@@ -667,15 +710,54 @@ function normalizeAgents(value: unknown): HostAgent[] | null {
 
 function replaceHostAgents(hostId: string, agents: HostAgent[]) {
   db.transaction(() => {
+    const prev = new Map(
+      (db.query("SELECT agent_id, activity, activity_detail, activity_updated_at FROM host_agents WHERE host_id = ?")
+        .all(hostId) as { agent_id: string; activity: string; activity_detail: string; activity_updated_at: string | null }[])
+        .map((row) => [row.agent_id, row]),
+    );
     db.run("DELETE FROM host_agents WHERE host_id = ?", [hostId]);
-    const insert = db.prepare("INSERT INTO host_agents (host_id, agent_id, name) VALUES (?, ?, ?)");
-    for (const agent of agents) insert.run(hostId, agent.id, agent.name);
+    const insert = db.prepare(
+      "INSERT INTO host_agents (host_id, agent_id, name, activity, activity_detail, activity_updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+    );
+    for (const agent of agents) {
+      const old = prev.get(agent.id);
+      insert.run(
+        hostId,
+        agent.id,
+        agent.name,
+        old?.activity ?? "idle",
+        old?.activity_detail ?? "",
+        old?.activity_updated_at ?? null,
+      );
+    }
   })();
 }
 
-function hostAgents(hostId: string): HostAgent[] {
-  return db.query("SELECT agent_id AS id, name FROM host_agents WHERE host_id = ? ORDER BY agent_id")
-    .all(hostId) as HostAgent[];
+function hostAgents(hostId: string, hostOnline = true): HostAgent[] {
+  const rows = db.query(
+    "SELECT agent_id AS id, name, activity, activity_detail, activity_updated_at FROM host_agents WHERE host_id = ? ORDER BY agent_id",
+  ).all(hostId) as {
+    id: string;
+    name: string;
+    activity: string;
+    activity_detail: string;
+    activity_updated_at: string | null;
+  }[];
+  const now = Date.now();
+  return rows.map((row) => {
+    const updatedMs = row.activity_updated_at ? Date.parse(row.activity_updated_at) : NaN;
+    const stale = !Number.isFinite(updatedMs) || now - updatedMs > ACTIVITY_STALE_MS;
+    if (hostOnline && row.activity && row.activity !== "idle" && !stale) {
+      return {
+        id: row.id,
+        name: row.name,
+        activity: row.activity as ActivityState,
+        activity_detail: row.activity_detail || "",
+        activity_updated_at: row.activity_updated_at,
+      };
+    }
+    return { id: row.id, name: row.name };
+  });
 }
 
 function hostChildren(hostId: string): { id: string; alias: string | null; agent_id: string | null }[] {
@@ -688,6 +770,7 @@ function setHostChildrenStatus(hostId: string, status: "online" | "offline") {
   if (status === "offline") {
     db.run("UPDATE peers SET status = 'offline', pid = 0, activity = 'idle', activity_detail = '' WHERE host_id = ? AND kind = 'openbot' AND (status <> 'offline' OR activity <> 'idle')",
       [hostId]);
+    db.run("UPDATE host_agents SET activity = 'idle', activity_detail = '' WHERE host_id = ? AND activity <> 'idle'", [hostId]);
   } else {
     db.run("UPDATE peers SET status = ?, pid = 0 WHERE host_id = ? AND kind = 'openbot' AND status <> ?",
       [status, hostId, status]);
@@ -960,7 +1043,7 @@ function dashboardPeers() {
         (PeerWithAlias & { undelivered_count: number; agents: HostAgent[] })[];
   const now = Date.now();
   for (const peer of peers) {
-    peer.agents = peer.kind === "openbot-host" ? hostAgents(peer.id) : [];
+    peer.agents = peer.kind === "openbot-host" ? hostAgents(peer.id, peer.status === "online") : [];
     const updatedMs = peer.activity_updated_at ? Date.parse(peer.activity_updated_at) : NaN;
     const staleActivity = !Number.isFinite(updatedMs) || now - updatedMs > ACTIVITY_STALE_MS;
     if (peer.status !== "online" || (peer.activity && peer.activity !== "idle" && staleActivity)) {
@@ -1002,6 +1085,7 @@ function snapshot() {
       sse_peer_clients: Array.from(peerSubscribers.values()).reduce((n, set) => n + set.size, 0),
       sse_dashboard_clients: dashboardSubscribers.size,
       stale_timeout_ms: STALE_PEER_TIMEOUT_MS,
+      attachment_max_bytes: ATTACHMENT_MAX_BYTES,
     },
     stats: {
       peers_total: peers.length,
@@ -1376,9 +1460,10 @@ function sanitizeAttachmentName(raw: string): string {
   return cleaned || "file";
 }
 
-function contentDisposition(name: string): string {
+function contentDisposition(name: string, inline = false): string {
   const ascii = name.replace(/[^\x20-\x7e]/g, "_").replace(/(["\\])/g, "\\$1");
-  const base = `attachment; filename="${ascii}"`;
+  const mode = inline ? "inline" : "attachment";
+  const base = `${mode}; filename="${ascii}"`;
   return /[^\x20-\x7e]/.test(name) ? `${base}; filename*=UTF-8''${encodeURIComponent(name).replace(/'/g, "%27")}` : base;
 }
 
@@ -1494,18 +1579,51 @@ async function handleUploadAttachment(req: Request): Promise<Response> {
   return Response.json({ id, name, size: bytes.length, mime, sha256 }, { status: 201 });
 }
 
-async function handleDownloadAttachment(id: string, method: string): Promise<Response> {
+async function handleDownloadAttachment(id: string, method: string, req: Request, inline = false): Promise<Response> {
   const row = ATTACHMENT_ID_PATTERN.test(id) ? selectAttachment.get(id) as AttachmentRow | null : null;
   if (!row) throw new AttachmentNotFoundError(id);
   const file = Bun.file(attachmentPath(id));
   if (!(await file.exists())) throw new AttachmentNotFoundError(id);
-  const headers = {
+  const total = row.size;
+  const allowInline = inline && /^(image\/|video\/|audio\/|application\/pdf$)/.test(row.mime);
+  const baseHeaders: Record<string, string> = {
     "Content-Type": row.mime,
-    "Content-Length": String(row.size),
-    "Content-Disposition": contentDisposition(row.name),
+    "Content-Disposition": contentDisposition(row.name, allowInline),
+    "Accept-Ranges": "bytes",
     "X-Content-Type-Options": "nosniff",
     "Cache-Control": "no-store",
   };
+  const rangeHeader = req.headers.get("Range");
+  if (rangeHeader && total > 0) {
+    const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+    if (!match || (!match[1] && !match[2])) {
+      return new Response(null, { status: 416, headers: { ...baseHeaders, "Content-Range": `bytes */${total}` } });
+    }
+    let start: number;
+    let end: number;
+    if (match[1] === "") {
+      const suffix = Number(match[2]);
+      if (!Number.isFinite(suffix) || suffix <= 0) {
+        return new Response(null, { status: 416, headers: { ...baseHeaders, "Content-Range": `bytes */${total}` } });
+      }
+      start = Math.max(0, total - suffix);
+      end = total - 1;
+    } else {
+      start = Number(match[1]);
+      end = match[2] === "" ? total - 1 : Math.min(total - 1, Number(match[2]));
+    }
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= total || end < start) {
+      return new Response(null, { status: 416, headers: { ...baseHeaders, "Content-Range": `bytes */${total}` } });
+    }
+    const chunkLen = end - start + 1;
+    const headers = {
+      ...baseHeaders,
+      "Content-Range": `bytes ${start}-${end}/${total}`,
+      "Content-Length": String(chunkLen),
+    };
+    return new Response(method === "HEAD" ? null : file.slice(start, end + 1), { status: 206, headers });
+  }
+  const headers = { ...baseHeaders, "Content-Length": String(total) };
   // HEAD answers with the same headers and no body.
   return new Response(method === "HEAD" ? null : file, { headers });
 }
@@ -1570,7 +1688,7 @@ async function route(req: Request, url: URL): Promise<Response> {
   }
   try {
     if (attachmentDownload) {
-      return await handleDownloadAttachment(decodeURIComponent(attachmentDownload[1]), method);
+      return await handleDownloadAttachment(decodeURIComponent(attachmentDownload[1]), method, req, url.searchParams.get("inline") === "1");
     }
     if (isUpload) return await handleUploadAttachment(req);
     if (method === "GET") {

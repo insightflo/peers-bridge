@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import signal
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -30,6 +31,7 @@ BACKOFF_SECONDS = (1.0, 2.0, 5.0, 15.0)
 DEFAULT_AGENTS_REFRESH_SECONDS = 300.0
 LIST_AGENTS_TIMEOUT_SECONDS = 15.0
 ACTIVITY_POLL_SECONDS = 2.5
+ACTIVITY_IDLE_SCAN_SECONDS = 6.0
 ACTIVITY_MAX_TRACK_SECONDS = 900.0
 ENDED_DELIVERY_STATES = frozenset({"completed", "failed", "interrupted", "cancelled"})
 MAX_HOST_AGENTS = 200
@@ -399,6 +401,72 @@ class OpenBotClient:
                 return True
         return False
 
+    def read_active_agents(self) -> dict[str, tuple[str, str]]:
+        """Read-only scan of OpenBot's local SQLite WAL (`openbot.db`) for ALL active agents.
+
+        Detects every running/queued turn, delivery, or routine across ALL internal
+        sub-agents on this host (not only peers-bridge representative bots). Never
+        writes and gracefully returns `{}` if `openbot.db` is absent or unavailable.
+        """
+        db_path = self.automation_dir.parent / "openbot.db"
+        if not db_path.is_file():
+            return {}
+        active: dict[str, tuple[str, str]] = {}
+        con: sqlite3.Connection | None = None
+        try:
+            con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=0.5)
+            # 1) Active turns (main agent chats + sub-threads)
+            try:
+                for aid, status, title in con.execute(
+                    """
+                    SELECT COALESCE(pa.agent_id, pat.agent_id) AS aid, pt.status, pat.title
+                    FROM projection_turns pt
+                    LEFT JOIN projection_agents pa ON pa.thread_id = pt.thread_id
+                    LEFT JOIN projection_agent_threads pat ON pat.thread_id = pt.thread_id
+                    WHERE pt.status IN ('running', 'queued', 'pending')
+                    """
+                ):
+                    if not aid:
+                        continue
+                    detail = str(title or "").strip()[:80] if title else ("작업중" if status == "running" else "대기열 처리중")
+                    active[str(aid)] = ("working", detail or "작업중")
+            except sqlite3.Error:
+                pass
+            # 2) Active deliveries (local scripts / messages)
+            try:
+                for aid, status in con.execute(
+                    "SELECT recipient_agent_id, status FROM projection_deliveries WHERE status IN ('running', 'queued')"
+                ):
+                    if not aid:
+                        continue
+                    active.setdefault(str(aid), ("working", "작업중" if status == "running" else "대기열 처리중"))
+            except sqlite3.Error:
+                pass
+            # 3) Active scheduled routine runs
+            try:
+                for aid, rname, status in con.execute(
+                    "SELECT agent_id, routine_name, status FROM projection_routine_runs WHERE status IN ('running', 'queued')"
+                ):
+                    if not aid:
+                        continue
+                    label = f"루틴: {str(rname).strip()[:60]}" if rname else "루틴 실행중"
+                    active[str(aid)] = ("working", label)
+            except sqlite3.Error:
+                pass
+        except sqlite3.Error:
+            return {}
+        finally:
+            if con is not None:
+                try:
+                    con.close()
+                except Exception:
+                    pass
+        # Upgrade active agents waiting on human approval/prompt/takeover to `waiting`.
+        for aid in list(active):
+            if self.has_pending(aid, timeout=2.0):
+                active[aid] = ("waiting", "승인/입력 대기")
+        return active
+
     # --- openbot-cli fallback (node start-up per call; kept for API drift) ---------------------
 
     def _cli_list(self, timeout: float) -> tuple[list[dict[str, str]], str | None]:
@@ -529,6 +597,7 @@ class OpenBotPeersDaemon:
         # Live delivery activity tracking: target_peer_id -> (agent_id, delivery_id, started_monotonic)
         self._active_deliveries: dict[str, tuple[str, str, float]] = {}
         self._activity_state: dict[str, tuple[str, str]] = {}
+        self._agent_activity: dict[str, tuple[str, str]] = {}
 
     def _headers(self, *, json_body: bool = False, accept_sse: bool = False) -> dict[str, str]:
         headers = {"User-Agent": USER_AGENT}
@@ -652,12 +721,19 @@ class OpenBotPeersDaemon:
         self._attach_activity_fields(body)
         self._send_heartbeat(body)
 
+    def _agent_display_name(self, agent_id: str) -> str:
+        for entry in self.agents:
+            if entry.get("id") == agent_id:
+                return str(entry.get("name") or agent_id)
+        return agent_id
+
     def _attach_activity_fields(self, body: dict[str, Any]) -> bool:
         """Add active work states to a heartbeat or /activity payload; returns True if non-empty."""
         with self._lock:
             snapshot = dict(self._activity_state)
+            agent_snap = dict(self._agent_activity)
             peer_id = self.peer_id
-        if not snapshot or not peer_id:
+        if (not snapshot and not agent_snap) or not peer_id:
             return False
         if self.host_mode:
             children = {
@@ -665,17 +741,38 @@ class OpenBotPeersDaemon:
                 for cid, (st, detail) in snapshot.items()
                 if cid != peer_id
             }
-            if not children:
+            agents_map = {
+                aid: {"state": st, "detail": detail}
+                for aid, (st, detail) in agent_snap.items()
+            }
+            if not children and not agents_map:
                 return False
-            body["child_activities"] = children
-            states = [entry["state"] for entry in children.values()]
-            if "waiting" in states:
+            if children:
+                body["child_activities"] = children
+            if agents_map:
+                body["agent_activities"] = agents_map
+            active_names: list[str] = []
+            has_waiting = False
+            has_working = False
+            for aid, entry in agents_map.items():
+                st = entry["state"]
+                if st == "waiting":
+                    has_waiting = True
+                    active_names.append(self._agent_display_name(aid))
+                elif st == "working":
+                    has_working = True
+                    active_names.append(self._agent_display_name(aid))
+            for entry in children.values():
+                if entry["state"] == "waiting":
+                    has_waiting = True
+                elif entry["state"] == "working":
+                    has_working = True
+            if has_waiting:
                 body["activity"] = "waiting"
-                body["activity_detail"] = "승인 대기"
-            elif "working" in states:
-                cnt = sum(1 for s in states if s == "working")
+                body["activity_detail"] = ("승인대기: " + ", ".join(active_names[:3]))[:100] if active_names else "승인 대기"
+            elif has_working:
                 body["activity"] = "working"
-                body["activity_detail"] = f"{cnt}개 작업중"
+                body["activity_detail"] = ("작업중: " + ", ".join(active_names[:3]))[:100] if active_names else f"{sum(1 for e in children.values() if e['state'] == 'working')}개 작업중"
             else:
                 body["activity"] = "idle"
                 body["activity_detail"] = ""
@@ -699,13 +796,21 @@ class OpenBotPeersDaemon:
             pass  # Older brokers without /activity or transient errors are non-fatal.
 
     def poll_activity(self) -> bool:
-        """Poll OpenBot for active deliveries and push transitions (`working`/`waiting`/`idle`)."""
+        """Poll OpenBot for active deliveries AND all internal sub-agents, pushing state transitions."""
         with self._lock:
             tracked = list(self._active_deliveries.items())
-        if not tracked:
-            return False
+            served_map = dict(self.served)
+            prev_agents = dict(self._agent_activity)
         now = time.monotonic()
         changed = False
+        next_agent_map: dict[str, tuple[str, str]] = {}
+
+        # 1) Read-only scan of OpenBot's local DB for ALL internal sub-agents (including non-rep agents & routines).
+        if self.host_mode:
+            for aid, pair in self.client.read_active_agents().items():
+                next_agent_map[aid] = pair
+
+        # 2) Tracked peers-bridge deliveries (works even without openbot.db).
         for target_id, (agent_id, delivery_id, started_at) in tracked:
             next_state: str | None = None
             next_detail = ""
@@ -714,7 +819,6 @@ class OpenBotPeersDaemon:
             else:
                 status, err = self.client.delivery_status(agent_id, delivery_id)
                 if err is not None:
-                    # Keep tracking unless OpenBot explicitly says delivery is gone (404).
                     if "HTTP 404" in err:
                         next_state = "idle"
                 elif status in ENDED_DELIVERY_STATES:
@@ -728,6 +832,8 @@ class OpenBotPeersDaemon:
                         next_detail = "작업중" if status == "running" else "대기열 처리중"
             if next_state is None:
                 continue
+            if next_state != "idle":
+                next_agent_map[agent_id] = (next_state, next_detail)
             with self._lock:
                 prev = self._activity_state.get(target_id)
                 if prev != (next_state, next_detail):
@@ -735,12 +841,40 @@ class OpenBotPeersDaemon:
                     changed = True
                 if next_state == "idle":
                     self._active_deliveries.pop(target_id, None)
+
+        # 3) Sync DB-observed activity onto served child peers AND host_agents map.
+        if self.host_mode:
+            with self._lock:
+                for cid, aid in served_map.items():
+                    if cid in self._active_deliveries:
+                        continue
+                    db_pair = next_agent_map.get(aid)
+                    prev_child = self._activity_state.get(cid)
+                    if db_pair:
+                        if prev_child != db_pair:
+                            self._activity_state[cid] = db_pair
+                            changed = True
+                    elif prev_child and prev_child[0] != "idle":
+                        self._activity_state[cid] = ("idle", "")
+                        changed = True
+
+                # Build transition payload for host_agents (include newly-idle agents once so broker clears them).
+                merged_agents: dict[str, tuple[str, str]] = dict(next_agent_map)
+                for old_aid, (old_st, _) in prev_agents.items():
+                    if old_st != "idle" and old_aid not in merged_agents:
+                        merged_agents[old_aid] = ("idle", "")
+                if merged_agents != prev_agents:
+                    self._agent_activity = merged_agents
+                    changed = True
+
         if changed:
             self._push_activity()
             # Drop idle entries after reporting them once so future heartbeats stay compact.
             with self._lock:
                 for tid in [k for k, (st, _) in self._activity_state.items() if st == "idle" and k not in self._active_deliveries]:
                     self._activity_state.pop(tid, None)
+                for aid in [k for k, (st, _) in self._agent_activity.items() if st == "idle"]:
+                    self._agent_activity.pop(aid, None)
         return changed
 
     def refresh_served(self) -> None:
@@ -1067,8 +1201,9 @@ class OpenBotPeersDaemon:
                         self.poll_and_deliver()
                         last_poll = time.monotonic()
                     with self._lock:
-                        has_active = bool(self._active_deliveries)
-                    if has_active and time.monotonic() - last_activity_poll >= ACTIVITY_POLL_SECONDS:
+                        has_active = bool(self._active_deliveries or self._agent_activity)
+                    act_gap = ACTIVITY_POLL_SECONDS if has_active else ACTIVITY_IDLE_SCAN_SECONDS
+                    if (has_active or self.host_mode) and time.monotonic() - last_activity_poll >= act_gap:
                         self.poll_activity()
                         last_activity_poll = time.monotonic()
                 except Exception as exc:
@@ -1083,9 +1218,11 @@ class OpenBotPeersDaemon:
                 next_poll = max(0.2, poll_gap - (time.monotonic() - last_poll))
                 wait_for = min(next_hb, next_poll)
                 with self._lock:
-                    if self._active_deliveries:
-                        next_act = max(0.2, ACTIVITY_POLL_SECONDS - (time.monotonic() - last_activity_poll))
-                        wait_for = min(wait_for, next_act)
+                    has_active = bool(self._active_deliveries or self._agent_activity)
+                if has_active or self.host_mode:
+                    act_gap = ACTIVITY_POLL_SECONDS if has_active else ACTIVITY_IDLE_SCAN_SECONDS
+                    next_act = max(0.2, act_gap - (time.monotonic() - last_activity_poll))
+                    wait_for = min(wait_for, next_act)
                 self._wake_event.wait(wait_for)
         finally:
             self.stop()

@@ -996,6 +996,27 @@ class CliSendAttachmentTests(unittest.TestCase):
             self.assertEqual("idle", pushed[-1][1]["child_activities"]["child001"]["state"])
             self.assertEqual({}, daemon._active_deliveries)
 
+    def test_read_active_agents_detects_internal_subagent_from_openbot_db(self) -> None:
+        import sqlite3
+        root = tmp_dir(self)
+        auto = root / "automation"
+        fake = FakeOpenBot([{"id": "ag-rep", "name": "윈도우봇"}, {"id": "ag-art", "name": "그림"}])
+        fake.write_connection(auto)
+        db_path = root / "openbot.db"
+        con = sqlite3.connect(db_path)
+        con.execute("CREATE TABLE projection_agents (agent_id TEXT, thread_id TEXT)")
+        con.execute("CREATE TABLE projection_agent_threads (thread_id TEXT, agent_id TEXT, title TEXT)")
+        con.execute("CREATE TABLE projection_turns (turn_id TEXT, thread_id TEXT, status TEXT)")
+        con.execute("CREATE TABLE projection_deliveries (delivery_id TEXT, recipient_agent_id TEXT, status TEXT)")
+        con.execute("CREATE TABLE projection_routine_runs (run_id TEXT, agent_id TEXT, routine_name TEXT, status TEXT)")
+        con.execute("INSERT INTO projection_routine_runs VALUES ('r1', 'ag-art', '카드뉴스 생성', 'running')")
+        con.commit()
+        con.close()
+
+        client = openbot_bridge.OpenBotClient(automation_dir=auto, transport="api", opener=fake)
+        active = client.read_active_agents()
+        self.assertEqual({"ag-art": ("working", "루틴: 카드뉴스 생성")}, active)
+
 
 if __name__ == "__main__":
     unittest.main()
