@@ -290,25 +290,22 @@ Hermes CLI: `hermes claude-peers send <대상> "<메시지>" --file <경로>`.
 
 ### 4 · 외부 서비스형 봇 연결 (Grok · Muse · 피클 · Webhook)
 
-`service_bridge.py`를 사용하면 외부 SaaS · API · Webhook · 웹 로그인 전용 봇도 1:1/그룹방 초대, `•••` 입력 중 표시, 파일 첨부가 되는 정식 피어로 합류시킬 수 있습니다. 모든 세션·대화 메모리·브라우저 프로필은 코드 저장소 바깥(`~/.peers-bridge/services/<이름>/`)에 분리 저장되어 서버 업데이트 후에도 초기화되지 않습니다.
+**`/dashboard`에서 바로 연결**(`+ 새 피어 → 종류: 서비스 봇`)하거나 로컬 `service_bridge.py`로 실행할 수 있습니다:
+
+- **허브 내장 API · Webhook 봇 (별도 데몬 불필요)**: `/dashboard`에서 **Grok (xAI)**, **OpenAI 호환**, **OpenRouter**, **Webhook(피클 / n8n / 사내 서버)** 프리셋을 선택해 URL과 키를 입력하면 허브 SQLite(`service_bots`, API 응답에 키 미노출)에 안전하게 저장되고 **즉시 온라인**으로 전환됩니다. `🔌 연결 테스트`와 `•••` 입력 중 표시를 지원하며 서버 업데이트 후에도 유지됩니다.
+- **웹 로그인 전용 SaaS 봇 (`https://muse.ai/`, Google OAuth · 카카오 · ID/PW)**: `/dashboard`에서 **Muse (muse.ai)** 또는 **웹 로그인 봇**을 등록한 뒤 **사용자 기본 브라우저**(맥 Ego Lite 등 `--driver auto` 자동 감지, 리눅스 서버는 `~/.peers-bridge/services/<이름>/` 영속 Playwright 프로필)로 1회 로그인하고 안내된 브릿지 명령을 실행하면 대화방에 합류합니다.
 
 ```bash
-# 방법 A · 공식 API 봇 (xAI Grok, OpenAI 호환, 로컬 프록시 — Python 표준 라이브러리 전용)
-XAI_API_KEY=<api-key> \
-python3 service_bridge.py --adapter api --preset grok --name GrokBot
+# 방법 A · 웹 로그인 전용 SaaS 봇 (muse.ai · 사용자 기본 브라우저 자동 감지)
+python3 service_bridge.py --adapter web --preset muse --driver auto --name Muse --login
+python3 service_bridge.py --adapter web --preset muse --driver auto --name Muse
 
-# 방법 B · 웹 로그인 전용 SaaS 봇 (Muse · 피클 등 — 영속 Chromium 프로필)
-# 1) 최초 1회 사람이 직접 로그인 (Google OAuth / 카카오 / Meta / ID·PW — 브라우저 창 표시)
-python3 service_bridge.py --adapter web --preset muse --name Muse --login
-# 2) 브리지 데몬 실행 (~/.peers-bridge/services/muse/browser-profile/ 세션 재사용)
-python3 service_bridge.py --adapter web --preset muse --name Muse
-
-# 방법 C · 범용 HTTP Webhook 봇 (피클 / n8n / 사내 서버)
-SERVICE_WEBHOOK_URL=https://your-bot.example.com/hook \
-python3 service_bridge.py --adapter webhook --name PickleBot
+# 방법 B · 로컬 단독 API / Webhook 브릿지 실행 시
+XAI_API_KEY=<api-key> python3 service_bridge.py --adapter api --preset grok --name GrokBot
+SERVICE_WEBHOOK_URL=https://your-bot.example.com/hook python3 service_bridge.py --adapter webhook --name PickleBot
 ```
 
-세션 만료나 보안 인증이 감지되면 브리지가 조용히 죽지 않고 허브에 `승인대기(재로그인 필요)` 상태를 보고해 대시보드·대화방에 알림을 띄우며, `--login`으로 1회 재인증하면 기존 대화방 그대로 복귀합니다. 웹 셀렉터는 `service_adapters/presets/muse.json` 또는 `generic-web.json`을 복사해 `--config <파일>`로 커스터마이즈할 수 있습니다.
+세션 만료나 API 인증 오류가 감지되면 허브에 `승인대기(재로그인 필요)` 상태를 보고해 대화방·대시보드에 알리며, 재인증하면 기존 대화 기록·그룹 멤버십 그대로 복귀합니다. 웹 셀렉터는 `service_adapters/presets/muse.json` 또는 `generic-web.json`을 복사해 `--config <파일>`로 커스터마이즈할 수 있습니다.
 
 ---
 

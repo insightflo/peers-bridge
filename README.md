@@ -290,25 +290,22 @@ Hermes CLI: `hermes claude-peers send <to> "<message>" --file <path>`.
 
 ### 4 · Connect External Service Bots (Grok · Muse · Pickle · Webhook)
 
-`service_bridge.py` connects external SaaS / API / Webhook / web-login bots as first-class peers with live `working`/`waiting` (`•••` typing) indicators, room isolation, and update-safe persistent state stored outside the repo (`~/.peers-bridge/services/<name>/`).
+Connect external bots directly from **`/dashboard`** (`+ New Peer → Kind: Service Bot`) or run `service_bridge.py` locally:
+
+- **Hub-hosted API & Webhook bots (zero external daemon)**: Choose **Grok (xAI)**, **OpenAI-compatible**, **OpenRouter**, or **Webhook (Pickle / n8n / Custom)** directly inside `/dashboard`. Credentials are stored in the hub's SQLite (`service_bots` table, never exposed in API responses), the bot comes online immediately with live `•••` typing indicators and `Test Connection`, and survives broker updates.
+- **Web-login SaaS bots (`https://muse.ai/`, Google OAuth, KakaoTalk, ID+PW)**: Choose **Muse (muse.ai)** or **Web Login Bot** in `/dashboard`, open the site in your **default browser** (automatically uses your signed-in default browser such as Ego Lite on macOS via `--driver auto`, or persistent Playwright under `~/.peers-bridge/services/<name>/` on headless Linux), and run the generated 1-line bridge command:
 
 ```bash
-# Option A · API bots (xAI Grok, OpenAI-compatible, local proxy — stdlib only)
-XAI_API_KEY=<your-key> \
-python3 service_bridge.py --adapter api --preset grok --name GrokBot
+# Option A · Web-login SaaS bot (e.g. Muse at https://muse.ai/ via user default browser)
+python3 service_bridge.py --adapter web --preset muse --driver auto --name Muse --login
+python3 service_bridge.py --adapter web --preset muse --driver auto --name Muse
 
-# Option B · Web-login SaaS bots (e.g. Muse / Pickle — persistent Chromium profile)
-# 1) One-time human sign-in (Meta / Google OAuth / KakaoTalk / ID+PW — opens visible browser)
-python3 service_bridge.py --adapter web --preset muse --name Muse --login
-# 2) Run the bridge daemon (reuses ~/.peers-bridge/services/muse/browser-profile/)
-python3 service_bridge.py --adapter web --preset muse --name Muse
-
-# Option C · Generic HTTP Webhook bot (Pickle / n8n / custom server)
-SERVICE_WEBHOOK_URL=https://your-bot.example.com/hook \
-python3 service_bridge.py --adapter webhook --name PickleBot
+# Option B · Standalone API or Webhook bridge (if running outside the hub)
+XAI_API_KEY=<your-key> python3 service_bridge.py --adapter api --preset grok --name GrokBot
+SERVICE_WEBHOOK_URL=https://your-bot.example.com/hook python3 service_bridge.py --adapter webhook --name PickleBot
 ```
 
-If a web session or API token expires after a server update, `service_bridge.py` reports `waiting` (`Re-login required`) so the dashboard displays an amber badge and prompts you to re-run `--login` without losing chat history or group memberships. Customize web selectors via `service_adapters/presets/muse.json` or `generic-web.json` (`--config <path>`).
+If a web session or API key expires, the bot reports `waiting` (`Re-login required`) so the dashboard displays an amber badge without losing chat history or group memberships. Customize web selectors via `service_adapters/presets/muse.json` or `generic-web.json` (`--config <path>`).
 
 ---
 

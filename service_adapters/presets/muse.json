@@ -1,19 +1,21 @@
 {
   "preset": "muse",
-  "description": "Meta AI / Muse persistent web-session preset (human 1-time login via --login; selectors overrideable via config JSON or env)",
-  "url": "https://www.meta.ai/",
+  "description": "muse.ai web-session preset (defaults to Ego Lite signed-in browser when available, Playwright fallback otherwise)",
+  "url": "https://muse.ai/",
+  "driver": "auto",
   "login_url_patterns": [
+    "accounts.google.com",
+    "kauth.kakao.com",
     "/login",
     "/signin",
-    "facebook.com/login",
-    "instagram.com/accounts/login",
-    "auth.meta.com",
-    "accounts.google.com",
-    "kauth.kakao.com"
+    "/sign-in",
+    "/auth"
   ],
   "login_selectors": [
     "button:has-text('Log in')",
     "a:has-text('Log in')",
+    "button:has-text('Sign in')",
+    "a:has-text('Sign in')",
     "button:has-text('로그인')",
     "input[type='password']"
   ],
@@ -31,8 +33,8 @@
   "response_selectors": [
     "[data-testid*='assistant']",
     "[data-message-author-role='assistant']",
-    "article",
-    "div[dir='auto']"
+    ".assistant-message",
+    "article"
   ],
   "busy_selectors": [
     "button[aria-label*='Stop' i]",

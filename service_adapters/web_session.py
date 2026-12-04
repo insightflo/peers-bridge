@@ -1,17 +1,21 @@
-"""Persistent-browser-profile web session adapter for SaaS bots (Muse, Pickle, etc.).
+"""Persistent web-session adapter for SaaS bots (muse.ai, Pickle, etc.).
 
-Design guarantees:
-- Stores the Chromium persistent profile under <state_dir>/browser-profile/ (outside the git repo)
-  so server/code updates never wipe saved cookies, IndexedDB, or OAuth sessions.
-- NEVER bypasses CAPTCHAs, anti-bot gates, 2FA, or OAuth screens. Instead, `--login` opens a
-  visible browser window for the human operator to authenticate once, and runtime session expiry
-  or verification challenges raise NeedsLoginError so the dashboard shows an amber `waiting` badge.
+Supports two browser drivers:
+1. `ego` (default when `ego-browser` / Ego Lite is installed): drives the user's own
+   signed-in Ego Lite browser via `ego-browser nodejs`, reusing existing cookies/OAuth
+   sessions and handing off cleanly (`task.handOff()`) if manual login/2FA is needed.
+2. `playwright`: launches a dedicated persistent Chromium profile under
+   `<state_dir>/browser-profile/` (outside the git repo so code updates never wipe it).
+
+Neither driver ever attempts to bypass CAPTCHAs, anti-bot gates, 2FA, or OAuth screens.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import shutil
+import subprocess
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -44,8 +48,19 @@ def load_web_preset(preset_name: str) -> dict[str, Any]:
     raise FileNotFoundError(f"Unknown web preset '{preset_name}'. Available: {', '.join(available)}")
 
 
+def detect_ego_browser_bin() -> str | None:
+    override = os.environ.get("EGO_BROWSER_BIN", "").strip()
+    if override and os.path.isfile(override):
+        return override
+    found = shutil.which("ego-browser")
+    if found:
+        return found
+    fallback = Path.home() / ".local" / "bin" / "ego-browser"
+    return str(fallback) if fallback.is_file() else None
+
+
 class WebSessionAdapter(ServiceAdapter):
-    """Bridges a web-login chatbot using a persistent Playwright Chromium profile."""
+    """Bridges a web-login chatbot using Ego Lite (`ego-browser`) or persistent Playwright."""
 
     adapter_type = "web"
 
@@ -58,11 +73,21 @@ class WebSessionAdapter(ServiceAdapter):
 
         self.preset_name = preset_name or str(self.config.get("preset") or "web")
         self.url = str(self.config.get("url") or os.environ.get("SERVICE_WEB_URL", "")).strip()
+        req_driver = str(self.config.get("driver") or os.environ.get("SERVICE_WEB_DRIVER", "auto")).strip().lower()
+        self.ego_bin = detect_ego_browser_bin()
+        if req_driver in ("auto", "default"):
+            self.driver = "ego" if self.ego_bin else "playwright"
+        elif req_driver in ("ego", "playwright"):
+            self.driver = req_driver
+        else:
+            raise ValueError(f"Unsupported web driver '{req_driver}' (use auto, default, ego, or playwright)")
+
         self.profile_dir = Path(
             str(self.config.get("profile_dir") or os.environ.get("SERVICE_WEB_PROFILE_DIR", "")).strip()
             or str(self.state_dir / "browser-profile")
         ).expanduser()
         self.session_meta_path = self.state_dir / "session.json"
+        self.ego_space_path = self.state_dir / "ego-space.json"
         self.channel = str(self.config.get("browser_channel") or os.environ.get("SERVICE_WEB_CHANNEL", "chrome")).strip()
         self.headless = str(self.config.get("headless", os.environ.get("SERVICE_WEB_HEADLESS", "1"))).lower() not in (
             "0",
@@ -88,6 +113,292 @@ class WebSessionAdapter(ServiceAdapter):
         if not self.url:
             raise NeedsLoginError("Missing web service URL (SERVICE_WEB_URL or preset url)")
 
+    def _save_session_meta(self, status: str, detail: str = "") -> None:
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "service": self.name,
+            "preset": self.preset_name,
+            "driver": self.driver,
+            "url": self.url,
+            "profile_dir": str(self.profile_dir),
+            "status": status,
+            "detail": detail,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        tmp = self.session_meta_path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, self.session_meta_path)
+
+    # --- Ego Lite (`ego-browser`) driver ---
+
+    def _load_ego_space_id(self) -> int | None:
+        if not self.ego_space_path.is_file():
+            return None
+        try:
+            data = json.loads(self.ego_space_path.read_text(encoding="utf-8"))
+            sid = data.get("space_id")
+            return int(sid) if sid is not None else None
+        except Exception:
+            return None
+
+    def _save_ego_space_id(self, space_id: int) -> None:
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        tmp = self.ego_space_path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps({"space_id": space_id, "name": self.name, "url": self.url}, indent=2), encoding="utf-8")
+        os.replace(tmp, self.ego_space_path)
+
+    def _run_ego_script(self, script: str, timeout: float = 150.0) -> dict[str, Any]:
+        ego_bin = self.ego_bin or detect_ego_browser_bin()
+        if not ego_bin:
+            raise RuntimeError("ego-browser CLI not found. Install Ego Lite or pass --driver playwright.")
+        proc = subprocess.run(
+            [ego_bin, "nodejs"],
+            input=script,
+            text=True,
+            capture_output=True,
+            timeout=timeout,
+        )
+        combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
+        for line in reversed(combined.splitlines()):
+            line = line.strip()
+            if line.startswith("PEERS_EGO_JSON:"):
+                return json.loads(line[len("PEERS_EGO_JSON:"):])
+        if proc.returncode != 0:
+            raise RuntimeError(f"ego-browser exited {proc.returncode}: {combined.strip()[-400:]}")
+        raise RuntimeError(f"ego-browser returned no structured result: {combined.strip()[-300:]}")
+
+    def _ego_check_auth(self) -> tuple[bool, str]:
+        self._require_url()
+        space_id = self._load_ego_space_id()
+        cfg_json = json.dumps({
+            "spaceId": space_id,
+            "spaceName": f"peers-bridge: {self.name}",
+            "url": self.url,
+            "loginPatterns": self.login_url_patterns,
+            "captchaMarkers": list(CAPTCHA_MARKERS),
+            "composerSelectors": self.composer_selectors,
+            "loginSelectors": self.login_selectors,
+        })
+        script = f"""
+const CFG = {cfg_json};
+const spaces = await listTaskSpaces();
+const entry = CFG.spaceId === null ? spaces.find((s) => s.name === CFG.spaceName) : spaces.find((s) => s.id === CFG.spaceId);
+const task = !entry
+  ? await taskSpace(CFG.spaceName)
+  : entry.ownership === "user"
+    ? await claimTaskSpace(entry.id)
+    : entry.ownership === "agentDelegatedToUser"
+      ? await takeOverTaskSpace(entry.id)
+      : await taskSpace(entry.id);
+const existing = await task.pages();
+const tabs = await task.tabs();
+const page = existing[0] ?? (tabs[0] ? await task.adopt(tabs[0].page) : await task.newPage());
+const cur = await page.url();
+if (!cur || !cur.startsWith(CFG.url.replace(/\\/+$/, ""))) {{
+  await page.goto(CFG.url);
+  await page.waitForTimeout(1500);
+}}
+const state = await page.evaluate((c) => {{
+  const u = (location.href || "").toLowerCase();
+  const body = ((document.body && document.body.innerText) || "").slice(0, 2000).toLowerCase();
+  for (const p of c.loginPatterns) if (p && u.includes(p)) return {{ ok: false, reason: "Login redirect (" + p + ")" }};
+  for (const m of c.captchaMarkers) if (u.includes(m) || body.includes(m)) return {{ ok: false, reason: "Human verification required in Ego Lite" }};
+  const vis = (sel) => {{
+    try {{
+      const el = document.querySelector(sel);
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    }} catch {{ return false; }}
+  }};
+  const hasComposer = c.composerSelectors.some(vis);
+  if (hasComposer) return {{ ok: true, reason: "authenticated @ " + location.href }};
+  return {{ ok: false, reason: "Chat composer not visible — sign in to " + c.url + " in Ego Lite" }};
+}}, CFG);
+await task.finish({{ keep: [page.label] }});
+console.log("PEERS_EGO_JSON:" + JSON.stringify({{ spaceId: task.spaceId, ...state }}));
+"""
+        res = self._run_ego_script(script, timeout=45.0)
+        if res.get("spaceId") is not None:
+            self._save_ego_space_id(int(res["spaceId"]))
+        ok = bool(res.get("ok"))
+        reason = str(res.get("reason") or "")
+        self._save_session_meta("ok" if ok else "needs_login", reason)
+        return ok, reason
+
+    def _ego_login_interactive(self) -> None:
+        self._require_url()
+        space_id = self._load_ego_space_id()
+        cfg_json = json.dumps({
+            "spaceId": space_id,
+            "spaceName": f"peers-bridge: {self.name}",
+            "url": self.url,
+        })
+        script = f"""
+const CFG = {cfg_json};
+const spaces = await listTaskSpaces();
+const entry = CFG.spaceId === null ? spaces.find((s) => s.name === CFG.spaceName) : spaces.find((s) => s.id === CFG.spaceId);
+const task = !entry
+  ? await taskSpace(CFG.spaceName)
+  : entry.ownership === "user"
+    ? await claimTaskSpace(entry.id)
+    : entry.ownership === "agentDelegatedToUser"
+      ? await takeOverTaskSpace(entry.id)
+      : await taskSpace(entry.id);
+const existing = await task.pages();
+const tabs = await task.tabs();
+const page = existing[0] ?? (tabs[0] ? await task.adopt(tabs[0].page) : await task.newPage());
+await page.goto(CFG.url);
+await task.handOff();
+console.log("PEERS_EGO_JSON:" + JSON.stringify({{ spaceId: task.spaceId, url: CFG.url, handedOff: true }}));
+"""
+        res = self._run_ego_script(script, timeout=45.0)
+        if res.get("spaceId") is not None:
+            self._save_ego_space_id(int(res["spaceId"]))
+        self._save_session_meta("handoff", f"Handed off {self.url} to user in Ego Lite")
+        print(f"[ego-login] Opened {self.url} in Ego Lite (space #{res.get('spaceId')}). Sign in directly in Ego Lite, then start service_bridge.py.")
+
+    def _ego_handle_turn(
+        self,
+        turn: IncomingTurn,
+        on_progress: ProgressCallback | None = None,
+    ) -> AdapterReply:
+        self._require_url()
+        if on_progress:
+            on_progress(f"Ego Lite ({self.name})에 전달 중…")
+        space_id = self._load_ego_space_id()
+        prompt_text = self._format_prompt(turn)
+        cfg_json = json.dumps({
+            "spaceId": space_id,
+            "spaceName": f"peers-bridge: {self.name}",
+            "url": self.url,
+            "prompt": prompt_text,
+            "loginPatterns": self.login_url_patterns,
+            "captchaMarkers": list(CAPTCHA_MARKERS),
+            "composerSelectors": self.composer_selectors,
+            "sendSelectors": self.send_button_selectors,
+            "responseSelectors": self.response_selectors,
+            "busySelectors": self.busy_selectors,
+            "submitKey": self.submit_key,
+            "timeoutMs": int(self.response_timeout_sec * 1000),
+            "stableMs": self.stable_ms,
+        })
+        script = f"""
+const CFG = {cfg_json};
+const spaces = await listTaskSpaces();
+const entry = CFG.spaceId === null ? spaces.find((s) => s.name === CFG.spaceName) : spaces.find((s) => s.id === CFG.spaceId);
+const task = !entry
+  ? await taskSpace(CFG.spaceName)
+  : entry.ownership === "user"
+    ? await claimTaskSpace(entry.id)
+    : entry.ownership === "agentDelegatedToUser"
+      ? await takeOverTaskSpace(entry.id)
+      : await taskSpace(entry.id);
+const existing = await task.pages();
+const tabs = await task.tabs();
+const page = existing[0] ?? (tabs[0] ? await task.adopt(tabs[0].page) : await task.newPage());
+const cur = await page.url();
+if (!cur || !cur.startsWith(CFG.url.replace(/\\/+$/, ""))) {{
+  await page.goto(CFG.url);
+  await page.waitForTimeout(1500);
+}}
+const checkGate = () => page.evaluate((c) => {{
+  const u = (location.href || "").toLowerCase();
+  const body = ((document.body && document.body.innerText) || "").slice(0, 2000).toLowerCase();
+  for (const p of c.loginPatterns) if (p && u.includes(p)) return "Login redirect (" + p + ")";
+  for (const m of c.captchaMarkers) if (u.includes(m) || body.includes(m)) return "Human verification required in Ego Lite";
+  const vis = (sel) => {{
+    try {{
+      const el = document.querySelector(sel);
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    }} catch {{ return false; }}
+  }};
+  for (const s of c.composerSelectors) if (vis(s)) return null;
+  return "Chat composer not visible — sign in to " + c.url + " in Ego Lite";
+}}, CFG);
+const readResponses = () => page.evaluate((sels) => {{
+  for (const s of sels) {{
+    try {{
+      const nodes = [...document.querySelectorAll(s)].map((n) => (n.innerText || "").trim()).filter(Boolean);
+      if (nodes.length) return nodes;
+    }} catch {{}}
+  }}
+  return [];
+}}, CFG.responseSelectors);
+const isBusy = () => page.evaluate((sels) => {{
+  for (const s of sels) {{
+    try {{
+      const el = document.querySelector(s);
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) return true;
+    }} catch {{}}
+  }}
+  return false;
+}}, CFG.busySelectors);
+
+const gate = await checkGate();
+if (gate) {{
+  await task.handOff();
+  console.log("PEERS_EGO_JSON:" + JSON.stringify({{ spaceId: task.spaceId, needsLogin: true, reason: gate }}));
+}} else {{
+  const before = await readResponses();
+  const composerSel = await page.evaluate((sels) => {{
+    for (const s of sels) {{
+      try {{
+        const el = document.querySelector(s);
+        if (!el) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) return s;
+      }} catch {{}}
+    }}
+    return null;
+  }}, CFG.composerSelectors);
+  if (!composerSel) {{
+    await task.handOff();
+    console.log("PEERS_EGO_JSON:" + JSON.stringify({{ spaceId: task.spaceId, needsLogin: true, reason: "Composer disappeared" }}));
+  }} else {{
+    await page.click(composerSel, {{ label: "Focus service chat input" }});
+    try {{
+      await page.fill(composerSel, CFG.prompt);
+    }} catch {{
+      await page.keyboard.insertText(CFG.prompt);
+    }}
+    await page.press(composerSel, CFG.submitKey);
+    const start = Date.now();
+    let lastText = "", lastChange = Date.now();
+    const beforeLast = before.length ? before[before.length - 1] : "";
+    while (Date.now() - start < CFG.timeoutMs) {{
+      await page.waitForTimeout(500);
+      const curList = await readResponses();
+      let cand = "";
+      if (curList.length > before.length) cand = curList[curList.length - 1];
+      else if (curList.length && curList[curList.length - 1] !== beforeLast && curList[curList.length - 1] !== CFG.prompt) cand = curList[curList.length - 1];
+      if (cand && cand !== lastText) {{ lastText = cand; lastChange = Date.now(); }}
+      else if (lastText && !(await isBusy()) && Date.now() - lastChange >= CFG.stableMs) break;
+    }}
+    await task.finish({{ keep: [page.label] }});
+    console.log("PEERS_EGO_JSON:" + JSON.stringify({{ spaceId: task.spaceId, ok: !!lastText, reply: lastText }}));
+  }}
+}}
+"""
+        res = self._run_ego_script(script, timeout=self.response_timeout_sec + 30.0)
+        if res.get("spaceId") is not None:
+            self._save_ego_space_id(int(res["spaceId"]))
+        if res.get("needsLogin"):
+            reason = str(res.get("reason") or "Sign in required in Ego Lite")
+            self._save_session_meta("needs_login", reason)
+            raise NeedsLoginError(reason, f"Ego Lite 창에서 {self.url} 로그인을 완료해 주세요.")
+        reply = str(res.get("reply") or "").strip()
+        if not reply:
+            raise TimeoutError(f"{self.name} (Ego Lite) did not produce a reply within {int(self.response_timeout_sec)}s")
+        self._save_session_meta("ok", "replied via Ego Lite")
+        return AdapterReply(text=reply)
+
+    # --- Playwright persistent profile driver ---
+
     def _ensure_browser(self, *, headless: bool | None = None) -> Any:
         self._require_url()
         if self._page is not None:
@@ -102,8 +413,7 @@ class WebSessionAdapter(ServiceAdapter):
             from playwright.sync_api import sync_playwright
         except ImportError as exc:
             raise RuntimeError(
-                "WebSessionAdapter requires Playwright (`pip install playwright`). "
-                "API and Webhook adapters work with Python stdlib only."
+                "Playwright driver requires `pip install playwright` (or use `--driver ego` with Ego Lite)."
             ) from exc
 
         self.profile_dir.mkdir(parents=True, exist_ok=True)
@@ -173,22 +483,9 @@ class WebSessionAdapter(ServiceAdapter):
     def _is_busy(self, page: Any) -> bool:
         return self._first_visible(page, self.busy_selectors) is not None
 
-    def _save_session_meta(self, status: str, detail: str = "") -> None:
-        self.state_dir.mkdir(parents=True, exist_ok=True)
-        payload = {
-            "service": self.name,
-            "preset": self.preset_name,
-            "url": self.url,
-            "profile_dir": str(self.profile_dir),
-            "status": status,
-            "detail": detail,
-            "updated_at": datetime.now(timezone.utc).isoformat(),
-        }
-        tmp = self.session_meta_path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, self.session_meta_path)
-
     def check_auth(self) -> tuple[bool, str]:
+        if self.driver == "ego":
+            return self._ego_check_auth()
         self._require_url()
         if not self.profile_dir.exists() or not any(self.profile_dir.iterdir()):
             return False, f"No saved browser profile — run `python3 service_bridge.py --adapter web --preset {self.preset_name} --name {self.name} --login`"
@@ -204,18 +501,23 @@ class WebSessionAdapter(ServiceAdapter):
         return True, f"authenticated @ {self.url}"
 
     def login_interactive(self) -> None:
-        """Open a visible persistent Chromium window for human login (Meta/Google/Kakao/ID+PW)."""
+        if self.driver == "ego":
+            self._ego_login_interactive()
+            return
         self._require_url()
         self.close()
         page = self._ensure_browser(headless=False)
         page.goto(self.url, wait_until="domcontentloaded", timeout=60_000)
         print(f"[login] Opened {self.url} with persistent profile: {self.profile_dir}")
-        print("[login] Sign in manually (Google / Kakao / Meta / ID+PW / 2FA). Waiting until chat composer is ready...")
+        print("[login] Sign in manually (Google / Kakao / ID+PW / 2FA). Waiting until chat composer is ready...")
         deadline = time.monotonic() + 300.0
         while time.monotonic() < deadline:
             if page.is_closed():
                 raise NeedsLoginError("Browser window closed before login completed")
-            if self._detect_auth_or_gate_block(page) is None:
+            if (
+                self._detect_auth_or_gate_block(page) is None
+                and self._first_visible(page, self.login_selectors) is None
+            ):
                 self._save_session_meta("ok", "human login completed")
                 print(f"[login] Session saved cleanly to {self.profile_dir}")
                 time.sleep(1.5)
@@ -280,6 +582,9 @@ class WebSessionAdapter(ServiceAdapter):
         turn: IncomingTurn,
         on_progress: ProgressCallback | None = None,
     ) -> AdapterReply:
+        if self.driver == "ego":
+            return self._ego_handle_turn(turn, on_progress=on_progress)
+
         page = self._ensure_browser(headless=self.headless)
         if not str(page.url or "").startswith(self.url.rstrip("/")):
             page.goto(self.url, wait_until="domcontentloaded", timeout=30_000)
@@ -293,7 +598,6 @@ class WebSessionAdapter(ServiceAdapter):
         before = self._extract_responses(page)
         prompt_text = self._format_prompt(turn)
 
-        # Optional file attachments if service page exposes an <input type="file">
         local_files = [
             str(att.get("local_path"))
             for att in turn.attachments

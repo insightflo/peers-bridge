@@ -458,6 +458,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="peers-bridge universal service-bot bridge")
     parser.add_argument("--adapter", choices=["api", "webhook", "web"], default=os.environ.get("SERVICE_ADAPTER", "api"))
     parser.add_argument("--preset", default=os.environ.get("SERVICE_PRESET", ""), help="Preset name (e.g. grok, openai, muse, generic-web)")
+    parser.add_argument("--url", default=os.environ.get("SERVICE_WEB_URL", ""), help="Optional target URL override for --adapter web")
+    parser.add_argument("--driver", choices=["auto", "default", "ego", "playwright"], default=os.environ.get("SERVICE_WEB_DRIVER", "auto"), help="Browser driver for --adapter web (auto/default uses user default browser e.g. Ego Lite, else playwright)")
     parser.add_argument("--name", default=os.environ.get("CLAUDE_PEERS_NAME", ""), help="Peer alias shown on peers-bridge")
     parser.add_argument("--summary", default=os.environ.get("CLAUDE_PEERS_SUMMARY", ""), help="Peer summary")
     parser.add_argument("--config", default=os.environ.get("SERVICE_CONFIG_JSON", ""), help="Optional JSON config file")
@@ -477,6 +479,11 @@ def main(argv: list[str] | None = None) -> int:
     cfg: dict[str, Any] = {}
     if args.config:
         cfg = json.loads(Path(args.config).expanduser().read_text(encoding="utf-8"))
+    if args.adapter == "web":
+        if args.driver:
+            cfg["driver"] = args.driver
+        if args.url:
+            cfg["url"] = args.url
 
     state_dir = Path(args.state_dir).expanduser() if args.state_dir else default_state_dir(name)
     state_dir.mkdir(parents=True, exist_ok=True)

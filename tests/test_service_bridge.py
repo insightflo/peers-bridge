@@ -138,30 +138,31 @@ class TestWebSessionAndPresets(unittest.TestCase):
     def test_muse_and_generic_presets_load(self) -> None:
         muse = load_web_preset("muse")
         self.assertEqual(muse["preset"], "muse")
-        self.assertTrue(muse["url"].startswith("https://"))
+        self.assertEqual(muse["url"], "https://muse.ai/")
+        self.assertEqual(muse["driver"], "auto")
         self.assertIn("kauth.kakao.com", muse["login_url_patterns"])
         generic = load_web_preset("generic-web")
         self.assertEqual(generic["preset"], "generic-web")
 
     def test_missing_profile_requests_login(self) -> None:
-        adapter = WebSessionAdapter("Muse", self.tmp / "muse", {"preset": "muse"})
+        adapter = WebSessionAdapter("Muse", self.tmp / "muse", {"preset": "muse", "driver": "playwright"})
         ok, detail = adapter.check_auth()
         self.assertFalse(ok)
         self.assertIn("--login", detail)
 
     def test_login_redirect_and_captcha_raise_needs_login(self) -> None:
-        adapter = WebSessionAdapter("Muse", self.tmp / "muse", {"preset": "muse", "stable_ms": 50})
+        adapter = WebSessionAdapter("Muse", self.tmp / "muse", {"preset": "muse", "driver": "playwright", "stable_ms": 50})
         fake_kakao = _FakePage(url="https://kauth.kakao.com/oauth/authorize?client_id=123")
         self.assertIn("kauth.kakao.com", adapter._detect_auth_or_gate_block(fake_kakao) or "")
 
-        fake_captcha = _FakePage(url="https://www.meta.ai/", body_text="Please verify you are human to continue")
+        fake_captcha = _FakePage(url="https://muse.ai/", body_text="Please verify you are human to continue")
         block = adapter._detect_auth_or_gate_block(fake_captcha)
         self.assertIsNotNone(block)
         self.assertIn("verification", (block or "").lower())
 
     def test_web_session_streams_and_stabilizes_reply(self) -> None:
-        adapter = WebSessionAdapter("Muse", self.tmp / "muse", {"preset": "muse", "stable_ms": 150})
-        fake = _FakePage(url="https://www.meta.ai/")
+        adapter = WebSessionAdapter("Muse", self.tmp / "muse", {"preset": "muse", "driver": "playwright", "stable_ms": 150})
+        fake = _FakePage(url="https://muse.ai/")
         fake.stream_sequence = ["초안 작성 중", "최종 Muse 분석 결과입니다."]
         adapter._page = fake
 
@@ -175,6 +176,33 @@ class TestWebSessionAndPresets(unittest.TestCase):
         self.assertTrue(progress_updates)
         meta = json.loads((self.tmp / "muse" / "session.json").read_text(encoding="utf-8"))
         self.assertEqual(meta["status"], "ok")
+
+    def test_ego_driver_login_turn_and_needs_login(self) -> None:
+        adapter = WebSessionAdapter("Muse", self.tmp / "muse-ego", {"preset": "muse", "driver": "ego"})
+        adapter.ego_bin = "/usr/local/bin/ego-browser"
+        adapter._run_ego_script = lambda _s, timeout=0: {"ok": False, "spaceId": 7, "reason": "Sign in to https://muse.ai/ in Ego Lite"}
+        ok, detail = adapter.check_auth()
+        self.assertFalse(ok)
+        self.assertIn("Ego Lite", detail)
+        self.assertEqual(adapter._load_ego_space_id(), 7)
+
+        # Mock interactive login saving space_id
+        adapter._run_ego_script = lambda _s, timeout=0: {"ok": True, "spaceId": 11, "url": "https://muse.ai/"}
+        adapter.login_interactive()
+        self.assertEqual(adapter._load_ego_space_id(), 11)
+        adapter._run_ego_script = lambda _s, timeout=0: {"ok": True, "spaceId": 11, "reason": "authenticated @ https://muse.ai/"}
+        ok2, _ = adapter.check_auth()
+        self.assertTrue(ok2)
+
+        # Mock successful turn
+        adapter._run_ego_script = lambda _s, timeout=0: {"ok": True, "spaceId": 11, "reply": "Muse via default browser reply!"}
+        reply = adapter.handle_turn(IncomingTurn(message_id=2, from_id="ceo", from_alias="CEO", text="hello muse"))
+        self.assertEqual(reply.text, "Muse via default browser reply!")
+
+        # Mock session expired -> NeedsLoginError
+        adapter._run_ego_script = lambda _s, timeout=0: {"ok": False, "needsLogin": True, "reason": "Redirected to Google OAuth"}
+        with self.assertRaises(NeedsLoginError):
+            adapter.handle_turn(IncomingTurn(message_id=3, from_id="ceo", from_alias="CEO", text="second msg"))
 
 
 class TestServiceBridgeLiveBroker(unittest.TestCase):
@@ -365,6 +393,150 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
             self.assertEqual(len(reply["attachments"]), 1)
             self.assertEqual(reply["attachments"][0]["name"], "summary.txt")
             daemon.stop()
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
+    def test_hub_hosted_service_bots_crud_dispatch_and_test_endpoint(self) -> None:
+        fail_auth = {"flag": False}
+        seen_auth: list[str] = []
+
+        class MockHubApiHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_args: Any) -> None:
+                pass
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                seen_auth.append(self.headers.get("Authorization", ""))
+                if fail_auth["flag"]:
+                    self.send_response(401)
+                    self.end_headers()
+                    self.wfile.write(b'{"error":"bad_key"}')
+                    return
+                if self.path.endswith("/webhook"):
+                    out = json.dumps({"reply": f"HubWebhook: {body.get('text', '')}"}).encode("utf-8")
+                else:
+                    last = body["messages"][-1]["content"]
+                    out = json.dumps({"choices": [{"message": {"role": "assistant", "content": f"HubGrok: {last}"}}]}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+
+        httpd, mock_url = self._start_mock_server(MockHubApiHandler)
+        try:
+            op = self.hub.post_json("/api/peers", {"alias": "CEO", "role": "human"})
+            op_id = op["id"]
+
+            # 1) Create hub-hosted Grok API bot
+            grok = self.hub.post_json("/api/peers", {
+                "kind": "service",
+                "alias": "HubGrok",
+                "role": "grok",
+                "summary": "Hub hosted Grok",
+                "service_config": {
+                    "adapter": "api",
+                    "provider": "grok",
+                    "endpoint": mock_url,
+                    "model": "grok-4",
+                    "api_key": "secret-xai-key",
+                    "system_prompt": "Be terse",
+                },
+            })
+            self.assertEqual(grok["kind"], "service")
+            self.assertEqual(grok["status"], "online")
+            self.assertTrue(grok["service_config"]["has_api_key"])
+            self.assertNotIn("api_key", grok["service_config"])
+
+            # Verify api_key is never leaked in GET /api/peers
+            req = urllib.request.Request(f"{self.base}/api/peers", headers={"Authorization": f"Bearer {self.token}"})
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                raw_peers = resp.read().decode("utf-8")
+            self.assertNotIn("secret-xai-key", raw_peers)
+
+            # 2) Test Connection endpoint
+            test_res = self.hub.post_json(f"/api/peers/{grok['id']}/test", {})
+            self.assertTrue(test_res["ok"])
+            self.assertIn("grok-4", test_res["detail"])
+
+            # 3) Send message -> hub dispatches natively without any external daemon!
+            sent = self.hub.post_json("/api/messages", {
+                "from_id": op_id,
+                "to_id": grok["id"],
+                "room_id": "grp:board",
+                "text": "분기 요약해줘",
+            })
+            sent_id = sent["id"]
+            deadline = time.time() + 6.0
+            bot_reply = None
+            while time.time() < deadline:
+                req = urllib.request.Request(f"{self.base}/api/messages", headers={"Authorization": f"Bearer {self.token}"})
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    msgs = json.loads(resp.read().decode())["messages"]
+                replies = [m for m in msgs if m["from_id"] == grok["id"]]
+                if replies:
+                    bot_reply = replies[0]
+                    break
+                time.sleep(0.1)
+            self.assertIsNotNone(bot_reply)
+            self.assertEqual(bot_reply["room_id"], "grp:board")
+            self.assertEqual(bot_reply["reply_to_id"], sent_id)
+            self.assertIn("HubGrok: ", bot_reply["text"])
+            self.assertIn("분기 요약해줘", bot_reply["text"])
+            self.assertTrue(any(h == "Bearer secret-xai-key" for h in seen_auth))
+
+            # 4) PATCH preserving api_key when omitted
+            patch_req = urllib.request.Request(
+                f"{self.base}/api/peers/{grok['id']}",
+                data=json.dumps({
+                    "alias": "HubGrok",
+                    "role": "grok",
+                    "service_config": {
+                        "adapter": "api",
+                        "provider": "grok",
+                        "endpoint": mock_url,
+                        "model": "grok-4-fast",
+                    },
+                }).encode("utf-8"),
+                method="PATCH",
+                headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(patch_req, timeout=5) as resp:
+                patched = json.loads(resp.read().decode())
+            self.assertTrue(patched["service_config"]["has_api_key"])
+            self.assertEqual(patched["service_config"]["model"], "grok-4-fast")
+
+            # 5) 401 -> activity becomes waiting
+            fail_auth["flag"] = True
+            fail_test = self.hub.post_json(f"/api/peers/{grok['id']}/test", {})
+            self.assertFalse(fail_test["ok"])
+            req = urllib.request.Request(f"{self.base}/api/peers", headers={"Authorization": f"Bearer {self.token}"})
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                peers_after = json.loads(resp.read().decode())["peers"]
+            grok_after = next(p for p in peers_after if p["id"] == grok["id"])
+            self.assertEqual(grok_after["activity"], "waiting")
+
+            # 6) Create Muse web bot (muse.ai · default browser) -> managed offline peer awaiting local bridge
+            muse = self.hub.post_json("/api/peers", {
+                "kind": "service",
+                "alias": "Muse",
+                "role": "muse",
+                "service_config": {
+                    "adapter": "web",
+                    "provider": "muse",
+                    "endpoint": "https://muse.ai/",
+                    "driver": "auto",
+                },
+            })
+            self.assertEqual(muse["kind"], "peer")
+            self.assertEqual(muse["status"], "offline")
+            self.assertEqual(muse["service_config"]["endpoint"], "https://muse.ai/")
+            self.assertEqual(muse["service_config"]["driver"], "auto")
+            muse_test = self.hub.post_json(f"/api/peers/{muse['id']}/test", {})
+            self.assertFalse(muse_test["ok"])
+            self.assertIn("default browser", muse_test["detail"])
         finally:
             httpd.shutdown()
             httpd.server_close()

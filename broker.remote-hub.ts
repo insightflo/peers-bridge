@@ -218,6 +218,27 @@ db.run(`
     DELETE FROM host_agents WHERE host_id = OLD.id;
   END
 `);
+// External service-bot configs managed from /dashboard (API keys stay server-side only).
+db.run(`
+  CREATE TABLE IF NOT EXISTS service_bots (
+    peer_id TEXT PRIMARY KEY,
+    adapter TEXT NOT NULL,
+    provider TEXT NOT NULL DEFAULT '',
+    endpoint TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    api_key TEXT NOT NULL DEFAULT '',
+    system_prompt TEXT NOT NULL DEFAULT '',
+    driver TEXT NOT NULL DEFAULT 'auto',
+    updated_at TEXT NOT NULL
+  )
+`);
+db.run(`
+  CREATE TRIGGER IF NOT EXISTS peers_service_bots_cleanup
+  AFTER DELETE ON peers
+  BEGIN
+    DELETE FROM service_bots WHERE peer_id = OLD.id;
+  END
+`);
 // Uploaded files referenced by messages; the blob itself is `<ATTACHMENT_DIR>/<id>`.
 db.run(`
   CREATE TABLE IF NOT EXISTS attachments (
@@ -275,8 +296,8 @@ function cleanStalePeers() {
   let changed = false;
   for (const peer of peers) {
     if (peer.status === "offline") continue;
-    // OpenBot children follow their host; human operator peers stay online in the dashboard.
-    if (peer.kind === "openbot" || peer.role === "human") continue;
+    // OpenBot children follow their host; hub-hosted service bots and human operators stay online.
+    if (peer.kind === "openbot" || peer.kind === "service" || peer.role === "human") continue;
     let stale = false;
     if (REMOTE_HUB) {
       const lastSeen = Date.parse(peer.last_seen);
@@ -469,7 +490,28 @@ type RegisterWithAliasRequest = RegisterRequest & {
   host_id?: string;
   agent_id?: string;
 };
-type PeerKind = "peer" | "openbot-host" | "openbot";
+type PeerKind = "peer" | "openbot-host" | "openbot" | "service";
+type ServiceAdapterKind = "api" | "webhook" | "web";
+type ServiceBotRow = {
+  peer_id: string;
+  adapter: ServiceAdapterKind;
+  provider: string;
+  endpoint: string;
+  model: string;
+  api_key: string;
+  system_prompt: string;
+  driver: string;
+  updated_at: string;
+};
+type ServiceConfigPublic = {
+  adapter: ServiceAdapterKind;
+  provider: string;
+  endpoint: string;
+  model: string;
+  system_prompt: string;
+  driver: string;
+  has_api_key: boolean;
+};
 type HostAgent = {
   id: string;
   name: string;
@@ -631,7 +673,7 @@ class HostValidationError extends Error {
   }
 }
 
-const PEER_KINDS: readonly PeerKind[] = ["peer", "openbot-host", "openbot"];
+const PEER_KINDS: readonly PeerKind[] = ["peer", "openbot-host", "openbot", "service"];
 const MAX_HOST_AGENTS = 200;
 const MAX_AGENT_FIELD_LENGTH = 128;
 
@@ -720,9 +762,99 @@ function findAliasConflict(alias: string, excludeId?: string): { id: string } | 
 function normalizeKind(value: unknown): PeerKind {
   if (value === undefined || value === null) return "peer";
   if (typeof value !== "string" || !(PEER_KINDS as readonly string[]).includes(value)) {
-    throw new RequestValidationError("kind must be one of peer, openbot-host, openbot");
+    throw new RequestValidationError("kind must be one of peer, openbot-host, openbot, service");
   }
   return value as PeerKind;
+}
+
+const SERVICE_ADAPTERS: readonly ServiceAdapterKind[] = ["api", "webhook", "web"];
+
+function validateServiceUrl(raw: string, required: boolean): string {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    if (required) throw new RequestValidationError("service_config.endpoint is required");
+    return "";
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new RequestValidationError("service_config.endpoint must be a valid http(s) URL");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new RequestValidationError("service_config.endpoint must use http or https");
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host === "169.254.169.254" || host === "metadata.google.internal") {
+    throw new RequestValidationError("service_config.endpoint host is blocked");
+  }
+  return parsed.toString();
+}
+
+function normalizeServiceConfig(
+  raw: unknown,
+  existing: ServiceBotRow | null = null,
+): Omit<ServiceBotRow, "peer_id" | "updated_at"> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new RequestValidationError("service_config must be an object");
+  }
+  const obj = raw as Record<string, unknown>;
+  const adapterRaw = obj.adapter ?? existing?.adapter ?? "api";
+  if (typeof adapterRaw !== "string" || !(SERVICE_ADAPTERS as readonly string[]).includes(adapterRaw)) {
+    throw new RequestValidationError("service_config.adapter must be api, webhook, or web");
+  }
+  const adapter = adapterRaw as ServiceAdapterKind;
+  const provider = typeof obj.provider === "string" ? obj.provider.trim().slice(0, 64) : (existing?.provider ?? "");
+  const endpointRaw = typeof obj.endpoint === "string" ? obj.endpoint : (existing?.endpoint ?? "");
+  const endpoint = validateServiceUrl(endpointRaw, true);
+  const model = typeof obj.model === "string" ? obj.model.trim().slice(0, 128) : (existing?.model ?? "");
+  const systemPrompt = typeof obj.system_prompt === "string"
+    ? obj.system_prompt.trim().slice(0, 4000)
+    : (existing?.system_prompt ?? "");
+  const driverRaw = typeof obj.driver === "string" ? obj.driver.trim().toLowerCase() : (existing?.driver ?? "auto");
+  const driver = ["auto", "default", "ego", "playwright"].includes(driverRaw) ? driverRaw : "auto";
+  let apiKey = existing?.api_key ?? "";
+  if (typeof obj.api_key === "string" && obj.api_key.trim() !== "") {
+    apiKey = obj.api_key.trim().slice(0, 512);
+  }
+  if (adapter === "api" && !model) {
+    throw new RequestValidationError("service_config.model is required for API service bots");
+  }
+  return { adapter, provider, endpoint, model, api_key: apiKey, system_prompt: systemPrompt, driver };
+}
+
+function getServiceBot(peerId: string): ServiceBotRow | null {
+  return db.query("SELECT * FROM service_bots WHERE peer_id = ?").get(peerId) as ServiceBotRow | null;
+}
+
+function upsertServiceBot(peerId: string, cfg: Omit<ServiceBotRow, "peer_id" | "updated_at">): void {
+  const now = new Date().toISOString();
+  db.run(`
+    INSERT INTO service_bots (peer_id, adapter, provider, endpoint, model, api_key, system_prompt, driver, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(peer_id) DO UPDATE SET
+      adapter = excluded.adapter,
+      provider = excluded.provider,
+      endpoint = excluded.endpoint,
+      model = excluded.model,
+      api_key = excluded.api_key,
+      system_prompt = excluded.system_prompt,
+      driver = excluded.driver,
+      updated_at = excluded.updated_at
+  `, [peerId, cfg.adapter, cfg.provider, cfg.endpoint, cfg.model, cfg.api_key, cfg.system_prompt, cfg.driver, now]);
+}
+
+function toPublicServiceConfig(row: ServiceBotRow | null): ServiceConfigPublic | null {
+  if (!row) return null;
+  return {
+    adapter: row.adapter,
+    provider: row.provider,
+    endpoint: row.endpoint,
+    model: row.model,
+    system_prompt: row.system_prompt,
+    driver: row.driver,
+    has_api_key: row.api_key.length > 0,
+  };
 }
 
 function normalizeAgentId(value: unknown, field = "agent_id"): string | null {
@@ -1101,9 +1233,17 @@ function dashboardPeers() {
     (SELECT COUNT(*) FROM messages m WHERE m.to_id = p.id AND m.delivered = 0)
       AS undelivered_count FROM peers p ORDER BY p.registered_at, p.id`).all() as
         (PeerWithAlias & { undelivered_count: number; agents: HostAgent[] })[];
+  const serviceRows = new Map(
+    (db.query("SELECT * FROM service_bots").all() as ServiceBotRow[]).map((r) => [r.peer_id, r]),
+  );
   const now = Date.now();
   for (const peer of peers) {
     peer.agents = peer.kind === "openbot-host" ? hostAgents(peer.id, peer.status === "online") : [];
+    const svcRow = serviceRows.get(peer.id);
+    if (svcRow) {
+      (peer as PeerWithAlias & { service_config?: ServiceConfigPublic }).service_config =
+        toPublicServiceConfig(svcRow)!;
+    }
     const updatedMs = peer.activity_updated_at ? Date.parse(peer.activity_updated_at) : NaN;
     const staleActivity = !Number.isFinite(updatedMs) || now - updatedMs > ACTIVITY_STALE_MS;
     if (peer.status !== "online" || (peer.activity && peer.activity !== "idle" && staleActivity)) {
@@ -1184,11 +1324,265 @@ function broadcastSnapshot() {
   for (const controller of dashboardSubscribers) push(controller, data);
 }
 
+const serviceDispatchQueues = new Map<string, Promise<void>>();
+
+function enqueueServiceDispatch(peerId: string, messageId: number) {
+  const prev = serviceDispatchQueues.get(peerId) ?? Promise.resolve();
+  const next = prev.catch(() => {}).then(() => dispatchServiceBotMessage(peerId, messageId));
+  serviceDispatchQueues.set(peerId, next);
+  next.finally(() => {
+    if (serviceDispatchQueues.get(peerId) === next) serviceDispatchQueues.delete(peerId);
+  });
+}
+
+async function buildServiceUserContent(
+  msg: MessageWithAttachments,
+): Promise<string | Array<Record<string, unknown>>> {
+  const parts: string[] = [];
+  if (msg.reply_to_text) {
+    parts.push(`> [${msg.reply_to_alias ?? "message"}] ${msg.reply_to_text.trim()}`);
+  }
+  const sender = msg.from_alias ?? msg.from_id;
+  parts.push(msg.text.trim() ? `[${sender}]: ${msg.text.trim()}` : `[${sender}] (attachment)`);
+
+  const imageBlocks: Array<Record<string, unknown>> = [];
+  for (const att of msg.attachments ?? []) {
+    const file = Bun.file(attachmentPath(att.id));
+    if (!(await file.exists())) continue;
+    const mime = (att.mime ?? "").toLowerCase();
+    if (mime.startsWith("image/") && mime !== "image/svg+xml" && att.size <= 8 * 1024 * 1024) {
+      const b64 = Buffer.from(await file.arrayBuffer()).toString("base64");
+      imageBlocks.push({ type: "image_url", image_url: { url: `data:${mime};base64,${b64}` } });
+      parts.push(`[Attached image: ${att.name}]`);
+    } else if ((mime.startsWith("text/") || mime === "application/json") && att.size <= 32_768) {
+      const content = await file.text();
+      parts.push(`--- Attachment: ${att.name} ---\n${content}\n--- End ${att.name} ---`);
+    } else {
+      parts.push(`[Attachment: ${att.name} (${att.mime}, ${att.size} bytes)]`);
+    }
+  }
+  const textBody = parts.join("\n");
+  if (!imageBlocks.length) return textBody;
+  return [{ type: "text", text: textBody }, ...imageBlocks];
+}
+
+function recentServiceHistory(peerId: string, msg: MessageWithAttachments): Array<{ role: string; content: string }> {
+  const rows = msg.room_id
+    ? (db.query(`
+        SELECT from_id, from_alias, text FROM messages
+        WHERE id < ? AND room_id = ? AND (from_id = ? OR to_id = ?)
+        ORDER BY id DESC LIMIT 16
+      `).all(msg.id, msg.room_id, peerId, peerId) as { from_id: string; from_alias: string | null; text: string }[])
+    : (db.query(`
+        SELECT from_id, from_alias, text FROM messages
+        WHERE id < ? AND (room_id IS NULL OR room_id = '')
+          AND ((from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?))
+        ORDER BY id DESC LIMIT 16
+      `).all(msg.id, msg.from_id, peerId, peerId, msg.from_id) as { from_id: string; from_alias: string | null; text: string }[]);
+  return rows.reverse().map((r) => ({
+    role: r.from_id === peerId ? "assistant" : "user",
+    content: r.from_id === peerId ? r.text : `[${r.from_alias ?? r.from_id}]: ${r.text}`,
+  }));
+}
+
+async function dispatchServiceBotMessage(peerId: string, messageId: number): Promise<void> {
+  const peer = getPeer(peerId);
+  const cfg = getServiceBot(peerId);
+  const row = selectMessageById.get(messageId) as MessageRow | null;
+  if (!peer || peer.kind !== "service" || !cfg || !row) return;
+  if (cfg.adapter !== "api" && cfg.adapter !== "webhook") return;
+
+  const msg = toMessage(row);
+  if (msg.from_id === peerId) return;
+
+  markDelivered.run(messageId);
+  setPeerActivity(peerId, "working", `${cfg.model || cfg.provider || cfg.adapter} 응답 생성 중…`);
+  broadcastSnapshot();
+
+  try {
+    let replyText = "";
+    if (cfg.adapter === "api") {
+      if (!cfg.api_key) {
+        throw Object.assign(new Error("API 키가 설정되지 않았습니다"), { authError: true });
+      }
+      const endpoint = cfg.endpoint.replace(/\/+$/, "").endsWith("/chat/completions")
+        ? cfg.endpoint
+        : `${cfg.endpoint.replace(/\/+$/, "")}/chat/completions`;
+      const messages: Array<Record<string, unknown>> = [];
+      const sysPrompt = cfg.system_prompt ||
+        `You are ${peer.alias ?? peer.id}, an AI assistant connected to a multi-agent team chat via peers-bridge. Be concise, accurate, and helpful.`;
+      messages.push({ role: "system", content: sysPrompt });
+      messages.push(...recentServiceHistory(peerId, msg));
+      messages.push({ role: "user", content: await buildServiceUserContent(msg) });
+
+      const resp = await fetch(endpoint, {
+        method: "POST",
+        signal: AbortSignal.timeout(90_000),
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${cfg.api_key}`,
+          "User-Agent": "peers-bridge-hub/1.0",
+        },
+        body: JSON.stringify({ model: cfg.model, messages }),
+      });
+      if (resp.status === 401 || resp.status === 403) {
+        const errBody = (await resp.text()).slice(0, 200);
+        throw Object.assign(new Error(`인증 거부 (HTTP ${resp.status}): ${errBody}`), { authError: true });
+      }
+      if (!resp.ok) {
+        const errBody = (await resp.text()).slice(0, 240);
+        throw new Error(`API HTTP ${resp.status}: ${errBody}`);
+      }
+      const data = (await resp.json()) as { choices?: Array<{ message?: { content?: string } }> };
+      replyText = (data.choices?.[0]?.message?.content ?? "").trim();
+      if (!replyText) throw new Error("API가 빈 응답을 반환했습니다");
+    } else {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        "User-Agent": "peers-bridge-hub/1.0",
+      };
+      if (cfg.api_key) {
+        headers["Authorization"] = cfg.api_key.includes(" ") ? cfg.api_key : `Bearer ${cfg.api_key}`;
+      }
+      const resp = await fetch(cfg.endpoint, {
+        method: "POST",
+        signal: AbortSignal.timeout(90_000),
+        headers,
+        body: JSON.stringify({
+          service: peer.alias ?? peer.id,
+          message_id: msg.id,
+          from_id: msg.from_id,
+          from_alias: msg.from_alias,
+          room_id: msg.room_id,
+          reply_to_id: msg.reply_to_id,
+          reply_to_text: msg.reply_to_text,
+          text: msg.text,
+          attachments: msg.attachments,
+        }),
+      });
+      if (resp.status === 401 || resp.status === 403) {
+        throw Object.assign(new Error(`Webhook 인증 거부 (HTTP ${resp.status})`), { authError: true });
+      }
+      if (!resp.ok) {
+        throw new Error(`Webhook HTTP ${resp.status}: ${(await resp.text()).slice(0, 240)}`);
+      }
+      const raw = await resp.text();
+      try {
+        const parsed = JSON.parse(raw) as Record<string, unknown>;
+        if (parsed.needs_login) {
+          throw Object.assign(new Error(String(parsed.reason ?? "재로그인 필요")), { authError: true });
+        }
+        replyText = String(parsed.reply ?? parsed.text ?? parsed.message ?? "").trim() || raw.trim();
+      } catch (e) {
+        if ((e as { authError?: boolean })?.authError) throw e;
+        replyText = raw.trim();
+      }
+      if (!replyText) replyText = "(empty webhook response)";
+    }
+
+    const replyId = insertMessageRow(
+      peerId,
+      msg.from_id,
+      replyText,
+      peer.alias ?? peer.id,
+      "peer",
+      [],
+      msg.room_id ?? null,
+      msg.id,
+    );
+    setPeerActivity(peerId, "idle", "");
+    notifyMessage(msg.from_id, replyId);
+  } catch (err) {
+    const authErr = Boolean((err as { authError?: boolean })?.authError);
+    const detail = err instanceof Error ? err.message : String(err);
+    setPeerActivity(peerId, authErr ? "waiting" : "idle", authErr ? `재인증 필요: ${detail.slice(0, 80)}` : "");
+    const noticeId = insertMessageRow(
+      peerId,
+      msg.from_id,
+      `⚠️ [${peer.alias ?? peer.id}] ${authErr ? "API 키/인증 확인이 필요합니다" : "응답 생성 오류"}: ${detail}`,
+      peer.alias ?? peer.id,
+      "peer",
+      [],
+      msg.room_id ?? null,
+      msg.id,
+    );
+    notifyMessage(msg.from_id, noticeId);
+  }
+}
+
+async function testServicePeer(peerId: string): Promise<Response> {
+  const peer = getPeer(peerId);
+  if (!peer) throw new PeerNotFoundError(`Peer ${peerId} not found`);
+  const cfg = getServiceBot(peerId);
+  if (!cfg) throw new RequestValidationError("This peer has no service_config");
+  const started = Date.now();
+  if (cfg.adapter === "web") {
+    const driverLabel = cfg.driver === "playwright" ? "Playwright" : (cfg.driver === "ego" ? "Ego Lite" : "default browser");
+    return Response.json({
+      ok: peer.status === "online",
+      latency_ms: Date.now() - started,
+      detail: peer.status === "online"
+        ? `Web bridge online (${driverLabel} · ${cfg.endpoint})`
+        : `Waiting for local ${driverLabel} bridge (${cfg.endpoint})`,
+    });
+  }
+  try {
+    if (cfg.adapter === "api") {
+      if (!cfg.api_key) return Response.json({ ok: false, latency_ms: 0, detail: "API key is empty" }, { status: 400 });
+      const endpoint = cfg.endpoint.replace(/\/+$/, "").endsWith("/chat/completions")
+        ? cfg.endpoint
+        : `${cfg.endpoint.replace(/\/+$/, "")}/chat/completions`;
+      const resp = await fetch(endpoint, {
+        method: "POST",
+        signal: AbortSignal.timeout(20_000),
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${cfg.api_key}`,
+          "User-Agent": "peers-bridge-hub/1.0",
+        },
+        body: JSON.stringify({
+          model: cfg.model,
+          messages: [{ role: "user", content: "Reply with OK only." }],
+          max_tokens: 8,
+        }),
+      });
+      const latency = Date.now() - started;
+      if (!resp.ok) {
+        const errTxt = (await resp.text()).slice(0, 180);
+        if (resp.status === 401 || resp.status === 403) {
+          setPeerActivity(peerId, "waiting", `API 인증 실패 (HTTP ${resp.status})`);
+          broadcastSnapshot();
+        }
+        return Response.json({ ok: false, status: resp.status, latency_ms: latency, detail: `HTTP ${resp.status}: ${errTxt}` });
+      }
+      setPeerActivity(peerId, "idle", "");
+      broadcastSnapshot();
+      return Response.json({ ok: true, status: resp.status, latency_ms: latency, detail: `Connected (${cfg.model}, ${latency}ms)` });
+    }
+    const headers: Record<string, string> = { "Content-Type": "application/json", "User-Agent": "peers-bridge-hub/1.0" };
+    if (cfg.api_key) headers["Authorization"] = cfg.api_key.includes(" ") ? cfg.api_key : `Bearer ${cfg.api_key}`;
+    const resp = await fetch(cfg.endpoint, {
+      method: "POST",
+      signal: AbortSignal.timeout(15_000),
+      headers,
+      body: JSON.stringify({ ping: true, service: peer.alias ?? peer.id, text: "ping" }),
+    });
+    const latency = Date.now() - started;
+    if (!resp.ok) {
+      return Response.json({ ok: false, status: resp.status, latency_ms: latency, detail: `HTTP ${resp.status}` });
+    }
+    return Response.json({ ok: true, status: resp.status, latency_ms: latency, detail: `Webhook OK (${latency}ms)` });
+  } catch (err) {
+    return Response.json({ ok: false, latency_ms: Date.now() - started, detail: err instanceof Error ? err.message : String(err) });
+  }
+}
+
 function notifyMessage(peerId: string, messageId: number) {
   const hint = event("wake", { type: "messages", peer_id: peerId });
   for (const controller of peerSubscribers.get(peerId) ?? []) push(controller, hint);
   // An OpenBot child is served through its host's SSE connection.
-  const hostId = getPeer(peerId)?.host_id;
+  const target = getPeer(peerId);
+  const hostId = target?.host_id;
   if (hostId && hostId !== peerId) {
     for (const controller of peerSubscribers.get(hostId) ?? []) push(controller, hint);
   }
@@ -1198,6 +1592,9 @@ function notifyMessage(peerId: string, messageId: number) {
     for (const controller of dashboardSubscribers) push(controller, event("message", message));
   }
   broadcastSnapshot();
+  if (target?.kind === "service") {
+    enqueueServiceDispatch(peerId, messageId);
+  }
 }
 
 function openStream(req: Request, subscribers: Set<Controller>, initial: () => string,
@@ -1273,6 +1670,8 @@ function createManagedPeer(body: Record<string, unknown>) {
   if ("agents" in body) {
     throw new RequestValidationError("agents can only be reported by the host daemon");
   }
+  let storedKind: PeerKind = kind;
+  let serviceCfg: Omit<ServiceBotRow, "peer_id" | "updated_at"> | null = null;
   let status: "online" | "offline" = "offline";
   let role = normalizeTag(body.role, "peer");
   if (kind === "openbot") {
@@ -1294,6 +1693,21 @@ function createManagedPeer(body: Record<string, unknown>) {
       throw new HostValidationError("agent not found on host", { host_id: hostId, agent_id: agentId });
     }
     status = host.status;
+  } else if (kind === "service") {
+    if (hostId || agentId) {
+      throw new HostValidationError("kind service does not accept host_id or agent_id");
+    }
+    serviceCfg = normalizeServiceConfig(body.service_config, null);
+    role = normalizeTag(body.role, serviceCfg.provider || serviceCfg.adapter);
+    // API and Webhook bots run natively inside the hub (immediately online).
+    // Web-login bots (e.g. muse.ai via Ego Lite) stay as adoptable managed peers until their local bridge dials in.
+    if (serviceCfg.adapter === "web") {
+      storedKind = "peer";
+      status = "offline";
+    } else {
+      storedKind = "service";
+      status = "online";
+    }
   } else if (kind !== "peer" || hostId || agentId) {
     throw new HostValidationError(
       "only kind openbot accepts host_id and agent_id; hosts register from the daemon");
@@ -1307,7 +1721,10 @@ function createManagedPeer(body: Record<string, unknown>) {
     managed, status, registered_at, last_seen, kind, host_id, agent_id)
     VALUES (?, ?, ?, 0, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`,
     [id, alias, aliasKey(alias), body.cwd as string ?? "", body.summary as string ?? "",
-      role, status, now, now, kind, hostId, agentId]);
+      role, status, now, now, storedKind, hostId, agentId]);
+  if (serviceCfg) {
+    upsertServiceBot(id, serviceCfg);
+  }
   broadcastSnapshot();
   return dashboardPeers().find((peer) => peer.id === id);
 }
@@ -1323,6 +1740,13 @@ function patchPeer(id: string, body: Record<string, unknown>) {
     managed = ? WHERE id = ?`, [alias, alias ? aliasKey(alias) : null,
     body.summary as string ?? peer.summary, role,
     body.cwd as string ?? peer.cwd, "managed" in body ? Number(body.managed) : peer.managed, id]);
+  if ("service_config" in body && body.service_config !== null && body.service_config !== undefined) {
+    const updatedCfg = normalizeServiceConfig(body.service_config, getServiceBot(id));
+    upsertServiceBot(id, updatedCfg);
+    if (peer.kind === "service") {
+      setPeerActivity(id, "idle", "");
+    }
+  }
   broadcastSnapshot();
   return dashboardPeers().find((candidate) => candidate.id === id);
 }
@@ -1998,6 +2422,10 @@ async function route(req: Request, url: URL): Promise<Response> {
         }
       }
       if (!api) return new Response("claude-peers broker");
+    }
+    const peerTestRoute = /^\/api\/peers\/([^/]+)\/test$/.exec(path);
+    if (method === "POST" && peerTestRoute) {
+      return await testServicePeer(decodeURIComponent(peerTestRoute[1]));
     }
     const peerRoute = /^\/api\/peers\/([^/]+)$/.exec(path);
     if (method === "DELETE" && peerRoute) {

@@ -13,8 +13,8 @@
 ::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal;width:100%;height:100%;object-fit:cover}
 .theme-switching,.theme-switching *{transition:none!important}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}button,input,textarea,select{font:inherit}button,summary{cursor:pointer}button{color:var(--soft);background:var(--btn-bg);border:1px solid var(--border);border-radius:8px;padding:7px 11px;transition:border-color .15s,background .15s,transform .15s ease-out}button:hover{border-color:var(--cyan);color:var(--text)}button:not(:disabled):active{transform:scale(.96)}button:disabled{opacity:.45;cursor:wait}:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}.primary{background:var(--primary-bg);border-color:var(--primary-border);color:var(--primary-text)}.primary:hover{background:var(--primary-hover);border-color:var(--teal);color:var(--primary-text)}.danger{color:var(--rose);border-color:var(--danger-border)}.active,button[aria-selected=true],button[aria-pressed=true]{color:var(--btn-active-text);background:var(--btn-active-bg);border-color:var(--btn-active-border)}.theme-btn{display:inline-flex;align-items:center;gap:6px;padding:7px 11px 7px 9px}.lang-btn{display:inline-flex;align-items:center;gap:4px;padding:7px 10px;font-weight:600;letter-spacing:.2px}.theme-icon{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}.theme-btn .theme-moon{display:none}:root[data-theme="light"] .theme-btn .theme-sun{display:none}:root[data-theme="light"] .theme-btn .theme-moon{display:block}.app{height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr)}.chrome{background:var(--chrome-bg);border-bottom:1px solid var(--border);z-index:2}.topline{min-height:65px;display:flex;align-items:center;justify-content:space-between;gap:20px;padding:12px 24px}.brand{display:flex;align-items:center;gap:12px}.brandmark{width:29px;height:29px;color:var(--teal)}.brand b{font-size:17px;letter-spacing:-.4px}.brand small{display:block;color:var(--muted);font-size:10px;letter-spacing:1.7px;text-transform:uppercase}.dot{display:inline-block;width:7px;height:7px;background:var(--teal);border-radius:50%;box-shadow:0 0 10px var(--dot-glow);flex-shrink:0}.dot.off{background:var(--muted);box-shadow:none}.dot.warn{background:var(--amber);box-shadow:0 0 9px var(--dot-warn-glow)}.dot.working{background:var(--cyan);box-shadow:0 0 10px var(--cyan);animation:workDot 1.3s ease-in-out infinite}.light.working{border-color:var(--work-stroke);color:var(--work-text)}.group{display:flex;align-items:center;gap:7px}.pills{border:1px solid var(--border);padding:3px;border-radius:10px;background:var(--pills-bg)}.pills button{background:transparent;border-color:transparent;padding:5px 13px}.pills button[aria-pressed=true]{background:var(--pills-active-bg);border-color:var(--pills-active-border);color:var(--pills-active-text);box-shadow:var(--pills-active-shadow)}.pills button[aria-pressed=true]:hover{color:var(--pills-active-text)}.instruments{display:flex;align-items:center;gap:23px;padding:10px 24px;border-top:1px solid var(--border-subtle);min-height:77px}.lights{display:flex;gap:8px}.light,.badge{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:5px;padding:4px 7px;font:10px ui-monospace,SFMono-Regular,monospace;letter-spacing:.4px;color:var(--soft)}.light strong{font-size:15px;margin-left:4px;color:var(--text)}.light .light-total{font-size:11px;font-weight:500;color:var(--muted);margin-left:1px}.light.online{border-color:var(--online-border)}.light.warn,.badge.warn{border-color:var(--warn-border);color:var(--amber)}.badge.ok{color:var(--teal);border-color:var(--ok-border)}.dial{display:flex;align-items:center;gap:9px;border-left:1px solid var(--border);padding-left:20px}.dial svg{width:65px;height:49px}.metric-label,.eyebrow{font:10px ui-monospace,SFMono-Regular,monospace;letter-spacing:1.4px;text-transform:uppercase;color:var(--muted)}.dial strong{font:20px ui-monospace,SFMono-Regular,monospace}.delivery{min-width:125px}.delivery strong{font:17px ui-monospace,SFMono-Regular,monospace;color:var(--teal)}.fuel{height:5px;background:var(--border);border-radius:3px;overflow:hidden;margin-top:7px}.fuel span{display:block;height:100%;width:0;background:var(--teal);transition:width .4s}.clients{white-space:nowrap;color:var(--soft);font:11px ui-monospace,SFMono-Regular,monospace}.switches{margin-left:auto;display:flex;gap:12px}.switches .pills button{font-size:10px;padding:4px 8px}.switch-label{font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:3px}.workspace{display:grid;grid-template-columns:minmax(0,1fr) 6px var(--inspector-width,380px);min-height:0}.workspace.inspector-collapsed{grid-template-columns:minmax(0,1fr)!important}.workspace.inspector-collapsed .splitter,.workspace.inspector-collapsed .inspector{display:none!important}.inspector-close{padding:2px 8px;font-size:14px;line-height:1.2}.canvas{position:relative;overflow:auto;min-height:0;display:flex;flex-direction:column;background:radial-gradient(ellipse at 50% 48%,var(--canvas-glow),transparent 57%),radial-gradient(var(--canvas-dot) .8px,transparent .8px);background-size:auto,22px 22px}.canvas-head{display:flex;justify-content:space-between;gap:12px;padding:18px 24px 0;flex-shrink:0}.canvas-head h1{font-size:20px;font-weight:500;letter-spacing:-.6px;margin:5px 0}.canvas-head p{margin:0;color:var(--muted);font-size:11px}.canvas-status{display:flex;flex-direction:column;align-items:flex-end;gap:7px}.camera-controls{display:flex;align-items:center;gap:5px}.camera-controls button{padding:4px 8px;font-size:11px}.camera-controls span{min-width:44px;text-align:center;font:10px ui-monospace,SFMono-Regular,monospace;color:var(--soft)}.live-label{color:var(--teal);font:10px ui-monospace,SFMono-Regular,monospace;letter-spacing:1px}.topology{display:block;width:100%;flex:1 1 auto;min-height:420px;cursor:grab;touch-action:none}.topology.panning{cursor:grabbing}.topology.zoomed-out .peer-node .sub{display:none}.topology.zoomed-out .peer-node:hover .sub{display:inline}.topology.zoomed-out .peer-node .title{font-weight:700}.hit-path{fill:none;cursor:help}.orbit-ring{stroke:var(--orbit-ring);stroke-width:1.2}.hub-inner{stroke:var(--hub-inner-stroke);stroke-width:1.2}.queue-pill-bg{fill:var(--queue-pill-bg);stroke:var(--queue-pill-stroke)}.queue-pill-text{fill:var(--queue-pill-text);font-size:10px;font-weight:600}.packet-dot{fill:var(--packet-dot)}.canvas-foot{display:flex;justify-content:space-between;gap:10px;padding:8px 24px 12px;flex-shrink:0;color:var(--muted);font:10px ui-monospace,SFMono-Regular,monospace}.legend{display:flex;gap:15px}.legend span{display:flex;align-items:center;gap:5px}.legend .grad{display:inline-block;width:34px;height:8px;border-radius:4px;background:linear-gradient(90deg,var(--amber),var(--cyan))}.wire{stroke-width:1.8;vector-effect:non-scaling-stroke}.wire.offline{stroke-dasharray:4 6}.wire.traffic{stroke-width:2.4}.peer-node{cursor:pointer;outline:none;transition:opacity .15s}.peer-node .card-shell{fill:var(--node-shell-bg);stroke:var(--node-shell-stroke);stroke-width:1.35;vector-effect:non-scaling-stroke;filter:var(--node-shadow)}.peer-node:hover .card-shell,.peer-node:focus-visible .card-shell{stroke:var(--cyan);stroke-width:1.8}.peer-node.selected .card-shell{stroke:var(--teal);stroke-width:2.2}.peer-node.offline{opacity:.54}.peer-node.offline:hover,.peer-node.offline:focus-visible,.peer-node.offline.selected{opacity:.94}.peer-node.offline .card-shell{fill:var(--node-offline-bg);stroke:var(--node-offline-stroke);stroke-dasharray:4 3;filter:none}.peer-node.offline .title{fill:var(--muted)!important}.peer-node.offline .peer-accent{fill:var(--muted)!important;fill-opacity:.5!important}.peer-node text{font-family:inherit;font-size:14px}.peer-node .title{font-weight:600}.peer-node .status-dot.online{fill:var(--live-dot)}.peer-node .status-dot.offline{fill:none;stroke:var(--dead-dot);stroke-width:1.6}.peer-node .sub{fill:var(--node-sub);font-size:11px}.state-pill-bg.online{fill:var(--live-pill-bg);stroke:var(--live-pill-stroke);stroke-width:1}.state-pill-text.online{fill:var(--live-pill-text);font:700 9px ui-monospace,SFMono-Regular,monospace;letter-spacing:.5px}.state-pill-bg.offline{fill:var(--dead-pill-bg);stroke:var(--dead-pill-stroke);stroke-width:1}.state-pill-text.offline{fill:var(--dead-pill-text);font:700 9px ui-monospace,SFMono-Regular,monospace;letter-spacing:.5px}.state-pill-bg.working{fill:var(--work-bg);stroke:var(--work-stroke);stroke-width:1}.state-pill-text.working{fill:var(--work-text);font:700 8.5px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:.2px}.state-pill-bg.waiting{fill:var(--wait-bg);stroke:var(--wait-stroke);stroke-width:1}.state-pill-text.waiting{fill:var(--wait-text);font:700 8.5px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:.2px}.peer-node.working .card-shell{stroke:var(--cyan);stroke-width:2.1;animation:workPulse 1.8s ease-in-out infinite}.peer-node.waiting .card-shell{stroke:var(--amber);stroke-width:2.1;animation:workPulse 1.5s ease-in-out infinite}.status-ping{fill:none;stroke-width:1.6;pointer-events:none;animation:dotPing 1.6s ease-out infinite}.status-ping.working{stroke:var(--cyan)}.status-ping.waiting{stroke:var(--amber)}.hub-ring{fill:none;stroke:var(--teal);stroke-width:1.2;opacity:.28}.hub-ring.live{animation:breathe 3s ease-in-out infinite}.hub-shell{fill:var(--hub-shell-bg);stroke:var(--hub-shell-stroke);stroke-width:2;filter:var(--hub-shadow)}.hub-title{fill:var(--text);font-size:18px;font-weight:700}.hub-sub{fill:var(--soft);font:600 10.5px ui-monospace,monospace}.hub-count{fill:var(--teal);font:700 25px ui-monospace,monospace}.signal{fill:none;stroke:var(--teal);stroke-width:3;stroke-linecap:round;stroke-dasharray:8 30;filter:drop-shadow(0 0 3px var(--signal-glow));animation:packet 1.2s linear infinite}.signal.pulse{stroke-width:5;stroke-dasharray:35 140;opacity:.65;animation-duration:1.8s}.paused *{animation-play-state:paused!important}.live-flows{position:absolute;left:24px;right:24px;bottom:34px;z-index:3;margin:0;border:1px solid var(--live-flows-border);border-radius:9px;background:var(--live-flows-bg);backdrop-filter:blur(8px);padding:8px 11px;max-height:118px;overflow:hidden;pointer-events:none}.live-flows-title{font:9px ui-monospace,SFMono-Regular,monospace;letter-spacing:1.2px;text-transform:uppercase;color:var(--muted);margin-bottom:4px}.live-flows ol{list-style:none;margin:0;padding:0}.live-flows li{display:flex;align-items:baseline;gap:8px;color:var(--soft);font:10px ui-monospace,SFMono-Regular,monospace;padding:2px 0;transition:opacity 1s linear}.live-flows time{color:var(--muted);flex-shrink:0}.live-flow-label{color:var(--live-flow-label);white-space:nowrap}.live-flow-preview{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.flow-arc{stroke-width:2;vector-effect:non-scaling-stroke}.flow-label text{font-size:11px;paint-order:stroke;stroke:var(--svg-halo);stroke-width:4px}.flow-label .route-label{fill:var(--flow-route-label)}.flow-label .sub{fill:var(--muted);font-size:10px}.pair-link{stroke-linecap:round;vector-effect:non-scaling-stroke}.pair-link.fresh{opacity:1}.pair-link.recent{opacity:.82}.pair-link.old{opacity:.55}.link-badge text{font:600 10.5px ui-monospace,SFMono-Regular,monospace;paint-order:stroke;stroke:var(--svg-halo);stroke-width:3.5px}.link-badge.time text{fill:var(--soft);opacity:.92}.message-bubble{cursor:pointer;outline:none}.message-bubble rect{stroke-width:2;vector-effect:non-scaling-stroke}.message-bubble .bubble-shell{fill:var(--bubble-bg)}.message-bubble:hover,.message-bubble:focus-visible{filter:brightness(1.08)}.message-bubble .bubble-title{font-size:10px}.message-bubble .bubble-text{fill:var(--bubble-text);font-size:12px}.wire.hovered,.pair-link.hovered,.wire.related,.pair-link.related{opacity:1;filter:brightness(1.15)}.wire.dimmed,.wire.offline.dimmed,.wire.traffic.dimmed{opacity:.35}.pair-link.fresh.dimmed{opacity:.3325}.pair-link.recent.dimmed{opacity:.21}.pair-link.old.dimmed{opacity:.098}.notice{margin:12px 24px;padding:9px 12px;border:1px solid var(--warn-border);border-radius:8px;color:var(--notice-text);background:var(--notice-bg);font-size:12px}.error{color:var(--error-text);border-color:var(--danger-border);background:var(--error-bg);white-space:pre-wrap;overflow-wrap:anywhere}.success{color:var(--success-text);border-color:var(--ok-border);background:var(--success-bg)}.inspector{border-left:1px solid var(--border);background:var(--inspector-bg);min-height:0;display:flex;flex-direction:column}.inspector-title{display:flex;justify-content:space-between;align-items:center;padding:22px 20px 16px}.inspector-title strong{font-size:13px;font-weight:600}.tabs{display:flex;border-bottom:1px solid var(--border);padding:0 14px;gap:6px}.tabs button{border-radius:7px 7px 0 0;border-color:transparent;background:transparent;flex:1;padding:10px 5px;font-size:11px}.tabs button[aria-selected=true]{background:var(--tab-active-bg);border-color:var(--tab-active-border);border-bottom-color:var(--cyan)}.tab-panel{overflow:auto;overscroll-behavior:contain;padding:18px;flex:1;min-height:0}.tab-panel[hidden],[hidden]{display:none!important}.section-title{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}.section-title h2{margin:0;font-size:13px}.section-title small{color:var(--muted);font-size:10px}.form{display:grid;gap:11px;margin:12px 0}.form label{display:grid;gap:5px;font-size:11px;color:var(--soft)}input,select,textarea{width:100%;border:1px solid var(--border);border-radius:7px;background:var(--input-bg);color:var(--text);padding:9px;min-width:0}textarea{resize:vertical;min-height:72px}.form .group>*{flex:1}details{border:1px solid var(--border);border-radius:9px;padding:10px 12px;margin-bottom:18px}summary{font-size:12px;color:var(--cyan)}.peer-card{padding:12px;border:1px solid var(--card-border);border-radius:10px;background:var(--card-grad);margin:9px 0;overflow-wrap:anywhere}.peer-card.selected{border-color:var(--card-selected-border);background:var(--card-selected-bg)}.peer-card .select-peer{display:block;width:100%;padding:0;border:0;text-align:left;background:transparent;color:var(--text)}.peer-card .select-peer:active{transform:none}.peer-card header{display:flex;align-items:center;justify-content:space-between;gap:8px}.peer-name{font-weight:600}.peer-id{font:10px ui-monospace,monospace;color:var(--muted);margin:3px 0 9px}.peer-card p{color:var(--soft);font-size:11px;margin:9px 0}.peer-card footer{display:flex;gap:5px;align-items:center;flex-wrap:wrap}.peer-card small{display:block;color:var(--muted);font-size:10px;margin-top:8px}.editor{border-bottom:1px solid var(--border);padding-bottom:16px;margin-bottom:18px}.editor h3{font-size:13px;margin:0}.form-note{font-size:11px;color:var(--muted);margin:0}.inline-status{padding:8px 10px;border-radius:7px;white-space:pre-wrap;overflow-wrap:anywhere;margin:9px 0;font-size:11px;border:1px solid var(--border)}.check{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--soft);margin:12px 0}.check input{width:auto;accent-color:var(--teal)}.flow-filters{position:sticky;top:-18px;background:var(--inspector-bg);padding:2px 0 9px;z-index:1}.flow-item{border-left:2px solid var(--flow-item-accent);background:var(--flow-item-bg);border-radius:0 8px 8px 0;margin:10px 0;padding:12px;overflow-wrap:anywhere}.flow-item.queued{border-color:var(--amber)}.flow-item header{font-size:11px;color:var(--text);font-weight:600;margin-bottom:8px}.flow-item p{font-size:12px;color:var(--soft);white-space:pre-wrap;margin:8px 0}.flow-item footer{display:flex;align-items:center;gap:6px}.flow-item time{margin-left:auto;color:var(--muted);font-size:10px}.empty{padding:28px 10px;text-align:center;color:var(--muted);font-size:12px}.send-hint{padding:14px;background:var(--send-hint-bg);border:1px solid var(--border);border-radius:8px;font-size:11px;color:var(--soft)}dialog{width:min(420px,calc(100% - 32px));border:1px solid var(--dialog-border);border-radius:15px;background:var(--dialog-bg);color:var(--text);padding:26px;box-shadow:var(--dialog-shadow)}dialog::backdrop{background:var(--dialog-backdrop);backdrop-filter:blur(5px)}dialog h2{font-size:20px;margin:0 0 8px}dialog p{color:var(--soft);font-size:12px}dialog .group{margin-top:14px}dialog .group button{flex:1}@keyframes packet{to{stroke-dashoffset:-76}}@keyframes breathe{50%{opacity:.65;stroke-width:2}}@keyframes workPulse{0%,100%{stroke-opacity:.5;stroke-width:2}50%{stroke-opacity:1;stroke-width:3.2}}@keyframes dotPing{0%{r:4;opacity:.85}100%{r:11;opacity:0}}@keyframes workDot{0%,100%{opacity:.35}50%{opacity:1}}
-.badge.host{color:var(--cyan);border-color:var(--host-border)}.badge.openbot{color:var(--openbot-text);border-color:var(--openbot-border)}.badge.off{color:var(--dead-pill-text);border-color:var(--dead-pill-stroke);background:var(--dead-pill-bg)}.peer-card.offline{opacity:.68}.peer-card.offline:hover,.peer-card.offline.selected{opacity:1}.peer-card.child{margin-left:18px}.agent-id{font:10px ui-monospace,monospace;color:var(--muted)}
-#openbotFields{display:grid;gap:11px}.form .check{display:flex}.form-note button{font-size:10px;padding:3px 8px;margin-left:6px}.field-label{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--soft)}.field-label button{font-size:10px;padding:3px 8px}.agent-list{display:grid;gap:2px;max-height:190px;overflow:auto;overscroll-behavior:contain;border:1px solid var(--border);border-radius:7px;padding:6px}.agent-list .check{margin:2px 0}.agent-list .empty{padding:12px 6px}.agent-name{flex:1}
+.badge.host{color:var(--cyan);border-color:var(--host-border)}.badge.openbot{color:var(--openbot-text);border-color:var(--openbot-border)}.badge.service{color:var(--teal);border-color:var(--ok-border);background:var(--success-bg)}.badge.off{color:var(--dead-pill-text);border-color:var(--dead-pill-stroke);background:var(--dead-pill-bg)}.peer-card.offline{opacity:.68}.peer-card.offline:hover,.peer-card.offline.selected{opacity:1}.peer-card.child{margin-left:18px}.agent-id{font:10px ui-monospace,monospace;color:var(--muted)}
+#openbotFields,#serviceFields,#editServiceFields{display:grid;gap:11px}.svc-box{border:1px solid var(--border);border-radius:8px;padding:10px;background:var(--panel-card-head);display:grid;gap:8px;margin:8px 0}.svc-box-title{font-size:11px;font-weight:700;color:var(--cyan);display:flex;align-items:center;justify-content:space-between;gap:6px}.svc-inline-note{font-size:11px;color:var(--soft);line-height:1.45;margin:0}.svc-code-label{font-size:10.5px;font-weight:600;color:var(--soft);margin:2px 0 -2px}.form .check{display:flex}.form-note button{font-size:10px;padding:3px 8px;margin-left:6px}.field-label{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--soft)}.field-label button{font-size:10px;padding:3px 8px}.agent-list{display:grid;gap:2px;max-height:190px;overflow:auto;overscroll-behavior:contain;border:1px solid var(--border);border-radius:7px;padding:6px}.agent-list .check{margin:2px 0}.agent-list .empty{padding:12px 6px}.agent-name{flex:1}
 .attachments{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0}.attachment{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:7px;padding:4px 8px;font-size:11px;color:var(--cyan);text-decoration:none;overflow-wrap:anywhere}.attachment:hover{border-color:var(--cyan)}.attachment img{width:38px;height:38px;object-fit:cover;border-radius:5px;display:block;flex-shrink:0;outline:1px solid var(--img-outline);outline-offset:-1px}
 .install h3{font-size:12px;margin:8px 0 4px}.install-option{border:1px solid var(--install-opt-border);border-radius:8px;padding:10px;margin:8px 0 12px;background:var(--install-opt-bg)}.install-option.recommended{border-color:var(--teal);box-shadow:0 0 0 1px var(--install-rec-ring)}.install-option h3{display:flex;align-items:center;gap:7px;margin-top:2px}.install code{font:11px ui-monospace,monospace;color:var(--cyan)}.steps{margin:8px 0 0;padding-left:20px;display:grid;gap:12px}.steps li strong{display:block;margin-bottom:4px}.steps li .form-note{margin:6px 0}.code{position:relative;margin:6px 0}.code pre{margin:0;padding:10px 72px 10px 10px;background:var(--input-bg);border:1px solid var(--border);border-radius:7px;overflow:auto;font:11px/1.45 ui-monospace,SFMono-Regular,monospace;white-space:pre;color:var(--text)}.code .copy{position:absolute;top:5px;right:5px;font-size:10px;padding:3px 8px}.code .copy.done{color:var(--teal);border-color:var(--ok-border)}.install details.sub{margin:10px 0 0}
 
@@ -284,13 +284,26 @@ dialog.media-lightbox.html-mode{width:min(94vw,1240px);height:min(90dvh,860px)}
   <section class="tab-panel" id="panel-peers" role="tabpanel" aria-labelledby="tab-peers">
    <section class="panel-card"><header><h2>Register a peer</h2></header><div class="panel-card-body">
    <details id="registerDetails"><summary>+ Register Peer</summary><form class="form" id="registerForm">
-    <label>Kind<select name="kind" id="registerKind"><option value="peer">Peer (address-book entry)</option><option value="openbot">OpenBot agent</option></select></label>
+    <label><span id="registerKindLabel">Kind</span><select name="kind" id="registerKind"><option value="peer">Peer (address-book entry)</option><option value="openbot">OpenBot agent</option><option value="service">Service Bot (Grok · Muse · Webhook)</option></select></label>
     <div id="openbotFields" hidden>
      <label id="hostField">Host<select name="host_id" id="hostSelect"></select></label>
      <div class="form-note" id="noHost" hidden>No OpenBot host connected yet. Run the bridge setup commands directly on that machine first so it connects out to this hub.<button type="button" id="openInstall">View setup guide</button></div>
      <div class="field-label"><span>Agents</span><button type="button" id="agentToggle" aria-pressed="false">Select all</button></div>
      <div id="agentList" class="agent-list"></div>
      <label>Alias prefix<input name="alias_prefix" id="aliasPrefix" maxlength="64" autocomplete="off" placeholder="Host alias"></label>
+    </div>
+    <div id="serviceFields" hidden>
+     <label><span id="svcPresetLabel">Service preset</span><select name="service_preset" id="servicePreset"><option value="grok">Grok API (xAI · Hub-hosted)</option><option value="openai">OpenAI-compatible API (Hub-hosted)</option><option value="openrouter">OpenRouter API (Hub-hosted)</option><option value="webhook">Webhook Bot — Pickle / Custom (Hub-hosted)</option><option value="muse">Muse (muse.ai · 사용자 기본 브라우저)</option><option value="web">Web Login Bot — OAuth / Kakao (기본 브라우저)</option></select></label>
+     <label id="svcEndpointField"><span id="svcEndpointLabel">Endpoint URL</span><input name="service_endpoint" id="svcEndpoint" type="url" autocomplete="off" placeholder="https://api.x.ai/v1"></label>
+     <label id="svcModelField"><span id="svcModelLabel">Model</span><input name="service_model" id="svcModel" maxlength="128" autocomplete="off" placeholder="grok-4"></label>
+     <label id="svcApiKeyField"><span id="svcApiKeyLabel">API Key / Token</span><input name="service_api_key" id="svcApiKey" type="password" autocomplete="new-password" placeholder="xai-... (stored in hub SQLite)"></label>
+     <label id="svcSystemField"><span id="svcSystemLabel">System prompt</span><textarea name="service_system_prompt" id="svcSystemPrompt" placeholder="Optional instructions for this bot"></textarea></label>
+     <label id="svcDriverField" hidden><span id="svcDriverLabel">Browser driver</span><select name="service_driver" id="svcDriver"><option value="auto">사용자 기본 브라우저 (자동 감지 · 권장)</option><option value="playwright">Playwright (헤드리스 Linux 서버용)</option></select></label>
+     <div id="svcWebBox" class="svc-box" hidden>
+      <div class="svc-box-title" id="svcWebBoxTitle">사용자 기본 브라우저 연결 안내</div>
+      <p class="svc-inline-note" id="svcWebBoxNote">Google OAuth · 카카오 · ID/PW 로그인 세션은 내 PC의 사용자 기본 브라우저(맥 Ego Lite 등)에 안전하게 보관됩니다. 등록 후 아래 명령으로 바로 연결할 수 있습니다.</p>
+      <div class="code"><pre><code id="svcWebPreviewCmd"></code></pre><button type="button" class="copy" id="svcWebPreviewCopy">Copy</button></div>
+     </div>
     </div>
     <label id="aliasField">Alias<input name="alias" required maxlength="64" autocomplete="off" placeholder="e.g. OpenBot-Mac"></label><label>Tag<input name="role" maxlength="64" autocomplete="off" placeholder="e.g. openbot, gateway, mac"></label><label>Summary<textarea name="summary" placeholder="What is this peer working on?"></textarea></label><label id="cwdField">Working directory<input name="cwd" placeholder="/path/to/project"></label><button type="submit" class="primary" id="registerSubmit">Register Peer</button><div class="inline-status" id="registerStatus" role="status" hidden></div></form></details>
    </div></section>
@@ -364,7 +377,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    </div></details>
    </div></section>
    <section class="panel-card"><header><h2>Peer sessions</h2></header><div class="panel-card-body">
-   <div id="editor" class="editor" hidden><div class="section-title"><h3 id="editTitle">Selected peer</h3><div class="group"><button type="button" id="openDirectChat" class="chat-launch" style="padding:4px 9px;font-size:11px">💬 대화방</button><button type="button" id="clearSelection">Clear</button></div></div><p class="peer-id" id="editId"></p><p class="form-note" id="editKind" hidden></p><p class="form-note" id="editorSendNote"></p><div class="section-title"><h3>Send / Receive</h3><small id="peerMsgCount">0 messages</small></div><div id="peerMsgList"></div><details id="peerSettingsDetails"><summary>Peer settings (Edit / Delete)</summary><form class="form" id="editForm"><label>Alias<input name="alias" required maxlength="64" autocomplete="off"></label><label>Tag<input name="role" maxlength="64" autocomplete="off" placeholder="e.g. openbot, gateway, mac"></label><label>Summary<textarea name="summary"></textarea></label><label>Working directory<input name="cwd"></label><div class="group"><button type="submit" class="primary">Save changes</button><button type="button" class="danger" id="deletePeer">Delete</button></div></form><div class="inline-status" id="editStatus" role="status" hidden></div><p class="form-note" id="hostDeleteNote" hidden></p><div id="forceConfirm" hidden><p class="form-note" id="forceNote">This peer is online. Force deletion disconnects it and discards its queued messages.</p><div class="group"><button type="button" class="danger" id="forceDelete">Force delete</button><button type="button" id="cancelDelete">Cancel</button></div></div></details></div>
+   <div id="editor" class="editor" hidden><div class="section-title"><h3 id="editTitle">Selected peer</h3><div class="group"><button type="button" id="openDirectChat" class="chat-launch" style="padding:4px 9px;font-size:11px">💬 대화방</button><button type="button" id="clearSelection">Clear</button></div></div><p class="peer-id" id="editId"></p><p class="form-note" id="editKind" hidden></p><div id="editServiceBanner" class="svc-box" hidden><div class="svc-box-title"><span id="editSvcBadge">Service Bot</span><div class="group"><a id="editSvcOpenLink" class="attachment" href="#" target="_blank" rel="noopener noreferrer" hidden>🌐 기본 브라우저로 열기</a><button type="button" id="testServicePeer">🔌 연결 테스트</button></div></div><p class="svc-inline-note" id="editSvcSummary"></p><div class="inline-status" id="serviceTestStatus" role="status" hidden></div><div id="editSvcWebCmds" hidden><div class="svc-code-label" id="editSvcLoginLabel">1 · 최초 로그인 (사용자 기본 브라우저)</div><div class="code"><pre><code id="editSvcLoginCmd"></code></pre><button type="button" class="copy" id="editSvcLoginCopy">Copy</button></div><div class="svc-code-label" id="editSvcRunLabel">2 · 브릿지 연결 실행 (대화방 자동 응답)</div><div class="code"><pre><code id="editSvcRunCmd"></code></pre><button type="button" class="copy" id="editSvcRunCopy">Copy</button></div></div></div><p class="form-note" id="editorSendNote"></p><div class="section-title"><h3>Send / Receive</h3><small id="peerMsgCount">0 messages</small></div><div id="peerMsgList"></div><details id="peerSettingsDetails"><summary>Peer settings (Edit / Delete)</summary><form class="form" id="editForm"><label>Alias<input name="alias" required maxlength="64" autocomplete="off"></label><label>Tag<input name="role" maxlength="64" autocomplete="off" placeholder="e.g. openbot, gateway, mac"></label><label>Summary<textarea name="summary"></textarea></label><label id="editCwdField">Working directory<input name="cwd"></label><div id="editServiceFields" hidden><label><span id="editSvcEndpointLabel">Endpoint URL</span><input name="service_endpoint" id="editSvcEndpoint" type="url" autocomplete="off"></label><label id="editSvcModelField"><span id="editSvcModelLabel">Model</span><input name="service_model" id="editSvcModel" maxlength="128" autocomplete="off"></label><label id="editSvcApiKeyField"><span id="editSvcApiKeyLabel">API Key / Token</span><input name="service_api_key" id="editSvcApiKey" type="password" autocomplete="new-password" placeholder="Leave blank to keep saved key"></label><label id="editSvcSystemField"><span id="editSvcSystemLabel">System prompt</span><textarea name="service_system_prompt" id="editSvcSystemPrompt"></textarea></label><label id="editSvcDriverField" hidden><span id="editSvcDriverLabel">Browser driver</span><select name="service_driver" id="editSvcDriver"><option value="auto">사용자 기본 브라우저 (자동 감지 · 권장)</option><option value="playwright">Playwright (헤드리스 Linux 서버용)</option></select></label></div><div class="group"><button type="submit" class="primary">Save changes</button><button type="button" class="danger" id="deletePeer">Delete</button></div></form><div class="inline-status" id="editStatus" role="status" hidden></div><p class="form-note" id="hostDeleteNote" hidden></p><div id="forceConfirm" hidden><p class="form-note" id="forceNote">This peer is online. Force deletion disconnects it and discards its queued messages.</p><div class="group"><button type="button" class="danger" id="forceDelete">Force delete</button><button type="button" id="cancelDelete">Cancel</button></div></div></details></div>
    <div class="section-title"><h2>Peer sessions</h2><small id="listCount">0 registered</small></div><div id="peerList"><p class="empty">Waiting for peers…</p></div>
    </div></section>
   </section>
@@ -458,6 +471,7 @@ const delivered = message => message.delivered === true || message.delivered ===
 // Peers without `kind` are ordinary address-book entries; hosts and their agent children keep their relative order.
 const isHost = peer => peer.kind === 'openbot-host';
 const isAgent = peer => peer.kind === 'openbot';
+const isService = peer => peer && (peer.kind === 'service' || !!peer.service_config);
 const isHuman = peer => peer && text(peer.role).toLowerCase() === 'human';
 function mePeer() { return peers().find(isHuman) || null; }
 function botPeers() { return orderedPeers().filter(p => !isHost(p) && !isHuman(p)); }
@@ -1293,16 +1307,46 @@ function setTab(name) { tab = name; closePairPopover(false); for (const button o
 function selectPeer(id, options = {}) {
  selected = text(id);
  closePairPopover(false);
- $('forceConfirm').hidden = true; status('editStatus', '');
+ $('forceConfirm').hidden = true; status('editStatus', ''); status('serviceTestStatus', '');
  fillEditor(); syncSelectionControls();
  renderPeers(); renderTopology(); renderFlow(); renderSelectedMessages();
  if (options.switchTab !== false && selected) { setTab('peers'); $('panel-peers').scrollTop = 0; }
 }
 function fillEditor() { const peer = peers().find(p => p.id === selected); $('editor').hidden = !peer; if (!peer) return; $('editorSendNote').textContent = text('Use the Send tab to message this peer.'); $('editTitle').textContent = peerLabel(peer) + ' · ' + (online(peer) ? 'online' : 'offline'); $('editId').textContent = peer.id; for (const name of ['alias','role','summary','cwd']) $('editForm').elements.namedItem(name).value = text(peer[name] || (name === 'role' ? 'peer' : ''));
+ const svc = peer.service_config || null;
  let kindLine = '', hostNote = '';
  if (isAgent(peer)) { const host = peers().find(p => p.id === peer.host_id); const agent = host && Array.isArray(host.agents) ? host.agents.find(a => a && a.id === peer.agent_id) : null; kindLine = 'Agent: ' + text(agent ? agent.name || agent.id : peer.agent_id) + ' (' + text(peer.agent_id) + ') · Host: ' + text(host ? host.alias || host.id : peer.host_id || 'unknown'); }
  else if (isHost(peer)) { kindLine = 'Host · ' + agentCount(peer) + ' agents reported'; const count = peers().filter(p => isAgent(p) && p.host_id === peer.id).length; if (count) hostNote = 'Deleting this host also deletes its ' + count + ' agent peer' + (count === 1 ? '' : 's') + ' registered from it.'; }
+ else if (svc) { kindLine = t('서비스 봇 · ','Service Bot · ') + text(svc.provider || svc.adapter) + (svc.adapter === 'web' ? ' (' + (svc.driver === 'playwright' ? 'Playwright' : t('기본 브라우저','Default browser')) + ')' : ' (hub-hosted)'); }
  $('editKind').textContent = kindLine; $('editKind').hidden = !kindLine; $('hostDeleteNote').textContent = hostNote; $('hostDeleteNote').hidden = !hostNote;
+ $('editServiceBanner').hidden = !svc; $('editServiceFields').hidden = !svc; $('editCwdField').hidden = !!svc;
+ if (svc) {
+  const isApi = svc.adapter === 'api', isWeb = svc.adapter === 'web';
+  $('editSvcBadge').textContent = isWeb ? t('🌐 웹 로그인 브릿지 · ','🌐 Web Login Bridge · ') + text(svc.provider || 'web') : (isApi ? t('⚡ 허브 내장 API 봇 · ','⚡ Hub-hosted API Bot · ') + text(svc.provider || 'api') : t('🔗 허브 내장 Webhook 봇','🔗 Hub-hosted Webhook Bot'));
+  $('editSvcSummary').textContent = [text(svc.endpoint), isApi && svc.model ? svc.model : '', isWeb ? t('드라이버: ','Driver: ') + (svc.driver === 'playwright' ? 'Playwright' : t('사용자 기본 브라우저','Default browser')) : (svc.has_api_key ? t('API 키 저장됨','API key saved') : t('API 키 없음','No API key'))].filter(Boolean).join(' · ');
+  const openLink = $('editSvcOpenLink');
+  if (openLink) {
+   const safeUrl = /^https?:\/\//i.test(text(svc.endpoint)) ? text(svc.endpoint) : '';
+   openLink.hidden = !isWeb || !safeUrl;
+   if (safeUrl) openLink.href = safeUrl;
+  }
+  $('editSvcEndpoint').value = text(svc.endpoint);
+  $('editSvcModel').value = text(svc.model);
+  $('editSvcApiKey').value = '';
+  $('editSvcApiKey').placeholder = svc.has_api_key ? t('저장됨 — 변경 시에만 입력','Saved — leave blank to keep') : t('API 키 또는 토큰 입력','Enter API key or token');
+  $('editSvcSystemPrompt').value = text(svc.system_prompt);
+  $('editSvcDriver').value = svc.driver === 'playwright' ? 'playwright' : 'auto';
+  $('editSvcModelField').hidden = !isApi;
+  $('editSvcSystemField').hidden = !isApi;
+  $('editSvcApiKeyField').hidden = isWeb;
+  $('editSvcDriverField').hidden = !isWeb;
+  $('editSvcWebCmds').hidden = !isWeb;
+  if (isWeb) {
+   const cmds = buildWebBridgeCommands(peer.alias || peer.id, svc);
+   $('editSvcLoginCmd').textContent = cmds.login;
+   $('editSvcRunCmd').textContent = cmds.run;
+  }
+ }
  $('forceNote').textContent = 'This peer is online. Force deletion disconnects it and discards its queued messages.' + (isHost(peer) ? ' Its agent peers are deleted with it.' : '');
 }
 function renderSelectedMessages() {
@@ -1568,7 +1612,12 @@ function renderPeers() {
   const head = el('header'), name = el('span','peer-name',shown), dot = el('i',online(peer) ? 'dot' : 'dot off'); head.append(name,dot);
   button.append(head,el('div','peer-id',peer.id)); card.append(button);
   const badges = el('footer');
-  if (isHost(peer)) badges.append(el('span','badge host','host')); else if (isAgent(peer)) badges.append(el('span','badge openbot','openbot'));
+  if (isHost(peer)) badges.append(el('span','badge host','host'));
+  else if (isAgent(peer)) badges.append(el('span','badge openbot','openbot'));
+  else if (isService(peer)) {
+   const sc = peer.service_config;
+   badges.append(el('span','badge service', sc && sc.adapter === 'web' ? ('web · ' + (sc.driver === 'playwright' ? 'playwright' : 'browser')) : ('service · ' + (sc ? sc.adapter : 'api'))));
+  }
   badges.append(el('span','badge',peer.role || (isHost(peer) ? 'host' : isAgent(peer) ? 'openbot' : 'peer')),el('span',online(peer) ? 'badge ok' : 'badge off',online(peer) ? 'online' : 'offline'));
   if (managed(peer)) badges.append(el('span','badge','managed'));
   badges.append(el('span',num(peer.undelivered_count) ? 'badge warn' : 'badge', num(peer.undelivered_count) + ' queued')); card.append(badges);
@@ -1655,7 +1704,7 @@ function renderTopology() {
    wireNodes.set(peer.id,wire);
    if (isActive) { const signal = svg('path',{d,class:'signal' + (motion === 'pulse' ? ' pulse' : '')}); signalNodes.set(peer.id,signal); flow.append(signal); }
   }
-  const sub = isAgent(peer) ? text(host ? host.alias || host.id : peer.host_id || 'unknown') : (isHost(peer) ? 'host · ' + agentCount(peer) + ' agents' : text(peer.role || 'peer'));
+  const sub = isAgent(peer) ? text(host ? host.alias || host.id : peer.host_id || 'unknown') : (isHost(peer) ? 'host · ' + agentCount(peer) + ' agents' : (isService(peer) && peer.service_config ? (text(peer.service_config.provider || peer.service_config.adapter) + (peer.service_config.adapter === 'api' && peer.service_config.model ? ' · ' + text(peer.service_config.model) : (peer.service_config.adapter === 'web' ? ' · ' + (peer.service_config.driver === 'playwright' ? 'playwright' : t('기본 브라우저','browser')) : ''))) : text(peer.role || 'peer')));
   const act = peerActivity(peer), isWorking = act.state === 'working', isWaiting = act.state === 'waiting', isBusy = isWorking || isWaiting;
   const openNodeChat = () => { if (isHuman(peer)) openMessengerRoom(activeRoomId === 'history' ? 'all' : (activeRoomId || 'all')); else if (!isHost(peer)) openMessengerRoom('direct:' + peer.id); else { const rep = hostChildren(peer.id)[0]; openMessengerRoom(rep ? 'direct:' + rep.id : 'all'); } };
   const activateNode = event => {
@@ -1849,16 +1898,90 @@ function pulse(message) {
 function formBody(form) { return Object.fromEntries(new FormData(form).entries()); }
 async function submit(form, statusId, task) { const buttons = [...form.querySelectorAll('button')]; buttons.forEach(button => button.disabled = true); status(statusId,''); try { await task(); } catch(error) { status(statusId,error.message); } finally { buttons.forEach(button => button.disabled = false); if (form.id === 'sendForm') $('sendButton').disabled = peers().length === 0; } }
 async function syncAfterMutation(statusId) { try { await refresh(); } catch(error) { status(statusId,'Action saved, but refresh failed: '+error.message); } }
-// Register form: Kind=peer keeps the original single POST; Kind=openbot registers one peer per checked agent.
+// Register form: Kind=peer keeps the original single POST; Kind=openbot registers one peer per checked agent; Kind=service registers a hub-hosted API/Webhook bot or Ego Lite web-login bot.
 let registerKind = 'peer';
+let lastAutoServicePreset = '';
 const checkedAgents = new Map();
+const SERVICE_PRESETS = {
+ grok: { adapter: 'api', provider: 'grok', endpoint: 'https://api.x.ai/v1', model: 'grok-4', alias: 'GrokBot', role: 'grok', summary: 'xAI Grok API bot (hub-hosted)', driver: 'auto', keyPh: 'xai-...' },
+ openai: { adapter: 'api', provider: 'openai', endpoint: 'https://api.openai.com/v1', model: 'gpt-4o-mini', alias: 'OpenAI-Bot', role: 'openai', summary: 'OpenAI-compatible API bot (hub-hosted)', driver: 'auto', keyPh: 'sk-...' },
+ openrouter: { adapter: 'api', provider: 'openrouter', endpoint: 'https://openrouter.ai/api/v1', model: 'x-ai/grok-4', alias: 'OpenRouter-Bot', role: 'openrouter', summary: 'OpenRouter API bot (hub-hosted)', driver: 'auto', keyPh: 'sk-or-...' },
+ webhook: { adapter: 'webhook', provider: 'webhook', endpoint: 'https://', model: '', alias: 'PickleBot', role: 'webhook', summary: 'Webhook service bot (hub-hosted)', driver: 'auto', keyPh: 'Optional Bearer token' },
+ muse: { adapter: 'web', provider: 'muse', endpoint: 'https://muse.ai/', model: '', alias: 'Muse', role: 'muse', summary: 'Muse (muse.ai) web bot via user default browser', driver: 'auto', keyPh: '' },
+ web: { adapter: 'web', provider: 'web', endpoint: 'https://', model: '', alias: 'WebBot', role: 'web', summary: 'Web-login service bot via user default browser', driver: 'auto', keyPh: '' },
+};
+function shQuote(val) {
+ const s = text(val);
+ return "'" + s.replace(/'/g, "'\\''") + "'";
+}
+function buildWebBridgeCommands(alias, cfg) {
+ const origin = text(location.origin || 'http://127.0.0.1:7899');
+ const name = text(alias || 'Muse').trim() || 'Muse';
+ const provider = text(cfg && cfg.provider || 'muse').trim() || 'muse';
+ const driver = (cfg && cfg.driver === 'playwright') ? 'playwright' : 'auto';
+ const endpoint = text(cfg && cfg.endpoint || '').trim();
+ const presetArg = provider === 'muse' ? ' --preset muse' : ' --preset generic-web';
+ const urlArg = (provider !== 'muse' && endpoint && endpoint !== 'https://') || (provider === 'muse' && endpoint && endpoint !== 'https://muse.ai/' && endpoint !== 'https://muse.ai')
+  ? ' --url ' + shQuote(endpoint) : '';
+ const envPrefix = 'CLAUDE_PEERS_BROKER_URL=' + shQuote(origin) + ' CLAUDE_PEERS_BROKER_AUTH=' + shQuote('<HUB_TOKEN>');
+ const base = envPrefix + ' python3 service_bridge.py --adapter web' + presetArg + urlArg + ' --driver ' + driver + ' --name ' + shQuote(name);
+ return { login: base + ' --login', run: base };
+}
+function updateServicePreviewCmd() {
+ if (registerKind !== 'service') return;
+ const preset = SERVICE_PRESETS[$('servicePreset').value] || SERVICE_PRESETS.grok;
+ if (preset.adapter !== 'web') return;
+ const form = $('registerForm');
+ const alias = (form.elements.namedItem('alias').value || '').trim() || preset.alias;
+ const cmds = buildWebBridgeCommands(alias, {
+  provider: preset.provider,
+  endpoint: $('svcEndpoint').value.trim() || preset.endpoint,
+  driver: $('svcDriver').value || 'ego',
+ });
+ $('svcWebPreviewCmd').textContent = cmds.login + '\n' + cmds.run;
+}
+function applyServicePreset(presetKey, forceFill = false) {
+ const p = SERVICE_PRESETS[presetKey] || SERVICE_PRESETS.grok;
+ const prev = SERVICE_PRESETS[lastAutoServicePreset] || null;
+ const form = $('registerForm');
+ const aliasEl = form.elements.namedItem('alias'), roleEl = form.elements.namedItem('role'), summaryEl = form.elements.namedItem('summary');
+ if (forceFill || !aliasEl.value.trim() || (prev && aliasEl.value.trim() === prev.alias)) aliasEl.value = p.alias;
+ if (forceFill || !roleEl.value.trim() || (prev && roleEl.value.trim() === prev.role) || roleEl.value.trim() === 'openbot') roleEl.value = p.role;
+ if (forceFill || !summaryEl.value.trim() || (prev && summaryEl.value.trim() === prev.summary)) summaryEl.value = p.summary;
+ $('svcEndpoint').value = p.endpoint;
+ $('svcModel').value = p.model;
+ $('svcApiKey').placeholder = p.keyPh || t('API 키 또는 토큰','API key or token');
+ $('svcDriver').value = p.driver || 'ego';
+ const isApi = p.adapter === 'api', isWeb = p.adapter === 'web';
+ $('svcModelField').hidden = !isApi;
+ $('svcSystemField').hidden = !isApi;
+ $('svcApiKeyField').hidden = isWeb;
+ $('svcDriverField').hidden = !isWeb;
+ $('svcWebBox').hidden = !isWeb;
+ $('svcEndpoint').required = true;
+ $('svcModel').required = isApi;
+ $('svcApiKey').required = isApi;
+ lastAutoServicePreset = presetKey;
+ updateServicePreviewCmd();
+}
 function selectedHost() { const id = $('hostSelect').value; return peers().find(p => p.id === id && isHost(p)) || null; }
 function setRegisterKind(kind) {
- registerKind = kind === 'openbot' ? 'openbot' : 'peer'; const openbot = registerKind === 'openbot';
- $('openbotFields').hidden = !openbot; $('aliasField').hidden = openbot; $('cwdField').hidden = openbot;
+ registerKind = kind === 'openbot' ? 'openbot' : (kind === 'service' ? 'service' : 'peer');
+ if ($('registerKind').value !== registerKind) $('registerKind').value = registerKind;
+ const openbot = registerKind === 'openbot', service = registerKind === 'service';
+ $('openbotFields').hidden = !openbot;
+ $('serviceFields').hidden = !service;
+ $('aliasField').hidden = openbot;
+ $('cwdField').hidden = openbot || service;
  $('registerForm').elements.namedItem('alias').required = !openbot;
- const role = $('registerForm').elements.namedItem('role'); if (openbot && !role.value.trim()) role.value = 'openbot'; else if (!openbot && role.value.trim() === 'openbot') role.value = '';
+ $('svcEndpoint').required = service;
+ if (!service) { $('svcModel').required = false; $('svcApiKey').required = false; }
+ const role = $('registerForm').elements.namedItem('role');
+ if (openbot && !role.value.trim()) role.value = 'openbot';
+ else if (!openbot && !service && role.value.trim() === 'openbot') role.value = '';
+ $('registerSubmit').textContent = service ? t('서비스 봇 연결','Connect Service Bot') : (openbot ? t('에이전트 피어 등록','Register Agent Peers') : t('피어 등록','Register Peer'));
  if (openbot) renderOpenbotRegister();
+ if (service) applyServicePreset($('servicePreset').value, !lastAutoServicePreset);
 }
 function renderOpenbotRegister() {
  if (registerKind !== 'openbot') return;
@@ -1909,12 +2032,97 @@ async function registerOpenbotPeers(form) {
  status('registerStatus', failures.length ? headline + '\n' + failures.join('\n') : headline, failures.length ? 'error' : 'success');
  await syncAfterMutation('registerStatus');
 }
-$('registerForm').addEventListener('submit',event => { event.preventDefault(); const form = event.currentTarget; if (registerKind === 'openbot') { submit(form,'registerStatus',() => registerOpenbotPeers(form)); return; } submit(form,'registerStatus',async () => { const body = formBody(form); await api('/api/peers',{method:'POST',body:JSON.stringify({alias:body.alias,role:body.role,summary:body.summary,cwd:body.cwd})}); form.reset(); setRegisterKind('peer'); status('registerStatus','Peer registered.','success'); await syncAfterMutation('registerStatus'); }); });
+async function copyTextWithFeedback(button, value) {
+ let copied = false;
+ try { await navigator.clipboard.writeText(value); copied = true; } catch {
+  const pre = button.parentElement && button.parentElement.querySelector('pre');
+  if (pre) { const range = document.createRange(); range.selectNodeContents(pre); const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range); }
+ }
+ button.textContent = copied ? t('복사됨','Copied') : 'Selected · ⌘C'; button.classList.add('done');
+ setTimeout(() => { button.textContent = t('복사','Copy'); button.classList.remove('done'); }, 1500);
+}
+$('svcWebPreviewCopy').addEventListener('click', () => copyTextWithFeedback($('svcWebPreviewCopy'), $('svcWebPreviewCmd').textContent));
+$('editSvcLoginCopy').addEventListener('click', () => copyTextWithFeedback($('editSvcLoginCopy'), $('editSvcLoginCmd').textContent));
+$('editSvcRunCopy').addEventListener('click', () => copyTextWithFeedback($('editSvcRunCopy'), $('editSvcRunCmd').textContent));
+$('servicePreset').addEventListener('change', event => applyServicePreset(event.target.value, false));
+for (const elId of ['svcEndpoint','svcDriver']) $(elId).addEventListener('input', updateServicePreviewCmd);
+$('registerForm').elements.namedItem('alias').addEventListener('input', updateServicePreviewCmd);
+$('registerForm').addEventListener('submit',event => {
+ event.preventDefault();
+ const form = event.currentTarget;
+ if (registerKind === 'openbot') { submit(form,'registerStatus',() => registerOpenbotPeers(form)); return; }
+ if (registerKind === 'service') {
+  submit(form,'registerStatus',async () => {
+   const preset = SERVICE_PRESETS[$('servicePreset').value] || SERVICE_PRESETS.grok;
+   const alias = form.elements.namedItem('alias').value.trim();
+   const role = form.elements.namedItem('role').value.trim() || preset.role;
+   const summary = form.elements.namedItem('summary').value.trim();
+   const svcPayload = {
+    adapter: preset.adapter,
+    provider: preset.provider,
+    endpoint: $('svcEndpoint').value.trim(),
+    model: preset.adapter === 'api' ? $('svcModel').value.trim() : '',
+    api_key: preset.adapter === 'web' ? '' : $('svcApiKey').value.trim(),
+    system_prompt: preset.adapter === 'api' ? $('svcSystemPrompt').value.trim() : '',
+    driver: preset.adapter === 'web' ? ($('svcDriver').value || 'auto') : 'auto',
+   };
+   const created = await api('/api/peers',{method:'POST',body:JSON.stringify({kind:'service',alias,role,summary,service_config:svcPayload})});
+   form.reset(); lastAutoServicePreset = ''; setRegisterKind('service');
+   status('registerStatus', preset.adapter === 'web'
+    ? t('웹 서비스 봇이 등록되었습니다. 기본 브라우저로 로그인 후 아래 브릿지 명령을 실행하면 온라인이 됩니다.','Web service bot registered. Sign in with your default browser and run the bridge command below to bring it online.')
+    : t('서비스 봇이 연결되어 온라인 상태입니다! 대화방에서 바로 말을 걸어보세요.','Service bot connected and online! You can chat with it right away.'), 'success');
+   await syncAfterMutation('registerStatus');
+   if (created && created.id) { selectPeer(created.id); }
+  });
+  return;
+ }
+ submit(form,'registerStatus',async () => { const body = formBody(form); await api('/api/peers',{method:'POST',body:JSON.stringify({alias:body.alias,role:body.role,summary:body.summary,cwd:body.cwd})}); form.reset(); setRegisterKind('peer'); status('registerStatus','Peer registered.','success'); await syncAfterMutation('registerStatus'); });
+});
 $('registerKind').addEventListener('change',event => setRegisterKind(event.target.value));
 $('hostSelect').addEventListener('change',() => { syncAliasPrefix(); renderAgentList(); });
 $('agentToggle').addEventListener('click',() => { const host = selectedHost(); if (!host) return; const agents = Array.isArray(host.agents) ? host.agents : []; const checked = checkedAgents.get(host.id) || new Set(); const next = agents.every(agent => checked.has(text(agent.id))) ? new Set() : new Set(agents.map(agent => text(agent.id))); checkedAgents.set(host.id, next); renderAgentList(); });
 $('openInstall').addEventListener('click',() => { $('installDetails').open = true; $('installDetails').scrollIntoView({block:'start'}); });
-$('editForm').addEventListener('submit',event => { event.preventDefault(); const id = selected; if (!id) return; const form = event.currentTarget; submit(form,'editStatus',async () => { await api('/api/peers/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify(formBody(form))}); status('editStatus','Changes saved.','success'); await syncAfterMutation('editStatus'); }); });
+$('editForm').addEventListener('submit',event => {
+ event.preventDefault();
+ const id = selected; if (!id) return;
+ const form = event.currentTarget;
+ const peer = peers().find(p => p.id === id);
+ submit(form,'editStatus',async () => {
+  const raw = formBody(form);
+  const payload = { alias: raw.alias, role: raw.role, summary: raw.summary, cwd: raw.cwd };
+  if (peer && peer.service_config) {
+   const sc = peer.service_config;
+   const nextSvc = {
+    adapter: sc.adapter,
+    provider: sc.provider,
+    endpoint: $('editSvcEndpoint').value.trim(),
+    model: sc.adapter === 'api' ? $('editSvcModel').value.trim() : '',
+    system_prompt: sc.adapter === 'api' ? $('editSvcSystemPrompt').value.trim() : '',
+    driver: sc.adapter === 'web' ? ($('editSvcDriver').value || 'auto') : 'auto',
+   };
+   const newKey = $('editSvcApiKey').value.trim();
+   if (newKey) nextSvc.api_key = newKey;
+   payload.service_config = nextSvc;
+  }
+  await api('/api/peers/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify(payload)});
+  $('editSvcApiKey').value = '';
+  status('editStatus',t('변경사항이 저장되었습니다.','Changes saved.'),'success');
+  await syncAfterMutation('editStatus');
+ });
+});
+$('testServicePeer').addEventListener('click',async () => {
+ const id = selected; if (!id) return;
+ const btn = $('testServicePeer'); btn.disabled = true;
+ status('serviceTestStatus', t('연결 확인 중…','Testing connection…'), '');
+ try {
+  const res = await api('/api/peers/' + encodeURIComponent(id) + '/test', { method: 'POST', body: '{}' });
+  const msg = (res.ok ? '✅ ' : '⚠️ ') + text(res.detail || (res.ok ? 'OK' : 'Failed'));
+  status('serviceTestStatus', msg, res.ok ? 'success' : 'error');
+  await syncAfterMutation('serviceTestStatus');
+ } catch (error) {
+  status('serviceTestStatus', '⚠️ ' + error.message, 'error');
+ } finally { btn.disabled = false; }
+});
 async function deleteSelected(force) { const id = selected; if (!id) return; const button = force ? $('forceDelete') : $('deletePeer'); button.disabled = true; status('editStatus',''); try { await api('/api/peers/'+encodeURIComponent(id)+(force?'?force=1':''),{method:'DELETE'}); if (selected === id) selectPeer('',{switchTab:false}); await syncAfterMutation('globalError'); } catch(error) { status('editStatus',error.message); if (selected === id && error.status === 409 && error.code === 'peer_online') $('forceConfirm').hidden = false; } finally { button.disabled = false; } }
 $('deletePeer').addEventListener('click',() => deleteSelected(false)); $('forceDelete').addEventListener('click',() => deleteSelected(true)); $('cancelDelete').addEventListener('click',() => $('forceConfirm').hidden = true);
 async function sendWithFiles(form, statusId, toId, textValue) {
@@ -1927,7 +2135,7 @@ async function sendWithFiles(form, statusId, toId, textValue) {
  pulse({from_id:result.from_id || 'dashboard',to_id:result.to_id || toId}); await syncAfterMutation(statusId);
 }
 $('sendForm').addEventListener('submit',event => { event.preventDefault(); const form = event.currentTarget, body = formBody(form); if (!body.text.trim()) { status('sendStatus','Enter a message before sending.'); return; } submit(form,'sendStatus',() => sendWithFiles(form,'sendStatus',body.to_id,body.text)); });
-$('newPeer').addEventListener('click',() => { setInspectorCollapsed(false); setTab('peers'); $('registerDetails').open = true; (registerKind === 'openbot' ? $('hostSelect') : $('registerForm').elements.namedItem('alias')).focus(); });
+$('newPeer').addEventListener('click',() => { setInspectorCollapsed(false); setTab('peers'); $('registerDetails').open = true; (registerKind === 'openbot' ? $('hostSelect') : (registerKind === 'service' ? $('servicePreset') : $('registerForm').elements.namedItem('alias'))).focus(); });
 $('clearSelection').addEventListener('click',() => selectPeer('',{switchTab:false}));
 $('pause').addEventListener('click',() => { paused = !paused; $('pause').textContent = paused ? t('재개','Resume') : t('일시정지','Pause'); $('pause').setAttribute('aria-pressed',String(paused)); $('app').classList.toggle('paused',paused); $('pauseNotice').hidden = !paused; const root = $('topology'); if (paused && root.pauseAnimations) root.pauseAnimations(); if (!paused) { if (root.unpauseAnimations) root.unpauseAnimations(); if (latest) { displayed = latest; render(); } const pending = deferredPulses; deferredPulses = []; pending.forEach(pulse); } });
 for (const button of document.querySelectorAll('[data-tab]')) { button.addEventListener('click',() => setTab(button.dataset.tab)); button.addEventListener('keydown',event => { const tabs = ['peers','flow','send']; if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return; event.preventDefault(); const index = event.key === 'Home' ? 0 : event.key === 'End' ? 2 : (tabs.indexOf(tab)+(event.key === 'ArrowRight'?1:2))%3; setTab(tabs[index]); $('tab-'+tabs[index]).focus(); }); }
@@ -2013,6 +2221,35 @@ function applyStaticLang() {
  setTxt('#ktmHistoryFoot span', '전체 대화기록 (읽기 전용) · 새 지시는 전체 대화방이나 개별 봇 방에서 보내세요.', 'All History (read-only) · Send new commands from All Room, a group, or a 1:1 bot chat.');
  setTxt('#ktmGoAll', '📢 전체 대화방으로', '📢 Open All Room');
  setTxt('#mlbDownload', '⬇ 다운로드', '⬇ Download');
+ setTxt('#registerKindLabel', '종류', 'Kind');
+ setTxt('#svcPresetLabel', '서비스 프리셋', 'Service preset');
+ setTxt('#svcEndpointLabel', '엔드포인트 URL', 'Endpoint URL');
+ setTxt('#svcModelLabel', '모델명', 'Model');
+ setTxt('#svcApiKeyLabel', 'API 키 / 토큰', 'API Key / Token');
+ setTxt('#svcSystemLabel', '시스템 프롬프트', 'System prompt');
+ setTxt('#svcDriverLabel', '브라우저 드라이버', 'Browser driver');
+ setTxt('#svcWebBoxTitle', '사용자 기본 브라우저 연결 안내', 'Connect via your default browser');
+ setTxt('#svcWebBoxNote', 'Google OAuth · 카카오 · ID/PW 로그인 세션은 내 PC의 사용자 기본 브라우저(맥 Ego Lite 등)에 안전하게 보관됩니다. 등록 후 아래 명령으로 바로 연결할 수 있습니다.', 'Google OAuth / Kakao / ID+PW sessions stay safely in your local default browser (e.g. Ego Lite on macOS). After registering, run the command below to connect.');
+ setTxt('#editSvcOpenLink', '🌐 기본 브라우저로 열기', '🌐 Open in browser');
+ setTxt('#testServicePeer', '🔌 연결 테스트', '🔌 Test Connection');
+ setTxt('#editSvcLoginLabel', '1 · 최초 로그인 (사용자 기본 브라우저)', '1 · First-time login (default browser)');
+ setTxt('#editSvcRunLabel', '2 · 브릿지 연결 실행 (대화방 자동 응답)', '2 · Start bridge daemon (auto-reply in chat)');
+ for (const selId of ['svcDriver','editSvcDriver']) {
+  const opts = $(selId) ? $(selId).options : [];
+  if (opts[0]) opts[0].textContent = t('사용자 기본 브라우저 (자동 감지 · 권장)', 'User default browser (auto · recommended)');
+  if (opts[1]) opts[1].textContent = t('Playwright (헤드리스 Linux 서버용)', 'Playwright (headless Linux server)');
+ }
+ setTxt('#editSvcEndpointLabel', '엔드포인트 URL', 'Endpoint URL');
+ setTxt('#editSvcModelLabel', '모델명', 'Model');
+ setTxt('#editSvcApiKeyLabel', 'API 키 / 토큰', 'API Key / Token');
+ setTxt('#editSvcSystemLabel', '시스템 프롬프트', 'System prompt');
+ setTxt('#editSvcDriverLabel', '브라우저 드라이버', 'Browser driver');
+ const kindOpts = $('registerKind') ? $('registerKind').options : [];
+ if (kindOpts[0]) kindOpts[0].textContent = t('일반 피어 (주소록)', 'Peer (address-book entry)');
+ if (kindOpts[1]) kindOpts[1].textContent = t('OpenBot 에이전트', 'OpenBot agent');
+ if (kindOpts[2]) kindOpts[2].textContent = t('서비스 봇 (Grok · Muse · Webhook)', 'Service Bot (Grok · Muse · Webhook)');
+ setRegisterKind(registerKind);
+ if (selected) fillEditor();
  const inspBtn = $('toggleInspector');
  if (inspBtn) inspBtn.title = inspectorCollapsed ? t('우측 인스펙터 패널 열기','Open inspector panel') : t('우측 인스펙터 패널 닫기','Close inspector panel');
  syncThemeButton();
