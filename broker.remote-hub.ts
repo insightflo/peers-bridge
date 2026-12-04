@@ -1431,7 +1431,7 @@ const ATTACHMENT_MIME_ALLOWLIST = /^(image\/|text\/|audio\/|video\/|application\
 const ATTACHMENT_EXTENSION_MIMES: Record<string, string> = {
   png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp",
   svg: "image/svg+xml", pdf: "application/pdf", txt: "text/plain", md: "text/plain", csv: "text/csv",
-  json: "application/json", zip: "application/zip",
+  html: "text/html", htm: "text/html", json: "application/json", zip: "application/zip",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",

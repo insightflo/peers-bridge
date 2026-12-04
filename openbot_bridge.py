@@ -77,14 +77,14 @@ def _format_task(
     # reply is attributed to the agent, not to the host daemon.
     if from_kind == "peer":
         reply_hint = f'Reply command: peers-send "{from_alias}" "<your reply>"'
-        if has_attachments:
-            reply_hint += " [--file <path>]..."
         if self_alias:
             # The agent runs this later in its own process, without the daemon's
             # env, so the sending identity must be explicit on the command line.
             reply_hint += f' --as "{self_alias}"'
+        reply_hint += " [--file <path>]..."
         if room_id:
             reply_hint += f' --room "{room_id}"'
+        reply_hint += "\n(When sharing files/images/videos/HTML/docs, attach them with --file <local_path> — up to 5 files, 100 MB each — instead of only pasting a local path.)"
     else:
         reply_hint = "This message was sent from the dashboard/system."
     header = f"[peers-bridge] Incoming peer message\n"
