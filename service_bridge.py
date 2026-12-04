@@ -461,6 +461,7 @@ class ServiceBridgeDaemon:
             self.report_activity("waiting", f"재로그인 필요: {detail}")
             self._save_state("needs_login", detail)
         else:
+            self.report_activity("idle", "")
             print(f"[{self.alias}] Online as peer {self.peer_id} ({detail})")
 
         hb = threading.Thread(target=self._heartbeat_loop, daemon=True)

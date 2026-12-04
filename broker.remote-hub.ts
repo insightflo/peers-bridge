@@ -310,7 +310,12 @@ function cleanStalePeers() {
       .map((r) => r.peer_id),
   );
   let changed = false;
+  const nowMs = Date.now();
   for (const peer of peers) {
+    if (peer.status !== "offline" && isActivityStale(peer.activity, peer.activity_updated_at, nowMs)) {
+      db.run("UPDATE peers SET activity = 'idle', activity_detail = '' WHERE id = ?", [peer.id]);
+      changed = true;
+    }
     if (peer.status === "offline") continue;
     // OpenBot children follow their host; hub-hosted service bots and human operators stay online.
     if (peer.kind === "openbot" || peer.kind === "service" || peer.role === "human") continue;
@@ -564,7 +569,15 @@ type HostAgent = {
 type ActivityState = "idle" | "working" | "waiting";
 const ACTIVITY_STATES = new Set<string>(["idle", "working", "waiting"]);
 const ACTIVITY_STALE_MS = 10 * 60_000;
+const WAITING_ACTIVITY_STALE_MS = 2 * 60_000;
 const MAX_ACTIVITY_DETAIL_LENGTH = 120;
+
+function isActivityStale(activity: string | null | undefined, updatedAt: string | null | undefined, nowMs: number): boolean {
+  if (!activity || activity === "idle") return false;
+  const updatedMs = updatedAt ? Date.parse(updatedAt) : NaN;
+  const limitMs = activity === "waiting" ? WAITING_ACTIVITY_STALE_MS : ACTIVITY_STALE_MS;
+  return !Number.isFinite(updatedMs) || nowMs - updatedMs > limitMs;
+}
 
 function normalizeActivityState(value: unknown): ActivityState | null {
   if (value === undefined || value === null || value === "") return null;
@@ -1053,8 +1066,7 @@ function hostAgents(hostId: string, hostOnline = true): HostAgent[] {
   }[];
   const now = Date.now();
   return rows.map((row) => {
-    const updatedMs = row.activity_updated_at ? Date.parse(row.activity_updated_at) : NaN;
-    const stale = !Number.isFinite(updatedMs) || now - updatedMs > ACTIVITY_STALE_MS;
+    const stale = isActivityStale(row.activity, row.activity_updated_at, now);
     if (hostOnline && row.activity && row.activity !== "idle" && !stale) {
       return {
         id: row.id,
@@ -1386,8 +1398,7 @@ function dashboardPeers() {
       (peer as PeerWithAlias & { service_config?: ServiceConfigPublic }).service_config =
         toPublicServiceConfig(svcRow)!;
     }
-    const updatedMs = peer.activity_updated_at ? Date.parse(peer.activity_updated_at) : NaN;
-    const staleActivity = !Number.isFinite(updatedMs) || now - updatedMs > ACTIVITY_STALE_MS;
+    const staleActivity = isActivityStale(peer.activity, peer.activity_updated_at, now);
     if (peer.status !== "online" || (peer.activity && peer.activity !== "idle" && staleActivity)) {
       peer.activity = "idle";
       peer.activity_detail = "";
