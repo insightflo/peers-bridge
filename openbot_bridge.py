@@ -65,6 +65,9 @@ def _format_task(
     from_kind = str(message.get("from_kind") or "peer")
     sent_at = str(message.get("sent_at") or "")
     room_id = str(message.get("room_id") or "").strip()
+    reply_to_id = message.get("reply_to_id")
+    reply_to_alias = str(message.get("reply_to_alias") or message.get("reply_to_from_id") or "").strip()
+    reply_to_text = str(message.get("reply_to_text") or "").strip()
     text = str(message.get("text") or "")
     has_attachments = bool(local_attachments)
     # The agent replies through `peers-send`, which resolves its own peer id from
@@ -87,13 +90,20 @@ def _format_task(
         header += f"self_alias: {self_alias}\n"
     if room_id:
         header += f"room_id: {room_id}\n"
+    if reply_to_id:
+        header += f"reply_to_id: {reply_to_id}\n"
+    quote_block = ""
+    if reply_to_text:
+        quoted_sender = reply_to_alias or "previous message"
+        quoted_line = " ".join(reply_to_text.splitlines())[:200]
+        quote_block = f"> [{quoted_sender}] {quoted_line}\n\n"
     prompt = (
         header
         + f"from_alias: {from_alias}\n"
         f"from_id: {from_id}\n"
         f"from_kind: {from_kind}\n"
         f"sent_at: {sent_at}\n\n"
-        f"{text}\n\n"
+        f"{quote_block}{text}\n\n"
         f"{reply_hint}\n"
     )
     if has_attachments:

@@ -118,6 +118,9 @@ if (!hasColumn("messages", "attachments")) {
 if (!hasColumn("messages", "room_id")) {
   db.run("ALTER TABLE messages ADD COLUMN room_id TEXT");
 }
+if (!hasColumn("messages", "reply_to_id")) {
+  db.run("ALTER TABLE messages ADD COLUMN reply_to_id INTEGER");
+}
 for (const [column, definition] of [
   ["kind", "TEXT NOT NULL DEFAULT 'peer'"],
   ["host_id", "TEXT"],
@@ -268,8 +271,8 @@ const selectPeersByGitRoot = db.prepare(`
 `);
 
 const insertMessage = db.prepare(`
-  INSERT INTO messages (from_id, to_id, text, sent_at, delivered, from_alias, from_kind, attachments, room_id)
-  VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)
+  INSERT INTO messages (from_id, to_id, text, sent_at, delivered, from_alias, from_kind, attachments, room_id, reply_to_id)
+  VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
 `);
 
 const insertAttachment = db.prepare(`
@@ -305,13 +308,23 @@ const selectExpiredAttachmentIds = db.prepare(`
 function selectUndeliveredForHost(hostId: string): MessageWithAttachments[] {
   const ids = [hostId, ...hostChildren(hostId).map((child) => child.id)];
   return (db.query(
-    `SELECT * FROM messages WHERE to_id IN (${ids.map(() => "?").join(", ")})
-     AND delivered = 0 ORDER BY sent_at ASC, id ASC`,
+    `SELECT m.*, r.from_id AS reply_to_from_id, COALESCE(rp.alias, r.from_alias) AS reply_to_alias,
+       SUBSTR(r.text, 1, 200) AS reply_to_text
+     FROM messages m
+     LEFT JOIN messages r ON r.id = m.reply_to_id
+     LEFT JOIN peers rp ON rp.id = r.from_id
+     WHERE m.to_id IN (${ids.map(() => "?").join(", ")})
+     AND m.delivered = 0 ORDER BY m.sent_at ASC, m.id ASC`,
   ).all(...ids) as MessageRow[]).map(toMessage);
 }
 
 const selectUndeliveredRows = db.prepare(`
-  SELECT * FROM messages WHERE to_id = ? AND delivered = 0 ORDER BY sent_at ASC
+  SELECT m.*, r.from_id AS reply_to_from_id, COALESCE(rp.alias, r.from_alias) AS reply_to_alias,
+    SUBSTR(r.text, 1, 200) AS reply_to_text
+  FROM messages m
+  LEFT JOIN messages r ON r.id = m.reply_to_id
+  LEFT JOIN peers rp ON rp.id = r.from_id
+  WHERE m.to_id = ? AND m.delivered = 0 ORDER BY m.sent_at ASC
 `);
 
 function selectUndeliveredMessages(peerId: string): MessageWithAttachments[] {
@@ -320,7 +333,15 @@ function selectUndeliveredMessages(peerId: string): MessageWithAttachments[] {
 
 // OpenBot hosts poll on behalf of their children; the IN list varies per host,
 // so the statement is built from the resolved child IDs (never from input).
-type MessageRow = Message & { from_alias: string | null; attachments?: string | null; room_id?: string | null };
+type MessageRow = Message & {
+  from_alias: string | null;
+  attachments?: string | null;
+  room_id?: string | null;
+  reply_to_id?: number | null;
+  reply_to_from_id?: string | null;
+  reply_to_alias?: string | null;
+  reply_to_text?: string | null;
+};
 
 // Every message payload the broker hands out carries `attachments` as a parsed array.
 type MessageWithAttachments = Omit<MessageRow, "attachments"> & { attachments: AttachmentRef[] };
@@ -341,9 +362,10 @@ function toMessage(row: MessageRow): MessageWithAttachments {
 }
 
 function insertMessageRow(fromId: string, toId: string, text: string, fromAlias: string | null,
-  fromKind: string, attachments: AttachmentRef[], roomId: string | null = null): number {
+  fromKind: string, attachments: AttachmentRef[], roomId: string | null = null,
+  replyToId: number | null = null): number {
   const inserted = insertMessage.run(fromId, toId, text, new Date().toISOString(), fromAlias, fromKind,
-    attachments.length ? JSON.stringify(attachments) : null, roomId);
+    attachments.length ? JSON.stringify(attachments) : null, roomId, replyToId);
   return Number(inserted.lastInsertRowid);
 }
 
@@ -412,6 +434,15 @@ function normalizeRoomId(value: unknown): string | null {
     throw new RequestValidationError("room_id must be at most 64 printable characters");
   }
   return trimmed;
+}
+
+function normalizeReplyToId(value: unknown): number | null {
+  if (value === undefined || value === null || value === "") return null;
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isInteger(n) || n <= 0) {
+    throw new RequestValidationError("reply_to_id must be a positive integer");
+  }
+  return n;
 }
 
 function setPeerActivity(peerId: string, state: ActivityState, detail: string): boolean {
@@ -878,9 +909,11 @@ function handleSendMessage(
   }
 
   const attachments = resolveAttachmentIds(body.attachments);
-  const roomId = normalizeRoomId((body as unknown as Record<string, unknown>).room_id);
+  const rawBody = body as unknown as Record<string, unknown>;
+  const roomId = normalizeRoomId(rawBody.room_id);
+  const replyToId = normalizeReplyToId(rawBody.reply_to_id);
   const id = insertMessageRow(body.from_id, target.id, body.text, sender?.alias ?? null,
-    sender ? "peer" : "system", attachments, roomId);
+    sender ? "peer" : "system", attachments, roomId, replyToId);
   notifyMessage(target.id, id);
   return { ok: true, to_id: target.id, to_alias: target.alias };
 }
@@ -939,8 +972,13 @@ function dashboardPeers() {
 }
 
 const messageProjection = `SELECT m.id, m.from_id, m.from_alias, m.from_kind,
-  m.to_id, p.alias AS to_alias, m.text, m.sent_at, m.delivered, m.attachments, m.room_id
-  FROM messages m LEFT JOIN peers p ON p.id = m.to_id`;
+  m.to_id, p.alias AS to_alias, m.text, m.sent_at, m.delivered, m.attachments, m.room_id,
+  m.reply_to_id, r.from_id AS reply_to_from_id, COALESCE(rp.alias, r.from_alias) AS reply_to_alias,
+  SUBSTR(r.text, 1, 200) AS reply_to_text
+  FROM messages m
+  LEFT JOIN peers p ON p.id = m.to_id
+  LEFT JOIN messages r ON r.id = m.reply_to_id
+  LEFT JOIN peers rp ON rp.id = r.from_id`;
 
 const selectRecentMessages = db.prepare(`${messageProjection} ORDER BY m.id DESC LIMIT ?`);
 const selectMessageById = db.prepare(`${messageProjection} WHERE m.id = ?`);
@@ -1608,6 +1646,7 @@ async function route(req: Request, url: URL): Promise<Response> {
           }
           const attachments = resolveAttachmentIds(body.attachments);
           const roomId = normalizeRoomId(body.room_id);
+          const replyToId = normalizeReplyToId(body.reply_to_id);
           if (Array.isArray(body.to_ids)) {
             if (body.to_ids.length === 0 || body.to_ids.length > 50) {
               throw new RequestValidationError("to_ids must contain 1 to 50 peer IDs");
@@ -1629,20 +1668,20 @@ async function route(req: Request, url: URL): Promise<Response> {
             }
             const sent: { id: number; to_id: string; to_alias: string | null }[] = [];
             for (const target of targets) {
-              const id = insertMessageRow(fromId, target.id, body.text, fromAlias, fromKind, attachments, roomId);
+              const id = insertMessageRow(fromId, target.id, body.text, fromAlias, fromKind, attachments, roomId, replyToId);
               notifyMessage(target.id, id);
               sent.push({ id, to_id: target.id, to_alias: target.alias });
             }
-            return Response.json({ ok: true, sent, count: sent.length, from_id: fromId, from_alias: fromAlias, room_id: roomId }, { status: 201 });
+            return Response.json({ ok: true, sent, count: sent.length, from_id: fromId, from_alias: fromAlias, room_id: roomId, reply_to_id: replyToId }, { status: 201 });
           }
           if (typeof body.to_id !== "string") {
             throw new RequestValidationError("to_id and text must be strings");
           }
           const target = resolveRecipient(body.to_id);
           if (!target) throw new PeerNotFoundError("Peer not found");
-          const id = insertMessageRow(fromId, target.id, body.text, fromAlias, fromKind, attachments, roomId);
+          const id = insertMessageRow(fromId, target.id, body.text, fromAlias, fromKind, attachments, roomId, replyToId);
           notifyMessage(target.id, id);
-          return Response.json({ ok: true, id, from_id: fromId, from_alias: fromAlias, to_id: target.id, to_alias: target.alias, room_id: roomId }, { status: 201 });
+          return Response.json({ ok: true, id, from_id: fromId, from_alias: fromAlias, to_id: target.id, to_alias: target.alias, room_id: roomId, reply_to_id: replyToId }, { status: 201 });
         }
         case "/api/messages/read": {
           if (!Array.isArray(body.ids) || body.ids.length > 100) {

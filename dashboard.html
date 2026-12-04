@@ -27,7 +27,24 @@
 .kt-avatar{width:32px;height:32px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex-shrink:0;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18),0 1px 2px rgba(0,0,0,.18);user-select:none}.kt-avatar-spacer{width:32px;flex-shrink:0}
 .kt-col{display:flex;flex-direction:column;min-width:0;max-width:calc(100% - 40px)}.kt-row.right .kt-col{align-items:flex-end;max-width:86%}.kt-sender{font-size:11px;font-weight:500;color:var(--kt-sender-text);margin:0 2px 4px;display:inline-flex;align-items:center;gap:5px;line-height:1.2}.kt-sender-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
 .kt-bubble-wrap{display:flex;align-items:flex-end;gap:5px;max-width:100%}.kt-row.right .kt-bubble-wrap{flex-direction:row-reverse}
-.kt-bubble{position:relative;padding:8px 11px;border-radius:14px;font-size:12.5px;line-height:1.48;white-space:pre-wrap;overflow-wrap:anywhere;cursor:pointer;max-width:255px;transition:filter .12s,transform .12s ease-out}.kt-bubble:hover{filter:brightness(.96)}.kt-bubble:active{transform:scale(.98)}.kt-row.left .kt-bubble{background:var(--kt-left-bg);color:var(--kt-left-text);box-shadow:var(--kt-left-shadow)}.kt-row.left.first .kt-bubble{border-top-left-radius:3px}.kt-row.left.first .kt-bubble::before{content:"";position:absolute;top:0;left:-6px;width:8px;height:10px;background:var(--kt-left-bg);clip-path:polygon(100% 0,0 0,100% 100%);pointer-events:none}
+.kt-bubble{position:relative;padding:8px 11px;border-radius:14px;font-size:12.5px;line-height:1.48;white-space:pre-wrap;overflow-wrap:anywhere;cursor:pointer;max-width:255px;transition:filter .12s,transform .12s ease-out}.kt-bubble:hover{filter:brightness(.96)}.kt-bubble:active{transform:scale(.98)}.kt-bubble.selectable{cursor:text;user-select:text}.kt-bubble.selectable:hover{filter:none}.kt-bubble.selectable:active{transform:none}.kt-bubble.kt-flash{animation:ktFlash 1.25s ease-out}@keyframes ktFlash{0%,100%{box-shadow:0 0 0 0 rgba(56,189,248,0)}22%,65%{box-shadow:0 0 0 3px var(--cyan)}}
+.kt-bubble-acts{display:inline-flex;align-items:center;gap:3px;flex-shrink:0;align-self:center;opacity:0;pointer-events:none;transition:opacity .12s}
+.kt-row:hover .kt-bubble-acts,.kt-row:focus-within .kt-bubble-acts{opacity:1;pointer-events:auto}
+.kt-act-btn{padding:3px 6px;font-size:10px;line-height:1.2;border-radius:7px;border:1px solid var(--border);background:var(--inspector-bg);color:var(--soft);white-space:nowrap}
+.kt-act-btn:hover{border-color:var(--cyan);color:var(--text)}
+.kt-act-btn.copied{color:var(--teal);border-color:var(--ok-border)}
+.kt-quote{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid rgba(128,128,128,.26);border-radius:0;background:transparent;padding:0 0 6px;margin:0 0 6px;cursor:pointer;color:inherit;transition:opacity .12s}
+.kt-quote:hover{border-color:rgba(128,128,128,.4);opacity:.85;color:inherit}
+.kt-quote:active{transform:none}
+.kt-row.right .kt-quote{border-bottom-color:rgba(0,0,0,.16)}
+.kt-quote-who{display:block;font-size:11px;font-weight:700;line-height:1.25;margin-bottom:2px}
+.kt-quote-txt{display:block;font-size:11px;line-height:1.3;opacity:.75;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:340px}
+.ktm-reply-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:9px;border:1px solid var(--border);border-left:3px solid var(--cyan);background:var(--pills-bg)}
+.ktm-reply-info{min-width:0;flex:1;display:grid;gap:1px}
+.ktm-reply-info strong{font-size:11.5px;color:var(--text);line-height:1.25}
+.ktm-reply-info span{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ktm-reply-cancel{padding:2px 7px;font-size:13px;line-height:1.1;border:0;background:transparent;color:var(--muted);flex-shrink:0}
+.ktm-reply-cancel:hover{color:var(--text);background:var(--btn-bg)}.kt-row.left .kt-bubble{background:var(--kt-left-bg);color:var(--kt-left-text);box-shadow:var(--kt-left-shadow)}.kt-row.left.first .kt-bubble{border-top-left-radius:3px}.kt-row.left.first .kt-bubble::before{content:"";position:absolute;top:0;left:-6px;width:8px;height:10px;background:var(--kt-left-bg);clip-path:polygon(100% 0,0 0,100% 100%);pointer-events:none}
 .kt-row.right .kt-bubble{background:var(--kt-right-bg);color:var(--kt-right-text);box-shadow:var(--kt-right-shadow)}.kt-row.right.first .kt-bubble{border-top-right-radius:3px}.kt-row.right.first .kt-bubble::before{content:"";position:absolute;top:0;right:-6px;width:8px;height:10px;background:var(--kt-right-bg);clip-path:polygon(0 0,100% 0,0 100%);pointer-events:none}
 .kt-text{margin:0;color:inherit;font-size:inherit}dialog.kt-messenger .kt-text{color:inherit;font-size:inherit}.kt-bubble .attachments{margin-top:6px}.kt-row.left .kt-bubble .attachment{background:var(--kt-left-attach-bg);border-color:var(--kt-left-attach-border);color:var(--kt-left-attach-text);border-radius:8px}.kt-row.right .kt-bubble .attachment{background:var(--kt-right-attach-bg);border-color:var(--kt-right-attach-border);color:var(--kt-right-attach-text);border-radius:8px}.kt-row.right .kt-bubble .attachment:hover{border-color:rgba(0,0,0,.4)}
 .kt-meta{display:flex;flex-direction:column;justify-content:flex-end;gap:1px;flex-shrink:0;padding-bottom:1px}.kt-row.left .kt-meta{align-items:flex-start}.kt-row.right .kt-meta{align-items:flex-end}.kt-unread{font-size:10.5px;font-weight:700;line-height:1.1;color:var(--kt-unread);text-shadow:var(--kt-unread-shadow)}.kt-time{font-size:9.5px;line-height:1.1;color:var(--kt-time-text);white-space:nowrap}
@@ -289,6 +306,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
   <div id="ktmLog" class="ktm-log kt-chat"></div>
   <form id="ktmForm" class="ktm-compose">
    <div id="ktmMentionMenu" class="ktm-mention-menu" role="listbox" aria-label="Mention target" hidden></div>
+   <div id="ktmReplyBar" class="ktm-reply-bar" hidden><div class="ktm-reply-info"><strong id="ktmReplyWho"></strong><span id="ktmReplyPrev"></span></div><button type="button" id="ktmReplyCancel" class="ktm-reply-cancel" aria-label="Cancel reply" title="답장 취소">×</button></div>
    <div class="ktm-target-bar"><span id="ktmTargetSummary">받는 대상: —</span><span id="ktmSenderTag">보내는 사람: 나</span></div>
    <div id="ktmFileBar" class="ktm-file-bar" hidden></div>
    <div id="ktmStatus" class="inline-status" role="status" hidden></div>
@@ -1026,7 +1044,12 @@ function renderPairPopoverContent(scrollToBottom = false) {
    timeEl.title = text(message.sent_at);
    meta.append(timeEl);
   }
-  wrap.append(bubble,meta);
+  const acts = el('div','kt-bubble-acts');
+  const copyBtn = el('button','kt-act-btn','복사');
+  copyBtn.type = 'button'; copyBtn.title = '메시지 내용 복사';
+  copyBtn.addEventListener('click',event => { event.stopPropagation(); copyPlainText(message.text, copyBtn); });
+  acts.append(copyBtn);
+  wrap.append(bubble,meta,acts);
   col.append(wrap);
   row.append(col);
   list.append(row);
@@ -1970,15 +1993,18 @@ function groupRoomTimeline(rawMessages, cfg, roomMap = null) {
   const attKey = Array.isArray(m.attachments) ? m.attachments.map(a => a.id).join(',') : '';
   const stamp = Date.parse(m.sent_at) || 0;
   const room = roomMap ? (roomMap.get(m) || text(m.room_id)) : text(m.room_id);
+  const replyToId = num(m.reply_to_id) || null;
   const prev = out[out.length - 1];
-  if (cfg.type !== 'direct' && fromMe && prev && prev.fromMe && prev.room === room && prev.text === text(m.text) && prev.attKey === attKey && Math.abs(stamp - prev.stamp) <= 4000 && !prev.recipients.some(r => r.id === t)) {
+  if (cfg.type !== 'direct' && fromMe && prev && prev.fromMe && prev.room === room && prev.replyToId === replyToId && prev.text === text(m.text) && prev.attKey === attKey && Math.abs(stamp - prev.stamp) <= 4000 && !prev.recipients.some(r => r.id === t)) {
    prev.recipients.push({id:t,delivered:delivered(m)});
+   if (m.id != null) prev.ids.push(m.id);
    if (!delivered(m)) prev.undelivered += 1;
    continue;
   }
   out.push({
-   id:m.id,fromId:f,toId:t,fromAlias:m.from_alias,fromMe,text:text(m.text),sent_at:m.sent_at,stamp,
+   id:m.id,ids:m.id != null ? [m.id] : [],fromId:f,toId:t,fromAlias:m.from_alias,fromMe,text:text(m.text),sent_at:m.sent_at,stamp,
    attachments:m.attachments,attKey,room,
+   replyToId,replyToFromId:text(m.reply_to_from_id || ''),replyToAlias:text(m.reply_to_alias || ''),replyToText:text(m.reply_to_text || ''),
    recipients:[{id:t,delivered:delivered(m)}],
    undelivered:delivered(m) ? 0 : 1,
    raw:m
@@ -2029,7 +2055,7 @@ function renderMessengerSidebar() {
   if (unreadCnt > 0) sub.append(el('span','unread-dot',unreadCnt > 99 ? '99+' : String(unreadCnt)));
   info.append(top,sub);
   btn.append(av,info);
-  btn.addEventListener('click',() => { activeRoomId = cfg.id; hideGroupEditor(); closeMentionMenu(); renderMessenger(true); });
+  btn.addEventListener('click',() => { activeRoomId = cfg.id; hideGroupEditor(); closeMentionMenu(); clearKtmReply(); renderMessenger(true); });
   list.append(btn);
  };
  // 1) All-bot broadcast room (전체 대화방)
@@ -2145,10 +2171,22 @@ function renderMessengerMain(scrollToBottom = false) {
     col.append(el('div','ktm-route-tag','→ ' + (roomTagLabel() || item.recipients.map(r => displayName(r.id)).join(', '))));
    }
    const wrap = el('div','kt-bubble-wrap');
-   const bubble = el('article','kt-bubble');
+   const bubble = el('article','kt-bubble' + (isHistory ? '' : ' selectable'));
+   if (item.id != null) bubble.dataset.msgId = String(item.id);
+   if (item.ids && item.ids.length) bubble.dataset.msgIds = item.ids.join(',');
+   if (item.replyToId) {
+    const quoteBtn = el('button','kt-quote');
+    quoteBtn.type = 'button';
+    const qWho = item.replyToFromId ? (isMeSender(item.replyToFromId) ? '나' : displayName(item.replyToFromId, item.replyToAlias)) : (item.replyToAlias || '메시지');
+    const qPreview = clipText((item.replyToText || '원본 메시지').replace(/\s+/g,' '), 52);
+    quoteBtn.append(el('span','kt-quote-who',qWho + '에게 답장'),el('span','kt-quote-txt',qPreview));
+    quoteBtn.title = '클릭하여 원본 메시지로 이동';
+    quoteBtn.addEventListener('click',event => { event.stopPropagation(); jumpToMessageBubble(item.replyToId); });
+    bubble.append(quoteBtn);
+   }
    if (isHistory && item.room && !item.room.startsWith('peer:')) {
     bubble.title = '클릭하여 해당 대화방으로 이동';
-    bubble.addEventListener('click',() => { activeRoomId = item.room; renderMessenger(true); });
+    bubble.addEventListener('click',() => { activeRoomId = item.room; clearKtmReply(); renderMessenger(true); });
    } else if (isRight && item.recipients.length > 1) {
     bubble.title = item.recipients.map(r => displayName(r.id) + ': ' + (r.delivered ? '전달됨' : '대기중')).join(' · ');
    }
@@ -2166,7 +2204,21 @@ function renderMessengerMain(scrollToBottom = false) {
     tm.title = text(item.sent_at);
     meta.append(tm);
    }
-   wrap.append(bubble,meta); col.append(wrap); row.append(col); log.append(row);
+   const acts = el('div','kt-bubble-acts');
+   if (!isHistory && item.id != null) {
+    const replyBtn = el('button','kt-act-btn','↩ 답장');
+    replyBtn.type = 'button'; replyBtn.title = '이 메시지에 답장/댓글 달기';
+    replyBtn.addEventListener('click',event => {
+     event.stopPropagation();
+     setKtmReply({id:item.id,fromId:item.fromId,senderName,text:item.text});
+    });
+    acts.append(replyBtn);
+   }
+   const copyBtn = el('button','kt-act-btn','복사');
+   copyBtn.type = 'button'; copyBtn.title = '메시지 내용 복사';
+   copyBtn.addEventListener('click',event => { event.stopPropagation(); copyPlainText(item.text, copyBtn); });
+   acts.append(copyBtn);
+   wrap.append(bubble,meta,acts); col.append(wrap); row.append(col); log.append(row);
    prevSender = senderKey; prevMinute = minuteKey;
   }
  }
@@ -2281,7 +2333,7 @@ function openMessengerRoom(roomId) {
  closePairPopover(false);
  closeHostPopover(false);
  if (roomId) activeRoomId = roomId;
- hideGroupEditor(); closeMentionMenu();
+ hideGroupEditor(); closeMentionMenu(); clearKtmReply();
  if (!dlg.open) dlg.showModal();
  if (messengerGeom) applyMessengerGeom(messengerGeom);
  renderMessenger(true);
@@ -2370,6 +2422,53 @@ $('ktmFileInput').addEventListener('change',event => {
  ktmPendingFiles = [...ktmPendingFiles,...picked].slice(0,MAX_FILES);
  event.target.value = ''; renderKtmFiles();
 });
+let ktmReplyTo = null;
+async function copyPlainText(value, btn) {
+ const raw = text(value);
+ let ok = false;
+ try { await navigator.clipboard.writeText(raw); ok = true; } catch {
+  try {
+   const ta = document.createElement('textarea');
+   ta.value = raw; ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
+   document.body.append(ta); ta.select(); ok = document.execCommand('copy'); ta.remove();
+  } catch {}
+ }
+ if (btn) {
+  const prev = btn.dataset.origLabel || btn.textContent;
+  btn.dataset.origLabel = prev;
+  btn.textContent = ok ? '복사됨 ✓' : '복사 실패';
+  btn.classList.toggle('copied', ok);
+  clearTimeout(btn._copyTimer);
+  btn._copyTimer = setTimeout(() => { btn.textContent = prev; btn.classList.remove('copied'); }, 1200);
+ }
+}
+function setKtmReply(target) {
+ ktmReplyTo = target && target.id ? target : null;
+ const bar = $('ktmReplyBar'); if (!bar) return;
+ if (!ktmReplyTo) { bar.hidden = true; return; }
+ $('ktmReplyWho').textContent = (ktmReplyTo.senderName || '메시지') + '에게 답장';
+ $('ktmReplyPrev').textContent = clipText(text(ktmReplyTo.text).replace(/\s+/g,' '), 70);
+ bar.hidden = false;
+ $('ktmInput').focus();
+}
+function clearKtmReply() {
+ ktmReplyTo = null;
+ const bar = $('ktmReplyBar'); if (bar) bar.hidden = true;
+}
+function jumpToMessageBubble(msgId) {
+ const log = $('ktmLog'); if (!log || !msgId) return;
+ const targetStr = String(msgId);
+ const found = [...log.querySelectorAll('.kt-bubble')].find(el => {
+  if (el.dataset.msgId === targetStr) return true;
+  return el.dataset.msgIds ? el.dataset.msgIds.split(',').includes(targetStr) : false;
+ });
+ if (!found) return;
+ found.scrollIntoView({behavior:'smooth',block:'center'});
+ found.classList.remove('kt-flash');
+ void found.offsetWidth;
+ found.classList.add('kt-flash');
+}
+$('ktmReplyCancel').addEventListener('click',() => { clearKtmReply(); $('ktmInput').focus(); });
 let mentionState = {open:false,start:0,end:0,items:[],index:0};
 function renderMentionParagraph(rawText) {
  const p = el('p','kt-text');
@@ -2498,6 +2597,7 @@ $('ktmInput').addEventListener('keydown',event => {
   if ((event.key === 'Enter' || event.key === 'Tab') && !event.isComposing) { event.preventDefault(); insertMentionItem(mentionState.items[mentionState.index]); return; }
   if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeMentionMenu(); return; }
  }
+ if (event.key === 'Escape' && ktmReplyTo) { event.preventDefault(); event.stopPropagation(); clearKtmReply(); return; }
  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); $('ktmForm').requestSubmit(); }
 });
 $('ktmForm').addEventListener('submit',async event => {
@@ -2513,11 +2613,12 @@ $('ktmForm').addEventListener('submit',async event => {
   const me = mePeer();
   const body = {text:textVal,room_id:cfg.id};
   if (me) body.from_id = me.id;
+  if (ktmReplyTo && Number.isInteger(ktmReplyTo.id)) body.reply_to_id = ktmReplyTo.id;
   if (attIds.length) body.attachments = attIds;
   if (sendTargets.length === 1) body.to_id = sendTargets[0];
   else body.to_ids = sendTargets;
   await api('/api/messages',{method:'POST',body:JSON.stringify(body)});
-  input.value = ''; ktmPendingFiles = []; renderKtmFiles(); status('ktmStatus','');
+  input.value = ''; ktmPendingFiles = []; renderKtmFiles(); clearKtmReply(); status('ktmStatus','');
   const fromId = me ? me.id : 'dashboard';
   for (const tid of sendTargets) pulse({from_id:fromId,to_id:tid});
   await refresh(); renderMessenger(true);
