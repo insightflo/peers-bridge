@@ -145,7 +145,7 @@ dialog.kt-messenger.dragging .ktm-side-head,dialog.kt-messenger.dragging .ktm-he
   <div class="group"><button type="button" id="openMessenger" class="chat-launch">💬 대화방 <span id="messengerUnread" class="unread-dot" hidden>0</span></button><button type="button" id="newPeer" class="primary">+ New Peer</button><button type="button" id="toggleInspector" aria-pressed="false" title="우측 인스펙터 패널 열기">Inspector</button><button type="button" id="pause" aria-pressed="false">Pause</button><button type="button" id="tokenButton">Token</button><button type="button" id="themeToggle" class="theme-btn" data-theme-toggle aria-label="Switch to light theme"><svg class="theme-icon theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg><svg class="theme-icon theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span id="themeLabel">Light</span></button></div>
  </div>
  <div class="instruments">
-  <div class="lights"><span class="light" id="serversLight" title="온라인 서버 / 전체 서버"><i class="dot off" id="serversDot"></i> SERVERS <strong id="serversCount">—</strong></span><span class="light" id="botsLight" title="온라인 봇 / 전체 봇 (나 제외)"><i class="dot off" id="botsDot"></i> BOTS <strong id="botsCount">—</strong></span><span class="light" id="workingLight" title="현재 작업중 / 승인대기 중인 봇"><i class="dot off" id="workingDot"></i> WORKING <strong id="workingCount">0</strong></span><span class="light" id="queueLight" title="아직 전달되지 않은 대기 메시지 수"><i class="dot off" id="queueDot"></i> QUEUED <strong id="queuedCount">—</strong></span></div>
+  <div class="lights"><span class="light" id="onlineLight" title="온라인 봇 수"><i class="dot off" id="onlineDot"></i> ONLINE <strong id="onlineCount">—</strong></span><span class="light" id="workingLight" title="현재 작업중 / 승인대기 중인 봇"><i class="dot off" id="workingDot"></i> WORKING <strong id="workingCount">0</strong></span><span class="light" id="offlineLight" title="오프라인 봇 수"><i class="dot off" id="offlineDot"></i> OFFLINE <strong id="offlineCount">—</strong></span><span class="light" id="queueLight" title="아직 전달되지 않은 대기 메시지 수"><i class="dot off" id="queueDot"></i> QUEUED <strong id="queuedCount">—</strong></span></div>
   <div class="dial"><svg viewBox="0 0 80 60" role="img" aria-label="Message velocity gauge"><path d="M10 48 A32 32 0 1 1 70 48" fill="none" stroke="var(--border)" stroke-width="5" stroke-linecap="round"/><path id="velocityArc" d="M10 48 A32 32 0 1 1 70 48" fill="none" stroke="var(--cyan)" stroke-width="5" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100"/><path id="needle" d="M40 36 L18 44" stroke="var(--text)" stroke-width="1.5"/><circle cx="40" cy="36" r="3" fill="var(--cyan)"/></svg><div><strong id="velocity">—</strong><div class="metric-label">msg/min <span id="gaugeScale">/ 60</span></div></div></div>
   <div class="delivery"><div class="group"><span class="metric-label">Delivery</span><strong id="deliveryRate">—</strong></div><div class="fuel" role="meter" aria-label="Delivery rate" aria-valuemin="0" aria-valuemax="100" id="deliveryMeter"><span id="deliveryBar"></span></div></div>
   <span class="clients" id="clients">SSE · — clients</span>
@@ -1248,25 +1248,14 @@ function render() {
  ensurePeerColors();
  if (selected && !peers().some(p => p.id === selected)) { selected = ''; fillEditor(); $('forceConfirm').hidden = true; syncSelectionControls(); }
  const stats = data.stats || {}, hub = data.hub || {};
- const allHosts = hosts(), onHosts = allHosts.filter(online), offHosts = allHosts.filter(p => !online(p));
  const allBots = botPeers(), onBots = allBots.filter(online), offBots = allBots.filter(p => !online(p));
- const reportedAgents = allHosts.reduce((sum,h) => sum + agentCount(h),0);
  const queued = stats.messages_undelivered == null ? peers().reduce((sum,p) => sum + num(p.undelivered_count),0) : num(stats.messages_undelivered);
- const setRatioLight = (countId, lightId, dotId, onList, offList, extraNote = '') => {
-  const node = $(countId), light = $(lightId), dot = $(dotId);
-  if (!node || !light || !dot) return;
-  const total = onList.length + offList.length;
-  node.replaceChildren(document.createTextNode(String(onList.length)), el('small','light-total','/' + total));
-  light.classList.toggle('online', onList.length > 0);
-  dot.className = onList.length > 0 ? 'dot' : 'dot off';
-  const parts = [];
-  if (onList.length) parts.push('온라인 (' + onList.length + '): ' + onList.map(peerLabel).join(', '));
-  if (offList.length) parts.push('오프라인 (' + offList.length + '): ' + offList.map(peerLabel).join(', '));
-  if (extraNote) parts.push(extraNote);
-  light.title = parts.join(' · ') || '등록된 항목 없음';
- };
- setRatioLight('serversCount','serversLight','serversDot',onHosts,offHosts);
- setRatioLight('botsCount','botsLight','botsDot',onBots,offBots,reportedAgents ? ('서버 보고 하위 에이전트 ' + reportedAgents + '개') : '');
+ $('onlineCount').textContent = onBots.length;
+ $('onlineLight').classList.toggle('online', onBots.length > 0);
+ $('onlineDot').className = onBots.length > 0 ? 'dot' : 'dot off';
+ $('onlineLight').title = onBots.length ? ('온라인 (' + onBots.length + '): ' + onBots.map(peerLabel).join(', ')) : '온라인 봇 없음';
+ $('offlineCount').textContent = offBots.length;
+ $('offlineLight').title = offBots.length ? ('오프라인 (' + offBots.length + '): ' + offBots.map(peerLabel).join(', ')) : '오프라인 봇 없음';
  $('queuedCount').textContent = queued;
  updateWorkingLight();
  $('queueLight').classList.toggle('warn', queued > 0); $('queueDot').className = queued > 0 ? 'dot warn' : 'dot off';
