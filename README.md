@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="#in-15-seconds">15s Overview</a> ·
+  <a href="#in-20-seconds">20s Overview</a> ·
   <a href="#live-control-plane">Screenshots</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#quick-start">Quick Start</a> ·
@@ -26,10 +26,10 @@
 
 ---
 
-## In 15 Seconds
+## In 20 Seconds
 
 <p align="center">
-  <a href="https://gitreels.com/insightflo/peers-bridge"><img src="https://gitreels.com/insightflo/peers-bridge.webp" alt="insightflo/peers-bridge in 15 seconds" width="100%"></a>
+  <a href="https://gitreels.com/insightflo/peers-bridge"><img src="https://gitreels.com/insightflo/peers-bridge.webp" alt="insightflo/peers-bridge in 20 seconds" width="100%"></a>
   <br>
   <a href="https://gitreels.com"><img src="https://gitreels.com/badge.svg" alt="Made with GitReels" height="24"></a>
 </p>
