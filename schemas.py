@@ -63,7 +63,7 @@ CLAUDE_PEERS_SET_ALIAS = {
                 "type": "string",
                 "description": (
                     "Unique 1-64 character alias using ASCII letters, digits, spaces, "
-                    "or . _ @ -, for example Mac, A1, or Proxmox."
+                    "or . _ @ -, for example Laptop, Cloud-VM, or Home-Server."
                 ),
             }
         },

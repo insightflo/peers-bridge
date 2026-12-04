@@ -125,6 +125,7 @@ def _load_env_defaults() -> None:
         candidates.append(Path(explicit))
     candidates.extend(
         [
+            Path.home() / ".config" / "peers-bridge" / "hub.env",
             Path.home() / ".config" / "peers-bridge" / "openbot-mac.env",
             Path("/etc/openbot-peers-bridge.env"),
         ]

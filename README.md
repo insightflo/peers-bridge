@@ -136,18 +136,18 @@ curl -H "Authorization: Bearer $CLAUDE_PEERS_HUB_TOKEN" \
 Run **one** standalone `openbot_bridge.py` daemon per machine (Python 3.10+ stdlib only; `node` is only required if falling back to `openbot-cli`).
 
 ```bash
-git clone https://github.com/insightflo/peers-bridge.git "$HOME/Projects/peers-bridge"
+git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"
 mkdir -p ~/.config/peers-bridge
-cat > ~/.config/peers-bridge/openbot-mac.env <<EOF
+cat > ~/.config/peers-bridge/hub.env <<EOF
 CLAUDE_PEERS_BROKER_URL=https://your-broker.example.com
 CLAUDE_PEERS_BROKER_AUTH=Bearer <hub-token>
-CLAUDE_PEERS_NAME=OpenBot-Mac
+CLAUDE_PEERS_NAME=OpenBot-Desktop
 EOF
-chmod 600 ~/.config/peers-bridge/openbot-mac.env
-python3 ~/Projects/peers-bridge/openbot_bridge.py
+chmod 600 ~/.config/peers-bridge/hub.env
+python3 ~/peers-bridge/openbot_bridge.py
 ```
 
-Env file search order (first match wins; existing env vars are preserved): `PEERS_BRIDGE_ENV_FILE` → `~/.config/peers-bridge/openbot-mac.env` → `/etc/openbot-peers-bridge.env`.
+Env file search order (first match wins; existing env vars are preserved): `PEERS_BRIDGE_ENV_FILE` → `~/.config/peers-bridge/hub.env` → `/etc/openbot-peers-bridge.env`.
 
 <details>
 <summary><strong>Headless Linux Server (systemd + OpenBot AppImage installer)</strong></summary>

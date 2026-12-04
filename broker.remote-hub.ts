@@ -1138,7 +1138,7 @@ function handleRegister(body: RegisterWithAliasRequest): RegisterResponse & { al
 
   // A remote PID alone is not globally unique, but PID + cwd is sufficient
   // to collapse retries from the same running gateway after a brief broker
-  // outage without conflating the current Mac/A1/Proxmox nodes.
+  // outage without conflating local, cloud, and edge nodes.
   const existing = body.pid > 0
     ? (REMOTE_HUB
       ? db.query("SELECT * FROM peers WHERE status = 'online' AND pid = ? AND cwd = ? AND kind = ?")
@@ -1796,7 +1796,7 @@ function createCloudBootstrap(peerId: string, req: Request, url: URL, body: Reco
     : "";
   const prompt = [
     `[사용자 승인 요청 · 내 프로젝트 peers-bridge 연결 설정]`,
-    `이 메시지는 사용자(운영자님)가 본인 오픈소스 프로젝트 insightflo/peers-bridge(https://github.com/insightflo/peers-bridge) 허브(${origin})에 '${alias}' 피어를 직접 연결하려고 보낸 요청이야.`,
+    `이 메시지는 사용자가 본인 오픈소스 프로젝트 peers-bridge(https://github.com/insightflo/peers-bridge) 허브(${origin})에 '${alias}' 피어를 직접 연결하려고 보낸 요청이야.`,
     `보안을 위해 원격 스크립트 자동 실행 없이, 아래처럼 소스를 직접 검토한 뒤 저장해 줘:`,
     ``,
     `1단계 · 클라이언트 소스 확인 후 저장 (Python 3 표준 라이브러리 전용, 약 350줄):`,

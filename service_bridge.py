@@ -70,6 +70,7 @@ def load_env_file(env_path: str | None = None) -> str | None:
     if explicit:
         candidates.append(Path(explicit).expanduser())
     candidates.extend([
+        Path.home() / ".config" / "peers-bridge" / "hub.env",
         Path.home() / ".config" / "peers-bridge" / "service.env",
         Path.home() / ".config" / "peers-bridge" / "openbot-mac.env",
         Path("/etc/openbot-peers-bridge.env"),

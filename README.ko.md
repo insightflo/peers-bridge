@@ -136,18 +136,18 @@ curl -H "Authorization: Bearer $CLAUDE_PEERS_HUB_TOKEN" \
 OpenBot 머신당 독립 데몬 `openbot_bridge.py`를 **1개** 실행합니다(Python 3.10+ 표준 라이브러리만 사용, `node`는 `openbot-cli` 폴백 시에만 필요).
 
 ```bash
-git clone https://github.com/insightflo/peers-bridge.git "$HOME/Projects/peers-bridge"
+git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"
 mkdir -p ~/.config/peers-bridge
-cat > ~/.config/peers-bridge/openbot-mac.env <<EOF
+cat > ~/.config/peers-bridge/hub.env <<EOF
 CLAUDE_PEERS_BROKER_URL=https://your-broker.example.com
 CLAUDE_PEERS_BROKER_AUTH=Bearer <허브-토큰>
-CLAUDE_PEERS_NAME=OpenBot-Mac
+CLAUDE_PEERS_NAME=OpenBot-Desktop
 EOF
-chmod 600 ~/.config/peers-bridge/openbot-mac.env
-python3 ~/Projects/peers-bridge/openbot_bridge.py
+chmod 600 ~/.config/peers-bridge/hub.env
+python3 ~/peers-bridge/openbot_bridge.py
 ```
 
-env 파일 탐색 순서(처음 찾은 파일 1개만 사용, 기존 환경변수는 유지): `PEERS_BRIDGE_ENV_FILE` → `~/.config/peers-bridge/openbot-mac.env` → `/etc/openbot-peers-bridge.env`.
+env 파일 탐색 순서(처음 찾은 파일 1개만 사용, 기존 환경변수는 유지): `PEERS_BRIDGE_ENV_FILE` → `~/.config/peers-bridge/hub.env` → `/etc/openbot-peers-bridge.env`.
 
 <details>
 <summary><strong>헤드리스 Linux 서버 (systemd + OpenBot AppImage 설치 스크립트)</strong></summary>
