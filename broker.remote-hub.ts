@@ -11,6 +11,7 @@
 
 import { Database } from "bun:sqlite";
 import { createHash, timingSafeEqual } from "node:crypto";
+import { lookup as dnsLookup } from "node:dns/promises";
 import { mkdirSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type {
@@ -1646,6 +1647,211 @@ function gcAttachments() {
   }
 }
 
+// --- Link OG Preview (SSRF-hardened metadata fetcher with TTL cache) ---
+
+type OgPreview = {
+  ok: boolean;
+  url?: string;
+  domain?: string;
+  title?: string;
+  description?: string;
+  image?: string;
+  site_name?: string;
+};
+
+const OG_CACHE_TTL_MS = 30 * 60_000;
+const OG_NEG_CACHE_TTL_MS = 5 * 60_000;
+const OG_CACHE_MAX = 200;
+const OG_MAX_HTML_BYTES = 256 * 1024;
+const OG_TIMEOUT_MS = 4500;
+const ogCache = new Map<string, { expiresAt: number; value: OgPreview }>();
+const ogInFlight = new Map<string, Promise<OgPreview>>();
+
+function isPrivateIp(ip: string): boolean {
+  const lower = ip.toLowerCase();
+  if (lower === "::1" || lower === "::" || lower.startsWith("fc") || lower.startsWith("fd") || lower.startsWith("fe80:")) {
+    return true;
+  }
+  const v4 = lower.startsWith("::ffff:") ? lower.slice(7) : lower;
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(v4);
+  if (!m) return lower.includes(":"); // Reject unknown non-public IPv6 literals conservatively if malformed
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT / Tailscale
+  if (a >= 224) return true;
+  return false;
+}
+
+async function assertPublicHttpUrl(rawUrl: string): Promise<URL> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new RequestValidationError("Invalid URL");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new RequestValidationError("Only http and https URLs are allowed");
+  }
+  if (parsed.username || parsed.password) {
+    throw new RequestValidationError("Credentials in URL are not allowed");
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!host || host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) {
+    throw new RequestValidationError("Private hosts are not allowed");
+  }
+  if (process.env.CLAUDE_PEERS_ALLOW_PRIVATE_OG === "1") return parsed;
+  if (/^[\d.]+$/.test(host) || host.includes(":")) {
+    if (isPrivateIp(host.replace(/^\[|\]$/g, ""))) throw new RequestValidationError("Private IP not allowed");
+    return parsed;
+  }
+  const addrs = await dnsLookup(host, { all: true }).catch(() => []);
+  if (!addrs.length || addrs.some((entry) => isPrivateIp(entry.address))) {
+    throw new RequestValidationError("Host resolved to private or unknown address");
+  }
+  return parsed;
+}
+
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos|nbsp);/g, (_, entity: string) => {
+      if (entity === "amp") return "&";
+      if (entity === "lt") return "<";
+      if (entity === "gt") return ">";
+      if (entity === "quot") return '"';
+      if (entity === "apos") return "'";
+      if (entity === "nbsp") return " ";
+      if (entity.startsWith("#x") || entity.startsWith("#X")) {
+        const cp = parseInt(entity.slice(2), 16);
+        return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+      }
+      if (entity.startsWith("#")) {
+        const cp = parseInt(entity.slice(1), 10);
+        return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+      }
+      return "";
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function parseOgFromHtml(html: string, finalUrl: URL): OgPreview {
+  const meta = new Map<string, string>();
+  const metaRe = /<meta\b[^>]*>/gi;
+  let tagMatch: RegExpExecArray | null;
+  while ((tagMatch = metaRe.exec(html)) !== null) {
+    const tag = tagMatch[0];
+    let key = "";
+    let content = "";
+    const attrRe = /([a-zA-Z0-9_:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
+    let attr: RegExpExecArray | null;
+    while ((attr = attrRe.exec(tag)) !== null) {
+      const name = attr[1].toLowerCase();
+      const val = attr[2] ?? attr[3] ?? attr[4] ?? "";
+      if ((name === "property" || name === "name") && !key) key = val.toLowerCase().trim();
+      else if (name === "content") content = val;
+    }
+    if (key && content && !meta.has(key)) meta.set(key, decodeHtmlEntities(content));
+  }
+  const titleMatch = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(html);
+  const fallbackTitle = titleMatch ? decodeHtmlEntities(titleMatch[1]) : "";
+  const title = (meta.get("og:title") || meta.get("twitter:title") || fallbackTitle).slice(0, 180);
+  const description = (meta.get("og:description") || meta.get("twitter:description") || meta.get("description") || "").slice(0, 260);
+  const siteName = (meta.get("og:site_name") || "").slice(0, 80);
+  let image = "";
+  const rawImage = meta.get("og:image") || meta.get("og:image:secure_url") || meta.get("twitter:image") || "";
+  if (rawImage) {
+    try {
+      const resolved = new URL(rawImage, finalUrl);
+      if (resolved.protocol === "https:" || resolved.protocol === "http:") image = resolved.toString();
+    } catch { /* Ignore invalid image URL. */ }
+  }
+  const hasOg = Boolean(meta.has("og:title") || meta.has("og:description") || meta.has("og:image") || meta.has("twitter:title") || meta.has("twitter:image"));
+  if (!hasOg && !title) return { ok: false };
+  return {
+    ok: true,
+    url: finalUrl.toString(),
+    domain: finalUrl.hostname.replace(/^www\./i, ""),
+    title,
+    description,
+    image,
+    site_name: siteName,
+  };
+}
+
+async function fetchOgPreview(rawUrl: string): Promise<OgPreview> {
+  let current = await assertPublicHttpUrl(rawUrl);
+  const cacheKey = current.toString();
+  const cached = ogCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+  const pending = ogInFlight.get(cacheKey);
+  if (pending) return pending;
+
+  const task = (async (): Promise<OgPreview> => {
+    try {
+      let resp: Response | null = null;
+      for (let hop = 0; hop < 4; hop++) {
+        resp = await fetch(current.toString(), {
+          method: "GET",
+          redirect: "manual",
+          signal: AbortSignal.timeout(OG_TIMEOUT_MS),
+          headers: {
+            "User-Agent": "Mozilla/5.0 (compatible; peers-bridge-og/1.0)",
+            "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
+            "Accept-Language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
+          },
+        });
+        if (resp.status >= 300 && resp.status < 400) {
+          const loc = resp.headers.get("location");
+          if (!loc) return { ok: false };
+          current = await assertPublicHttpUrl(new URL(loc, current).toString());
+          continue;
+        }
+        break;
+      }
+      if (!resp || !resp.ok) return { ok: false };
+      const ctype = (resp.headers.get("content-type") ?? "").toLowerCase();
+      if (!ctype.includes("text/html") && !ctype.includes("application/xhtml+xml")) return { ok: false };
+      const reader = resp.body?.getReader();
+      if (!reader) return { ok: false };
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      const decoder = new TextDecoder("utf-8", { fatal: false });
+      let html = "";
+      while (total < OG_MAX_HTML_BYTES) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          chunks.push(value);
+          total += value.byteLength;
+          html += decoder.decode(value, { stream: true });
+          if (/<\/head>/i.test(html)) break;
+        }
+      }
+      try { await reader.cancel(); } catch { /* Best effort. */ }
+      html += decoder.decode();
+      return parseOgFromHtml(html, current);
+    } catch {
+      return { ok: false };
+    }
+  })();
+
+  ogInFlight.set(cacheKey, task);
+  try {
+    const value = await task;
+    if (ogCache.size >= OG_CACHE_MAX) {
+      const oldestKey = ogCache.keys().next().value;
+      if (oldestKey) ogCache.delete(oldestKey);
+    }
+    ogCache.set(cacheKey, { expiresAt: Date.now() + (value.ok ? OG_CACHE_TTL_MS : OG_NEG_CACHE_TTL_MS), value });
+    return value;
+  } finally {
+    ogInFlight.delete(cacheKey);
+  }
+}
+
 // --- Routing ---
 
 async function route(req: Request, url: URL): Promise<Response> {
@@ -1714,6 +1920,13 @@ async function route(req: Request, url: URL): Promise<Response> {
           const requested = Number(url.searchParams.get("limit") ?? "200");
           const limit = Number.isInteger(requested) && requested > 0 ? Math.min(requested, 500) : 200;
           return Response.json({ messages: recentMessages(limit) });
+        }
+        case "/api/link-preview": {
+          const targetUrl = (url.searchParams.get("url") ?? "").trim();
+          if (!targetUrl || targetUrl.length > 2048) {
+            throw new RequestValidationError("url query parameter is required");
+          }
+          return Response.json(await fetchOgPreview(targetUrl));
         }
         case "/events": {
           const id = url.searchParams.get("id") ?? "";
