@@ -319,9 +319,18 @@ const checkGate = () => page.evaluate((c) => {{
   return "Chat composer not visible — sign in to " + c.url + " in Ego Lite";
 }}, CFG);
 const readResponses = () => page.evaluate((sels) => {{
+  const cleanText = (node) => {{
+    try {{
+      const clone = node.cloneNode(true);
+      clone.querySelectorAll("[data-message-accessibility-surrogate], .sr-only").forEach((s) => s.remove());
+      const t = (clone.innerText || clone.textContent || "").trim();
+      if (t) return t;
+    }} catch {{}}
+    return (node.innerText || "").replace(/^어시스턴트 메시지:\s*/, "").trim();
+  }};
   for (const s of sels) {{
     try {{
-      const nodes = [...document.querySelectorAll(s)].map((n) => (n.innerText || "").trim()).filter(Boolean);
+      const nodes = [...document.querySelectorAll(s)].map(cleanText).filter(Boolean);
       if (nodes.length) return nodes;
     }} catch {{}}
   }}

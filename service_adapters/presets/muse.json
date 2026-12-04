@@ -20,25 +20,28 @@
     "input[type='password']"
   ],
   "composer_selectors": [
+    "textarea[aria-label='메시지 보내기']",
+    "textarea[placeholder='메시지 보내기']",
     "textarea[placeholder]",
     "div[contenteditable='true'][role='textbox']",
     "div[contenteditable='true']",
     "textarea"
   ],
   "send_button_selectors": [
-    "button[aria-label*='Send' i]",
     "button[aria-label*='전송']",
-    "button[type='submit']"
+    "button[aria-label*='Send' i]"
   ],
   "response_selectors": [
-    "[data-testid*='assistant']",
+    "[data-message-item='true'][data-message-role='assistant']",
+    "[data-message-role='assistant']",
     "[data-message-author-role='assistant']",
-    ".assistant-message",
+    "[data-testid*='assistant']",
     "article"
   ],
   "busy_selectors": [
-    "button[aria-label*='Stop' i]",
+    "button[aria-label='작업 중지']",
     "button[aria-label*='중지']",
+    "button[aria-label*='Stop' i]",
     "[aria-busy='true']"
   ],
   "file_input_selector": "input[type='file']",
