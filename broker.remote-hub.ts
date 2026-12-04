@@ -263,6 +263,18 @@ db.run(`
     created_at TEXT NOT NULL
   )
 `);
+// Persistent custom group chat rooms synced across all devices & browsers.
+// Soft-deleted tombstones (deleted = 1) prevent legacy message recovery from resurrecting removed rooms.
+db.run(`
+  CREATE TABLE IF NOT EXISTS chat_rooms (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL DEFAULT '',
+    members_json TEXT NOT NULL DEFAULT '[]',
+    deleted INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )
+`);
 mkdirSync(ATTACHMENT_DIR, { recursive: true });
 const migrateAliases = db.transaction(() => {
   db.run(`
@@ -301,6 +313,191 @@ const migrateAliases = db.transaction(() => {
   `);
 });
 migrateAliases();
+
+interface ChatRoomRow {
+  id: string;
+  name: string;
+  members_json: string;
+  deleted: number;
+  created_at: string;
+  updated_at: string;
+}
+
+interface ChatRoomPublic {
+  id: string;
+  name: string;
+  members: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+function parseRoomMembersJson(raw: string): string[] {
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of parsed) {
+      const id = typeof item === "string" ? item.trim() : "";
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function toChatRoomPublic(row: ChatRoomRow): ChatRoomPublic {
+  return {
+    id: row.id,
+    name: row.name,
+    members: parseRoomMembersJson(row.members_json),
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
+
+function listChatRooms(): ChatRoomPublic[] {
+  const rows = db.query(
+    "SELECT id, name, members_json, deleted, created_at, updated_at FROM chat_rooms WHERE deleted = 0 ORDER BY updated_at DESC, created_at DESC",
+  ).all() as ChatRoomRow[];
+  return rows.map(toChatRoomPublic);
+}
+
+function normalizeChatRoomId(raw: unknown, allowEmpty = false): string {
+  if (raw === undefined || raw === null || raw === "") {
+    if (allowEmpty) return `grp:${Date.now().toString(36)}${randomBytes(2).toString("hex")}`;
+    throw new RequestValidationError("Room id is required");
+  }
+  if (typeof raw !== "string") throw new RequestValidationError("Room id must be a string");
+  const trimmed = raw.trim();
+  if (!/^grp:[A-Za-z0-9._-]{1,64}$/.test(trimmed)) {
+    throw new RequestValidationError("Room id must match grp:<alphanumeric>");
+  }
+  return trimmed;
+}
+
+function normalizeChatRoomName(raw: unknown): string {
+  if (raw === undefined || raw === null) return "";
+  if (typeof raw !== "string") throw new RequestValidationError("Room name must be a string");
+  return raw.trim().slice(0, 64);
+}
+
+function normalizeChatRoomMembers(raw: unknown): string[] {
+  if (!Array.isArray(raw)) throw new RequestValidationError("members must be an array of peer IDs");
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") throw new RequestValidationError("each member must be a string");
+    const id = item.trim();
+    if (!id || id.length > 128) continue;
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  if (!out.length) throw new RequestValidationError("members must contain at least one peer ID");
+  if (out.length > 64) throw new RequestValidationError("members may contain at most 64 peers");
+  return out;
+}
+
+function createOrUpsertChatRoom(body: Record<string, unknown>): ChatRoomPublic {
+  const id = normalizeChatRoomId(body.id, true);
+  const name = normalizeChatRoomName(body.name);
+  const members = normalizeChatRoomMembers(body.members);
+  const now = new Date().toISOString();
+  const existing = db.query("SELECT id, created_at FROM chat_rooms WHERE id = ?").get(id) as { id: string; created_at: string } | null;
+  if (existing) {
+    db.run(
+      "UPDATE chat_rooms SET name = ?, members_json = ?, deleted = 0, updated_at = ? WHERE id = ?",
+      [name, JSON.stringify(members), now, id],
+    );
+  } else {
+    db.run(
+      "INSERT INTO chat_rooms (id, name, members_json, deleted, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?)",
+      [id, name, JSON.stringify(members), now, now],
+    );
+  }
+  broadcastSnapshot();
+  const row = db.query("SELECT id, name, members_json, deleted, created_at, updated_at FROM chat_rooms WHERE id = ?").get(id) as ChatRoomRow;
+  return toChatRoomPublic(row);
+}
+
+function patchChatRoom(rawId: string, body: Record<string, unknown>): ChatRoomPublic {
+  const id = normalizeChatRoomId(rawId, false);
+  const existing = db.query(
+    "SELECT id, name, members_json, deleted, created_at, updated_at FROM chat_rooms WHERE id = ? AND deleted = 0",
+  ).get(id) as ChatRoomRow | null;
+  if (!existing) throw new PeerNotFoundError(`Chat room ${id} not found`);
+  const nextName = "name" in body ? normalizeChatRoomName(body.name) : existing.name;
+  const nextMembers = "members" in body
+    ? normalizeChatRoomMembers(body.members)
+    : parseRoomMembersJson(existing.members_json);
+  const now = new Date().toISOString();
+  db.run(
+    "UPDATE chat_rooms SET name = ?, members_json = ?, updated_at = ? WHERE id = ?",
+    [nextName, JSON.stringify(nextMembers), now, id],
+  );
+  broadcastSnapshot();
+  const updated = db.query("SELECT id, name, members_json, deleted, created_at, updated_at FROM chat_rooms WHERE id = ?").get(id) as ChatRoomRow;
+  return toChatRoomPublic(updated);
+}
+
+function deleteChatRoom(rawId: string): { ok: true; id: string } {
+  const id = normalizeChatRoomId(rawId, false);
+  const now = new Date().toISOString();
+  const existing = db.query("SELECT id FROM chat_rooms WHERE id = ?").get(id) as { id: string } | null;
+  if (existing) {
+    db.run("UPDATE chat_rooms SET deleted = 1, updated_at = ? WHERE id = ?", [now, id]);
+  } else {
+    // Record tombstone so legacy message recovery won't resurrect a room deleted by the user.
+    db.run(
+      "INSERT INTO chat_rooms (id, name, members_json, deleted, created_at, updated_at) VALUES (?, '', '[]', 1, ?, ?)",
+      [id, now, now],
+    );
+  }
+  broadcastSnapshot();
+  return { ok: true, id };
+}
+
+// Recover historical group rooms from messages.room_id ('grp:*') once if not yet present in chat_rooms.
+function recoverLegacyGroupRooms() {
+  const humanIds = new Set(
+    (db.query("SELECT id FROM peers WHERE LOWER(role) = 'human'").all() as { id: string }[]).map((r) => r.id),
+  );
+  humanIds.add("dashboard");
+  const grpRows = db.query(
+    "SELECT room_id, MIN(sent_at) AS first_at, MAX(sent_at) AS last_at FROM messages WHERE room_id LIKE 'grp:%' GROUP BY room_id ORDER BY MIN(id) ASC",
+  ).all() as { room_id: string; first_at: string; last_at: string }[];
+  for (const grp of grpRows) {
+    if (!/^grp:[A-Za-z0-9._-]{1,64}$/.test(grp.room_id)) continue;
+    const exists = db.query("SELECT id FROM chat_rooms WHERE id = ?").get(grp.room_id);
+    if (exists) continue;
+    const participants = db.query(
+      "SELECT DISTINCT from_id, to_id FROM messages WHERE room_id = ? ORDER BY id ASC",
+    ).all(grp.room_id) as { from_id: string; to_id: string }[];
+    const members: string[] = [];
+    const seen = new Set<string>();
+    for (const row of participants) {
+      for (const pid of [row.to_id, row.from_id]) {
+        if (!pid || humanIds.has(pid) || seen.has(pid)) continue;
+        seen.add(pid);
+        members.push(pid);
+      }
+    }
+    if (!members.length) continue;
+    const createdAt = grp.first_at || new Date().toISOString();
+    const updatedAt = grp.last_at || createdAt;
+    db.run(
+      "INSERT INTO chat_rooms (id, name, members_json, deleted, created_at, updated_at) VALUES (?, '', ?, 0, ?, ?)",
+      [grp.room_id, JSON.stringify(members), createdAt, updatedAt],
+    );
+  }
+}
+recoverLegacyGroupRooms();
 
 // Offline managed entries are durable address-book entries, not live processes.
 function cleanStalePeers() {
@@ -1449,6 +1646,7 @@ function snapshot() {
       delivery_rate: counts.total ? (counts.total - counts.undelivered) / counts.total : 0,
     },
     peers,
+    rooms: listChatRooms(),
     recent_messages: recentMessages(100),
     topology_edges: db.query(`SELECT m.from_id, m.to_id,
       COALESCE(sender.alias, m.from_alias) AS from_alias, target.alias AS to_alias,
@@ -2763,6 +2961,8 @@ async function route(req: Request, url: URL): Promise<Response> {
         case "/api/peers":
           cleanStalePeers();
           return Response.json({ peers: dashboardPeers() });
+        case "/api/rooms":
+          return Response.json({ rooms: listChatRooms() });
         case "/api/snapshot":
           cleanStalePeers();
           return Response.json(snapshot());
@@ -2827,6 +3027,10 @@ async function route(req: Request, url: URL): Promise<Response> {
     if (method === "DELETE" && peerRoute) {
       return removePeer(decodeURIComponent(peerRoute[1]), url.searchParams.get("force") === "1");
     }
+    const roomRoute = /^\/api\/rooms\/([^/]+)$/.exec(path);
+    if (method === "DELETE" && roomRoute) {
+      return Response.json(deleteChatRoom(decodeURIComponent(roomRoute[1])));
+    }
     if (method === "POST" || method === "PATCH") {
       const body = await req.json();
       if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -2835,9 +3039,14 @@ async function route(req: Request, url: URL): Promise<Response> {
       if (method === "PATCH" && peerRoute) {
         return Response.json(patchPeer(decodeURIComponent(peerRoute[1]), body));
       }
+      if (method === "PATCH" && roomRoute) {
+        return Response.json(patchChatRoom(decodeURIComponent(roomRoute[1]), body));
+      }
       if (method === "POST") switch (path) {
         case "/api/peers":
           return Response.json(createManagedPeer(body), { status: 201 });
+        case "/api/rooms":
+          return Response.json(createOrUpsertChatRoom(body), { status: 201 });
         case "/api/messages": {
           if (typeof body.text !== "string") {
             throw new RequestValidationError("to_id and text must be strings");

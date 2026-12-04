@@ -40,7 +40,7 @@ DEFAULT_CDP_URL = "http://127.0.0.1:9223"
 DEFAULT_HEARTBEAT_SEC = 20.0
 DEFAULT_SAFETY_POLL_SEC = 15.0
 DEFAULT_AGENT_REFRESH_SEC = 60.0
-DEFAULT_RESPONSE_TIMEOUT_SEC = 180.0
+DEFAULT_RESPONSE_TIMEOUT_SEC = 360.0
 DEFAULT_STABLE_MS = 2500
 AGENT_ID_PREFIX = "grokbot:"
 
@@ -143,6 +143,7 @@ class GrokBotCdpClient:
         self.stable_ms = stable_ms
         self._pw: Any = None
         self._browser: Any = None
+        self.last_reply_was_reaction: bool = False
 
     def close(self) -> None:
         try:
@@ -264,7 +265,7 @@ class GrokBotCdpClient:
             time.sleep(0.15)
         time.sleep(0.35)
 
-    def _snapshot_transcript(self) -> tuple[int, list[dict[str, Any]], bool, str]:
+    def _snapshot_transcript(self) -> tuple[int, list[dict[str, Any]], bool, str, list[dict[str, Any]]]:
         page = self._get_page()
         data = page.evaluate(
             """() => {
@@ -274,10 +275,22 @@ class GrokBotCdpClient:
               const rows = [...document.querySelectorAll('div.sand-virtual-transcript__row[role="article"]')];
               let maxIdx = -1;
               const assistants = [];
+              const userReactions = [];
               for (const row of rows) {
                 const idx = parseInt(row.getAttribute('data-index') || '-1', 10);
                 if (Number.isFinite(idx) && idx > maxIdx) maxIdx = idx;
-                if (row.getAttribute('data-role') === 'user') continue;
+                if (row.getAttribute('data-role') === 'user') {
+                  const key = row.getAttribute('data-row-key') || String(idx);
+                  const emojis = [];
+                  for (const rb of row.querySelectorAll('button[aria-label*="reacted with" i]')) {
+                    const aria = (rb.getAttribute('aria-label') || '').trim();
+                    const m = /reacted with\\s+(.+)$/i.exec(aria);
+                    const emoji = (m ? m[1] : (rb.innerText || rb.textContent || '')).trim();
+                    if (emoji && !emojis.includes(emoji)) emojis.push(emoji);
+                  }
+                  if (emojis.length) userReactions.push({ idx, key, emojis });
+                  continue;
+                }
                 if (row.querySelector('.sand-activity-mark, .sand-activity-slot') && !row.querySelector('.sand-message-prose')) continue;
                 const key = row.getAttribute('data-row-key') || String(idx);
                 const block = row.querySelector('.sand-message-block') || row;
@@ -325,6 +338,7 @@ class GrokBotCdpClient:
                 if (finalText) assistants.push({ idx, key, text: finalText });
               }
               assistants.sort((a, b) => a.idx - b.idx);
+              userReactions.sort((a, b) => a.idx - b.idx);
               // Busy detection:
               // 1) Grok Bot renders .sand-activity-slot / .sand-activity-mark / .sand-shimmer-text
               //    while thinking or executing tools (even after posting an interim status bubble).
@@ -354,10 +368,16 @@ class GrokBotCdpClient:
                   }
                 }
               }
-              return { maxIdx, assistants, busy, busyLabel };
+              return { maxIdx, assistants, busy, busyLabel, userReactions };
             }"""
         )
-        return int(data["maxIdx"]), list(data["assistants"]), bool(data["busy"]), str(data.get("busyLabel") or "")
+        return (
+            int(data["maxIdx"]),
+            list(data["assistants"]),
+            bool(data["busy"]),
+            str(data.get("busyLabel") or ""),
+            list(data.get("userReactions") or []),
+        )
 
     def send_and_wait(
         self,
@@ -367,7 +387,10 @@ class GrokBotCdpClient:
     ) -> str:
         page = self._get_page()
         self.select_bot(bot_name)
-        max_idx_before, before_assistants, _, _ = self._snapshot_transcript()
+        self.last_reply_was_reaction = False
+        snap0 = self._snapshot_transcript()
+        max_idx_before = snap0[0]
+        before_assistants = snap0[1]
         before_keys = {a["key"] for a in before_assistants}
 
         composer = page.locator('div[role="textbox"][aria-label="Prompt"], div[contenteditable="true"][role="textbox"], textarea').first
@@ -384,13 +407,19 @@ class GrokBotCdpClient:
         post_busy_grace_sec = 2.4
         last_joined = ""
         last_change = time.monotonic()
+        last_reaction = ""
+        last_reaction_change = 0.0
         last_busy_at = 0.0
         last_progress_label = ""
         saw_busy = False
 
         while time.monotonic() < deadline:
             time.sleep(0.8)
-            _, assistants, busy, busy_label = self._snapshot_transcript()
+            snap = self._snapshot_transcript()
+            assistants = snap[1]
+            busy = snap[2]
+            busy_label = snap[3]
+            user_reactions = snap[4] if len(snap) > 4 else []
             now = time.monotonic()
             if busy:
                 saw_busy = True
@@ -414,16 +443,34 @@ class GrokBotCdpClient:
                         last_progress_label = detail
                         on_progress(detail)
                 continue
-            if not last_joined or busy:
+            new_rx = [
+                " ".join(r.get("emojis") or [])
+                for r in user_reactions
+                if r.get("idx", -1) > max_idx_before and r.get("emojis")
+            ]
+            rx_text = " ".join(x for x in new_rx if x).strip()
+            if rx_text and rx_text != last_reaction:
+                last_reaction = rx_text
+                last_reaction_change = now
+            if busy:
                 continue
-            # Require BOTH text stability AND a quiet window after the last busy indicator
-            # so interim status bubbles ("먼저 확인할게요.") wait for follow-up tool execution.
             quiet_after_busy = (now - last_busy_at) if saw_busy else stable_sec
-            if (now - last_change) >= stable_sec and quiet_after_busy >= post_busy_grace_sec:
-                return last_joined
+            if last_joined:
+                # Require BOTH text stability AND a quiet window after the last busy indicator
+                # so interim status bubbles ("먼저 확인할게요.") wait for follow-up tool execution.
+                if (now - last_change) >= stable_sec and quiet_after_busy >= post_busy_grace_sec:
+                    return last_joined
+            elif last_reaction:
+                # Grok Bot intentionally acknowledged with an emoji reaction (e.g. 👍) instead of a text bubble.
+                if (now - last_reaction_change) >= stable_sec and quiet_after_busy >= post_busy_grace_sec:
+                    self.last_reply_was_reaction = True
+                    return last_reaction
 
         if last_joined:
             return last_joined
+        if last_reaction:
+            self.last_reply_was_reaction = True
+            return last_reaction
         raise TimeoutError(f"Grok Bot '{bot_name}' did not reply within {int(self.response_timeout_sec)}s")
 
 
@@ -643,15 +690,23 @@ class GrokBotBridgeDaemon:
                     prompt,
                     on_progress=lambda d: self._report_activity(reply_from_id, "working", d),
                 )
-                out: dict[str, Any] = {
-                    "from_id": reply_from_id,
-                    "to_id": from_id,
-                    "text": reply_text,
-                    "reply_to_id": msg_id,
-                }
-                if room_id:
-                    out["room_id"] = room_id
-                self.hub.post_json("/send-message", out)
+                from_kind = str(msg.get("from_kind") or "").strip().lower()
+                is_bot_peer_msg = (not room_id) and from_kind in ("openbot", "openbot-host", "service")
+                if self.cdp.last_reply_was_reaction and is_bot_peer_msg:
+                    print(
+                        f"[{self.alias}] Reaction-only ack ({reply_text}) to bot {from_id} — closed cleanly without echo",
+                        flush=True,
+                    )
+                else:
+                    out: dict[str, Any] = {
+                        "from_id": reply_from_id,
+                        "to_id": from_id,
+                        "text": reply_text,
+                        "reply_to_id": msg_id,
+                    }
+                    if room_id:
+                        out["room_id"] = room_id
+                    self.hub.post_json("/send-message", out)
                 self._report_activity(reply_from_id, "idle", "")
                 handled += 1
             except Exception as exc:

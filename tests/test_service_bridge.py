@@ -694,6 +694,40 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         children2 = [p for p in all_peers2 if p.get("host_id") == gb["id"]]
         self.assertTrue(all(c["status"] == "online" for c in children2))
 
+        # Persistent server-side group chat rooms: POST / GET / snapshot / PATCH / DELETE
+        created = self.hub.post_json("/api/rooms", {
+            "id": "grp:testroom1",
+            "name": "Dev Squad",
+            "members": [children2[0]["id"], children2[1]["id"]],
+        })
+        self.assertEqual(created["id"], "grp:testroom1")
+        self.assertEqual(created["name"], "Dev Squad")
+        self.assertEqual(len(created["members"]), 2)
+
+        req_snap = urllib.request.Request(f"{self.base}/api/snapshot", headers={"Authorization": f"Bearer {self.token}"})
+        snap_rooms = json.loads(urllib.request.urlopen(req_snap, timeout=5).read().decode())["rooms"]
+        self.assertTrue(any(r["id"] == "grp:testroom1" and r["name"] == "Dev Squad" for r in snap_rooms))
+
+        req_patch = urllib.request.Request(
+            f"{self.base}/api/rooms/{urllib.parse.quote('grp:testroom1', safe='')}",
+            data=json.dumps({"name": "Core Team"}).encode("utf-8"),
+            headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"},
+            method="PATCH",
+        )
+        patched = json.loads(urllib.request.urlopen(req_patch, timeout=5).read().decode())
+        self.assertEqual(patched["name"], "Core Team")
+
+        req_del = urllib.request.Request(
+            f"{self.base}/api/rooms/{urllib.parse.quote('grp:testroom1', safe='')}",
+            headers={"Authorization": f"Bearer {self.token}"},
+            method="DELETE",
+        )
+        deleted = json.loads(urllib.request.urlopen(req_del, timeout=5).read().decode())
+        self.assertTrue(deleted["ok"])
+        req_rooms = urllib.request.Request(f"{self.base}/api/rooms", headers={"Authorization": f"Bearer {self.token}"})
+        remaining = json.loads(urllib.request.urlopen(req_rooms, timeout=5).read().decode())["rooms"]
+        self.assertFalse(any(r["id"] == "grp:testroom1" for r in remaining))
+
 
 class TestGrokBotBridgeAndClientFallback(unittest.TestCase):
     def test_grokbot_waits_past_interim_bubble_while_activity_mark_busy(self):
@@ -743,7 +777,54 @@ class TestGrokBotBridgeAndClientFallback(unittest.TestCase):
         reply = client.send_and_wait("Grok Bot", "test", on_progress=progress.append)
         self.assertIn("먼저 확인할게요.", reply)
         self.assertIn("최종 결과: 완료!", reply)
+        self.assertFalse(client.last_reply_was_reaction)
         self.assertTrue(any("터미널 명령어 실행 중" in p for p in progress))
+
+    def test_grokbot_detects_reaction_only_ack_without_timeout(self):
+        import grokbot_bridge
+
+        class _FakeLocator:
+            @property
+            def first(self):
+                return self
+
+            def click(self, timeout=5000):
+                pass
+
+        class _FakeKeyboard:
+            def insert_text(self, text):
+                pass
+
+            def press(self, key):
+                pass
+
+        class _FakePage:
+            def __init__(self):
+                self.keyboard = _FakeKeyboard()
+
+            def locator(self, sel):
+                return _FakeLocator()
+
+        client = grokbot_bridge.GrokBotCdpClient(stable_ms=100, response_timeout_sec=15.0)
+        client._get_page = lambda: _FakePage()
+        client.select_bot = lambda name: None
+
+        snaps = [
+            (20, [{"idx": 19, "key": "old", "text": "prev"}], False, "", []),
+            (21, [{"idx": 19, "key": "old", "text": "prev"}], True, "", []),
+            (21, [{"idx": 19, "key": "old", "text": "prev"}], False, "", [{"idx": 21, "key": "u21", "emojis": ["👍"]}]),
+        ]
+        idx = {"n": 0}
+
+        def fake_snap():
+            res = snaps[min(idx["n"], len(snaps) - 1)]
+            idx["n"] += 1
+            return res
+
+        client._snapshot_transcript = fake_snap
+        reply = client.send_and_wait("Grok Bot", "수신 확인했습니다.")
+        self.assertEqual(reply, "👍")
+        self.assertTrue(client.last_reply_was_reaction)
 
     def test_peers_client_shared_state_fallback_and_409_adoption(self):
         from unittest import mock

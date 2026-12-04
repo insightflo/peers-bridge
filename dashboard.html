@@ -1272,7 +1272,7 @@ let peerColors = loadColors();
 const FLOW_LIFETIME = 12000, BUBBLE_LIFETIME = 60000, BUBBLE_FADE = 15000;
 const peers = () => displayed ? displayed.peers : [];
 function filtered() { return orderedPeers().filter(peer => filter === 'all' || (filter === 'online' && online(peer)) || (filter === 'offline' && !online(peer)) || (filter === 'managed' && managed(peer))); }
-function normalize(data) { if (!data || typeof data !== 'object' || !Array.isArray(data.peers)) throw new Error('Invalid broker snapshot'); return {...data, peers: data.peers.filter(p => p && typeof p.id === 'string'), recent_messages: Array.isArray(data.recent_messages) ? data.recent_messages.filter(m => m && typeof m === 'object') : [], topology_edges: Array.isArray(data.topology_edges) ? data.topology_edges.filter(e => e && typeof e === 'object') : []}; }
+function normalize(data) { if (!data || typeof data !== 'object' || !Array.isArray(data.peers)) throw new Error('Invalid broker snapshot'); return {...data, peers: data.peers.filter(p => p && typeof p.id === 'string'), rooms: Array.isArray(data.rooms) ? data.rooms.filter(r => r && typeof r.id === 'string' && Array.isArray(r.members)).map(r => ({id:text(r.id),name:text(r.name),members:r.members.map(text).filter(Boolean)})) : null, recent_messages: Array.isArray(data.recent_messages) ? data.recent_messages.filter(m => m && typeof m === 'object') : [], topology_edges: Array.isArray(data.topology_edges) ? data.topology_edges.filter(e => e && typeof e === 'object') : []}; }
 function setConnection(connected, label) { live = connected; $('sseDot').classList.toggle('off', !connected); $('sseDot').setAttribute('aria-label', connected ? 'Stream connected' : 'Stream disconnected'); $('connection').textContent = label || (connected ? 'LIVE STREAM' : 'RECONNECTING'); const ring = document.getElementById('hubRing'); if (ring) ring.classList.toggle('live', live); }
 function openToken(required = false) { $('tokenInput').value = ''; status('tokenError', ''); $('tokenDescription').textContent = required ? 'This hub requires a valid token. Enter it to reconnect.' : 'Update your hub token, or clear it to use an unauthenticated local hub.'; if (!$('tokenDialog').open) $('tokenDialog').showModal(); $('tokenInput').focus(); }
 class ApiError extends Error { constructor(code, body) { const detail = body.message || (body.error === 'alias_conflict' && body.alias ? 'Alias already in use: ' + text(body.alias) : body.error) || 'Request failed'; super('HTTP ' + code + ' · ' + text(detail)); this.status = code; this.code = body.error; } }
@@ -1286,7 +1286,7 @@ async function api(path, options = {}, epoch = generation) {
  if (!response.ok) { if (response.status === 401) { if (source) source.close(); source = null; setConnection(false, 'TOKEN REQUIRED'); openToken(true); } throw new ApiError(response.status, body || {}); }
  return body;
 }
-function accept(data) { latest = normalize(data); if (!paused) { displayed = latest; render(); } }
+function accept(data) { latest = normalize(data); if (Array.isArray(latest.rooms)) syncServerRooms(latest.rooms); if (!paused) { displayed = latest; render(); } }
 async function refresh(epoch = generation) { const snapshot = await api('/api/snapshot', {}, epoch); if (epoch === generation) accept(snapshot); }
 async function bootstrap() {
  const epoch = ++generation;
@@ -3050,6 +3050,26 @@ function saveCustomRooms() {
  try { localStorage.setItem('peers_bridge.chatRooms',JSON.stringify(customRooms)); } catch {}
 }
 let customRooms = loadCustomRooms();
+let roomsMigratedToServer = false;
+function syncServerRooms(serverRooms) {
+ if (!Array.isArray(serverRooms)) return;
+ // One-time migration: promote any legacy browser-only localStorage rooms to the hub SQLite DB.
+ if (!roomsMigratedToServer) {
+  roomsMigratedToServer = true;
+  let alreadyMigrated = false;
+  try { alreadyMigrated = localStorage.getItem('peers_bridge.chatRoomsMigrated') === '1'; } catch {}
+  if (!alreadyMigrated) {
+   const serverIds = new Set(serverRooms.map(r => r.id));
+   const localOnly = loadCustomRooms().filter(r => r.id.startsWith('grp:') && r.members.length && !serverIds.has(r.id));
+   try { localStorage.setItem('peers_bridge.chatRoomsMigrated', '1'); } catch {}
+   if (localOnly.length) {
+    Promise.allSettled(localOnly.map(r => api('/api/rooms',{method:'POST',body:JSON.stringify({id:r.id,name:r.name,members:r.members})}))).catch(() => {});
+   }
+  }
+ }
+ customRooms = serverRooms.map(r => ({id:text(r.id),name:text(r.name),members:r.members.map(text).filter(Boolean)}));
+ saveCustomRooms();
+}
 let activeRoomId = 'all', allRoomScope = 'online', editingGroupId = null, ktmPendingFiles = [];
 const readAckInFlight = new Set();
 
@@ -3714,7 +3734,7 @@ function openInlineRename() {
  input.focus();
  input.select();
 }
-function commitInlineRename() {
+async function commitInlineRename() {
  if (!renamingGroupId) return;
  const targetId = renamingGroupId;
  const nextName = $('ktmRenameInput').value.trim().slice(0, 48);
@@ -3722,6 +3742,11 @@ function commitInlineRename() {
  saveCustomRooms();
  renamingGroupId = null;
  renderMessenger(false);
+ try {
+  await api('/api/rooms/' + encodeURIComponent(targetId), {method:'PATCH', body:JSON.stringify({name: nextName})});
+ } catch (error) {
+  status('ktmStatus', error.message);
+ }
 }
 function renderKtmFiles() {
  const bar = $('ktmFileBar'); bar.replaceChildren(); bar.hidden = !ktmPendingFiles.length;
@@ -3755,30 +3780,48 @@ $('ktmPickOnline').addEventListener('click',() => {
  const onlineSet = new Set(botPeers().filter(online).map(p => p.id));
  for (const cb of $('ktmMemberPicks').querySelectorAll('input[type=checkbox]')) cb.checked = onlineSet.has(cb.value);
 });
-$('ktmGroupSave').addEventListener('click',() => {
+$('ktmGroupSave').addEventListener('click',async () => {
  const members = [...$('ktmMemberPicks').querySelectorAll('input[type=checkbox]:checked')].map(cb => cb.value);
  if (!members.length) { status('ktmStatus',t('최소 1개 이상의 봇을 선택하세요.','Select at least one bot.')); return; }
  status('ktmStatus','');
  const name = $('ktmGroupName').value.trim();
  if (members.length === 1 && !editingGroupId) { activeRoomId = 'direct:' + members[0]; hideGroupEditor(); renderMessenger(true); return; }
- if (editingGroupId) {
-  customRooms = customRooms.map(r => r.id === editingGroupId ? {...r,name,members} : r);
-  activeRoomId = editingGroupId;
+ const targetEditId = editingGroupId;
+ const roomId = targetEditId || ('grp:' + Date.now().toString(36));
+ if (targetEditId) {
+  customRooms = customRooms.map(r => r.id === targetEditId ? {...r,name,members} : r);
+  activeRoomId = targetEditId;
  } else {
-  const id = 'grp:' + Date.now().toString(36);
-  customRooms = [{id,name,members},...customRooms];
-  activeRoomId = id;
+  customRooms = [{id:roomId,name,members},...customRooms];
+  activeRoomId = roomId;
  }
  saveCustomRooms(); hideGroupEditor(); renderMessenger(true);
+ try {
+  if (targetEditId) {
+   await api('/api/rooms/' + encodeURIComponent(targetEditId), {method:'PATCH', body:JSON.stringify({name,members})});
+  } else {
+   await api('/api/rooms', {method:'POST', body:JSON.stringify({id:roomId,name,members})});
+  }
+ } catch (error) {
+  status('ktmStatus', error.message);
+ }
 });
 $('ktmInviteBtn').addEventListener('click',() => {
  const cfg = roomConfig(activeRoomId);
  if (cfg.type === 'group') showGroupEditor(cfg.id);
  else if (cfg.type === 'direct') showGroupEditor(null,cfg.members);
 });
-$('ktmDeleteRoomBtn').addEventListener('click',() => {
- customRooms = customRooms.filter(r => r.id !== activeRoomId);
+$('ktmDeleteRoomBtn').addEventListener('click',async () => {
+ const targetId = activeRoomId;
+ customRooms = customRooms.filter(r => r.id !== targetId);
  saveCustomRooms(); activeRoomId = 'all'; renderMessenger(true);
+ if (targetId && targetId.startsWith('grp:')) {
+  try {
+   await api('/api/rooms/' + encodeURIComponent(targetId), {method:'DELETE'});
+  } catch (error) {
+   status('ktmStatus', error.message);
+  }
+ }
 });
 for (const btn of $('ktmScopeWrap').querySelectorAll('button')) btn.addEventListener('click',() => { allRoomScope = btn.dataset.scope === 'all' ? 'all' : 'online'; renderMessengerMain(false); });
 $('ktmCreateMe').addEventListener('click',async () => {
