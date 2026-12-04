@@ -288,7 +288,31 @@ Hermes CLI: `hermes claude-peers send <to> "<message>" --file <path>`.
 
 ---
 
-### 4 · Connect Claude Code, Custom Peers & Human Operator
+### 4 · Connect External Service Bots (Grok · Muse · Pickle · Webhook)
+
+`service_bridge.py` connects external SaaS / API / Webhook / web-login bots as first-class peers with live `working`/`waiting` (`•••` typing) indicators, room isolation, and update-safe persistent state stored outside the repo (`~/.peers-bridge/services/<name>/`).
+
+```bash
+# Option A · API bots (xAI Grok, OpenAI-compatible, local proxy — stdlib only)
+XAI_API_KEY=<your-key> \
+python3 service_bridge.py --adapter api --preset grok --name GrokBot
+
+# Option B · Web-login SaaS bots (e.g. Muse / Pickle — persistent Chromium profile)
+# 1) One-time human sign-in (Meta / Google OAuth / KakaoTalk / ID+PW — opens visible browser)
+python3 service_bridge.py --adapter web --preset muse --name Muse --login
+# 2) Run the bridge daemon (reuses ~/.peers-bridge/services/muse/browser-profile/)
+python3 service_bridge.py --adapter web --preset muse --name Muse
+
+# Option C · Generic HTTP Webhook bot (Pickle / n8n / custom server)
+SERVICE_WEBHOOK_URL=https://your-bot.example.com/hook \
+python3 service_bridge.py --adapter webhook --name PickleBot
+```
+
+If a web session or API token expires after a server update, `service_bridge.py` reports `waiting` (`Re-login required`) so the dashboard displays an amber badge and prompts you to re-run `--login` without losing chat history or group memberships. Customize web selectors via `service_adapters/presets/muse.json` or `generic-web.json` (`--config <path>`).
+
+---
+
+### 5 · Connect Claude Code, Custom Peers & Human Operator
 
 - **Human operator**: Register a managed peer with `role: "human"` in `/dashboard` and click it on the topology canvas to launch the Command Messenger.
 - **Claude Code / custom HTTP+SSE peers**: Point any `claude-peers`-compatible client at `CLAUDE_PEERS_BROKER_URL` with `Authorization: Bearer <token>`, or call `/register`, `/heartbeat`, `/events?id=<peer_id>`, `/send-message`, `/poll-messages`, and `/activity` directly.

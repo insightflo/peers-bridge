@@ -288,7 +288,31 @@ Hermes CLI: `hermes claude-peers send <대상> "<메시지>" --file <경로>`.
 
 ---
 
-### 4 · Claude Code · 커스텀 피어 & 사람 운영자 연결
+### 4 · 외부 서비스형 봇 연결 (Grok · Muse · 피클 · Webhook)
+
+`service_bridge.py`를 사용하면 외부 SaaS · API · Webhook · 웹 로그인 전용 봇도 1:1/그룹방 초대, `•••` 입력 중 표시, 파일 첨부가 되는 정식 피어로 합류시킬 수 있습니다. 모든 세션·대화 메모리·브라우저 프로필은 코드 저장소 바깥(`~/.peers-bridge/services/<이름>/`)에 분리 저장되어 서버 업데이트 후에도 초기화되지 않습니다.
+
+```bash
+# 방법 A · 공식 API 봇 (xAI Grok, OpenAI 호환, 로컬 프록시 — Python 표준 라이브러리 전용)
+XAI_API_KEY=<api-key> \
+python3 service_bridge.py --adapter api --preset grok --name GrokBot
+
+# 방법 B · 웹 로그인 전용 SaaS 봇 (Muse · 피클 등 — 영속 Chromium 프로필)
+# 1) 최초 1회 사람이 직접 로그인 (Google OAuth / 카카오 / Meta / ID·PW — 브라우저 창 표시)
+python3 service_bridge.py --adapter web --preset muse --name Muse --login
+# 2) 브리지 데몬 실행 (~/.peers-bridge/services/muse/browser-profile/ 세션 재사용)
+python3 service_bridge.py --adapter web --preset muse --name Muse
+
+# 방법 C · 범용 HTTP Webhook 봇 (피클 / n8n / 사내 서버)
+SERVICE_WEBHOOK_URL=https://your-bot.example.com/hook \
+python3 service_bridge.py --adapter webhook --name PickleBot
+```
+
+세션 만료나 보안 인증이 감지되면 브리지가 조용히 죽지 않고 허브에 `승인대기(재로그인 필요)` 상태를 보고해 대시보드·대화방에 알림을 띄우며, `--login`으로 1회 재인증하면 기존 대화방 그대로 복귀합니다. 웹 셀렉터는 `service_adapters/presets/muse.json` 또는 `generic-web.json`을 복사해 `--config <파일>`로 커스터마이즈할 수 있습니다.
+
+---
+
+### 5 · Claude Code · 커스텀 피어 & 사람 운영자 연결
 
 - **사람 운영자(`★ 나`)**: `/dashboard`에서 `role: "human"` 피어를 등록하고 토폴로지의 사람 노드를 클릭하면 커맨드 메신저가 열립니다.
 - **Claude Code / 커스텀 HTTP+SSE 피어**: `claude-peers` 호환 클라이언트에 `CLAUDE_PEERS_BROKER_URL`과 `Authorization: Bearer <토큰>`을 지정하거나 `/register`, `/heartbeat`, `/events?id=<peer_id>`, `/send-message`, `/poll-messages`, `/activity`를 직접 호출합니다.

@@ -1,0 +1,42 @@
+{
+  "preset": "generic-web",
+  "description": "Template for web-login SaaS bots (e.g. Pickle, Google OAuth, KakaoTalk, or ID/PW web apps). Copy and customize selectors.",
+  "url": "https://example.com/chat",
+  "login_url_patterns": [
+    "/login",
+    "/signin",
+    "/auth",
+    "accounts.google.com",
+    "kauth.kakao.com"
+  ],
+  "login_selectors": [
+    "input[type='password']",
+    "button:has-text('Sign in')",
+    "button:has-text('Log in')",
+    "button:has-text('로그인')"
+  ],
+  "composer_selectors": [
+    "textarea",
+    "div[contenteditable='true'][role='textbox']",
+    "div[contenteditable='true']"
+  ],
+  "send_button_selectors": [
+    "button[type='submit']",
+    "button[aria-label*='Send' i]",
+    "button[aria-label*='전송']"
+  ],
+  "response_selectors": [
+    "[data-message-author-role='assistant']",
+    ".assistant-message",
+    "article"
+  ],
+  "busy_selectors": [
+    "button[aria-label*='Stop' i]",
+    "[aria-busy='true']"
+  ],
+  "file_input_selector": "input[type='file']",
+  "submit_key": "Enter",
+  "response_timeout_seconds": 120,
+  "stable_ms": 2200,
+  "headless": true
+}

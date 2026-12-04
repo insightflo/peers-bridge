@@ -1,0 +1,530 @@
+#!/usr/bin/env python3
+"""Universal service-bot bridge for peers-bridge.
+
+Connects external SaaS / API / Webhook / persistent-browser bots (e.g. Grok, Muse,
+Pickle, OpenAI-compatible endpoints, or custom webhooks) as first-class peers on
+the peers-bridge hub with:
+  - SSE zero-polling wake push + heartbeat liveness + automatic re-registration
+  - Live `working` / `waiting` / `idle` activity reporting (drives dashboard `•••` typing)
+  - Update-safe persistent state separated under ~/.peers-bridge/services/<name>/
+  - Graceful NeedsLoginError handling (marks peer `waiting` + notifies chat instead of crashing)
+  - Full room_id, reply_to_id, and up-to-100MB attachment download/upload propagation
+
+Examples:
+  # 1) API bot (Grok / OpenAI-compatible)
+  python3 service_bridge.py --adapter api --preset grok --name GrokBot
+
+  # 2) Web-login SaaS bot (Muse) — step A: one-time human login
+  python3 service_bridge.py --adapter web --preset muse --name Muse --login
+  # step B: run bridge daemon
+  python3 service_bridge.py --adapter web --preset muse --name Muse
+
+  # 3) Custom webhook bot
+  python3 service_bridge.py --adapter webhook --name PickleBot --config pickle.json
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import mimetypes
+import os
+import signal
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from service_adapters import AdapterReply, IncomingTurn, NeedsLoginError, ServiceAdapter
+from service_adapters.api_chat import ApiChatAdapter
+from service_adapters.base import default_state_dir, slugify
+from service_adapters.webhook import WebhookAdapter
+
+USER_AGENT = "peers-bridge-service/1.0"
+DEFAULT_BROKER_URL = "https://your-hub.example.com"
+DEFAULT_HEARTBEAT_SEC = 15.0
+DEFAULT_SAFETY_POLL_SEC = 20.0
+DEFAULT_ATTACHMENT_DIR = os.path.expanduser("~/.peers-bridge/attachments")
+
+
+def _normalize_auth(raw: str) -> str:
+    val = (raw or "").strip()
+    if not val:
+        return ""
+    if " " not in val and not val.lower().startswith("bearer "):
+        return f"Bearer {val}"
+    return val
+
+
+def load_env_file(env_path: str | None = None) -> str | None:
+    candidates: list[Path] = []
+    if env_path:
+        candidates.append(Path(env_path).expanduser())
+    explicit = os.environ.get("PEERS_BRIDGE_ENV_FILE", "").strip()
+    if explicit:
+        candidates.append(Path(explicit).expanduser())
+    candidates.extend([
+        Path.home() / ".config" / "peers-bridge" / "service.env",
+        Path.home() / ".config" / "peers-bridge" / "openbot-mac.env",
+        Path("/etc/openbot-peers-bridge.env"),
+    ])
+    for path in candidates:
+        if not path.is_file():
+            continue
+        for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            key = key.strip()
+            val = val.strip().strip('"').strip("'")
+            if key and key not in os.environ:
+                os.environ[key] = val
+        return str(path)
+    return None
+
+
+class HubClient:
+    """Minimal stdlib HTTP + SSE client for the peers-bridge broker."""
+
+    def __init__(self, broker_url: str, broker_auth: str = "") -> None:
+        self.broker_url = broker_url.rstrip("/")
+        self.broker_auth = _normalize_auth(broker_auth)
+
+    def _headers(self, content_type: str | None = "application/json") -> dict[str, str]:
+        headers = {"User-Agent": USER_AGENT}
+        if content_type:
+            headers["Content-Type"] = content_type
+        if self.broker_auth:
+            headers["Authorization"] = self.broker_auth
+        return headers
+
+    def post_json(self, path: str, payload: dict[str, Any], timeout: float = 15.0) -> dict[str, Any]:
+        req = urllib.request.Request(
+            self.broker_url + path,
+            data=json.dumps(payload).encode("utf-8"),
+            headers=self._headers("application/json"),
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            return json.loads(raw) if raw.strip() else {}
+
+    def download_attachment(self, att_id: str, dest_path: Path) -> Path:
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        req = urllib.request.Request(
+            f"{self.broker_url}/attachments/{urllib.parse.quote(att_id, safe='')}",
+            headers=self._headers(None),
+            method="GET",
+        )
+        with urllib.request.urlopen(req, timeout=60.0) as resp:
+            dest_path.write_bytes(resp.read())
+        return dest_path
+
+    def upload_attachment(self, file_path: Path, uploaded_by: str) -> str:
+        boundary = f"----PeersServiceBoundary{uuid.uuid4().hex}"
+        mime = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
+        data = file_path.read_bytes()
+        body = (
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="file"; filename="{file_path.name}"\r\n'
+            f"Content-Type: {mime}\r\n\r\n"
+        ).encode("utf-8") + data + f"\r\n--{boundary}--\r\n".encode("utf-8")
+        req = urllib.request.Request(
+            f"{self.broker_url}/attachments?uploaded_by={urllib.parse.quote(uploaded_by, safe='')}",
+            data=body,
+            headers=self._headers(f"multipart/form-data; boundary={boundary}"),
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=120.0) as resp:
+            parsed = json.loads(resp.read().decode("utf-8"))
+        return str(parsed["id"])
+
+
+class ServiceBridgeDaemon:
+    """Runs one ServiceAdapter as a live, update-safe peer on the peers-bridge hub."""
+
+    def __init__(
+        self,
+        *,
+        hub: HubClient,
+        adapter: ServiceAdapter,
+        alias: str,
+        summary: str = "",
+        state_dir: Path | None = None,
+        attachment_dir: str | None = None,
+        heartbeat_sec: float = DEFAULT_HEARTBEAT_SEC,
+        safety_poll_sec: float = DEFAULT_SAFETY_POLL_SEC,
+    ) -> None:
+        self.hub = hub
+        self.adapter = adapter
+        self.alias = alias
+        self.summary = summary or f"{adapter.adapter_type} service bridge"
+        self.state_dir = state_dir or adapter.state_dir
+        self.state_file = self.state_dir / "bridge-state.json"
+        self.attachment_dir = Path(attachment_dir or os.environ.get("PEERS_BRIDGE_ATTACHMENT_DIR") or DEFAULT_ATTACHMENT_DIR).expanduser()
+        self.heartbeat_sec = heartbeat_sec
+        self.safety_poll_sec = safety_poll_sec
+
+        self.peer_id: str | None = None
+        self._stop = threading.Event()
+        self._wake = threading.Event()
+        self._revoked = False
+        self._seen_ids: set[int] = set()
+        self._last_login_notice_room: dict[str, float] = {}
+        self._load_state()
+
+    def _load_state(self) -> None:
+        if not self.state_file.is_file():
+            return
+        try:
+            data = json.loads(self.state_file.read_text(encoding="utf-8"))
+            seen = data.get("seen_message_ids") or []
+            self._seen_ids = {int(x) for x in seen[-500:] if isinstance(x, int)}
+        except Exception:
+            self._seen_ids = set()
+
+    def _save_state(self, auth_status: str = "ok", last_error: str = "") -> None:
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "alias": self.alias,
+            "adapter": self.adapter.adapter_type,
+            "peer_id": self.peer_id,
+            "auth_status": auth_status,
+            "last_error": last_error,
+            "seen_message_ids": sorted(self._seen_ids)[-500:],
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        tmp = self.state_file.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, self.state_file)
+
+    def register(self) -> str:
+        res = self.hub.post_json("/register", {
+            "logical_name": self.alias,
+            "pid": os.getpid(),
+            "cwd": str(self.state_dir),
+            "summary": self.summary,
+        })
+        self.peer_id = str(res["id"])
+        self._save_state("ok")
+        return self.peer_id
+
+    def report_activity(self, state: str, detail: str = "") -> None:
+        if not self.peer_id:
+            return
+        try:
+            res = self.hub.post_json("/activity", {
+                "id": self.peer_id,
+                "activity": state,
+                "activity_detail": detail[:120],
+            })
+            if res.get("reregister"):
+                self.register()
+        except urllib.error.HTTPError as exc:
+            if exc.code == 410:
+                self._revoked = True
+                self._stop.set()
+        except Exception:
+            pass
+
+    def _download_attachments(self, msg_id: int, raw_atts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for att in raw_atts:
+            if not isinstance(att, dict) or not att.get("id"):
+                continue
+            name = Path(str(att.get("name") or att["id"])).name or "file"
+            dest = self.attachment_dir / str(msg_id) / name
+            item = dict(att)
+            try:
+                self.hub.download_attachment(str(att["id"]), dest)
+                item["local_path"] = str(dest)
+            except Exception as exc:
+                item["download_error"] = str(exc)
+            out.append(item)
+        return out
+
+    def _send_reply(self, turn: IncomingTurn, reply: AdapterReply) -> None:
+        if not self.peer_id:
+            return
+        att_ids: list[str] = []
+        for path_str in reply.files:
+            p = Path(path_str).expanduser()
+            if p.is_file():
+                att_ids.append(self.hub.upload_attachment(p, self.peer_id))
+        payload: dict[str, Any] = {
+            "from_id": self.peer_id,
+            "to_id": turn.from_id,
+            "text": reply.text,
+            "reply_to_id": turn.message_id,
+        }
+        if turn.room_id:
+            payload["room_id"] = turn.room_id
+        if att_ids:
+            payload["attachments"] = att_ids
+        self.hub.post_json("/send-message", payload)
+
+    def _process_message(self, raw: dict[str, Any]) -> None:
+        msg_id = int(raw.get("id") or 0)
+        if not msg_id or msg_id in self._seen_ids:
+            return
+        self._seen_ids.add(msg_id)
+
+        turn = IncomingTurn(
+            message_id=msg_id,
+            from_id=str(raw.get("from_id") or ""),
+            from_alias=str(raw.get("from_alias") or raw.get("from_id") or ""),
+            text=str(raw.get("text") or ""),
+            room_id=str(raw.get("room_id") or "") or None,
+            reply_to_id=int(raw["reply_to_id"]) if raw.get("reply_to_id") else None,
+            reply_to_from_alias=str(raw.get("reply_to_from_alias") or "") or None,
+            reply_to_text=str(raw.get("reply_to_text") or "") or None,
+            attachments=self._download_attachments(msg_id, raw.get("attachments") or []),
+        )
+
+        # Acknowledge delivery as soon as we claim the turn so it won't re-queue.
+        try:
+            self.hub.post_json("/mark-message-delivered", {"id": msg_id})
+        except Exception:
+            pass
+
+        self.report_activity("working", f"{turn.from_alias} 메시지 처리 중…")
+        try:
+            reply = self.adapter.handle_turn(
+                turn,
+                on_progress=lambda detail: self.report_activity("working", detail),
+            )
+            self._send_reply(turn, reply)
+            self.report_activity("idle", "")
+            self._save_state("ok")
+        except NeedsLoginError as exc:
+            self.report_activity("waiting", f"재로그인 필요: {exc.reason}")
+            self._save_state("needs_login", exc.reason)
+            room_key = turn.room_id or turn.from_id
+            now = time.monotonic()
+            if now - self._last_login_notice_room.get(room_key, 0.0) > 60.0:
+                self._last_login_notice_room[room_key] = now
+                hint = f"\n→ {exc.login_hint}" if exc.login_hint else ""
+                try:
+                    self._send_reply(
+                        turn,
+                        AdapterReply(text=f"⚠️ [{self.alias}] 인증/재로그인이 필요합니다: {exc.reason}{hint}"),
+                    )
+                except Exception:
+                    pass
+        except Exception as exc:
+            self.report_activity("idle", "")
+            self._save_state("error", str(exc))
+            try:
+                self._send_reply(turn, AdapterReply(text=f"⚠️ [{self.alias}] 처리 중 오류: {exc}"))
+            except Exception:
+                pass
+
+    def poll_once(self) -> int:
+        if not self.peer_id:
+            self.register()
+        try:
+            res = self.hub.post_json("/poll-messages", {"id": self.peer_id, "mark_delivered": False})
+        except urllib.error.HTTPError as exc:
+            if exc.code == 410:
+                self._revoked = True
+                self._stop.set()
+                return 0
+            raise
+        if res.get("reregister"):
+            self.register()
+            return 0
+        messages = res.get("messages") or []
+        for raw in messages:
+            self._process_message(raw)
+        return len(messages)
+
+    def _heartbeat_loop(self) -> None:
+        while not self._stop.wait(self.heartbeat_sec):
+            if not self.peer_id:
+                continue
+            try:
+                res = self.hub.post_json("/heartbeat", {"id": self.peer_id})
+                if res.get("reregister"):
+                    self.register()
+            except urllib.error.HTTPError as exc:
+                if exc.code == 410:
+                    self._revoked = True
+                    self._stop.set()
+                    return
+            except Exception:
+                pass
+
+    def _sse_loop(self) -> None:
+        while not self._stop.is_set():
+            if not self.peer_id:
+                time.sleep(1.0)
+                continue
+            url = f"{self.hub.broker_url}/events?id={urllib.parse.quote(self.peer_id, safe='')}"
+            req = urllib.request.Request(url, headers=self.hub._headers(None), method="GET")
+            try:
+                with urllib.request.urlopen(req, timeout=65.0) as resp:
+                    event_name = ""
+                    for raw_line in resp:
+                        if self._stop.is_set():
+                            return
+                        line = raw_line.decode("utf-8", errors="replace").strip()
+                        if line.startswith("event:"):
+                            event_name = line[6:].strip()
+                        elif line == "":
+                            if event_name == "wake":
+                                self._wake.set()
+                            elif event_name == "revoked":
+                                self._revoked = True
+                                self._stop.set()
+                                return
+                            event_name = ""
+            except urllib.error.HTTPError as exc:
+                if exc.code == 410:
+                    self._revoked = True
+                    self._stop.set()
+                    return
+                time.sleep(2.0)
+            except Exception:
+                time.sleep(2.0)
+
+    def run_forever(self) -> None:
+        self.register()
+        ok, detail = self.adapter.check_auth()
+        if not ok:
+            print(f"[{self.alias}] Auth not ready: {detail}", file=sys.stderr)
+            self.report_activity("waiting", f"재로그인 필요: {detail}")
+            self._save_state("needs_login", detail)
+        else:
+            print(f"[{self.alias}] Online as peer {self.peer_id} ({detail})")
+
+        hb = threading.Thread(target=self._heartbeat_loop, daemon=True)
+        sse = threading.Thread(target=self._sse_loop, daemon=True)
+        hb.start()
+        sse.start()
+
+        try:
+            while not self._stop.is_set():
+                try:
+                    self.poll_once()
+                except Exception as exc:
+                    print(f"[{self.alias}] Poll error: {exc}", file=sys.stderr)
+                self._wake.wait(self.safety_poll_sec)
+                self._wake.clear()
+        finally:
+            self.stop()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._wake.set()
+        if self.peer_id and not self._revoked:
+            try:
+                self.hub.post_json("/unregister", {"id": self.peer_id})
+            except Exception:
+                pass
+        self.adapter.close()
+
+
+def build_adapter(
+    adapter_kind: str,
+    name: str,
+    state_dir: Path,
+    preset: str = "",
+    config: dict[str, Any] | None = None,
+) -> ServiceAdapter:
+    cfg = dict(config or {})
+    if preset:
+        cfg.setdefault("preset", preset)
+        cfg.setdefault("provider", preset)
+    kind = adapter_kind.strip().lower()
+    if kind == "api":
+        return ApiChatAdapter(name, state_dir, cfg)
+    if kind == "webhook":
+        return WebhookAdapter(name, state_dir, cfg)
+    if kind == "web":
+        from service_adapters.web_session import WebSessionAdapter
+
+        return WebSessionAdapter(name, state_dir, cfg)
+    raise ValueError(f"Unsupported adapter '{adapter_kind}'. Choose from: api, webhook, web")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="peers-bridge universal service-bot bridge")
+    parser.add_argument("--adapter", choices=["api", "webhook", "web"], default=os.environ.get("SERVICE_ADAPTER", "api"))
+    parser.add_argument("--preset", default=os.environ.get("SERVICE_PRESET", ""), help="Preset name (e.g. grok, openai, muse, generic-web)")
+    parser.add_argument("--name", default=os.environ.get("CLAUDE_PEERS_NAME", ""), help="Peer alias shown on peers-bridge")
+    parser.add_argument("--summary", default=os.environ.get("CLAUDE_PEERS_SUMMARY", ""), help="Peer summary")
+    parser.add_argument("--config", default=os.environ.get("SERVICE_CONFIG_JSON", ""), help="Optional JSON config file")
+    parser.add_argument("--env-file", default=None, help="Optional .env file path")
+    parser.add_argument("--state-dir", default=None, help="Persistent state/profile directory (outside repo)")
+    parser.add_argument("--login", action="store_true", help="Run interactive human sign-in (for --adapter web)")
+    parser.add_argument("--check", action="store_true", help="Verify adapter auth/session and exit")
+    parser.add_argument("--once", action="store_true", help="Register, poll once, and exit")
+    args = parser.parse_args(argv)
+
+    load_env_file(args.env_file)
+    name = (args.name or os.environ.get("CLAUDE_PEERS_NAME", "")).strip()
+    if not name:
+        print("Error: --name (or CLAUDE_PEERS_NAME) is required", file=sys.stderr)
+        return 2
+
+    cfg: dict[str, Any] = {}
+    if args.config:
+        cfg = json.loads(Path(args.config).expanduser().read_text(encoding="utf-8"))
+
+    state_dir = Path(args.state_dir).expanduser() if args.state_dir else default_state_dir(name)
+    state_dir.mkdir(parents=True, exist_ok=True)
+    adapter = build_adapter(args.adapter, name, state_dir, preset=args.preset, config=cfg)
+
+    if args.login:
+        try:
+            adapter.login_interactive()
+            return 0
+        finally:
+            adapter.close()
+
+    if args.check:
+        try:
+            ok, detail = adapter.check_auth()
+            print(f"{'OK' if ok else 'NEEDS_LOGIN'}: {detail}")
+            return 0 if ok else 1
+        finally:
+            adapter.close()
+
+    broker_url = os.environ.get("CLAUDE_PEERS_BROKER_URL", DEFAULT_BROKER_URL).strip()
+    broker_auth = os.environ.get("CLAUDE_PEERS_BROKER_AUTH", "").strip()
+    hub = HubClient(broker_url, broker_auth)
+    daemon = ServiceBridgeDaemon(
+        hub=hub,
+        adapter=adapter,
+        alias=name,
+        summary=args.summary or f"{args.preset or args.adapter} service bot",
+        state_dir=state_dir,
+    )
+
+    def _handle_sig(_signum: int, _frame: Any) -> None:
+        daemon.stop()
+
+    signal.signal(signal.SIGINT, _handle_sig)
+    signal.signal(signal.SIGTERM, _handle_sig)
+
+    if args.once:
+        try:
+            daemon.register()
+            daemon.poll_once()
+            return 0
+        finally:
+            daemon.stop()
+
+    daemon.run_forever()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

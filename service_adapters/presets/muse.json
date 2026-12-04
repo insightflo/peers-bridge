@@ -1,0 +1,47 @@
+{
+  "preset": "muse",
+  "description": "Meta AI / Muse persistent web-session preset (human 1-time login via --login; selectors overrideable via config JSON or env)",
+  "url": "https://www.meta.ai/",
+  "login_url_patterns": [
+    "/login",
+    "/signin",
+    "facebook.com/login",
+    "instagram.com/accounts/login",
+    "auth.meta.com",
+    "accounts.google.com",
+    "kauth.kakao.com"
+  ],
+  "login_selectors": [
+    "button:has-text('Log in')",
+    "a:has-text('Log in')",
+    "button:has-text('로그인')",
+    "input[type='password']"
+  ],
+  "composer_selectors": [
+    "textarea[placeholder]",
+    "div[contenteditable='true'][role='textbox']",
+    "div[contenteditable='true']",
+    "textarea"
+  ],
+  "send_button_selectors": [
+    "button[aria-label*='Send' i]",
+    "button[aria-label*='전송']",
+    "button[type='submit']"
+  ],
+  "response_selectors": [
+    "[data-testid*='assistant']",
+    "[data-message-author-role='assistant']",
+    "article",
+    "div[dir='auto']"
+  ],
+  "busy_selectors": [
+    "button[aria-label*='Stop' i]",
+    "button[aria-label*='중지']",
+    "[aria-busy='true']"
+  ],
+  "file_input_selector": "input[type='file']",
+  "submit_key": "Enter",
+  "response_timeout_seconds": 120,
+  "stable_ms": 2200,
+  "headless": true
+}
