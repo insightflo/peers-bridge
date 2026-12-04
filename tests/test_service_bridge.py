@@ -621,15 +621,17 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         self.assertTrue(boot["ok"])
         self.assertTrue(boot["sent"])
         self.assertNotIn(self.token, boot["prompt"])
+        self.assertNotIn("| sh", boot["prompt"])
         self.assertIn("/bootstrap/", boot["install_url"])
 
-        # First fetch succeeds with shell script
+        # First fetch returns transparent auditable JSON config (no curl|sh!)
         with urllib.request.urlopen(boot["install_url"], timeout=5) as resp:
             self.assertEqual(resp.status, 200)
-            script_txt = resp.read().decode("utf-8")
-        self.assertIn("peers_client.py", script_txt)
-        self.assertIn("MuseCloud", script_txt)
-        self.assertIn(self.token, script_txt)
+            cfg_json = json.loads(resp.read().decode("utf-8"))
+        self.assertTrue(cfg_json["ok"])
+        self.assertEqual(cfg_json["alias"], "MuseCloud")
+        self.assertEqual(cfg_json["broker_auth"], self.token)
+        self.assertIn("peers_client.py", cfg_json["client_url"])
 
         # Second fetch is rejected with 410 Gone (strictly single-use)
         try:
@@ -637,6 +639,43 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
             self.fail("Expected 410 on second bootstrap fetch")
         except urllib.error.HTTPError as exc:
             self.assertEqual(exc.code, 410)
+
+        # GrokBot multi-agent host creation + PeersClient --host adoption brings children online
+        gb = self.hub.post_json("/api/peers", {
+            "kind": "service",
+            "alias": "GrokBot",
+            "role": "grokbot",
+            "service_config": {
+                "adapter": "web",
+                "provider": "grokbot",
+                "endpoint": "https://grok.com/product/bot",
+                "driver": "auto",
+                "sub_agents": ["Sales", "Research"],
+            },
+        })
+        self.assertEqual(gb["kind"], "openbot-host")
+        self.assertEqual(gb["status"], "offline")
+        self.assertEqual(len(gb["agents"]), 2)
+        self.assertEqual(gb["service_config"]["sub_agents"], ["Sales", "Research"])
+
+        # Child peers were automatically created under GrokBot host
+        req_p = urllib.request.Request(f"{self.base}/api/peers", headers={"Authorization": f"Bearer {self.token}"})
+        all_peers = json.loads(urllib.request.urlopen(req_p, timeout=5).read().decode())["peers"]
+        children = [p for p in all_peers if p.get("host_id") == gb["id"]]
+        self.assertEqual(len(children), 2)
+        self.assertTrue(all(c["status"] == "offline" for c in children))
+
+        # GrokBot cloud client registers with --host --agents -> adopts host & brings children online!
+        gb_client = PeersClient(
+            self.base, self.token, name="GrokBot",
+            state_dir=self.tmp / "grokbot-host-state",
+            is_host=True, agents=["Sales", "Research"],
+        )
+        gb_pid = gb_client.register()
+        self.assertEqual(gb_pid, gb["id"])
+        all_peers2 = json.loads(urllib.request.urlopen(req_p, timeout=5).read().decode())["peers"]
+        children2 = [p for p in all_peers2 if p.get("host_id") == gb["id"]]
+        self.assertTrue(all(c["status"] == "online" for c in children2))
 
 
 if __name__ == "__main__":

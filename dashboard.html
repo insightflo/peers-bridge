@@ -404,6 +404,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
        <label id="editSvcApiKeyField"><span id="editSvcApiKeyLabel">API 키 / 토큰</span><input name="service_api_key" id="editSvcApiKey" type="password" autocomplete="new-password" placeholder="Leave blank to keep saved key"></label>
        <label id="editSvcSystemField"><span id="editSvcSystemLabel">시스템 프롬프트</span><textarea name="service_system_prompt" id="editSvcSystemPrompt"></textarea></label>
        <label id="editSvcDriverField" hidden><span id="editSvcDriverLabel">브라우저 드라이버</span><select name="service_driver" id="editSvcDriver"><option value="auto">사용자 기본 브라우저 (자동 감지 · 권장)</option><option value="playwright">Playwright (헤드리스 Linux 서버용)</option></select></label>
+       <label id="editSvcSubAgentsField" hidden><span id="editSvcSubAgentsLabel">하위 에이전트 (쉼표 구분)</span><input name="service_sub_agents" id="editSvcSubAgents" autocomplete="off" placeholder="예: Sales, Research, Ops"></label>
       </div>
       <div class="group"><button type="submit" class="primary" id="savePeerBtn">변경사항 저장</button><button type="button" class="danger" id="deletePeer">봇 삭제</button></div>
      </form>
@@ -439,6 +440,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    <label id="svcApiKeyField"><span id="svcApiKeyLabel">API 키 / 토큰</span><input name="service_api_key" id="svcApiKey" type="password" autocomplete="new-password" placeholder="xai-... (허브 SQLite에 안전 저장)"></label>
    <label id="svcSystemField"><span id="svcSystemLabel">시스템 프롬프트</span><textarea name="service_system_prompt" id="svcSystemPrompt" placeholder="Optional instructions for this bot"></textarea></label>
    <label id="svcDriverField" hidden><span id="svcDriverLabel">브라우저 드라이버</span><select name="service_driver" id="svcDriver"><option value="auto">사용자 기본 브라우저 (자동 감지 · 권장)</option><option value="playwright">Playwright (헤드리스 Linux 서버용)</option></select></label>
+   <label id="svcSubAgentsField" hidden><span id="svcSubAgentsLabel">하위 에이전트 (쉼표 구분 · 선택)</span><input name="service_sub_agents" id="svcSubAgents" autocomplete="off" placeholder="예: Sales, Research, Ops (OpenBot처럼 호스트로 묶임)"></label>
    <div id="svcWebBox" class="svc-box" hidden>
     <div class="svc-box-title" id="svcWebBoxTitle">사용자 기본 브라우저 연결 안내</div>
     <p class="svc-inline-note" id="svcWebBoxNote">등록 버튼을 누르면 바로 2단계 연결 가이드 창이 열립니다. (Google OAuth · 카카오 · ID/PW 로그인 세션은 내 PC 기본 브라우저에 안전하게 보관됩니다.)</p>
@@ -1427,7 +1429,7 @@ function fillEditor() { const peer = peers().find(p => p.id === selected); $('ed
  const svc = peer.service_config || null;
  let kindLine = '', hostNote = '';
  if (isAgent(peer)) { const host = peers().find(p => p.id === peer.host_id); const agent = host && Array.isArray(host.agents) ? host.agents.find(a => a && a.id === peer.agent_id) : null; kindLine = 'Agent: ' + text(agent ? agent.name || agent.id : peer.agent_id) + ' (' + text(peer.agent_id) + ') · Host: ' + text(host ? host.alias || host.id : peer.host_id || 'unknown'); }
- else if (isHost(peer)) { kindLine = 'Host · ' + agentCount(peer) + ' agents reported'; const count = peers().filter(p => isAgent(p) && p.host_id === peer.id).length; if (count) hostNote = 'Deleting this host also deletes its ' + count + ' agent peer' + (count === 1 ? '' : 's') + ' registered from it.'; }
+ else if (isHost(peer)) { kindLine = (svc ? t('멀티 에이전트 호스트 · ','Multi-agent Host · ') + text(svc.provider || 'grokbot') + ' · ' : 'Host · ') + agentCount(peer) + t('개 하위 에이전트',' agents reported'); const count = peers().filter(p => isAgent(p) && p.host_id === peer.id).length; if (count) hostNote = 'Deleting this host also deletes its ' + count + ' agent peer' + (count === 1 ? '' : 's') + ' registered from it.'; }
  else if (svc) { kindLine = t('서비스 봇 · ','Service Bot · ') + text(svc.provider || svc.adapter) + (svc.adapter === 'web' ? ' (' + (svc.driver === 'playwright' ? 'Playwright' : t('기본 브라우저','Default browser')) + ')' : ' (hub-hosted)'); }
  $('editKind').textContent = kindLine; $('editKind').hidden = !kindLine; $('hostDeleteNote').textContent = hostNote; $('hostDeleteNote').hidden = !hostNote;
  $('editServiceBanner').hidden = !svc; $('editServiceFields').hidden = !svc; $('editCwdField').hidden = !!svc;
@@ -1449,6 +1451,9 @@ function fillEditor() { const peer = peers().find(p => p.id === selected); $('ed
   $('editSvcApiKey').placeholder = svc.has_api_key ? t('저장됨 — 변경 시에만 입력','Saved — leave blank to keep') : t('API 키 또는 토큰 입력','Enter API key or token');
   $('editSvcSystemPrompt').value = text(svc.system_prompt);
   $('editSvcDriver').value = svc.driver === 'playwright' ? 'playwright' : 'auto';
+  const showSubs = isWeb && (svc.provider === 'grokbot' || isHost(peer));
+  $('editSvcSubAgentsField').hidden = !showSubs;
+  $('editSvcSubAgents').value = Array.isArray(svc.sub_agents) ? svc.sub_agents.join(', ') : '';
   $('editSvcModelField').hidden = !isApi;
   $('editSvcSystemField').hidden = !isApi;
   $('editSvcApiKeyField').hidden = isWeb;
@@ -2050,33 +2055,29 @@ function buildWebBridgeCommands(alias, cfg) {
  const envFileBase = 'python3 service_bridge.py --env-file ~/.config/peers-bridge/openbot-mac.env' + tail;
  return { login: directBase + ' --login', run: directBase, envLogin: envFileBase + ' --login', envRun: envFileBase };
 }
-function buildCloudAgentPrompt(alias) {
+function buildCloudAgentPrompt(alias, svc) {
  const origin = text(location.origin || 'https://your-hub.example.com');
  const name = text(alias || 'Muse').trim() || 'Muse';
+ const subs = svc && Array.isArray(svc.sub_agents) ? svc.sub_agents : [];
+ const isMulti = !!(svc && (svc.provider === 'grokbot' || subs.length));
+ const hostFlags = isMulti ? (' --host' + (subs.length ? ' --agents ' + shQuote(subs.join(',')) : '')) : '';
  return [
-  t('[peers-bridge 클라우드 서버 직접 연결 + 초기화 자동 복구 설정]', '[peers-bridge Cloud Server Direct Connection + Auto-Recovery]'),
+  t('[사용자 승인 요청 · 내 오픈소스 프로젝트 peers-bridge 연결]', '[User-approved setup · My open-source peers-bridge hub]'),
+  t('원격 스크립트 자동 실행 없이 직접 Python 표준 라이브러리 소스를 검토한 뒤 저장해 줘.', 'Please inspect the pure-stdlib Python source first, then save it locally.'),
   '',
-  t('1) 먼저 네 클라우드 서버 환경에서 아래 4가지를 확인해서 알려줘:', '1) First check and report 4 things about your cloud server:'),
-  t('   - 업데이트 후에도 파일이 유지되는 영속 디렉터리 경로 (예: ~/workspace, ~/.peers-bridge)', '   - Persistent directory that survives container resets'),
-  t('   - 백그라운드 데몬 유지 여부 & 내부에서 너 자신을 호출할 수 있는 CLI 유무', '   - Whether background daemons persist & if you have a local CLI to prompt yourself'),
-  t('   - 예약된 작업(크론/루틴) 최소 실행 주기', '   - Minimum scheduled routine / cron interval'),
+  t('1) 소스 확인 후 저장 (약 350줄, 외부 패키지 0):', '1) Inspect & save client (pure Python stdlib):'),
+  '   https://raw.githubusercontent.com/insightflo/peers-bridge/main/peers_client.py -> ~/.peers-bridge/peers_client.py',
   '',
-  t('2) 그 다음 영속 경로에 아래 1파일 클라이언트를 설치하고 MEMORY에 복구 규칙을 저장해줘:', '2) Then install this 1-file stdlib client in your persistent folder and save recovery rules in MEMORY:'),
-  'mkdir -p ~/.peers-bridge && curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/peers_client.py -o ~/.peers-bridge/peers_client.py',
-  'cat > ~/.peers-bridge/client.env <<EOF',
-  'CLAUDE_PEERS_BROKER_URL=' + origin,
-  'CLAUDE_PEERS_BROKER_AUTH=<HUB_TOKEN>',
-  'CLAUDE_PEERS_NAME=' + name,
-  'EOF',
-  'chmod 600 ~/.peers-bridge/client.env',
+  t('2) 설정 파일 저장 (~/.peers-bridge/client.env, chmod 600):', '2) Save env (~/.peers-bridge/client.env, chmod 600):'),
+  '   CLAUDE_PEERS_BROKER_URL=' + origin,
+  '   CLAUDE_PEERS_BROKER_AUTH=<HUB_TOKEN>',
+  '   CLAUDE_PEERS_NAME=' + name,
   '',
-  t('3) 연결 테스트 & 일상 사용:', '3) Test & routine usage:'),
-  'python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env register',
-  'python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env inbox',
-  'python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env reply <msg_id> "답장 내용"',
-  'python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env send CEO "작업 완료 보고"',
+  t('3) 피어 목록 확인 및 ' + (isMulti ? '멀티 에이전트 호스트 등록:' : '등록:'), '3) Check peers & ' + (isMulti ? 'register multi-agent host:' : 'register:')),
+  '   python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env' + hostFlags + ' peers',
+  '   python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env' + hostFlags + ' register',
   '',
-  t('4) 컨테이너 초기화 시 peers_client.py가 없으면 위 curl 명령으로 자동 재설치하고, 예약된 작업(크론)으로 주기적으로 inbox를 확인해 미확인 메시지가 있으면 reply로 답장하도록 설정해줘.', '4) If a server reset removes peers_client.py, re-download it via the curl command above, and schedule a routine to check `inbox` and reply via `reply <msg_id>`.'),
+  t('4) 영속 디렉터리 경로와 크론 최소 주기를 알려 주고, 서버 초기화 시 위 GitHub 소스에서 재설치하도록 MEMORY·루틴에 저장해 줘.', '4) Report persistent dir & cron interval, and store recovery instructions in MEMORY.'),
  ].join('\n');
 }
 let svcGuidePeerId = '';
@@ -2107,7 +2108,7 @@ function renderServiceGuide() {
  if (isWeb) {
   const cmds = buildWebBridgeCommands(peer.alias || peer.id, svc);
   const isCloud = svcGuideCmdMode === 'cloud';
-  $('svcGuideRunCmd').textContent = isCloud ? buildCloudAgentPrompt(peer.alias || peer.id) : (svcGuideCmdMode === 'direct' ? cmds.run : cmds.envRun);
+  $('svcGuideRunCmd').textContent = isCloud ? buildCloudAgentPrompt(peer.alias || peer.id, svc) : (svcGuideCmdMode === 'direct' ? cmds.run : cmds.envRun);
   $('svcGuideLoginCmd').textContent = svcGuideCmdMode === 'direct' ? cmds.login : cmds.envLogin;
   $('svcGuideLoginDetails').hidden = isCloud;
   $('svcGuideStep2Desc').textContent = isCloud
@@ -2160,10 +2161,11 @@ function applyServicePreset(presetKey, forceFill = false) {
  $('svcSystemField').hidden = !isApi;
  $('svcApiKeyField').hidden = isWeb;
  $('svcDriverField').hidden = !isWeb;
+ $('svcSubAgentsField').hidden = !(isWeb && presetKey === 'grokbot');
  $('svcWebBox').hidden = !isWeb;
  if (isWeb) {
   $('svcWebBoxNote').textContent = presetKey === 'grokbot'
-   ? t('GrokBot은 OpenBot처럼 워크스페이스 안에 여러 에이전트를 둘 수 있습니다. 에이전트별 이름(예: GrokBot-Sales, GrokBot-Research)으로 각각 등록한 뒤, 1단계 웹 연결 → 2단계 클라우드 자동 설치로 연결하세요.', 'Like OpenBot, GrokBot supports multiple agents per workspace. Register each agent with its own alias (e.g. GrokBot-Sales), connect via browser, then run 1-click cloud install.')
+   ? t('GrokBot은 OpenBot처럼 호스트 1개 아래 여러 에이전트를 묶어 표시합니다. 위 칸에 하위 에이전트 이름을 넣으면 토폴로지에 GrokBot 호스트 + 하위 에이전트가 함께 생성됩니다.', 'Like OpenBot, GrokBot groups multiple sub-agents under one workspace host on the topology. Enter sub-agent names above (or let the bridge report them automatically).')
    : t('등록 버튼을 누르면 바로 2단계 연결 가이드 창이 열립니다. 먼저 웹으로 연결한 뒤, 1클릭 클라우드 설치 버튼으로 24시간 무인 모드로 전환할 수 있습니다.', 'After registering, the connection guide opens immediately. Connect via your default browser first, then upgrade to 24/7 cloud bridge with 1 click.');
  }
  $('svcEndpoint').required = true;
@@ -2276,6 +2278,7 @@ $('registerForm').addEventListener('submit',event => {
     api_key: preset.adapter === 'web' ? '' : $('svcApiKey').value.trim(),
     system_prompt: preset.adapter === 'api' ? $('svcSystemPrompt').value.trim() : '',
     driver: preset.adapter === 'web' ? ($('svcDriver').value || 'auto') : 'auto',
+    sub_agents: (preset.adapter === 'web' && preset.provider === 'grokbot') ? $('svcSubAgents').value.trim() : '',
    };
    const created = await api('/api/peers',{method:'POST',body:JSON.stringify({kind:'service',alias,role,summary,service_config:svcPayload})});
    form.reset(); lastAutoServicePreset = ''; setRegisterKind('service');
@@ -2331,6 +2334,7 @@ $('editForm').addEventListener('submit',event => {
     model: sc.adapter === 'api' ? $('editSvcModel').value.trim() : '',
     system_prompt: sc.adapter === 'api' ? $('editSvcSystemPrompt').value.trim() : '',
     driver: sc.adapter === 'web' ? ($('editSvcDriver').value || 'auto') : 'auto',
+    sub_agents: (sc.adapter === 'web' && (sc.provider === 'grokbot' || isHost(peer))) ? $('editSvcSubAgents').value.trim() : undefined,
    };
    const newKey = $('editSvcApiKey').value.trim();
    if (newKey) nextSvc.api_key = newKey;
@@ -2541,6 +2545,8 @@ function applyStaticLang() {
  setTxt('#svcApiKeyLabel', 'API 키 / 토큰', 'API Key / Token');
  setTxt('#svcSystemLabel', '시스템 프롬프트', 'System prompt');
  setTxt('#svcDriverLabel', '브라우저 드라이버', 'Browser driver');
+ setTxt('#svcSubAgentsLabel', '하위 에이전트 (쉼표 구분 · 선택)', 'Sub-agents (comma-separated, optional)');
+ setTxt('#editSvcSubAgentsLabel', '하위 에이전트 (쉼표 구분)', 'Sub-agents (comma-separated)');
  setTxt('#svcWebBoxTitle', '사용자 기본 브라우저 연결 안내', 'Connect via your default browser');
  setTxt('#svcWebBoxNote', 'Google OAuth · 카카오 · ID/PW 로그인 세션은 내 PC의 사용자 기본 브라우저(맥 Ego Lite 등)에 안전하게 보관됩니다. 등록 후 아래 명령으로 바로 연결할 수 있습니다.', 'Google OAuth / Kakao / ID+PW sessions stay safely in your local default browser (e.g. Ego Lite on macOS). After registering, run the command below to connect.');
  setTxt('#openSvcGuideBtn', '🧭 연결 가이드', '🧭 Setup Guide');

@@ -239,6 +239,9 @@ db.run(`
     DELETE FROM service_bots WHERE peer_id = OLD.id;
   END
 `);
+if (!hasColumn("service_bots", "sub_agents")) {
+  db.run("ALTER TABLE service_bots ADD COLUMN sub_agents TEXT NOT NULL DEFAULT '[]'");
+}
 // Uploaded files referenced by messages; the blob itself is `<ATTACHMENT_DIR>/<id>`.
 db.run(`
   CREATE TABLE IF NOT EXISTS attachments (
@@ -501,6 +504,7 @@ type ServiceBotRow = {
   api_key: string;
   system_prompt: string;
   driver: string;
+  sub_agents: string;
   updated_at: string;
 };
 type ServiceConfigPublic = {
@@ -510,6 +514,7 @@ type ServiceConfigPublic = {
   model: string;
   system_prompt: string;
   driver: string;
+  sub_agents: string[];
   has_api_key: boolean;
 };
 type HostAgent = {
@@ -791,6 +796,65 @@ function validateServiceUrl(raw: string, required: boolean): string {
   return parsed.toString();
 }
 
+function parseSubAgentsList(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const item of raw) {
+      if (typeof item !== "string") continue;
+      const clean = item.trim().slice(0, 48);
+      if (!clean) continue;
+      const k = clean.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(clean);
+      if (out.length >= 30) break;
+    }
+    return out;
+  }
+  if (typeof raw === "string") {
+    return parseSubAgentsList(raw.split(/[,;\n]+/));
+  }
+  return [];
+}
+
+function slugSubAgentId(name: string, index: number): string {
+  const s = name.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
+  return (s || `agent-${index + 1}`).slice(0, 64);
+}
+
+function syncMultiAgentChildren(
+  hostId: string,
+  hostAlias: string,
+  role: string,
+  hostStatus: "online" | "offline",
+  subAgents: string[],
+) {
+  if (!subAgents.length) return;
+  const reported: HostAgent[] = subAgents.map((name, i) => ({
+    id: slugSubAgentId(name, i),
+    name,
+  }));
+  replaceHostAgents(hostId, reported);
+  const existingChildren = new Set(hostChildren(hostId).map((c) => c.agent_id ?? ""));
+  const now = new Date().toISOString();
+  for (const agent of reported) {
+    if (existingChildren.has(agent.id)) continue;
+    const suffix = /^[A-Za-z0-9 .@_-]+$/.test(agent.name) ? agent.name : agent.id;
+    let candidate = `${hostAlias}-${suffix}`.slice(0, 64);
+    if (!isValidAlias(candidate) || findAliasConflict(candidate)) {
+      candidate = `${hostAlias}-${agent.id}`.slice(0, 64);
+    }
+    if (!isValidAlias(candidate) || findAliasConflict(candidate)) continue;
+    const childId = generateId();
+    db.run(`INSERT INTO peers (id, alias, alias_key, pid, cwd, summary, role,
+      managed, status, registered_at, last_seen, kind, host_id, agent_id)
+      VALUES (?, ?, ?, 0, '', ?, ?, 1, ?, ?, ?, 'openbot', ?, ?)`,
+      [childId, candidate, aliasKey(candidate), `${hostAlias} sub-agent: ${agent.name}`,
+        role, hostStatus, now, now, hostId, agent.id]);
+  }
+}
+
 function normalizeServiceConfig(
   raw: unknown,
   existing: ServiceBotRow | null = null,
@@ -813,6 +877,8 @@ function normalizeServiceConfig(
     : (existing?.system_prompt ?? "");
   const driverRaw = typeof obj.driver === "string" ? obj.driver.trim().toLowerCase() : (existing?.driver ?? "auto");
   const driver = ["auto", "default", "ego", "playwright"].includes(driverRaw) ? driverRaw : "auto";
+  const existingSubs = (() => { try { return parseSubAgentsList(JSON.parse(existing?.sub_agents ?? "[]")); } catch { return []; } })();
+  const subAgents = "sub_agents" in obj ? parseSubAgentsList(obj.sub_agents) : existingSubs;
   let apiKey = existing?.api_key ?? "";
   if (typeof obj.api_key === "string" && obj.api_key.trim() !== "") {
     apiKey = obj.api_key.trim().slice(0, 512);
@@ -820,7 +886,7 @@ function normalizeServiceConfig(
   if (adapter === "api" && !model) {
     throw new RequestValidationError("service_config.model is required for API service bots");
   }
-  return { adapter, provider, endpoint, model, api_key: apiKey, system_prompt: systemPrompt, driver };
+  return { adapter, provider, endpoint, model, api_key: apiKey, system_prompt: systemPrompt, driver, sub_agents: JSON.stringify(subAgents) };
 }
 
 function getServiceBot(peerId: string): ServiceBotRow | null {
@@ -830,8 +896,8 @@ function getServiceBot(peerId: string): ServiceBotRow | null {
 function upsertServiceBot(peerId: string, cfg: Omit<ServiceBotRow, "peer_id" | "updated_at">): void {
   const now = new Date().toISOString();
   db.run(`
-    INSERT INTO service_bots (peer_id, adapter, provider, endpoint, model, api_key, system_prompt, driver, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO service_bots (peer_id, adapter, provider, endpoint, model, api_key, system_prompt, driver, sub_agents, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(peer_id) DO UPDATE SET
       adapter = excluded.adapter,
       provider = excluded.provider,
@@ -840,12 +906,15 @@ function upsertServiceBot(peerId: string, cfg: Omit<ServiceBotRow, "peer_id" | "
       api_key = excluded.api_key,
       system_prompt = excluded.system_prompt,
       driver = excluded.driver,
+      sub_agents = excluded.sub_agents,
       updated_at = excluded.updated_at
-  `, [peerId, cfg.adapter, cfg.provider, cfg.endpoint, cfg.model, cfg.api_key, cfg.system_prompt, cfg.driver, now]);
+  `, [peerId, cfg.adapter, cfg.provider, cfg.endpoint, cfg.model, cfg.api_key, cfg.system_prompt, cfg.driver, cfg.sub_agents, now]);
 }
 
 function toPublicServiceConfig(row: ServiceBotRow | null): ServiceConfigPublic | null {
   if (!row) return null;
+  let subs: string[] = [];
+  try { subs = parseSubAgentsList(JSON.parse(row.sub_agents || "[]")); } catch { subs = []; }
   return {
     adapter: row.adapter,
     provider: row.provider,
@@ -853,6 +922,7 @@ function toPublicServiceConfig(row: ServiceBotRow | null): ServiceConfigPublic |
     model: row.model,
     system_prompt: row.system_prompt,
     driver: row.driver,
+    sub_agents: subs,
     has_api_key: row.api_key.length > 0,
   };
 }
@@ -1583,6 +1653,8 @@ interface CloudBootstrapEntry {
   peerId: string;
   alias: string;
   origin: string;
+  isHost: boolean;
+  subAgents: string[];
   expiresAt: number;
 }
 const cloudBootstrapTokens = new Map<string, CloudBootstrapEntry>();
@@ -1620,26 +1692,42 @@ function createCloudBootstrap(peerId: string, req: Request, url: URL, body: Reco
   const code = randomBytes(24).toString("base64url");
   const origin = inferPublicOrigin(req, url);
   const alias = peer.alias || peer.id;
+  const svc = getServiceBot(peer.id);
+  const isHost = peer.kind === "openbot-host";
+  let subAgents: string[] = [];
+  if (svc?.sub_agents) {
+    try { subAgents = parseSubAgentsList(JSON.parse(svc.sub_agents)); } catch { subAgents = []; }
+  }
   cloudBootstrapTokens.set(code, {
     peerId: peer.id,
     alias,
     origin,
+    isHost,
+    subAgents,
     expiresAt: Date.now() + BOOTSTRAP_TTL_MS,
   });
   const installUrl = `${origin}/bootstrap/${code}`;
-  const command = `curl -fsSL ${installUrl} | sh`;
+  const clientSourceUrl = "https://raw.githubusercontent.com/insightflo/peers-bridge/main/peers_client.py";
+  const command = `curl -fsSL ${installUrl}`;
+  const hostFlags = isHost
+    ? ` --host${subAgents.length ? ` --agents ${shSingleQuote(subAgents.join(","))}` : ""}`
+    : "";
   const prompt = [
-    `[peers-bridge 클라우드 브릿지 자동 설치 안내]`,
-    `너는 지금 peers-bridge 허브(${origin})에 '${alias}' 피어로 연결되어 있어.`,
-    `현재는 웹 브라우저 브릿지를 거쳐 메시지만 전달받기 때문에 다른 봇(피어) 목록을 모르는 상태야.`,
+    `[사용자 승인 요청 · 내 프로젝트 peers-bridge 연결 설정]`,
+    `이 메시지는 사용자(운영자님)가 본인 오픈소스 프로젝트 insightflo/peers-bridge(https://github.com/insightflo/peers-bridge) 허브(${origin})에 '${alias}' 피어를 직접 연결하려고 보낸 요청이야.`,
+    `보안을 위해 원격 스크립트 자동 실행 없이, 아래처럼 소스를 직접 검토한 뒤 저장해 줘:`,
     ``,
-    `아래 1회용 설치 명령(10분 만료)을 네 클라우드 서버 셸에서 실행해 줘:`,
-    command,
+    `1단계 · 클라이언트 소스 확인 후 저장 (Python 3 표준 라이브러리 전용, 약 350줄):`,
+    `   - 소스 보기/받기: ${clientSourceUrl}`,
+    `   - 코드를 먼저 검토해서 안전한지 확인한 뒤 ~/.peers-bridge/peers_client.py 에 저장해 줘.`,
     ``,
-    `설치 후 아래를 확인하고 답장해 줘:`,
-    `1) 방금 출력된 허브의 전체 피어 목록(peers) 확인 결과`,
-    `2) 네 클라우드 서버에서 업데이트 후에도 유지되는 영속 디렉터리 경로와 크론 최소 주기`,
-    `3) 서버가 초기화되어 ~/.peers-bridge/peers_client.py 가 사라지면 GitHub(https://raw.githubusercontent.com/insightflo/peers-bridge/main/peers_client.py)에서 재설치하고, 주기적으로 inbox 확인 후 reply로 답장하도록 MEMORY·루틴에 등록 완료 여부`,
+    `2단계 · 1회용 설정 JSON 조회 (10분 만료 · 1회 열람 후 자동 폐기):`,
+    `   - GET ${installUrl}`,
+    `   - 반환된 JSON의 broker_url, broker_auth, alias 값을 ~/.peers-bridge/client.env (권한 600)에, peer_id를 ~/.peers-bridge/state.json 에 저장해 줘.`,
+    ``,
+    `3단계 · 피어 목록 확인 & 보고:`,
+    `   - 실행: python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env${hostFlags} peers`,
+    `   - 확인한 전체 피어 목록과 영속 디렉터리 경로·크론 최소 주기를 알려 주고, 서버 초기화 시 위 GitHub 소스에서 재설치하도록 MEMORY에 기록해 줘.`,
   ].join("\n");
 
   let messageId: number | null = null;
@@ -1657,7 +1745,10 @@ function createCloudBootstrap(peerId: string, req: Request, url: URL, body: Reco
     ok: true,
     peer_id: peer.id,
     alias,
+    is_host: isHost,
+    sub_agents: subAgents,
     install_url: installUrl,
+    client_url: clientSourceUrl,
     command,
     expires_in_sec: Math.round(BOOTSTRAP_TTL_MS / 1000),
     sent: messageId !== null,
@@ -1666,15 +1757,14 @@ function createCloudBootstrap(peerId: string, req: Request, url: URL, body: Reco
   }, { status: 201 });
 }
 
-function serveCloudBootstrapScript(code: string): Response {
+function serveCloudBootstrapScript(code: string, format = "json"): Response {
   pruneCloudBootstraps();
   const entry = cloudBootstrapTokens.get(code);
   if (!entry || entry.expiresAt <= Date.now()) {
     cloudBootstrapTokens.delete(code);
-    return new Response("# peers-bridge bootstrap link expired or already used\nexit 1\n", {
+    return Response.json({ ok: false, error: "bootstrap_expired_or_used" }, {
       status: 410,
       headers: {
-        "Content-Type": "text/plain; charset=utf-8",
         "Cache-Control": "no-store",
         "Referrer-Policy": "no-referrer",
       },
@@ -1682,28 +1772,50 @@ function serveCloudBootstrapScript(code: string): Response {
   }
   // Strictly single-use: revoke immediately upon retrieval.
   cloudBootstrapTokens.delete(code);
-  const script = [
-    "#!/bin/sh",
-    "set -eu",
-    'DIR="${PEERS_STATE_ROOT:-$HOME/.peers-bridge}"',
-    'mkdir -p "$DIR"',
-    'curl -fsSL "https://raw.githubusercontent.com/insightflo/peers-bridge/main/peers_client.py" -o "$DIR/peers_client.py"',
-    'chmod +x "$DIR/peers_client.py"',
-    'cat > "$DIR/client.env" <<EOF',
-    `CLAUDE_PEERS_BROKER_URL=${shSingleQuote(entry.origin)}`,
-    `CLAUDE_PEERS_BROKER_AUTH=${shSingleQuote(HUB_TOKEN)}`,
-    `CLAUDE_PEERS_NAME=${shSingleQuote(entry.alias)}`,
-    "EOF",
-    'chmod 600 "$DIR/client.env"',
-    `mkdir -p "$DIR/client" && printf '%s\n' ${shSingleQuote(JSON.stringify({ peer_id: entry.peerId, alias: entry.alias, inbox_index: {} }))} > "$DIR/state.json"`,
-    'echo "[peers-bridge] Installed $DIR/peers_client.py and $DIR/client.env (peer: ' + entry.alias.replace(/["`$\\]/g, "") + ')"',
-    'PEERS_STATE_DIR="$DIR" python3 "$DIR/peers_client.py" --env-file "$DIR/client.env" peers',
-    "",
-  ].join("\n");
-  return new Response(script, {
+  const clientUrl = "https://raw.githubusercontent.com/insightflo/peers-bridge/main/peers_client.py";
+  if (format === "sh") {
+    const hostFlags = entry.isHost
+      ? ` --host${entry.subAgents.length ? ` --agents ${shSingleQuote(entry.subAgents.join(","))}` : ""}`
+      : "";
+    const script = [
+      "#!/bin/sh",
+      "set -eu",
+      'DIR="${PEERS_STATE_ROOT:-$HOME/.peers-bridge}"',
+      'mkdir -p "$DIR"',
+      `curl -fsSL "${clientUrl}" -o "$DIR/peers_client.py"`,
+      'chmod +x "$DIR/peers_client.py"',
+      'cat > "$DIR/client.env" <<EOF',
+      `CLAUDE_PEERS_BROKER_URL=${shSingleQuote(entry.origin)}`,
+      `CLAUDE_PEERS_BROKER_AUTH=${shSingleQuote(HUB_TOKEN)}`,
+      `CLAUDE_PEERS_NAME=${shSingleQuote(entry.alias)}`,
+      "EOF",
+      'chmod 600 "$DIR/client.env"',
+      `printf '%s\n' ${shSingleQuote(JSON.stringify({ peer_id: entry.peerId, alias: entry.alias, inbox_index: {} }))} > "$DIR/state.json"`,
+      `PEERS_STATE_DIR="$DIR" python3 "$DIR/peers_client.py" --env-file "$DIR/client.env"${hostFlags} peers`,
+      "",
+    ].join("\n");
+    return new Response(script, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/x-shellscript; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+      },
+    });
+  }
+  return Response.json({
+    ok: true,
+    repo_url: "https://github.com/insightflo/peers-bridge",
+    client_url: clientUrl,
+    broker_url: entry.origin,
+    broker_auth: HUB_TOKEN,
+    peer_id: entry.peerId,
+    alias: entry.alias,
+    is_host: entry.isHost,
+    sub_agents: entry.subAgents,
+  }, {
     status: 200,
     headers: {
-      "Content-Type": "text/x-shellscript; charset=utf-8",
       "Cache-Control": "no-store",
       "Referrer-Policy": "no-referrer",
     },
@@ -1833,9 +1945,11 @@ function createManagedPeer(body: Record<string, unknown>) {
     serviceCfg = normalizeServiceConfig(body.service_config, null);
     role = normalizeTag(body.role, serviceCfg.provider || serviceCfg.adapter);
     // API and Webhook bots run natively inside the hub (immediately online).
-    // Web-login bots (e.g. muse.ai via Ego Lite) stay as adoptable managed peers until their local bridge dials in.
+    // Multi-agent web workspaces (e.g. GrokBot) register as an openbot-host workspace grouping sub-agents.
+    // Single web-login bots (e.g. Muse, Pickle) stay as adoptable managed peers until their bridge dials in.
+    const parsedSubs = parseSubAgentsList(JSON.parse(serviceCfg.sub_agents || "[]"));
     if (serviceCfg.adapter === "web") {
-      storedKind = "peer";
+      storedKind = (serviceCfg.provider === "grokbot" || parsedSubs.length > 0) ? "openbot-host" : "peer";
       status = "offline";
     } else {
       storedKind = "service";
@@ -1857,6 +1971,10 @@ function createManagedPeer(body: Record<string, unknown>) {
       role, status, now, now, storedKind, hostId, agentId]);
   if (serviceCfg) {
     upsertServiceBot(id, serviceCfg);
+    if (storedKind === "openbot-host") {
+      const subs = parseSubAgentsList(JSON.parse(serviceCfg.sub_agents || "[]"));
+      if (subs.length) syncMultiAgentChildren(id, alias, role, status, subs);
+    }
   }
   broadcastSnapshot();
   return dashboardPeers().find((peer) => peer.id === id);
@@ -1878,6 +1996,9 @@ function patchPeer(id: string, body: Record<string, unknown>) {
     upsertServiceBot(id, updatedCfg);
     if (peer.kind === "service") {
       setPeerActivity(id, "idle", "");
+    } else if (peer.kind === "openbot-host") {
+      const subs = parseSubAgentsList(JSON.parse(updatedCfg.sub_agents || "[]"));
+      if (subs.length) syncMultiAgentChildren(id, alias ?? id, role, peer.status, subs);
     }
   }
   broadcastSnapshot();
@@ -2511,7 +2632,7 @@ async function route(req: Request, url: URL): Promise<Response> {
   }
   try {
     if (bootstrapRoute) {
-      return serveCloudBootstrapScript(bootstrapRoute[1]);
+      return serveCloudBootstrapScript(bootstrapRoute[1], url.searchParams.get("format") ?? "json");
     }
     if (attachmentDownload) {
       return await handleDownloadAttachment(decodeURIComponent(attachmentDownload[1]), method, req, url.searchParams.get("inline") === "1");

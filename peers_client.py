@@ -73,6 +73,8 @@ class PeersClient:
         summary: str = "",
         state_dir: Path | None = None,
         timeout: float = 15.0,
+        is_host: bool = False,
+        agents: list[str] | None = None,
     ) -> None:
         self.broker_url = broker_url.rstrip("/")
         auth = broker_auth.strip()
@@ -82,6 +84,12 @@ class PeersClient:
         self.name = name.strip()
         self.summary = summary.strip() or f"{self.name} cloud-agent peer"
         self.timeout = timeout
+        self.is_host = bool(is_host or agents)
+        self.agents: list[dict[str, str]] = [
+            {"id": slugify(a), "name": a.strip()}
+            for a in (agents or [])
+            if a and a.strip()
+        ]
         base_state = state_dir or Path(
             os.environ.get("PEERS_STATE_DIR") or (Path.home() / ".peers-bridge" / "client" / slugify(self.name))
         ).expanduser()
@@ -199,7 +207,10 @@ class PeersClient:
         """Heartbeat existing peer_id, or register/reclaim cleanly."""
         if self.peer_id:
             try:
-                hb = self.request_json("POST", "/heartbeat", {"id": self.peer_id})
+                hb_payload: dict[str, Any] = {"id": self.peer_id}
+                if self.is_host and self.agents:
+                    hb_payload["agents"] = self.agents
+                hb = self.request_json("POST", "/heartbeat", hb_payload)
                 if hb.get("ok"):
                     return self.peer_id
             except urllib.error.HTTPError as exc:
@@ -210,12 +221,15 @@ class PeersClient:
         return self.register()
 
     def register(self) -> str:
-        payload = {
+        payload: dict[str, Any] = {
             "logical_name": self.name,
             "pid": os.getpid(),
             "cwd": str(self.state_dir),
             "summary": self.summary,
         }
+        if self.is_host:
+            payload["kind"] = "openbot-host"
+            payload["agents"] = self.agents
         try:
             res = self.request_json("POST", "/register", payload)
         except urllib.error.HTTPError as exc:
@@ -407,6 +421,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--name", default="", help="Peer alias (or CLAUDE_PEERS_NAME)")
     p.add_argument("--summary", default="", help="Peer summary")
     p.add_argument("--state-dir", default="", help="Persistent state directory")
+    p.add_argument("--host", action="store_true", help="Register as a multi-agent workspace host (e.g. GrokBot)")
+    p.add_argument("--agents", default="", help="Comma-separated sub-agent names for --host (e.g. Sales,Research,Ops)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("register", help="Register/reclaim peer and print peer_id")
@@ -450,12 +466,15 @@ def main(argv: list[str] | None = None) -> int:
     if not name:
         print("Error: --name (or CLAUDE_PEERS_NAME) is required", file=sys.stderr)
         return 2
+    raw_agents = [a.strip() for a in (args.agents or os.environ.get("PEERS_SUB_AGENTS", "")).split(",") if a.strip()]
     client = PeersClient(
         broker_url=broker_url,
         broker_auth=broker_auth,
         name=name,
         summary=args.summary or os.environ.get("CLAUDE_PEERS_SUMMARY", ""),
         state_dir=Path(args.state_dir).expanduser() if args.state_dir else None,
+        is_host=args.host or bool(raw_agents),
+        agents=raw_agents,
     )
 
     if args.cmd == "register":
