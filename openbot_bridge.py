@@ -64,6 +64,7 @@ def _format_task(
     from_alias = str(message.get("from_alias") or from_id)
     from_kind = str(message.get("from_kind") or "peer")
     sent_at = str(message.get("sent_at") or "")
+    room_id = str(message.get("room_id") or "").strip()
     text = str(message.get("text") or "")
     has_attachments = bool(local_attachments)
     # The agent replies through `peers-send`, which resolves its own peer id from
@@ -77,11 +78,15 @@ def _format_task(
             # The agent runs this later in its own process, without the daemon's
             # env, so the sending identity must be explicit on the command line.
             reply_hint += f' --as "{self_alias}"'
+        if room_id:
+            reply_hint += f' --room "{room_id}"'
     else:
         reply_hint = "This message was sent from the dashboard/system."
     header = f"[peers-bridge] Incoming peer message\n"
     if self_alias:
         header += f"self_alias: {self_alias}\n"
+    if room_id:
+        header += f"room_id: {room_id}\n"
     prompt = (
         header
         + f"from_alias: {from_alias}\n"
@@ -1274,6 +1279,7 @@ def cli_send(
     message: str,
     files: list[str] | None = None,
     as_alias: str | None = None,
+    room_id: str | None = None,
 ) -> int:
     """Send `message` to `to_id`, optionally uploading `files` as attachments.
 
@@ -1313,6 +1319,8 @@ def cli_send(
     }
     if attachment_ids:
         body["attachments"] = attachment_ids
+    if room_id and room_id.strip():
+        body["room_id"] = room_id.strip()
     result = _api_request(broker_url, broker_auth, "POST", "/send-message", body)
     if not result.get("ok"):
         print(json.dumps(result, ensure_ascii=False), file=sys.stderr)
@@ -1348,18 +1356,30 @@ def main(argv: list[str] | None = None) -> int:
         files: list[str] = []
         positional: list[str] = []
         as_alias: str | None = None
+        room_id: str | None = None
         idx = 1
         while idx < len(args):
             arg = args[idx]
             if arg == "--as":
                 if idx + 1 >= len(args):
-                    print(f"Usage: peers-send <to_alias_or_id> <message> [--file <path>]... [--as <alias>] ({arg} needs an alias)", file=sys.stderr)
+                    print(f"Usage: peers-send <to_alias_or_id> <message> [--file <path>]... [--as <alias>] [--room <room_id>] ({arg} needs an alias)", file=sys.stderr)
                     return 2
                 as_alias = args[idx + 1]
                 idx += 2
                 continue
             if arg.startswith("--as="):
                 as_alias = arg[len("--as="):]
+                idx += 1
+                continue
+            if arg == "--room":
+                if idx + 1 >= len(args):
+                    print(f"Usage: peers-send <to_alias_or_id> <message> [--room <room_id>] ({arg} needs a room id)", file=sys.stderr)
+                    return 2
+                room_id = args[idx + 1]
+                idx += 2
+                continue
+            if arg.startswith("--room="):
+                room_id = arg[len("--room="):]
                 idx += 1
                 continue
             if arg == "--file" or arg == "-f":
@@ -1376,9 +1396,10 @@ def main(argv: list[str] | None = None) -> int:
             positional.append(arg)
             idx += 1
         if len(positional) < 2:
-            print("Usage: peers-send <to_alias_or_id> <message> [--file <path>]... [--as <alias>]", file=sys.stderr)
+            print("Usage: peers-send <to_alias_or_id> <message> [--file <path>]... [--as <alias>] [--room <room_id>]", file=sys.stderr)
             return 2
-        return cli_send(broker_url, broker_auth, alias, positional[0], " ".join(positional[1:]), files or None, as_alias)
+        kwargs = {"room_id": room_id} if room_id else {}
+        return cli_send(broker_url, broker_auth, alias, positional[0], " ".join(positional[1:]), files or None, as_alias, **kwargs)
 
     if not alias:
         print(

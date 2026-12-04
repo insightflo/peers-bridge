@@ -878,8 +878,9 @@ function handleSendMessage(
   }
 
   const attachments = resolveAttachmentIds(body.attachments);
+  const roomId = normalizeRoomId((body as unknown as Record<string, unknown>).room_id);
   const id = insertMessageRow(body.from_id, target.id, body.text, sender?.alias ?? null,
-    sender ? "peer" : "system", attachments);
+    sender ? "peer" : "system", attachments, roomId);
   notifyMessage(target.id, id);
   return { ok: true, to_id: target.id, to_alias: target.alias };
 }

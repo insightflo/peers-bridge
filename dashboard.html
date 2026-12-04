@@ -1897,26 +1897,34 @@ function roomConfig(roomId) {
  return roomConfig('all');
 }
 // Classify every message into its logical room ('all' | 'grp:...' | 'direct:<botId>' | 'peer:a:b')
-// so 1:1 bot orders never leak into 전체 대화방, while 전체 대화기록 shows everything.
+// so 1:1 bot orders and bot-to-bot chats never leak into 전체 대화방 or custom group rooms, while 전체 대화기록 shows everything.
 function buildRoomIndex(rawList) {
  const sorted = (Array.isArray(rawList) ? rawList : []).filter(Boolean).slice().sort((a,b) => (Date.parse(a.sent_at)||0) - (Date.parse(b.sent_at)||0) || (num(a.id) - num(b.id)));
  const me = mePeer(), meId = me ? me.id : '';
- // Detect legacy (room_id == null) fan-out broadcasts sent by "나" to >=2 distinct bots within 4s.
- const legacyFanout = new Set();
+ // Group legacy (room_id == null) fan-out broadcasts sent by "나" to >=2 distinct bots within 4s.
+ const legacyFanoutRoom = new Map(), visited = new Set();
  for (let i = 0; i < sorted.length; i++) {
   const m = sorted[i];
-  if (text(m.room_id) || !isMeSender(linkEndpointId(m.from_id))) continue;
+  if (visited.has(m) || text(m.room_id) || !isMeSender(linkEndpointId(m.from_id))) continue;
   const attKey = Array.isArray(m.attachments) ? m.attachments.map(a => a.id).join(',') : '';
-  const stamp = Date.parse(m.sent_at) || 0, toA = linkEndpointId(m.to_id);
+  const stamp = Date.parse(m.sent_at) || 0;
+  const group = [m], targetSet = new Set([linkEndpointId(m.to_id)]);
   for (let j = i + 1; j < sorted.length; j++) {
    const n = sorted[j];
+   if (visited.has(n)) continue;
    const nStamp = Date.parse(n.sent_at) || 0;
    if (nStamp - stamp > 4000) break;
    if (text(n.room_id) || !isMeSender(linkEndpointId(n.from_id))) continue;
    const nAttKey = Array.isArray(n.attachments) ? n.attachments.map(a => a.id).join(',') : '';
-   if (text(n.text) === text(m.text) && nAttKey === attKey && linkEndpointId(n.to_id) !== toA) {
-    legacyFanout.add(m); legacyFanout.add(n);
+   const toB = linkEndpointId(n.to_id);
+   if (text(n.text) === text(m.text) && nAttKey === attKey && !targetSet.has(toB)) {
+    group.push(n); targetSet.add(toB);
    }
+  }
+  if (group.length >= 2) {
+   const exactGrp = customRooms.find(r => r.members.length === targetSet.size && r.members.every(id => targetSet.has(id)));
+   const assigned = exactGrp ? exactGrp.id : 'all';
+   for (const item of group) { visited.add(item); legacyFanoutRoom.set(item, assigned); }
   }
  }
  const map = new Map(), lastOutRoomByBot = new Map();
@@ -1926,7 +1934,7 @@ function buildRoomIndex(rawList) {
   const explicit = text(m.room_id).trim();
   let room = explicit;
   if (!room) {
-   if (fromMe) room = legacyFanout.has(m) ? 'all' : ('direct:' + t);
+   if (fromMe) room = legacyFanoutRoom.get(m) || ('direct:' + t);
    else if (toMe) room = lastOutRoomByBot.get(f) || ('direct:' + f);
    else room = 'peer:' + f + ':' + t;
   }
@@ -1944,13 +1952,8 @@ function roomRawMessages(cfg, index = null) {
   const pid = cfg.members[0];
   return sorted.filter(m => map.get(m) === 'direct:' + pid);
  }
- const set = new Set(cfg.members);
- return sorted.filter(m => {
-  const r = map.get(m);
-  if (r === cfg.id) return true;
-  const f = linkEndpointId(m.from_id), t = linkEndpointId(m.to_id);
-  return r && r.startsWith('peer:') && set.has(f) && set.has(t);
- });
+ // Custom group rooms strictly show only conversations belonging to that group (never 1:1 DMs or private bot-to-bot chats).
+ return sorted.filter(m => map.get(m) === cfg.id);
 }
 // Collapse fan-out messages sent by "나" to multiple bots within 4s into one KakaoTalk bubble with unread count.
 function groupRoomTimeline(rawMessages, cfg, roomMap = null) {
