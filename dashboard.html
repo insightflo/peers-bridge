@@ -264,6 +264,7 @@ dialog.media-lightbox.html-mode{width:min(94vw,1240px);height:min(90dvh,860px)}
 .kt-choice-btn:disabled{opacity:.5;cursor:default}
 .ktm-mention-pill{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;background:var(--work-bg);color:var(--work-text);border:1px solid var(--work-stroke);font-size:10px;font-weight:700;margin-right:4px}
 .ktm-reply-pill{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;background:rgba(56,189,248,.14);color:var(--cyan);border:1px solid rgba(56,189,248,.4);font-size:10px;font-weight:700;margin-right:4px}
+.mute-active{background:var(--notice-bg) !important;border-color:var(--warn-border) !important;color:var(--amber) !important;font-weight:700}
 .ktm-summary-panel{display:grid;gap:8px;padding:10px 14px;border-bottom:1px solid var(--border);background:var(--panel-card-bg);flex-shrink:0}
 .ktm-summary-panel[hidden]{display:none}
 .ktm-sum-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-weight:700}
@@ -442,6 +443,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
      <p class="form-note" id="editKind" hidden></p>
      <div class="manage-actions">
       <button type="button" id="openDirectChat" class="chat-launch">💬 대화방</button>
+      <button type="button" id="toggleMutePeer" title="이 봇의 송수신을 즉시 일시정지하거나 재개합니다">⏸ 일시정지</button>
       <button type="button" id="openPeerHistoryBtn">📜 송수신 기록 (<span id="peerMsgCount">0</span>)</button>
      </div>
      <div id="editServiceBanner" class="svc-box" hidden>
@@ -546,6 +548,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    <div class="ktm-head-acts">
     <div id="ktmScopeWrap" class="ktm-scope-pill" hidden><button type="button" data-scope="online" aria-pressed="true">온라인만</button><button type="button" data-scope="all" aria-pressed="false">전체</button></div>
     <button type="button" id="ktmCloudBootstrapBtn" hidden title="이 봇에게 peers_client.py + peers 스킬(SKILL.md) 1회용 설치 지시 전송">📦 peers 스킬</button>
+    <button type="button" id="ktmMuteBtn" hidden title="이 봇의 송수신을 즉시 일시정지/재개 (대기열 즉시 비움)">⏸ 일시정지</button>
     <button type="button" id="ktmSummarizeBtn" hidden title="이 방에 모인 에이전트 의견을 한 에이전트에게 정리 요청">📋 의견 정리</button>
     <button type="button" id="ktmInviteBtn" hidden>멤버 편집</button>
     <button type="button" id="ktmDeleteRoomBtn" hidden>방 삭제</button>
@@ -554,6 +557,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
   </header>
   <div id="ktmOfflineSvcBanner" class="ktm-svc-banner" hidden><span id="ktmOfflineSvcText"></span><div class="group"><a id="ktmOfflineSvcLink" class="attachment" href="#" target="_blank" rel="noopener noreferrer">🌐 사이트 열기</a><button type="button" id="ktmOfflineSvcGuide" class="primary">🧭 연결 가이드</button></div></div>
   <div id="ktmCloudOkBanner" class="ktm-svc-banner cloud-ok" hidden><span id="ktmCloudOkText"></span><button type="button" id="ktmCloudOkDismiss">확인</button></div>
+  <div id="ktmMutedBanner" class="ktm-svc-banner" hidden><span id="ktmMutedText"></span><button type="button" id="ktmMutedResumeBtn" class="primary">▶ 지금 재개</button></div>
   <div id="ktmSummaryPanel" class="ktm-summary-panel" hidden>
    <div class="ktm-sum-head"><span id="ktmSumTitle">📋 그룹 의견 한 번에 정리 시키기</span><button type="button" id="ktmSumCancel" aria-label="Close summary panel" style="padding:2px 7px;font-size:12px">×</button></div>
    <div class="ktm-sum-row">
@@ -1579,7 +1583,33 @@ function selectPeer(id, options = {}) {
  renderPeers(); renderTopology(); renderFlow(); renderSelectedMessages();
  if (options.switchTab !== false && selected) { setTab('peers'); $('panel-peers').scrollTop = 0; }
 }
-function fillEditor() { const peer = peers().find(p => p.id === selected); $('editor').hidden = !peer; if ($('peerListView')) $('peerListView').hidden = !!peer; if (!peer) return; $('editTitle').textContent = peerLabel(peer) + ' · ' + (online(peer) ? 'online' : 'offline'); $('editId').textContent = peer.id; for (const name of ['alias','role','summary','cwd']) $('editForm').elements.namedItem(name).value = text(peer[name] || (name === 'role' ? 'peer' : ''));
+function isMuted(peer) { return !!(peer && peer.muted); }
+async function togglePeerMuted(peerId, nextMuted, statusId, buttonEl) {
+ if (!peerId) return;
+ if (buttonEl) buttonEl.disabled = true;
+ try {
+  await api('/api/peers/' + encodeURIComponent(peerId), {method:'PATCH', body:JSON.stringify({muted: !!nextMuted})});
+  await refresh();
+  fillEditor();
+  renderMessengerIfOpen();
+  if (statusId) status(statusId, '');
+ } catch (error) {
+  if (statusId) status(statusId, error.message);
+ } finally {
+  if (buttonEl) buttonEl.disabled = false;
+ }
+}
+function fillEditor() { const peer = peers().find(p => p.id === selected); $('editor').hidden = !peer; if ($('peerListView')) $('peerListView').hidden = !!peer; if (!peer) return; $('editTitle').textContent = peerLabel(peer) + ' · ' + (isMuted(peer) ? t('일시정지됨','paused') : (online(peer) ? 'online' : 'offline')); $('editId').textContent = peer.id; for (const name of ['alias','role','summary','cwd']) $('editForm').elements.namedItem(name).value = text(peer[name] || (name === 'role' ? 'peer' : ''));
+ const muteBtn = $('toggleMutePeer');
+ if (muteBtn) {
+  const showMute = !isHuman(peer);
+  muteBtn.hidden = !showMute;
+  if (showMute) {
+   const muted = isMuted(peer);
+   muteBtn.textContent = muted ? t('▶ 재개','▶ Resume') : t('⏸ 일시정지','⏸ Pause');
+   muteBtn.classList.toggle('mute-active', muted);
+  }
+ }
  const svc = peer.service_config || null;
  let kindLine = '', hostNote = '';
  if (isAgent(peer)) { const host = peers().find(p => p.id === peer.host_id); const agent = host && Array.isArray(host.agents) ? host.agents.find(a => a && a.id === peer.agent_id) : null; kindLine = 'Agent: ' + text(agent ? agent.name || agent.id : peer.agent_id) + ' (' + text(peer.agent_id) + ') · Host: ' + text(host ? host.alias || host.id : peer.host_id || 'unknown'); }
@@ -1897,6 +1927,7 @@ function renderPeers() {
    badges.append(el('span','badge service', sc && sc.adapter === 'web' ? ('web · ' + (sc.driver === 'playwright' ? 'playwright' : 'browser')) : ('service · ' + (sc ? sc.adapter : 'api'))));
   }
   badges.append(el('span','badge',peer.role || (isHost(peer) ? 'host' : isAgent(peer) ? 'openbot' : 'peer')),el('span',online(peer) ? 'badge ok' : 'badge off',online(peer) ? 'online' : 'offline'));
+  if (isMuted(peer)) badges.append(el('span','badge warn',t('⏸ 일시정지','⏸ paused')));
   if (managed(peer)) badges.append(el('span','badge','managed'));
   badges.append(el('span',num(peer.undelivered_count) ? 'badge warn' : 'badge', num(peer.undelivered_count) + ' queued')); card.append(badges);
   const summary = isHost(peer) ? [text(peer.summary).trim(), agentCount(peer) + ' agents'].filter(Boolean).join(' · ') : text(peer.summary).trim();
@@ -2677,6 +2708,23 @@ $('ktmCloudBootstrapBtn').addEventListener('click',() => {
  const targetId = cfg.type === 'direct' && cfg.members[0] ? cfg.members[0] : '';
  if (targetId) triggerCloudBootstrap(targetId, 'ktmStatus', $('ktmCloudBootstrapBtn'), false);
 });
+$('toggleMutePeer').addEventListener('click',() => {
+ const peer = peers().find(p => p.id === selected);
+ if (!peer || isHuman(peer)) return;
+ togglePeerMuted(peer.id, !isMuted(peer), 'editStatus', $('toggleMutePeer'));
+});
+$('ktmMuteBtn').addEventListener('click',() => {
+ const cfg = roomConfig(activeRoomId);
+ const peer = cfg.type === 'direct' && cfg.members.length === 1 ? peers().find(p => p.id === cfg.members[0]) : null;
+ if (!peer || isHuman(peer)) return;
+ togglePeerMuted(peer.id, !isMuted(peer), 'ktmStatus', $('ktmMuteBtn'));
+});
+$('ktmMutedResumeBtn').addEventListener('click',() => {
+ const cfg = roomConfig(activeRoomId);
+ const peer = cfg.type === 'direct' && cfg.members.length === 1 ? peers().find(p => p.id === cfg.members[0]) : null;
+ if (!peer) return;
+ togglePeerMuted(peer.id, false, 'ktmStatus', $('ktmMutedResumeBtn'));
+});
 $('svcGuideCloseX').addEventListener('click',() => $('svcGuideDialog').close());
 $('svcGuideCloseBtn').addEventListener('click',() => $('svcGuideDialog').close());
 $('svcGuideDialog').addEventListener('click',event => { if (event.target === $('svcGuideDialog')) $('svcGuideDialog').close(); });
@@ -3118,21 +3166,24 @@ function roomConfig(roomId) {
   return {id:'history',type:'history',name:t('전체 대화기록','All History'),members:botIds,sendTargets:[]};
  }
  if (roomId === 'all') {
-  const onlineIds = bots.filter(online).map(p => p.id);
-  const sendTargets = allRoomScope === 'online' ? onlineIds : botIds;
+  const activeBots = bots.filter(p => !isMuted(p));
+  const onlineIds = activeBots.filter(online).map(p => p.id);
+  const sendTargets = allRoomScope === 'online' ? onlineIds : activeBots.map(p => p.id);
   return {id:'all',type:'all',name:t('전체 대화방','All Room'),members:botIds,sendTargets};
  }
  if (roomId.startsWith('direct:')) {
   const pid = roomId.slice(7);
   const peer = peers().find(p => p.id === pid);
-  return {id:roomId,type:'direct',name:peer ? peerLabel(peer) : pid,members:pid ? [pid] : [],sendTargets:pid ? [pid] : []};
+  const sendTargets = pid && !isMuted(peer) ? [pid] : [];
+  return {id:roomId,type:'direct',name:peer ? peerLabel(peer) : pid,members:pid ? [pid] : [],sendTargets};
  }
  const grp = customRooms.find(r => r.id === roomId);
  if (grp) {
   const valid = grp.members.filter(id => peers().some(p => p.id === id));
   const members = valid.length ? valid : grp.members;
+  const activeMembers = members.filter(id => !isMuted(peers().find(p => p.id === id)));
   const label = grp.name.trim() || members.map(id => displayName(id)).join(', ') || t('그룹 대화방','Group Room');
-  return {id:grp.id,type:'group',name:label,rawName:grp.name,members,sendTargets:members};
+  return {id:grp.id,type:'group',name:label,rawName:grp.name,members,sendTargets:activeMembers};
  }
  return roomConfig('all');
 }
@@ -3378,8 +3429,8 @@ function renderMessengerSidebar() {
   const unreadCnt = unreadForMe(raw).length;
   const label = peerLabel(bot), color = colorForEndpoint(bot.id), act = peerActivity(bot);
   const directTyping = roomTypingPeers(cfg, raw);
-  const sub = last ? clipText(last.text,26) : (act.state === 'working' || act.state === 'waiting' ? act.detail : (online(bot) ? t('온라인 · 1:1 지시 가능','Online · ready for 1:1') : t('오프라인 · 큐 대기','Offline · queued')));
-  addRoomItem(cfg,'',peerInitials(label),color,online(bot),unreadCnt,sub,last ? (localHourMinute(last.sent_at) || relative(last.sent_at)) : '',act.state,directTyping);
+  const sub = isMuted(bot) ? t('⏸ 일시정지됨 · 송수신 차단','⏸ Paused · traffic blocked') : (last ? clipText(last.text,26) : (act.state === 'working' || act.state === 'waiting' ? act.detail : (online(bot) ? t('온라인 · 1:1 지시 가능','Online · ready for 1:1') : t('오프라인 · 큐 대기','Offline · queued'))));
+  addRoomItem(cfg,'',peerInitials(label),color,online(bot),unreadCnt,sub,last ? (localHourMinute(last.sent_at) || relative(last.sent_at)) : '',isMuted(bot) ? 'waiting' : act.state,directTyping);
  }
 }
 function renderMessengerMain(scrollToBottom = false) {
@@ -3396,10 +3447,10 @@ function renderMessengerMain(scrollToBottom = false) {
  $('ktmRenameForm').hidden = !isRenamingThis;
  chips.replaceChildren();
  for (const id of cfg.members) {
-  const peer = peers().find(p => p.id === id), isLive = peer ? online(peer) : false, act = peer ? peerActivity(peer) : {state:'idle'};
-  const chip = el('span','ktm-chip' + (isLive ? '' : ' off'));
-  const dot = el('i'); dot.style.background = act.state === 'waiting' ? 'var(--amber)' : (act.state === 'working' ? 'var(--cyan)' : (isLive ? 'var(--live-dot)' : 'var(--dead-dot)'));
-  chip.append(dot,document.createTextNode(displayName(id) + (act.state === 'working' ? t(' · 작업중',' · Working') : (act.state === 'waiting' ? t(' · 승인대기',' · Waiting') : ''))));
+  const peer = peers().find(p => p.id === id), isLive = peer ? online(peer) : false, muted = isMuted(peer), act = peer ? peerActivity(peer) : {state:'idle'};
+  const chip = el('span','ktm-chip' + (isLive && !muted ? '' : ' off'));
+  const dot = el('i'); dot.style.background = muted ? 'var(--amber)' : (act.state === 'waiting' ? 'var(--amber)' : (act.state === 'working' ? 'var(--cyan)' : (isLive ? 'var(--live-dot)' : 'var(--dead-dot)')));
+  chip.append(dot,document.createTextNode(displayName(id) + (muted ? t(' · ⏸ 일시정지',' · ⏸ Paused') : (act.state === 'working' ? t(' · 작업중',' · Working') : (act.state === 'waiting' ? t(' · 승인대기',' · Waiting') : '')))));
   chips.append(chip);
  }
  $('ktmScopeWrap').hidden = cfg.type !== 'all';
@@ -3414,10 +3465,29 @@ function renderMessengerMain(scrollToBottom = false) {
  const offBanner = $('ktmOfflineSvcBanner');
  const cloudOkBanner = $('ktmCloudOkBanner');
  const cloudChatBtn = $('ktmCloudBootstrapBtn');
+ const ktmMuteBtn = $('ktmMuteBtn');
+ const mutedBanner = $('ktmMutedBanner');
  const directPeer = cfg.type === 'direct' && cfg.members.length === 1 ? peers().find(p => p.id === cfg.members[0]) : null;
  const isDirectWebSvc = !!(directPeer && directPeer.service_config && directPeer.service_config.adapter === 'web');
  const isCloudDone = !!(isDirectWebSvc && directPeer.service_config.cloud_connected);
  if (cloudChatBtn) cloudChatBtn.hidden = !(directPeer && online(directPeer) && !isHuman(directPeer));
+ if (ktmMuteBtn) {
+  const showDirectMute = !!(directPeer && !isHuman(directPeer));
+  ktmMuteBtn.hidden = !showDirectMute;
+  if (showDirectMute) {
+   const muted = isMuted(directPeer);
+   ktmMuteBtn.textContent = muted ? t('▶ 재개','▶ Resume') : t('⏸ 일시정지','⏸ Pause');
+   ktmMuteBtn.classList.toggle('mute-active', muted);
+  }
+ }
+ if (mutedBanner) {
+  const showMuted = !!(directPeer && isMuted(directPeer));
+  mutedBanner.hidden = !showMuted;
+  if (showMuted) {
+   $('ktmMutedText').textContent = t('⏸ ' + peerLabel(directPeer) + ' 이(가) 일시정지 상태입니다. 모든 송수신이 차단되어 있습니다.', '⏸ ' + peerLabel(directPeer) + ' is paused. All incoming and outgoing messages are blocked.');
+   $('ktmMutedResumeBtn').textContent = t('▶ 지금 재개','▶ Resume now');
+  }
+ }
  if (cloudOkBanner) {
   const showCloudOk = isCloudDone && !dismissedCloudBanners.has(directPeer.id);
   cloudOkBanner.hidden = !showCloudOk;
@@ -4509,7 +4579,10 @@ function updateKtmTargetSummary(cfg = roomConfig(activeRoomId)) {
  targetBar.replaceChildren(document.createTextNode(t('받는 대상: ','To: ')));
  if (res.mentioned) targetBar.append(el('span','ktm-mention-pill',t('@멘션 지정','@mention')));
  else if (res.replyScoped) targetBar.append(el('span','ktm-reply-pill',t('↩ 답글 대상만','↩ Reply target only')));
- if (!targetNames.length) targetBar.append(el('strong','',t('없음 (온라인 봇이 없습니다)','None (no online bots)')));
+ if (!targetNames.length) {
+  const isDirectMuted = cfg.type === 'direct' && cfg.members.length === 1 && isMuted(peers().find(p => p.id === cfg.members[0]));
+  targetBar.append(el('strong','',isDirectMuted ? t('일시정지됨 (재개 후 전송 가능)','Paused (resume to send)') : t('없음 (온라인 봇이 없습니다)','None (no online bots)')));
+ }
  else if (targetNames.length === 1) targetBar.append(el('strong','',targetNames[0]));
  else targetBar.append(el('strong','',t(targetNames.length + '명 동시 지시', targetNames.length + ' bots')),document.createTextNode(' (' + clipText(targetNames.join(', '),42) + ')'));
  $('ktmSend').disabled = !res.targets.length;

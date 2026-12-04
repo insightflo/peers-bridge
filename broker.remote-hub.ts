@@ -194,6 +194,7 @@ for (const [column, definition] of [
   ["activity", "TEXT NOT NULL DEFAULT 'idle'"],
   ["activity_detail", "TEXT NOT NULL DEFAULT ''"],
   ["activity_updated_at", "TEXT"],
+  ["muted", "INTEGER NOT NULL DEFAULT 0"],
 ]) {
   if (!hasColumn("peers", column)) {
     db.run(`ALTER TABLE peers ADD COLUMN ${column} ${definition}`);
@@ -212,6 +213,7 @@ for (const [column, definition] of [
   ["activity", "TEXT NOT NULL DEFAULT 'idle'"],
   ["activity_detail", "TEXT NOT NULL DEFAULT ''"],
   ["activity_updated_at", "TEXT"],
+  ["muted", "INTEGER NOT NULL DEFAULT 0"],
 ]) {
   if (!hasColumn("host_agents", column)) {
     db.run(`ALTER TABLE host_agents ADD COLUMN ${column} ${definition}`);
@@ -632,10 +634,26 @@ const selectExpiredAttachmentIds = db.prepare(`
         WHERE j.value ->> 'id' = a.id AND m.sent_at >= ?))
 `);
 
+function isPeerMuted(peerId: string): boolean {
+  if (!peerId || peerId === "dashboard") return false;
+  const row = db.query("SELECT muted, host_id FROM peers WHERE id = ?").get(peerId) as {
+    muted: number;
+    host_id: string | null;
+  } | null;
+  if (!row) return false;
+  if (row.muted) return true;
+  if (row.host_id) {
+    const host = db.query("SELECT muted FROM peers WHERE id = ?").get(row.host_id) as { muted: number } | null;
+    if (host?.muted) return true;
+  }
+  return false;
+}
+
 // OpenBot hosts poll on behalf of their children; the IN list varies per host,
 // so the statement is built from the resolved child IDs (never from input).
 function selectUndeliveredForHost(hostId: string): MessageWithAttachments[] {
-  const ids = [hostId, ...hostChildren(hostId).map((child) => child.id)];
+  if (isPeerMuted(hostId)) return [];
+  const ids = [hostId, ...hostChildren(hostId).filter((child) => !isPeerMuted(child.id)).map((child) => child.id)];
   return (db.query(
     `SELECT m.*, r.from_id AS reply_to_from_id, COALESCE(rp.alias, r.from_alias) AS reply_to_alias,
        SUBSTR(r.text, 1, 200) AS reply_to_text
@@ -657,6 +675,7 @@ const selectUndeliveredRows = db.prepare(`
 `);
 
 function selectUndeliveredMessages(peerId: string): MessageWithAttachments[] {
+  if (isPeerMuted(peerId)) return [];
   return (selectUndeliveredRows.all(peerId) as MessageRow[]).map(toMessage);
 }
 
@@ -1512,6 +1531,9 @@ function handleSendMessage(
   if (!target) {
     return { ok: false, error: `Peer ${body.to_id} not found` };
   }
+  if (isPeerMuted(body.from_id) || isPeerMuted(target.id)) {
+    return { ok: false, error: "peer_muted: peer is currently paused (muted)" };
+  }
 
   const attachments = resolveAttachmentIds(body.attachments);
   const rawBody = body as unknown as Record<string, unknown>;
@@ -1641,15 +1663,17 @@ const encoder = new TextEncoder();
 function dashboardPeers() {
   const peers = db.query(`SELECT p.id, p.alias, p.pid, p.cwd, p.git_root, p.tty, p.summary,
     p.role, p.managed, p.status, p.registered_at, p.last_seen, p.kind, p.host_id, p.agent_id,
-    p.activity, p.activity_detail, p.activity_updated_at,
+    p.activity, p.activity_detail, p.activity_updated_at, p.muted,
     (SELECT COUNT(*) FROM messages m WHERE m.to_id = p.id AND m.delivered = 0)
       AS undelivered_count FROM peers p ORDER BY p.registered_at, p.id`).all() as
-        (PeerWithAlias & { undelivered_count: number; agents: HostAgent[] })[];
+        (PeerWithAlias & { undelivered_count: number; agents: HostAgent[]; muted?: number | boolean })[];
   const serviceRows = new Map(
     (db.query("SELECT * FROM service_bots").all() as ServiceBotRow[]).map((r) => [r.peer_id, r]),
   );
+  const mutedHosts = new Set(peers.filter((p) => p.kind === "openbot-host" && Boolean(p.muted)).map((p) => p.id));
   const now = Date.now();
   for (const peer of peers) {
+    peer.muted = Boolean(peer.muted) || Boolean(peer.host_id && mutedHosts.has(peer.host_id));
     peer.agents = peer.kind === "openbot-host" ? hostAgents(peer.id, peer.status === "online") : [];
     const svcRow = serviceRows.get(peer.id);
     if (svcRow) {
@@ -2184,13 +2208,16 @@ function serveCloudBootstrapScript(code: string, format = "json"): Response {
 }
 
 function notifyMessage(peerId: string, messageId: number) {
-  const hint = event("wake", { type: "messages", peer_id: peerId });
-  for (const controller of peerSubscribers.get(peerId) ?? []) push(controller, hint);
-  // An OpenBot child is served through its host's SSE connection.
+  const muted = isPeerMuted(peerId);
   const target = getPeer(peerId);
-  const hostId = target?.host_id;
-  if (hostId && hostId !== peerId) {
-    for (const controller of peerSubscribers.get(hostId) ?? []) push(controller, hint);
+  if (!muted) {
+    const hint = event("wake", { type: "messages", peer_id: peerId });
+    for (const controller of peerSubscribers.get(peerId) ?? []) push(controller, hint);
+    // An OpenBot child is served through its host's SSE connection.
+    const hostId = target?.host_id;
+    if (hostId && hostId !== peerId) {
+      for (const controller of peerSubscribers.get(hostId) ?? []) push(controller, hint);
+    }
   }
   if (dashboardSubscribers.size) {
     const row = selectMessageById.get(messageId) as MessageRow | null;
@@ -2198,7 +2225,7 @@ function notifyMessage(peerId: string, messageId: number) {
     for (const controller of dashboardSubscribers) push(controller, event("message", message));
   }
   broadcastSnapshot();
-  if (target?.kind === "service") {
+  if (!muted && target?.kind === "service") {
     enqueueServiceDispatch(peerId, messageId);
   }
 }
@@ -2352,6 +2379,28 @@ function patchPeer(id: string, body: Record<string, unknown>) {
     managed = ? WHERE id = ?`, [alias, alias ? aliasKey(alias) : null,
     body.summary as string ?? peer.summary, role,
     body.cwd as string ?? peer.cwd, "managed" in body ? Number(body.managed) : peer.managed, id]);
+  if ("muted" in body) {
+    if (typeof body.muted !== "boolean" && body.muted !== 0 && body.muted !== 1) {
+      throw new RequestValidationError("muted must be a boolean");
+    }
+    const nextMuted = body.muted ? 1 : 0;
+    const affectedIds = peer.kind === "openbot-host"
+      ? [id, ...hostChildren(id).map((c) => c.id)]
+      : [id];
+    const ph = affectedIds.map(() => "?").join(", ");
+    db.run(`UPDATE peers SET muted = ? WHERE id IN (${ph})`, [nextMuted, ...affectedIds]);
+    if (nextMuted) {
+      // Immediately drain any queued undelivered messages and reset activity so runaway loops halt at once.
+      db.run(
+        `UPDATE messages SET delivered = 1 WHERE delivered = 0 AND (to_id IN (${ph}) OR from_id IN (${ph}))`,
+        [...affectedIds, ...affectedIds],
+      );
+      db.run(
+        `UPDATE peers SET activity = 'idle', activity_detail = '' WHERE id IN (${ph})`,
+        [...affectedIds],
+      );
+    }
+  }
   if ("service_config" in body && body.service_config !== null && body.service_config !== undefined) {
     const updatedCfg = normalizeServiceConfig(body.service_config, getServiceBot(id));
     upsertServiceBot(id, updatedCfg);
@@ -3137,6 +3186,7 @@ async function route(req: Request, url: URL): Promise<Response> {
             }
             const targets: PeerWithAlias[] = [];
             const seen = new Set<string>();
+            let skippedMuted = 0;
             for (const rawTarget of body.to_ids) {
               if (typeof rawTarget !== "string" || !rawTarget.trim()) {
                 throw new RequestValidationError("each entry in to_ids must be a non-empty string");
@@ -3144,10 +3194,20 @@ async function route(req: Request, url: URL): Promise<Response> {
               const target = resolveRecipient(rawTarget);
               if (!target) throw new PeerNotFoundError(`Peer ${rawTarget} not found`);
               if (target.id === fromId || seen.has(target.id)) continue;
+              if (isPeerMuted(target.id)) {
+                skippedMuted += 1;
+                continue;
+              }
               seen.add(target.id);
               targets.push(target);
             }
             if (!targets.length) {
+              if (skippedMuted > 0) {
+                return Response.json(
+                  { error: "peer_muted", message: "All selected target peers are paused (muted)." },
+                  { status: 409 },
+                );
+              }
               throw new RequestValidationError("at least one recipient distinct from sender is required");
             }
             const sent: { id: number; to_id: string; to_alias: string | null }[] = [];
@@ -3163,6 +3223,12 @@ async function route(req: Request, url: URL): Promise<Response> {
           }
           const target = resolveRecipient(body.to_id);
           if (!target) throw new PeerNotFoundError("Peer not found");
+          if (isPeerMuted(target.id)) {
+            return Response.json(
+              { error: "peer_muted", message: `${target.alias || target.id} is paused (muted). Resume it before sending.` },
+              { status: 409 },
+            );
+          }
           const id = insertMessageRow(fromId, target.id, body.text, fromAlias, fromKind, attachments, roomId, replyToId);
           notifyMessage(target.id, id);
           return Response.json({ ok: true, id, from_id: fromId, from_alias: fromAlias, to_id: target.id, to_alias: target.alias, room_id: roomId, reply_to_id: replyToId }, { status: 201 });

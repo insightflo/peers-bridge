@@ -759,6 +759,37 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         self.assertFalse(r3["ok"])
         self.assertIn("bot_loop_detected", r3.get("error", ""))
 
+        # 1-click peer pause/mute: drains undelivered queue, blocks bot/dashboard sends, skips in fan-out, resumes cleanly
+        self.hub.post_json("/api/messages", {"from_id": human["id"], "to_id": b_a, "text": "Queued before mute"})
+        req_mute = urllib.request.Request(
+            f"{self.base}/api/peers/{b_a}",
+            data=json.dumps({"muted": True}).encode("utf-8"),
+            headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"},
+            method="PATCH",
+        )
+        muted_peer = json.loads(urllib.request.urlopen(req_mute, timeout=5).read().decode())
+        self.assertTrue(muted_peer["muted"])
+        self.assertEqual(muted_peer["undelivered_count"], 0)
+        # Bot-to-bot send blocked while muted
+        blocked = self.hub.post_json("/send-message", {"from_id": b_a, "to_id": b_b, "text": "Should be blocked"})
+        self.assertFalse(blocked["ok"])
+        self.assertIn("peer_muted", blocked.get("error", ""))
+        # Group fan-out skips muted b_a and delivers only to active b_b
+        fanout = self.hub.post_json("/api/messages", {"from_id": human["id"], "to_ids": [b_a, b_b], "text": "Active only"})
+        self.assertEqual(fanout["count"], 1)
+        self.assertEqual(fanout["sent"][0]["to_id"], b_b)
+        # Resume peer -> traffic works again
+        req_unmute = urllib.request.Request(
+            f"{self.base}/api/peers/{b_a}",
+            data=json.dumps({"muted": False}).encode("utf-8"),
+            headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"},
+            method="PATCH",
+        )
+        resumed_peer = json.loads(urllib.request.urlopen(req_unmute, timeout=5).read().decode())
+        self.assertFalse(resumed_peer["muted"])
+        resumed_send = self.hub.post_json("/send-message", {"from_id": b_a, "to_id": b_b, "text": "Back online"})
+        self.assertTrue(resumed_send["ok"])
+
 
 class TestGrokBotBridgeAndClientFallback(unittest.TestCase):
     def test_grokbot_waits_past_interim_bubble_while_activity_mark_busy(self):
