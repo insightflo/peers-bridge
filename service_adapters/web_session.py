@@ -320,13 +320,13 @@ const checkGate = () => page.evaluate((c) => {{
 }}, CFG);
 const readResponses = () => page.evaluate((sels) => {{
   const cleanText = (node) => {{
+    const raw = (node.innerText || "").replace(/^어시스턴트 메시지:\s*/, "").trim();
+    if (raw) return raw;
     try {{
       const clone = node.cloneNode(true);
       clone.querySelectorAll("[data-message-accessibility-surrogate], .sr-only").forEach((s) => s.remove());
-      const t = (clone.innerText || clone.textContent || "").trim();
-      if (t) return t;
-    }} catch {{}}
-    return (node.innerText || "").replace(/^어시스턴트 메시지:\s*/, "").trim();
+      return (clone.textContent || "").trim();
+    }} catch {{ return ""; }}
   }};
   for (const s of sels) {{
     try {{
@@ -337,12 +337,25 @@ const readResponses = () => page.evaluate((sels) => {{
   return [];
 }}, CFG.responseSelectors);
 const isBusy = () => page.evaluate((sels) => {{
+  const trulyActive = (el) => {{
+    if (!el || el.disabled) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return false;
+    let cur = el;
+    for (let depth = 0; cur && depth < 6; depth++, cur = cur.parentElement) {{
+      if (cur.getAttribute && cur.getAttribute("aria-hidden") === "true") return false;
+      const cs = getComputedStyle(cur);
+      if (cs.display === "none" || cs.visibility === "hidden") return false;
+      if (parseFloat(cs.opacity) <= 0.05) return false;
+      if (depth === 0 && cs.pointerEvents === "none") return false;
+    }}
+    return true;
+  }};
   for (const s of sels) {{
     try {{
-      const el = document.querySelector(s);
-      if (!el) continue;
-      const r = el.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) return true;
+      for (const el of document.querySelectorAll(s)) {{
+        if (trulyActive(el)) return true;
+      }}
     }} catch {{}}
   }}
   return false;
@@ -383,10 +396,13 @@ if (gate) {{
       await page.waitForTimeout(500);
       const curList = await readResponses();
       let cand = "";
-      if (curList.length > before.length) cand = curList[curList.length - 1];
+      if (curList.length > before.length) cand = curList.slice(before.length).join("\\n\\n");
       else if (curList.length && curList[curList.length - 1] !== beforeLast && curList[curList.length - 1] !== CFG.prompt) cand = curList[curList.length - 1];
       if (cand && cand !== lastText) {{ lastText = cand; lastChange = Date.now(); }}
-      else if (lastText && !(await isBusy()) && Date.now() - lastChange >= CFG.stableMs) break;
+      else if (lastText) {{
+        const idleMs = Date.now() - lastChange;
+        if ((!(await isBusy()) && idleMs >= CFG.stableMs) || idleMs >= Math.max(CFG.stableMs * 3, 7000)) break;
+      }}
     }}
     await task.finish({{ keep: [page.label] }});
     console.log("PEERS_EGO_JSON:" + JSON.stringify({{ spaceId: task.spaceId, ok: !!lastText, reply: lastText }}));
