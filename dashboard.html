@@ -297,35 +297,14 @@ dialog.media-lightbox.html-mode{width:min(94vw,1240px);height:min(90dvh,860px)}
  <div id="inspectorSplitter" class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize inspector" tabindex="0"></div>
  <aside class="inspector" aria-label="Peer inspector">
   <div class="inspector-title"><strong>Signal inspector</strong><div class="group"><span class="eyebrow" id="peerTotal">— sessions</span><button type="button" id="collapseInspector" class="inspector-close" title="인스펙터 닫기" aria-label="Close inspector">×</button></div></div>
-  <div class="tabs" role="tablist" aria-label="Inspector tools"><button type="button" role="tab" id="tab-peers" data-tab="peers" aria-selected="true" aria-controls="panel-peers">Peers (CRUD)</button><button type="button" role="tab" id="tab-flow" data-tab="flow" aria-selected="false" aria-controls="panel-flow" tabindex="-1">Live Flow</button><button type="button" role="tab" id="tab-send" data-tab="send" aria-selected="false" aria-controls="panel-send" tabindex="-1">Send</button></div>
+  <div class="tabs" role="tablist" aria-label="Inspector tools"><button type="button" role="tab" id="tab-peers" data-tab="peers" aria-selected="true" aria-controls="panel-peers">봇 관리</button><button type="button" role="tab" id="tab-flow" data-tab="flow" aria-selected="false" aria-controls="panel-flow" tabindex="-1">전달 로그</button></div>
   <section class="tab-panel" id="panel-peers" role="tabpanel" aria-labelledby="tab-peers">
-   <section class="panel-card"><header><h2>Register a peer</h2></header><div class="panel-card-body">
-   <details id="registerDetails"><summary>+ Register Peer</summary><form class="form" id="registerForm">
-    <label><span id="registerKindLabel">Kind</span><select name="kind" id="registerKind"><option value="peer">Peer (address-book entry)</option><option value="openbot">OpenBot agent</option><option value="service">Service Bot (Muse · GrokBot · Pickle · API)</option></select></label>
-    <div id="openbotFields" hidden>
-     <label id="hostField">Host<select name="host_id" id="hostSelect"></select></label>
-     <div class="form-note" id="noHost" hidden>No OpenBot host connected yet. Run the bridge setup commands directly on that machine first so it connects out to this hub.<button type="button" id="openInstall">View setup guide</button></div>
-     <div class="field-label"><span>Agents</span><button type="button" id="agentToggle" aria-pressed="false">Select all</button></div>
-     <div id="agentList" class="agent-list"></div>
-     <label>Alias prefix<input name="alias_prefix" id="aliasPrefix" maxlength="64" autocomplete="off" placeholder="Host alias"></label>
-    </div>
-    <div id="serviceFields" hidden>
-     <label><span id="svcPresetLabel">Service preset</span><select name="service_preset" id="servicePreset"><option value="muse">Muse (muse.ai · 사용자 기본 브라우저)</option><option value="grokbot">GrokBot (grok.com/product/bot · 사용자 기본 브라우저)</option><option value="pickle">Pickle 피클 (pickle.com · 사용자 기본 브라우저)</option><option value="web">기타 웹 로그인 봇 — OAuth / 카카오 / ID·PW</option><option value="grok">xAI Grok API (REST API · Hub-hosted)</option><option value="openai">OpenAI-compatible API (Hub-hosted)</option><option value="openrouter">OpenRouter API (Hub-hosted)</option><option value="webhook">Webhook Bot (Custom · Hub-hosted)</option></select></label>
-     <label id="svcEndpointField"><span id="svcEndpointLabel">Endpoint URL</span><input name="service_endpoint" id="svcEndpoint" type="url" autocomplete="off" placeholder="https://api.x.ai/v1"></label>
-     <label id="svcModelField"><span id="svcModelLabel">Model</span><input name="service_model" id="svcModel" maxlength="128" autocomplete="off" placeholder="grok-4"></label>
-     <label id="svcApiKeyField"><span id="svcApiKeyLabel">API Key / Token</span><input name="service_api_key" id="svcApiKey" type="password" autocomplete="new-password" placeholder="xai-... (stored in hub SQLite)"></label>
-     <label id="svcSystemField"><span id="svcSystemLabel">System prompt</span><textarea name="service_system_prompt" id="svcSystemPrompt" placeholder="Optional instructions for this bot"></textarea></label>
-     <label id="svcDriverField" hidden><span id="svcDriverLabel">Browser driver</span><select name="service_driver" id="svcDriver"><option value="auto">사용자 기본 브라우저 (자동 감지 · 권장)</option><option value="playwright">Playwright (헤드리스 Linux 서버용)</option></select></label>
-     <div id="svcWebBox" class="svc-box" hidden>
-      <div class="svc-box-title" id="svcWebBoxTitle">사용자 기본 브라우저 연결 안내</div>
-      <p class="svc-inline-note" id="svcWebBoxNote">Google OAuth · 카카오 · ID/PW 로그인 세션은 내 PC의 사용자 기본 브라우저(맥 Ego Lite 등)에 안전하게 보관됩니다. 등록 후 아래 명령으로 바로 연결할 수 있습니다.</p>
-      <div class="code"><pre><code id="svcWebPreviewCmd"></code></pre><button type="button" class="copy" id="svcWebPreviewCopy">Copy</button></div>
-     </div>
-    </div>
-    <label id="aliasField">Alias<input name="alias" required maxlength="64" autocomplete="off" placeholder="e.g. OpenBot-Mac"></label><label>Tag<input name="role" maxlength="64" autocomplete="off" placeholder="e.g. openbot, gateway, mac"></label><label>Summary<textarea name="summary" placeholder="What is this peer working on?"></textarea></label><label id="cwdField">Working directory<input name="cwd" placeholder="/path/to/project"></label><button type="submit" class="primary" id="registerSubmit">Register Peer</button><div class="inline-status" id="registerStatus" role="status" hidden></div></form></details>
+   <section class="panel-card"><header class="section-title" style="margin-bottom:0"><h2 id="peerListCardTitle">등록된 봇</h2><div class="group"><small id="listCount">0 registered</small><button type="button" id="inspectorAddPeer" class="primary" style="padding:3px 8px;font-size:11px">+ 추가</button></div></header><div class="panel-card-body">
+   <div id="editor" class="editor" hidden><div class="section-title"><h3 id="editTitle">Selected peer</h3><div class="group"><button type="button" id="openDirectChat" class="chat-launch" style="padding:4px 9px;font-size:11px">💬 대화방</button><button type="button" id="clearSelection">Clear</button></div></div><p class="peer-id" id="editId"></p><p class="form-note" id="editKind" hidden></p><div id="editServiceBanner" class="svc-box" hidden><div class="svc-box-title"><span id="editSvcBadge">Service Bot</span><div class="group"><button type="button" id="openSvcGuideBtn" class="primary" hidden>🧭 연결 가이드</button><a id="editSvcOpenLink" class="attachment" href="#" target="_blank" rel="noopener noreferrer" hidden>🌐 기본 브라우저로 열기</a><button type="button" id="testServicePeer">🔌 연결 테스트</button></div></div><p class="svc-inline-note" id="editSvcSummary"></p><div class="inline-status" id="serviceTestStatus" role="status" hidden></div><div id="editSvcWebCmds" hidden><div class="svc-code-label" id="editSvcLoginLabel">1 · 최초 로그인 (사용자 기본 브라우저)</div><div class="code"><pre><code id="editSvcLoginCmd"></code></pre><button type="button" class="copy" id="editSvcLoginCopy">Copy</button></div><div class="svc-code-label" id="editSvcRunLabel">2 · 브릿지 연결 실행 (대화방 자동 응답)</div><div class="code"><pre><code id="editSvcRunCmd"></code></pre><button type="button" class="copy" id="editSvcRunCopy">Copy</button></div></div></div><div class="section-title"><h3>Send / Receive</h3><small id="peerMsgCount">0 messages</small></div><div id="peerMsgList"></div><details id="peerSettingsDetails"><summary>Peer settings (Edit / Delete)</summary><form class="form" id="editForm"><label>Alias<input name="alias" required maxlength="64" autocomplete="off"></label><label>Tag<input name="role" maxlength="64" autocomplete="off" placeholder="e.g. openbot, gateway, mac"></label><label>Summary<textarea name="summary"></textarea></label><label id="editCwdField">Working directory<input name="cwd"></label><div id="editServiceFields" hidden><label><span id="editSvcEndpointLabel">Endpoint URL</span><input name="service_endpoint" id="editSvcEndpoint" type="url" autocomplete="off"></label><label id="editSvcModelField"><span id="editSvcModelLabel">Model</span><input name="service_model" id="editSvcModel" maxlength="128" autocomplete="off"></label><label id="editSvcApiKeyField"><span id="editSvcApiKeyLabel">API Key / Token</span><input name="service_api_key" id="editSvcApiKey" type="password" autocomplete="new-password" placeholder="Leave blank to keep saved key"></label><label id="editSvcSystemField"><span id="editSvcSystemLabel">System prompt</span><textarea name="service_system_prompt" id="editSvcSystemPrompt"></textarea></label><label id="editSvcDriverField" hidden><span id="editSvcDriverLabel">Browser driver</span><select name="service_driver" id="editSvcDriver"><option value="auto">사용자 기본 브라우저 (자동 감지 · 권장)</option><option value="playwright">Playwright (헤드리스 Linux 서버용)</option></select></label></div><div class="group"><button type="submit" class="primary">Save changes</button><button type="button" class="danger" id="deletePeer">Delete</button></div></form><div class="inline-status" id="editStatus" role="status" hidden></div><p class="form-note" id="hostDeleteNote" hidden></p><div id="forceConfirm" hidden><p class="form-note" id="forceNote">This peer is online. Force deletion disconnects it and discards its queued messages.</p><div class="group"><button type="button" class="danger" id="forceDelete">Force delete</button><button type="button" id="cancelDelete">Cancel</button></div></div></details></div>
+   <div id="peerList"><p class="empty">Waiting for peers…</p></div>
    </div></section>
-   <section class="panel-card"><header><h2>Connect a new machine (setup guide)</h2></header><div class="panel-card-body">
-   <details id="installDetails"><summary>Setup commands (run on target machine)</summary><div class="install">
+   <section class="panel-card"><header><h2 id="connectMachineTitle">새 머신 연결 (설치 가이드)</h2></header><div class="panel-card-body">
+   <details id="installDetails"><summary id="installSummary">Setup commands (run on target machine)</summary><div class="install">
     <p class="form-note">This dashboard does not install remotely — open a terminal or SSH into the target machine and run the commands below. Once the bridge starts, it dials out to this hub and appears online here.</p>
     <section class="install-option recommended">
     <h3>Option A — headless Linux server (recommended, e.g. A1) <span class="badge ok">RECOMMENDED</span></h3>
@@ -338,7 +317,7 @@ systemctl --user is-active peers-x11vnc</code></pre><button type="button" class=
     </ol>
     </section>
     <h3>Option B — macOS desktop (laptop)</h3>
-    <p class="form-note">One daemon per machine. It reports that machine's OpenBot agents to this hub and runs tasks for the agent peers registered under + Register Peer → Kind: OpenBot agent. <code>openbot_bridge.py</code> has no Python dependencies: python3 and node (for <code>openbot-cli</code>) are enough.</p>
+    <p class="form-note">One daemon per machine. It reports that machine's OpenBot agents to this hub and runs tasks for the agent peers registered under + New Peer → Kind: OpenBot agent. <code>openbot_bridge.py</code> has no Python dependencies: python3 and node (for <code>openbot-cli</code>) are enough.</p>
     <ol class="steps">
      <li><strong>1 · Get the script</strong><div class="code"><pre><code>git clone https://github.com/insightflo/peers-bridge.git "$HOME/Projects/peers-bridge"</code></pre><button type="button" class="copy">Copy</button></div></li>
      <li><strong>2 · Env file</strong> <span class="form-note">the daemon reads <code>~/.config/peers-bridge/openbot-mac.env</code> first</span><div class="code"><pre><code>mkdir -p ~/.config/peers-bridge
@@ -370,7 +349,7 @@ cat &gt; ~/Library/LaunchAgents/com.insightflo.peers-openbot-bridge.plist &lt;&l
 &lt;/plist&gt;
 EOF</code></pre><button type="button" class="copy">Copy</button></div></li>
      <li><strong>4 · Load and verify</strong><div class="code"><pre><code>launchctl load ~/Library/LaunchAgents/com.insightflo.peers-openbot-bridge.plist
-tail -n 50 -f ~/Library/Logs/openbot-peers-bridge.err.log</code></pre><button type="button" class="copy">Copy</button></div><p class="form-note">Within about 15 s the machine appears in Peer sessions as online with its agents. Only then can its agents be registered under + Register Peer → Kind: OpenBot agent. After editing the env file reload the agent: <code>launchctl unload &lt;plist&gt; &amp;&amp; launchctl load &lt;plist&gt;</code>.</p></li>
+tail -n 50 -f ~/Library/Logs/openbot-peers-bridge.err.log</code></pre><button type="button" class="copy">Copy</button></div><p class="form-note">Within about 15 s the machine appears as online with its agents. Only then can its agents be registered under + New Peer → Kind: OpenBot agent. After editing the env file reload the agent: <code>launchctl unload &lt;plist&gt; &amp;&amp; launchctl load &lt;plist&gt;</code>.</p></li>
     </ol>
     <details class="sub"><summary>Manual Linux systemd user unit (without the installer)</summary><p class="form-note">Same env file path (<code>~/.config/peers-bridge/openbot-mac.env</code>) or <code>/etc/openbot-peers-bridge.env</code>, or set <code>PEERS_BRIDGE_ENV_FILE</code> in the unit.</p><div class="code"><pre><code>mkdir -p ~/.config/systemd/user
 cat &gt; ~/.config/systemd/user/peers-openbot-bridge.service &lt;&lt;EOF
@@ -393,17 +372,51 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
     <p class="form-note">Hermes machines run the plugin (<code>bridge.py</code>) instead and register as ordinary peers. Follow the README: §2 Install the plugin, §3 Wire up message reception, §4 Restart and verify. Attachments they receive are downloaded to <code>~/.peers-bridge/attachments</code> and handed to the agent as file paths.</p>
    </div></details>
    </div></section>
-   <section class="panel-card"><header><h2>Peer sessions</h2></header><div class="panel-card-body">
-   <div id="editor" class="editor" hidden><div class="section-title"><h3 id="editTitle">Selected peer</h3><div class="group"><button type="button" id="openDirectChat" class="chat-launch" style="padding:4px 9px;font-size:11px">💬 대화방</button><button type="button" id="clearSelection">Clear</button></div></div><p class="peer-id" id="editId"></p><p class="form-note" id="editKind" hidden></p><div id="editServiceBanner" class="svc-box" hidden><div class="svc-box-title"><span id="editSvcBadge">Service Bot</span><div class="group"><button type="button" id="openSvcGuideBtn" class="primary" hidden>🧭 연결 가이드</button><a id="editSvcOpenLink" class="attachment" href="#" target="_blank" rel="noopener noreferrer" hidden>🌐 기본 브라우저로 열기</a><button type="button" id="testServicePeer">🔌 연결 테스트</button></div></div><p class="svc-inline-note" id="editSvcSummary"></p><div class="inline-status" id="serviceTestStatus" role="status" hidden></div><div id="editSvcWebCmds" hidden><div class="svc-code-label" id="editSvcLoginLabel">1 · 최초 로그인 (사용자 기본 브라우저)</div><div class="code"><pre><code id="editSvcLoginCmd"></code></pre><button type="button" class="copy" id="editSvcLoginCopy">Copy</button></div><div class="svc-code-label" id="editSvcRunLabel">2 · 브릿지 연결 실행 (대화방 자동 응답)</div><div class="code"><pre><code id="editSvcRunCmd"></code></pre><button type="button" class="copy" id="editSvcRunCopy">Copy</button></div></div></div><p class="form-note" id="editorSendNote"></p><div class="section-title"><h3>Send / Receive</h3><small id="peerMsgCount">0 messages</small></div><div id="peerMsgList"></div><details id="peerSettingsDetails"><summary>Peer settings (Edit / Delete)</summary><form class="form" id="editForm"><label>Alias<input name="alias" required maxlength="64" autocomplete="off"></label><label>Tag<input name="role" maxlength="64" autocomplete="off" placeholder="e.g. openbot, gateway, mac"></label><label>Summary<textarea name="summary"></textarea></label><label id="editCwdField">Working directory<input name="cwd"></label><div id="editServiceFields" hidden><label><span id="editSvcEndpointLabel">Endpoint URL</span><input name="service_endpoint" id="editSvcEndpoint" type="url" autocomplete="off"></label><label id="editSvcModelField"><span id="editSvcModelLabel">Model</span><input name="service_model" id="editSvcModel" maxlength="128" autocomplete="off"></label><label id="editSvcApiKeyField"><span id="editSvcApiKeyLabel">API Key / Token</span><input name="service_api_key" id="editSvcApiKey" type="password" autocomplete="new-password" placeholder="Leave blank to keep saved key"></label><label id="editSvcSystemField"><span id="editSvcSystemLabel">System prompt</span><textarea name="service_system_prompt" id="editSvcSystemPrompt"></textarea></label><label id="editSvcDriverField" hidden><span id="editSvcDriverLabel">Browser driver</span><select name="service_driver" id="editSvcDriver"><option value="auto">사용자 기본 브라우저 (자동 감지 · 권장)</option><option value="playwright">Playwright (헤드리스 Linux 서버용)</option></select></label></div><div class="group"><button type="submit" class="primary">Save changes</button><button type="button" class="danger" id="deletePeer">Delete</button></div></form><div class="inline-status" id="editStatus" role="status" hidden></div><p class="form-note" id="hostDeleteNote" hidden></p><div id="forceConfirm" hidden><p class="form-note" id="forceNote">This peer is online. Force deletion disconnects it and discards its queued messages.</p><div class="group"><button type="button" class="danger" id="forceDelete">Force delete</button><button type="button" id="cancelDelete">Cancel</button></div></div></details></div>
-   <div class="section-title"><h2>Peer sessions</h2><small id="listCount">0 registered</small></div><div id="peerList"><p class="empty">Waiting for peers…</p></div>
-   </div></section>
   </section>
-  <section class="tab-panel" id="panel-flow" role="tabpanel" aria-labelledby="tab-flow" hidden><div class="flow-filters"><label class="form-note" for="flowPeer">Conversation</label><select id="flowPeer"><option value="">All peers</option></select><label class="check"><input type="checkbox" id="undeliveredOnly">Undelivered only</label><p class="form-note">Newest messages first · last 100</p></div><div id="flowList"></div></section>
-  <section class="tab-panel" id="panel-send" role="tabpanel" aria-labelledby="tab-send" hidden><div class="section-title"><h2>Direct conversation</h2><span class="badge ok">SYSTEM</span></div><p class="send-hint">Send a message through the Broker Hub. Offline peers receive it in their queue.</p><form class="form" id="sendForm"><label>Recipient<select name="to_id" id="recipient" required><option value="">Choose a peer…</option></select></label><label>Message<textarea name="text" required rows="7" placeholder="Write a message…"></textarea></label><label>Attachments<input type="file" name="files" multiple></label><p class="form-note">Optional · up to 5 files · 100 MB each.</p><button type="submit" class="primary" id="sendButton" disabled>Send Message</button></form><div id="sendStatus" class="inline-status" role="status" hidden></div></section>
+  <section class="tab-panel" id="panel-flow" role="tabpanel" aria-labelledby="tab-flow" hidden><div class="flow-filters"><p class="form-note" id="flowPurposeNote" style="margin-bottom:8px">봇 간 메시지 전달 상태(전달됨 / 큐 대기) 확인용 로그 · 대화는 토폴로지 클릭 또는 💬 대화방에서 진행하세요.</p><label class="form-note" for="flowPeer" id="flowPeerLabel">대상 봇</label><select id="flowPeer"><option value="">All peers</option></select><label class="check"><input type="checkbox" id="undeliveredOnly"><span id="undeliveredOnlyLabel">미전달(큐 대기)만 보기</span></label><p class="form-note" id="flowLimitNote">최신 순 · 최근 100건</p></div><div id="flowList"></div></section>
  </aside>
 </main>
 </div>
 <dialog id="tokenDialog" aria-labelledby="tokenTitle"><h2 id="tokenTitle">Connect to your hub</h2><p id="tokenDescription">Enter the hub token. It is saved in this browser and used for authenticated requests.</p><form id="tokenForm" class="form"><label>Hub token<input id="tokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="HUB_TOKEN"></label><div class="inline-status error" id="tokenError" role="alert" hidden></div><button type="submit" class="primary">Save &amp; connect</button></form><div class="group"><button type="button" id="clearToken">Clear token</button><button type="button" id="closeToken">Cancel</button></div></dialog>
+<dialog id="registerDialog" class="svc-guide-dialog" aria-labelledby="registerDialogTitle">
+ <div class="svc-guide-head">
+  <div><h2 id="registerDialogTitle">새 피어 · 봇 추가</h2><p class="form-note" id="registerDialogDesc">외부 서비스 봇(Muse · GrokBot · 피클 · API)이나 OpenBot 에이전트를 허브에 추가합니다.</p></div>
+  <button type="button" id="registerDialogCloseX" aria-label="Close">×</button>
+ </div>
+ <form class="form" id="registerForm">
+  <label><span id="registerKindLabel">종류</span><select name="kind" id="registerKind"><option value="service">서비스 봇 (Muse · GrokBot · 피클 · API)</option><option value="openbot">OpenBot 에이전트</option><option value="peer">일반 피어 (주소록)</option></select></label>
+  <div id="openbotFields" hidden>
+   <label id="hostField">Host<select name="host_id" id="hostSelect"></select></label>
+   <div class="form-note" id="noHost" hidden>No OpenBot host connected yet. Run the bridge setup commands directly on that machine first so it connects out to this hub.<button type="button" id="openInstall">View setup guide</button></div>
+   <div class="field-label"><span>Agents</span><button type="button" id="agentToggle" aria-pressed="false">Select all</button></div>
+   <div id="agentList" class="agent-list"></div>
+   <label>Alias prefix<input name="alias_prefix" id="aliasPrefix" maxlength="64" autocomplete="off" placeholder="Host alias"></label>
+  </div>
+  <div id="serviceFields" hidden>
+   <label><span id="svcPresetLabel">서비스 프리셋</span><select name="service_preset" id="servicePreset"><option value="muse">Muse (muse.ai · 사용자 기본 브라우저)</option><option value="grokbot">GrokBot (grok.com/product/bot · 사용자 기본 브라우저)</option><option value="pickle">Pickle 피클 (pickle.com · 사용자 기본 브라우저)</option><option value="web">기타 웹 로그인 봇 — OAuth / 카카오 / ID·PW</option><option value="grok">xAI Grok API (REST API · Hub-hosted)</option><option value="openai">OpenAI-compatible API (Hub-hosted)</option><option value="openrouter">OpenRouter API (Hub-hosted)</option><option value="webhook">Webhook Bot (Custom · Hub-hosted)</option></select></label>
+   <label id="svcEndpointField"><span id="svcEndpointLabel">엔드포인트 URL</span><input name="service_endpoint" id="svcEndpoint" type="url" autocomplete="off" placeholder="https://muse.ai/"></label>
+   <label id="svcModelField"><span id="svcModelLabel">모델명</span><input name="service_model" id="svcModel" maxlength="128" autocomplete="off" placeholder="grok-4"></label>
+   <label id="svcApiKeyField"><span id="svcApiKeyLabel">API 키 / 토큰</span><input name="service_api_key" id="svcApiKey" type="password" autocomplete="new-password" placeholder="xai-... (허브 SQLite에 안전 저장)"></label>
+   <label id="svcSystemField"><span id="svcSystemLabel">시스템 프롬프트</span><textarea name="service_system_prompt" id="svcSystemPrompt" placeholder="Optional instructions for this bot"></textarea></label>
+   <label id="svcDriverField" hidden><span id="svcDriverLabel">브라우저 드라이버</span><select name="service_driver" id="svcDriver"><option value="auto">사용자 기본 브라우저 (자동 감지 · 권장)</option><option value="playwright">Playwright (헤드리스 Linux 서버용)</option></select></label>
+   <div id="svcWebBox" class="svc-box" hidden>
+    <div class="svc-box-title" id="svcWebBoxTitle">사용자 기본 브라우저 연결 안내</div>
+    <p class="svc-inline-note" id="svcWebBoxNote">등록 버튼을 누르면 바로 2단계 연결 가이드 창이 열립니다. (Google OAuth · 카카오 · ID/PW 로그인 세션은 내 PC 기본 브라우저에 안전하게 보관됩니다.)</p>
+    <code id="svcWebPreviewCmd" hidden></code>
+    <button type="button" class="copy" id="svcWebPreviewCopy" hidden>Copy</button>
+   </div>
+  </div>
+  <label id="aliasField">Alias<input name="alias" required maxlength="64" autocomplete="off" placeholder="e.g. Muse, GrokBot"></label>
+  <label>Tag<input name="role" maxlength="64" autocomplete="off" placeholder="e.g. muse, grokbot, openbot"></label>
+  <label>Summary<textarea name="summary" placeholder="What is this peer working on?"></textarea></label>
+  <label id="cwdField">Working directory<input name="cwd" placeholder="/path/to/project"></label>
+  <div class="inline-status" id="registerStatus" role="status" hidden></div>
+  <div class="svc-guide-foot" style="margin-top:4px;padding-top:10px">
+   <button type="button" id="registerDialogCancel">취소</button>
+   <button type="submit" class="primary" id="registerSubmit">서비스 봇 연결</button>
+  </div>
+ </form>
+</dialog>
 <dialog id="messengerDialog" class="kt-messenger" aria-labelledby="ktmRoomTitle">
  <aside class="ktm-sidebar" aria-label="Chat rooms">
   <header class="ktm-side-head"><strong>💬 대화방</strong><button type="button" id="ktmNewGroup">+ 그룹 초대</button></header>
@@ -1153,10 +1166,8 @@ function connect(epoch) {
  stream.onerror = async () => { if (epoch !== generation || source !== stream) return; setConnection(false); if (probing) return; probing = true; try { await refresh(epoch); } catch (error) { if (epoch === generation) status('globalError', error.message); } finally { probing = false; } };
 }
 function syncSelectionControls() {
- for (const id of ['flowPeer','recipient']) {
-  const select = $(id);
-  if (select) select.value = [...select.options].some(option => option.value === selected) ? selected : '';
- }
+ const select = $('flowPeer');
+ if (select) select.value = [...select.options].some(option => option.value === selected) ? selected : '';
 }
 let pairPopoverState = {from_id:'',to_id:'',left_id:'',right_id:'',returnFocus:null};
 function closePairPopover(restoreFocus = true) {
@@ -1356,7 +1367,7 @@ function selectPeer(id, options = {}) {
  renderPeers(); renderTopology(); renderFlow(); renderSelectedMessages();
  if (options.switchTab !== false && selected) { setTab('peers'); $('panel-peers').scrollTop = 0; }
 }
-function fillEditor() { const peer = peers().find(p => p.id === selected); $('editor').hidden = !peer; if (!peer) return; $('editorSendNote').textContent = text('Use the Send tab to message this peer.'); $('editTitle').textContent = peerLabel(peer) + ' · ' + (online(peer) ? 'online' : 'offline'); $('editId').textContent = peer.id; for (const name of ['alias','role','summary','cwd']) $('editForm').elements.namedItem(name).value = text(peer[name] || (name === 'role' ? 'peer' : ''));
+function fillEditor() { const peer = peers().find(p => p.id === selected); $('editor').hidden = !peer; if (!peer) return; $('editTitle').textContent = peerLabel(peer) + ' · ' + (online(peer) ? 'online' : 'offline'); $('editId').textContent = peer.id; for (const name of ['alias','role','summary','cwd']) $('editForm').elements.namedItem(name).value = text(peer[name] || (name === 'role' ? 'peer' : ''));
  const svc = peer.service_config || null;
  let kindLine = '', hostNote = '';
  if (isAgent(peer)) { const host = peers().find(p => p.id === peer.host_id); const agent = host && Array.isArray(host.agents) ? host.agents.find(a => a && a.id === peer.agent_id) : null; kindLine = 'Agent: ' + text(agent ? agent.name || agent.id : peer.agent_id) + ' (' + text(peer.agent_id) + ') · Host: ' + text(host ? host.alias || host.id : peer.host_id || 'unknown'); }
@@ -1639,13 +1650,13 @@ function render() {
  renderOptions(); if (registerKind === 'openbot') renderOpenbotRegister(); renderPeers(); renderFlow(); renderSelectedMessages(); renderTopology(); refreshOpenPairPopover(); refreshOpenHostPopover(); updateUnreadBadge(); renderMessengerIfOpen(); renderServiceGuideIfOpen();
 }
 function renderOptions() {
- for (const [id, placeholder] of [['recipient','— select a peer —'],['flowPeer','All peers']]) {
-  const select = $(id), options = [el('option','',placeholder)]; options[0].value = '';
+ const select = $('flowPeer');
+ if (select) {
+  const options = [el('option','',t('전체 봇','All peers'))]; options[0].value = '';
   for (const peer of orderedPeers()) { const label = peerLabel(peer) + (isAgent(peer) ? ' (' + text(peer.alias || peer.id) + ')' : ''); const option = el('option','',label + ' · ' + (online(peer) ? 'online' : 'offline')); option.value = peer.id; options.push(option); }
   select.replaceChildren(...options);
  }
  syncSelectionControls();
- $('sendButton').disabled = peers().length === 0;
 }
 function renderPeers() {
  const list = $('peerList'); list.replaceChildren(); const visible = filtered(); $('listCount').textContent = visible.length + ' of ' + peers().length;
@@ -1941,10 +1952,10 @@ function pulse(message) {
  }
 }
 function formBody(form) { return Object.fromEntries(new FormData(form).entries()); }
-async function submit(form, statusId, task) { const buttons = [...form.querySelectorAll('button')]; buttons.forEach(button => button.disabled = true); status(statusId,''); try { await task(); } catch(error) { status(statusId,error.message); } finally { buttons.forEach(button => button.disabled = false); if (form.id === 'sendForm') $('sendButton').disabled = peers().length === 0; } }
+async function submit(form, statusId, task) { const buttons = [...form.querySelectorAll('button')]; buttons.forEach(button => button.disabled = true); status(statusId,''); try { await task(); } catch(error) { status(statusId,error.message); } finally { buttons.forEach(button => button.disabled = false); } }
 async function syncAfterMutation(statusId) { try { await refresh(); } catch(error) { status(statusId,'Action saved, but refresh failed: '+error.message); } }
-// Register form: Kind=peer keeps the original single POST; Kind=openbot registers one peer per checked agent; Kind=service registers a hub-hosted API/Webhook bot or Ego Lite web-login bot.
-let registerKind = 'peer';
+// Register modal: Kind=service registers a hub-hosted API/Webhook bot or default-browser web bot; Kind=openbot registers checked agents; Kind=peer adds an address-book entry.
+let registerKind = 'service';
 let lastAutoServicePreset = '';
 const checkedAgents = new Map();
 const SERVICE_PRESETS = {
@@ -2123,6 +2134,7 @@ async function registerOpenbotPeers(form) {
  const headline = ok + ' of ' + agents.length + ' agent peers registered.';
  status('registerStatus', failures.length ? headline + '\n' + failures.join('\n') : headline, failures.length ? 'error' : 'success');
  await syncAfterMutation('registerStatus');
+ if (!failures.length && ok > 0) { const rd = $('registerDialog'); if (rd && rd.open) rd.close(); }
 }
 async function copyTextWithFeedback(button, value) {
  const orig = button.dataset.origLabel || button.textContent;
@@ -2167,19 +2179,36 @@ $('registerForm').addEventListener('submit',event => {
     : t('서비스 봇이 연결되어 온라인 상태입니다! 대화방에서 바로 말을 걸어보세요.','Service bot connected and online! You can chat with it right away.'), 'success');
    await syncAfterMutation('registerStatus');
    if (created && created.id) {
-    $('registerDetails').open = false;
-    selectPeer(created.id);
+    const rd = $('registerDialog'); if (rd && rd.open) rd.close();
+    selectPeer(created.id, { switchTab: false });
     openServiceGuide(created.id);
    }
   });
   return;
  }
- submit(form,'registerStatus',async () => { const body = formBody(form); await api('/api/peers',{method:'POST',body:JSON.stringify({alias:body.alias,role:body.role,summary:body.summary,cwd:body.cwd})}); form.reset(); setRegisterKind('peer'); status('registerStatus','Peer registered.','success'); await syncAfterMutation('registerStatus'); });
+ submit(form,'registerStatus',async () => {
+  const body = formBody(form);
+  const created = await api('/api/peers',{method:'POST',body:JSON.stringify({alias:body.alias,role:body.role,summary:body.summary,cwd:body.cwd})});
+  form.reset(); lastAutoServicePreset = ''; setRegisterKind('service');
+  await syncAfterMutation('registerStatus');
+  const rd = $('registerDialog'); if (rd && rd.open) rd.close();
+  if (created && created.id) selectPeer(created.id, { switchTab: false });
+ });
 });
+function openRegisterModal(defaultKind) {
+ const rd = $('registerDialog'); if (!rd) return;
+ status('registerStatus', '');
+ setRegisterKind(defaultKind || registerKind || 'service');
+ if (!rd.open) rd.showModal();
+ (registerKind === 'openbot' ? $('hostSelect') : (registerKind === 'service' ? $('servicePreset') : $('registerForm').elements.namedItem('alias'))).focus();
+}
+$('registerDialogCloseX').addEventListener('click',() => $('registerDialog').close());
+$('registerDialogCancel').addEventListener('click',() => $('registerDialog').close());
+$('registerDialog').addEventListener('click',event => { if (event.target === $('registerDialog')) $('registerDialog').close(); });
 $('registerKind').addEventListener('change',event => setRegisterKind(event.target.value));
 $('hostSelect').addEventListener('change',() => { syncAliasPrefix(); renderAgentList(); });
 $('agentToggle').addEventListener('click',() => { const host = selectedHost(); if (!host) return; const agents = Array.isArray(host.agents) ? host.agents : []; const checked = checkedAgents.get(host.id) || new Set(); const next = agents.every(agent => checked.has(text(agent.id))) ? new Set() : new Set(agents.map(agent => text(agent.id))); checkedAgents.set(host.id, next); renderAgentList(); });
-$('openInstall').addEventListener('click',() => { $('installDetails').open = true; $('installDetails').scrollIntoView({block:'start'}); });
+$('openInstall').addEventListener('click',() => { const rd = $('registerDialog'); if (rd && rd.open) rd.close(); setInspectorCollapsed(false); setTab('peers'); $('installDetails').open = true; $('installDetails').scrollIntoView({block:'start'}); });
 $('editForm').addEventListener('submit',event => {
  event.preventDefault();
  const id = selected; if (!id) return;
@@ -2250,25 +2279,16 @@ $('ktmOfflineSvcGuide').addEventListener('click',() => {
 });
 async function deleteSelected(force) { const id = selected; if (!id) return; const button = force ? $('forceDelete') : $('deletePeer'); button.disabled = true; status('editStatus',''); try { await api('/api/peers/'+encodeURIComponent(id)+(force?'?force=1':''),{method:'DELETE'}); if (selected === id) selectPeer('',{switchTab:false}); await syncAfterMutation('globalError'); } catch(error) { status('editStatus',error.message); if (selected === id && error.status === 409 && error.code === 'peer_online') $('forceConfirm').hidden = false; } finally { button.disabled = false; } }
 $('deletePeer').addEventListener('click',() => deleteSelected(false)); $('forceDelete').addEventListener('click',() => deleteSelected(true)); $('cancelDelete').addEventListener('click',() => $('forceConfirm').hidden = true);
-async function sendWithFiles(form, statusId, toId, textValue) {
- const files = pickedFiles(form), ids = files.length ? await uploadFiles(files, statusId) : [];
- const me = mePeer();
- const body = {to_id:toId, text:textValue}; if (me && me.id !== toId) body.from_id = me.id; if (ids.length) body.attachments = ids;
- const result = await api('/api/messages',{method:'POST',body:JSON.stringify(body)});
- form.elements.namedItem('text').value = ''; const input = form.elements.namedItem('files'); if (input) input.value = '';
- status(statusId,'Message accepted for '+displayName(result.to_id || toId,result.to_alias || toId) + (ids.length ? ' with ' + ids.length + ' attachment' + (ids.length > 1 ? 's' : '') : '') + '. Delivery is shown in Live Flow.','success');
- pulse({from_id:result.from_id || 'dashboard',to_id:result.to_id || toId}); await syncAfterMutation(statusId);
-}
-$('sendForm').addEventListener('submit',event => { event.preventDefault(); const form = event.currentTarget, body = formBody(form); if (!body.text.trim()) { status('sendStatus','Enter a message before sending.'); return; } submit(form,'sendStatus',() => sendWithFiles(form,'sendStatus',body.to_id,body.text)); });
-$('newPeer').addEventListener('click',() => { setInspectorCollapsed(false); setTab('peers'); $('registerDetails').open = true; (registerKind === 'openbot' ? $('hostSelect') : (registerKind === 'service' ? $('servicePreset') : $('registerForm').elements.namedItem('alias'))).focus(); });
+$('newPeer').addEventListener('click',() => openRegisterModal('service'));
+$('inspectorAddPeer').addEventListener('click',() => openRegisterModal('service'));
 $('clearSelection').addEventListener('click',() => selectPeer('',{switchTab:false}));
 $('pause').addEventListener('click',() => { paused = !paused; $('pause').textContent = paused ? t('재개','Resume') : t('일시정지','Pause'); $('pause').setAttribute('aria-pressed',String(paused)); $('app').classList.toggle('paused',paused); $('pauseNotice').hidden = !paused; const root = $('topology'); if (paused && root.pauseAnimations) root.pauseAnimations(); if (!paused) { if (root.unpauseAnimations) root.unpauseAnimations(); if (latest) { displayed = latest; render(); } const pending = deferredPulses; deferredPulses = []; pending.forEach(pulse); } });
-for (const button of document.querySelectorAll('[data-tab]')) { button.addEventListener('click',() => setTab(button.dataset.tab)); button.addEventListener('keydown',event => { const tabs = ['peers','flow','send']; if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return; event.preventDefault(); const index = event.key === 'Home' ? 0 : event.key === 'End' ? 2 : (tabs.indexOf(tab)+(event.key === 'ArrowRight'?1:2))%3; setTab(tabs[index]); $('tab-'+tabs[index]).focus(); }); }
+for (const button of document.querySelectorAll('[data-tab]')) { button.addEventListener('click',() => setTab(button.dataset.tab)); button.addEventListener('keydown',event => { const tabs = ['peers','flow']; if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return; event.preventDefault(); const index = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : (tabs.indexOf(tab)+1)%2; setTab(tabs[index]); $('tab-'+tabs[index]).focus(); }); }
 for (const button of $('viewFilters').querySelectorAll('button')) button.addEventListener('click',() => { filter = button.dataset.filter; for (const candidate of $('viewFilters').querySelectorAll('button')) candidate.setAttribute('aria-pressed',String(candidate === button)); renderPeers(); renderTopology(); });
 function syncPills(id, value) { for (const candidate of $(id).querySelectorAll('button')) candidate.setAttribute('aria-pressed',String(candidate.dataset.value === value)); }
 for (const id of ['routing','motion','pairLinks','messageBubbles']) for (const button of $(id).querySelectorAll('button')) button.addEventListener('click',() => { const value = button.dataset.value; if (id === 'routing') routing = value; else if (id === 'motion') motion = value; else if (id === 'pairLinks') { pairLinks = value === 'off' ? 'off' : 'on'; savePreference('peers_bridge.pairLinks',pairLinks); } else { messageBubbles = value === 'off' ? 'off' : 'on'; savePreference('peers_bridge.bubbles',messageBubbles); if (messageBubbles === 'on' && !bubbles.length && displayed && Array.isArray(displayed.recent_messages)) { for (const msg of displayed.recent_messages.slice(0,3).reverse()) recordBubble({...msg,id:text(msg.id || 'preview') + ':preview'}); } } syncPills(id,value); renderTopology(); });
 syncPills('pairLinks',pairLinks); syncPills('messageBubbles',messageBubbles);
-$('flowPeer').addEventListener('change',() => selectPeer($('flowPeer').value,{switchTab:false})); $('recipient').addEventListener('change',() => selectPeer($('recipient').value,{switchTab:false})); $('undeliveredOnly').addEventListener('change',renderFlow);
+$('flowPeer').addEventListener('change',() => selectPeer($('flowPeer').value,{switchTab:false})); $('undeliveredOnly').addEventListener('change',renderFlow);
 $('tokenButton').addEventListener('click',() => openToken()); $('closeToken').addEventListener('click',() => $('tokenDialog').close());
 function saveToken(value) { token = value; try { if (value) localStorage.setItem('peers_bridge.token',value); else localStorage.removeItem('peers_bridge.token'); } catch { status('globalError','Browser storage is unavailable. This token will last only for this page session.'); } $('tokenInput').value = ''; $('tokenDialog').close(); bootstrap(); }
 $('tokenForm').addEventListener('submit',event => { event.preventDefault(); saveToken($('tokenInput').value.trim()); }); $('clearToken').addEventListener('click',() => saveToken(''));
@@ -2310,13 +2330,23 @@ function applyStaticLang() {
  setTxt('#autoLayout', '자동 정렬', 'Auto layout');
  setTxt('#pauseNotice', '화면이 일시정지되었습니다. 스트림은 유지되며 재개 시 최신 상태를 표시합니다.', 'View paused. The stream stays connected; resume to see the latest state.');
  setTxt('.canvas-head h1', '모든 피어를 하나의 실시간 시그널로.', 'Every peer. One shared signal.');
- setTxt('#pairPopoverFlow', '라이브 플로우에서 보기', 'Show in Live Flow');
+ setTxt('#pairPopoverFlow', '전달 로그에서 보기', 'Show in Delivery Log');
  setTxt('.popover-foot .kt-foot-hint', '말풍선 클릭 시 토폴로지에 재재생', 'Click a bubble to replay on topology');
  setTxt('#hostPopoverInspect', '인스펙터에서 보기', 'Open in Inspector');
  setTxt('.inspector-title strong', '시그널 인스펙터', 'Signal inspector');
- setTxt('#tab-peers', '피어 관리', 'Peers (CRUD)');
- setTxt('#tab-flow', '라이브 플로우', 'Live Flow');
- setTxt('#tab-send', '직접 전송', 'Send');
+ setTxt('#tab-peers', '봇 관리', 'Bots & Peers');
+ setTxt('#tab-flow', '전달 로그', 'Delivery Log');
+ setTxt('#peerListCardTitle', '등록된 봇', 'Registered Bots');
+ setTxt('#inspectorAddPeer', '+ 추가', '+ Add');
+ setTxt('#connectMachineTitle', '새 머신 연결 (설치 가이드)', 'Connect a machine (setup)');
+ setTxt('#installSummary', '대상 머신 설치 명령 보기', 'Setup commands (run on target machine)');
+ setTxt('#flowPurposeNote', '봇 간 메시지 전달 상태(전달됨 / 큐 대기) 확인용 로그 · 대화는 토폴로지 클릭 또는 💬 대화방에서 진행하세요.', 'Delivery status log (delivered / queued) · Use the topology or 💬 Chat to message bots.');
+ setTxt('#flowPeerLabel', '대상 봇', 'Filter by bot');
+ setTxt('#undeliveredOnlyLabel', '미전달(큐 대기)만 보기', 'Undelivered (queued) only');
+ setTxt('#flowLimitNote', '최신 순 · 최근 100건', 'Newest first · last 100');
+ setTxt('#registerDialogTitle', '새 피어 · 봇 추가', 'Add New Peer / Bot');
+ setTxt('#registerDialogDesc', '외부 서비스 봇(Muse · GrokBot · 피클 · API)이나 OpenBot 에이전트를 허브에 추가합니다.', 'Add an external service bot (Muse, GrokBot, Pickle, API) or OpenBot agent.');
+ setTxt('#registerDialogCancel', '취소', 'Cancel');
  setTxt('#openDirectChat', '💬 대화방', '💬 Chat');
  setTxt('#clearSelection', '선택 해제', 'Clear');
  setTxt('#tokenTitle', '허브 연결', 'Connect to your hub');
@@ -2385,9 +2415,11 @@ function applyStaticLang() {
  setTxt('#editSvcSystemLabel', '시스템 프롬프트', 'System prompt');
  setTxt('#editSvcDriverLabel', '브라우저 드라이버', 'Browser driver');
  const kindOpts = $('registerKind') ? $('registerKind').options : [];
- if (kindOpts[0]) kindOpts[0].textContent = t('일반 피어 (주소록)', 'Peer (address-book entry)');
- if (kindOpts[1]) kindOpts[1].textContent = t('OpenBot 에이전트', 'OpenBot agent');
- if (kindOpts[2]) kindOpts[2].textContent = t('서비스 봇 (Muse · GrokBot · 피클 · API)', 'Service Bot (Muse · GrokBot · Pickle · API)');
+ for (const opt of kindOpts) {
+  if (opt.value === 'service') opt.textContent = t('서비스 봇 (Muse · GrokBot · 피클 · API)', 'Service Bot (Muse · GrokBot · Pickle · API)');
+  else if (opt.value === 'openbot') opt.textContent = t('OpenBot 에이전트', 'OpenBot agent');
+  else if (opt.value === 'peer') opt.textContent = t('일반 피어 (주소록)', 'Peer (address-book entry)');
+ }
  setRegisterKind(registerKind);
  if (selected) fillEditor();
  const inspBtn = $('toggleInspector');
