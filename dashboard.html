@@ -1709,7 +1709,8 @@ function renderHostPopoverContent() {
      regBtn.disabled = true; status('hostPopoverStatus','');
      try {
       const prefix = text(host.alias || host.id).trim();
-      const suffix = aname && /^[A-Za-z0-9 .@_-]+$/.test(aname) ? aname : aid;
+      const rawSuffix = aname && /^[A-Za-z0-9 .@_-]+$/.test(aname) ? aname : aid;
+      const suffix = text(rawSuffix).replace(/[^A-Za-z0-9.@_-]+/g, '-').replace(/^-+|-+$/g, '') || 'agent';
       await api('/api/peers',{method:'POST',body:JSON.stringify({kind:'openbot',host_id:host.id,agent_id:aid,alias:(prefix + '-' + suffix).slice(0,64),role:'openbot'})});
       await refresh();
       renderHostPopoverContent();

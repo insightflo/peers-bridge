@@ -19,8 +19,10 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import re
 import signal
 import sys
 import threading
@@ -83,11 +85,20 @@ def load_env_file(env_path: str | None = None) -> str | None:
 
 def bot_name_to_agent_id(name: str) -> str:
     clean = " ".join(str(name or "").split()).strip()
-    return f"{AGENT_ID_PREFIX}{clean}"[:128]
+    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 .@_-]{0,48}", clean):
+        slug = re.sub(r"[^A-Za-z0-9._-]+", "-", clean).strip("-")
+        if slug:
+            return f"grokbot-{slug}"[:60]
+    digest = hashlib.sha1(clean.encode("utf-8")).hexdigest()[:8]
+    return f"grokbot-{digest}"
 
 
-def agent_id_to_bot_name(agent_id: str) -> str:
+def agent_id_to_bot_name(agent_id: str, agents: list[dict[str, str]] | None = None) -> str:
     val = str(agent_id or "").strip()
+    if agents:
+        for item in agents:
+            if str(item.get("id") or "") == val and item.get("name"):
+                return str(item["name"])
     if val.startswith(AGENT_ID_PREFIX):
         return val[len(AGENT_ID_PREFIX):].strip()
     return val
@@ -526,7 +537,7 @@ class GrokBotBridgeDaemon:
         """Return (reply_from_peer_id, grokbot_sidebar_name)."""
         if to_id in self._served_peers:
             info = self._served_peers[to_id]
-            name = agent_id_to_bot_name(str(info.get("agent_id") or info.get("alias") or "Grok Bot"))
+            name = agent_id_to_bot_name(str(info.get("agent_id") or info.get("alias") or "Grok Bot"), self._agents)
             return to_id, name or "Grok Bot"
         # Refresh served_peers once via heartbeat in case a new child peer was just added
         if self.host_id:
@@ -535,7 +546,7 @@ class GrokBotBridgeDaemon:
                 self._update_served_peers(hb.get("served_peers"))
                 if to_id in self._served_peers:
                     info = self._served_peers[to_id]
-                    name = agent_id_to_bot_name(str(info.get("agent_id") or info.get("alias") or "Grok Bot"))
+                    name = agent_id_to_bot_name(str(info.get("agent_id") or info.get("alias") or "Grok Bot"), self._agents)
                     return to_id, name or "Grok Bot"
             except Exception:
                 pass
