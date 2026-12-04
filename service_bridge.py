@@ -29,6 +29,7 @@ import argparse
 import json
 import mimetypes
 import os
+import re
 import signal
 import sys
 import threading
@@ -180,6 +181,7 @@ class ServiceBridgeDaemon:
         self._revoked = False
         self._seen_ids: set[int] = set()
         self._last_login_notice_room: dict[str, float] = {}
+        self._last_quota_notice_peer: dict[str, float] = {}
         self._load_state()
 
     def _load_state(self) -> None:
@@ -359,9 +361,26 @@ class ServiceBridgeDaemon:
                 turn,
                 on_progress=lambda detail: self.report_activity("working", detail),
             )
-            self._send_reply(turn, reply)
-            self.report_activity("idle", "")
-            self._save_state("ok")
+            is_quota_limit = bool(
+                re.search(
+                    r"(reached your usage limit|usage limit will reset|quota exceeded|rate limit exceeded|사용량 한도|한도 초과)",
+                    str(reply.text or ""),
+                    re.I,
+                )
+            )
+            if is_quota_limit:
+                self.report_activity("waiting", "사용량 한도 초과")
+                self._save_state("quota_limit", str(reply.text or "")[:160])
+                now_q = time.monotonic()
+                # For bot-to-bot messages (no room_id), notify at most once per 10 min to prevent ping-pong loops.
+                if not turn.room_id and (now_q - self._last_quota_notice_peer.get(turn.from_id, 0.0)) < 600.0:
+                    return
+                self._last_quota_notice_peer[turn.from_id] = now_q
+                self._send_reply(turn, reply)
+            else:
+                self._send_reply(turn, reply)
+                self.report_activity("idle", "")
+                self._save_state("ok")
         except NeedsLoginError as exc:
             self.report_activity("waiting", f"재로그인 필요: {exc.reason}")
             self._save_state("needs_login", exc.reason)

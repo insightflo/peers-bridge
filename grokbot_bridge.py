@@ -496,6 +496,7 @@ class GrokBotBridgeDaemon:
         self._agents: list[dict[str, str]] = []
         self._served_peers: dict[str, dict[str, Any]] = {}  # peer_id -> {id, alias, agent_id}
         self._seen_ids: set[int] = set()
+        self._last_bot_msg: dict[str, tuple[str, float]] = {}
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._revoked = False
@@ -682,6 +683,30 @@ class GrokBotBridgeDaemon:
             room_id = msg.get("room_id")
             reply_from_id, bot_name = self._resolve_target_bot(to_id)
             prompt = self._format_prompt(msg)
+
+            # Anti-loop guard for automated bot-to-bot messages (no room_id):
+            # never forward repeated/quota/error notices from another bot back into Grok Bot.
+            if not room_id and from_id:
+                raw_txt = str(msg.get("text") or "").strip()
+                norm_txt = re.sub(r"\s+", " ", raw_txt).lower()
+                is_alert = bool(
+                    re.search(
+                        r"(^⚠️|reached your usage limit|usage limit will reset|quota exceeded|rate limit exceeded|처리 중 오류|처리 실패)",
+                        raw_txt,
+                        re.I,
+                    )
+                )
+                prev_norm, prev_ts = self._last_bot_msg.get(from_id, ("", 0.0))
+                now_mono = time.monotonic()
+                is_dup = bool(norm_txt and norm_txt == prev_norm and (now_mono - prev_ts) < 180.0)
+                self._last_bot_msg[from_id] = (norm_txt, now_mono)
+                if is_alert or is_dup:
+                    print(
+                        f"[{self.alias}] Suppressed bot-to-bot {'alert' if is_alert else 'duplicate'} from {from_id} to prevent loop",
+                        flush=True,
+                    )
+                    self._save_state()
+                    continue
 
             self._report_activity(reply_from_id, "working", f"{bot_name} 처리 중…")
             try:

@@ -748,6 +748,17 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         self.assertIsNotNone(inherited)
         self.assertEqual(inherited["room_id"], "grp:inherit01")
 
+        # Bot-to-bot ping-pong loop circuit breaker (duplicate echo suppressed, human never blocked)
+        b_a = children2[0]["id"]
+        b_b = children2[1]["id"]
+        r1 = self.hub.post_json("/send-message", {"from_id": b_a, "to_id": b_b, "text": "You've reached your usage limit."})
+        self.assertTrue(r1["ok"])
+        r2 = self.hub.post_json("/send-message", {"from_id": b_b, "to_id": b_a, "text": "같은 알림이에요."})
+        self.assertTrue(r2["ok"])
+        r3 = self.hub.post_json("/send-message", {"from_id": b_a, "to_id": b_b, "text": "You've reached your usage limit."})
+        self.assertFalse(r3["ok"])
+        self.assertIn("bot_loop_detected", r3.get("error", ""))
+
 
 class TestGrokBotBridgeAndClientFallback(unittest.TestCase):
     def test_grokbot_waits_past_interim_bubble_while_activity_mark_busy(self):

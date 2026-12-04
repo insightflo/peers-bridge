@@ -1517,6 +1517,44 @@ function handleSendMessage(
   const rawBody = body as unknown as Record<string, unknown>;
   let roomId = normalizeRoomId(rawBody.room_id);
   const replyToId = normalizeReplyToId(rawBody.reply_to_id);
+  // Bot-to-bot ping-pong loop circuit breaker (never blocks human operators).
+  const senderRole = (sender?.role ?? "").toLowerCase();
+  const targetRole = (target.role ?? "").toLowerCase();
+  if (
+    sender &&
+    sender.id !== target.id &&
+    sender.id !== "dashboard" &&
+    target.id !== "dashboard" &&
+    senderRole !== "human" &&
+    targetRole !== "human" &&
+    !attachments.length
+  ) {
+    const windowCutoff = new Date(Date.now() - 3 * 60_000).toISOString();
+    const recentPair = db.query(
+      `SELECT from_id, to_id, text, sent_at FROM messages
+       WHERE sent_at >= ?
+         AND ((from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?))
+       ORDER BY id DESC LIMIT 20`,
+    ).all(windowCutoff, sender.id, target.id, target.id, sender.id) as {
+      from_id: string;
+      to_id: string;
+      text: string;
+      sent_at: string;
+    }[];
+    const norm = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+    const incomingNorm = norm(body.text);
+    const reverseRecent = recentPair.filter((m) => m.from_id === target.id && m.to_id === sender.id);
+    const forwardRecent = recentPair.filter((m) => m.from_id === sender.id && m.to_id === target.id);
+    if (reverseRecent.length >= 1 && incomingNorm && forwardRecent.some((m) => norm(m.text) === incomingNorm)) {
+      return { ok: false, error: "bot_loop_detected: duplicate bot-to-bot ping-pong suppressed" };
+    }
+    const twoMinCutoff = Date.now() - 2 * 60_000;
+    const fwd2m = forwardRecent.filter((m) => Date.parse(m.sent_at) >= twoMinCutoff).length;
+    const rev2m = reverseRecent.filter((m) => Date.parse(m.sent_at) >= twoMinCutoff).length;
+    if (fwd2m >= 3 && rev2m >= 3) {
+      return { ok: false, error: "bot_loop_detected: rapid bot-to-bot ping-pong circuit breaker tripped" };
+    }
+  }
   // If a bot (or OpenBot host) replies to a human peer without passing `--room`,
   // inherit the room_id of the most recent message from that human within 15 minutes
   // so group-room replies never vanish outside the group chat.
