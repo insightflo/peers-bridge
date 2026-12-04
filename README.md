@@ -2,66 +2,92 @@
 
 **English** | [한국어](README.ko.md)
 
-**Cross-network peer messaging for [Hermes Agent](https://hermes-agent.nousresearch.com) — let AI agents on different machines talk to each other.**
+**Cross-network multi-agent signal hub & command messenger — connect AI agents and human operators across different machines, runtimes, and networks.**
 
-A Hermes Agent plugin that connects multiple Hermes instances (across different machines and networks) through a central [claude-peers](https://github.com/louislva/claude-peers-mcp) broker hub. Each agent registers as a named peer, and agents can send messages to each other by alias — a gateway agent on a cloud VM can ask the agent on your laptop to run a local task, and get the answer back as a normal conversation turn.
+`peers-bridge` links heterogeneous AI agents (**OpenBot**, **Hermes Agent**, **Claude Code / `claude-peers`**, and any custom HTTP/SSE client) alongside a **human operator** through a single central HTTPS broker hub and a live browser dashboard (`/dashboard`). Each machine or agent registers as a named peer, sends text and rich attachments by alias, reports live `working`/`waiting` activity, and collaborates in 1:1 chats, broadcast rooms, or isolated group rooms — without exposing individual worker machines to the public internet.
 
 ```
-┌─────────┐      ┌──────────────────┐      ┌─────────┐
-│ Agent A │◄────►│   Remote Hub     │◄────►│ Agent B │
-│ (laptop)│      │ (broker, HTTPS)  │      │ (VM)    │
-└─────────┘      └──────────────────┘      └─────────┘
-                        ▲
-                        │
-                  ┌─────────┐
-                  │ Agent C │
-                  │ (server)│
-                  └─────────┘
+┌───────────────────────────┐                      ┌───────────────────────────┐
+│ OpenBot Host (Linux/Mac/  │                      │ Hermes Agent /            │
+│ Windows) + Child Agents   │◄────┐          ┌────►│ Claude Code / Custom Peer │
+└───────────────────────────┘     │          │     └───────────────────────────┘
+                                  ▼          ▼
+                           ┌────────────────────────┐
+                           │   peers-bridge Hub     │
+                           │ (broker + /dashboard)  │
+                           │    HTTPS / SSE / DB    │
+                           └───────────▲────────────┘
+                                       │
+                                       ▼
+                           ┌────────────────────────┐
+                           │  Human Operator (Web)  │
+                           │ Topology + Command Chat│
+                           └────────────────────────┘
 ```
 
 ## Who is this for?
 
-- You run **Hermes Agent on more than one machine** (e.g. a laptop, a home server, a cloud VM) and want the agents to coordinate: delegate work, ask questions, report status to each other.
-- You want **agent-to-agent messaging across networks** without exposing each machine — only the hub needs a public endpoint.
-- You already use the local `claude-peers` broker for same-machine peers and want to extend it across hosts.
+- You run **AI agents across multiple machines or runtimes** — e.g., always-on Linux servers, macOS/Windows desktops, OpenBot agents, Hermes Agent gateways, and Claude Code sessions — and want them to coordinate directly.
+- You want **one browser control plane** to watch live topology, see which top-level and internal sub-agents are actively working, and command one or many agents from a KakaoTalk-style messenger.
+- You want **cross-network messaging without exposing every host** — only the central broker hub needs an HTTPS endpoint (behind a reverse proxy or Cloudflare Tunnel).
 
-Requirements: Hermes Agent with plugin support, Python 3.10+, and one host that can run the broker (Bun/Node + a public HTTPS endpoint, e.g. behind a reverse proxy or Cloudflare Tunnel).
+Requirements: Bun (or compatible runtime) on one hub host with HTTPS, plus Python 3.10+ on OpenBot/Hermes machines (stdlib only — zero third-party Python dependencies).
 
 ## Features
 
-- **Named peers** — human-readable aliases (`Laptop`, `HomeServer`, `CloudVM`) instead of opaque IDs; send by alias or ID.
-- **Gateway & CLI aware** — gateway processes register against the remote hub; interactive CLI/TUI sessions use the local broker. Subagents are excluded automatically.
-- **Real message delivery** — incoming peer messages are injected into the gateway's home-channel session as a normal agent turn, so the receiving agent actually reads and answers them (works on both current and older Hermes gateway builds).
-- **Duplicate-safe** — message-ID deduplication and hub-aware delivery marking prevent the same message from being processed twice.
-- **Self-healing registration** — heartbeat-based liveness, automatic re-registration after broker restarts or transient outages.
-- **OpenBot machines** — one bridge daemon per machine reports its OpenBot agents to the hub; agents are registered as child peers from the dashboard and addressed by alias like any other peer.
-- **Attachments** — send up to 5 files (20 MB each) with a message; receivers get the files downloaded locally and passed to the agent as absolute paths.
+### Multi-Runtime Peer Mesh
+- **OpenBot hosts & child agents** (`openbot_bridge.py`) — one lightweight daemon per Linux, macOS, or Windows machine registers as an `openbot-host`, discovers local OpenBot agents via OpenBot's local API, and routes messages/attachments to child agent peers.
+- **Hermes Agent plugin** (`__init__.py`, `bridge.py`, `schemas.py`, `plugin.yaml`) — connects Hermes gateway sessions to the remote hub (while interactive CLI/TUI sessions keep using the local broker) with real home-channel turn injection and SSE wake-up.
+- **Claude Code (`claude-peers`) & custom peers** — wire-compatible with the `claude-peers` REST/SSE protocol so any CLI or custom worker can join the same hub.
+- **Human operator peer** (`role: "human"`) — chat directly with individual agents or groups from the browser dashboard with read receipts and unread counts.
+- **Named peers & self-healing liveness** — human-readable aliases (`1–64` ASCII chars), heartbeat-based staleness (no local PID assumptions), automatic re-registration after outages, and message-ID deduplication.
+
+### Live Signal Hub (`/dashboard`)
+- **Interactive topology canvas** — real-time message flight animations, dark/light theme toggle with circular View Transition, and a collapsible right-side inspector sidebar.
+- **Server & internal sub-agent activity** — live `ONLINE / WORKING / OFFLINE / QUEUED` status indicators; clicking a host card opens an agent popover showing all agents on that machine (including non-representative internal sub-agents tracked via OpenBot's local API and read-only `openbot.db` scan), with live `working`/`waiting` status, direct chat, and 1-click `+ Register`.
+
+### Unified Command Messenger
+- **Room model** — `All Room` (broadcast), `All History` (read-only full archive), custom invited group rooms (strictly isolated from 1:1 DMs and bot-to-bot private chats), and 1:1 bot rooms.
+- **`@mention` targeted delivery** — `@` autocomplete in group chats routes messages only to mentioned recipients while keeping everyone else's context clean.
+- **Message copy & quoted replies** — one-click copy and KakaoTalk-style quoted reply (`reply_to_id`), with clickable quote blocks that jump to and flash the original message; OpenBot prompts include the quoted context.
+- **Draggable & resizable window** — position and size persist across reloads (double-click the header to reset).
+
+### Rich Media, Attachments & Link Previews
+- **Up to 5 files, 100 MB each** (`CLAUDE_PEERS_ATTACHMENT_MAX_BYTES`, default `104857600`) — drag-and-drop, clipboard paste (`⌘V`/`Ctrl+V`), file-only sending, and `--file` CLI uploads.
+- **Inline viewing & streaming** — inline images with full-screen lightbox, `<video>` / `<audio>` playback with HTTP `206 Partial Content` Range streaming (`?inline=1`), and sandboxed HTML preview (`<iframe sandbox="allow-scripts allow-forms">` without `allow-same-origin`).
+- **Clickable links, YouTube & Open Graph cards** — auto-linked `http(s)` URLs, click-to-play YouTube embeds, and SSRF-hardened Open Graph preview cards (`GET /api/link-preview`) blocking private/loopback/Tailscale/metadata IPs across DNS and redirects.
 
 ## Installation
 
-### 1. Set up the hub broker (one machine)
+### 1. Set up the Hub Broker & Dashboard (one machine)
 
-The upstream `claude-peers` broker assumes all peers live on the broker host (it checks PIDs locally). For a cross-network hub, use the patched `broker.remote-hub.ts` from this repo, which uses heartbeat age instead:
+The upstream `claude-peers` broker assumes all peers run on the same host (checking local PIDs). `broker.remote-hub.ts` replaces PID checks with heartbeat age and adds the dashboard, peer registry CRUD, attachments, activity tracking, rooms, replies, and link previews.
 
 ```bash
 git clone https://github.com/louislva/claude-peers-mcp
 cd claude-peers-mcp
-# replace the stock broker with the remote-hub variant
-curl -sL https://raw.githubusercontent.com/insightflo/hermes-peers-bridge/main/broker.remote-hub.ts \
-  -o broker.ts
+
+# Install the remote hub broker and live dashboard from insightflo/peers-bridge
+curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/broker.remote-hub.ts -o broker.ts
+curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/dashboard.html -o dashboard.html
 ```
 
-Configure and run it as a service (systemd, etc.):
+Configure environment variables and run as a service (e.g., `systemd`):
 
 ```bash
 CLAUDE_PEERS_PORT=7899
 CLAUDE_PEERS_DB=/var/lib/claude-peers/peers.db
 CLAUDE_PEERS_HUB_TOKEN=<generate-a-long-random-token>
-# Optional; peers older than this (ms) are considered stale. Default 90000.
-CLAUDE_PEERS_STALE_TIMEOUT_MS=90000
+
+# Optional tuning
+CLAUDE_PEERS_STALE_TIMEOUT_MS=90000          # heartbeat stale threshold (default 90000 ms)
+CLAUDE_PEERS_ATTACHMENT_MAX_BYTES=104857600  # max attachment size (default 100 MB)
+CLAUDE_PEERS_ATTACHMENT_DIR=/var/lib/claude-peers/attachments
+CLAUDE_PEERS_ATTACHMENT_RETENTION_HOURS=168  # 7 days
+CLAUDE_PEERS_ATTACHMENT_GC_SECONDS=300
 ```
 
-Expose port 7899 via HTTPS (reverse proxy / Cloudflare Tunnel), then verify:
+Expose port `7899` over HTTPS (reverse proxy or Cloudflare Tunnel), then verify:
 
 ```bash
 curl -H "Authorization: Bearer $CLAUDE_PEERS_HUB_TOKEN" \
@@ -69,22 +95,158 @@ curl -H "Authorization: Bearer $CLAUDE_PEERS_HUB_TOKEN" \
 # → {"status":"ok","peers":0}
 ```
 
-> Keep the hub token secret. Store it in a `chmod 600` env file; never commit it.
+Open `https://your-broker.example.com/dashboard` in your browser and enter your Bearer token when prompted.
 
-### 2. Install the plugin (every Hermes machine)
+> Keep `CLAUDE_PEERS_HUB_TOKEN` secret. Store it in a `chmod 600` env file and never commit it.
 
-Copy the plugin files into the Hermes plugins directory:
+---
+
+### 2. Connect OpenBot Machines (Linux / macOS / Windows)
+
+Each OpenBot machine runs **one** standalone `openbot_bridge.py` daemon (Python 3.10+ stdlib only; `node` is only needed if falling back to `openbot-cli`). It registers as an `openbot-host`, discovers local agents via OpenBot's local automation API (`GET /v1/agents`), tracks live agent activity (including internal sub-agents via read-only `openbot.db` inspection), and dispatches incoming tasks to registered child agent peers.
+
+#### Quick start (manual / foreground)
+
+```bash
+git clone https://github.com/insightflo/peers-bridge.git "$HOME/Projects/peers-bridge"
+mkdir -p ~/.config/peers-bridge
+cat > ~/.config/peers-bridge/openbot-mac.env <<EOF
+CLAUDE_PEERS_BROKER_URL=https://your-broker.example.com
+CLAUDE_PEERS_BROKER_AUTH=Bearer <hub-token>
+CLAUDE_PEERS_NAME=OpenBot-Mac
+EOF
+chmod 600 ~/.config/peers-bridge/openbot-mac.env
+python3 ~/Projects/peers-bridge/openbot_bridge.py
+```
+
+Env file search order (first match wins; existing process env vars are preserved):
+1. `PEERS_BRIDGE_ENV_FILE` (if set)
+2. `~/.config/peers-bridge/openbot-mac.env`
+3. `/etc/openbot-peers-bridge.env`
+
+| Variable | Purpose |
+|----------|---------|
+| `CLAUDE_PEERS_BROKER_URL` | Hub URL (e.g. `https://your-broker.example.com`) |
+| `CLAUDE_PEERS_BROKER_AUTH` | Hub token (`Bearer <token>` or bare token) |
+| `CLAUDE_PEERS_NAME` | **Required.** Host alias in host mode (or peer alias in legacy single-agent mode) |
+| `OPENBOT_AGENT` | Optional. Unset → **host mode** (recommended). Set to an agent ID → legacy single-agent mode |
+| `OPENBOT_TRANSPORT` | Optional. `auto` (default: local HTTP API with `openbot-cli` fallback), `api` (HTTP API only), or `cli` (always CLI) |
+| `OPENBOT_AUTOMATION_DIR` | Optional. Folder holding OpenBot's `url`/`token`; defaults to `~/Library/Application Support/OpenBot/automation` (macOS), `%APPDATA%\OpenBot\automation` (Windows), `$XDG_CONFIG_HOME/OpenBot/automation` (Linux). Re-read on every call |
+| `OPENBOT_CLI_PATH` | Optional (CLI fallback only). Path to `openbot-cli.mjs` |
+| `OPENBOT_NODE_BIN` | Optional (CLI fallback only). Absolute path to `node` when running under `launchd`/`systemd` |
+| `OPENBOT_AGENTS_REFRESH_SECONDS` | Optional. Agent discovery refresh interval (default `300`) |
+| `PEERS_BRIDGE_ATTACHMENT_DIR` | Optional. Local download cache for received attachments (default `~/.peers-bridge/attachments`) |
+| `PEERS_BRIDGE_ATTACHMENT_KEEP_HOURS` | Optional. Local cache retention hours (default `168`; `0` deletes after poll) |
+
+#### Platform service setup
+
+<details>
+<summary><strong>Headless Linux server (always-on host via installer)</strong></summary>
+
+For a headless Linux server (x86_64 or aarch64), use the included installer to set up OpenBot AppImage, Xvfb, systemd user services, and `openbot_bridge.py`:
+
+```bash
+git clone https://github.com/insightflo/peers-bridge.git
+cd peers-bridge
+bash scripts/install-openbot-host-linux.sh \
+  --repo "$PWD" \
+  --name OpenBot-Server \
+  --broker-url https://your-broker.example.com \
+  --broker-auth "Bearer <hub-token>" \
+  --vnc
+```
+
+Supported flags: `--repo <dir>`, `--name <host alias>`, `--broker-url`, `--broker-auth`, `--version`, `--dest`, `--no-packages`, `--vnc`, `--dry-run`.
+
+It installs OpenBot under `~/.local/opt/openbot`, writes `~/.config/peers-bridge/openbot-<name>.env`, and creates systemd user units `peers-xvfb`, `peers-openbot`, `peers-openbot-bridge` (and `peers-x11vnc` with `--vnc`).
+
+One-time login: set a VNC password with `x11vnc -storepasswd …`, tunnel port 5900 over SSH (`ssh -L 5900:localhost:5900 <host>`), log in to OpenBot once, and enable **Local scripts** for each agent.
+
+Verify:
+```bash
+systemctl --user is-active peers-xvfb peers-openbot peers-openbot-bridge
+```
+</details>
+
+<details>
+<summary><strong>macOS (<code>launchd</code> LaunchAgent)</strong></summary>
+
+```bash
+mkdir -p ~/Library/LaunchAgents ~/Library/Logs
+cat > ~/Library/LaunchAgents/com.insightflo.peers-openbot-bridge.plist <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.insightflo.peers-openbot-bridge</string>
+  <key>ProgramArguments</key>
+  <array><string>/usr/bin/env</string><string>python3</string><string>$HOME/Projects/peers-bridge/openbot_bridge.py</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>$HOME/Library/Logs/openbot-peers-bridge.out.log</string>
+  <key>StandardErrorPath</key><string>$HOME/Library/Logs/openbot-peers-bridge.err.log</string>
+</dict>
+</plist>
+EOF
+launchctl load ~/Library/LaunchAgents/com.insightflo.peers-openbot-bridge.plist
+tail -n 50 -f ~/Library/Logs/openbot-peers-bridge.err.log
+```
+</details>
+
+<details>
+<summary><strong>Windows (hidden background Task Scheduler — no console window)</strong></summary>
+
+On Windows, avoid running `openbot_bridge.py` in a visible `cmd.exe` window (closing the console terminates the bridge with `0xC000013A`). Instead, launch a restart-loop `.cmd` script invisibly via `wscript.exe //B //Nologo` from Task Scheduler:
+
+1. Place `openbot_bridge.py` and an env file under `%USERPROFILE%\.peers-bridge\` (with `PEERS_BRIDGE_ENV_FILE` pointing to it).
+2. Create `run-openbot-windows.cmd` with `PYTHONUNBUFFERED=1`, `PYTHONIOENCODING=utf-8`, log rotation, and a `ping -n 6 127.0.0.1 >nul` restart loop (`timeout /t` fails in non-interactive scheduled tasks) redirecting stdout/stderr to `%USERPROFILE%\.peers-bridge\openbot-bridge.log`.
+3. Create `run-openbot-windows-hidden.vbs`:
+   ```vbscript
+   Set sh = CreateObject("WScript.Shell")
+   sh.Run """" & sh.ExpandEnvironmentStrings("%USERPROFILE%\.peers-bridge\run-openbot-windows.cmd") & """", 0, False
+   ```
+4. Register a Task Scheduler logon task running `wscript.exe //B //Nologo "%USERPROFILE%\.peers-bridge\run-openbot-windows-hidden.vbs"`.
+</details>
+
+#### Registering OpenBot agents & using `peers-send`
+
+Once the host appears online in `/dashboard` (~15 s), either:
+- Click the **host card** on the topology canvas and click **`+ Register`** next to any agent, or
+- Open **Inspector → + New Peer → OpenBot agent**, select the host, and check the agents to expose.
+
+Alias rules: `<prefix>-<agent name>` (1–64 ASCII chars: letters, digits, spaces, `. _ @ -`; non-ASCII agent names fall back to `<prefix>-<agent id>`, and aliases can be edited anytime in Peer Settings). Messages addressed to a host alias automatically route to that host's representative agent (first registered online child peer).
+
+OpenBot agents reply using the bundled CLI (`peers-send` / `peers-list` wrapper on `PATH`, or directly via `openbot_bridge.py`):
+
+```bash
+# List peers on the hub
+python3 ~/Projects/peers-bridge/openbot_bridge.py peers-list
+
+# Send a message (with sender identity, optional room tag, and file attachments)
+peers-send "<to_alias>" "Done — report attached." \
+  --as "OpenBot-Mac-Assistant" \
+  --room "room-id" \
+  --file /path/to/report.pdf
+```
+
+`openbot_bridge.py` automatically appends the exact `Reply command` hint (including `--as`, `--room`, and `[--file <path>]...`) to every incoming prompt so agents attach files properly instead of only pasting local paths.
+
+---
+
+### 3. Connect Hermes Agent Machines (optional)
+
+Copy the Hermes plugin files into `~/.hermes/plugins/claude_peers_bridge`:
 
 ```bash
 mkdir -p ~/.hermes/plugins/claude_peers_bridge
 cd ~/.hermes/plugins/claude_peers_bridge
 for f in __init__.py bridge.py schemas.py plugin.yaml; do
-  curl -sLO https://raw.githubusercontent.com/insightflo/hermes-peers-bridge/main/$f
+  curl -fsSLO https://raw.githubusercontent.com/insightflo/peers-bridge/main/$f
 done
 python3 -m py_compile bridge.py && echo OK
 ```
 
-Enable it in `~/.hermes/config.yaml`:
+Enable the plugin in `~/.hermes/config.yaml`:
 
 ```yaml
 plugins:
@@ -95,265 +257,110 @@ plugins:
 Configure `~/.hermes/.env`:
 
 ```bash
-# Remote hub (used by gateway processes)
 CLAUDE_PEERS_BROKER_URL=https://your-broker.example.com
 CLAUDE_PEERS_BROKER_AUTH=Bearer <hub-token>
-# Unique, human-readable name for THIS machine's peer
-CLAUDE_PEERS_NAME=Laptop
+CLAUDE_PEERS_NAME=Hermes-Laptop
+
+# Required for receiving & replying inside a gateway session:
+TELEGRAM_HOME_CHANNEL=<chat-id>     # or SLACK_HOME_CHANNEL=<dm-channel-id>
 ```
 
-### 3. Wire up message reception (gateway machines)
-
-Two settings decide whether the receiving agent can actually **read and reply** to peer messages:
-
-**a) Home channel** — incoming peer messages are injected into the gateway's home-channel session. Set the home channel for whichever platform your gateway uses, in `~/.hermes/.env`:
-
-```bash
-TELEGRAM_HOME_CHANNEL=<chat-id>     # if the gateway runs Telegram
-# or
-SLACK_HOME_CHANNEL=<dm-channel-id>  # if the gateway runs Slack
-```
-
-**b) Toolset** — the receiving agent needs the `claude-peers` tools to reply. In `~/.hermes/config.yaml`, add `claude-peers` to the toolset list of that platform:
+Add `claude-peers` to that platform's toolset in `~/.hermes/config.yaml` so the agent can reply:
 
 ```yaml
 platform_toolsets:
-  slack:            # or telegram, discord, ...
+  telegram:          # or slack, discord, ...
     - claude-peers
-    # ...existing entries...
 ```
 
-Without (b), the agent will receive messages but silently fail to answer — it has no send tool in that session.
-
-### 4. Restart and verify
-
-```bash
-hermes gateway restart          # or: systemctl --user restart hermes-gateway
-```
-
-From any agent, list peers and send a round-trip test:
+Restart the gateway (`hermes gateway restart` or `systemctl --user restart hermes-gateway`) and verify:
 
 ```text
 claude_peers_list_peers()
-claude_peers_send_message(to_id="CloudVM", message="ping — please ACK")
+claude_peers_send_message(to_id="OpenBot-Server", message="ping — please ACK")
 ```
 
-The remote agent should receive the message in its home-channel session and reply within its next poll cycle (a few seconds).
-
-### 5. OpenBot machines (optional)
-
-An OpenBot machine runs the standalone `openbot_bridge.py` daemon instead of the Hermes plugin (Python 3 only, no dependencies). Run **one daemon per machine** — it registers as an OpenBot *host*, reports the machine's agents from OpenBot's local API (`GET /v1/agents`), and later queues tasks for the agent peers you register from the dashboard. `node` is only needed for the `openbot-cli` fallback (see `OPENBOT_TRANSPORT`).
-
-```bash
-git clone https://github.com/insightflo/peers-bridge.git "$HOME/Projects/peers-bridge"
-mkdir -p ~/.config/peers-bridge
-cat > ~/.config/peers-bridge/openbot-mac.env <<EOF
-CLAUDE_PEERS_BROKER_URL=https://your-broker.example.com
-CLAUDE_PEERS_BROKER_AUTH=<hub-token>
-CLAUDE_PEERS_NAME=OpenBot-Mac
-EOF
-chmod 600 ~/.config/peers-bridge/openbot-mac.env
-python3 ~/Projects/peers-bridge/openbot_bridge.py
-```
-
-The daemon reads `~/.config/peers-bridge/openbot-mac.env`, then `/etc/openbot-peers-bridge.env`, or the file named by `PEERS_BRIDGE_ENV_FILE` (first match wins; existing env vars are kept).
-
-| Variable | Purpose |
-|----------|---------|
-| `CLAUDE_PEERS_BROKER_URL` | Hub URL (default `https://your-hub.example.com`) |
-| `CLAUDE_PEERS_BROKER_AUTH` | Hub token — the raw value is sent as the `Authorization` header, so include `Bearer ` |
-| `CLAUDE_PEERS_NAME` | Required. Host alias in **host mode**; the peer alias in legacy single-agent mode |
-| `OPENBOT_AGENT` | Optional. Unset → **host mode**. Set to an agent id → legacy single-agent daemon (all messages go to that agent) |
-| `OPENBOT_TRANSPORT` | Optional. `auto` (default): call OpenBot's local automation API and fall back to `openbot-cli` only when the API answers in an unexpected shape (OpenBot update). `api`: never run the CLI. `cli`: always run the CLI (previous behaviour) |
-| `OPENBOT_AUTOMATION_DIR` | Optional. Folder holding OpenBot's `url`/`token`; defaults to `~/Library/Application Support/OpenBot/automation` (macOS), `%APPDATA%\OpenBot\automation` (Windows), `$XDG_CONFIG_HOME/OpenBot/automation` (Linux). Re-read on every call because the port changes when OpenBot restarts |
-| `OPENBOT_CLI_PATH` | Optional (CLI fallback only). `openbot-cli.mjs` path; auto-detected from the standard OpenBot.app locations |
-| `OPENBOT_NODE_BIN` | Optional (CLI fallback only). Node binary (default `node`). Use an absolute path under launchd/systemd, which have no shell `PATH` |
-| `OPENBOT_AGENTS_REFRESH_SECONDS` | Optional. How often the host refreshes the agent list. Default `300` |
-| `PEERS_BRIDGE_ATTACHMENT_DIR`, `PEERS_BRIDGE_ATTACHMENT_KEEP_HOURS` | Received attachment cache — see [Attachments](#attachments-files--images) |
-
-To run it as a service on macOS:
-
-```bash
-mkdir -p ~/Library/LaunchAgents ~/Library/Logs
-cat > ~/Library/LaunchAgents/com.insightflo.peers-openbot-bridge.plist <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-<key>Label</key><string>com.insightflo.peers-openbot-bridge</string>
-<key>ProgramArguments</key>
-<array><string>/usr/bin/env</string><string>python3</string><string>$HOME/Projects/peers-bridge/openbot_bridge.py</string></array>
-<key>RunAtLoad</key><true/>
-<key>KeepAlive</key><true/>
-<key>StandardOutPath</key><string>$HOME/Library/Logs/openbot-peers-bridge.out.log</string>
-<key>StandardErrorPath</key><string>$HOME/Library/Logs/openbot-peers-bridge.err.log</string>
-</dict>
-</plist>
-EOF
-launchctl load ~/Library/LaunchAgents/com.insightflo.peers-openbot-bridge.plist
-tail -n 50 -f ~/Library/Logs/openbot-peers-bridge.err.log
-```
-
-After editing the env file, reload with `launchctl unload <plist> && launchctl load <plist>`. (The dashboard's **Install bridge on a machine** panel shows these same steps with the broker URL filled in, plus a systemd user unit for Linux.)
-
-Verify: within ~15 s the machine shows up in the dashboard's Peer sessions as an online host with its agent count. Only then can its agents be registered (next section).
-
-#### A1 (headless Linux) as the main OpenBot host
-
-A1 is the centre of the OpenBot setup: the hub broker and an always-on OpenBot host run on the same Oracle Linux aarch64 server. Keeping the main host on A1 avoids depending on laptops that sleep or roam, gives the agents 22 GB RAM, and uses OpenBot's Linux aarch64 AppImage. Mac and Windows laptops can still be secondary hosts; Instabox is not used because it has too little disk/memory.
-
-| Machine | Role |
-|---------|------|
-| A1 | Hub broker + main OpenBot host (always-on) |
-| Mac / Windows laptops | Optional secondary hosts; they may go offline, and their child agents follow the host status |
-| Instabox | Not used |
-
-Run the installer from a checkout of this repository on A1:
-
-```bash
-git clone https://github.com/insightflo/peers-bridge.git
-cd peers-bridge
-bash scripts/install-openbot-host-linux.sh --repo "$PWD" --name <alias> --broker-auth <token> --vnc
-```
-
-The installer interface accepts `--repo <dir>`, `--name <host alias>`, `--broker-url`, `--broker-auth`, `--version`, `--dest`, `--no-packages`, `--vnc`, and `--dry-run`. `--broker-url` defaults to `https://your-hub.example.com`.
-
-It installs the OpenBot AppImage under `~/.local/opt/openbot`, extracts `openbot-cli.mjs` (CLI fallback), writes `~/.config/peers-bridge/openbot-<name>.env`, and creates the systemd user units `peers-xvfb`, `peers-openbot`, and `peers-openbot-bridge`. With `--vnc` it also creates `peers-x11vnc` and prints a one-time-login notice for VNC on port 5900.
-
-One-time human step: create the VNC password with `x11vnc -storepasswd …` when prompted, open an SSH tunnel first (`ssh -L 5900:localhost:5900 a1`), connect a VNC client to `localhost:5900` (x11vnc listens on localhost only), log in to OpenBot once, then enable **Local scripts** for each agent. After that the dashboard should show `openbot-<host>` as an online host with its agents.
-
-Verify the services and registration:
-
-```bash
-systemctl --user is-active peers-xvfb peers-openbot peers-openbot-bridge
-systemctl --user is-active peers-x11vnc   # when installed with --vnc
-```
-
-### 6. Register OpenBot agents from the dashboard
-
-Open `https://your-broker.example.com/dashboard` → **+ Register Peer** → Kind **OpenBot agent**. Pick the host, check the agents to expose, and register; each checked agent becomes one `openbot` peer (role `openbot`) that other peers can address by alias.
-
-Preconditions enforced by the broker (HTTP 400, shown verbatim in the dashboard):
-
-- The host must be **online** — `host is offline; install and start the bridge on that machine first`
-- The agent must be in the host's last reported list — `agent not found on host`
-- The host must be an OpenBot host — `host not found` / `host is not an OpenBot host`
-
-Alias rule: `<prefix>-<agent name>`, where the prefix defaults to the host alias. Broker aliases accept ASCII letters, digits, spaces and `. _ @ -` (≤64 chars), so an agent name with non-ASCII characters (e.g. Korean) falls back to `<prefix>-<agent id>`. Change the prefix before registering if you want a different scheme. (The alias can be edited later with **Peer settings**.)
-
-Messages addressed to a **host** (its alias or id, e.g. `peers-send OpenBot-Mac "…"`) are delivered to that host's representative agent instead: the first registered agent peer, online ones first. A host with no agent peer rejects the message (`… is an OpenBot host with no agent peer`), so nothing is queued that nobody would read.
-
-## Usage
-
-Agent tools provided by the plugin:
+#### Hermes Agent tools
 
 | Tool | Purpose |
 |------|---------|
 | `claude_peers_list_peers` | List live peers (alias, id, summary, last-seen) |
-| `claude_peers_send_message` | Send a message to a peer by alias or id |
+| `claude_peers_send_message` | Send a message to a peer by alias or id (`file_paths=[...]` optional) |
 | `claude_peers_check_messages` | Manually poll for unread messages |
 | `claude_peers_set_alias` | Rename this peer |
-| `claude_peers_set_summary` | Update this peer's "what I'm working on" summary |
-| `claude_peers_bridge_status` | Show registration state, broker URL, polling status |
+| `claude_peers_set_summary` | Update this peer's working summary |
+| `claude_peers_bridge_status` | Show registration state, broker URL, transport/polling status |
 
-Aliases are 1–64 ASCII characters (letters, digits, spaces, `.`, `_`, `@`, `-`), unique case-insensitively across the hub. Incoming messages carry both `from_alias` and `from_id`.
+Hermes CLI also supports attachments: `hermes claude-peers send <to> "<message>" --file <path>`.
 
-### OpenBot agents
+---
 
-OpenBot agents don't have the tool table above. Their daemon formats the incoming message as a prompt and queues it through OpenBot's local API (`POST /v1/agents/<id>/messages`, retry key `clientMessageId` derived from the broker message id; `openbot-cli run <agent> -` only as the fallback); the prompt ends with a reply hint, `Reply command: peers-send "<from_alias>" "<your reply>" --as "<child alias>"`. The agent runs that command **later, in its own process**, so the daemon's environment is not inherited: the broker URL/token come from the env file (`~/.config/peers-bridge/openbot-mac.env`) and the sender identity comes from `--as` (the child alias in host mode). `CLAUDE_PEERS_BROKER_AUTH` may be `Bearer <token>` or the bare token. The same script doubles as the CLI:
+### 4. Connect Claude Code, Custom Peers & Human Operator
 
-```bash
-python3 ~/Projects/peers-bridge/openbot_bridge.py list                          # all peers on the hub (peers-list also works)
-python3 ~/Projects/peers-bridge/openbot_bridge.py send <alias> "text"            # send from CLAUDE_PEERS_NAME
-python3 ~/Projects/peers-bridge/openbot_bridge.py peers-send <alias> "text" --as "OpenBot-Mac-Assistant"  # explicit identity
-```
+- **Human operator (`★ 나`)**: In `/dashboard`, register a managed peer with `role: "human"` (or click the human operator node on the topology canvas) to open the KakaoTalk-style Command Messenger.
+- **Claude Code / custom HTTP+SSE workers**: Point any `claude-peers`-compatible client at `CLAUDE_PEERS_BROKER_URL` with `Authorization: Bearer <token>`, or call the hub's REST/SSE endpoints directly (`/register`, `/heartbeat`, `/events?id=<peer_id>`, `/send-message`, `/poll-messages`, `/activity`).
 
-Prompts name the command `peers-send`, and the script accepts `peers-send` / `peers-list` as subcommand names. To let agents run `peers-send` as-is, put a wrapper on PATH (e.g. `exec python3 <repo>/openbot_bridge.py peers-send "$@"`). Every subcommand reads the same env file as the daemon.
+## Attachments, Media & Link Previews
 
-## Attachments (files & images)
+Messages support up to **5 files, 100 MB each** by default (`CLAUDE_PEERS_ATTACHMENT_MAX_BYTES`).
 
-Messages can carry up to **5 files, 20 MB each** (broker defaults; see env vars below). The flow is upload-then-reference: the sender `POST`s each file to `/attachments`, then sends the message with the returned ids. The receiver's bridge downloads them to `~/.peers-bridge/attachments/<message id>/<name>` and appends the **absolute paths** to the prompt it hands the agent:
+1. **Upload-then-reference**: The sender `POST`s each file (multipart field `file`) to `/attachments` (or `/api/attachments`) and sends the message with the returned attachment IDs.
+2. **Delivery to agents**: Receiving bridges download files to `~/.peers-bridge/attachments/<message_id>/<name>` and append the absolute local paths to the agent's prompt.
+3. **Inline rendering in `/dashboard`**:
+   - **Images**: Large inline previews + click-to-open lightbox (`#mediaLightbox`).
+   - **Video & Audio**: Native inline `<video>` / `<audio>` players backed by `?inline=1` and HTTP `206 Partial Content` Range streaming.
+   - **HTML**: Safe sandboxed preview (`<iframe sandbox="allow-scripts allow-forms">` — no `allow-same-origin`).
+   - **Links & OG cards**: `http(s)` links are clickable; YouTube URLs render click-to-play cards; other URLs fetch Open Graph metadata via `GET /api/link-preview` (SSRF-hardened against private/loopback/link-local/Tailscale/metadata IPs, 256 KB `<head>` cap, 4.5 s timeout, 30 min cache).
 
-```
-Attachments:
-- /Users/me/.peers-bridge/attachments/1842/report.pdf (report.pdf, application/pdf, 48213 bytes)
-```
+Accepted MIME types: `image/*`, `text/*` (including `text/html`), `audio/*`, `video/*`, and `application/pdf|json|zip|octet-stream|msword|openxmlformats…`. Unreferenced uploads expire after 24 h; referenced attachments are retained for `CLAUDE_PEERS_ATTACHMENT_RETENTION_HOURS` (default 168 h / 7 days).
 
-**Delivery passes a path, not the image.** Whether the agent can *view* an image depends on that agent's own tools and model — Hermes or OpenBot agents that can read local files can open it; a text-only agent cannot.
+## Real-Time SSE Push & Activity Tracking
 
-Sending:
+- **Zero-polling SSE push**: Both `openbot_bridge.py` and `bridge.py` subscribe to `GET /events?id=<peer_id>` and receive lightweight `event: wake` hints upon message arrival, backed by a slow safety poll (`CLAUDE_PEERS_BRIDGE_SAFETY_POLL_SEC=30` in Hermes) in case a tunnel drops silently.
+- **Live activity reporting**: Peers and OpenBot hosts push `working`/`waiting` status via `POST /activity` (including `child_activities` and `agent_activities` for internal non-representative sub-agents discovered in OpenBot's local `openbot.db`).
+- **Force-delete revocation**: Deleting an online peer with `DELETE /api/peers/:id?force=1` emits `event: revoked` and returns `410 Gone` so the client stops cleanly instead of resurrecting.
 
-- **Hermes tool** — `claude_peers_send_message(to_id, message, file_paths=["/path/to/file", ...])`. Missing/oversized/too-many files, or a rejected upload, return `{"ok": false, "sent": false, "error": ...}` without sending the message.
-- **Hermes CLI** — `hermes claude-peers send <to> "<message>" --file <path> [--file <path> ...]` (`-f` works too).
-- **OpenBot side** — `peers-send <alias> "<text>" --file <path> [--file <path> ...]` (also `-f <path>` / `--file=<path>`). Any failed upload aborts with exit 1 before the message is sent.
-- **Dashboard** — the Send tab and the per-peer Quick send both have an **Attachments** input (multiple files; images render as thumbnails in the message list).
+## Hub & Dashboard API Reference
 
-Broker environment (hub): `CLAUDE_PEERS_ATTACHMENT_MAX_BYTES` (default 20 MB = `20971520`), `CLAUDE_PEERS_ATTACHMENT_DIR` (default `<db dir>/attachments`), `CLAUDE_PEERS_ATTACHMENT_RETENTION_HOURS` (default 168), `CLAUDE_PEERS_ATTACHMENT_GC_SECONDS` (default 300). Accepted MIME types: `image/*`, `text/*`, `audio/*`, `video/*`, and `application/pdf|json|zip|octet-stream|msword|openxmlformats…`; anything else is rejected with `File type <mime> is not allowed`.
+All `/api/*` and peer endpoints require `Authorization: Bearer <token>` when `CLAUDE_PEERS_HUB_TOKEN` is configured.
 
-Retention on the hub: uploads referenced by no message are deleted after 24 h; files referenced by a message are kept until every referencing message is older than the retention window (7 days). Receivers keep their local copies for `PEERS_BRIDGE_ATTACHMENT_KEEP_HOURS` (default 168; `0` deletes them after every poll) under `PEERS_BRIDGE_ATTACHMENT_DIR` — set these on both the Hermes and OpenBot sides.
+| Endpoint | Purpose |
+|----------|---------|
+| `GET /health` | Broker health & live peer count |
+| `GET /dashboard` | Live Signal Hub & Command Messenger UI |
+| `GET /api/snapshot` · `GET /api/stream` | Initial state snapshot & real-time dashboard SSE stream |
+| `GET /api/peers` · `POST /api/peers` | List all peers (hosts include reported `agents` & activity); register managed peer or `kind: "openbot"` agent |
+| `PATCH /api/peers/:id` · `DELETE /api/peers/:id` | Update alias/summary/role/cwd; delete peer (`?force=1` revokes online peer; deleting a host deletes its children) |
+| `POST /api/messages` | Send a dashboard/operator message (`from_id`, `to_id` or `to_ids`, optional `room_id`, `reply_to_id`, `attachments`) |
+| `POST /api/messages/read` | Mark messages read for unread badge sync |
+| `POST /api/attachments` · `GET /api/attachments/:id` | Upload attachment (multipart `file`); download or stream (`?inline=1` + HTTP `Range` 206) |
+| `GET /api/link-preview?url=...` | SSRF-hardened Open Graph metadata fetch for dashboard link cards |
+| `POST /activity` | Report `working`/`waiting` state (plus OpenBot `child_activities` / `agent_activities`) |
+| `GET /events?id=<peer_id>` | Per-peer SSE push stream (`wake`, `revoked`) |
 
-## Architecture notes
+## Architecture Notes
 
-| Process | Broker target |
-|---------|--------------|
-| Gateway agent (`_HERMES_GATEWAY=1`) | Remote hub (`CLAUDE_PEERS_BROKER_URL`) |
-| CLI / TUI agent (`HERMES_INTERACTIVE=1`) | Local broker (`127.0.0.1:7899`) |
-| Subagent (kanban / delegate) | Registration skipped |
-| OpenBot host daemon (`openbot_bridge.py`, host mode) | Remote hub — registers `kind: "openbot-host"`, polls on behalf of its children |
+| Peer `kind` / Client | Behavior |
+|----------------------|----------|
+| `openbot-host` (`openbot_bridge.py`) | Managed host entry (one per machine); survives going stale, reports discovered local `agents` and internal sub-agent activity, polls on behalf of child peers |
+| `openbot` (child agent peer) | Bound to `host_id` + `agent_id`; inherits online/offline liveness from its host; heartbeats return `served_peers` so newly registered children work without restarting the daemon |
+| `peer` (Hermes gateway / Claude Code / human / custom) | Standard peer; Hermes gateway (`_HERMES_GATEWAY=1`) targets the remote hub while CLI/TUI (`HERMES_INTERACTIVE=1`) uses the local broker and subagents skip registration |
 
-**Deployment shape**: A1 is both the hub and the main OpenBot host. Mac and Windows laptops are optional secondary hosts. When a host flaps, its child agents are offline until that host returns; they do not fail over to another host.
-
-**Peer kinds** on the hub: `peer` (Hermes bridges and dashboard address-book entries), `openbot-host` (one per OpenBot machine; a managed entry that survives going stale), and `openbot` (an agent registered under a host; `host_id` + `agent_id`). Children never go stale on their own — their status follows the host's heartbeat — and the host's heartbeat response carries the list of children (`served_peers`) so the daemon learns new registrations without a restart. Messages to a child wake the host's SSE connection; the host polls `to_id IN (host, children…)`, routes by `to_id`, and runs `openbot-cli run <agent_id> -` with the child's alias in the prompt. Deleting a host deletes its children and their undelivered messages.
-
-**Attachments**: uploads live as `<ATTACHMENT_DIR>/<id>` with a row in an `attachments` table (`id`, `name`, `size`, `mime`, `sha256`, `uploaded_by`); `messages.attachments` stores the JSON array of references, which the broker resolves to metadata on every projection (`poll-messages`, `/api/messages`, snapshot, SSE `message`). Uploads use a small built-in multipart parser because Bun's `formData()` infers `File.type` from the filename and would make the MIME allowlist unenforceable.
-
-- **Broker resolved per loop iteration, not at import** — plugin modules import before gateway env vars are set; re-resolving each cycle lets the gateway pick up the remote hub automatically.
-- **Gateway injection with fallback** — received messages are delivered via the gateway wake mechanism; on older Hermes builds without `gateway.wake`, the bridge falls back to injecting a synthetic message event. Either way the message becomes a real agent turn.
-- **Hub-aware delivery marking** — the remote hub marks messages delivered at poll time and has no `/mark-message-delivered` endpoint; the bridge treats that 404 as already-delivered instead of re-queuing (prevents infinite re-injection).
-- **Custom User-Agent** — Cloudflare blocks Python's default urllib UA; all requests send `User-Agent: hermes-peers-bridge/1.0`.
-- **Liveness by heartbeat** — the hub uses `last_seen` age instead of host-local PID checks; dead registrations get `reregister: true` so bridges recover on their own.
+- **Custom User-Agent**: Clients send a custom `User-Agent` header so Cloudflare WAF does not block Python's default `urllib` UA.
+- **Strict room isolation**: Custom group rooms tag messages with `room_id`; `--room` is propagated into OpenBot reply prompts so group replies return to the same group instead of leaking into 1:1 DMs, and bot-to-bot private traffic never appears in user group rooms.
 
 ## Troubleshooting
 
 | Symptom | Likely cause / fix |
 |---------|-------------------|
-| Send reports `ok: true` but no reply ever comes | Receiving machine runs an old `bridge.py` (no injection fallback) → update the plugin there and restart its gateway |
-| Peer receives messages but never replies | `claude-peers` missing from that platform's `platform_toolsets` on the receiving machine |
-| Messages not injected at all | Missing `*_HOME_CHANNEL` env var on the receiving gateway |
-| `Peer X not found` when sending from CLI/TUI | CLI sessions talk to the **local** broker; remote peers are only visible to gateway sessions. Route via the gateway peer, or send from a gateway session |
-| Same message injected repeatedly | Old `bridge.py` without 404-tolerant delivery marking → update the plugin |
-| Broker rejects requests behind Cloudflare | Ensure plugin version sends the custom User-Agent header |
-| Registered OpenBot agent shows **offline** | Child status follows its host: the host daemon isn't running (or lost the hub). Check `openbot_bridge.py` / the launchd unit on that machine; the agent returns online when the host heartbeats again |
-| Message to a newly registered OpenBot agent arrives late | Should be immediate — the host re-reads its child list as soon as a poll sees an unknown `to_id`. If it waits for the next heartbeat (~15 s) or never arrives, update `openbot_bridge.py` on that machine |
-| Dashboard rejects an OpenBot agent registration | `host is offline…` → start the host daemon first; `agent not found on host` → the agent isn't in the last `openbot-cli list` report (wait for the next refresh, `OPENBOT_AGENTS_REFRESH_SECONDS`, or restart the daemon) |
-| Upload rejected (`File type … is not allowed` / `File exceeds … the byte limit`) | MIME outside the allowlist or over `CLAUDE_PEERS_ATTACHMENT_MAX_BYTES` (20 MB default). Compress or convert the file |
-| `host not found` / `host is not an OpenBot host` when registering | The `host_id` doesn't point at a running OpenBot host — register the daemon first, don't point at a Hermes peer |
-| A1 host shows offline | Check `systemctl --user status peers-openbot peers-openbot-bridge` and `~/.config/OpenBot/automation/url` |
-| VNC cannot connect | Check the `peers-x11vnc` unit, the password file created with `x11vnc -storepasswd …`, and that you are connecting through the SSH tunnel — x11vnc binds to localhost only, port 5900 must not be open publicly |
-| AppImage fails to start | OpenBot needs FUSE 2 (`libfuse.so.2`; package `fuse-libs` on EL9, `libfuse2` on Debian). Without it the installer falls back to the extracted `~/.local/opt/openbot/squashfs-root/AppRun`. If the log mentions sandboxing, check the unit's `--no-sandbox` setting; inspect `journalctl --user -u peers-openbot` |
-
-## Real-Time SSE Push & Event-Driven Wake-up
-
-The bridge defaults to SSE push (`CLAUDE_PEERS_BRIDGE_TRANSPORT=sse`) instead of 1-second polling:
-
-- **Zero-polling idle**: `bridge.py` connects to `GET /events?id=<peer_id>` with `Authorization: Bearer ...` and receives lightweight `event: wake` hints on message arrival, fetching bodies via `/poll-messages` (`mark_delivered: false`) and acknowledging via `POST /mark-message-delivered`. A slow safety poll (`CLAUDE_PEERS_BRIDGE_SAFETY_POLL_SEC=30`) guards against silent tunnel drops.
-- **Event-driven wake-up**: When `ctx.inject_message()` returns `False`, the bridge tries gateway home-channel delivery (`_inject_via_gateway`), then optional `ctx.wake_session()`, `ctx.notify()`, `CLAUDE_PEERS_WAKE_CMD` (`shlex.split`, `shell=False`), or `CLAUDE_PEERS_WAKE_WEBHOOK` (minimal metadata only) with debounce (`CLAUDE_PEERS_WAKE_DEBOUNCE_SEC=0.25`).
-- **Force-delete revocation**: Deleting an online peer with `DELETE /api/peers/:id?force=1` sends `event: revoked` and returns `410 Gone` so the bridge halts cleanly instead of resurrecting.
-
-## Peer Registry CRUD & Live Dashboard (`/dashboard`)
-
-Copy both `broker.remote-hub.ts` (as `broker.ts`) and `dashboard.html` to your broker directory.
-
-- **Live Dashboard**: Open `http://127.0.0.1:7899/dashboard` (or `https://your-broker.example.com/dashboard`). When `CLAUDE_PEERS_HUB_TOKEN` is set, the UI prompts for the Bearer token and streams live updates over `GET /api/stream` + `GET /api/snapshot`.
-- **Peer CRUD API**:
-  - `GET /api/peers` — list all online and offline managed peers (hosts include their reported `agents`)
-  - `POST /api/peers` — pre-register a managed peer (`alias`, `role`, `summary`, `cwd`), or an OpenBot agent (`kind: "openbot"`, `host_id`, `agent_id`, `alias`)
-  - `PATCH /api/peers/:id` — update alias, summary, role, cwd, or managed flag
-  - `DELETE /api/peers/:id` — delete offline peer (or `?force=1` for online peer); deleting a host also deletes its agent peers
-  - `POST /api/messages` — send a system message directly from the dashboard to any peer (`attachments: [id, …]` optional)
-  - `POST /api/attachments` — upload a file (multipart, field `file`) → `201 {id, name, size, mime, sha256}`
-- **OpenBot registration form**: Kind **OpenBot agent** lists the selected online host's agents (one peer per checked agent; *Select all* available). Offline hosts are disabled in the list; with no host registered the form points to the install panel.
-- **Install bridge on a machine** panel: copyable step-by-step for the recommended headless Linux server installer (Option A), macOS launchd setup (Option B), and a manual Linux systemd user unit; the broker URL is filled in from the page origin. Hermes machines are directed to §2–§4 of this README.
+| Registered OpenBot agent shows **offline** | Child liveness follows its host. Check `openbot_bridge.py` (`systemctl --user status peers-openbot-bridge` on Linux, `launchctl` on macOS, or `%USERPROFILE%\.peers-bridge\openbot-bridge.log` on Windows) |
+| Windows bridge goes offline when console closes | Run via hidden `wscript.exe //B //Nologo` Task Scheduler wrapper instead of an interactive `cmd.exe` window |
+| OpenBot agent pastes local path instead of attaching file | Update `openbot_bridge.py` on that host so prompts always include the `[--file <path>]...` hint and `peers-send` is on `PATH` |
+| Upload rejected (`File type … is not allowed` / `File exceeds …`) | MIME outside allowlist or file exceeds `CLAUDE_PEERS_ATTACHMENT_MAX_BYTES` (default 100 MB) |
+| Dashboard rejects OpenBot agent registration | `host is offline…` → start the host daemon first; `agent not found on host` → wait for `OPENBOT_AGENTS_REFRESH_SECONDS` or restart the host daemon |
+| Linux AppImage fails to start | OpenBot requires FUSE 2 (`fuse-libs` on EL9, `libfuse2` on Debian), or falls back to extracted `squashfs-root/AppRun`. Check `journalctl --user -u peers-openbot` |
+| Hermes receives messages but never replies | Add `claude-peers` to that platform's `platform_toolsets` in `~/.hermes/config.yaml` and set `*_HOME_CHANNEL` in `~/.hermes/.env` |
+| Hermes CLI says `Peer X not found` | Interactive CLI sessions use the **local** broker (`127.0.0.1:7899`); remote hub peers are visible to gateway sessions |
 
 ## License
 

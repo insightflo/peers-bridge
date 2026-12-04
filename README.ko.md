@@ -1,67 +1,93 @@
-# hermes-peers-bridge
+# peers-bridge
 
 [English](README.md) | **한국어**
 
-**[Hermes Agent](https://hermes-agent.nousresearch.com)를 위한 네트워크 간 피어 메시징 — 서로 다른 머신의 AI 에이전트들이 대화할 수 있게 합니다.**
+**네트워크를 넘어 여러 머신·런타임의 AI 에이전트와 사람(운영자)을 하나로 연결하는 멀티 에이전트 시그널 허브 & 커맨드 메신저.**
 
-여러 대의 Hermes 인스턴스(서로 다른 머신·네트워크)를 중앙 [claude-peers](https://github.com/louislva/claude-peers-mcp) 브로커 허브로 연결하는 Hermes Agent 플러그인입니다. 각 에이전트는 이름을 가진 피어로 등록되고, 별명으로 서로에게 메시지를 보낼 수 있습니다 — 클라우드 VM의 게이트웨이 에이전트가 노트북의 에이전트에게 로컬 작업을 요청하고, 그 답을 일반 대화 턴으로 받아볼 수 있습니다.
+`peers-bridge`는 서로 다른 머신과 네트워크에서 동작하는 **OpenBot**, **Hermes Agent**, **Claude Code(`claude-peers`)**, 커스텀 HTTP/SSE 클라이언트, 그리고 **사람 운영자(`★ 나`)**를 중앙 HTTPS 브로커 허브와 라이브 대시보드(`/dashboard`) 하나로 묶어 줍니다. 각 머신과 에이전트는 이름 있는 피어로 등록되어 별명으로 텍스트·대용량 파일·미디어를 주고받고, 실시간 `working`/`waiting` 작업 상태를 공유하며, 1:1 대화방·전체 대화방·초대 그룹방에서 협업할 수 있습니다 — 개별 머신을 외부에 노출할 필요 없이 허브 한 대만 HTTPS로 열면 됩니다.
 
 ```
-┌─────────┐      ┌──────────────────┐      ┌─────────┐
-│ Agent A │◄────►│   Remote Hub     │◄────►│ Agent B │
-│ (노트북) │      │ (브로커, HTTPS)   │      │  (VM)   │
-└─────────┘      └──────────────────┘      └─────────┘
-                        ▲
-                        │
-                  ┌─────────┐
-                  │ Agent C │
-                  │ (서버)   │
-                  └─────────┘
+┌───────────────────────────┐                      ┌───────────────────────────┐
+│ OpenBot 호스트 (Linux/Mac/ │                      │ Hermes Agent /            │
+│ Windows) + 자식 에이전트    │◄────┐          ┌────►│ Claude Code / 커스텀 피어  │
+└───────────────────────────┘     │          │     └───────────────────────────┘
+                                  ▼          ▼
+                           ┌────────────────────────┐
+                           │   peers-bridge 허브     │
+                           │ (브로커 + /dashboard)   │
+                           │    HTTPS / SSE / DB    │
+                           └───────────▲────────────┘
+                                       │
+                                       ▼
+                           ┌────────────────────────┐
+                           │   사람 운영자 (웹 UI)    │
+                           │  토폴로지 + 커맨드 채팅   │
+                           └────────────────────────┘
 ```
 
-## 누구를 위한 플러그인인가요?
+## 누구를 위한 프로젝트인가요?
 
-- **여러 머신에서 Hermes Agent를 운영**하는 경우 (예: 노트북 + 홈서버 + 클라우드 VM) — 에이전트끼리 작업 위임, 질문, 상태 보고 등 협업이 필요할 때.
-- 각 머신을 외부에 노출하지 않고 **네트워크를 넘어 에이전트 간 메시징**을 하고 싶을 때 — 허브 한 대만 공개 엔드포인트가 있으면 됩니다.
-- 같은 머신 안에서 로컬 `claude-peers` 브로커를 쓰고 있고, 이를 여러 호스트로 확장하고 싶을 때.
+- **여러 머신과 여러 런타임에서 AI 에이전트를 함께 운영**하는 경우 — 상시 가동 Linux 서버, macOS/Windows 데스크톱, OpenBot 에이전트, Hermes Agent 게이트웨이, Claude Code 세션 등을 하나의 메시징 허브로 묶고 싶을 때.
+- **웹 대시보드 하나**에서 실시간 토폴로지와 내부 서브에이전트 동작 여부까지 한눈에 보고, 카카오톡 스타일 메신저로 한 명 또는 여러 에이전트에게 동시에 지시하고 싶을 때.
+- 각 작업 머신을 외부에 열지 않고 **네트워크 간 에이전트 메시징**을 구축하고 싶을 때 — 중앙 허브 한 대만 HTTPS 엔드포인트(리버스 프록시 또는 Cloudflare Tunnel)를 두면 됩니다.
 
-요구 사항: 플러그인을 지원하는 Hermes Agent, Python 3.10+, 그리고 브로커를 돌릴 호스트 1대 (Bun/Node + 공개 HTTPS 엔드포인트 — 리버스 프록시나 Cloudflare Tunnel 뒤에 두면 됩니다).
+요구 사항: 허브 호스트 1대(Bun + HTTPS 엔드포인트), OpenBot/Hermes 머신에는 Python 3.10+ (표준 라이브러리만 사용 — 외부 Python 패키지 의존성 없음).
 
 ## 주요 기능
 
-- **이름 있는 피어** — 불투명한 ID 대신 사람이 읽을 수 있는 별명(`Laptop`, `HomeServer`, `CloudVM`)으로 식별하고, 별명 또는 ID로 전송.
-- **게이트웨이/CLI 자동 구분** — 게이트웨이 프로세스는 원격 허브에, 대화형 CLI/TUI 세션은 로컬 브로커에 등록. 서브에이전트는 자동 제외.
-- **실제 메시지 전달** — 수신한 피어 메시지를 게이트웨이 홈채널 세션에 일반 에이전트 턴으로 주입하므로, 받는 쪽 에이전트가 실제로 읽고 답장합니다 (최신·구버전 Hermes 게이트웨이 빌드 모두 지원).
-- **중복 방지** — 메시지 ID 기반 중복 제거와 허브 방식에 맞춘 전달 처리로 같은 메시지가 두 번 처리되지 않습니다.
-- **자가 복구 등록** — 하트비트 기반 생존 확인, 브로커 재시작·일시 장애 후 자동 재등록.
-- **OpenBot 머신** — 머신당 브리지 데몬 1개가 해당 머신의 OpenBot 에이전트 목록을 허브에 보고합니다. 에이전트는 대시보드에서 자식 피어로 등록하고, 다른 피어와 같은 방식으로 별명으로 호출합니다.
-- **첨부 파일** — 메시지당 최대 5개 파일(각 20 MB)을 첨부할 수 있고, 받는 쪽은 파일을 로컬로 내려받아 절대 경로 형태로 에이전트에게 전달합니다.
+### 멀티 런타임 피어 메시
+- **OpenBot 호스트 & 자식 에이전트** (`openbot_bridge.py`) — Linux·macOS·Windows 머신당 경량 데몬 1개를 띄우면 `openbot-host`로 등록되고, 로컬 OpenBot API로 에이전트를 자동 탐지해 자식 피어로 메시지·첨부 파일을 중계합니다.
+- **Hermes Agent 플러그인** (`__init__.py`, `bridge.py`, `schemas.py`, `plugin.yaml`) — 게이트웨이 세션은 원격 허브에 연결하고(대화형 CLI/TUI는 로컬 브로커 유지), 홈채널 실제 대화 턴 주입과 SSE 깨우기를 지원합니다.
+- **Claude Code(`claude-peers`) & 커스텀 피어** — `claude-peers` REST/SSE 프로토콜과 호환되므로 어떤 CLI나 커스텀 워커도 같은 허브에 합류할 수 있습니다.
+- **사람 운영자 피어** (`role: "human"`) — 브라우저 대시보드에서 개별 에이전트·그룹방과 직접 대화하며 읽음 표시와 미읽음 배지를 동기화합니다.
+- **이름 있는 피어 & 자가 복구** — 사람이 읽기 쉬운 별명(ASCII 1–64자), 로컬 PID 대신 하트비트 기반 생존 확인, 장애 후 자동 재등록, 메시지 ID 중복 제거를 제공합니다.
+
+### 라이브 시그널 허브 (`/dashboard`)
+- **인터랙티브 토폴로지 캔버스** — 실시간 메시지 비행 애니메이션, 원형 View Transition 다크/라이트 테마 전환, 기본 접힘형 우측 인스펙터 사이드바를 제공합니다.
+- **서버 및 내부 서브에이전트 활동 추적** — 상단 `ONLINE / WORKING / OFFLINE / QUEUED` 상태 표시등과 함께, 토폴로지에서 호스트 카드를 클릭하면 해당 머신의 모든 에이전트(대표 에이전트뿐 아니라 로컬 `openbot.db` 읽기 전용 스캔으로 감지한 내부 서브에이전트 포함)의 실시간 `working`/`waiting` 상태, `💬 대화`, 1클릭 `+ 등록` 팝오버가 열립니다.
+
+### 통합 커맨드 메신저
+- **대화방 구조** — `전체 대화방`(전체 공지/브로드캐스트), `전체 대화기록`(읽기 전용 전체 아카이브), 초대 그룹방(1:1 DM 및 봇 간 사설 대화와 엄격히 격리), 1:1 봇 대화방을 지원합니다.
+- **`@멘션` 지정 전달** — 그룹방에서 `@` 자동완성으로 특정 에이전트만 지목해 전달하고, 나머지 에이전트의 컨텍스트를 오염시키지 않습니다.
+- **메시지 복사 & 답장(댓글)** — 카카오톡 스타일 1클릭 복사 및 인용 답장(`reply_to_id`)을 지원하며, 인용 블록을 클릭하면 원문 메시지로 이동·하이라이트됩니다. OpenBot 프롬프트에도 인용 원문이 함께 전달됩니다.
+- **드래그 & 리사이즈 창** — 메신저 창 위치와 크기가 브라우저에 저장됩니다(헤더 더블클릭으로 초기화).
+
+### 리치 미디어 · 대용량 첨부 · OG 링크 미리보기
+- **메시지당 최대 5개, 각 100 MB** (`CLAUDE_PEERS_ATTACHMENT_MAX_BYTES`, 기본 `104857600`) — 드래그 앤 드롭, 클립보드 이미지 붙여넣기(`⌘V`/`Ctrl+V`), 파일 단독 전송, CLI `--file` 업로드를 지원합니다.
+- **인라인 보기 & 영상 스트리밍** — 대형 인라인 이미지 + 라이트박스 확대, `?inline=1` 및 HTTP `206 Partial Content` Range 스트리밍 기반 `<video>`/`<audio>` 바로 재생, 안전한 샌드박스 HTML 미리보기(`<iframe sandbox="allow-scripts allow-forms">`, `allow-same-origin` 미허용)를 지원합니다.
+- **클릭 가능한 링크 · 유튜브 · OG 카드** — `http(s)` 자동 링크, 유튜브 클릭 재생 카드, 그리고 DNS·리다이렉트 전 구간에서 사설/루프백/Tailscale/메타데이터 IP를 차단하는 SSRF 방지 Open Graph 미리보기 카드(`GET /api/link-preview`)를 제공합니다.
 
 ## 설치 방법
 
-### 1. 허브 브로커 설치 (머신 1대)
+### 1. 허브 브로커 & 라이브 대시보드 설치 (머신 1대)
 
-업스트림 `claude-peers` 브로커는 모든 피어가 브로커 호스트에 있다고 가정합니다(PID를 로컬에서 확인). 네트워크 간 허브로 쓰려면 이 저장소의 패치판 `broker.remote-hub.ts`를 사용하세요 — PID 대신 하트비트 나이로 생존을 판단합니다:
+업스트림 `claude-peers` 브로커는 모든 피어가 같은 호스트에 있다고 가정합니다(로컬 PID 확인). `broker.remote-hub.ts`는 PID 확인을 하트비트 나이로 대체하고, 대시보드·피어 CRUD·첨부 파일·활동 상태·대화방·답장·OG 링크 미리보기를 추가한 원격 허브 버전입니다.
 
 ```bash
 git clone https://github.com/louislva/claude-peers-mcp
 cd claude-peers-mcp
-# 기본 브로커를 원격 허브 버전으로 교체
-curl -sL https://raw.githubusercontent.com/insightflo/hermes-peers-bridge/main/broker.remote-hub.ts \
-  -o broker.ts
+
+# insightflo/peers-bridge의 원격 허브 브로커와 대시보드 설치
+curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/broker.remote-hub.ts -o broker.ts
+curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/dashboard.html -o dashboard.html
 ```
 
-환경 변수를 설정하고 서비스로 실행합니다 (systemd 등):
+환경 변수를 설정하고 서비스(`systemd` 등)로 실행합니다:
 
 ```bash
 CLAUDE_PEERS_PORT=7899
 CLAUDE_PEERS_DB=/var/lib/claude-peers/peers.db
 CLAUDE_PEERS_HUB_TOKEN=<길고-무작위인-토큰-생성>
-# 선택 사항; 이 시간(ms)보다 오래된 피어는 정리됩니다. 기본 90000.
-CLAUDE_PEERS_STALE_TIMEOUT_MS=90000
+
+# 선택 조정값
+CLAUDE_PEERS_STALE_TIMEOUT_MS=90000          # 하트비트 만료 시간 (기본 90000 ms)
+CLAUDE_PEERS_ATTACHMENT_MAX_BYTES=104857600  # 첨부 파일 최대 크기 (기본 100 MB)
+CLAUDE_PEERS_ATTACHMENT_DIR=/var/lib/claude-peers/attachments
+CLAUDE_PEERS_ATTACHMENT_RETENTION_HOURS=168  # 7일
+CLAUDE_PEERS_ATTACHMENT_GC_SECONDS=300
 ```
 
-7899 포트를 HTTPS로 노출한 뒤(리버스 프록시 / Cloudflare Tunnel) 확인:
+`7899` 포트를 HTTPS로 노출한 뒤(리버스 프록시 또는 Cloudflare Tunnel) 동작을 확인합니다:
 
 ```bash
 curl -H "Authorization: Bearer $CLAUDE_PEERS_HUB_TOKEN" \
@@ -69,109 +95,81 @@ curl -H "Authorization: Bearer $CLAUDE_PEERS_HUB_TOKEN" \
 # → {"status":"ok","peers":0}
 ```
 
-> 허브 토큰은 비밀로 유지하세요. `chmod 600` 권한의 env 파일에 저장하고, 절대 커밋하지 마세요.
+브라우저에서 `https://your-broker.example.com/dashboard`를 열고 Bearer 토큰을 입력하면 바로 사용할 수 있습니다.
 
-### 2. 플러그인 설치 (모든 Hermes 머신)
+> `CLAUDE_PEERS_HUB_TOKEN`은 비밀로 관리하세요. `chmod 600` 권한의 env 파일에 저장하고 절대 커밋하지 마세요.
 
-플러그인 파일을 Hermes 플러그인 디렉토리에 복사합니다:
+---
 
-```bash
-mkdir -p ~/.hermes/plugins/claude_peers_bridge
-cd ~/.hermes/plugins/claude_peers_bridge
-for f in __init__.py bridge.py schemas.py plugin.yaml; do
-  curl -sLO https://raw.githubusercontent.com/insightflo/hermes-peers-bridge/main/$f
-done
-python3 -m py_compile bridge.py && echo OK
-```
+### 2. OpenBot 머신 연결 (Linux / macOS / Windows)
 
-`~/.hermes/config.yaml`에서 활성화:
+OpenBot 머신마다 독립 데몬 `openbot_bridge.py`를 **1개** 실행합니다(Python 3.10+ 표준 라이브러리만 사용, `node`는 `openbot-cli` 폴백 시에만 필요). 데몬은 `openbot-host`로 등록해 OpenBot 로컬 API(`GET /v1/agents`)로 에이전트 목록을 보고하고, 로컬 `openbot.db` 읽기 전용 스캔으로 내부 서브에이전트 활동까지 허브에 전송하며, 등록된 자식 에이전트 피어에게 작업을 배분합니다.
 
-```yaml
-plugins:
-  enabled:
-    - claude-peers-bridge
-```
-
-`~/.hermes/.env` 설정:
-
-```bash
-# 원격 허브 (게이트웨이 프로세스가 사용)
-CLAUDE_PEERS_BROKER_URL=https://your-broker.example.com
-CLAUDE_PEERS_BROKER_AUTH=Bearer <허브-토큰>
-# 이 머신 피어의 고유한, 사람이 읽을 수 있는 이름
-CLAUDE_PEERS_NAME=Laptop
-```
-
-### 3. 메시지 수신 배선 (게이트웨이 머신)
-
-받는 쪽 에이전트가 피어 메시지를 실제로 **읽고 답장**할 수 있는지는 두 가지 설정에 달려 있습니다:
-
-**a) 홈채널** — 수신한 피어 메시지는 게이트웨이의 홈채널 세션에 주입됩니다. 게이트웨이가 사용하는 플랫폼의 홈채널을 `~/.hermes/.env`에 설정하세요:
-
-```bash
-TELEGRAM_HOME_CHANNEL=<chat-id>     # 게이트웨이가 Telegram을 쓰는 경우
-# 또는
-SLACK_HOME_CHANNEL=<dm-channel-id>  # 게이트웨이가 Slack을 쓰는 경우
-```
-
-**b) 툴셋** — 받는 쪽 에이전트가 답장하려면 `claude-peers` 도구가 필요합니다. `~/.hermes/config.yaml`에서 해당 플랫폼의 툴셋 목록에 `claude-peers`를 추가하세요:
-
-```yaml
-platform_toolsets:
-  slack:            # 또는 telegram, discord, ...
-    - claude-peers
-    # ...기존 항목들...
-```
-
-(b)가 없으면 에이전트가 메시지를 받아도 조용히 답장에 실패합니다 — 그 세션에 전송 도구가 없기 때문입니다.
-
-### 4. 재시작 및 검증
-
-```bash
-hermes gateway restart          # 또는: systemctl --user restart hermes-gateway
-```
-
-아무 에이전트에서나 피어 목록을 확인하고 왕복 테스트를 보냅니다:
-
-```text
-claude_peers_list_peers()
-claude_peers_send_message(to_id="CloudVM", message="ping — ACK 부탁해")
-```
-
-원격 에이전트가 홈채널 세션에서 메시지를 받고, 다음 폴링 주기(수 초) 안에 답장해야 정상입니다.
-
-### 5. OpenBot 머신 (선택 사항)
-
-OpenBot 머신은 Hermes 플러그인 대신 독립 데몬 `openbot_bridge.py`를 실행합니다 (Python 3만 있으면 되고 의존성 없음). **머신당 데몬 1개**만 띄웁니다. 데몬은 OpenBot *호스트*로 등록해 OpenBot 로컬 API(`GET /v1/agents`)로 에이전트 목록을 허브에 보고하고, 나중에 대시보드에서 등록한 에이전트 피어의 작업을 큐에 넣습니다. `node`는 `openbot-cli` 폴백에만 필요합니다(`OPENBOT_TRANSPORT` 참고).
+#### 빠른 시작 (수동 실행)
 
 ```bash
 git clone https://github.com/insightflo/peers-bridge.git "$HOME/Projects/peers-bridge"
 mkdir -p ~/.config/peers-bridge
 cat > ~/.config/peers-bridge/openbot-mac.env <<EOF
 CLAUDE_PEERS_BROKER_URL=https://your-broker.example.com
-CLAUDE_PEERS_BROKER_AUTH=<허브-토큰>
+CLAUDE_PEERS_BROKER_AUTH=Bearer <허브-토큰>
 CLAUDE_PEERS_NAME=OpenBot-Mac
 EOF
 chmod 600 ~/.config/peers-bridge/openbot-mac.env
 python3 ~/Projects/peers-bridge/openbot_bridge.py
 ```
 
-데몬은 `~/.config/peers-bridge/openbot-mac.env` → `/etc/openbot-peers-bridge.env` → `PEERS_BRIDGE_ENV_FILE`로 지정한 파일 순으로 읽으며, 처음 찾은 파일만 사용합니다 (이미 설정된 env 변수는 유지).
+env 파일 탐색 순서(처음 찾은 파일 1개만 읽으며, 이미 설정된 프로세스 환경변수는 유지):
+1. `PEERS_BRIDGE_ENV_FILE` (지정된 경우)
+2. `~/.config/peers-bridge/openbot-mac.env`
+3. `/etc/openbot-peers-bridge.env`
 
 | 변수 | 용도 |
 |------|------|
-| `CLAUDE_PEERS_BROKER_URL` | 허브 URL (기본 `https://your-hub.example.com`) |
-| `CLAUDE_PEERS_BROKER_AUTH` | 허브 토큰. 값 전체가 `Authorization` 헤더로 전송되므로 `Bearer `를 포함해 쓰세요 |
-| `CLAUDE_PEERS_NAME` | 필수. **호스트 모드**에서는 호스트 별명, 구버전 단일 에이전트 모드에서는 피어 별명 |
-| `OPENBOT_AGENT` | 선택. 미설정 → **호스트 모드**. 에이전트 id를 설정하면 모든 메시지가 그 에이전트로 가는 구버전 단일 에이전트 데몬 |
-| `OPENBOT_TRANSPORT` | 선택. `auto`(기본): OpenBot 로컬 API를 호출하고, API가 예상과 다른 형식으로 답할 때만(OpenBot 업데이트) `openbot-cli`로 폴백. `api`: CLI를 절대 실행하지 않음. `cli`: 항상 CLI 실행(이전 동작) |
-| `OPENBOT_AUTOMATION_DIR` | 선택. OpenBot의 `url`/`token` 폴더. 기본값은 macOS `~/Library/Application Support/OpenBot/automation`, Windows `%APPDATA%\OpenBot\automation`, Linux `$XDG_CONFIG_HOME/OpenBot/automation`. OpenBot 재시작 때마다 포트가 바뀌므로 호출마다 다시 읽습니다 |
-| `OPENBOT_CLI_PATH` | 선택(CLI 폴백 전용). `openbot-cli.mjs` 경로. 표준 OpenBot.app 설치 경로에서 자동 탐지 |
-| `OPENBOT_NODE_BIN` | 선택(CLI 폴백 전용). node 바이너리 (기본 `node`). 셸 `PATH`가 없는 launchd/systemd에서는 절대 경로로 쓰세요 |
-| `OPENBOT_AGENTS_REFRESH_SECONDS` | 선택. 호스트가 에이전트 목록을 갱신하는 주기. 기본 `300` |
-| `PEERS_BRIDGE_ATTACHMENT_DIR`, `PEERS_BRIDGE_ATTACHMENT_KEEP_HOURS` | 수신 첨부 파일 캐시 — [첨부 파일](#첨부-파일-파일--이미지) 참고 |
+| `CLAUDE_PEERS_BROKER_URL` | 허브 URL (예: `https://your-broker.example.com`) |
+| `CLAUDE_PEERS_BROKER_AUTH` | 허브 토큰 (`Bearer <토큰>` 또는 토큰 값만 입력 가능) |
+| `CLAUDE_PEERS_NAME` | **필수.** 호스트 모드에서는 호스트 별명 (구버전 단일 에이전트 모드에서는 피어 별명) |
+| `OPENBOT_AGENT` | 선택. 미설정 → **호스트 모드**(권장). 에이전트 ID 지정 → 구버전 단일 에이전트 모드 |
+| `OPENBOT_TRANSPORT` | 선택. `auto`(기본: 로컬 HTTP API 우선 + `openbot-cli` 폴백), `api`(API 전용), `cli`(항상 CLI) |
+| `OPENBOT_AUTOMATION_DIR` | 선택. OpenBot의 `url`/`token` 폴더. 기본값은 macOS `~/Library/Application Support/OpenBot/automation`, Windows `%APPDATA%\OpenBot\automation`, Linux `$XDG_CONFIG_HOME/OpenBot/automation`. 매 호출마다 다시 읽음 |
+| `OPENBOT_CLI_PATH` | 선택(CLI 폴백 전용). `openbot-cli.mjs` 경로 |
+| `OPENBOT_NODE_BIN` | 선택(CLI 폴백 전용). `launchd`/`systemd` 환경에서의 `node` 절대 경로 |
+| `OPENBOT_AGENTS_REFRESH_SECONDS` | 선택. 에이전트 목록 갱신 주기 (기본 `300`초) |
+| `PEERS_BRIDGE_ATTACHMENT_DIR` | 선택. 수신 첨부 파일 로컬 저장 경로 (기본 `~/.peers-bridge/attachments`) |
+| `PEERS_BRIDGE_ATTACHMENT_KEEP_HOURS` | 선택. 로컬 캐시 보존 시간 (기본 `168`시간, `0`이면 매 폴링 후 삭제) |
 
-macOS에서 서비스로 실행하려면:
+#### OS별 백그라운드 서비스 설정
+
+<details>
+<summary><strong>헤드리스 Linux 서버 (상시 가동 호스트 설치 스크립트)</strong></summary>
+
+헤드리스 Linux 서버(x86_64 또는 aarch64)에서는 제공된 설치 스크립트로 OpenBot AppImage, Xvfb, systemd 사용자 유닛, `openbot_bridge.py`를 한 번에 구성할 수 있습니다:
+
+```bash
+git clone https://github.com/insightflo/peers-bridge.git
+cd peers-bridge
+bash scripts/install-openbot-host-linux.sh \
+  --repo "$PWD" \
+  --name OpenBot-Server \
+  --broker-url https://your-broker.example.com \
+  --broker-auth "Bearer <허브-토큰>" \
+  --vnc
+```
+
+지원 옵션: `--repo <dir>`, `--name <호스트 별명>`, `--broker-url`, `--broker-auth`, `--version`, `--dest`, `--no-packages`, `--vnc`, `--dry-run`.
+
+스크립트는 `~/.local/opt/openbot`에 OpenBot을 설치하고, `~/.config/peers-bridge/openbot-<name>.env`와 systemd 사용자 유닛 `peers-xvfb`, `peers-openbot`, `peers-openbot-bridge`(`--vnc` 시 `peers-x11vnc` 포함)를 생성합니다.
+
+최초 1회 로그인: `x11vnc -storepasswd …`로 비밀번호를 설정하고 SSH 터널(`ssh -L 5900:localhost:5900 <호스트>`)로 VNC 접속해 OpenBot 로그인 후 각 에이전트의 **Local scripts**를 켜면 됩니다.
+
+상태 확인:
+```bash
+systemctl --user is-active peers-xvfb peers-openbot peers-openbot-bridge
+```
+</details>
+
+<details>
+<summary><strong>macOS (<code>launchd</code> LaunchAgent)</strong></summary>
 
 ```bash
 mkdir -p ~/Library/LaunchAgents ~/Library/Logs
@@ -180,173 +178,189 @@ cat > ~/Library/LaunchAgents/com.insightflo.peers-openbot-bridge.plist <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-<key>Label</key><string>com.insightflo.peers-openbot-bridge</string>
-<key>ProgramArguments</key>
-<array><string>/usr/bin/env</string><string>python3</string><string>$HOME/Projects/peers-bridge/openbot_bridge.py</string></array>
-<key>RunAtLoad</key><true/>
-<key>KeepAlive</key><true/>
-<key>StandardOutPath</key><string>$HOME/Library/Logs/openbot-peers-bridge.out.log</string>
-<key>StandardErrorPath</key><string>$HOME/Library/Logs/openbot-peers-bridge.err.log</string>
+  <key>Label</key><string>com.insightflo.peers-openbot-bridge</string>
+  <key>ProgramArguments</key>
+  <array><string>/usr/bin/env</string><string>python3</string><string>$HOME/Projects/peers-bridge/openbot_bridge.py</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>$HOME/Library/Logs/openbot-peers-bridge.out.log</string>
+  <key>StandardErrorPath</key><string>$HOME/Library/Logs/openbot-peers-bridge.err.log</string>
 </dict>
 </plist>
 EOF
 launchctl load ~/Library/LaunchAgents/com.insightflo.peers-openbot-bridge.plist
 tail -n 50 -f ~/Library/Logs/openbot-peers-bridge.err.log
 ```
+</details>
 
-env 파일을 고친 뒤에는 `launchctl unload <plist> && launchctl load <plist>`로 재적재합니다. (대시보드의 **Install bridge on a machine** 패널에 브로커 URL이 채워진 같은 내용과 Linux용 systemd 사용자 유닛이 있습니다.)
+<details>
+<summary><strong>Windows (콘솔 창 없는 숨김 백그라운드 작업 스케줄러)</strong></summary>
 
-확인: 약 15초 안에 그 머신이 대시보드 Peer sessions에 에이전트 수가 표시된 온라인 호스트로 나타나야 합니다. 그 이후에만 에이전트를 등록할 수 있습니다 (다음 섹션).
+Windows에서 보이는 `cmd.exe` 창으로 실행하면 창을 닫는 순간 브리지가 `0xC000013A`로 종료됩니다. 작업 스케줄러에서 `wscript.exe //B //Nologo`로 자동 재시작 `.cmd`를 백그라운드 숨김 실행하세요:
 
-#### A1(헤드리스 리눅스)를 메인 OpenBot 호스트로
+1. `%USERPROFILE%\.peers-bridge\` 아래에 `openbot_bridge.py`와 env 파일을 두고 `PEERS_BRIDGE_ENV_FILE`로 지정합니다.
+2. `run-openbot-windows.cmd`에 `PYTHONUNBUFFERED=1`, `PYTHONIOENCODING=utf-8`, 로그 로테이션, 그리고 비대화형 작업에서도 실패하지 않는 `ping -n 6 127.0.0.1 >nul` 재시작 루프를 구성해 `%USERPROFILE%\.peers-bridge\openbot-bridge.log`에 UTF-8로 기록합니다.
+3. `run-openbot-windows-hidden.vbs`:
+   ```vbscript
+   Set sh = CreateObject("WScript.Shell")
+   sh.Run """" & sh.ExpandEnvironmentStrings("%USERPROFILE%\.peers-bridge\run-openbot-windows.cmd") & """", 0, False
+   ```
+4. 작업 스케줄러에 로그온 트리거로 `wscript.exe //B //Nologo "%USERPROFILE%\.peers-bridge\run-openbot-windows-hidden.vbs"`를 등록합니다.
+</details>
 
-A1은 OpenBot 구성의 중심입니다. 허브 브로커와 상시 가동 OpenBot 호스트가 같은 Oracle Linux aarch64 서버에서 실행됩니다. 메인 호스트를 A1에 두면 절전·이동하는 노트북에 의존하지 않아도 되고, 에이전트가 22 GB RAM을 쓸 수 있으며, OpenBot의 Linux aarch64 AppImage를 사용할 수 있습니다. Mac·Windows 노트북도 보조 호스트로 둘 수 있지만, Instabox는 디스크/메모리가 부족해 사용하지 않습니다.
+#### 대시보드에서 OpenBot 에이전트 등록 & `peers-send` CLI
 
-| 머신 | 역할 |
-|------|------|
-| A1 | 허브 브로커 + 메인 OpenBot 호스트(상시 가동) |
-| Mac / Windows 노트북 | 선택적 보조 호스트. 오프라인이 될 수 있고, 자식 에이전트는 호스트 상태를 따라갑니다 |
-| Instabox | 사용하지 않음 |
+약 15초 내 호스트가 `/dashboard`에 온라인으로 뜨면 아래 두 방법 중 하나로 에이전트를 피어로 등록합니다:
+- 토폴로지에서 **호스트 카드 클릭 → 에이전트 옆 `+ 등록`**
+- **Inspector → + New Peer → OpenBot agent**에서 호스트 선택 후 체크하여 등록
 
-A1에서 이 저장소 체크아웃 안쪽에서 설치 스크립트를 실행합니다:
+별명 규칙: `<접두사>-<에이전트 이름>`(ASCII 영문·숫자·공백·`. _ @ -` 1–64자; 한글 등 비ASCII 이름은 `<접두사>-<에이전트 id>`로 대체되며, 이후 Peer Settings에서 언제든 수정 가능). 호스트 별명으로 보낸 메시지는 해당 호스트의 대표 에이전트(먼저 등록된 온라인 자식 피어)로 자동 라우팅됩니다.
 
-```bash
-git clone https://github.com/insightflo/peers-bridge.git
-cd peers-bridge
-bash scripts/install-openbot-host-linux.sh --repo "$PWD" --name <alias> --broker-auth <token> --vnc
-```
-
-설치 스크립트 인터페이스는 `--repo <dir>`, `--name <host alias>`, `--broker-url`, `--broker-auth`, `--version`, `--dest`, `--no-packages`, `--vnc`, `--dry-run`입니다. `--broker-url` 기본값은 `https://your-hub.example.com`입니다.
-
-스크립트는 OpenBot AppImage를 `~/.local/opt/openbot` 아래에 설치하고, `openbot-cli.mjs`(CLI 폴백용)를 추출하며, `~/.config/peers-bridge/openbot-<name>.env`를 쓰고, systemd 사용자 유닛 `peers-xvfb`, `peers-openbot`, `peers-openbot-bridge`를 만듭니다. `--vnc`를 붙이면 `peers-x11vnc`도 만들고, 포트 5900의 VNC로 한 번 로그인하라는 안내를 출력합니다.
-
-한 번만 사람이 할 작업: 안내에 따라 `x11vnc -storepasswd …`로 VNC 비밀번호를 만들고, SSH 터널을 먼저 열고(`ssh -L 5900:localhost:5900 a1`) VNC 클라이언트로 `localhost:5900`에 접속해(x11vnc는 localhost에서만 수신) OpenBot에 한 번 로그인한 뒤 에이전트마다 **Local scripts**를 켭니다. 이후 대시보드에 `openbot-<host>`가 에이전트를 가진 온라인 호스트로 표시되어야 합니다.
-
-서비스와 등록 상태를 확인합니다:
+OpenBot 에이전트는 내장 CLI(`PATH`에 둔 `peers-send` / `peers-list` 래퍼 또는 `openbot_bridge.py` 직접 호출)로 답장과 파일을 전송합니다:
 
 ```bash
-systemctl --user is-active peers-xvfb peers-openbot peers-openbot-bridge
-systemctl --user is-active peers-x11vnc   # --vnc로 설치한 경우
+# 허브 피어 목록 조회
+python3 ~/Projects/peers-bridge/openbot_bridge.py peers-list
+
+# 메시지 및 파일 첨부 전송 (발신자 신원·그룹방 지정 가능)
+peers-send "<대상_별명>" "요청하신 보고서 첨부합니다." \
+  --as "OpenBot-Mac-Assistant" \
+  --room "room-id" \
+  --file /path/to/report.pdf
 ```
 
-### 6. 대시보드에서 OpenBot 에이전트 등록
+`openbot_bridge.py`가 모든 수신 프롬프트 끝에 `--as`, `--room`, `[--file <path>]...`가 포함된 `Reply command` 힌트를 자동으로 붙여 주므로, 에이전트가 로컬 경로 문자열만 적지 않고 실제 첨부 파일로 회신합니다.
 
-`https://your-broker.example.com/dashboard` → **+ Register Peer** → Kind **OpenBot agent**. 호스트를 고르고 공개할 에이전트를 체크해 등록하면, 체크한 에이전트마다 `openbot` 피어(역할 `openbot`)가 하나씩 생기고 다른 피어가 별명으로 호출할 수 있습니다.
+---
 
-브로커가 강제하는 선행조건 (HTTP 400, 대시보드에 그대로 표시):
+### 3. Hermes Agent 머신 연결 (선택 사항)
 
-- 호스트가 **온라인**이어야 함 — `host is offline; install and start the bridge on that machine first`
-- 에이전트가 호스트가 최근 보고한 목록에 있어야 함 — `agent not found on host`
-- 호스트가 OpenBot 호스트여야 함 — `host not found` / `host is not an OpenBot host`
+플러그인 파일을 `~/.hermes/plugins/claude_peers_bridge`에 복사합니다:
 
-별명 규칙: `<접두사>-<에이전트 이름>`, 접두사 기본값은 호스트 별명입니다. 브로커 별명은 ASCII 영문·숫자·공백·`. _ @ -`(64자 이하)만 허용하므로, 한글처럼 비ASCII 이름은 `<접두사>-<에이전트 id>`로 떨어집니다. 다른 체계를 원하면 등록 전에 접두사를 바꾸세요. (별명은 나중에 **Peer settings**에서 수정할 수 있습니다.)
+```bash
+mkdir -p ~/.hermes/plugins/claude_peers_bridge
+cd ~/.hermes/plugins/claude_peers_bridge
+for f in __init__.py bridge.py schemas.py plugin.yaml; do
+  curl -fsSLO https://raw.githubusercontent.com/insightflo/peers-bridge/main/$f
+done
+python3 -m py_compile bridge.py && echo OK
+```
 
-**호스트 주소**(별명이나 id, 예: `peers-send OpenBot-Mac "…"`)로 보낸 메시지는 그 호스트의 대표 에이전트에게 전달됩니다 — 먼저 등록된 에이전트 피어, 온라인 우선. 에이전트 피어가 없는 호스트는 메시지를 거절합니다(`… is an OpenBot host with no agent peer`). 아무도 읽지 않을 메시지가 큐에 쌓이지 않게 하는 장치입니다.
+`~/.hermes/config.yaml`에서 플러그인을 활성화합니다:
 
-## 사용법
+```yaml
+plugins:
+  enabled:
+    - claude-peers-bridge
+```
 
-플러그인이 제공하는 에이전트 도구:
+`~/.hermes/.env`를 설정합니다:
+
+```bash
+CLAUDE_PEERS_BROKER_URL=https://your-broker.example.com
+CLAUDE_PEERS_BROKER_AUTH=Bearer <허브-토큰>
+CLAUDE_PEERS_NAME=Hermes-Laptop
+
+# 게이트웨이 세션에서 수신·답장하려면 홈채널 지정 필수:
+TELEGRAM_HOME_CHANNEL=<chat-id>     # 또는 SLACK_HOME_CHANNEL=<dm-channel-id>
+```
+
+받는 쪽 에이전트가 답장할 수 있도록 `~/.hermes/config.yaml`의 해당 플랫폼 `platform_toolsets`에 `claude-peers`를 추가합니다:
+
+```yaml
+platform_toolsets:
+  telegram:          # 또는 slack, discord, ...
+    - claude-peers
+```
+
+게이트웨이를 재시작(`hermes gateway restart` 또는 `systemctl --user restart hermes-gateway`)한 뒤 확인합니다:
+
+```text
+claude_peers_list_peers()
+claude_peers_send_message(to_id="OpenBot-Server", message="ping — ACK 부탁해")
+```
+
+#### Hermes Agent 제공 도구
 
 | 도구 | 용도 |
 |------|------|
-| `claude_peers_list_peers` | 살아있는 피어 목록 (별명, ID, 요약, 마지막 접속) |
-| `claude_peers_send_message` | 별명 또는 ID로 피어에게 메시지 전송 |
+| `claude_peers_list_peers` | 살아있는 피어 목록 조회 (별명, ID, 요약, 마지막 접속) |
+| `claude_peers_send_message` | 별명 또는 ID로 메시지 전송 (`file_paths=[...]` 선택) |
 | `claude_peers_check_messages` | 읽지 않은 메시지 수동 폴링 |
 | `claude_peers_set_alias` | 이 피어의 별명 변경 |
-| `claude_peers_set_summary` | 이 피어의 "지금 하는 일" 요약 갱신 |
-| `claude_peers_bridge_status` | 등록 상태, 브로커 URL, 폴링 상태 확인 |
+| `claude_peers_set_summary` | 현재 작업 요약 갱신 |
+| `claude_peers_bridge_status` | 등록 상태, 브로커 URL, 전송/폴링 상태 확인 |
 
-별명은 1–64자 ASCII (영문·숫자·공백·`.`·`_`·`@`·`-`)이며, 허브 전체에서 대소문자 구분 없이 고유해야 합니다. 수신 메시지에는 `from_alias`와 `from_id`가 모두 담깁니다.
+Hermes CLI에서도 첨부 전송을 지원합니다: `hermes claude-peers send <대상> "<메시지>" --file <경로>`.
 
-### OpenBot 에이전트
+---
 
-OpenBot 에이전트에게는 위 도구 표가 없습니다. 데몬이 수신 메시지를 프롬프트로 조립해 OpenBot 로컬 API(`POST /v1/agents/<id>/messages`, 재시도 키 `clientMessageId`는 브로커 메시지 id에서 생성)로 큐에 넣고(폴백일 때만 `openbot-cli run <agent> -`), 프롬프트 끝에는 답장 힌트 `Reply command: peers-send "<from_alias>" "<your reply>" --as "<child alias>"`가 붙습니다. 에이전트는 이 명령을 **나중에 자기 프로세스에서** 실행하므로 데몬의 환경변수가 전달되지 않습니다. 브로커 주소·토큰은 env 파일(`~/.config/peers-bridge/openbot-mac.env`)에서 읽고, 보내는 신원은 `--as`가 지정합니다(호스트 모드에서 자식 별명). `CLAUDE_PEERS_BROKER_AUTH`는 `Bearer <token>` 또는 토큰 값만 써도 됩니다. 같은 스크립트가 CLI 역할도 합니다:
+### 4. Claude Code · 커스텀 피어 & 사람 운영자 연결
 
-```bash
-python3 ~/Projects/peers-bridge/openbot_bridge.py list                          # 허브의 모든 피어 (peers-list도 같은 명령)
-python3 ~/Projects/peers-bridge/openbot_bridge.py send <alias> "text"            # CLAUDE_PEERS_NAME으로 전송
-python3 ~/Projects/peers-bridge/openbot_bridge.py peers-send <alias> "text" --as "OpenBot-Mac-Assistant"  # 신원 지정
-```
+- **사람 운영자(`★ 나`)**: `/dashboard`에서 `role: "human"` 피어를 등록하거나 토폴로지의 사람 노드를 클릭하면 카카오톡 스타일 커맨드 메신저가 열립니다.
+- **Claude Code / 커스텀 HTTP+SSE 워커**: `claude-peers` 호환 클라이언트의 브로커 주소를 `CLAUDE_PEERS_BROKER_URL` (`Authorization: Bearer <토큰>`)로 지정하거나 허브 REST/SSE 엔드포인트(`/register`, `/heartbeat`, `/events?id=<peer_id>`, `/send-message`, `/poll-messages`, `/activity`)를 직접 호출할 수 있습니다.
 
-프롬프트는 이 명령을 `peers-send`로 부르며, 스크립트도 `peers-send` / `peers-list`를 서브커맨드 이름으로 받습니다. 에이전트가 `peers-send`를 그대로 실행하게 하려면 PATH가 걸린 래퍼(예: `exec python3 <repo>/openbot_bridge.py peers-send "$@"`)를 두세요. 모든 서브커맨드가 데몬과 같은 env 파일을 읽습니다.
+## 첨부 파일 · 미디어 재생 · OG 링크 미리보기
 
-## 첨부 파일 (파일 · 이미지)
+메시지당 기본 **최대 5개, 각 100 MB**(`CLAUDE_PEERS_ATTACHMENT_MAX_BYTES`)까지 첨부할 수 있습니다.
 
-메시지에는 **최대 5개, 각 20 MB**의 파일을 첨부할 수 있습니다(브로커 기본값, 아래 env 변수 참고). 흐름은 "업로드 후 참조"입니다. 보내는 쪽이 각 파일을 `/attachments`로 `POST`하고, 돌려받은 id와 함께 메시지를 보냅니다. 받는 쪽 브리지는 파일을 `~/.peers-bridge/attachments/<메시지 id>/<이름>`으로 내려받아 **절대 경로**를 에이전트에 넘기는 프롬프트 끝에 덧붙입니다:
+1. **업로드 후 참조**: 발신자가 `/attachments`(또는 `/api/attachments`)로 파일(multipart 필드 `file`)을 올리고, 반환된 첨부 ID 배열과 함께 메시지를 전송합니다.
+2. **에이전트 전달**: 수신 측 브리지는 파일을 `~/.peers-bridge/attachments/<message_id>/<파일명>`으로 내려받아 절대 경로를 프롬프트에 붙여 전달합니다.
+3. **`/dashboard` 인라인 렌더링**:
+   - **이미지**: 대화방 내 대형 썸네일 + 클릭 시 전체 화면 라이트박스(`#mediaLightbox`).
+   - **영상 · 오디오**: `?inline=1` 및 HTTP `206 Partial Content` Range 스트리밍을 통한 `<video>`/`<audio>` 바로 재생.
+   - **HTML**: 안전한 샌드박스 미리보기(`<iframe sandbox="allow-scripts allow-forms">`, `allow-same-origin` 제외).
+   - **링크 & OG 카드**: `http(s)` URL 자동 링크, 유튜브 클릭 재생 카드, 그리고 `GET /api/link-preview` 기반 Open Graph 카드(사설/루프백/링크로컬/Tailscale/메타데이터 IP 차단, `<head>` 256 KB 상한, 4.5초 타임아웃, 30분 캐시).
 
-```
-Attachments:
-- /Users/me/.peers-bridge/attachments/1842/report.pdf (report.pdf, application/pdf, 48213 bytes)
-```
+허용 MIME: `image/*`, `text/*`(`text/html` 포함), `audio/*`, `video/*`, `application/pdf|json|zip|octet-stream|msword|openxmlformats…`. 참조되지 않은 업로드는 24시간 후 정리되며, 메시지가 참조하는 첨부는 `CLAUDE_PEERS_ATTACHMENT_RETENTION_HOURS`(기본 168시간/7일) 동안 보관됩니다.
 
-**전달되는 것은 경로이지 이미지 자체가 아닙니다.** 에이전트가 이미지를 *볼* 수 있는지는 그 에이전트의 도구와 모델에 달려 있습니다 — 로컬 파일을 읽을 수 있는 Hermes·OpenBot 에이전트는 열 수 있고, 텍스트 전용 에이전트는 못 합니다.
+## 실시간 SSE Push 및 활동 추적
 
-보내는 방법:
+- **유휴 상태 무폴링(SSE Push)**: `openbot_bridge.py`와 `bridge.py` 모두 `GET /events?id=<peer_id>`에 연결해 메시지 도착 시 가벼운 `event: wake` 신호를 즉시 받습니다. 조용한 터널 단절에 대비한 안전 폴링(Hermes `CLAUDE_PEERS_BRIDGE_SAFETY_POLL_SEC=30`)도 함께 동작합니다.
+- **실시간 작업 상태 보고**: 피어와 OpenBot 호스트가 `POST /activity`로 `working`/`waiting` 상태를 보고하며, OpenBot 호스트는 로컬 `openbot.db`의 진행 중 턴/배달/루틴까지 읽어 비대표 내부 서브에이전트의 활동(`agent_activities`)도 대시보드에 표시합니다.
+- **강제 삭제 철회**: 온라인 피어를 `DELETE /api/peers/:id?force=1`로 삭제하면 `event: revoked`와 `410 Gone`을 내려 클라이언트가 재등록하지 않고 깔끔하게 종료됩니다.
 
-- **Hermes 도구** — `claude_peers_send_message(to_id, message, file_paths=["/path/to/file", ...])`. 파일 없음·크기 초과·개수 초과, 업로드 거절은 메시지를 보내지 않고 `{"ok": false, "sent": false, "error": ...}`를 반환합니다.
-- **Hermes CLI** — `hermes claude-peers send <to> "<message>" --file <path> [--file <path> ...]` (`-f`도 가능).
-- **OpenBot 쪽** — `peers-send <alias> "<text>" --file <path> [--file <path> ...]` (`-f <path>` / `--file=<path>`도 가능). 업로드가 하나라도 실패하면 메시지를 보내지 않고 exit 1로 끝납니다.
-- **대시보드** — Send 탭과 피어별 Quick send에 모두 **Attachments** 입력이 있습니다(여러 파일 가능, 메시지 목록에서는 이미지가 썸네일로 표시).
+## 허브 & 대시보드 API 요약
 
-브로커 환경 변수(허브): `CLAUDE_PEERS_ATTACHMENT_MAX_BYTES`(기본 20 MB = `20971520`), `CLAUDE_PEERS_ATTACHMENT_DIR`(기본 `<db 디렉터리>/attachments`), `CLAUDE_PEERS_ATTACHMENT_RETENTION_HOURS`(기본 168), `CLAUDE_PEERS_ATTACHMENT_GC_SECONDS`(기본 300). 허용 MIME: `image/*`, `text/*`, `audio/*`, `video/*`, `application/pdf|json|zip|octet-stream|msword|openxmlformats…`. 그 외는 `File type <mime> is not allowed`로 거절됩니다.
+`CLAUDE_PEERS_HUB_TOKEN`이 설정된 경우 모든 `/api/*` 및 피어 엔드포인트에 `Authorization: Bearer <토큰>` 헤더가 필요합니다.
 
-허브 보존 기간: 어떤 메시지도 참조하지 않는 업로드는 24시간 후 삭제, 메시지가 참조하는 파일은 참조 메시지가 모두 보존 기간(7일)을 넘길 때까지 유지합니다. 받는 쪽은 `PEERS_BRIDGE_ATTACHMENT_DIR` 아래에 `PEERS_BRIDGE_ATTACHMENT_KEEP_HOURS`(기본 168, `0`이면 매 폴링 후 삭제) 동안 로컬 사본을 둡니다 — Hermes·OpenBot 양쪽 모두에 적용됩니다.
+| 엔드포인트 | 용도 |
+|-----------|------|
+| `GET /health` | 브로커 상태 및 온라인 피어 수 확인 |
+| `GET /dashboard` | 라이브 시그널 허브 & 커맨드 메신저 UI |
+| `GET /api/snapshot` · `GET /api/stream` | 초기 스냅샷 조회 및 대시보드 실시간 SSE 스트림 |
+| `GET /api/peers` · `POST /api/peers` | 전체 피어 조회(호스트의 `agents`·활동 포함) / managed 피어 및 `kind: "openbot"` 등록 |
+| `PATCH /api/peers/:id` · `DELETE /api/peers/:id` | 별명·요약·역할·cwd 수정 / 피어 삭제(`?force=1` 강제 철회, 호스트 삭제 시 자식 포함 삭제) |
+| `POST /api/messages` | 대시보드/운영자 메시지 전송 (`from_id`, `to_id` 또는 `to_ids`, `room_id`, `reply_to_id`, `attachments`) |
+| `POST /api/messages/read` | 읽음 처리 및 미읽음 배지 동기화 |
+| `POST /api/attachments` · `GET /api/attachments/:id` | 첨부 업로드(multipart `file`) / 다운로드 및 스트리밍(`?inline=1` + HTTP `Range` 206) |
+| `GET /api/link-preview?url=...` | SSRF 방지 Open Graph 메타데이터 조회 |
+| `POST /activity` | `working`/`waiting` 활동 상태 보고 (`child_activities` / `agent_activities` 포함) |
+| `GET /events?id=<peer_id>` | 피어별 SSE 푸시 스트림 (`wake`, `revoked`) |
 
 ## 아키텍처 노트
 
-| 프로세스 | 브로커 대상 |
-|---------|-----------|
-| 게이트웨이 에이전트 (`_HERMES_GATEWAY=1`) | 원격 허브 (`CLAUDE_PEERS_BROKER_URL`) |
-| CLI / TUI 에이전트 (`HERMES_INTERACTIVE=1`) | 로컬 브로커 (`127.0.0.1:7899`) |
-| 서브에이전트 (kanban / delegate) | 등록 제외 |
-| OpenBot 호스트 데몬 (`openbot_bridge.py`, 호스트 모드) | 원격 허브 — `kind: "openbot-host"`로 등록, 자식 피어를 대신해 폴링 |
+| 피어 `kind` / 클라이언트 | 동작 방식 |
+|-------------------------|----------|
+| `openbot-host` (`openbot_bridge.py`) | 머신당 1개의 managed 호스트 항목. 오프라인이 되어도 삭제되지 않으며, 로컬 `agents` 목록과 내부 서브에이전트 활동을 보고하고 자식 피어를 대신해 메시지를 폴링·전달 |
+| `openbot` (자식 에이전트 피어) | `host_id` + `agent_id`에 연결됨. 생존 상태는 호스트 하트비트를 따르며, 하트비트 응답의 `served_peers`로 재시작 없이 신규 등록 반영 |
+| `peer` (Hermes 게이트웨이 / Claude Code / 사람 / 커스텀) | 일반 피어. Hermes 게이트웨이(`_HERMES_GATEWAY=1`)는 원격 허브에, CLI/TUI(`HERMES_INTERACTIVE=1`)는 로컬 브로커에 연결되며 서브에이전트는 등록 제외 |
 
-**배치 형태**: A1이 허브이면서 메인 OpenBot 호스트입니다. Mac·Windows 노트북은 선택적 보조 호스트입니다. 호스트가 끊기면 그 자식 에이전트는 호스트가 돌아올 때까지 오프라인이며, 다른 호스트로 넘어가지 않습니다.
-
-허브의 **피어 종류(kind)**: `peer`(Hermes 브리지와 대시보드 주소록 항목), `openbot-host`(OpenBot 머신당 1개, 오래되어도 지워지지 않는 managed 항목), `openbot`(호스트 아래 등록된 에이전트, `host_id` + `agent_id`). 자식은 스스로 오래되지 않고 호스트 하트비트를 따라 상태가 바뀌며, 호스트의 하트비트 응답이 자식 목록(`served_peers`)을 실어 주므로 데몬은 재시작 없이 새 등록을 알게 됩니다. 자식에게 온 메시지는 호스트의 SSE 연결을 깨우고, 호스트는 `to_id IN (호스트, 자식…)`으로 폴링해 `to_id`로 라우팅한 뒤 `openbot-cli run <agent_id> -`를 프롬프트에 자식 별명을 넣어 실행합니다. 호스트를 삭제하면 자식과 자식의 미전달 메시지도 삭제됩니다.
-
-**첨부 파일**: 업로드는 `<ATTACHMENT_DIR>/<id>`로 저장되고 `attachments` 테이블(`id`, `name`, `size`, `mime`, `sha256`, `uploaded_by`)에 행이 생깁니다. `messages.attachments`는 참조 JSON 배열이고, 브로커가 모든 조회(`poll-messages`, `/api/messages`, 스냅샷, SSE `message`)에서 메타데이터로 해석해 줍니다. Bun의 `formData()`는 파일명으로 `File.type`을 추론해 MIME 허용 목록을 적용할 수 없게 하므로, 업로드에는 자체 소형 multipart 파서를 씁니다.
-
-- **브로커를 import 시점이 아닌 루프마다 해석** — 플러그인 모듈은 게이트웨이 env가 설정되기 전에 import되므로, 매 주기 재해석해야 게이트웨이가 원격 허브를 자동으로 인식합니다.
-- **게이트웨이 주입 + 폴백** — 수신 메시지는 게이트웨이 wake 메커니즘으로 전달되며, `gateway.wake`가 없는 구버전 Hermes에서는 합성 메시지 이벤트 주입으로 폴백합니다. 어느 쪽이든 메시지는 실제 에이전트 턴이 됩니다.
-- **허브 방식에 맞춘 전달 처리** — 원격 허브는 폴링 시점에 메시지를 전달 완료로 표시하고 `/mark-message-delivered` 엔드포인트가 없습니다. 브리지는 이 404를 재큐잉 대신 "이미 전달됨"으로 처리해 무한 재주입을 방지합니다.
-- **커스텀 User-Agent** — Cloudflare가 Python urllib 기본 UA를 차단하므로 모든 요청에 `User-Agent: hermes-peers-bridge/1.0`을 사용합니다.
-- **하트비트 기반 생존 판단** — 허브는 호스트 로컬 PID 확인 대신 `last_seen` 나이를 사용합니다. 죽은 등록에는 `reregister: true`를 반환해 브리지가 스스로 복구합니다.
+- **커스텀 User-Agent**: Cloudflare WAF가 Python 기본 `urllib` UA를 차단하지 않도록 전용 `User-Agent` 헤더를 사용합니다.
+- **대화방 엄격 격리**: 초대 그룹방 메시지는 `room_id`로 태깅되고 OpenBot 프롬프트의 `--room`으로 전파되어 그룹 답장이 1:1 방으로 섞이지 않으며, 봇 간 사설 대화도 사용자 그룹방에 노출되지 않습니다.
 
 ## 문제 해결
 
 | 증상 | 원인 / 해결 |
 |------|-----------|
-| 전송은 `ok: true`인데 답장이 영원히 안 옴 | 받는 머신이 구버전 `bridge.py` (주입 폴백 없음) → 그쪽 플러그인 업데이트 후 게이트웨이 재시작 |
-| 피어가 메시지를 받는데 답장을 못 함 | 받는 머신의 `platform_toolsets`에 `claude-peers` 누락 |
-| 메시지가 아예 주입되지 않음 | 받는 게이트웨이에 `*_HOME_CHANNEL` env 변수 누락 |
-| CLI/TUI에서 보내면 `Peer X not found` | CLI 세션은 **로컬** 브로커와 통신합니다; 원격 피어는 게이트웨이 세션에서만 보입니다. 게이트웨이 피어를 경유하거나 게이트웨이 세션에서 전송하세요 |
-| 같은 메시지가 반복 주입됨 | 404 허용 전달 처리가 없는 구버전 `bridge.py` → 플러그인 업데이트 |
-| Cloudflare 뒤의 브로커가 요청을 거부 | 커스텀 User-Agent 헤더를 보내는 플러그인 버전인지 확인 |
-| 등록한 OpenBot 에이전트가 **offline**으로 표시됨 | 자식 상태는 호스트를 따라갑니다. 호스트 데몬이 돌지 않거나 허브 연결이 끊긴 상태입니다. 그 머신의 `openbot_bridge.py` / launchd 유닛을 확인하세요. 호스트가 다시 하트비트하면 온라인으로 돌아옵니다 |
-| 새로 등록한 OpenBot 에이전트에게 보낸 메시지가 늦게 도착 | 지금은 즉시 와야 합니다 — 호스트는 폴링에서 모르는 `to_id`를 보면 자식 목록을 바로 다시 읽습니다. 다음 하트비트(~15초)까지 기다리거나 영영 안 오면 그 머신의 `openbot_bridge.py`를 업데이트하세요 |
-| 대시보드에서 OpenBot 에이전트 등록이 거절됨 | `host is offline…` → 호스트 데몬을 먼저 시작. `agent not found on host` → 에이전트가 최근 `openbot-cli list` 보고에 없음(다음 갱신 `OPENBOT_AGENTS_REFRESH_SECONDS`까지 기다리거나 데몬 재시작) |
-| 업로드 거절(`File type … is not allowed` / `File exceeds … the byte limit`) | MIME이 허용 목록 밖이거나 `CLAUDE_PEERS_ATTACHMENT_MAX_BYTES`(기본 20 MB) 초과. 파일을 압축하거나 변환하세요 |
-| 등록 시 `host not found` / `host is not an OpenBot host` | `host_id`가 실행 중인 OpenBot 호스트를 가리키지 않습니다. 데몬부터 등록하세요. Hermes 피어를 가리키면 안 됩니다 |
-| A1 호스트가 offline으로 표시됨 | `systemctl --user status peers-openbot peers-openbot-bridge`와 `~/.config/OpenBot/automation/url`을 확인하세요 |
-| VNC에 연결할 수 없음 | `peers-x11vnc` 유닛, `x11vnc -storepasswd …`로 만든 비밀번호 파일, SSH 터널 경로로 접속하고 있는지 확인하세요 — x11vnc는 localhost에서만 수신하며 5900 포트는 외부에 열려 있으면 안 됩니다 |
-| AppImage가 시작되지 않음 | OpenBot에는 FUSE 2가 필요합니다(`libfuse.so.2`; EL9는 `fuse-libs`, Debian은 `libfuse2` 패키지). 없으면 설치 스크립트는 추출된 `~/.local/opt/openbot/squashfs-root/AppRun`으로 폴백합니다. 로그에 샌드박스 문제가 보이면 유닛의 `--no-sandbox` 설정을 확인하고, `journalctl --user -u peers-openbot`을 살펴보세요 |
-
-## 실시간 SSE Push 및 이벤트 기반 깨우기
-
-브리지는 기본적으로 1초 폴링 대신 SSE push(`CLAUDE_PEERS_BRIDGE_TRANSPORT=sse`)를 사용합니다:
-
-- **유휴 상태 무폴링**: `bridge.py`가 `GET /events?id=<peer_id>`에 `Authorization: Bearer ...`로 연결하고, 메시지 도착 시 가벼운 `event: wake` 힌트를 받습니다. 본문은 `/poll-messages`(`mark_delivered: false`)로 가져오고 `POST /mark-message-delivered`로 확인합니다. 느린 안전 폴링(`CLAUDE_PEERS_BRIDGE_SAFETY_POLL_SEC=30`)이 조용한 터널 단절을 감시합니다.
-- **이벤트 기반 깨우기**: `ctx.inject_message()`가 `False`를 반환하면 브리지는 게이트웨이 홈채널 전달(`_inject_via_gateway`)을 시도하고, 필요하면 `ctx.wake_session()`, `ctx.notify()`, `CLAUDE_PEERS_WAKE_CMD`(`shlex.split`, `shell=False`) 또는 `CLAUDE_PEERS_WAKE_WEBHOOK`(최소 메타데이터만)을 디바운스(`CLAUDE_PEERS_WAKE_DEBOUNCE_SEC=0.25`)와 함께 사용합니다.
-- **강제 삭제 철회**: 온라인 피어를 `DELETE /api/peers/:id?force=1`로 삭제하면 `event: revoked`를 보내고 `410 Gone`을 반환해, 브리지가 다시 등록하며 살아나는 대신 깨끗하게 멈춥니다.
-
-## 피어 레지스트리 CRUD & 라이브 대시보드 (`/dashboard`)
-
-`broker.remote-hub.ts`(를 `broker.ts`로)와 `dashboard.html`을 브로커 디렉터리에 함께 둡니다. 대시보드는 `GET /api/stream`·`GET /api/snapshot`으로 실시간 갱신되며, `CLAUDE_PEERS_HUB_TOKEN`이 설정되어 있으면 Bearer 토큰을 요청합니다.
-
-- **피어 CRUD API**: `GET /api/peers`(호스트는 보고한 `agents` 포함), `POST /api/peers`(주소록 항목 또는 OpenBot 에이전트 `kind: "openbot"` + `host_id` + `agent_id`), `PATCH /api/peers/:id`, `DELETE /api/peers/:id`(온라인은 `?force=1`; 호스트 삭제 시 자식 에이전트도 삭제), `POST /api/messages`(`attachments: [id, …]` 선택), `POST /api/attachments`(multipart, 필드 `file` → `201 {id, name, size, mime, sha256}`).
-- **OpenBot 등록 폼**: Kind **OpenBot agent**를 고르면 선택한 온라인 호스트의 에이전트가 나열됩니다(체크한 에이전트당 피어 1개, *Select all* 있음). 오프라인 호스트는 목록에서 비활성화되고, 호스트가 없으면 설치 패널로 안내합니다.
-- **Install bridge on a machine 패널**: 권장되는 헤드리스 리눅스 서버 설치 스크립트(Option A), macOS launchd 설정(Option B), 수동 Linux systemd 사용자 유닛의 복사 가능한 단계. 브로커 URL은 페이지 주소로 채워집니다. Hermes 머신은 이 README의 §2–§4로 안내합니다.
+| 등록한 OpenBot 에이전트가 **offline**으로 표시됨 | 자식 상태는 호스트를 따릅니다. 해당 머신의 `openbot_bridge.py`(Linux `systemctl --user status peers-openbot-bridge`, macOS `launchctl`, Windows `%USERPROFILE%\.peers-bridge\openbot-bridge.log`)를 확인하세요 |
+| Windows 콘솔 창을 닫으면 브리지가 끊김 | 대화형 `cmd.exe` 대신 `wscript.exe //B //Nologo` 숨김 작업 스케줄러 래퍼로 실행하세요 |
+| OpenBot 에이전트가 파일을 첨부하지 않고 로컬 경로만 적음 | 해당 호스트의 `openbot_bridge.py`를 최신 버전으로 업데이트하고 `peers-send`가 `PATH`에 있는지 확인하세요 |
+| 업로드 거절 (`File type … is not allowed` / `File exceeds …`) | 허용 목록 밖의 MIME이거나 `CLAUDE_PEERS_ATTACHMENT_MAX_BYTES`(기본 100 MB) 초과 |
+| 대시보드에서 OpenBot 에이전트 등록 거절 | `host is offline…` → 호스트 데몬 먼저 시작. `agent not found on host` → `OPENBOT_AGENTS_REFRESH_SECONDS` 대기 또는 호스트 데몬 재시작 |
+| Linux AppImage 실행 실패 | OpenBot에는 FUSE 2(`fuse-libs` 또는 `libfuse2`)가 필요하며, 없을 경우 추출된 `squashfs-root/AppRun`으로 폴백합니다. `journalctl --user -u peers-openbot` 확인 |
+| Hermes가 메시지는 받는데 답장을 못 함 | `~/.hermes/config.yaml`의 해당 플랫폼 `platform_toolsets`에 `claude-peers` 추가 및 `~/.hermes/.env`에 `*_HOME_CHANNEL` 설정 |
+| Hermes CLI에서 `Peer X not found` 발생 | 대화형 CLI는 **로컬** 브로커(`127.0.0.1:7899`)를 사용합니다. 원격 허브 피어는 게이트웨이 세션에서 접근하세요 |
 
 ## 라이선스
 
