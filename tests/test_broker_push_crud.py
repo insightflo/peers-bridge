@@ -381,6 +381,34 @@ class BrokerPushCrudTests(unittest.TestCase):
                          headers={"Content-Type": "application/json"}, raw=raw)
         self.request("GET", "/api/missing", status=404)
 
+    def test_human_peer_multi_send_and_read_ack(self):
+        me = self.post("/api/peers", {"alias": "CEO", "role": "human", "summary": "Operator"}, 201)
+        self.assertEqual("online", me["status"])
+        bot_a = self.create("BotA")
+        bot_b = self.create("BotB")
+        res = self.post("/api/messages", {
+            "from_id": me["id"],
+            "to_ids": [bot_a["id"], bot_b["id"], bot_a["id"]],
+            "text": "status check",
+        }, 201)
+        self.assertEqual(2, res["count"])
+        self.assertEqual(me["id"], res["from_id"])
+        snap = self.snapshot()
+        self.assertEqual(2, len(snap["recent_messages"]))
+        self.assertTrue(all(m["from_kind"] == "peer" and m["from_id"] == me["id"] for m in snap["recent_messages"]))
+        # Bot replies to human peer, then dashboard marks it read.
+        self.post("/send-message", {"from_id": bot_a["id"], "from_pid": 1, "to_id": me["id"], "text": "all good"})
+        unread_ids = [m["id"] for m in self.snapshot()["recent_messages"] if m["to_id"] == me["id"] and not m["delivered"]]
+        self.assertEqual(1, len(unread_ids))
+        ack = self.post("/api/messages/read", {"ids": unread_ids}, 200)
+        self.assertEqual(1, ack["marked"])
+        after = [m for m in self.snapshot()["recent_messages"] if m["id"] == unread_ids[0]]
+        self.assertEqual(1, after[0]["delivered"])
+        # Unknown target in to_ids fails cleanly with no partial inserts.
+        before_count = len(self.snapshot()["recent_messages"])
+        self.post("/api/messages", {"from_id": me["id"], "to_ids": [bot_a["id"], "missing"], "text": "nope"}, 404)
+        self.assertEqual(before_count, len(self.snapshot()["recent_messages"]))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -29,10 +29,76 @@
 .kt-bubble-wrap{display:flex;align-items:flex-end;gap:5px;max-width:100%}.kt-row.right .kt-bubble-wrap{flex-direction:row-reverse}
 .kt-bubble{position:relative;padding:8px 11px;border-radius:14px;font-size:12.5px;line-height:1.48;white-space:pre-wrap;overflow-wrap:anywhere;cursor:pointer;max-width:255px;transition:filter .12s,transform .12s ease-out}.kt-bubble:hover{filter:brightness(.96)}.kt-bubble:active{transform:scale(.98)}.kt-row.left .kt-bubble{background:var(--kt-left-bg);color:var(--kt-left-text);box-shadow:var(--kt-left-shadow)}.kt-row.left.first .kt-bubble{border-top-left-radius:3px}.kt-row.left.first .kt-bubble::before{content:"";position:absolute;top:0;left:-6px;width:8px;height:10px;background:var(--kt-left-bg);clip-path:polygon(100% 0,0 0,100% 100%);pointer-events:none}
 .kt-row.right .kt-bubble{background:var(--kt-right-bg);color:var(--kt-right-text);box-shadow:var(--kt-right-shadow)}.kt-row.right.first .kt-bubble{border-top-right-radius:3px}.kt-row.right.first .kt-bubble::before{content:"";position:absolute;top:0;right:-6px;width:8px;height:10px;background:var(--kt-right-bg);clip-path:polygon(0 0,100% 0,0 100%);pointer-events:none}
-.kt-text{margin:0}.kt-bubble .attachments{margin-top:6px}.kt-row.left .kt-bubble .attachment{background:var(--kt-left-attach-bg);border-color:var(--kt-left-attach-border);color:var(--kt-left-attach-text);border-radius:8px}.kt-row.right .kt-bubble .attachment{background:var(--kt-right-attach-bg);border-color:var(--kt-right-attach-border);color:var(--kt-right-attach-text);border-radius:8px}.kt-row.right .kt-bubble .attachment:hover{border-color:rgba(0,0,0,.4)}
+.kt-text{margin:0;color:inherit;font-size:inherit}dialog.kt-messenger .kt-text{color:inherit;font-size:inherit}.kt-bubble .attachments{margin-top:6px}.kt-row.left .kt-bubble .attachment{background:var(--kt-left-attach-bg);border-color:var(--kt-left-attach-border);color:var(--kt-left-attach-text);border-radius:8px}.kt-row.right .kt-bubble .attachment{background:var(--kt-right-attach-bg);border-color:var(--kt-right-attach-border);color:var(--kt-right-attach-text);border-radius:8px}.kt-row.right .kt-bubble .attachment:hover{border-color:rgba(0,0,0,.4)}
 .kt-meta{display:flex;flex-direction:column;justify-content:flex-end;gap:1px;flex-shrink:0;padding-bottom:1px}.kt-row.left .kt-meta{align-items:flex-start}.kt-row.right .kt-meta{align-items:flex-end}.kt-unread{font-size:10.5px;font-weight:700;line-height:1.1;color:var(--kt-unread);text-shadow:var(--kt-unread-shadow)}.kt-time{font-size:9.5px;line-height:1.1;color:var(--kt-time-text);white-space:nowrap}
 .popover-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-top:1px solid var(--kt-foot-border);background:var(--kt-foot-bg)}.kt-foot-hint{font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.popover-foot button{padding:5px 11px;font-size:11px;flex-shrink:0}
 .host-shell{pointer-events:none;vector-effect:non-scaling-stroke;fill:var(--host-shell-bg);fill-opacity:var(--host-shell-opacity)}.host-shell.offline{fill-opacity:.22}.anchor-dot{pointer-events:none;stroke:var(--anchor-stroke);stroke-width:1.2}
+.peer-node.human .card-shell{stroke:var(--amber);stroke-width:1.8}
+.chat-launch{display:inline-flex;align-items:center;gap:6px;background:#fee500;border-color:#e5ce00;color:#191919;font-weight:700}.chat-launch:hover{background:#f5dc00;border-color:#d4be00;color:#191919}
+.unread-dot{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#ef4444;color:#ffffff;font:700 10px/1 ui-monospace,SFMono-Regular,monospace}
+dialog.kt-messenger{width:min(940px,calc(100vw - 28px));height:min(700px,calc(100dvh - 44px));max-width:none;max-height:none;padding:0;border-radius:16px;border:1px solid var(--kt-border);background:var(--inspector-bg);color:var(--text);box-shadow:var(--kt-shadow);overflow:hidden}
+dialog.kt-messenger[open]{display:grid;grid-template-columns:276px minmax(0,1fr)}
+.ktm-sidebar{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--border);background:var(--chrome-bg)}
+.ktm-side-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:13px 14px;border-bottom:1px solid var(--border)}
+.ktm-side-head strong{font-size:14px;display:flex;align-items:center;gap:6px}
+.ktm-side-head button{padding:5px 9px;font-size:11px}
+.ktm-me-banner{margin:10px 10px 0;padding:10px;border-radius:10px;border:1px solid var(--warn-border);background:var(--notice-bg);color:var(--notice-text);font-size:11px;display:grid;gap:8px}
+.ktm-me-banner button{width:100%;font-size:11px;padding:6px 10px}
+.ktm-group-editor{margin:10px;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--panel-card-bg);display:grid;gap:8px;flex-shrink:0}
+.ktm-group-editor h4{margin:0;font-size:12px}
+.ktm-group-editor input[type="text"]{padding:7px 9px;font-size:12px}
+.ktm-member-picks{display:grid;gap:3px;max-height:170px;overflow:auto;overscroll-behavior:contain;border:1px solid var(--border);border-radius:8px;padding:6px;background:var(--input-bg)}
+.ktm-member-pick{display:flex;align-items:center;gap:7px;font-size:12px;padding:4px 5px;border-radius:6px;cursor:pointer}
+.ktm-member-pick:hover{background:var(--pills-bg)}
+.ktm-member-pick input{width:auto;accent-color:var(--teal);margin:0}
+.ktm-member-pick .ktm-pick-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ktm-room-list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:6px 8px 12px}
+.ktm-room-sec{font:700 10px ui-monospace,SFMono-Regular,monospace;letter-spacing:.9px;text-transform:uppercase;color:var(--muted);padding:10px 6px 5px}
+.ktm-room-item{width:100%;display:flex;align-items:center;gap:10px;padding:9px 9px;margin:2px 0;border:1px solid transparent;border-radius:11px;background:transparent;color:var(--text);text-align:left;transition:background .12s,border-color .12s}
+.ktm-room-item:hover{background:var(--pills-bg);border-color:transparent;color:var(--text)}
+.ktm-room-item:active{transform:none}
+.ktm-room-item.active{background:var(--btn-active-bg);border-color:var(--btn-active-border);color:var(--text)}
+.ktm-room-item.offline .ktm-room-av{opacity:.55;filter:grayscale(.4)}
+.ktm-room-av{position:relative;width:38px;height:38px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;flex-shrink:0;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18);user-select:none}
+.ktm-room-av.all-av{background:#fee500;color:#191919;font-size:16px}
+.ktm-room-av.grp-av{background:var(--teal);color:#ffffff;font-size:13px}
+.ktm-room-av .ktm-av-dot{position:absolute;right:-2px;bottom:-2px;width:10px;height:10px;border-radius:50%;border:2px solid var(--chrome-bg);background:var(--live-dot)}
+.ktm-room-av .ktm-av-dot.off{background:var(--dead-dot)}
+.ktm-room-info{flex:1;min-width:0}
+.ktm-room-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.ktm-room-name{font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ktm-room-cnt{font-size:10.5px;color:var(--muted);margin-left:4px;font-weight:500}
+.ktm-room-time{font-size:10px;color:var(--muted);flex-shrink:0}
+.ktm-room-sub{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:2px}
+.ktm-room-prev{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ktm-main{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--kt-bg)}
+.ktm-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid var(--kt-head-border);background:var(--kt-head-bg);color:var(--kt-head-text);flex-shrink:0}
+.ktm-head-left{min-width:0;flex:1}
+.ktm-head-title{margin:0;font-size:15px;font-weight:700;display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.ktm-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
+.ktm-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;font-size:10px;background:var(--kt-head-btn-bg);color:var(--kt-head-text)}
+.ktm-chip.off{opacity:.55}
+.ktm-chip i{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+.ktm-head-acts{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.ktm-head-acts button{padding:4px 9px;font-size:11px;border-radius:8px;border-color:transparent;background:var(--kt-head-btn-bg);color:var(--kt-head-text)}
+.ktm-head-acts button:hover{background:var(--kt-head-btn-hover);border-color:transparent;color:var(--kt-head-text)}
+.ktm-head-acts .ktm-scope-pill{display:inline-flex;border-radius:8px;padding:2px;background:var(--kt-head-btn-bg);gap:2px}
+.ktm-head-acts .ktm-scope-pill button{padding:3px 8px;font-size:10.5px;border-radius:6px;background:transparent}
+.ktm-head-acts .ktm-scope-pill button[aria-pressed=true]{background:#fee500;color:#191919;font-weight:700}
+.ktm-log{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:16px 18px 18px;display:flex;flex-direction:column;gap:4px;background:var(--kt-bg)}
+.ktm-log .kt-bubble{max-width:min(440px,76%)}
+.ktm-compose{border-top:1px solid var(--kt-foot-border);background:var(--kt-foot-bg);padding:10px 14px 12px;display:grid;gap:7px;flex-shrink:0}
+.ktm-target-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:var(--muted)}
+.ktm-target-bar strong{color:var(--text)}
+.ktm-file-bar{display:flex;flex-wrap:wrap;gap:6px}
+.ktm-file-chip{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:7px;border:1px solid var(--border);background:var(--pills-bg);font-size:11px;color:var(--soft)}
+.ktm-input-row{display:flex;align-items:flex-end;gap:8px}
+.ktm-attach-btn{padding:8px 10px;font-size:15px;line-height:1;flex-shrink:0}
+.ktm-input-row textarea{flex:1;min-height:42px;max-height:120px;resize:none;padding:9px 11px;font-size:13px;line-height:1.45;border-radius:10px}
+.ktm-send-btn{padding:10px 18px;background:#fee500;border-color:#e5ce00;color:#191919;font-weight:700;border-radius:10px;flex-shrink:0}
+.ktm-send-btn:hover:not(:disabled){background:#f5dc00;border-color:#d4be00;color:#191919}
+.ktm-send-btn:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:760px){dialog.kt-messenger[open]{grid-template-columns:1fr;grid-template-rows:220px minmax(0,1fr)}.ktm-sidebar{border-right:0;border-bottom:1px solid var(--border)}}
 @media(min-width:1700px){.topology{min-height:620px}.canvas-head{padding:32px 38px 0}}@media(max-width:1250px){.instruments{gap:14px;padding-left:18px;padding-right:18px}.switches{gap:6px}.light{padding:4px}.dial{padding-left:12px}.topline{gap:10px;padding-left:18px;padding-right:18px}.brand b{font-size:15px}.pills button{padding:5px 10px}}@media(max-width:1050px){.instruments{flex-wrap:wrap}.switches{margin-left:0}.workspace{grid-template-columns:minmax(0,1fr) 6px var(--inspector-width,350px)}.topline{flex-wrap:wrap}.brand{flex:1}.topline>.pills{order:3;width:100%;justify-content:center}.topology{min-height:400px}.canvas-head{padding:20px 18px 0}}@media(max-width:760px){.app{height:auto;min-height:100dvh}.workspace{grid-template-columns:1fr}.splitter{display:none}.canvas{min-height:540px}.topology{height:430px}.inspector{border-left:0;border-top:1px solid var(--border)}.tab-panel{max-height:650px}.topline{padding:12px}.topline .group{gap:4px}.topline button{font-size:11px;padding:6px 8px}.instruments{padding:12px;gap:14px}.delivery{min-width:100px}.canvas-foot{padding:10px 18px}.canvas-head h1{font-size:18px}.lights{gap:5px}}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -42,7 +108,7 @@
  <div class="topline">
   <div class="brand"><svg class="brandmark" viewBox="0 0 32 32" aria-hidden="true"><path d="M6 9 16 16 26 9M6 23 16 16 26 23M16 3V29" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="16" cy="16" r="4" fill="var(--bg)" stroke="currentColor"/><circle cx="6" cy="9" r="2" fill="currentColor"/><circle cx="26" cy="23" r="2" fill="currentColor"/></svg><div><b>peers-bridge</b><small>Live Signal Hub</small></div><span class="dot off" id="sseDot" role="status" aria-label="Stream disconnected"></span></div>
   <nav class="pills group" aria-label="Peer visibility" id="viewFilters"><button type="button" data-filter="all" aria-pressed="true">All</button><button type="button" data-filter="online" aria-pressed="false">Online</button><button type="button" data-filter="offline" aria-pressed="false">Offline</button><button type="button" data-filter="managed" aria-pressed="false">Managed</button></nav>
-  <div class="group"><button type="button" id="newPeer" class="primary">+ New Peer</button><button type="button" id="pause" aria-pressed="false">Pause</button><button type="button" id="tokenButton">Token</button><button type="button" id="themeToggle" class="theme-btn" data-theme-toggle aria-label="Switch to light theme"><svg class="theme-icon theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg><svg class="theme-icon theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span id="themeLabel">Light</span></button></div>
+  <div class="group"><button type="button" id="openMessenger" class="chat-launch">💬 대화방 <span id="messengerUnread" class="unread-dot" hidden>0</span></button><button type="button" id="newPeer" class="primary">+ New Peer</button><button type="button" id="pause" aria-pressed="false">Pause</button><button type="button" id="tokenButton">Token</button><button type="button" id="themeToggle" class="theme-btn" data-theme-toggle aria-label="Switch to light theme"><svg class="theme-icon theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg><svg class="theme-icon theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span id="themeLabel">Light</span></button></div>
  </div>
  <div class="instruments">
   <div class="lights"><span class="light online"><i class="dot"></i> ONLINE <strong id="onlineCount">—</strong></span><span class="light"><i class="dot off"></i> OFFLINE <strong id="offlineCount">—</strong></span><span class="light" id="queueLight"><i class="dot off" id="queueDot"></i> QUEUED <strong id="queuedCount">—</strong></span></div>
@@ -149,7 +215,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    </div></details>
    </div></section>
    <section class="panel-card"><header><h2>Peer sessions</h2></header><div class="panel-card-body">
-   <div id="editor" class="editor" hidden><div class="section-title"><h3 id="editTitle">Selected peer</h3><button type="button" id="clearSelection">Clear</button></div><p class="peer-id" id="editId"></p><p class="form-note" id="editKind" hidden></p><p class="form-note" id="editorSendNote"></p><div class="section-title"><h3>Send / Receive</h3><small id="peerMsgCount">0 messages</small></div><div id="peerMsgList"></div><details id="peerSettingsDetails"><summary>Peer settings (Edit / Delete)</summary><form class="form" id="editForm"><label>Alias<input name="alias" required maxlength="64" autocomplete="off"></label><label>Tag<input name="role" maxlength="64" autocomplete="off" placeholder="e.g. openbot, gateway, mac"></label><label>Summary<textarea name="summary"></textarea></label><label>Working directory<input name="cwd"></label><div class="group"><button type="submit" class="primary">Save changes</button><button type="button" class="danger" id="deletePeer">Delete</button></div></form><div class="inline-status" id="editStatus" role="status" hidden></div><p class="form-note" id="hostDeleteNote" hidden></p><div id="forceConfirm" hidden><p class="form-note" id="forceNote">This peer is online. Force deletion disconnects it and discards its queued messages.</p><div class="group"><button type="button" class="danger" id="forceDelete">Force delete</button><button type="button" id="cancelDelete">Cancel</button></div></div></details></div>
+   <div id="editor" class="editor" hidden><div class="section-title"><h3 id="editTitle">Selected peer</h3><div class="group"><button type="button" id="openDirectChat" class="chat-launch" style="padding:4px 9px;font-size:11px">💬 대화방</button><button type="button" id="clearSelection">Clear</button></div></div><p class="peer-id" id="editId"></p><p class="form-note" id="editKind" hidden></p><p class="form-note" id="editorSendNote"></p><div class="section-title"><h3>Send / Receive</h3><small id="peerMsgCount">0 messages</small></div><div id="peerMsgList"></div><details id="peerSettingsDetails"><summary>Peer settings (Edit / Delete)</summary><form class="form" id="editForm"><label>Alias<input name="alias" required maxlength="64" autocomplete="off"></label><label>Tag<input name="role" maxlength="64" autocomplete="off" placeholder="e.g. openbot, gateway, mac"></label><label>Summary<textarea name="summary"></textarea></label><label>Working directory<input name="cwd"></label><div class="group"><button type="submit" class="primary">Save changes</button><button type="button" class="danger" id="deletePeer">Delete</button></div></form><div class="inline-status" id="editStatus" role="status" hidden></div><p class="form-note" id="hostDeleteNote" hidden></p><div id="forceConfirm" hidden><p class="form-note" id="forceNote">This peer is online. Force deletion disconnects it and discards its queued messages.</p><div class="group"><button type="button" class="danger" id="forceDelete">Force delete</button><button type="button" id="cancelDelete">Cancel</button></div></div></details></div>
    <div class="section-title"><h2>Peer sessions</h2><small id="listCount">0 registered</small></div><div id="peerList"><p class="empty">Waiting for peers…</p></div>
    </div></section>
   </section>
@@ -159,6 +225,46 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
 </main>
 </div>
 <dialog id="tokenDialog" aria-labelledby="tokenTitle"><h2 id="tokenTitle">Connect to your hub</h2><p id="tokenDescription">Enter the hub token. It is saved in this browser and used for authenticated requests.</p><form id="tokenForm" class="form"><label>Hub token<input id="tokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="HUB_TOKEN"></label><div class="inline-status error" id="tokenError" role="alert" hidden></div><button type="submit" class="primary">Save &amp; connect</button></form><div class="group"><button type="button" id="clearToken">Clear token</button><button type="button" id="closeToken">Cancel</button></div></dialog>
+<dialog id="messengerDialog" class="kt-messenger" aria-labelledby="ktmRoomTitle">
+ <aside class="ktm-sidebar" aria-label="Chat rooms">
+  <header class="ktm-side-head"><strong>💬 대화방</strong><button type="button" id="ktmNewGroup">+ 그룹 초대</button></header>
+  <div id="ktmMeBanner" class="ktm-me-banner" hidden><span>"나" 피어를 등록하면 각 대표 봇들이 이 대화방으로 직접 답장할 수 있습니다.</span><button type="button" id="ktmCreateMe" class="primary">+ "나" (CEO) 피어 등록</button></div>
+  <div id="ktmGroupEditor" class="ktm-group-editor" hidden>
+   <h4 id="ktmGroupEditorTitle">새 초대 대화방</h4>
+   <input type="text" id="ktmGroupName" maxlength="48" placeholder="방 이름 (비우면 멤버 이름)">
+   <div class="field-label"><span>초대할 봇 선택</span><button type="button" id="ktmPickOnline">온라인만 선택</button></div>
+   <div id="ktmMemberPicks" class="ktm-member-picks"></div>
+   <div class="group"><button type="button" id="ktmGroupSave" class="primary">대화방 열기</button><button type="button" id="ktmGroupCancel">취소</button></div>
+  </div>
+  <div id="ktmRoomList" class="ktm-room-list"></div>
+ </aside>
+ <section class="ktm-main" aria-label="Active conversation">
+  <header class="ktm-head">
+   <div class="ktm-head-left">
+    <h3 id="ktmRoomTitle" class="ktm-head-title">전체 대화방</h3>
+    <div id="ktmChips" class="ktm-chips"></div>
+   </div>
+   <div class="ktm-head-acts">
+    <div id="ktmScopeWrap" class="ktm-scope-pill" hidden><button type="button" data-scope="online" aria-pressed="true">온라인만</button><button type="button" data-scope="all" aria-pressed="false">전체</button></div>
+    <button type="button" id="ktmInviteBtn" hidden>멤버 편집</button>
+    <button type="button" id="ktmDeleteRoomBtn" hidden>방 삭제</button>
+    <button type="button" id="ktmClose" aria-label="Close">×</button>
+   </div>
+  </header>
+  <div id="ktmLog" class="ktm-log kt-chat"></div>
+  <form id="ktmForm" class="ktm-compose">
+   <div class="ktm-target-bar"><span id="ktmTargetSummary">받는 대상: —</span><span id="ktmSenderTag">보내는 사람: 나</span></div>
+   <div id="ktmFileBar" class="ktm-file-bar" hidden></div>
+   <div id="ktmStatus" class="inline-status" role="status" hidden></div>
+   <div class="ktm-input-row">
+    <input type="file" id="ktmFileInput" multiple hidden>
+    <button type="button" id="ktmAttachBtn" class="ktm-attach-btn" title="파일 첨부 (최대 5개)" aria-label="Attach files">📎</button>
+    <textarea id="ktmInput" rows="2" placeholder="메시지 입력… (Enter 전송 · Shift+Enter 줄바꿈)"></textarea>
+    <button type="submit" id="ktmSend" class="ktm-send-btn">전송</button>
+   </div>
+  </form>
+ </section>
+</dialog>
 <script>
 (() => {
 'use strict';
@@ -177,8 +283,12 @@ const delivered = message => message.delivered === true || message.delivered ===
 // Peers without `kind` are ordinary address-book entries; hosts and their agent children keep their relative order.
 const isHost = peer => peer.kind === 'openbot-host';
 const isAgent = peer => peer.kind === 'openbot';
+const isHuman = peer => peer && text(peer.role).toLowerCase() === 'human';
+function mePeer() { return peers().find(isHuman) || null; }
+function botPeers() { return orderedPeers().filter(p => !isHost(p) && !isHuman(p)); }
 function peerLabel(peer) {
  if (!peer) return '';
+ if (isHuman(peer)) return '나';
  if (isAgent(peer)) {
   const host = peers().find(p => p.id === peer.host_id);
   const agent = host && Array.isArray(host.agents) ? host.agents.find(a => a && a.id === peer.agent_id) : null;
@@ -719,7 +829,7 @@ function connect(epoch) {
    const message = JSON.parse(event.data); if (!message || typeof message !== 'object') return;
    flowBetween(message); recordBubble(message);
    if (paused) deferredPulses = [...deferredPulses.slice(-49), message];
-   else { pulse(message); if (displayed) { const messages = displayed.recent_messages; if (message.id == null || !messages.some(m => m.id === message.id)) displayed = {...displayed, recent_messages: [message, ...messages].slice(0,100)}; renderFlow(); renderSelectedMessages(); refreshOpenPairPopover(); } }
+   else { pulse(message); if (displayed) { const messages = displayed.recent_messages; if (message.id == null || !messages.some(m => m.id === message.id)) displayed = {...displayed, recent_messages: [message, ...messages].slice(0,100)}; renderFlow(); renderSelectedMessages(); refreshOpenPairPopover(); renderMessengerIfOpen(); updateUnreadBadge(); } }
   } catch { status('globalError', 'Could not read a live message event.'); }
  });
  stream.onerror = async () => { if (epoch !== generation || source !== stream) return; setConnection(false); if (probing) return; probing = true; try { await refresh(epoch); } catch (error) { if (epoch === generation) status('globalError', error.message); } finally { probing = false; } };
@@ -967,7 +1077,7 @@ function render() {
  $('clients').textContent = 'SSE · ' + (num(hub.sse_peer_clients) + num(hub.sse_dashboard_clients)) + ' clients';
  $('peerTotal').textContent = peers().length + ' sessions'; $('canvasSubtitle').textContent = text(hub.remote ? 'Remote hub' : 'Local hub') + ' · PORT ' + text(hub.port ?? '—') + ' · select a peer to inspect';
  $('updated').textContent = 'Updated ' + relative(data.ts);
- renderOptions(); if (registerKind === 'openbot') renderOpenbotRegister(); renderPeers(); renderFlow(); renderSelectedMessages(); renderTopology(); refreshOpenPairPopover();
+ renderOptions(); if (registerKind === 'openbot') renderOpenbotRegister(); renderPeers(); renderFlow(); renderSelectedMessages(); renderTopology(); refreshOpenPairPopover(); updateUnreadBadge(); renderMessengerIfOpen();
 }
 function renderOptions() {
  for (const [id, placeholder] of [['recipient','— select a peer —'],['flowPeer','All peers']]) {
@@ -1073,15 +1183,16 @@ function renderTopology() {
    if (isActive) { const signal = svg('path',{d,class:'signal' + (motion === 'pulse' ? ' pulse' : '')}); signalNodes.set(peer.id,signal); flow.append(signal); }
   }
   const sub = isAgent(peer) ? text(host ? host.alias || host.id : peer.host_id || 'unknown') : (isHost(peer) ? 'host · ' + agentCount(peer) + ' agents' : text(peer.role || 'peer'));
-  const group = svg('g',{class:'peer-node' + (!isLive ? ' offline' : '') + (peer.id === selected ? ' selected' : ''),transform:'translate('+x+' '+y+')',role:'button',tabindex:'0','aria-label':'Inspect '+label+' ('+statusText+')','data-peer':peer.id});
+  const group = svg('g',{class:'peer-node' + (isHuman(peer) ? ' human' : '') + (!isLive ? ' offline' : '') + (peer.id === selected ? ' selected' : ''),transform:'translate('+x+' '+y+')',role:'button',tabindex:'0','aria-label':'Inspect '+label+' ('+statusText+')','data-peer':peer.id});
   const tip = (isAgent(peer) ? label + ' · ' + alias + ' · ' + text(peer.id) : label + ' · ' + text(peer.id)) + ' · ' + statusText;
-  const parts = [svg('title',{},tip),svg('rect',{x:-83,y:-35,width:166,height:70,rx:11,class:'card-shell'}),svg('rect',{x:-83,y:-35,width:4,height:70,rx:2,class:'peer-accent',style:'fill:' + color + (isHost(peer) ? ';fill-opacity:.7' : '')})];
-  parts.push(svg('circle',{cx:-64,cy:-12,r:4,class:'status-dot ' + (isLive ? 'online' : 'offline')}),svg('text',{x:-52,y:-8,class:'title',style:'fill:' + color + (isHost(peer) ? ';fill-opacity:.9' : '')},clipText(label,16)),svg('text',{x:-64,y:10,class:'sub'},clipText(sub,20)));
-  if (!isHost(peer)) parts.push(svg('text',{x:-64,y:25,class:'sub'},clipText(isAgent(peer) ? alias : peer.id,16)));
-  parts.push(svg('rect',{x:45,y:13,width:31,height:15,rx:4,class:'state-pill-bg ' + (isLive ? 'online' : 'offline')}),svg('text',{x:60.5,y:23.5,'text-anchor':'middle',class:'state-pill-text ' + (isLive ? 'online' : 'offline')},isLive ? 'ON' : 'OFF'));
+  const parts = [svg('title',{},tip),svg('rect',{x:-83,y:-35,width:166,height:70,rx:11,class:'card-shell'}),svg('rect',{x:-83,y:-35,width:4,height:70,rx:2,class:'peer-accent',style:'fill:' + (isHuman(peer) ? 'var(--amber)' : color) + (isHost(peer) ? ';fill-opacity:.7' : '')})];
+  parts.push(svg('circle',{cx:-64,cy:-12,r:4,class:'status-dot ' + (isLive ? 'online' : 'offline')}),svg('text',{x:-52,y:-8,class:'title',style:'fill:' + (isHuman(peer) ? 'var(--amber)' : color) + (isHost(peer) ? ';fill-opacity:.9' : '')},clipText(isHuman(peer) ? '★ ' + label : label,16)),svg('text',{x:-64,y:10,class:'sub'},clipText(isHuman(peer) ? (alias + ' · operator') : sub,20)));
+  if (!isHost(peer)) parts.push(svg('text',{x:-64,y:25,class:'sub'},clipText(isHuman(peer) ? 'click to chat' : (isAgent(peer) ? alias : peer.id),16)));
+  parts.push(svg('rect',{x:45,y:13,width:31,height:15,rx:4,class:'state-pill-bg ' + (isLive ? 'online' : 'offline')}),svg('text',{x:60.5,y:23.5,'text-anchor':'middle',class:'state-pill-text ' + (isLive ? 'online' : 'offline')},isHuman(peer) ? 'ME' : (isLive ? 'ON' : 'OFF')));
   group.append(...parts);
   if (num(peer.undelivered_count)) { group.append(svg('rect',{x:47,y:-45,width:42,height:20,rx:7,class:'queue-pill-bg'}),svg('text',{x:68,y:-31,'text-anchor':'middle',class:'queue-pill-text'},Math.min(num(peer.undelivered_count),999))); }
   group.addEventListener('click',() => { if (suppressClick.id === peer.id && Date.now() < suppressClick.until) return; selectPeer(peer.id); });
+  group.addEventListener('dblclick',() => { if (isHuman(peer)) openMessengerRoom('all'); else if (!isHost(peer)) openMessengerRoom('direct:' + peer.id); else { const rep = hostChildren(peer.id)[0]; if (rep) openMessengerRoom('direct:' + rep.id); } });
   group.addEventListener('keydown',event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectPeer(peer.id); } });
   group.addEventListener('pointerenter',() => highlightPeerLinks(peer.id)); group.addEventListener('pointerleave',clearPathEmphasis);
   nodes.append(group);
@@ -1296,11 +1407,12 @@ async function deleteSelected(force) { const id = selected; if (!id) return; con
 $('deletePeer').addEventListener('click',() => deleteSelected(false)); $('forceDelete').addEventListener('click',() => deleteSelected(true)); $('cancelDelete').addEventListener('click',() => $('forceConfirm').hidden = true);
 async function sendWithFiles(form, statusId, toId, textValue) {
  const files = pickedFiles(form), ids = files.length ? await uploadFiles(files, statusId) : [];
- const body = {to_id:toId, text:textValue}; if (ids.length) body.attachments = ids;
+ const me = mePeer();
+ const body = {to_id:toId, text:textValue}; if (me && me.id !== toId) body.from_id = me.id; if (ids.length) body.attachments = ids;
  const result = await api('/api/messages',{method:'POST',body:JSON.stringify(body)});
  form.elements.namedItem('text').value = ''; const input = form.elements.namedItem('files'); if (input) input.value = '';
  status(statusId,'Message accepted for '+displayName(result.to_id || toId,result.to_alias || toId) + (ids.length ? ' with ' + ids.length + ' attachment' + (ids.length > 1 ? 's' : '') : '') + '. Delivery is shown in Live Flow.','success');
- pulse({from_id:'dashboard',to_id:result.to_id || toId}); await syncAfterMutation(statusId);
+ pulse({from_id:result.from_id || 'dashboard',to_id:result.to_id || toId}); await syncAfterMutation(statusId);
 }
 $('sendForm').addEventListener('submit',event => { event.preventDefault(); const form = event.currentTarget, body = formBody(form); if (!body.text.trim()) { status('sendStatus','Enter a message before sending.'); return; } submit(form,'sendStatus',() => sendWithFiles(form,'sendStatus',body.to_id,body.text)); });
 $('newPeer').addEventListener('click',() => { setTab('peers'); $('registerDetails').open = true; (registerKind === 'openbot' ? $('hostSelect') : $('registerForm').elements.namedItem('alias')).focus(); });
@@ -1340,7 +1452,7 @@ function applyTheme(next) {
  else delete document.documentElement.dataset.theme;
  savePreference('peers_bridge.theme',theme);
  syncThemeButton();
- renderTopology(); renderFlow(); renderSelectedMessages(); renderLiveFlows(); refreshOpenPairPopover();
+ renderTopology(); renderFlow(); renderSelectedMessages(); renderLiveFlows(); refreshOpenPairPopover(); renderMessengerIfOpen();
  void document.documentElement.offsetHeight;
 }
 function clearThemeSwitching() {
@@ -1475,6 +1587,371 @@ $('zoomOut').addEventListener('click',() => zoomStep(1 / 1.2));
 $('zoomIn').addEventListener('click',() => zoomStep(1.2));
 $('fitCamera').addEventListener('click',fitTopology);
 $('autoLayout').addEventListener('click',() => { layout = Object.create(null); saveLayout(); atFit = true; renderTopology(); });
+
+// --- Unified KakaoTalk Command Messenger (개별 / 선택 초대 그룹 / 전체 대화방) ---
+function loadCustomRooms() {
+ try {
+  const parsed = JSON.parse(localStorage.getItem('peers_bridge.chatRooms') || '[]');
+  if (!Array.isArray(parsed)) return [];
+  return parsed.filter(r => r && typeof r.id === 'string' && Array.isArray(r.members)).map(r => ({id:text(r.id),name:text(r.name),members:r.members.map(text).filter(Boolean)}));
+ } catch { return []; }
+}
+function saveCustomRooms() {
+ try { localStorage.setItem('peers_bridge.chatRooms',JSON.stringify(customRooms)); } catch {}
+}
+let customRooms = loadCustomRooms();
+let activeRoomId = 'all', allRoomScope = 'online', editingGroupId = null, ktmPendingFiles = [];
+const readAckInFlight = new Set();
+
+function isMeSender(peerId) {
+ const id = text(peerId), me = mePeer();
+ return id === 'dashboard' || (me && id === me.id);
+}
+function roomConfig(roomId) {
+ const bots = botPeers(), botIds = bots.map(p => p.id);
+ if (roomId === 'all') {
+  const onlineIds = bots.filter(online).map(p => p.id);
+  const sendTargets = allRoomScope === 'online' ? onlineIds : botIds;
+  return {id:'all',type:'all',name:'전체 대화방',members:botIds,sendTargets};
+ }
+ if (roomId.startsWith('direct:')) {
+  const pid = roomId.slice(7);
+  const peer = peers().find(p => p.id === pid);
+  return {id:roomId,type:'direct',name:peer ? peerLabel(peer) : pid,members:pid ? [pid] : [],sendTargets:pid ? [pid] : []};
+ }
+ const grp = customRooms.find(r => r.id === roomId);
+ if (grp) {
+  const valid = grp.members.filter(id => peers().some(p => p.id === id));
+  const members = valid.length ? valid : grp.members;
+  const label = grp.name.trim() || members.map(id => displayName(id)).join(', ') || '그룹 대화방';
+  return {id:grp.id,type:'group',name:label,rawName:grp.name,members,sendTargets:members};
+ }
+ return roomConfig('all');
+}
+function roomRawMessages(cfg) {
+ const all = displayed ? displayed.recent_messages : [];
+ const me = mePeer(), meId = me ? me.id : '';
+ const set = new Set(cfg.members);
+ const matched = all.filter(m => {
+  if (!m) return false;
+  const f = linkEndpointId(m.from_id), t = linkEndpointId(m.to_id);
+  const fromMe = isMeSender(f), toMe = meId && t === meId;
+  if (cfg.type === 'direct') {
+   const pid = cfg.members[0];
+   return (fromMe && t === pid) || (f === pid && toMe);
+  }
+  return (fromMe && set.has(t)) || (set.has(f) && toMe) || (set.has(f) && set.has(t));
+ });
+ return matched.slice().sort((a,b) => (Date.parse(a.sent_at)||0) - (Date.parse(b.sent_at)||0) || (num(a.id) - num(b.id)));
+}
+// Collapse fan-out messages sent by "나" to multiple bots within 4s into one KakaoTalk bubble with unread count.
+function groupRoomTimeline(rawMessages, cfg) {
+ const out = [];
+ for (const m of rawMessages) {
+  const f = linkEndpointId(m.from_id), t = linkEndpointId(m.to_id);
+  const fromMe = isMeSender(f);
+  const attKey = Array.isArray(m.attachments) ? m.attachments.map(a => a.id).join(',') : '';
+  const stamp = Date.parse(m.sent_at) || 0;
+  const prev = out[out.length - 1];
+  if (cfg.type !== 'direct' && fromMe && prev && prev.fromMe && prev.text === text(m.text) && prev.attKey === attKey && Math.abs(stamp - prev.stamp) <= 4000 && !prev.recipients.some(r => r.id === t)) {
+   prev.recipients.push({id:t,delivered:delivered(m)});
+   if (!delivered(m)) prev.undelivered += 1;
+   continue;
+  }
+  out.push({
+   id:m.id,fromId:f,toId:t,fromAlias:m.from_alias,fromMe,text:text(m.text),sent_at:m.sent_at,stamp,
+   attachments:m.attachments,attKey,
+   recipients:[{id:t,delivered:delivered(m)}],
+   undelivered:delivered(m) ? 0 : 1,
+   raw:m
+  });
+ }
+ return out;
+}
+function unreadForMe(messages, filterFn) {
+ const me = mePeer(); if (!me) return [];
+ return (Array.isArray(messages) ? messages : []).filter(m => m && !delivered(m) && linkEndpointId(m.to_id) === me.id && (!filterFn || filterFn(m)));
+}
+function updateUnreadBadge() {
+ const badge = $('messengerUnread'); if (!badge) return;
+ const count = unreadForMe(displayed ? displayed.recent_messages : []).length;
+ badge.hidden = count === 0;
+ badge.textContent = count > 99 ? '99+' : String(count);
+}
+async function markIncomingRead(messages) {
+ const me = mePeer(); if (!me) return;
+ const ids = messages.filter(m => m && !delivered(m) && linkEndpointId(m.to_id) === me.id && Number.isInteger(m.id) && !readAckInFlight.has(m.id)).map(m => m.id);
+ if (!ids.length) return;
+ for (const id of ids) readAckInFlight.add(id);
+ try { await api('/api/messages/read',{method:'POST',body:JSON.stringify({ids})}); } catch {}
+ finally { for (const id of ids) readAckInFlight.delete(id); }
+}
+function renderMessengerSidebar() {
+ const me = mePeer(), bots = botPeers(), list = $('ktmRoomList');
+ $('ktmMeBanner').hidden = !!me;
+ list.replaceChildren();
+ const allMsgs = displayed ? displayed.recent_messages : [];
+ const addRoomItem = (cfg, avKind, avLabel, avColor, isOnline, unreadCnt, subtitle, lastTime) => {
+  const btn = el('button','ktm-room-item' + (activeRoomId === cfg.id ? ' active' : '') + (isOnline === false ? ' offline' : ''));
+  btn.type = 'button';
+  const av = el('div','ktm-room-av ' + avKind,avLabel);
+  if (avColor) { av.style.background = avColor; av.style.color = contrastTextForHex(avColor); }
+  if (isOnline !== null) av.append(el('i','ktm-av-dot' + (isOnline ? '' : ' off')));
+  const info = el('div','ktm-room-info');
+  const top = el('div','ktm-room-top');
+  const nameWrap = el('span','ktm-room-name',cfg.name);
+  if (cfg.type !== 'direct') nameWrap.append(el('span','ktm-room-cnt',String(cfg.members.length)));
+  top.append(nameWrap,el('span','ktm-room-time',lastTime));
+  const sub = el('div','ktm-room-sub');
+  sub.append(el('span','ktm-room-prev',subtitle));
+  if (unreadCnt > 0) sub.append(el('span','unread-dot',unreadCnt > 99 ? '99+' : String(unreadCnt)));
+  info.append(top,sub);
+  btn.append(av,info);
+  btn.addEventListener('click',() => { activeRoomId = cfg.id; hideGroupEditor(); renderMessenger(true); });
+  list.append(btn);
+ };
+ // 1) All room
+ const allCfg = roomConfig('all'), allTimeline = groupRoomTimeline(roomRawMessages(allCfg),allCfg);
+ const allLast = allTimeline[allTimeline.length - 1];
+ const allUnread = unreadForMe(allMsgs).length;
+ const onlineBotsCount = bots.filter(online).length;
+ addRoomItem(allCfg,'all-av','📢','',null,allUnread,allLast ? clipText(allLast.text,26) : ('온라인 ' + onlineBotsCount + ' / 전체 ' + bots.length),allLast ? (localHourMinute(allLast.sent_at) || relative(allLast.sent_at)) : '');
+ // 2) Custom group rooms
+ if (customRooms.length) {
+  list.append(el('div','ktm-room-sec','초대 그룹 대화방'));
+  for (const grp of customRooms) {
+   const cfg = roomConfig(grp.id), tl = groupRoomTimeline(roomRawMessages(cfg),cfg), last = tl[tl.length - 1];
+   const memberSet = new Set(cfg.members);
+   const unreadCnt = unreadForMe(allMsgs,m => memberSet.has(linkEndpointId(m.from_id))).length;
+   addRoomItem(cfg,'grp-av',String(cfg.members.length),'',null,unreadCnt,last ? clipText(last.text,26) : cfg.members.map(id => displayName(id)).join(', '),last ? (localHourMinute(last.sent_at) || relative(last.sent_at)) : '');
+  }
+ }
+ // 3) Direct 1:1 bot rooms
+ list.append(el('div','ktm-room-sec','개별 봇 1:1 대화방'));
+ const sortedBots = bots.slice().sort((a,b) => {
+  const oa = online(a) ? 0 : 1, ob = online(b) ? 0 : 1;
+  if (oa !== ob) return oa - ob;
+  const la = roomRawMessages(roomConfig('direct:' + a.id)).slice(-1)[0], lb = roomRawMessages(roomConfig('direct:' + b.id)).slice(-1)[0];
+  return (Date.parse(lb && lb.sent_at) || 0) - (Date.parse(la && la.sent_at) || 0);
+ });
+ if (!sortedBots.length) list.append(el('p','empty','등록된 봇 피어가 없습니다.'));
+ for (const bot of sortedBots) {
+  const cfg = roomConfig('direct:' + bot.id), tl = groupRoomTimeline(roomRawMessages(cfg),cfg), last = tl[tl.length - 1];
+  const unreadCnt = unreadForMe(allMsgs,m => linkEndpointId(m.from_id) === bot.id).length;
+  const label = peerLabel(bot), color = colorForEndpoint(bot.id);
+  addRoomItem(cfg,'',peerInitials(label),color,online(bot),unreadCnt,last ? clipText(last.text,26) : (online(bot) ? '온라인 · 지시 가능' : '오프라인 · 큐 대기'),last ? (localHourMinute(last.sent_at) || relative(last.sent_at)) : '');
+ }
+}
+function renderMessengerMain(scrollToBottom = false) {
+ const cfg = roomConfig(activeRoomId), log = $('ktmLog'), chips = $('ktmChips');
+ $('ktmRoomTitle').textContent = cfg.name;
+ chips.replaceChildren();
+ for (const id of cfg.members) {
+  const peer = peers().find(p => p.id === id), isLive = peer ? online(peer) : false;
+  const chip = el('span','ktm-chip' + (isLive ? '' : ' off'));
+  const dot = el('i'); dot.style.background = isLive ? 'var(--live-dot)' : 'var(--dead-dot)';
+  chip.append(dot,document.createTextNode(displayName(id)));
+  chips.append(chip);
+ }
+ $('ktmScopeWrap').hidden = cfg.type !== 'all';
+ for (const b of $('ktmScopeWrap').querySelectorAll('button')) b.setAttribute('aria-pressed',String(b.dataset.scope === allRoomScope));
+ $('ktmInviteBtn').hidden = cfg.type === 'all';
+ $('ktmInviteBtn').textContent = cfg.type === 'direct' ? '+ 그룹 초대' : '멤버 편집';
+ $('ktmDeleteRoomBtn').hidden = cfg.type !== 'group';
+ const me = mePeer();
+ $('ktmSenderTag').textContent = me ? ('보내는 사람: 나 (' + text(me.alias) + ')') : '보내는 사람: Dashboard (답장 불가 — 좌측에서 "나" 등록)';
+ const targetNames = cfg.sendTargets.map(id => displayName(id));
+ const targetBar = $('ktmTargetSummary');
+ targetBar.replaceChildren(document.createTextNode('받는 대상: '));
+ if (!targetNames.length) targetBar.append(el('strong','','없음 (온라인 봇이 없습니다)'));
+ else if (targetNames.length === 1) targetBar.append(el('strong','',targetNames[0]));
+ else targetBar.append(el('strong','',targetNames.length + '명 동시 지시'),document.createTextNode(' (' + clipText(targetNames.join(', '),42) + ')'));
+ $('ktmSend').disabled = !cfg.sendTargets.length;
+ const raw = roomRawMessages(cfg);
+ markIncomingRead(raw);
+ const timeline = groupRoomTimeline(raw,cfg);
+ const wasNearBottom = scrollToBottom || (log.scrollHeight - log.scrollTop - log.clientHeight < 64);
+ log.replaceChildren();
+ if (!timeline.length) {
+  log.append(el('p','empty',cfg.type === 'all' ? '전체 대표에게 보낼 지시를 아래에 입력해 보세요.' : cfg.name + ' 대화방에 아직 메시지가 없습니다. 첫 지시를 보내보세요.'));
+ } else {
+  let prevDay = '', prevSender = '', prevMinute = '';
+  for (let index = 0; index < timeline.length; index++) {
+   const item = timeline[index], next = timeline[index + 1];
+   const dayKey = chatDayKey(item.sent_at), minuteKey = chatMinuteKey(item.sent_at);
+   if (dayKey && dayKey !== prevDay) {
+    const div = el('div','kt-date-row'); div.append(el('span','kt-date',chatDayLabel(item.sent_at))); log.append(div);
+    prevDay = dayKey; prevSender = ''; prevMinute = '';
+   }
+   const isRight = item.fromMe;
+   const senderKey = isRight ? '__ME__' : (item.fromId + ':' + (cfg.type !== 'direct' && !isMeSender(item.toId) ? item.toId : ''));
+   const isSameGroup = senderKey === prevSender && minuteKey !== '' && minuteKey === prevMinute;
+   const nextKey = next ? (next.fromMe ? '__ME__' : (next.fromId + ':' + (cfg.type !== 'direct' && !isMeSender(next.toId) ? next.toId : ''))) : '';
+   const nextSameMinute = next && nextKey === senderKey && chatDayKey(next.sent_at) === dayKey && minuteKey !== '' && chatMinuteKey(next.sent_at) === minuteKey;
+   const row = el('div','kt-row ' + (isRight ? 'right' : 'left') + (isSameGroup ? ' cont' : ' first'));
+   const senderName = isRight ? '나' : displayName(item.fromId,item.fromAlias);
+   const senderColor = isRight ? 'var(--amber)' : colorForEndpoint(item.fromId);
+   if (!isRight) {
+    if (!isSameGroup) {
+     const av = el('div','kt-avatar',peerInitials(senderName));
+     av.style.background = senderColor; av.style.color = contrastTextForHex(senderColor); av.title = senderName;
+     row.append(av);
+    } else row.append(el('div','kt-avatar-spacer'));
+   }
+   const col = el('div','kt-col');
+   if (!isSameGroup && !isRight) {
+    const senderEl = el('div','kt-sender');
+    senderEl.textContent = senderName + (cfg.type !== 'direct' && !isMeSender(item.toId) ? ' → ' + displayName(item.toId) : '');
+    col.append(senderEl);
+   }
+   const wrap = el('div','kt-bubble-wrap');
+   const bubble = el('article','kt-bubble');
+   if (isRight && item.recipients.length > 1) {
+    bubble.title = item.recipients.map(r => displayName(r.id) + ': ' + (r.delivered ? '전달됨' : '대기중')).join(' · ');
+   }
+   bubble.append(el('p','kt-text',item.text));
+   const files = attachmentList(item);
+   if (files) bubble.append(files);
+   const meta = el('div','kt-meta');
+   if (item.undelivered > 0) {
+    const unread = el('span','kt-unread',String(item.undelivered));
+    unread.title = item.undelivered + '명 미전달 (대기중)';
+    meta.append(unread);
+   }
+   if (!nextSameMinute) {
+    const tm = el('time','kt-time',localHourMinute(item.sent_at) || relative(item.sent_at));
+    tm.title = text(item.sent_at);
+    meta.append(tm);
+   }
+   wrap.append(bubble,meta); col.append(wrap); row.append(col); log.append(row);
+   prevSender = senderKey; prevMinute = minuteKey;
+  }
+ }
+ if (wasNearBottom) log.scrollTop = log.scrollHeight;
+}
+function renderMessenger(scrollToBottom = false) {
+ renderMessengerSidebar();
+ renderMessengerMain(scrollToBottom);
+}
+function renderMessengerIfOpen() {
+ const dlg = $('messengerDialog');
+ if (dlg && dlg.open) renderMessenger(false);
+}
+function openMessengerRoom(roomId) {
+ const dlg = $('messengerDialog'); if (!dlg) return;
+ closePairPopover(false);
+ if (roomId) activeRoomId = roomId;
+ hideGroupEditor();
+ if (!dlg.open) dlg.showModal();
+ renderMessenger(true);
+ $('ktmInput').focus();
+}
+function showGroupEditor(roomIdToEdit = null, prechecked = []) {
+ editingGroupId = roomIdToEdit;
+ const existing = roomIdToEdit ? customRooms.find(r => r.id === roomIdToEdit) : null;
+ $('ktmGroupEditorTitle').textContent = existing ? '대화방 멤버 편집' : '새 초대 대화방';
+ $('ktmGroupName').value = existing ? existing.name : '';
+ $('ktmGroupSave').textContent = existing ? '저장' : '대화방 열기';
+ const picked = new Set(existing ? existing.members : prechecked);
+ const box = $('ktmMemberPicks'); box.replaceChildren();
+ for (const bot of botPeers()) {
+  const row = el('label','ktm-member-pick'), cb = document.createElement('input');
+  cb.type = 'checkbox'; cb.value = bot.id; cb.checked = picked.has(bot.id);
+  const dot = el('i','kt-peer-dot'); dot.style.background = online(bot) ? 'var(--live-dot)' : 'var(--dead-dot)';
+  row.append(cb,dot,el('span','ktm-pick-name',peerLabel(bot)),el('span',online(bot) ? 'badge ok' : 'badge off',online(bot) ? 'ON' : 'OFF'));
+  box.append(row);
+ }
+ $('ktmGroupEditor').hidden = false;
+ $('ktmGroupName').focus();
+}
+function hideGroupEditor() { $('ktmGroupEditor').hidden = true; editingGroupId = null; }
+function renderKtmFiles() {
+ const bar = $('ktmFileBar'); bar.replaceChildren(); bar.hidden = !ktmPendingFiles.length;
+ ktmPendingFiles.forEach((file,idx) => {
+  const chip = el('span','ktm-file-chip',file.name + ' (' + fileSize(file.size) + ') ');
+  const rm = el('button','','×'); rm.type = 'button'; rm.style.cssText = 'padding:0 4px;border:0;background:transparent;font-size:12px';
+  rm.addEventListener('click',() => { ktmPendingFiles.splice(idx,1); renderKtmFiles(); });
+  chip.append(rm); bar.append(chip);
+ });
+}
+$('openMessenger').addEventListener('click',() => openMessengerRoom(activeRoomId));
+$('openDirectChat').addEventListener('click',() => {
+ const peer = peers().find(p => p.id === selected); if (!peer) return;
+ if (isHuman(peer)) openMessengerRoom('all');
+ else if (isHost(peer)) { const rep = hostChildren(peer.id)[0]; openMessengerRoom(rep ? 'direct:' + rep.id : 'all'); }
+ else openMessengerRoom('direct:' + peer.id);
+});
+$('ktmClose').addEventListener('click',() => $('messengerDialog').close());
+$('messengerDialog').addEventListener('click',event => { if (event.target === $('messengerDialog')) $('messengerDialog').close(); });
+$('ktmNewGroup').addEventListener('click',() => showGroupEditor(null,[]));
+$('ktmGroupCancel').addEventListener('click',hideGroupEditor);
+$('ktmPickOnline').addEventListener('click',() => {
+ const onlineSet = new Set(botPeers().filter(online).map(p => p.id));
+ for (const cb of $('ktmMemberPicks').querySelectorAll('input[type=checkbox]')) cb.checked = onlineSet.has(cb.value);
+});
+$('ktmGroupSave').addEventListener('click',() => {
+ const members = [...$('ktmMemberPicks').querySelectorAll('input[type=checkbox]:checked')].map(cb => cb.value);
+ if (!members.length) { status('ktmStatus','최소 1개 이상의 봇을 선택하세요.'); return; }
+ status('ktmStatus','');
+ const name = $('ktmGroupName').value.trim();
+ if (members.length === 1 && !editingGroupId) { activeRoomId = 'direct:' + members[0]; hideGroupEditor(); renderMessenger(true); return; }
+ if (editingGroupId) {
+  customRooms = customRooms.map(r => r.id === editingGroupId ? {...r,name,members} : r);
+  activeRoomId = editingGroupId;
+ } else {
+  const id = 'grp:' + Date.now().toString(36);
+  customRooms = [{id,name,members},...customRooms];
+  activeRoomId = id;
+ }
+ saveCustomRooms(); hideGroupEditor(); renderMessenger(true);
+});
+$('ktmInviteBtn').addEventListener('click',() => {
+ const cfg = roomConfig(activeRoomId);
+ if (cfg.type === 'group') showGroupEditor(cfg.id);
+ else if (cfg.type === 'direct') showGroupEditor(null,cfg.members);
+});
+$('ktmDeleteRoomBtn').addEventListener('click',() => {
+ customRooms = customRooms.filter(r => r.id !== activeRoomId);
+ saveCustomRooms(); activeRoomId = 'all'; renderMessenger(true);
+});
+for (const btn of $('ktmScopeWrap').querySelectorAll('button')) btn.addEventListener('click',() => { allRoomScope = btn.dataset.scope === 'all' ? 'all' : 'online'; renderMessengerMain(false); });
+$('ktmCreateMe').addEventListener('click',async () => {
+ const btn = $('ktmCreateMe'); btn.disabled = true; status('ktmStatus','');
+ try {
+  await api('/api/peers',{method:'POST',body:JSON.stringify({alias:'CEO',role:'human',summary:'운영자님 (나)'})});
+  await refresh(); renderMessenger(true);
+ } catch (error) { status('ktmStatus',error.message); } finally { btn.disabled = false; }
+});
+$('ktmAttachBtn').addEventListener('click',() => $('ktmFileInput').click());
+$('ktmFileInput').addEventListener('change',event => {
+ const picked = [...(event.target.files || [])];
+ ktmPendingFiles = [...ktmPendingFiles,...picked].slice(0,MAX_FILES);
+ event.target.value = ''; renderKtmFiles();
+});
+$('ktmInput').addEventListener('keydown',event => {
+ if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); $('ktmForm').requestSubmit(); }
+});
+$('ktmForm').addEventListener('submit',async event => {
+ event.preventDefault();
+ const cfg = roomConfig(activeRoomId), input = $('ktmInput'), textVal = input.value.trim();
+ if (!textVal) return;
+ if (!cfg.sendTargets.length) { status('ktmStatus','전송할 대상 봇이 없습니다.'); return; }
+ const sendBtn = $('ktmSend'); sendBtn.disabled = true; status('ktmStatus','');
+ try {
+  const attIds = ktmPendingFiles.length ? await uploadFiles(ktmPendingFiles,'ktmStatus') : [];
+  const me = mePeer();
+  const body = {text:textVal};
+  if (me) body.from_id = me.id;
+  if (attIds.length) body.attachments = attIds;
+  if (cfg.sendTargets.length === 1) body.to_id = cfg.sendTargets[0];
+  else body.to_ids = cfg.sendTargets;
+  await api('/api/messages',{method:'POST',body:JSON.stringify(body)});
+  input.value = ''; ktmPendingFiles = []; renderKtmFiles(); status('ktmStatus','');
+  const fromId = me ? me.id : 'dashboard';
+  for (const tid of cfg.sendTargets) pulse({from_id:fromId,to_id:tid});
+  await refresh(); renderMessenger(true);
+ } catch (error) { status('ktmStatus',error.message); } finally { sendBtn.disabled = !roomConfig(activeRoomId).sendTargets.length; input.focus(); }
+});
 renderTopology(); bootstrap();
 })();
 </script>

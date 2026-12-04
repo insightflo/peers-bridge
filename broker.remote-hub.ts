@@ -197,8 +197,8 @@ function cleanStalePeers() {
   let changed = false;
   for (const peer of peers) {
     if (peer.status === "offline") continue;
-    // OpenBot children are served by their host; only the host goes stale.
-    if (peer.kind === "openbot") continue;
+    // OpenBot children follow their host; human operator peers stay online in the dashboard.
+    if (peer.kind === "openbot" || peer.role === "human") continue;
     let stale = false;
     if (REMOTE_HUB) {
       const lastSeen = Date.parse(peer.last_seen);
@@ -675,19 +675,25 @@ function handleHeartbeat(body: HeartbeatRequest & { agents?: HostAgent }): {
 } {
   if (isRevoked(body.id)) throw new PeerRevokedError();
   const agents = normalizeAgents(body.agents);
-  const result = updateLastSeen.run(new Date().toISOString(), body.id);
-  if (result.changes === 0) {
+  const existing = getPeer(body.id);
+  if (!existing) {
     return { ok: false, reregister: true };
   }
-  const peer = getPeer(body.id);
-  if (!peer) return { ok: false, reregister: true };
-  if (agents && peer.kind !== "openbot-host") {
+  if (agents && existing.kind !== "openbot-host") {
     throw new RequestValidationError("agents may only be reported by kind openbot-host");
   }
-  if (agents) replaceHostAgents(peer.id, agents);
+  // A managed peer or host marked offline (by stale timeout or unregister) must re-register
+  // so it restores pid, fresh agent list, online status (and children), and its SSE stream.
+  if (existing.status !== "online") {
+    return existing.kind === "openbot-host"
+      ? { ok: false, reregister: true, served_peers: hostChildren(existing.id) }
+      : { ok: false, reregister: true };
+  }
+  updateLastSeen.run(new Date().toISOString(), body.id);
+  if (agents) replaceHostAgents(existing.id, agents);
   broadcastSnapshot();
-  if (peer.kind !== "openbot-host") return { ok: true };
-  return { ok: true, served_peers: hostChildren(peer.id) };
+  if (existing.kind !== "openbot-host") return { ok: true };
+  return { ok: true, served_peers: hostChildren(existing.id) };
 }
 
 function handleSetSummary(body: SetSummaryRequest): void {
@@ -993,6 +999,8 @@ function createManagedPeer(body: Record<string, unknown>) {
   } else if (kind !== "peer" || hostId || agentId) {
     throw new HostValidationError(
       "only kind openbot accepts host_id and agent_id; hosts register from the daemon");
+  } else if (role === "human") {
+    status = "online";
   }
   if (findAliasConflict(alias)) throw new AliasConflictError(alias);
   const id = generateId();
@@ -1463,15 +1471,76 @@ async function route(req: Request, url: URL): Promise<Response> {
         case "/api/peers":
           return Response.json(createManagedPeer(body), { status: 201 });
         case "/api/messages": {
-          if (typeof body.to_id !== "string" || typeof body.text !== "string") {
+          if (typeof body.text !== "string") {
+            throw new RequestValidationError("to_id and text must be strings");
+          }
+          let fromId = "dashboard";
+          let fromAlias: string | null = "Dashboard";
+          let fromKind = "system";
+          if ("from_id" in body && body.from_id !== null && body.from_id !== undefined && body.from_id !== "") {
+            if (typeof body.from_id !== "string") {
+              throw new RequestValidationError("from_id must be a string");
+            }
+            const sender = resolvePeer(body.from_id);
+            if (!sender) throw new PeerNotFoundError("Sender peer not found");
+            fromId = sender.id;
+            fromAlias = sender.alias ?? sender.id;
+            fromKind = "peer";
+            if (sender.role === "human") {
+              db.run("UPDATE peers SET last_seen = ?, status = 'online' WHERE id = ?", [new Date().toISOString(), sender.id]);
+            }
+          }
+          const attachments = resolveAttachmentIds(body.attachments);
+          if (Array.isArray(body.to_ids)) {
+            if (body.to_ids.length === 0 || body.to_ids.length > 50) {
+              throw new RequestValidationError("to_ids must contain 1 to 50 peer IDs");
+            }
+            const targets: PeerWithAlias[] = [];
+            const seen = new Set<string>();
+            for (const rawTarget of body.to_ids) {
+              if (typeof rawTarget !== "string" || !rawTarget.trim()) {
+                throw new RequestValidationError("each entry in to_ids must be a non-empty string");
+              }
+              const target = resolveRecipient(rawTarget);
+              if (!target) throw new PeerNotFoundError(`Peer ${rawTarget} not found`);
+              if (target.id === fromId || seen.has(target.id)) continue;
+              seen.add(target.id);
+              targets.push(target);
+            }
+            if (!targets.length) {
+              throw new RequestValidationError("at least one recipient distinct from sender is required");
+            }
+            const sent: { id: number; to_id: string; to_alias: string | null }[] = [];
+            for (const target of targets) {
+              const id = insertMessageRow(fromId, target.id, body.text, fromAlias, fromKind, attachments);
+              notifyMessage(target.id, id);
+              sent.push({ id, to_id: target.id, to_alias: target.alias });
+            }
+            return Response.json({ ok: true, sent, count: sent.length, from_id: fromId, from_alias: fromAlias }, { status: 201 });
+          }
+          if (typeof body.to_id !== "string") {
             throw new RequestValidationError("to_id and text must be strings");
           }
           const target = resolveRecipient(body.to_id);
           if (!target) throw new PeerNotFoundError("Peer not found");
-          const attachments = resolveAttachmentIds(body.attachments);
-          const id = insertMessageRow("dashboard", target.id, body.text, "Dashboard", "system", attachments);
+          const id = insertMessageRow(fromId, target.id, body.text, fromAlias, fromKind, attachments);
           notifyMessage(target.id, id);
-          return Response.json({ ok: true, id, to_id: target.id, to_alias: target.alias }, { status: 201 });
+          return Response.json({ ok: true, id, from_id: fromId, from_alias: fromAlias, to_id: target.id, to_alias: target.alias }, { status: 201 });
+        }
+        case "/api/messages/read": {
+          if (!Array.isArray(body.ids) || body.ids.length > 100) {
+            throw new RequestValidationError("ids must be an array of up to 100 message IDs");
+          }
+          let marked = 0;
+          for (const rawId of body.ids) {
+            if (!Number.isInteger(rawId) || rawId <= 0) {
+              throw new RequestValidationError("each message id must be a positive integer");
+            }
+            const res = markDelivered.run(rawId);
+            marked += res.changes;
+          }
+          if (marked) broadcastSnapshot();
+          return Response.json({ ok: true, marked });
         }
         case "/register":
           return Response.json(handleRegister(body));

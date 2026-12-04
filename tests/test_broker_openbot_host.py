@@ -346,9 +346,10 @@ class BrokerOpenBotHostTests(unittest.TestCase):
         self.assertEqual("offline", peers[child["id"]]["status"])
         self.assertEqual("online", peers[other_child["id"]]["status"])
 
-        # A heartbeat does not bring an unregistered host (or its children) back online;
-        # only re-registration does. served_peers is still reported.
+        # A heartbeat to an offline host signals reregister so the daemon cleanly restores
+        # pid, fresh agents, online status (and children), and SSE; served_peers is still reported.
         beat = self.post("/heartbeat", {"id": host_id})
+        self.assertTrue(beat.get("reregister"))
         self.assertEqual([child["id"]], [peer["id"] for peer in beat["served_peers"]])
         self.assertEqual("offline", self.peers()[child["id"]]["status"])
 
