@@ -263,6 +263,17 @@ dialog.media-lightbox.html-mode{width:min(94vw,1240px);height:min(90dvh,860px)}
 .kt-choice-btn:active:not(:disabled){transform:translateY(1px)}
 .kt-choice-btn:disabled{opacity:.5;cursor:default}
 .ktm-mention-pill{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;background:var(--work-bg);color:var(--work-text);border:1px solid var(--work-stroke);font-size:10px;font-weight:700;margin-right:4px}
+.ktm-reply-pill{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;background:rgba(56,189,248,.14);color:var(--cyan);border:1px solid rgba(56,189,248,.4);font-size:10px;font-weight:700;margin-right:4px}
+.ktm-summary-panel{display:grid;gap:8px;padding:10px 14px;border-bottom:1px solid var(--border);background:var(--panel-card-bg);flex-shrink:0}
+.ktm-summary-panel[hidden]{display:none}
+.ktm-sum-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-weight:700}
+.ktm-sum-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ktm-sum-row select{flex:1 1 150px;min-width:130px;padding:6px 8px;border-radius:8px;border:1px solid var(--border);background:var(--input-bg);color:var(--ink);font-size:12px}
+.ktm-sum-row input[type="text"]{flex:1 1 220px;min-width:160px;padding:6px 9px;border-radius:8px;border:1px solid var(--border);background:var(--input-bg);color:var(--ink);font-size:12px}
+.ktm-sum-preview{font-size:11px;color:var(--soft);line-height:1.4}
+.kt-summary-details{margin-top:6px;border:1px solid rgba(128,128,128,.25);border-radius:8px;padding:5px 8px;background:rgba(0,0,0,.06)}
+.kt-summary-details summary{cursor:pointer;font-size:11px;font-weight:600;opacity:.85;user-select:none}
+.kt-summary-details pre{margin:6px 0 2px;white-space:pre-wrap;word-break:break-word;font-family:inherit;font-size:11px;line-height:1.45;max-height:220px;overflow:auto;opacity:.9}
 .ktm-target-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:var(--muted)}
 .ktm-target-bar strong{color:var(--text)}
 .ktm-file-bar{display:flex;flex-wrap:wrap;gap:6px}
@@ -535,6 +546,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    <div class="ktm-head-acts">
     <div id="ktmScopeWrap" class="ktm-scope-pill" hidden><button type="button" data-scope="online" aria-pressed="true">온라인만</button><button type="button" data-scope="all" aria-pressed="false">전체</button></div>
     <button type="button" id="ktmCloudBootstrapBtn" hidden title="이 봇에게 peers_client.py + peers 스킬(SKILL.md) 1회용 설치 지시 전송">📦 peers 스킬</button>
+    <button type="button" id="ktmSummarizeBtn" hidden title="이 방에 모인 에이전트 의견을 한 에이전트에게 정리 요청">📋 의견 정리</button>
     <button type="button" id="ktmInviteBtn" hidden>멤버 편집</button>
     <button type="button" id="ktmDeleteRoomBtn" hidden>방 삭제</button>
     <button type="button" id="ktmClose" aria-label="Close">×</button>
@@ -542,6 +554,23 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
   </header>
   <div id="ktmOfflineSvcBanner" class="ktm-svc-banner" hidden><span id="ktmOfflineSvcText"></span><div class="group"><a id="ktmOfflineSvcLink" class="attachment" href="#" target="_blank" rel="noopener noreferrer">🌐 사이트 열기</a><button type="button" id="ktmOfflineSvcGuide" class="primary">🧭 연결 가이드</button></div></div>
   <div id="ktmCloudOkBanner" class="ktm-svc-banner cloud-ok" hidden><span id="ktmCloudOkText"></span><button type="button" id="ktmCloudOkDismiss">확인</button></div>
+  <div id="ktmSummaryPanel" class="ktm-summary-panel" hidden>
+   <div class="ktm-sum-head"><span id="ktmSumTitle">📋 그룹 의견 한 번에 정리 시키기</span><button type="button" id="ktmSumCancel" aria-label="Close summary panel" style="padding:2px 7px;font-size:12px">×</button></div>
+   <div class="ktm-sum-row">
+    <select id="ktmSumAgent" aria-label="정리할 에이전트"></select>
+    <select id="ktmSumScope" aria-label="포함 범위">
+     <option value="latest_round">마지막 질문 이후 의견만</option>
+     <option value="last_10">최근 10개 메시지</option>
+     <option value="last_30">최근 30개 메시지</option>
+     <option value="all_room">이 방 전체 기록</option>
+    </select>
+   </div>
+   <div id="ktmSumPreview" class="ktm-sum-preview"></div>
+   <div class="ktm-sum-row">
+    <input type="text" id="ktmSumPrompt" maxlength="300" placeholder="정리 지시문 입력…">
+    <button type="button" id="ktmSumSend" class="primary">✨ 정리 요청</button>
+   </div>
+  </div>
   <div id="ktmLog" class="ktm-log kt-chat"></div>
   <div id="ktmDropOverlay" class="ktm-drop-overlay" hidden>📎 여기에 파일·이미지·영상을 놓아 첨부하세요</div>
   <form id="ktmForm" class="ktm-compose">
@@ -2779,6 +2808,9 @@ function applyStaticLang() {
  if (scopeBtns[0]) scopeBtns[0].textContent = t('온라인만', 'Online only');
  if (scopeBtns[1]) scopeBtns[1].textContent = t('전체', 'All');
  setTxt('#ktmDeleteRoomBtn', '방 삭제', 'Delete room');
+ setTxt('#ktmSummarizeBtn', '📋 의견 정리', '📋 Summarize');
+ setTxt('#ktmSumTitle', '📋 그룹 의견 한 번에 정리 시키기', '📋 Summarize Group Opinions');
+ setTxt('#ktmSumSend', '✨ 정리 요청', '✨ Send Summary Request');
  setTitle('ktmRenameBtn', '방 이름 변경', 'Rename room');
  setPh('ktmRenameInput', '새 방 이름 (비우면 멤버 이름)', 'New room name (empty = member names)');
  setTxt('#ktmRenameSave', '저장', 'Save');
@@ -2850,7 +2882,10 @@ function applyStaticLang() {
  const inspBtn = $('toggleInspector');
  if (inspBtn) inspBtn.title = inspectorCollapsed ? t('우측 인스펙터 패널 열기','Open inspector panel') : t('우측 인스펙터 패널 닫기','Close inspector panel');
  syncThemeButton();
- if (ktmReplyTo) $('ktmReplyWho').textContent = t((ktmReplyTo.senderName || '메시지') + '에게 답장', 'Replying to ' + (ktmReplyTo.senderName || 'message'));
+ if (ktmReplyTo) {
+  const rCfg = roomConfig(activeRoomId), rOnly = !!resolveReplyTargetPeerId(ktmReplyTo, rCfg) && (rCfg.type === 'group' || rCfg.type === 'all');
+  $('ktmReplyWho').textContent = rOnly ? t((ktmReplyTo.senderName || '메시지') + '에게만 답장', 'Replying only to ' + (ktmReplyTo.senderName || 'message')) : t((ktmReplyTo.senderName || '메시지') + '에게 답장', 'Replying to ' + (ktmReplyTo.senderName || 'message'));
+ }
 }
 function applyTheme(next) {
  theme = next === 'light' ? 'light' : 'dark';
@@ -3305,7 +3340,7 @@ function renderMessengerSidebar() {
   if (unreadCnt > 0) sub.append(el('span','unread-dot',unreadCnt > 99 ? '99+' : String(unreadCnt)));
   info.append(top,sub);
   btn.append(av,info);
-  btn.addEventListener('click',() => { activeRoomId = cfg.id; hideGroupEditor(); cancelInlineRename(); closeMentionMenu(); clearKtmReply(); renderMessenger(true); });
+  btn.addEventListener('click',() => { activeRoomId = cfg.id; hideGroupEditor(); hideSummaryPanel(); cancelInlineRename(); closeMentionMenu(); clearKtmReply(); renderMessenger(true); });
   list.append(btn);
  };
  // 1) All-bot broadcast room (전체 대화방)
@@ -3372,6 +3407,10 @@ function renderMessengerMain(scrollToBottom = false) {
  $('ktmInviteBtn').hidden = cfg.type === 'all' || isHistory;
  $('ktmInviteBtn').textContent = cfg.type === 'direct' ? t('+ 그룹 초대','+ Invite to Group') : t('멤버 편집','Edit Members');
  $('ktmDeleteRoomBtn').hidden = cfg.type !== 'group';
+ const sumBtn = $('ktmSummarizeBtn');
+ if (sumBtn) sumBtn.hidden = !(cfg.type === 'group' || cfg.type === 'all');
+ if (cfg.type !== 'group' && cfg.type !== 'all') hideSummaryPanel();
+ else if ($('ktmSummaryPanel') && !$('ktmSummaryPanel').hidden) refreshSummaryPreview();
  const offBanner = $('ktmOfflineSvcBanner');
  const cloudOkBanner = $('ktmCloudOkBanner');
  const cloudChatBtn = $('ktmCloudBootstrapBtn');
@@ -3466,6 +3505,8 @@ function renderMessengerMain(scrollToBottom = false) {
     col.append(senderEl);
    } else if (!isSameGroup && isRight && isHistory) {
     col.append(el('div','ktm-route-tag','→ ' + (roomTagLabel() || item.recipients.map(r => displayName(r.id)).join(', '))));
+   } else if (!isSameGroup && isRight && !isHistory && (cfg.type === 'group' || cfg.type === 'all') && item.recipients.length === 1) {
+    col.append(el('div','ktm-route-tag','→ ' + displayName(item.recipients[0].id)));
    }
    const wrap = el('div','kt-bubble-wrap');
    const bubble = el('article','kt-bubble' + (isHistory ? '' : ' selectable'));
@@ -3489,7 +3530,18 @@ function renderMessengerMain(scrollToBottom = false) {
    }
    const parsedChoices = (!isRight && !isHistory) ? extractMessageChoices(item.text) : {bodyText: item.text, choices: []};
    const displayBody = parsedChoices.choices.length ? parsedChoices.bodyText : item.text;
-   if (text(displayBody).trim()) bubble.append(renderMentionParagraph(displayBody, bubble));
+   const sumSplit = isRight ? /^([\s\S]*?)\n\n(--- (?:모인 의견|Collected opinions) \((\d+)[^)]*\) ---\n[\s\S]*)$/.exec(text(displayBody)) : null;
+   if (sumSplit) {
+    if (sumSplit[1].trim()) bubble.append(renderMentionParagraph(sumSplit[1].trim(), bubble));
+    const det = document.createElement('details'); det.className = 'kt-summary-details';
+    const sm = document.createElement('summary');
+    sm.textContent = t('📎 첨부된 그룹 의견 ' + sumSplit[3] + '건 보기', '📎 View ' + sumSplit[3] + ' bundled opinions');
+    const pre = document.createElement('pre'); pre.textContent = sumSplit[2].trim();
+    det.append(sm, pre);
+    bubble.append(det);
+   } else if (text(displayBody).trim()) {
+    bubble.append(renderMentionParagraph(displayBody, bubble));
+   }
    if (parsedChoices.choices.length) {
     const choiceBox = el('div','kt-choices');
     choiceBox.setAttribute('role','group');
@@ -3863,15 +3915,22 @@ async function copyPlainText(value, btn) {
 function setKtmReply(target) {
  ktmReplyTo = target && target.id ? target : null;
  const bar = $('ktmReplyBar'); if (!bar) return;
- if (!ktmReplyTo) { bar.hidden = true; return; }
- $('ktmReplyWho').textContent = t((ktmReplyTo.senderName || '메시지') + '에게 답장', 'Replying to ' + (ktmReplyTo.senderName || 'message'));
+ if (!ktmReplyTo) { bar.hidden = true; updateKtmTargetSummary(); return; }
+ const cfg = roomConfig(activeRoomId);
+ const scopedPeer = resolveReplyTargetPeerId(ktmReplyTo, cfg);
+ const isGroupScoped = !!scopedPeer && (cfg.type === 'group' || cfg.type === 'all');
+ $('ktmReplyWho').textContent = isGroupScoped
+  ? t((ktmReplyTo.senderName || '메시지') + '에게만 답장', 'Replying only to ' + (ktmReplyTo.senderName || 'message'))
+  : t((ktmReplyTo.senderName || '메시지') + '에게 답장', 'Replying to ' + (ktmReplyTo.senderName || 'message'));
  $('ktmReplyPrev').textContent = clipText(text(ktmReplyTo.text).replace(/\s+/g,' '), 70);
  bar.hidden = false;
+ updateKtmTargetSummary(cfg);
  $('ktmInput').focus();
 }
 function clearKtmReply() {
  ktmReplyTo = null;
  const bar = $('ktmReplyBar'); if (bar) bar.hidden = true;
+ updateKtmTargetSummary();
 }
 function jumpToMessageBubble(msgId) {
  const log = $('ktmLog'); if (!log || !msgId) return;
@@ -4397,10 +4456,26 @@ function mentionCandidatesForRoom(cfg, query = '') {
  }
  return list;
 }
+function resolveReplyTargetPeerId(replyObj, cfg) {
+ if (!replyObj || !replyObj.fromId || isMeSender(replyObj.fromId)) return null;
+ const rawId = text(replyObj.fromId);
+ const peer = peers().find(p => p.id === rawId);
+ if (peer && isHost(peer)) {
+  const children = hostChildren(peer.id);
+  const inRoom = cfg && Array.isArray(cfg.members) ? children.find(c => cfg.members.includes(c.id)) : null;
+  if (inRoom) return inRoom.id;
+  if (children.length) return children[0].id;
+ }
+ return rawId;
+}
 function resolveEffectiveTargets(textVal, cfg) {
- if (!cfg || (cfg.type !== 'all' && cfg.type !== 'group')) return {targets:cfg ? cfg.sendTargets : [],mentioned:false};
+ if (!cfg || (cfg.type !== 'all' && cfg.type !== 'group')) return {targets:cfg ? cfg.sendTargets : [],mentioned:false,replyScoped:false};
  const str = text(textVal);
- if (!str.includes('@')) return {targets:cfg.sendTargets,mentioned:false};
+ const replyPeerId = resolveReplyTargetPeerId(ktmReplyTo, cfg);
+ if (!str.includes('@')) {
+  if (replyPeerId) return {targets:[replyPeerId],mentioned:false,replyScoped:true};
+  return {targets:cfg.sendTargets,mentioned:false,replyScoped:false};
+ }
  const members = cfg.members.map(id => peers().find(p => p.id === id)).filter(Boolean);
  // Build sorted name tokens (longest first so "@OpenBot-Mac-Rep" matches before shorter names).
  const tokens = [];
@@ -4421,8 +4496,10 @@ function resolveEffectiveTargets(textVal, cfg) {
   const found = tokens.find(t => t.key === raw);
   if (found && !picked.includes(found.id)) picked.push(found.id);
  }
- if (sawAll || !picked.length) return {targets:cfg.sendTargets,mentioned:false};
- return {targets:picked,mentioned:true};
+ if (sawAll) return {targets:cfg.sendTargets,mentioned:false,replyScoped:false};
+ if (picked.length) return {targets:picked,mentioned:true,replyScoped:false};
+ if (replyPeerId) return {targets:[replyPeerId],mentioned:false,replyScoped:true};
+ return {targets:cfg.sendTargets,mentioned:false,replyScoped:false};
 }
 function updateKtmTargetSummary(cfg = roomConfig(activeRoomId)) {
  if (!cfg || cfg.type === 'history') return;
@@ -4431,11 +4508,155 @@ function updateKtmTargetSummary(cfg = roomConfig(activeRoomId)) {
  const targetBar = $('ktmTargetSummary');
  targetBar.replaceChildren(document.createTextNode(t('받는 대상: ','To: ')));
  if (res.mentioned) targetBar.append(el('span','ktm-mention-pill',t('@멘션 지정','@mention')));
+ else if (res.replyScoped) targetBar.append(el('span','ktm-reply-pill',t('↩ 답글 대상만','↩ Reply target only')));
  if (!targetNames.length) targetBar.append(el('strong','',t('없음 (온라인 봇이 없습니다)','None (no online bots)')));
  else if (targetNames.length === 1) targetBar.append(el('strong','',targetNames[0]));
  else targetBar.append(el('strong','',t(targetNames.length + '명 동시 지시', targetNames.length + ' bots')),document.createTextNode(' (' + clipText(targetNames.join(', '),42) + ')'));
  $('ktmSend').disabled = !res.targets.length;
 }
+// --- Group Opinion Summary (1-click bundle & send to one chosen agent) ---
+function hideSummaryPanel() {
+ const panel = $('ktmSummaryPanel');
+ if (panel) panel.hidden = true;
+}
+function collectGroupSummaryItems(cfg, scope = 'latest_round') {
+ const allMsgs = displayed ? displayed.recent_messages : [];
+ const roomIdx = buildRoomIndex(allMsgs);
+ const raw = roomRawMessages(cfg, roomIdx);
+ const timeline = groupRoomTimeline(raw, cfg, roomIdx.map).filter(it => {
+  const body = text(it.text).trim();
+  if (!body) return false;
+  if (body.startsWith('[그룹 의견 정리 요청') || body.startsWith('[Group opinion summary')) return false;
+  return true;
+ });
+ if (!timeline.length) return [];
+ if (scope === 'all_room') return timeline;
+ if (scope === 'last_10') return timeline.slice(-10);
+ if (scope === 'last_30') return timeline.slice(-30);
+ // latest_round: find latest human message that has at least 1 bot reply after it (or latest human message).
+ let startIdx = -1;
+ for (let i = timeline.length - 1; i >= 0; i--) {
+  if (!isMeSender(timeline[i].fromId)) continue;
+  const hasBotAfter = timeline.slice(i + 1).some(it => !isMeSender(it.fromId));
+  if (hasBotAfter) { startIdx = i; break; }
+  if (startIdx < 0) startIdx = i;
+ }
+ return startIdx >= 0 ? timeline.slice(startIdx) : timeline.slice(-10);
+}
+function populateSummaryAgents(cfg) {
+ const sel = $('ktmSumAgent'); if (!sel) return;
+ const prev = sel.value;
+ sel.replaceChildren();
+ const roomSet = new Set(cfg.members || []);
+ const allBots = botPeers();
+ const inRoom = allBots.filter(b => roomSet.has(b.id)).sort((a,b) => (online(a) ? 0 : 1) - (online(b) ? 0 : 1));
+ const outside = allBots.filter(b => !roomSet.has(b.id) && online(b));
+ const addOpts = (parent, list) => {
+  for (const b of list) {
+   const opt = document.createElement('option');
+   opt.value = b.id;
+   opt.textContent = (online(b) ? '🟢 ' : '⚪ ') + peerLabel(b);
+   parent.append(opt);
+  }
+ };
+ if (inRoom.length) {
+  const g1 = document.createElement('optgroup'); g1.label = t('이 방 에이전트','Agents in this room');
+  addOpts(g1, inRoom); sel.append(g1);
+ }
+ if (outside.length) {
+  const g2 = document.createElement('optgroup'); g2.label = t('기타 온라인 에이전트','Other online agents');
+  addOpts(g2, outside); sel.append(g2);
+ }
+ if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
+}
+function refreshSummaryPreview() {
+ const cfg = roomConfig(activeRoomId);
+ const scope = $('ktmSumScope') ? $('ktmSumScope').value : 'latest_round';
+ const items = collectGroupSummaryItems(cfg, scope);
+ const preview = $('ktmSumPreview'), sendBtn = $('ktmSumSend'), sel = $('ktmSumAgent');
+ if (!preview) return;
+ const meCount = items.filter(it => isMeSender(it.fromId)).length;
+ const botItems = items.filter(it => !isMeSender(it.fromId));
+ const botNames = [...new Set(botItems.map(it => displayName(it.fromId, it.fromAlias)))];
+ if (!items.length) {
+  preview.textContent = t('정리할 대화 메시지가 아직 없습니다.','No messages to summarize yet.');
+ } else if (!botItems.length) {
+  preview.textContent = t('포함: 질문 ' + meCount + '건 · 봇 의견 0건 (아직 봇 답변이 없습니다)','Included: ' + meCount + ' question(s), 0 bot replies yet');
+ } else {
+  preview.textContent = t(
+   '포함: 질문 ' + meCount + '건 · 봇 의견 ' + botItems.length + '건 (' + botNames.join(', ') + ')',
+   'Included: ' + meCount + ' question(s), ' + botItems.length + ' bot replies (' + botNames.join(', ') + ')'
+  );
+ }
+ if (sendBtn) sendBtn.disabled = !items.length || !(sel && sel.value);
+}
+function openSummaryPanel() {
+ const cfg = roomConfig(activeRoomId);
+ if (cfg.type !== 'group' && cfg.type !== 'all') return;
+ const panel = $('ktmSummaryPanel'); if (!panel) return;
+ populateSummaryAgents(cfg);
+ const promptInput = $('ktmSumPrompt');
+ if (promptInput && !promptInput.value.trim()) {
+  promptInput.value = t(
+   '아래 그룹 대화방에 모인 에이전트별 의견을 공통점·차이점·핵심 결론 순으로 한 번에 정리해 줘.',
+   'Summarize the opinions gathered in this group room by common points, differences, and key recommendation.'
+  );
+ }
+ refreshSummaryPreview();
+ panel.hidden = false;
+ if (promptInput) promptInput.focus();
+}
+$('ktmSummarizeBtn').addEventListener('click',() => {
+ const panel = $('ktmSummaryPanel');
+ if (panel && !panel.hidden) hideSummaryPanel();
+ else openSummaryPanel();
+});
+$('ktmSumCancel').addEventListener('click',hideSummaryPanel);
+$('ktmSumScope').addEventListener('change',refreshSummaryPreview);
+$('ktmSumAgent').addEventListener('change',refreshSummaryPreview);
+$('ktmSumSend').addEventListener('click',async () => {
+ const cfg = roomConfig(activeRoomId);
+ const agentId = $('ktmSumAgent') ? $('ktmSumAgent').value : '';
+ const scope = $('ktmSumScope') ? $('ktmSumScope').value : 'latest_round';
+ const instruction = ($('ktmSumPrompt') ? $('ktmSumPrompt').value : '').trim()
+  || t('아래 그룹 대화방에 모인 에이전트별 의견을 공통점·차이점·핵심 결론 순으로 한 번에 정리해 줘.','Summarize the group opinions below.');
+ const items = collectGroupSummaryItems(cfg, scope);
+ if (!agentId || !items.length) return;
+ const MAX_TOTAL = 24000, MAX_EACH = 3500;
+ const lines = [];
+ let used = 0;
+ for (const it of items) {
+  const who = isMeSender(it.fromId) ? t('나','Me') : displayName(it.fromId, it.fromAlias);
+  const stamp = localHourMinute(it.sent_at) || '';
+  const body = text(it.text).trim();
+  const clipped = body.length > MAX_EACH ? body.slice(0, MAX_EACH) + '…' : body;
+  const entry = '[' + who + (stamp ? ' · ' + stamp : '') + ']\n' + clipped;
+  if (used + entry.length > MAX_TOTAL && lines.length) {
+   lines.push(t('… (이후 메시지 생략)','… (remaining messages truncated)'));
+   break;
+  }
+  lines.push(entry);
+  used += entry.length;
+ }
+ const header = t('[그룹 의견 정리 요청 · ' + cfg.name + ']', '[Group opinion summary · ' + cfg.name + ']');
+ const divider = t('--- 모인 의견 (' + items.length + '건) ---', '--- Collected opinions (' + items.length + ') ---');
+ const footer = t('--- 끝 ---', '--- End ---');
+ const fullText = header + '\n' + instruction + '\n\n' + divider + '\n' + lines.join('\n\n') + '\n' + footer;
+ const btn = $('ktmSumSend'); btn.disabled = true; status('ktmStatus','');
+ try {
+  const me = mePeer();
+  const body = {text: fullText, room_id: cfg.id, to_id: agentId};
+  if (me) body.from_id = me.id;
+  await api('/api/messages', {method:'POST', body:JSON.stringify(body)});
+  hideSummaryPanel();
+  pulse({from_id: me ? me.id : 'dashboard', to_id: agentId});
+  await refresh(); renderMessenger(true);
+ } catch (error) {
+  status('ktmStatus', error.message);
+ } finally {
+  btn.disabled = false;
+ }
+});
 function closeMentionMenu() {
  mentionState = {open:false,start:0,end:0,items:[],index:0};
  const menu = $('ktmMentionMenu'); if (menu) { menu.hidden = true; menu.replaceChildren(); }
