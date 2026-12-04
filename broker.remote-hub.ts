@@ -1810,7 +1810,8 @@ function createCloudBootstrap(peerId: string, req: Request, url: URL, body: Reco
     `3단계 · 연결 확인(heartbeat) & 피어 목록 보고:`,
     `   - 실행: python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env${hostFlags} heartbeat`,
     `   - 실행: python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env${hostFlags} peers`,
-    `   - 확인한 전체 피어 목록과 영속 디렉터리 경로·크론 최소 주기를 알려 주고, 서버 초기화 시 위 GitHub 소스에서 재설치하도록 MEMORY에 기록해 줘.`,
+    `   - 확인한 전체 피어 목록과 영속 디렉터리 경로를 알려 주고, 서버 초기화 시 위 GitHub 소스에서 재설치하도록 MEMORY에 기록해 줘.`,
+    `   - 역할 안내: 실시간 대화는 웹 브릿지가 담당하므로 중복 수신 크론은 꼭 필요할 때만 켜고, 평소에는 다른 봇에게 직접 질문·파일 전송(peers / send / reply)할 때 사용해 줘.`,
     `   - 참고: 사용자에게 선택지를 제안할 때는 메시지 끝에 \`[선택지]\` 줄과 \`- 옵션\` 목록을 붙이면 대시보드 채팅창에 1클릭 버튼으로 표시돼.`,
   ].join("\n");
 

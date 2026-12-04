@@ -210,6 +210,20 @@ class ServiceBridgeDaemon:
         os.replace(tmp, self.state_file)
 
     def register(self) -> str:
+        # Try adopting the saved peer_id via heartbeat first (avoids 409 Conflict when
+        # the peer is already online in hybrid/cloud mode).
+        if self._saved_peer_id:
+            try:
+                hb = self.hub.post_json("/heartbeat", {
+                    "id": self._saved_peer_id,
+                    "logical_name": self.alias,
+                })
+                if hb.get("ok") and not hb.get("reregister"):
+                    self.peer_id = self._saved_peer_id
+                    self._save_state("ok")
+                    return self.peer_id
+            except Exception:
+                pass
         payload = {
             "logical_name": self.alias,
             "pid": os.getpid(),
