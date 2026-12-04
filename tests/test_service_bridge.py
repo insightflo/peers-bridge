@@ -547,6 +547,64 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
             httpd.shutdown()
             httpd.server_close()
 
+    def test_cloud_agent_peers_client_inbox_reply_attachments_and_reclaim(self) -> None:
+        from peers_client import PeersClient
+
+        op = self.hub.post_json("/api/peers", {"alias": "CEO", "role": "human"})
+        op_id = op["id"]
+        # Pre-register managed Muse web peer (as created from /dashboard)
+        muse_peer = self.hub.post_json("/api/peers", {
+            "kind": "service",
+            "alias": "MuseCloud",
+            "role": "muse",
+            "service_config": {"adapter": "web", "provider": "muse", "endpoint": "https://muse.ai/", "driver": "auto"},
+        })
+
+        state_dir = self.tmp / "muse-cloud-state"
+        client = PeersClient(self.base, self.token, name="MuseCloud", state_dir=state_dir)
+        pid = client.register()
+        self.assertEqual(pid, muse_peer["id"])
+
+        # CEO sends a message with an attachment into a group room
+        att_src = self.tmp / "brief.txt"
+        att_src.write_text("Q4 Launch Plan", encoding="utf-8")
+        att_id = self.hub.upload_attachment(att_src, op_id)
+        sent = self.hub.post_json("/api/messages", {
+            "from_id": op_id,
+            "to_id": pid,
+            "room_id": "grp:cloud",
+            "text": "브리핑 확인해줘",
+            "attachments": [att_id],
+        })
+        sent_id = sent["id"]
+
+        # Cloud agent polls inbox (downloads attachment + indexes route)
+        inbox = client.poll_inbox()
+        self.assertEqual(len(inbox), 1)
+        self.assertEqual(inbox[0]["id"], sent_id)
+        self.assertEqual(len(inbox[0]["local_files"]), 1)
+        self.assertEqual(Path(inbox[0]["local_files"][0]).read_text(encoding="utf-8"), "Q4 Launch Plan")
+
+        # Cloud agent replies by msg_id with a file -> preserves room_id & reply_to_id
+        out_doc = self.tmp / "report.md"
+        out_doc.write_text("# Done", encoding="utf-8")
+        client.reply_to(sent_id, "클라우드에서 확인 완료!", files=[str(out_doc)])
+
+        req = urllib.request.Request(f"{self.base}/api/messages", headers={"Authorization": f"Bearer {self.token}"})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            msgs = json.loads(resp.read().decode())["messages"]
+        reply = next(m for m in msgs if m["from_id"] == pid)
+        self.assertEqual(reply["room_id"], "grp:cloud")
+        self.assertEqual(reply["reply_to_id"], sent_id)
+        self.assertEqual(reply["text"], "클라우드에서 확인 완료!")
+        self.assertEqual(reply["attachments"][0]["name"], "report.md")
+
+        # Simulate container reset/restart with a brand-new PeersClient pointing at persisted state_dir
+        client2 = PeersClient(self.base, self.token, name="MuseCloud", state_dir=state_dir)
+        # Force register() (not heartbeat) to verify 409 reclaim works
+        pid2 = client2.register()
+        self.assertEqual(pid2, pid)
+
 
 if __name__ == "__main__":
     unittest.main()

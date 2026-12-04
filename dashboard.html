@@ -490,7 +490,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
   <p class="svc-inline-note" id="svcGuideStep1Desc">사용자 기본 브라우저(맥 Ego Lite · 크롬 · 사파리 등)에서 해당 서비스에 로그인되어 있는지 확인하세요. 이미 로그인되어 있다면 바로 2단계로 넘어가세요.</p>
  </section>
  <section class="svc-step" id="svcGuideStep2">
-  <div class="svc-step-head"><span><i class="svc-step-num">2</i><span id="svcGuideStep2Title">내 PC 터미널에서 브릿지 연결 실행</span></span><div class="pills group" id="svcGuideMode"><button type="button" data-mode="env" aria-pressed="true">기존 Mac 설정 (추천)</button><button type="button" data-mode="direct" aria-pressed="false">토큰 직접 입력</button></div></div>
+  <div class="svc-step-head"><span><i class="svc-step-num">2</i><span id="svcGuideStep2Title">연결 방식 선택</span></span><div class="pills group" id="svcGuideMode"><button type="button" data-mode="env" aria-pressed="true">기존 Mac 설정</button><button type="button" data-mode="direct" aria-pressed="false">토큰 직접 입력</button><button type="button" data-mode="cloud" aria-pressed="false">☁️ 클라우드 서버 직접 연결</button></div></div>
   <p class="svc-inline-note" id="svcGuideStep2Desc">아래 명령어를 복사해 터미널에서 실행하면 이 창과 토폴로지가 자동으로 초록불(ONLINE)로 바뀝니다.</p>
   <pre class="svc-cmd-box"><code id="svcGuideRunCmd"></code></pre>
   <div class="svc-cmd-actions"><span class="form-note" id="svcGuideDirHint">실행 위치: peers-bridge 폴더</span><button type="button" class="primary" id="svcGuideRunCopy">📋 명령어 복사</button></div>
@@ -1990,6 +1990,35 @@ function buildWebBridgeCommands(alias, cfg) {
  const envFileBase = 'python3 service_bridge.py --env-file ~/.config/peers-bridge/openbot-mac.env' + tail;
  return { login: directBase + ' --login', run: directBase, envLogin: envFileBase + ' --login', envRun: envFileBase };
 }
+function buildCloudAgentPrompt(alias) {
+ const origin = text(location.origin || 'https://your-hub.example.com');
+ const name = text(alias || 'Muse').trim() || 'Muse';
+ return [
+  t('[peers-bridge 클라우드 서버 직접 연결 + 초기화 자동 복구 설정]', '[peers-bridge Cloud Server Direct Connection + Auto-Recovery]'),
+  '',
+  t('1) 먼저 네 클라우드 서버 환경에서 아래 4가지를 확인해서 알려줘:', '1) First check and report 4 things about your cloud server:'),
+  t('   - 업데이트 후에도 파일이 유지되는 영속 디렉터리 경로 (예: ~/workspace, ~/.peers-bridge)', '   - Persistent directory that survives container resets'),
+  t('   - 백그라운드 데몬 유지 여부 & 내부에서 너 자신을 호출할 수 있는 CLI 유무', '   - Whether background daemons persist & if you have a local CLI to prompt yourself'),
+  t('   - 예약된 작업(크론/루틴) 최소 실행 주기', '   - Minimum scheduled routine / cron interval'),
+  '',
+  t('2) 그 다음 영속 경로에 아래 1파일 클라이언트를 설치하고 MEMORY에 복구 규칙을 저장해줘:', '2) Then install this 1-file stdlib client in your persistent folder and save recovery rules in MEMORY:'),
+  'mkdir -p ~/.peers-bridge && curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/peers_client.py -o ~/.peers-bridge/peers_client.py',
+  'cat > ~/.peers-bridge/client.env <<EOF',
+  'CLAUDE_PEERS_BROKER_URL=' + origin,
+  'CLAUDE_PEERS_BROKER_AUTH=<HUB_TOKEN>',
+  'CLAUDE_PEERS_NAME=' + name,
+  'EOF',
+  'chmod 600 ~/.peers-bridge/client.env',
+  '',
+  t('3) 연결 테스트 & 일상 사용:', '3) Test & routine usage:'),
+  'python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env register',
+  'python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env inbox',
+  'python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env reply <msg_id> "답장 내용"',
+  'python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env send CEO "작업 완료 보고"',
+  '',
+  t('4) 컨테이너 초기화 시 peers_client.py가 없으면 위 curl 명령으로 자동 재설치하고, 예약된 작업(크론)으로 주기적으로 inbox를 확인해 미확인 메시지가 있으면 reply로 답장하도록 설정해줘.', '4) If a server reset removes peers_client.py, re-download it via the curl command above, and schedule a routine to check `inbox` and reply via `reply <msg_id>`.'),
+ ].join('\n');
+}
 let svcGuidePeerId = '';
 let svcGuideCmdMode = 'env';
 function renderServiceGuide() {
@@ -2014,8 +2043,16 @@ function renderServiceGuide() {
  if (safeUrl) { openLink.href = safeUrl; openLink.textContent = '🌐 ' + safeUrl.replace(/^https?:\/\//, '').replace(/\/$/, '') + t(' 열기', ' Open'); }
  if (isWeb) {
   const cmds = buildWebBridgeCommands(peer.alias || peer.id, svc);
-  $('svcGuideRunCmd').textContent = svcGuideCmdMode === 'direct' ? cmds.run : cmds.envRun;
+  const isCloud = svcGuideCmdMode === 'cloud';
+  $('svcGuideRunCmd').textContent = isCloud ? buildCloudAgentPrompt(peer.alias || peer.id) : (svcGuideCmdMode === 'direct' ? cmds.run : cmds.envRun);
   $('svcGuideLoginCmd').textContent = svcGuideCmdMode === 'direct' ? cmds.login : cmds.envLogin;
+  $('svcGuideLoginDetails').hidden = isCloud;
+  $('svcGuideStep2Desc').textContent = isCloud
+   ? t('브라우저를 켜두지 않고 봇의 개인 클라우드 서버에서 직접 허브로 붙는 방식입니다. 아래 프롬프트를 복사해 ' + label + ' 채팅창에 붙여넣어 주세요(<HUB_TOKEN>만 교체).', 'Connect directly from the bot\'s own cloud server (no browser needed). Copy and paste this prompt into ' + label + ' (replace <HUB_TOKEN>).')
+   : t('아래 명령어를 복사해 터미널에서 실행하면 이 창과 토폴로지가 자동으로 초록불(ONLINE)로 바뀝니다.', 'Copy and run this command in your terminal — this dialog and topology automatically flip to green ONLINE.');
+  $('svcGuideDirHint').textContent = isCloud ? t('붙여넣기 위치: ' + label + ' 대화창', 'Paste into: ' + label + ' chat') : t('실행 위치: peers-bridge 폴더', 'Run from: peers-bridge folder');
+  $('svcGuideRunCopy').textContent = isCloud ? t('📋 클라우드 연결 프롬프트 복사', '📋 Copy Cloud Setup Prompt') : t('📋 명령어 복사', '📋 Copy Command');
+  $('svcGuideRunCopy').dataset.origLabel = $('svcGuideRunCopy').textContent;
   for (const b of $('svcGuideMode').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.mode === svcGuideCmdMode));
  }
 }
@@ -2256,7 +2293,7 @@ $('svcGuideCloseBtn').addEventListener('click',() => $('svcGuideDialog').close()
 $('svcGuideDialog').addEventListener('click',event => { if (event.target === $('svcGuideDialog')) $('svcGuideDialog').close(); });
 $('svcGuideRunCopy').addEventListener('click',() => copyTextWithFeedback($('svcGuideRunCopy'), $('svcGuideRunCmd').textContent));
 $('svcGuideLoginCopy').addEventListener('click',() => copyTextWithFeedback($('svcGuideLoginCopy'), $('svcGuideLoginCmd').textContent));
-for (const b of $('svcGuideMode').querySelectorAll('button')) b.addEventListener('click',() => { svcGuideCmdMode = b.dataset.mode === 'direct' ? 'direct' : 'env'; renderServiceGuide(); });
+for (const b of $('svcGuideMode').querySelectorAll('button')) b.addEventListener('click',() => { svcGuideCmdMode = b.dataset.mode === 'cloud' ? 'cloud' : (b.dataset.mode === 'direct' ? 'direct' : 'env'); renderServiceGuide(); });
 $('svcGuideTestBtn').addEventListener('click',async () => {
  if (!svcGuidePeerId) return;
  const btn = $('svcGuideTestBtn'); btn.disabled = true;
@@ -2388,7 +2425,7 @@ function applyStaticLang() {
  setTxt('#openSvcGuideBtn', '🧭 연결 가이드', '🧭 Setup Guide');
  setTxt('#svcGuideStep1Title', '기본 브라우저에서 로그인 확인', 'Confirm login in your default browser');
  setTxt('#svcGuideStep1Desc', '사용자 기본 브라우저(맥 Ego Lite · 크롬 · 사파리 등)에서 해당 서비스에 로그인되어 있는지 확인하세요. 이미 로그인되어 있다면 바로 2단계로 넘어가세요.', 'Make sure you are signed in via your default browser (Ego Lite, Chrome, Safari, etc.). If already signed in, jump straight to Step 2.');
- setTxt('#svcGuideStep2Title', '내 PC 터미널에서 브릿지 연결 실행', 'Run the bridge command on your computer');
+ setTxt('#svcGuideStep2Title', '연결 방식 선택', 'Choose connection mode');
  setTxt('#svcGuideStep2Desc', '아래 명령어를 복사해 터미널에서 실행하면 이 창과 토폴로지가 자동으로 초록불(ONLINE)로 바뀝니다.', 'Copy and run this command in your terminal — this dialog and topology automatically flip to green ONLINE.');
  setTxt('#svcGuideDirHint', '실행 위치: peers-bridge 폴더', 'Run from: peers-bridge folder');
  setTxt('#svcGuideRunCopy', '📋 명령어 복사', '📋 Copy Command');
@@ -2398,8 +2435,9 @@ function applyStaticLang() {
  setTxt('#svcGuideChatBtn', '💬 대화방 열기', '💬 Open Chat');
  setTxt('#svcGuideCloseBtn', '닫기', 'Close');
  const modeBtns = $('svcGuideMode') ? $('svcGuideMode').querySelectorAll('button') : [];
- if (modeBtns[0]) modeBtns[0].textContent = t('기존 Mac 설정 (추천)', 'Existing Mac env (Recommended)');
+ if (modeBtns[0]) modeBtns[0].textContent = t('기존 Mac 설정', 'Existing Mac env');
  if (modeBtns[1]) modeBtns[1].textContent = t('토큰 직접 입력', 'Manual token');
+ if (modeBtns[2]) modeBtns[2].textContent = t('☁️ 클라우드 서버 직접 연결', '☁️ Cloud Server Direct');
  setTxt('#editSvcOpenLink', '🌐 기본 브라우저로 열기', '🌐 Open in browser');
  setTxt('#testServicePeer', '🔌 연결 테스트', '🔌 Test Connection');
  setTxt('#editSvcLoginLabel', '1 · 최초 로그인 (사용자 기본 브라우저)', '1 · First-time login (default browser)');

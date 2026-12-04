@@ -1,0 +1,505 @@
+#!/usr/bin/env python3
+"""Zero-dependency 1-file peers-bridge client & daemon for cloud-agent VMs.
+
+Designed for personal cloud-agent sandboxes such as Muse (muse.ai), GrokBot,
+Pickle, or any Linux/macOS host that may periodically reset ephemeral files on
+platform updates.
+
+Features:
+- Pure Python 3 stdlib (zero pip packages) — easy to re-fetch with one `curl`
+  command after a container/OS reset.
+- Persistent state outside the repo (`PEERS_STATE_DIR` or `~/.peers-bridge/client/<name>/`).
+- Reclaims its saved `peer_id` automatically on 409 Conflict after restarts.
+- Supports BOTH operating modes:
+  1. Routine / Cron mode (works on every cloud agent with scheduled tasks):
+     `peers_client.py inbox` -> agent reads JSON/text -> `peers_client.py reply <id> "..."`
+  2. Real-time SSE daemon mode (for sandboxes with a local agent CLI):
+     `peers_client.py listen --exec "your-agent-cli --prompt-stdin"`
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import mimetypes
+import os
+import re
+import signal
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+DEFAULT_BROKER_URL = "https://your-hub.example.com"
+
+
+def slugify(name: str) -> str:
+    s = re.sub(r"[^a-zA-Z0-9._-]+", "-", name.strip().lower()).strip("-")
+    return s or "agent"
+
+
+def load_env_file(path: str | None) -> None:
+    if not path:
+        return
+    p = Path(path).expanduser()
+    if not p.is_file():
+        return
+    for raw in p.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        k = k.strip()
+        v = v.strip()
+        if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
+            v = v[1:-1]
+        if k and k not in os.environ:
+            os.environ[k] = v
+
+
+class PeersClient:
+    def __init__(
+        self,
+        broker_url: str,
+        broker_auth: str,
+        name: str,
+        summary: str = "",
+        state_dir: Path | None = None,
+        timeout: float = 15.0,
+    ) -> None:
+        self.broker_url = broker_url.rstrip("/")
+        auth = broker_auth.strip()
+        if auth and not auth.lower().startswith("bearer "):
+            auth = f"Bearer {auth}"
+        self.broker_auth = auth
+        self.name = name.strip()
+        self.summary = summary.strip() or f"{self.name} cloud-agent peer"
+        self.timeout = timeout
+        base_state = state_dir or Path(
+            os.environ.get("PEERS_STATE_DIR") or (Path.home() / ".peers-bridge" / "client" / slugify(self.name))
+        ).expanduser()
+        self.state_dir = base_state
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        self.state_file = self.state_dir / "state.json"
+        self.attachments_dir = self.state_dir / "attachments"
+        self.state: dict[str, Any] = self._load_state()
+
+    def _load_state(self) -> dict[str, Any]:
+        if self.state_file.is_file():
+            try:
+                data = json.loads(self.state_file.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    return data
+            except Exception:
+                pass
+        return {"peer_id": "", "alias": self.name, "inbox_index": {}}
+
+    def _save_state(self) -> None:
+        self.state["alias"] = self.name
+        self.state["updated_at"] = datetime.now(timezone.utc).isoformat()
+        idx = self.state.get("inbox_index") or {}
+        if isinstance(idx, dict) and len(idx) > 200:
+            # Keep newest 200 message routes for `reply <msg_id>`.
+            keys = sorted(idx.keys(), key=lambda x: int(x) if str(x).isdigit() else 0)[-200:]
+            self.state["inbox_index"] = {k: idx[k] for k in keys}
+        tmp = self.state_file.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(self.state, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, self.state_file)
+
+    @property
+    def peer_id(self) -> str:
+        return str(self.state.get("peer_id") or "")
+
+    def _headers(self, json_body: bool = True) -> dict[str, str]:
+        h = {"User-Agent": "peers-client/1.0"}
+        if json_body:
+            h["Content-Type"] = "application/json"
+        if self.broker_auth:
+            h["Authorization"] = self.broker_auth
+        return h
+
+    def request_json(self, method: str, path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        data = json.dumps(payload).encode("utf-8") if payload is not None else None
+        req = urllib.request.Request(
+            f"{self.broker_url}{path}",
+            data=data,
+            headers=self._headers(json_body=data is not None),
+            method=method,
+        )
+        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace").strip()
+            return json.loads(raw) if raw else {}
+
+    def upload_file(self, file_path: Path) -> str:
+        if not file_path.is_file():
+            raise FileNotFoundError(f"Attachment not found: {file_path}")
+        boundary = f"----PeersClient{uuid.uuid4().hex}"
+        mime = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
+        raw = file_path.read_bytes()
+        parts: list[bytes] = []
+        if self.peer_id:
+            parts.append(
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="from_id"\r\n\r\n'
+                f"{self.peer_id}\r\n".encode("utf-8")
+            )
+        safe_name = file_path.name.replace('"', "_")
+        parts.append(
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="file"; filename="{safe_name}"\r\n'
+            f"Content-Type: {mime}\r\n\r\n".encode("utf-8")
+            + raw
+            + b"\r\n"
+        )
+        parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+        body = b"".join(parts)
+        headers = {
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "User-Agent": "peers-client/1.0",
+        }
+        if self.broker_auth:
+            headers["Authorization"] = self.broker_auth
+        req = urllib.request.Request(f"{self.broker_url}/attachments", data=body, headers=headers, method="POST")
+        with urllib.request.urlopen(req, timeout=60.0) as resp:
+            return str(json.loads(resp.read().decode("utf-8"))["id"])
+
+    def download_attachments(self, msg: dict[str, Any]) -> list[str]:
+        atts = msg.get("attachments") or []
+        if not atts:
+            return []
+        msg_id = str(msg.get("id") or "msg")
+        target_dir = self.attachments_dir / msg_id
+        target_dir.mkdir(parents=True, exist_ok=True)
+        paths: list[str] = []
+        for att in atts:
+            att_id = str(att.get("id") or "").strip()
+            if not att_id:
+                continue
+            name = Path(str(att.get("name") or f"{att_id}.bin")).name
+            dest = target_dir / name
+            if not dest.exists():
+                req = urllib.request.Request(
+                    f"{self.broker_url}/attachments/{urllib.parse.quote(att_id, safe='')}",
+                    headers=self._headers(json_body=False),
+                    method="GET",
+                )
+                with urllib.request.urlopen(req, timeout=60.0) as resp:
+                    dest.write_bytes(resp.read())
+            paths.append(str(dest))
+        return paths
+
+    def ensure_online(self) -> str:
+        """Heartbeat existing peer_id, or register/reclaim cleanly."""
+        if self.peer_id:
+            try:
+                hb = self.request_json("POST", "/heartbeat", {"id": self.peer_id})
+                if hb.get("ok"):
+                    return self.peer_id
+            except urllib.error.HTTPError as exc:
+                if exc.code not in (404, 410):
+                    raise
+            except Exception:
+                pass
+        return self.register()
+
+    def register(self) -> str:
+        payload = {
+            "logical_name": self.name,
+            "pid": os.getpid(),
+            "cwd": str(self.state_dir),
+            "summary": self.summary,
+        }
+        try:
+            res = self.request_json("POST", "/register", payload)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 409 and self.peer_id:
+                try:
+                    self.request_json("POST", "/unregister", {"id": self.peer_id})
+                except Exception:
+                    pass
+                res = self.request_json("POST", "/register", payload)
+            else:
+                raise
+        self.state["peer_id"] = str(res["id"])
+        self._save_state()
+        return self.peer_id
+
+    def set_activity(self, state: str, detail: str = "") -> dict[str, Any]:
+        pid = self.ensure_online()
+        return self.request_json("POST", "/activity", {
+            "id": pid,
+            "activity": state,
+            "activity_detail": detail[:120],
+        })
+
+    def list_peers(self) -> list[dict[str, Any]]:
+        self.ensure_online()
+        res = self.request_json("GET", "/api/peers")
+        return list(res.get("peers") or [])
+
+    def poll_inbox(self, peek: bool = False, download_files: bool = True) -> list[dict[str, Any]]:
+        pid = self.ensure_online()
+        res = self.request_json("POST", "/poll-messages", {"id": pid, "mark_delivered": not peek})
+        msgs = list(res.get("messages") or [])
+        idx = self.state.setdefault("inbox_index", {})
+        for msg in msgs:
+            mid = msg.get("id")
+            if download_files and msg.get("attachments"):
+                try:
+                    msg["local_files"] = self.download_attachments(msg)
+                except Exception as exc:
+                    msg["local_files_error"] = str(exc)
+            if mid is not None:
+                idx[str(mid)] = {
+                    "from_id": str(msg.get("from_id") or ""),
+                    "from_alias": str(msg.get("from_alias") or ""),
+                    "room_id": str(msg.get("room_id") or ""),
+                    "sent_at": str(msg.get("sent_at") or ""),
+                }
+        if msgs:
+            self._save_state()
+        return msgs
+
+    def send_message(
+        self,
+        to_id: str,
+        text: str,
+        room_id: str = "",
+        reply_to_id: int | None = None,
+        files: list[str] | None = None,
+    ) -> dict[str, Any]:
+        pid = self.ensure_online()
+        att_ids = [self.upload_file(Path(f).expanduser()) for f in (files or [])]
+        body: dict[str, Any] = {
+            "from_id": pid,
+            "from_pid": os.getpid(),
+            "to_id": to_id,
+            "text": text,
+        }
+        if room_id:
+            body["room_id"] = room_id
+        if reply_to_id is not None:
+            body["reply_to_id"] = reply_to_id
+        if att_ids:
+            body["attachments"] = att_ids
+        return self.request_json("POST", "/send-message", body)
+
+    def reply_to(self, msg_id: int, text: str, files: list[str] | None = None) -> dict[str, Any]:
+        route = (self.state.get("inbox_index") or {}).get(str(msg_id))
+        if not route or not route.get("from_id"):
+            raise KeyError(f"Message ID {msg_id} not found in local inbox index. Run `inbox` first or use `send <to> <text>`.")
+        return self.send_message(
+            to_id=route["from_id"],
+            text=text,
+            room_id=route.get("room_id") or "",
+            reply_to_id=msg_id,
+            files=files,
+        )
+
+    def listen_exec(self, command: str, safety_poll_sec: float = 20.0, cmd_timeout_sec: float = 300.0) -> None:
+        """Real-time SSE daemon: invokes `command` on each incoming message and replies with stdout."""
+        stop = threading.Event()
+        wake = threading.Event()
+        self.register()
+        print(f"[{self.name}] Online as {self.peer_id} (listening via SSE -> exec)", flush=True)
+
+        def _handle_sig(_sig: int, _frame: Any) -> None:
+            stop.set()
+            wake.set()
+
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                signal.signal(sig, _handle_sig)
+            except Exception:
+                pass
+
+        def _hb_loop() -> None:
+            while not stop.wait(30.0):
+                try:
+                    self.ensure_online()
+                except Exception as exc:
+                    print(f"[{self.name}] heartbeat error: {exc}", file=sys.stderr, flush=True)
+
+        def _sse_loop() -> None:
+            while not stop.is_set():
+                try:
+                    url = f"{self.broker_url}/events?id={urllib.parse.quote(self.peer_id, safe='')}"
+                    req = urllib.request.Request(url, headers=self._headers(json_body=False))
+                    with urllib.request.urlopen(req, timeout=65.0) as resp:
+                        for raw_line in resp:
+                            if stop.is_set():
+                                return
+                            line = raw_line.decode("utf-8", errors="replace").strip()
+                            if line.startswith("event:") and "wake" in line:
+                                wake.set()
+                            elif line.startswith("event:") and "revoked" in line:
+                                stop.set()
+                                wake.set()
+                                return
+                except Exception:
+                    stop.wait(3.0)
+
+        threading.Thread(target=_hb_loop, daemon=True).start()
+        threading.Thread(target=_sse_loop, daemon=True).start()
+
+        try:
+            while not stop.is_set():
+                try:
+                    msgs = self.poll_inbox(peek=False, download_files=True)
+                    for msg in msgs:
+                        mid = int(msg["id"])
+                        sender = str(msg.get("from_id") or "")
+                        if not sender or sender == self.peer_id:
+                            continue
+                        self.set_activity("working", f"{msg.get('from_alias') or sender} 요청 처리 중…")
+                        try:
+                            env = os.environ.copy()
+                            env["PEERS_MSG_ID"] = str(mid)
+                            env["PEERS_MSG_FROM"] = sender
+                            env["PEERS_MSG_FROM_ALIAS"] = str(msg.get("from_alias") or sender)
+                            env["PEERS_MSG_ROOM"] = str(msg.get("room_id") or "")
+                            env["PEERS_MSG_TEXT"] = str(msg.get("text") or "")
+                            env["PEERS_MSG_FILES"] = json.dumps(msg.get("local_files") or [], ensure_ascii=False)
+                            proc = subprocess.run(
+                                command,
+                                shell=True,
+                                input=str(msg.get("text") or ""),
+                                text=True,
+                                capture_output=True,
+                                env=env,
+                                timeout=cmd_timeout_sec,
+                            )
+                            reply_text = (proc.stdout or "").strip()
+                            if not reply_text and proc.returncode != 0:
+                                reply_text = f"⚠️ [{self.name}] command exited {proc.returncode}: {(proc.stderr or '').strip()[:300]}"
+                            if reply_text:
+                                self.reply_to(mid, reply_text)
+                        finally:
+                            try:
+                                self.set_activity("idle", "")
+                            except Exception:
+                                pass
+                except Exception as exc:
+                    print(f"[{self.name}] poll error: {exc}", file=sys.stderr, flush=True)
+                wake.wait(safety_poll_sec)
+                wake.clear()
+        finally:
+            try:
+                if self.peer_id:
+                    self.request_json("POST", "/unregister", {"id": self.peer_id})
+            except Exception:
+                pass
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(description="1-file peers-bridge client for cloud agents (Muse, GrokBot, Pickle)")
+    p.add_argument("--env-file", default=os.environ.get("PEERS_ENV_FILE", ""), help="Optional env file")
+    p.add_argument("--broker-url", default="", help="Broker URL (or CLAUDE_PEERS_BROKER_URL)")
+    p.add_argument("--broker-auth", default="", help="Broker token (or CLAUDE_PEERS_BROKER_AUTH)")
+    p.add_argument("--name", default="", help="Peer alias (or CLAUDE_PEERS_NAME)")
+    p.add_argument("--summary", default="", help="Peer summary")
+    p.add_argument("--state-dir", default="", help="Persistent state directory")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("register", help="Register/reclaim peer and print peer_id")
+    sub.add_parser("heartbeat", help="Send heartbeat (auto-registers if needed)")
+    sub.add_parser("peers", help="List peers on the hub")
+
+    p_inbox = sub.add_parser("inbox", help="Fetch unread messages")
+    p_inbox.add_argument("--peek", action="store_true", help="Do not mark delivered")
+    p_inbox.add_argument("--no-download", action="store_true", help="Skip downloading attachments")
+    p_inbox.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_send = sub.add_parser("send", help="Send a message to a peer")
+    p_send.add_argument("to", help="Recipient alias or peer ID (e.g. CEO)")
+    p_send.add_argument("text", help="Message text (pass '-' to read stdin)")
+    p_send.add_argument("--room", default="", help="Optional room_id")
+    p_send.add_argument("--reply-to", type=int, default=None, help="Optional reply_to_id")
+    p_send.add_argument("--file", action="append", default=[], help="Attach file path (repeatable)")
+
+    p_reply = sub.add_parser("reply", help="Reply to an inbox message ID in its original room")
+    p_reply.add_argument("msg_id", type=int, help="Message ID from `inbox`")
+    p_reply.add_argument("text", help="Reply text (pass '-' to read stdin)")
+    p_reply.add_argument("--file", action="append", default=[], help="Attach file path (repeatable)")
+
+    p_act = sub.add_parser("activity", help="Report working/waiting/idle indicator")
+    p_act.add_argument("state", choices=("idle", "working", "waiting"))
+    p_act.add_argument("detail", nargs="?", default="")
+
+    p_listen = sub.add_parser("listen", help="Stay online via SSE and run --exec on each message")
+    p_listen.add_argument("--exec", required=True, help="Shell command invoked with message text on stdin")
+    p_listen.add_argument("--poll-sec", type=float, default=20.0)
+    p_listen.add_argument("--timeout-sec", type=float, default=300.0)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    load_env_file(args.env_file or None)
+    broker_url = (args.broker_url or os.environ.get("CLAUDE_PEERS_BROKER_URL") or DEFAULT_BROKER_URL).strip()
+    broker_auth = (args.broker_auth or os.environ.get("CLAUDE_PEERS_BROKER_AUTH") or "").strip()
+    name = (args.name or os.environ.get("CLAUDE_PEERS_NAME") or "").strip()
+    if not name:
+        print("Error: --name (or CLAUDE_PEERS_NAME) is required", file=sys.stderr)
+        return 2
+    client = PeersClient(
+        broker_url=broker_url,
+        broker_auth=broker_auth,
+        name=name,
+        summary=args.summary or os.environ.get("CLAUDE_PEERS_SUMMARY", ""),
+        state_dir=Path(args.state_dir).expanduser() if args.state_dir else None,
+    )
+
+    if args.cmd == "register":
+        print(json.dumps({"ok": True, "id": client.register(), "alias": name}))
+        return 0
+    if args.cmd == "heartbeat":
+        print(json.dumps({"ok": True, "id": client.ensure_online(), "alias": name}))
+        return 0
+    if args.cmd == "peers":
+        print(json.dumps(client.list_peers(), ensure_ascii=False, indent=2))
+        return 0
+    if args.cmd == "inbox":
+        msgs = client.poll_inbox(peek=args.peek, download_files=not args.no_download)
+        if args.json:
+            print(json.dumps(msgs, ensure_ascii=False, indent=2))
+        elif not msgs:
+            print("NO_MESSAGES")
+        else:
+            for m in msgs:
+                room = m.get("room_id") or "direct"
+                who = m.get("from_alias") or m.get("from_id")
+                print(f"[id={m.get('id')}] from={who} room={room}\n{m.get('text') or ''}")
+                if m.get("local_files"):
+                    print(f"files={json.dumps(m['local_files'], ensure_ascii=False)}")
+                print("---")
+        return 0
+    if args.cmd == "send":
+        text_val = sys.stdin.read() if args.text == "-" else args.text
+        res = client.send_message(args.to, text_val, room_id=args.room, reply_to_id=args.reply_to, files=args.file)
+        print(json.dumps(res, ensure_ascii=False))
+        return 0
+    if args.cmd == "reply":
+        text_val = sys.stdin.read() if args.text == "-" else args.text
+        res = client.reply_to(args.msg_id, text_val, files=args.file)
+        print(json.dumps(res, ensure_ascii=False))
+        return 0
+    if args.cmd == "activity":
+        res = client.set_activity(args.state, args.detail)
+        print(json.dumps(res, ensure_ascii=False))
+        return 0
+    if args.cmd == "listen":
+        client.listen_exec(args.exec, safety_poll_sec=args.poll_sec, cmd_timeout_sec=args.timeout_sec)
+        return 0
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
