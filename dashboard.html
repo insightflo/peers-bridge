@@ -273,7 +273,47 @@ dialog.media-lightbox.html-mode{width:min(94vw,1240px);height:min(90dvh,860px)}
 .ktm-send-btn{padding:10px 18px;background:#fee500;border-color:#e5ce00;color:#191919;font-weight:700;border-radius:10px;flex-shrink:0}
 .ktm-send-btn:hover:not(:disabled){background:#f5dc00;border-color:#d4be00;color:#191919}
 .ktm-send-btn:disabled{opacity:.45;cursor:not-allowed}
-@media(max-width:760px){dialog.kt-messenger[open]{grid-template-columns:1fr;grid-template-rows:220px minmax(0,1fr)}.ktm-sidebar{border-right:0;border-bottom:1px solid var(--border)}}
+@media(max-width:760px){
+ dialog.kt-messenger[open]{position:fixed;inset:0!important;left:0!important;top:0!important;width:100vw!important;max-width:100vw!important;height:100dvh!important;max-height:100dvh!important;margin:0!important;border:0;border-radius:0;box-shadow:none;grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
+ .ktm-resize-r,.ktm-resize-b,.ktm-resize-se{display:none!important}
+ .ktm-sidebar{border-right:0;border-bottom:1px solid var(--border);display:flex;flex-direction:row;align-items:center;gap:6px;padding:calc(4px + env(safe-area-inset-top,0px)) 8px 5px;min-height:0;overflow:hidden}
+ .ktm-sidebar:has(#ktmGroupEditor:not([hidden])),.ktm-sidebar:has(#ktmMeBanner:not([hidden])){flex-direction:column;align-items:stretch;max-height:58dvh;overflow-y:auto}
+ .ktm-side-head{padding:0;border-bottom:0;flex-shrink:0}
+ .ktm-side-head strong{display:none}
+ .ktm-side-head button{padding:5px 8px;font-size:11px;white-space:nowrap;border-radius:999px}
+ .ktm-room-list{display:flex;flex-direction:row;align-items:center;gap:5px;overflow-x:auto;overflow-y:hidden;padding:0;flex:1;min-width:0;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+ .ktm-room-list::-webkit-scrollbar{display:none}
+ .ktm-room-sec{display:none}
+ .ktm-room-item{width:auto;flex-shrink:0;padding:4px 9px 4px 5px;margin:0;gap:6px;border-radius:999px;border:1px solid var(--border);background:var(--pills-bg)}
+ .ktm-room-item.active{border-color:var(--cyan)}
+ .ktm-room-av{width:24px;height:24px;border-radius:999px;font-size:11px}
+ .ktm-room-av.all-av,.ktm-room-av.hist-av,.ktm-room-av.grp-av{font-size:11px}
+ .ktm-room-av .ktm-av-dot{width:7px;height:7px;border-width:1.5px;right:-1px;bottom:-1px}
+ .ktm-room-info{display:flex;align-items:center;gap:4px;flex:0 1 auto}
+ .ktm-room-top{gap:4px}
+ .ktm-room-name{font-size:11.5px;max-width:110px}
+ .ktm-room-time,.ktm-room-prev,.ktm-room-cnt{display:none}
+ .ktm-room-sub{margin-top:0}
+ .ktm-room-sub .unread-dot{min-width:16px;height:16px;font-size:9.5px;padding:0 4px}
+ .ktm-head{padding:5px 10px;gap:6px;cursor:default}
+ .ktm-head-title{font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex-wrap:nowrap}
+ .ktm-chips{display:none}
+ .ktm-head-acts{gap:4px}
+ .ktm-head-acts button{padding:4px 7px;font-size:11px}
+ .ktm-head-acts .ktm-scope-pill button{padding:2px 6px;font-size:10px}
+ .ktm-svc-banner{padding:5px 10px;font-size:11px;gap:6px}
+ .ktm-log{padding:10px 10px 12px}
+ .ktm-log .kt-bubble{max-width:84%}
+ .ktm-log .kt-bubble.has-table{max-width:calc(100% - 34px)}
+ .ktm-compose{padding:5px 8px calc(6px + env(safe-area-inset-bottom,0px));gap:4px}
+ .ktm-target-bar{display:none}
+ .ktm-input-row{gap:6px;align-items:center}
+ .ktm-attach-btn{padding:6px 8px;font-size:14px}
+ .ktm-input-row textarea{height:38px;min-height:38px;max-height:84px;padding:7px 10px;font-size:16px;line-height:1.35}
+ .ktm-send-btn{padding:8px 13px;font-size:13px}
+ .ktm-history-foot{padding:7px 10px;font-size:11px}
+ .ktm-drop-overlay{border-radius:0}
+}
 @media(min-width:1700px){.topology{min-height:620px}.canvas-head{padding:28px 38px 12px}}@media(max-width:1250px){.instruments{gap:14px;padding-left:18px;padding-right:18px}.switches{gap:6px}.light{padding:4px}.dial{padding-left:12px}.topline{gap:10px;padding-left:18px;padding-right:18px}.brand b{font-size:15px}.pills button{padding:5px 10px}}@media(max-width:1050px){.instruments{flex-wrap:wrap}.switches{margin-left:0}.workspace{grid-template-columns:minmax(0,1fr) 6px var(--inspector-width,350px)}.topline{flex-wrap:wrap}.brand{flex:1}.topline>.pills{order:3;width:100%;justify-content:center}.topology{min-height:400px}.canvas-head{padding:18px 18px 10px}}@media(max-width:760px){.app{height:auto;min-height:100dvh}.workspace{grid-template-columns:1fr}.splitter{display:none}.canvas{min-height:540px}.topology{height:430px}.inspector{border-left:0;border-top:1px solid var(--border)}.tab-panel{max-height:650px}.topline{padding:12px}.topline .group{gap:4px}.topline button{font-size:11px;padding:6px 8px}.instruments{padding:12px;gap:14px}.delivery{min-width:100px}.canvas-foot{padding:10px 18px}.canvas-head h1{font-size:18px}.lights{gap:5px}}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -3535,9 +3575,10 @@ function clampMessengerGeom(geom) {
  const top = Math.round(clampValue(geom.top, 8, Math.max(8, vh - height - 8)));
  return {left, top, width, height};
 }
+function isMobileViewport() { return window.innerWidth <= 760; }
 function applyMessengerGeom(geom) {
  const dlg = $('messengerDialog'); if (!dlg) return;
- if (!geom) {
+ if (!geom || isMobileViewport()) {
   dlg.classList.remove('custom-pos');
   dlg.style.left = ''; dlg.style.top = ''; dlg.style.width = ''; dlg.style.height = '';
   return;
@@ -3554,7 +3595,7 @@ function initMessengerWindowControls() {
  const dlg = $('messengerDialog'); if (!dlg) return;
  let mode = '', pointerId = null, startX = 0, startY = 0, startRect = null;
  const begin = (nextMode, event) => {
-  if (event.button !== 0) return;
+  if (event.button !== 0 || isMobileViewport()) return;
   event.preventDefault();
   const rect = dlg.getBoundingClientRect();
   mode = nextMode; pointerId = event.pointerId; startX = event.clientX; startY = event.clientY;
@@ -3613,8 +3654,9 @@ function openMessengerRoom(roomId) {
  hideGroupEditor(); closeMentionMenu(); clearKtmReply();
  if (!dlg.open) dlg.showModal();
  if (messengerGeom) applyMessengerGeom(messengerGeom);
+ else if (isMobileViewport()) applyMessengerGeom(null);
  renderMessenger(true);
- if (roomConfig(activeRoomId).type !== 'history') $('ktmInput').focus();
+ if (roomConfig(activeRoomId).type !== 'history' && !isMobileViewport()) $('ktmInput').focus();
 }
 function showGroupEditor(roomIdToEdit = null, prechecked = []) {
  editingGroupId = roomIdToEdit;
