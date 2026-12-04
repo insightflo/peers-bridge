@@ -255,6 +255,7 @@ class OpenBotClient:
         # Injectable for tests; the production opener is urllib's global one.
         self._opener = opener or urllib.request.urlopen
         self.last_delivery_id: str | None = None
+        self.last_delivery_error: str | None = None
 
     def _connection(self) -> tuple[str, str]:
         try:
@@ -370,6 +371,7 @@ class OpenBotClient:
 
     def delivery_status(self, agent_id: str, delivery_id: str, timeout: float = 5.0) -> tuple[str | None, str | None]:
         """Query OpenBot delivery state (`queued`, `running`, `completed`, `failed`, ...)."""
+        self.last_delivery_error = None
         if self.transport == "cli" or not agent_id or not delivery_id:
             return None, None
         path = (
@@ -383,7 +385,34 @@ class OpenBotClient:
         if not isinstance(data, dict):
             return None, "invalid delivery payload"
         raw = str(data.get("status") or "").strip().lower()
+        err_detail = str(data.get("error") or "").strip()
+        if err_detail:
+            self.last_delivery_error = err_detail
         return raw or None, None
+
+    def read_delivery_error(self, delivery_id: str) -> str:
+        """Read-only fallback lookup of delivery error text from OpenBot's local SQLite DB."""
+        if not delivery_id:
+            return ""
+        db_path = self.automation_dir.parent / "openbot.db"
+        if not db_path.is_file():
+            return ""
+        con: sqlite3.Connection | None = None
+        try:
+            con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=0.5)
+            row = con.execute(
+                "SELECT error FROM projection_deliveries WHERE delivery_id = ? LIMIT 1",
+                (delivery_id,),
+            ).fetchone()
+            return str(row[0] or "").strip() if row else ""
+        except sqlite3.Error:
+            return ""
+        finally:
+            if con is not None:
+                try:
+                    con.close()
+                except Exception:
+                    pass
 
     def has_pending(self, agent_id: str, timeout: float = 5.0) -> bool:
         """Return True when the OpenBot agent is waiting on user approval/prompt/takeover."""
@@ -597,6 +626,10 @@ class OpenBotPeersDaemon:
         self._sse_thread: threading.Thread | None = None
         # Live delivery activity tracking: target_peer_id -> (agent_id, delivery_id, started_monotonic)
         self._active_deliveries: dict[str, tuple[str, str, float]] = {}
+        # Delivery origin metadata for automatic failure reporting back to the sender/room:
+        # delivery_id -> {from_id, to_id, room_id, reply_to_id, alias}
+        self._delivery_origins: dict[str, dict[str, Any]] = {}
+        self._reported_failed_deliveries: set[str] = set()
         self._activity_state: dict[str, tuple[str, str]] = {}
         self._agent_activity: dict[str, tuple[str, str]] = {}
 
@@ -812,9 +845,11 @@ class OpenBotPeersDaemon:
                 next_agent_map[aid] = pair
 
         # 2) Tracked peers-bridge deliveries (works even without openbot.db).
+        failed_reports: list[tuple[str, str]] = []
         for target_id, (agent_id, delivery_id, started_at) in tracked:
             next_state: str | None = None
             next_detail = ""
+            status: str | None = None
             if now - started_at >= ACTIVITY_MAX_TRACK_SECONDS:
                 next_state = "idle"
             else:
@@ -824,6 +859,13 @@ class OpenBotPeersDaemon:
                         next_state = "idle"
                 elif status in ENDED_DELIVERY_STATES:
                     next_state = "idle"
+                    if status in ("failed", "error", "errored"):
+                        err_text = (
+                            getattr(self.client, "last_delivery_error", None)
+                            or self.client.read_delivery_error(delivery_id)
+                            or f"delivery {status}"
+                        )
+                        failed_reports.append((delivery_id, err_text))
                 elif status in ("running", "queued"):
                     if self.client.has_pending(agent_id):
                         next_state = "waiting"
@@ -842,6 +884,11 @@ class OpenBotPeersDaemon:
                     changed = True
                 if next_state == "idle":
                     self._active_deliveries.pop(target_id, None)
+                    if status not in ("failed", "error", "errored"):
+                        self._delivery_origins.pop(delivery_id, None)
+
+        for delivery_id, err_text in failed_reports:
+            self._report_delivery_failure(delivery_id, err_text)
 
         # 3) Sync DB-observed activity onto served child peers AND host_agents map.
         if self.host_mode:
@@ -877,6 +924,39 @@ class OpenBotPeersDaemon:
                 for aid in [k for k, (st, _) in self._agent_activity.items() if st == "idle"]:
                     self._agent_activity.pop(aid, None)
         return changed
+
+    def _report_delivery_failure(self, delivery_id: str, err_text: str) -> None:
+        with self._lock:
+            if delivery_id in self._reported_failed_deliveries:
+                return
+            origin = self._delivery_origins.pop(delivery_id, None)
+            if not origin:
+                return
+            self._reported_failed_deliveries.add(delivery_id)
+            if len(self._reported_failed_deliveries) > 256:
+                self._reported_failed_deliveries = set(list(self._reported_failed_deliveries)[-128:])
+        to_id = str(origin.get("to_id") or "").strip()
+        from_id = str(origin.get("from_id") or "").strip()
+        if not to_id or not from_id:
+            return
+        alias = str(origin.get("alias") or from_id)
+        detail = " ".join(str(err_text or "").splitlines()).strip()[:400]
+        body: dict[str, Any] = {
+            "from_id": from_id,
+            "to_id": to_id,
+            "text": f"⚠️ [{alias}] 처리 실패: {detail}",
+        }
+        room_id = str(origin.get("room_id") or "").strip()
+        if room_id:
+            body["room_id"] = room_id
+        reply_to_id = origin.get("reply_to_id")
+        if isinstance(reply_to_id, int) and reply_to_id > 0:
+            body["reply_to_id"] = reply_to_id
+        try:
+            self._post_json("/send-message", body, timeout=5.0)
+            print(f"[openbot-bridge] reported delivery failure for {alias}: {detail[:120]}", flush=True)
+        except Exception as exc:
+            print(f"[openbot-bridge] failed to report delivery error: {exc}", file=sys.stderr, flush=True)
 
     def refresh_served(self) -> None:
         """Heartbeat without the agent-list refresh (no OpenBot call).
@@ -1107,6 +1187,18 @@ class OpenBotPeersDaemon:
                 if target_id:
                     self._active_deliveries[target_id] = (agent_id, delivery_id, time.monotonic())
                     self._activity_state[target_id] = ("working", "작업중")
+                    orig_from = str(message.get("from_id") or "").strip()
+                    if orig_from:
+                        self._delivery_origins[delivery_id] = {
+                            "from_id": target_id,
+                            "to_id": orig_from,
+                            "room_id": str(message.get("room_id") or "").strip(),
+                            "reply_to_id": message.get("id"),
+                            "alias": reply_alias or target_id,
+                        }
+                        if len(self._delivery_origins) > 128:
+                            oldest = next(iter(self._delivery_origins))
+                            self._delivery_origins.pop(oldest, None)
             if self.peer_id:
                 self._push_activity()
         return True

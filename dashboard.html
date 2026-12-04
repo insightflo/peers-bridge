@@ -3143,7 +3143,11 @@ function buildRoomIndex(rawList) {
    else if (toMe) room = lastOutRoomByBot.get(f) || ('direct:' + f);
    else room = 'peer:' + f + ':' + t;
   }
-  if (fromMe && t) lastOutRoomByBot.set(t, room);
+  if (fromMe && t) {
+   lastOutRoomByBot.set(t, room);
+   const targetPeer = peers().find(p => p.id === t);
+   if (targetPeer && targetPeer.host_id) lastOutRoomByBot.set(targetPeer.host_id, room);
+  }
   map.set(m, room);
  }
  return {sorted, map};

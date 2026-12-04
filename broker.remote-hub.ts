@@ -1493,9 +1493,11 @@ function handleListPeers(body: ListPeersRequest): PeerWithAlias[] {
 function handleSendMessage(
   body: SendMessageRequest,
 ): { ok: boolean; error?: string; to_id?: string; to_alias?: string | null } {
-  const sender = db.query("SELECT id, alias FROM peers WHERE id = ?").get(body.from_id) as {
+  const sender = db.query("SELECT id, alias, kind, role FROM peers WHERE id = ?").get(body.from_id) as {
     id: string;
     alias: string | null;
+    kind: string | null;
+    role: string | null;
   } | null;
 
   // Preserve exact-ID compatibility, then resolve a human-readable alias. A host
@@ -1513,8 +1515,29 @@ function handleSendMessage(
 
   const attachments = resolveAttachmentIds(body.attachments);
   const rawBody = body as unknown as Record<string, unknown>;
-  const roomId = normalizeRoomId(rawBody.room_id);
+  let roomId = normalizeRoomId(rawBody.room_id);
   const replyToId = normalizeReplyToId(rawBody.reply_to_id);
+  // If a bot (or OpenBot host) replies to a human peer without passing `--room`,
+  // inherit the room_id of the most recent message from that human within 15 minutes
+  // so group-room replies never vanish outside the group chat.
+  if (!roomId && sender && (target.role ?? "").toLowerCase() === "human" && (sender.role ?? "").toLowerCase() !== "human") {
+    const candidateTargets = [sender.id];
+    if (sender.kind === "openbot-host") {
+      for (const child of hostChildren(sender.id)) candidateTargets.push(child.id);
+    }
+    const ph = candidateTargets.map(() => "?").join(", ");
+    const recent = db.query(
+      `SELECT room_id, sent_at FROM messages
+       WHERE from_id = ? AND to_id IN (${ph}) AND room_id IS NOT NULL AND room_id != ''
+       ORDER BY id DESC LIMIT 1`,
+    ).get(target.id, ...candidateTargets) as { room_id: string; sent_at: string } | null;
+    if (recent?.room_id) {
+      const ageMs = Date.now() - Date.parse(recent.sent_at);
+      if (Number.isFinite(ageMs) && ageMs >= -60_000 && ageMs <= 15 * 60_000) {
+        roomId = normalizeRoomId(recent.room_id);
+      }
+    }
+  }
   const id = insertMessageRow(body.from_id, target.id, body.text, sender?.alias ?? null,
     sender ? "peer" : "system", attachments, roomId, replyToId);
   notifyMessage(target.id, id);

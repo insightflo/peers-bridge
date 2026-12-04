@@ -728,6 +728,26 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         remaining = json.loads(urllib.request.urlopen(req_rooms, timeout=5).read().decode())["rooms"]
         self.assertFalse(any(r["id"] == "grp:testroom1" for r in remaining))
 
+        # Auto room_id inheritance when a bot/host replies to a human without passing --room
+        human = self.hub.post_json("/api/peers", {"alias": "Operator", "role": "human", "summary": "Human"})
+        self.hub.post_json("/api/messages", {
+            "from_id": human["id"],
+            "to_id": children2[0]["id"],
+            "room_id": "grp:inherit01",
+            "text": "Group ping",
+        })
+        # Even if the host sends the reply without room_id, the hub inherits grp:inherit01
+        self.hub.post_json("/send-message", {
+            "from_id": gb["id"],
+            "to_id": human["id"],
+            "text": "Host reply without --room",
+        })
+        req_msgs = urllib.request.Request(f"{self.base}/api/messages?limit=10", headers={"Authorization": f"Bearer {self.token}"})
+        recent = json.loads(urllib.request.urlopen(req_msgs, timeout=5).read().decode())["messages"]
+        inherited = next((m for m in recent if m.get("text") == "Host reply without --room"), None)
+        self.assertIsNotNone(inherited)
+        self.assertEqual(inherited["room_id"], "grp:inherit01")
+
 
 class TestGrokBotBridgeAndClientFallback(unittest.TestCase):
     def test_grokbot_waits_past_interim_bubble_while_activity_mark_busy(self):
@@ -855,6 +875,62 @@ class TestGrokBotBridgeAndClientFallback(unittest.TestCase):
 
                 c2.request_json = fake_req
                 self.assertEqual(c2.register(), "70gey445")
+
+    def test_openbot_bridge_reports_failed_delivery_to_room(self):
+        import openbot_bridge
+
+        class _FakeClient:
+            def __init__(self):
+                self.last_delivery_id = "deliv-fail-1"
+                self.last_delivery_error = "The free OpenCode models reached their usage limit."
+
+            def send(self, agent_ref, text, client_message_id, env, timeout):
+                return "agent-1", None
+
+            def delivery_status(self, agent_id, delivery_id, timeout=5.0):
+                return "failed", None
+
+            def read_delivery_error(self, delivery_id):
+                return ""
+
+            def read_active_agents(self):
+                return {}
+
+            def has_pending(self, agent_id, timeout=5.0):
+                return False
+
+        bridge = openbot_bridge.OpenBotPeersDaemon(
+            broker_url="http://127.0.0.1:7899",
+            broker_auth="tok",
+            alias="OpenBot-Cloud",
+            summary="OpenBot host",
+            agent=None,
+            client=_FakeClient(),
+        )
+        bridge.peer_id = "host-1"
+        bridge.served = {"child-1": "agent-1"}
+        bridge.served_alias = {"child-1": "OpenBot-Cloud-Rep"}
+        posted = []
+        bridge._post_json = lambda path, body, timeout=10.0: (posted.append((path, body)) or {"ok": True})
+
+        ok = bridge.dispatch_to_openbot({
+            "id": 900,
+            "from_id": "human-1",
+            "from_alias": "CEO",
+            "from_kind": "peer",
+            "to_id": "child-1",
+            "room_id": "grp:mx90x5nz",
+            "text": "테스트",
+        })
+        self.assertTrue(ok)
+        bridge.poll_activity()
+        fail_posts = [b for p, b in posted if p == "/send-message"]
+        self.assertEqual(len(fail_posts), 1)
+        self.assertEqual(fail_posts[0]["from_id"], "child-1")
+        self.assertEqual(fail_posts[0]["to_id"], "human-1")
+        self.assertEqual(fail_posts[0]["room_id"], "grp:mx90x5nz")
+        self.assertEqual(fail_posts[0]["reply_to_id"], 900)
+        self.assertIn("usage limit", fail_posts[0]["text"])
 
 
 if __name__ == "__main__":
