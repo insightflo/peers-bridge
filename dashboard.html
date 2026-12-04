@@ -480,7 +480,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    <label>Alias prefix<input name="alias_prefix" id="aliasPrefix" maxlength="64" autocomplete="off" placeholder="Host alias"></label>
   </div>
   <div id="serviceFields" hidden>
-   <label><span id="svcPresetLabel">서비스 프리셋</span><select name="service_preset" id="servicePreset"><option value="muse">Muse (muse.ai · 단일 봇)</option><option value="pickle">Pickle 피클 (pickle.com · 단일 봇)</option><option value="grokbot">GrokBot (grok.com/product/bot · 멀티 에이전트)</option><option value="web">기타 웹 로그인 봇 — OAuth / 카카오 / ID·PW</option><option value="grok">xAI Grok API (REST API · Hub-hosted)</option><option value="openai">OpenAI-compatible API (Hub-hosted)</option><option value="openrouter">OpenRouter API (Hub-hosted)</option><option value="webhook">Webhook Bot (Custom · Hub-hosted)</option></select></label>
+   <label><span id="svcPresetLabel">서비스 프리셋</span><select name="service_preset" id="servicePreset"><option value="muse">Muse (muse.ai · 웹 브릿지 단일 봇)</option><option value="grokbot">GrokBot (데스크톱/서버 앱 · 멀티 에이전트)</option><option value="pickle">Pickle 피클 (iOS · Apple Silicon Mac 앱)</option><option value="web">기타 웹 로그인 봇 — OAuth / 카카오 / ID·PW</option><option value="grok">xAI Grok API (REST API · Hub-hosted)</option><option value="openai">OpenAI-compatible API (Hub-hosted)</option><option value="openrouter">OpenRouter API (Hub-hosted)</option><option value="webhook">Webhook Bot (Custom · Hub-hosted)</option></select></label>
    <label id="svcEndpointField"><span id="svcEndpointLabel">엔드포인트 URL</span><input name="service_endpoint" id="svcEndpoint" type="url" autocomplete="off" placeholder="https://muse.ai/"></label>
    <label id="svcModelField"><span id="svcModelLabel">모델명</span><input name="service_model" id="svcModel" maxlength="128" autocomplete="off" placeholder="grok-4"></label>
    <label id="svcApiKeyField"><span id="svcApiKeyLabel">API 키 / 토큰</span><input name="service_api_key" id="svcApiKey" type="password" autocomplete="new-password" placeholder="xai-... (허브 SQLite에 안전 저장)"></label>
@@ -2156,7 +2156,7 @@ const checkedAgents = new Map();
 const SERVICE_PRESETS = {
  muse: { adapter: 'web', provider: 'muse', endpoint: 'https://muse.ai/', model: '', alias: 'Muse', role: 'muse', summary: 'Muse (muse.ai) web bridge agent', driver: 'playwright', keyPh: '' },
  grokbot: { adapter: 'web', provider: 'grokbot', endpoint: 'https://grok.com/bot/download', model: '', alias: 'GrokBot', role: 'grokbot', summary: 'Grok Bot app terminal host (single synced account, multi-agent)', driver: 'playwright', keyPh: '' },
- pickle: { adapter: 'web', provider: 'pickle', endpoint: 'https://pickle.com/', model: '', alias: 'Pickle', role: 'pickle', summary: 'Pickle (pickle.com) web bridge agent', driver: 'playwright', keyPh: '' },
+ pickle: { adapter: 'web', provider: 'pickle', endpoint: 'https://pickle.com/', model: '', alias: 'Pickle', role: 'pickle', summary: 'Pickle (iOS / Apple Silicon Mac app)', driver: 'auto', keyPh: '' },
  web: { adapter: 'web', provider: 'web', endpoint: 'https://', model: '', alias: 'WebBot', role: 'web', summary: 'Web-login service bot', driver: 'playwright', keyPh: '' },
  grok: { adapter: 'api', provider: 'grok', endpoint: 'https://api.x.ai/v1', model: 'grok-4', alias: 'xAI-Grok-API', role: 'grok-api', summary: 'xAI Grok REST API bot (hub-hosted)', driver: 'auto', keyPh: 'xai-...' },
  openai: { adapter: 'api', provider: 'openai', endpoint: 'https://api.openai.com/v1', model: 'gpt-4o-mini', alias: 'OpenAI-Bot', role: 'openai', summary: 'OpenAI-compatible API bot (hub-hosted)', driver: 'auto', keyPh: 'sk-...' },
@@ -2179,6 +2179,17 @@ function buildWebBridgeCommands(alias, cfg) {
  const normUrl = u => text(u).replace(/\/+$/, '');
  const urlArg = endpoint && endpoint !== 'https://' && normUrl(endpoint) !== normUrl(defaultEp)
   ? ' --url ' + shQuote(endpoint) : '';
+ if (provider === 'pickle') {
+  const noteCmd = [
+   '# Pickle (pickle.com) 안내:',
+   '# - 현재 웹 채팅 / 공식 Linux CLI / 공개 API·웹훅이 없는 모바일(iOS·Android) 전용 앱입니다.',
+   '# - Apple Silicon Mac에서는 Mac App Store에서 iOS 버전을 설치해 사용할 수 있습니다.',
+   '# - 리눅스 서버(Playwright) 무인 웹 로그인은 지원되지 않으며, 향후 웹 URL이 공개되면',
+   '#   엔드포인트 URL을 해당 웹 채팅 주소로 바꾼 뒤 아래 명령으로 연결할 수 있습니다:',
+   'python3 service_bridge.py --env-file ~/.config/peers-bridge/hub.env --adapter web --preset pickle --driver auto --name ' + shQuote(name),
+  ].join('\n');
+  return { login: noteCmd, vpsLogin: noteCmd, desktopLogin: noteCmd, run: noteCmd, vpsRun: noteCmd, desktopRun: noteCmd, envLogin: noteCmd, envRun: noteCmd };
+ }
  if (provider === 'grokbot') {
   const bridgeCmd = 'python3 grokbot_bridge.py --env-file ~/.config/peers-bridge/hub.env --name ' + shQuote(name);
   const vpsRun = [
@@ -2397,7 +2408,9 @@ function applyServicePreset(presetKey, forceFill = false) {
  if (isWeb) {
   $('svcWebBoxNote').textContent = presetKey === 'grokbot'
    ? t('Grok Bot은 웹이 아니라 데스크톱/서버 앱입니다. OpenBot처럼 각 서버가 개별로 나뉘지 않고, 1개의 단말(호스트)에 로그인하면 계정의 모든 봇이 하위 에이전트로 자동 동기화됩니다.', 'Grok Bot is a native app (not a web login). Unlike OpenBot (one host per server), a single logged-in Grok Bot terminal host automatically syncs all bots from your account as child agents.')
-   : t('로그인은 브릿지를 상시 실행할 머신에서 1회 진행합니다. 화면이 있는 Mac · Windows · Ubuntu 데스크톱은 화면공유 없이 브라우저를 바로 띄우고, 터미널 전용 Linux 서버(24시간 권장)는 임시 VNC 화면공유로 1회 로그인 후 창 없이 상시 실행됩니다.', 'Sign in once on the machine that will run the bridge 24/7: open the browser directly on Mac/Windows/Ubuntu desktops (no VNC), or use temporary localhost VNC once on a headless Linux server then run headless.');
+   : (presetKey === 'pickle'
+    ? t('Pickle(pickle.com)은 웹 앱·공개 API·Linux CLI가 없는 모바일(iOS/Android) 전용 앱입니다. Apple Silicon 맥 App Store에서 iOS 앱을 설치해 로컬로 사용할 수 있으며, 리눅스 서버 헤드리스 연동은 지원되지 않습니다.', 'Pickle (pickle.com) is a mobile-only app (iOS/Android) without a web app, public API, or Linux CLI. It can run locally on Apple Silicon Macs via the Mac App Store, but headless Linux server bridges are not supported.')
+    : t('로그인은 브릿지를 상시 실행할 머신에서 1회 진행합니다. 화면이 있는 Mac · Windows · Ubuntu 데스크톱은 화면공유 없이 브라우저를 바로 띄우고, 터미널 전용 Linux 서버(24시간 권장)는 임시 VNC 화면공유로 1회 로그인 후 창 없이 상시 실행됩니다.', 'Sign in once on the machine that will run the bridge 24/7: open the browser directly on Mac/Windows/Ubuntu desktops (no VNC), or use temporary localhost VNC once on a headless Linux server then run headless.'));
  }
  $('svcEndpoint').required = true;
  $('svcModel').required = isApi;
