@@ -234,12 +234,40 @@ class ServiceBridgeDaemon:
         try:
             res = self.hub.post_json("/register", payload)
         except urllib.error.HTTPError as exc:
-            if exc.code == 409 and self._saved_peer_id:
-                try:
-                    self.hub.post_json("/unregister", {"id": self._saved_peer_id})
-                except Exception:
-                    pass
-                res = self.hub.post_json("/register", payload)
+            if exc.code == 409:
+                # Reclaim an existing managed/cloud peer with the same alias (e.g. migrating machines).
+                existing_id = self._saved_peer_id
+                if not existing_id:
+                    try:
+                        listed = self.hub.post_json("/list-peers", {"scope": "machine"})
+                        peers_arr = listed.get("peers") if isinstance(listed, dict) else listed
+                        if isinstance(peers_arr, list):
+                            for p in peers_arr:
+                                if isinstance(p, dict) and str(p.get("alias") or "").strip().lower() == self.alias.strip().lower():
+                                    existing_id = str(p.get("id") or "").strip() or None
+                                    break
+                    except Exception:
+                        pass
+                if existing_id:
+                    try:
+                        hb = self.hub.post_json("/heartbeat", {
+                            "id": existing_id,
+                            "logical_name": self.alias,
+                        })
+                        if hb.get("ok") and not hb.get("reregister"):
+                            self.peer_id = existing_id
+                            self._saved_peer_id = existing_id
+                            self._save_state("ok")
+                            return self.peer_id
+                    except Exception:
+                        pass
+                    try:
+                        self.hub.post_json("/unregister", {"id": existing_id})
+                    except Exception:
+                        pass
+                    res = self.hub.post_json("/register", payload)
+                else:
+                    raise
             else:
                 raise
         self.peer_id = str(res["id"])
