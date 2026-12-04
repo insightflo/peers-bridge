@@ -242,6 +242,9 @@ db.run(`
 if (!hasColumn("service_bots", "sub_agents")) {
   db.run("ALTER TABLE service_bots ADD COLUMN sub_agents TEXT NOT NULL DEFAULT '[]'");
 }
+if (!hasColumn("service_bots", "cloud_connected")) {
+  db.run("ALTER TABLE service_bots ADD COLUMN cloud_connected INTEGER NOT NULL DEFAULT 0");
+}
 // Uploaded files referenced by messages; the blob itself is `<ATTACHMENT_DIR>/<id>`.
 db.run(`
   CREATE TABLE IF NOT EXISTS attachments (
@@ -492,6 +495,7 @@ type RegisterWithAliasRequest = RegisterRequest & {
   agents?: HostAgent[];
   host_id?: string;
   agent_id?: string;
+  bridge_mode?: string;
 };
 type PeerKind = "peer" | "openbot-host" | "openbot" | "service";
 type ServiceAdapterKind = "api" | "webhook" | "web";
@@ -505,6 +509,7 @@ type ServiceBotRow = {
   system_prompt: string;
   driver: string;
   sub_agents: string;
+  cloud_connected: number;
   updated_at: string;
 };
 type ServiceConfigPublic = {
@@ -515,6 +520,7 @@ type ServiceConfigPublic = {
   system_prompt: string;
   driver: string;
   sub_agents: string[];
+  cloud_connected: boolean;
   has_api_key: boolean;
 };
 type HostAgent = {
@@ -886,7 +892,7 @@ function normalizeServiceConfig(
   if (adapter === "api" && !model) {
     throw new RequestValidationError("service_config.model is required for API service bots");
   }
-  return { adapter, provider, endpoint, model, api_key: apiKey, system_prompt: systemPrompt, driver, sub_agents: JSON.stringify(subAgents) };
+  return { adapter, provider, endpoint, model, api_key: apiKey, system_prompt: systemPrompt, driver, sub_agents: JSON.stringify(subAgents), cloud_connected: existing?.cloud_connected ?? 0 };
 }
 
 function getServiceBot(peerId: string): ServiceBotRow | null {
@@ -896,8 +902,8 @@ function getServiceBot(peerId: string): ServiceBotRow | null {
 function upsertServiceBot(peerId: string, cfg: Omit<ServiceBotRow, "peer_id" | "updated_at">): void {
   const now = new Date().toISOString();
   db.run(`
-    INSERT INTO service_bots (peer_id, adapter, provider, endpoint, model, api_key, system_prompt, driver, sub_agents, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO service_bots (peer_id, adapter, provider, endpoint, model, api_key, system_prompt, driver, sub_agents, cloud_connected, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(peer_id) DO UPDATE SET
       adapter = excluded.adapter,
       provider = excluded.provider,
@@ -908,7 +914,15 @@ function upsertServiceBot(peerId: string, cfg: Omit<ServiceBotRow, "peer_id" | "
       driver = excluded.driver,
       sub_agents = excluded.sub_agents,
       updated_at = excluded.updated_at
-  `, [peerId, cfg.adapter, cfg.provider, cfg.endpoint, cfg.model, cfg.api_key, cfg.system_prompt, cfg.driver, cfg.sub_agents, now]);
+  `, [peerId, cfg.adapter, cfg.provider, cfg.endpoint, cfg.model, cfg.api_key, cfg.system_prompt, cfg.driver, cfg.sub_agents, cfg.cloud_connected ?? 0, now]);
+}
+
+function setServiceCloudConnected(peerId: string, connected: boolean): void {
+  db.run("UPDATE service_bots SET cloud_connected = ?, updated_at = ? WHERE peer_id = ?", [
+    connected ? 1 : 0,
+    new Date().toISOString(),
+    peerId,
+  ]);
 }
 
 function toPublicServiceConfig(row: ServiceBotRow | null): ServiceConfigPublic | null {
@@ -923,6 +937,7 @@ function toPublicServiceConfig(row: ServiceBotRow | null): ServiceConfigPublic |
     system_prompt: row.system_prompt,
     driver: row.driver,
     sub_agents: subs,
+    cloud_connected: Boolean(row.cloud_connected),
     has_api_key: row.api_key.length > 0,
   };
 }
@@ -1085,6 +1100,7 @@ function handleRegister(body: RegisterWithAliasRequest): RegisterResponse & { al
       if (agents) replaceHostAgents(namedPeer.id, agents);
       setHostChildrenStatus(namedPeer.id, "online");
     }
+    if (body.bridge_mode === "cloud") setServiceCloudConnected(namedPeer.id, true);
     broadcastSnapshot();
     return { id: namedPeer.id, alias: namedPeer.alias };
   }
@@ -1139,6 +1155,7 @@ function handleHeartbeat(body: HeartbeatRequest & {
   activity?: string;
   activity_detail?: string;
   child_activities?: Record<string, unknown>;
+  bridge_mode?: string;
 }): {
   ok: boolean; reregister?: boolean; served_peers?: { id: string; alias: string | null; agent_id: string | null }[];
 } {
@@ -1148,6 +1165,7 @@ function handleHeartbeat(body: HeartbeatRequest & {
   if (!existing) {
     return { ok: false, reregister: true };
   }
+  if (body.bridge_mode === "cloud") setServiceCloudConnected(existing.id, true);
   if (agents && existing.kind !== "openbot-host") {
     throw new RequestValidationError("agents may only be reported by kind openbot-host");
   }

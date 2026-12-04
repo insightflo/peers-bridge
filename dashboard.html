@@ -34,6 +34,7 @@ dialog.svc-guide-dialog{width:min(560px,calc(100vw - 28px));max-height:min(88dvh
 .svc-step-num{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:999px;background:var(--primary-bg);border:1px solid var(--primary-border);color:var(--primary-text);font-size:11px;font-weight:700;margin-right:6px}
 .svc-guide-foot{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}
 .ktm-svc-banner{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:9px 14px;border-bottom:1px solid var(--warn-border);background:var(--notice-bg);color:var(--notice-text);font-size:11.5px;flex-shrink:0}
+.ktm-svc-banner.cloud-ok{border-bottom-color:var(--ok-border);background:var(--success-bg);color:var(--success-text)}
 .ktm-svc-banner .group{gap:6px}
 .ktm-svc-banner button,.ktm-svc-banner a{padding:4px 9px;font-size:11px}.form .check{display:flex}.form-note button{font-size:10px;padding:3px 8px;margin-left:6px}.field-label{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--soft)}.field-label button{font-size:10px;padding:3px 8px}.agent-list{display:grid;gap:2px;max-height:190px;overflow:auto;overscroll-behavior:contain;border:1px solid var(--border);border-radius:7px;padding:6px}.agent-list .check{margin:2px 0}.agent-list .empty{padding:12px 6px}.agent-name{flex:1}
 .attachments{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0}.attachment{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:7px;padding:4px 8px;font-size:11px;color:var(--cyan);text-decoration:none;overflow-wrap:anywhere}.attachment:hover{border-color:var(--cyan)}.attachment img{width:38px;height:38px;object-fit:cover;border-radius:5px;display:block;flex-shrink:0;outline:1px solid var(--img-outline);outline-offset:-1px}
@@ -495,6 +496,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    </div>
   </header>
   <div id="ktmOfflineSvcBanner" class="ktm-svc-banner" hidden><span id="ktmOfflineSvcText"></span><div class="group"><a id="ktmOfflineSvcLink" class="attachment" href="#" target="_blank" rel="noopener noreferrer">🌐 사이트 열기</a><button type="button" id="ktmOfflineSvcGuide" class="primary">🧭 연결 가이드</button></div></div>
+  <div id="ktmCloudOkBanner" class="ktm-svc-banner cloud-ok" hidden><span id="ktmCloudOkText"></span><button type="button" id="ktmCloudOkDismiss">확인</button></div>
   <div id="ktmLog" class="ktm-log kt-chat"></div>
   <div id="ktmDropOverlay" class="ktm-drop-overlay" hidden>📎 여기에 파일·이미지·영상을 놓아 첨부하세요</div>
   <form id="ktmForm" class="ktm-compose">
@@ -2086,16 +2088,20 @@ function renderServiceGuide() {
  const dlg = $('svcGuideDialog'); if (!dlg) return;
  const peer = peers().find(p => p.id === svcGuidePeerId);
  if (!peer || !peer.service_config) return;
- const svc = peer.service_config, isLive = online(peer), isWeb = svc.adapter === 'web', label = peerLabel(peer);
- $('svcGuideTitle').textContent = isLive
-  ? t(label + ' 연결 완료! 바로 대화하시겠습니까?', label + ' is connected! Start chatting?')
-  : t(label + ' 등록 완료! 지금 연결하시겠습니까?', label + ' registered! Connect now?');
+ const svc = peer.service_config, isLive = online(peer), isCloudOk = !!svc.cloud_connected, isWeb = svc.adapter === 'web', label = peerLabel(peer);
+ $('svcGuideTitle').textContent = isCloudOk
+  ? t(label + ' 클라우드 연결 완료! 이제 브라우저를 닫으셔도 됩니다.', label + ' cloud connected! You can close your browser now.')
+  : (isLive
+   ? t(label + ' 웹 연결 완료! 클라우드 브릿지를 설치하시겠습니까?', label + ' is online! Install cloud bridge now?')
+   : t(label + ' 등록 완료! 지금 연결하시겠습니까?', label + ' registered! Connect now?'));
  const pill = $('svcGuideStatus'), dot = $('svcGuideDot'), stText = $('svcGuideStatusText');
- pill.classList.toggle('online', isLive);
- dot.className = isLive ? 'dot' : 'dot off';
- stText.textContent = isLive
-  ? t('연결 완료! ONLINE — 지금 바로 대화방에서 대화할 수 있습니다.', 'Connected! ONLINE — ready to chat now.')
-  : t('브릿지 대기 중 (오프라인) — 아래 2단계를 진행하면 자동으로 초록불이 켜집니다.', 'Waiting for bridge (offline) — complete the 2 steps below to bring online.');
+ pill.classList.toggle('online', isLive || isCloudOk);
+ dot.className = (isLive || isCloudOk) ? 'dot' : 'dot off';
+ stText.textContent = isCloudOk
+  ? t('☁️ 클라우드 서버 직접 연결 완료! 이제 브라우저와 로컬 브릿지를 닫으셔도 24시간 유지됩니다.', '☁️ Direct cloud bridge connected! You can now close your browser and local bridge.')
+  : (isLive
+   ? t('연결 완료! ONLINE — 이제 3단계 버튼으로 클라우드 브릿지를 설치하면 브라우저를 닫아도 됩니다.', 'Connected! ONLINE — run Step 3 to install the cloud bridge so you can close your browser.')
+   : t('브릿지 대기 중 (오프라인) — 아래 2단계를 진행하면 자동으로 초록불이 켜집니다.', 'Waiting for bridge (offline) — complete Step 2 below to bring online.'));
  $('svcGuideStep1').hidden = !isWeb;
  $('svcGuideStep2').hidden = !isWeb;
  $('svcGuideStep3').hidden = !isWeb;
@@ -2421,6 +2427,12 @@ $('svcGuideTestBtn').addEventListener('click',async () => {
  finally { btn.disabled = false; }
 });
 $('svcGuideChatBtn').addEventListener('click',() => { const id = svcGuidePeerId; $('svcGuideDialog').close(); if (id) openMessengerRoom('direct:' + id); });
+const dismissedCloudBanners = new Set();
+$('ktmCloudOkDismiss').addEventListener('click',() => {
+ const cfg = roomConfig(activeRoomId);
+ if (cfg.type === 'direct' && cfg.members[0]) dismissedCloudBanners.add(cfg.members[0]);
+ $('ktmCloudOkBanner').hidden = true;
+});
 $('ktmOfflineSvcGuide').addEventListener('click',() => {
  const cfg = roomConfig(activeRoomId);
  const targetId = cfg.type === 'direct' && cfg.members[0] ? cfg.members[0] : '';
@@ -3094,10 +3106,20 @@ function renderMessengerMain(scrollToBottom = false) {
  $('ktmInviteBtn').textContent = cfg.type === 'direct' ? t('+ 그룹 초대','+ Invite to Group') : t('멤버 편집','Edit Members');
  $('ktmDeleteRoomBtn').hidden = cfg.type !== 'group';
  const offBanner = $('ktmOfflineSvcBanner');
+ const cloudOkBanner = $('ktmCloudOkBanner');
  const cloudChatBtn = $('ktmCloudBootstrapBtn');
  const directPeer = cfg.type === 'direct' && cfg.members.length === 1 ? peers().find(p => p.id === cfg.members[0]) : null;
  const isDirectWebSvc = !!(directPeer && directPeer.service_config && directPeer.service_config.adapter === 'web');
- if (cloudChatBtn) cloudChatBtn.hidden = !(isDirectWebSvc && online(directPeer));
+ const isCloudDone = !!(isDirectWebSvc && directPeer.service_config.cloud_connected);
+ if (cloudChatBtn) cloudChatBtn.hidden = !(isDirectWebSvc && online(directPeer) && !isCloudDone);
+ if (cloudOkBanner) {
+  const showCloudOk = isCloudDone && !dismissedCloudBanners.has(directPeer.id);
+  cloudOkBanner.hidden = !showCloudOk;
+  if (showCloudOk) {
+   $('ktmCloudOkText').textContent = t('☁️ ' + peerLabel(directPeer) + ' 클라우드 브릿지가 연결되었습니다! 이제 브라우저를 닫으셔도 됩니다.', '☁️ ' + peerLabel(directPeer) + ' cloud bridge is connected! You can close your browser now.');
+   $('ktmCloudOkDismiss').textContent = t('확인','OK');
+  }
+ }
  if (offBanner) {
   const showOffSvc = !!(isDirectWebSvc && !online(directPeer));
   offBanner.hidden = !showOffSvc;

@@ -207,7 +207,7 @@ class PeersClient:
         """Heartbeat existing peer_id, or register/reclaim cleanly."""
         if self.peer_id:
             try:
-                hb_payload: dict[str, Any] = {"id": self.peer_id}
+                hb_payload: dict[str, Any] = {"id": self.peer_id, "bridge_mode": "cloud"}
                 if self.is_host and self.agents:
                     hb_payload["agents"] = self.agents
                 hb = self.request_json("POST", "/heartbeat", hb_payload)
@@ -226,6 +226,7 @@ class PeersClient:
             "pid": os.getpid(),
             "cwd": str(self.state_dir),
             "summary": self.summary,
+            "bridge_mode": "cloud",
         }
         if self.is_host:
             payload["kind"] = "openbot-host"
