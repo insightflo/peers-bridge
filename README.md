@@ -357,4 +357,4 @@ Copy both `broker.remote-hub.ts` (as `broker.ts`) and `dashboard.html` to your b
 
 ## License
 
-MIT (plugin code). The broker builds on [claude-peers-mcp](https://github.com/louislva/claude-peers-mcp) — see that repository for its license.
+[Apache License 2.0](./LICENSE). The broker builds on [claude-peers-mcp](https://github.com/louislva/claude-peers-mcp) — see that repository for its license.

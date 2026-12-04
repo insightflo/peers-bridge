@@ -350,4 +350,4 @@ Attachments:
 
 ## 라이선스
 
-MIT (플러그인 코드). 브로커는 [claude-peers-mcp](https://github.com/louislva/claude-peers-mcp)를 기반으로 합니다 — 해당 저장소의 라이선스를 참고하세요.
+[Apache License 2.0](./LICENSE). 브로커는 [claude-peers-mcp](https://github.com/louislva/claude-peers-mcp)를 기반으로 합니다 — 해당 저장소의 라이선스를 참고하세요.
