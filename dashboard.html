@@ -166,6 +166,20 @@ dialog.kt-messenger.dragging .ktm-side-head,dialog.kt-messenger.dragging .ktm-he
 .kt-row.right .kt-code-block{background:rgba(0,0,0,.08);border-color:rgba(0,0,0,.14);color:#191919}
 .kt-inline-code{padding:1px 4.5px;border-radius:4px;background:rgba(128,128,128,.18);font:11.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace}
 .kt-row.right .kt-inline-code{background:rgba(0,0,0,.1)}
+.kt-diagram-card{display:flex;flex-direction:column;border-radius:10px;border:1px solid var(--kt-left-attach-border);background:rgba(128,128,128,.06);overflow:hidden;max-width:100%}
+.kt-row.right .kt-diagram-card{border-color:rgba(0,0,0,.16);background:rgba(0,0,0,.05)}
+.kt-diagram-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 9px;border-bottom:1px solid var(--kt-left-attach-border);background:rgba(128,128,128,.1)}
+.kt-row.right .kt-diagram-head{border-bottom-color:rgba(0,0,0,.12);background:rgba(0,0,0,.07)}
+.kt-diagram-tag{font:700 10px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.6px;text-transform:uppercase;opacity:.85}
+.kt-diagram-acts{display:inline-flex;align-items:center;gap:4px}
+.kt-diagram-btn{padding:2px 7px;font-size:10.5px;line-height:1.25;border-radius:6px;border:1px solid var(--kt-left-attach-border);background:transparent;color:inherit}
+.kt-diagram-btn:hover{border-color:var(--cyan);color:inherit}
+.kt-row.right .kt-diagram-btn{border-color:rgba(0,0,0,.2)}
+.kt-diagram-stage{padding:10px;display:flex;align-items:center;justify-content:center;overflow-x:auto;background:var(--inspector-bg)}
+:root[data-theme="light"] .kt-diagram-stage{background:#ffffff}
+.kt-diagram-img{display:block;max-width:100%;max-height:420px;width:auto;height:auto;cursor:zoom-in;border-radius:4px}
+.kt-diagram-status{font-size:11px;color:var(--muted);padding:12px 10px;text-align:center}
+.kt-diagram-card .kt-code-block{border:0;border-radius:0}
 .ktm-compose{position:relative;border-top:1px solid var(--kt-foot-border);background:var(--kt-foot-bg);padding:10px 14px 12px;display:grid;gap:7px;flex-shrink:0}
 .ktm-mention-menu{position:absolute;left:14px;right:14px;bottom:calc(100% + 6px);max-height:220px;overflow-y:auto;overscroll-behavior:contain;background:var(--inspector-bg);border:1px solid var(--border);border-radius:12px;box-shadow:var(--kt-shadow);padding:5px;z-index:20;display:grid;gap:2px}
 .ktm-mention-item{width:100%;display:flex;align-items:center;gap:8px;padding:7px 9px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--text);text-align:left;font-size:12.5px}
@@ -2929,6 +2943,146 @@ function parseMdTableAlign(line) {
  }
  return aligns;
 }
+const SVG_BLOCKED_TAGS = new Set(['script','foreignobject','iframe','object','embed','audio','video','link','meta','base','applet']);
+function sanitizeSvgToDataUrl(rawSvg) {
+ const src = text(rawSvg).trim();
+ if (!src || src.length > 250000 || !/^<svg[\s>]/i.test(src)) return null;
+ let doc;
+ try { doc = new DOMParser().parseFromString(src, 'image/svg+xml'); } catch { return null; }
+ if (!doc || doc.querySelector('parsererror')) return null;
+ const root = doc.documentElement;
+ if (!root || root.tagName.toLowerCase() !== 'svg') return null;
+ if (!root.getAttribute('xmlns')) root.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+ const toRemove = [];
+ const walk = node => {
+  if (node.nodeType !== 1) return;
+  const tag = node.tagName.toLowerCase().replace(/^.*:/,'');
+  if (SVG_BLOCKED_TAGS.has(tag)) { toRemove.push(node); return; }
+  for (const attr of [...node.attributes]) {
+   const name = attr.name.toLowerCase(), val = text(attr.value).trim();
+   if (name.startsWith('on') || name === 'srcdoc') { node.removeAttribute(attr.name); continue; }
+   if (name === 'href' || name === 'xlink:href' || name === 'src') {
+    if (!val.startsWith('#')) { node.removeAttribute(attr.name); continue; }
+   }
+   if (/javascript:|vbscript:|data\s*:\s*text\/html/i.test(val)) { node.removeAttribute(attr.name); continue; }
+  }
+  for (const child of node.children) walk(child);
+ };
+ walk(root);
+ for (const bad of toRemove) bad.remove();
+ const serialized = new XMLSerializer().serializeToString(root);
+ return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(serialized);
+}
+const mermaidRenderCache = new Map();
+let mermaidLoadPromise = null, mermaidUidSeq = 0;
+function ensureMermaidLib() {
+ if (window.mermaid && typeof window.mermaid.render === 'function') return Promise.resolve(window.mermaid);
+ if (mermaidLoadPromise) return mermaidLoadPromise;
+ mermaidLoadPromise = new Promise((resolve, reject) => {
+  const s = document.createElement('script');
+  s.src = 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js';
+  s.async = true;
+  const timer = setTimeout(() => { mermaidLoadPromise = null; reject(new Error('Mermaid load timeout')); }, 10000);
+  s.onload = () => {
+   clearTimeout(timer);
+   if (window.mermaid && typeof window.mermaid.render === 'function') resolve(window.mermaid);
+   else { mermaidLoadPromise = null; reject(new Error('Mermaid unavailable')); }
+  };
+  s.onerror = () => { clearTimeout(timer); mermaidLoadPromise = null; reject(new Error('Mermaid CDN failed')); };
+  document.head.append(s);
+ });
+ return mermaidLoadPromise;
+}
+function renderDiagramCard(kind, source) {
+ const card = el('div','kt-diagram-card');
+ const head = el('div','kt-diagram-head');
+ const tagLabel = kind === 'mermaid' ? 'Mermaid' : 'SVG';
+ head.append(el('span','kt-diagram-tag',tagLabel));
+ const acts = el('div','kt-diagram-acts');
+ const zoomBtn = el('button','kt-diagram-btn',t('🔍 확대','🔍 Expand'));
+ zoomBtn.type = 'button'; zoomBtn.hidden = true;
+ const codeBtn = el('button','kt-diagram-btn',t('코드','Code'));
+ codeBtn.type = 'button';
+ acts.append(zoomBtn, codeBtn);
+ head.append(acts);
+ const stage = el('div','kt-diagram-stage');
+ const pre = el('pre','kt-code-block');
+ pre.append(el('code','',source));
+ pre.hidden = true;
+ let showingCode = false, renderedUrl = '';
+ const filename = kind === 'mermaid' ? 'diagram.svg' : 'graphic.svg';
+ const mountImage = dataUrl => {
+  renderedUrl = dataUrl;
+  stage.replaceChildren();
+  const img = document.createElement('img');
+  img.className = 'kt-diagram-img';
+  img.alt = tagLabel + ' diagram';
+  img.src = dataUrl;
+  img.title = t('클릭하여 크게 보기','Click to expand');
+  img.addEventListener('click',event => { event.stopPropagation(); openImageLightbox(dataUrl, filename, dataUrl); });
+  stage.append(img);
+  zoomBtn.hidden = false;
+ };
+ zoomBtn.addEventListener('click',event => {
+  event.stopPropagation();
+  if (renderedUrl) openImageLightbox(renderedUrl, filename, renderedUrl);
+ });
+ codeBtn.addEventListener('click',event => {
+  event.stopPropagation();
+  showingCode = !showingCode;
+  stage.hidden = showingCode;
+  pre.hidden = !showingCode;
+  codeBtn.textContent = showingCode ? t('보기','View') : t('코드','Code');
+ });
+ card.append(head, stage, pre);
+ if (kind === 'svg') {
+  const dataUrl = sanitizeSvgToDataUrl(source);
+  if (dataUrl) {
+   mountImage(dataUrl);
+  } else {
+   stage.hidden = true; pre.hidden = false; showingCode = true;
+   codeBtn.hidden = true;
+  }
+  return card;
+ }
+ // Mermaid diagram (cached per theme + source to avoid flicker across refreshes)
+ const cacheKey = (theme === 'light' ? 'light' : 'dark') + ':' + source;
+ const cached = mermaidRenderCache.get(cacheKey);
+ if (cached && cached.dataUrl) {
+  mountImage(cached.dataUrl);
+  return card;
+ }
+ if (cached && cached.error) {
+  stage.replaceChildren(el('div','kt-diagram-status',t('Mermaid 렌더 실패 — 원본 코드 표시','Mermaid render failed — showing source')));
+  pre.hidden = false; showingCode = true; codeBtn.textContent = t('보기','View');
+  return card;
+ }
+ stage.append(el('div','kt-diagram-status',t('Mermaid 다이어그램 렌더링 중…','Rendering Mermaid diagram…')));
+ ensureMermaidLib().then(async m => {
+  m.initialize({
+   startOnLoad: false,
+   securityLevel: 'strict',
+   theme: theme === 'light' ? 'default' : 'dark',
+   htmlLabels: false,
+   flowchart: { htmlLabels: false, useMaxWidth: true },
+   fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif',
+  });
+  const uid = 'pb_mmd_' + (++mermaidUidSeq) + '_' + Date.now().toString(36);
+  const res = await m.render(uid, source);
+  const cleanUrl = sanitizeSvgToDataUrl(res && res.svg ? res.svg : '');
+  if (!cleanUrl) throw new Error('Invalid rendered SVG');
+  if (mermaidRenderCache.size > 60) mermaidRenderCache.clear();
+  mermaidRenderCache.set(cacheKey, {dataUrl: cleanUrl});
+  if (card.isConnected) mountImage(cleanUrl);
+ }).catch(err => {
+  mermaidRenderCache.set(cacheKey, {error: text(err && err.message || 'error')});
+  if (card.isConnected) {
+   stage.replaceChildren(el('div','kt-diagram-status',t('Mermaid 렌더 실패 — 원본 코드 표시','Mermaid render failed — showing source')));
+   pre.hidden = false; showingCode = true; codeBtn.textContent = t('보기','View');
+  }
+ });
+ return card;
+}
 function renderMentionParagraph(rawText, bubbleEl = null) {
  const str = text(rawText);
  const lines = str.split(/\r?\n/);
@@ -2942,15 +3096,38 @@ function renderMentionParagraph(rawText, bubbleEl = null) {
  };
  for (let i = 0; i < lines.length; ) {
   const line = lines[i];
-  // 1) Fenced code block
+  // 1) Fenced code / mermaid / svg block
   if (/^\s*```/.test(line)) {
    flushText();
+   const fenceLang = line.replace(/^\s*```/,'').trim().toLowerCase().split(/\s+/)[0] || '';
    const codeLines = [];
    i++;
    while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) { codeLines.push(lines[i]); i++; }
    if (i < lines.length) i++;
-   blocks.push({type:'code', content:codeLines.join('\n')});
+   const content = codeLines.join('\n');
+   const trimmedContent = content.trim();
+   if (fenceLang === 'mermaid') {
+    blocks.push({type:'mermaid', content:trimmedContent});
+   } else if (fenceLang === 'svg' || ((fenceLang === '' || fenceLang === 'xml' || fenceLang === 'html') && /^<svg[\s>]/i.test(trimmedContent) && /<\/svg>\s*$/i.test(trimmedContent))) {
+    blocks.push({type:'svg', content:trimmedContent});
+   } else {
+    blocks.push({type:'code', content});
+   }
    continue;
+  }
+  // 1b) Raw inline <svg ...>...</svg> block without code fence
+  if (/^\s*<svg[\s>]/i.test(line)) {
+   let endIdx = -1;
+   for (let j = i; j < Math.min(lines.length, i + 400); j++) {
+    if (/<\/svg>/i.test(lines[j])) { endIdx = j; break; }
+   }
+   if (endIdx !== -1) {
+    flushText();
+    const rawSvg = lines.slice(i, endIdx + 1).join('\n').trim();
+    blocks.push({type:'svg', content:rawSvg});
+    i = endIdx + 1;
+    continue;
+   }
   }
   // 2) GFM Markdown table (header + separator row + >=0 body rows)
   if (i + 1 < lines.length) {
@@ -2994,6 +3171,9 @@ function renderMentionParagraph(rawText, bubbleEl = null) {
    const pre = el('pre','kt-code-block');
    pre.append(el('code','',blk.content));
    root.append(pre);
+  } else if (blk.type === 'svg' || blk.type === 'mermaid') {
+   hasRichBlock = true;
+   root.append(renderDiagramCard(blk.type, blk.content));
   } else if (blk.type === 'table') {
    hasRichBlock = true;
    const wrap = el('div','kt-table-wrap');
