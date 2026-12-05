@@ -224,6 +224,7 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         env["CLAUDE_PEERS_DB"] = str(self.tmp / "peers.db")
         env["CLAUDE_PEERS_ATTACHMENT_DIR"] = str(self.tmp / "attachments")
         env["CLAUDE_PEERS_ALLOW_LOCAL_PUSH"] = "1"
+        env["CLAUDE_PEERS_ALLOW_LOCAL_WAKE"] = "1"
         self.broker = subprocess.Popen(
             ["bun", str(BROKER_PATH)],
             cwd=str(REPO_ROOT),
@@ -1176,6 +1177,147 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         finally:
             push_srv.shutdown()
             push_srv.server_close()
+
+    def test_wake_on_message_hook_inheritance_and_cooldown_retry(self) -> None:
+        from datetime import datetime, timedelta, timezone
+
+        wake_calls: list[dict[str, Any]] = []
+        wake_mode = {"status": 200, "body": "ok"}
+
+        class MockWakeHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_args: Any) -> None:
+                pass
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                wake_calls.append(body)
+                out = wake_mode["body"].encode("utf-8")
+                self.send_response(wake_mode["status"])
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+
+        httpd, wake_url = self._start_mock_server(MockWakeHandler)
+        try:
+            human = self.hub.post_json("/api/peers", {"alias": "CEO", "role": "human"})
+            # Create offline multi-agent host + offline child peer
+            host = self.hub.post_json("/api/peers", {
+                "kind": "service",
+                "alias": "SleepyBox",
+                "role": "grokbot",
+                "service_config": {
+                    "adapter": "web",
+                    "provider": "grokbot",
+                    "endpoint": "https://grok.com/product/bot",
+                    "driver": "auto",
+                    "sub_agents": ["Rep"],
+                },
+            })
+            self.assertEqual(host["status"], "offline")
+            req_p = urllib.request.Request(f"{self.base}/api/peers", headers={"Authorization": f"Bearer {self.token}"})
+            all_peers = json.loads(urllib.request.urlopen(req_p, timeout=5).read().decode())["peers"]
+            child = next(p for p in all_peers if p.get("host_id") == host["id"])
+            self.assertEqual(child["status"], "offline")
+
+            # 1) Configure HTTP wake hook on host via PUT; verify secret target is never leaked on GET
+            secret_wake_url = f"{wake_url}/wake?secret=never-leak-token"
+            put_req = urllib.request.Request(
+                f"{self.base}/api/peers/{host['id']}/wake",
+                data=json.dumps({"kind": "http", "target": secret_wake_url}).encode("utf-8"),
+                headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"},
+                method="PUT",
+            )
+            saved = json.loads(urllib.request.urlopen(put_req, timeout=5).read().decode())
+            self.assertTrue(saved["configured"])
+            self.assertTrue(saved["has_target"])
+            self.assertNotIn("never-leak-token", json.dumps(saved))
+
+            # Child inherits wake hook metadata cleanly
+            get_child = urllib.request.Request(
+                f"{self.base}/api/peers/{child['id']}/wake",
+                headers={"Authorization": f"Bearer {self.token}"},
+            )
+            child_hook = json.loads(urllib.request.urlopen(get_child, timeout=5).read().decode())
+            self.assertTrue(child_hook["configured"])
+            self.assertEqual(child_hook["inherited_from"], host["id"])
+            self.assertNotIn("never-leak-token", json.dumps(child_hook))
+
+            # 2) Sending a human message to offline child automatically wakes the host
+            self.hub.post_json("/api/messages", {
+                "from_id": human["id"],
+                "to_id": child["id"],
+                "room_id": f"direct:{child['id']}",
+                "text": "일어나서 작업해줘",
+            })
+            deadline = time.time() + 4.0
+            while len(wake_calls) < 1 and time.time() < deadline:
+                time.sleep(0.05)
+            self.assertEqual(len(wake_calls), 1)
+            self.assertEqual(wake_calls[0]["peer_id"], host["id"])
+
+            # Wait briefly for broker to record last_status == 'ok'
+            deadline = time.time() + 3.0
+            hook_ok = {}
+            while time.time() < deadline:
+                get_host = urllib.request.Request(
+                    f"{self.base}/api/peers/{host['id']}/wake",
+                    headers={"Authorization": f"Bearer {self.token}"},
+                )
+                hook_ok = json.loads(urllib.request.urlopen(get_host, timeout=5).read().decode())
+                if hook_ok.get("last_status") == "ok":
+                    break
+                time.sleep(0.05)
+            self.assertEqual(hook_ok.get("last_status"), "ok")
+
+            # 3) Cooldown parsing + automatic notice without hammering wake during cooldown
+            future_iso = (datetime.now(timezone.utc) + timedelta(minutes=30)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+            wake_mode["status"] = 503
+            wake_mode["body"] = f"administratively prohibited: free plan cooling down; it can wake again at {future_iso}"
+            cd_res = self.hub.post_json(f"/api/peers/{host['id']}/wake", {})
+            self.assertFalse(cd_res["ok"])
+            self.assertEqual(cd_res["status"], "cooldown")
+            self.assertTrue((cd_res.get("cooldown_until") or "").startswith(future_iso[:19]))
+            calls_after_cd = len(wake_calls)
+
+            # Sending 2 messages during cooldown does NOT re-call wake endpoint and posts 1 deduped Korean notice
+            for idx in range(2):
+                self.hub.post_json("/api/messages", {
+                    "from_id": human["id"],
+                    "to_id": child["id"],
+                    "room_id": f"direct:{child['id']}",
+                    "text": f"쿨다운 중 메시지 {idx}",
+                })
+            time.sleep(0.25)
+            self.assertEqual(len(wake_calls), calls_after_cd)
+
+            req_msgs = urllib.request.Request(
+                f"{self.base}/api/messages?room_id={urllib.parse.quote('direct:' + child['id'], safe='')}",
+                headers={"Authorization": f"Bearer {self.token}"},
+            )
+            room_msgs = json.loads(urllib.request.urlopen(req_msgs, timeout=5).read().decode())["messages"]
+            notices = [m for m in room_msgs if "쿨다운 중입니다" in (m.get("text") or "")]
+            self.assertEqual(len(notices), 1)
+            self.assertEqual(notices[0]["from_id"], child["id"])
+
+            # 4) DELETE removes wake hook cleanly
+            del_req = urllib.request.Request(
+                f"{self.base}/api/peers/{host['id']}/wake",
+                headers={"Authorization": f"Bearer {self.token}"},
+                method="DELETE",
+            )
+            del_res = json.loads(urllib.request.urlopen(del_req, timeout=5).read().decode())
+            self.assertTrue(del_res["ok"])
+            get_after = urllib.request.Request(
+                f"{self.base}/api/peers/{host['id']}/wake",
+                headers={"Authorization": f"Bearer {self.token}"},
+            )
+            after_hook = json.loads(urllib.request.urlopen(get_after, timeout=5).read().decode())
+            self.assertFalse(after_hook["configured"])
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
 
 
 class TestGrokBotBridgeAndClientFallback(unittest.TestCase):
