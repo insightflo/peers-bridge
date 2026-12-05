@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../l10n/app_strings.dart';
 import '../models/hub_models.dart';
 import '../services/app_update_service.dart';
 import '../services/background_alert_service.dart';
@@ -23,7 +24,11 @@ class HubController extends ChangeNotifier {
     List<Duration>? reconnectDelays,
     this.maxReconnectAttempts = 5,
     Future<VersionInfo?> Function(String appVersion)? standaloneUpdateFetcher,
-  }) : _clientFactory =
+    this.defaultLanguage = AppLanguage.ko,
+    Locale? Function()? systemLocaleProvider,
+  }) : _appLanguage = defaultLanguage,
+       _systemLocaleProvider = systemLocaleProvider,
+       _clientFactory =
            clientFactory ??
            ((p) => HubApiClient(
              baseUrl: p.url,
@@ -52,6 +57,7 @@ class HubController extends ChangeNotifier {
   static const _kHubsKey = 'peers_bridge.hubs.v1';
   static const _kActiveHubKey = 'peers_bridge.active_hub.v1';
   static const _kThemeModeKey = 'peers_bridge.theme_mode.v1';
+  static const _kLanguageKey = 'peers_bridge.language.v1';
   static const _kNotifEnabledKey = 'peers_bridge.notif_enabled.v1';
   static const _kBgAlertsEnabledKey = 'peers_bridge.bg_alerts_enabled.v1';
   static const _kVoiceEnginePrefKey = 'peers_bridge.voice_engine.v1';
@@ -85,6 +91,14 @@ class HubController extends ChangeNotifier {
   /// exercise the outdated/up-to-date branches without touching the constant.
   final String appVersion;
 
+  /// Fallback language when no preference has been persisted yet.
+  /// Defaults to [AppLanguage.ko] so existing unit/widget tests stay in Korean;
+  /// `main.dart` passes [AppLanguage.system] for automatic device-locale detection.
+  final AppLanguage defaultLanguage;
+  final Locale? Function()? _systemLocaleProvider;
+
+  Locale? get injectedSystemLocale => _systemLocaleProvider?.call();
+
   bool _initialized = false;
   bool get initialized => _initialized;
 
@@ -102,6 +116,18 @@ class HubController extends ChangeNotifier {
 
   ThemeMode _themeMode = ThemeMode.dark;
   ThemeMode get themeMode => _themeMode;
+
+  AppLanguage _appLanguage;
+  AppLanguage get appLanguage => _appLanguage;
+
+  Locale? get effectiveLocale => switch (_appLanguage) {
+    AppLanguage.system => null,
+    AppLanguage.ko => const Locale('ko'),
+    AppLanguage.en => const Locale('en'),
+  };
+
+  AppStrings get strings =>
+      AppStrings.forLanguage(_appLanguage, _systemLocaleProvider?.call());
 
   bool _notificationsEnabled = true;
   bool get notificationsEnabled => _notificationsEnabled;
@@ -284,7 +310,7 @@ class HubController extends ChangeNotifier {
 
   String senderLabelFor(ChatMessage m) {
     final peer = peerById(m.fromId);
-    if (peer != null) return peer.isHuman ? '나' : peer.label;
+    if (peer != null) return peer.isHuman ? strings.t('나', 'Me') : peer.label;
     return m.senderLabel;
   }
 
@@ -323,7 +349,7 @@ class HubController extends ChangeNotifier {
   }
 
   String roomTitle(String roomId) {
-    if (roomId == 'all') return '전체 대화방';
+    if (roomId == 'all') return strings.t('전체 대화방', 'All Bots');
     for (final r in _rooms) {
       if (r.id == roomId) {
         if (r.name.trim().isNotEmpty) return r.name.trim();
@@ -333,9 +359,11 @@ class HubController extends ChangeNotifier {
             .map(peerLabelById)
             .where((n) => n.trim().isNotEmpty)
             .toList();
-        if (names.isEmpty) return '그룹 대화방';
+        if (names.isEmpty) return strings.t('그룹 대화방', 'Group Chat');
         if (names.length <= 4) return names.join(', ');
-        return '${names.take(3).join(', ')} 외 ${names.length - 3}명';
+        return strings.isEnglish
+            ? '${names.take(3).join(', ')} +${names.length - 3}'
+            : '${names.take(3).join(', ')} 외 ${names.length - 3}명';
       }
     }
     if (roomId.startsWith('direct:')) {
@@ -472,7 +500,7 @@ class HubController extends ChangeNotifier {
                 detail != '승인대기' &&
                 detail != 'Awaiting approval')
             ? detail
-            : '승인 대기 중…';
+            : strings.t('승인 대기 중…', 'Awaiting approval…');
         since = actSince ?? lastMeDt;
       } else if (bot.isWorking && showExplicit) {
         phase = 'working';
@@ -483,15 +511,15 @@ class HubController extends ChangeNotifier {
                 detail != 'Working' &&
                 detail != 'Awaiting reply')
             ? detail
-            : '답변 작성 중…';
+            : strings.t('답변 작성 중…', 'Writing reply…');
         since = actSince ?? lastMeDt;
       } else if (awaitingRecent && !lastMeDelivered) {
         phase = 'queued';
-        label = '메시지 전달 중…';
+        label = strings.t('메시지 전달 중…', 'Delivering message…');
         since = lastMeDt;
       } else if (awaitingRecent && lastMeDelivered) {
         phase = 'thinking';
-        label = '답변 준비 중…';
+        label = strings.t('답변 준비 중…', 'Preparing reply…');
         since = lastMeDt;
       }
 
@@ -562,6 +590,10 @@ class HubController extends ChangeNotifier {
       'system' => ThemeMode.system,
       _ => ThemeMode.dark,
     };
+    _appLanguage = parseAppLanguage(
+      prefs.getString(_kLanguageKey),
+      fallback: defaultLanguage,
+    );
     _notificationsEnabled = prefs.getBool(_kNotifEnabledKey) ?? true;
     _backgroundAlertsEnabled = prefs.getBool(_kBgAlertsEnabledKey) ?? false;
     _voiceEnginePref = prefs.getString(_kVoiceEnginePrefKey) ?? 'auto';
@@ -627,6 +659,14 @@ class HubController extends ChangeNotifier {
       ThemeMode.system => 'system',
       ThemeMode.dark => 'dark',
     });
+  }
+
+  Future<void> setAppLanguage(AppLanguage lang) async {
+    if (_appLanguage == lang) return;
+    _appLanguage = lang;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kLanguageKey, lang.storageValue);
   }
 
   /// Marks GitHub Star as completed (or explicitly skipped because the user
@@ -708,7 +748,10 @@ class HubController extends ChangeNotifier {
   }) async {
     final normalized = normalizeHubUrl(rawUrl);
     if (normalized.isEmpty) {
-      return const ConnectionTestResult(ok: false, message: '허브 주소를 입력하세요.');
+      return ConnectionTestResult(
+        ok: false,
+        message: strings.t('허브 주소를 입력하세요.', 'Please enter a hub URL.'),
+      );
     }
     final temp = _clientFactory(
       HubProfile(
@@ -985,10 +1028,10 @@ class HubController extends ChangeNotifier {
   Future<ServerUpdateResult> triggerServerUpdate() async {
     final c = _client;
     if (c == null || _triggeringServerUpdate) {
-      return const ServerUpdateResult(
+      return ServerUpdateResult(
         ok: false,
         error: 'not_connected',
-        message: '허브에 연결되지 않았습니다.',
+        message: strings.t('허브에 연결되지 않았습니다.', 'Not connected to a hub.'),
       );
     }
     final epoch = _connectionEpoch;
@@ -1019,20 +1062,20 @@ class HubController extends ChangeNotifier {
   Future<AppUpdateInstallResult> downloadAndInstallAppUpdate() async {
     final apkUrl = _versionInfo?.latestRelease?.apkUrl;
     if (apkUrl == null || apkUrl.isEmpty) {
-      return const AppUpdateInstallResult(
+      return AppUpdateInstallResult(
         ok: false,
-        message: '다운로드할 APK 주소가 없습니다.',
+        message: strings.t('다운로드할 APK 주소가 없습니다.', 'No APK download URL available.'),
       );
     }
     if (_appUpdating) {
-      return const AppUpdateInstallResult(
+      return AppUpdateInstallResult(
         ok: false,
-        message: '이미 업데이트를 다운로드 중입니다.',
+        message: strings.t('이미 업데이트를 다운로드 중입니다.', 'Update is already downloading.'),
       );
     }
     _appUpdating = true;
     _appUpdateProgress = null;
-    _appUpdateStatus = '업데이트 다운로드 준비 중…';
+    _appUpdateStatus = strings.t('업데이트 다운로드 준비 중…', 'Preparing update download…');
     notifyListeners();
     try {
       final res = await _appUpdateService.downloadAndInstall(
@@ -1043,11 +1086,20 @@ class HubController extends ChangeNotifier {
             final pct = (fraction * 100).round();
             final mb = (recv / (1024 * 1024)).toStringAsFixed(1);
             _appUpdateStatus = total > 0
-                ? 'APK 다운로드 중… $pct% (${mb}MB)'
-                : 'APK 다운로드 중… ${mb}MB';
+                ? strings.t(
+                    'APK 다운로드 중… $pct% (${mb}MB)',
+                    'Downloading APK… $pct% (${mb}MB)',
+                  )
+                : strings.t(
+                    'APK 다운로드 중… ${mb}MB',
+                    'Downloading APK… ${mb}MB',
+                  );
           } else {
             final mb = (recv / (1024 * 1024)).toStringAsFixed(1);
-            _appUpdateStatus = 'APK 다운로드 중… ${mb}MB';
+            _appUpdateStatus = strings.t(
+              'APK 다운로드 중… ${mb}MB',
+              'Downloading APK… ${mb}MB',
+            );
           }
           notifyListeners();
         },
@@ -1180,8 +1232,10 @@ class HubController extends ChangeNotifier {
     _reconnectTimer?.cancel();
     if (_reconnectAttempt >= maxReconnectAttempts) {
       _connectionState = HubConnectionState.error;
-      _lastError ??=
-          '허브와 연결하지 못했습니다 ($maxReconnectAttempts회 재시도 실패). 네트워크와 허브 주소를 확인해 주세요.';
+      _lastError ??= strings.t(
+        '허브와 연결하지 못했습니다 ($maxReconnectAttempts회 재시도 실패). 네트워크와 허브 주소를 확인해 주세요.',
+        'Could not connect to hub ($maxReconnectAttempts retries failed). Check your network and hub URL.',
+      );
       notifyListeners();
       return;
     }
@@ -1238,7 +1292,7 @@ class HubController extends ChangeNotifier {
           _notifiedReviewTaskIds.add(t.id);
           if (_notificationsEnabled && enableNotifications) {
             NotificationService.instance.showAlert(
-              title: '📋 확인 필요 · #${t.id}',
+              title: strings.t('📋 확인 필요 · #${t.id}', '📋 Review Needed · #${t.id}'),
               body: t.title,
               payload: '/board',
             );
@@ -1297,8 +1351,11 @@ class HubController extends ChangeNotifier {
           final body = msg.text.trim().isNotEmpty
               ? msg.text.trim()
               : (msg.attachments.isNotEmpty
-                    ? '📎 첨부파일 ${msg.attachments.length}개'
-                    : '새 메시지');
+                    ? strings.t(
+                        '📎 첨부파일 ${msg.attachments.length}개',
+                        '📎 ${msg.attachments.length} attachment(s)',
+                      )
+                    : strings.t('새 메시지', 'New message'));
           NotificationService.instance.showAlert(
             title: senderLabelFor(msg),
             body: body,
@@ -1446,7 +1503,12 @@ class HubController extends ChangeNotifier {
     final pending = attachments ?? const <PendingAttachment>[];
     if (trimmed.isEmpty && pending.isEmpty) return;
     if (pending.length > 5) {
-      throw HubApiException('첨부파일은 한 번에 최대 5개까지 보낼 수 있습니다.');
+      throw HubApiException(
+        strings.t(
+          '첨부파일은 한 번에 최대 5개까지 보낼 수 있습니다.',
+          'You can attach up to 5 files at once.',
+        ),
+      );
     }
 
     final senderId = mePeer?.id;
@@ -1476,7 +1538,12 @@ class HubController extends ChangeNotifier {
           ? mentionPeerIds
           : onlineBots.map((b) => b.id).toList();
       if (targets.isEmpty) {
-        throw HubApiException('전송할 온라인 봇이 없습니다. 봇을 먼저 연결해 주세요.');
+        throw HubApiException(
+          strings.t(
+            '전송할 온라인 봇이 없습니다. 봇을 먼저 연결해 주세요.',
+            'No online bots available. Please connect a bot first.',
+          ),
+        );
       }
       await c.sendMessage(
         fromId: senderId,
@@ -1493,7 +1560,9 @@ class HubController extends ChangeNotifier {
           ? mentionPeerIds
           : (room?.members ?? const []);
       if (targets.isEmpty) {
-        throw HubApiException('이 그룹방에 참여 중인 봇이 없습니다.');
+        throw HubApiException(
+          strings.t('이 그룹방에 참여 중인 봇이 없습니다.', 'No bots in this group room.'),
+        );
       }
       await c.sendMessage(
         fromId: senderId,
@@ -1630,6 +1699,16 @@ class HubController extends ChangeNotifier {
   String buildHttpPrompt(PeerInfo peer) {
     final base = activeHub?.url ?? 'https://your-hub.example.com';
     final tok = activeHub?.token ?? '<HUB_TOKEN>';
+    if (strings.isEnglish) {
+      return '''Remember this peers-bridge hub HTTP API and call it whenever I ask to message another bot or check status.
+
+- Base URL: $base
+- Authorization header: Bearer $tok
+- My Peer ID: ${peer.id} (${peer.label})
+- List peers: POST $base/list-peers  Body: {}
+- Send message: POST $base/send-message  Body: {"from_id":"${peer.id}","to_id":"<target_alias>","text":"<message>"}
+- Poll messages: POST $base/poll-messages  Body: {"id":"${peer.id}"}''';
+    }
     return '''다음 peers-bridge 허브 HTTP API를 기억해 두고, 내가 봇에게 전달하거나 상태를 물어볼 때 바로 호출해 줘.
 
 - Base URL: $base

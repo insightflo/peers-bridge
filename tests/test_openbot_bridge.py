@@ -1072,9 +1072,24 @@ class CliSendAttachmentTests(unittest.TestCase):
         self.assertEqual(notices[0]["room_id"], "direct:child-1")
         self.assertEqual(notices[0]["reply_to_id"], 901)
         self.assertIn("다른 작업 진행 중", notices[0]["text"])
-        self.assertIn("!강제", notices[0]["text"])
+        self.assertIn("!!", notices[0]["text"])
+        self.assertNotIn("!강제", notices[0]["text"])
 
-        # 2) Explicit `!강제` prefix bypasses busy-guard and strips prefix.
+        # 1b) Single `!` prefix does NOT trigger force-send.
+        ok_single = daemon.dispatch_to_openbot(
+            {
+                "id": 9011,
+                "from_id": "human-1",
+                "from_alias": "CEO",
+                "to_id": "child-1",
+                "room_id": "direct:child-1",
+                "text": "!안녕 상태 확인",
+            }
+        )
+        self.assertTrue(ok_single)
+        self.assertEqual(len([r for r in fake.requests if r.method == "POST"]), 0)
+
+        # 2) Language-independent `!!` prefix (with or without space) bypasses busy-guard and strips prefix.
         ok2 = daemon.dispatch_to_openbot(
             {
                 "id": 902,
@@ -1082,7 +1097,7 @@ class CliSendAttachmentTests(unittest.TestCase):
                 "from_alias": "CEO",
                 "to_id": "child-1",
                 "room_id": "direct:child-1",
-                "text": "!강제 끝나면 바로 보고해줘",
+                "text": "!!끝나면 바로 보고해줘",
             }
         )
         self.assertTrue(ok2)
@@ -1090,7 +1105,28 @@ class CliSendAttachmentTests(unittest.TestCase):
         self.assertEqual(len(posts), 1)
         body2 = json.loads(posts[0].data.decode("utf-8"))
         self.assertIn("끝나면 바로 보고해줘", body2["text"])
-        self.assertNotIn("!강제", body2["text"])
+        self.assertNotIn("!!", body2["text"])
+
+        # 2b) Backward-compatible `!강제`, `!force`, `/force` prefixes still bypass busy-guard.
+        for mid, raw_text, expected in [
+            (9021, "!강제 긴급 확인", "긴급 확인"),
+            (9022, "!force urgent check", "urgent check"),
+            (9023, "/force check now", "check now"),
+        ]:
+            ok_alias = daemon.dispatch_to_openbot(
+                {
+                    "id": mid,
+                    "from_id": "human-1",
+                    "from_alias": "CEO",
+                    "to_id": "child-1",
+                    "room_id": "direct:child-1",
+                    "text": raw_text,
+                }
+            )
+            self.assertTrue(ok_alias)
+            body_alias = json.loads([r for r in fake.requests if r.method == "POST"][-1].data.decode("utf-8"))
+            self.assertIn(expected, body_alias["text"])
+            self.assertNotIn(raw_text.split()[0], body_alias["text"])
 
         # 3) Bot-to-bot message while busy is still queued (never dropped).
         ok3 = daemon.dispatch_to_openbot(
@@ -1104,7 +1140,33 @@ class CliSendAttachmentTests(unittest.TestCase):
         )
         self.assertTrue(ok3)
         posts = [r for r in fake.requests if r.method == "POST"]
-        self.assertEqual(len(posts), 2)
+        self.assertEqual(len(posts), 5)
+
+    def test_strip_force_queue_prefix_variants(self) -> None:
+        cases = [
+            ("!!hello", (True, "hello")),
+            ("!! hello", (True, "hello")),
+            ("!! 안녕", (True, "안녕")),
+            ("!!메시지", (True, "메시지")),
+            ("  !!  메시지  ", (True, "메시지")),
+            ("!!", (True, "")),
+            ("!!   ", (True, "")),
+            ("!안녕", (False, "!안녕")),
+            ("!help", (False, "!help")),
+            ("!", (False, "!")),
+            ("!강제 보고해줘", (True, "보고해줘")),
+            ("!강제: 보고해줘", (True, "보고해줘")),
+            ("!force check", (True, "check")),
+            ("!FORCE check", (True, "check")),
+            ("/force check", (True, "check")),
+            ("/queue check", (True, "check")),
+            ("[예약] 확인", (True, "확인")),
+            ("!forceful text", (False, "!forceful text")),
+            ("hello !! world", (False, "hello !! world")),
+        ]
+        for raw, expected in cases:
+            with self.subTest(raw=raw):
+                self.assertEqual(expected, openbot_bridge._strip_force_queue_prefix(raw))
 
 
 if __name__ == "__main__":

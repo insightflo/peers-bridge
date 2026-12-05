@@ -1111,6 +1111,7 @@ function botPeers() { return orderedPeers().filter(p => !isHost(p) && !isHuman(p
 function peerLabel(peer) {
  if (!peer) return '';
  if (isHuman(peer)) return t('나', 'Me');
+ if (peer.alias_custom && text(peer.alias).trim()) return text(peer.alias).trim();
  if (isAgent(peer)) {
   const host = peers().find(p => p.id === peer.host_id);
   const agent = host && Array.isArray(host.agents) ? host.agents.find(a => a && a.id === peer.agent_id) : null;
@@ -2174,7 +2175,7 @@ async function togglePeerMuted(peerId, nextMuted, statusId, buttonEl) {
   if (buttonEl) buttonEl.disabled = false;
  }
 }
-function fillEditor() { const peer = peers().find(p => p.id === selected); $('editor').hidden = !peer; if ($('peerListView')) $('peerListView').hidden = !!peer; if (!peer) return; $('editTitle').textContent = peerLabel(peer) + ' · ' + (isMuted(peer) ? t('일시정지됨','paused') : (online(peer) ? 'online' : 'offline')); $('editId').textContent = peer.id; for (const name of ['alias','role','summary','cwd']) $('editForm').elements.namedItem(name).value = text(peer[name] || (name === 'role' ? 'peer' : ''));
+function fillEditor() { const peer = peers().find(p => p.id === selected); $('editor').hidden = !peer; if ($('peerListView')) $('peerListView').hidden = !!peer; if (!peer) return; $('editTitle').textContent = peerLabel(peer) + ' · ' + (isMuted(peer) ? t('일시정지됨','paused') : (online(peer) ? 'online' : 'offline')); $('editId').textContent = peer.id; for (const name of ['alias','role','summary','cwd']) { const val = name === 'alias' ? (isHuman(peer) ? text(peer.alias) : (peer.alias_custom ? text(peer.alias) : text(peerLabel(peer) || peer.alias))) : text(peer[name] || (name === 'role' ? 'peer' : '')); $('editForm').elements.namedItem(name).value = val; }
  const muteBtn = $('toggleMutePeer');
  if (muteBtn) {
   const showMute = !isHuman(peer);

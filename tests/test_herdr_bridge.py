@@ -433,7 +433,7 @@ def test_busy_guard_rejects_human_message_when_terminal_working(
     assert sent["reply_to_id"] == 101
     assert sent["text"] == (
         "⏳ [OpsLead] 현재 터미널(cli-host)에서 다른 작업 진행 중이라 바로 받기 어렵습니다. "
-        "작업이 끝나면 다시 보내주세요 (바로 전달하려면 앞에 !강제 입력)."
+        "작업이 끝나면 다시 보내주세요 (바로 보내려면 앞에 !! 입력 · prefix with !! to force)."
     )
 
 
@@ -472,9 +472,45 @@ def test_busy_guard_defers_non_human_peer_message_without_spam(
     assert fake_broker.sent_messages == []
 
 
-@pytest.mark.parametrize("prefix", ["!강제", "/queue"])
+@pytest.mark.parametrize(
+    ("raw_text", "expected"),
+    [
+        ("!!hello", (True, "hello")),
+        ("!! hello", (True, "hello")),
+        ("!! 안녕", (True, "안녕")),
+        ("!!메시지", (True, "메시지")),
+        ("  !!  메시지 ", (True, "메시지")),
+        ("!!", (True, "")),
+        ("!!   ", (True, "")),
+        ("!안녕", (False, "!안녕")),
+        ("!help", (False, "!help")),
+        ("!", (False, "!")),
+        ("!강제 긴급 확인해줘", (True, "긴급 확인해줘")),
+        ("!force urgent check", (True, "urgent check")),
+        ("!FORCE urgent check", (True, "urgent check")),
+        ("/force urgent check", (True, "urgent check")),
+        ("/queue 긴급 확인해줘", (True, "긴급 확인해줘")),
+        ("!forceful text", (False, "!forceful text")),
+        ("normal !! text", (False, "normal !! text")),
+    ],
+)
+def test_strip_force_prefix_variants(raw_text: str, expected: tuple[bool, str]) -> None:
+    assert hb.strip_force_prefix(raw_text) == expected
+
+
+@pytest.mark.parametrize(
+    "raw_text",
+    [
+        "!!긴급 확인해줘",
+        "!! 긴급 확인해줘",
+        "!강제 긴급 확인해줘",
+        "!force 긴급 확인해줘",
+        "/force 긴급 확인해줘",
+        "/queue 긴급 확인해줘",
+    ],
+)
 def test_busy_guard_allows_force_override(
-    fake_broker: FakeBrokerServer, tmp_path: Path, prefix: str
+    fake_broker: FakeBrokerServer, tmp_path: Path, raw_text: str
 ) -> None:
     hc_calls: list[list[str]] = []
     read_count = 0
@@ -524,7 +560,7 @@ def test_busy_guard_allows_force_override(
         "from_alias": "CEO",
         "from_kind": "system",
         "room_id": "room-urgent",
-        "text": f"{prefix} 긴급 확인해줘",
+        "text": raw_text,
     }
     outcome = worker.handle_message(msg)
     assert outcome == "dispatched_hc"

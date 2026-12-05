@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../l10n/app_strings.dart';
 import '../models/hub_models.dart';
 import '../services/media_viewer_service.dart';
 import '../services/voice_service.dart';
@@ -146,9 +147,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       await _stopVoiceInput();
       return;
     }
+    final s = AppStrings.of(context, widget.controller);
     if (!_voice.isSupported) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('현재 기기에서는 음성 입력을 지원하지 않습니다.')),
+        SnackBar(
+          content: Text(
+            s.t(
+              '현재 기기에서는 음성 입력을 지원하지 않습니다.',
+              'Voice input is not supported on this device.',
+            ),
+          ),
+        ),
       );
       return;
     }
@@ -157,7 +166,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     if (engine == 'livekit') {
       setState(() {
         _voiceActive = true;
-        _voiceStatus = 'LiveKit Nova-3 연결 중…';
+        _voiceStatus = s.t('LiveKit Nova-3 연결 중…', 'Connecting LiveKit Nova-3…');
       });
       try {
         final tok = await widget.controller.requestLiveKitVoiceToken(
@@ -172,17 +181,21 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           _voiceActive = false;
           _voiceStatus = '';
         });
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('LiveKit 음성 연결 실패: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              s.t('LiveKit 음성 연결 실패: $e', 'LiveKit voice failed: $e'),
+            ),
+          ),
+        );
       }
       return;
     }
     setState(() {
       _voiceActive = true;
-      _voiceStatus = '마이크 준비 중…';
+      _voiceStatus = s.t('마이크 준비 중…', 'Preparing microphone…');
     });
-    final ok = await _voice.startDeviceStt(language: 'ko');
+    final ok = await _voice.startDeviceStt(language: s.languageCode);
     if (!ok && mounted) {
       setState(() {
         _voiceActive = false;
@@ -217,8 +230,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     if (mounted) {
       setState(() => _speakingMsgId = ok ? m.id : null);
       if (!ok) {
+        final s = AppStrings.of(context, widget.controller);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('현재 기기에서 음성 읽기를 지원하지 않습니다.')),
+          SnackBar(
+            content: Text(
+              s.t(
+                '현재 기기에서 음성 읽기를 지원하지 않습니다.',
+                'Text-to-speech is not supported on this device.',
+              ),
+            ),
+          ),
         );
       }
     }
@@ -300,9 +321,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   Future<void> _addAttachments() async {
     if (_sending) return;
+    final s = AppStrings.of(context, widget.controller);
     if (_pendingAttachments.length >= _maxAttachments) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('첨부파일은 최대 5개까지 선택할 수 있습니다.')),
+        SnackBar(
+          content: Text(
+            s.t(
+              '첨부파일은 최대 5개까지 선택할 수 있습니다.',
+              'You can select up to 5 attachments.',
+            ),
+          ),
+        ),
       );
       return;
     }
@@ -312,9 +341,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       picked = await (widget.attachmentPicker ?? _defaultPickAttachments)();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('파일을 열 수 없습니다: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t('파일을 열 수 없습니다: $e', 'Could not open file: $e'),
+          ),
+        ),
+      );
       return;
     }
     if (!mounted) return;
@@ -326,7 +359,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     setState(() => _pendingAttachments.addAll(accepted));
     if (usable.length > accepted.length) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('첨부파일은 최대 5개까지 선택할 수 있습니다.')),
+        SnackBar(
+          content: Text(
+            s.t(
+              '첨부파일은 최대 5개까지 선택할 수 있습니다.',
+              'You can select up to 5 attachments.',
+            ),
+          ),
+        ),
       );
     }
   }
@@ -391,9 +431,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       opened = await launcher(Uri.parse(downloadUrl));
     } catch (_) {}
     if (!mounted || opened) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('첨부파일을 열 수 없습니다: ${att.name}')));
+    final s = AppStrings.of(context, widget.controller);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          s.t('첨부파일을 열 수 없습니다: ${att.name}', 'Could not open attachment: ${att.name}'),
+        ),
+      ),
+    );
   }
 
   Future<void> _send({String? overrideText, int? overrideReplyToId}) async {
@@ -427,9 +472,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       _scrollToBottom();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('전송 실패: $e')));
+      final s = AppStrings.of(context, widget.controller);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(s.t('전송 실패: $e', 'Send failed: $e'))),
+      );
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -467,9 +513,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
-  String _formatDateBadge(String iso) {
+  String _formatDateBadge(String iso, AppStrings s) {
     try {
       final dt = DateTime.parse(iso).toLocal();
+      if (s.isEnglish) {
+        return DateFormat('EEE, MMM d, y').format(dt);
+      }
       const weekdays = ['월', '화', '수', '목', '금', '토', '일'];
       final wd = weekdays[(dt.weekday - 1).clamp(0, 6)];
       return '${dt.year}년 ${dt.month}월 ${dt.day}일 $wd요일';
@@ -539,6 +588,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final s = AppStrings.of(context, widget.controller);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final rawMessages = widget.controller.messagesForRoom(widget.roomId);
     final timeline = widget.controller.timelineForRoom(widget.roomId);
@@ -562,28 +612,34 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     if (widget.roomId == 'all') {
       final activeCount = widget.controller.workingBots.length;
       subtitleText = activeCount > 0
-          ? '온라인 봇 ${widget.controller.onlineBots.length}명 · 작업중 $activeCount명'
-          : '온라인 봇 ${widget.controller.onlineBots.length}명';
+          ? s.t(
+              '온라인 봇 ${widget.controller.onlineBots.length}명 · 작업중 $activeCount명',
+              '${widget.controller.onlineBots.length} online · $activeCount working',
+            )
+          : s.t(
+              '온라인 봇 ${widget.controller.onlineBots.length}명',
+              '${widget.controller.onlineBots.length} online bot(s)',
+            );
       subtitleColor = activeCount > 0
           ? AppColors.cyan
           : cs.onSurface.withValues(alpha: 0.58);
     } else if (directPeer != null) {
       if (directPeer.muted) {
-        subtitleText = '⏸ 일시정지됨';
+        subtitleText = s.t('⏸ 일시정지됨', '⏸ Paused');
         subtitleColor = AppColors.rose;
       } else if (directPeer.isWaiting) {
         subtitleText =
-            '● 승인대기${directPeer.activityDetail.isNotEmpty ? ' · ${directPeer.activityDetail}' : ''}';
+            '● ${s.t('승인대기', 'Waiting')}${directPeer.activityDetail.isNotEmpty ? ' · ${directPeer.activityDetail}' : ''}';
         subtitleColor = AppColors.amber;
       } else if (directPeer.isWorking) {
         subtitleText =
-            '● 작업중${directPeer.activityDetail.isNotEmpty ? ' · ${directPeer.activityDetail}' : ''}';
+            '● ${s.t('작업중', 'Working')}${directPeer.activityDetail.isNotEmpty ? ' · ${directPeer.activityDetail}' : ''}';
         subtitleColor = AppColors.cyan;
       } else if (directPeer.isOnline) {
-        subtitleText = '● 온라인';
+        subtitleText = s.t('● 온라인', '● Online');
         subtitleColor = AppColors.livePillText;
       } else {
-        subtitleText = '○ 오프라인 · 메시지 큐 대기';
+        subtitleText = s.t('○ 오프라인 · 메시지 큐 대기', '○ Offline · Queued');
         subtitleColor = cs.onSurface.withValues(alpha: 0.55);
       }
     } else {
@@ -592,8 +648,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           .where((p) => p.isOnline && (p.isWorking || p.isWaiting))
           .length;
       subtitleText = busyMembers > 0
-          ? '온라인 $onlineMembers명 · 활동중 $busyMembers명'
-          : '온라인 $onlineMembers / ${members.length}명';
+          ? s.t(
+              '온라인 $onlineMembers명 · 활동중 $busyMembers명',
+              '$onlineMembers online · $busyMembers active',
+            )
+          : s.t(
+              '온라인 $onlineMembers / ${members.length}명',
+              '$onlineMembers / ${members.length} online',
+            );
       subtitleColor = busyMembers > 0
           ? AppColors.cyan
           : cs.onSurface.withValues(alpha: 0.58);
@@ -664,7 +726,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         ),
         actions: [
           IconButton(
-            tooltip: '새로고침',
+            tooltip: s.t('새로고침', 'Refresh'),
             icon: const Icon(Icons.refresh, size: 20),
             onPressed: () => widget.controller.loadRoomInitial(widget.roomId),
           ),
@@ -697,7 +759,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      '${directPeer.label} 일시정지 상태 — 송수신 차단됨',
+                      s.t(
+                        '${directPeer.label} 일시정지 상태 — 송수신 차단됨',
+                        '${directPeer.label} is paused — messaging blocked',
+                      ),
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -713,9 +778,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     ),
                     onPressed: () =>
                         widget.controller.togglePeerMute(directPeer),
-                    child: const Text(
-                      '재개',
-                      style: TextStyle(
+                    child: Text(
+                      s.t('재개', 'Resume'),
+                      style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                       ),
@@ -761,11 +826,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       ? AppColors.emerald
                       : AppColors.darkMuted;
                   final statusSuffix = bot.muted
-                      ? ' · 일시정지'
+                      ? s.t(' · 일시정지', ' · Paused')
                       : bot.isWaiting
-                      ? ' · 승인대기'
+                      ? s.t(' · 승인대기', ' · Waiting')
                       : bot.isWorking
-                      ? ' · 작업중'
+                      ? s.t(' · 작업중', ' · Working')
                       : '';
                   return InkWell(
                     borderRadius: BorderRadius.circular(999),
@@ -844,7 +909,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             child: !hasTimelineOrTyping
                 ? Center(
                     child: Text(
-                      '아직 대화가 없습니다.\n아래에서 봇에게 첫 메시지를 보내보세요!',
+                      s.t(
+                        '아직 대화가 없습니다.\n아래에서 봇에게 첫 메시지를 보내보세요!',
+                        'No messages yet.\nSend your first message below!',
+                      ),
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: cs.onSurface.withValues(alpha: 0.6),
@@ -880,6 +948,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           if (cursor < timeline.length) {
                             return _buildTimelineItem(
                               context,
+                              s: s,
                               timeline: timeline,
                               index: cursor,
                               msgById: msgById,
@@ -894,6 +963,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                               key: ValueKey(
                                 'typing-${visibleTyping[cursor].peer.id}',
                               ),
+                              s: s,
                               status: visibleTyping[cursor],
                               monogram: _monogram(visibleTyping[cursor].name),
                             );
@@ -916,7 +986,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                     : null,
                               ),
                               child: Text(
-                                '외 $extraTypingCount명 답변 준비 중…',
+                                s.t(
+                                  '외 $extraTypingCount명 답변 준비 중…',
+                                  '+$extraTypingCount more preparing replies…',
+                                ),
                                 style: TextStyle(
                                   fontSize: 11,
                                   color: cs.onSurface.withValues(alpha: 0.65),
@@ -1045,7 +1118,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     child: Text(
                       _voiceStatus.isNotEmpty
                           ? _voiceStatus
-                          : '듣는 중… (입력창 확인 후 전송)',
+                          : s.t(
+                              '듣는 중… (입력창 확인 후 전송)',
+                              'Listening… (review and send)',
+                            ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -1082,7 +1158,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       child: Text(
                         widget.controller.effectiveVoiceEngine == 'livekit'
                             ? 'Nova-3'
-                            : '기본',
+                            : s.t('기본', 'Device'),
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
@@ -1097,7 +1173,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   ),
                   const SizedBox(width: 4),
                   IconButton(
-                    tooltip: 'LiveKit 키 설정',
+                    tooltip: s.t('LiveKit 키 설정', 'LiveKit Key Settings'),
                     visualDensity: VisualDensity.compact,
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(
@@ -1116,9 +1192,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                     onPressed: _stopVoiceInput,
-                    child: const Text(
-                      '완료',
-                      style: TextStyle(
+                    child: Text(
+                      s.t('완료', 'Done'),
+                      style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                       ),
@@ -1224,13 +1300,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   Row(
                     children: [
                       IconButton(
-                        tooltip: '사진·파일 첨부',
+                        tooltip: s.t('사진·파일 첨부', 'Attach files'),
                         visualDensity: VisualDensity.compact,
                         onPressed: _sending ? null : _addAttachments,
                         icon: const Icon(Icons.attach_file, size: 21),
                       ),
                       IconButton(
-                        tooltip: '업무 현황판에 자동 등록(📌)',
+                        tooltip: s.t(
+                          '업무 현황판에 자동 등록(📌)',
+                          'Auto-create task on board (📌)',
+                        ),
                         visualDensity: VisualDensity.compact,
                         onPressed: () =>
                             setState(() => _createTask = !_createTask),
@@ -1244,7 +1323,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       ),
                       IconButton(
                         key: const ValueKey('voice-mic-btn'),
-                        tooltip: '음성 입력 (입력창 확인 후 전송)',
+                        tooltip: s.t(
+                          '음성 입력 (입력창 확인 후 전송)',
+                          'Voice input (review before sending)',
+                        ),
                         visualDensity: VisualDensity.compact,
                         onPressed: _sending ? null : _toggleVoiceInput,
                         icon: Icon(
@@ -1265,10 +1347,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           onSubmitted: (_) => _send(),
                           decoration: InputDecoration(
                             hintText: _createTask
-                                ? '📌 업무로 보낼 지시 입력…'
+                                ? s.t(
+                                    '📌 업무로 보낼 지시 입력…',
+                                    '📌 Enter task instruction…',
+                                  )
                                 : _mentionIds.isNotEmpty
-                                ? '${_mentionIds.map(widget.controller.peerLabelById).join(', ')}에게 전송…'
-                                : '메시지 입력…',
+                                ? s.t(
+                                    '${_mentionIds.map(widget.controller.peerLabelById).join(', ')}에게 전송…',
+                                    'Send to ${_mentionIds.map(widget.controller.peerLabelById).join(', ')}…',
+                                  )
+                                : s.t('메시지 입력…', 'Type a message…'),
                             filled: true,
                             fillColor: isDark
                                 ? const Color(0xFF090F19)
@@ -1338,6 +1426,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   Widget _buildTimelineItem(
     BuildContext context, {
+    required AppStrings s,
     required List<TimelineMessage> timeline,
     required int index,
     required Map<int, ChatMessage> msgById,
@@ -1397,20 +1486,22 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       quoteWho = widget.controller.senderLabelFor(quotedMsg);
       quoteBody = quotedMsg.text.trim().isNotEmpty
           ? quotedMsg.text.trim()
-          : (quotedMsg.attachments.isNotEmpty ? '📎 첨부파일' : '원본 메시지');
+          : (quotedMsg.attachments.isNotEmpty
+                ? s.t('📎 첨부파일', '📎 Attachment')
+                : s.t('원본 메시지', 'Original message'));
     } else if (m.replyToId != null &&
         ((m.replyToText?.trim().isNotEmpty ?? false) ||
             (m.replyToAlias?.trim().isNotEmpty ?? false))) {
       if (m.replyToFromId != null && m.replyToFromId!.trim().isNotEmpty) {
         quoteWho = widget.controller.isMySender(m.replyToFromId!)
-            ? '나'
+            ? s.t('나', 'Me')
             : widget.controller.peerLabelById(m.replyToFromId!);
       } else {
-        quoteWho = m.replyToAlias?.trim() ?? '메시지';
+        quoteWho = m.replyToAlias?.trim() ?? s.t('메시지', 'Message');
       }
       quoteBody = m.replyToText?.trim().isNotEmpty == true
           ? m.replyToText!.trim()
-          : '원본 메시지';
+          : s.t('원본 메시지', 'Original message');
     }
 
     final parsedChoices = !isMine
@@ -1503,7 +1594,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       : null,
                 ),
                 child: Text(
-                  _formatDateBadge(m.sentAt),
+                  _formatDateBadge(m.sentAt, s),
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w500,
@@ -1644,7 +1735,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                             CrossAxisAlignment.start,
                                         children: [
                                           Text(
-                                            '$quoteWho에게 답장',
+                                            s.t('$quoteWho에게 답장', 'Reply to $quoteWho'),
                                             style: TextStyle(
                                               fontSize: 10.5,
                                               fontWeight: FontWeight.w700,
@@ -2017,6 +2108,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   void _showMessageActions(BuildContext context, TimelineMessage item) {
+    final s = AppStrings.of(context, widget.controller);
     final m = item.primary;
     showModalBottomSheet<void>(
       context: context,
@@ -2033,8 +2125,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   children: [
                     Text(
                       item.undeliveredCount == 0
-                          ? '✓ 모두 읽음 (${item.recipients.length}명)'
-                          : '읽음 확인 · ${item.recipients.length - item.undeliveredCount}/${item.recipients.length}명 전달됨',
+                          ? s.t(
+                              '✓ 모두 읽음 (${item.recipients.length}명)',
+                              '✓ Read by all (${item.recipients.length})',
+                            )
+                          : s.t(
+                              '읽음 확인 · ${item.recipients.length - item.undeliveredCount}/${item.recipients.length}명 전달됨',
+                              'Read receipts · ${item.recipients.length - item.undeliveredCount}/${item.recipients.length} delivered',
+                            ),
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
@@ -2080,7 +2178,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ),
             ListTile(
               leading: const Icon(Icons.reply),
-              title: const Text('인용 답장'),
+              title: Text(s.t('인용 답장', 'Reply')),
               onTap: () {
                 Navigator.of(ctx).pop();
                 setState(() => _replyTo = m);
@@ -2094,7 +2192,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       : Icons.volume_up_outlined,
                 ),
                 title: Text(
-                  _speakingMsgId == m.id ? '음성 읽기 중지' : '음성으로 듣기 (내장 TTS)',
+                  _speakingMsgId == m.id
+                      ? s.t('음성 읽기 중지', 'Stop Reading')
+                      : s.t('음성으로 듣기 (내장 TTS)', 'Read Aloud (Built-in TTS)'),
                 ),
                 onTap: () {
                   Navigator.of(ctx).pop();
@@ -2103,21 +2203,23 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ),
             ListTile(
               leading: const Icon(Icons.copy),
-              title: const Text('전체 복사'),
+              title: Text(s.t('전체 복사', 'Copy All')),
               onTap: () {
                 Clipboard.setData(ClipboardData(text: m.text));
                 Navigator.of(ctx).pop();
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(const SnackBar(content: Text('복사되었습니다.')));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(s.t('복사되었습니다.', 'Copied.'))),
+                );
               },
             ),
             if (m.text.trim().isNotEmpty)
               ListTile(
                 key: const ValueKey('msg-action-partial-copy'),
                 leading: const Icon(Icons.select_all_rounded),
-                title: const Text('일부 텍스트 선택 · 복사'),
-                subtitle: const Text('원하는 부분만 드래그해서 복사'),
+                title: Text(s.t('일부 텍스트 선택 · 복사', 'Select & Copy Text')),
+                subtitle: Text(
+                  s.t('원하는 부분만 드래그해서 복사', 'Drag to select and copy a portion'),
+                ),
                 onTap: () {
                   Navigator.of(ctx).pop();
                   _showPartialCopySheet(context, m.text);
@@ -2125,16 +2227,22 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ),
             ListTile(
               leading: const Icon(Icons.push_pin_outlined),
-              title: const Text('업무 현황판에 등록'),
+              title: Text(s.t('업무 현황판에 등록', 'Add to Task Board')),
               onTap: () async {
                 Navigator.of(ctx).pop();
                 await widget.controller.createTask(
-                  title: m.text.trim().isNotEmpty ? m.text.trim() : '메시지 업무',
+                  title: m.text.trim().isNotEmpty
+                      ? m.text.trim()
+                      : s.t('메시지 업무', 'Message Task'),
                   dispatch: false,
                 );
                 if (!context.mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('업무 현황판에 등록했습니다.')),
+                  SnackBar(
+                    content: Text(
+                      s.t('업무 현황판에 등록했습니다.', 'Added to task board.'),
+                    ),
+                  ),
                 );
               },
             ),
@@ -2145,6 +2253,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   void _showPartialCopySheet(BuildContext context, String text) {
+    final s = AppStrings.of(context, widget.controller);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     showModalBottomSheet<void>(
       context: context,
@@ -2181,7 +2290,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     children: [
                       Expanded(
                         child: Text(
-                          '일부 텍스트 선택 · 복사',
+                          s.t('일부 텍스트 선택 · 복사', 'Select & Copy Text'),
                           style: TextStyle(
                             fontSize: 15.5,
                             fontWeight: FontWeight.w700,
@@ -2203,20 +2312,20 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           Clipboard.setData(ClipboardData(text: text));
                           Navigator.of(ctx).pop();
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('복사되었습니다.')),
+                            SnackBar(content: Text(s.t('복사되었습니다.', 'Copied.'))),
                           );
                         },
                         icon: const Icon(Icons.copy_rounded, size: 16),
-                        label: const Text(
-                          '전체 복사',
-                          style: TextStyle(
+                        label: Text(
+                          s.t('전체 복사', 'Copy All'),
+                          style: const TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
                       IconButton(
-                        tooltip: '닫기',
+                        tooltip: s.t('닫기', 'Close'),
                         icon: Icon(
                           Icons.close_rounded,
                           size: 20,
@@ -2229,7 +2338,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '복사할 부분을 길게 누르거나 드래그해서 선택하세요.',
+                    s.t(
+                      '복사할 부분을 길게 누르거나 드래그해서 선택하세요.',
+                      'Long-press or drag to select the text you want to copy.',
+                    ),
                     style: TextStyle(fontSize: 12, color: hintColor),
                   ),
                   const SizedBox(height: 12),
@@ -2269,10 +2381,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 class _TypingIndicatorRow extends StatefulWidget {
   const _TypingIndicatorRow({
     super.key,
+    required this.s,
     required this.status,
     required this.monogram,
   });
 
+  final AppStrings s;
   final TypingPeerStatus status;
   final String monogram;
 
@@ -2301,10 +2415,12 @@ class _TypingIndicatorRowState extends State<_TypingIndicatorRow> {
     if (since == null) return '';
     final sec = DateTime.now().difference(since).inSeconds;
     if (sec < 3) return '';
-    if (sec < 60) return '$sec초';
+    if (sec < 60) return widget.s.t('$sec초', '${sec}s');
     final min = sec ~/ 60;
     final rem = sec % 60;
-    return rem > 0 ? '$min분 $rem초' : '$min분';
+    return rem > 0
+        ? widget.s.t('$min분 $rem초', '${min}m ${rem}s')
+        : widget.s.t('$min분', '${min}m');
   }
 
   @override
@@ -2646,6 +2762,7 @@ class _LiveWorkStatusBarState extends State<_LiveWorkStatusBar>
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cs = Theme.of(context).colorScheme;
+    final s = AppStrings.of(context, widget.controller);
     final primary = items.first;
     final isWaiting = primary.isWaiting;
     final accent = isWaiting
@@ -2660,8 +2777,12 @@ class _LiveWorkStatusBarState extends State<_LiveWorkStatusBar>
     final elapsed = _formatWorkMmSs(primary.updatedAt);
     final detailBody = primary.detail.isNotEmpty
         ? primary.detail
-        : (isWaiting ? '승인/입력 대기 중…' : '진행 중인 작업 처리 중…');
-    final detailLine = isWaiting ? '대기: $detailBody' : '진행 중: $detailBody';
+        : (isWaiting
+              ? s.t('승인/입력 대기 중…', 'Awaiting approval/input…')
+              : s.t('진행 중인 작업 처리 중…', 'Processing task…'));
+    final detailLine = isWaiting
+        ? s.t('대기: $detailBody', 'Waiting: $detailBody')
+        : s.t('진행 중: $detailBody', 'Working: $detailBody');
 
     return Material(
       key: const ValueKey('chat-work-status-bar'),
@@ -2707,7 +2828,7 @@ class _LiveWorkStatusBarState extends State<_LiveWorkStatusBar>
                       children: [
                         Flexible(
                           child: Text(
-                            '${primary.name} ${isWaiting ? '승인 대기' : '작업 중'}',
+                            '${primary.name} ${isWaiting ? s.t('승인 대기', 'Waiting') : s.t('작업 중', 'Working')}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -2844,6 +2965,7 @@ class _LiveWorkDetailSheetState extends State<_LiveWorkDetailSheet> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cs = Theme.of(context).colorScheme;
+    final s = AppStrings.of(context, widget.controller);
     final members = widget.controller.roomMembers(widget.roomId);
     final items = _collectLiveWorkItems(widget.controller, members);
 
@@ -2878,9 +3000,12 @@ class _LiveWorkDetailSheetState extends State<_LiveWorkDetailSheet> {
               padding: const EdgeInsets.fromLTRB(16, 12, 12, 10),
               child: Row(
                 children: [
-                  const Text(
-                    '실시간 작업 현황',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  Text(
+                    s.t('실시간 작업 현황', 'Live Activity'),
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   const SizedBox(width: 8),
                   Container(
@@ -2894,7 +3019,7 @@ class _LiveWorkDetailSheetState extends State<_LiveWorkDetailSheet> {
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
-                      '${items.length}건',
+                      s.t('${items.length}건', '${items.length}'),
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
@@ -2918,7 +3043,7 @@ class _LiveWorkDetailSheetState extends State<_LiveWorkDetailSheet> {
               Padding(
                 padding: const EdgeInsets.all(24),
                 child: Text(
-                  '현재 진행 중인 작업이 없습니다.',
+                  s.t('현재 진행 중인 작업이 없습니다.', 'No active work right now.'),
                   style: TextStyle(
                     fontSize: 13,
                     color: cs.onSurface.withValues(alpha: 0.6),
@@ -2941,7 +3066,9 @@ class _LiveWorkDetailSheetState extends State<_LiveWorkDetailSheet> {
                     final elapsed = _formatWorkMmSs(item.updatedAt);
                     final detailText = item.detail.isNotEmpty
                         ? item.detail
-                        : (isWaiting ? '승인/입력 대기 중…' : '진행 중인 작업 처리 중…');
+                        : (isWaiting
+                              ? s.t('승인/입력 대기 중…', 'Awaiting approval/input…')
+                              : s.t('진행 중인 작업 처리 중…', 'Processing task…'));
                     return Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
@@ -2988,8 +3115,11 @@ class _LiveWorkDetailSheetState extends State<_LiveWorkDetailSheet> {
                                   ),
                                   child: Text(
                                     item.hostLabel.isNotEmpty
-                                        ? '서브 · ${item.hostLabel}'
-                                        : '서브 에이전트',
+                                        ? s.t(
+                                            '서브 · ${item.hostLabel}',
+                                            'Sub · ${item.hostLabel}',
+                                          )
+                                        : s.t('서브 에이전트', 'Sub-agent'),
                                     style: TextStyle(
                                       fontSize: 10,
                                       fontWeight: FontWeight.w600,
@@ -3011,7 +3141,9 @@ class _LiveWorkDetailSheetState extends State<_LiveWorkDetailSheet> {
                                   borderRadius: BorderRadius.circular(999),
                                 ),
                                 child: Text(
-                                  isWaiting ? '승인 대기' : '작업 중',
+                                  isWaiting
+                                      ? s.t('승인 대기', 'Waiting')
+                                      : s.t('작업 중', 'Working'),
                                   style: TextStyle(
                                     fontSize: 10.5,
                                     fontWeight: FontWeight.w700,

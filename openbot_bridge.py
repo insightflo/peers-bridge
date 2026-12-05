@@ -694,15 +694,19 @@ def _is_human_message(message: dict[str, Any]) -> bool:
     return False
 
 
+FORCE_PREFIX_RE = re.compile(
+    r"^\s*(?:!!\s*|(?:!강제|\[예약\])(?:\s*[:：]?\s*|\s+|$)|(?:!force|/force|/queue)(?:[\s:：]+|$))",
+    re.IGNORECASE,
+)
+
+
 def _strip_force_queue_prefix(text: str) -> tuple[bool, str]:
-    """Recognize explicit user override prefixes (`!강제`, `/queue`, `[예약]`)."""
+    """Recognize explicit user force-send prefixes (`!!`, and aliases `!강제`, `!force`, `/force`, `/queue`, `[예약]`)."""
     raw = str(text or "")
-    stripped = raw.lstrip()
-    for prefix in ("!강제", "/queue", "[예약]"):
-        if stripped.startswith(prefix):
-            rest = stripped[len(prefix):].lstrip(" :\t")
-            return True, rest or stripped
-    return False, raw
+    match = FORCE_PREFIX_RE.match(raw)
+    if not match:
+        return False, raw
+    return True, raw[match.end():].strip()
 
 
 class OpenBotPeersDaemon:
@@ -1334,7 +1338,7 @@ class OpenBotPeersDaemon:
         else:
             text = (
                 f"⏳ [{display_name}] 현재 다른 작업 진행 중이라 지금은 새 대화를 받을 수 없습니다 ({busy_detail}).\n"
-                "작업이 끝나면 다시 보내주시거나, 대기열에 예약하려면 앞에 `!강제 `를 붙여 보내주세요."
+                "작업이 끝나면 다시 보내주세요 (바로 보내려면 앞에 !! 입력 · prefix with !! to force)."
             )
         body: dict[str, Any] = {
             "from_id": from_id,

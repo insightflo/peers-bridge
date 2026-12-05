@@ -833,6 +833,42 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         formatted_human = gbd._format_prompt({"from_id": human["id"], "from_role": "human", "from_display_name": "Operator", "room_id": "direct:x", "text": "안녕"})
         self.assertEqual(formatted_human, "안녕")
 
+        # User-edited alias on a child agent peer takes precedence over host-reported agent_name
+        # and survives subsequent host heartbeats.
+        sub_peer = self.hub.post_json("/api/peers", {
+            "kind": "openbot",
+            "alias": "OpenBot-Desk-agent-uuid-2",
+            "host_id": ob_host["id"],
+            "agent_id": "agent-uuid-2",
+        })
+        req_patch = urllib.request.Request(
+            f"{self.base}/api/peers/{sub_peer['id']}",
+            data=json.dumps({"alias": "도우미-커스텀"}).encode("utf-8"),
+            headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"},
+            method="PATCH",
+        )
+        patched_sub = json.loads(urllib.request.urlopen(req_patch, timeout=5).read().decode())
+        self.assertEqual(patched_sub["alias"], "도우미-커스텀")
+        self.assertEqual(patched_sub["display_name"], "도우미-커스텀")
+        self.assertTrue(patched_sub["alias_custom"])
+        # Host heartbeat re-reporting original agent name must not revert custom alias display_name
+        self.hub.post_json("/heartbeat", {
+            "id": ob_host["id"],
+            "agents": [
+                {"id": "agent-uuid-1", "name": "리서처"},
+                {"id": "agent-uuid-2", "name": "도우미"},
+            ],
+        })
+        listed_after_hb = self.hub.post_json("/list-peers", {})
+        sub_listed = next(p for p in listed_after_hb if p["id"] == sub_peer["id"])
+        self.assertEqual(sub_listed["display_name"], "도우미-커스텀")
+        self.assertTrue(sub_listed["alias_custom"])
+        req_state = urllib.request.Request(f"{self.base}/api/snapshot", headers={"Authorization": f"Bearer {self.token}"})
+        state_after_hb = json.loads(urllib.request.urlopen(req_state, timeout=5).read().decode())
+        sub_dash = next(p for p in state_after_hb["peers"] if p["id"] == sub_peer["id"])
+        self.assertEqual(sub_dash["display_name"], "도우미-커스텀")
+        self.assertTrue(sub_dash["alias_custom"])
+
         # Room-scoped history via GET /api/messages?room_id=... survives >100 newer messages in other rooms
         self.hub.post_json("/api/messages", {
             "from_id": human["id"],

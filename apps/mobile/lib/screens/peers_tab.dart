@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/app_strings.dart';
 import '../models/hub_models.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
@@ -12,6 +13,7 @@ class PeersTab extends StatelessWidget {
   final HubController controller;
 
   Future<void> _showAddBotSheet(BuildContext context) async {
+    final s = AppStrings.of(context, controller);
     final aliasCtrl = TextEditingController();
     final summaryCtrl = TextEditingController();
     var role = 'mcp';
@@ -31,24 +33,33 @@ class PeersTab extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                '새 AI 봇 등록 (MCP · 피클 · Claude)',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              Text(
+                s.t(
+                  '새 AI 봇 등록 (MCP · 피클 · Claude)',
+                  'Register New AI Bot (MCP · Pickle · Claude)',
+                ),
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: aliasCtrl,
-                decoration: const InputDecoration(
-                  labelText: '봇 이름 (한글 가능)',
-                  hintText: '예: 피클, Claude-Mac',
+                decoration: InputDecoration(
+                  labelText: s.t('봇 이름 (한글 가능)', 'Bot Name'),
+                  hintText: s.t('예: 피클, Claude-Mac', 'e.g. Pickle, Claude-Mac'),
                 ),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: summaryCtrl,
-                decoration: const InputDecoration(
-                  labelText: '역할 요약 (선택)',
-                  hintText: '예: 리서치·일정 정리 봇',
+                decoration: InputDecoration(
+                  labelText: s.t('역할 요약 (선택)', 'Summary (Optional)'),
+                  hintText: s.t(
+                    '예: 리서치·일정 정리 봇',
+                    'e.g. Research & scheduling bot',
+                  ),
                 ),
               ),
               const SizedBox(height: 10),
@@ -80,7 +91,9 @@ class PeersTab extends StatelessWidget {
                     if (!context.mounted) return;
                     _showMcpConfigSheet(context, created);
                   },
-                  child: const Text('등록하고 연결 정보 보기'),
+                  child: Text(
+                    s.t('등록하고 연결 정보 보기', 'Register & View Connection Info'),
+                  ),
                 ),
               ),
             ],
@@ -93,6 +106,7 @@ class PeersTab extends StatelessWidget {
   }
 
   void _showMcpConfigSheet(BuildContext context, PeerInfo peer) {
+    final s = AppStrings.of(context, controller);
     final mcpUrl = controller.buildMcpUrl(peer.id);
     final httpPrompt = controller.buildHttpPrompt(peer);
     final tok = controller.activeHub?.token ?? '<HUB_TOKEN>';
@@ -110,7 +124,9 @@ class PeersTab extends StatelessWidget {
     void copy(String label, String text) {
       Clipboard.setData(ClipboardData(text: text));
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$label 복사 완료')),
+        SnackBar(
+          content: Text(s.t('$label 복사 완료', 'Copied $label')),
+        ),
       );
     }
 
@@ -126,30 +142,47 @@ class PeersTab extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '🔌 ${peer.label} 연결 정보',
+                  s.t('🔌 ${peer.label} 연결 정보', '🔌 ${peer.label} Connection Info'),
                   style: const TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 12),
-                const Text(
-                  '1) HTTP API 프롬프트 (피클 등 대화창에 바로 붙여넣기)',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                Text(
+                  s.t(
+                    '1) HTTP API 프롬프트 (피클 등 대화창에 바로 붙여넣기)',
+                    '1) HTTP API Prompt (paste directly into chat)',
+                  ),
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 const SizedBox(height: 6),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton.icon(
-                    onPressed: () => copy('HTTP API 프롬프트', httpPrompt),
+                    onPressed: () => copy(
+                      s.t('HTTP API 프롬프트', 'HTTP API prompt'),
+                      httpPrompt,
+                    ),
                     icon: const Icon(Icons.copy, size: 16),
-                    label: const Text('HTTP API 프롬프트 복사'),
+                    label: Text(
+                      s.t('HTTP API 프롬프트 복사', 'Copy HTTP API Prompt'),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 14),
-                const Text(
-                  '2) 원격 MCP URL (Claude · Codex · Cursor)',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                Text(
+                  s.t(
+                    '2) 원격 MCP URL (Claude · Codex · Cursor)',
+                    '2) Remote MCP URL (Claude · Codex · Cursor)',
+                  ),
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 const SizedBox(height: 6),
                 SelectableText(
@@ -167,7 +200,7 @@ class PeersTab extends StatelessWidget {
                       child: OutlinedButton.icon(
                         onPressed: () => copy('MCP URL', mcpUrl),
                         icon: const Icon(Icons.link, size: 16),
-                        label: const Text('URL 복사'),
+                        label: Text(s.t('URL 복사', 'Copy URL')),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -175,7 +208,7 @@ class PeersTab extends StatelessWidget {
                       child: OutlinedButton.icon(
                         onPressed: () => copy('MCP JSON', mcpJson),
                         icon: const Icon(Icons.code, size: 16),
-                        label: const Text('JSON 복사'),
+                        label: Text(s.t('JSON 복사', 'Copy JSON')),
                       ),
                     ),
                   ],
@@ -189,6 +222,7 @@ class PeersTab extends StatelessWidget {
   }
 
   Future<void> _showDeletedPeersSheet(BuildContext context) async {
+    final s = AppStrings.of(context, controller);
     final deleted = await controller.fetchDeletedPeers();
     if (!context.mounted) return;
     await showModalBottomSheet<void>(
@@ -201,7 +235,10 @@ class PeersTab extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '🗑️ 삭제된 피어 복구 (${deleted.length})',
+                s.t(
+                  '🗑️ 삭제된 피어 복구 (${deleted.length})',
+                  '🗑️ Restore Deleted Peers (${deleted.length})',
+                ),
                 style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
@@ -209,9 +246,11 @@ class PeersTab extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               if (deleted.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 20),
-                  child: Center(child: Text('삭제된 피어가 없습니다.')),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  child: Center(
+                    child: Text(s.t('삭제된 피어가 없습니다.', 'No deleted peers.')),
+                  ),
                 )
               else
                 for (final d in deleted)
@@ -225,7 +264,7 @@ class PeersTab extends StatelessWidget {
                         if (!ctx.mounted) return;
                         Navigator.of(ctx).pop();
                       },
-                      child: const Text('복구'),
+                      child: Text(s.t('복구', 'Restore')),
                     ),
                   ),
             ],
@@ -236,10 +275,12 @@ class PeersTab extends StatelessWidget {
   }
 
   Future<void> _showEditPeerSheet(BuildContext context, PeerInfo peer) async {
+    final s = AppStrings.of(context, controller);
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (ctx) => _EditPeerSheet(
+        s: s,
         peer: peer,
         onSave: ({
           required String alias,
@@ -258,29 +299,38 @@ class PeersTab extends StatelessWidget {
   }
 
   Future<void> _confirmDeletePeer(BuildContext context, PeerInfo peer) async {
+    final s = AppStrings.of(context, controller);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(
-          peer.isHost ? '서버 호스트 삭제' : '봇 삭제',
+          peer.isHost
+              ? s.t('서버 호스트 삭제', 'Delete Server Host')
+              : s.t('봇 삭제', 'Delete Bot'),
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
         ),
         content: Text(
           peer.isHost
-              ? "'${peer.label}' 서버 호스트와 하위 봇을 삭제할까요?\n삭제 후에도 우측 상단 [복구]에서 복원할 수 있습니다."
-              : "'${peer.label}' 봇을 삭제할까요?\n삭제 후에도 우측 상단 [복구]에서 복원할 수 있습니다.",
+              ? s.t(
+                  "'${peer.label}' 서버 호스트와 하위 봇을 삭제할까요?\n삭제 후에도 우측 상단 [복구]에서 복원할 수 있습니다.",
+                  "Delete server host '${peer.label}' and its child bots?\nYou can restore them later from [Restore].",
+                )
+              : s.t(
+                  "'${peer.label}' 봇을 삭제할까요?\n삭제 후에도 우측 상단 [복구]에서 복원할 수 있습니다.",
+                  "Delete bot '${peer.label}'?\nYou can restore it later from [Restore].",
+                ),
           style: const TextStyle(fontSize: 13.5, height: 1.45),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('취소'),
+            child: Text(s.t('취소', 'Cancel')),
           ),
           FilledButton(
             key: const ValueKey('peer-delete-confirm-btn'),
             style: FilledButton.styleFrom(backgroundColor: AppColors.rose),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('삭제'),
+            child: Text(s.t('삭제', 'Delete')),
           ),
         ],
       ),
@@ -289,19 +339,24 @@ class PeersTab extends StatelessWidget {
     try {
       await controller.deletePeer(peer.id);
       if (!context.mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text("'${peer.label}' 삭제 완료")));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t("'${peer.label}' 삭제 완료", "Deleted '${peer.label}'"),
+          ),
+        ),
+      );
     } catch (e) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('삭제 실패: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(s.t('삭제 실패: $e', 'Delete failed: $e'))),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context, controller);
     final bots = controller.botPeers;
     final hosts = controller.hostPeers;
     final onlineCount = controller.onlineBots.length;
@@ -342,7 +397,7 @@ class PeersTab extends StatelessWidget {
             Row(
               children: [
                 Text(
-                  '등록된 봇 (${bots.length})',
+                  s.t('등록된 봇 (${bots.length})', 'Registered Bots (${bots.length})'),
                   style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
@@ -352,33 +407,41 @@ class PeersTab extends StatelessWidget {
                 TextButton.icon(
                   onPressed: () => _showDeletedPeersSheet(context),
                   icon: const Icon(Icons.restore_from_trash, size: 17),
-                  label: const Text('복구'),
+                  label: Text(s.t('복구', 'Restore')),
                 ),
               ],
             ),
             if (bots.isEmpty && hosts.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 48),
-                child: Center(child: Text('아직 등록된 봇이 없습니다.')),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 48),
+                child: Center(
+                  child: Text(
+                    s.t('아직 등록된 봇이 없습니다.', 'No bots registered yet.'),
+                  ),
+                ),
               )
             else ...[
               for (final host in hosts) ...[
                 _buildHostHeader(
                   context,
+                  s,
                   host,
                   groupedBots[host.id]?.length ?? 0,
                 ),
                 for (final child in groupedBots[host.id] ?? const <PeerInfo>[])
                   Padding(
                     padding: const EdgeInsets.only(left: 10),
-                    child: _buildPeerCard(context, child),
+                    child: _buildPeerCard(context, s, child),
                   ),
               ],
               if (hosts.isNotEmpty && standaloneBots.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(2, 8, 2, 6),
                   child: Text(
-                    '개별 봇 (${standaloneBots.length})',
+                    s.t(
+                      '개별 봇 (${standaloneBots.length})',
+                      'Standalone Bots (${standaloneBots.length})',
+                    ),
                     style: const TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w700,
@@ -386,7 +449,7 @@ class PeersTab extends StatelessWidget {
                     ),
                   ),
                 ),
-              for (final bot in standaloneBots) _buildPeerCard(context, bot),
+              for (final bot in standaloneBots) _buildPeerCard(context, s, bot),
             ],
           ],
         ),
@@ -394,12 +457,17 @@ class PeersTab extends StatelessWidget {
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _showAddBotSheet(context),
         icon: const Icon(Icons.add),
-        label: const Text('새 봇 등록'),
+        label: Text(s.t('새 봇 등록', 'Register Bot')),
       ),
     );
   }
 
-  Widget _buildHostHeader(BuildContext context, PeerInfo host, int childCount) {
+  Widget _buildHostHeader(
+    BuildContext context,
+    AppStrings s,
+    PeerInfo host,
+    int childCount,
+  ) {
     final cs = Theme.of(context).colorScheme;
     final dotColor = host.isOnline ? AppColors.emerald : AppColors.darkMuted;
     return Padding(
@@ -427,14 +495,14 @@ class PeersTab extends StatelessWidget {
           ),
           IconButton(
             key: ValueKey('peer-edit-${host.id}'),
-            tooltip: '호스트 수정',
+            tooltip: s.t('호스트 수정', 'Edit Host'),
             visualDensity: VisualDensity.compact,
             icon: const Icon(Icons.edit_outlined, size: 16),
             onPressed: () => _showEditPeerSheet(context, host),
           ),
           IconButton(
             key: ValueKey('peer-delete-${host.id}'),
-            tooltip: '호스트 삭제',
+            tooltip: s.t('호스트 삭제', 'Delete Host'),
             visualDensity: VisualDensity.compact,
             icon: const Icon(
               Icons.delete_outline,
@@ -480,7 +548,7 @@ class PeersTab extends StatelessWidget {
     );
   }
 
-  Widget _buildPeerCard(BuildContext context, PeerInfo peer) {
+  Widget _buildPeerCard(BuildContext context, AppStrings s, PeerInfo peer) {
     final cs = Theme.of(context).colorScheme;
     final stateColor = peer.muted
         ? AppColors.rose
@@ -492,11 +560,11 @@ class PeersTab extends StatelessWidget {
                     ? AppColors.emerald
                     : AppColors.darkMuted;
     final stateText = peer.muted
-        ? '일시정지'
+        ? s.t('일시정지', 'PAUSED')
         : peer.isWorking
-            ? '작업중'
+            ? s.t('작업중', 'WORKING')
             : peer.isWaiting
-                ? '확인대기'
+                ? s.t('확인대기', 'WAITING')
                 : peer.isOnline
                     ? 'ONLINE'
                     : 'OFFLINE';
@@ -588,12 +656,18 @@ class PeersTab extends StatelessWidget {
                     );
                   },
                   icon: const Icon(Icons.chat_bubble_outline, size: 15),
-                  label: const Text('대화', style: TextStyle(fontSize: 12)),
+                  label: Text(
+                    s.t('대화', 'Chat'),
+                    style: const TextStyle(fontSize: 12),
+                  ),
                 ),
                 OutlinedButton.icon(
                   onPressed: () => _showMcpConfigSheet(context, peer),
                   icon: const Icon(Icons.electrical_services, size: 15),
-                  label: const Text('MCP 연결', style: TextStyle(fontSize: 12)),
+                  label: Text(
+                    s.t('MCP 연결', 'MCP Setup'),
+                    style: const TextStyle(fontSize: 12),
+                  ),
                 ),
                 OutlinedButton.icon(
                   onPressed: () => controller.togglePeerMute(peer),
@@ -602,7 +676,7 @@ class PeersTab extends StatelessWidget {
                     size: 15,
                   ),
                   label: Text(
-                    peer.muted ? '재개' : '정지',
+                    peer.muted ? s.t('재개', 'Resume') : s.t('정지', 'Pause'),
                     style: const TextStyle(fontSize: 12),
                   ),
                 ),
@@ -610,7 +684,10 @@ class PeersTab extends StatelessWidget {
                   key: ValueKey('peer-edit-${peer.id}'),
                   onPressed: () => _showEditPeerSheet(context, peer),
                   icon: const Icon(Icons.edit_outlined, size: 15),
-                  label: const Text('수정', style: TextStyle(fontSize: 12)),
+                  label: Text(
+                    s.t('수정', 'Edit'),
+                    style: const TextStyle(fontSize: 12),
+                  ),
                 ),
                 OutlinedButton.icon(
                   key: ValueKey('peer-delete-${peer.id}'),
@@ -622,7 +699,10 @@ class PeersTab extends StatelessWidget {
                   ),
                   onPressed: () => _confirmDeletePeer(context, peer),
                   icon: const Icon(Icons.delete_outline, size: 15),
-                  label: const Text('삭제', style: TextStyle(fontSize: 12)),
+                  label: Text(
+                    s.t('삭제', 'Delete'),
+                    style: const TextStyle(fontSize: 12),
+                  ),
                 ),
               ],
             ),
@@ -634,8 +714,13 @@ class PeersTab extends StatelessWidget {
 }
 
 class _EditPeerSheet extends StatefulWidget {
-  const _EditPeerSheet({required this.peer, required this.onSave});
+  const _EditPeerSheet({
+    required this.s,
+    required this.peer,
+    required this.onSave,
+  });
 
+  final AppStrings s;
   final PeerInfo peer;
   final Future<void> Function({
     required String alias,
@@ -658,10 +743,14 @@ class _EditPeerSheetState extends State<_EditPeerSheet> {
   @override
   void initState() {
     super.initState();
+    final initialName =
+        (widget.peer.aliasCustom ? widget.peer.alias : widget.peer.label) ??
+        widget.peer.alias ??
+        '';
     _aliasCtrl = TextEditingController(
-      text: widget.peer.alias?.trim().isNotEmpty == true
-          ? widget.peer.alias!
-          : widget.peer.label,
+      text: initialName.trim().isNotEmpty
+          ? initialName.trim()
+          : (widget.peer.alias ?? ''),
     );
     _summaryCtrl = TextEditingController(text: widget.peer.summary);
     _roleCtrl = TextEditingController(text: widget.peer.role ?? '');
@@ -676,9 +765,10 @@ class _EditPeerSheetState extends State<_EditPeerSheet> {
   }
 
   Future<void> _submit() async {
+    final s = widget.s;
     final alias = _aliasCtrl.text.trim();
     if (alias.isEmpty) {
-      setState(() => _error = '봇 이름을 입력해 주세요.');
+      setState(() => _error = s.t('봇 이름을 입력해 주세요.', 'Please enter a bot name.'));
       return;
     }
     setState(() {
@@ -695,19 +785,24 @@ class _EditPeerSheetState extends State<_EditPeerSheet> {
       final messenger = ScaffoldMessenger.maybeOf(context);
       Navigator.of(context).pop();
       messenger?.showSnackBar(
-        SnackBar(content: Text("'$alias' 정보가 수정되었습니다.")),
+        SnackBar(
+          content: Text(
+            s.t("'$alias' 정보가 수정되었습니다.", "Updated '$alias'."),
+          ),
+        ),
       );
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _saving = false;
-        _error = '수정 실패: $e';
+        _error = s.t('수정 실패: $e', 'Update failed: $e');
       });
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final s = widget.s;
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.fromLTRB(
@@ -722,7 +817,9 @@ class _EditPeerSheetState extends State<_EditPeerSheet> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                widget.peer.isHost ? '🖥️ 서버 호스트 수정' : '🤖 봇 정보 수정',
+                widget.peer.isHost
+                    ? s.t('🖥️ 서버 호스트 수정', '🖥️ Edit Server Host')
+                    : s.t('🤖 봇 정보 수정', '🤖 Edit Bot'),
                 style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
@@ -732,9 +829,12 @@ class _EditPeerSheetState extends State<_EditPeerSheet> {
               TextField(
                 key: const ValueKey('edit-peer-alias-field'),
                 controller: _aliasCtrl,
-                decoration: const InputDecoration(
-                  labelText: '이름 (Alias)',
-                  hintText: '예: 운영봇, cli-host 런타임 리드',
+                decoration: InputDecoration(
+                  labelText: s.t('이름 (Alias)', 'Name (Alias)'),
+                  hintText: s.t(
+                    '예: 운영봇, cli-host 런타임 리드',
+                    'e.g. Mac Lead, Runtime Bot',
+                  ),
                 ),
               ),
               const SizedBox(height: 10),
@@ -742,18 +842,18 @@ class _EditPeerSheetState extends State<_EditPeerSheet> {
                 key: const ValueKey('edit-peer-summary-field'),
                 controller: _summaryCtrl,
                 maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: '설명 (Summary)',
-                  hintText: '역할이나 메모를 입력하세요',
+                decoration: InputDecoration(
+                  labelText: s.t('설명 (Summary)', 'Summary'),
+                  hintText: s.t('역할이나 메모를 입력하세요', 'Enter role or notes'),
                 ),
               ),
               const SizedBox(height: 10),
               TextField(
                 key: const ValueKey('edit-peer-role-field'),
                 controller: _roleCtrl,
-                decoration: const InputDecoration(
-                  labelText: '태그 (Role, 선택)',
-                  hintText: '예: openbot, mcp, claude',
+                decoration: InputDecoration(
+                  labelText: s.t('태그 (Role, 선택)', 'Tag (Role, Optional)'),
+                  hintText: s.t('예: openbot, mcp, claude', 'e.g. openbot, mcp, claude'),
                 ),
               ),
               if (_error != null) ...[
@@ -771,7 +871,7 @@ class _EditPeerSheetState extends State<_EditPeerSheet> {
                       onPressed: _saving
                           ? null
                           : () => Navigator.of(context).pop(),
-                      child: const Text('취소'),
+                      child: Text(s.t('취소', 'Cancel')),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -786,7 +886,7 @@ class _EditPeerSheetState extends State<_EditPeerSheet> {
                               height: 16,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : const Text('변경사항 저장'),
+                          : Text(s.t('변경사항 저장', 'Save Changes')),
                     ),
                   ),
                 ],

@@ -5,7 +5,7 @@ Features:
 - Pure Python 3 standard library (zero third-party dependencies).
 - Zero token cost while idle: lightweight SSE wakeup + periodic heartbeat & `hc ls` sync.
 - Direct live `hc` terminal routing (`hc read` -> `hc send` -> `hc wait` -> `hc read` -> reply).
-- Busy-guard for human messages when target `hc` terminal is `working` (with `!강제` / `/queue` override).
+- Busy-guard for human messages when target `hc` terminal is `working` (with `!!` override; aliases `!강제`, `!force`, `/force`, `/queue`).
 - Automatic closed-terminal fallback via `agy --resume <conversation_id> -p ...` (or `--continue`).
 - Persistent `peer_id` storage in `<state-dir>/state.json` so restarts preserve rooms & history.
 - Independent per-session background workers so multiple terminals run concurrently in parallel.
@@ -48,7 +48,10 @@ CLOSED_SUMMARY_SUFFIX = "(대기 · 자동 재개 가능)"
 ANSI_ESCAPE_RE = re.compile(
     r"\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])"
 )
-FORCE_PREFIX_RE = re.compile(r"^\s*(?:!강제|/queue)(?:\s+|$)", re.IGNORECASE)
+FORCE_PREFIX_RE = re.compile(
+    r"^\s*(?:!!\s*|(?:!강제|\[예약\])(?:\s*[:：]?\s*|\s+|$)|(?:!force|/force|/queue)(?:[\s:：]+|$))",
+    re.IGNORECASE,
+)
 HORIZONTAL_RULE_RE = re.compile(r"^\s*(?:[─━═┄┈─]{8,}|[-_=]{12,})\s*$")
 BARE_PROMPT_RE = re.compile(r"^\s*[>❯›]\s*(?:(?:Type a message|Ask anything|Send a message|Message)\.{0,3})?\s*$")
 FOOTER_LINE_RE = re.compile(
@@ -108,13 +111,12 @@ def load_env_file(path: str | Path | None) -> None:
 
 
 def strip_force_prefix(text: str) -> tuple[bool, str]:
-    """Return `(is_forced, stripped_text)` for `!강제` or `/queue` prefixes."""
+    """Return `(is_forced, stripped_text)` for `!!` or backward-compatible force prefixes."""
     raw = str(text or "")
     match = FORCE_PREFIX_RE.match(raw)
     if not match:
         return False, raw
-    remainder = raw[match.end() :].strip()
-    return True, remainder if remainder else raw.strip()
+    return True, raw[match.end() :].strip()
 
 
 def is_human_message(message: dict[str, Any]) -> bool:
@@ -134,7 +136,7 @@ def is_human_message(message: dict[str, Any]) -> bool:
 def format_busy_reply(alias: str, terminal: str) -> str:
     return (
         f"⏳ [{alias}] 현재 터미널({terminal})에서 다른 작업 진행 중이라 바로 받기 어렵습니다. "
-        f"작업이 끝나면 다시 보내주세요 (바로 전달하려면 앞에 !강제 입력)."
+        f"작업이 끝나면 다시 보내주세요 (바로 보내려면 앞에 !! 입력 · prefix with !! to force)."
     )
 
 
@@ -1276,7 +1278,7 @@ class HerdrSessionWorker:
                 f"📨 [{self.session.alias}] 메인 세션 작업 중이라 터미널({self.session.terminal}) 입력 대기열에 전달했습니다. 현재 턴이 끝나면 이어서 답변할게요.",
             )
 
-        # For `!강제` override against an already-working terminal, avoid deadlocking behind an
+        # For `!!` (or legacy `!강제`/`!force`/`/force`) override against an already-working terminal, avoid deadlocking behind an
         # in-flight `hc wait` lock; normal dispatches serialize via per-session `_dispatch_lock`.
         acquired = False
         if not (force and live and self._dispatching):

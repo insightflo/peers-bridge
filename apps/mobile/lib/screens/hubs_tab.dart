@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../l10n/app_strings.dart';
 import '../services/notification_service.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
@@ -32,6 +33,7 @@ class HubsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final s = AppStrings.of(context, controller);
     final active = controller.activeHub;
 
     return ListView(
@@ -39,9 +41,9 @@ class HubsTab extends StatelessWidget {
       children: [
         Row(
           children: [
-            const Text(
-              '저장된 허브',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+            Text(
+              s.t('저장된 허브', 'Saved Hubs'),
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
             ),
             const Spacer(),
             FilledButton.tonalIcon(
@@ -56,7 +58,7 @@ class HubsTab extends StatelessWidget {
                 );
               },
               icon: const Icon(Icons.add, size: 18),
-              label: const Text('허브 추가 / 1클릭 배포'),
+              label: Text(s.t('허브 추가 / 1클릭 배포', 'Add Hub / 1-Click Deploy')),
             ),
           ],
         ),
@@ -80,7 +82,7 @@ class HubsTab extends StatelessWidget {
                 style: const TextStyle(fontSize: 12),
               ),
               trailing: IconButton(
-                tooltip: '삭제',
+                tooltip: s.t('삭제', 'Delete'),
                 icon: const Icon(Icons.delete_outline, color: AppColors.rose),
                 onPressed: () => controller.removeHub(hub.id),
               ),
@@ -92,7 +94,9 @@ class HubsTab extends StatelessWidget {
           Card(
             child: ListTile(
               leading: Icon(Icons.open_in_browser, color: cs.secondary),
-              title: const Text('웹 대시보드 열기 (/dashboard)'),
+              title: Text(
+                s.t('웹 대시보드 열기 (/dashboard)', 'Open Web Dashboard (/dashboard)'),
+              ),
               subtitle: Text('${active.url}/dashboard'),
               trailing: const Icon(Icons.open_in_new, size: 18),
               onTap: _openWebDashboard,
@@ -100,9 +104,9 @@ class HubsTab extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 20),
-        const Text(
-          '앱 설정',
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+        Text(
+          s.t('앱 설정', 'App Settings'),
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 10),
         Card(
@@ -110,15 +114,25 @@ class HubsTab extends StatelessWidget {
             children: [
               SwitchListTile(
                 secondary: const Icon(Icons.notifications_active_outlined),
-                title: const Text('실시간 봇 답장 · 업무 알림'),
-                subtitle: const Text('새 메시지나 확인 필요 업무가 생기면 기기 알림 표시'),
+                title: Text(s.t('실시간 봇 답장 · 업무 알림', 'Live Bot Reply & Task Alerts')),
+                subtitle: Text(
+                  s.t(
+                    '새 메시지나 확인 필요 업무가 생기면 기기 알림 표시',
+                    'Show device alerts for new messages and review tasks',
+                  ),
+                ),
                 value: controller.notificationsEnabled,
                 onChanged: (v) async {
                   final ok = await controller.setNotificationsEnabled(v);
                   if (!ok && context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('기기 알림 권한이 필요합니다. 시스템 설정에서 허용해 주세요.'),
+                      SnackBar(
+                        content: Text(
+                          s.t(
+                            '기기 알림 권한이 필요합니다. 시스템 설정에서 허용해 주세요.',
+                            'Notification permission is required. Please enable it in system settings.',
+                          ),
+                        ),
                       ),
                     );
                   }
@@ -126,9 +140,17 @@ class HubsTab extends StatelessWidget {
               ),
               SwitchListTile(
                 secondary: const Icon(Icons.sync_lock_outlined),
-                title: const Text('백그라운드 상시 알림 유지 (Android)'),
-                subtitle: const Text(
-                  'Firebase 없이 저전력 포그라운드 SSE 연결을 유지합니다. 배터리 사용량이 표시될 수 있으므로 필요할 때만 켜세요.',
+                title: Text(
+                  s.t(
+                    '백그라운드 상시 알림 유지 (Android)',
+                    'Keep Background Alerts Active (Android)',
+                  ),
+                ),
+                subtitle: Text(
+                  s.t(
+                    'Firebase 없이 저전력 포그라운드 SSE 연결을 유지합니다. 배터리 사용량이 표시될 수 있으므로 필요할 때만 켜세요.',
+                    'Maintains a low-power foreground SSE connection without Firebase. Enable only when needed.',
+                  ),
                 ),
                 value: controller.backgroundAlertsEnabled,
                 onChanged: (v) => controller.setBackgroundAlertsEnabled(v),
@@ -136,11 +158,14 @@ class HubsTab extends StatelessWidget {
               const Divider(height: 1),
               ListTile(
                 leading: const Icon(Icons.notification_add_outlined),
-                title: const Text('알림 테스트 보내기'),
+                title: Text(s.t('알림 테스트 보내기', 'Send Test Notification')),
                 onTap: () async {
                   await NotificationService.instance.showAlert(
                     title: 'peers-bridge',
-                    body: '모바일 알림이 정상적으로 작동하고 있습니다!',
+                    body: s.t(
+                      '모바일 알림이 정상적으로 작동하고 있습니다!',
+                      'Mobile notifications are working properly!',
+                    ),
                   );
                 },
               ),
@@ -150,34 +175,77 @@ class HubsTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      '화면 테마',
-                      style: TextStyle(fontWeight: FontWeight.w600),
+                    Text(
+                      s.t('화면 테마', 'Theme'),
+                      style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 10),
                     SizedBox(
                       width: double.infinity,
                       child: SegmentedButton<ThemeMode>(
-                        segments: const [
+                        segments: [
                           ButtonSegment(
                             value: ThemeMode.dark,
-                            icon: Icon(Icons.dark_mode, size: 16),
-                            label: Text('다크'),
+                            icon: const Icon(Icons.dark_mode, size: 16),
+                            label: Text(s.t('다크', 'Dark')),
                           ),
                           ButtonSegment(
                             value: ThemeMode.light,
-                            icon: Icon(Icons.light_mode, size: 16),
-                            label: Text('라이트'),
+                            icon: const Icon(Icons.light_mode, size: 16),
+                            label: Text(s.t('라이트', 'Light')),
                           ),
                           ButtonSegment(
                             value: ThemeMode.system,
-                            icon: Icon(Icons.brightness_auto, size: 16),
-                            label: Text('시스템'),
+                            icon: const Icon(Icons.brightness_auto, size: 16),
+                            label: Text(s.t('시스템', 'System')),
                           ),
                         ],
                         selected: {controller.themeMode},
                         onSelectionChanged: (s) =>
                             controller.setThemeMode(s.first),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.language_rounded, size: 18),
+                        const SizedBox(width: 6),
+                        Text(
+                          s.t('언어 / Language', 'Language / 언어'),
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<AppLanguage>(
+                        key: const ValueKey('hubs-language-selector'),
+                        segments: [
+                          ButtonSegment(
+                            value: AppLanguage.system,
+                            label: Text(s.t('시스템', 'System')),
+                          ),
+                          const ButtonSegment(
+                            value: AppLanguage.ko,
+                            label: Text('한국어'),
+                          ),
+                          const ButtonSegment(
+                            value: AppLanguage.en,
+                            label: Text('English'),
+                          ),
+                        ],
+                        selected: {controller.appLanguage},
+                        onSelectionChanged: (sel) =>
+                            controller.setAppLanguage(sel.first),
                       ),
                     ),
                   ],
@@ -191,20 +259,35 @@ class HubsTab extends StatelessWidget {
                       ? AppColors.teal
                       : null,
                 ),
-                title: const Text(
-                  '음성 입력 (LiveKit Nova-3) 설정',
-                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                title: Text(
+                  s.t(
+                    '음성 입력 (LiveKit Nova-3) 설정',
+                    'Voice Input (LiveKit Nova-3) Settings',
+                  ),
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 subtitle: Text(
                   controller.voiceConfig.livekitEnabled
-                      ? 'LiveKit Deepgram Nova-3 활성 (${controller.voiceConfig.language})'
-                      : '현재 디바이스 기본 STT · 탭해서 LiveKit 키 입력',
+                      ? s.t(
+                          'LiveKit Deepgram Nova-3 활성 (${controller.voiceConfig.language})',
+                          'LiveKit Deepgram Nova-3 active (${controller.voiceConfig.language})',
+                        )
+                      : s.t(
+                          '현재 디바이스 기본 STT · 탭해서 LiveKit 키 입력',
+                          'Using device STT · Tap to configure LiveKit keys',
+                        ),
                   style: const TextStyle(fontSize: 11.5),
                 ),
                 trailing: OutlinedButton(
                   key: const ValueKey('hubs-voice-settings-btn'),
                   onPressed: () => showVoiceSettingsSheet(context, controller),
-                  child: const Text('키 설정', style: TextStyle(fontSize: 12)),
+                  child: Text(
+                    s.t('키 설정', 'Configure'),
+                    style: const TextStyle(fontSize: 12),
+                  ),
                 ),
               ),
             ],
@@ -212,6 +295,7 @@ class HubsTab extends StatelessWidget {
         ),
         const SizedBox(height: 20),
         _VersionSyncCard(
+          s: s,
           controller: controller,
           launch: _launch,
           preferInAppUpdater: launcher == null,
@@ -219,13 +303,19 @@ class HubsTab extends StatelessWidget {
         if (!controller.githubStarred) ...[
           const SizedBox(height: 14),
           _GithubStarCard(
+            s: s,
             onStar: () async {
               await _launch(Uri.parse(HubController.kGithubRepoUrl));
               await controller.markGithubStarred();
               if (!context.mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('GitHub Star 응원 감사합니다! ⭐'),
+                SnackBar(
+                  content: Text(
+                    s.t(
+                      'GitHub Star 응원 감사합니다! ⭐',
+                      'Thanks for starring on GitHub! ⭐',
+                    ),
+                  ),
                 ),
               );
             },
@@ -239,10 +329,12 @@ class HubsTab extends StatelessWidget {
 
 class _GithubStarCard extends StatelessWidget {
   const _GithubStarCard({
+    required this.s,
     required this.onStar,
     required this.onAlreadyStarred,
   });
 
+  final AppStrings s;
   final VoidCallback onStar;
   final VoidCallback onAlreadyStarred;
 
@@ -255,22 +347,28 @@ class _GithubStarCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Row(
+            Row(
               children: [
-                Icon(Icons.star_rounded, color: AppColors.amber, size: 20),
-                SizedBox(width: 8),
+                const Icon(Icons.star_rounded, color: AppColors.amber, size: 20),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'GitHub Star로 응원해 주세요',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                    s.t('GitHub Star로 응원해 주세요', 'Support us with a GitHub Star'),
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 6),
-            const Text(
-              'peers-bridge가 유용하셨다면 GitHub 저장소에 Star를 눌러주세요. 이미 누르셨다면 제외할 수 있습니다.',
-              style: TextStyle(fontSize: 12, color: AppColors.darkMuted),
+            Text(
+              s.t(
+                'peers-bridge가 유용하셨다면 GitHub 저장소에 Star를 눌러주세요. 이미 누르셨다면 제외할 수 있습니다.',
+                'If peers-bridge helps your workflow, please star our GitHub repository. You can hide this card if you already did.',
+              ),
+              style: const TextStyle(fontSize: 12, color: AppColors.darkMuted),
             ),
             const SizedBox(height: 10),
             Wrap(
@@ -281,12 +379,14 @@ class _GithubStarCard extends StatelessWidget {
                   key: const ValueKey('hubs-github-star-go-btn'),
                   onPressed: onStar,
                   icon: const Icon(Icons.star_outline_rounded, size: 17),
-                  label: const Text('⭐ GitHub Star 하러 가기'),
+                  label: Text(
+                    s.t('⭐ GitHub Star 하러 가기', '⭐ Star on GitHub'),
+                  ),
                 ),
                 TextButton(
                   key: const ValueKey('hubs-github-star-already-btn'),
                   onPressed: onAlreadyStarred,
-                  child: const Text('이미 했어요'),
+                  child: Text(s.t('이미 했어요', 'Already did')),
                 ),
               ],
             ),
@@ -304,11 +404,13 @@ class _GithubStarCard extends StatelessWidget {
 /// [HubController.versionInfo]; never displays hub tokens.
 class _VersionSyncCard extends StatelessWidget {
   const _VersionSyncCard({
+    required this.s,
     required this.controller,
     required this.launch,
     this.preferInAppUpdater = true,
   });
 
+  final AppStrings s;
   final HubController controller;
   final UrlLauncher launch;
   final bool preferInAppUpdater;
@@ -325,27 +427,31 @@ class _VersionSyncCard extends StatelessWidget {
 
   String get _serverVersionLabel {
     final info = controller.versionInfo;
-    if (info == null) return '확인 중';
+    if (info == null) return s.t('확인 중', 'Checking');
     final v = info.serverVersion.trim();
-    return v.isEmpty ? '알 수 없음' : 'v$v';
+    return v.isEmpty ? s.t('알 수 없음', 'Unknown') : 'v$v';
   }
 
   String get _releaseLabel {
     final info = controller.versionInfo;
-    if (info == null) return '확인 중';
+    if (info == null) return s.t('확인 중', 'Checking');
     final label = info.latestRelease?.label ?? '';
     if (label.isNotEmpty) return 'v$label';
-    if (info.checkError != null) return '확인 불가 (오프라인)';
-    return '없음';
+    if (info.checkError != null) return s.t('확인 불가 (오프라인)', 'Unavailable (Offline)');
+    return s.t('없음', 'None');
   }
 
   /// (label, color) for the status pill.
   (String, Color) get _status {
     final info = controller.versionInfo;
-    if (info == null) return ('확인 중', AppColors.darkMuted);
-    if (info.versionMismatch) return ('앱·서버 버전 차이', AppColors.amber);
-    if (info.updateAvailable) return ('업데이트 필요', AppColors.rose);
-    return ('최신 상태', AppColors.emerald);
+    if (info == null) return (s.t('확인 중', 'Checking'), AppColors.darkMuted);
+    if (info.versionMismatch) {
+      return (s.t('앱·서버 버전 차이', 'Version Mismatch'), AppColors.amber);
+    }
+    if (info.updateAvailable) {
+      return (s.t('업데이트 필요', 'Update Available'), AppColors.rose);
+    }
+    return (s.t('최신 상태', 'Up to Date'), AppColors.emerald);
   }
 
   bool get _showApkButton {
@@ -382,7 +488,14 @@ class _VersionSyncCard extends StatelessWidget {
     final ok = await launch(Uri.parse(url));
     if (!ok && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('링크를 열 수 없습니다. 브라우저에서 다시 시도해 주세요.')),
+        SnackBar(
+          content: Text(
+            s.t(
+              '링크를 열 수 없습니다. 브라우저에서 다시 시도해 주세요.',
+              'Could not open link. Please try again in your browser.',
+            ),
+          ),
+        ),
       );
     }
   }
@@ -395,8 +508,14 @@ class _VersionSyncCard extends StatelessWidget {
       SnackBar(
         content: Text(
           result.ok
-              ? '서버 업데이트 완료${result.status.isNotEmpty ? ' · ${result.status}' : ''}'
-              : '서버 업데이트 실패${result.message.isNotEmpty ? ' · ${result.message}' : ''}',
+              ? s.t(
+                  '서버 업데이트 완료${result.status.isNotEmpty ? ' · ${result.status}' : ''}',
+                  'Server update complete${result.status.isNotEmpty ? ' · ${result.status}' : ''}',
+                )
+              : s.t(
+                  '서버 업데이트 실패${result.message.isNotEmpty ? ' · ${result.message}' : ''}',
+                  'Server update failed${result.message.isNotEmpty ? ' · ${result.message}' : ''}',
+                ),
         ),
       ),
     );
@@ -405,9 +524,13 @@ class _VersionSyncCard extends StatelessWidget {
   Future<void> _copyUpdateCommand(BuildContext context, String cmd) async {
     await Clipboard.setData(ClipboardData(text: cmd));
     if (!context.mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('업데이트 명령을 복사했습니다.')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          s.t('업데이트 명령을 복사했습니다.', 'Copied update command.'),
+        ),
+      ),
+    );
   }
 
   // ---- Build ----------------------------------------------------------
@@ -461,10 +584,10 @@ class _VersionSyncCard extends StatelessWidget {
               children: [
                 const Icon(Icons.sync_alt, size: 18, color: AppColors.teal),
                 const SizedBox(width: 8),
-                const Expanded(
+                Expanded(
                   child: Text(
-                    '버전 및 업데이트 동기화',
-                    style: TextStyle(
+                    s.t('버전 및 업데이트 동기화', 'Version & Update Sync'),
+                    style: const TextStyle(
                       fontSize: 14.5,
                       fontWeight: FontWeight.w700,
                     ),
@@ -491,14 +614,17 @@ class _VersionSyncCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
-            _row('앱 버전', _appVersionLabel),
-            _row('서버 버전', _serverVersionLabel),
-            _row('최신 GitHub Release', _releaseLabel),
+            _row(s.t('앱 버전', 'App Version'), _appVersionLabel),
+            _row(s.t('서버 버전', 'Server Version'), _serverVersionLabel),
+            _row(s.t('최신 GitHub Release', 'Latest GitHub Release'), _releaseLabel),
             if (info?.checkError != null)
               Padding(
                 padding: const EdgeInsets.only(top: 4, left: 132),
                 child: Text(
-                  '릴리스 확인 실패: ${info!.checkError}',
+                  s.t(
+                    '릴리스 확인 실패: ${info!.checkError}',
+                    'Release check failed: ${info.checkError}',
+                  ),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -521,7 +647,7 @@ class _VersionSyncCard extends StatelessWidget {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.refresh, size: 16),
-                  label: const Text('다시 확인'),
+                  label: Text(s.t('다시 확인', 'Check Again')),
                 ),
               ],
             ),
@@ -536,9 +662,12 @@ class _VersionSyncCard extends StatelessWidget {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.android, color: AppColors.emerald),
-                title: const Text(
-                  '최신 Android APK 다운로드 · 설치',
-                  style: TextStyle(fontWeight: FontWeight.w600),
+                title: Text(
+                  s.t(
+                    '최신 Android APK 다운로드 · 설치',
+                    'Download & Install Latest Android APK',
+                  ),
+                  style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
                 subtitle: controller.appUpdateStatus != null
                     ? Text(
@@ -546,7 +675,12 @@ class _VersionSyncCard extends StatelessWidget {
                         style: const TextStyle(fontSize: 12),
                       )
                     : (apkUrl == null
-                          ? const Text('릴리스에 다운로드 링크가 없습니다. 다시 확인해 주세요.')
+                          ? Text(
+                              s.t(
+                                '릴리스에 다운로드 링크가 없습니다. 다시 확인해 주세요.',
+                                'No download link found in this release. Please check again.',
+                              ),
+                            )
                           : null),
                 trailing: Icon(
                   controller.supportsInAppApkUpdate
@@ -591,8 +725,8 @@ class _VersionSyncCard extends StatelessWidget {
                           : const Icon(Icons.cloud_upload_outlined, size: 18),
                       label: Text(
                         controller.triggeringServerUpdate
-                            ? '서버 업데이트 중…'
-                            : '서버 지금 업데이트',
+                            ? s.t('서버 업데이트 중…', 'Updating server…')
+                            : s.t('서버 지금 업데이트', 'Update Server Now'),
                       ),
                     ),
                   ),
@@ -604,9 +738,12 @@ class _VersionSyncCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        '이 허브는 자체 업데이트가 비활성화되어 있습니다. 서버에서 아래 명령을 직접 실행하세요.',
-                        style: TextStyle(
+                      Text(
+                        s.t(
+                          '이 허브는 자체 업데이트가 비활성화되어 있습니다. 서버에서 아래 명령을 직접 실행하세요.',
+                          'Self-update is disabled on this hub. Run the command below directly on your server.',
+                        ),
+                        style: const TextStyle(
                           fontSize: 12,
                           color: AppColors.darkMuted,
                         ),
@@ -632,7 +769,7 @@ class _VersionSyncCard extends StatelessWidget {
                         TextButton.icon(
                           onPressed: () => _copyUpdateCommand(context, cmd),
                           icon: const Icon(Icons.copy_all_outlined, size: 16),
-                          label: const Text('업데이트 명령 복사'),
+                          label: Text(s.t('업데이트 명령 복사', 'Copy Update Command')),
                         ),
                       ],
                     ],

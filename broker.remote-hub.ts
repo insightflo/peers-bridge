@@ -458,6 +458,7 @@ for (const [column, definition] of [
   ["activity_detail", "TEXT NOT NULL DEFAULT ''"],
   ["activity_updated_at", "TEXT"],
   ["muted", "INTEGER NOT NULL DEFAULT 0"],
+  ["alias_custom", "INTEGER NOT NULL DEFAULT 0"],
 ]) {
   if (!hasColumn("peers", column)) {
     db.run(`ALTER TABLE peers ADD COLUMN ${column} ${definition}`);
@@ -1533,17 +1534,17 @@ const deletePeer = db.prepare(`
 `);
 
 const selectAllPeers = db.prepare(`
-  SELECT id, pid, cwd, git_root, tty, summary, registered_at, last_seen, alias, managed, role, status,
+  SELECT id, pid, cwd, git_root, tty, summary, registered_at, last_seen, alias, alias_custom, managed, role, status,
     kind, host_id, agent_id FROM peers
 `);
 
 const selectPeersByDirectory = db.prepare(`
-  SELECT id, pid, cwd, git_root, tty, summary, registered_at, last_seen, alias, managed, role, status,
+  SELECT id, pid, cwd, git_root, tty, summary, registered_at, last_seen, alias, alias_custom, managed, role, status,
     kind, host_id, agent_id FROM peers WHERE cwd = ?
 `);
 
 const selectPeersByGitRoot = db.prepare(`
-  SELECT id, pid, cwd, git_root, tty, summary, registered_at, last_seen, alias, managed, role, status,
+  SELECT id, pid, cwd, git_root, tty, summary, registered_at, last_seen, alias, alias_custom, managed, role, status,
     kind, host_id, agent_id FROM peers WHERE git_root = ?
 `);
 
@@ -1602,11 +1603,11 @@ function selectUndeliveredForHost(hostId: string): MessageWithAttachments[] {
   const ids = [hostId, ...hostChildren(hostId).filter((child) => !isPeerMuted(child.id)).map((child) => child.id)];
   return (db.query(
     `SELECT m.*,
-       COALESCE(fha.name, fp.alias, m.from_alias, m.from_id) AS from_display_name,
+       CASE WHEN fp.alias_custom = 1 AND COALESCE(fp.alias, '') <> '' THEN fp.alias ELSE COALESCE(fha.name, fp.alias, m.from_alias, m.from_id) END AS from_display_name,
        fhp.alias AS from_host_alias,
        fp.role AS from_role,
        r.from_id AS reply_to_from_id,
-       COALESCE(rha.name, rp.alias, r.from_alias) AS reply_to_alias,
+       CASE WHEN rp.alias_custom = 1 AND COALESCE(rp.alias, '') <> '' THEN rp.alias ELSE COALESCE(rha.name, rp.alias, r.from_alias) END AS reply_to_alias,
        SUBSTR(r.text, 1, 200) AS reply_to_text
      FROM messages m
      LEFT JOIN peers fp ON fp.id = m.from_id
@@ -1622,11 +1623,11 @@ function selectUndeliveredForHost(hostId: string): MessageWithAttachments[] {
 
 const selectUndeliveredRows = db.prepare(`
   SELECT m.*,
-    COALESCE(fha.name, fp.alias, m.from_alias, m.from_id) AS from_display_name,
+    CASE WHEN fp.alias_custom = 1 AND COALESCE(fp.alias, '') <> '' THEN fp.alias ELSE COALESCE(fha.name, fp.alias, m.from_alias, m.from_id) END AS from_display_name,
     fhp.alias AS from_host_alias,
     fp.role AS from_role,
     r.from_id AS reply_to_from_id,
-    COALESCE(rha.name, rp.alias, r.from_alias) AS reply_to_alias,
+    CASE WHEN rp.alias_custom = 1 AND COALESCE(rp.alias, '') <> '' THEN rp.alias ELSE COALESCE(rha.name, rp.alias, r.from_alias) END AS reply_to_alias,
     SUBSTR(r.text, 1, 200) AS reply_to_text
   FROM messages m
   LEFT JOIN peers fp ON fp.id = m.from_id
@@ -1748,6 +1749,7 @@ type HostAgent = {
   activity?: ActivityState;
   activity_detail?: string;
   activity_updated_at?: string | null;
+  alias_custom?: number | boolean;
 };
 type ActivityState = "idle" | "working" | "waiting";
 const ACTIVITY_STATES = new Set<string>(["idle", "working", "waiting"]);
@@ -1879,6 +1881,7 @@ type PeerWithAlias = Peer & {
   activity?: ActivityState;
   activity_detail?: string;
   activity_updated_at?: string | null;
+  alias_custom?: number | boolean;
 };
 type SetAliasRequest = { id: string; alias: string };
 type AttachmentRow = {
@@ -2508,13 +2511,15 @@ function handleListPeers(body: ListPeersRequest): PeerWithAlias[] {
   return peers.map((p) => {
     const agentName = p.host_id && p.agent_id ? (agentNameMap.get(`${p.host_id}\0${p.agent_id}`) ?? null) : null;
     const hostAlias = p.host_id ? (hostAliasMap.get(p.host_id) ?? null) : null;
-    const displayName = agentName || p.alias || p.id;
+    const aliasCustom = Boolean(p.alias_custom);
+    const displayName = (aliasCustom && p.alias?.trim()) ? p.alias.trim() : (agentName || p.alias || p.id);
     const summary = p.summary && p.summary.trim()
       ? p.summary
       : (agentName ? `${agentName}${hostAlias ? ` on ${hostAlias}` : ""}` : p.summary);
     return {
       ...p,
       summary,
+      alias_custom: aliasCustom,
       display_name: displayName,
       agent_name: agentName,
       host_alias: hostAlias,
@@ -2620,7 +2625,9 @@ function handleSendMessage(
     const agentRow = fullSender?.host_id && fullSender?.agent_id
       ? (db.query("SELECT name FROM host_agents WHERE host_id = ? AND agent_id = ?").get(fullSender.host_id, fullSender.agent_id) as { name: string } | null)
       : null;
-    const senderLabel = agentRow?.name || sender.alias || sender.id;
+    const senderLabel = (fullSender?.alias_custom && sender.alias?.trim())
+      ? sender.alias.trim()
+      : (agentRow?.name || sender.alias || sender.id);
     const preview = body.text.trim().slice(0, 140) || (attachments.length ? `📎 첨부파일 ${attachments.length}개` : "새 메시지");
     const targetRoom = roomId || `direct:${sender.id}`;
     void sendWebPushToAll({
@@ -2695,18 +2702,26 @@ const subscriberCleanup = new Map<Controller, () => void>();
 const encoder = new TextEncoder();
 
 function dashboardPeers() {
-  const peers = db.query(`SELECT p.id, p.alias, p.pid, p.cwd, p.git_root, p.tty, p.summary,
+  const peers = db.query(`SELECT p.id, p.alias, p.alias_custom, p.pid, p.cwd, p.git_root, p.tty, p.summary,
     p.role, p.managed, p.status, p.registered_at, p.last_seen, p.kind, p.host_id, p.agent_id,
     p.activity, p.activity_detail, p.activity_updated_at, p.muted,
     (SELECT COUNT(*) FROM messages m WHERE m.to_id = p.id AND m.delivered = 0)
       AS undelivered_count FROM peers p ORDER BY p.registered_at, p.id`).all() as
-        (PeerWithAlias & { undelivered_count: number; agents: HostAgent[]; muted?: number | boolean })[];
+        (PeerWithAlias & { undelivered_count: number; agents: HostAgent[]; muted?: number | boolean; display_name?: string; agent_name?: string | null })[];
   const serviceRows = new Map(
     (db.query("SELECT * FROM service_bots").all() as ServiceBotRow[]).map((r) => [r.peer_id, r]),
   );
+  const agentNameMap = new Map<string, string>();
+  for (const row of db.query("SELECT host_id, agent_id, name FROM host_agents").all() as { host_id: string; agent_id: string; name: string }[]) {
+    agentNameMap.set(`${row.host_id}\0${row.agent_id}`, row.name);
+  }
   const mutedHosts = new Set(peers.filter((p) => p.kind === "openbot-host" && Boolean(p.muted)).map((p) => p.id));
   const now = Date.now();
   for (const peer of peers) {
+    peer.alias_custom = Boolean(peer.alias_custom);
+    const agentName = peer.host_id && peer.agent_id ? (agentNameMap.get(`${peer.host_id}\0${peer.agent_id}`) ?? null) : null;
+    peer.agent_name = agentName;
+    peer.display_name = (peer.alias_custom && peer.alias?.trim()) ? peer.alias.trim() : (agentName || peer.alias || peer.id);
     peer.muted = Boolean(peer.muted) || Boolean(peer.host_id && mutedHosts.has(peer.host_id));
     peer.agents = peer.kind === "openbot-host" ? hostAgents(peer.id, peer.status === "online") : [];
     const svcRow = serviceRows.get(peer.id);
@@ -3457,10 +3472,19 @@ function patchPeer(id: string, body: Record<string, unknown>) {
   const alias = "alias" in body ? requiredAlias(body.alias) : peer.alias;
   if (alias && findAliasConflict(alias, id)) throw new AliasConflictError(alias);
   const role = "role" in body ? normalizeTag(body.role, "peer") : peer.role;
-  db.run(`UPDATE peers SET alias = ?, alias_key = ?, summary = ?, role = ?, cwd = ?,
-    managed = ? WHERE id = ?`, [alias, alias ? aliasKey(alias) : null,
+  const currentAgentRow = peer.host_id && peer.agent_id
+    ? (db.query("SELECT name FROM host_agents WHERE host_id = ? AND agent_id = ?").get(peer.host_id, peer.agent_id) as { name: string } | null)
+    : null;
+  const aliasExplicitlyRenamed = "alias" in body && Boolean(alias)
+    && (alias !== peer.alias || (currentAgentRow !== null && alias !== currentAgentRow.name));
+  const nextAliasCustom = aliasExplicitlyRenamed ? 1 : (peer.alias_custom ? 1 : 0);
+  db.run(`UPDATE peers SET alias = ?, alias_key = ?, alias_custom = ?, summary = ?, role = ?, cwd = ?,
+    managed = ? WHERE id = ?`, [alias, alias ? aliasKey(alias) : null, nextAliasCustom,
     body.summary as string ?? peer.summary, role,
     body.cwd as string ?? peer.cwd, "managed" in body ? Number(body.managed) : peer.managed, id]);
+  if (nextAliasCustom && alias && peer.host_id && peer.agent_id) {
+    db.run("UPDATE host_agents SET name = ? WHERE host_id = ? AND agent_id = ?", [alias, peer.host_id, peer.agent_id]);
+  }
   if ("muted" in body) {
     if (typeof body.muted !== "boolean" && body.muted !== 0 && body.muted !== 1) {
       throw new RequestValidationError("muted must be a boolean");

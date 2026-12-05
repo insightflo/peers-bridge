@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/app_strings.dart';
 import '../models/hub_models.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
@@ -24,12 +25,12 @@ class _BoardTabState extends State<BoardTab> {
     super.dispose();
   }
 
-  String _statusLabel(String s) => switch (s) {
-        'queued' => '⏳ 대기',
-        'in_progress' => '⚡ 진행중',
-        'review' => '👀 확인필요',
-        'done' => '✅ 완료',
-        _ => s,
+  String _statusLabel(AppStrings s, String status) => switch (status) {
+        'queued' => s.t('⏳ 대기', '⏳ Queued'),
+        'in_progress' => s.t('⚡ 진행중', '⚡ In Progress'),
+        'review' => s.t('👀 확인필요', '👀 Review'),
+        'done' => s.t('✅ 완료', '✅ Done'),
+        _ => status,
       };
 
   Color _statusColor(String s) => switch (s) {
@@ -41,6 +42,7 @@ class _BoardTabState extends State<BoardTab> {
       };
 
   Future<void> _showCreateTaskSheet() async {
+    final s = AppStrings.of(context, widget.controller);
     final titleCtrl = TextEditingController();
     final descCtrl = TextEditingController();
     final selectedBots = <String>{};
@@ -64,47 +66,65 @@ class _BoardTabState extends State<BoardTab> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  '새 업무 등록',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                Text(
+                  s.t('새 업무 등록', 'New Task'),
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: titleCtrl,
-                  decoration: const InputDecoration(
-                    labelText: '업무 제목',
-                    hintText: '예: 주간 지표 요약 보고서 작성',
+                  decoration: InputDecoration(
+                    labelText: s.t('업무 제목', 'Task Title'),
+                    hintText: s.t(
+                      '예: 주간 지표 요약 보고서 작성',
+                      'e.g. Write weekly metrics summary',
+                    ),
                   ),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: descCtrl,
                   maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: '상세 지시 (선택)',
+                  decoration: InputDecoration(
+                    labelText: s.t('상세 지시 (선택)', 'Details (Optional)'),
                   ),
                 ),
                 const SizedBox(height: 10),
                 Row(
                   children: [
-                    const Text('우선순위: '),
+                    Text(s.t('우선순위: ', 'Priority: ')),
                     const SizedBox(width: 8),
                     SegmentedButton<String>(
-                      segments: const [
-                        ButtonSegment(value: 'low', label: Text('낮음')),
-                        ButtonSegment(value: 'normal', label: Text('보통')),
-                        ButtonSegment(value: 'high', label: Text('높음')),
+                      segments: [
+                        ButtonSegment(
+                          value: 'low',
+                          label: Text(s.t('낮음', 'Low')),
+                        ),
+                        ButtonSegment(
+                          value: 'normal',
+                          label: Text(s.t('보통', 'Normal')),
+                        ),
+                        ButtonSegment(
+                          value: 'high',
+                          label: Text(s.t('높음', 'High')),
+                        ),
                       ],
                       selected: {priority},
-                      onSelectionChanged: (s) =>
-                          setModalState(() => priority = s.first),
+                      onSelectionChanged: (sel) =>
+                          setModalState(() => priority = sel.first),
                     ),
                   ],
                 ),
                 const SizedBox(height: 12),
-                const Text(
-                  '담당 봇 선택',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                Text(
+                  s.t('담당 봇 선택', 'Assign Bots'),
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 const SizedBox(height: 6),
                 Wrap(
@@ -127,9 +147,12 @@ class _BoardTabState extends State<BoardTab> {
                 ),
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text(
-                    '등록과 동시에 담당 봇에게 지시 전송',
-                    style: TextStyle(fontSize: 13),
+                  title: Text(
+                    s.t(
+                      '등록과 동시에 담당 봇에게 지시 전송',
+                      'Dispatch instructions to assigned bots immediately',
+                    ),
+                    style: const TextStyle(fontSize: 13),
                   ),
                   value: dispatch,
                   onChanged: (v) => setModalState(() => dispatch = v ?? true),
@@ -151,7 +174,7 @@ class _BoardTabState extends State<BoardTab> {
                       if (!ctx.mounted) return;
                       Navigator.of(ctx).pop();
                     },
-                    child: const Text('업무 등록'),
+                    child: Text(s.t('업무 등록', 'Create Task')),
                   ),
                 ),
               ],
@@ -165,23 +188,27 @@ class _BoardTabState extends State<BoardTab> {
   }
 
   Future<void> _showFollowupDialog(TaskItem task) async {
+    final s = AppStrings.of(context, widget.controller);
     final ctrl = TextEditingController();
     final sent = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('↪ 이어서 지시 · #${task.id}'),
+        title: Text(s.t('↪ 이어서 지시 · #${task.id}', '↪ Follow Up · #${task.id}')),
         content: TextField(
           controller: ctrl,
           maxLines: 3,
           autofocus: true,
-          decoration: const InputDecoration(
-            hintText: '담당 봇에게 보낼 추가 지시를 입력하세요…',
+          decoration: InputDecoration(
+            hintText: s.t(
+              '담당 봇에게 보낼 추가 지시를 입력하세요…',
+              'Enter follow-up instructions for the assigned bot…',
+            ),
           ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('취소'),
+            child: Text(s.t('취소', 'Cancel')),
           ),
           FilledButton(
             onPressed: () async {
@@ -190,7 +217,7 @@ class _BoardTabState extends State<BoardTab> {
               if (!ctx.mounted) return;
               Navigator.of(ctx).pop(true);
             },
-            child: const Text('전송'),
+            child: Text(s.t('전송', 'Send')),
           ),
         ],
       ),
@@ -198,7 +225,9 @@ class _BoardTabState extends State<BoardTab> {
     ctrl.dispose();
     if (sent == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('추가 지시를 전송했습니다.')),
+        SnackBar(
+          content: Text(s.t('추가 지시를 전송했습니다.', 'Follow-up sent.')),
+        ),
       );
     }
   }
@@ -206,6 +235,7 @@ class _BoardTabState extends State<BoardTab> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final s = AppStrings.of(context, widget.controller);
     final query = _searchCtrl.text.trim().toLowerCase();
     final filtered = widget.controller.tasks.where((t) {
       if (_statusFilter != 'all' && t.status != _statusFilter) return false;
@@ -218,11 +248,35 @@ class _BoardTabState extends State<BoardTab> {
 
     final counts = widget.controller.taskCounts;
     final filters = [
-      ('all', '전체 (${widget.controller.tasks.length})'),
-      ('queued', '⏳ 대기 (${counts['queued'] ?? 0})'),
-      ('in_progress', '⚡ 진행중 (${counts['in_progress'] ?? 0})'),
-      ('review', '👀 확인필요 (${counts['review'] ?? 0})'),
-      ('done', '✅ 완료 (${counts['done'] ?? 0})'),
+      (
+        'all',
+        s.t(
+          '전체 (${widget.controller.tasks.length})',
+          'All (${widget.controller.tasks.length})',
+        ),
+      ),
+      (
+        'queued',
+        s.t('⏳ 대기 (${counts['queued'] ?? 0})', '⏳ Queued (${counts['queued'] ?? 0})'),
+      ),
+      (
+        'in_progress',
+        s.t(
+          '⚡ 진행중 (${counts['in_progress'] ?? 0})',
+          '⚡ In Progress (${counts['in_progress'] ?? 0})',
+        ),
+      ),
+      (
+        'review',
+        s.t(
+          '👀 확인필요 (${counts['review'] ?? 0})',
+          '👀 Review (${counts['review'] ?? 0})',
+        ),
+      ),
+      (
+        'done',
+        s.t('✅ 완료 (${counts['done'] ?? 0})', '✅ Done (${counts['done'] ?? 0})'),
+      ),
     ];
 
     return Scaffold(
@@ -234,7 +288,7 @@ class _BoardTabState extends State<BoardTab> {
               controller: _searchCtrl,
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
-                hintText: '업무 검색…',
+                hintText: s.t('업무 검색…', 'Search tasks…'),
                 prefixIcon: const Icon(Icons.search, size: 20),
                 isDense: true,
                 suffixIcon: _searchCtrl.text.isNotEmpty
@@ -276,7 +330,10 @@ class _BoardTabState extends State<BoardTab> {
                         const SizedBox(height: 110),
                         Center(
                           child: Text(
-                            '표시할 업무가 없습니다.\n채팅에서 📌 버튼이나 "+ 새 업무"로 등록해 보세요.',
+                            s.t(
+                              '표시할 업무가 없습니다.\n채팅에서 📌 버튼이나 "+ 새 업무"로 등록해 보세요.',
+                              'No tasks to display.\nUse 📌 in chat or tap "+ New Task" to add one.',
+                            ),
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               color: cs.onSurface.withValues(alpha: 0.6),
@@ -289,7 +346,7 @@ class _BoardTabState extends State<BoardTab> {
                       padding: const EdgeInsets.fromLTRB(14, 6, 14, 90),
                       itemCount: filtered.length,
                       itemBuilder: (context, idx) =>
-                          _buildTaskCard(context, filtered[idx]),
+                          _buildTaskCard(context, s, filtered[idx]),
                     ),
             ),
           ),
@@ -298,12 +355,12 @@ class _BoardTabState extends State<BoardTab> {
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _showCreateTaskSheet,
         icon: const Icon(Icons.add_task),
-        label: const Text('새 업무'),
+        label: Text(s.t('새 업무', 'New Task')),
       ),
     );
   }
 
-  Widget _buildTaskCard(BuildContext context, TaskItem task) {
+  Widget _buildTaskCard(BuildContext context, AppStrings s, TaskItem task) {
     final cs = Theme.of(context).colorScheme;
     final stColor = _statusColor(task.status);
     return Card(
@@ -325,7 +382,7 @@ class _BoardTabState extends State<BoardTab> {
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
-                    _statusLabel(task.status),
+                    _statusLabel(s, task.status),
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
@@ -344,9 +401,9 @@ class _BoardTabState extends State<BoardTab> {
                 ),
                 if (task.priority == 'high') ...[
                   const SizedBox(width: 6),
-                  const Text(
-                    '🔥 높음',
-                    style: TextStyle(
+                  Text(
+                    s.t('🔥 높음', '🔥 High'),
+                    style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                       color: AppColors.rose,
@@ -363,20 +420,29 @@ class _BoardTabState extends State<BoardTab> {
                       await widget.controller.updateTaskStatus(task.id, value);
                     }
                   },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'queued', child: Text('⏳ 대기로 이동')),
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                      value: 'queued',
+                      child: Text(s.t('⏳ 대기로 이동', '⏳ Move to Queued')),
+                    ),
                     PopupMenuItem(
                       value: 'in_progress',
-                      child: Text('⚡ 진행중으로 이동'),
+                      child: Text(s.t('⚡ 진행중으로 이동', '⚡ Move to In Progress')),
                     ),
-                    PopupMenuItem(value: 'review', child: Text('👀 확인필요로 이동')),
-                    PopupMenuItem(value: 'done', child: Text('✅ 완료 처리')),
-                    PopupMenuDivider(),
+                    PopupMenuItem(
+                      value: 'review',
+                      child: Text(s.t('👀 확인필요로 이동', '👀 Move to Review')),
+                    ),
+                    PopupMenuItem(
+                      value: 'done',
+                      child: Text(s.t('✅ 완료 처리', '✅ Mark as Done')),
+                    ),
+                    const PopupMenuDivider(),
                     PopupMenuItem(
                       value: 'delete',
                       child: Text(
-                        '삭제',
-                        style: TextStyle(color: AppColors.rose),
+                        s.t('삭제', 'Delete'),
+                        style: const TextStyle(color: AppColors.rose),
                       ),
                     ),
                   ],
@@ -431,7 +497,10 @@ class _BoardTabState extends State<BoardTab> {
                 tilePadding: EdgeInsets.zero,
                 childrenPadding: const EdgeInsets.only(bottom: 6),
                 title: Text(
-                  '📝 진행 기록 ${task.updates.length}건',
+                  s.t(
+                    '📝 진행 기록 ${task.updates.length}건',
+                    '📝 ${task.updates.length} update(s)',
+                  ),
                   style: TextStyle(
                     fontSize: 12,
                     color: cs.onSurface.withValues(alpha: 0.7),
@@ -464,13 +533,19 @@ class _BoardTabState extends State<BoardTab> {
                     onPressed: () =>
                         widget.controller.updateTaskStatus(task.id, 'done'),
                     icon: const Icon(Icons.check, size: 16),
-                    label: const Text('완료', style: TextStyle(fontSize: 12)),
+                    label: Text(
+                      s.t('완료', 'Done'),
+                      style: const TextStyle(fontSize: 12),
+                    ),
                   ),
                 if (task.assignees.isNotEmpty)
                   OutlinedButton.icon(
                     onPressed: () => _showFollowupDialog(task),
                     icon: const Icon(Icons.reply, size: 15),
-                    label: const Text('이어서', style: TextStyle(fontSize: 12)),
+                    label: Text(
+                      s.t('이어서', 'Follow Up'),
+                      style: const TextStyle(fontSize: 12),
+                    ),
                   ),
                 if (task.roomId != null && task.roomId!.isNotEmpty)
                   OutlinedButton.icon(
@@ -485,7 +560,10 @@ class _BoardTabState extends State<BoardTab> {
                       );
                     },
                     icon: const Icon(Icons.chat_bubble_outline, size: 15),
-                    label: const Text('대화방', style: TextStyle(fontSize: 12)),
+                    label: Text(
+                      s.t('대화방', 'Open Chat'),
+                      style: const TextStyle(fontSize: 12),
+                    ),
                   ),
               ],
             ),

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../l10n/app_strings.dart';
 import '../models/hub_models.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
@@ -99,17 +100,29 @@ class _HomeShellState extends State<HomeShell> {
     final hdrNameCtrl = TextEditingController(text: firstExtra?.key ?? '');
     final hdrValCtrl = TextEditingController(text: firstExtra?.value ?? '');
 
+    final s = AppStrings.of(context, widget.controller);
     final title = switch (gate) {
-      AuthGateType.cloudflareAccess => '🔐 Cloudflare Access 인증',
-      AuthGateType.basicAuth => '🔐 HTTP Basic 프록시 인증',
-      AuthGateType.customProxy => '🔐 외부 프록시 인증 헤더',
-      AuthGateType.none => '🔐 서비스 인증',
+      AuthGateType.cloudflareAccess =>
+        s.t('🔐 Cloudflare Access 인증', '🔐 Cloudflare Access Auth'),
+      AuthGateType.basicAuth =>
+        s.t('🔐 HTTP Basic 프록시 인증', '🔐 HTTP Basic Proxy Auth'),
+      AuthGateType.customProxy =>
+        s.t('🔐 외부 프록시 인증 헤더', '🔐 Custom Proxy Auth Header'),
+      AuthGateType.none => s.t('🔐 서비스 인증', '🔐 Service Auth'),
     };
     final desc = switch (gate) {
-      AuthGateType.cloudflareAccess =>
+      AuthGateType.cloudflareAccess => s.t(
         'Cloudflare Zero Trust → Access → Service Auth → Service Tokens에서 발급한 값을 입력하면 즉시 재연결합니다.',
-      AuthGateType.basicAuth => '프록시 서버의 아이디와 비밀번호를 입력하면 즉시 재연결합니다.',
-      AuthGateType.customProxy => '서버 앞단 인증을 통과할 HTTP 헤더 이름과 값을 입력해 주세요.',
+        'Enter the Service Token issued in Cloudflare Zero Trust → Access → Service Auth to reconnect immediately.',
+      ),
+      AuthGateType.basicAuth => s.t(
+        '프록시 서버의 아이디와 비밀번호를 입력하면 즉시 재연결합니다.',
+        'Enter your proxy username and password to reconnect immediately.',
+      ),
+      AuthGateType.customProxy => s.t(
+        '서버 앞단 인증을 통과할 HTTP 헤더 이름과 값을 입력해 주세요.',
+        'Enter the HTTP header name and value required by your proxy.',
+      ),
       AuthGateType.none => '',
     };
 
@@ -146,22 +159,26 @@ class _HomeShellState extends State<HomeShell> {
                 TextField(
                   controller: userCtrl,
                   autocorrect: false,
-                  decoration: const InputDecoration(labelText: '프록시 아이디'),
+                  decoration: InputDecoration(
+                    labelText: s.t('프록시 아이디', 'Proxy Username'),
+                  ),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: passCtrl,
                   obscureText: true,
                   autocorrect: false,
-                  decoration: const InputDecoration(labelText: '프록시 비밀번호'),
+                  decoration: InputDecoration(
+                    labelText: s.t('프록시 비밀번호', 'Proxy Password'),
+                  ),
                 ),
               ] else ...[
                 TextField(
                   controller: hdrNameCtrl,
                   autocorrect: false,
-                  decoration: const InputDecoration(
-                    labelText: '인증 헤더 이름',
-                    hintText: '예: X-Auth-Token',
+                  decoration: InputDecoration(
+                    labelText: s.t('인증 헤더 이름', 'Auth Header Name'),
+                    hintText: s.t('예: X-Auth-Token', 'e.g. X-Auth-Token'),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -169,7 +186,9 @@ class _HomeShellState extends State<HomeShell> {
                   controller: hdrValCtrl,
                   obscureText: true,
                   autocorrect: false,
-                  decoration: const InputDecoration(labelText: '인증 헤더 값'),
+                  decoration: InputDecoration(
+                    labelText: s.t('인증 헤더 값', 'Auth Header Value'),
+                  ),
                 ),
               ],
             ],
@@ -178,11 +197,11 @@ class _HomeShellState extends State<HomeShell> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('취소'),
+            child: Text(s.t('취소', 'Cancel')),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('저장 후 재연결'),
+            child: Text(s.t('저장 후 재연결', 'Save & Reconnect')),
           ),
         ],
       ),
@@ -229,6 +248,7 @@ class _HomeShellState extends State<HomeShell> {
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
+    final s = AppStrings.of(context, c);
     final hub = c.activeHub;
     final stateColor = switch (c.connectionState) {
       HubConnectionState.live => AppColors.emerald,
@@ -240,11 +260,13 @@ class _HomeShellState extends State<HomeShell> {
     };
     final stateLabel = switch (c.connectionState) {
       HubConnectionState.live => 'LIVE',
-      HubConnectionState.connecting => '연결 중',
-      HubConnectionState.reconnecting =>
+      HubConnectionState.connecting => s.t('연결 중', 'Connecting'),
+      HubConnectionState.reconnecting => s.t(
         '재연결 (${c.reconnectAttempt}/${c.maxReconnectAttempts})',
-      HubConnectionState.error => '연결 실패',
-      HubConnectionState.disconnected => '연결 끊김',
+        'Retry (${c.reconnectAttempt}/${c.maxReconnectAttempts})',
+      ),
+      HubConnectionState.error => s.t('연결 실패', 'Failed'),
+      HubConnectionState.disconnected => s.t('연결 끊김', 'Offline'),
     };
     final isConnectingOrReconnecting =
         c.connectionState == HubConnectionState.connecting ||
@@ -356,7 +378,7 @@ class _HomeShellState extends State<HomeShell> {
         actions: [
           if (c.connectionState == HubConnectionState.error)
             IconButton(
-              tooltip: '다시 연결',
+              tooltip: s.t('다시 연결', 'Reconnect'),
               icon: const Icon(Icons.refresh),
               onPressed: c.connectActiveHub,
             ),
@@ -366,6 +388,7 @@ class _HomeShellState extends State<HomeShell> {
         children: [
           if (isConnectingOrReconnecting)
             _ConnectionProgressStrip(
+              s: s,
               reconnecting: c.connectionState == HubConnectionState.reconnecting,
               attempt: c.reconnectAttempt,
               maxAttempts: c.maxReconnectAttempts,
@@ -374,6 +397,7 @@ class _HomeShellState extends State<HomeShell> {
             ),
           if (c.hasUpdateAlert)
             _UpdateBanner(
+              s: s,
               info: c.versionInfo!,
               appVersion: c.appVersion,
               updating: c.appUpdating,
@@ -400,13 +424,19 @@ class _HomeShellState extends State<HomeShell> {
               c.connectionState == HubConnectionState.live &&
               c.shouldShowGithubStarPrompt)
             _GithubStarBanner(
+              s: s,
               onStar: () async {
                 await _launchExternal(Uri.parse(HubController.kGithubRepoUrl));
                 await c.markGithubStarred();
                 if (!context.mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('GitHub Star 응원 감사합니다! ⭐'),
+                  SnackBar(
+                    content: Text(
+                      s.t(
+                        'GitHub Star 응원 감사합니다! ⭐',
+                        'Thanks for starring on GitHub! ⭐',
+                      ),
+                    ),
                   ),
                 );
               },
@@ -416,6 +446,7 @@ class _HomeShellState extends State<HomeShell> {
           if (c.lastError != null &&
               c.connectionState == HubConnectionState.error)
             _ConnectionErrorBanner(
+              s: s,
               message: c.lastError!,
               authGate: c.lastAuthGate,
               onConfigureAuth: c.lastAuthGate != AuthGateType.none &&
@@ -427,15 +458,18 @@ class _HomeShellState extends State<HomeShell> {
             ),
           if (c.connectionState == HubConnectionState.live && c.mePeer == null)
             MaterialBanner(
-              content: const Text(
-                '사람 운영자 피어가 아직 없습니다. 등록하면 1:1 및 그룹방 답장이 더 깔끔하게 연결됩니다.',
-                style: TextStyle(fontSize: 12.5),
+              content: Text(
+                s.t(
+                  '사람 운영자 피어가 아직 없습니다. 등록하면 1:1 및 그룹방 답장이 더 깔끔하게 연결됩니다.',
+                  'No human operator peer yet. Register yourself for cleaner 1:1 and group replies.',
+                ),
+                style: const TextStyle(fontSize: 12.5),
               ),
               leading: const Icon(Icons.person_add_alt, color: AppColors.teal),
               actions: [
                 TextButton(
                   onPressed: () => c.ensureHumanOperatorExists(),
-                  child: const Text('★ 나 등록'),
+                  child: Text(s.t('★ 나 등록', '★ Register Me')),
                 ),
               ],
             ),
@@ -475,7 +509,7 @@ class _HomeShellState extends State<HomeShell> {
                 label: Text('${c.totalUnreadCount}'),
                 child: const Icon(Icons.chat_bubble),
               ),
-              label: '대화방',
+              label: s.t('대화방', 'Chats'),
             ),
             NavigationDestination(
               icon: Badge(
@@ -488,7 +522,7 @@ class _HomeShellState extends State<HomeShell> {
                 label: Text('${c.reviewTaskCount}'),
                 child: const Icon(Icons.view_kanban),
               ),
-              label: '현황판',
+              label: s.t('현황판', 'Board'),
             ),
             NavigationDestination(
               icon: Badge(
@@ -498,12 +532,12 @@ class _HomeShellState extends State<HomeShell> {
                 child: const Icon(Icons.smart_toy_outlined),
               ),
               selectedIcon: const Icon(Icons.smart_toy),
-              label: '봇',
+              label: s.t('봇', 'Bots'),
             ),
-            const NavigationDestination(
-              icon: Icon(Icons.hub_outlined),
-              selectedIcon: Icon(Icons.hub),
-              label: '허브',
+            NavigationDestination(
+              icon: const Icon(Icons.hub_outlined),
+              selectedIcon: const Icon(Icons.hub),
+              label: s.t('허브', 'Hubs'),
             ),
           ],
         ),
@@ -518,6 +552,7 @@ class _HomeShellState extends State<HomeShell> {
 /// version-sync card (download / server update / copy command) lives.
 class _UpdateBanner extends StatelessWidget {
   const _UpdateBanner({
+    required this.s,
     required this.info,
     required this.appVersion,
     required this.onOpenHubTab,
@@ -528,6 +563,7 @@ class _UpdateBanner extends StatelessWidget {
     this.onInstallNow,
   });
 
+  final AppStrings s;
   final VersionInfo info;
   final String appVersion;
   final VoidCallback onOpenHubTab;
@@ -547,16 +583,27 @@ class _UpdateBanner extends StatelessWidget {
     if (info.appUpdateAvailable) {
       final target = info.latestRelease?.label ?? '';
       final to = target.isNotEmpty ? target : info.appVersion;
-      parts.add('앱 v$appVersion${to.isNotEmpty ? ' → v$to' : ''}');
+      parts.add(
+        s.t(
+          '앱 v$appVersion${to.isNotEmpty ? ' → v$to' : ''}',
+          'App v$appVersion${to.isNotEmpty ? ' → v$to' : ''}',
+        ),
+      );
     }
     if (info.serverUpdateAvailable || info.versionMismatch) {
       final from = info.serverVersion.isNotEmpty ? info.serverVersion : '?';
       parts.add(
-        '서버 v$from${info.appVersion.isNotEmpty ? ' → v${info.appVersion}' : ''}',
+        s.t(
+          '서버 v$from${info.appVersion.isNotEmpty ? ' → v${info.appVersion}' : ''}',
+          'Server v$from${info.appVersion.isNotEmpty ? ' → v${info.appVersion}' : ''}',
+        ),
       );
     }
-    if (parts.isEmpty) return '새 업데이트 있음';
-    return '새 업데이트 있음 · ${parts.join(' / ')}';
+    if (parts.isEmpty) return s.t('새 업데이트 있음', 'Update available');
+    return s.t(
+      '새 업데이트 있음 · ${parts.join(' / ')}',
+      'Update available · ${parts.join(' / ')}',
+    );
   }
 
   @override
@@ -590,11 +637,18 @@ class _UpdateBanner extends StatelessWidget {
               if (onInstallNow != null)
                 TextButton(
                   onPressed: updating ? null : onInstallNow,
-                  child: Text(updating ? '다운로드 중' : '지금 업데이트'),
+                  child: Text(
+                    updating
+                        ? s.t('다운로드 중', 'Downloading')
+                        : s.t('지금 업데이트', 'Update now'),
+                  ),
                 ),
-              TextButton(onPressed: onOpenHubTab, child: const Text('허브 탭')),
+              TextButton(
+                onPressed: onOpenHubTab,
+                child: Text(s.t('허브 탭', 'Hubs')),
+              ),
               IconButton(
-                tooltip: '닫기',
+                tooltip: s.t('닫기', 'Dismiss'),
                 visualDensity: VisualDensity.compact,
                 icon: const Icon(Icons.close, size: 18),
                 onPressed: onDismiss,
@@ -615,11 +669,13 @@ class _UpdateBanner extends StatelessWidget {
 
 class _GithubStarBanner extends StatelessWidget {
   const _GithubStarBanner({
+    required this.s,
     required this.onStar,
     required this.onAlreadyStarred,
     required this.onDismiss,
   });
 
+  final AppStrings s;
   final VoidCallback onStar;
   final VoidCallback onAlreadyStarred;
   final VoidCallback onDismiss;
@@ -635,12 +691,15 @@ class _GithubStarBanner extends StatelessWidget {
         children: [
           const Icon(Icons.star_rounded, size: 18, color: AppColors.amber),
           const SizedBox(width: 8),
-          const Expanded(
+          Expanded(
             child: Text(
-              'peers-bridge가 도움이 되셨나요? GitHub Star로 응원해 주세요!',
+              s.t(
+                'peers-bridge가 도움이 되셨나요? GitHub Star로 응원해 주세요!',
+                'Finding peers-bridge helpful? Support us with a GitHub Star!',
+              ),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
             ),
           ),
           const SizedBox(width: 6),
@@ -660,11 +719,14 @@ class _GithubStarBanner extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 6),
             ),
             onPressed: onAlreadyStarred,
-            child: const Text('이미 했어요', style: TextStyle(fontSize: 11)),
+            child: Text(
+              s.t('이미 했어요', 'Already did'),
+              style: const TextStyle(fontSize: 11),
+            ),
           ),
           IconButton(
             key: const ValueKey('github-star-dismiss-btn'),
-            tooltip: '나중에 보기',
+            tooltip: s.t('나중에 보기', 'Remind later'),
             iconSize: 17,
             visualDensity: VisualDensity.compact,
             onPressed: onDismiss,
@@ -678,6 +740,7 @@ class _GithubStarBanner extends StatelessWidget {
 
 class _ConnectionProgressStrip extends StatelessWidget {
   const _ConnectionProgressStrip({
+    required this.s,
     required this.reconnecting,
     required this.attempt,
     required this.maxAttempts,
@@ -685,6 +748,7 @@ class _ConnectionProgressStrip extends StatelessWidget {
     required this.onRetryNow,
   });
 
+  final AppStrings s;
   final bool reconnecting;
   final int attempt;
   final int maxAttempts;
@@ -694,8 +758,11 @@ class _ConnectionProgressStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final label = reconnecting
-        ? '허브에 다시 연결 중… ($attempt/$maxAttempts)'
-        : '허브에 연결하는 중…';
+        ? s.t(
+            '허브에 다시 연결 중… ($attempt/$maxAttempts)',
+            'Reconnecting to hub… ($attempt/$maxAttempts)',
+          )
+        : s.t('허브에 연결하는 중…', 'Connecting to hub…');
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -730,7 +797,10 @@ class _ConnectionProgressStrip extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                   ),
                   onPressed: onRetryNow,
-                  child: const Text('지금 재시도', style: TextStyle(fontSize: 12)),
+                  child: Text(
+                    s.t('지금 재시도', 'Retry now'),
+                    style: const TextStyle(fontSize: 12),
+                  ),
                 ),
             ],
           ),
@@ -742,6 +812,7 @@ class _ConnectionProgressStrip extends StatelessWidget {
 
 class _ConnectionErrorBanner extends StatelessWidget {
   const _ConnectionErrorBanner({
+    required this.s,
     required this.message,
     required this.onRetry,
     required this.onOpenHubSettings,
@@ -749,6 +820,7 @@ class _ConnectionErrorBanner extends StatelessWidget {
     this.onConfigureAuth,
   });
 
+  final AppStrings s;
   final String message;
   final VoidCallback onRetry;
   final VoidCallback onOpenHubSettings;
@@ -756,9 +828,10 @@ class _ConnectionErrorBanner extends StatelessWidget {
   final VoidCallback? onConfigureAuth;
 
   String get _authButtonLabel => switch (authGate) {
-    AuthGateType.cloudflareAccess => '🔐 Cloudflare 로그인',
-    AuthGateType.basicAuth => '🔐 프록시 로그인',
-    AuthGateType.customProxy => '🔐 서비스 로그인',
+    AuthGateType.cloudflareAccess =>
+      s.t('🔐 Cloudflare 로그인', '🔐 Cloudflare Login'),
+    AuthGateType.basicAuth => s.t('🔐 프록시 로그인', '🔐 Proxy Login'),
+    AuthGateType.customProxy => s.t('🔐 서비스 로그인', '🔐 Service Login'),
     AuthGateType.none => '',
   };
 
@@ -787,9 +860,9 @@ class _ConnectionErrorBanner extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      '허브 연결 실패',
-                      style: TextStyle(
+                    Text(
+                      s.t('허브 연결 실패', 'Hub connection failed'),
+                      style: const TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w700,
                         color: AppColors.rose,
@@ -826,14 +899,14 @@ class _ConnectionErrorBanner extends StatelessWidget {
                   visualDensity: VisualDensity.compact,
                 ),
                 onPressed: onOpenHubSettings,
-                child: const Text('허브 설정'),
+                child: Text(s.t('허브 설정', 'Hub Settings')),
               ),
               FilledButton.tonal(
                 style: FilledButton.styleFrom(
                   visualDensity: VisualDensity.compact,
                 ),
                 onPressed: onRetry,
-                child: const Text('다시 연결'),
+                child: Text(s.t('다시 연결', 'Reconnect')),
               ),
             ],
           ),

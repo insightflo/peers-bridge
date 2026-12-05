@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../data/deploy_providers.dart';
+import '../l10n/app_strings.dart';
 import '../models/hub_models.dart';
 import '../services/hub_api_client.dart';
 import '../state/hub_controller.dart';
@@ -154,10 +155,11 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   Future<void> _connect() async {
     final normalized = normalizeHubUrl(_urlCtrl.text);
     if (normalized.isEmpty) {
+      final s = AppStrings.of(context, widget.controller);
       setState(() {
-        _testResult = const ConnectionTestResult(
+        _testResult = ConnectionTestResult(
           ok: false,
-          message: '허브 주소를 입력해 주세요.',
+          message: s.t('허브 주소를 입력해 주세요.', 'Please enter a hub URL.'),
         );
       });
       return;
@@ -215,140 +217,187 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          children: [
-            Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(
-                color: cs.primary.withValues(alpha: 0.16),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: cs.primary.withValues(alpha: 0.5)),
-              ),
-              child: Icon(Icons.hub_outlined, size: 18, color: cs.primary),
-            ),
-            const SizedBox(width: 10),
-            const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'peers-bridge',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                ),
-                Text(
-                  '허브 연결 · 원클릭 배포',
-                  style: TextStyle(fontSize: 11, color: AppColors.darkMuted),
-                ),
-              ],
-            ),
-          ],
-        ),
-        bottom: TabBar(
-          controller: _tabController,
-          tabs: const [
-            Tab(text: '허브 연결'),
-            Tab(text: '1클릭 배포'),
-            Tab(text: '로컬 서버'),
-          ],
-        ),
-      ),
-      body: Column(
-        children: [
-          if (widget.controller.hasUpdateAlert &&
-              widget.controller.versionInfo?.latestRelease?.downloadUrl != null)
-            Column(
-              mainAxisSize: MainAxisSize.min,
+    return ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, _) {
+        final s = AppStrings.of(context, widget.controller);
+        return Scaffold(
+          appBar: AppBar(
+            title: Row(
               children: [
                 Container(
-                  width: double.infinity,
-                  color: AppColors.amber.withValues(alpha: 0.14),
-                  padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
-                  child: Row(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: cs.primary.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: cs.primary.withValues(alpha: 0.5),
+                    ),
+                  ),
+                  child: Icon(Icons.hub_outlined, size: 18, color: cs.primary),
+                ),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(
-                        Icons.system_update_alt,
-                        size: 18,
-                        color: AppColors.amber,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          widget.controller.appUpdating &&
-                                  widget.controller.appUpdateStatus != null
-                              ? widget.controller.appUpdateStatus!
-                              : '새 앱 버전(v${widget.controller.versionInfo!.latestRelease!.label})이 출시되었습니다.',
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                          ),
+                      const Text(
+                        'peers-bridge',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
-                      TextButton(
-                        onPressed: widget.controller.appUpdating
-                            ? null
-                            : () async {
-                                if (widget.controller.supportsInAppApkUpdate) {
-                                  final res = await widget.controller
-                                      .downloadAndInstallAppUpdate();
-                                  if (!context.mounted) return;
-                                  if (!res.fallbackToBrowser) {
-                                    if (res.message.isNotEmpty) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                            SnackBar(
-                                              content: Text(res.message),
-                                            ),
-                                          );
-                                    }
-                                    return;
-                                  }
-                                }
-                                await _launchUrl(
-                                  widget
-                                      .controller
-                                      .versionInfo!
-                                      .latestRelease!
-                                      .downloadUrl!,
-                                );
-                              },
-                        child: Text(
-                          widget.controller.appUpdating ? '다운로드 중' : '지금 업데이트',
+                      Text(
+                        s.t('허브 연결 · 원클릭 배포', 'Connect Hub · 1-Click Deploy'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.darkMuted,
                         ),
                       ),
                     ],
                   ),
                 ),
-                if (widget.controller.appUpdating)
-                  LinearProgressIndicator(
-                    minHeight: 3,
-                    value: widget.controller.appUpdateProgress,
-                    color: AppColors.amber,
-                  ),
               ],
             ),
-          Expanded(
-            child: TabBarView(
+            actions: [
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ActionChip(
+                  key: const ValueKey('onboarding-language-toggle'),
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  label: Text(
+                    s.isEnglish ? '🌐 한국어' : '🌐 EN',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  onPressed: () => widget.controller.setAppLanguage(
+                    s.isEnglish ? AppLanguage.ko : AppLanguage.en,
+                  ),
+                ),
+              ),
+            ],
+            bottom: TabBar(
               controller: _tabController,
-              children: [
-                _buildConnectTab(cs),
-                _buildDeployTab(cs),
-                _buildLocalTab(cs),
+              tabs: [
+                Tab(text: s.t('허브 연결', 'Connect')),
+                Tab(text: s.t('1클릭 배포', '1-Click Deploy')),
+                Tab(text: s.t('로컬 서버', 'Local Server')),
               ],
             ),
           ),
-        ],
-      ),
+          body: Column(
+            children: [
+              if (widget.controller.hasUpdateAlert &&
+                  widget.controller.versionInfo?.latestRelease?.downloadUrl !=
+                      null)
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: double.infinity,
+                      color: AppColors.amber.withValues(alpha: 0.14),
+                      padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.system_update_alt,
+                            size: 18,
+                            color: AppColors.amber,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              widget.controller.appUpdating &&
+                                      widget.controller.appUpdateStatus != null
+                                  ? widget.controller.appUpdateStatus!
+                                  : s.t(
+                                      '새 앱 버전(v${widget.controller.versionInfo!.latestRelease!.label})이 출시되었습니다.',
+                                      'New app version (v${widget.controller.versionInfo!.latestRelease!.label}) is available.',
+                                    ),
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: widget.controller.appUpdating
+                                ? null
+                                : () async {
+                                    if (widget
+                                        .controller
+                                        .supportsInAppApkUpdate) {
+                                      final res = await widget.controller
+                                          .downloadAndInstallAppUpdate();
+                                      if (!context.mounted) return;
+                                      if (!res.fallbackToBrowser) {
+                                        if (res.message.isNotEmpty) {
+                                          ScaffoldMessenger.of(
+                                            context,
+                                          ).showSnackBar(
+                                            SnackBar(
+                                              content: Text(res.message),
+                                            ),
+                                          );
+                                        }
+                                        return;
+                                      }
+                                    }
+                                    await _launchUrl(
+                                      widget
+                                          .controller
+                                          .versionInfo!
+                                          .latestRelease!
+                                          .downloadUrl!,
+                                    );
+                                  },
+                            child: Text(
+                              widget.controller.appUpdating
+                                  ? s.t('다운로드 중', 'Downloading')
+                                  : s.t('지금 업데이트', 'Update now'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (widget.controller.appUpdating)
+                      LinearProgressIndicator(
+                        minHeight: 3,
+                        value: widget.controller.appUpdateProgress,
+                        color: AppColors.amber,
+                      ),
+                  ],
+                ),
+              Expanded(
+                child: TabBarView(
+                  controller: _tabController,
+                  children: [
+                    _buildConnectTab(cs, s),
+                    _buildDeployTab(cs, s),
+                    _buildLocalTab(cs, s),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
-  Widget _buildConnectTab(ColorScheme cs) {
+  Widget _buildConnectTab(ColorScheme cs, AppStrings s) {
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
         Text(
-          '내 AI 봇 허브에 연결하세요',
+          s.t('내 AI 봇 허브에 연결하세요', 'Connect to your AI Bot Hub'),
           style: Theme.of(context)
               .textTheme
               .titleLarge
@@ -356,7 +405,10 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         ),
         const SizedBox(height: 6),
         Text(
-          '클라우드(Railway·Zeabur·Render 등)나 로컬 서버 주소를 입력하면 채팅방·업무 현황판·실시간 알림이 바로 연결됩니다.',
+          s.t(
+            '클라우드(Railway·Zeabur·Render 등)나 로컬 서버 주소를 입력하면 채팅방·업무 현황판·실시간 알림이 바로 연결됩니다.',
+            'Enter your cloud (Railway, Zeabur, Render, etc.) or local hub URL to sync chats, task board, and live alerts.',
+          ),
           style: TextStyle(color: cs.onSurface.withValues(alpha: 0.72)),
         ),
         const SizedBox(height: 20),
@@ -364,10 +416,10 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           controller: _urlCtrl,
           keyboardType: TextInputType.url,
           autocorrect: false,
-          decoration: const InputDecoration(
-            labelText: '허브 주소 (URL)',
+          decoration: InputDecoration(
+            labelText: s.t('허브 주소 (URL)', 'Hub URL'),
             hintText: 'https://your-hub.up.railway.app',
-            prefixIcon: Icon(Icons.link),
+            prefixIcon: const Icon(Icons.link),
           ),
         ),
         const SizedBox(height: 14),
@@ -376,8 +428,14 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           obscureText: _obscureToken,
           autocorrect: false,
           decoration: InputDecoration(
-            labelText: '허브 토큰 (CLAUDE_PEERS_HUB_TOKEN)',
-            hintText: '로컬 무인증 테스트 시 비워 두기 가능',
+            labelText: s.t(
+              '허브 토큰 (CLAUDE_PEERS_HUB_TOKEN)',
+              'Hub Token (CLAUDE_PEERS_HUB_TOKEN)',
+            ),
+            hintText: s.t(
+              '로컬 무인증 테스트 시 비워 두기 가능',
+              'Optional for unauthenticated local hubs',
+            ),
             prefixIcon: const Icon(Icons.key_outlined),
             suffixIcon: IconButton(
               onPressed: () => setState(() => _obscureToken = !_obscureToken),
@@ -390,15 +448,15 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         const SizedBox(height: 14),
         TextField(
           controller: _nameCtrl,
-          decoration: const InputDecoration(
-            labelText: '허브 별칭 (선택)',
-            hintText: '예: 메인 허브, 회사 서버',
-            prefixIcon: Icon(Icons.label_outline),
+          decoration: InputDecoration(
+            labelText: s.t('허브 별칭 (선택)', 'Hub Alias (Optional)'),
+            hintText: s.t('예: 메인 허브, 회사 서버', 'e.g. Main Hub, Work Server'),
+            prefixIcon: const Icon(Icons.label_outline),
           ),
         ),
         if (_detectedAuthGate != AuthGateType.none) ...[
           const SizedBox(height: 16),
-          _buildDetectedServiceAuthCard(cs),
+          _buildDetectedServiceAuthCard(cs, s),
         ],
         if (_testResult != null) ...[
           const SizedBox(height: 14),
@@ -444,7 +502,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.wifi_tethering),
-                label: const Text('연결 테스트'),
+                label: Text(s.t('연결 테스트', 'Test Connection')),
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 14),
                 ),
@@ -462,7 +520,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.bolt),
-                label: const Text('허브 연결하기'),
+                label: Text(s.t('허브 연결하기', 'Connect Hub')),
                 style: FilledButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 14),
                 ),
@@ -474,8 +532,13 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         Card(
           child: ListTile(
             leading: Icon(Icons.rocket_launch_outlined, color: cs.primary),
-            title: const Text('아직 허브 서버가 없으신가요?'),
-            subtitle: const Text('1클릭 배포 탭에서 1분 만에 나만의 클라우드 허브를 띄울 수 있습니다.'),
+            title: Text(s.t('아직 허브 서버가 없으신가요?', 'Need a hub server?')),
+            subtitle: Text(
+              s.t(
+                '1클릭 배포 탭에서 1분 만에 나만의 클라우드 허브를 띄울 수 있습니다.',
+                'Deploy your own cloud hub in 1 minute from the 1-Click Deploy tab.',
+              ),
+            ),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _tabController.animateTo(1),
           ),
@@ -484,19 +547,28 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     );
   }
 
-  Widget _buildDetectedServiceAuthCard(ColorScheme cs) {
+  Widget _buildDetectedServiceAuthCard(ColorScheme cs, AppStrings s) {
     final (title, guide) = switch (_detectedAuthGate) {
       AuthGateType.cloudflareAccess => (
-        '🔐 Cloudflare Access 인증 감지됨',
-        '아래 버튼으로 Cloudflare 로그인 화면에서 바로 인증하거나, Service Token을 직접 입력할 수 있습니다.',
+        s.t('🔐 Cloudflare Access 인증 감지됨', '🔐 Cloudflare Access Detected'),
+        s.t(
+          '아래 버튼으로 Cloudflare 로그인 화면에서 바로 인증하거나, Service Token을 직접 입력할 수 있습니다.',
+          'Sign in via Cloudflare below or enter a Service Token manually.',
+        ),
       ),
       AuthGateType.basicAuth => (
-        '🔐 HTTP Basic 프록시 인증 감지됨',
-        '리버스 프록시(Nginx/Caddy)에 설정된 아이디와 비밀번호를 입력하세요.',
+        s.t('🔐 HTTP Basic 프록시 인증 감지됨', '🔐 HTTP Basic Proxy Auth Detected'),
+        s.t(
+          '리버스 프록시(Nginx/Caddy)에 설정된 아이디와 비밀번호를 입력하세요.',
+          'Enter the username and password configured on your reverse proxy.',
+        ),
       ),
       AuthGateType.customProxy => (
-        '🔐 외부 프록시 / SSO 인증 감지됨',
-        '로그인 화면에서 바로 인증하거나, 통과용 HTTP 헤더를 직접 입력할 수 있습니다.',
+        s.t('🔐 외부 프록시 / SSO 인증 감지됨', '🔐 Proxy / SSO Auth Detected'),
+        s.t(
+          '로그인 화면에서 바로 인증하거나, 통과용 HTTP 헤더를 직접 입력할 수 있습니다.',
+          'Sign in via the browser or enter an auth HTTP header manually.',
+        ),
       ),
       AuthGateType.none => ('', ''),
     };
@@ -546,17 +618,20 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                 label: Text(
                   _detectedAuthGate == AuthGateType.cloudflareAccess
                       ? (_capturedCookie.isNotEmpty
-                            ? 'Cloudflare 다시 로그인'
-                            : 'Cloudflare 로그인 화면 열기')
-                      : '서비스 로그인 화면 열기',
+                            ? s.t('Cloudflare 다시 로그인', 'Sign in to Cloudflare again')
+                            : s.t('Cloudflare 로그인 화면 열기', 'Open Cloudflare Login'))
+                      : s.t('서비스 로그인 화면 열기', 'Open Service Login'),
                 ),
               ),
             ),
             if (_capturedCookie.isNotEmpty) ...[
               const SizedBox(height: 6),
-              const Text(
-                '✅ 로그인 세션이 저장되었습니다. 연결하기를 눌러주세요.',
-                style: TextStyle(
+              Text(
+                s.t(
+                  '✅ 로그인 세션이 저장되었습니다. 연결하기를 눌러주세요.',
+                  '✅ Login session saved. Tap Connect Hub to continue.',
+                ),
+                style: const TextStyle(
                   fontSize: 12,
                   color: AppColors.emerald,
                   fontWeight: FontWeight.w600,
@@ -565,7 +640,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
             ],
             const SizedBox(height: 10),
             Text(
-              '또는 수동 입력 (선택)',
+              s.t('또는 수동 입력 (선택)', 'Or enter manually (optional)'),
               style: TextStyle(
                 fontSize: 11.5,
                 color: cs.onSurface.withValues(alpha: 0.65),
@@ -604,9 +679,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
             TextField(
               controller: _basicUserCtrl,
               autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: '프록시 아이디',
-                prefixIcon: Icon(Icons.person_outline),
+              decoration: InputDecoration(
+                labelText: s.t('프록시 아이디', 'Proxy Username'),
+                prefixIcon: const Icon(Icons.person_outline),
               ),
             ),
             const SizedBox(height: 10),
@@ -614,19 +689,19 @@ class _OnboardingScreenState extends State<OnboardingScreen>
               controller: _basicPassCtrl,
               obscureText: true,
               autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: '프록시 비밀번호',
-                prefixIcon: Icon(Icons.lock_outline),
+              decoration: InputDecoration(
+                labelText: s.t('프록시 비밀번호', 'Proxy Password'),
+                prefixIcon: const Icon(Icons.lock_outline),
               ),
             ),
           ] else if (_detectedAuthGate == AuthGateType.customProxy) ...[
             TextField(
               controller: _customHeaderNameCtrl,
               autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: '인증 헤더 이름',
-                hintText: '예: X-Auth-Token 또는 Cookie',
-                prefixIcon: Icon(Icons.http),
+              decoration: InputDecoration(
+                labelText: s.t('인증 헤더 이름', 'Auth Header Name'),
+                hintText: s.t('예: X-Auth-Token 또는 Cookie', 'e.g. X-Auth-Token or Cookie'),
+                prefixIcon: const Icon(Icons.http),
               ),
             ),
             const SizedBox(height: 10),
@@ -634,9 +709,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
               controller: _customHeaderValueCtrl,
               obscureText: true,
               autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: '인증 헤더 값',
-                prefixIcon: Icon(Icons.lock_outline),
+              decoration: InputDecoration(
+                labelText: s.t('인증 헤더 값', 'Auth Header Value'),
+                prefixIcon: const Icon(Icons.lock_outline),
               ),
             ),
           ],
@@ -645,14 +720,17 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     );
   }
 
-  Widget _buildDeployTab(ColorScheme cs) {
+  Widget _buildDeployTab(ColorScheme cs, AppStrings s) {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 4, 4, 12),
           child: Text(
-            '원하는 클라우드를 고르면 브라우저에서 바로 1클릭 배포가 열립니다. 배포 후 생성된 주소와 토큰을 "허브 연결" 탭에 붙여넣으세요.',
+            s.t(
+              '원하는 클라우드를 고르면 브라우저에서 바로 1클릭 배포가 열립니다. 배포 후 생성된 주소와 토큰을 "허브 연결" 탭에 붙여넣으세요.',
+              'Pick a cloud provider to launch 1-click deploy in your browser, then paste the URL and token into the Connect tab.',
+            ),
             style: TextStyle(
               fontSize: 13,
               color: cs.onSurface.withValues(alpha: 0.78),
@@ -733,13 +811,15 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                         child: FilledButton.icon(
                           onPressed: () => _launchUrl(p.deployUrl),
                           icon: const Icon(Icons.open_in_new, size: 17),
-                          label: Text('${p.name} 1클릭 배포 열기'),
+                          label: Text(
+                            s.t('${p.name} 1클릭 배포 열기', 'Deploy on ${p.name}'),
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
                       OutlinedButton(
                         onPressed: () => _tabController.animateTo(0),
-                        child: const Text('주소 입력'),
+                        child: Text(s.t('주소 입력', 'Enter URL')),
                       ),
                     ],
                   ),
@@ -751,7 +831,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     );
   }
 
-  Widget _buildLocalTab(ColorScheme cs) {
+  Widget _buildLocalTab(ColorScheme cs, AppStrings s) {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -761,9 +841,12 @@ class _OnboardingScreenState extends State<OnboardingScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  '내 PC에서 30초 로컬 서버 실행',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                Text(
+                  s.t('내 PC에서 30초 로컬 서버 실행', 'Run Local Server on Your PC (30s)'),
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Container(
@@ -787,7 +870,10 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  '외출 중에도 안전하게 붙으려면 PC에서 tailscale serve --bg 7899 또는 cloudflared tunnel --url http://127.0.0.1:7899 을 실행하세요.',
+                  s.t(
+                    '외출 중에도 안전하게 붙으려면 PC에서 tailscale serve --bg 7899 또는 cloudflared tunnel --url http://127.0.0.1:7899 을 실행하세요.',
+                    'For secure remote access, run tailscale serve --bg 7899 or cloudflared tunnel --url http://127.0.0.1:7899 on your PC.',
+                  ),
                   style: TextStyle(
                     fontSize: 12.5,
                     color: cs.onSurface.withValues(alpha: 0.75),
@@ -798,17 +884,19 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           ),
         ),
         const SizedBox(height: 12),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
           child: Text(
-            '빠른 주소 프리셋',
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+            s.t('빠른 주소 프리셋', 'Quick URL Presets'),
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
           ),
         ),
         Card(
           child: ListTile(
             leading: const Icon(Icons.phone_android),
-            title: const Text('Android 에뮬레이터 → 호스트 PC'),
+            title: Text(
+              s.t('Android 에뮬레이터 → 호스트 PC', 'Android Emulator → Host PC'),
+            ),
             subtitle: const Text('http://10.0.2.2:7899'),
             trailing: const Icon(Icons.arrow_forward),
             onTap: () =>
@@ -819,8 +907,13 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         Card(
           child: ListTile(
             leading: const Icon(Icons.wifi),
-            title: const Text('같은 Wi-Fi (LAN IP)'),
-            subtitle: const Text('http://192.168.0.10:7899 (PC IP로 수정)'),
+            title: Text(s.t('같은 Wi-Fi (LAN IP)', 'Same Wi-Fi (LAN IP)')),
+            subtitle: Text(
+              s.t(
+                'http://192.168.0.10:7899 (PC IP로 수정)',
+                'http://192.168.0.10:7899 (replace with your PC IP)',
+              ),
+            ),
             trailing: const Icon(Icons.arrow_forward),
             onTap: () =>
                 _applyLocalPreset('http://192.168.0.10:7899', 'Home LAN Hub'),
@@ -830,8 +923,15 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         Card(
           child: ListTile(
             leading: const Icon(Icons.shield_outlined),
-            title: const Text('Tailscale Serve (개인 HTTPS)'),
-            subtitle: const Text('https://<호스트>.<테일넷>.ts.net'),
+            title: Text(
+              s.t('Tailscale Serve (개인 HTTPS)', 'Tailscale Serve (Private HTTPS)'),
+            ),
+            subtitle: Text(
+              s.t(
+                'https://<호스트>.<테일넷>.ts.net',
+                'https://<host>.<tailnet>.ts.net',
+              ),
+            ),
             trailing: const Icon(Icons.arrow_forward),
             onTap: () => _applyLocalPreset('https://', 'Tailscale Hub'),
           ),

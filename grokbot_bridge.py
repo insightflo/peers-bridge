@@ -260,7 +260,8 @@ class GrokBotCdpClient:
                     return loc.last
             except Exception:
                 continue
-        return page.locator('div[role="textbox"][aria-label="Prompt"]').last
+        loc = page.locator('div[role="textbox"][aria-label="Prompt"]')
+        return getattr(loc, "last", loc.first)
 
     def check_ready(self) -> tuple[bool, str, list[dict[str, str]]]:
         page = self._get_page()

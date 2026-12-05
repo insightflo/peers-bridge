@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../l10n/app_strings.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/typing_dots.dart';
@@ -26,6 +27,7 @@ class ChatsTab extends StatelessWidget {
   }
 
   Future<void> _showCreateGroupDialog(BuildContext context) async {
+    final s = AppStrings.of(context, controller);
     final nameCtrl = TextEditingController();
     final selected = <String>{};
     final bots = controller.botPeers;
@@ -47,26 +49,32 @@ class ChatsTab extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    '새 그룹방 만들기',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                  Text(
+                    s.t('새 그룹방 만들기', 'Create Group Room'),
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   const SizedBox(height: 12),
                   TextField(
                     controller: nameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: '그룹방 이름',
-                      hintText: '예: 배포 점검팀',
+                    decoration: InputDecoration(
+                      labelText: s.t('그룹방 이름', 'Group Name'),
+                      hintText: s.t('예: 배포 점검팀', 'e.g. Release Team'),
                     ),
                   ),
                   const SizedBox(height: 12),
-                  const Text(
-                    '초대할 봇 선택',
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                  Text(
+                    s.t('초대할 봇 선택', 'Select Bots to Invite'),
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   if (bots.isEmpty)
-                    const Text('등록된 봇이 없습니다.')
+                    Text(s.t('등록된 봇이 없습니다.', 'No bots registered.'))
                   else
                     Wrap(
                       spacing: 8,
@@ -111,7 +119,7 @@ class ChatsTab extends StatelessWidget {
                           ),
                         );
                       },
-                      child: const Text('그룹방 생성'),
+                      child: Text(s.t('그룹방 생성', 'Create Group')),
                     ),
                   ),
                 ],
@@ -124,7 +132,9 @@ class ChatsTab extends StatelessWidget {
     nameCtrl.dispose();
     if (created == true && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('새 그룹방이 생성되었습니다.')),
+        SnackBar(
+          content: Text(s.t('새 그룹방이 생성되었습니다.', 'Group room created.')),
+        ),
       );
     }
   }
@@ -145,6 +155,7 @@ class ChatsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final s = AppStrings.of(context, controller);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final roomIds = List<String>.from(controller.allRoomIds);
     // Keep 'all' at top, then sort rest by latest message id desc.
@@ -162,9 +173,13 @@ class ChatsTab extends StatelessWidget {
         onRefresh: controller.refresh,
         child: roomIds.isEmpty
             ? ListView(
-                children: const [
-                  SizedBox(height: 120),
-                  Center(child: Text('연결된 대화방이 없습니다.')),
+                children: [
+                  const SizedBox(height: 120),
+                  Center(
+                    child: Text(
+                      s.t('연결된 대화방이 없습니다.', 'No connected chat rooms.'),
+                    ),
+                  ),
                 ],
               )
             : ListView.separated(
@@ -208,18 +223,21 @@ class ChatsTab extends StatelessWidget {
                   final preview = latest != null
                       ? (latest.text.trim().isNotEmpty
                             ? '${latestSenderPrefix ?? ''}${latest.text.trim()}'
-                            : '${latestSenderPrefix ?? ''}📎 첨부파일 ${latest.attachments.length}개')
+                            : '${latestSenderPrefix ?? ''}${s.t('📎 첨부파일 ${latest.attachments.length}개', '📎 ${latest.attachments.length} attachment(s)')}')
                       : (isAll
-                            ? '온라인 봇 ${controller.onlineBots.length}명에게 동시 전달'
+                            ? s.t(
+                                '온라인 봇 ${controller.onlineBots.length}명에게 동시 전달',
+                                'Broadcast to ${controller.onlineBots.length} online bot(s)',
+                              )
                             : isDirect
                             ? (peer?.muted == true
-                                  ? '⏸ 일시정지됨 · 송수신 차단'
+                                  ? s.t('⏸ 일시정지됨 · 송수신 차단', '⏸ Paused · Messaging blocked')
                                   : peer?.summary.isNotEmpty == true
                                   ? peer!.summary
                                   : peer?.isOnline == true
-                                  ? '온라인 · 1:1 대화 가능'
-                                  : '오프라인 · 메시지 큐 대기')
-                            : '초대된 그룹 대화방');
+                                  ? s.t('온라인 · 1:1 대화 가능', 'Online · Ready for 1:1 chat')
+                                  : s.t('오프라인 · 메시지 큐 대기', 'Offline · Queued for delivery'))
+                            : s.t('초대된 그룹 대화방', 'Group chat room'));
 
                   Widget? typingPreview;
                   if (typing.isNotEmpty) {
@@ -232,13 +250,16 @@ class ChatsTab extends StatelessWidget {
                     };
                     final typingText = isDirect
                         ? switch (first.phase) {
-                            'waiting' => '승인 대기 중…',
-                            'queued' => '메시지 전달 중…',
-                            _ => '답변 입력 중…',
+                            'waiting' => s.t('승인 대기 중…', 'Awaiting approval…'),
+                            'queued' => s.t('메시지 전달 중…', 'Delivering message…'),
+                            _ => s.t('답변 입력 중…', 'Typing…'),
                           }
                         : (typing.length == 1
-                              ? '${first.name} 입력 중…'
-                              : '${first.name} 외 ${typing.length - 1}명 입력 중…');
+                              ? s.t('${first.name} 입력 중…', '${first.name} is typing…')
+                              : s.t(
+                                  '${first.name} 외 ${typing.length - 1}명 입력 중…',
+                                  '${first.name} +${typing.length - 1} typing…',
+                                ));
                     typingPreview = Row(
                       children: [
                         TypingDots(color: phaseColor, size: 4),
@@ -262,11 +283,11 @@ class ChatsTab extends StatelessWidget {
                   final String? badgeLabel = peer == null
                       ? null
                       : peer.muted
-                      ? '일시정지'
+                      ? s.t('일시정지', 'PAUSED')
                       : peer.isWaiting
-                      ? '승인대기'
+                      ? s.t('승인대기', 'WAITING')
                       : peer.isWorking
-                      ? '작업중'
+                      ? s.t('작업중', 'WORKING')
                       : null;
                   final Color badgeColor = peer == null
                       ? AppColors.cyan
@@ -505,9 +526,9 @@ class ChatsTab extends StatelessWidget {
         ),
         onPressed: () => _showCreateGroupDialog(context),
         icon: const Icon(Icons.group_add_outlined, size: 20),
-        label: const Text(
-          '새 그룹방',
-          style: TextStyle(fontWeight: FontWeight.w700),
+        label: Text(
+          s.t('새 그룹방', 'New Group'),
+          style: const TextStyle(fontWeight: FontWeight.w700),
         ),
       ),
     );

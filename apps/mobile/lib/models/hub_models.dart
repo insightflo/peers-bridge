@@ -5,7 +5,7 @@ import 'dart:convert';
 /// Keep in sync with `version:` in `pubspec.yaml` (the `+N` build number is
 /// intentionally omitted here). This is what `GET /api/version` compares
 /// against the hub's expected `app_version` to decide `app_update_available`.
-const String kAppVersion = '0.3.18';
+const String kAppVersion = '0.3.19';
 
 enum AuthGateType { none, cloudflareAccess, basicAuth, customProxy }
 
@@ -125,6 +125,7 @@ class PeerInfo {
   const PeerInfo({
     required this.id,
     this.alias,
+    this.aliasCustom = false,
     this.displayName,
     this.agentName,
     this.hostAlias,
@@ -146,6 +147,7 @@ class PeerInfo {
 
   final String id;
   final String? alias;
+  final bool aliasCustom;
   final String? displayName;
   final String? agentName;
   final String? hostAlias;
@@ -171,6 +173,10 @@ class PeerInfo {
   bool get isWaiting => activity.toLowerCase() == 'waiting';
 
   String get label {
+    if (aliasCustom) {
+      final custom = alias?.trim() ?? '';
+      if (custom.isNotEmpty) return custom;
+    }
     final dn = displayName?.trim() ?? '';
     if (dn.isNotEmpty) return dn;
     final an = agentName?.trim() ?? '';
@@ -182,7 +188,8 @@ class PeerInfo {
 
   PeerInfo withResolvedHostAgent(HostAgentMeta meta) {
     final nextName =
-        ((displayName?.trim().isEmpty ?? true) &&
+        (!aliasCustom &&
+            (displayName?.trim().isEmpty ?? true) &&
             (agentName?.trim().isEmpty ?? true) &&
             meta.name.trim().isNotEmpty)
         ? meta.name.trim()
@@ -194,6 +201,7 @@ class PeerInfo {
     return PeerInfo(
       id: id,
       alias: alias,
+      aliasCustom: aliasCustom,
       displayName: displayName,
       agentName: nextName,
       hostAlias: hostAlias,
@@ -238,6 +246,7 @@ class PeerInfo {
     return PeerInfo(
       id: (json['id'] ?? '').toString(),
       alias: json['alias']?.toString(),
+      aliasCustom: json['alias_custom'] == true || json['alias_custom'] == 1,
       displayName: json['display_name']?.toString(),
       agentName: json['agent_name']?.toString(),
       hostAlias: json['host_alias']?.toString(),

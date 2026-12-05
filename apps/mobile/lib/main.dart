@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'l10n/app_strings.dart';
 import 'screens/home_shell.dart';
 import 'screens/onboarding_screen.dart';
 import 'services/notification_service.dart';
@@ -9,7 +10,7 @@ import 'theme/app_theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await NotificationService.instance.init();
-  final controller = HubController();
+  final controller = HubController(defaultLanguage: AppLanguage.system);
   await controller.init();
   runApp(PeersBridgeApp(controller: controller));
 }
