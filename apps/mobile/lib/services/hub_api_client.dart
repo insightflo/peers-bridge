@@ -561,6 +561,45 @@ class HubApiClient {
     }
   }
 
+  /// Queries whether LiveKit Inference Deepgram Nova-3 STT is configured on
+  /// this hub (`GET /api/voice/config`). Tolerates older hubs cleanly.
+  Future<VoiceSttConfig> fetchVoiceConfig() async {
+    try {
+      final data = await _requestJson(
+        'GET',
+        '/api/voice/config',
+        timeout: const Duration(seconds: 6),
+      );
+      return VoiceSttConfig.fromJson(data);
+    } catch (_) {
+      return const VoiceSttConfig();
+    }
+  }
+
+  /// Requests a short-lived LiveKit room JWT for streaming mic audio to the
+  /// Deepgram Nova-3 STT worker (`POST /api/voice/token`).
+  Future<LiveKitVoiceToken> fetchLiveKitVoiceToken({
+    String language = 'ko',
+    String? roomId,
+  }) async {
+    final data = await _requestJson(
+      'POST',
+      '/api/voice/token',
+      body: {
+        'language': language,
+        if (roomId != null && roomId.isNotEmpty) 'room_id': roomId,
+      },
+      timeout: const Duration(seconds: 10),
+    );
+    final tok = LiveKitVoiceToken.fromJson(data);
+    if (tok.url.isEmpty || tok.token.isEmpty) {
+      throw HubApiException(
+        (data['message'] ?? 'LiveKit 음성 토큰을 발급받지 못했습니다.').toString(),
+      );
+    }
+    return tok;
+  }
+
   Future<ChatRoomInfo> createRoom({
     required String name,
     required List<String> members,

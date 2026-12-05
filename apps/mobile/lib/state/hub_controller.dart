@@ -54,6 +54,7 @@ class HubController extends ChangeNotifier {
   static const _kThemeModeKey = 'peers_bridge.theme_mode.v1';
   static const _kNotifEnabledKey = 'peers_bridge.notif_enabled.v1';
   static const _kBgAlertsEnabledKey = 'peers_bridge.bg_alerts_enabled.v1';
+  static const _kVoiceEnginePrefKey = 'peers_bridge.voice_engine.v1';
   static const _kReadMapPrefix = 'peers_bridge.read_map.';
 
   final HubApiClient Function(HubProfile profile) _clientFactory;
@@ -100,6 +101,21 @@ class HubController extends ChangeNotifier {
   bool _backgroundAlertsEnabled = false;
   bool get backgroundAlertsEnabled => _backgroundAlertsEnabled;
   String? _backgroundSyncKey;
+
+  VoiceSttConfig _voiceConfig = const VoiceSttConfig();
+  VoiceSttConfig get voiceConfig => _voiceConfig;
+
+  /// `'auto'` (LiveKit Nova-3 when hub enables it, else device), `'livekit'`, or `'device'`.
+  String _voiceEnginePref = 'auto';
+  String get voiceEnginePref => _voiceEnginePref;
+
+  String get effectiveVoiceEngine {
+    if (_voiceEnginePref == 'device') return 'device';
+    if (_voiceEnginePref == 'livekit') {
+      return _voiceConfig.livekitEnabled ? 'livekit' : 'device';
+    }
+    return _voiceConfig.livekitEnabled ? 'livekit' : 'device';
+  }
 
   HubConnectionState _connectionState = HubConnectionState.disconnected;
   HubConnectionState get connectionState => _connectionState;
@@ -515,6 +531,7 @@ class HubController extends ChangeNotifier {
     };
     _notificationsEnabled = prefs.getBool(_kNotifEnabledKey) ?? true;
     _backgroundAlertsEnabled = prefs.getBool(_kBgAlertsEnabledKey) ?? false;
+    _voiceEnginePref = prefs.getString(_kVoiceEnginePrefKey) ?? 'auto';
     _initialized = true;
     notifyListeners();
 
@@ -523,6 +540,7 @@ class HubController extends ChangeNotifier {
       await connectActiveHub();
     } else {
       unawaited(checkForUpdates());
+      unawaited(refreshVoiceConfig());
     }
   }
 
@@ -791,6 +809,35 @@ class HubController extends ChangeNotifier {
   /// must never disrupt chat/SSE. Pass [refresh] to force the hub to re-query
   /// GitHub instead of using its cached release lookup; an explicit refresh
   /// is never dropped even if a background check is still in flight.
+  Future<void> setVoiceEnginePref(String pref) async {
+    if (pref != 'auto' && pref != 'livekit' && pref != 'device') return;
+    _voiceEnginePref = pref;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kVoiceEnginePrefKey, pref);
+  }
+
+  Future<void> refreshVoiceConfig() async {
+    final c = _client;
+    if (c == null) return;
+    final epoch = _connectionEpoch;
+    final cfg = await c.fetchVoiceConfig();
+    if (epoch != _connectionEpoch) return;
+    _voiceConfig = cfg;
+    notifyListeners();
+  }
+
+  Future<LiveKitVoiceToken> requestLiveKitVoiceToken({
+    String language = 'ko',
+    String? roomId,
+  }) async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    return c.fetchLiveKitVoiceToken(language: language, roomId: roomId);
+  }
+
   Future<void> checkForUpdates({bool refresh = false}) async {
     final c = _client;
     if ((c == null && _standaloneUpdateFetcher == null) ||
@@ -950,6 +997,7 @@ class HubController extends ChangeNotifier {
       // Non-blocking: the update check runs in the background and must never
       // delay or break the SSE hookup above.
       unawaited(checkForUpdates());
+      unawaited(refreshVoiceConfig());
     } catch (e) {
       if (epoch != _connectionEpoch) return;
       _lastError = e is HubApiException ? e.message : e.toString();
@@ -958,9 +1006,11 @@ class HubController extends ChangeNotifier {
         _connectionState = HubConnectionState.error;
         notifyListeners();
         unawaited(checkForUpdates());
+      unawaited(refreshVoiceConfig());
         return;
       }
       unawaited(checkForUpdates());
+      unawaited(refreshVoiceConfig());
       _scheduleReconnect(epoch);
     }
   }

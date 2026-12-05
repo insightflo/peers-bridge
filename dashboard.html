@@ -291,6 +291,15 @@ dialog.media-lightbox.html-mode{width:min(94vw,1240px);height:min(90dvh,860px)}
 .ktm-file-chip{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:7px;border:1px solid var(--border);background:var(--pills-bg);font-size:11px;color:var(--soft)}
 .ktm-input-row{display:flex;align-items:flex-end;gap:8px}
 .ktm-attach-btn{padding:8px 10px;font-size:15px;line-height:1;flex-shrink:0}
+.ktm-voice-btn.recording{background:#3b1320;border-color:var(--rose);color:#fecdd3;box-shadow:0 0 0 2px #fb718533}
+.ktm-voice-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;margin-bottom:6px;border-radius:10px;background:var(--card);border:1px solid var(--border);font-size:12px;color:var(--text)}
+.ktm-voice-bar[hidden]{display:none}
+.ktm-voice-bar .v-left{display:flex;align-items:center;gap:7px;min-width:0}
+.ktm-voice-bar .v-dot{width:8px;height:8px;border-radius:50%;background:var(--rose);box-shadow:0 0 8px var(--rose);flex-shrink:0;animation:ktmVoicePulse 1.1s ease-in-out infinite}
+@keyframes ktmVoicePulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.82)}}
+.ktm-voice-bar .v-right{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.ktm-voice-eng{padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;border:1px solid var(--border);background:var(--btn-bg);color:var(--soft);cursor:pointer}
+.ktm-voice-eng.lk{border-color:var(--primary-border);background:var(--primary-bg);color:var(--primary-text)}
 .ktm-input-row textarea{flex:1;min-height:42px;max-height:120px;resize:none;padding:9px 11px;font-size:13px;line-height:1.45;border-radius:10px}
 .ktm-send-btn{padding:10px 18px;background:#fee500;border-color:#e5ce00;color:#191919;font-weight:700;border-radius:10px;flex-shrink:0}
 .ktm-send-btn:hover:not(:disabled){background:#f5dc00;border-color:#d4be00;color:#191919}
@@ -838,10 +847,18 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    <div class="ktm-target-bar"><span id="ktmTargetSummary">받는 대상: —</span><span id="ktmSenderTag">보내는 사람: 나</span></div>
    <div id="ktmFileBar" class="ktm-file-bar" hidden></div>
    <div id="ktmStatus" class="inline-status" role="status" hidden></div>
+   <div id="ktmVoiceBar" class="ktm-voice-bar" hidden>
+    <div class="v-left"><span class="v-dot"></span><span id="ktmVoiceStatusText">듣는 중… (입력창 확인 후 전송)</span></div>
+    <div class="v-right">
+     <button type="button" id="ktmVoiceEngineToggle" class="ktm-voice-eng" title="음성 인식 엔진 전환 (LiveKit Nova-3 / 디바이스 기본)">기본</button>
+     <button type="button" id="ktmVoiceStopBtn" class="ktm-voice-eng">완료</button>
+    </div>
+   </div>
    <div class="ktm-input-row">
     <input type="file" id="ktmFileInput" multiple hidden>
     <button type="button" id="ktmAttachBtn" class="ktm-attach-btn" title="파일·이미지·영상 첨부 (최대 5개 · 각 100MB · 드래그앤드롭 / ⌘V 지원)" aria-label="Attach files">📎</button>
     <button type="button" id="ktmTaskToggle" class="ktm-attach-btn" aria-pressed="false" title="켜고 보내면 업무 현황판에 함께 등록 (/일, 📌 접두사로도 가능)" aria-label="Register as task">📌</button>
+    <button type="button" id="ktmVoiceBtn" class="ktm-attach-btn ktm-voice-btn" aria-pressed="false" title="음성 입력 (디바이스 기본 / LiveKit Nova-3 · 입력창 확인 후 전송)" aria-label="Voice input">🎙️</button>
     <textarea id="ktmInput" rows="2" placeholder="메시지 입력… (Enter 전송 · Shift+Enter 줄바꿈)"></textarea>
     <button type="submit" id="ktmSend" class="ktm-send-btn">전송</button>
    </div>
@@ -4438,6 +4455,12 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
    copyBtn.type = 'button'; copyBtn.title = t('메시지 내용 복사', 'Copy message text');
    copyBtn.addEventListener('click',event => { event.stopPropagation(); copyPlainText(item.text, copyBtn); });
    acts.append(copyBtn);
+   if (text(item.text).trim() && 'speechSynthesis' in window) {
+    const speakBtn = el('button','kt-act-btn','🔊');
+    speakBtn.type = 'button'; speakBtn.title = t('음성으로 듣기 (디바이스 내장 TTS)', 'Read aloud (Device TTS)');
+    speakBtn.addEventListener('click',event => { event.stopPropagation(); speakMessageText(item.text, speakBtn); });
+    acts.append(speakBtn);
+   }
    if (item.id != null && text(item.text).trim()) {
     const pinBtn = el('button','kt-act-btn','📌');
     pinBtn.type = 'button'; pinBtn.title = t('업무 현황판에 등록', 'Add to Task Board');
@@ -6380,11 +6403,219 @@ if ($('updateServerRunBtn')) $('updateServerRunBtn').addEventListener('click', a
   btn.disabled = false;
  }
 });
+// ---- Voice Input (Device STT + LiveKit Inference Deepgram Nova-3) & Device TTS ----
+let activeTtsBtn = null;
+function speakMessageText(rawText, btn) {
+ if (!('speechSynthesis' in window)) return;
+ const clean = text(rawText).replace(/```[\s\S]*?```/g, ' ').replace(/\s+/g, ' ').trim();
+ if (!clean) return;
+ if (activeTtsBtn === btn && window.speechSynthesis.speaking) {
+  window.speechSynthesis.cancel();
+  if (activeTtsBtn) activeTtsBtn.textContent = '🔊';
+  activeTtsBtn = null;
+  return;
+ }
+ window.speechSynthesis.cancel();
+ if (activeTtsBtn) activeTtsBtn.textContent = '🔊';
+ const utter = new SpeechSynthesisUtterance(clean.slice(0, 1200));
+ utter.lang = /[가-힣]/.test(clean) ? 'ko-KR' : (lang === 'en' ? 'en-US' : 'ko-KR');
+ utter.onend = utter.onerror = () => {
+  if (btn) btn.textContent = '🔊';
+  if (activeTtsBtn === btn) activeTtsBtn = null;
+ };
+ activeTtsBtn = btn;
+ if (btn) btn.textContent = '⏹';
+ window.speechSynthesis.speak(utter);
+}
+
+let voiceServerCfg = { livekit_enabled: false, model: 'deepgram/nova-3', language: 'ko', agent_name: 'peers-stt' };
+let voiceEnginePref = (() => { try { return localStorage.getItem('peers_bridge.voiceEngine') || 'auto'; } catch { return 'auto'; } })();
+let voiceActive = false;
+let voiceBaseText = '';
+let voiceLkRoom = null;
+let voiceSpeechRec = null;
+let voiceLkSdkPromise = null;
+
+function effectiveVoiceEngine() {
+ if (voiceEnginePref === 'device') return 'device';
+ if (voiceEnginePref === 'livekit') return voiceServerCfg.livekit_enabled ? 'livekit' : 'device';
+ return voiceServerCfg.livekit_enabled ? 'livekit' : 'device';
+}
+function updateVoiceUiState(statusLabel = '') {
+ const btn = $('ktmVoiceBtn'), bar = $('ktmVoiceBar'), engBtn = $('ktmVoiceEngineToggle'), st = $('ktmVoiceStatusText');
+ const eng = effectiveVoiceEngine();
+ if (btn) {
+  btn.classList.toggle('recording', voiceActive);
+  btn.setAttribute('aria-pressed', String(voiceActive));
+  btn.textContent = voiceActive ? '⏹' : '🎙️';
+ }
+ if (bar) bar.hidden = !voiceActive;
+ if (st && statusLabel) st.textContent = statusLabel;
+ if (engBtn) {
+  engBtn.textContent = eng === 'livekit' ? 'Nova-3' : t('기본', 'Device');
+  engBtn.classList.toggle('lk', eng === 'livekit');
+  engBtn.title = voiceServerCfg.livekit_enabled
+   ? t('클릭하여 LiveKit Nova-3 ↔ 디바이스 기본 전환', 'Switch between LiveKit Nova-3 and Device STT')
+   : t('허브에 LIVEKIT_URL/KEY/SECRET 설정 시 Nova-3 활성화', 'Set LIVEKIT_URL/KEY/SECRET on hub to enable Nova-3');
+ }
+}
+function applyTranscriptToInput(committedPrefix, segmentText, commitFinal) {
+ const inp = $('ktmInput'); if (!inp) return;
+ const cleanSeg = text(segmentText).trim();
+ const sep = committedPrefix && !/\s$/.test(committedPrefix) && cleanSeg ? ' ' : '';
+ const combined = cleanSeg ? (committedPrefix + sep + cleanSeg) : committedPrefix;
+ inp.value = combined;
+ inp.scrollTop = inp.scrollHeight;
+ if (commitFinal) voiceBaseText = combined;
+}
+function loadLiveKitClientSdk() {
+ if (window.LivekitClient) return Promise.resolve(window.LivekitClient);
+ if (voiceLkSdkPromise) return voiceLkSdkPromise;
+ const urls = [
+  'https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.min.js',
+  'https://unpkg.com/livekit-client@2/dist/livekit-client.umd.min.js',
+ ];
+ voiceLkSdkPromise = new Promise((resolve, reject) => {
+  let idx = 0;
+  const tryNext = () => {
+   if (window.LivekitClient) return resolve(window.LivekitClient);
+   if (idx >= urls.length) { voiceLkSdkPromise = null; return reject(new Error(t('livekit-client SDK를 불러올 수 없습니다.', 'Failed to load livekit-client SDK.'))); }
+   const sc = document.createElement('script');
+   sc.src = urls[idx++];
+   sc.async = true;
+   sc.onload = () => window.LivekitClient ? resolve(window.LivekitClient) : tryNext();
+   sc.onerror = tryNext;
+   document.head.appendChild(sc);
+  };
+  tryNext();
+ });
+ return voiceLkSdkPromise;
+}
+async function stopVoiceInput() {
+ voiceActive = false;
+ if (voiceSpeechRec) {
+  try { voiceSpeechRec.onend = null; voiceSpeechRec.stop(); } catch {}
+  voiceSpeechRec = null;
+ }
+ if (voiceLkRoom) {
+  const r = voiceLkRoom; voiceLkRoom = null;
+  try { await r.localParticipant?.setMicrophoneEnabled(false); } catch {}
+  try { await r.disconnect(); } catch {}
+ }
+ updateVoiceUiState();
+ const inp = $('ktmInput');
+ if (inp) { inp.focus(); }
+}
+async function startLiveKitVoiceInput() {
+ voiceActive = true;
+ voiceBaseText = ($('ktmInput')?.value || '').trimEnd();
+ updateVoiceUiState(t('LiveKit Nova-3 연결 중…', 'Connecting LiveKit Nova-3…'));
+ try {
+  const [LK, tok] = await Promise.all([
+   loadLiveKitClientSdk(),
+   api('/api/voice/token', { method: 'POST', body: JSON.stringify({ language: lang === 'en' ? 'en' : 'ko', room_id: activeRoomId }) }),
+  ]);
+  if (!voiceActive) return;
+  const room = new LK.Room({ adaptiveStream: false, dynacast: false });
+  voiceLkRoom = room;
+  const decoder = new TextDecoder();
+  room.on(LK.RoomEvent.DataReceived, (payload, _participant, _kind, topic) => {
+   if (!voiceActive) return;
+   if (topic && topic !== 'stt.transcript') return;
+   try {
+    const msg = JSON.parse(decoder.decode(payload));
+    if (msg.type === 'ready') {
+     updateVoiceUiState(t('듣는 중 · LiveKit Nova-3 (입력창 확인 후 전송)', 'Listening · LiveKit Nova-3 (review before send)'));
+     return;
+    }
+    if (typeof msg.text === 'string' && msg.text.trim()) {
+     const isFinal = msg.is_final === true || msg.type === 'final';
+     applyTranscriptToInput(voiceBaseText, msg.text, isFinal);
+    }
+   } catch {}
+  });
+  room.on(LK.RoomEvent.Disconnected, () => { if (voiceActive) void stopVoiceInput(); });
+  await room.connect(tok.url, tok.token);
+  if (!voiceActive) { await room.disconnect(); return; }
+  await room.localParticipant.setMicrophoneEnabled(true);
+  updateVoiceUiState(t('듣는 중 · LiveKit Nova-3 (입력창 확인 후 전송)', 'Listening · LiveKit Nova-3 (review before send)'));
+ } catch (err) {
+  await stopVoiceInput();
+  status('ktmStatus', t('LiveKit 음성 입력 실패: ', 'LiveKit STT failed: ') + err.message);
+ }
+}
+function startDeviceVoiceInput() {
+ const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+ if (!SR) {
+  status('ktmStatus', t('이 브라우저는 기본 음성 인식을 지원하지 않습니다. Chrome 또는 LiveKit Nova-3를 사용해 주세요.', 'Device speech recognition is not supported in this browser.'));
+  return;
+ }
+ voiceActive = true;
+ voiceBaseText = ($('ktmInput')?.value || '').trimEnd();
+ updateVoiceUiState(t('듣는 중 · 디바이스 기본 (입력창 확인 후 전송)', 'Listening · Device STT (review before send)'));
+ const rec = new SR();
+ voiceSpeechRec = rec;
+ rec.lang = lang === 'en' ? 'en-US' : 'ko-KR';
+ rec.interimResults = true;
+ rec.continuous = true;
+ rec.onresult = event => {
+  let finalChunk = '', interimChunk = '';
+  for (let i = event.resultIndex; i < event.results.length; i++) {
+   const tr = event.results[i][0]?.transcript || '';
+   if (event.results[i].isFinal) finalChunk += tr;
+   else interimChunk += tr;
+  }
+  if (finalChunk.trim()) applyTranscriptToInput(voiceBaseText, finalChunk, true);
+  if (interimChunk.trim()) applyTranscriptToInput(voiceBaseText, interimChunk, false);
+ };
+ rec.onerror = event => {
+  if (event.error !== 'no-speech' && event.error !== 'aborted') {
+   status('ktmStatus', t('음성 인식 오류: ', 'Speech error: ') + event.error);
+  }
+  void stopVoiceInput();
+ };
+ rec.onend = () => { if (voiceActive) void stopVoiceInput(); };
+ try { rec.start(); } catch (err) {
+  void stopVoiceInput();
+  status('ktmStatus', t('마이크 시작 실패: ', 'Failed to start mic: ') + err.message);
+ }
+}
+async function toggleVoiceInput() {
+ if (voiceActive) { await stopVoiceInput(); return; }
+ status('ktmStatus', '');
+ if (effectiveVoiceEngine() === 'livekit') await startLiveKitVoiceInput();
+ else startDeviceVoiceInput();
+}
+async function loadVoiceConfig() {
+ try {
+  const cfg = await api('/api/voice/config');
+  if (cfg && typeof cfg === 'object') {
+   voiceServerCfg = { ...voiceServerCfg, ...cfg };
+   updateVoiceUiState();
+  }
+ } catch {}
+}
+if ($('ktmVoiceBtn')) $('ktmVoiceBtn').addEventListener('click', () => { void toggleVoiceInput(); });
+if ($('ktmVoiceStopBtn')) $('ktmVoiceStopBtn').addEventListener('click', () => { void stopVoiceInput(); });
+if ($('ktmVoiceEngineToggle')) $('ktmVoiceEngineToggle').addEventListener('click', async () => {
+ if (!voiceServerCfg.livekit_enabled) {
+  status('ktmStatus', t('허브 서버에 LIVEKIT_URL / LIVEKIT_API_KEY / LIVEKIT_API_SECRET을 설정하면 LiveKit Deepgram Nova-3를 사용할 수 있습니다.', 'Configure LIVEKIT_URL / LIVEKIT_API_KEY / LIVEKIT_API_SECRET on the hub to enable LiveKit Deepgram Nova-3.'));
+  return;
+ }
+ const next = effectiveVoiceEngine() === 'livekit' ? 'device' : 'livekit';
+ voiceEnginePref = next;
+ try { localStorage.setItem('peers_bridge.voiceEngine', next); } catch {}
+ const wasActive = voiceActive;
+ if (wasActive) await stopVoiceInput();
+ updateVoiceUiState();
+ if (wasActive) await toggleVoiceInput();
+});
+
 setBoardMode(boardOpen, false);
 applyStaticLang();
 renderTopology(); bootstrap();
 initPwaAndPush();
-setTimeout(() => { void checkHubUpdates(false); }, 1200);
+setTimeout(() => { void checkHubUpdates(false); void loadVoiceConfig(); }, 1200);
 if (/^#room=.+/.test(location.hash || '')) {
  setTimeout(() => openUrlTargetFromPush(location.href), 600);
 }

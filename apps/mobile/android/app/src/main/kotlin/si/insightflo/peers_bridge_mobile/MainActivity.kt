@@ -12,11 +12,13 @@ class MainActivity : FlutterActivity() {
         private const val BG_CHANNEL = "si.insightflo.peers_bridge/bg_alerts"
         private const val WEB_AUTH_CHANNEL = "si.insightflo.peers_bridge/web_auth"
         private const val APP_UPDATER_CHANNEL = "si.insightflo.peers_bridge/app_updater"
+        private const val VOICE_CHANNEL = "si.insightflo.peers_bridge/voice"
         private const val REQ_WEB_LOGIN = 4201
     }
 
     private var pendingWebAuthResult: MethodChannel.Result? = null
     private lateinit var appUpdater: AppUpdater
+    private var voiceBridge: VoiceBridge? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -106,6 +108,61 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        val voiceChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, VOICE_CHANNEL)
+        val vb = VoiceBridge(this, voiceChannel)
+        voiceBridge = vb
+        voiceChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "startDeviceStt" -> {
+                    val lang = call.argument<String>("language") ?: "ko"
+                    vb.startDeviceStt(lang)
+                    result.success(true)
+                }
+                "startLiveKitStt" -> {
+                    val url = call.argument<String>("url")?.trim().orEmpty()
+                    val token = call.argument<String>("token")?.trim().orEmpty()
+                    if (url.isEmpty() || token.isEmpty()) {
+                        result.error("invalid_args", "url and token are required", null)
+                        return@setMethodCallHandler
+                    }
+                    vb.startLiveKitStt(url, token)
+                    result.success(true)
+                }
+                "stopStt" -> {
+                    vb.stopStt()
+                    result.success(true)
+                }
+                "speak" -> {
+                    val text = call.argument<String>("text").orEmpty()
+                    val lang = call.argument<String>("language") ?: "ko"
+                    vb.speak(text, lang)
+                    result.success(true)
+                }
+                "stopSpeak" -> {
+                    vb.stopSpeak()
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        if (voiceBridge?.onRequestPermissionsResult(requestCode, grantResults) == true) {
+            return
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
+    override fun onDestroy() {
+        voiceBridge?.dispose()
+        voiceBridge = null
+        super.onDestroy()
     }
 
     @Suppress("DEPRECATION")

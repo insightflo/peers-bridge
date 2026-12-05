@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/hub_models.dart';
+import '../services/voice_service.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/typing_dots.dart';
@@ -21,12 +22,14 @@ class ChatRoomScreen extends StatefulWidget {
     required this.roomId,
     this.attachmentPicker,
     this.attachmentLauncher,
+    this.voiceService,
   });
 
   final HubController controller;
   final String roomId;
   final PendingAttachmentPicker? attachmentPicker;
   final AttachmentLauncher? attachmentLauncher;
+  final VoiceService? voiceService;
 
   @override
   State<ChatRoomScreen> createState() => _ChatRoomScreenState();
@@ -44,6 +47,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final Set<String> _mentionIds = {};
   final List<PendingAttachment> _pendingAttachments = [];
   final Set<int> _consumedChoiceMsgIds = {};
+  StreamSubscription<VoiceEvent>? _voiceSub;
+  bool _voiceActive = false;
+  String _voiceStatus = '';
+  String _voiceBaseText = '';
+  int? _speakingMsgId;
+
+  VoiceService get _voice => widget.voiceService ?? VoiceService.instance;
 
   @override
   void initState() {
@@ -51,6 +61,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     widget.controller.setOpenRoom(widget.roomId);
     widget.controller.addListener(_onStateChanged);
     _scrollCtrl.addListener(_onScroll);
+    _voiceSub = _voice.events.listen(_onVoiceEvent);
     widget.controller.loadRoomInitial(widget.roomId).then((_) {
       _scrollToBottom();
     });
@@ -58,11 +69,153 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   @override
   void dispose() {
+    _voiceSub?.cancel();
+    if (_voiceActive) unawaited(_voice.stopStt());
+    if (_speakingMsgId != null) unawaited(_voice.stopSpeak());
     widget.controller.removeListener(_onStateChanged);
     widget.controller.setOpenRoom(null);
     _scrollCtrl.dispose();
     _textCtrl.dispose();
     super.dispose();
+  }
+
+  void _onVoiceEvent(VoiceEvent ev) {
+    if (!mounted) return;
+    switch (ev.kind) {
+      case VoiceEventKind.state:
+        setState(() {
+          _voiceActive = ev.state != 'idle';
+          if (ev.message.isNotEmpty) {
+            _voiceStatus = ev.message;
+          } else if (!_voiceActive) {
+            _voiceStatus = '';
+          }
+        });
+        break;
+      case VoiceEventKind.transcript:
+        final seg = ev.text.trim();
+        if (seg.isEmpty) return;
+        final prefix = _voiceBaseText.trimRight();
+        final combined = prefix.isEmpty ? seg : '$prefix $seg';
+        setState(() {
+          _textCtrl.value = TextEditingValue(
+            text: combined,
+            selection: TextSelection.collapsed(offset: combined.length),
+          );
+          if (ev.isFinal) {
+            _voiceBaseText = combined;
+          }
+        });
+        break;
+      case VoiceEventKind.error:
+        setState(() {
+          _voiceActive = false;
+          _voiceStatus = '';
+        });
+        if (ev.message.isNotEmpty) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(ev.message)));
+        }
+        break;
+    }
+  }
+
+  Future<void> _stopVoiceInput() async {
+    setState(() {
+      _voiceActive = false;
+      _voiceStatus = '';
+    });
+    await _voice.stopStt();
+  }
+
+  Future<void> _toggleVoiceInput() async {
+    if (_voiceActive) {
+      await _stopVoiceInput();
+      return;
+    }
+    if (!_voice.isSupported) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('현재 기기에서는 음성 입력을 지원하지 않습니다.')),
+      );
+      return;
+    }
+    _voiceBaseText = _textCtrl.text.trimRight();
+    final engine = widget.controller.effectiveVoiceEngine;
+    if (engine == 'livekit') {
+      setState(() {
+        _voiceActive = true;
+        _voiceStatus = 'LiveKit Nova-3 연결 중…';
+      });
+      try {
+        final tok = await widget.controller.requestLiveKitVoiceToken(
+          language: widget.controller.voiceConfig.language,
+          roomId: widget.roomId,
+        );
+        if (!mounted || !_voiceActive) return;
+        await _voice.startLiveKitStt(url: tok.url, token: tok.token);
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _voiceActive = false;
+          _voiceStatus = '';
+        });
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('LiveKit 음성 연결 실패: $e')));
+      }
+      return;
+    }
+    setState(() {
+      _voiceActive = true;
+      _voiceStatus = '마이크 준비 중…';
+    });
+    final ok = await _voice.startDeviceStt(language: 'ko');
+    if (!ok && mounted) {
+      setState(() {
+        _voiceActive = false;
+        _voiceStatus = '';
+      });
+    }
+  }
+
+  Future<void> _switchVoiceEngine() async {
+    if (!widget.controller.voiceConfig.livekitEnabled) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            '허브에 LIVEKIT_URL / KEY / SECRET 설정 시 LiveKit Nova-3를 사용할 수 있습니다.',
+          ),
+        ),
+      );
+      return;
+    }
+    final next = widget.controller.effectiveVoiceEngine == 'livekit'
+        ? 'device'
+        : 'livekit';
+    final wasActive = _voiceActive;
+    if (wasActive) await _stopVoiceInput();
+    await widget.controller.setVoiceEnginePref(next);
+    if (wasActive && mounted) {
+      await _toggleVoiceInput();
+    }
+  }
+
+  Future<void> _toggleSpeakMessage(ChatMessage m) async {
+    if (_speakingMsgId == m.id) {
+      await _voice.stopSpeak();
+      if (mounted) setState(() => _speakingMsgId = null);
+      return;
+    }
+    final ok = await _voice.speak(m.text);
+    if (mounted) {
+      setState(() => _speakingMsgId = ok ? m.id : null);
+      if (!ok) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('현재 기기에서 음성 읽기를 지원하지 않습니다.')),
+        );
+      }
+    }
   }
 
   void _onStateChanged() {
@@ -154,6 +307,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   Future<void> _send({String? overrideText, int? overrideReplyToId}) async {
+    if (_voiceActive) {
+      await _stopVoiceInput();
+    }
     final text = (overrideText ?? _textCtrl.text).trim();
     final attachments = overrideText != null
         ? const <PendingAttachment>[]
@@ -672,6 +828,101 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     },
                   ),
           ),
+          if (_voiceActive)
+            Container(
+              decoration: BoxDecoration(
+                color: isDark ? AppColors.darkCard : cs.surface,
+                border: Border(
+                  top: BorderSide(
+                    color: AppColors.rose.withValues(alpha: 0.45),
+                  ),
+                ),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              child: Row(
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: const BoxDecoration(
+                      color: AppColors.rose,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _voiceStatus.isNotEmpty
+                          ? _voiceStatus
+                          : '듣는 중… (입력창 확인 후 전송)',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: _switchVoiceEngine,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color:
+                            widget.controller.effectiveVoiceEngine == 'livekit'
+                            ? AppColors.primaryBg
+                            : (isDark
+                                  ? AppColors.darkChrome
+                                  : const Color(0xFFE2E8F0)),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color:
+                              widget.controller.effectiveVoiceEngine ==
+                                  'livekit'
+                              ? AppColors.primaryBorder
+                              : AppColors.darkBorder,
+                        ),
+                      ),
+                      child: Text(
+                        widget.controller.effectiveVoiceEngine == 'livekit'
+                            ? 'Nova-3'
+                            : '기본',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color:
+                              widget.controller.effectiveVoiceEngine ==
+                                  'livekit'
+                              ? AppColors.primaryText
+                              : cs.onSurface.withValues(alpha: 0.8),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: const Size(0, 26),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: _stopVoiceInput,
+                    child: const Text(
+                      '완료',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           if (_replyTo != null)
             Container(
               decoration: BoxDecoration(
@@ -770,18 +1021,34 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     children: [
                       IconButton(
                         tooltip: '사진·파일 첨부',
+                        visualDensity: VisualDensity.compact,
                         onPressed: _sending ? null : _addAttachments,
-                        icon: const Icon(Icons.attach_file),
+                        icon: const Icon(Icons.attach_file, size: 21),
                       ),
                       IconButton(
                         tooltip: '업무 현황판에 자동 등록(📌)',
+                        visualDensity: VisualDensity.compact,
                         onPressed: () =>
                             setState(() => _createTask = !_createTask),
                         icon: Icon(
                           _createTask
                               ? Icons.push_pin
                               : Icons.push_pin_outlined,
+                          size: 20,
                           color: _createTask ? AppColors.amber : null,
+                        ),
+                      ),
+                      IconButton(
+                        key: const ValueKey('voice-mic-btn'),
+                        tooltip: '음성 입력 (입력창 확인 후 전송)',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _sending ? null : _toggleVoiceInput,
+                        icon: Icon(
+                          _voiceActive
+                              ? Icons.stop_circle_rounded
+                              : Icons.mic_none_rounded,
+                          size: 22,
+                          color: _voiceActive ? AppColors.rose : null,
                         ),
                       ),
                       Expanded(
@@ -1197,7 +1464,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                       ),
                                     ),
                                   if (displayText.trim().isNotEmpty)
-                                    SelectableText.rich(
+                                    Text.rich(
                                       TextSpan(
                                         children: _buildRichMessageSpans(
                                           displayText,
@@ -1439,6 +1706,21 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 setState(() => _replyTo = m);
               },
             ),
+            if (m.text.trim().isNotEmpty)
+              ListTile(
+                leading: Icon(
+                  _speakingMsgId == m.id
+                      ? Icons.stop_circle_outlined
+                      : Icons.volume_up_outlined,
+                ),
+                title: Text(
+                  _speakingMsgId == m.id ? '음성 읽기 중지' : '음성으로 듣기 (내장 TTS)',
+                ),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  unawaited(_toggleSpeakMessage(m));
+                },
+              ),
             ListTile(
               leading: const Icon(Icons.copy),
               title: const Text('텍스트 복사'),

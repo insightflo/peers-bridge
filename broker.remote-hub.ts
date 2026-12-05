@@ -32,7 +32,7 @@ import { lookup as dnsLookup } from "node:dns/promises";
 import { existsSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-const FALLBACK_HUB_VERSION = "0.3.7";
+const FALLBACK_HUB_VERSION = "0.3.8";
 function readHubVersion(): string {
   const override = (process.env.CLAUDE_PEERS_VERSION ?? "").trim();
   if (override) return override.replace(/^v/i, "");
@@ -47,6 +47,114 @@ function readHubVersion(): string {
 }
 const HUB_VERSION = readHubVersion();
 const UPDATE_REPO = (process.env.CLAUDE_PEERS_UPDATE_REPO ?? "insightflo/peers-bridge").trim();
+
+// LiveKit Inference Deepgram Nova-3 STT configuration (optional; zero extra deps).
+interface VoiceSttConfig {
+  livekitEnabled: boolean;
+  url: string;
+  apiKey: string;
+  apiSecret: string;
+  agentName: string;
+  model: string;
+  language: string;
+}
+
+function getVoiceSttConfig(): VoiceSttConfig {
+  const url = (process.env.LIVEKIT_URL ?? "").trim().replace(/\/+$/, "");
+  const apiKey = (process.env.LIVEKIT_API_KEY ?? "").trim();
+  const apiSecret = (process.env.LIVEKIT_API_SECRET ?? "").trim();
+  const agentName = (process.env.LIVEKIT_STT_AGENT_NAME ?? "peers-stt").trim() || "peers-stt";
+  const model = (process.env.LIVEKIT_STT_MODEL ?? "deepgram/nova-3").trim() || "deepgram/nova-3";
+  const language = (process.env.LIVEKIT_STT_LANGUAGE ?? "ko").trim() || "ko";
+  return {
+    livekitEnabled: Boolean(url && apiKey && apiSecret),
+    url,
+    apiKey,
+    apiSecret,
+    agentName,
+    model,
+    language,
+  };
+}
+
+function base64UrlEncode(input: string | Buffer): string {
+  return Buffer.from(input).toString("base64url");
+}
+
+function signLiveKitJwt(
+  apiKey: string,
+  apiSecret: string,
+  payload: Record<string, unknown>,
+): string {
+  const header = base64UrlEncode(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+  const claims = base64UrlEncode(JSON.stringify({ iss: apiKey, ...payload }));
+  const signingInput = `${header}.${claims}`;
+  const sig = createHmac("sha256", apiSecret).update(signingInput).digest("base64url");
+  return `${signingInput}.${sig}`;
+}
+
+function mintLiveKitSttToken(body: Record<string, unknown>) {
+  const cfg = getVoiceSttConfig();
+  if (!cfg.livekitEnabled) {
+    return Response.json(
+      {
+        ok: false,
+        error: "livekit_not_configured",
+        message: "LiveKit STT is not configured on this hub (set LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET).",
+      },
+      { status: 503 },
+    );
+  }
+  const reqLang = typeof body.language === "string" && body.language.trim()
+    ? body.language.trim().slice(0, 16)
+    : cfg.language;
+  const reqIdentity = typeof body.identity === "string" && body.identity.trim()
+    ? body.identity.trim().replace(/[^A-Za-z0-9_.:-]/g, "").slice(0, 48)
+    : `user-${randomBytes(4).toString("hex")}`;
+  const room = `stt-${Date.now().toString(36)}-${randomBytes(4).toString("hex")}`;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const expSec = nowSec + 600;
+  const meta: Record<string, string> = {
+    model: cfg.model,
+    language: reqLang,
+  };
+  if (typeof body.room_id === "string" && body.room_id.trim()) {
+    meta.chat_room_id = body.room_id.trim().slice(0, 64);
+  }
+  const token = signLiveKitJwt(cfg.apiKey, cfg.apiSecret, {
+    sub: reqIdentity,
+    name: reqIdentity,
+    jti: reqIdentity,
+    nbf: nowSec - 5,
+    exp: expSec,
+    video: {
+      roomJoin: true,
+      room,
+      canPublish: true,
+      canSubscribe: true,
+      canPublishData: true,
+    },
+    roomConfig: {
+      agents: [
+        {
+          agentName: cfg.agentName,
+          metadata: JSON.stringify(meta),
+        },
+      ],
+    },
+  });
+  return Response.json({
+    ok: true,
+    url: cfg.url,
+    token,
+    room,
+    identity: reqIdentity,
+    model: cfg.model,
+    language: reqLang,
+    agent_name: cfg.agentName,
+    expires_at: new Date(expSec * 1000).toISOString(),
+  });
+}
 
 // Inlined claude-peers protocol types (standalone — no external ./shared/types.ts needed)
 type PeerId = string;
@@ -5370,6 +5478,16 @@ async function route(req: Request, url: URL): Promise<Response> {
           const refresh = url.searchParams.get("refresh") === "1";
           return Response.json(await getVersionStatus(appVer, refresh));
         }
+        case "/api/voice/config": {
+          const cfg = getVoiceSttConfig();
+          return Response.json({
+            livekit_enabled: cfg.livekitEnabled,
+            url: cfg.livekitEnabled ? cfg.url : "",
+            model: cfg.model,
+            language: cfg.language,
+            agent_name: cfg.agentName,
+          });
+        }
         case "/api/link-preview": {
           const targetUrl = (url.searchParams.get("url") ?? "").trim();
           if (!targetUrl || targetUrl.length > 2048) {
@@ -5614,6 +5732,8 @@ async function route(req: Request, url: URL): Promise<Response> {
           if (marked) broadcastSnapshot();
           return Response.json({ ok: true, marked });
         }
+        case "/api/voice/token":
+          return mintLiveKitSttToken(body);
         case "/register":
           return Response.json(handleRegister(body));
         case "/heartbeat":

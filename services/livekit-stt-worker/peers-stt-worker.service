@@ -1,0 +1,16 @@
+[Unit]
+Description=peers-bridge LiveKit Deepgram Nova-3 STT Worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=<YOUR_USER>
+WorkingDirectory=/opt/peers-bridge/services/livekit-stt-worker
+EnvironmentFile=/var/lib/claude-peers/hub.env
+ExecStart=/opt/peers-bridge/services/livekit-stt-worker/.venv/bin/python worker.py start
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

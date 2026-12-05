@@ -5,7 +5,7 @@ import 'dart:convert';
 /// Keep in sync with `version:` in `pubspec.yaml` (the `+N` build number is
 /// intentionally omitted here). This is what `GET /api/version` compares
 /// against the hub's expected `app_version` to decide `app_update_available`.
-const String kAppVersion = '0.3.7';
+const String kAppVersion = '0.3.8';
 
 enum AuthGateType { none, cloudflareAccess, basicAuth, customProxy }
 
@@ -859,6 +859,57 @@ class ServerUpdateResult {
         output: _stringOrNull(json['output']) ?? '',
         updateCommand: _stringOrNull(json['update_command']) ?? '',
         error: _stringOrNull(json['error']),
+      );
+}
+
+/// Voice STT capability returned by `GET /api/voice/config`.
+class VoiceSttConfig {
+  const VoiceSttConfig({
+    this.livekitEnabled = false,
+    this.url = '',
+    this.model = 'deepgram/nova-3',
+    this.language = 'ko',
+    this.agentName = 'peers-stt',
+  });
+
+  final bool livekitEnabled;
+  final String url;
+  final String model;
+  final String language;
+  final String agentName;
+
+  factory VoiceSttConfig.fromJson(Map<String, dynamic> json) => VoiceSttConfig(
+    livekitEnabled: json['livekit_enabled'] == true,
+    url: _stringOrNull(json['url']) ?? '',
+    model: _stringOrNull(json['model']) ?? 'deepgram/nova-3',
+    language: _stringOrNull(json['language']) ?? 'ko',
+    agentName: _stringOrNull(json['agent_name']) ?? 'peers-stt',
+  );
+}
+
+/// Short-lived LiveKit JWT token returned by `POST /api/voice/token`.
+class LiveKitVoiceToken {
+  const LiveKitVoiceToken({
+    required this.url,
+    required this.token,
+    required this.room,
+    this.model = 'deepgram/nova-3',
+    this.language = 'ko',
+  });
+
+  final String url;
+  final String token;
+  final String room;
+  final String model;
+  final String language;
+
+  factory LiveKitVoiceToken.fromJson(Map<String, dynamic> json) =>
+      LiveKitVoiceToken(
+        url: _stringOrNull(json['url']) ?? '',
+        token: _stringOrNull(json['token']) ?? '',
+        room: _stringOrNull(json['room']) ?? '',
+        model: _stringOrNull(json['model']) ?? 'deepgram/nova-3',
+        language: _stringOrNull(json['language']) ?? 'ko',
       );
 }
 
