@@ -441,6 +441,170 @@ void main() {
     controller.disconnect();
   });
 
+  testWidgets(
+    'Interactive Cloudflare login clears stale Service Token headers and upgrades http to https',
+    (tester) async {
+      final seenHeaders = <Map<String, String>>[];
+      final mock = MockClient((req) async {
+        seenHeaders.add(Map<String, String>.from(req.headers));
+        final hasSt = req.headers.keys.any(
+          (k) => k.toLowerCase() == 'cf-access-client-id',
+        );
+        final cookie = req.headers['Cookie'] ?? '';
+        // Simulate Cloudflare Strict Service Token Auth: if stale CF-Access-Client-Id
+        // is present OR scheme is still http, reject with 302 to Cloudflare Access.
+        if (hasSt ||
+            req.url.scheme != 'https' ||
+            !cookie.contains('CF_Authorization=fresh-jwt')) {
+          return http.Response(
+            '',
+            302,
+            headers: {
+              'location':
+                  'https://team.cloudflareaccess.com/cdn-cgi/access/login/peers.example.test',
+            },
+          );
+        }
+        if (req.url.path == '/api/snapshot') {
+          return http.Response(
+            jsonEncode({
+              'peers': [
+                {'id': 'b1', 'alias': 'BotOk', 'status': 'online'},
+              ],
+              'rooms': [],
+              'tasks': [],
+              'task_counts': {},
+              'recent_messages': [],
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        if (req.url.path == '/api/stream') {
+          return http.Response(': connected\n\n', 200);
+        }
+        return http.Response(jsonEncode({'ok': true}), 200);
+      });
+
+      final fakeWebAuth = _FakeSessionWebAuthService(
+        const WebAuthSession(
+          cookie: 'CF_Authorization=fresh-jwt',
+          userAgent: 'Mozilla/5.0 Mobile Chrome/131.0',
+          finalOrigin: 'https://peers.example.test',
+        ),
+      );
+
+      SharedPreferences.setMockInitialValues({});
+      final controller = HubController(
+        enableNotifications: false,
+        webAuthService: fakeWebAuth,
+        clientFactory: (p) => HubApiClient(
+          baseUrl: p.url,
+          token: p.token,
+          extraHeaders: p.serviceAuthHeaders,
+          httpClient: mock,
+        ),
+      );
+      await controller.init();
+      await controller.addAndActivateHub(
+        url: 'http://peers.example.test',
+        token: 'hub-tok',
+        name: 'Stale ST Hub',
+        cfAccessClientId: 'stale-id.access',
+        cfAccessClientSecret: 'stale-secret',
+        extraHeaders: const {'cookie': 'CF_Authorization=old'},
+      );
+      expect(controller.connectionState, HubConnectionState.error);
+      expect(controller.lastAuthGate, AuthGateType.cloudflareAccess);
+      expect(controller.lastError, contains('HTTP 302'));
+      expect(controller.lastError, contains('ST헤더:있음'));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildDarkTheme(),
+          home: AnimatedBuilder(
+            animation: controller,
+            builder: (_, _) => HomeShell(controller: controller),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('🔐 Cloudflare 로그인'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 20));
+
+      expect(controller.activeHub?.url, 'https://peers.example.test');
+      expect(controller.activeHub?.cfAccessClientId, isEmpty);
+      expect(controller.activeHub?.cfAccessClientSecret, isEmpty);
+      expect(
+        controller.activeHub?.extraHeaders['Cookie'],
+        'CF_Authorization=fresh-jwt',
+      );
+      expect(
+        controller.activeHub?.extraHeaders['User-Agent'],
+        'Mozilla/5.0 Mobile Chrome/131.0',
+      );
+      expect(controller.lastAuthGate, AuthGateType.none);
+      expect(controller.peers.map((p) => p.alias), contains('BotOk'));
+      expect(
+        seenHeaders.last.keys.any(
+          (k) => k.toLowerCase() == 'cf-access-client-id',
+        ),
+        isFalse,
+      );
+
+      controller.disconnect();
+    },
+  );
+
+  test(
+    'HubApiClient preserves Cookie and Authorization across same-host http->https 301 redirect',
+    () async {
+      final seenUris = <Uri>[];
+      final seenAuth = <String>[];
+      final seenCookies = <String>[];
+      final mock = MockClient((req) async {
+        seenUris.add(req.url);
+        seenAuth.add(req.headers['Authorization'] ?? '');
+        seenCookies.add(req.headers['Cookie'] ?? '');
+        if (req.url.scheme == 'http') {
+          return http.Response(
+            '',
+            301,
+            headers: {
+              'location': 'https://peers.example.test/api/snapshot',
+            },
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'peers': [],
+            'rooms': [],
+            'tasks': [],
+            'task_counts': {},
+            'recent_messages': [],
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+
+      final client = HubApiClient(
+        baseUrl: 'http://peers.example.test',
+        token: 'secret-tok',
+        extraHeaders: const {'Cookie': 'CF_Authorization=jwt-keep'},
+        httpClient: mock,
+      );
+      await client.fetchSnapshot();
+      expect(seenUris.length, 2);
+      expect(seenUris[0].scheme, 'http');
+      expect(seenUris[1].scheme, 'https');
+      expect(seenAuth[1], 'Bearer secret-tok');
+      expect(seenCookies[1], 'CF_Authorization=jwt-keep');
+      client.close();
+    },
+  );
+
   test('In-app APK updater reports progress and triggers native installer', () async {
     final ghMock = MockClient((req) async {
       return http.Response(
@@ -498,6 +662,18 @@ class _FakeWebAuthService extends WebAuthService {
   Future<String?> openInteractiveLogin(String hubUrl) async {
     openedUrl = hubUrl;
     return _cookie;
+  }
+}
+
+class _FakeSessionWebAuthService extends WebAuthService {
+  _FakeSessionWebAuthService(this._session) : super(isAndroidOverride: true);
+  final WebAuthSession _session;
+  String? openedUrl;
+
+  @override
+  Future<WebAuthSession?> openInteractiveLoginSession(String hubUrl) async {
+    openedUrl = hubUrl;
+    return _session;
   }
 }
 

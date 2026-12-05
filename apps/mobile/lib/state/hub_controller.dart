@@ -66,6 +66,9 @@ class HubController extends ChangeNotifier {
 
   Future<String?> runInteractiveWebLogin(String hubUrl) =>
       _webAuthService.openInteractiveLogin(normalizeHubUrl(hubUrl));
+
+  Future<WebAuthSession?> runInteractiveWebLoginSession(String hubUrl) =>
+      _webAuthService.openInteractiveLoginSession(normalizeHubUrl(hubUrl));
   final Future<VersionInfo?> Function(String appVersion)?
   _standaloneUpdateFetcher;
   final bool enableNotifications;
@@ -723,6 +726,7 @@ class HubController extends ChangeNotifier {
 
   Future<void> updateHubAuth(
     String hubId, {
+    String? url,
     String? token,
     String? cfAccessClientId,
     String? cfAccessClientSecret,
@@ -731,7 +735,11 @@ class HubController extends ChangeNotifier {
     final idx = _hubs.indexWhere((h) => h.id == hubId);
     if (idx < 0) return;
     final current = _hubs[idx];
+    final normalizedUrl = url != null && url.trim().isNotEmpty
+        ? normalizeHubUrl(url)
+        : null;
     final next = current.copyWith(
+      url: normalizedUrl,
       token: token?.trim(),
       cfAccessClientId: cfAccessClientId?.trim(),
       cfAccessClientSecret: cfAccessClientSecret?.trim(),

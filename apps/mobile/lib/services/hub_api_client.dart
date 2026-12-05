@@ -161,6 +161,91 @@ class HubApiClient {
     ).toString();
   }
 
+  String _authDiagnosticTag(int statusCode, {String? location}) {
+    String cookieVal = '';
+    var hasServiceToken = false;
+    for (final e in extraHeaders.entries) {
+      final k = e.key.trim().toLowerCase();
+      final v = e.value.trim();
+      if (k == 'cookie' && v.isNotEmpty) {
+        cookieVal = v;
+      } else if ((k == 'cf-access-client-id' ||
+              k == 'cf-access-client-secret') &&
+          v.isNotEmpty) {
+        hasServiceToken = true;
+      }
+    }
+    var hasCfJwt = false;
+    for (final part in cookieVal.split(';')) {
+      final idx = part.indexOf('=');
+      if (idx <= 0) continue;
+      final name = part.substring(0, idx).trim();
+      final val = part.substring(idx + 1).trim();
+      if (name == 'CF_Authorization' && val.isNotEmpty) {
+        hasCfJwt = true;
+        break;
+      }
+    }
+    final parts = <String>[
+      'HTTP $statusCode',
+      'CF쿠키:${hasCfJwt ? '있음' : '없음'}',
+      if (hasServiceToken) 'ST헤더:있음',
+    ];
+    if (location != null && location.contains('meta=')) {
+      try {
+        final meta = Uri.parse(location).queryParameters['meta'] ?? '';
+        final segs = meta.split('.');
+        if (segs.length == 3) {
+          final norm = base64Url.normalize(segs[1]);
+          final decoded = jsonDecode(utf8.decode(base64Url.decode(norm)));
+          if (decoded is Map) {
+            final authStatus = decoded['auth_status']?.toString().trim() ?? '';
+            if (authStatus.isNotEmpty) parts.add('auth=$authStatus');
+          }
+        }
+      } catch (_) {}
+    }
+    return '[${parts.join(' · ')}]';
+  }
+
+  Future<http.StreamedResponse> _sendPreservingAuthRedirects(
+    http.Request Function(Uri target) buildRequest,
+    Uri initialUri, {
+    required Duration timeout,
+  }) async {
+    var currentUri = initialUri;
+    for (var hop = 0; hop < 2; hop++) {
+      final req = buildRequest(currentUri)..followRedirects = false;
+      final streamed = await _client.send(req).timeout(timeout);
+      final code = streamed.statusCode;
+      if (code == 301 ||
+          code == 302 ||
+          code == 303 ||
+          code == 307 ||
+          code == 308) {
+        final loc = (streamed.headers['location'] ?? '').trim();
+        final resolved = loc.isNotEmpty ? currentUri.resolve(loc) : null;
+        final lowerLoc = loc.toLowerCase();
+        final isAuthRedirect =
+            lowerLoc.contains('cloudflareaccess') ||
+            lowerLoc.contains('/cdn-cgi/access') ||
+            lowerLoc.contains('/login');
+        if (hop == 0 &&
+            resolved != null &&
+            !isAuthRedirect &&
+            resolved.host.toLowerCase() == currentUri.host.toLowerCase() &&
+            resolved.toString() != currentUri.toString()) {
+          await streamed.stream.drain<void>();
+          currentUri = resolved;
+          continue;
+        }
+      }
+      return streamed;
+    }
+    final req = buildRequest(currentUri)..followRedirects = false;
+    return _client.send(req).timeout(timeout);
+  }
+
   Future<Map<String, dynamic>> _requestJson(
     String method,
     String path, {
@@ -169,13 +254,37 @@ class HubApiClient {
     Duration timeout = const Duration(seconds: 15),
   }) async {
     final uri = _uri(path, query);
-    final req = http.Request(method, uri);
-    req.headers.addAll(_headers(jsonBody: body != null));
-    if (body != null) {
-      req.body = jsonEncode(body);
-    }
-    final streamed = await _client.send(req).timeout(timeout);
+    final streamed = await _sendPreservingAuthRedirects(
+      (target) {
+        final req = http.Request(method, target);
+        req.headers.addAll(_headers(jsonBody: body != null));
+        if (body != null) {
+          req.body = jsonEncode(body);
+        }
+        return req;
+      },
+      uri,
+      timeout: timeout,
+    );
     final resp = await http.Response.fromStream(streamed);
+    final location = (resp.headers['location'] ?? '').trim();
+    final lowerLoc = location.toLowerCase();
+    if (resp.statusCode >= 300 && resp.statusCode < 400 && location.isNotEmpty) {
+      final isCfLoc =
+          lowerLoc.contains('cloudflareaccess') ||
+          lowerLoc.contains('/cdn-cgi/access');
+      final diag = _authDiagnosticTag(resp.statusCode, location: location);
+      throw HubApiException(
+        isCfLoc
+            ? 'Cloudflare Access 인증이 만료되었거나 필요합니다. [Cloudflare 로그인] 버튼을 눌러 다시 로그인해 주세요. $diag'
+            : '외부 로그인 페이지로 리다이렉트되었습니다. 인증 설정을 확인해 주세요. $diag',
+        statusCode: resp.statusCode,
+        isAuthGate: true,
+        authGate: isCfLoc
+            ? AuthGateType.cloudflareAccess
+            : AuthGateType.customProxy,
+      );
+    }
     final contentType = (resp.headers['content-type'] ?? '').toLowerCase();
     final wwwAuth = (resp.headers['www-authenticate'] ?? '').toLowerCase();
     final rawText = utf8.decode(resp.bodyBytes, allowMalformed: true).trimLeft();
@@ -193,10 +302,11 @@ class HubApiClient {
       final gate = isCfAccess
           ? AuthGateType.cloudflareAccess
           : AuthGateType.customProxy;
+      final diag = _authDiagnosticTag(resp.statusCode);
       throw HubApiException(
         isCfAccess
-            ? 'Cloudflare Access 인증이 만료되었거나 필요합니다. [Cloudflare 로그인] 버튼을 눌러 다시 로그인해 주세요.'
-            : '이 서버 앞에 외부 로그인/프록시 인증이 감지되었습니다. 인증 헤더를 입력하거나 접근 설정을 확인해 주세요.',
+            ? 'Cloudflare Access 인증이 만료되었거나 필요합니다. [Cloudflare 로그인] 버튼을 눌러 다시 로그인해 주세요. $diag'
+            : '이 서버 앞에 외부 로그인/프록시 인증이 감지되었습니다. 인증 헤더를 입력하거나 접근 설정을 확인해 주세요. $diag',
         statusCode: resp.statusCode,
         isAuthGate: true,
         authGate: gate,
@@ -768,14 +878,41 @@ class HubApiClient {
 
   /// Opens a persistent Server-Sent Events stream against `/api/stream`.
   Stream<SseEvent> connectSse() async* {
-    final req = http.Request('GET', _uri('/api/stream'));
-    req.headers.addAll(_headers());
-    req.headers['Accept'] = 'text/event-stream';
-    req.headers['Cache-Control'] = 'no-cache';
-
-    final response = await _client
-        .send(req)
-        .timeout(const Duration(seconds: 15));
+    final response = await _sendPreservingAuthRedirects(
+      (target) {
+        final req = http.Request('GET', target);
+        req.headers.addAll(_headers());
+        req.headers['Accept'] = 'text/event-stream';
+        req.headers['Cache-Control'] = 'no-cache';
+        return req;
+      },
+      _uri('/api/stream'),
+      timeout: const Duration(seconds: 15),
+    );
+    final sseLocation = (response.headers['location'] ?? '').trim();
+    if (response.statusCode >= 300 &&
+        response.statusCode < 400 &&
+        sseLocation.isNotEmpty) {
+      await response.stream.drain<void>();
+      final lowerLoc = sseLocation.toLowerCase();
+      final isCf =
+          lowerLoc.contains('cloudflareaccess') ||
+          lowerLoc.contains('/cdn-cgi/access');
+      final diag = _authDiagnosticTag(
+        response.statusCode,
+        location: sseLocation,
+      );
+      throw HubApiException(
+        isCf
+            ? 'Cloudflare Access 인증이 만료되었거나 필요합니다. [Cloudflare 로그인] 버튼을 눌러 다시 로그인해 주세요. $diag'
+            : '외부 로그인 페이지가 실시간 스트림(/api/stream)을 차단했습니다. $diag',
+        statusCode: response.statusCode,
+        isAuthGate: true,
+        authGate: isCf
+            ? AuthGateType.cloudflareAccess
+            : AuthGateType.customProxy,
+      );
+    }
     if (response.statusCode >= 400) {
       throw HubApiException(
         response.statusCode == 401
@@ -795,10 +932,11 @@ class HubApiClient {
           preview.contains('cloudflareaccess') ||
           preview.contains('Cloudflare Access') ||
           preview.contains('cdn-cgi/access');
+      final diag = _authDiagnosticTag(response.statusCode);
       throw HubApiException(
         isCf
-            ? 'Cloudflare Access 인증이 만료되었거나 필요합니다. [Cloudflare 로그인] 버튼을 눌러 다시 로그인해 주세요.'
-            : '외부 로그인 페이지가 실시간 스트림(/api/stream)을 차단했습니다.',
+            ? 'Cloudflare Access 인증이 만료되었거나 필요합니다. [Cloudflare 로그인] 버튼을 눌러 다시 로그인해 주세요. $diag'
+            : '외부 로그인 페이지가 실시간 스트림(/api/stream)을 차단했습니다. $diag',
         statusCode: response.statusCode,
         isAuthGate: true,
         authGate: isCf

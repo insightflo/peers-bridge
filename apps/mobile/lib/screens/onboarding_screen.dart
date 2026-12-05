@@ -41,6 +41,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   bool _connecting = false;
   bool _webLoggingIn = false;
   String _capturedCookie = '';
+  String _capturedUserAgent = '';
   AuthGateType _detectedAuthGate = AuthGateType.none;
   ConnectionTestResult? _testResult;
 
@@ -70,6 +71,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     if (_capturedCookie.trim().isNotEmpty) {
       headers['Cookie'] = _capturedCookie.trim();
     }
+    if (_capturedUserAgent.trim().isNotEmpty) {
+      headers['User-Agent'] = _capturedUserAgent.trim();
+    }
     if (_detectedAuthGate == AuthGateType.basicAuth &&
         _basicUserCtrl.text.trim().isNotEmpty) {
       final creds = base64Encode(
@@ -93,15 +97,34 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     final normalized = normalizeHubUrl(_urlCtrl.text);
     if (normalized.isEmpty) return;
     setState(() => _webLoggingIn = true);
-    final cookie = await widget.controller.runInteractiveWebLogin(normalized);
+    final session = await widget.controller.runInteractiveWebLoginSession(
+      normalized,
+    );
     if (!mounted) return;
     setState(() {
       _webLoggingIn = false;
-      if (cookie != null && cookie.isNotEmpty) {
-        _capturedCookie = cookie;
+      if (session != null && session.cookie.isNotEmpty) {
+        _capturedCookie = session.cookie;
+        _capturedUserAgent = session.userAgent;
+        // Clear any Service Token fields so Cloudflare never ignores the fresh cookie.
+        _cfIdCtrl.clear();
+        _cfSecretCtrl.clear();
+        if (session.finalOrigin.isNotEmpty) {
+          final cur = Uri.tryParse(normalized);
+          final fin = Uri.tryParse(session.finalOrigin);
+          if (cur != null &&
+              fin != null &&
+              cur.scheme == 'http' &&
+              fin.scheme == 'https' &&
+              cur.host.toLowerCase() == fin.host.toLowerCase()) {
+            _urlCtrl.text = cur
+                .replace(scheme: 'https', port: fin.hasPort ? fin.port : null)
+                .toString();
+          }
+        }
       }
     });
-    if (cookie != null && cookie.isNotEmpty) {
+    if (session != null && session.cookie.isNotEmpty) {
       await _runTest();
     }
   }

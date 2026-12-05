@@ -197,7 +197,16 @@ class MainActivity : FlutterActivity() {
             pendingWebAuthResult = null
             if (resultCode == Activity.RESULT_OK) {
                 val cookie = data?.getStringExtra(WebLoginActivity.EXTRA_COOKIE).orEmpty()
-                cb?.success(mapOf("ok" to cookie.isNotEmpty(), "cookie" to cookie))
+                val userAgent = data?.getStringExtra(WebLoginActivity.EXTRA_USER_AGENT).orEmpty()
+                val finalOrigin = data?.getStringExtra(WebLoginActivity.EXTRA_FINAL_ORIGIN).orEmpty()
+                cb?.success(
+                    mapOf(
+                        "ok" to cookie.isNotEmpty(),
+                        "cookie" to cookie,
+                        "userAgent" to userAgent,
+                        "finalOrigin" to finalOrigin,
+                    ),
+                )
             } else {
                 cb?.success(mapOf("ok" to false, "cookie" to ""))
             }

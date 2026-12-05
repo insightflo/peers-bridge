@@ -21,6 +21,19 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _tabIndex = 0;
 
+  String? _upgradeSameHostHttpsUrl(String currentUrl, String finalOrigin) {
+    if (finalOrigin.isEmpty) return null;
+    final cur = Uri.tryParse(currentUrl);
+    final fin = Uri.tryParse(finalOrigin);
+    if (cur == null || fin == null) return null;
+    if (cur.scheme == 'http' &&
+        fin.scheme == 'https' &&
+        cur.host.toLowerCase() == fin.host.toLowerCase()) {
+      return cur.replace(scheme: 'https', port: fin.hasPort ? fin.port : null).toString();
+    }
+    return null;
+  }
+
   Future<void> _handleServiceAuthAction(
     HubProfile hub,
     AuthGateType gate,
@@ -30,14 +43,34 @@ class _HomeShellState extends State<HomeShell> {
             gate == AuthGateType.customProxy) &&
         widget.controller.supportsInteractiveWebLogin;
     if (canWebLogin) {
-      final cookie = await widget.controller.runInteractiveWebLogin(hub.url);
+      final session = await widget.controller.runInteractiveWebLoginSession(
+        hub.url,
+      );
       if (!mounted) return;
-      if (cookie != null && cookie.isNotEmpty) {
+      if (session != null && session.cookie.isNotEmpty) {
         final cleanedHeaders = Map<String, String>.from(hub.extraHeaders)
-          ..removeWhere((k, _) => k.toLowerCase() == 'cookie');
-        cleanedHeaders['Cookie'] = cookie;
+          ..removeWhere((k, _) {
+            final lower = k.toLowerCase();
+            return lower == 'cookie' ||
+                lower == 'cf-access-client-id' ||
+                lower == 'cf-access-client-secret' ||
+                lower == 'user-agent';
+          });
+        cleanedHeaders['Cookie'] = session.cookie;
+        if (session.userAgent.isNotEmpty) {
+          cleanedHeaders['User-Agent'] = session.userAgent;
+        }
+        final upgradedUrl = _upgradeSameHostHttpsUrl(
+          hub.url,
+          session.finalOrigin,
+        );
+        // Clear any stale Service Token headers so Cloudflare Strict Service
+        // Token Auth never overrides/ignores the fresh CF_Authorization cookie.
         await widget.controller.updateHubAuth(
           hub.id,
+          url: upgradedUrl,
+          cfAccessClientId: '',
+          cfAccessClientSecret: '',
           extraHeaders: cleanedHeaders,
         );
         return;
