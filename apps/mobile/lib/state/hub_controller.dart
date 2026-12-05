@@ -20,7 +20,11 @@ class HubController extends ChangeNotifier {
     this.maxReconnectAttempts = 5,
   }) : _clientFactory =
            clientFactory ??
-           ((p) => HubApiClient(baseUrl: p.url, token: p.token)),
+           ((p) => HubApiClient(
+             baseUrl: p.url,
+             token: p.token,
+             extraHeaders: p.serviceAuthHeaders,
+           )),
        _backgroundAlertService =
            backgroundAlertService ?? BackgroundAlertService(),
        _reconnectDelays =
@@ -81,6 +85,9 @@ class HubController extends ChangeNotifier {
 
   String? _lastError;
   String? get lastError => _lastError;
+
+  AuthGateType _lastAuthGate = AuthGateType.none;
+  AuthGateType get lastAuthGate => _lastAuthGate;
 
   List<PeerInfo> _peers = const [];
   List<PeerInfo> get peers => _peers;
@@ -326,7 +333,7 @@ class HubController extends ChangeNotifier {
   Future<void> _syncBackgroundAlerts() async {
     final hub = activeHub;
     final desiredKey = (_backgroundAlertsEnabled && hub != null)
-        ? '${hub.id}|${hub.url}|${hub.token}'
+        ? '${hub.id}|${hub.url}|${hub.token}|${hub.cfAccessClientId}|${hub.cfAccessClientSecret}'
         : null;
     if (desiredKey == _backgroundSyncKey) return;
 
@@ -342,6 +349,8 @@ class HubController extends ChangeNotifier {
       token: hub.token,
       hubName: hub.name,
       myPeerId: mePeer?.id,
+      cfClientId: hub.cfAccessClientId,
+      cfClientSecret: hub.cfAccessClientSecret,
     );
     if (started) _backgroundSyncKey = desiredKey;
   }
@@ -360,14 +369,25 @@ class HubController extends ChangeNotifier {
 
   Future<ConnectionTestResult> testHubConnection(
     String rawUrl,
-    String token,
-  ) async {
+    String token, {
+    String cfAccessClientId = '',
+    String cfAccessClientSecret = '',
+    Map<String, String> extraHeaders = const {},
+  }) async {
     final normalized = normalizeHubUrl(rawUrl);
     if (normalized.isEmpty) {
       return const ConnectionTestResult(ok: false, message: '허브 주소를 입력하세요.');
     }
     final temp = _clientFactory(
-      HubProfile(id: 'test', name: 'test', url: normalized, token: token),
+      HubProfile(
+        id: 'test',
+        name: 'test',
+        url: normalized,
+        token: token,
+        cfAccessClientId: cfAccessClientId.trim(),
+        cfAccessClientSecret: cfAccessClientSecret.trim(),
+        extraHeaders: extraHeaders,
+      ),
     );
     try {
       return await temp.testConnection();
@@ -380,6 +400,9 @@ class HubController extends ChangeNotifier {
     required String url,
     required String token,
     String? name,
+    String cfAccessClientId = '',
+    String cfAccessClientSecret = '',
+    Map<String, String> extraHeaders = const {},
   }) async {
     final normalized = normalizeHubUrl(url);
     final resolvedName = (name != null && name.trim().isNotEmpty)
@@ -394,6 +417,9 @@ class HubController extends ChangeNotifier {
       url: normalized,
       token: token.trim(),
       addedAt: DateTime.now().toIso8601String(),
+      cfAccessClientId: cfAccessClientId.trim(),
+      cfAccessClientSecret: cfAccessClientSecret.trim(),
+      extraHeaders: extraHeaders,
     );
     final updated = List<HubProfile>.from(_hubs);
     if (existingIdx >= 0) {
@@ -408,6 +434,32 @@ class HubController extends ChangeNotifier {
     notifyListeners();
     await connectActiveHub();
     return profile;
+  }
+
+  Future<void> updateHubAuth(
+    String hubId, {
+    String? token,
+    String? cfAccessClientId,
+    String? cfAccessClientSecret,
+    Map<String, String>? extraHeaders,
+  }) async {
+    final idx = _hubs.indexWhere((h) => h.id == hubId);
+    if (idx < 0) return;
+    final current = _hubs[idx];
+    final next = current.copyWith(
+      token: token?.trim(),
+      cfAccessClientId: cfAccessClientId?.trim(),
+      cfAccessClientSecret: cfAccessClientSecret?.trim(),
+      extraHeaders: extraHeaders,
+    );
+    final updated = List<HubProfile>.from(_hubs);
+    updated[idx] = next;
+    _hubs = updated;
+    await _saveHubs();
+    notifyListeners();
+    if (_activeHubId == hubId) {
+      await connectActiveHub();
+    }
   }
 
   Future<void> selectHub(String hubId) async {
@@ -557,6 +609,7 @@ class HubController extends ChangeNotifier {
     _connectionState = HubConnectionState.connecting;
     _reconnectAttempt = 0;
     _lastError = null;
+    _lastAuthGate = AuthGateType.none;
     _roomMessages.clear();
     _roomHasMore.clear();
     _roomNextBeforeId.clear();
@@ -580,6 +633,7 @@ class HubController extends ChangeNotifier {
     } catch (e) {
       if (epoch != _connectionEpoch) return;
       _lastError = e is HubApiException ? e.message : e.toString();
+      _lastAuthGate = e is HubApiException ? e.authGate : AuthGateType.none;
       if (e is HubApiException && e.isAuthGate) {
         _connectionState = HubConnectionState.error;
         notifyListeners();
@@ -634,6 +688,9 @@ class HubController extends ChangeNotifier {
       onError: (Object err) {
         if (epoch != _connectionEpoch) return;
         _lastError = err is HubApiException ? err.message : err.toString();
+        _lastAuthGate = err is HubApiException
+            ? err.authGate
+            : AuthGateType.none;
         if (err is HubApiException && err.isAuthGate) {
           _reconnectTimer?.cancel();
           _connectionState = HubConnectionState.error;
@@ -678,6 +735,7 @@ class HubController extends ChangeNotifier {
       } catch (e) {
         if (epoch != _connectionEpoch) return;
         _lastError = e is HubApiException ? e.message : e.toString();
+        _lastAuthGate = e is HubApiException ? e.authGate : AuthGateType.none;
         if (e is HubApiException && e.isAuthGate) {
           _connectionState = HubConnectionState.error;
           notifyListeners();

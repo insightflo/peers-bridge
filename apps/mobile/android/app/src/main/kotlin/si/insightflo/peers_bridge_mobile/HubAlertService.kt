@@ -28,6 +28,8 @@ class HubAlertService : Service() {
         const val EXTRA_TOKEN = "token"
         const val EXTRA_HUB_NAME = "hubName"
         const val EXTRA_MY_PEER_ID = "myPeerId"
+        const val EXTRA_CF_CLIENT_ID = "cfClientId"
+        const val EXTRA_CF_CLIENT_SECRET = "cfClientSecret"
 
         private const val STATUS_CHANNEL_ID = "peers_bridge_bg_status"
         private const val ALERT_CHANNEL_ID = "peers_bridge_messages"
@@ -96,6 +98,8 @@ class HubAlertService : Service() {
                     url = url,
                     token = intent.getStringExtra(EXTRA_TOKEN).orEmpty(),
                     myPeerId = intent.getStringExtra(EXTRA_MY_PEER_ID).orEmpty(),
+                    cfClientId = intent.getStringExtra(EXTRA_CF_CLIENT_ID).orEmpty(),
+                    cfClientSecret = intent.getStringExtra(EXTRA_CF_CLIENT_SECRET).orEmpty(),
                 )
                 return START_REDELIVER_INTENT
             }
@@ -113,7 +117,13 @@ class HubAlertService : Service() {
         super.onDestroy()
     }
 
-    private fun startWorker(url: String, token: String, myPeerId: String) {
+    private fun startWorker(
+        url: String,
+        token: String,
+        myPeerId: String,
+        cfClientId: String,
+        cfClientSecret: String,
+    ) {
         stopWorker()
         synchronized(stateLock) {
             highestSeenMsgId = 0L
@@ -125,7 +135,7 @@ class HubAlertService : Service() {
         stopped = false
         val workerGeneration = generation
         val thread = Thread {
-            runSseLoop(workerGeneration, url.trimEnd('/'), token)
+            runSseLoop(workerGeneration, url.trimEnd('/'), token, cfClientId.trim(), cfClientSecret.trim())
         }
         thread.name = "peers-bridge-bg-sse"
         thread.isDaemon = true
@@ -161,7 +171,13 @@ class HubAlertService : Service() {
     private fun isCurrentWorker(workerGeneration: Int): Boolean =
         !stopped && generation == workerGeneration
 
-    private fun runSseLoop(workerGeneration: Int, hubUrl: String, token: String) {
+    private fun runSseLoop(
+        workerGeneration: Int,
+        hubUrl: String,
+        token: String,
+        cfClientId: String,
+        cfClientSecret: String,
+    ) {
         val endpoint = "$hubUrl/api/stream"
         val backoffMs = longArrayOf(3_000L, 6_000L, 15_000L, 30_000L)
         var failureCount = 0
@@ -179,6 +195,12 @@ class HubAlertService : Service() {
                 created.doInput = true
                 created.setRequestProperty("Accept", "text/event-stream")
                 created.setRequestProperty("Cache-Control", "no-cache")
+                if (cfClientId.isNotEmpty()) {
+                    created.setRequestProperty("CF-Access-Client-Id", cfClientId)
+                }
+                if (cfClientSecret.isNotEmpty()) {
+                    created.setRequestProperty("CF-Access-Client-Secret", cfClientSecret)
+                }
 
                 val trimmedToken = token.trim()
                 if (trimmedToken.isNotEmpty()) {

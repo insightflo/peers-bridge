@@ -20,6 +20,8 @@ class BackgroundAlertService {
     required String token,
     required String hubName,
     String? myPeerId,
+    String? cfClientId,
+    String? cfClientSecret,
   }) async {
     if (!_isAndroid) return false;
     try {
@@ -28,6 +30,10 @@ class BackgroundAlertService {
         'token': token,
         'hubName': hubName,
         'myPeerId': myPeerId ?? '',
+        if (cfClientId != null && cfClientId.trim().isNotEmpty)
+          'cfClientId': cfClientId.trim(),
+        if (cfClientSecret != null && cfClientSecret.trim().isNotEmpty)
+          'cfClientSecret': cfClientSecret.trim(),
       });
       return result ?? false;
     } on MissingPluginException {

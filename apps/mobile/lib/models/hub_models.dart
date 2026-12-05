@@ -5,7 +5,9 @@ import 'dart:convert';
 /// Keep in sync with `version:` in `pubspec.yaml` (the `+N` build number is
 /// intentionally omitted here). This is what `GET /api/version` compares
 /// against the hub's expected `app_version` to decide `app_update_available`.
-const String kAppVersion = '0.3.1';
+const String kAppVersion = '0.3.2';
+
+enum AuthGateType { none, cloudflareAccess, basicAuth, customProxy }
 
 class HubProfile {
   const HubProfile({
@@ -14,6 +16,9 @@ class HubProfile {
     required this.url,
     required this.token,
     this.addedAt,
+    this.cfAccessClientId = '',
+    this.cfAccessClientSecret = '',
+    this.extraHeaders = const {},
   });
 
   final String id;
@@ -21,6 +26,27 @@ class HubProfile {
   final String url;
   final String token;
   final String? addedAt;
+  final String cfAccessClientId;
+  final String cfAccessClientSecret;
+  final Map<String, String> extraHeaders;
+
+  Map<String, String> get serviceAuthHeaders {
+    final map = <String, String>{};
+    if (cfAccessClientId.trim().isNotEmpty) {
+      map['CF-Access-Client-Id'] = cfAccessClientId.trim();
+    }
+    if (cfAccessClientSecret.trim().isNotEmpty) {
+      map['CF-Access-Client-Secret'] = cfAccessClientSecret.trim();
+    }
+    for (final entry in extraHeaders.entries) {
+      final k = entry.key.trim();
+      final v = entry.value.trim();
+      if (k.isNotEmpty && v.isNotEmpty) map[k] = v;
+    }
+    return map;
+  }
+
+  bool get hasServiceAuth => serviceAuthHeaders.isNotEmpty;
 
   HubProfile copyWith({
     String? id,
@@ -28,6 +54,9 @@ class HubProfile {
     String? url,
     String? token,
     String? addedAt,
+    String? cfAccessClientId,
+    String? cfAccessClientSecret,
+    Map<String, String>? extraHeaders,
   }) {
     return HubProfile(
       id: id ?? this.id,
@@ -35,6 +64,9 @@ class HubProfile {
       url: url ?? this.url,
       token: token ?? this.token,
       addedAt: addedAt ?? this.addedAt,
+      cfAccessClientId: cfAccessClientId ?? this.cfAccessClientId,
+      cfAccessClientSecret: cfAccessClientSecret ?? this.cfAccessClientSecret,
+      extraHeaders: extraHeaders ?? this.extraHeaders,
     );
   }
 
@@ -44,15 +76,33 @@ class HubProfile {
     'url': url,
     'token': token,
     'addedAt': addedAt,
+    if (cfAccessClientId.isNotEmpty) 'cfAccessClientId': cfAccessClientId,
+    if (cfAccessClientSecret.isNotEmpty)
+      'cfAccessClientSecret': cfAccessClientSecret,
+    if (extraHeaders.isNotEmpty) 'extraHeaders': extraHeaders,
   };
 
-  factory HubProfile.fromJson(Map<String, dynamic> json) => HubProfile(
-    id: (json['id'] ?? '').toString(),
-    name: (json['name'] ?? 'peers-bridge').toString(),
-    url: (json['url'] ?? '').toString(),
-    token: (json['token'] ?? '').toString(),
-    addedAt: json['addedAt']?.toString(),
-  );
+  factory HubProfile.fromJson(Map<String, dynamic> json) {
+    final rawHeaders = json['extraHeaders'];
+    final parsedHeaders = <String, String>{};
+    if (rawHeaders is Map) {
+      for (final e in rawHeaders.entries) {
+        final k = e.key.toString().trim();
+        final v = e.value?.toString().trim() ?? '';
+        if (k.isNotEmpty && v.isNotEmpty) parsedHeaders[k] = v;
+      }
+    }
+    return HubProfile(
+      id: (json['id'] ?? '').toString(),
+      name: (json['name'] ?? 'peers-bridge').toString(),
+      url: (json['url'] ?? '').toString(),
+      token: (json['token'] ?? '').toString(),
+      addedAt: json['addedAt']?.toString(),
+      cfAccessClientId: (json['cfAccessClientId'] ?? '').toString(),
+      cfAccessClientSecret: (json['cfAccessClientSecret'] ?? '').toString(),
+      extraHeaders: parsedHeaders,
+    );
+  }
 }
 
 class PeerInfo {

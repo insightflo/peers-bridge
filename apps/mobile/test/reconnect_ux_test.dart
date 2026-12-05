@@ -5,7 +5,9 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:peers_bridge_mobile/models/hub_models.dart';
 import 'package:peers_bridge_mobile/screens/home_shell.dart';
+import 'package:peers_bridge_mobile/screens/onboarding_screen.dart';
 import 'package:peers_bridge_mobile/services/hub_api_client.dart';
 import 'package:peers_bridge_mobile/state/hub_controller.dart';
 import 'package:peers_bridge_mobile/theme/app_theme.dart';
@@ -167,5 +169,141 @@ void main() {
     expect(find.text('다시 연결'), findsOneWidget);
 
     controller.disconnect();
+  });
+
+  testWidgets('Onboarding hides service auth by default and reveals Cloudflare Access when detected',
+      (tester) async {
+    final seenCfIds = <String>[];
+    final seenCfSecrets = <String>[];
+    final mock = MockClient((req) async {
+      final cfId = req.headers['CF-Access-Client-Id'] ?? '';
+      final cfSecret = req.headers['CF-Access-Client-Secret'] ?? '';
+      if (cfId.isNotEmpty) seenCfIds.add(cfId);
+      if (cfSecret.isNotEmpty) seenCfSecrets.add(cfSecret);
+
+      if (req.url.path == '/health') {
+        return http.Response(
+          jsonEncode({'status': 'ok', 'peers': 1}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (cfId != 'id-123.access' || cfSecret != 'sec-456') {
+        return http.Response(
+          '<!doctype html><html><title>Sign in · Cloudflare Access</title></html>',
+          200,
+          headers: {'content-type': 'text/html'},
+        );
+      }
+      if (req.url.path == '/api/peers') {
+        return http.Response(
+          jsonEncode({'peers': [{'id': 'p1', 'alias': 'Bot1', 'status': 'online'}]}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (req.url.path == '/api/snapshot') {
+        return http.Response(
+          jsonEncode({
+            'peers': [{'id': 'p1', 'alias': 'Bot1', 'status': 'online'}],
+            'rooms': [],
+            'tasks': [],
+            'task_counts': {},
+            'recent_messages': [],
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (req.url.path == '/api/stream') {
+        return http.Response(': connected\n\n', 200);
+      }
+      return http.Response(jsonEncode({'ok': true}), 200);
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    final controller = HubController(
+      enableNotifications: false,
+      clientFactory: (p) => HubApiClient(
+        baseUrl: p.url,
+        token: p.token,
+        extraHeaders: p.serviceAuthHeaders,
+        httpClient: mock,
+      ),
+    );
+    await controller.init();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildDarkTheme(),
+        home: OnboardingScreen(controller: controller),
+      ),
+    );
+
+    // By default, Cloudflare Access fields are NOT shown (clean UI for 1-click deploys)
+    expect(find.text('CF-Access-Client-Id'), findsNothing);
+
+    await tester.enterText(find.byType(TextField).at(0), 'https://cf.example.test');
+    await tester.enterText(find.byType(TextField).at(1), 'hub-tok');
+    await tester.tap(find.text('연결 테스트'));
+    await tester.pumpAndSettle();
+
+    // Auto-detected Cloudflare Access -> reveals dedicated Cloudflare inputs!
+    expect(find.text('🔐 Cloudflare Access 인증 감지됨'), findsOneWidget);
+    expect(find.text('CF-Access-Client-Id'), findsOneWidget);
+    expect(find.text('CF-Access-Client-Secret'), findsOneWidget);
+
+    await tester.enterText(find.widgetWithText(TextField, 'CF-Access-Client-Id'), 'id-123.access');
+    await tester.enterText(find.widgetWithText(TextField, 'CF-Access-Client-Secret'), 'sec-456');
+    await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('연결 테스트'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('연결 성공!'), findsOneWidget);
+    expect(seenCfIds, contains('id-123.access'));
+    expect(seenCfSecrets, contains('sec-456'));
+
+    controller.disconnect();
+  });
+
+  test('Detects HTTP Basic Auth and custom proxy HTML gates distinctly', () async {
+    final basicMock = MockClient((req) async {
+      if (req.url.path == '/health') {
+        return http.Response(jsonEncode({'status': 'ok'}), 200);
+      }
+      return http.Response(
+        'Unauthorized',
+        401,
+        headers: {'www-authenticate': 'Basic realm="Protected"'},
+      );
+    });
+    final basicApi = HubApiClient(
+      baseUrl: 'https://basic.example.test',
+      token: '',
+      httpClient: basicMock,
+    );
+    final basicRes = await basicApi.testConnection();
+    expect(basicRes.ok, isFalse);
+    expect(basicRes.authGate, AuthGateType.basicAuth);
+
+    final ssoMock = MockClient((req) async {
+      if (req.url.path == '/health') {
+        return http.Response(jsonEncode({'status': 'ok'}), 200);
+      }
+      return http.Response(
+        '<!doctype html><html><body>Authelia Login</body></html>',
+        200,
+        headers: {'content-type': 'text/html'},
+      );
+    });
+    final ssoApi = HubApiClient(
+      baseUrl: 'https://sso.example.test',
+      token: 'tok',
+      httpClient: ssoMock,
+    );
+    final ssoRes = await ssoApi.testConnection();
+    expect(ssoRes.ok, isFalse);
+    expect(ssoRes.authGate, AuthGateType.customProxy);
   });
 }

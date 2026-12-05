@@ -27,6 +27,8 @@ class MainActivity : FlutterActivity() {
                         putExtra(HubAlertService.EXTRA_TOKEN, call.argument<String>("token") ?: "")
                         putExtra(HubAlertService.EXTRA_HUB_NAME, call.argument<String>("hubName") ?: "peers-bridge")
                         putExtra(HubAlertService.EXTRA_MY_PEER_ID, call.argument<String>("myPeerId") ?: "")
+                        putExtra(HubAlertService.EXTRA_CF_CLIENT_ID, call.argument<String>("cfClientId") ?: "")
+                        putExtra(HubAlertService.EXTRA_CF_CLIENT_SECRET, call.argument<String>("cfClientSecret") ?: "")
                     }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         startForegroundService(intent)

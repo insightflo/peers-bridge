@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../data/deploy_providers.dart';
+import '../models/hub_models.dart';
 import '../services/hub_api_client.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
@@ -26,10 +28,18 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   final _urlCtrl = TextEditingController();
   final _tokenCtrl = TextEditingController();
   final _nameCtrl = TextEditingController();
+  final _cfIdCtrl = TextEditingController();
+  final _cfSecretCtrl = TextEditingController();
+  final _basicUserCtrl = TextEditingController();
+  final _basicPassCtrl = TextEditingController();
+  final _customHeaderNameCtrl = TextEditingController();
+  final _customHeaderValueCtrl = TextEditingController();
 
   bool _obscureToken = true;
+  bool _obscureCfSecret = true;
   bool _testing = false;
   bool _connecting = false;
+  AuthGateType _detectedAuthGate = AuthGateType.none;
   ConnectionTestResult? _testResult;
 
   @override
@@ -44,7 +54,34 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     _urlCtrl.dispose();
     _tokenCtrl.dispose();
     _nameCtrl.dispose();
+    _cfIdCtrl.dispose();
+    _cfSecretCtrl.dispose();
+    _basicUserCtrl.dispose();
+    _basicPassCtrl.dispose();
+    _customHeaderNameCtrl.dispose();
+    _customHeaderValueCtrl.dispose();
     super.dispose();
+  }
+
+  Map<String, String> _collectExtraHeaders() {
+    final headers = <String, String>{};
+    if (_detectedAuthGate == AuthGateType.basicAuth &&
+        _basicUserCtrl.text.trim().isNotEmpty) {
+      final creds = base64Encode(
+        utf8.encode('${_basicUserCtrl.text.trim()}:${_basicPassCtrl.text}'),
+      );
+      final headerKey = _tokenCtrl.text.trim().isEmpty
+          ? 'Authorization'
+          : 'Proxy-Authorization';
+      headers[headerKey] = 'Basic $creds';
+    } else if (_detectedAuthGate == AuthGateType.customProxy) {
+      final k = _customHeaderNameCtrl.text.trim();
+      final v = _customHeaderValueCtrl.text.trim();
+      if (k.isNotEmpty && v.isNotEmpty) {
+        headers[k] = v;
+      }
+    }
+    return headers;
   }
 
   Future<void> _runTest() async {
@@ -55,11 +92,17 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     final res = await widget.controller.testHubConnection(
       _urlCtrl.text,
       _tokenCtrl.text,
+      cfAccessClientId: _cfIdCtrl.text,
+      cfAccessClientSecret: _cfSecretCtrl.text,
+      extraHeaders: _collectExtraHeaders(),
     );
     if (!mounted) return;
     setState(() {
       _testing = false;
       _testResult = res;
+      if (res.authGate != AuthGateType.none) {
+        _detectedAuthGate = res.authGate;
+      }
     });
   }
 
@@ -78,15 +121,22 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       _connecting = true;
       _testResult = null;
     });
+    final extraHeaders = _collectExtraHeaders();
     final check = await widget.controller.testHubConnection(
       normalized,
       _tokenCtrl.text,
+      cfAccessClientId: _cfIdCtrl.text,
+      cfAccessClientSecret: _cfSecretCtrl.text,
+      extraHeaders: extraHeaders,
     );
     if (!mounted) return;
     if (!check.ok) {
       setState(() {
         _connecting = false;
         _testResult = check;
+        if (check.authGate != AuthGateType.none) {
+          _detectedAuthGate = check.authGate;
+        }
       });
       return;
     }
@@ -94,6 +144,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       url: normalized,
       token: _tokenCtrl.text,
       name: _nameCtrl.text,
+      cfAccessClientId: _cfIdCtrl.text,
+      cfAccessClientSecret: _cfSecretCtrl.text,
+      extraHeaders: extraHeaders,
     );
     if (!mounted) return;
     setState(() => _connecting = false);
@@ -220,6 +273,10 @@ class _OnboardingScreenState extends State<OnboardingScreen>
             prefixIcon: Icon(Icons.label_outline),
           ),
         ),
+        if (_detectedAuthGate != AuthGateType.none) ...[
+          const SizedBox(height: 16),
+          _buildDetectedServiceAuthCard(cs),
+        ],
         if (_testResult != null) ...[
           const SizedBox(height: 14),
           Container(
@@ -301,6 +358,121 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildDetectedServiceAuthCard(ColorScheme cs) {
+    final (title, guide) = switch (_detectedAuthGate) {
+      AuthGateType.cloudflareAccess => (
+        '🔐 Cloudflare Access 인증 감지됨',
+        'Cloudflare Zero Trust → Access → Service Auth → Service Tokens에서 발급한 Client ID / Secret을 입력하세요.',
+      ),
+      AuthGateType.basicAuth => (
+        '🔐 HTTP Basic 프록시 인증 감지됨',
+        '리버스 프록시(Nginx/Caddy)에 설정된 아이디와 비밀번호를 입력하세요.',
+      ),
+      AuthGateType.customProxy => (
+        '🔐 외부 프록시 / SSO 인증 감지됨',
+        '이 서버 앞단 인증을 통과하기 위한 HTTP 헤더 이름과 값을 입력하세요.',
+      ),
+      AuthGateType.none => ('', ''),
+    };
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.amber.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.amber.withValues(alpha: 0.45)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+              color: AppColors.amber,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            guide,
+            style: TextStyle(
+              fontSize: 12,
+              color: cs.onSurface.withValues(alpha: 0.78),
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (_detectedAuthGate == AuthGateType.cloudflareAccess) ...[
+            TextField(
+              controller: _cfIdCtrl,
+              autocorrect: false,
+              decoration: const InputDecoration(
+                labelText: 'CF-Access-Client-Id',
+                hintText: 'xxxxxxxx.access',
+                prefixIcon: Icon(Icons.shield_outlined),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _cfSecretCtrl,
+              obscureText: _obscureCfSecret,
+              autocorrect: false,
+              decoration: InputDecoration(
+                labelText: 'CF-Access-Client-Secret',
+                prefixIcon: const Icon(Icons.vpn_key_outlined),
+                suffixIcon: IconButton(
+                  onPressed: () =>
+                      setState(() => _obscureCfSecret = !_obscureCfSecret),
+                  icon: Icon(
+                    _obscureCfSecret ? Icons.visibility_off : Icons.visibility,
+                  ),
+                ),
+              ),
+            ),
+          ] else if (_detectedAuthGate == AuthGateType.basicAuth) ...[
+            TextField(
+              controller: _basicUserCtrl,
+              autocorrect: false,
+              decoration: const InputDecoration(
+                labelText: '프록시 아이디',
+                prefixIcon: Icon(Icons.person_outline),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _basicPassCtrl,
+              obscureText: true,
+              autocorrect: false,
+              decoration: const InputDecoration(
+                labelText: '프록시 비밀번호',
+                prefixIcon: Icon(Icons.lock_outline),
+              ),
+            ),
+          ] else if (_detectedAuthGate == AuthGateType.customProxy) ...[
+            TextField(
+              controller: _customHeaderNameCtrl,
+              autocorrect: false,
+              decoration: const InputDecoration(
+                labelText: '인증 헤더 이름',
+                hintText: '예: X-Auth-Token 또는 Cookie',
+                prefixIcon: Icon(Icons.http),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _customHeaderValueCtrl,
+              obscureText: true,
+              autocorrect: false,
+              decoration: const InputDecoration(
+                labelText: '인증 헤더 값',
+                prefixIcon: Icon(Icons.lock_outline),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 

@@ -7,10 +7,16 @@ import 'package:http_parser/http_parser.dart';
 import '../models/hub_models.dart';
 
 class HubApiException implements Exception {
-  HubApiException(this.message, {this.statusCode, this.isAuthGate = false});
+  HubApiException(
+    this.message, {
+    this.statusCode,
+    this.isAuthGate = false,
+    this.authGate = AuthGateType.none,
+  });
   final String message;
   final int? statusCode;
   final bool isAuthGate;
+  final AuthGateType authGate;
 
   @override
   String toString() =>
@@ -23,12 +29,14 @@ class ConnectionTestResult {
     required this.message,
     this.peerCount = 0,
     this.unauthorized = false,
+    this.authGate = AuthGateType.none,
   });
 
   final bool ok;
   final String message;
   final int peerCount;
   final bool unauthorized;
+  final AuthGateType authGate;
 }
 
 String normalizeHubUrl(String raw) {
@@ -101,6 +109,7 @@ class HubApiClient {
   HubApiClient({
     required String baseUrl,
     required this.token,
+    this.extraHeaders = const {},
     http.Client? httpClient,
   }) : baseUrl = normalizeHubUrl(baseUrl),
        _client = httpClient ?? http.Client();
@@ -109,10 +118,18 @@ class HubApiClient {
 
   final String baseUrl;
   final String token;
+  final Map<String, String> extraHeaders;
   final http.Client _client;
 
   Map<String, String> _headers({bool jsonBody = false}) {
     final headers = <String, String>{'Accept': 'application/json'};
+    for (final entry in extraHeaders.entries) {
+      final k = entry.key.trim();
+      final v = entry.value.trim();
+      if (k.isNotEmpty && v.isNotEmpty) {
+        headers[k] = v;
+      }
+    }
     if (token.trim().isNotEmpty) {
       headers['Authorization'] = token.startsWith('Bearer ')
           ? token.trim()
@@ -123,6 +140,9 @@ class HubApiClient {
     }
     return headers;
   }
+
+  /// Headers attached to inline image / media requests (`Image.network`).
+  Map<String, String> get imageHeaders => _headers();
 
   Uri _uri(String path, [Map<String, String>? query]) {
     final parsed = Uri.parse('$baseUrl$path');
@@ -157,23 +177,37 @@ class HubApiClient {
     final streamed = await _client.send(req).timeout(timeout);
     final resp = await http.Response.fromStream(streamed);
     final contentType = (resp.headers['content-type'] ?? '').toLowerCase();
+    final wwwAuth = (resp.headers['www-authenticate'] ?? '').toLowerCase();
     final rawText = utf8.decode(resp.bodyBytes, allowMalformed: true).trimLeft();
     final looksLikeHtml =
         contentType.contains('text/html') ||
         rawText.startsWith('<!doctype') ||
         rawText.startsWith('<!DOCTYPE') ||
         rawText.startsWith('<html');
-    if (looksLikeHtml) {
-      final isCfAccess =
-          rawText.contains('cloudflareaccess') ||
-          rawText.contains('Cloudflare Access') ||
-          rawText.contains('cdn-cgi/access');
+    final isCfAccess =
+        rawText.contains('cloudflareaccess') ||
+        rawText.contains('Cloudflare Access') ||
+        rawText.contains('cdn-cgi/access') ||
+        (resp.headers['cf-mitigated'] ?? '').isNotEmpty;
+    if (looksLikeHtml || isCfAccess) {
+      final gate = isCfAccess
+          ? AuthGateType.cloudflareAccess
+          : AuthGateType.customProxy;
       throw HubApiException(
         isCfAccess
-            ? 'Cloudflare Access 로그인 페이지가 API 요청을 가로막았습니다. Cloudflare Zero Trust에서 /api/* 바이패스를 추가하거나 터널 접근 정책을 확인해 주세요.'
-            : '허브가 JSON 대신 HTML 페이지를 반환했습니다. 허브 URL과 리버스 프록시·로그인 보호 설정을 확인해 주세요.',
+            ? 'Cloudflare Access 인증이 필요합니다. 아래에 Service Token(Client ID / Secret)을 입력해 주세요.'
+            : '이 서버 앞에 외부 로그인/프록시 인증이 감지되었습니다. 인증 헤더를 입력하거나 접근 설정을 확인해 주세요.',
         statusCode: resp.statusCode,
         isAuthGate: true,
+        authGate: gate,
+      );
+    }
+    if (resp.statusCode == 401 && wwwAuth.startsWith('basic')) {
+      throw HubApiException(
+        'HTTP Basic 인증이 필요합니다. 아래에 프록시 인증 정보를 입력해 주세요.',
+        statusCode: 401,
+        isAuthGate: true,
+        authGate: AuthGateType.basicAuth,
       );
     }
     Map<String, dynamic> decoded = const {};
@@ -196,6 +230,7 @@ class HubApiClient {
         err,
         statusCode: resp.statusCode,
         isAuthGate: resp.statusCode == 401 || resp.statusCode == 403,
+        authGate: AuthGateType.none,
       );
     }
     if (rawText.isNotEmpty && !validJson) {
@@ -234,10 +269,13 @@ class HubApiClient {
     } on HubApiException catch (e) {
       return ConnectionTestResult(
         ok: false,
-        message: e.statusCode == 401
-            ? '허브는 응답했지만 토큰이 일치하지 않습니다 (401).'
-            : e.message,
+        message: e.authGate != AuthGateType.none
+            ? e.message
+            : (e.statusCode == 401
+                  ? '허브는 응답했지만 토큰이 일치하지 않습니다 (401).'
+                  : e.message),
         unauthorized: e.statusCode == 401 || e.isAuthGate,
+        authGate: e.authGate,
       );
     } catch (e) {
       return ConnectionTestResult(ok: false, message: '서버에 연결할 수 없습니다: $e');
@@ -554,10 +592,23 @@ class HubApiClient {
     }
     final sseContentType = (response.headers['content-type'] ?? '').toLowerCase();
     if (sseContentType.contains('text/html')) {
+      final preview = await response.stream
+          .transform(const Utf8Decoder(allowMalformed: true))
+          .take(3)
+          .join();
+      final isCf =
+          preview.contains('cloudflareaccess') ||
+          preview.contains('Cloudflare Access') ||
+          preview.contains('cdn-cgi/access');
       throw HubApiException(
-        'Cloudflare Access 등 외부 로그인 페이지가 실시간 스트림(/api/stream)을 차단했습니다. 접근 정책에서 /api/* 바이패스를 설정해 주세요.',
+        isCf
+            ? 'Cloudflare Access 인증이 필요합니다. Service Token을 입력해 주세요.'
+            : '외부 로그인 페이지가 실시간 스트림(/api/stream)을 차단했습니다.',
         statusCode: response.statusCode,
         isAuthGate: true,
+        authGate: isCf
+            ? AuthGateType.cloudflareAccess
+            : AuthGateType.customProxy,
       );
     }
 

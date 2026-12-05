@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../models/hub_models.dart';
@@ -19,6 +20,144 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _tabIndex = 0;
+
+  Future<void> _openServiceAuthDialog(HubProfile hub, AuthGateType gate) async {
+    final cfIdCtrl = TextEditingController(text: hub.cfAccessClientId);
+    final cfSecretCtrl = TextEditingController(text: hub.cfAccessClientSecret);
+    final userCtrl = TextEditingController();
+    final passCtrl = TextEditingController();
+    final firstExtra = hub.extraHeaders.entries.isNotEmpty
+        ? hub.extraHeaders.entries.first
+        : null;
+    final hdrNameCtrl = TextEditingController(text: firstExtra?.key ?? '');
+    final hdrValCtrl = TextEditingController(text: firstExtra?.value ?? '');
+
+    final title = switch (gate) {
+      AuthGateType.cloudflareAccess => '🔐 Cloudflare Access 인증',
+      AuthGateType.basicAuth => '🔐 HTTP Basic 프록시 인증',
+      AuthGateType.customProxy => '🔐 외부 프록시 인증 헤더',
+      AuthGateType.none => '🔐 서비스 인증',
+    };
+    final desc = switch (gate) {
+      AuthGateType.cloudflareAccess =>
+        'Cloudflare Zero Trust → Access → Service Auth → Service Tokens에서 발급한 값을 입력하면 즉시 재연결합니다.',
+      AuthGateType.basicAuth => '프록시 서버의 아이디와 비밀번호를 입력하면 즉시 재연결합니다.',
+      AuthGateType.customProxy => '서버 앞단 인증을 통과할 HTTP 헤더 이름과 값을 입력해 주세요.',
+      AuthGateType.none => '',
+    };
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title, style: const TextStyle(fontSize: 16)),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(desc, style: const TextStyle(fontSize: 12.5)),
+              const SizedBox(height: 12),
+              if (gate == AuthGateType.cloudflareAccess) ...[
+                TextField(
+                  controller: cfIdCtrl,
+                  autocorrect: false,
+                  decoration: const InputDecoration(
+                    labelText: 'CF-Access-Client-Id',
+                    hintText: 'xxxxxxxx.access',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: cfSecretCtrl,
+                  obscureText: true,
+                  autocorrect: false,
+                  decoration: const InputDecoration(
+                    labelText: 'CF-Access-Client-Secret',
+                  ),
+                ),
+              ] else if (gate == AuthGateType.basicAuth) ...[
+                TextField(
+                  controller: userCtrl,
+                  autocorrect: false,
+                  decoration: const InputDecoration(labelText: '프록시 아이디'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: passCtrl,
+                  obscureText: true,
+                  autocorrect: false,
+                  decoration: const InputDecoration(labelText: '프록시 비밀번호'),
+                ),
+              ] else ...[
+                TextField(
+                  controller: hdrNameCtrl,
+                  autocorrect: false,
+                  decoration: const InputDecoration(
+                    labelText: '인증 헤더 이름',
+                    hintText: '예: X-Auth-Token',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: hdrValCtrl,
+                  obscureText: true,
+                  autocorrect: false,
+                  decoration: const InputDecoration(labelText: '인증 헤더 값'),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('저장 후 재연결'),
+          ),
+        ],
+      ),
+    );
+
+    if (saved == true && mounted) {
+      if (gate == AuthGateType.cloudflareAccess) {
+        await widget.controller.updateHubAuth(
+          hub.id,
+          cfAccessClientId: cfIdCtrl.text,
+          cfAccessClientSecret: cfSecretCtrl.text,
+        );
+      } else if (gate == AuthGateType.basicAuth &&
+          userCtrl.text.trim().isNotEmpty) {
+        final creds = base64Encode(
+          utf8.encode('${userCtrl.text.trim()}:${passCtrl.text}'),
+        );
+        final key = hub.token.trim().isEmpty
+            ? 'Authorization'
+            : 'Proxy-Authorization';
+        await widget.controller.updateHubAuth(
+          hub.id,
+          extraHeaders: {...hub.extraHeaders, key: 'Basic $creds'},
+        );
+      } else if (hdrNameCtrl.text.trim().isNotEmpty &&
+          hdrValCtrl.text.trim().isNotEmpty) {
+        await widget.controller.updateHubAuth(
+          hub.id,
+          extraHeaders: {
+            ...hub.extraHeaders,
+            hdrNameCtrl.text.trim(): hdrValCtrl.text.trim(),
+          },
+        );
+      }
+    }
+    cfIdCtrl.dispose();
+    cfSecretCtrl.dispose();
+    userCtrl.dispose();
+    passCtrl.dispose();
+    hdrNameCtrl.dispose();
+    hdrValCtrl.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -138,6 +277,11 @@ class _HomeShellState extends State<HomeShell> {
               c.connectionState == HubConnectionState.error)
             _ConnectionErrorBanner(
               message: c.lastError!,
+              authGate: c.lastAuthGate,
+              onConfigureAuth: c.lastAuthGate != AuthGateType.none &&
+                      c.activeHub != null
+                  ? () => _openServiceAuthDialog(c.activeHub!, c.lastAuthGate)
+                  : null,
               onRetry: c.connectActiveHub,
               onOpenHubSettings: () => setState(() => _tabIndex = 3),
             ),
@@ -360,11 +504,22 @@ class _ConnectionErrorBanner extends StatelessWidget {
     required this.message,
     required this.onRetry,
     required this.onOpenHubSettings,
+    this.authGate = AuthGateType.none,
+    this.onConfigureAuth,
   });
 
   final String message;
   final VoidCallback onRetry;
   final VoidCallback onOpenHubSettings;
+  final AuthGateType authGate;
+  final VoidCallback? onConfigureAuth;
+
+  String get _authButtonLabel => switch (authGate) {
+    AuthGateType.cloudflareAccess => '🔐 Cloudflare 인증',
+    AuthGateType.basicAuth => '🔐 프록시 로그인',
+    AuthGateType.customProxy => '🔐 서비스 인증',
+    AuthGateType.none => '',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -412,9 +567,19 @@ class _ConnectionErrorBanner extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 6,
+            runSpacing: 4,
             children: [
+              if (onConfigureAuth != null && authGate != AuthGateType.none)
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: onConfigureAuth,
+                  child: Text(_authButtonLabel),
+                ),
               TextButton(
                 style: TextButton.styleFrom(
                   visualDensity: VisualDensity.compact,
@@ -422,7 +587,6 @@ class _ConnectionErrorBanner extends StatelessWidget {
                 onPressed: onOpenHubSettings,
                 child: const Text('허브 설정'),
               ),
-              const SizedBox(width: 6),
               FilledButton.tonal(
                 style: FilledButton.styleFrom(
                   visualDensity: VisualDensity.compact,

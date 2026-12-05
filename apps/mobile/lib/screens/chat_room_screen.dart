@@ -640,6 +640,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     Color fg,
   ) {
     final url = widget.controller.client?.attachmentUrl(att.id);
+    final imgHeaders = widget.controller.client?.imageHeaders;
     if (att.isImage && url != null) {
       return GestureDetector(
         onTap: () {
@@ -647,7 +648,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             context: context,
             builder: (_) => Dialog(
               backgroundColor: Colors.black,
-              child: InteractiveViewer(child: Image.network(url)),
+              child: InteractiveViewer(
+                child: Image.network(url, headers: imgHeaders),
+              ),
             ),
           );
         },
@@ -655,6 +658,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           borderRadius: BorderRadius.circular(10),
           child: Image.network(
             url,
+            headers: imgHeaders,
             height: 170,
             fit: BoxFit.cover,
             errorBuilder: (_, _, _) => Text(
