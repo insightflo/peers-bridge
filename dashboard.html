@@ -3047,7 +3047,21 @@ $('peerHistoryChatBtn').addEventListener('click',() => { const id = selected; $(
 $('openSvcGuideBtn').addEventListener('click',() => { if (selected) openServiceGuide(selected); });
 $('editCloudBootstrapBtn').addEventListener('click',() => { if (selected) triggerCloudBootstrap(selected, 'serviceTestStatus', $('editCloudBootstrapBtn'), false); });
 $('svcGuideCloudSendBtn').addEventListener('click',() => { if (svcGuidePeerId) triggerCloudBootstrap(svcGuidePeerId, 'svcGuideTestStatus', $('svcGuideCloudSendBtn'), true); });
-let mcpDialogPeerId = '', mcpDialogFormat = 'url';
+let mcpDialogPeerId = '', mcpDialogFormat = 'url', resolvedHubToken = '';
+function effectiveMcpToken() {
+ return token || resolvedHubToken || '';
+}
+async function ensureMcpTokenLoaded() {
+ if (effectiveMcpToken()) return;
+ try {
+  const res = await api('/api/auth-token');
+  if (res && typeof res.token === 'string' && res.token.trim()) {
+   resolvedHubToken = res.token.trim();
+   const dlg = $('mcpDialog');
+   if (dlg && dlg.open) renderMcpDialog();
+  }
+ } catch {}
+}
 function renderMcpDialog() {
  const peer = mcpDialogPeerId ? peers().find(p => p.id === mcpDialogPeerId) : null;
  const label = peer ? peerLabel(peer) : 'peers-bridge';
@@ -3057,8 +3071,9 @@ function renderMcpDialog() {
   'Paste the snippet below into your bot app MCP settings — no scripts or skills needed.'
  );
  const baseUrl = location.origin + '/mcp' + (peer ? ('?peer=' + encodeURIComponent(peer.id)) : '');
- const includeTok = $('mcpIncludeToken').checked && !!token;
- const authVal = 'Bearer ' + (includeTok ? token : '<HUB_TOKEN>');
+ const activeTok = effectiveMcpToken();
+ const includeTok = $('mcpIncludeToken').checked && !!activeTok;
+ const authVal = 'Bearer ' + (includeTok ? activeTok : '<HUB_TOKEN>');
  $('mcpUrlBox').textContent = baseUrl;
  $('mcpAuthBox').textContent = authVal;
 
@@ -3128,6 +3143,7 @@ function openMcpDialog(peerId = '') {
  renderMcpDialog();
  const dlg = $('mcpDialog');
  if (dlg && !dlg.open) dlg.showModal();
+ ensureMcpTokenLoaded();
 }
 $('openMcpDialogBtn').addEventListener('click',() => { if (selected) openMcpDialog(selected); });
 $('installOpenMcpBtn').addEventListener('click',() => openMcpDialog(selected || ''));

@@ -4247,6 +4247,11 @@ async function route(req: Request, url: URL): Promise<Response> {
           return Response.json({ peers: dashboardPeers() });
         case "/api/peers/deleted":
           return Response.json({ deleted_peers: listDeletedPeers(50) });
+        case "/api/auth-token":
+          return Response.json(
+            { token: HUB_TOKEN },
+            { headers: { "Cache-Control": "no-store" } },
+          );
         case "/api/rooms":
           return Response.json({ rooms: listChatRooms() });
         case "/api/tasks": {
