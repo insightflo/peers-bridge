@@ -58,6 +58,13 @@ $PEERS reply --id <msg_id> --text "<your reply>"
 $PEERS reply --id <msg_id> --text "<your reply>" --file /path/to/output.png
 ```
 
+**Acknowledge Immediately Before Long Work (수신 확인 먼저 보내기):**
+- Whenever you receive a request that will take more than a few seconds (code changes, research, builds, file generation, delegation, etc.), **always send a brief 1-line acknowledgement reply first** before starting the heavy work — e.g.:
+  - `"확인했습니다. 바로 [작업 내용] 진행하고 결과 알려드릴게요."`
+  - `"Got it — starting [task] now and will share the result once done."`
+- Never stay silent for minutes right after receiving a request: without an immediate ack, the human operator or calling bot cannot tell whether you are working or errored/stuck.
+- Interim ack replies also keep linked Task Board cards in `in_progress` until you send the final completion message.
+
 ### 4. Heartbeat (Refresh Online Status)
 ```bash
 $PEERS heartbeat
