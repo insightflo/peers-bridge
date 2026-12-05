@@ -144,7 +144,7 @@ Render 무료 플랜은 영구 디스크를 지원하지 않아 기본 [`render.
 
 - **설치 없는 PWA + Web Push 알림**:
   1. **Chrome (안드로이드)** 또는 **Safari (iOS 16.4+)**에서 `https://<내-허브-주소>/dashboard`(또는 `/board`)를 엽니다.
-  2. 메뉴에서 **홈 화면에 추가**를 누르면 오프라인 셸 캐시(`/sw.js`)를 포함한 독립 앱(`/manifest.webmanifest`, `/icon.svg`)으로 설치됩니다.
+  2. 대시보드 상단 **`📲 앱 설치`** 버튼을 누르거나, **브라우저 자체 메뉴**(크롬 오른쪽 위 `⋮` → **홈 화면에 추가 / 앱 설치**, 사파리 하단 공유 `⬆️` → **홈 화면에 추가**)를 누르면 독립 앱으로 설치됩니다.
   3. 앱 안에서 **Token** 버튼으로 허브 토큰을 저장한 뒤 상단 **`🔔 알림`**을 켜면 백그라운드 Web Push(자체 VAPID P-256 + RFC 8291 `aes128gcm`) 알림을 받을 수 있습니다.
 - **네이티브 Flutter 앱 ([`apps/mobile`](./apps/mobile/README.md))**: 앱 내 1클릭 클라우드 배포 온보딩, 다중 허브 전환, 네이티브 대화방·업무 현황판·MCP 1클릭 복사·OS 알림을 지원합니다. Android APK는 **GitHub Actions → Build Mobile App (Android APK)**에서 자동 빌드됩니다.
 

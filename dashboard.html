@@ -416,7 +416,7 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
  <div class="topline">
   <div class="brand"><svg class="brandmark" viewBox="0 0 32 32" aria-hidden="true"><path d="M6 9 16 16 26 9M6 23 16 16 26 23M16 3V29" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="16" cy="16" r="4" fill="var(--bg)" stroke="currentColor"/><circle cx="6" cy="9" r="2" fill="currentColor"/><circle cx="26" cy="23" r="2" fill="currentColor"/></svg><div><b>peers-bridge</b><small>Live Signal Hub</small></div><span class="dot off" id="sseDot" role="status" aria-label="Stream disconnected"></span></div>
   <nav class="pills group" aria-label="Peer visibility" id="viewFilters"><button type="button" data-filter="all" aria-pressed="true">All</button><button type="button" data-filter="online" aria-pressed="false">Online</button><button type="button" data-filter="offline" aria-pressed="false">Offline</button><button type="button" data-filter="managed" aria-pressed="false">Managed</button></nav>
-  <div class="group"><button type="button" id="openMessenger" class="chat-launch"><span id="openMessengerLabel">💬 대화방</span> <span id="messengerUnread" class="unread-dot" hidden>0</span></button><button type="button" id="toggleBoard" class="board-launch" aria-pressed="false" title="업무 현황판 열기"><span id="toggleBoardLabel">📋 현황판</span> <span id="boardReviewBadge" class="unread-dot" hidden>0</span></button><button type="button" id="newPeer" class="primary">+ New Peer</button><button type="button" id="toggleInstruments" aria-pressed="true" aria-expanded="true" aria-controls="instrumentsBar" title="상단 지표 바 접기">지표 ▴</button><button type="button" id="toggleInspector" aria-pressed="false" title="우측 인스펙터 패널 열기">Inspector</button><button type="button" id="pause" aria-pressed="false">Pause</button><button type="button" id="pushToggle" aria-pressed="false" title="모바일·브라우저 푸시 알림 켜기">🔔 알림</button><button type="button" id="tokenButton">Token</button><button type="button" id="langToggle" class="lang-btn" data-lang-toggle aria-label="Switch language">🌐 <span id="langLabel">EN</span></button><button type="button" id="themeToggle" class="theme-btn" data-theme-toggle aria-label="Switch to light theme"><svg class="theme-icon theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg><svg class="theme-icon theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span id="themeLabel">Light</span></button></div>
+  <div class="group"><button type="button" id="openMessenger" class="chat-launch"><span id="openMessengerLabel">💬 대화방</span> <span id="messengerUnread" class="unread-dot" hidden>0</span></button><button type="button" id="toggleBoard" class="board-launch" aria-pressed="false" title="업무 현황판 열기"><span id="toggleBoardLabel">📋 현황판</span> <span id="boardReviewBadge" class="unread-dot" hidden>0</span></button><button type="button" id="newPeer" class="primary">+ New Peer</button><button type="button" id="toggleInstruments" aria-pressed="true" aria-expanded="true" aria-controls="instrumentsBar" title="상단 지표 바 접기">지표 ▴</button><button type="button" id="toggleInspector" aria-pressed="false" title="우측 인스펙터 패널 열기">Inspector</button><button type="button" id="pause" aria-pressed="false">Pause</button><button type="button" id="installAppBtn" title="스마트폰·PC에 앱처럼 설치하기">📲 앱 설치</button><button type="button" id="pushToggle" aria-pressed="false" title="모바일·브라우저 푸시 알림 켜기">🔔 알림</button><button type="button" id="tokenButton">Token</button><button type="button" id="langToggle" class="lang-btn" data-lang-toggle aria-label="Switch language">🌐 <span id="langLabel">EN</span></button><button type="button" id="themeToggle" class="theme-btn" data-theme-toggle aria-label="Switch to light theme"><svg class="theme-icon theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg><svg class="theme-icon theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span id="themeLabel">Light</span></button></div>
  </div>
  <div class="instruments" id="instrumentsBar">
   <div class="lights"><span class="light" id="onlineLight" title="온라인 봇 수"><i class="dot off" id="onlineDot"></i> ONLINE <strong id="onlineCount">—</strong></span><span class="light" id="workingLight" title="현재 작업중 / 승인대기 중인 봇"><i class="dot off" id="workingDot"></i> WORKING <strong id="workingCount">0</strong></span><span class="light" id="offlineLight" title="오프라인 봇 수"><i class="dot off" id="offlineDot"></i> OFFLINE <strong id="offlineCount">—</strong></span><span class="light" id="queueLight" title="아직 전달되지 않은 대기 메시지 수"><i class="dot off" id="queueDot"></i> QUEUED <strong id="queuedCount">—</strong></span></div>
@@ -587,6 +587,32 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
  </div>
 </section>
 </div>
+<dialog id="installAppDialog" class="svc-guide-dialog" aria-labelledby="installAppTitle">
+ <div class="svc-guide-head">
+  <div><h2 id="installAppTitle">📲 스마트폰 · PC에 앱처럼 설치하기</h2><p class="form-note" id="installAppDesc">별도 앱스토어 없이 지금 보고 있는 브라우저에서 홈 화면에 추가하면 독립 앱처럼 실행되고 푸시 알림을 받을 수 있습니다.</p></div>
+  <button type="button" id="installAppCloseX" aria-label="Close">×</button>
+ </div>
+ <div id="installAppNativeWrap" class="svc-step" hidden>
+  <div class="svc-step-head"><span id="installAppNativeTitle">⚡ 1클릭 바로 설치 지원됨</span></div>
+  <p class="svc-inline-note" id="installAppNativeNote">현재 브라우저가 원클릭 설치를 지원합니다. 아래 버튼을 누르면 바로 홈 화면·앱 목록에 추가됩니다.</p>
+  <div style="margin-top:8px"><button type="button" id="installAppTriggerBtn" class="primary">📲 지금 앱으로 설치하기</button></div>
+ </div>
+ <div class="svc-step">
+  <div class="svc-step-head"><span>🤖 안드로이드 (Chrome 브라우저)</span></div>
+  <p class="svc-inline-note">1. <strong>크롬 주소창 오른쪽 위 <code>⋮</code> (점 3개) 버튼</strong>을 누르세요. <em>(대시보드 안이 아니라 크롬 브라우저 메뉴입니다)</em><br>2. <strong>홈 화면에 추가</strong> 또는 <strong>앱 설치</strong>를 누르면 바탕화면에 아이콘이 생깁니다.<br>3. 설치된 앱에서 상단 <strong>🔔 알림</strong>을 켜면 봇 답장을 실시간 푸시로 받을 수 있습니다.</p>
+ </div>
+ <div class="svc-step">
+  <div class="svc-step-head"><span>🍎 아이폰 / 아이패드 (Safari 브라우저)</span></div>
+  <p class="svc-inline-note">1. <strong>사파리 화면 아래 공유(⬆️) 버튼</strong>을 누르세요.<br>2. 아래로 내려 <strong>홈 화면에 추가</strong>를 누릅니다.<br>3. 홈 화면에 생긴 <strong>peers-bridge</strong> 앱을 연 뒤 상단 <strong>🔔 알림</strong>을 켜세요.</p>
+ </div>
+ <div class="svc-step">
+  <div class="svc-step-head"><span>💻 PC (Chrome / Edge)</span></div>
+  <p class="svc-inline-note">주소창 오른쪽 끝의 <strong>설치 아이콘(🖥️↓)</strong> 또는 브라우저 메뉴(<code>⋮</code>) → <strong>전송, 저장 및 공유 → 페이지 앱으로 설치</strong>를 누르세요.</p>
+ </div>
+ <div class="svc-guide-foot">
+  <button type="button" id="installAppCloseBtn" class="primary">확인</button>
+ </div>
+</dialog>
 <dialog id="taskDialog" class="svc-guide-dialog" aria-labelledby="taskDialogTitle">
  <div class="svc-guide-head">
   <div><h2 id="taskDialogTitle">새 업무 등록</h2><p class="form-note" id="taskDialogDesc">현황판에 업무를 등록하고 필요 시 담당 봇에게 바로 지시를 전송합니다.</p></div>
@@ -3281,6 +3307,7 @@ function applyStaticLang() {
  setTxt('#newPeer', '+ 새 피어', '+ New Peer');
  setTxt('#toggleInspector', '인스펙터', 'Inspector');
  setTxt('#pause', paused ? '재개' : '일시정지', paused ? 'Resume' : 'Pause');
+ setTxt('#installAppBtn', '📲 앱 설치', '📲 Install App');
  const pushOn = $('pushToggle') && $('pushToggle').getAttribute('aria-pressed') === 'true';
  setTxt('#pushToggle', pushOn ? '🔔 알림 켜짐' : '🔔 알림', pushOn ? '🔔 Alerts On' : '🔔 Alerts');
  setTxt('#tokenButton', '토큰', 'Token');
@@ -5966,6 +5993,46 @@ async function toggleWebPush() {
  }
 }
 if ($('pushToggle')) $('pushToggle').addEventListener('click', toggleWebPush);
+// --- PWA 1-click install prompt & guide modal ---
+let deferredInstallPrompt = null;
+window.addEventListener('beforeinstallprompt', event => {
+ event.preventDefault();
+ deferredInstallPrompt = event;
+ if ($('installAppNativeWrap')) $('installAppNativeWrap').hidden = false;
+});
+window.addEventListener('appinstalled', () => {
+ deferredInstallPrompt = null;
+ if ($('installAppNativeWrap')) $('installAppNativeWrap').hidden = true;
+});
+async function openInstallAppGuide() {
+ if (deferredInstallPrompt) {
+  try {
+   deferredInstallPrompt.prompt();
+   const choice = await deferredInstallPrompt.userChoice;
+   if (choice && choice.outcome === 'accepted') {
+    deferredInstallPrompt = null;
+    if ($('installAppNativeWrap')) $('installAppNativeWrap').hidden = true;
+    return;
+   }
+  } catch {}
+ }
+ if ($('installAppNativeWrap')) $('installAppNativeWrap').hidden = !deferredInstallPrompt;
+ const dlg = $('installAppDialog');
+ if (dlg && !dlg.open) dlg.showModal();
+}
+if ($('installAppBtn')) $('installAppBtn').addEventListener('click', openInstallAppGuide);
+if ($('installAppCloseX')) $('installAppCloseX').addEventListener('click', () => $('installAppDialog').close());
+if ($('installAppCloseBtn')) $('installAppCloseBtn').addEventListener('click', () => $('installAppDialog').close());
+if ($('installAppTriggerBtn')) $('installAppTriggerBtn').addEventListener('click', async () => {
+ if (!deferredInstallPrompt) return;
+ try {
+  deferredInstallPrompt.prompt();
+  await deferredInstallPrompt.userChoice;
+ } catch {}
+ deferredInstallPrompt = null;
+ if ($('installAppNativeWrap')) $('installAppNativeWrap').hidden = true;
+ if ($('installAppDialog').open) $('installAppDialog').close();
+});
 setBoardMode(boardOpen, false);
 applyStaticLang();
 renderTopology(); bootstrap();

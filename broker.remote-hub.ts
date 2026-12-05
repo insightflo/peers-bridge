@@ -3691,13 +3691,18 @@ const ogCache = new Map<string, { expiresAt: number; value: OgPreview }>();
 const ogInFlight = new Map<string, Promise<OgPreview>>();
 
 function isPrivateIp(ip: string): boolean {
-  const lower = ip.toLowerCase();
-  if (lower === "::1" || lower === "::" || lower.startsWith("fc") || lower.startsWith("fd") || lower.startsWith("fe80:")) {
+  const lower = ip.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (!lower) return true;
+  if (lower === "::1" || lower === "::" || lower.startsWith("fc") || lower.startsWith("fd") || /^fe[89ab]/.test(lower) || lower.startsWith("ff")) {
     return true;
   }
   const v4 = lower.startsWith("::ffff:") ? lower.slice(7) : lower;
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(v4);
-  if (!m) return lower.includes(":"); // Reject unknown non-public IPv6 literals conservatively if malformed
+  if (!m) {
+    // Allow standard global unicast IPv6 (2000::/3, e.g., 2001:, 2404:, 2606:, 2a00:); reject all other non-IPv4 addresses.
+    if (/^[23][0-9a-f]{0,3}:[0-9a-f:]+$/.test(lower)) return false;
+    return true;
+  }
   const [a, b] = [Number(m[1]), Number(m[2])];
   if (a === 0 || a === 10 || a === 127) return true;
   if (a === 169 && b === 254) return true;
@@ -4218,7 +4223,7 @@ async function handleMcpRequest(req: Request, url: URL): Promise<Response> {
 
 // --- PWA Service Worker & Zero-Dependency Web Push (RFC 8291 aes128gcm + RFC 8292 VAPID) ---
 
-const VAPID_SUBJECT = (process.env.CLAUDE_PEERS_VAPID_SUBJECT ?? "mailto:hub@peers-bridge.local").trim();
+const VAPID_SUBJECT = (process.env.CLAUDE_PEERS_VAPID_SUBJECT ?? "https://github.com/insightflo/peers-bridge").trim();
 
 interface VapidKeyPair {
   publicKeyB64Url: string;
