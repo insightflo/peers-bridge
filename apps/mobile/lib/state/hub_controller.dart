@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/hub_models.dart';
+import '../services/background_alert_service.dart';
 import '../services/hub_api_client.dart';
 import '../services/notification_service.dart';
 
@@ -13,17 +14,22 @@ class HubController extends ChangeNotifier {
   HubController({
     HubApiClient Function(HubProfile profile)? clientFactory,
     this.enableNotifications = true,
+    BackgroundAlertService? backgroundAlertService,
   }) : _clientFactory =
            clientFactory ??
-           ((p) => HubApiClient(baseUrl: p.url, token: p.token));
+           ((p) => HubApiClient(baseUrl: p.url, token: p.token)),
+       _backgroundAlertService =
+           backgroundAlertService ?? BackgroundAlertService();
 
   static const _kHubsKey = 'peers_bridge.hubs.v1';
   static const _kActiveHubKey = 'peers_bridge.active_hub.v1';
   static const _kThemeModeKey = 'peers_bridge.theme_mode.v1';
   static const _kNotifEnabledKey = 'peers_bridge.notif_enabled.v1';
+  static const _kBgAlertsEnabledKey = 'peers_bridge.bg_alerts_enabled.v1';
   static const _kReadMapPrefix = 'peers_bridge.read_map.';
 
   final HubApiClient Function(HubProfile profile) _clientFactory;
+  final BackgroundAlertService _backgroundAlertService;
   final bool enableNotifications;
 
   bool _initialized = false;
@@ -46,6 +52,10 @@ class HubController extends ChangeNotifier {
 
   bool _notificationsEnabled = true;
   bool get notificationsEnabled => _notificationsEnabled;
+
+  bool _backgroundAlertsEnabled = false;
+  bool get backgroundAlertsEnabled => _backgroundAlertsEnabled;
+  String? _backgroundSyncKey;
 
   HubConnectionState _connectionState = HubConnectionState.disconnected;
   HubConnectionState get connectionState => _connectionState;
@@ -205,6 +215,7 @@ class HubController extends ChangeNotifier {
       _ => ThemeMode.dark,
     };
     _notificationsEnabled = prefs.getBool(_kNotifEnabledKey) ?? true;
+    _backgroundAlertsEnabled = prefs.getBool(_kBgAlertsEnabledKey) ?? false;
     _initialized = true;
     notifyListeners();
 
@@ -262,6 +273,37 @@ class HubController extends ChangeNotifier {
       ThemeMode.system => 'system',
       ThemeMode.dark => 'dark',
     });
+  }
+
+  Future<void> setBackgroundAlertsEnabled(bool enabled) async {
+    _backgroundAlertsEnabled = enabled;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kBgAlertsEnabledKey, enabled);
+    await _syncBackgroundAlerts();
+  }
+
+  Future<void> _syncBackgroundAlerts() async {
+    final hub = activeHub;
+    final desiredKey = (_backgroundAlertsEnabled && hub != null)
+        ? '${hub.id}|${hub.url}|${hub.token}'
+        : null;
+    if (desiredKey == _backgroundSyncKey) return;
+
+    final hadSyncedHub = _backgroundSyncKey != null;
+    _backgroundSyncKey = null;
+    if (hadSyncedHub || desiredKey == null) {
+      await _backgroundAlertService.stop();
+    }
+    if (desiredKey == null || hub == null) return;
+
+    final started = await _backgroundAlertService.start(
+      url: hub.url,
+      token: hub.token,
+      hubName: hub.name,
+      myPeerId: mePeer?.id,
+    );
+    if (started) _backgroundSyncKey = desiredKey;
   }
 
   Future<bool> setNotificationsEnabled(bool enabled) async {
@@ -355,6 +397,10 @@ class HubController extends ChangeNotifier {
   }
 
   void disconnect() {
+    if (_backgroundAlertsEnabled || _backgroundSyncKey != null) {
+      _backgroundSyncKey = null;
+      unawaited(_backgroundAlertService.stop());
+    }
     _connectionEpoch++;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
@@ -377,6 +423,7 @@ class HubController extends ChangeNotifier {
   Future<void> connectActiveHub() async {
     final hub = activeHub;
     if (hub == null) return;
+    await _syncBackgroundAlerts();
     final epoch = ++_connectionEpoch;
     _reconnectTimer?.cancel();
     _sseSub?.cancel();

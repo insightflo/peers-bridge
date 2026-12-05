@@ -1,0 +1,468 @@
+package si.insightflo.peers_bridge_mobile
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.util.Log
+import java.io.BufferedReader
+import java.io.InputStream
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.charset.StandardCharsets
+import java.util.concurrent.atomic.AtomicInteger
+import org.json.JSONObject
+
+class HubAlertService : Service() {
+    companion object {
+        private const val TAG = "HubAlertService"
+        const val ACTION_START = "si.insightflo.peers_bridge.action.BG_ALERTS_START"
+        const val ACTION_STOP = "si.insightflo.peers_bridge.action.BG_ALERTS_STOP"
+        const val EXTRA_URL = "url"
+        const val EXTRA_TOKEN = "token"
+        const val EXTRA_HUB_NAME = "hubName"
+        const val EXTRA_MY_PEER_ID = "myPeerId"
+
+        private const val STATUS_CHANNEL_ID = "peers_bridge_bg_status"
+        private const val ALERT_CHANNEL_ID = "peers_bridge_messages"
+        private const val STATUS_NOTIFICATION_ID = 4100
+        private val nextAlertNotificationId = AtomicInteger(4200)
+
+        @Volatile
+        var isRunning = false
+            private set
+    }
+
+    private val stateLock = Any()
+    private val seenReviewTaskIds = mutableSetOf<Long>()
+
+    @Volatile
+    private var workerThread: Thread? = null
+
+    @Volatile
+    private var activeConnection: HttpURLConnection? = null
+
+    @Volatile
+    private var activeInput: InputStream? = null
+
+    @Volatile
+    private var stopped = true
+
+    @Volatile
+    private var generation = 0
+
+    private var highestSeenMsgId = 0L
+    private var baselineSeeded = false
+    private var humanPeerId = ""
+    private var currentHubName = "peers-bridge"
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        when (intent.action) {
+            ACTION_STOP -> {
+                stopWorker()
+                isRunning = false
+                removeForegroundNotification()
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_START -> {
+                val url = intent.getStringExtra(EXTRA_URL)?.trim().orEmpty()
+                if (url.isEmpty()) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+
+                currentHubName = intent.getStringExtra(EXTRA_HUB_NAME)
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: "peers-bridge"
+                createNotificationChannels()
+                startForegroundWithType(buildStatusNotification())
+                isRunning = true
+                startWorker(
+                    url = url,
+                    token = intent.getStringExtra(EXTRA_TOKEN).orEmpty(),
+                    myPeerId = intent.getStringExtra(EXTRA_MY_PEER_ID).orEmpty(),
+                )
+                return START_REDELIVER_INTENT
+            }
+            else -> {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        stopWorker()
+        isRunning = false
+        removeForegroundNotification()
+        super.onDestroy()
+    }
+
+    private fun startWorker(url: String, token: String, myPeerId: String) {
+        stopWorker()
+        synchronized(stateLock) {
+            highestSeenMsgId = 0L
+            baselineSeeded = false
+            humanPeerId = myPeerId.trim()
+            seenReviewTaskIds.clear()
+        }
+
+        stopped = false
+        val workerGeneration = generation
+        val thread = Thread {
+            runSseLoop(workerGeneration, url.trimEnd('/'), token)
+        }
+        thread.name = "peers-bridge-bg-sse"
+        thread.isDaemon = true
+        workerThread = thread
+        thread.start()
+    }
+
+    private fun stopWorker() {
+        generation += 1
+        stopped = true
+
+        activeConnection?.disconnect()
+        try {
+            activeInput?.close()
+        } catch (_: Exception) {
+        }
+
+        val thread = workerThread
+        workerThread = null
+        thread?.interrupt()
+        if (thread != null && thread != Thread.currentThread()) {
+            try {
+                thread.join(700L)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
+
+        activeConnection = null
+        activeInput = null
+    }
+
+    private fun isCurrentWorker(workerGeneration: Int): Boolean =
+        !stopped && generation == workerGeneration
+
+    private fun runSseLoop(workerGeneration: Int, hubUrl: String, token: String) {
+        val endpoint = "$hubUrl/api/stream"
+        val backoffMs = longArrayOf(3_000L, 6_000L, 15_000L, 30_000L)
+        var failureCount = 0
+
+        while (isCurrentWorker(workerGeneration)) {
+            var connection: HttpURLConnection? = null
+            var input: InputStream? = null
+            try {
+                val created = URL(endpoint).openConnection() as HttpURLConnection
+                connection = created
+                activeConnection = created
+                created.requestMethod = "GET"
+                created.connectTimeout = 10_000
+                created.readTimeout = 45_000
+                created.doInput = true
+                created.setRequestProperty("Accept", "text/event-stream")
+                created.setRequestProperty("Cache-Control", "no-cache")
+
+                val trimmedToken = token.trim()
+                if (trimmedToken.isNotEmpty()) {
+                    val authorization = if (trimmedToken.startsWith("Bearer ")) {
+                        trimmedToken
+                    } else {
+                        "Bearer $trimmedToken"
+                    }
+                    created.setRequestProperty("Authorization", authorization)
+                }
+
+                val status = created.responseCode
+                if (status !in 200..299) {
+                    if (isCurrentWorker(workerGeneration)) {
+                        Log.w(TAG, "SSE connection rejected with HTTP $status")
+                    }
+                } else {
+                    input = created.inputStream
+                    activeInput = input
+                    failureCount = 0
+                    parseSseStream(workerGeneration, input)
+                }
+            } catch (e: Exception) {
+                if (isCurrentWorker(workerGeneration)) {
+                    Log.w(TAG, "SSE stream ended (${e.javaClass.simpleName})")
+                }
+            } finally {
+                try {
+                    input?.close()
+                } catch (_: Exception) {
+                }
+                connection?.disconnect()
+                if (activeConnection === connection) activeConnection = null
+                if (activeInput === input) activeInput = null
+            }
+
+            if (!isCurrentWorker(workerGeneration)) break
+            val delayIndex = failureCount.coerceAtMost(backoffMs.lastIndex)
+            sleepInterruptibly(backoffMs[delayIndex], workerGeneration)
+            failureCount = (failureCount + 1).coerceAtMost(backoffMs.lastIndex)
+        }
+    }
+
+    private fun sleepInterruptibly(delayMs: Long, workerGeneration: Int) {
+        val startedAt = System.currentTimeMillis()
+        while (isCurrentWorker(workerGeneration)) {
+            val elapsed = System.currentTimeMillis() - startedAt
+            val remaining = delayMs - elapsed
+            if (remaining <= 0) return
+            try {
+                Thread.sleep(remaining.coerceAtMost(250L))
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
+            }
+        }
+    }
+
+    private fun parseSseStream(workerGeneration: Int, input: InputStream) {
+        val reader = BufferedReader(InputStreamReader(input, StandardCharsets.UTF_8))
+        var eventName = "message"
+        val dataLines = mutableListOf<String>()
+
+        while (isCurrentWorker(workerGeneration)) {
+            val line = reader.readLine() ?: break
+            if (line.isEmpty()) {
+                if (dataLines.isNotEmpty()) {
+                    dispatchFrame(workerGeneration, eventName, dataLines.joinToString("\n"))
+                }
+                dataLines.clear()
+                eventName = "message"
+                continue
+            }
+            if (line.startsWith(":")) continue
+            if (line.startsWith("event:")) {
+                eventName = line.substring(6).trim()
+            } else if (line.startsWith("data:")) {
+                val rawPayload = line.substring(5)
+                dataLines.add(if (rawPayload.startsWith(" ")) rawPayload.substring(1) else rawPayload)
+            }
+        }
+    }
+
+    private fun dispatchFrame(workerGeneration: Int, eventName: String, data: String) {
+        if (!isCurrentWorker(workerGeneration)) return
+        val json = try {
+            JSONObject(data)
+        } catch (_: Exception) {
+            return
+        }
+        when (eventName) {
+            "snapshot" -> handleSnapshot(json)
+            "message" -> handleMessageEvent(json)
+        }
+    }
+
+    private fun handleSnapshot(snapshot: JSONObject) {
+        synchronized(stateLock) {
+            val peers = snapshot.optJSONArray("peers")
+            if (peers != null) {
+                for (index in 0 until peers.length()) {
+                    val peer = peers.optJSONObject(index) ?: continue
+                    if (peer.optString("role") == "human") {
+                        val id = peer.optString("id").trim()
+                        if (id.isNotEmpty()) {
+                            humanPeerId = id
+                            break
+                        }
+                    }
+                }
+            }
+
+            val messages = mutableListOf<JSONObject>()
+            val recentMessages = snapshot.optJSONArray("recent_messages")
+            if (recentMessages != null) {
+                for (index in 0 until recentMessages.length()) {
+                    recentMessages.optJSONObject(index)?.let(messages::add)
+                }
+            }
+            messages.sortBy { it.optLong("id") }
+
+            val reviewTasks = mutableListOf<JSONObject>()
+            val tasks = snapshot.optJSONArray("tasks")
+            if (tasks != null) {
+                for (index in 0 until tasks.length()) {
+                    val task = tasks.optJSONObject(index) ?: continue
+                    if (task.optString("status") == "review") reviewTasks.add(task)
+                }
+            }
+
+            if (!baselineSeeded) {
+                for (message in messages) {
+                    val id = message.optLong("id")
+                    if (id > highestSeenMsgId) highestSeenMsgId = id
+                }
+                for (task in reviewTasks) {
+                    seenReviewTaskIds.add(task.optLong("id"))
+                }
+                baselineSeeded = true
+                return
+            }
+
+            processMessagesLocked(messages)
+            processReviewTasksLocked(reviewTasks)
+        }
+    }
+
+    private fun handleMessageEvent(message: JSONObject) {
+        synchronized(stateLock) {
+            if (!baselineSeeded) baselineSeeded = true
+            processMessagesLocked(listOf(message))
+        }
+    }
+
+    private fun processMessagesLocked(messages: List<JSONObject>) {
+        for (message in messages) {
+            val id = message.optLong("id")
+            if (id <= 0L) continue
+            val isNew = id > highestSeenMsgId
+            if (id > highestSeenMsgId) highestSeenMsgId = id
+            if (!isNew) continue
+
+            val fromId = message.optString("from_id").trim()
+            if (fromId.isEmpty() || fromId == humanPeerId || fromId == "dashboard") continue
+
+            val sender = nonBlankString(message, "from_display_name")
+                ?: nonBlankString(message, "from_alias")
+                ?: fromId
+            val text = nonBlankString(message, "text")
+            val attachmentCount = message.optJSONArray("attachments")?.length() ?: 0
+            val body = text ?: if (attachmentCount > 0) {
+                "📎 첨부파일 ${attachmentCount}개"
+            } else {
+                "새 메시지"
+            }
+            showAlertNotification(sender, body)
+        }
+    }
+
+    private fun processReviewTasksLocked(reviewTasks: List<JSONObject>) {
+        for (task in reviewTasks) {
+            val id = task.optLong("id")
+            if (id <= 0L || seenReviewTaskIds.contains(id)) continue
+            seenReviewTaskIds.add(id)
+            val title = nonBlankString(task, "title") ?: "새 검토 업무"
+            showAlertNotification("📋 확인 필요 · #$id", title)
+        }
+    }
+
+    private fun nonBlankString(json: JSONObject, key: String): String? {
+        val value = json.opt(key)
+        return (value as? String)?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun createNotificationChannels() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager =
+            (getSystemService(NOTIFICATION_SERVICE) as? NotificationManager) ?: return
+
+        val statusChannel = NotificationChannel(
+            STATUS_CHANNEL_ID,
+            "백그라운드 연결 상태",
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = "peers-bridge 백그라운드 SSE 연결 상태"
+            setShowBadge(false)
+            enableVibration(false)
+            setSound(null, null)
+        }
+        val alertChannel = NotificationChannel(
+            ALERT_CHANNEL_ID,
+            "peers-bridge 알림",
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = "AI 봇 답장 및 업무 검토 알림"
+        }
+        manager.createNotificationChannel(statusChannel)
+        manager.createNotificationChannel(alertChannel)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun notificationBuilder(channelId: String): Notification.Builder =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, channelId)
+        } else {
+            Notification.Builder(this)
+        }
+
+    private fun buildStatusNotification(): Notification =
+        notificationBuilder(STATUS_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle("peers-bridge 백그라운드 알림 연결됨")
+            .setContentText(currentHubName)
+            .setContentIntent(openAppPendingIntent())
+            .setOngoing(true)
+            .setShowWhen(false)
+            .setPriority(Notification.PRIORITY_LOW)
+            .build()
+
+    private fun showAlertNotification(title: String, body: String) {
+        createNotificationChannels()
+        val notification = notificationBuilder(ALERT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(Notification.BigTextStyle().bigText(body))
+            .setContentIntent(openAppPendingIntent())
+            .setAutoCancel(true)
+            .setPriority(Notification.PRIORITY_HIGH)
+            .setCategory(Notification.CATEGORY_MESSAGE)
+            .build()
+        val manager =
+            (getSystemService(NOTIFICATION_SERVICE) as? NotificationManager) ?: return
+        manager.notify(nextAlertNotificationId.getAndIncrement(), notification)
+    }
+
+    private fun openAppPendingIntent(): PendingIntent {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        return PendingIntent.getActivity(
+            this,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun startForegroundWithType(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                STATUS_NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+            )
+        } else {
+            startForeground(STATUS_NOTIFICATION_ID, notification)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun removeForegroundNotification() {
+        stopForeground(true)
+    }
+}

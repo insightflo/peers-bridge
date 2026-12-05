@@ -1,0 +1,346 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:peers_bridge_mobile/screens/hubs_tab.dart';
+import 'package:peers_bridge_mobile/services/background_alert_service.dart';
+import 'package:peers_bridge_mobile/services/hub_api_client.dart';
+import 'package:peers_bridge_mobile/state/hub_controller.dart';
+
+http.StreamedResponse _jsonStreamResp(Object data, [int status = 200]) {
+  final bytes = utf8.encode(jsonEncode(data));
+  return http.StreamedResponse(
+    Stream.value(bytes),
+    status,
+    headers: const {'content-type': 'application/json; charset=utf-8'},
+  );
+}
+
+http.Client _fakeHubClient() {
+  return MockClient.streaming((request, bodyStream) async {
+    await bodyStream.toBytes();
+    final path = request.url.path;
+    if (path == '/health') {
+      return _jsonStreamResp({'status': 'ok', 'peers': 2});
+    }
+    if (path == '/api/snapshot') {
+      return _jsonStreamResp({
+        'peers': [
+          {
+            'id': 'op01',
+            'alias': 'Operator',
+            'role': 'human',
+            'status': 'online',
+          },
+          {
+            'id': 'bot01',
+            'alias': 'Hunter',
+            'display_name': '리서처',
+            'role': 'openbot',
+            'status': 'online',
+          },
+        ],
+        'recent_messages': const [],
+        'rooms': const [],
+        'tasks': const [],
+        'task_counts': const {
+          'queued': 0,
+          'in_progress': 0,
+          'review': 0,
+          'done': 0,
+        },
+        'auto_task_enabled': false,
+      });
+    }
+    if (path == '/api/messages' && request.method == 'GET') {
+      return _jsonStreamResp({
+        'messages': const [],
+        'has_more': false,
+        'next_before_id': null,
+      });
+    }
+    if (path == '/api/stream') {
+      final streamController = StreamController<List<int>>();
+      return http.StreamedResponse(streamController.stream, 200);
+    }
+    return _jsonStreamResp({'ok': true});
+  });
+}
+
+HubController _controllerWithBackgroundService(
+  BackgroundAlertService backgroundAlertService,
+) {
+  return HubController(
+    enableNotifications: false,
+    backgroundAlertService: backgroundAlertService,
+    clientFactory: (profile) => HubApiClient(
+      baseUrl: profile.url,
+      token: profile.token,
+      httpClient: _fakeHubClient(),
+    ),
+  );
+}
+
+Map<String, dynamic> _hubJson(String id, String name, String token) {
+  return {
+    'id': id,
+    'name': name,
+    'url': 'https://$id.example.com',
+    'token': token,
+  };
+}
+
+void _seedHubs(List<Map<String, dynamic>> hubs, String activeHubId) {
+  SharedPreferences.setMockInitialValues({
+    'peers_bridge.hubs.v1': jsonEncode(hubs),
+    'peers_bridge.active_hub.v1': activeHubId,
+  });
+}
+
+Future<void> _flushPlatformCalls() async {
+  await Future<void>.delayed(Duration.zero);
+  await Future<void>.delayed(Duration.zero);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  const channel = MethodChannel(BackgroundAlertService.channelName);
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+  tearDown(() {
+    messenger.setMockMethodCallHandler(channel, null);
+  });
+
+  test(
+    'BackgroundAlertService forwards start stop and isRunning calls',
+    () async {
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        if (call.method == 'start' || call.method == 'isRunning') return true;
+        return null;
+      });
+      final service = BackgroundAlertService(
+        channel: channel,
+        isAndroidOverride: true,
+      );
+
+      final started = await service.start(
+        url: 'https://hub.example.com',
+        token: 'secret-token',
+        hubName: '테스트 허브',
+        myPeerId: 'op01',
+      );
+      final running = await service.isRunning();
+      await service.stop();
+
+      expect(started, isTrue);
+      expect(running, isTrue);
+      expect(calls.map((c) => c.method), ['start', 'isRunning', 'stop']);
+      final args = calls.first.arguments as Map<Object?, Object?>;
+      expect(args['url'], 'https://hub.example.com');
+      expect(args['token'], 'secret-token');
+      expect(args['hubName'], '테스트 허브');
+      expect(args['myPeerId'], 'op01');
+    },
+  );
+
+  test('non-Android and MissingPluginException paths safely no-op', () async {
+    var invoked = false;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      invoked = true;
+      return true;
+    });
+
+    final nonAndroid = BackgroundAlertService(
+      channel: channel,
+      isAndroidOverride: false,
+    );
+    expect(
+      await nonAndroid.start(
+        url: 'https://hub.example.com',
+        token: 'secret',
+        hubName: 'hub',
+      ),
+      isFalse,
+    );
+    await nonAndroid.stop();
+    expect(await nonAndroid.isRunning(), isFalse);
+    expect(invoked, isFalse);
+
+    messenger.setMockMethodCallHandler(channel, null);
+    final missingPlugin = BackgroundAlertService(
+      channel: channel,
+      isAndroidOverride: true,
+    );
+    expect(
+      await missingPlugin.start(
+        url: 'https://hub.example.com',
+        token: 'secret',
+        hubName: 'hub',
+      ),
+      isFalse,
+    );
+    await missingPlugin.stop();
+    expect(await missingPlugin.isRunning(), isFalse);
+  });
+
+  test(
+    'HubController persists opt-in and starts then stops native service',
+    () async {
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return call.method == 'start' || call.method == 'isRunning'
+            ? true
+            : null;
+      });
+      final service = BackgroundAlertService(
+        channel: channel,
+        isAndroidOverride: true,
+      );
+      _seedHubs([_hubJson('hub1', '허브 1', 'token-1')], 'hub1');
+      final controller = _controllerWithBackgroundService(service);
+      addTearDown(() async {
+        controller.disconnect();
+        controller.dispose();
+        await _flushPlatformCalls();
+      });
+
+      await controller.init();
+      expect(controller.backgroundAlertsEnabled, isFalse);
+      expect(calls, isEmpty);
+
+      await controller.setBackgroundAlertsEnabled(true);
+      expect(controller.backgroundAlertsEnabled, isTrue);
+      expect(calls.map((c) => c.method), ['start']);
+      final startArgs = calls.single.arguments as Map<Object?, Object?>;
+      expect(startArgs['url'], 'https://hub1.example.com');
+      expect(startArgs['token'], 'token-1');
+      expect(startArgs['hubName'], '허브 1');
+      expect(startArgs['myPeerId'], 'op01');
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool('peers_bridge.bg_alerts_enabled.v1'), isTrue);
+
+      await controller.setBackgroundAlertsEnabled(false);
+      expect(controller.backgroundAlertsEnabled, isFalse);
+      expect(calls.map((c) => c.method), ['start', 'stop']);
+      expect(prefs.getBool('peers_bridge.bg_alerts_enabled.v1'), isFalse);
+    },
+  );
+
+  test(
+    'hub switch resyncs background service and disconnect stops it',
+    () async {
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return call.method == 'start' || call.method == 'isRunning'
+            ? true
+            : null;
+      });
+      final service = BackgroundAlertService(
+        channel: channel,
+        isAndroidOverride: true,
+      );
+      _seedHubs([
+        _hubJson('hub1', '허브 1', 'token-1'),
+        _hubJson('hub2', '허브 2', 'token-2'),
+      ], 'hub2');
+      final controller = _controllerWithBackgroundService(service);
+      addTearDown(() async {
+        controller.disconnect();
+        controller.dispose();
+        await _flushPlatformCalls();
+      });
+
+      await controller.init();
+      expect(controller.activeHub?.id, 'hub2');
+      await controller.setBackgroundAlertsEnabled(true);
+      expect(calls.map((c) => c.method), ['start']);
+      expect(
+        (calls.single.arguments as Map<Object?, Object?>)['url'],
+        'https://hub2.example.com',
+      );
+
+      await controller.selectHub('hub1');
+      expect(calls.map((c) => c.method), ['start', 'stop', 'start']);
+      final switchedArgs = calls.last.arguments as Map<Object?, Object?>;
+      expect(switchedArgs['url'], 'https://hub1.example.com');
+      expect(switchedArgs['token'], 'token-1');
+      expect(switchedArgs['hubName'], '허브 1');
+
+      controller.disconnect();
+      await _flushPlatformCalls();
+      expect(calls.map((c) => c.method), ['start', 'stop', 'start', 'stop']);
+    },
+  );
+
+  test('removing the active hub stops background service teardown', () async {
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return call.method == 'start' || call.method == 'isRunning' ? true : null;
+    });
+    final service = BackgroundAlertService(
+      channel: channel,
+      isAndroidOverride: true,
+    );
+    _seedHubs([_hubJson('hub1', '허브 1', 'token-1')], 'hub1');
+    final controller = _controllerWithBackgroundService(service);
+    addTearDown(() async {
+      controller.disconnect();
+      controller.dispose();
+      await _flushPlatformCalls();
+    });
+
+    await controller.init();
+    await controller.setBackgroundAlertsEnabled(true);
+    expect(calls.map((c) => c.method), ['start']);
+
+    await controller.removeHub('hub1');
+    await _flushPlatformCalls();
+
+    expect(controller.activeHub, isNull);
+    expect(calls.map((c) => c.method), ['start', 'stop']);
+  });
+
+  testWidgets('HubsTab renders the explicit Android background opt-in', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final service = BackgroundAlertService(
+      channel: channel,
+      isAndroidOverride: true,
+    );
+    final controller = _controllerWithBackgroundService(service);
+    addTearDown(controller.dispose);
+    await controller.init();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: HubsTab(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final notificationTile = find.text('실시간 봇 답장 · 업무 알림');
+    final backgroundTile = find.text('백그라운드 상시 알림 유지 (Android)');
+    expect(notificationTile, findsOneWidget);
+    expect(backgroundTile, findsOneWidget);
+    expect(
+      tester.getTopLeft(backgroundTile).dy >
+          tester.getTopLeft(notificationTile).dy,
+      isTrue,
+    );
+    expect(find.textContaining('Firebase 없이'), findsOneWidget);
+  });
+}

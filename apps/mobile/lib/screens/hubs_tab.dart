@@ -115,6 +115,15 @@ class HubsTab extends StatelessWidget {
                   }
                 },
               ),
+              SwitchListTile(
+                secondary: const Icon(Icons.sync_lock_outlined),
+                title: const Text('백그라운드 상시 알림 유지 (Android)'),
+                subtitle: const Text(
+                  'Firebase 없이 저전력 포그라운드 SSE 연결을 유지합니다. 배터리 사용량이 표시될 수 있으므로 필요할 때만 켜세요.',
+                ),
+                value: controller.backgroundAlertsEnabled,
+                onChanged: (v) => controller.setBackgroundAlertsEnabled(v),
+              ),
               const Divider(height: 1),
               ListTile(
                 leading: const Icon(Icons.notification_add_outlined),
