@@ -3149,49 +3149,69 @@ async function route(req: Request, url: URL): Promise<Response> {
           return openStream(req, dashboardSubscribers, () => event("snapshot", snapshot()), 20_000);
         case "/api/messages": {
           // Dashboard history (same projection as snapshot.recent_messages),
-          // with optional bidirectional pair filtering (`pair_a`, `pair_b`) or room filtering (`room_id`).
+          // with optional bidirectional pair filtering (`pair_a`, `pair_b`), room filtering (`room_id`),
+          // and cursor pagination (`before_id` -> returns `messages`, `has_more`, `next_before_id`).
           const requested = Number(url.searchParams.get("limit") ?? "200");
           const limit = Number.isInteger(requested) && requested > 0 ? Math.min(requested, 1000) : 200;
+          const rawBefore = url.searchParams.get("before_id");
+          const parsedBefore = rawBefore !== null && rawBefore.trim() !== "" ? Number(rawBefore) : null;
+          const beforeId = parsedBefore !== null && Number.isInteger(parsedBefore) && parsedBefore > 0 ? parsedBefore : null;
+          const pageResult = (rows: MessageRow[]) => {
+            const hasMore = rows.length > limit;
+            const page = hasMore ? rows.slice(0, limit) : rows;
+            const messages = page.map(toMessage);
+            const nextBeforeId = messages.length ? messages[messages.length - 1].id : null;
+            return Response.json({ messages, has_more: hasMore, next_before_id: nextBeforeId });
+          };
           const rawA = (url.searchParams.get("pair_a") ?? "").trim();
           const rawB = (url.searchParams.get("pair_b") ?? "").trim();
           if (rawA && rawB) {
             const idsA = Array.from(new Set(rawA.split(",").map((s) => s.trim()).filter(Boolean))).slice(0, 32);
             const idsB = Array.from(new Set(rawB.split(",").map((s) => s.trim()).filter(Boolean))).slice(0, 32);
-            if (!idsA.length || !idsB.length) return Response.json({ messages: [] });
+            if (!idsA.length || !idsB.length) return Response.json({ messages: [], has_more: false, next_before_id: null });
             const phA = idsA.map(() => "?").join(", ");
             const phB = idsB.map(() => "?").join(", ");
+            const beforeClause = beforeId !== null ? " AND m.id < ?" : "";
+            const params = [...idsA, ...idsB, ...idsB, ...idsA, ...(beforeId !== null ? [beforeId] : []), limit + 1];
             const rows = db.query(
               `${messageProjection}
-               WHERE (m.from_id IN (${phA}) AND m.to_id IN (${phB}))
-                  OR (m.from_id IN (${phB}) AND m.to_id IN (${phA}))
+               WHERE ((m.from_id IN (${phA}) AND m.to_id IN (${phB}))
+                  OR (m.from_id IN (${phB}) AND m.to_id IN (${phA})))${beforeClause}
                ORDER BY m.id DESC LIMIT ?`,
-            ).all(...idsA, ...idsB, ...idsB, ...idsA, limit) as MessageRow[];
-            return Response.json({ messages: rows.map(toMessage) });
+            ).all(...params) as MessageRow[];
+            return pageResult(rows);
           }
           const rawRoom = (url.searchParams.get("room_id") ?? "").trim();
           if (rawRoom) {
             if (rawRoom.startsWith("direct:")) {
               const targetId = rawRoom.slice(7).trim();
-              if (!targetId) return Response.json({ messages: [] });
+              if (!targetId) return Response.json({ messages: [], has_more: false, next_before_id: null });
               const targetPeer = getPeer(targetId);
               const matchIds = targetPeer?.host_id ? [targetId, targetPeer.host_id] : [targetId];
               const ph = matchIds.map(() => "?").join(", ");
+              const beforeClause = beforeId !== null ? " AND m.id < ?" : "";
+              const params = [rawRoom, ...matchIds, ...matchIds, ...(beforeId !== null ? [beforeId] : []), limit + 1];
               const rows = db.query(
                 `${messageProjection}
-                 WHERE m.room_id = ?
-                    OR ((m.room_id IS NULL OR m.room_id = '') AND (m.from_id IN (${ph}) OR m.to_id IN (${ph})))
+                 WHERE (m.room_id = ?
+                    OR ((m.room_id IS NULL OR m.room_id = '') AND (m.from_id IN (${ph}) OR m.to_id IN (${ph}))))${beforeClause}
                  ORDER BY m.id DESC LIMIT ?`,
-              ).all(rawRoom, ...matchIds, ...matchIds, limit) as MessageRow[];
-              return Response.json({ messages: rows.map(toMessage) });
+              ).all(...params) as MessageRow[];
+              return pageResult(rows);
             }
+            const beforeClause = beforeId !== null ? " AND m.id < ?" : "";
+            const params = [rawRoom, ...(beforeId !== null ? [beforeId] : []), limit + 1];
             const rows = db.query(
               `${messageProjection}
-               WHERE m.room_id = ?
+               WHERE m.room_id = ?${beforeClause}
                ORDER BY m.id DESC LIMIT ?`,
-            ).all(rawRoom, limit) as MessageRow[];
-            return Response.json({ messages: rows.map(toMessage) });
+            ).all(...params) as MessageRow[];
+            return pageResult(rows);
           }
-          return Response.json({ messages: recentMessages(limit) });
+          const rows = (beforeId !== null
+            ? db.query(`${messageProjection} WHERE m.id < ? ORDER BY m.id DESC LIMIT ?`).all(beforeId, limit + 1)
+            : selectRecentMessages.all(limit + 1)) as MessageRow[];
+          return pageResult(rows);
         }
         case "/api/link-preview": {
           const targetUrl = (url.searchParams.get("url") ?? "").trim();

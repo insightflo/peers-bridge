@@ -864,11 +864,34 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         self.assertIn("오래된 단톡방 첫 메시지", grp_texts)
         self.assertIn("오래된 단톡방 첫 답장", grp_texts)
         direct_req = urllib.request.Request(
-            f"{self.base}/api/messages?room_id=direct:{b_b}&limit=500",
+            f"{self.base}/api/messages?room_id=direct:{b_b}&limit=50",
             headers={"Authorization": f"Bearer {self.token}"},
         )
-        direct_data = json.loads(urllib.request.urlopen(direct_req, timeout=5).read().decode())
-        self.assertGreaterEqual(len(direct_data["messages"]), 105)
+        page1 = json.loads(urllib.request.urlopen(direct_req, timeout=5).read().decode())
+        self.assertEqual(len(page1["messages"]), 50)
+        self.assertTrue(page1["has_more"])
+        self.assertIsNotNone(page1["next_before_id"])
+
+        page2_req = urllib.request.Request(
+            f"{self.base}/api/messages?room_id=direct:{b_b}&limit=50&before_id={page1['next_before_id']}",
+            headers={"Authorization": f"Bearer {self.token}"},
+        )
+        page2 = json.loads(urllib.request.urlopen(page2_req, timeout=5).read().decode())
+        self.assertEqual(len(page2["messages"]), 50)
+        self.assertTrue(page2["has_more"])
+        # Zero overlap between pages and strictly decreasing IDs
+        ids1 = {m["id"] for m in page1["messages"]}
+        ids2 = {m["id"] for m in page2["messages"]}
+        self.assertEqual(ids1 & ids2, set())
+        self.assertLess(max(ids2), min(ids1))
+
+        page3_req = urllib.request.Request(
+            f"{self.base}/api/messages?room_id=direct:{b_b}&limit=50&before_id={page2['next_before_id']}",
+            headers={"Authorization": f"Bearer {self.token}"},
+        )
+        page3 = json.loads(urllib.request.urlopen(page3_req, timeout=5).read().decode())
+        self.assertGreaterEqual(len(page3["messages"]), 5)
+        self.assertFalse(page3["has_more"])
 
 
 class TestGrokBotBridgeAndClientFallback(unittest.TestCase):

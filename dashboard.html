@@ -44,7 +44,7 @@ dialog.svc-guide-dialog{width:min(560px,calc(100vw - 28px));max-height:min(88dvh
 .popover{position:absolute;width:min(390px,calc(100% - 24px));max-height:min(540px,76%);display:flex;flex-direction:column;background:var(--kt-bg);border:1px solid var(--kt-border);border-radius:16px;box-shadow:var(--kt-shadow);z-index:5;overflow:hidden}.popover[hidden]{display:none!important}
 .popover-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 13px;border-bottom:1px solid var(--kt-head-border);background:var(--kt-head-bg);color:var(--kt-head-text)}.popover-head-info{min-width:0;flex:1}.kt-head-peers{margin:0;font-size:13px;font-weight:600;display:flex;align-items:center;gap:6px;flex-wrap:wrap;line-height:1.3}.kt-peer-pill{display:inline-flex;align-items:center;gap:5px;min-width:0;max-width:136px}.kt-peer-pill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.kt-peer-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}.kt-peer-pill.right-side .kt-peer-dot{box-shadow:0 0 0 2px #fee500}.kt-head-arrow{opacity:.55;font-size:11px}.popover-head small{display:block;color:var(--kt-head-sub);font-size:10px;margin-top:3px}.kt-head-actions{display:flex;align-items:center;gap:4px;flex-shrink:0}.kt-head-actions button{padding:3px 8px;font-size:14px;line-height:1.2;border-radius:8px;border-color:transparent;background:var(--kt-head-btn-bg);color:var(--kt-head-text)}.kt-head-actions button:hover{background:var(--kt-head-btn-hover);border-color:transparent;color:var(--kt-head-text)}
 .popover-body.kt-chat{overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:12px 13px 14px;background:var(--kt-bg);display:flex;flex-direction:column;gap:4px;flex:1;min-height:150px}.kt-chat .empty{color:var(--kt-head-sub);padding:34px 12px}
-.kt-date-row{display:flex;justify-content:center;margin:8px 0 6px}.kt-date-row:first-child{margin-top:0}.kt-date{background:var(--kt-date-bg);color:var(--kt-date-text);font-size:10px;padding:3px 11px;border-radius:999px;letter-spacing:.2px}
+.kt-date-row{display:flex;justify-content:center;margin:8px 0 6px}.kt-date-row:first-child{margin-top:0}.kt-date{background:var(--kt-date-bg);color:var(--kt-date-text);font-size:10px;padding:3px 11px;border-radius:999px;letter-spacing:.2px}.kt-history-more{background:var(--kt-date-bg);color:var(--kt-date-text);border:1px solid var(--border);font-size:11px;padding:4px 12px;border-radius:999px;cursor:pointer;transition:filter .12s}.kt-history-more:hover{filter:brightness(1.12)}
 .kt-row{display:flex;align-items:flex-start;gap:8px;max-width:100%}.kt-row.first{margin-top:6px}.kt-row.first:first-child{margin-top:0}.kt-row.left{justify-content:flex-start}.kt-row.right{justify-content:flex-end;padding-right:6px}
 .kt-avatar{width:32px;height:32px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex-shrink:0;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18),0 1px 2px rgba(0,0,0,.18);user-select:none}.kt-avatar-spacer{width:32px;flex-shrink:0}
 .kt-col{display:flex;flex-direction:column;min-width:0;max-width:calc(100% - 40px)}.kt-row.right .kt-col{align-items:flex-end;max-width:86%}.kt-sender{font-size:11px;font-weight:500;color:var(--kt-sender-text);margin:0 2px 4px;display:inline-flex;align-items:center;gap:5px;line-height:1.2}.kt-sender-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
@@ -1323,10 +1323,11 @@ async function api(path, options = {}, epoch = generation) {
 }
 function accept(data) { latest = normalize(data); if (Array.isArray(latest.rooms)) syncServerRooms(latest.rooms); if (!paused) { displayed = latest; render(); } }
 async function refresh(epoch = generation) { const snapshot = await api('/api/snapshot', {}, epoch); if (epoch === generation) accept(snapshot); }
-const roomHistoryCache = new Map(), roomHistoryLoaded = new Set(), roomHistoryInFlight = new Map();
+const ROOM_PAGE_SIZE = 50, ROOM_PREVIEW_SIZE = 10;
+const roomHistoryCache = new Map(), roomHistoryMeta = new Map(), roomHistoryInFlight = new Map();
 function resetRoomHistoryCache() {
  roomHistoryCache.clear();
- roomHistoryLoaded.clear();
+ roomHistoryMeta.clear();
  roomHistoryInFlight.clear();
 }
 function recordLiveMessageInRoomCache(message) {
@@ -1338,7 +1339,7 @@ function recordLiveMessageInRoomCache(message) {
  for (const k of keys) {
   const prev = roomHistoryCache.get(k) || [];
   if (message.id == null || !prev.some(m => m.id === message.id)) {
-   roomHistoryCache.set(k, [message, ...prev].slice(0, 1000));
+   roomHistoryCache.set(k, [message, ...prev]);
   }
  }
 }
@@ -1346,32 +1347,88 @@ function messengerMessagePool(roomId = '') {
  const recent = displayed ? displayed.recent_messages : [];
  if (roomId) {
   const cached = roomHistoryCache.get(roomId);
+  const meta = roomHistoryMeta.get(roomId);
+  if (cached && meta && meta.fullLoaded) {
+   const boundedRecent = meta.hasMore && meta.oldestId != null
+    ? recent.filter(m => m && (m.id == null || num(m.id) >= meta.oldestId))
+    : recent;
+   return mergeMessagesById(boundedRecent, cached);
+  }
   return cached && cached.length ? mergeMessagesById(recent, cached) : recent;
  }
  if (!roomHistoryCache.size) return recent;
  return mergeMessagesById(recent, ...roomHistoryCache.values());
 }
-function ensureRoomHistory(roomId, force = false) {
+function roomHistoryUrl(roomId, limit, beforeId = null) {
+ const params = new URLSearchParams();
+ if (roomId && roomId !== 'history') params.set('room_id', roomId);
+ params.set('limit', String(limit));
+ if (beforeId != null && beforeId > 0) params.set('before_id', String(beforeId));
+ return '/api/messages?' + params.toString();
+}
+function ensureRoomHistory(roomId, {force = false, previewOnly = false} = {}) {
  if (!roomId || !displayed) return;
- if (!force && (roomHistoryLoaded.has(roomId) || roomHistoryInFlight.has(roomId))) return;
+ const meta = roomHistoryMeta.get(roomId);
+ if (!force) {
+  if (previewOnly && (meta || roomHistoryInFlight.has(roomId + ':preview') || roomHistoryInFlight.has(roomId + ':full'))) return;
+  if (!previewOnly && ((meta && meta.fullLoaded) || roomHistoryInFlight.has(roomId + ':full'))) return;
+ }
  const epoch = generation;
- const url = roomId === 'history'
-  ? '/api/messages?limit=500'
-  : ('/api/messages?room_id=' + encodeURIComponent(roomId) + '&limit=500');
- const p = api(url, {}, epoch).then(res => {
+ const limit = previewOnly ? ROOM_PREVIEW_SIZE : ROOM_PAGE_SIZE;
+ const flightKey = roomId + (previewOnly ? ':preview' : ':full');
+ const p = api(roomHistoryUrl(roomId, limit), {}, epoch).then(res => {
   if (epoch !== generation) return;
   const msgs = Array.isArray(res && res.messages) ? res.messages : [];
-  roomHistoryCache.set(roomId, msgs);
-  roomHistoryLoaded.add(roomId);
+  const prevMeta = roomHistoryMeta.get(roomId);
+  if (previewOnly && prevMeta && prevMeta.fullLoaded) return;
+  const merged = previewOnly ? msgs : mergeMessagesById(msgs, roomHistoryCache.get(roomId) || []);
+  roomHistoryCache.set(roomId, merged);
+  const oldestId = res && res.next_before_id != null
+   ? num(res.next_before_id)
+   : (msgs.length ? Math.min(...msgs.map(m => num(m.id)).filter(n => n > 0)) : null);
+  roomHistoryMeta.set(roomId, {
+   hasMore: Boolean(res && res.has_more),
+   oldestId: Number.isFinite(oldestId) && oldestId > 0 ? oldestId : null,
+   loadingMore: false,
+   fullLoaded: !previewOnly,
+   pagesLoaded: previewOnly ? 0 : 1,
+  });
   const dlg = $('messengerDialog');
   if (dlg && dlg.open) {
-   if (roomId === activeRoomId) renderMessenger(true);
+   if (!previewOnly && roomId === activeRoomId) renderMessenger(true);
    else renderMessengerSidebar();
   }
  }).catch(() => {}).finally(() => {
-  if (roomHistoryInFlight.get(roomId) === p) roomHistoryInFlight.delete(roomId);
+  if (roomHistoryInFlight.get(flightKey) === p) roomHistoryInFlight.delete(flightKey);
  });
- roomHistoryInFlight.set(roomId, p);
+ roomHistoryInFlight.set(flightKey, p);
+}
+function loadOlderRoomHistory(roomId) {
+ if (!roomId || !displayed) return;
+ const meta = roomHistoryMeta.get(roomId);
+ if (!meta || !meta.fullLoaded || !meta.hasMore || meta.loadingMore || !meta.oldestId) return;
+ const epoch = generation;
+ meta.loadingMore = true;
+ const dlg = $('messengerDialog');
+ if (dlg && dlg.open && roomId === activeRoomId) renderMessengerMain(false, true);
+ api(roomHistoryUrl(roomId, ROOM_PAGE_SIZE, meta.oldestId), {}, epoch).then(res => {
+  if (epoch !== generation) return;
+  const older = Array.isArray(res && res.messages) ? res.messages : [];
+  const cur = roomHistoryCache.get(roomId) || [];
+  roomHistoryCache.set(roomId, mergeMessagesById(cur, older));
+  const nextBefore = res && res.next_before_id != null ? num(res.next_before_id) : null;
+  meta.hasMore = Boolean(res && res.has_more) && older.length > 0;
+  meta.oldestId = nextBefore && nextBefore > 0 ? nextBefore : meta.oldestId;
+  meta.loadingMore = false;
+  meta.pagesLoaded = (meta.pagesLoaded || 1) + 1;
+  const openDlg = $('messengerDialog');
+  if (openDlg && openDlg.open && roomId === activeRoomId) renderMessengerMain(false, true);
+ }).catch(() => {
+  if (epoch !== generation) return;
+  meta.loadingMore = false;
+  const openDlg = $('messengerDialog');
+  if (openDlg && openDlg.open && roomId === activeRoomId) renderMessengerMain(false, true);
+ });
 }
 function bootstrap() {
  const epoch = ++generation;
@@ -3477,7 +3534,7 @@ function renderMessengerSidebar() {
  if (customRooms.length) {
   list.append(el('div','ktm-room-sec',t('초대 그룹 대화방','Invited Group Rooms')));
   for (const grp of customRooms) {
-   ensureRoomHistory(grp.id);
+   ensureRoomHistory(grp.id, {previewOnly: true});
    const cfg = roomConfig(grp.id), raw = roomRawMessages(cfg,roomIdx), tl = groupRoomTimeline(raw,cfg,roomIdx.map), last = tl[tl.length - 1];
    const unreadCnt = unreadForMe(raw).length;
    const grpTyping = roomTypingPeers(cfg, raw);
@@ -3502,7 +3559,7 @@ function renderMessengerSidebar() {
   addRoomItem(cfg,'',peerInitials(label),color,online(bot),unreadCnt,sub,last ? (localHourMinute(last.sent_at) || relative(last.sent_at)) : '',isMuted(bot) ? 'waiting' : act.state,directTyping);
  }
 }
-function renderMessengerMain(scrollToBottom = false) {
+function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
  const cfg = roomConfig(activeRoomId), log = $('ktmLog'), chips = $('ktmChips');
  const isHistory = cfg.type === 'history', isGroup = cfg.type === 'group';
  if (renamingGroupId && renamingGroupId !== cfg.id) cancelInlineRename();
@@ -3585,6 +3642,10 @@ function renderMessengerMain(scrollToBottom = false) {
   updateKtmTargetSummary(cfg);
  }
  ensureRoomHistory(cfg.id);
+ const histMeta = roomHistoryMeta.get(cfg.id);
+ const histTopState = histMeta && histMeta.fullLoaded
+  ? (histMeta.loadingMore ? 'loading' : (histMeta.hasMore ? 'more' : ((histMeta.pagesLoaded || 1) > 1 ? 'start' : 'none')))
+  : 'none';
  const roomIdx = buildRoomIndex(messengerMessagePool(cfg.id));
  const raw = roomRawMessages(cfg,roomIdx);
  if (!isHistory) markIncomingRead(raw);
@@ -3593,20 +3654,36 @@ function renderMessengerMain(scrollToBottom = false) {
  const msgSig = [
   cfg.id,
   lang,
+  histTopState,
   !timeline.length && !typingPeers.length ? 'empty' : 'has',
   ...timeline.map(it => text(it.id) + ':' + (it.ids ? it.ids.join(',') : '') + ':' + it.undelivered),
  ].join('|');
- const wasNearBottom = scrollToBottom || (log.scrollHeight - log.scrollTop - log.clientHeight < 64);
+ const prevScrollHeight = log.scrollHeight, prevScrollTop = log.scrollTop;
+ const wasNearBottom = !preserveScroll && (scrollToBottom || (log.scrollHeight - log.scrollTop - log.clientHeight < 64));
  const needsMessageRebuild = scrollToBottom || log.dataset.renderSig !== msgSig;
  if (!needsMessageRebuild) {
   syncTypingHost(log, typingPeers);
   if (wasNearBottom) log.scrollTop = log.scrollHeight;
   return;
  }
- if (!scrollToBottom && hasSelectionInside(log)) { deferredSelectionRenders.add('messenger'); return; }
+ if (!scrollToBottom && !preserveScroll && hasSelectionInside(log)) { deferredSelectionRenders.add('messenger'); return; }
  log.dataset.renderSig = msgSig;
  const existingTypingHost = log.querySelector('.kt-typing-host');
  log.replaceChildren();
+ if (histTopState !== 'none' && timeline.length) {
+  const topRow = el('div','kt-date-row kt-history-top');
+  if (histTopState === 'loading') {
+   topRow.append(el('span','kt-date',t('이전 대화 불러오는 중…','Loading earlier messages…')));
+  } else if (histTopState === 'more') {
+   const moreBtn = el('button','kt-history-more',t('↑ 이전 대화 더 보기','↑ Load earlier messages'));
+   moreBtn.type = 'button';
+   moreBtn.addEventListener('click',() => loadOlderRoomHistory(cfg.id));
+   topRow.append(moreBtn);
+  } else if (histTopState === 'start') {
+   topRow.append(el('span','kt-date',t('대화의 시작입니다','Beginning of conversation')));
+  }
+  log.append(topRow);
+ }
  if (!timeline.length && !typingPeers.length) {
   const emptyText = cfg.type === 'all' ? t('전체 봇 대상 대화가 아직 없습니다. 아래에 전체 지시를 입력해 보세요. (개별 1:1 지시는 전체 대화기록에서 볼 수 있습니다)', 'No broadcast messages yet. Send a command below (1:1 messages appear in All History).')
    : (isHistory ? t('아직 기록된 대화가 없습니다.','No recorded messages yet.') : t(cfg.name + ' 대화방에 아직 메시지가 없습니다. 첫 지시를 보내보세요.', 'No messages in ' + cfg.name + ' yet. Send the first command below.'));
@@ -3748,7 +3825,8 @@ function renderMessengerMain(scrollToBottom = false) {
  }
  if (existingTypingHost) log.append(existingTypingHost);
  syncTypingHost(log, typingPeers);
- if (wasNearBottom) log.scrollTop = log.scrollHeight;
+ if (preserveScroll) log.scrollTop = Math.max(0, prevScrollTop + (log.scrollHeight - prevScrollHeight));
+ else if (wasNearBottom) log.scrollTop = log.scrollHeight;
 }
 function syncTypingHost(log, typingPeers) {
  let host = log.querySelector('.kt-typing-host');
@@ -4064,6 +4142,13 @@ $('ktmDeleteRoomBtn').addEventListener('click',async () => {
  }
 });
 for (const btn of $('ktmScopeWrap').querySelectorAll('button')) btn.addEventListener('click',() => { allRoomScope = btn.dataset.scope === 'all' ? 'all' : 'online'; renderMessengerMain(false); });
+$('ktmLog').addEventListener('scroll',() => {
+ const log = $('ktmLog');
+ if (!log || log.scrollTop > 80) return;
+ if (log.scrollHeight <= log.clientHeight + 8) return;
+ const meta = roomHistoryMeta.get(activeRoomId);
+ if (meta && meta.fullLoaded && meta.hasMore && !meta.loadingMore) loadOlderRoomHistory(activeRoomId);
+},{passive:true});
 $('ktmCreateMe').addEventListener('click',async () => {
  const btn = $('ktmCreateMe'); btn.disabled = true; status('ktmStatus','');
  try {
