@@ -288,16 +288,24 @@ class HubApiClient {
     final contentType = (resp.headers['content-type'] ?? '').toLowerCase();
     final wwwAuth = (resp.headers['www-authenticate'] ?? '').toLowerCase();
     final rawText = utf8.decode(resp.bodyBytes, allowMalformed: true).trimLeft();
+    final isJsonResponse =
+        contentType.contains('application/json') ||
+        rawText.startsWith('{') ||
+        rawText.startsWith('[');
     final looksLikeHtml =
         contentType.contains('text/html') ||
         rawText.startsWith('<!doctype') ||
         rawText.startsWith('<!DOCTYPE') ||
         rawText.startsWith('<html');
+    final cfMitigated = (resp.headers['cf-mitigated'] ?? '').isNotEmpty;
+    final cfWwwAuth = wwwAuth.contains('cloudflare-access');
     final isCfAccess =
-        rawText.contains('cloudflareaccess') ||
-        rawText.contains('Cloudflare Access') ||
-        rawText.contains('cdn-cgi/access') ||
-        (resp.headers['cf-mitigated'] ?? '').isNotEmpty;
+        cfMitigated ||
+        cfWwwAuth ||
+        ((looksLikeHtml || !isJsonResponse) &&
+            (rawText.contains('cloudflareaccess') ||
+                rawText.contains('Cloudflare Access') ||
+                rawText.contains('cdn-cgi/access')));
     if (looksLikeHtml || isCfAccess) {
       final gate = isCfAccess
           ? AuthGateType.cloudflareAccess

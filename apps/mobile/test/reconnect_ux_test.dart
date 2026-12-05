@@ -605,6 +605,49 @@ void main() {
     },
   );
 
+  test(
+    'HubApiClient does not false-positive Cloudflare Access on valid JSON chat messages mentioning Cloudflare Access',
+    () async {
+      final mock = MockClient((req) async {
+        return http.Response(
+          jsonEncode({
+            'peers': [
+              {'id': 'b1', 'alias': 'OpenBot', 'status': 'online'},
+            ],
+            'rooms': [],
+            'tasks': [],
+            'task_counts': {},
+            'recent_messages': [
+              {
+                'id': 42,
+                'from_id': 'b1',
+                'to_id': 'me',
+                'text':
+                    'Fix Cloudflare Access sessions and /cdn-cgi/access redirect on dry-mud.cloudflareaccess.com',
+                'sent_at': '2026-12-05T15:00:00Z',
+                'delivered': true,
+              },
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      });
+
+      final client = HubApiClient(
+        baseUrl: 'https://peers.example.test',
+        token: 'secret-tok',
+        extraHeaders: const {'Cookie': 'CF_Authorization=jwt-ok'},
+        httpClient: mock,
+      );
+      final snap = await client.fetchSnapshot();
+      expect(snap.peers.length, 1);
+      expect(snap.recentMessages.length, 1);
+      expect(snap.recentMessages.first.text, contains('Cloudflare Access'));
+      client.close();
+    },
+  );
+
   test('In-app APK updater reports progress and triggers native installer', () async {
     final ghMock = MockClient((req) async {
       return http.Response(
