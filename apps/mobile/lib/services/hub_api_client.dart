@@ -195,7 +195,7 @@ class HubApiClient {
           : AuthGateType.customProxy;
       throw HubApiException(
         isCfAccess
-            ? 'Cloudflare Access 인증이 필요합니다. 아래에 Service Token(Client ID / Secret)을 입력해 주세요.'
+            ? 'Cloudflare Access 인증이 만료되었거나 필요합니다. [Cloudflare 로그인] 버튼을 눌러 다시 로그인해 주세요.'
             : '이 서버 앞에 외부 로그인/프록시 인증이 감지되었습니다. 인증 헤더를 입력하거나 접근 설정을 확인해 주세요.',
         statusCode: resp.statusCode,
         isAuthGate: true,
@@ -797,7 +797,7 @@ class HubApiClient {
           preview.contains('cdn-cgi/access');
       throw HubApiException(
         isCf
-            ? 'Cloudflare Access 인증이 필요합니다. Service Token을 입력해 주세요.'
+            ? 'Cloudflare Access 인증이 만료되었거나 필요합니다. [Cloudflare 로그인] 버튼을 눌러 다시 로그인해 주세요.'
             : '외부 로그인 페이지가 실시간 스트림(/api/stream)을 차단했습니다.',
         statusCode: response.statusCode,
         isAuthGate: true,

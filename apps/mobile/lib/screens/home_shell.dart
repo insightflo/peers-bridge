@@ -33,9 +33,12 @@ class _HomeShellState extends State<HomeShell> {
       final cookie = await widget.controller.runInteractiveWebLogin(hub.url);
       if (!mounted) return;
       if (cookie != null && cookie.isNotEmpty) {
+        final cleanedHeaders = Map<String, String>.from(hub.extraHeaders)
+          ..removeWhere((k, _) => k.toLowerCase() == 'cookie');
+        cleanedHeaders['Cookie'] = cookie;
         await widget.controller.updateHubAuth(
           hub.id,
-          extraHeaders: {...hub.extraHeaders, 'Cookie': cookie},
+          extraHeaders: cleanedHeaders,
         );
         return;
       }

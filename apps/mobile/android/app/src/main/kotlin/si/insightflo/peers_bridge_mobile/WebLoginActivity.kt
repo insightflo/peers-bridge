@@ -11,6 +11,7 @@ import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -29,6 +30,7 @@ class WebLoginActivity : Activity() {
     private var hubHost = ""
     private var sawExternalAuth = false
     private var completed = false
+    private var verifying = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -69,6 +71,14 @@ class WebLoginActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
+        val resetBtn = Button(this).apply {
+            text = "세션 초기화"
+            setOnClickListener {
+                clearHubAccessCookies(clearAll = true)
+                loadHubLoginPage()
+            }
+        }
+
         val doneBtn = Button(this).apply {
             text = "완료"
             setOnClickListener { completeWithCurrentCookies() }
@@ -83,6 +93,7 @@ class WebLoginActivity : Activity() {
         }
 
         topBar.addView(titleView)
+        topBar.addView(resetBtn)
         topBar.addView(doneBtn)
         topBar.addView(cancelBtn)
 
@@ -103,6 +114,7 @@ class WebLoginActivity : Activity() {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.databaseEnabled = true
+            settings.cacheMode = WebSettings.LOAD_NO_CACHE
             // Strip "; wv" marker so Google / Cloudflare Access OAuth flows allow in-app sign-in.
             val ua = settings.userAgentString.orEmpty()
             settings.userAgentString = ua.replace("; wv", "").replace("Version/4.0 ", "")
@@ -111,6 +123,11 @@ class WebLoginActivity : Activity() {
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
         cookieManager.setAcceptThirdPartyCookies(webView, true)
+
+        // Clear stale/expired hub CF_Authorization cookies before starting so we never
+        // bounce straight back with an expired cached session or cached /dashboard HTML.
+        webView.clearCache(true)
+        clearHubAccessCookies(clearAll = false)
 
         webView.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
@@ -146,6 +163,7 @@ class WebLoginActivity : Activity() {
                     loadedPath.contains("/oauth")
                 ) {
                     sawExternalAuth = true
+                    return
                 }
 
                 cookieManager.flush()
@@ -155,10 +173,8 @@ class WebLoginActivity : Activity() {
                     !loadedPath.contains("/cdn-cgi/access") &&
                     !loadedPath.contains("/login")
 
-                if (hasCfAuth && returnedToHub) {
-                    finishWithCookie(cookies)
-                } else if (sawExternalAuth && returnedToHub && cookies.isNotEmpty()) {
-                    finishWithCookie(cookies)
+                if (returnedToHub && (hasCfAuth || (sawExternalAuth && cookies.isNotEmpty()))) {
+                    verifyHubAccessBeforeFinishing()
                 }
             }
         }
@@ -168,8 +184,76 @@ class WebLoginActivity : Activity() {
         root.addView(webView)
         setContentView(root)
 
-        val target = "${hubOrigin.trimEnd('/')}/dashboard"
+        loadHubLoginPage()
+    }
+
+    private fun clearHubAccessCookies(clearAll: Boolean) {
+        val cm = CookieManager.getInstance()
+        if (clearAll) {
+            cm.removeAllCookies(null)
+            cm.flush()
+            return
+        }
+        // Expire stale Cloudflare Access session cookies on the hub host while preserving
+        // upstream IdP cookies (e.g. Google) so SSO re-issuance is fast and never bounces
+        // with an expired token.
+        for (name in listOf("CF_Authorization", "CF_AppSession")) {
+            cm.setCookie(hubOrigin, "$name=; Max-Age=0; Path=/; Secure")
+            cm.setCookie(hubOrigin, "$name=; Expires=Thu, 01 Jan 1970 00:00:01 GMT; Path=/; Secure")
+            if (hubHost.isNotEmpty()) {
+                cm.setCookie(hubOrigin, "$name=; Max-Age=0; Path=/; Domain=$hubHost; Secure")
+            }
+        }
+        cm.flush()
+    }
+
+    private fun loadHubLoginPage() {
+        verifying = false
+        val target = "${hubOrigin.trimEnd('/')}/dashboard?_cf_login=${System.currentTimeMillis()}"
         webView.loadUrl(target)
+    }
+
+    /**
+     * Proves the newly issued cookie actually passes Cloudflare Access on an API
+     * endpoint (`/api/version`) before auto-closing the login screen.
+     */
+    private fun verifyHubAccessBeforeFinishing() {
+        if (completed || verifying) return
+        verifying = true
+        val probeJs = """
+            (function(){
+              fetch('/api/version', { credentials: 'include', cache: 'no-store', redirect: 'manual' })
+                .then(function(r){
+                  var ct = (r.headers.get('content-type') || '').toLowerCase();
+                  var passed = (r.type !== 'opaqueredirect') && !ct.includes('text/html') && (r.status === 200 || r.status === 401 || r.status === 403);
+                  window.__peersAuthCheck = passed ? 'PASS' : 'BLOCKED:' + r.status + ':' + ct;
+                })
+                .catch(function(e){ window.__peersAuthCheck = 'ERR:' + e; });
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(probeJs, null)
+        webView.postDelayed({ pollVerifyResult(0) }, 350)
+    }
+
+    private fun pollVerifyResult(attempt: Int) {
+        if (completed || isFinishing || isDestroyed) return
+        webView.evaluateJavascript("window.__peersAuthCheck || ''") { raw ->
+            val v = raw?.trim('"').orEmpty()
+            if (v == "PASS") {
+                verifying = false
+                val cm = CookieManager.getInstance()
+                cm.flush()
+                val cookies = cm.getCookie(hubOrigin).orEmpty().trim()
+                if (cookies.isNotEmpty()) {
+                    finishWithCookie(cookies)
+                }
+            } else if (v.isEmpty() && attempt < 12) {
+                webView.postDelayed({ pollVerifyResult(attempt + 1) }, 250)
+            } else {
+                // Cookie did not pass Cloudflare Access — keep WebView open so user can sign in.
+                verifying = false
+            }
+        }
     }
 
     private fun completeWithCurrentCookies() {
