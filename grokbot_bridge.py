@@ -39,6 +39,7 @@ DEFAULT_BROKER_URL = "http://127.0.0.1:7899"
 DEFAULT_CDP_URL = "http://127.0.0.1:9223"
 DEFAULT_HEARTBEAT_SEC = 20.0
 DEFAULT_SAFETY_POLL_SEC = 15.0
+DEFAULT_FOLLOWUP_POLL_SEC = 2.5
 DEFAULT_AGENT_REFRESH_SEC = 60.0
 DEFAULT_RESPONSE_TIMEOUT_SEC = 360.0
 DEFAULT_STABLE_MS = 2500
@@ -144,6 +145,8 @@ class GrokBotCdpClient:
         self._pw: Any = None
         self._browser: Any = None
         self.last_reply_was_reaction: bool = False
+        self.last_delivered_keys: list[str] = []
+        self.last_before_keys: list[str] = []
 
     def close(self) -> None:
         try:
@@ -379,19 +382,39 @@ class GrokBotCdpClient:
             list(data.get("userReactions") or []),
         )
 
+    def get_active_bot_name(self) -> str:
+        page = self._get_page()
+        name = page.evaluate(
+            """() => {
+              const h = document.querySelector('.sand-chat-header__name, header [role="heading"]');
+              return h ? (h.innerText || '').replace(/\\s+/g, ' ').trim() : '';
+            }"""
+        )
+        return str(name or "").strip() or "Grok Bot"
+
+    def snapshot_active_bot(self) -> tuple[str, list[dict[str, Any]], bool, str]:
+        """Lightweight read-only snapshot of the currently visible Grok Bot chat."""
+        bot_name = self.get_active_bot_name()
+        snap = self._snapshot_transcript()
+        return bot_name, list(snap[1]), bool(snap[2]), str(snap[3] or "")
+
     def send_and_wait(
         self,
         bot_name: str,
         prompt_text: str,
         on_progress: Callable[[str], None] | None = None,
+        on_bubble: Callable[[str, str], None] | None = None,
     ) -> str:
         page = self._get_page()
         self.select_bot(bot_name)
         self.last_reply_was_reaction = False
+        self.last_delivered_keys = []
+        self.last_before_keys = []
         snap0 = self._snapshot_transcript()
         max_idx_before = snap0[0]
         before_assistants = snap0[1]
         before_keys = {a["key"] for a in before_assistants}
+        self.last_before_keys = [str(a["key"]) for a in before_assistants]
 
         composer = page.locator('div[role="textbox"][aria-label="Prompt"], div[contenteditable="true"][role="textbox"], textarea').first
         composer.click(timeout=5000)
@@ -412,6 +435,21 @@ class GrokBotCdpClient:
         last_busy_at = 0.0
         last_progress_label = ""
         saw_busy = False
+        row_state: dict[str, tuple[str, float, int]] = {}  # key -> (text, last_changed_mono, idx)
+        streamed_keys: set[str] = set()
+        latest_new_rows: list[dict[str, Any]] = []
+
+        def _flush_remaining(rows: list[dict[str, Any]]) -> None:
+            if on_bubble:
+                for row in rows:
+                    k = str(row["key"])
+                    txt = str(row["text"] or "").strip()
+                    if txt and k not in streamed_keys:
+                        streamed_keys.add(k)
+                        on_bubble(k, txt)
+            self.last_delivered_keys = [
+                str(r["key"]) for r in rows if str(r.get("text") or "").strip()
+            ]
 
         while time.monotonic() < deadline:
             time.sleep(0.8)
@@ -433,6 +471,33 @@ class GrokBotCdpClient:
                 a for a in assistants
                 if a["idx"] > max_idx_before and a["key"] not in before_keys
             ]
+            latest_new_rows = new_rows
+            for row in new_rows:
+                k = str(row["key"])
+                txt = str(row.get("text") or "").strip()
+                if not txt:
+                    continue
+                prev = row_state.get(k)
+                if prev is None or prev[0] != txt:
+                    row_state[k] = (txt, now, int(row["idx"]))
+
+            # Stream finalized bubbles incrementally as Grok Bot emits multi-step progress updates.
+            if on_bubble and new_rows:
+                max_new_idx = max(int(r["idx"]) for r in new_rows)
+                for row in new_rows:
+                    k = str(row["key"])
+                    if k in streamed_keys:
+                        continue
+                    state = row_state.get(k)
+                    if not state:
+                        continue
+                    txt, changed_at, r_idx = state
+                    has_newer = r_idx < max_new_idx
+                    elapsed = now - changed_at
+                    if (has_newer and elapsed >= 1.0) or (busy and elapsed >= stable_sec):
+                        streamed_keys.add(k)
+                        on_bubble(k, txt)
+
             joined = "\n\n".join(a["text"] for a in new_rows if a["text"].strip()).strip()
             if joined and joined != last_joined:
                 last_joined = joined
@@ -459,6 +524,7 @@ class GrokBotCdpClient:
                 # Require BOTH text stability AND a quiet window after the last busy indicator
                 # so interim status bubbles ("먼저 확인할게요.") wait for follow-up tool execution.
                 if (now - last_change) >= stable_sec and quiet_after_busy >= post_busy_grace_sec:
+                    _flush_remaining(new_rows)
                     return last_joined
             elif last_reaction:
                 # Grok Bot intentionally acknowledged with an emoji reaction (e.g. 👍) instead of a text bubble.
@@ -467,6 +533,7 @@ class GrokBotCdpClient:
                     return last_reaction
 
         if last_joined:
+            _flush_remaining(latest_new_rows)
             return last_joined
         if last_reaction:
             self.last_reply_was_reaction = True
@@ -482,13 +549,16 @@ class GrokBotBridgeDaemon:
         alias: str = "GrokBot",
         heartbeat_sec: float = DEFAULT_HEARTBEAT_SEC,
         safety_poll_sec: float = DEFAULT_SAFETY_POLL_SEC,
+        followup_poll_sec: float = DEFAULT_FOLLOWUP_POLL_SEC,
+        state_dir: Path | None = None,
     ) -> None:
         self.hub = hub
         self.cdp = cdp
         self.alias = alias
         self.heartbeat_sec = heartbeat_sec
         self.safety_poll_sec = safety_poll_sec
-        self.state_dir = Path.home() / ".peers-bridge" / "services" / "grokbot"
+        self.followup_poll_sec = followup_poll_sec
+        self.state_dir = state_dir or (Path.home() / ".peers-bridge" / "services" / "grokbot")
         self.state_file = self.state_dir / "bridge-state.json"
 
         self.host_id: str | None = None
@@ -497,6 +567,11 @@ class GrokBotBridgeDaemon:
         self._served_peers: dict[str, dict[str, Any]] = {}  # peer_id -> {id, alias, agent_id}
         self._seen_ids: set[int] = set()
         self._last_bot_msg: dict[str, tuple[str, float]] = {}
+        self._human_routes: dict[str, dict[str, str]] = {}  # bot_name -> {to_id, room_id, reply_from_id, updated_at}
+        self._delivered_keys: dict[str, list[str]] = {}  # bot_name -> ordered unique assistant row keys (last 500)
+        self._seeded_bots: set[str] = set()
+        self._followup_pending: dict[tuple[str, str], tuple[str, float]] = {}  # (bot_name, key) -> (text, last_changed)
+        self._followup_busy: dict[str, str] = {}  # bot_name -> last busy label reported by watcher
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._revoked = False
@@ -512,6 +587,22 @@ class GrokBotBridgeDaemon:
                 self._saved_host_id = data["peer_id"].strip()
             seen = data.get("seen_message_ids") or []
             self._seen_ids = {int(x) for x in seen[-500:] if isinstance(x, int)}
+            routes = data.get("human_routes")
+            if isinstance(routes, dict):
+                for bname, info in routes.items():
+                    if isinstance(bname, str) and isinstance(info, dict) and info.get("to_id"):
+                        self._human_routes[bname] = {
+                            "to_id": str(info["to_id"]),
+                            "room_id": str(info.get("room_id") or ""),
+                            "reply_from_id": str(info.get("reply_from_id") or ""),
+                            "updated_at": str(info.get("updated_at") or ""),
+                        }
+            dkeys = data.get("delivered_keys")
+            if isinstance(dkeys, dict):
+                for bname, keys in dkeys.items():
+                    if isinstance(bname, str) and isinstance(keys, list):
+                        clean = [str(k) for k in keys if str(k).strip()]
+                        self._delivered_keys[bname] = clean[-500:]
         except Exception:
             pass
 
@@ -522,11 +613,70 @@ class GrokBotBridgeDaemon:
             "peer_id": self.host_id,
             "agents": self._agents,
             "seen_message_ids": sorted(self._seen_ids)[-500:],
+            "human_routes": self._human_routes,
+            "delivered_keys": {k: v[-500:] for k, v in self._delivered_keys.items()},
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
         tmp = self.state_file.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         os.replace(tmp, self.state_file)
+
+    def _record_delivered_keys(self, bot_name: str, keys: list[str]) -> None:
+        if not keys:
+            return
+        cur = self._delivered_keys.setdefault(bot_name, [])
+        existing = set(cur)
+        for k in keys:
+            sk = str(k or "").strip()
+            if sk and sk not in existing:
+                cur.append(sk)
+                existing.add(sk)
+        if len(cur) > 500:
+            self._delivered_keys[bot_name] = cur[-500:]
+
+    def _remember_human_route(self, bot_name: str, to_id: str, room_id: str | None, reply_from_id: str) -> None:
+        if not to_id:
+            return
+        self._human_routes[bot_name] = {
+            "to_id": str(to_id),
+            "room_id": str(room_id or f"direct:{reply_from_id}"),
+            "reply_from_id": str(reply_from_id),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+
+    def _resolve_peer_for_bot(self, bot_name: str) -> str:
+        target = (bot_name or "Grok Bot").strip().lower()
+        for pid, info in self._served_peers.items():
+            resolved = agent_id_to_bot_name(
+                str(info.get("agent_id") or info.get("alias") or ""),
+                self._agents,
+            ).strip().lower()
+            if resolved == target:
+                return pid
+        if len(self._served_peers) == 1:
+            return next(iter(self._served_peers.keys()))
+        return self.host_id or ""
+
+    def _resolve_human_route(self, bot_name: str, reply_from_id: str) -> tuple[str, str]:
+        """Return (human_peer_id, room_id) for owner-facing chat window outputs."""
+        saved = self._human_routes.get(bot_name)
+        if saved and saved.get("to_id"):
+            rid = saved.get("room_id") or f"direct:{reply_from_id}"
+            return saved["to_id"], rid
+        if self.hub is not None:
+            try:
+                listed = self.hub.post_json("/list-peers", {})
+                arr = listed.get("peers") if isinstance(listed, dict) else listed
+                if isinstance(arr, list):
+                    for p in arr:
+                        if isinstance(p, dict) and str(p.get("role") or "").strip().lower() == "human" and p.get("id"):
+                            hid = str(p["id"])
+                            rid = f"direct:{reply_from_id}"
+                            self._remember_human_route(bot_name, hid, rid, reply_from_id)
+                            return hid, rid
+            except Exception:
+                pass
+        return "", ""
 
     def _update_served_peers(self, served: Any) -> None:
         if not isinstance(served, list):
@@ -648,6 +798,8 @@ class GrokBotBridgeDaemon:
         if not is_human_sender and from_id and (from_role != "" or not room_id):
             host_part = f" · {from_host}" if (from_host and from_host.lower() != from_display.lower()) else ""
             lines.append(f"[발신: {from_display}{host_part} (ID: {from_id})]")
+            if not room_id:
+                lines.append("(이 대화창의 답장은 사용자(대시보드)에게 전달됩니다. 발신 봇에게 회신이 필요하면 peers 스킬로 직접 보내세요.)")
         reply_txt = str(msg.get("reply_to_text") or "").strip()
         if reply_txt:
             who = str(msg.get("reply_to_alias") or "이전 메시지")
@@ -691,13 +843,19 @@ class GrokBotBridgeDaemon:
 
             to_id = str(msg.get("to_id") or self.host_id)
             from_id = str(msg.get("from_id") or "")
+            from_role = str(msg.get("from_role") or "").strip().lower()
+            from_kind = str(msg.get("from_kind") or "").strip().lower()
             room_id = msg.get("room_id")
             reply_from_id, bot_name = self._resolve_target_bot(to_id)
             prompt = self._format_prompt(msg)
 
+            is_human_sender = from_role == "human" or from_id == "dashboard"
+            if is_human_sender and from_id:
+                self._remember_human_route(bot_name, from_id, room_id, reply_from_id)
+
             # Anti-loop guard for automated bot-to-bot messages (no room_id):
             # never forward repeated/quota/error notices from another bot back into Grok Bot.
-            if not room_id and from_id:
+            if not room_id and from_id and not is_human_sender:
                 raw_txt = str(msg.get("text") or "").strip()
                 norm_txt = re.sub(r"\s+", " ", raw_txt).lower()
                 is_alert = bool(
@@ -719,29 +877,71 @@ class GrokBotBridgeDaemon:
                     self._save_state()
                     continue
 
+            is_bot_peer_dm = (not room_id) and (not is_human_sender) and (
+                from_kind in ("openbot", "openbot-host", "service") or from_role != "human"
+            )
+            # Determine where Grok Bot's chat-window bubbles should be delivered:
+            # - For human messages or group rooms: reply directly to (from_id, room_id).
+            # - For direct bot-to-bot DMs (no room_id): Grok Bot's single chat window is its
+            #   conversation with the human owner (it uses the `peers` skill to message other bots),
+            #   so route owner-facing status reports to the human's active dashboard chat room.
+            target_to_id = from_id
+            target_room_id = room_id
+            attach_reply_to: int | None = msg_id
+            if is_bot_peer_dm:
+                h_to, h_room = self._resolve_human_route(bot_name, reply_from_id)
+                if h_to:
+                    target_to_id = h_to
+                    target_room_id = h_room
+                    attach_reply_to = None
+
+            streamed_count = 0
+
+            def _emit_bubble(row_key: str, text: str) -> None:
+                nonlocal streamed_count
+                clean = (text or "").strip()
+                if not clean:
+                    return
+                out_msg: dict[str, Any] = {
+                    "from_id": reply_from_id,
+                    "to_id": target_to_id,
+                    "text": clean,
+                }
+                if streamed_count == 0 and attach_reply_to is not None:
+                    out_msg["reply_to_id"] = attach_reply_to
+                if target_room_id:
+                    out_msg["room_id"] = target_room_id
+                self.hub.post_json("/send-message", out_msg)
+                streamed_count += 1
+                self._record_delivered_keys(bot_name, [row_key])
+                self._save_state()
+
             self._report_activity(reply_from_id, "working", f"{bot_name} 처리 중…")
             try:
                 reply_text = self.cdp.send_and_wait(
                     bot_name,
                     prompt,
                     on_progress=lambda d: self._report_activity(reply_from_id, "working", d),
+                    on_bubble=_emit_bubble,
                 )
-                from_kind = str(msg.get("from_kind") or "").strip().lower()
-                is_bot_peer_msg = (not room_id) and from_kind in ("openbot", "openbot-host", "service")
-                if self.cdp.last_reply_was_reaction and is_bot_peer_msg:
+                self._record_delivered_keys(bot_name, getattr(self.cdp, "last_before_keys", []))
+                self._record_delivered_keys(bot_name, getattr(self.cdp, "last_delivered_keys", []))
+                self._seeded_bots.add(bot_name)
+                if self.cdp.last_reply_was_reaction and is_bot_peer_dm:
                     print(
                         f"[{self.alias}] Reaction-only ack ({reply_text}) to bot {from_id} — closed cleanly without echo",
                         flush=True,
                     )
-                else:
+                elif streamed_count == 0 and reply_text:
                     out: dict[str, Any] = {
                         "from_id": reply_from_id,
-                        "to_id": from_id,
+                        "to_id": target_to_id,
                         "text": reply_text,
-                        "reply_to_id": msg_id,
                     }
-                    if room_id:
-                        out["room_id"] = room_id
+                    if attach_reply_to is not None:
+                        out["reply_to_id"] = attach_reply_to
+                    if target_room_id:
+                        out["room_id"] = target_room_id
                     self.hub.post_json("/send-message", out)
                 self._report_activity(reply_from_id, "idle", "")
                 handled += 1
@@ -750,18 +950,110 @@ class GrokBotBridgeDaemon:
                 try:
                     err_out: dict[str, Any] = {
                         "from_id": reply_from_id,
-                        "to_id": from_id,
+                        "to_id": target_to_id,
                         "text": f"⚠️ [{bot_name}] 처리 중 오류: {exc}",
-                        "reply_to_id": msg_id,
                     }
-                    if room_id:
-                        err_out["room_id"] = room_id
+                    if attach_reply_to is not None:
+                        err_out["reply_to_id"] = attach_reply_to
+                    if target_room_id:
+                        err_out["room_id"] = target_room_id
                     self.hub.post_json("/send-message", err_out)
                 except Exception:
                     pass
             finally:
                 self._save_state()
         return handled
+
+    def seed_active_bot(self) -> None:
+        """Seed currently visible assistant rows so restarts never replay old history."""
+        try:
+            bot_name, assistants, _busy, _label = self.cdp.snapshot_active_bot()
+        except Exception:
+            return
+        keys = [str(a["key"]) for a in assistants if a.get("key")]
+        self._record_delivered_keys(bot_name, keys)
+        self._seeded_bots.add(bot_name)
+        self._save_state()
+
+    def poll_followups(self, stable_sec: float = 2.2) -> int:
+        """Watch the active Grok Bot chat for delayed/multi-step follow-up bubbles and stream them."""
+        if not self.host_id:
+            return 0
+        try:
+            bot_name, assistants, busy, busy_label = self.cdp.snapshot_active_bot()
+        except Exception:
+            return 0
+
+        if bot_name not in self._seeded_bots:
+            keys = [str(a["key"]) for a in assistants if a.get("key")]
+            self._record_delivered_keys(bot_name, keys)
+            self._seeded_bots.add(bot_name)
+            self._save_state()
+            return 0
+
+        peer_id = self._resolve_peer_for_bot(bot_name)
+        if peer_id:
+            if busy:
+                detail = f"{bot_name}: {busy_label}" if busy_label else f"{bot_name} 작업 실행 중…"
+                if self._followup_busy.get(bot_name) != detail:
+                    self._followup_busy[bot_name] = detail
+                    self._report_activity(peer_id, "working", detail)
+            elif bot_name in self._followup_busy:
+                self._followup_busy.pop(bot_name, None)
+                self._report_activity(peer_id, "idle", "")
+
+        delivered_set = set(self._delivered_keys.get(bot_name, []))
+        now = time.monotonic()
+        max_idx = max((int(a["idx"]) for a in assistants), default=-1)
+        sent_count = 0
+
+        for row in assistants:
+            key = str(row.get("key") or "").strip()
+            txt = str(row.get("text") or "").strip()
+            if not key or not txt or key in delivered_set:
+                continue
+            pkey = (bot_name, key)
+            prev = self._followup_pending.get(pkey)
+            if prev is None or prev[0] != txt:
+                self._followup_pending[pkey] = (txt, now)
+                continue
+            elapsed = now - prev[1]
+            has_newer = int(row.get("idx", -1)) < max_idx
+            ready = (
+                (not busy and elapsed >= stable_sec)
+                or (has_newer and elapsed >= 1.0)
+                or (busy and elapsed >= max(stable_sec, 2.5))
+            )
+            if not ready:
+                continue
+
+            to_id, room_id = self._resolve_human_route(bot_name, peer_id or self.host_id)
+            if to_id and peer_id:
+                out: dict[str, Any] = {
+                    "from_id": peer_id,
+                    "to_id": to_id,
+                    "text": txt,
+                }
+                if room_id:
+                    out["room_id"] = room_id
+                try:
+                    self.hub.post_json("/send-message", out)
+                    sent_count += 1
+                except Exception as exc:
+                    print(f"[{self.alias}] Follow-up delivery error: {exc}", file=sys.stderr, flush=True)
+                    continue
+            self._followup_pending.pop(pkey, None)
+            self._record_delivered_keys(bot_name, [key])
+            delivered_set.add(key)
+            self._save_state()
+
+        # Drop stale pending entries that vanished from DOM
+        visible_keys = {str(a.get("key") or "") for a in assistants}
+        for pkey in list(self._followup_pending.keys()):
+            if pkey[0] == bot_name and pkey[1] not in visible_keys:
+                self._followup_pending.pop(pkey, None)
+
+        return sent_count
 
     def _heartbeat_loop(self) -> None:
         while not self._stop.wait(self.heartbeat_sec):
@@ -821,6 +1113,7 @@ class GrokBotBridgeDaemon:
         self.register()
         if self.host_id:
             self._report_activity(self.host_id, "idle", "")
+        self.seed_active_bot()
         print(f"[{self.alias}] Online as host {self.host_id} ({len(self._agents)} bots: {[a['name'] for a in self._agents]})", flush=True)
 
         hb = threading.Thread(target=self._heartbeat_loop, daemon=True)
@@ -828,14 +1121,25 @@ class GrokBotBridgeDaemon:
         hb.start()
         sse.start()
 
+        last_hub_poll = 0.0
         try:
             while not self._stop.is_set():
+                now_mono = time.monotonic()
+                if now_mono - last_hub_poll >= self.safety_poll_sec or last_hub_poll == 0.0:
+                    try:
+                        self.poll_once()
+                    except Exception as exc:
+                        print(f"[{self.alias}] Poll error: {exc}", file=sys.stderr, flush=True)
+                    last_hub_poll = time.monotonic()
                 try:
-                    self.poll_once()
+                    self.poll_followups()
                 except Exception as exc:
-                    print(f"[{self.alias}] Poll error: {exc}", file=sys.stderr, flush=True)
-                self._wake.wait(self.safety_poll_sec)
-                self._wake.clear()
+                    print(f"[{self.alias}] Follow-up poll error: {exc}", file=sys.stderr, flush=True)
+                wait_sec = 1.0 if (self._followup_pending or self._followup_busy) else self.followup_poll_sec
+                woken = self._wake.wait(wait_sec)
+                if woken:
+                    self._wake.clear()
+                    last_hub_poll = 0.0
         finally:
             self.stop()
 

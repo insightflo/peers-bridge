@@ -929,6 +929,179 @@ class TestGrokBotBridgeAndClientFallback(unittest.TestCase):
         self.assertEqual(reply, "👍")
         self.assertTrue(client.last_reply_was_reaction)
 
+    def test_grokbot_streams_multi_bubbles_routes_bot_dm_to_human_and_polls_followups(self):
+        import grokbot_bridge
+
+        class _FakeLocator:
+            @property
+            def first(self):
+                return self
+
+            def click(self, timeout=5000):
+                pass
+
+        class _FakeKeyboard:
+            def insert_text(self, text):
+                pass
+
+            def press(self, key):
+                pass
+
+        class _FakePage:
+            def __init__(self):
+                self.keyboard = _FakeKeyboard()
+
+            def locator(self, sel):
+                return _FakeLocator()
+
+        # 1) Multi-bubble real-time streaming inside send_and_wait()
+        client = grokbot_bridge.GrokBotCdpClient(stable_ms=100, response_timeout_sec=20.0)
+        client._get_page = lambda: _FakePage()
+        client.select_bot = lambda name: None
+
+        snaps = [
+            (10, [{"idx": 10, "key": "old", "text": "prev"}], False, "", []),
+            (11, [{"idx": 10, "key": "old", "text": "prev"}, {"idx": 11, "key": "m1", "text": "1단계 확인 중"}], True, "명령어 실행 중", []),
+            (11, [{"idx": 10, "key": "old", "text": "prev"}, {"idx": 11, "key": "m1", "text": "1단계 확인 중"}], True, "명령어 실행 중", []),
+            (11, [{"idx": 10, "key": "old", "text": "prev"}, {"idx": 11, "key": "m1", "text": "1단계 확인 중"}], True, "명령어 실행 중", []),
+            (11, [{"idx": 10, "key": "old", "text": "prev"}, {"idx": 11, "key": "m1", "text": "1단계 확인 중"}], True, "명령어 실행 중", []),
+            (12, [{"idx": 10, "key": "old", "text": "prev"}, {"idx": 11, "key": "m1", "text": "1단계 확인 중"}, {"idx": 12, "key": "m2", "text": "2단계 최종 완료"}], False, "", []),
+        ]
+        idx = {"n": 0}
+
+        def fake_snap():
+            res = snaps[min(idx["n"], len(snaps) - 1)]
+            idx["n"] += 1
+            return res
+
+        client._snapshot_transcript = fake_snap
+        streamed: list[tuple[str, str]] = []
+        reply = client.send_and_wait(
+            "Grok Bot",
+            "다단계 작업",
+            on_bubble=lambda k, t: streamed.append((k, t)),
+        )
+        self.assertEqual(streamed, [("m1", "1단계 확인 중"), ("m2", "2단계 최종 완료")])
+        self.assertEqual(client.last_delivered_keys, ["m1", "m2"])
+        self.assertIn("1단계 확인 중", reply)
+        self.assertIn("2단계 최종 완료", reply)
+
+        # 2) Bot-to-bot DM reply routes to human owner's active room (not echoed back to sender bot)
+        #    AND background poll_followups() seeds existing rows without replay, then streams delayed bubbles once.
+        with tempfile.TemporaryDirectory() as td:
+            posted: list[tuple[str, dict[str, Any]]] = []
+            pending_msgs: list[dict[str, Any]] = [
+                {
+                    "id": 501,
+                    "from_id": "human-1",
+                    "from_alias": "CEO",
+                    "from_role": "human",
+                    "from_kind": "peer",
+                    "to_id": "gb-child",
+                    "room_id": "direct:gb-child",
+                    "text": "운영봇한테 일정 바꿔달라고 해줘",
+                },
+                {
+                    "id": 502,
+                    "from_id": "mac-rep",
+                    "from_alias": "OpenBot-Mac-Rep",
+                    "from_display_name": "운영봇",
+                    "from_host_alias": "OpenBot-Mac",
+                    "from_role": "agent",
+                    "from_kind": "openbot",
+                    "to_id": "gb-child",
+                    "room_id": None,
+                    "text": "12/8(화)로 루틴 예약 완료했어.",
+                },
+            ]
+
+            class _FakeHub:
+                def post_json(self, path: str, payload: dict[str, Any], timeout: float = 15.0) -> dict[str, Any]:
+                    posted.append((path, payload))
+                    if path == "/poll-messages":
+                        batch = list(pending_msgs)
+                        pending_msgs.clear()
+                        return {"messages": batch}
+                    return {"ok": True}
+
+            class _FakeCdp:
+                def __init__(self) -> None:
+                    self.last_reply_was_reaction = False
+                    self.last_delivered_keys: list[str] = []
+                    self.last_before_keys: list[str] = []
+                    self.prompts: list[str] = []
+                    self.active_rows: list[dict[str, Any]] = [
+                        {"idx": 1, "key": "hist-1", "text": "오래된 메시지"},
+                    ]
+                    self.active_busy = False
+
+                def list_bots(self) -> list[dict[str, str]]:
+                    return [{"id": "grokbot-Grok-Bot", "name": "Grok Bot"}]
+
+                def snapshot_active_bot(self):
+                    return ("Grok Bot", list(self.active_rows), self.active_busy, "작업 중" if self.active_busy else "")
+
+                def send_and_wait(self, bot_name, prompt_text, on_progress=None, on_bubble=None):
+                    self.prompts.append(prompt_text)
+                    self.last_before_keys = [r["key"] for r in self.active_rows]
+                    if len(self.prompts) == 1:
+                        bubbles = [("b1", "운영봇한테 전달했어요."), ("b2", "답변 오면 바로 알려드릴게요.")]
+                    else:
+                        bubbles = [("b3", "운영봇가 화요일 예약을 완료했다고 해요.")]
+                    for k, t in bubbles:
+                        self.active_rows.append({"idx": len(self.active_rows) + 1, "key": k, "text": t})
+                        if on_bubble:
+                            on_bubble(k, t)
+                    self.last_delivered_keys = [k for k, _ in bubbles]
+                    return "\n\n".join(t for _, t in bubbles)
+
+            cdp = _FakeCdp()
+            daemon = grokbot_bridge.GrokBotBridgeDaemon(
+                hub=_FakeHub(),  # type: ignore[arg-type]
+                cdp=cdp,  # type: ignore[arg-type]
+                alias="GrokBot",
+                state_dir=Path(td),
+            )
+            daemon.host_id = "gb-host"
+            daemon._agents = cdp.list_bots()
+            daemon._served_peers = {"gb-child": {"id": "gb-child", "alias": "GrokBot-Grok Bot", "agent_id": "grokbot-Grok-Bot"}}
+            daemon._last_agent_refresh = time.monotonic()
+
+            # Seed existing history without sending anything
+            daemon.seed_active_bot()
+            self.assertEqual([p for p, _ in posted if p == "/send-message"], [])
+
+            # Process human message (2 streamed bubbles) + bot DM (1 bubble routed to human)
+            self.assertEqual(daemon.poll_once(), 2)
+            sent_msgs = [b for p, b in posted if p == "/send-message"]
+            self.assertEqual(len(sent_msgs), 3)
+            # First bubble keeps reply_to_id=501; second bubble omits reply_to_id
+            self.assertEqual(sent_msgs[0]["to_id"], "human-1")
+            self.assertEqual(sent_msgs[0]["room_id"], "direct:gb-child")
+            self.assertEqual(sent_msgs[0]["reply_to_id"], 501)
+            self.assertEqual(sent_msgs[0]["text"], "운영봇한테 전달했어요.")
+            self.assertEqual(sent_msgs[1]["to_id"], "human-1")
+            self.assertNotIn("reply_to_id", sent_msgs[1])
+            self.assertEqual(sent_msgs[1]["text"], "답변 오면 바로 알려드릴게요.")
+            # Third bubble (response to mac-rep DM) is routed to human-1 in direct:gb-child, NOT mac-rep!
+            self.assertEqual(sent_msgs[2]["to_id"], "human-1")
+            self.assertEqual(sent_msgs[2]["room_id"], "direct:gb-child")
+            self.assertNotIn("reply_to_id", sent_msgs[2])
+            self.assertIn("운영봇가 화요일 예약을 완료", sent_msgs[2]["text"])
+            self.assertIn("사용자(대시보드)에게 전달됩니다", cdp.prompts[1])
+
+            # Background follow-up watcher: delayed 4th bubble appears asynchronously after turn ended
+            cdp.active_rows.append({"idx": 5, "key": "b4-async", "text": "추가 진행상황: 확인 완료!"})
+            self.assertEqual(daemon.poll_followups(stable_sec=0.05), 0)  # first sight starts stability timer
+            time.sleep(0.08)
+            self.assertEqual(daemon.poll_followups(stable_sec=0.05), 1)  # delivered once stable
+            self.assertEqual(daemon.poll_followups(stable_sec=0.05), 0)  # never duplicated
+            sent_after = [b for p, b in posted if p == "/send-message"]
+            self.assertEqual(len(sent_after), 4)
+            self.assertEqual(sent_after[3]["to_id"], "human-1")
+            self.assertEqual(sent_after[3]["room_id"], "direct:gb-child")
+            self.assertEqual(sent_after[3]["text"], "추가 진행상황: 확인 완료!")
+
     def test_peers_client_shared_state_fallback_and_409_adoption(self):
         from unittest import mock
         from peers_client import PeersClient
