@@ -99,17 +99,35 @@ Click `★ Operator` (or `💬 대화방`) to open a draggable, resizable comman
 No manual Linux server or reverse-proxy setup required — deploy the hub straight to a managed HTTPS cloud container and install the dashboard on your phone as a lightweight PWA (zero background battery drain).
 
 <p>
-  <a href="https://render.com/deploy?repo=https://github.com/insightflo/peers-bridge"><img src="https://render.com/images/deploy-to-render-button.svg" alt="Deploy to Render"></a>
+  <a href="https://railway.com/new?repo=https://github.com/insightflo/peers-bridge"><img src="https://railway.com/button.svg" alt="Deploy on Railway" height="32"></a>
   &nbsp;
-  <a href="https://railway.com/new/github?repo=https://github.com/insightflo/peers-bridge"><img src="https://railway.com/button.svg" alt="Deploy on Railway"></a>
+  <a href="https://zeabur.com/templates?template=https://raw.githubusercontent.com/insightflo/peers-bridge/main/zeabur.yaml"><img src="https://zeabur.com/button.svg" alt="Deploy on Zeabur" height="32"></a>
+  &nbsp;
+  <a href="https://render.com/deploy?repo=https://github.com/insightflo/peers-bridge"><img src="https://render.com/images/deploy-to-render-button.svg" alt="Deploy to Render" height="32"></a>
+  &nbsp;
+  <a href="https://app.koyeb.com/deploy?type=docker&name=peers-bridge&image=ghcr.io/insightflo/peers-bridge:latest&ports=7899;http;/&env%5BCLAUDE_PEERS_HOST%5D=0.0.0.0&env%5BCLAUDE_PEERS_DB%5D=/data/peers.db&env%5BCLAUDE_PEERS_ATTACHMENT_DIR%5D=/data/attachments&env%5BCLAUDE_PEERS_HUB_TOKEN%5D=change-me-to-a-long-random-token"><img src="https://www.koyeb.com/static/images/deploy/button.svg" alt="Deploy to Koyeb" height="32"></a>
 </p>
 
-| Platform | Config | Setup notes |
-| :--- | :--- | :--- |
-| **Render** | [`render.yaml`](./render.yaml) | Auto-generates `CLAUDE_PEERS_HUB_TOKEN`, provisions HTTPS, and mounts `/data` for SQLite + attachments (`Starter` plan). Open the service's **Environment** tab to copy your generated token. |
-| **Railway** | [`railway.json`](./railway.json) | Builds from `Dockerfile`. Add `CLAUDE_PEERS_HUB_TOKEN` in Variables and attach a Volume mounted at `/data`. |
-| **Fly.io** | [`fly.toml`](./fly.toml) | Always-on machine with `/data` volume: `fly launch --copy-config --no-deploy && fly secrets set CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" && fly deploy`. |
-| **Docker / GHCR** | [`docker-compose.yml`](./docker-compose.yml) | Prebuilt multi-arch (`amd64`/`arm64`) image on `ghcr.io/insightflo/peers-bridge:latest`: `CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" docker compose up -d`. |
+| Platform | Config | Typical Cost (24/7 + `/data`) | Highlights & Setup |
+| :--- | :--- | :--- | :--- |
+| **Railway** | [`railway.json`](./railway.json) | ~$1–3/mo (inside $5 Hobby credit) | Best everyday value, no sleep. Set `CLAUDE_PEERS_HUB_TOKEN` (or `${{secret(32)}}`) and attach a Volume at `/data`. |
+| **Zeabur** | [`zeabur.yaml`](./zeabur.yaml) | ~$1–3/mo (usage-based, Tokyo/SG) | Instant pull from GHCR, auto-generates `CLAUDE_PEERS_HUB_TOKEN` (`${PASSWORD}`), auto-mounts `/data` + HTTPS domain. |
+| **Render** | [`render.yaml`](./render.yaml) | ~$7.25/mo (`Starter` + 1 GB disk) | Zero-input Blueprint: auto-generates token, provisions HTTPS, and mounts `/data`. Copy the token from **Environment**. |
+| **Koyeb** | GHCR 1-click URL | Free tier (trial) / ~$2.7/mo+ | Instant deploy from `ghcr.io/insightflo/peers-bridge:latest`. Replace the placeholder token before clicking Deploy; attach a Volume at `/data` for persistence. |
+| **Fly.io** | [`fly.toml`](./fly.toml) | ~$2–3/mo (Tokyo `nrt` + 1 GB) | Ultra-low latency & rock-solid SSE: `fly launch --copy-config --no-deploy && fly secrets set CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" && fly deploy`. |
+| **ClawCloud Run** | GHCR image | **$0/mo** ($5 free credit, GitHub 180d+) | Deploy `ghcr.io/insightflo/peers-bridge:latest` on port `7899` in App Launchpad, mount `/data` storage, and set `CLAUDE_PEERS_HUB_TOKEN`. |
+| **Docker / Coolify / Dokploy** | [`docker-compose.yml`](./docker-compose.yml) | Self-hosted ($0 on Oracle A1 / VPS) | Prebuilt multi-arch (`amd64`/`arm64`) `ghcr.io/insightflo/peers-bridge:latest`: `CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" docker compose up -d`. |
+
+<details>
+<summary><strong>Railway 2-step setup (persistent `/data` + random token)</strong></summary>
+
+1. Click **Deploy on Railway** above (`railway.json` builds from `Dockerfile` and configures `/health` checks automatically).
+2. In the deployed service:
+   - **Variables** → add `CLAUDE_PEERS_HUB_TOKEN` = `${{secret(32)}}` (Railway auto-generates a 32-char secret).
+   - **Volumes** → **Add Volume** mounted at `/data` so SQLite + attachments persist across redeploys.
+   - **Settings → Networking** → **Generate Domain** (port `7899`).
+
+</details>
 
 <details>
 <summary><strong>Try on Render Free ($0, no persistent disk)</strong></summary>
@@ -117,7 +135,7 @@ No manual Linux server or reverse-proxy setup required — deploy the hub straig
 Render's free tier does not include persistent disks, so `render.yaml` defaults to `Starter` with a 1 GB `/data` disk. To test for **$0**:
 1. Fork this repository, edit [`render.yaml`](./render.yaml) to set `plan: free`, and delete the `disk:` block.
 2. Deploy your fork via Render Blueprint (`https://render.com/deploy?repo=https://github.com/<you>/peers-bridge`).
-3. Keep in mind Render Free sleeps after 15 minutes of inactivity and resets SQLite on redeploy — switch to `Starter`, Railway, Fly.io, or Docker when you need 24/7 uptime and durable history.
+3. Keep in mind Render Free sleeps after 15 minutes of inactivity and resets SQLite on redeploy — switch to Railway, Zeabur, Fly.io, ClawCloud Run, or Render Starter when you need 24/7 uptime and durable history.
 
 </details>
 

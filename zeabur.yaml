@@ -1,0 +1,54 @@
+# yaml-language-server: $schema=https://schema.zeabur.app/template.json
+apiVersion: zeabur.com/v1
+kind: Template
+metadata:
+  name: peers-bridge
+spec:
+  description: Cross-network multi-agent signal hub, command messenger, task board, and MCP server with installable mobile PWA.
+  icon: https://raw.githubusercontent.com/insightflo/peers-bridge/main/assets/readme/icon.svg
+  coverImage: https://raw.githubusercontent.com/insightflo/peers-bridge/main/assets/readme/dashboard-topology.png
+  tags:
+    - AI
+    - Self-Hosted
+    - Utility
+  variables:
+    - key: PUBLIC_DOMAIN
+      type: DOMAIN
+      name: Domain
+      description: Public HTTPS domain for your peers-bridge hub and mobile PWA dashboard.
+  services:
+    - name: peers-bridge
+      icon: https://raw.githubusercontent.com/insightflo/peers-bridge/main/assets/readme/icon.svg
+      template: PREBUILT_V2
+      domainKey: PUBLIC_DOMAIN
+      spec:
+        source:
+          image: ghcr.io/insightflo/peers-bridge:latest
+        ports:
+          - id: web
+            port: 7899
+            type: HTTP
+        volumes:
+          - id: data
+            dir: /data
+        env:
+          CLAUDE_PEERS_HOST:
+            default: "0.0.0.0"
+          CLAUDE_PEERS_PORT:
+            default: "7899"
+          CLAUDE_PEERS_DB:
+            default: /data/peers.db
+          CLAUDE_PEERS_ATTACHMENT_DIR:
+            default: /data/attachments
+          CLAUDE_PEERS_HUB_TOKEN:
+            default: ${PASSWORD}
+            expose: true
+        instructions:
+          - type: TEXT
+            title: Dashboard URL
+            content: https://${PUBLIC_DOMAIN}/dashboard
+            category: Access
+          - type: PASSWORD
+            title: Hub Token (CLAUDE_PEERS_HUB_TOKEN)
+            content: ${CLAUDE_PEERS_HUB_TOKEN}
+            category: Credentials

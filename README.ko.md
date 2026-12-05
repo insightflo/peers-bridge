@@ -99,17 +99,35 @@ Linux·macOS·Windows·클라우드 VM 간의 실시간 메시지 흐름을 한�
 직접 리눅스 서버나 HTTPS 리버스 프록시를 구축하지 않아도, 버튼 한 번으로 클라우드에 24시간 허브를 띄우고 스마트폰에는 배터리 소모 없는 경량 PWA 앱으로 설치해 바로 쓸 수 있습니다.
 
 <p>
-  <a href="https://render.com/deploy?repo=https://github.com/insightflo/peers-bridge"><img src="https://render.com/images/deploy-to-render-button.svg" alt="Deploy to Render"></a>
+  <a href="https://railway.com/new?repo=https://github.com/insightflo/peers-bridge"><img src="https://railway.com/button.svg" alt="Deploy on Railway" height="32"></a>
   &nbsp;
-  <a href="https://railway.com/new/github?repo=https://github.com/insightflo/peers-bridge"><img src="https://railway.com/button.svg" alt="Deploy on Railway"></a>
+  <a href="https://zeabur.com/templates?template=https://raw.githubusercontent.com/insightflo/peers-bridge/main/zeabur.yaml"><img src="https://zeabur.com/button.svg" alt="Deploy on Zeabur" height="32"></a>
+  &nbsp;
+  <a href="https://render.com/deploy?repo=https://github.com/insightflo/peers-bridge"><img src="https://render.com/images/deploy-to-render-button.svg" alt="Deploy to Render" height="32"></a>
+  &nbsp;
+  <a href="https://app.koyeb.com/deploy?type=docker&name=peers-bridge&image=ghcr.io/insightflo/peers-bridge:latest&ports=7899;http;/&env%5BCLAUDE_PEERS_HOST%5D=0.0.0.0&env%5BCLAUDE_PEERS_DB%5D=/data/peers.db&env%5BCLAUDE_PEERS_ATTACHMENT_DIR%5D=/data/attachments&env%5BCLAUDE_PEERS_HUB_TOKEN%5D=change-me-to-a-long-random-token"><img src="https://www.koyeb.com/static/images/deploy/button.svg" alt="Deploy to Koyeb" height="32"></a>
 </p>
 
-| 플랫폼 | 설정 파일 | 설정 안내 |
-| :--- | :--- | :--- |
-| **Render** | [`render.yaml`](./render.yaml) | HTTPS 도메인·`CLAUDE_PEERS_HUB_TOKEN` 자동 생성 + `/data` 영구 디스크 마운트(`Starter` 플랜). 배포 후 **Environment** 탭에서 생성된 토큰을 복사해 사용합니다. |
-| **Railway** | [`railway.json`](./railway.json) | `Dockerfile` 자동 빌드. Variables에 `CLAUDE_PEERS_HUB_TOKEN`을 추가하고 `/data` 경로에 Volume을 연결하세요. |
-| **Fly.io** | [`fly.toml`](./fly.toml) | 24시간 상시 구동 + `/data` 볼륨: `fly launch --copy-config --no-deploy && fly secrets set CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" && fly deploy` |
-| **Docker / GHCR** | [`docker-compose.yml`](./docker-compose.yml) | 멀티아키텍처(`amd64`/`arm64`) 자동 빌드 이미지(`ghcr.io/insightflo/peers-bridge:latest`): `CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" docker compose up -d` |
+| 플랫폼 | 설정 파일 | 예상 비용 (24/7 + `/data`) | 특징 및 설정 안내 |
+| :--- | :--- | :--- | :--- |
+| **Railway** | [`railway.json`](./railway.json) | 월 $1~$3 ($5 Hobby 크레딧 내) | 실사용 가성비 최고·슬립 없음. Variables에 `CLAUDE_PEERS_HUB_TOKEN`(`${{secret(32)}}`) 추가 + `/data` Volume 연결. |
+| **Zeabur** | [`zeabur.yaml`](./zeabur.yaml) | 월 $1~$3 (종량제, 도쿄·싱가포르) | GHCR 이미지 즉시 배포, `${PASSWORD}`로 토큰 자동 생성·표시 + `/data` 영구 볼륨·HTTPS 도메인 자동 구성. |
+| **Render** | [`render.yaml`](./render.yaml) | 월 ~$7.25 (`Starter` + 1 GB) | 클릭만으로 토큰 자동 생성·HTTPS·`/data` 디스크까지 완전 자동. 배포 후 **Environment** 탭에서 토큰 복사. |
+| **Koyeb** | GHCR 1클릭 URL | 무료(체험) / 월 ~$2.7+ | `ghcr.io/insightflo/peers-bridge:latest` 즉시 배포. 배포 화면에서 토큰 값만 변경, 영구 저장 시 `/data` 볼륨 연결. |
+| **Fly.io** | [`fly.toml`](./fly.toml) | 월 ~$2~$3 (도쿄 `nrt` + 1 GB) | 최저 지연·SSE 안정성 우수: `fly launch --copy-config --no-deploy && fly secrets set CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" && fly deploy` |
+| **ClawCloud Run** | GHCR 이미지 | **$0/월** (GitHub 180일+ $5 크레딧) | App Launchpad에서 `ghcr.io/insightflo/peers-bridge:latest` (포트 `7899`) + `/data` 볼륨 + `CLAUDE_PEERS_HUB_TOKEN` 지정. |
+| **Docker / Coolify / Dokploy** | [`docker-compose.yml`](./docker-compose.yml) | 셀프호스트 (Oracle A1 무료 VM 등) | 멀티아키텍처(`amd64`/`arm64`) `ghcr.io/insightflo/peers-bridge:latest`: `CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" docker compose up -d` |
+
+<details>
+<summary><strong>Railway 2단계 마무리 설정 (영구 `/data` + 자동 토큰)</strong></summary>
+
+1. 위 **Deploy on Railway** 버튼을 누르면 [`railway.json`](./railway.json)이 `Dockerfile`과 `/health` 체크를 자동 적용합니다.
+2. 생성된 서비스에서 딱 3가지만 눌러주면 끝납니다:
+   - **Variables** → `CLAUDE_PEERS_HUB_TOKEN` = `${{secret(32)}}` 추가 (32자 랜덤 토큰 자동 생성)
+   - **Volumes** → **Add Volume** 경로 `/data` 연결 (SQLite·첨부파일 영구 보존)
+   - **Settings → Networking** → **Generate Domain** (포트 `7899`)
+
+</details>
 
 <details>
 <summary><strong>Render 무료 플랜($0, 영구 디스크 없음)으로 체험하기</strong></summary>
@@ -117,7 +135,7 @@ Linux·macOS·Windows·클라우드 VM 간의 실시간 메시지 흐름을 한�
 Render 무료 플랜은 영구 디스크를 지원하지 않아 기본 [`render.yaml`](./render.yaml)은 1 GB `/data` 디스크가 포함된 `Starter`로 설정되어 있습니다. 카드 결제 없이 **$0 체험**을 하려면:
 1. 이 저장소를 Fork한 뒤 [`render.yaml`](./render.yaml)에서 `plan: starter` → `plan: free`로 바꾸고 `disk:` 블록을 삭제하세요.
 2. 내 Fork 주소(`https://render.com/deploy?repo=https://github.com/<내-아이디>/peers-bridge`)로 원클릭 배포하세요.
-3. 무료 플랜은 15분 미사용 시 슬립되며 재배포 시 SQLite 데이터가 초기화됩니다. 24시간 상시 운영·대화 영구 보존이 필요하면 `Starter`, Railway, Fly.io, Docker를 권장합니다.
+3. 무료 플랜은 15분 미사용 시 슬립되며 재배포 시 SQLite 데이터가 초기화됩니다. 24시간 상시 운영·대화 영구 보존이 필요하면 Railway, Zeabur, Fly.io, ClawCloud Run 또는 Render Starter를 권장합니다.
 
 </details>
 
