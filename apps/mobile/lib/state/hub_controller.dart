@@ -224,11 +224,37 @@ class HubController extends ChangeNotifier {
 
   String peerLabelById(String id) => peerById(id)?.label ?? id;
 
+  String senderLabelFor(ChatMessage m) {
+    final peer = peerById(m.fromId);
+    if (peer != null) return peer.isHuman ? '나' : peer.label;
+    return m.senderLabel;
+  }
+
+  int roomMemberCount(String roomId) {
+    if (roomId == 'all') return botPeers.length;
+    for (final r in _rooms) {
+      if (r.id == roomId) {
+        final valid = r.members.where((id) => peerById(id) != null).toList();
+        return valid.isNotEmpty ? valid.length : r.members.length;
+      }
+    }
+    return 0;
+  }
+
   String roomTitle(String roomId) {
     if (roomId == 'all') return '전체 대화방';
     for (final r in _rooms) {
       if (r.id == roomId) {
-        return r.name.trim().isNotEmpty ? r.name : roomId;
+        if (r.name.trim().isNotEmpty) return r.name.trim();
+        final valid = r.members.where((id) => peerById(id) != null).toList();
+        final source = valid.isNotEmpty ? valid : r.members;
+        final names = source
+            .map(peerLabelById)
+            .where((n) => n.trim().isNotEmpty)
+            .toList();
+        if (names.isEmpty) return '그룹 대화방';
+        if (names.length <= 4) return names.join(', ');
+        return '${names.take(3).join(', ')} 외 ${names.length - 3}명';
       }
     }
     if (roomId.startsWith('direct:')) {

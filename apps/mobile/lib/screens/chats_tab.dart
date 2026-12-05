@@ -128,9 +128,23 @@ class ChatsTab extends StatelessWidget {
     }
   }
 
+  String _avatarMonogram(String title) {
+    final clean = title.trim();
+    if (clean.isEmpty) return '?';
+    final runes = clean.runes.toList();
+    if (runes.length == 1) return String.fromCharCode(runes.first);
+    final first = String.fromCharCode(runes.first);
+    // Korean names (e.g. 운영봇 -> 맥대, 리서처 -> 리서처) look super sharp with 2 chars
+    if (runes.first >= 0xAC00 && runes.first <= 0xD7A3) {
+      return String.fromCharCodes(runes.take(2));
+    }
+    return first.toUpperCase();
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final roomIds = List<String>.from(controller.allRoomIds);
     // Keep 'all' at top, then sort rest by latest message id desc.
     roomIds.sort((a, b) {
@@ -142,6 +156,7 @@ class ChatsTab extends StatelessWidget {
     });
 
     return Scaffold(
+      backgroundColor: isDark ? AppColors.darkBg : AppColors.lightBg,
       body: RefreshIndicator(
         onRefresh: controller.refresh,
         child: roomIds.isEmpty
@@ -152,16 +167,20 @@ class ChatsTab extends StatelessWidget {
                 ],
               )
             : ListView.separated(
-                padding: const EdgeInsets.symmetric(vertical: 8),
+                padding: const EdgeInsets.fromLTRB(0, 6, 0, 84),
                 itemCount: roomIds.length,
                 separatorBuilder: (_, _) => Divider(
                   height: 1,
-                  indent: 72,
-                  color: cs.outline.withValues(alpha: 0.3),
+                  indent: 78,
+                  endIndent: 16,
+                  color: isDark
+                      ? AppColors.darkBorderSubtle
+                      : AppColors.lightBorder.withValues(alpha: 0.65),
                 ),
                 itemBuilder: (context, index) {
                   final roomId = roomIds[index];
                   final title = controller.roomTitle(roomId);
+                  final memberCount = controller.roomMemberCount(roomId);
                   final latest = controller.latestMessageForRoom(roomId);
                   final unread = controller.unreadCountForRoom(roomId);
 
@@ -171,132 +190,25 @@ class ChatsTab extends StatelessWidget {
                       ? controller.peerById(roomId.substring(7))
                       : null;
 
+                  final accent = isAll
+                      ? AppColors.teal
+                      : isDirect
+                      ? AppColors.avatarColorFor(peer?.id ?? roomId)
+                      : AppColors.cyan;
+
                   final preview = latest != null
                       ? (latest.text.trim().isNotEmpty
-                          ? latest.text.trim()
-                          : '📎 첨부파일 ${latest.attachments.length}개')
+                            ? latest.text.trim()
+                            : '📎 첨부파일 ${latest.attachments.length}개')
                       : (isAll
-                          ? '온라인 봇 ${controller.onlineBots.length}명에게 동시 전달'
-                          : isDirect
-                              ? (peer?.summary.isNotEmpty == true
+                            ? '온라인 봇 ${controller.onlineBots.length}명에게 동시 전달'
+                            : isDirect
+                            ? (peer?.summary.isNotEmpty == true
                                   ? peer!.summary
                                   : '1:1 대화 시작하기')
-                              : '초대된 그룹 대화방');
+                            : '초대된 그룹 대화방');
 
-                  return ListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 4,
-                    ),
-                    leading: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        CircleAvatar(
-                          radius: 23,
-                          backgroundColor: isAll
-                              ? cs.primary.withValues(alpha: 0.18)
-                              : isDirect
-                                  ? cs.secondary.withValues(alpha: 0.16)
-                                  : AppColors.amber.withValues(alpha: 0.16),
-                          child: Icon(
-                            isAll
-                                ? Icons.campaign_outlined
-                                : isDirect
-                                    ? Icons.smart_toy_outlined
-                                    : Icons.groups_outlined,
-                            color: isAll
-                                ? cs.primary
-                                : isDirect
-                                    ? cs.secondary
-                                    : AppColors.amber,
-                          ),
-                        ),
-                        if (peer != null)
-                          Positioned(
-                            right: -1,
-                            bottom: -1,
-                            child: Container(
-                              width: 12,
-                              height: 12,
-                              decoration: BoxDecoration(
-                                color: peer.isWorking
-                                    ? AppColors.cyan
-                                    : peer.isOnline
-                                        ? AppColors.emerald
-                                        : AppColors.darkMuted,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: Theme.of(context)
-                                      .scaffoldBackgroundColor,
-                                  width: 2,
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    title: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 15,
-                            ),
-                          ),
-                        ),
-                        if (latest != null)
-                          Text(
-                            _formatTime(latest.sentAt),
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: cs.onSurface.withValues(alpha: 0.55),
-                            ),
-                          ),
-                      ],
-                    ),
-                    subtitle: Padding(
-                      padding: const EdgeInsets.only(top: 3),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              preview,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: cs.onSurface.withValues(alpha: 0.68),
-                              ),
-                            ),
-                          ),
-                          if (unread > 0) ...[
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.rose,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                unread > 99 ? '99+' : '$unread',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
+                  return InkWell(
                     onTap: () {
                       Navigator.of(context).push(
                         MaterialPageRoute(
@@ -307,14 +219,222 @@ class ChatsTab extends StatelessWidget {
                         ),
                       );
                     },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 11,
+                      ),
+                      child: Row(
+                        children: [
+                          Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Container(
+                                width: 48,
+                                height: 48,
+                                decoration: BoxDecoration(
+                                  color: accent.withValues(
+                                    alpha: isDark ? 0.18 : 0.14,
+                                  ),
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: accent.withValues(
+                                      alpha: isDark ? 0.48 : 0.35,
+                                    ),
+                                    width: 1.1,
+                                  ),
+                                ),
+                                alignment: Alignment.center,
+                                child: isAll
+                                    ? Icon(
+                                        Icons.hub_outlined,
+                                        color: accent,
+                                        size: 22,
+                                      )
+                                    : !isDirect
+                                    ? Icon(
+                                        Icons.groups_rounded,
+                                        color: accent,
+                                        size: 22,
+                                      )
+                                    : Text(
+                                        _avatarMonogram(title),
+                                        style: TextStyle(
+                                          color: isDark
+                                              ? AppColors.darkText
+                                              : accent,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 15,
+                                          letterSpacing: -0.3,
+                                        ),
+                                      ),
+                              ),
+                              if (peer != null)
+                                Positioned(
+                                  right: -2,
+                                  bottom: -2,
+                                  child: Container(
+                                    width: 13,
+                                    height: 13,
+                                    decoration: BoxDecoration(
+                                      color: peer.isWorking
+                                          ? AppColors.cyan
+                                          : peer.isOnline
+                                          ? AppColors.emerald
+                                          : AppColors.darkMuted,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: isDark
+                                            ? AppColors.darkBg
+                                            : AppColors.lightBg,
+                                        width: 2.2,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(width: 13),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 15,
+                                          letterSpacing: -0.2,
+                                        ),
+                                      ),
+                                    ),
+                                    if (!isDirect && memberCount > 0) ...[
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        '$memberCount',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: cs.onSurface.withValues(
+                                            alpha: 0.48,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                    if (peer != null && peer.isWorking) ...[
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 5,
+                                          vertical: 1,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.cyan.withValues(
+                                            alpha: 0.14,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            4,
+                                          ),
+                                          border: Border.all(
+                                            color: AppColors.cyan.withValues(
+                                              alpha: 0.45,
+                                            ),
+                                          ),
+                                        ),
+                                        child: const Text(
+                                          '작업중',
+                                          style: TextStyle(
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppColors.cyan,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                    const Spacer(),
+                                    if (latest != null)
+                                      Text(
+                                        _formatTime(latest.sentAt),
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: cs.onSurface.withValues(
+                                            alpha: 0.48,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        preview,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          color: cs.onSurface.withValues(
+                                            alpha: 0.64,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    if (unread > 0) ...[
+                                      const SizedBox(width: 8),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 7,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.rose,
+                                          borderRadius: BorderRadius.circular(
+                                            999,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          unread > 99 ? '99+' : '$unread',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   );
                 },
               ),
       ),
       floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: isDark ? AppColors.primaryBg : AppColors.lightTeal,
+        foregroundColor: isDark ? AppColors.primaryText : Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(
+            color: isDark ? AppColors.primaryBorder : AppColors.lightTeal,
+          ),
+        ),
         onPressed: () => _showCreateGroupDialog(context),
-        icon: const Icon(Icons.group_add_outlined),
-        label: const Text('새 그룹방'),
+        icon: const Icon(Icons.group_add_outlined, size: 20),
+        label: const Text(
+          '새 그룹방',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
       ),
     );
   }

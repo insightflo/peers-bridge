@@ -211,29 +211,63 @@ class _HomeShellState extends State<HomeShell> {
         ? (c.reconnectAttempt / c.maxReconnectAttempts).clamp(0.0, 1.0)
         : null;
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
       appBar: AppBar(
+        backgroundColor: isDark ? AppColors.darkChrome : AppColors.lightCard,
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(
+            height: 1,
+            color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+          ),
+        ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Text(
-                  hub?.name ?? 'peers-bridge',
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: AppColors.teal,
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.teal.withValues(alpha: 0.45),
+                        blurRadius: 6,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    hub?.name ?? 'peers-bridge',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.3,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
+                    horizontal: 8,
                     vertical: 2,
                   ),
                   decoration: BoxDecoration(
-                    color: stateColor.withValues(alpha: 0.16),
+                    color: c.connectionState == HubConnectionState.live && isDark
+                        ? AppColors.livePillBg
+                        : stateColor.withValues(alpha: 0.14),
                     borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: stateColor.withValues(alpha: 0.48),
+                    ),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -251,8 +285,13 @@ class _HomeShellState extends State<HomeShell> {
                         stateLabel,
                         style: TextStyle(
                           fontSize: 10,
+                          fontFamily: 'monospace',
                           fontWeight: FontWeight.w700,
-                          color: stateColor,
+                          color:
+                              c.connectionState == HubConnectionState.live &&
+                                  isDark
+                              ? AppColors.livePillText
+                              : stateColor,
                         ),
                       ),
                     ],
@@ -352,52 +391,61 @@ class _HomeShellState extends State<HomeShell> {
           ),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tabIndex,
-        onDestinationSelected: (i) => setState(() => _tabIndex = i),
-        destinations: [
-          NavigationDestination(
-            icon: Badge(
-              isLabelVisible: c.totalUnreadCount > 0,
-              label: Text('${c.totalUnreadCount}'),
-              child: const Icon(Icons.chat_bubble_outline),
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(
+              color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
             ),
-            selectedIcon: Badge(
-              isLabelVisible: c.totalUnreadCount > 0,
-              label: Text('${c.totalUnreadCount}'),
-              child: const Icon(Icons.chat_bubble),
-            ),
-            label: '대화방',
           ),
-          NavigationDestination(
-            icon: Badge(
-              isLabelVisible: c.reviewTaskCount > 0,
-              label: Text('${c.reviewTaskCount}'),
-              child: const Icon(Icons.view_kanban_outlined),
+        ),
+        child: NavigationBar(
+          selectedIndex: _tabIndex,
+          onDestinationSelected: (i) => setState(() => _tabIndex = i),
+          destinations: [
+            NavigationDestination(
+              icon: Badge(
+                isLabelVisible: c.totalUnreadCount > 0,
+                label: Text('${c.totalUnreadCount}'),
+                child: const Icon(Icons.chat_bubble_outline),
+              ),
+              selectedIcon: Badge(
+                isLabelVisible: c.totalUnreadCount > 0,
+                label: Text('${c.totalUnreadCount}'),
+                child: const Icon(Icons.chat_bubble),
+              ),
+              label: '대화방',
             ),
-            selectedIcon: Badge(
-              isLabelVisible: c.reviewTaskCount > 0,
-              label: Text('${c.reviewTaskCount}'),
-              child: const Icon(Icons.view_kanban),
+            NavigationDestination(
+              icon: Badge(
+                isLabelVisible: c.reviewTaskCount > 0,
+                label: Text('${c.reviewTaskCount}'),
+                child: const Icon(Icons.view_kanban_outlined),
+              ),
+              selectedIcon: Badge(
+                isLabelVisible: c.reviewTaskCount > 0,
+                label: Text('${c.reviewTaskCount}'),
+                child: const Icon(Icons.view_kanban),
+              ),
+              label: '현황판',
             ),
-            label: '현황판',
-          ),
-          NavigationDestination(
-            icon: Badge(
-              isLabelVisible: c.onlineBots.isNotEmpty,
-              backgroundColor: AppColors.emerald,
-              label: Text('${c.onlineBots.length}'),
-              child: const Icon(Icons.smart_toy_outlined),
+            NavigationDestination(
+              icon: Badge(
+                isLabelVisible: c.onlineBots.isNotEmpty,
+                backgroundColor: AppColors.emerald,
+                label: Text('${c.onlineBots.length}'),
+                child: const Icon(Icons.smart_toy_outlined),
+              ),
+              selectedIcon: const Icon(Icons.smart_toy),
+              label: '봇',
             ),
-            selectedIcon: const Icon(Icons.smart_toy),
-            label: '봇',
-          ),
-          const NavigationDestination(
-            icon: Icon(Icons.hub_outlined),
-            selectedIcon: Icon(Icons.hub),
-            label: '허브',
-          ),
-        ],
+            const NavigationDestination(
+              icon: Icon(Icons.hub_outlined),
+              selectedIcon: Icon(Icons.hub),
+              label: '허브',
+            ),
+          ],
+        ),
       ),
     );
   }

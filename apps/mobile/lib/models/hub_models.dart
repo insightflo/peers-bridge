@@ -5,7 +5,7 @@ import 'dart:convert';
 /// Keep in sync with `version:` in `pubspec.yaml` (the `+N` build number is
 /// intentionally omitted here). This is what `GET /api/version` compares
 /// against the hub's expected `app_version` to decide `app_update_available`.
-const String kAppVersion = '0.3.5';
+const String kAppVersion = '0.3.6';
 
 enum AuthGateType { none, cloudflareAccess, basicAuth, customProxy }
 
@@ -123,6 +123,7 @@ class PeerInfo {
     this.muted = false,
     this.undeliveredCount = 0,
     this.lastSeen,
+    this.agentNames = const {},
   });
 
   final String id;
@@ -141,6 +142,7 @@ class PeerInfo {
   final bool muted;
   final int undeliveredCount;
   final String? lastSeen;
+  final Map<String, String> agentNames;
 
   bool get isOnline => status.toLowerCase() == 'online';
   bool get isHuman => (role ?? '').toLowerCase() == 'human';
@@ -158,24 +160,58 @@ class PeerInfo {
     return id;
   }
 
-  factory PeerInfo.fromJson(Map<String, dynamic> json) => PeerInfo(
-    id: (json['id'] ?? '').toString(),
-    alias: json['alias']?.toString(),
-    displayName: json['display_name']?.toString(),
-    agentName: json['agent_name']?.toString(),
-    hostAlias: json['host_alias']?.toString(),
-    role: json['role']?.toString(),
-    kind: json['kind']?.toString(),
-    status: (json['status'] ?? 'offline').toString(),
-    activity: (json['activity'] ?? 'idle').toString(),
-    activityDetail: (json['activity_detail'] ?? '').toString(),
-    summary: (json['summary'] ?? '').toString(),
-    hostId: json['host_id']?.toString(),
-    agentId: json['agent_id']?.toString(),
-    muted: json['muted'] == true || json['muted'] == 1,
-    undeliveredCount: (json['undelivered_count'] as num?)?.toInt() ?? 0,
-    lastSeen: json['last_seen']?.toString(),
+  PeerInfo withResolvedAgentName(String name) => PeerInfo(
+    id: id,
+    alias: alias,
+    displayName: displayName,
+    agentName: name,
+    hostAlias: hostAlias,
+    role: role,
+    kind: kind,
+    status: status,
+    activity: activity,
+    activityDetail: activityDetail,
+    summary: summary,
+    hostId: hostId,
+    agentId: agentId,
+    muted: muted,
+    undeliveredCount: undeliveredCount,
+    lastSeen: lastSeen,
+    agentNames: agentNames,
   );
+
+  factory PeerInfo.fromJson(Map<String, dynamic> json) {
+    final rawAgents = json['agents'];
+    final agentNames = <String, String>{};
+    if (rawAgents is List) {
+      for (final item in rawAgents.whereType<Map<String, dynamic>>()) {
+        final aid = (item['id'] ?? '').toString().trim();
+        final aname = (item['name'] ?? '').toString().trim();
+        if (aid.isNotEmpty && aname.isNotEmpty) {
+          agentNames[aid] = aname;
+        }
+      }
+    }
+    return PeerInfo(
+      id: (json['id'] ?? '').toString(),
+      alias: json['alias']?.toString(),
+      displayName: json['display_name']?.toString(),
+      agentName: json['agent_name']?.toString(),
+      hostAlias: json['host_alias']?.toString(),
+      role: json['role']?.toString(),
+      kind: json['kind']?.toString(),
+      status: (json['status'] ?? 'offline').toString(),
+      activity: (json['activity'] ?? 'idle').toString(),
+      activityDetail: (json['activity_detail'] ?? '').toString(),
+      summary: (json['summary'] ?? '').toString(),
+      hostId: json['host_id']?.toString(),
+      agentId: json['agent_id']?.toString(),
+      muted: json['muted'] == true || json['muted'] == 1,
+      undeliveredCount: (json['undelivered_count'] as num?)?.toInt() ?? 0,
+      lastSeen: json['last_seen']?.toString(),
+      agentNames: agentNames,
+    );
+  }
 }
 
 class MessageAttachment {
@@ -430,10 +466,26 @@ class HubSnapshot {
   final bool autoTaskEnabled;
 
   factory HubSnapshot.fromJson(Map<String, dynamic> json) {
-    final peers = (json['peers'] as List? ?? const [])
+    final rawPeers = (json['peers'] as List? ?? const [])
         .whereType<Map<String, dynamic>>()
         .map(PeerInfo.fromJson)
         .toList();
+    final hostsById = <String, PeerInfo>{
+      for (final p in rawPeers)
+        if (p.agentNames.isNotEmpty) p.id: p,
+    };
+    final peers = rawPeers.map((p) {
+      if ((p.displayName?.trim().isEmpty ?? true) &&
+          (p.agentName?.trim().isEmpty ?? true) &&
+          p.hostId != null &&
+          p.agentId != null) {
+        final resolved = hostsById[p.hostId]?.agentNames[p.agentId];
+        if (resolved != null && resolved.trim().isNotEmpty) {
+          return p.withResolvedAgentName(resolved.trim());
+        }
+      }
+      return p;
+    }).toList();
     final recentMessages = (json['recent_messages'] as List? ?? const [])
         .whereType<Map<String, dynamic>>()
         .map(ChatMessage.fromJson)
