@@ -3504,6 +3504,31 @@ function makeTypingSidebarEl(typingList, isDirect) {
  span.append(makeTypingDots(), el('span','',txt));
  return span;
 }
+function sortedDirectBots(bots, roomIdx) {
+ return bots.slice().sort((a,b) => {
+  const oa = online(a) ? 0 : 1, ob = online(b) ? 0 : 1;
+  if (oa !== ob) return oa - ob;
+  const la = roomRawMessages(roomConfig('direct:' + a.id),roomIdx).slice(-1)[0], lb = roomRawMessages(roomConfig('direct:' + b.id),roomIdx).slice(-1)[0];
+  return (Date.parse(lb && lb.sent_at) || 0) - (Date.parse(la && la.sent_at) || 0);
+ });
+}
+function firstUnreadRoomId() {
+ const me = mePeer(); if (!me) return '';
+ const roomIdx = buildRoomIndex(messengerMessagePool());
+ const candidates = [
+  'all',
+  ...customRooms.map(r => r.id),
+  ...sortedDirectBots(botPeers(), roomIdx).map(b => 'direct:' + b.id),
+ ];
+ for (const rid of candidates) {
+  if (unreadForMe(roomRawMessages(roomConfig(rid), roomIdx)).length > 0) return rid;
+ }
+ for (const m of unreadForMe(roomIdx.sorted)) {
+  const rid = roomIdx.map.get(m);
+  if (rid && (rid === 'all' || rid.startsWith('grp:') || rid.startsWith('direct:'))) return rid;
+ }
+ return '';
+}
 function renderMessengerSidebar() {
  const me = mePeer(), bots = botPeers(), list = $('ktmRoomList');
  $('ktmMeBanner').hidden = !!me;
@@ -3572,12 +3597,7 @@ function renderMessengerSidebar() {
  }
  // 4) Direct 1:1 bot rooms
  list.append(el('div','ktm-room-sec',t('개별 봇 1:1 대화방','Direct 1:1 Bot Chats')));
- const sortedBots = bots.slice().sort((a,b) => {
-  const oa = online(a) ? 0 : 1, ob = online(b) ? 0 : 1;
-  if (oa !== ob) return oa - ob;
-  const la = roomRawMessages(roomConfig('direct:' + a.id),roomIdx).slice(-1)[0], lb = roomRawMessages(roomConfig('direct:' + b.id),roomIdx).slice(-1)[0];
-  return (Date.parse(lb && lb.sent_at) || 0) - (Date.parse(la && la.sent_at) || 0);
- });
+ const sortedBots = sortedDirectBots(bots, roomIdx);
  if (!sortedBots.length) list.append(el('p','empty',t('등록된 봇 피어가 없습니다.','No registered bot peers.')));
  for (const bot of sortedBots) {
   const cfg = roomConfig('direct:' + bot.id), raw = roomRawMessages(cfg,roomIdx), tl = groupRoomTimeline(raw,cfg,roomIdx.map), last = tl[tl.length - 1];
@@ -4038,6 +4058,8 @@ function openMessengerRoom(roomId) {
  if (messengerGeom) applyMessengerGeom(messengerGeom);
  else if (isMobileViewport()) applyMessengerGeom(null);
  renderMessenger(true);
+ const activeItem = $('ktmRoomList') && $('ktmRoomList').querySelector('.ktm-room-item.active');
+ if (activeItem && typeof activeItem.scrollIntoView === 'function') activeItem.scrollIntoView({block:'nearest',inline:'nearest'});
  if (roomConfig(activeRoomId).type !== 'history' && !isMobileViewport()) $('ktmInput').focus();
 }
 function showGroupEditor(roomIdToEdit = null, prechecked = []) {
@@ -4104,7 +4126,7 @@ function renderKtmFiles() {
   chip.append(rm); bar.append(chip);
  });
 }
-$('openMessenger').addEventListener('click',() => openMessengerRoom(activeRoomId));
+$('openMessenger').addEventListener('click',() => openMessengerRoom(firstUnreadRoomId() || activeRoomId));
 $('openDirectChat').addEventListener('click',() => {
  const peer = peers().find(p => p.id === selected); if (!peer) return;
  if (isHuman(peer)) openMessengerRoom('all');
