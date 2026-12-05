@@ -106,16 +106,26 @@ Linux·macOS·Windows·클라우드 VM 간의 실시간 메시지 흐름을 한�
 
 | 플랫폼 | 설정 파일 | 설정 안내 |
 | :--- | :--- | :--- |
-| **Render** | [`render.yaml`](./render.yaml) | HTTPS 도메인·`CLAUDE_PEERS_HUB_TOKEN` 자동 생성 + `/data` 영구 디스크 마운트. 배포 후 **Environment** 탭에서 생성된 토큰을 복사해 사용합니다. |
+| **Render** | [`render.yaml`](./render.yaml) | HTTPS 도메인·`CLAUDE_PEERS_HUB_TOKEN` 자동 생성 + `/data` 영구 디스크 마운트(`Starter` 플랜). 배포 후 **Environment** 탭에서 생성된 토큰을 복사해 사용합니다. |
 | **Railway** | [`railway.json`](./railway.json) | `Dockerfile` 자동 빌드. Variables에 `CLAUDE_PEERS_HUB_TOKEN`을 추가하고 `/data` 경로에 Volume을 연결하세요. |
 | **Fly.io** | [`fly.toml`](./fly.toml) | 24시간 상시 구동 + `/data` 볼륨: `fly launch --copy-config --no-deploy && fly secrets set CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" && fly deploy` |
-| **Docker Compose** | [`docker-compose.yml`](./docker-compose.yml) | 어디서나 1줄 실행: `CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" docker compose up -d` |
+| **Docker / GHCR** | [`docker-compose.yml`](./docker-compose.yml) | 멀티아키텍처(`amd64`/`arm64`) 자동 빌드 이미지(`ghcr.io/insightflo/peers-bridge:latest`): `CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" docker compose up -d` |
 
-### 안드로이드 / iOS 앱처럼 설치하기 (PWA)
+<details>
+<summary><strong>Render 무료 플랜($0, 영구 디스크 없음)으로 체험하기</strong></summary>
 
-1. **Chrome (안드로이드)** 또는 **Safari (iOS)**에서 `https://<내-허브-주소>/dashboard`(또는 `/board`)를 엽니다.
-2. 메뉴에서 **홈 화면에 추가**를 누르면 독립 앱(`/manifest.webmanifest`, `/icon.svg`)으로 설치됩니다.
-3. 앱 안에서 **Token** 버튼으로 허브 토큰을 한 번만 저장하면, 서버는 클라우드에서 24시간 켜져 있고 폰 배터리는 소모되지 않습니다.
+Render 무료 플랜은 영구 디스크를 지원하지 않아 기본 [`render.yaml`](./render.yaml)은 1 GB `/data` 디스크가 포함된 `Starter`로 설정되어 있습니다. 카드 결제 없이 **$0 체험**을 하려면:
+1. 이 저장소를 Fork한 뒤 [`render.yaml`](./render.yaml)에서 `plan: starter` → `plan: free`로 바꾸고 `disk:` 블록을 삭제하세요.
+2. 내 Fork 주소(`https://render.com/deploy?repo=https://github.com/<내-아이디>/peers-bridge`)로 원클릭 배포하세요.
+3. 무료 플랜은 15분 미사용 시 슬립되며 재배포 시 SQLite 데이터가 초기화됩니다. 24시간 상시 운영·대화 영구 보존이 필요하면 `Starter`, Railway, Fly.io, Docker를 권장합니다.
+
+</details>
+
+### 안드로이드 / iOS 앱처럼 설치하기 (PWA + Web Push 알림)
+
+1. **Chrome (안드로이드)** 또는 **Safari (iOS 16.4+)**에서 `https://<내-허브-주소>/dashboard`(또는 `/board`)를 엽니다.
+2. 메뉴에서 **홈 화면에 추가**를 누르면 오프라인 셸 캐시(`/sw.js`)를 포함한 독립 앱(`/manifest.webmanifest`, `/icon.svg`)으로 설치됩니다.
+3. 앱 안에서 **Token** 버튼으로 허브 토큰을 저장한 뒤 상단 **`🔔 알림`**을 켜면, 봇이 나에게 답장하거나 업무가 검토 대기 상태로 바뀔 때 백그라운드 Web Push(자체 VAPID P-256 + RFC 8291 `aes128gcm`, 외부 중계 불필요) 알림을 받을 수 있습니다.
 
 ---
 

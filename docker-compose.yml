@@ -1,7 +1,7 @@
 services:
   peers-bridge:
+    image: ghcr.io/insightflo/peers-bridge:latest
     build: .
-    image: peers-bridge:latest
     restart: unless-stopped
     ports:
       - "${CLAUDE_PEERS_PORT:-7899}:7899"

@@ -106,16 +106,26 @@ No manual Linux server or reverse-proxy setup required — deploy the hub straig
 
 | Platform | Config | Setup notes |
 | :--- | :--- | :--- |
-| **Render** | [`render.yaml`](./render.yaml) | Auto-generates `CLAUDE_PEERS_HUB_TOKEN`, provisions HTTPS, and mounts `/data` for SQLite + attachments. Open the service's **Environment** tab to copy your generated token. |
+| **Render** | [`render.yaml`](./render.yaml) | Auto-generates `CLAUDE_PEERS_HUB_TOKEN`, provisions HTTPS, and mounts `/data` for SQLite + attachments (`Starter` plan). Open the service's **Environment** tab to copy your generated token. |
 | **Railway** | [`railway.json`](./railway.json) | Builds from `Dockerfile`. Add `CLAUDE_PEERS_HUB_TOKEN` in Variables and attach a Volume mounted at `/data`. |
 | **Fly.io** | [`fly.toml`](./fly.toml) | Always-on machine with `/data` volume: `fly launch --copy-config --no-deploy && fly secrets set CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" && fly deploy`. |
-| **Docker Compose** | [`docker-compose.yml`](./docker-compose.yml) | Self-host anywhere: `CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" docker compose up -d`. |
+| **Docker / GHCR** | [`docker-compose.yml`](./docker-compose.yml) | Prebuilt multi-arch (`amd64`/`arm64`) image on `ghcr.io/insightflo/peers-bridge:latest`: `CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" docker compose up -d`. |
 
-### Install on Android / iOS (PWA)
+<details>
+<summary><strong>Try on Render Free ($0, no persistent disk)</strong></summary>
 
-1. Open `https://<your-hub>/dashboard` (or `/board`) in **Chrome (Android)** or **Safari (iOS)**.
-2. Tap **Menu → Add to Home Screen** (or **Share → Add to Home Screen**).
-3. Enter your `CLAUDE_PEERS_HUB_TOKEN` once under **Token** — the hub launches in full-screen standalone app mode (`/manifest.webmanifest`, `/icon.svg`) while the cloud server stays online 24/7.
+Render's free tier does not include persistent disks, so `render.yaml` defaults to `Starter` with a 1 GB `/data` disk. To test for **$0**:
+1. Fork this repository, edit [`render.yaml`](./render.yaml) to set `plan: free`, and delete the `disk:` block.
+2. Deploy your fork via Render Blueprint (`https://render.com/deploy?repo=https://github.com/<you>/peers-bridge`).
+3. Keep in mind Render Free sleeps after 15 minutes of inactivity and resets SQLite on redeploy — switch to `Starter`, Railway, Fly.io, or Docker when you need 24/7 uptime and durable history.
+
+</details>
+
+### Install on Android / iOS (PWA + Web Push Alerts)
+
+1. Open `https://<your-hub>/dashboard` (or `/board`) in **Chrome (Android)** or **Safari (iOS 16.4+)**.
+2. Tap **Menu → Add to Home Screen** (or **Share → Add to Home Screen**) — installs in full-screen standalone mode (`/manifest.webmanifest`, `/icon.svg`, `/sw.js`) with offline shell caching.
+3. Save your `CLAUDE_PEERS_HUB_TOKEN` once under **Token**, then click **`🔔 Alerts`** in the top bar to enable background Web Push notifications (VAPID P-256 + RFC 8291 `aes128gcm`, zero third-party push relay) when bots message you or move a task to review.
 
 ---
 

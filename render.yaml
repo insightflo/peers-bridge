@@ -2,6 +2,9 @@ services:
   - type: web
     name: peers-bridge
     runtime: docker
+    # Default: Starter plan with 1 GB persistent disk so SQLite + attachments survive restarts.
+    # For a $0 ephemeral trial on Render Free, change `plan: starter` to `plan: free`
+    # and remove the `disk:` block below (note: Render Free sleeps after 15m idle and resets SQLite on redeploy).
     plan: starter
     healthCheckPath: /health
     disk:

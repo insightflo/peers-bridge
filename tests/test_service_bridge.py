@@ -223,6 +223,7 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         env["CLAUDE_PEERS_PORT"] = str(self.port)
         env["CLAUDE_PEERS_DB"] = str(self.tmp / "peers.db")
         env["CLAUDE_PEERS_ATTACHMENT_DIR"] = str(self.tmp / "attachments")
+        env["CLAUDE_PEERS_ALLOW_LOCAL_PUSH"] = "1"
         self.broker = subprocess.Popen(
             ["bun", str(BROKER_PATH)],
             cwd=str(REPO_ROOT),
@@ -1086,6 +1087,95 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
             self.assertEqual(head_icon.status, 200)
         dash_html = urllib.request.urlopen(f"{self.base}/dashboard", timeout=5).read().decode()
         self.assertIn('href="/manifest.webmanifest"', dash_html)
+        self.assertIn('id="pushToggle"', dash_html)
+
+        # Service Worker (/sw.js) GET + HEAD + Service-Worker-Allowed header
+        with urllib.request.urlopen(f"{self.base}/sw.js", timeout=5) as sw_resp:
+            self.assertEqual(sw_resp.status, 200)
+            self.assertEqual(sw_resp.headers.get("Service-Worker-Allowed"), "/")
+            sw_body = sw_resp.read().decode()
+            self.assertIn("showNotification", sw_body)
+            self.assertIn("SHELL_CACHE", sw_body)
+        with urllib.request.urlopen(urllib.request.Request(f"{self.base}/sw.js", method="HEAD"), timeout=5) as sw_head:
+            self.assertEqual(sw_head.status, 200)
+
+        # Web Push E2E: VAPID key generation, subscribe, encrypted test push, bot->human auto-push, 410 pruning
+        import base64
+        pub_info = json.loads(urllib.request.urlopen(
+            urllib.request.Request(f"{self.base}/api/push/public-key", headers={"Authorization": f"Bearer {self.token}"}),
+            timeout=5,
+        ).read().decode())
+        vapid_pub = pub_info["publicKey"]
+        pad = "=" * ((4 - len(vapid_pub) % 4) % 4)
+        vapid_raw = base64.urlsafe_b64decode(vapid_pub + pad)
+        self.assertEqual(len(vapid_raw), 65)
+        self.assertEqual(vapid_raw[0], 0x04)
+
+        push_received: list[dict[str, Any]] = []
+        push_status = {"code": 201}
+
+        class MockPushHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: Any) -> None:
+                pass
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                body = self.rfile.read(length)
+                push_received.append({
+                    "auth": self.headers.get("Authorization", ""),
+                    "encoding": self.headers.get("Content-Encoding", ""),
+                    "body_len": len(body),
+                })
+                self.send_response(push_status["code"])
+                self.end_headers()
+
+        push_srv, push_url = self._start_mock_server(MockPushHandler)
+        try:
+            # Valid uncompressed NIST P-256 generator point G (65 bytes) + 16-byte auth secret
+            p256_g = bytes.fromhex(
+                "04"
+                "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296"
+                "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5"
+            )
+            p256dh_b64 = base64.urlsafe_b64encode(p256_g).decode().rstrip("=")
+            auth_b64 = base64.urlsafe_b64encode(b"0123456789abcdef").decode().rstrip("=")
+
+            sub_res = self.hub.post_json("/api/push/subscribe", {
+                "subscription": {
+                    "endpoint": f"{push_url}/push/dev1",
+                    "keys": {"p256dh": p256dh_b64, "auth": auth_b64},
+                },
+                "label": "TestPhone",
+            })
+            self.assertEqual(sub_res["count"], 1)
+
+            test_push = self.hub.post_json("/api/push/test", {"title": "Test", "body": "Hello PWA"})
+            self.assertEqual(test_push["sent"], 1)
+            self.assertEqual(len(push_received), 1)
+            self.assertEqual(push_received[0]["encoding"], "aes128gcm")
+            self.assertTrue(push_received[0]["auth"].startswith("vapid t="))
+            self.assertIn(f", k={vapid_pub}", push_received[0]["auth"])
+            self.assertGreater(push_received[0]["body_len"], 86)
+
+            # Bot -> Human message automatically triggers encrypted background push
+            self.hub.post_json("/send-message", {"from_id": b_a, "to_id": human["id"], "text": "백그라운드 푸시 확인!"})
+            deadline = time.time() + 3.0
+            while len(push_received) < 2 and time.time() < deadline:
+                time.sleep(0.05)
+            self.assertGreaterEqual(len(push_received), 2)
+
+            # 410 Gone prunes expired subscription cleanly
+            push_status["code"] = 410
+            pruned_res = self.hub.post_json("/api/push/test", {"title": "Prune", "body": "Gone"})
+            self.assertEqual(pruned_res["pruned"], 1)
+            after_pub = json.loads(urllib.request.urlopen(
+                urllib.request.Request(f"{self.base}/api/push/public-key", headers={"Authorization": f"Bearer {self.token}"}),
+                timeout=5,
+            ).read().decode())
+            self.assertEqual(after_pub["count"], 0)
+        finally:
+            push_srv.shutdown()
+            push_srv.server_close()
 
 
 class TestGrokBotBridgeAndClientFallback(unittest.TestCase):

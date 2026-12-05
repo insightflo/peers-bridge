@@ -16,7 +16,18 @@
  */
 
 import { Database } from "bun:sqlite";
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import {
+  createCipheriv,
+  createECDH,
+  createHash,
+  createHmac,
+  createPrivateKey,
+  createSign,
+  generateKeyPairSync,
+  randomBytes,
+  timingSafeEqual,
+  type KeyObject,
+} from "node:crypto";
 import { lookup as dnsLookup } from "node:dns/promises";
 import { mkdirSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -526,6 +537,16 @@ db.run(`
   )
 `);
 db.run(`
+  CREATE TABLE IF NOT EXISTS push_subscriptions (
+    endpoint TEXT PRIMARY KEY,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    label TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )
+`);
+db.run(`
   CREATE TABLE IF NOT EXISTS tasks (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     title TEXT NOT NULL,
@@ -932,7 +953,17 @@ function handlePatchTask(rawId: string | number, body: Record<string, unknown>):
     [title, description, status, priority, JSON.stringify(assignees), respondedJson, updatesJson, finalLatest, roomId, now, completedAt, id],
   );
   broadcastSnapshot();
-  return toTaskPublic(getTaskById(id)!);
+  const updated = toTaskPublic(getTaskById(id)!);
+  if (existing.status !== "review" && status === "review" && actor !== "dashboard") {
+    void sendWebPushToAll({
+      title: `📋 검토 대기 · #${id}`,
+      body: title,
+      url: "/board",
+      tag: `task-${id}`,
+      kind: "task",
+    });
+  }
+  return updated;
 }
 
 function handleTaskFollowup(rawId: string | number, body: Record<string, unknown>): { ok: true; task: TaskPublic; sent: number[] } {
@@ -2317,6 +2348,20 @@ function handleSendMessage(
     sender ? "peer" : "system", attachments, roomId, replyToId);
   if (sender && (sender.role ?? "").toLowerCase() !== "human" && (target.role ?? "").toLowerCase() === "human") {
     advanceTasksOnBotReply({ botId: sender.id, roomId, replyToId, msgId: id, text: body.text });
+    const fullSender = getPeer(sender.id);
+    const agentRow = fullSender?.host_id && fullSender?.agent_id
+      ? (db.query("SELECT name FROM host_agents WHERE host_id = ? AND agent_id = ?").get(fullSender.host_id, fullSender.agent_id) as { name: string } | null)
+      : null;
+    const senderLabel = agentRow?.name || sender.alias || sender.id;
+    const preview = body.text.trim().slice(0, 140) || (attachments.length ? `📎 첨부파일 ${attachments.length}개` : "새 메시지");
+    const targetRoom = roomId || `direct:${sender.id}`;
+    void sendWebPushToAll({
+      title: senderLabel,
+      body: preview,
+      url: `/dashboard#room=${encodeURIComponent(targetRoom)}`,
+      tag: `room-${targetRoom}`,
+      kind: "message",
+    });
   }
   notifyMessage(target.id, id);
   return { ok: true, to_id: target.id, to_alias: target.alias };
@@ -4171,6 +4216,301 @@ async function handleMcpRequest(req: Request, url: URL): Promise<Response> {
   return new Response(JSON.stringify(r.response), { status: 200, headers });
 }
 
+// --- PWA Service Worker & Zero-Dependency Web Push (RFC 8291 aes128gcm + RFC 8292 VAPID) ---
+
+const VAPID_SUBJECT = (process.env.CLAUDE_PEERS_VAPID_SUBJECT ?? "mailto:hub@peers-bridge.local").trim();
+
+interface VapidKeyPair {
+  publicKeyB64Url: string;
+  privateKey: KeyObject;
+}
+
+let cachedVapidKeys: VapidKeyPair | null = null;
+
+function getOrCreateVapidKeys(): VapidKeyPair {
+  if (cachedVapidKeys) return cachedVapidKeys;
+  const pubRow = db.query("SELECT value FROM hub_settings WHERE key = 'vapid_public_key'").get() as { value: string } | null;
+  const privRow = db.query("SELECT value FROM hub_settings WHERE key = 'vapid_private_jwk'").get() as { value: string } | null;
+  if (pubRow?.value && privRow?.value) {
+    try {
+      const privateKey = createPrivateKey({ key: JSON.parse(privRow.value), format: "jwk" });
+      cachedVapidKeys = { publicKeyB64Url: pubRow.value, privateKey };
+      return cachedVapidKeys;
+    } catch {
+      // Regenerate below if stored key was corrupted.
+    }
+  }
+  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const jwkPub = publicKey.export({ format: "jwk" }) as { x: string; y: string };
+  const jwkPriv = privateKey.export({ format: "jwk" });
+  const rawPub = Buffer.concat([
+    Buffer.from([0x04]),
+    Buffer.from(jwkPub.x, "base64url"),
+    Buffer.from(jwkPub.y, "base64url"),
+  ]);
+  const publicKeyB64Url = rawPub.toString("base64url");
+  db.run(
+    "INSERT INTO hub_settings (key, value) VALUES ('vapid_public_key', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    [publicKeyB64Url],
+  );
+  db.run(
+    "INSERT INTO hub_settings (key, value) VALUES ('vapid_private_jwk', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    [JSON.stringify(jwkPriv)],
+  );
+  cachedVapidKeys = { publicKeyB64Url, privateKey };
+  return cachedVapidKeys;
+}
+
+function hkdfExtract(salt: Buffer, ikm: Buffer): Buffer {
+  return createHmac("sha256", salt).update(ikm).digest();
+}
+
+function hkdfExpand(prk: Buffer, info: Buffer, len: number): Buffer {
+  return createHmac("sha256", prk)
+    .update(Buffer.concat([info, Buffer.from([1])]))
+    .digest()
+    .subarray(0, len);
+}
+
+function decodeBase64Flexible(raw: string): Buffer {
+  const norm = raw.trim().replace(/-/g, "+").replace(/_/g, "/");
+  const pad = norm.length % 4 === 0 ? "" : "=".repeat(4 - (norm.length % 4));
+  return Buffer.from(norm + pad, "base64");
+}
+
+function encryptWebPushPayload(plaintext: Buffer, uaPublicB64: string, authB64: string): Buffer {
+  const uaPub = decodeBase64Flexible(uaPublicB64);
+  const authSecret = decodeBase64Flexible(authB64);
+  if (uaPub.length !== 65 || uaPub[0] !== 0x04) {
+    throw new RequestValidationError("Invalid p256dh subscription key");
+  }
+  if (authSecret.length !== 16) {
+    throw new RequestValidationError("Invalid auth subscription secret");
+  }
+  const ecdh = createECDH("prime256v1");
+  ecdh.generateKeys();
+  const asPub = ecdh.getPublicKey();
+  const sharedSecret = ecdh.computeSecret(uaPub);
+  const prkKey = hkdfExtract(authSecret, sharedSecret);
+  const keyInfo = Buffer.concat([Buffer.from("WebPush: info\0", "ascii"), uaPub, asPub]);
+  const ikm = hkdfExpand(prkKey, keyInfo, 32);
+  const salt = randomBytes(16);
+  const prk = hkdfExtract(salt, ikm);
+  const cek = hkdfExpand(prk, Buffer.from("Content-Encoding: aes128gcm\0", "ascii"), 16);
+  const nonce = hkdfExpand(prk, Buffer.from("Content-Encoding: nonce\0", "ascii"), 12);
+
+  const padded = Buffer.concat([plaintext, Buffer.from([0x02])]);
+  const cipher = createCipheriv("aes-128-gcm", cek, nonce);
+  const ciphertext = Buffer.concat([cipher.update(padded), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  const rs = Buffer.alloc(4);
+  rs.writeUInt32BE(4096, 0);
+  return Buffer.concat([salt, rs, Buffer.from([asPub.length]), asPub, ciphertext, authTag]);
+}
+
+function createVapidAuthHeader(endpointOrigin: string, keys: VapidKeyPair): string {
+  const header = Buffer.from(JSON.stringify({ typ: "JWT", alg: "ES256" })).toString("base64url");
+  const claims = Buffer.from(JSON.stringify({
+    aud: endpointOrigin,
+    exp: Math.floor(Date.now() / 1000) + 12 * 3600,
+    sub: VAPID_SUBJECT,
+  })).toString("base64url");
+  const signingInput = `${header}.${claims}`;
+  const sig = createSign("SHA256").update(signingInput).sign({ key: keys.privateKey, dsaEncoding: "ieee-p1363" });
+  return `vapid t=${signingInput}.${sig.toString("base64url")}, k=${keys.publicKeyB64Url}`;
+}
+
+async function assertPushEndpointUrl(rawEndpoint: string): Promise<URL> {
+  if (process.env.CLAUDE_PEERS_ALLOW_LOCAL_PUSH === "1") {
+    let parsed: URL;
+    try { parsed = new URL(rawEndpoint); } catch { throw new RequestValidationError("Invalid push endpoint URL"); }
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") return parsed;
+    throw new RequestValidationError("Invalid push endpoint protocol");
+  }
+  const parsed = await assertPublicHttpUrl(rawEndpoint);
+  if (parsed.protocol !== "https:") {
+    throw new RequestValidationError("Push endpoint must use https");
+  }
+  return parsed;
+}
+
+interface PushSubscriptionRow {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  label: string;
+}
+
+async function savePushSubscription(body: Record<string, unknown>): Promise<{ ok: true; count: number }> {
+  const sub = (body.subscription && typeof body.subscription === "object" && !Array.isArray(body.subscription))
+    ? (body.subscription as Record<string, unknown>)
+    : body;
+  const endpoint = typeof sub.endpoint === "string" ? sub.endpoint.trim() : "";
+  const keys = (sub.keys && typeof sub.keys === "object" && !Array.isArray(sub.keys))
+    ? (sub.keys as Record<string, unknown>)
+    : {};
+  const p256dh = typeof keys.p256dh === "string" ? keys.p256dh.trim() : "";
+  const auth = typeof keys.auth === "string" ? keys.auth.trim() : "";
+  const label = typeof body.label === "string" ? body.label.trim().slice(0, 120) : "";
+  if (!endpoint || !p256dh || !auth) {
+    throw new RequestValidationError("endpoint, keys.p256dh, and keys.auth are required");
+  }
+  await assertPushEndpointUrl(endpoint);
+  // Validate key byte lengths immediately before storing.
+  const pubBuf = decodeBase64Flexible(p256dh);
+  const authBuf = decodeBase64Flexible(auth);
+  if (pubBuf.length !== 65 || pubBuf[0] !== 0x04) throw new RequestValidationError("Invalid p256dh key length");
+  if (authBuf.length !== 16) throw new RequestValidationError("Invalid auth secret length");
+  const now = new Date().toISOString();
+  db.run(
+    `INSERT INTO push_subscriptions (endpoint, p256dh, auth, label, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, label = excluded.label, updated_at = excluded.updated_at`,
+    [endpoint, p256dh, auth, label, now, now],
+  );
+  const count = (db.query("SELECT COUNT(*) AS n FROM push_subscriptions").get() as { n: number }).n;
+  return { ok: true, count };
+}
+
+function removePushSubscription(endpoint: string): { ok: true; count: number } {
+  const clean = endpoint.trim();
+  if (clean) db.run("DELETE FROM push_subscriptions WHERE endpoint = ?", [clean]);
+  const count = (db.query("SELECT COUNT(*) AS n FROM push_subscriptions").get() as { n: number }).n;
+  return { ok: true, count };
+}
+
+interface PushNotificationPayload {
+  title: string;
+  body: string;
+  url?: string;
+  tag?: string;
+  kind?: string;
+}
+
+async function sendWebPushToAll(payload: PushNotificationPayload): Promise<{ sent: number; failed: number; pruned: number }> {
+  const subs = db.query("SELECT endpoint, p256dh, auth, label FROM push_subscriptions").all() as PushSubscriptionRow[];
+  if (!subs.length) return { sent: 0, failed: 0, pruned: 0 };
+  const vapid = getOrCreateVapidKeys();
+  const plaintext = Buffer.from(JSON.stringify({
+    title: payload.title.slice(0, 100),
+    body: payload.body.slice(0, 220),
+    url: payload.url ?? "/dashboard",
+    tag: payload.tag ?? "peers-bridge",
+    kind: payload.kind ?? "message",
+  }), "utf8");
+
+  let sent = 0;
+  let failed = 0;
+  let pruned = 0;
+  await Promise.all(subs.map(async (sub) => {
+    try {
+      const targetUrl = await assertPushEndpointUrl(sub.endpoint);
+      const encrypted = encryptWebPushPayload(plaintext, sub.p256dh, sub.auth);
+      const authHeader = createVapidAuthHeader(targetUrl.origin, vapid);
+      const resp = await fetch(targetUrl.toString(), {
+        method: "POST",
+        signal: AbortSignal.timeout(10_000),
+        headers: {
+          "Authorization": authHeader,
+          "Content-Encoding": "aes128gcm",
+          "Content-Type": "application/octet-stream",
+          "TTL": "86400",
+          "Urgency": "normal",
+        },
+        body: new Uint8Array(encrypted),
+      });
+      if (resp.status === 404 || resp.status === 410) {
+        db.run("DELETE FROM push_subscriptions WHERE endpoint = ?", [sub.endpoint]);
+        pruned += 1;
+      } else if (resp.ok) {
+        sent += 1;
+      } else {
+        failed += 1;
+      }
+    } catch {
+      failed += 1;
+    }
+  }));
+  return { sent, failed, pruned };
+}
+
+const SERVICE_WORKER_JS = `const SHELL_CACHE = "peers-bridge-shell-v1";
+const SHELL_URLS = ["/dashboard", "/board", "/manifest.webmanifest", "/icon.svg"];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches.open(SHELL_CACHE).then((cache) => cache.addAll(SHELL_URLS).catch(() => {})).then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== SHELL_CACHE).map((k) => caches.delete(k)))
+    ).then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/events") || url.pathname.startsWith("/attachments") || url.pathname.startsWith("/mcp")) return;
+  const cacheable = req.mode === "navigate" || SHELL_URLS.includes(url.pathname);
+  if (!cacheable) return;
+  event.respondWith(
+    fetch(req)
+      .then((resp) => {
+        if (resp && resp.ok && resp.type === "basic") {
+          const copy = resp.clone();
+          caches.open(SHELL_CACHE).then((c) => c.put(req, copy)).catch(() => {});
+        }
+        return resp;
+      })
+      .catch(() => caches.match(req).then((cached) => cached || caches.match("/dashboard")))
+  );
+});
+
+self.addEventListener("push", (event) => {
+  let data = { title: "peers-bridge", body: "새 메시지가 도착했습니다.", url: "/dashboard", tag: "peers-bridge" };
+  try {
+    if (event.data) {
+      const parsed = event.data.json();
+      if (parsed && typeof parsed === "object") data = { ...data, ...parsed };
+    }
+  } catch {
+    try { if (event.data) data.body = event.data.text(); } catch {}
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title || "peers-bridge", {
+      body: data.body || "",
+      icon: "/icon.svg",
+      badge: "/icon.svg",
+      tag: data.tag || "peers-bridge",
+      renotify: true,
+      data: { url: data.url || "/dashboard" },
+    })
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || "/dashboard";
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if (client.url.startsWith(self.location.origin) && "focus" in client) {
+          client.postMessage({ type: "peers-open-url", url: targetUrl });
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
+    })
+  );
+});
+`;
+
 // --- Routing ---
 
 async function route(req: Request, url: URL): Promise<Response> {
@@ -4193,6 +4533,7 @@ async function route(req: Request, url: URL): Promise<Response> {
     path === "/board" ||
     path === "/manifest.webmanifest" ||
     path === "/icon.svg" ||
+    path === "/sw.js" ||
     path === "/skills/peers/SKILL.md"
   )) || (method === "GET" && !!bootstrapRoute);
   const attachmentDownload = method === "GET" || method === "HEAD" ? /^\/attachments\/([^/]+)$/.exec(path) : null;
@@ -4283,6 +4624,15 @@ async function route(req: Request, url: URL): Promise<Response> {
               },
             },
           ));
+        case "/sw.js":
+          return finish(new Response(SERVICE_WORKER_JS, {
+            headers: {
+              "Content-Type": "application/javascript; charset=utf-8",
+              "Cache-Control": "no-cache",
+              "Service-Worker-Allowed": "/",
+              "Referrer-Policy": "no-referrer",
+            },
+          }));
         case "/skills/peers/SKILL.md": {
           const file = Bun.file(new URL("./skills/peers/SKILL.md", import.meta.url));
           if (!(await file.exists())) {
@@ -4306,6 +4656,11 @@ async function route(req: Request, url: URL): Promise<Response> {
             { token: HUB_TOKEN },
             { headers: { "Cache-Control": "no-store" } },
           );
+        case "/api/push/public-key": {
+          const vapid = getOrCreateVapidKeys();
+          const count = (db.query("SELECT COUNT(*) AS n FROM push_subscriptions").get() as { n: number }).n;
+          return Response.json({ publicKey: vapid.publicKeyB64Url, count });
+        }
         case "/api/rooms":
           return Response.json({ rooms: listChatRooms() });
         case "/api/tasks": {
@@ -4441,6 +4796,16 @@ async function route(req: Request, url: URL): Promise<Response> {
     if (method === "DELETE" && roomRoute) {
       return Response.json(deleteChatRoom(decodeURIComponent(roomRoute[1])));
     }
+    if (method === "DELETE" && path === "/api/push/subscribe") {
+      let endpoint = (url.searchParams.get("endpoint") ?? "").trim();
+      if (!endpoint) {
+        const dBody = await req.json().catch(() => null);
+        if (dBody && typeof dBody === "object" && !Array.isArray(dBody) && typeof (dBody as Record<string, unknown>).endpoint === "string") {
+          endpoint = String((dBody as Record<string, unknown>).endpoint).trim();
+        }
+      }
+      return Response.json(removePushSubscription(endpoint));
+    }
     const taskRoute = /^\/api\/tasks\/(\d+)$/.exec(path);
     const taskFollowupRoute = /^\/api\/tasks\/(\d+)\/followup$/.exec(path);
     if (method === "DELETE" && taskRoute) {
@@ -4476,6 +4841,14 @@ async function route(req: Request, url: URL): Promise<Response> {
           return Response.json(createOrUpsertChatRoom(body), { status: 201 });
         case "/api/tasks":
           return Response.json(handleCreateTask(body), { status: 201 });
+        case "/api/push/subscribe":
+          return Response.json(await savePushSubscription(body), { status: 201 });
+        case "/api/push/test": {
+          const title = typeof body.title === "string" && body.title.trim() ? body.title.trim() : "peers-bridge";
+          const text = typeof body.body === "string" && body.body.trim() ? body.body.trim() : "푸시 알림이 정상 연결되었습니다.";
+          const res = await sendWebPushToAll({ title, body: text, url: "/dashboard", tag: "peers-test", kind: "test" });
+          return Response.json({ ok: true, ...res });
+        }
         case "/api/messages": {
           if (typeof body.text !== "string") {
             throw new RequestValidationError("to_id and text must be strings");
