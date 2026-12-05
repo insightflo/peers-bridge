@@ -1,0 +1,855 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/hub_models.dart';
+import '../services/hub_api_client.dart';
+import '../services/notification_service.dart';
+
+enum HubConnectionState {
+  disconnected,
+  connecting,
+  live,
+  reconnecting,
+  error,
+}
+
+class HubController extends ChangeNotifier {
+  HubController({
+    HubApiClient Function(HubProfile profile)? clientFactory,
+    this.enableNotifications = true,
+  }) : _clientFactory = clientFactory ??
+            ((p) => HubApiClient(baseUrl: p.url, token: p.token));
+
+  static const _kHubsKey = 'peers_bridge.hubs.v1';
+  static const _kActiveHubKey = 'peers_bridge.active_hub.v1';
+  static const _kThemeModeKey = 'peers_bridge.theme_mode.v1';
+  static const _kNotifEnabledKey = 'peers_bridge.notif_enabled.v1';
+  static const _kReadMapPrefix = 'peers_bridge.read_map.';
+
+  final HubApiClient Function(HubProfile profile) _clientFactory;
+  final bool enableNotifications;
+
+  bool _initialized = false;
+  bool get initialized => _initialized;
+
+  List<HubProfile> _hubs = const [];
+  List<HubProfile> get hubs => _hubs;
+
+  String? _activeHubId;
+  HubProfile? get activeHub {
+    if (_activeHubId == null) return null;
+    for (final h in _hubs) {
+      if (h.id == _activeHubId) return h;
+    }
+    return _hubs.isNotEmpty ? _hubs.first : null;
+  }
+
+  ThemeMode _themeMode = ThemeMode.dark;
+  ThemeMode get themeMode => _themeMode;
+
+  bool _notificationsEnabled = true;
+  bool get notificationsEnabled => _notificationsEnabled;
+
+  HubConnectionState _connectionState = HubConnectionState.disconnected;
+  HubConnectionState get connectionState => _connectionState;
+
+  String? _lastError;
+  String? get lastError => _lastError;
+
+  List<PeerInfo> _peers = const [];
+  List<PeerInfo> get peers => _peers;
+
+  List<ChatRoomInfo> _rooms = const [];
+  List<ChatRoomInfo> get rooms => _rooms;
+
+  List<TaskItem> _tasks = const [];
+  List<TaskItem> get tasks => _tasks;
+
+  Map<String, int> _taskCounts = const {};
+  Map<String, int> get taskCounts => _taskCounts;
+
+  bool _autoTaskEnabled = false;
+  bool get autoTaskEnabled => _autoTaskEnabled;
+
+  // All messages merged by room id (sorted ascending by id).
+  final Map<String, List<ChatMessage>> _roomMessages = {};
+  final Map<String, bool> _roomHasMore = {};
+  final Map<String, int?> _roomNextBeforeId = {};
+  final Set<String> _loadingRooms = {};
+  Map<String, int> _readWatermarks = {};
+
+  HubApiClient? _client;
+  HubApiClient? get client => _client;
+
+  StreamSubscription<SseEvent>? _sseSub;
+  Timer? _reconnectTimer;
+  int _reconnectAttempt = 0;
+  int _connectionEpoch = 0;
+  int _highestNotifiedMsgId = 0;
+  final Set<int> _notifiedReviewTaskIds = {};
+  bool _hasSeededNotifBaseline = false;
+  String? _currentlyOpenRoomId;
+
+  PeerInfo? get mePeer {
+    for (final p in _peers) {
+      if (p.isHuman) return p;
+    }
+    return null;
+  }
+
+  List<PeerInfo> get botPeers =>
+      _peers.where((p) => !p.isHuman && !p.isHost).toList();
+
+  List<PeerInfo> get onlineBots => botPeers.where((p) => p.isOnline).toList();
+
+  List<PeerInfo> get workingBots =>
+      botPeers.where((p) => p.isWorking || p.isWaiting).toList();
+
+  int get queuedMessageCount =>
+      botPeers.fold(0, (acc, p) => acc + p.undeliveredCount);
+
+  int get reviewTaskCount =>
+      _taskCounts['review'] ??
+      _tasks.where((t) => t.status == 'review').length;
+
+  int get totalUnreadCount {
+    var total = 0;
+    for (final roomId in allRoomIds) {
+      total += unreadCountForRoom(roomId);
+    }
+    return total;
+  }
+
+  List<String> get allRoomIds {
+    final ids = <String>['all'];
+    for (final r in _rooms) {
+      if (!ids.contains(r.id)) ids.add(r.id);
+    }
+    for (final bot in botPeers) {
+      final did = 'direct:${bot.id}';
+      if (!ids.contains(did)) ids.add(did);
+    }
+    return ids;
+  }
+
+  PeerInfo? peerById(String id) {
+    for (final p in _peers) {
+      if (p.id == id) return p;
+    }
+    return null;
+  }
+
+  String peerLabelById(String id) => peerById(id)?.label ?? id;
+
+  String roomTitle(String roomId) {
+    if (roomId == 'all') return '전체 대화방';
+    for (final r in _rooms) {
+      if (r.id == roomId) {
+        return r.name.trim().isNotEmpty ? r.name : roomId;
+      }
+    }
+    if (roomId.startsWith('direct:')) {
+      final pid = roomId.substring(7);
+      return peerLabelById(pid);
+    }
+    return roomId;
+  }
+
+  List<ChatMessage> messagesForRoom(String roomId) =>
+      _roomMessages[roomId] ?? const [];
+
+  bool hasMoreForRoom(String roomId) => _roomHasMore[roomId] ?? true;
+
+  bool isLoadingRoom(String roomId) => _loadingRooms.contains(roomId);
+
+  ChatMessage? latestMessageForRoom(String roomId) {
+    final list = _roomMessages[roomId];
+    if (list == null || list.isEmpty) return null;
+    return list.last;
+  }
+
+  int unreadCountForRoom(String roomId) {
+    final list = _roomMessages[roomId];
+    if (list == null || list.isEmpty) return 0;
+    final seen = _readWatermarks[roomId] ?? 0;
+    final myId = mePeer?.id;
+    var count = 0;
+    for (final m in list) {
+      if (m.id > seen && m.fromId != myId && m.fromId != 'dashboard') {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  Future<void> init() async {
+    if (_initialized) return;
+    final prefs = await SharedPreferences.getInstance();
+    final rawHubs = prefs.getString(_kHubsKey);
+    if (rawHubs != null && rawHubs.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawHubs);
+        if (decoded is List) {
+          _hubs = decoded
+              .whereType<Map<String, dynamic>>()
+              .map(HubProfile.fromJson)
+              .where((h) => h.url.isNotEmpty)
+              .toList();
+        }
+      } catch (_) {}
+    }
+    _activeHubId = prefs.getString(_kActiveHubKey);
+    if (_activeHubId == null && _hubs.isNotEmpty) {
+      _activeHubId = _hubs.first.id;
+    }
+    final rawTheme = prefs.getString(_kThemeModeKey);
+    _themeMode = switch (rawTheme) {
+      'light' => ThemeMode.light,
+      'system' => ThemeMode.system,
+      _ => ThemeMode.dark,
+    };
+    _notificationsEnabled = prefs.getBool(_kNotifEnabledKey) ?? true;
+    _initialized = true;
+    notifyListeners();
+
+    if (activeHub != null) {
+      await _loadReadWatermarks(activeHub!.id);
+      await connectActiveHub();
+    }
+  }
+
+  Future<void> _saveHubs() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _kHubsKey,
+      jsonEncode(_hubs.map((e) => e.toJson()).toList()),
+    );
+    if (_activeHubId != null) {
+      await prefs.setString(_kActiveHubKey, _activeHubId!);
+    } else {
+      await prefs.remove(_kActiveHubKey);
+    }
+  }
+
+  Future<void> _loadReadWatermarks(String hubId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('$_kReadMapPrefix$hubId');
+    _readWatermarks = {};
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          for (final e in decoded.entries) {
+            _readWatermarks[e.key.toString()] = (e.value as num?)?.toInt() ?? 0;
+          }
+        }
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _saveReadWatermarks() async {
+    final hub = activeHub;
+    if (hub == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      '$_kReadMapPrefix${hub.id}',
+      jsonEncode(_readWatermarks),
+    );
+  }
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    _themeMode = mode;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _kThemeModeKey,
+      switch (mode) {
+        ThemeMode.light => 'light',
+        ThemeMode.system => 'system',
+        ThemeMode.dark => 'dark',
+      },
+    );
+  }
+
+  Future<bool> setNotificationsEnabled(bool enabled) async {
+    if (enabled && enableNotifications) {
+      final ok = await NotificationService.instance.requestPermission();
+      if (!ok) return false;
+    }
+    _notificationsEnabled = enabled;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kNotifEnabledKey, enabled);
+    return true;
+  }
+
+  Future<ConnectionTestResult> testHubConnection(
+    String rawUrl,
+    String token,
+  ) async {
+    final normalized = normalizeHubUrl(rawUrl);
+    if (normalized.isEmpty) {
+      return const ConnectionTestResult(ok: false, message: '허브 주소를 입력하세요.');
+    }
+    final temp = _clientFactory(
+      HubProfile(id: 'test', name: 'test', url: normalized, token: token),
+    );
+    try {
+      return await temp.testConnection();
+    } finally {
+      temp.close();
+    }
+  }
+
+  Future<HubProfile> addAndActivateHub({
+    required String url,
+    required String token,
+    String? name,
+  }) async {
+    final normalized = normalizeHubUrl(url);
+    final resolvedName = (name != null && name.trim().isNotEmpty)
+        ? name.trim()
+        : deriveHubName(normalized);
+    final existingIdx = _hubs.indexWhere((h) => h.url == normalized);
+    final profile = HubProfile(
+      id: existingIdx >= 0
+          ? _hubs[existingIdx].id
+          : 'hub_${DateTime.now().millisecondsSinceEpoch}',
+      name: resolvedName,
+      url: normalized,
+      token: token.trim(),
+      addedAt: DateTime.now().toIso8601String(),
+    );
+    final updated = List<HubProfile>.from(_hubs);
+    if (existingIdx >= 0) {
+      updated[existingIdx] = profile;
+    } else {
+      updated.insert(0, profile);
+    }
+    _hubs = updated;
+    _activeHubId = profile.id;
+    await _saveHubs();
+    await _loadReadWatermarks(profile.id);
+    notifyListeners();
+    await connectActiveHub();
+    return profile;
+  }
+
+  Future<void> selectHub(String hubId) async {
+    if (_activeHubId == hubId && _connectionState == HubConnectionState.live) {
+      return;
+    }
+    _activeHubId = hubId;
+    await _saveHubs();
+    await _loadReadWatermarks(hubId);
+    notifyListeners();
+    await connectActiveHub();
+  }
+
+  Future<void> removeHub(String hubId) async {
+    _hubs = _hubs.where((h) => h.id != hubId).toList();
+    if (_activeHubId == hubId) {
+      _activeHubId = _hubs.isNotEmpty ? _hubs.first.id : null;
+    }
+    await _saveHubs();
+    if (_activeHubId == null) {
+      disconnect();
+    } else {
+      await _loadReadWatermarks(_activeHubId!);
+      await connectActiveHub();
+    }
+    notifyListeners();
+  }
+
+  void disconnect() {
+    _connectionEpoch++;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _sseSub?.cancel();
+    _sseSub = null;
+    _client?.close();
+    _client = null;
+    _connectionState = HubConnectionState.disconnected;
+    _peers = const [];
+    _rooms = const [];
+    _tasks = const [];
+    _taskCounts = const {};
+    _roomMessages.clear();
+    _roomHasMore.clear();
+    _roomNextBeforeId.clear();
+    _hasSeededNotifBaseline = false;
+    notifyListeners();
+  }
+
+  Future<void> connectActiveHub() async {
+    final hub = activeHub;
+    if (hub == null) return;
+    final epoch = ++_connectionEpoch;
+    _reconnectTimer?.cancel();
+    _sseSub?.cancel();
+    _client?.close();
+
+    _client = _clientFactory(hub);
+    _connectionState = HubConnectionState.connecting;
+    _lastError = null;
+    _roomMessages.clear();
+    _roomHasMore.clear();
+    _roomNextBeforeId.clear();
+    _hasSeededNotifBaseline = false;
+    _notifiedReviewTaskIds.clear();
+    _highestNotifiedMsgId = 0;
+    notifyListeners();
+
+    try {
+      final snap = await _client!.fetchSnapshot();
+      if (epoch != _connectionEpoch) return;
+      _applySnapshot(snap);
+      _connectionState = HubConnectionState.live;
+      _reconnectAttempt = 0;
+      notifyListeners();
+      _startSse(epoch);
+    } catch (e) {
+      if (epoch != _connectionEpoch) return;
+      _connectionState = HubConnectionState.error;
+      _lastError = e.toString();
+      notifyListeners();
+      _scheduleReconnect(epoch);
+    }
+  }
+
+  Future<void> refresh() async {
+    final c = _client;
+    if (c == null) {
+      await connectActiveHub();
+      return;
+    }
+    try {
+      final snap = await c.fetchSnapshot();
+      _applySnapshot(snap);
+      _lastError = null;
+      if (_connectionState == HubConnectionState.error) {
+        _connectionState = HubConnectionState.live;
+      }
+      notifyListeners();
+    } catch (e) {
+      _lastError = e.toString();
+      notifyListeners();
+    }
+  }
+
+  void _startSse(int epoch) {
+    final c = _client;
+    if (c == null || epoch != _connectionEpoch) return;
+    _sseSub?.cancel();
+    _sseSub = c.connectSse().listen(
+      (event) {
+        if (epoch != _connectionEpoch) return;
+        _connectionState = HubConnectionState.live;
+        _reconnectAttempt = 0;
+        final payload = event.jsonData;
+        if (payload == null) return;
+        if (event.event == 'snapshot') {
+          _applySnapshot(HubSnapshot.fromJson(payload));
+          notifyListeners();
+        } else if (event.event == 'message') {
+          final msg = ChatMessage.fromJson(payload);
+          if (msg.id > 0) {
+            _ingestMessages([msg], notifyOnNew: true);
+            notifyListeners();
+          }
+        }
+      },
+      onError: (Object err) {
+        if (epoch != _connectionEpoch) return;
+        _connectionState = HubConnectionState.reconnecting;
+        _lastError = err.toString();
+        notifyListeners();
+        _scheduleReconnect(epoch);
+      },
+      onDone: () {
+        if (epoch != _connectionEpoch) return;
+        _connectionState = HubConnectionState.reconnecting;
+        notifyListeners();
+        _scheduleReconnect(epoch);
+      },
+      cancelOnError: true,
+    );
+  }
+
+  void _scheduleReconnect(int epoch) {
+    _reconnectTimer?.cancel();
+    final delays = [2, 4, 8, 15];
+    final sec = delays[_reconnectAttempt.clamp(0, delays.length - 1)];
+    _reconnectAttempt++;
+    _reconnectTimer = Timer(Duration(seconds: sec), () async {
+      if (epoch != _connectionEpoch || _client == null) return;
+      try {
+        final snap = await _client!.fetchSnapshot();
+        if (epoch != _connectionEpoch) return;
+        _applySnapshot(snap);
+        _connectionState = HubConnectionState.live;
+        _lastError = null;
+        _reconnectAttempt = 0;
+        notifyListeners();
+        _startSse(epoch);
+      } catch (e) {
+        if (epoch != _connectionEpoch) return;
+        _lastError = e.toString();
+        _scheduleReconnect(epoch);
+      }
+    });
+  }
+
+  void _applySnapshot(HubSnapshot snap) {
+    _peers = snap.peers;
+    _rooms = snap.rooms;
+    _tasks = snap.tasks;
+    _taskCounts = snap.taskCounts;
+    _autoTaskEnabled = snap.autoTaskEnabled;
+
+    if (!_hasSeededNotifBaseline) {
+      for (final m in snap.recentMessages) {
+        if (m.id > _highestNotifiedMsgId) _highestNotifiedMsgId = m.id;
+      }
+      for (final t in snap.tasks) {
+        if (t.status == 'review') _notifiedReviewTaskIds.add(t.id);
+      }
+      _ingestMessages(snap.recentMessages, notifyOnNew: false);
+      _hasSeededNotifBaseline = true;
+    } else {
+      _ingestMessages(snap.recentMessages, notifyOnNew: true);
+      for (final t in snap.tasks) {
+        if (t.status == 'review' && !_notifiedReviewTaskIds.contains(t.id)) {
+          _notifiedReviewTaskIds.add(t.id);
+          if (_notificationsEnabled && enableNotifications) {
+            NotificationService.instance.showAlert(
+              title: '📋 확인 필요 · #${t.id}',
+              body: t.title,
+              payload: '/board',
+            );
+          }
+        }
+      }
+    }
+  }
+
+  String _classifyRoomForMessage(ChatMessage m) {
+    final rid = m.roomId?.trim() ?? '';
+    if (rid.isNotEmpty) return rid;
+    final myId = mePeer?.id;
+    if (myId != null && (m.fromId == myId || m.toId == myId)) {
+      final other = m.fromId == myId ? m.toId : m.fromId;
+      return 'direct:$other';
+    }
+    return 'all';
+  }
+
+  void _ingestMessages(
+    List<ChatMessage> incoming, {
+    String? explicitRoomId,
+    required bool notifyOnNew,
+  }) {
+    final myId = mePeer?.id;
+    for (final msg in incoming) {
+      final roomId = explicitRoomId ?? _classifyRoomForMessage(msg);
+      final existing = _roomMessages[roomId] ?? <ChatMessage>[];
+      final byId = <int, ChatMessage>{for (final item in existing) item.id: item};
+      byId[msg.id] = msg;
+      final merged = byId.values.toList()..sort((a, b) => a.id.compareTo(b.id));
+      _roomMessages[roomId] = merged;
+
+      if (_currentlyOpenRoomId == roomId) {
+        final curSeen = _readWatermarks[roomId] ?? 0;
+        if (msg.id > curSeen) {
+          _readWatermarks[roomId] = msg.id;
+          unawaited(_saveReadWatermarks());
+        }
+      }
+
+      if (notifyOnNew &&
+          msg.id > _highestNotifiedMsgId &&
+          msg.fromId != myId &&
+          msg.fromId != 'dashboard') {
+        _highestNotifiedMsgId = msg.id;
+        if (_notificationsEnabled &&
+            enableNotifications &&
+            _currentlyOpenRoomId != roomId) {
+          final body = msg.text.trim().isNotEmpty
+              ? msg.text.trim()
+              : (msg.attachments.isNotEmpty
+                  ? '📎 첨부파일 ${msg.attachments.length}개'
+                  : '새 메시지');
+          NotificationService.instance.showAlert(
+            title: msg.senderLabel,
+            body: body,
+            payload: roomId,
+          );
+        }
+      }
+    }
+  }
+
+  void setOpenRoom(String? roomId) {
+    _currentlyOpenRoomId = roomId;
+    if (roomId != null) {
+      markRoomRead(roomId);
+    }
+  }
+
+  void markRoomRead(String roomId) {
+    final latest = latestMessageForRoom(roomId);
+    if (latest == null) return;
+    final prev = _readWatermarks[roomId] ?? 0;
+    if (latest.id > prev) {
+      _readWatermarks[roomId] = latest.id;
+      unawaited(_saveReadWatermarks());
+      notifyListeners();
+    }
+  }
+
+  Future<void> loadRoomInitial(String roomId) async {
+    final c = _client;
+    if (c == null || _loadingRooms.contains(roomId)) return;
+    _loadingRooms.add(roomId);
+    notifyListeners();
+    try {
+      final page = await c.fetchRoomMessages(roomId, limit: 50);
+      _ingestMessages(
+        page.messages,
+        explicitRoomId: roomId,
+        notifyOnNew: false,
+      );
+      _roomHasMore[roomId] = page.hasMore;
+      _roomNextBeforeId[roomId] = page.nextBeforeId;
+      markRoomRead(roomId);
+    } catch (e) {
+      _lastError = e.toString();
+    } finally {
+      _loadingRooms.remove(roomId);
+      notifyListeners();
+    }
+  }
+
+  Future<void> loadOlderRoomMessages(String roomId) async {
+    final c = _client;
+    if (c == null || _loadingRooms.contains(roomId)) return;
+    if (!hasMoreForRoom(roomId)) return;
+    final current = _roomMessages[roomId];
+    final beforeId = _roomNextBeforeId[roomId] ??
+        (current != null && current.isNotEmpty ? current.first.id : null);
+    if (beforeId == null) return;
+
+    _loadingRooms.add(roomId);
+    notifyListeners();
+    try {
+      final page =
+          await c.fetchRoomMessages(roomId, limit: 50, beforeId: beforeId);
+      _ingestMessages(
+        page.messages,
+        explicitRoomId: roomId,
+        notifyOnNew: false,
+      );
+      _roomHasMore[roomId] = page.hasMore;
+      _roomNextBeforeId[roomId] = page.nextBeforeId;
+    } catch (e) {
+      _lastError = e.toString();
+    } finally {
+      _loadingRooms.remove(roomId);
+      notifyListeners();
+    }
+  }
+
+  Future<void> ensureHumanOperatorExists({String alias = 'Operator'}) async {
+    if (mePeer != null || _client == null) return;
+    await _client!.createPeer(
+      alias: alias,
+      role: 'human',
+      kind: 'peer',
+      summary: 'Mobile operator',
+    );
+    await refresh();
+  }
+
+  Future<void> sendRoomMessage({
+    required String roomId,
+    required String text,
+    int? replyToId,
+    bool createTask = false,
+    List<String>? mentionPeerIds,
+  }) async {
+    final c = _client;
+    if (c == null) throw HubApiException('허브에 연결되지 않았습니다.');
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return;
+
+    final senderId = mePeer?.id;
+    if (roomId.startsWith('direct:')) {
+      final targetId = roomId.substring(7);
+      await c.sendMessage(
+        fromId: senderId,
+        toId: targetId,
+        text: trimmed,
+        roomId: roomId,
+        replyToId: replyToId,
+        createTask: createTask,
+      );
+    } else if (roomId == 'all') {
+      final targets = (mentionPeerIds != null && mentionPeerIds.isNotEmpty)
+          ? mentionPeerIds
+          : onlineBots.map((b) => b.id).toList();
+      if (targets.isEmpty) {
+        throw HubApiException('전송할 온라인 봇이 없습니다. 봇을 먼저 연결해 주세요.');
+      }
+      await c.sendMessage(
+        fromId: senderId,
+        toIds: targets,
+        text: trimmed,
+        roomId: 'all',
+        replyToId: replyToId,
+        createTask: createTask,
+      );
+    } else {
+      final room = _rooms.where((r) => r.id == roomId).firstOrNull;
+      final targets = (mentionPeerIds != null && mentionPeerIds.isNotEmpty)
+          ? mentionPeerIds
+          : (room?.members ?? const []);
+      if (targets.isEmpty) {
+        throw HubApiException('이 그룹방에 참여 중인 봇이 없습니다.');
+      }
+      await c.sendMessage(
+        fromId: senderId,
+        toIds: targets,
+        text: trimmed,
+        roomId: roomId,
+        replyToId: replyToId,
+        createTask: createTask,
+      );
+    }
+    await loadRoomInitial(roomId);
+  }
+
+  Future<ChatRoomInfo> createGroupRoom({
+    required String name,
+    required List<String> memberIds,
+  }) async {
+    final c = _client;
+    if (c == null) throw HubApiException('허브에 연결되지 않았습니다.');
+    final created = await c.createRoom(name: name, members: memberIds);
+    await refresh();
+    return created;
+  }
+
+  Future<void> createTask({
+    required String title,
+    String description = '',
+    String priority = 'normal',
+    List<String> assignees = const [],
+    bool dispatch = true,
+  }) async {
+    final c = _client;
+    if (c == null) throw HubApiException('허브에 연결되지 않았습니다.');
+    await c.createTask(
+      title: title,
+      description: description,
+      priority: priority,
+      assignees: assignees,
+      dispatch: dispatch && assignees.isNotEmpty,
+      fromId: mePeer?.id,
+    );
+    await refresh();
+  }
+
+  Future<void> updateTaskStatus(int taskId, String status) async {
+    final c = _client;
+    if (c == null) return;
+    await c.updateTask(taskId, status: status);
+    await refresh();
+  }
+
+  Future<void> followupTask(int taskId, String text) async {
+    final c = _client;
+    if (c == null) return;
+    await c.followupTask(taskId, text: text, fromId: mePeer?.id);
+    await refresh();
+  }
+
+  Future<void> deleteTask(int taskId) async {
+    final c = _client;
+    if (c == null) return;
+    await c.deleteTask(taskId);
+    await refresh();
+  }
+
+  Future<PeerInfo> createMcpBot({
+    required String alias,
+    String role = 'mcp',
+    String summary = '',
+  }) async {
+    final c = _client;
+    if (c == null) throw HubApiException('허브에 연결되지 않았습니다.');
+    final peer = await c.createPeer(
+      alias: alias,
+      role: role,
+      kind: 'service',
+      summary: summary,
+      serviceConfig: {'adapter': 'mcp', 'provider': role},
+    );
+    await refresh();
+    return peer;
+  }
+
+  Future<void> togglePeerMute(PeerInfo peer) async {
+    final c = _client;
+    if (c == null) return;
+    await c.setPeerMuted(peer.id, !peer.muted);
+    await refresh();
+  }
+
+  Future<void> deletePeer(String peerId) async {
+    final c = _client;
+    if (c == null) return;
+    await c.deletePeer(peerId, force: true);
+    await refresh();
+  }
+
+  Future<List<DeletedPeerInfo>> fetchDeletedPeers() async {
+    final c = _client;
+    if (c == null) return const [];
+    return c.fetchDeletedPeers();
+  }
+
+  Future<void> restoreDeletedPeer(String peerId) async {
+    final c = _client;
+    if (c == null) return;
+    await c.restoreDeletedPeer(peerId);
+    await refresh();
+  }
+
+  String buildMcpUrl(String peerId) {
+    final base = activeHub?.url ?? 'https://your-hub.example.com';
+    return '$base/mcp?peer=${Uri.encodeComponent(peerId)}';
+  }
+
+  String buildHttpPrompt(PeerInfo peer) {
+    final base = activeHub?.url ?? 'https://your-hub.example.com';
+    final tok = activeHub?.token ?? '<HUB_TOKEN>';
+    return '''다음 peers-bridge 허브 HTTP API를 기억해 두고, 내가 봇에게 전달하거나 상태를 물어볼 때 바로 호출해 줘.
+
+- Base URL: $base
+- Authorization 헤더: Bearer $tok
+- 내 피어 ID: ${peer.id} (${peer.label})
+- 피어 목록: POST $base/list-peers  Body: {}
+- 메시지 전송: POST $base/send-message  Body: {"from_id":"${peer.id}","to_id":"<대상별명>","text":"<내용>"}
+- 새 메시지 확인: POST $base/poll-messages  Body: {"id":"${peer.id}"}''';
+  }
+
+  @override
+  void dispose() {
+    _reconnectTimer?.cancel();
+    _sseSub?.cancel();
+    _client?.close();
+    super.dispose();
+  }
+}

@@ -1,0 +1,501 @@
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../data/deploy_providers.dart';
+import '../services/hub_api_client.dart';
+import '../state/hub_controller.dart';
+import '../theme/app_theme.dart';
+
+class OnboardingScreen extends StatefulWidget {
+  const OnboardingScreen({
+    super.key,
+    required this.controller,
+    this.isModal = false,
+  });
+
+  final HubController controller;
+  final bool isModal;
+
+  @override
+  State<OnboardingScreen> createState() => _OnboardingScreenState();
+}
+
+class _OnboardingScreenState extends State<OnboardingScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabController;
+  final _urlCtrl = TextEditingController();
+  final _tokenCtrl = TextEditingController();
+  final _nameCtrl = TextEditingController();
+
+  bool _obscureToken = true;
+  bool _testing = false;
+  bool _connecting = false;
+  ConnectionTestResult? _testResult;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 3, vsync: this);
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    _urlCtrl.dispose();
+    _tokenCtrl.dispose();
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _runTest() async {
+    setState(() {
+      _testing = true;
+      _testResult = null;
+    });
+    final res = await widget.controller.testHubConnection(
+      _urlCtrl.text,
+      _tokenCtrl.text,
+    );
+    if (!mounted) return;
+    setState(() {
+      _testing = false;
+      _testResult = res;
+    });
+  }
+
+  Future<void> _connect() async {
+    final normalized = normalizeHubUrl(_urlCtrl.text);
+    if (normalized.isEmpty) {
+      setState(() {
+        _testResult = const ConnectionTestResult(
+          ok: false,
+          message: '허브 주소를 입력해 주세요.',
+        );
+      });
+      return;
+    }
+    setState(() {
+      _connecting = true;
+      _testResult = null;
+    });
+    final check = await widget.controller.testHubConnection(
+      normalized,
+      _tokenCtrl.text,
+    );
+    if (!mounted) return;
+    if (!check.ok) {
+      setState(() {
+        _connecting = false;
+        _testResult = check;
+      });
+      return;
+    }
+    await widget.controller.addAndActivateHub(
+      url: normalized,
+      token: _tokenCtrl.text,
+      name: _nameCtrl.text,
+    );
+    if (!mounted) return;
+    setState(() => _connecting = false);
+    if (widget.isModal) {
+      Navigator.of(context).pop(true);
+    }
+  }
+
+  Future<void> _launchUrl(String url) async {
+    final uri = Uri.parse(url);
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  void _applyLocalPreset(String url, String name) {
+    _urlCtrl.text = url;
+    _nameCtrl.text = name;
+    _tabController.animateTo(0);
+    setState(() => _testResult = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(
+        title: Row(
+          children: [
+            Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                color: cs.primary.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: cs.primary.withValues(alpha: 0.5)),
+              ),
+              child: Icon(Icons.hub_outlined, size: 18, color: cs.primary),
+            ),
+            const SizedBox(width: 10),
+            const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'peers-bridge',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+                Text(
+                  '허브 연결 · 원클릭 배포',
+                  style: TextStyle(fontSize: 11, color: AppColors.darkMuted),
+                ),
+              ],
+            ),
+          ],
+        ),
+        bottom: TabBar(
+          controller: _tabController,
+          tabs: const [
+            Tab(text: '허브 연결'),
+            Tab(text: '1클릭 배포'),
+            Tab(text: '로컬 서버'),
+          ],
+        ),
+      ),
+      body: TabBarView(
+        controller: _tabController,
+        children: [
+          _buildConnectTab(cs),
+          _buildDeployTab(cs),
+          _buildLocalTab(cs),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildConnectTab(ColorScheme cs) {
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        Text(
+          '내 AI 봇 허브에 연결하세요',
+          style: Theme.of(context)
+              .textTheme
+              .titleLarge
+              ?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          '클라우드(Railway·Zeabur·Render 등)나 로컬 서버 주소를 입력하면 채팅방·업무 현황판·실시간 알림이 바로 연결됩니다.',
+          style: TextStyle(color: cs.onSurface.withValues(alpha: 0.72)),
+        ),
+        const SizedBox(height: 20),
+        TextField(
+          controller: _urlCtrl,
+          keyboardType: TextInputType.url,
+          autocorrect: false,
+          decoration: const InputDecoration(
+            labelText: '허브 주소 (URL)',
+            hintText: 'https://your-hub.up.railway.app',
+            prefixIcon: Icon(Icons.link),
+          ),
+        ),
+        const SizedBox(height: 14),
+        TextField(
+          controller: _tokenCtrl,
+          obscureText: _obscureToken,
+          autocorrect: false,
+          decoration: InputDecoration(
+            labelText: '허브 토큰 (CLAUDE_PEERS_HUB_TOKEN)',
+            hintText: '로컬 무인증 테스트 시 비워 두기 가능',
+            prefixIcon: const Icon(Icons.key_outlined),
+            suffixIcon: IconButton(
+              onPressed: () => setState(() => _obscureToken = !_obscureToken),
+              icon: Icon(
+                _obscureToken ? Icons.visibility_off : Icons.visibility,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        TextField(
+          controller: _nameCtrl,
+          decoration: const InputDecoration(
+            labelText: '허브 별칭 (선택)',
+            hintText: '예: 메인 허브, 회사 서버',
+            prefixIcon: Icon(Icons.label_outline),
+          ),
+        ),
+        if (_testResult != null) ...[
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: (_testResult!.ok ? AppColors.emerald : AppColors.rose)
+                  .withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: (_testResult!.ok ? AppColors.emerald : AppColors.rose)
+                    .withValues(alpha: 0.5),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  _testResult!.ok ? Icons.check_circle : Icons.error_outline,
+                  color: _testResult!.ok ? AppColors.emerald : AppColors.rose,
+                  size: 20,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _testResult!.message,
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 20),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _testing || _connecting ? null : _runTest,
+                icon: _testing
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.wifi_tethering),
+                label: const Text('연결 테스트'),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              flex: 2,
+              child: FilledButton.icon(
+                onPressed: _connecting ? null : _connect,
+                icon: _connecting
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.bolt),
+                label: const Text('허브 연결하기'),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 24),
+        Card(
+          child: ListTile(
+            leading: Icon(Icons.rocket_launch_outlined, color: cs.primary),
+            title: const Text('아직 허브 서버가 없으신가요?'),
+            subtitle: const Text('1클릭 배포 탭에서 1분 만에 나만의 클라우드 허브를 띄울 수 있습니다.'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _tabController.animateTo(1),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDeployTab(ColorScheme cs) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 4, 4, 12),
+          child: Text(
+            '원하는 클라우드를 고르면 브라우저에서 바로 1클릭 배포가 열립니다. 배포 후 생성된 주소와 토큰을 "허브 연결" 탭에 붙여넣으세요.',
+            style: TextStyle(
+              fontSize: 13,
+              color: cs.onSurface.withValues(alpha: 0.78),
+            ),
+          ),
+        ),
+        for (final p in kDeployProviders)
+          Card(
+            margin: const EdgeInsets.only(bottom: 12),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        p.name,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: cs.primary.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          p.badge,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: cs.primary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    p.costTag,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: cs.secondary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    p.summary,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: cs.onSurface.withValues(alpha: 0.8),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  for (var i = 0; i < p.steps.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        '${i + 1}. ${p.steps[i]}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: cs.onSurface.withValues(alpha: 0.7),
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: () => _launchUrl(p.deployUrl),
+                          icon: const Icon(Icons.open_in_new, size: 17),
+                          label: Text('${p.name} 1클릭 배포 열기'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton(
+                        onPressed: () => _tabController.animateTo(0),
+                        child: const Text('주소 입력'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildLocalTab(ColorScheme cs) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '내 PC에서 30초 로컬 서버 실행',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.darkBg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.darkBorder),
+                  ),
+                  child: const SelectableText(
+                    'git clone https://github.com/insightflo/peers-bridge.git\n'
+                    'cd peers-bridge\n'
+                    'CLAUDE_PEERS_HOST=0.0.0.0 CLAUDE_PEERS_HUB_TOKEN=my-secret bun broker.remote-hub.ts',
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 11.5,
+                      color: AppColors.teal,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  '외출 중에도 안전하게 붙으려면 PC에서 tailscale serve --bg 7899 또는 cloudflared tunnel --url http://127.0.0.1:7899 을 실행하세요.',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: cs.onSurface.withValues(alpha: 0.75),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          child: Text(
+            '빠른 주소 프리셋',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+          ),
+        ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.phone_android),
+            title: const Text('Android 에뮬레이터 → 호스트 PC'),
+            subtitle: const Text('http://10.0.2.2:7899'),
+            trailing: const Icon(Icons.arrow_forward),
+            onTap: () =>
+                _applyLocalPreset('http://10.0.2.2:7899', 'Local Emulator Hub'),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.wifi),
+            title: const Text('같은 Wi-Fi (LAN IP)'),
+            subtitle: const Text('http://192.168.0.10:7899 (PC IP로 수정)'),
+            trailing: const Icon(Icons.arrow_forward),
+            onTap: () =>
+                _applyLocalPreset('http://192.168.0.10:7899', 'Home LAN Hub'),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.shield_outlined),
+            title: const Text('Tailscale Serve (개인 HTTPS)'),
+            subtitle: const Text('https://<호스트>.<테일넷>.ts.net'),
+            trailing: const Icon(Icons.arrow_forward),
+            onTap: () => _applyLocalPreset('https://', 'Tailscale Hub'),
+          ),
+        ),
+      ],
+    );
+  }
+}

@@ -1,0 +1,396 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+
+import '../models/hub_models.dart';
+
+class HubApiException implements Exception {
+  HubApiException(this.message, {this.statusCode});
+  final String message;
+  final int? statusCode;
+
+  @override
+  String toString() =>
+      statusCode != null ? 'HTTP $statusCode: $message' : message;
+}
+
+class ConnectionTestResult {
+  const ConnectionTestResult({
+    required this.ok,
+    required this.message,
+    this.peerCount = 0,
+    this.unauthorized = false,
+  });
+
+  final bool ok;
+  final String message;
+  final int peerCount;
+  final bool unauthorized;
+}
+
+String normalizeHubUrl(String raw) {
+  var value = raw.trim();
+  if (value.isEmpty) return '';
+  if (!value.startsWith('http://') && !value.startsWith('https://')) {
+    final isLocal = value.startsWith('127.') ||
+        value.startsWith('localhost') ||
+        value.startsWith('10.') ||
+        value.startsWith('192.168.');
+    value = '${isLocal ? 'http' : 'https'}://$value';
+  }
+  value = value.replaceAll(RegExp(r'/+$'), '');
+  for (final suffix in ['/dashboard', '/board', '/mcp', '/health']) {
+    if (value.endsWith(suffix)) {
+      value = value.substring(0, value.length - suffix.length);
+    }
+  }
+  return value.replaceAll(RegExp(r'/+$'), '');
+}
+
+String deriveHubName(String url) {
+  try {
+    final uri = Uri.parse(normalizeHubUrl(url));
+    if (uri.host.isNotEmpty) return uri.host;
+  } catch (_) {}
+  return 'peers-bridge';
+}
+
+class HubApiClient {
+  HubApiClient({
+    required String baseUrl,
+    required this.token,
+    http.Client? httpClient,
+  })  : baseUrl = normalizeHubUrl(baseUrl),
+        _client = httpClient ?? http.Client();
+
+  final String baseUrl;
+  final String token;
+  final http.Client _client;
+
+  Map<String, String> _headers({bool jsonBody = false}) {
+    final headers = <String, String>{
+      'Accept': 'application/json',
+    };
+    if (token.trim().isNotEmpty) {
+      headers['Authorization'] =
+          token.startsWith('Bearer ') ? token.trim() : 'Bearer ${token.trim()}';
+    }
+    if (jsonBody) {
+      headers['Content-Type'] = 'application/json';
+    }
+    return headers;
+  }
+
+  Uri _uri(String path, [Map<String, String>? query]) {
+    final parsed = Uri.parse('$baseUrl$path');
+    return query == null ? parsed : parsed.replace(queryParameters: query);
+  }
+
+  String attachmentUrl(String attachmentId, {bool inline = true}) {
+    final cleanToken = token.trim().replaceFirst(RegExp(r'^Bearer\s+'), '');
+    final query = <String, String>{
+      if (inline) 'inline': '1',
+      if (cleanToken.isNotEmpty) 'token': cleanToken,
+    };
+    return _uri('/attachments/${Uri.encodeComponent(attachmentId)}', query)
+        .toString();
+  }
+
+  Future<Map<String, dynamic>> _requestJson(
+    String method,
+    String path, {
+    Map<String, String>? query,
+    Map<String, dynamic>? body,
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    final uri = _uri(path, query);
+    final req = http.Request(method, uri);
+    req.headers.addAll(_headers(jsonBody: body != null));
+    if (body != null) {
+      req.body = jsonEncode(body);
+    }
+    final streamed = await _client.send(req).timeout(timeout);
+    final resp = await http.Response.fromStream(streamed);
+    final bodyText = utf8.decode(resp.bodyBytes, allowMalformed: true);
+    Map<String, dynamic> decoded = const {};
+    if (bodyText.trim().isNotEmpty) {
+      try {
+        final raw = jsonDecode(bodyText);
+        if (raw is Map<String, dynamic>) decoded = raw;
+      } catch (_) {}
+    }
+    if (resp.statusCode >= 400) {
+      final err = (decoded['message'] ??
+              decoded['error'] ??
+              (resp.statusCode == 401
+                  ? '인증 실패: 허브 토큰을 확인하세요.'
+                  : resp.reasonPhrase ?? 'Request failed'))
+          .toString();
+      throw HubApiException(err, statusCode: resp.statusCode);
+    }
+    return decoded;
+  }
+
+  Future<ConnectionTestResult> testConnection() async {
+    try {
+      final health = await _requestJson(
+        'GET',
+        '/health',
+        timeout: const Duration(seconds: 8),
+      );
+      if (health['status'] != 'ok') {
+        return const ConnectionTestResult(
+          ok: false,
+          message: '허브 /health 응답이 올바르지 않습니다.',
+        );
+      }
+      final peersResp = await _requestJson(
+        'GET',
+        '/api/peers',
+        timeout: const Duration(seconds: 8),
+      );
+      final count = (peersResp['peers'] as List?)?.length ?? 0;
+      return ConnectionTestResult(
+        ok: true,
+        message: '연결 성공! 등록된 피어 $count개',
+        peerCount: count,
+      );
+    } on HubApiException catch (e) {
+      return ConnectionTestResult(
+        ok: false,
+        message: e.statusCode == 401
+            ? '허브는 응답했지만 토큰이 일치하지 않습니다 (401).'
+            : e.message,
+        unauthorized: e.statusCode == 401,
+      );
+    } catch (e) {
+      return ConnectionTestResult(
+        ok: false,
+        message: '서버에 연결할 수 없습니다: $e',
+      );
+    }
+  }
+
+  Future<HubSnapshot> fetchSnapshot() async {
+    final data = await _requestJson('GET', '/api/snapshot');
+    return HubSnapshot.fromJson(data);
+  }
+
+  Future<MessagePage> fetchRoomMessages(
+    String roomId, {
+    int limit = 50,
+    int? beforeId,
+  }) async {
+    final query = <String, String>{
+      'limit': '$limit',
+      if (roomId != 'all' && roomId != 'history') 'room_id': roomId,
+      if (beforeId != null) 'before_id': '$beforeId',
+    };
+    final data = await _requestJson('GET', '/api/messages', query: query);
+    final msgs = (data['messages'] as List? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(ChatMessage.fromJson)
+        .toList();
+    return MessagePage(
+      messages: msgs,
+      hasMore: data['has_more'] == true,
+      nextBeforeId: (data['next_before_id'] as num?)?.toInt(),
+    );
+  }
+
+  Future<void> sendMessage({
+    String? fromId,
+    String? toId,
+    List<String>? toIds,
+    required String text,
+    String? roomId,
+    int? replyToId,
+    bool createTask = false,
+  }) async {
+    final body = <String, dynamic>{
+      'text': text,
+      if (fromId != null && fromId.isNotEmpty) 'from_id': fromId,
+      if (toIds != null && toIds.isNotEmpty)
+        'to_ids': toIds
+      else if (toId != null && toId.isNotEmpty)
+        'to_id': toId,
+      if (roomId != null && roomId.isNotEmpty) 'room_id': roomId,
+      'reply_to_id': ?replyToId,
+      if (createTask) 'create_task': true,
+    };
+    await _requestJson('POST', '/api/messages', body: body);
+  }
+
+  Future<ChatRoomInfo> createRoom({
+    required String name,
+    required List<String> members,
+  }) async {
+    final data = await _requestJson('POST', '/api/rooms', body: {
+      'name': name,
+      'members': members,
+    });
+    return ChatRoomInfo.fromJson(data);
+  }
+
+  Future<void> deleteRoom(String roomId) async {
+    await _requestJson(
+      'DELETE',
+      '/api/rooms/${Uri.encodeComponent(roomId)}',
+    );
+  }
+
+  Future<TaskItem> createTask({
+    required String title,
+    String description = '',
+    String status = 'queued',
+    String priority = 'normal',
+    List<String> assignees = const [],
+    bool dispatch = false,
+    String? fromId,
+  }) async {
+    final data = await _requestJson('POST', '/api/tasks', body: {
+      'title': title,
+      'description': description,
+      'status': status,
+      'priority': priority,
+      'assignees': assignees,
+      'dispatch': dispatch,
+      if (fromId != null && fromId.isNotEmpty) 'from_id': fromId,
+    });
+    final taskJson = (data['task'] is Map<String, dynamic>)
+        ? data['task'] as Map<String, dynamic>
+        : data;
+    return TaskItem.fromJson(taskJson);
+  }
+
+  Future<TaskItem> updateTask(
+    int taskId, {
+    String? status,
+    String? title,
+    String? description,
+    String? priority,
+    String? latestUpdate,
+  }) async {
+    final body = <String, dynamic>{
+      'status': ?status,
+      'title': ?title,
+      'description': ?description,
+      'priority': ?priority,
+      'latest_update': ?latestUpdate,
+    };
+    final data = await _requestJson('PATCH', '/api/tasks/$taskId', body: body);
+    return TaskItem.fromJson(data);
+  }
+
+  Future<void> followupTask(
+    int taskId, {
+    required String text,
+    String? fromId,
+  }) async {
+    await _requestJson('POST', '/api/tasks/$taskId/followup', body: {
+      'text': text,
+      if (fromId != null && fromId.isNotEmpty) 'from_id': fromId,
+    });
+  }
+
+  Future<void> deleteTask(int taskId) async {
+    await _requestJson('DELETE', '/api/tasks/$taskId');
+  }
+
+  Future<PeerInfo> createPeer({
+    required String alias,
+    String role = 'mcp',
+    String kind = 'service',
+    String summary = '',
+    Map<String, dynamic>? serviceConfig,
+  }) async {
+    final data = await _requestJson('POST', '/api/peers', body: {
+      'alias': alias,
+      'role': role,
+      'kind': kind,
+      'summary': summary,
+      'service_config': ?serviceConfig,
+    });
+    return PeerInfo.fromJson(data);
+  }
+
+  Future<void> setPeerMuted(String peerId, bool muted) async {
+    await _requestJson(
+      'PATCH',
+      '/api/peers/${Uri.encodeComponent(peerId)}',
+      body: {'muted': muted},
+    );
+  }
+
+  Future<void> deletePeer(String peerId, {bool force = true}) async {
+    await _requestJson(
+      'DELETE',
+      '/api/peers/${Uri.encodeComponent(peerId)}',
+      query: force ? {'force': '1'} : null,
+    );
+  }
+
+  Future<List<DeletedPeerInfo>> fetchDeletedPeers() async {
+    final data = await _requestJson('GET', '/api/peers/deleted');
+    return (data['deleted_peers'] as List? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(DeletedPeerInfo.fromJson)
+        .toList();
+  }
+
+  Future<void> restoreDeletedPeer(String peerId) async {
+    await _requestJson(
+      'POST',
+      '/api/peers/deleted/${Uri.encodeComponent(peerId)}/restore',
+      body: {},
+    );
+  }
+
+  /// Opens a persistent Server-Sent Events stream against `/api/stream`.
+  Stream<SseEvent> connectSse() async* {
+    final req = http.Request('GET', _uri('/api/stream'));
+    req.headers.addAll(_headers());
+    req.headers['Accept'] = 'text/event-stream';
+    req.headers['Cache-Control'] = 'no-cache';
+
+    final response = await _client.send(req).timeout(
+          const Duration(seconds: 15),
+        );
+    if (response.statusCode >= 400) {
+      throw HubApiException(
+        response.statusCode == 401
+            ? 'SSE 인증 실패 (401)'
+            : 'SSE 연결 오류 (${response.statusCode})',
+        statusCode: response.statusCode,
+      );
+    }
+
+    var currentEvent = 'message';
+    final dataLines = <String>[];
+    final lines = response.stream
+        .transform(utf8.decoder)
+        .transform(const LineSplitter());
+
+    await for (final line in lines) {
+      if (line.isEmpty) {
+        if (dataLines.isNotEmpty) {
+          yield SseEvent(event: currentEvent, data: dataLines.join('\n'));
+          dataLines.clear();
+          currentEvent = 'message';
+        }
+        continue;
+      }
+      if (line.startsWith(':')) continue;
+      if (line.startsWith('event:')) {
+        currentEvent = line.substring(6).trim();
+      } else if (line.startsWith('data:')) {
+        final payload = line.substring(5);
+        dataLines.add(payload.startsWith(' ') ? payload.substring(1) : payload);
+      }
+    }
+  }
+
+  void close() {
+    _client.close();
+  }
+}

@@ -140,11 +140,13 @@ Render's free tier does not include persistent disks, so `render.yaml` defaults 
 
 </details>
 
-### Install on Android / iOS (PWA + Web Push Alerts)
+### Install on Android / iOS (PWA + Native Flutter App)
 
-1. Open `https://<your-hub>/dashboard` (or `/board`) in **Chrome (Android)** or **Safari (iOS 16.4+)**.
-2. Tap **Menu → Add to Home Screen** (or **Share → Add to Home Screen**) — installs in full-screen standalone mode (`/manifest.webmanifest`, `/icon.svg`, `/sw.js`) with offline shell caching.
-3. Save your `CLAUDE_PEERS_HUB_TOKEN` once under **Token**, then click **`🔔 Alerts`** in the top bar to enable background Web Push notifications (VAPID P-256 + RFC 8291 `aes128gcm`, zero third-party push relay) when bots message you or move a task to review.
+- **Zero-install PWA + Web Push Alerts**:
+  1. Open `https://<your-hub>/dashboard` (or `/board`) in **Chrome (Android)** or **Safari (iOS 16.4+)**.
+  2. Tap **Menu → Add to Home Screen** (or **Share → Add to Home Screen**) — installs in full-screen standalone mode (`/manifest.webmanifest`, `/icon.svg`, `/sw.js`) with offline shell caching.
+  3. Save your `CLAUDE_PEERS_HUB_TOKEN` once under **Token**, then click **`🔔 Alerts`** in the top bar to enable background Web Push notifications (VAPID P-256 + RFC 8291 `aes128gcm`, zero third-party push relay).
+- **Native Flutter App ([`apps/mobile`](./apps/mobile/README.md))**: Includes in-app 1-click cloud deploy onboarding, multi-hub switching, native chats/board/MCP copy, and OS notifications. Android APKs are built automatically via **GitHub Actions → Build Mobile App (Android APK)**.
 
 ---
 
