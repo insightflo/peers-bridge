@@ -56,6 +56,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   String _voiceStatus = '';
   String _voiceBaseText = '';
   int? _speakingMsgId;
+  bool _showScrollToBottom = false;
+  int _pendingNewCount = 0;
+  int _lastSeenLatestMsgId = 0;
 
   VoiceService get _voice => widget.voiceService ?? VoiceService.instance;
 
@@ -67,7 +70,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     _scrollCtrl.addListener(_onScroll);
     _voiceSub = _voice.events.listen(_onVoiceEvent);
     widget.controller.loadRoomInitial(widget.roomId).then((_) {
-      _scrollToBottom();
+      if (!mounted) return;
+      final msgs = widget.controller.messagesForRoom(widget.roomId);
+      if (msgs.isNotEmpty) {
+        _lastSeenLatestMsgId = msgs.last.id;
+      }
+      _scrollToBottom(animate: false);
     });
   }
 
@@ -217,23 +225,61 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   void _onStateChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    final msgs = widget.controller.messagesForRoom(widget.roomId);
+    final latestId = msgs.isNotEmpty ? msgs.last.id : 0;
+    if (latestId > _lastSeenLatestMsgId) {
+      if (_lastSeenLatestMsgId > 0) {
+        if (_showScrollToBottom) {
+          final added = msgs
+              .where((m) => m.id > _lastSeenLatestMsgId)
+              .length;
+          _pendingNewCount += added > 0 ? added : 1;
+        } else {
+          _scrollToBottom();
+        }
+      }
+      _lastSeenLatestMsgId = latestId;
+    }
+    setState(() {});
   }
 
   void _onScroll() {
-    if (_scrollCtrl.hasClients && _scrollCtrl.position.pixels <= 80) {
+    if (!_scrollCtrl.hasClients) return;
+    final pos = _scrollCtrl.position;
+    if (pos.pixels <= 80) {
       widget.controller.loadOlderRoomMessages(widget.roomId);
+    }
+    final distFromBottom = pos.maxScrollExtent - pos.pixels;
+    final shouldShow = distFromBottom > 140;
+    if (shouldShow != _showScrollToBottom) {
+      setState(() {
+        _showScrollToBottom = shouldShow;
+        if (!shouldShow) _pendingNewCount = 0;
+      });
+    } else if (!shouldShow && _pendingNewCount > 0) {
+      setState(() => _pendingNewCount = 0);
     }
   }
 
-  void _scrollToBottom() {
+  void _scrollToBottom({bool animate = true}) {
+    if (_showScrollToBottom || _pendingNewCount > 0) {
+      setState(() {
+        _showScrollToBottom = false;
+        _pendingNewCount = 0;
+      });
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollCtrl.hasClients) {
+      if (!_scrollCtrl.hasClients) return;
+      final target = _scrollCtrl.position.maxScrollExtent;
+      if (animate) {
         _scrollCtrl.animateTo(
-          _scrollCtrl.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOut,
+          target,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
         );
+      } else {
+        _scrollCtrl.jumpTo(target);
       }
     });
   }
@@ -800,76 +846,172 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       ),
                     ),
                   )
-                : ListView.builder(
-                    controller: _scrollCtrl,
-                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
-                    itemCount: totalListItems,
-                    itemBuilder: (context, idx) {
-                      var cursor = idx;
-                      if (loading) {
-                        if (cursor == 0) {
-                          return const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 10),
-                            child: Center(
-                              child: SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
+                : Stack(
+                    children: [
+                      ListView.builder(
+                        controller: _scrollCtrl,
+                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
+                        itemCount: totalListItems,
+                        itemBuilder: (context, idx) {
+                          var cursor = idx;
+                          if (loading) {
+                            if (cursor == 0) {
+                              return const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 10),
+                                child: Center(
+                                  child: SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }
+                            cursor -= 1;
+                          }
+
+                          if (cursor < timeline.length) {
+                            return _buildTimelineItem(
+                              context,
+                              timeline: timeline,
+                              index: cursor,
+                              msgById: msgById,
+                              isDark: isDark,
+                              isGroup: isGroup,
+                            );
+                          }
+                          cursor -= timeline.length;
+
+                          if (cursor < visibleTyping.length) {
+                            return _TypingIndicatorRow(
+                              key: ValueKey(
+                                'typing-${visibleTyping[cursor].peer.id}',
+                              ),
+                              status: visibleTyping[cursor],
+                              monogram: _monogram(visibleTyping[cursor].name),
+                            );
+                          }
+
+                          return Center(
+                            child: Container(
+                              margin: const EdgeInsets.only(top: 8),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? AppColors.darkCard
+                                    : Colors.black.withValues(alpha: 0.06),
+                                borderRadius: BorderRadius.circular(999),
+                                border: isDark
+                                    ? Border.all(color: AppColors.darkBorder)
+                                    : null,
+                              ),
+                              child: Text(
+                                '외 $extraTypingCount명 답변 준비 중…',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: cs.onSurface.withValues(alpha: 0.65),
                                 ),
                               ),
                             ),
                           );
-                        }
-                        cursor -= 1;
-                      }
-
-                      if (cursor < timeline.length) {
-                        return _buildTimelineItem(
-                          context,
-                          timeline: timeline,
-                          index: cursor,
-                          msgById: msgById,
-                          isDark: isDark,
-                          isGroup: isGroup,
-                        );
-                      }
-                      cursor -= timeline.length;
-
-                      if (cursor < visibleTyping.length) {
-                        return _TypingIndicatorRow(
-                          key: ValueKey('typing-${visibleTyping[cursor].peer.id}'),
-                          status: visibleTyping[cursor],
-                          monogram: _monogram(visibleTyping[cursor].name),
-                        );
-                      }
-
-                      return Center(
-                        child: Container(
-                          margin: const EdgeInsets.only(top: 8),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 11,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isDark
-                                ? AppColors.darkCard
-                                : Colors.black.withValues(alpha: 0.06),
-                            borderRadius: BorderRadius.circular(999),
-                            border: isDark
-                                ? Border.all(color: AppColors.darkBorder)
-                                : null,
-                          ),
-                          child: Text(
-                            '외 $extraTypingCount명 답변 준비 중…',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: cs.onSurface.withValues(alpha: 0.65),
+                        },
+                      ),
+                      Positioned(
+                        right: 14,
+                        bottom: 14,
+                        child: IgnorePointer(
+                          ignoring: !_showScrollToBottom,
+                          child: AnimatedOpacity(
+                            opacity: _showScrollToBottom ? 1.0 : 0.0,
+                            duration: const Duration(milliseconds: 160),
+                            child: AnimatedScale(
+                              scale: _showScrollToBottom ? 1.0 : 0.85,
+                              duration: const Duration(milliseconds: 160),
+                              child: Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  Material(
+                                    color: isDark
+                                        ? AppColors.darkCard
+                                        : Colors.white,
+                                    elevation: 4,
+                                    shadowColor: Colors.black.withValues(
+                                      alpha: isDark ? 0.55 : 0.22,
+                                    ),
+                                    shape: CircleBorder(
+                                      side: BorderSide(
+                                        color: isDark
+                                            ? AppColors.teal.withValues(
+                                                alpha: 0.45,
+                                              )
+                                            : AppColors.lightBorder,
+                                      ),
+                                    ),
+                                    child: InkWell(
+                                      key: const ValueKey(
+                                        'chat-scroll-to-bottom-btn',
+                                      ),
+                                      customBorder: const CircleBorder(),
+                                      onTap: () =>
+                                          _scrollToBottom(animate: true),
+                                      child: SizedBox(
+                                        width: 42,
+                                        height: 42,
+                                        child: Icon(
+                                          Icons.keyboard_arrow_down_rounded,
+                                          size: 26,
+                                          color: isDark
+                                              ? AppColors.teal
+                                              : AppColors.lightTeal,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  if (_pendingNewCount > 0)
+                                    Positioned(
+                                      top: -6,
+                                      right: -4,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 1.5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.teal,
+                                          borderRadius: BorderRadius.circular(
+                                            999,
+                                          ),
+                                          border: Border.all(
+                                            color: isDark
+                                                ? AppColors.darkBg
+                                                : Colors.white,
+                                            width: 1.5,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          _pendingNewCount > 99
+                                              ? '99+'
+                                              : '$_pendingNewCount',
+                                          style: const TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w800,
+                                            color: Color(0xFF042F2E),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                      );
-                    },
+                      ),
+                    ],
                   ),
           ),
           if (_voiceActive)

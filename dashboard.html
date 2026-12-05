@@ -186,7 +186,13 @@ dialog.kt-messenger.dragging .ktm-side-head,dialog.kt-messenger.dragging .ktm-he
 .ktm-head-acts .ktm-scope-pill{display:inline-flex;border-radius:8px;padding:2px;background:var(--kt-head-btn-bg);gap:2px}
 .ktm-head-acts .ktm-scope-pill button{padding:3px 8px;font-size:10.5px;border-radius:6px;background:transparent}
 .ktm-head-acts .ktm-scope-pill button[aria-pressed=true]{background:#fee500;color:#191919;font-weight:700}
+.ktm-log-wrap{flex:1;min-height:0;position:relative;display:flex;flex-direction:column}
 .ktm-log{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:16px 18px 18px;display:flex;flex-direction:column;gap:4px;background:var(--kt-bg)}
+.ktm-scroll-bottom-btn{position:absolute;right:16px;bottom:14px;z-index:8;width:40px;height:40px;border-radius:50%;border:1px solid rgba(45,212,191,.45);background:var(--kt-head-bg,#111827);color:var(--cyan,#2dd4bf);font-size:19px;font-weight:700;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.38);padding:0;transition:transform .14s ease,opacity .14s ease,background .14s ease}
+.ktm-scroll-bottom-btn:hover{transform:translateY(1px);background:var(--panel-card-head,#162033)}
+.ktm-scroll-bottom-btn[hidden]{display:none}
+.ktm-scroll-bottom-badge{position:absolute;top:-7px;right:-5px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--cyan,#2dd4bf);color:#042f2e;font-size:10px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.ktm-scroll-bottom-badge[hidden]{display:none}
 .ktm-log .kt-bubble{max-width:min(440px,76%)}
 .ktm-log .kt-bubble.has-table{max-width:min(760px,calc(100% - 56px));min-width:0}
 .popover .kt-bubble.has-table{max-width:calc(100% - 14px);min-width:0}
@@ -862,7 +868,10 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
     <button type="button" id="ktmSumSend" class="primary">✨ 정리 요청</button>
    </div>
   </div>
-  <div id="ktmLog" class="ktm-log kt-chat"></div>
+  <div class="ktm-log-wrap">
+   <div id="ktmLog" class="ktm-log kt-chat"></div>
+   <button type="button" id="ktmScrollBottomBtn" class="ktm-scroll-bottom-btn" aria-label="최신 메시지로 이동" title="최신 메시지로 이동" hidden>↓<span id="ktmScrollBottomBadge" class="ktm-scroll-bottom-badge" hidden></span></button>
+  </div>
   <div id="ktmDropOverlay" class="ktm-drop-overlay" hidden>📎 여기에 파일·이미지·영상을 놓아 첨부하세요</div>
   <form id="ktmForm" class="ktm-compose">
    <div id="ktmMentionMenu" class="ktm-mention-menu" role="listbox" aria-label="Mention target" hidden></div>
@@ -4528,6 +4537,8 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
  syncTypingHost(log, typingPeers);
  if (preserveScroll) log.scrollTop = Math.max(0, prevScrollTop + (log.scrollHeight - prevScrollHeight));
  else if (wasNearBottom) log.scrollTop = log.scrollHeight;
+ const latestItemId = timeline.length ? Number(timeline[timeline.length - 1].id || 0) : 0;
+ syncKtmScrollBottomState(cfg.id, latestItemId, scrollToBottom || wasNearBottom);
 }
 function syncTypingHost(log, typingPeers) {
  let host = log.querySelector('.kt-typing-host');
@@ -4845,9 +4856,45 @@ $('ktmDeleteRoomBtn').addEventListener('click',async () => {
  }
 });
 for (const btn of $('ktmScopeWrap').querySelectorAll('button')) btn.addEventListener('click',() => { allRoomScope = btn.dataset.scope === 'all' ? 'all' : 'online'; renderMessengerMain(false); });
+let ktmScrollBtnRoomId = '';
+let ktmScrollBtnLatestId = 0;
+let ktmScrollBtnPendingNew = 0;
+function updateKtmScrollBottomBtn() {
+ const log = $('ktmLog'), btn = $('ktmScrollBottomBtn'), badge = $('ktmScrollBottomBadge');
+ if (!log || !btn) return;
+ const dist = log.scrollHeight - log.scrollTop - log.clientHeight;
+ const show = dist > 120;
+ btn.hidden = !show;
+ if (!show) ktmScrollBtnPendingNew = 0;
+ if (badge) {
+  badge.hidden = !show || ktmScrollBtnPendingNew <= 0;
+  if (!badge.hidden) badge.textContent = ktmScrollBtnPendingNew > 99 ? '99+' : String(ktmScrollBtnPendingNew);
+ }
+}
+function syncKtmScrollBottomState(roomId, latestId, atBottom) {
+ if (roomId !== ktmScrollBtnRoomId) {
+  ktmScrollBtnRoomId = roomId;
+  ktmScrollBtnLatestId = latestId || 0;
+  ktmScrollBtnPendingNew = 0;
+ } else if (latestId > ktmScrollBtnLatestId) {
+  if (!atBottom) ktmScrollBtnPendingNew += 1;
+  ktmScrollBtnLatestId = latestId;
+ }
+ if (atBottom) ktmScrollBtnPendingNew = 0;
+ updateKtmScrollBottomBtn();
+}
+$('ktmScrollBottomBtn').addEventListener('click',() => {
+ const log = $('ktmLog');
+ if (!log) return;
+ ktmScrollBtnPendingNew = 0;
+ log.scrollTo({top: log.scrollHeight, behavior: 'smooth'});
+ updateKtmScrollBottomBtn();
+});
 $('ktmLog').addEventListener('scroll',() => {
  const log = $('ktmLog');
- if (!log || log.scrollTop > 80) return;
+ if (!log) return;
+ updateKtmScrollBottomBtn();
+ if (log.scrollTop > 80) return;
  if (log.scrollHeight <= log.clientHeight + 8) return;
  const meta = roomHistoryMeta.get(activeRoomId);
  if (meta && meta.fullLoaded && meta.hasMore && !meta.loadingMore) loadOlderRoomHistory(activeRoomId);

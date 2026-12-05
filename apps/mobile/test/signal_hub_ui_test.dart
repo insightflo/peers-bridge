@@ -500,4 +500,98 @@ void main() {
     await tester.pump();
     controller.dispose();
   });
+
+  testWidgets(
+    'ChatRoomScreen reveals bottom-right scroll-to-latest button when scrolled up and jumps back to bottom on tap',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final base = DateTime.now().toUtc().subtract(const Duration(minutes: 40));
+      final messages = List.generate(30, (i) {
+        return {
+          'id': 100 + i,
+          'from_id': i.isEven ? 'bot1' : 'me1',
+          'to_id': i.isEven ? 'me1' : 'bot1',
+          'text': '메시지 #$i — 스크롤 테스트용 긴 본문 내용입니다.',
+          'sent_at': base.add(Duration(minutes: i)).toIso8601String(),
+          'delivered': true,
+          'room_id': 'direct:bot1',
+        };
+      });
+
+      final mock = MockClient((req) async {
+        final path = req.url.path;
+        if (path.endsWith('/api/snapshot')) {
+          return http.Response(
+            jsonEncode({
+              'peers': [
+                {'id': 'me1', 'alias': 'Me', 'role': 'human', 'status': 'online'},
+                {'id': 'bot1', 'alias': '테스트봇', 'role': 'openbot', 'status': 'online'},
+              ],
+              'rooms': [],
+              'recent_messages': messages,
+              'tasks': [],
+              'task_counts': {},
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        if (path.endsWith('/api/messages')) {
+          return http.Response(
+            jsonEncode({'messages': messages, 'has_more': false}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        if (path.endsWith('/api/stream')) {
+          return http.Response(': ok\n\n', 200);
+        }
+        return http.Response(jsonEncode({'ok': true}), 200);
+      });
+
+      final controller = HubController(
+        enableNotifications: false,
+        clientFactory: (p) => HubApiClient(
+          baseUrl: p.url,
+          token: p.token,
+          httpClient: mock,
+        ),
+      );
+      await controller.init();
+      await controller.addAndActivateHub(
+        url: 'http://127.0.0.1:7899',
+        token: '',
+        name: 'Test',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildDarkTheme(),
+          home: ChatRoomScreen(controller: controller, roomId: 'direct:bot1'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Initially at the latest message -> scroll-to-bottom button is hidden (opacity 0).
+      final opacityFinder = find.ancestor(
+        of: find.byKey(const ValueKey('chat-scroll-to-bottom-btn')),
+        matching: find.byType(AnimatedOpacity),
+      );
+      expect(tester.widget<AnimatedOpacity>(opacityFinder).opacity, 0.0);
+
+      // Scroll up away from the bottom.
+      await tester.drag(find.byType(ListView), const Offset(0, 600));
+      await tester.pumpAndSettle();
+      expect(tester.widget<AnimatedOpacity>(opacityFinder).opacity, 1.0);
+
+      // Tap the bottom-right arrow -> jumps back to latest and hides button.
+      await tester.tap(find.byKey(const ValueKey('chat-scroll-to-bottom-btn')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<AnimatedOpacity>(opacityFinder).opacity, 0.0);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      controller.dispose();
+    },
+  );
 }
