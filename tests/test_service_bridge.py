@@ -1319,6 +1319,188 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
             httpd.shutdown()
             httpd.server_close()
 
+    def test_version_api_cache_fail_open_and_self_update_guard(self) -> None:
+        release_calls = {"count": 0}
+        release_state = {
+            "status": 200,
+            "payload": {
+                "tag_name": "v0.3.0",
+                "html_url": "https://github.com/insightflo/peers-bridge/releases/tag/v0.3.0",
+                "published_at": "2026-12-05T12:00:00Z",
+                "body": "App & server sync release",
+                "assets": [
+                    {
+                        "name": "peers-bridge-android.apk",
+                        "browser_download_url": "https://github.com/insightflo/peers-bridge/releases/download/v0.3.0/peers-bridge-android.apk",
+                    }
+                ],
+            },
+        }
+
+        class MockGitHubHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_args: Any) -> None:
+                pass
+
+            def do_GET(self) -> None:
+                release_calls["count"] += 1
+                self.send_response(release_state["status"])
+                self.send_header("Content-Type", "application/json")
+                out = json.dumps(release_state["payload"]).encode("utf-8")
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+
+        gh_srv, gh_url = self._start_mock_server(MockGitHubHandler)
+        port2 = _free_port()
+        base2 = f"http://127.0.0.1:{port2}"
+        env2 = os.environ.copy()
+        env2["CLAUDE_PEERS_HUB_TOKEN"] = self.token
+        env2["CLAUDE_PEERS_PORT"] = str(port2)
+        env2["CLAUDE_PEERS_DB"] = str(self.tmp / "peers-ver.db")
+        env2["CLAUDE_PEERS_ATTACHMENT_DIR"] = str(self.tmp / "att-ver")
+        env2["CLAUDE_PEERS_VERSION"] = "0.2.0"
+        env2["CLAUDE_PEERS_RELEASES_API_URL"] = f"{gh_url}/releases/latest"
+        env2.pop("CLAUDE_PEERS_ALLOW_SELF_UPDATE", None)
+        broker2 = subprocess.Popen(
+            ["bun", str(BROKER_PATH)],
+            cwd=str(REPO_ROOT),
+            env=env2,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        try:
+            for _ in range(40):
+                try:
+                    with urllib.request.urlopen(f"{base2}/health", timeout=2) as resp:
+                        h = json.loads(resp.read().decode())
+                        if h.get("status") == "ok":
+                            self.assertEqual(h.get("version"), "0.2.0")
+                            break
+                except Exception:
+                    time.sleep(0.1)
+            else:
+                self.fail("Version test broker failed to start")
+
+            # 1) Outdated server (0.2.0) & outdated app (0.1.5) vs latest 0.3.0 -> both true + mismatch true
+            req1 = urllib.request.Request(
+                f"{base2}/api/version?app_version=0.1.5",
+                headers={"Authorization": f"Bearer {self.token}"},
+            )
+            v1 = json.loads(urllib.request.urlopen(req1, timeout=5).read().decode())
+            self.assertEqual(v1["server_version"], "0.2.0")
+            self.assertEqual(v1["app_version"], "0.1.5")
+            self.assertEqual(v1["latest_release"]["version"], "0.3.0")
+            self.assertTrue(v1["latest_release"]["apk_url"].endswith("peers-bridge-android.apk"))
+            self.assertTrue(v1["server_update_available"])
+            self.assertTrue(v1["app_update_available"])
+            self.assertTrue(v1["version_mismatch"])
+            self.assertTrue(v1["update_available"])
+            self.assertFalse(v1["self_update_enabled"])
+            self.assertEqual(release_calls["count"], 1)
+
+            # 2) Second call uses 6h cache (no extra GitHub hit); matching app_version=0.3.0 has app_update_available=False
+            req2 = urllib.request.Request(
+                f"{base2}/api/version?app_version=0.3.0",
+                headers={"Authorization": f"Bearer {self.token}"},
+            )
+            v2 = json.loads(urllib.request.urlopen(req2, timeout=5).read().decode())
+            self.assertEqual(release_calls["count"], 1)
+            self.assertFalse(v2["app_update_available"])
+            self.assertTrue(v2["server_update_available"])
+
+            # 3) refresh=1 bypasses cache; same version 0.2.0 -> all update flags False (counterexample)
+            release_state["payload"] = {
+                "tag_name": "v0.2.0",
+                "html_url": "https://github.com/insightflo/peers-bridge/releases/tag/v0.2.0",
+                "assets": [],
+            }
+            req3 = urllib.request.Request(
+                f"{base2}/api/version?app_version=0.2.0&refresh=1",
+                headers={"Authorization": f"Bearer {self.token}"},
+            )
+            v3 = json.loads(urllib.request.urlopen(req3, timeout=5).read().decode())
+            self.assertEqual(release_calls["count"], 2)
+            self.assertFalse(v3["server_update_available"])
+            self.assertFalse(v3["app_update_available"])
+            self.assertFalse(v3["version_mismatch"])
+            self.assertFalse(v3["update_available"])
+
+            # 4) Offline/error fail-open -> HTTP 200 with latest_release=None & check_error set
+            release_state["status"] = 503
+            req4 = urllib.request.Request(
+                f"{base2}/api/version?app_version=0.2.0&refresh=1",
+                headers={"Authorization": f"Bearer {self.token}"},
+            )
+            v4 = json.loads(urllib.request.urlopen(req4, timeout=5).read().decode())
+            self.assertIsNone(v4["latest_release"])
+            self.assertEqual(v4["check_error"], "github_http_503")
+            self.assertFalse(v4["update_available"])
+
+            # 5) POST /api/system/update blocked with 403 when CLAUDE_PEERS_ALLOW_SELF_UPDATE != 1
+            upd_req = urllib.request.Request(
+                f"{base2}/api/system/update",
+                data=b"{}",
+                headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"},
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(upd_req, timeout=5)
+            self.assertEqual(ctx.exception.code, 403)
+            err_body = json.loads(ctx.exception.read().decode())
+            self.assertEqual(err_body["error"], "self_update_disabled")
+            self.assertTrue(bool(err_body.get("update_command")))
+        finally:
+            broker2.terminate()
+            try:
+                broker2.wait(timeout=3)
+            except Exception:
+                broker2.kill()
+            gh_srv.shutdown()
+            gh_srv.server_close()
+
+        # 6) Opt-in CLAUDE_PEERS_ALLOW_SELF_UPDATE=1 executes configured server update command safely
+        port3 = _free_port()
+        base3 = f"http://127.0.0.1:{port3}"
+        env3 = os.environ.copy()
+        env3["CLAUDE_PEERS_HUB_TOKEN"] = self.token
+        env3["CLAUDE_PEERS_PORT"] = str(port3)
+        env3["CLAUDE_PEERS_DB"] = str(self.tmp / "peers-upd.db")
+        env3["CLAUDE_PEERS_ATTACHMENT_DIR"] = str(self.tmp / "att-upd")
+        env3["CLAUDE_PEERS_ALLOW_SELF_UPDATE"] = "1"
+        env3["CLAUDE_PEERS_SELF_UPDATE_CMD"] = "echo simulated-self-update-ok"
+        broker3 = subprocess.Popen(
+            ["bun", str(BROKER_PATH)],
+            cwd=str(REPO_ROOT),
+            env=env3,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        try:
+            for _ in range(40):
+                try:
+                    with urllib.request.urlopen(f"{base3}/health", timeout=2) as resp:
+                        if json.loads(resp.read().decode()).get("status") == "ok":
+                            break
+                except Exception:
+                    time.sleep(0.1)
+            else:
+                self.fail("Self-update broker failed to start")
+            upd_ok_req = urllib.request.Request(
+                f"{base3}/api/system/update",
+                data=b"{}",
+                headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"},
+                method="POST",
+            )
+            upd_ok = json.loads(urllib.request.urlopen(upd_ok_req, timeout=5).read().decode())
+            self.assertTrue(upd_ok["ok"])
+            self.assertIn("simulated-self-update-ok", upd_ok["output"])
+        finally:
+            broker3.terminate()
+            try:
+                broker3.wait(timeout=3)
+            except Exception:
+                broker3.kill()
+
 
 class TestGrokBotBridgeAndClientFallback(unittest.TestCase):
     def test_grokbot_waits_past_interim_bubble_while_activity_mark_busy(self):

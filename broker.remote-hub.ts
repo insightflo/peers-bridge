@@ -29,8 +29,24 @@ import {
   type KeyObject,
 } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns/promises";
-import { mkdirSync, unlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
+
+const FALLBACK_HUB_VERSION = "0.2.0";
+function readHubVersion(): string {
+  const override = (process.env.CLAUDE_PEERS_VERSION ?? "").trim();
+  if (override) return override.replace(/^v/i, "");
+  try {
+    const vPath = join(import.meta.dir, "VERSION");
+    if (existsSync(vPath)) {
+      const raw = readFileSync(vPath, "utf-8").trim().replace(/^v/i, "");
+      if (raw) return raw;
+    }
+  } catch {}
+  return FALLBACK_HUB_VERSION;
+}
+const HUB_VERSION = readHubVersion();
+const UPDATE_REPO = (process.env.CLAUDE_PEERS_UPDATE_REPO ?? "insightflo/peers-bridge").trim();
 
 // Inlined claude-peers protocol types (standalone — no external ./shared/types.ts needed)
 type PeerId = string;
@@ -2472,6 +2488,38 @@ function dashboardPeers() {
       peer.activity_detail = "";
     }
   }
+  const wakeRows = db.query(
+    `SELECT peer_id, kind, cooldown_until, last_attempt_at, last_status, last_detail, updated_at
+     FROM peer_wake_hooks`,
+  ).all() as Array<{
+    peer_id: string;
+    kind: string;
+    cooldown_until: string | null;
+    last_attempt_at: string | null;
+    last_status: string;
+    last_detail: string;
+    updated_at: string;
+  }>;
+  if (wakeRows.length > 0) {
+    const wakeByPeer = new Map(wakeRows.map((r) => [r.peer_id, r]));
+    for (const peer of peers as Array<PeerWithAlias & { wake_hook?: Record<string, unknown> | null }>) {
+      const direct = wakeByPeer.get(peer.id);
+      const row = direct ?? (peer.host_id ? wakeByPeer.get(peer.host_id) : undefined);
+      if (row) {
+        peer.wake_hook = {
+          configured: true,
+          hook_peer_id: row.peer_id,
+          inherited_from: row.peer_id !== peer.id ? row.peer_id : null,
+          kind: row.kind,
+          cooldown_until: row.cooldown_until,
+          last_attempt_at: row.last_attempt_at,
+          last_status: row.last_status,
+          last_detail: row.last_detail,
+          updated_at: row.updated_at,
+        };
+      }
+    }
+  }
   return peers;
 }
 
@@ -2501,7 +2549,9 @@ function snapshot() {
     };
   return {
     ts: new Date().toISOString(),
+    server_version: HUB_VERSION,
     hub: {
+      version: HUB_VERSION,
       remote: REMOTE_HUB, port: PORT,
       sse_peer_clients: Array.from(peerSubscribers.values()).reduce((n, set) => n + set.size, 0),
       sse_dashboard_clients: dashboardSubscribers.size,
@@ -4566,6 +4616,226 @@ function restorePendingWakeTimers() {
   }
 }
 
+// --- App & Server Mutual Update Sync (GET /api/version + opt-in POST /api/system/update) ---
+
+interface LatestReleaseInfo {
+  version: string;
+  tag: string;
+  html_url: string;
+  apk_url: string | null;
+  published_at: string | null;
+  notes: string;
+}
+
+const RELEASE_CACHE_TTL_MS = 6 * 3_600_000;
+let releaseCache: { checkedAt: number; release: LatestReleaseInfo | null; error: string | null } | null = null;
+let systemUpdateInFlight = false;
+
+function normalizeSemver(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().replace(/^v/i, "").split("+")[0].split("-")[0];
+  if (!/^\d+(?:\.\d+){1,2}$/.test(cleaned)) return null;
+  const parts = cleaned.split(".").map((n) => Number(n));
+  while (parts.length < 3) parts.push(0);
+  return parts.slice(0, 3).join(".");
+}
+
+function compareSemver(a: string | null | undefined, b: string | null | undefined): number {
+  const na = normalizeSemver(a);
+  const nb = normalizeSemver(b);
+  if (!na || !nb) return 0;
+  const pa = na.split(".").map(Number);
+  const pb = nb.split(".").map(Number);
+  for (let i = 0; i < 3; i++) {
+    if (pa[i] !== pb[i]) return pa[i] > pb[i] ? 1 : -1;
+  }
+  return 0;
+}
+
+function detectDeployMode(): "docker" | "paas" | "systemd" | "local" {
+  if (process.env.RENDER || process.env.RAILWAY_ENVIRONMENT || process.env.FLY_APP_NAME || process.env.ZEABUR || process.env.KOYEB_APP_NAME) {
+    return "paas";
+  }
+  if (process.env.DOCKER === "1" || existsSync("/.dockerenv")) return "docker";
+  if (process.env.INVOCATION_ID) return "systemd";
+  return "local";
+}
+
+function defaultUpdateCommand(mode: "docker" | "paas" | "systemd" | "local"): string {
+  switch (mode) {
+    case "docker":
+      return `docker pull ghcr.io/${UPDATE_REPO}:latest && docker compose up -d`;
+    case "paas":
+      return "클라우드 대시보드(Render / Railway / Zeabur / Koyeb)에서 Redeploy를 실행하세요.";
+    case "systemd":
+      return "git pull --ff-only && sudo systemctl restart claude-peers-broker";
+    default:
+      return "git pull --ff-only && bun broker.remote-hub.ts";
+  }
+}
+
+async function fetchLatestRelease(forceRefresh = false): Promise<{ checkedAt: number; release: LatestReleaseInfo | null; error: string | null }> {
+  const now = Date.now();
+  if (!forceRefresh && releaseCache && now - releaseCache.checkedAt < RELEASE_CACHE_TTL_MS) {
+    return releaseCache;
+  }
+  const apiUrl = (process.env.CLAUDE_PEERS_RELEASES_API_URL ?? `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`).trim();
+  try {
+    const headers: Record<string, string> = {
+      "Accept": "application/vnd.github+json",
+      "User-Agent": `peers-bridge-hub/${HUB_VERSION}`,
+    };
+    const ghToken = (process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN ?? "").trim();
+    if (ghToken) headers["Authorization"] = `Bearer ${ghToken}`;
+    const resp = await fetch(apiUrl, { signal: AbortSignal.timeout(8_000), headers });
+    if (resp.status === 404) {
+      releaseCache = { checkedAt: now, release: null, error: "no_releases_yet" };
+      return releaseCache;
+    }
+    if (!resp.ok) {
+      releaseCache = { checkedAt: now, release: null, error: `github_http_${resp.status}` };
+      return releaseCache;
+    }
+    const data = await resp.json() as Record<string, unknown>;
+    const tag = typeof data.tag_name === "string" ? data.tag_name.trim() : "";
+    const ver = normalizeSemver(tag) ?? tag.replace(/^v/i, "");
+    const assets = Array.isArray(data.assets) ? data.assets as Array<Record<string, unknown>> : [];
+    const apkAsset = assets.find((a) => {
+      const name = typeof a?.name === "string" ? a.name.toLowerCase() : "";
+      return name.endsWith(".apk");
+    });
+    const apkUrl = typeof apkAsset?.browser_download_url === "string"
+      ? apkAsset.browser_download_url
+      : (tag ? `https://github.com/${UPDATE_REPO}/releases/download/${encodeURIComponent(tag)}/peers-bridge-android.apk` : null);
+    const htmlUrl = typeof data.html_url === "string"
+      ? data.html_url
+      : `https://github.com/${UPDATE_REPO}/releases/latest`;
+    const notes = typeof data.body === "string" ? data.body.trim().slice(0, 1200) : "";
+    const release: LatestReleaseInfo = {
+      version: ver || HUB_VERSION,
+      tag: tag || `v${HUB_VERSION}`,
+      html_url: htmlUrl,
+      apk_url: apkUrl,
+      published_at: typeof data.published_at === "string" ? data.published_at : null,
+      notes,
+    };
+    releaseCache = { checkedAt: now, release, error: null };
+    return releaseCache;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    releaseCache = { checkedAt: now, release: null, error: msg.slice(0, 160) };
+    return releaseCache;
+  }
+}
+
+async function getVersionStatus(rawAppVersion: string | null, forceRefresh = false): Promise<Record<string, unknown>> {
+  const deployMode = detectDeployMode();
+  const selfUpdateEnabled = process.env.CLAUDE_PEERS_ALLOW_SELF_UPDATE === "1";
+  const appVersion = rawAppVersion ? rawAppVersion.trim().replace(/^v/i, "") : null;
+  const cached = await fetchLatestRelease(forceRefresh);
+  const latest = cached.release;
+
+  const serverUpdateAvailable = Boolean(latest && compareSemver(latest.version, HUB_VERSION) > 0);
+  let appUpdateAvailable = false;
+  if (appVersion) {
+    if (latest) {
+      appUpdateAvailable = compareSemver(latest.version, appVersion) > 0;
+    } else {
+      appUpdateAvailable = compareSemver(HUB_VERSION, appVersion) > 0;
+    }
+  }
+  const versionMismatch = Boolean(appVersion && compareSemver(appVersion, HUB_VERSION) !== 0);
+  const updateAvailable = serverUpdateAvailable || appUpdateAvailable || versionMismatch;
+
+  return {
+    server_version: HUB_VERSION,
+    app_version: appVersion,
+    repo: UPDATE_REPO,
+    latest_release: latest,
+    checked_at: new Date(cached.checkedAt).toISOString(),
+    check_error: cached.error,
+    server_update_available: serverUpdateAvailable,
+    app_update_available: appUpdateAvailable,
+    version_mismatch: versionMismatch,
+    update_available: updateAvailable,
+    deploy_mode: deployMode,
+    self_update_enabled: selfUpdateEnabled,
+    update_command: defaultUpdateCommand(deployMode),
+    updating: systemUpdateInFlight,
+  };
+}
+
+async function handleSystemUpdate(): Promise<Response> {
+  const deployMode = detectDeployMode();
+  const updateCommand = defaultUpdateCommand(deployMode);
+  if (process.env.CLAUDE_PEERS_ALLOW_SELF_UPDATE !== "1") {
+    return Response.json({
+      ok: false,
+      error: "self_update_disabled",
+      deploy_mode: deployMode,
+      message: "셀프 업데이트가 비활성화되어 있습니다 (서버 환경변수 CLAUDE_PEERS_ALLOW_SELF_UPDATE=1 설정 시 활성화).",
+      update_command: updateCommand,
+    }, { status: 403 });
+  }
+  if (systemUpdateInFlight) {
+    return Response.json({
+      ok: false,
+      error: "update_in_progress",
+      message: "이미 서버 업데이트가 진행 중입니다.",
+    }, { status: 409 });
+  }
+  systemUpdateInFlight = true;
+  try {
+    const customCmd = (process.env.CLAUDE_PEERS_SELF_UPDATE_CMD ?? "").trim();
+    const argv = customCmd
+      ? ["/bin/sh", "-lc", customCmd]
+      : ["git", "-C", import.meta.dir, "pull", "--ff-only"];
+    const proc = Bun.spawn(argv, { stdout: "pipe", stderr: "pipe" });
+    const timer = setTimeout(() => { try { proc.kill(); } catch {} }, 60_000);
+    const [exitCode, stdoutTxt, stderrTxt] = await Promise.all([
+      proc.exited,
+      new Response(proc.stdout).text().catch(() => ""),
+      new Response(proc.stderr).text().catch(() => ""),
+    ]);
+    clearTimeout(timer);
+    const output = `${stdoutTxt}\n${stderrTxt}`.trim().slice(0, 800);
+    if (exitCode !== 0) {
+      return Response.json({
+        ok: false,
+        error: "update_failed",
+        exit_code: exitCode,
+        message: "서버 업데이트 명령이 실패했습니다.",
+        output,
+        update_command: updateCommand,
+      }, { status: 500 });
+    }
+    releaseCache = null;
+    const willRestart = !customCmd && deployMode === "systemd";
+    if (willRestart) {
+      setTimeout(() => { process.exit(0); }, 800);
+    }
+    return Response.json({
+      ok: true,
+      status: willRestart ? "restarting" : "updated",
+      message: willRestart
+        ? "업데이트를 완료했습니다. 서비스가 몇 초 내 자동 재시작됩니다."
+        : "업데이트 명령을 완료했습니다.",
+      output: output || "ok",
+      server_version: readHubVersion(),
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return Response.json({
+      ok: false,
+      error: "update_exception",
+      message: msg.slice(0, 240),
+      update_command: updateCommand,
+    }, { status: 500 });
+  } finally {
+    systemUpdateInFlight = false;
+  }
+}
+
 // --- PWA Service Worker & Zero-Dependency Web Push (RFC 8291 aes128gcm + RFC 8292 VAPID) ---
 
 const VAPID_SUBJECT = (process.env.CLAUDE_PEERS_VAPID_SUBJECT ?? "https://github.com/insightflo/peers-bridge").trim();
@@ -4932,7 +5202,7 @@ async function route(req: Request, url: URL): Promise<Response> {
         case "/":
           return new Response(null, { status: 302, headers: { "Location": "/dashboard", "Referrer-Policy": "no-referrer" } });
         case "/health":
-          return finish(Response.json({ status: "ok", peers: (selectAllPeers.all() as Peer[]).length }));
+          return finish(Response.json({ status: "ok", version: HUB_VERSION, peers: (selectAllPeers.all() as Peer[]).length }));
         case "/dashboard":
         case "/board": {
           const file = Bun.file(new URL("./dashboard.html", import.meta.url));
@@ -5095,6 +5365,11 @@ async function route(req: Request, url: URL): Promise<Response> {
             : selectRecentMessages.all(limit + 1)) as MessageRow[];
           return pageResult(rows);
         }
+        case "/api/version": {
+          const appVer = url.searchParams.get("app_version");
+          const refresh = url.searchParams.get("refresh") === "1";
+          return Response.json(await getVersionStatus(appVer, refresh));
+        }
         case "/api/link-preview": {
           const targetUrl = (url.searchParams.get("url") ?? "").trim();
           if (!targetUrl || targetUrl.length > 2048) {
@@ -5220,6 +5495,8 @@ async function route(req: Request, url: URL): Promise<Response> {
           const res = await sendWebPushToAll({ title, body: text, url: "/dashboard", tag: "peers-test", kind: "test" });
           return Response.json({ ok: true, ...res });
         }
+        case "/api/system/update":
+          return await handleSystemUpdate();
         case "/api/messages": {
           if (typeof body.text !== "string") {
             throw new RequestValidationError("to_id and text must be strings");

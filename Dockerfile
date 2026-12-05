@@ -2,7 +2,7 @@ FROM oven/bun:1-slim
 
 WORKDIR /app
 
-COPY broker.remote-hub.ts dashboard.html peers_client.py ./
+COPY VERSION broker.remote-hub.ts dashboard.html peers_client.py ./
 COPY skills/peers/SKILL.md ./skills/peers/SKILL.md
 
 RUN mkdir -p /data/attachments && chown -R bun:bun /app /data

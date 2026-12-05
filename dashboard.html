@@ -418,7 +418,7 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
  <div class="topline">
   <div class="brand"><svg class="brandmark" viewBox="0 0 32 32" aria-hidden="true"><path d="M6 9 16 16 26 9M6 23 16 16 26 23M16 3V29" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="16" cy="16" r="4" fill="var(--bg)" stroke="currentColor"/><circle cx="6" cy="9" r="2" fill="currentColor"/><circle cx="26" cy="23" r="2" fill="currentColor"/></svg><div><b>peers-bridge</b><small>Live Signal Hub</small></div><span class="dot off" id="sseDot" role="status" aria-label="Stream disconnected"></span></div>
   <nav class="pills group" aria-label="Peer visibility" id="viewFilters"><button type="button" data-filter="all" aria-pressed="true">All</button><button type="button" data-filter="online" aria-pressed="false">Online</button><button type="button" data-filter="offline" aria-pressed="false">Offline</button><button type="button" data-filter="managed" aria-pressed="false">Managed</button></nav>
-  <div class="group top-actions"><button type="button" id="openMessenger" class="chat-launch mob-primary" data-tip-ko="💬 대화방" data-tip-en="💬 Chat"><span class="btn-ico" aria-hidden="true">💬</span><span id="openMessengerLabel" class="btn-lbl">대화방</span><span id="messengerUnread" class="unread-dot" hidden>0</span></button><button type="button" id="toggleBoard" class="board-launch mob-primary" aria-pressed="false" title="업무 현황판 열기" data-tip-ko="📋 업무 현황판" data-tip-en="📋 Task Board"><span class="btn-ico" aria-hidden="true">📋</span><span id="toggleBoardLabel" class="btn-lbl">현황판</span><span id="boardReviewBadge" class="unread-dot" hidden>0</span></button><button type="button" id="newPeer" class="primary mob-primary" data-tip-ko="＋ 새 피어 등록" data-tip-en="+ New Peer"><span class="btn-ico" aria-hidden="true">＋</span><span id="newPeerLabel" class="btn-lbl">새 피어</span></button><button type="button" id="toggleInstruments" class="mob-secondary" aria-pressed="true" aria-expanded="true" aria-controls="instrumentsBar" title="상단 지표 바 접기">지표 ▴</button><button type="button" id="toggleInspector" class="mob-secondary" aria-pressed="false" title="우측 인스펙터 패널 열기">Inspector</button><button type="button" id="pause" class="mob-secondary" aria-pressed="false">Pause</button><button type="button" id="installAppBtn" class="mob-secondary" title="스마트폰·PC에 앱처럼 설치하기">📲 앱 설치</button><button type="button" id="pushToggle" class="mob-primary" aria-pressed="false" title="모바일·브라우저 푸시 알림 켜기" data-tip-ko="🔔 푸시 알림" data-tip-en="🔔 Push Alerts"><span class="btn-ico" aria-hidden="true">🔔</span><span id="pushToggleLabel" class="btn-lbl">알림</span></button><button type="button" id="tokenButton" class="mob-secondary">Token</button><button type="button" id="langToggle" class="lang-btn mob-secondary" data-lang-toggle aria-label="Switch language">🌐 <span id="langLabel">EN</span></button><button type="button" id="themeToggle" class="theme-btn mob-secondary" data-theme-toggle aria-label="Switch to light theme"><svg class="theme-icon theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg><svg class="theme-icon theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span id="themeLabel">Light</span></button><button type="button" id="mobileMenuBtn" class="mob-only mob-primary" aria-label="전체 메뉴 열기" data-tip-ko="☰ 전체 메뉴" data-tip-en="☰ All Menu"><span class="btn-ico" aria-hidden="true">☰</span></button></div>
+  <div class="group top-actions"><button type="button" id="openMessenger" class="chat-launch mob-primary" data-tip-ko="💬 대화방" data-tip-en="💬 Chat"><span class="btn-ico" aria-hidden="true">💬</span><span id="openMessengerLabel" class="btn-lbl">대화방</span><span id="messengerUnread" class="unread-dot" hidden>0</span></button><button type="button" id="toggleBoard" class="board-launch mob-primary" aria-pressed="false" title="업무 현황판 열기" data-tip-ko="📋 업무 현황판" data-tip-en="📋 Task Board"><span class="btn-ico" aria-hidden="true">📋</span><span id="toggleBoardLabel" class="btn-lbl">현황판</span><span id="boardReviewBadge" class="unread-dot" hidden>0</span></button><button type="button" id="newPeer" class="primary mob-primary" data-tip-ko="＋ 새 피어 등록" data-tip-en="+ New Peer"><span class="btn-ico" aria-hidden="true">＋</span><span id="newPeerLabel" class="btn-lbl">새 피어</span></button><button type="button" id="toggleInstruments" class="mob-secondary" aria-pressed="true" aria-expanded="true" aria-controls="instrumentsBar" title="상단 지표 바 접기">지표 ▴</button><button type="button" id="toggleInspector" class="mob-secondary" aria-pressed="false" title="우측 인스펙터 패널 열기">Inspector</button><button type="button" id="pause" class="mob-secondary" aria-pressed="false">Pause</button><button type="button" id="installAppBtn" class="mob-secondary" title="스마트폰·PC에 앱처럼 설치하기">📲 앱 설치</button><button type="button" id="updateAppBtn" class="mob-secondary" title="서버·모바일 앱 버전 확인 및 업데이트"><span id="updateAppBtnLabel">⬆️ 버전</span><span id="updateAppBadge" class="unread-dot" hidden>!</span></button><button type="button" id="pushToggle" class="mob-primary" aria-pressed="false" title="모바일·브라우저 푸시 알림 켜기" data-tip-ko="🔔 푸시 알림" data-tip-en="🔔 Push Alerts"><span class="btn-ico" aria-hidden="true">🔔</span><span id="pushToggleLabel" class="btn-lbl">알림</span></button><button type="button" id="tokenButton" class="mob-secondary">Token</button><button type="button" id="langToggle" class="lang-btn mob-secondary" data-lang-toggle aria-label="Switch language">🌐 <span id="langLabel">EN</span></button><button type="button" id="themeToggle" class="theme-btn mob-secondary" data-theme-toggle aria-label="Switch to light theme"><svg class="theme-icon theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg><svg class="theme-icon theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span id="themeLabel">Light</span></button><button type="button" id="mobileMenuBtn" class="mob-only mob-primary" aria-label="전체 메뉴 열기" data-tip-ko="☰ 전체 메뉴" data-tip-en="☰ All Menu"><span class="btn-ico" aria-hidden="true">☰</span></button></div>
  </div>
  <div class="instruments" id="instrumentsBar">
   <div class="instruments-mob-head"><strong id="instrumentsMobTitle">📊 실시간 지표 · 표시 설정</strong><button type="button" id="mobileInstrumentsClose" class="inspector-close" aria-label="Close metrics">×</button></div>
@@ -536,7 +536,12 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
       <button type="button" id="openDirectChat" class="chat-launch">💬 대화방</button>
       <button type="button" id="openMcpDialogBtn" title="이 봇용 원격 Streamable HTTP MCP 설정 복사">🔌 MCP 연결</button>
       <button type="button" id="toggleMutePeer" title="이 봇의 송수신을 즉시 일시정지하거나 재개합니다">⏸ 일시정지</button>
+      <button type="button" id="wakePeerBtn" class="primary" title="잠든 호스트에 깨우기 신호를 즉시 보냅니다" hidden>⚡ 깨우기</button>
       <button type="button" id="openPeerHistoryBtn">📜 송수신 기록 (<span id="peerMsgCount">0</span>)</button>
+     </div>
+     <div id="wakeStatusBanner" class="svc-box" hidden>
+      <div class="svc-box-title"><span id="wakeStatusTitle">⚡ 자동 깨우기 연결됨</span><span id="wakeStatusBadge" class="badge">ready</span></div>
+      <p class="svc-inline-note" id="wakeStatusDetail"></p>
      </div>
      <div id="editServiceBanner" class="svc-box" hidden>
       <div class="svc-box-title"><span id="editSvcBadge">Service Bot</span><div class="group"><button type="button" id="openSvcGuideBtn" class="primary" hidden>🧭 연결 가이드</button><button type="button" id="editCloudBootstrapBtn" hidden>☁️ 클라우드 설치 보내기</button><a id="editSvcOpenLink" class="attachment" href="#" target="_blank" rel="noopener noreferrer" hidden>🌐 사이트 열기</a><button type="button" id="testServicePeer">🔌 연결 테스트</button></div></div>
@@ -625,6 +630,35 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
  </div>
  <div class="svc-guide-foot">
   <button type="button" id="installAppCloseBtn" class="primary">확인</button>
+ </div>
+</dialog>
+<dialog id="updateDialog" class="svc-guide-dialog" aria-labelledby="updateDialogTitle">
+ <div class="svc-guide-head">
+  <div><h2 id="updateDialogTitle">⬆️ 앱 · 서버 버전 및 업데이트</h2><p class="form-note" id="updateDialogDesc">서버(Docker/로컬)와 Android 앱이 동일한 GitHub Release 버전으로 동기화됩니다.</p></div>
+  <button type="button" id="updateDialogCloseX" aria-label="Close">×</button>
+ </div>
+ <div class="svc-step">
+  <div class="svc-step-head"><span id="updateVerSummaryTitle">버전 현황</span><button type="button" id="updateRefreshBtn" style="padding:3px 9px;font-size:11px">🔄 다시 확인</button></div>
+  <p class="svc-inline-note" id="updateVerSummaryText">버전 정보를 확인하는 중…</p>
+  <pre id="updateReleaseNotes" style="margin:8px 0 0;max-height:140px;overflow:auto;white-space:pre-wrap;font-size:12px;opacity:.85" hidden></pre>
+ </div>
+ <div class="svc-step">
+  <div class="svc-step-head"><span>📱 Android 앱 (APK)</span></div>
+  <p class="svc-inline-note" id="updateApkDesc">최신 릴리스와 동일한 버전의 Android APK를 바로 내려받아 설치할 수 있습니다.</p>
+  <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+   <a id="updateApkLink" class="attachment" href="https://github.com/insightflo/peers-bridge/releases/latest" target="_blank" rel="noopener noreferrer">📥 최신 Android APK 다운로드</a>
+   <a id="updateReleaseLink" class="attachment" href="https://github.com/insightflo/peers-bridge/releases" target="_blank" rel="noopener noreferrer">🏷️ 릴리스 노트 보기</a>
+  </div>
+ </div>
+ <div class="svc-step">
+  <div class="svc-step-head"><span id="updateServerHead">🖥️ 서버 업데이트</span><span id="updateDeployBadge" class="badge">local</span></div>
+  <p class="svc-inline-note" id="updateServerDesc"></p>
+  <div id="updateSelfRunWrap" style="margin-top:8px" hidden><button type="button" id="updateServerRunBtn" class="primary">⬆️ 지금 서버 업데이트 실행</button></div>
+  <div id="updateCmdWrap" class="code" style="margin-top:8px"><pre><code id="updateCmdPre"></code></pre><button type="button" id="updateCmdCopyBtn" class="copy">복사</button></div>
+  <div class="inline-status" id="updateDialogStatus" role="status" hidden></div>
+ </div>
+ <div class="svc-guide-foot">
+  <button type="button" id="updateDialogCloseBtn" class="primary">닫기</button>
  </div>
 </dialog>
 <dialog id="taskDialog" class="svc-guide-dialog" aria-labelledby="taskDialogTitle">
@@ -1940,6 +1974,29 @@ function fillEditor() { const peer = peers().find(p => p.id === selected); $('ed
    muteBtn.classList.toggle('mute-active', muted);
   }
  }
+ const wakeBtn = $('wakePeerBtn'), wakeBox = $('wakeStatusBanner');
+ const wh = peer.wake_hook && peer.wake_hook.configured ? peer.wake_hook : null;
+ const showWake = !!wh && !online(peer);
+ if (wakeBtn) {
+  wakeBtn.hidden = !showWake;
+  wakeBtn.disabled = false;
+  wakeBtn.textContent = t('⚡ 깨우기','⚡ Wake');
+ }
+ if (wakeBox) {
+  wakeBox.hidden = !showWake;
+  if (showWake) {
+   const cdMs = wh.cooldown_until ? Date.parse(wh.cooldown_until) : 0;
+   const inCd = Number.isFinite(cdMs) && cdMs > Date.now();
+   $('wakeStatusTitle').textContent = wh.inherited_from
+    ? t('⚡ 호스트 자동 깨우기 연동됨','⚡ Host Auto-Wake Linked')
+    : t('⚡ 자동 깨우기 설정됨','⚡ Auto-Wake Configured');
+   const wb = $('wakeStatusBadge');
+   wb.className = inCd ? 'badge warn' : (wh.last_status === 'ok' ? 'badge ok' : 'badge');
+   wb.textContent = inCd ? t('⏳ 쿨다운 중','⏳ Cooldown') : (wh.last_status || wh.kind || 'ready');
+   $('wakeStatusDetail').textContent = wh.last_detail
+    || (inCd ? t('쿨다운 해제 후 자동으로 깨웁니다.','Will auto-wake after cooldown.') : t('메시지를 보내거나 깨우기 버튼을 누르면 자동으로 깨웁니다.','Wakes automatically on message or button press.'));
+  }
+ }
  const svc = peer.service_config || null;
  let kindLine = '', hostNote = '';
  if (isAgent(peer)) { const host = peers().find(p => p.id === peer.host_id); const agent = host && Array.isArray(host.agents) ? host.agents.find(a => a && a.id === peer.agent_id) : null; kindLine = 'Agent: ' + text(agent ? agent.name || agent.id : peer.agent_id) + ' (' + text(peer.agent_id) + ') · Host: ' + text(host ? host.alias || host.id : peer.host_id || 'unknown'); }
@@ -2259,6 +2316,16 @@ function renderPeers() {
   }
   badges.append(el('span','badge',peer.role || (isHost(peer) ? 'host' : isAgent(peer) ? 'openbot' : 'peer')),el('span',online(peer) ? 'badge ok' : 'badge off',online(peer) ? 'online' : 'offline'));
   if (isMuted(peer)) badges.append(el('span','badge warn',t('⏸ 일시정지','⏸ paused')));
+  if (!online(peer) && peer.wake_hook && peer.wake_hook.configured) {
+   const cdMs = peer.wake_hook.cooldown_until ? Date.parse(peer.wake_hook.cooldown_until) : 0;
+   const inCd = Number.isFinite(cdMs) && cdMs > Date.now();
+   const wakeLbl = inCd
+    ? ('⏳ ' + new Intl.DateTimeFormat(lang === 'ko' ? 'ko-KR' : 'en-US', { hour:'2-digit', minute:'2-digit', hour12:false }).format(new Date(cdMs)) + t(' 자동깨움',' auto-wake'))
+    : t('⚡ 깨우기 가능','⚡ wakeable');
+   const wb = el('span', inCd ? 'badge warn' : 'badge', wakeLbl);
+   if (peer.wake_hook.last_detail) wb.title = peer.wake_hook.last_detail;
+   badges.append(wb);
+  }
   if (managed(peer)) badges.append(el('span','badge','managed'));
   badges.append(el('span',num(peer.undelivered_count) ? 'badge warn' : 'badge', num(peer.undelivered_count) + ' queued')); card.append(badges);
   const summary = isHost(peer) ? [text(peer.summary).trim(), agentCount(peer) + ' agents'].filter(Boolean).join(' · ') : text(peer.summary).trim();
@@ -3220,6 +3287,25 @@ $('toggleMutePeer').addEventListener('click',() => {
  const peer = peers().find(p => p.id === selected);
  if (!peer || isHuman(peer)) return;
  togglePeerMuted(peer.id, !isMuted(peer), 'editStatus', $('toggleMutePeer'));
+});
+if ($('wakePeerBtn')) $('wakePeerBtn').addEventListener('click', async () => {
+ const peer = peers().find(p => p.id === selected);
+ if (!peer) return;
+ const btn = $('wakePeerBtn');
+ btn.disabled = true;
+ btn.textContent = t('⚡ 깨우는 중…','⚡ Waking…');
+ status('editStatus', t('잠든 호스트에 깨우기 신호 전송 중…','Sending wake signal…'), '');
+ try {
+  const res = await api('/api/peers/' + encodeURIComponent(peer.id) + '/wake', { method: 'POST', body: '{}' });
+  status('editStatus', res.detail || (res.ok ? t('깨우기 신호 전송 완료','Wake signal sent') : t('깨우기 실패','Wake failed')), res.ok ? 'ok' : '');
+  await refresh();
+  fillEditor();
+ } catch (err) {
+  status('editStatus', err.message);
+ } finally {
+  btn.disabled = false;
+  btn.textContent = t('⚡ 깨우기','⚡ Wake');
+ }
 });
 $('ktmMuteBtn').addEventListener('click',() => {
  const cfg = roomConfig(activeRoomId);
@@ -6069,6 +6155,7 @@ function renderMobileMenuSheet() {
   { ico: '📊', label: t('상단 지표 바', 'Top Metrics Bar'), meta: instOpen ? t('열림', 'Shown') : t('접힘', 'Hidden'), target: 'toggleInstruments' },
   { ico: '🧭', label: t('시그널 인스펙터', 'Signal Inspector'), meta: inspOpen ? t('열림', 'Open') : t('닫힘', 'Closed'), target: 'toggleInspector' },
   { ico: '📲', label: t('스마트폰·PC 앱 설치', 'Install App (PWA)'), meta: deferredInstallPrompt ? t('1클릭 가능', '1-tap ready') : t('안내 보기', 'Guide'), target: 'installAppBtn' },
+  { ico: '⬆️', label: t('버전 · 업데이트 동기화', 'Updates & APK'), meta: hubVersionInfo && hubVersionInfo.server_update_available ? t('새 버전 있음!', 'Update!') : (hubVersionInfo ? 'v' + hubVersionInfo.server_version : t('확인', 'Check')), target: 'updateAppBtn' },
   { ico: '🔔', label: t('푸시 알림 설정', 'Push Notifications'), meta: pushOn ? t('켜짐', 'On') : t('꺼짐', 'Off'), target: 'pushToggle' },
   { ico: paused ? '▶️' : '⏸️', label: paused ? t('실시간 스트림 재개', 'Resume Stream') : t('실시간 스트림 일시정지', 'Pause Stream'), meta: paused ? t('일시정지됨', 'Paused') : 'LIVE', target: 'pause' },
   { ico: '🔑', label: t('허브 토큰 설정', 'Hub Auth Token'), meta: '', target: 'tokenButton' },
@@ -6134,10 +6221,102 @@ if ($('mobileMenuDialog')) $('mobileMenuDialog').addEventListener('click', e => 
   }, true);
  }
 })();
+// --- App & Server Mutual Update Sync Dialog ---
+let hubVersionInfo = null;
+function renderUpdateUi() {
+ const info = hubVersionInfo;
+ const btnLbl = $('updateAppBtnLabel'), badge = $('updateAppBadge');
+ if (info && btnLbl) {
+  btnLbl.textContent = info.server_update_available
+   ? t('⬆️ 업데이트', '⬆️ Update')
+   : ('v' + info.server_version);
+ }
+ if (badge) badge.hidden = !(info && info.server_update_available);
+ if (!info) return;
+ const rel = info.latest_release;
+ const sumEl = $('updateVerSummaryText');
+ if (sumEl) {
+  if (rel && info.server_update_available) {
+   sumEl.textContent = t(
+    `현재 서버 v${info.server_version} → 최신 릴리스 v${rel.version} 업데이트가 있습니다.`,
+    `Server v${info.server_version} → latest release v${rel.version} is available.`,
+   );
+  } else if (rel) {
+   sumEl.textContent = t(
+    `현재 서버 v${info.server_version} · 최신 릴리스 v${rel.version} (최신 상태)`,
+    `Server v${info.server_version} · Latest release v${rel.version} (up to date)`,
+   );
+  } else {
+   sumEl.textContent = t(
+    `현재 서버 v${info.server_version} (${info.check_error === 'no_releases_yet' ? '아직 발행된 GitHub 릴리스 없음' : '최신 릴리스 확인 대기 중'})`,
+    `Server v${info.server_version} (${info.check_error || 'release check pending'})`,
+   );
+  }
+ }
+ const notesEl = $('updateReleaseNotes');
+ if (notesEl) {
+  const txt = rel && rel.notes ? rel.notes : '';
+  notesEl.textContent = txt;
+  notesEl.hidden = !txt;
+ }
+ if ($('updateApkLink')) {
+  $('updateApkLink').href = (rel && rel.apk_url) ? rel.apk_url : `https://github.com/${info.repo || 'insightflo/peers-bridge'}/releases/latest`;
+ }
+ if ($('updateReleaseLink')) {
+  $('updateReleaseLink').href = (rel && rel.html_url) ? rel.html_url : `https://github.com/${info.repo || 'insightflo/peers-bridge'}/releases`;
+ }
+ if ($('updateDeployBadge')) $('updateDeployBadge').textContent = info.deploy_mode || 'local';
+ if ($('updateSelfRunWrap')) $('updateSelfRunWrap').hidden = !info.self_update_enabled;
+ if ($('updateServerDesc')) {
+  $('updateServerDesc').textContent = info.self_update_enabled
+   ? t('셀프 업데이트가 활성화되어 있습니다. 아래 버튼으로 바로 최신 버전으로 갱신할 수 있습니다.', 'Self-update is enabled. Click below to update this server.')
+   : t('보안을 위해 원격 셀프 업데이트는 기본 비활성화되어 있습니다. 아래 명령으로 서버를 업데이트하거나 CLAUDE_PEERS_ALLOW_SELF_UPDATE=1을 설정하세요.', 'Remote self-update is disabled by default for safety. Run the command below on your server or set CLAUDE_PEERS_ALLOW_SELF_UPDATE=1.');
+ }
+ if ($('updateCmdPre')) $('updateCmdPre').textContent = info.update_command || '';
+}
+async function checkHubUpdates(forceRefresh = false) {
+ try {
+  const q = forceRefresh ? '?refresh=1' : '';
+  hubVersionInfo = await api('/api/version' + q);
+  renderUpdateUi();
+ } catch {}
+}
+function openUpdateDialog() {
+ const dlg = $('updateDialog');
+ if (dlg && !dlg.open) dlg.showModal();
+ status('updateDialogStatus', '', '');
+ renderUpdateUi();
+ void checkHubUpdates(false);
+}
+if ($('updateAppBtn')) $('updateAppBtn').addEventListener('click', openUpdateDialog);
+if ($('updateDialogCloseX')) $('updateDialogCloseX').addEventListener('click', () => $('updateDialog').close());
+if ($('updateDialogCloseBtn')) $('updateDialogCloseBtn').addEventListener('click', () => $('updateDialog').close());
+if ($('updateDialog')) $('updateDialog').addEventListener('click', e => { if (e.target === $('updateDialog')) $('updateDialog').close(); });
+if ($('updateRefreshBtn')) $('updateRefreshBtn').addEventListener('click', async () => {
+ const btn = $('updateRefreshBtn'); btn.disabled = true;
+ try { await checkHubUpdates(true); } finally { btn.disabled = false; }
+});
+if ($('updateCmdCopyBtn')) $('updateCmdCopyBtn').addEventListener('click', () => {
+ copyPlainText($('updateCmdPre')?.textContent || '', $('updateCmdCopyBtn'));
+});
+if ($('updateServerRunBtn')) $('updateServerRunBtn').addEventListener('click', async () => {
+ const btn = $('updateServerRunBtn'); btn.disabled = true;
+ status('updateDialogStatus', t('서버 업데이트 실행 중…', 'Running server update…'), '');
+ try {
+  const res = await api('/api/system/update', { method: 'POST', body: '{}' });
+  status('updateDialogStatus', res.message || t('업데이트 완료', 'Updated'), res.ok ? 'ok' : '');
+  await checkHubUpdates(true);
+ } catch (err) {
+  status('updateDialogStatus', err.message);
+ } finally {
+  btn.disabled = false;
+ }
+});
 setBoardMode(boardOpen, false);
 applyStaticLang();
 renderTopology(); bootstrap();
 initPwaAndPush();
+setTimeout(() => { void checkHubUpdates(false); }, 1200);
 if (/^#room=.+/.test(location.hash || '')) {
  setTimeout(() => openUrlTargetFromPush(location.href), 600);
 }
