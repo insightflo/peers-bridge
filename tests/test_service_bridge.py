@@ -817,6 +817,19 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         ko_send = self.hub.post_json("/send-message", {"from_id": b_a, "to_id": "리서처", "text": "리서처에게 직접 전송"})
         self.assertTrue(ko_send["ok"])
         self.assertEqual(ko_send["to_id"], hunter["id"])
+        # Polling reply from hunter includes from_display_name='리서처' & from_host_alias='OpenBot-Desk'
+        self.hub.post_json("/send-message", {"from_id": hunter["id"], "to_id": b_a, "text": "리서처 답변입니다"})
+        polled = self.hub.post_json("/poll-messages", {"id": gb["id"]})["messages"]
+        from_hunter = next((m for m in polled if m.get("from_id") == hunter["id"]), None)
+        self.assertIsNotNone(from_hunter)
+        self.assertEqual(from_hunter["from_display_name"], "리서처")
+        self.assertEqual(from_hunter["from_host_alias"], "OpenBot-Desk")
+        import grokbot_bridge
+        gbd = grokbot_bridge.GrokBotBridgeDaemon(hub=None, cdp=None)  # type: ignore[arg-type]
+        formatted_bot = gbd._format_prompt(from_hunter)
+        self.assertTrue(formatted_bot.startswith("[발신: 리서처 · OpenBot-Desk (ID: "))
+        formatted_human = gbd._format_prompt({"from_id": human["id"], "from_role": "human", "from_display_name": "Operator", "room_id": "direct:x", "text": "안녕"})
+        self.assertEqual(formatted_human, "안녕")
 
 
 class TestGrokBotBridgeAndClientFallback(unittest.TestCase):

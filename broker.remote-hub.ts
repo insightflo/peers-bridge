@@ -654,22 +654,40 @@ function selectUndeliveredForHost(hostId: string): MessageWithAttachments[] {
   if (isPeerMuted(hostId)) return [];
   const ids = [hostId, ...hostChildren(hostId).filter((child) => !isPeerMuted(child.id)).map((child) => child.id)];
   return (db.query(
-    `SELECT m.*, r.from_id AS reply_to_from_id, COALESCE(rp.alias, r.from_alias) AS reply_to_alias,
+    `SELECT m.*,
+       COALESCE(fha.name, fp.alias, m.from_alias, m.from_id) AS from_display_name,
+       fhp.alias AS from_host_alias,
+       fp.role AS from_role,
+       r.from_id AS reply_to_from_id,
+       COALESCE(rha.name, rp.alias, r.from_alias) AS reply_to_alias,
        SUBSTR(r.text, 1, 200) AS reply_to_text
      FROM messages m
+     LEFT JOIN peers fp ON fp.id = m.from_id
+     LEFT JOIN host_agents fha ON fha.host_id = fp.host_id AND fha.agent_id = fp.agent_id
+     LEFT JOIN peers fhp ON fhp.id = fp.host_id
      LEFT JOIN messages r ON r.id = m.reply_to_id
      LEFT JOIN peers rp ON rp.id = r.from_id
+     LEFT JOIN host_agents rha ON rha.host_id = rp.host_id AND rha.agent_id = rp.agent_id
      WHERE m.to_id IN (${ids.map(() => "?").join(", ")})
      AND m.delivered = 0 ORDER BY m.sent_at ASC, m.id ASC`,
   ).all(...ids) as MessageRow[]).map(toMessage);
 }
 
 const selectUndeliveredRows = db.prepare(`
-  SELECT m.*, r.from_id AS reply_to_from_id, COALESCE(rp.alias, r.from_alias) AS reply_to_alias,
+  SELECT m.*,
+    COALESCE(fha.name, fp.alias, m.from_alias, m.from_id) AS from_display_name,
+    fhp.alias AS from_host_alias,
+    fp.role AS from_role,
+    r.from_id AS reply_to_from_id,
+    COALESCE(rha.name, rp.alias, r.from_alias) AS reply_to_alias,
     SUBSTR(r.text, 1, 200) AS reply_to_text
   FROM messages m
+  LEFT JOIN peers fp ON fp.id = m.from_id
+  LEFT JOIN host_agents fha ON fha.host_id = fp.host_id AND fha.agent_id = fp.agent_id
+  LEFT JOIN peers fhp ON fhp.id = fp.host_id
   LEFT JOIN messages r ON r.id = m.reply_to_id
   LEFT JOIN peers rp ON rp.id = r.from_id
+  LEFT JOIN host_agents rha ON rha.host_id = rp.host_id AND rha.agent_id = rp.agent_id
   WHERE m.to_id = ? AND m.delivered = 0 ORDER BY m.sent_at ASC
 `);
 
@@ -682,6 +700,9 @@ function selectUndeliveredMessages(peerId: string): MessageWithAttachments[] {
 // so the statement is built from the resolved child IDs (never from input).
 type MessageRow = Message & {
   from_alias: string | null;
+  from_display_name?: string | null;
+  from_host_alias?: string | null;
+  from_role?: string | null;
   attachments?: string | null;
   room_id?: string | null;
   reply_to_id?: number | null;

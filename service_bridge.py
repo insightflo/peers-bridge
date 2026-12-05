@@ -340,7 +340,7 @@ class ServiceBridgeDaemon:
         turn = IncomingTurn(
             message_id=msg_id,
             from_id=str(raw.get("from_id") or ""),
-            from_alias=str(raw.get("from_alias") or raw.get("from_id") or ""),
+            from_alias=str(raw.get("from_display_name") or raw.get("from_alias") or raw.get("from_id") or ""),
             text=str(raw.get("text") or ""),
             room_id=str(raw.get("room_id") or "") or None,
             reply_to_id=int(raw["reply_to_id"]) if raw.get("reply_to_id") else None,

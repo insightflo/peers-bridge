@@ -64,6 +64,8 @@ def _format_task(
     """
     from_id = str(message.get("from_id") or "unknown")
     from_alias = str(message.get("from_alias") or from_id)
+    from_display_name = str(message.get("from_display_name") or "").strip()
+    from_host_alias = str(message.get("from_host_alias") or "").strip()
     from_kind = str(message.get("from_kind") or "peer")
     sent_at = str(message.get("sent_at") or "")
     room_id = str(message.get("room_id") or "").strip()
@@ -99,8 +101,13 @@ def _format_task(
         quoted_sender = reply_to_alias or "previous message"
         quoted_line = " ".join(reply_to_text.splitlines())[:200]
         quote_block = f"> [{quoted_sender}] {quoted_line}\n\n"
+    from_name_line = ""
+    if from_display_name and from_display_name != from_alias:
+        host_suffix = f" ({from_host_alias})" if from_host_alias else ""
+        from_name_line = f"from_name: {from_display_name}{host_suffix}\n"
     prompt = (
         header
+        + from_name_line
         + f"from_alias: {from_alias}\n"
         f"from_id: {from_id}\n"
         f"from_kind: {from_kind}\n"

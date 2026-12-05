@@ -637,6 +637,17 @@ class GrokBotBridgeDaemon:
 
     def _format_prompt(self, msg: dict[str, Any]) -> str:
         lines: list[str] = []
+        from_id = str(msg.get("from_id") or "").strip()
+        from_role = str(msg.get("from_role") or "").strip().lower()
+        from_display = str(msg.get("from_display_name") or msg.get("from_alias") or from_id).strip()
+        from_host = str(msg.get("from_host_alias") or "").strip()
+        room_id = str(msg.get("room_id") or "").strip()
+        # For bot-to-bot messages (non-human sender), always prefix who sent it so Grok Bot
+        # clearly distinguishes replies when asking multiple agents in parallel.
+        is_human_sender = from_role == "human" or from_id == "dashboard"
+        if not is_human_sender and from_id and (from_role != "" or not room_id):
+            host_part = f" · {from_host}" if (from_host and from_host.lower() != from_display.lower()) else ""
+            lines.append(f"[발신: {from_display}{host_part} (ID: {from_id})]")
         reply_txt = str(msg.get("reply_to_text") or "").strip()
         if reply_txt:
             who = str(msg.get("reply_to_alias") or "이전 메시지")
