@@ -247,15 +247,39 @@ class GrokBotCdpClient:
             return self._browser.contexts[0].pages[0]
         raise RuntimeError(f"No Grok Bot page found at {self.cdp_url}")
 
+    def _locate_composer(self, page: Any) -> Any:
+        """Find the real bottom Prompt composer, never an inline 'Your own answer' textarea."""
+        for sel in (
+            'div[role="textbox"][aria-label="Prompt"]:visible',
+            'div[contenteditable="true"][role="textbox"]:visible',
+            'textarea:not([disabled]):not([aria-label="Your own answer"]):visible',
+        ):
+            loc = page.locator(sel)
+            try:
+                if loc.count() > 0:
+                    return loc.last
+            except Exception:
+                continue
+        return page.locator('div[role="textbox"][aria-label="Prompt"]').last
+
     def check_ready(self) -> tuple[bool, str, list[dict[str, str]]]:
         page = self._get_page()
         bots = self.list_bots()
         has_prompt = bool(page.evaluate(
-            """() => {
-              const el = document.querySelector('div[role="textbox"][aria-label="Prompt"], div[contenteditable="true"][role="textbox"], textarea');
-              if (!el) return false;
-              const r = el.getBoundingClientRect();
-              return r.width > 0 && r.height > 0;
+            r"""() => {
+              const sels = [
+                'div[role="textbox"][aria-label="Prompt"]',
+                'div[contenteditable="true"][role="textbox"]',
+                'textarea:not([disabled]):not([aria-label="Your own answer"])'
+              ];
+              for (const sel of sels) {
+                for (const el of document.querySelectorAll(sel)) {
+                  const r = el.getBoundingClientRect();
+                  const cs = getComputedStyle(el);
+                  if (r.width > 0 && r.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden') return true;
+                }
+              }
+              return false;
             }"""
         ))
         if not bots and not has_prompt:
@@ -585,7 +609,7 @@ class GrokBotCdpClient:
                 except Exception as exc:
                     print(f"[grokbot-cdp] set_input_files failed: {exc}", file=sys.stderr, flush=True)
 
-        composer = page.locator('div[role="textbox"][aria-label="Prompt"], div[contenteditable="true"][role="textbox"], textarea').first
+        composer = self._locate_composer(page)
         composer.click(timeout=5000)
         page.keyboard.insert_text(prompt_text)
         time.sleep(0.15)
