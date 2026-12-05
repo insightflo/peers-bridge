@@ -32,7 +32,7 @@ import { lookup as dnsLookup } from "node:dns/promises";
 import { existsSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-const FALLBACK_HUB_VERSION = "0.3.2";
+const FALLBACK_HUB_VERSION = "0.3.3";
 function readHubVersion(): string {
   const override = (process.env.CLAUDE_PEERS_VERSION ?? "").trim();
   if (override) return override.replace(/^v/i, "");

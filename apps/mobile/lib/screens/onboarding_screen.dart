@@ -209,12 +209,54 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           ],
         ),
       ),
-      body: TabBarView(
-        controller: _tabController,
+      body: Column(
         children: [
-          _buildConnectTab(cs),
-          _buildDeployTab(cs),
-          _buildLocalTab(cs),
+          if (widget.controller.hasUpdateAlert &&
+              widget.controller.versionInfo?.latestRelease?.downloadUrl != null)
+            Container(
+              width: double.infinity,
+              color: AppColors.amber.withValues(alpha: 0.14),
+              padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.system_update_alt,
+                    size: 18,
+                    color: AppColors.amber,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '새 앱 버전(v${widget.controller.versionInfo!.latestRelease!.label})이 출시되었습니다.',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => _launchUrl(
+                      widget
+                          .controller
+                          .versionInfo!
+                          .latestRelease!
+                          .downloadUrl!,
+                    ),
+                    child: const Text('APK 설치'),
+                  ),
+                ],
+              ),
+            ),
+          Expanded(
+            child: TabBarView(
+              controller: _tabController,
+              children: [
+                _buildConnectTab(cs),
+                _buildDeployTab(cs),
+                _buildLocalTab(cs),
+              ],
+            ),
+          ),
         ],
       ),
     );

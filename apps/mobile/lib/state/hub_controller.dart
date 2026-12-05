@@ -18,6 +18,7 @@ class HubController extends ChangeNotifier {
     BackgroundAlertService? backgroundAlertService,
     List<Duration>? reconnectDelays,
     this.maxReconnectAttempts = 5,
+    Future<VersionInfo?> Function(String appVersion)? standaloneUpdateFetcher,
   }) : _clientFactory =
            clientFactory ??
            ((p) => HubApiClient(
@@ -27,6 +28,11 @@ class HubController extends ChangeNotifier {
            )),
        _backgroundAlertService =
            backgroundAlertService ?? BackgroundAlertService(),
+       _standaloneUpdateFetcher =
+           standaloneUpdateFetcher ??
+           (clientFactory == null
+               ? (v) => HubApiClient.fetchLatestReleaseFromGitHub(appVersion: v)
+               : null),
        _reconnectDelays =
            reconnectDelays ??
            const [
@@ -46,6 +52,8 @@ class HubController extends ChangeNotifier {
 
   final HubApiClient Function(HubProfile profile) _clientFactory;
   final BackgroundAlertService _backgroundAlertService;
+  final Future<VersionInfo?> Function(String appVersion)?
+  _standaloneUpdateFetcher;
   final bool enableNotifications;
   final List<Duration> _reconnectDelays;
   final int maxReconnectAttempts;
@@ -269,6 +277,8 @@ class HubController extends ChangeNotifier {
     if (activeHub != null) {
       await _loadReadWatermarks(activeHub!.id);
       await connectActiveHub();
+    } else {
+      unawaited(checkForUpdates());
     }
   }
 
@@ -537,17 +547,33 @@ class HubController extends ChangeNotifier {
   /// is never dropped even if a background check is still in flight.
   Future<void> checkForUpdates({bool refresh = false}) async {
     final c = _client;
-    if (c == null || (_checkingUpdates && !refresh)) return;
+    if ((c == null && _standaloneUpdateFetcher == null) ||
+        (_checkingUpdates && !refresh)) {
+      return;
+    }
     final epoch = _connectionEpoch;
     _checkingUpdates = true;
     notifyListeners();
     try {
-      final info = await c.fetchVersionInfo(
-        appVersion: appVersion,
-        refresh: refresh,
-      );
+      VersionInfo? info;
+      if (c != null) {
+        try {
+          info = await c.fetchVersionInfo(
+            appVersion: appVersion,
+            refresh: refresh,
+          );
+        } catch (_) {
+          // Hub unreachable or blocked (e.g. Cloudflare Access) — fall through
+          // to standalone GitHub Release check below.
+        }
+      }
+      if (info == null && _standaloneUpdateFetcher != null) {
+        info = await _standaloneUpdateFetcher(appVersion);
+      }
       if (epoch != _connectionEpoch) return;
-      _versionInfo = info;
+      if (info != null) {
+        _versionInfo = info;
+      }
     } catch (_) {
       // Fail-open: keep whatever we had (possibly null). Do not touch
       // lastError — that drives the connection-error banner.
@@ -637,8 +663,10 @@ class HubController extends ChangeNotifier {
       if (e is HubApiException && e.isAuthGate) {
         _connectionState = HubConnectionState.error;
         notifyListeners();
+        unawaited(checkForUpdates());
         return;
       }
+      unawaited(checkForUpdates());
       _scheduleReconnect(epoch);
     }
   }

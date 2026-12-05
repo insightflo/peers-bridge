@@ -306,4 +306,58 @@ void main() {
     expect(ssoRes.ok, isFalse);
     expect(ssoRes.authGate, AuthGateType.customProxy);
   });
+
+  test('Standalone GitHub Release fallback detects newer app version even without hub connection', () async {
+    final ghMock = MockClient((req) async {
+      return http.Response(
+        jsonEncode({
+          'tag_name': 'v0.9.0',
+          'html_url': 'https://github.com/insightflo/peers-bridge/releases/tag/v0.9.0',
+          'published_at': '2026-12-05T12:00:00Z',
+          'body': 'Standalone update test',
+          'assets': [
+            {
+              'name': 'peers-bridge-android.apk',
+              'browser_download_url':
+                  'https://github.com/insightflo/peers-bridge/releases/download/v0.9.0/peers-bridge-android.apk',
+            },
+          ],
+        }),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+
+    final direct = await HubApiClient.fetchLatestReleaseFromGitHub(
+      appVersion: '0.3.2',
+      httpClient: ghMock,
+    );
+    expect(direct, isNotNull);
+    expect(direct!.appUpdateAvailable, isTrue);
+    expect(direct.updateAvailable, isTrue);
+    expect(direct.latestRelease?.apkUrl, endsWith('peers-bridge-android.apk'));
+
+    final upToDate = await HubApiClient.fetchLatestReleaseFromGitHub(
+      appVersion: '0.9.0',
+      httpClient: ghMock,
+    );
+    expect(upToDate!.appUpdateAvailable, isFalse);
+    expect(upToDate.updateAvailable, isFalse);
+
+    // HubController falls back to standalone GitHub check when no hub is configured
+    SharedPreferences.setMockInitialValues({});
+    final controller = HubController(
+      enableNotifications: false,
+      appVersion: '0.3.2',
+      standaloneUpdateFetcher: (v) => HubApiClient.fetchLatestReleaseFromGitHub(
+        appVersion: v,
+        httpClient: ghMock,
+      ),
+    );
+    await controller.init();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(controller.hasUpdateAlert, isTrue);
+    expect(controller.versionInfo?.latestRelease?.version, '0.9.0');
+    controller.disconnect();
+  });
 }

@@ -293,6 +293,114 @@ class HubApiClient {
   /// `app_update_available` server-side; it defaults to the shipped
   /// [kAppVersion]. Pass [refresh] to ask the hub to re-query GitHub instead
   /// of serving its cached release lookup (`&refresh=1`).
+  /// Compares two semantic version strings (`v0.3.2`, `0.3.2+5`, etc.).
+  /// Returns `> 0` if [a] > [b], `< 0` if [a] < [b], `0` if equal or unparseable.
+  static int compareSemver(String a, String b) {
+    List<int>? parse(String raw) {
+      final cleaned = raw
+          .trim()
+          .replaceFirst(RegExp(r'^[vV]'), '')
+          .split('+')
+          .first
+          .split('-')
+          .first;
+      final parts = cleaned.split('.');
+      if (parts.isEmpty || parts.length > 3) return null;
+      final nums = <int>[];
+      for (final p in parts) {
+        final v = int.tryParse(p);
+        if (v == null) return null;
+        nums.add(v);
+      }
+      while (nums.length < 3) {
+        nums.add(0);
+      }
+      return nums;
+    }
+
+    final pa = parse(a);
+    final pb = parse(b);
+    if (pa == null || pb == null) return 0;
+    for (var i = 0; i < 3; i++) {
+      if (pa[i] != pb[i]) return pa[i] > pb[i] ? 1 : -1;
+    }
+    return 0;
+  }
+
+  /// Queries GitHub Releases directly when no hub is connected (or when the
+  /// hub's `/api/version` is unreachable / blocked by an external auth gate).
+  /// Fail-open: returns `null` on any transport, rate-limit, or parse failure.
+  static Future<VersionInfo?> fetchLatestReleaseFromGitHub({
+    String appVersion = kAppVersion,
+    String repo = 'insightflo/peers-bridge',
+    http.Client? httpClient,
+    Uri? endpoint,
+  }) async {
+    final ownsClient = httpClient == null;
+    final client = httpClient ?? http.Client();
+    try {
+      final uri =
+          endpoint ??
+          Uri.parse('https://api.github.com/repos/$repo/releases/latest');
+      final req = http.Request('GET', uri);
+      req.headers['Accept'] = 'application/vnd.github+json';
+      req.headers['User-Agent'] = 'peers-bridge-mobile/$appVersion';
+      final streamed = await client
+          .send(req)
+          .timeout(const Duration(seconds: 8));
+      final resp = await http.Response.fromStream(streamed);
+      if (resp.statusCode != 200) return null;
+      final raw = jsonDecode(utf8.decode(resp.bodyBytes, allowMalformed: true));
+      if (raw is! Map<String, dynamic>) return null;
+      final tag = (raw['tag_name'] ?? '').toString().trim();
+      final ver = tag.replaceFirst(RegExp(r'^[vV]'), '');
+      if (ver.isEmpty) return null;
+      String? apkUrl;
+      final assets = raw['assets'];
+      if (assets is List) {
+        for (final item in assets.whereType<Map<String, dynamic>>()) {
+          final name = (item['name'] ?? '').toString().toLowerCase();
+          if (name.endsWith('.apk')) {
+            final dl = (item['browser_download_url'] ?? '').toString().trim();
+            if (dl.isNotEmpty) {
+              apkUrl = dl;
+              break;
+            }
+          }
+        }
+      }
+      apkUrl ??=
+          'https://github.com/$repo/releases/download/${Uri.encodeComponent(tag)}/peers-bridge-android.apk';
+      final htmlUrl =
+          (raw['html_url'] ?? 'https://github.com/$repo/releases/latest')
+              .toString();
+      final release = ReleaseInfo(
+        version: ver,
+        tag: tag,
+        htmlUrl: htmlUrl,
+        apkUrl: apkUrl,
+        publishedAt: raw['published_at']?.toString(),
+        notes: (raw['body'] ?? '').toString().trim(),
+      );
+      final appUpdate = compareSemver(ver, appVersion) > 0;
+      return VersionInfo(
+        serverVersion: '',
+        appVersion: appVersion,
+        repo: repo,
+        latestRelease: release,
+        checkedAt: DateTime.now().toUtc().toIso8601String(),
+        serverUpdateAvailable: false,
+        appUpdateAvailable: appUpdate,
+        versionMismatch: false,
+        updateAvailable: appUpdate,
+      );
+    } catch (_) {
+      return null;
+    } finally {
+      if (ownsClient) client.close();
+    }
+  }
+
   Future<VersionInfo> fetchVersionInfo({
     String appVersion = kAppVersion,
     bool refresh = false,
