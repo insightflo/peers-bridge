@@ -896,7 +896,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
     <button type="submit" id="ktmSend" class="ktm-send-btn">전송</button>
    </div>
   </form>
-  <div id="ktmHistoryFoot" class="ktm-history-foot" hidden><span>전체 대화기록 (읽기 전용) · 새 지시는 전체 대화방이나 개별 봇 방에서 보내세요.</span><button type="button" id="ktmGoAll" class="chat-launch" style="padding:5px 11px;font-size:11px">📢 전체 대화방으로</button></div>
+  <div id="ktmHistoryFoot" class="ktm-history-foot" hidden><span id="ktmHistoryFootText" data-i18n="chat.history.footer"></span><button type="button" id="ktmGoAll" class="chat-launch" style="padding:5px 11px;font-size:11px" data-i18n="chat.history.open_all_room"></button></div>
  </section>
  <div class="ktm-resize-r" data-resize="e" aria-hidden="true"></div>
  <div class="ktm-resize-b" data-resize="s" aria-hidden="true"></div>
@@ -959,6 +959,16 @@ try {
 } catch {}
 document.documentElement.lang = lang;
 const t = (ko, en) => lang === 'en' ? en : ko;
+const I18N = Object.freeze({
+ 'chat.history.footer': {
+  ko: '전체 대화기록 (읽기 전용) · 새 지시는 전체 대화방이나 개별 봇 방에서 보내세요.',
+  en: 'All History (read-only) · Send new commands from All Room, a group, or a 1:1 bot chat.',
+ },
+ 'chat.history.open_all_room': {
+  ko: '📢 전체 대화방으로',
+  en: '📢 Open All Room',
+ },
+});
 // Untrusted strings enter text nodes or form values only, never markup or selectors.
 const text = value => value == null ? '' : String(value);
 let pointerSelectingText = false;
@@ -3506,9 +3516,13 @@ function syncThemeButton() {
 }
 function applyStaticLang() {
  document.documentElement.lang = lang;
- const setTxt = (sel, ko, en) => { const n = typeof sel === 'string' && sel.startsWith('#') ? $(sel.slice(1)) : document.querySelector(sel); if (n) n.textContent = t(ko, en); };
+ const setTxt = (sel, ko, en) => { const n = document.querySelector(sel); if (n) n.textContent = t(ko, en); };
  const setTitle = (id, ko, en) => { const n = $(id); if (n) n.title = t(ko, en); };
  const setPh = (id, ko, en) => { const n = $(id); if (n) n.placeholder = t(ko, en); };
+ for (const node of document.querySelectorAll('[data-i18n]')) {
+  const pair = I18N[node.dataset.i18n];
+  if (pair) node.textContent = t(pair.ko, pair.en);
+ }
  const lbl = $('langLabel'), lbtn = $('langToggle');
  if (lbl) lbl.textContent = lang === 'ko' ? 'EN' : '한국어';
  if (lbtn) { lbtn.title = t('Switch UI to English', '한국어 UI로 전환'); lbtn.setAttribute('aria-label', lbtn.title); }
@@ -3593,8 +3607,6 @@ function applyStaticLang() {
  setTitle('ktmAttachBtn', '파일·이미지·영상 첨부 (최대 5개 · 각 100MB · 드래그앤드롭 / ⌘V 지원)', 'Attach files, images, or videos (up to 5 × 100 MB · drag-and-drop / paste)');
  setTitle('ktmReplyCancel', '답장 취소', 'Cancel reply');
  setTxt('#ktmSend', '전송', 'Send');
- setTxt('#ktmHistoryFoot span', '전체 대화기록 (읽기 전용) · 새 지시는 전체 대화방이나 개별 봇 방에서 보내세요.', 'All History (read-only) · Send new commands from All Room, a group, or a 1:1 bot chat.');
- setTxt('#ktmGoAll', '📢 전체 대화방으로', '📢 Open All Room');
  setTxt('#mlbDownload', '⬇ 다운로드', '⬇ Download');
  setTxt('#registerKindLabel', '종류', 'Kind');
  setTxt('#svcPresetLabel', '서비스 프리셋', 'Service preset');
