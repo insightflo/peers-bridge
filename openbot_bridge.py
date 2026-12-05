@@ -472,45 +472,131 @@ class OpenBotClient:
             con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=0.5)
             # 1) Active turns (main agent chats + sub-threads) — ignore orphaned stale rows
             try:
-                for aid, status, title, started_at in con.execute(
-                    """
-                    SELECT COALESCE(pa.agent_id, pat.agent_id) AS aid, pt.status, pat.title, pt.started_at
-                    FROM projection_turns pt
-                    LEFT JOIN projection_agents pa ON pa.thread_id = pt.thread_id
-                    LEFT JOIN projection_agent_threads pat ON pat.thread_id = pt.thread_id
-                    WHERE pt.status IN ('running', 'queued', 'pending')
-                    """
-                ):
+                tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                turn_cols = {r[1] for r in con.execute("PRAGMA table_info(projection_turns)")}
+                thread_tbl = (
+                    "projection_threads"
+                    if "projection_threads" in tables
+                    else ("projection_agent_threads" if "projection_agent_threads" in tables else None)
+                )
+                has_turn_msgs = "projection_thread_messages" in tables
+                if thread_tbl and "started_at" in turn_cols:
+                    turn_rows = list(con.execute(
+                        f"""
+                        SELECT COALESCE(pa.agent_id, pat.agent_id) AS aid, pt.status, pat.title, pt.started_at, pt.turn_id
+                        FROM projection_turns pt
+                        LEFT JOIN projection_agents pa ON pa.thread_id = pt.thread_id
+                        LEFT JOIN {thread_tbl} pat ON pat.thread_id = pt.thread_id
+                        WHERE pt.status IN ('running', 'queued', 'pending')
+                        """
+                    ))
+                elif thread_tbl:
+                    turn_rows = [
+                        (aid, status, title, None, turn_id)
+                        for aid, status, title, turn_id in con.execute(
+                            f"""
+                            SELECT COALESCE(pa.agent_id, pat.agent_id) AS aid, pt.status, pat.title, pt.turn_id
+                            FROM projection_turns pt
+                            LEFT JOIN projection_agents pa ON pa.thread_id = pt.thread_id
+                            LEFT JOIN {thread_tbl} pat ON pat.thread_id = pt.thread_id
+                            WHERE pt.status IN ('running', 'queued', 'pending')
+                            """
+                        )
+                    ]
+                else:
+                    turn_rows = []
+                for aid, status, title, started_at, turn_id in turn_rows:
                     if not aid:
                         continue
                     max_age = 900.0 if status == "running" else 300.0
-                    if not _is_recent(started_at, max_age):
+                    if started_at is not None and not _is_recent(started_at, max_age):
                         continue
-                    detail = str(title or "").strip()[:80] if title else ("작업중" if status == "running" else "대기열 처리중")
+                    live_step = ""
+                    if has_turn_msgs and turn_id and status == "running":
+                        try:
+                            for item_type, msg_json in con.execute(
+                                """
+                                SELECT item_type, message_json
+                                FROM projection_thread_messages
+                                WHERE turn_id = ? AND author = 'assistant'
+                                ORDER BY ordinal DESC LIMIT 4
+                                """,
+                                (turn_id,),
+                            ):
+                                if not msg_json:
+                                    continue
+                                try:
+                                    parsed_msg = json.loads(msg_json)
+                                except Exception:
+                                    continue
+                                cand = str(parsed_msg.get("text") or parsed_msg.get("title") or "").strip()
+                                if cand:
+                                    first_line = " ".join(cand.splitlines()[0].split())
+                                    if first_line:
+                                        live_step = first_line[:90]
+                                        break
+                        except sqlite3.Error:
+                            pass
+                    if live_step:
+                        detail = live_step
+                    elif title and str(title).strip():
+                        detail = str(title).strip()[:80]
+                    else:
+                        detail = "작업중" if status == "running" else "대기열 처리중"
                     active[str(aid)] = ("working", detail or "작업중")
             except sqlite3.Error:
                 pass
-            # 2) Active deliveries (local scripts / messages) — ignore stale queued backlog
+            # 2) Active deliveries (local scripts / messages) — ignore stale queued backlog & count queued
             try:
-                for aid, status, created_at in con.execute(
-                    "SELECT recipient_agent_id, status, created_at FROM projection_deliveries WHERE status IN ('running', 'queued')"
-                ):
+                deliv_cols = {r[1] for r in con.execute("PRAGMA table_info(projection_deliveries)")}
+                if "created_at" in deliv_cols:
+                    deliv_rows = list(con.execute(
+                        "SELECT recipient_agent_id, status, created_at FROM projection_deliveries WHERE status IN ('running', 'queued')"
+                    ))
+                else:
+                    deliv_rows = [
+                        (aid, status, None)
+                        for aid, status in con.execute(
+                            "SELECT recipient_agent_id, status FROM projection_deliveries WHERE status IN ('running', 'queued')"
+                        )
+                    ]
+                queued_counts: dict[str, int] = {}
+                for aid, status, created_at in deliv_rows:
                     if not aid:
                         continue
                     max_age = 900.0 if status == "running" else 300.0
-                    if not _is_recent(created_at, max_age):
+                    if created_at is not None and not _is_recent(created_at, max_age):
                         continue
-                    active.setdefault(str(aid), ("working", "작업중" if status == "running" else "대기열 처리중"))
+                    aid_s = str(aid)
+                    if status == "queued":
+                        queued_counts[aid_s] = queued_counts.get(aid_s, 0) + 1
+                    active.setdefault(aid_s, ("working", "작업중" if status == "running" else "대기열 처리중"))
+                for aid_s, qcnt in queued_counts.items():
+                    if aid_s in active and qcnt > 0:
+                        st, det = active[aid_s]
+                        if "대기" not in det:
+                            active[aid_s] = (st, f"{det} (대기 {qcnt}건)")
             except sqlite3.Error:
                 pass
             # 3) Active scheduled routine runs
             try:
-                for aid, rname, status, updated_at, created_at in con.execute(
-                    "SELECT agent_id, routine_name, status, updated_at, created_at FROM projection_routine_runs WHERE status IN ('running', 'queued')"
-                ):
+                rr_cols = {r[1] for r in con.execute("PRAGMA table_info(projection_routine_runs)")}
+                if "updated_at" in rr_cols and "created_at" in rr_cols:
+                    rr_rows = con.execute(
+                        "SELECT agent_id, routine_name, status, updated_at, created_at FROM projection_routine_runs WHERE status IN ('running', 'queued')"
+                    )
+                else:
+                    rr_rows = (
+                        (aid, rname, status, None, None)
+                        for aid, rname, status in con.execute(
+                            "SELECT agent_id, routine_name, status FROM projection_routine_runs WHERE status IN ('running', 'queued')"
+                        )
+                    )
+                for aid, rname, status, updated_at, created_at in rr_rows:
                     if not aid:
                         continue
-                    if not _is_recent(updated_at or created_at, 900.0):
+                    ts = updated_at or created_at
+                    if ts is not None and not _is_recent(ts, 900.0):
                         continue
                     label = f"루틴: {str(rname).strip()[:60]}" if rname else "루틴 실행중"
                     active[str(aid)] = ("working", label)
@@ -592,6 +678,33 @@ def client_message_id_for(message: dict[str, Any]) -> str:
         return f"pb-{uuid.uuid4().hex}"
     return f"pb-{uuid.uuid5(uuid.NAMESPACE_URL, f'peers-bridge:{to_id}:{msg_id}').hex}"
 
+def _is_human_message(message: dict[str, Any]) -> bool:
+    """Return True when a broker message originated from a human operator."""
+    from_id = str(message.get("from_id") or "").strip().lower()
+    if from_id == "dashboard":
+        return True
+    if str(message.get("from_role") or "").strip().lower() == "human":
+        return True
+    from_alias = str(message.get("from_alias") or "").strip().lower()
+    if from_alias in ("ceo", "me", "나", "operator"):
+        return True
+    room_id = str(message.get("room_id") or "").strip()
+    if room_id.startswith("direct:") and from_id and from_id != str(message.get("to_id") or "").strip().lower():
+        return True
+    return False
+
+
+def _strip_force_queue_prefix(text: str) -> tuple[bool, str]:
+    """Recognize explicit user override prefixes (`!강제`, `/queue`, `[예약]`)."""
+    raw = str(text or "")
+    stripped = raw.lstrip()
+    for prefix in ("!강제", "/queue", "[예약]"):
+        if stripped.startswith(prefix):
+            rest = stripped[len(prefix):].lstrip(" :\t")
+            return True, rest or stripped
+    return False, raw
+
+
 class OpenBotPeersDaemon:
     """Maintain SSE connection to peers-bridge hub and dispatch messages to OpenBot (see `OpenBotClient`)."""
 
@@ -610,6 +723,7 @@ class OpenBotPeersDaemon:
         agents_refresh_seconds: float = DEFAULT_AGENTS_REFRESH_SECONDS,
         attachment_dir: Path | str | None = None,
         attachment_keep_hours: float | None = None,
+        busy_policy: str = "reject",
     ) -> None:
         """`agent` set → legacy single-agent daemon; `agent` None → host mode.
 
@@ -627,6 +741,8 @@ class OpenBotPeersDaemon:
         self.safety_poll_interval = safety_poll_interval
         self.run_timeout = run_timeout
         self.agents_refresh_seconds = agents_refresh_seconds
+        normalized_policy = str(busy_policy or "reject").strip().lower()
+        self.busy_policy = normalized_policy if normalized_policy in ("reject", "queue-notify", "queue") else "reject"
         # Local cache of received attachments, one directory per message id.
         self.attachment_dir = Path(
             attachment_dir or os.environ.get("PEERS_BRIDGE_ATTACHMENT_DIR", "").strip() or DEFAULT_ATTACHMENT_DIR
@@ -1168,6 +1284,75 @@ class OpenBotPeersDaemon:
             return False
         return True
 
+    def _active_busy_detail(self, target_id: str, agent_ref: str) -> str | None:
+        """Return a short status detail if `agent_ref` is actively running a turn/delivery right now."""
+        if hasattr(self.client, "read_active_agents"):
+            try:
+                live = self.client.read_active_agents()
+                if agent_ref and agent_ref in live:
+                    st, detail = live[agent_ref]
+                    if st in ("working", "waiting"):
+                        return detail or ("승인/입력 대기" if st == "waiting" else "작업중")
+            except Exception:
+                pass
+        with self._lock:
+            tracked = self._active_deliveries.get(target_id)
+        if tracked and hasattr(self.client, "delivery_status"):
+            aid, did, started = tracked
+            # Ignore stale tracked entries older than 15 minutes
+            if time.monotonic() - started > 900.0:
+                with self._lock:
+                    self._active_deliveries.pop(target_id, None)
+                return None
+            status, err = self.client.delivery_status(aid, did, timeout=3.0)
+            if err is None and status in ("running", "queued"):
+                elapsed_min = int((time.monotonic() - started) // 60)
+                suffix = f" · 경과 {elapsed_min}분" if elapsed_min >= 1 else ""
+                return f"{'작업중' if status == 'running' else '대기열 처리중'}{suffix}"
+            if err is None and status in ("completed", "done", "succeeded", "failed", "error", "cancelled", "canceled"):
+                with self._lock:
+                    self._active_deliveries.pop(target_id, None)
+        return None
+
+    def _send_busy_notice(
+        self,
+        *,
+        from_id: str,
+        display_name: str,
+        message: dict[str, Any],
+        busy_detail: str,
+        queued: bool = False,
+    ) -> None:
+        orig_from = str(message.get("from_id") or "").strip()
+        if not from_id or not orig_from:
+            return
+        if queued:
+            text = (
+                f"⏳ [{display_name}] 현재 다른 작업 진행 중({busy_detail})이라 대기열에 예약했습니다. "
+                "진행 중인 작업이 끝나면 바로 처리할게요."
+            )
+        else:
+            text = (
+                f"⏳ [{display_name}] 현재 다른 작업 진행 중이라 지금은 새 대화를 받을 수 없습니다 ({busy_detail}).\n"
+                "작업이 끝나면 다시 보내주시거나, 대기열에 예약하려면 앞에 `!강제 `를 붙여 보내주세요."
+            )
+        body: dict[str, Any] = {
+            "from_id": from_id,
+            "to_id": orig_from,
+            "text": text,
+        }
+        room_id = str(message.get("room_id") or "").strip()
+        if room_id:
+            body["room_id"] = room_id
+        msg_id = message.get("id")
+        if isinstance(msg_id, int) and msg_id > 0:
+            body["reply_to_id"] = msg_id
+        try:
+            self._post_json("/send-message", body, timeout=5.0)
+            print(f"[openbot-bridge] sent busy notice for {display_name} ({busy_detail}, queued={queued})", flush=True)
+        except Exception as exc:
+            print(f"[openbot-bridge] failed to send busy notice: {exc}", file=sys.stderr, flush=True)
+
     def dispatch_to_openbot(
         self,
         message: dict[str, Any],
@@ -1184,8 +1369,28 @@ class OpenBotPeersDaemon:
         else:
             agent = self.agent or ""
             reply_alias = self.alias
+        target_id = to_id if (self.host_mode and to_id) else (self.peer_id or "")
+        display_name = self._agent_display_name(agent) or reply_alias or self.alias
+
+        raw_text = str(message.get("text") or "")
+        force_queue, cleaned_text = _strip_force_queue_prefix(raw_text)
+        effective_msg = {**message, "text": cleaned_text} if force_queue else message
+
+        busy_detail: str | None = None
+        if self.busy_policy != "queue" and not force_queue and _is_human_message(message):
+            busy_detail = self._active_busy_detail(target_id, agent)
+            if busy_detail and self.busy_policy == "reject":
+                self._send_busy_notice(
+                    from_id=target_id,
+                    display_name=display_name,
+                    message=message,
+                    busy_detail=busy_detail,
+                    queued=False,
+                )
+                return True
+
         prompt = _format_task(
-            message,
+            effective_msg,
             self_alias=reply_alias if self.host_mode else None,
             local_attachments=local_attachments,
         )
@@ -1213,6 +1418,14 @@ class OpenBotPeersDaemon:
             f"[openbot-bridge] delivered msg={message.get('id')} to agent={agent_id}",
             flush=True,
         )
+        if busy_detail and self.busy_policy == "queue-notify":
+            self._send_busy_notice(
+                from_id=target_id,
+                display_name=display_name,
+                message=message,
+                busy_detail=busy_detail,
+                queued=True,
+            )
         delivery_id = getattr(self.client, "last_delivery_id", None)
         if delivery_id:
             with self._lock:
@@ -1691,6 +1904,7 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError:
         agents_refresh_seconds = DEFAULT_AGENTS_REFRESH_SECONDS
     agents_refresh_seconds = max(0.0, agents_refresh_seconds)
+    busy_policy = os.environ.get("OPENBOT_BUSY_POLICY", "reject").strip().lower() or "reject"
     daemon = OpenBotPeersDaemon(
         broker_url=broker_url,
         broker_auth=broker_auth,
@@ -1699,6 +1913,7 @@ def main(argv: list[str] | None = None) -> int:
         agent=agent,
         client=client,
         agents_refresh_seconds=agents_refresh_seconds,
+        busy_policy=busy_policy,
     )
 
     def _handle_sig(_signum, _frame):

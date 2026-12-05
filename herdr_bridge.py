@@ -1,0 +1,1639 @@
+#!/usr/bin/env python3
+"""Zero-dependency pure-stdlib daemon connecting live Herdr (`hc`) terminals to peers-bridge.
+
+Features:
+- Pure Python 3 standard library (zero third-party dependencies).
+- Zero token cost while idle: lightweight SSE wakeup + periodic heartbeat & `hc ls` sync.
+- Direct live `hc` terminal routing (`hc read` -> `hc send` -> `hc wait` -> `hc read` -> reply).
+- Busy-guard for human messages when target `hc` terminal is `working` (with `!강제` / `/queue` override).
+- Automatic closed-terminal fallback via `agy --resume <conversation_id> -p ...` (or `--continue`).
+- Persistent `peer_id` storage in `<state-dir>/state.json` so restarts preserve rooms & history.
+- Independent per-session background workers so multiple terminals run concurrently in parallel.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import textwrap
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+USER_AGENT = "herdr-bridge/1.0"
+DEFAULT_BROKER_URL = "http://127.0.0.1:7899"
+DEFAULT_STATE_DIR = Path.home() / ".peers-bridge" / "herdr-state"
+DEFAULT_ATTACHMENTS_DIR = Path.home() / ".peers-bridge" / "herdr-attachments"
+DEFAULT_TIMEOUT_SEC = 300.0
+DEFAULT_READ_LINES = 200
+DEFAULT_HEARTBEAT_SEC = 20.0
+DEFAULT_POLL_SEC = 15.0
+DEFAULT_STATUS_SYNC_SEC = 5.0
+MAX_ATTACHMENT_NAME_LENGTH = 128
+ATTACHMENT_DOWNLOAD_TIMEOUT_SEC = 30.0
+BACKOFF_SECONDS = (1.0, 2.0, 5.0, 15.0)
+CLOSED_SUMMARY_SUFFIX = "(대기 · 자동 재개 가능)"
+
+ANSI_ESCAPE_RE = re.compile(
+    r"\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])"
+)
+FORCE_PREFIX_RE = re.compile(r"^\s*(?:!강제|/queue)(?:\s+|$)", re.IGNORECASE)
+HORIZONTAL_RULE_RE = re.compile(r"^\s*(?:[─━═┄┈─]{8,}|[-_=]{12,})\s*$")
+BARE_PROMPT_RE = re.compile(r"^\s*[>❯›]\s*(?:(?:Type a message|Ask anything|Send a message|Message)\.{0,3})?\s*$")
+FOOTER_LINE_RE = re.compile(
+    r"^\s*(?:\?\s*for shortcuts\b|ctrl\+c to exit\b|esc to (?:interrupt|cancel)\b|shift\+tab\b)",
+    re.IGNORECASE,
+)
+THOUGHT_CHROME_RE = re.compile(
+    r"^\s*[○◯▸▾▶▼●•·◦]\s*(?:Thought for\b|Thinking\b).*$",
+    re.IGNORECASE,
+)
+TOOL_CHROME_RE = re.compile(
+    r"^[●○◯▸▾▶▼✓✔✗✘⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s*"
+    r"(?:Ran|Read|Edited|Wrote|Created|Deleted|Updated|Searched|Listed|Checked|"
+    r"Fetched|Called|Viewed|Moved|Copied|Patched|Applied|Bash|Shell|Grep|Glob|Tool)\b.*$"
+)
+SPINNER_CHROME_RE = re.compile(r"^\s*[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s+(?:Working|Thinking|Running|Loading).*$", re.IGNORECASE)
+EXPAND_CHROME_RE = re.compile(r"\(ctrl\+[or]\s+to\s+expand\)\s*$", re.IGNORECASE)
+TOOL_RESULT_PREVIEW_RE = re.compile(r"^\s*⎿.*$")
+
+
+def strip_ansi(text: str) -> str:
+    """Remove ANSI CSI/OSC escape sequences and normalize line endings."""
+    cleaned = ANSI_ESCAPE_RE.sub("", text or "")
+    return cleaned.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def sanitize_attachment_name(raw: str) -> str:
+    """Reduce a broker-supplied attachment name to a safe single filename."""
+    name = str(raw or "").replace("\\", "/").rsplit("/", 1)[-1]
+    name = "".join(ch for ch in name if (ch.isprintable() and not ch.isspace()) or ch == " ")
+    name = name.strip().strip(".")[:MAX_ATTACHMENT_NAME_LENGTH]
+    return name or "attachment"
+
+
+def load_env_file(path: str | Path | None) -> None:
+    """Load KEY=VALUE pairs from an env file without overriding existing os.environ keys."""
+    if not path:
+        return
+    p = Path(path).expanduser()
+    if not p.is_file():
+        return
+    for raw in p.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        if line.startswith("export "):
+            line = line[len("export ") :].strip()
+            if "=" not in line:
+                continue
+        key, val = line.split("=", 1)
+        key = key.strip()
+        val = val.strip()
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+            val = val[1:-1]
+        if key and key not in os.environ:
+            os.environ[key] = val
+
+
+def strip_force_prefix(text: str) -> tuple[bool, str]:
+    """Return `(is_forced, stripped_text)` for `!강제` or `/queue` prefixes."""
+    raw = str(text or "")
+    match = FORCE_PREFIX_RE.match(raw)
+    if not match:
+        return False, raw
+    remainder = raw[match.end() :].strip()
+    return True, remainder if remainder else raw.strip()
+
+
+def is_human_message(message: dict[str, Any]) -> bool:
+    """Return True when a broker message came from a human operator / dashboard."""
+    from_role = str(message.get("from_role") or "").strip().lower()
+    if from_role == "human":
+        return True
+    from_kind = str(message.get("from_kind") or "").strip().lower()
+    if from_kind in ("system", "human"):
+        return True
+    from_id = str(message.get("from_id") or "").strip().lower()
+    if from_id == "dashboard":
+        return True
+    return False
+
+
+def format_busy_reply(alias: str, terminal: str) -> str:
+    return (
+        f"⏳ [{alias}] 현재 터미널({terminal})에서 다른 작업 진행 중이라 바로 받기 어렵습니다. "
+        f"작업이 끝나면 다시 보내주세요 (바로 전달하려면 앞에 !강제 입력)."
+    )
+
+
+def format_herdr_prompt(
+    message: dict[str, Any],
+    *,
+    text_override: str | None = None,
+    local_attachments: list[dict[str, Any]] | None = None,
+) -> tuple[str, str]:
+    """Build concise prompt for `hc send` / `agy -p` and return `(prompt, prompt_marker)`."""
+    sender = (
+        str(message.get("from_alias") or "").strip()
+        or str(message.get("from_display_name") or "").strip()
+        or str(message.get("from_id") or "").strip()
+        or "unknown"
+    )
+    marker = f"[peers-bridge · {sender}]"
+    body_text = str(message.get("text") or "") if text_override is None else str(text_override)
+    body_text = body_text.strip()
+
+    parts: list[str] = []
+    if body_text:
+        parts.append(f"{marker} {body_text}")
+    else:
+        parts.append(marker)
+
+    reply_to_text = str(message.get("reply_to_text") or "").strip()
+    if reply_to_text:
+        quoted_sender = str(message.get("reply_to_alias") or message.get("reply_to_from_id") or "이전 메시지").strip()
+        quoted_line = " ".join(reply_to_text.splitlines())[:200]
+        parts.append(f"(참고 인용 · {quoted_sender}: {quoted_line})")
+
+    if local_attachments:
+        att_lines = ["첨부파일:"]
+        for item in local_attachments:
+            if item.get("error"):
+                att_lines.append(f"- {item.get('name')}: 다운로드 실패 ({item['error']})")
+            else:
+                att_lines.append(f"- {item['path']} ({item.get('name')})")
+        parts.append("\n".join(att_lines))
+
+    return "\n".join(parts), marker
+
+
+def _is_footer_line(line: str) -> bool:
+    stripped = line.strip()
+    if not stripped:
+        return True
+    if FOOTER_LINE_RE.match(stripped) or "? for shortcuts" in stripped.lower():
+        return True
+    if HORIZONTAL_RULE_RE.match(stripped):
+        return True
+    return False
+
+
+def _strip_tui_footer(lines: list[str]) -> list[str]:
+    """Trim bottom prompt box (`────\\n>\\n────\\n? for shortcuts ...`) from TUI screen lines."""
+    end = len(lines)
+    saw_footer_chrome = False
+    while end > 0:
+        line = lines[end - 1]
+        stripped = line.strip()
+        if not stripped:
+            end -= 1
+            continue
+        if FOOTER_LINE_RE.match(stripped) or "? for shortcuts" in stripped.lower():
+            saw_footer_chrome = True
+            end -= 1
+            continue
+        if HORIZONTAL_RULE_RE.match(stripped):
+            saw_footer_chrome = True
+            end -= 1
+            continue
+        if BARE_PROMPT_RE.match(line):
+            saw_footer_chrome = True
+            end -= 1
+            continue
+        # Some TUIs render a bottom status line right below a divider (e.g. "auto · Gemini ...").
+        if not saw_footer_chrome and " · " in stripped and end >= 2 and HORIZONTAL_RULE_RE.match(lines[end - 2].strip()):
+            saw_footer_chrome = True
+            end -= 1
+            continue
+        break
+    return lines[:end]
+
+
+def _find_before_tail_end(before_lines: list[str], after_lines: list[str]) -> int | None:
+    """Locate where `before_lines` ends inside `after_lines`; return index right after the match."""
+    trimmed_before = list(before_lines)
+    while trimmed_before and not trimmed_before[-1].strip():
+        trimmed_before.pop()
+    if not trimmed_before or not after_lines:
+        return None
+
+    norm_before = [ln.rstrip() for ln in trimmed_before]
+    norm_after = [ln.rstrip() for ln in after_lines]
+
+    max_window = min(12, len(norm_before), len(norm_after))
+    for window in range(max_window, 1, -1):
+        suffix = norm_before[-window:]
+        if not any(s.strip() and not HORIZONTAL_RULE_RE.match(s) for s in suffix):
+            continue
+        for pos in range(len(norm_after) - window, -1, -1):
+            if norm_after[pos : pos + window] == suffix:
+                return pos + window
+
+    # Single-line anchor fallback: use the last meaningful non-divider line from before_lines.
+    for idx in range(len(norm_before) - 1, -1, -1):
+        anchor = norm_before[idx]
+        if not anchor.strip() or HORIZONTAL_RULE_RE.match(anchor) or BARE_PROMPT_RE.match(anchor):
+            continue
+        for pos in range(len(norm_after) - 1, -1, -1):
+            if norm_after[pos] == anchor:
+                return pos + 1
+        break
+    return None
+
+
+def _skip_echoed_prompt(lines: list[str], start_idx: int, prompt_text: str) -> int:
+    """Advance past an echoed user prompt block starting at `start_idx`."""
+    idx = start_idx + 1
+    first_line_clean = re.sub(r"^[>❯›]\s*", "", lines[start_idx].strip())
+    prompt_lines = [ln.strip() for ln in strip_ansi(prompt_text).splitlines() if ln.strip()] if prompt_text else []
+    prompt_joined = " ".join(prompt_lines)
+    fully_consumed = bool(prompt_joined) and (prompt_joined in first_line_clean)
+    while idx < len(lines):
+        raw = lines[idx]
+        stripped = raw.strip()
+        if not stripped:
+            idx += 1
+            break
+        # Stop immediately if assistant chrome or divider begins.
+        if (
+            HORIZONTAL_RULE_RE.match(stripped)
+            or THOUGHT_CHROME_RE.match(raw)
+            or TOOL_CHROME_RE.match(raw)
+            or EXPAND_CHROME_RE.search(raw)
+        ):
+            break
+        if re.match(r"^[>❯›]\s", raw):
+            idx += 1
+            continue
+        if not fully_consumed and prompt_joined:
+            unquoted = re.sub(r"^[>❯›]\s*", "", stripped)
+            if unquoted and unquoted in prompt_joined:
+                idx += 1
+                continue
+        break
+    return idx
+
+
+def _strip_leading_prompt_block(lines: list[str]) -> list[str]:
+    """If `lines` begins with optional dividers + an echoed `> user prompt`, drop that block."""
+    idx = 0
+    while idx < len(lines) and (not lines[idx].strip() or HORIZONTAL_RULE_RE.match(lines[idx].strip())):
+        idx += 1
+    if idx < len(lines) and re.match(r"^[>❯›]\s+\S", lines[idx]):
+        idx += 1
+        while idx < len(lines):
+            raw = lines[idx]
+            stripped = raw.strip()
+            if not stripped:
+                idx += 1
+                break
+            if (
+                HORIZONTAL_RULE_RE.match(stripped)
+                or THOUGHT_CHROME_RE.match(raw)
+                or TOOL_CHROME_RE.match(raw)
+                or EXPAND_CHROME_RE.search(raw)
+            ):
+                break
+            if re.match(r"^[>❯›]\s", raw):
+                idx += 1
+                continue
+            break
+        return lines[idx:]
+    return lines
+
+
+def _is_chrome_line(line: str) -> bool:
+    stripped = line.strip()
+    if not stripped:
+        return False
+    if HORIZONTAL_RULE_RE.match(stripped):
+        return True
+    if FOOTER_LINE_RE.match(stripped) or "? for shortcuts" in stripped.lower():
+        return True
+    if THOUGHT_CHROME_RE.match(line):
+        return True
+    if TOOL_CHROME_RE.match(line) or EXPAND_CHROME_RE.search(line):
+        return True
+    if SPINNER_CHROME_RE.match(line):
+        return True
+    if TOOL_RESULT_PREVIEW_RE.match(line):
+        return True
+    return False
+
+
+def extract_hc_reply(
+    before_text: str,
+    after_text: str,
+    prompt_marker: str = "",
+    prompt_text: str = "",
+) -> str:
+    """Extract clean assistant prose from an `hc read` after-snapshot compared to before-snapshot.
+
+    Steps:
+    1. Strip ANSI sequences and bottom TUI prompt bar / shortcut footer from both snapshots.
+    2. Slice new content after the before-snapshot tail and/or the last `prompt_marker` occurrence.
+    3. Strip TUI chrome (`○ Thought for ...`, `▸ Thought for ...`, `● Ran ...`, dividers, previews)
+       while preserving assistant prose, bullets, and code formatting.
+    """
+    before_lines = _strip_tui_footer(strip_ansi(before_text).split("\n")) if before_text else []
+    after_lines = _strip_tui_footer(strip_ansi(after_text).split("\n")) if after_text else []
+    if not after_lines:
+        return ""
+
+    # 1) Narrow by before-snapshot tail when available.
+    cut_idx = _find_before_tail_end(before_lines, after_lines)
+    if cut_idx is not None:
+        candidate = after_lines[cut_idx:]
+    else:
+        candidate = list(after_lines)
+
+    # 2) Narrow by prompt_marker (searching backwards so repeated prompts pick the newest turn).
+    marker = (prompt_marker or "").strip()
+    marker_found = False
+    if marker:
+        for i in range(len(candidate) - 1, -1, -1):
+            if marker in candidate[i]:
+                candidate = candidate[_skip_echoed_prompt(candidate, i, prompt_text) :]
+                marker_found = True
+                break
+        if not marker_found and cut_idx is not None:
+            # If the screen scrolled or before-anchor landed too late, search full after_lines.
+            for i in range(len(after_lines) - 1, -1, -1):
+                if marker in after_lines[i]:
+                    candidate = after_lines[_skip_echoed_prompt(after_lines, i, prompt_text) :]
+                    marker_found = True
+                    break
+
+    if not marker_found:
+        candidate = _strip_leading_prompt_block(candidate)
+
+    # 3) Strip TUI chrome lines (including wrapped `● Ran (...)` continuations).
+    cleaned: list[str] = []
+    in_wrapped_tool = False
+    paren_balance = 0
+    for line in candidate:
+        if in_wrapped_tool:
+            paren_balance += line.count("(") - line.count(")")
+            if paren_balance <= 0 or EXPAND_CHROME_RE.search(line) or not line.strip():
+                in_wrapped_tool = False
+            continue
+        if _is_chrome_line(line):
+            if TOOL_CHROME_RE.match(line) and not EXPAND_CHROME_RE.search(line):
+                bal = line.count("(") - line.count(")")
+                if bal > 0:
+                    in_wrapped_tool = True
+                    paren_balance = bal
+            continue
+        cleaned.append(line.rstrip())
+
+    # Trim leading/trailing empty lines before dedent.
+    while cleaned and not cleaned[0].strip():
+        cleaned.pop(0)
+    while cleaned and not cleaned[-1].strip():
+        cleaned.pop()
+    if not cleaned:
+        return ""
+
+    dedented = textwrap.dedent("\n".join(cleaned))
+    collapsed = re.sub(r"\n{3,}", "\n\n", dedented)
+    return collapsed.strip()
+
+
+@dataclass
+class SessionConfig:
+    alias: str
+    terminal: str
+    cwd: str = ""
+    conversation_id: str = ""
+    summary: str = ""
+    peer_id: str = ""
+
+
+def load_sessions_config(path: str | Path) -> list[SessionConfig]:
+    """Load sessions from a JSON file (either `[...]` or `{"sessions": [...]}`)."""
+    cfg_path = Path(path).expanduser()
+    raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+    if isinstance(raw, dict):
+        items = raw.get("sessions")
+    elif isinstance(raw, list):
+        items = raw
+    else:
+        items = None
+    if not isinstance(items, list):
+        raise ValueError(f"Invalid config in {cfg_path}: expected JSON array or {{\"sessions\": [...]}}")
+    sessions: list[SessionConfig] = []
+    seen_aliases: set[str] = set()
+    for idx, entry in enumerate(items):
+        if not isinstance(entry, dict):
+            raise ValueError(f"Invalid session entry at index {idx}: expected object")
+        alias = str(entry.get("alias") or "").strip()
+        terminal = str(entry.get("terminal") or "").strip()
+        if not alias:
+            raise ValueError(f"Session entry at index {idx} is missing 'alias'")
+        if not terminal:
+            raise ValueError(f"Session '{alias}' is missing 'terminal'")
+        alias_key = alias.casefold()
+        if alias_key in seen_aliases:
+            raise ValueError(f"Duplicate session alias: {alias!r}")
+        seen_aliases.add(alias_key)
+        sessions.append(
+            SessionConfig(
+                alias=alias,
+                terminal=terminal,
+                cwd=str(entry.get("cwd") or "").strip(),
+                conversation_id=str(entry.get("conversation_id") or "").strip(),
+                summary=str(entry.get("summary") or "").strip(),
+                peer_id=str(entry.get("peer_id") or "").strip(),
+            )
+        )
+    return sessions
+
+
+class StateStore:
+    """Thread-safe persistent peer_id store backed by `<state-dir>/state.json`."""
+
+    def __init__(self, state_dir: str | Path | None = None) -> None:
+        self.state_dir = Path(state_dir or DEFAULT_STATE_DIR).expanduser()
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        self.state_file = self.state_dir / "state.json"
+        self._lock = threading.Lock()
+        self._data: dict[str, Any] = self._load()
+
+    def _load(self) -> dict[str, Any]:
+        if not self.state_file.is_file():
+            return {"sessions": {}}
+        try:
+            parsed = json.loads(self.state_file.read_text(encoding="utf-8"))
+            if isinstance(parsed, dict):
+                sessions = parsed.get("sessions")
+                if isinstance(sessions, dict):
+                    return parsed
+        except Exception:
+            pass
+        return {"sessions": {}}
+
+    def _save_locked(self) -> None:
+        self._data["updated_at"] = datetime.now(timezone.utc).isoformat()
+        tmp = self.state_file.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(self._data, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, self.state_file)
+
+    def get_peer_id(self, alias: str) -> str:
+        with self._lock:
+            entry = (self._data.get("sessions") or {}).get(alias)
+            if isinstance(entry, dict):
+                return str(entry.get("peer_id") or "").strip()
+            if isinstance(entry, str):
+                return entry.strip()
+            return ""
+
+    def set_peer_id(self, alias: str, peer_id: str, terminal: str = "") -> None:
+        with self._lock:
+            sessions = self._data.setdefault("sessions", {})
+            sessions[alias] = {
+                "peer_id": peer_id,
+                "terminal": terminal,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            }
+            self._save_locked()
+
+
+class HubClient:
+    """Pure-stdlib HTTP client for the peers-bridge hub protocol."""
+
+    def __init__(
+        self,
+        broker_url: str,
+        broker_auth: str = "",
+        *,
+        timeout: float = 15.0,
+        opener: Callable[..., Any] | None = None,
+    ) -> None:
+        self.broker_url = broker_url.rstrip("/")
+        auth = str(broker_auth or "").strip()
+        if auth and not auth.lower().startswith("bearer "):
+            auth = f"Bearer {auth}"
+        self.broker_auth = auth
+        self.timeout = timeout
+        self._opener = opener or urllib.request.urlopen
+
+    def headers(self, *, json_body: bool = False, accept_sse: bool = False) -> dict[str, str]:
+        hdrs = {"User-Agent": USER_AGENT}
+        if json_body:
+            hdrs["Content-Type"] = "application/json"
+        if accept_sse:
+            hdrs["Accept"] = "text/event-stream"
+        if self.broker_auth:
+            hdrs["Authorization"] = self.broker_auth
+        return hdrs
+
+    def post_json(self, path: str, body: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
+        req = urllib.request.Request(
+            f"{self.broker_url}{path}",
+            data=json.dumps(body).encode("utf-8"),
+            headers=self.headers(json_body=True),
+            method="POST",
+        )
+        with self._opener(req, timeout=timeout or self.timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace").strip()
+            return json.loads(raw) if raw else {}
+
+    def register(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return self.post_json("/register", payload)
+
+    def heartbeat(self, peer_id: str, extra: dict[str, Any] | None = None) -> dict[str, Any]:
+        body: dict[str, Any] = {"id": peer_id}
+        if extra:
+            body.update(extra)
+        return self.post_json("/heartbeat", body)
+
+    def set_activity(self, peer_id: str, state: str, detail: str = "") -> dict[str, Any]:
+        return self.post_json(
+            "/activity",
+            {
+                "id": peer_id,
+                "activity": state,
+                "activity_detail": str(detail or "")[:120],
+            },
+            timeout=5.0,
+        )
+
+    def set_summary(self, peer_id: str, summary: str) -> dict[str, Any]:
+        return self.post_json("/set-summary", {"id": peer_id, "summary": summary}, timeout=5.0)
+
+    def list_peers(self) -> list[dict[str, Any]]:
+        res = self.post_json("/list-peers", {"scope": "machine", "cwd": "/"})
+        if isinstance(res, list):
+            return res
+        return list(res.get("peers") or []) if isinstance(res, dict) else []
+
+    def poll_messages(self, peer_id: str, *, mark_delivered: bool = False) -> dict[str, Any]:
+        return self.post_json("/poll-messages", {"id": peer_id, "mark_delivered": mark_delivered})
+
+    def mark_message_delivered(self, msg_id: int) -> dict[str, Any]:
+        return self.post_json("/mark-message-delivered", {"id": msg_id})
+
+    def send_message(
+        self,
+        *,
+        from_id: str,
+        to_id: str,
+        text: str,
+        room_id: str = "",
+        reply_to_id: int | None = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "from_id": from_id,
+            "from_pid": os.getpid(),
+            "to_id": to_id,
+            "text": text,
+        }
+        if room_id:
+            body["room_id"] = room_id
+        if isinstance(reply_to_id, int) and reply_to_id > 0:
+            body["reply_to_id"] = reply_to_id
+        return self.post_json("/send-message", body)
+
+    def unregister(self, peer_id: str) -> None:
+        try:
+            self.post_json("/unregister", {"id": peer_id}, timeout=3.0)
+        except Exception:
+            pass
+
+    def open_sse(self, peer_id: str, timeout: float = 65.0) -> Any:
+        url = f"{self.broker_url}/events?id={urllib.parse.quote(peer_id, safe='')}"
+        req = urllib.request.Request(url, headers=self.headers(accept_sse=True), method="GET")
+        return self._opener(req, timeout=timeout)
+
+    def download_attachments(
+        self,
+        message: dict[str, Any],
+        attachments_dir: Path,
+    ) -> list[dict[str, Any]]:
+        """Download message attachments into `<attachments_dir>/<msg_id>/<name>`."""
+        raw = message.get("attachments")
+        if not isinstance(raw, list) or not raw:
+            return []
+        msg_key = str(message.get("id") or "msg")
+        target_dir = attachments_dir / msg_key
+        try:
+            target_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            return [
+                {"name": sanitize_attachment_name(att.get("name") or "attachment"), "error": str(exc)}
+                for att in raw
+                if isinstance(att, dict)
+            ]
+
+        results: list[dict[str, Any]] = []
+        for att in raw:
+            if not isinstance(att, dict):
+                continue
+            att_id = str(att.get("id") or "").strip()
+            name = sanitize_attachment_name(att.get("name") or f"{att_id or 'attachment'}.bin")
+            if not att_id:
+                results.append({"name": name, "error": "missing attachment id"})
+                continue
+            dest = target_dir / name
+            size = att.get("size")
+            if dest.is_file() and (not isinstance(size, int) or dest.stat().st_size == size):
+                results.append(
+                    {"path": str(dest.resolve()), "name": name, "mime": att.get("mime"), "size": dest.stat().st_size}
+                )
+                continue
+            try:
+                url = f"{self.broker_url}/attachments/{urllib.parse.quote(att_id, safe='')}"
+                req = urllib.request.Request(url, headers=self.headers(json_body=False), method="GET")
+                with self._opener(req, timeout=ATTACHMENT_DOWNLOAD_TIMEOUT_SEC) as resp:
+                    data = resp.read()
+                tmp = dest.with_suffix(dest.suffix + ".tmp")
+                tmp.write_bytes(data)
+                os.replace(tmp, dest)
+                results.append({"path": str(dest.resolve()), "name": name, "mime": att.get("mime"), "size": len(data)})
+            except Exception as exc:
+                results.append({"name": name, "error": str(exc)})
+        return results
+
+
+class HcRunner:
+    """Thin wrapper around the `hc` (Herdr CLI) subprocess calls."""
+
+    def __init__(
+        self,
+        hc_bin: str = "hc",
+        *,
+        read_lines: int = DEFAULT_READ_LINES,
+        runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
+    ) -> None:
+        self.hc_bin = hc_bin
+        self.read_lines = read_lines
+        self._run = runner or subprocess.run
+
+    def list_terminals(self, timeout: float = 10.0) -> list[dict[str, Any]]:
+        proc = self._run(
+            [self.hc_bin, "ls", "--json"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or "").strip()
+            raise RuntimeError(f"hc ls failed (exit {proc.returncode}): {err[:200]}")
+        raw = (proc.stdout or "").strip()
+        if not raw:
+            return []
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict):
+            terms = parsed.get("terminals")
+            return [t for t in terms if isinstance(t, dict)] if isinstance(terms, list) else []
+        if isinstance(parsed, list):
+            return [t for t in parsed if isinstance(t, dict)]
+        return []
+
+    @staticmethod
+    def find_terminal(terminal: str, terminals: list[dict[str, Any]]) -> dict[str, Any] | None:
+        want = terminal.strip()
+        for entry in terminals:
+            if str(entry.get("address") or "").strip() == want:
+                return entry
+        for entry in terminals:
+            if str(entry.get("name") or "").strip() == want:
+                return entry
+        return None
+
+    @staticmethod
+    def is_live(entry: dict[str, Any] | None) -> bool:
+        return bool(entry) and str(entry.get("state") or "").strip().lower() == "live"
+
+    @staticmethod
+    def is_working(entry: dict[str, Any] | None) -> bool:
+        return HcRunner.is_live(entry) and str(entry.get("status") or "").strip().lower() == "working"
+
+    def read(self, terminal: str, timeout: float = 15.0) -> str:
+        cmd = [self.hc_bin, "read", terminal]
+        if self.read_lines > 0:
+            cmd.extend(["--lines", str(self.read_lines)])
+        proc = self._run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or "").strip()
+            raise RuntimeError(f"hc read {terminal} failed (exit {proc.returncode}): {err[:200]}")
+        return proc.stdout or ""
+
+    def send(self, terminal: str, prompt: str, timeout: float = 15.0) -> None:
+        proc = self._run(
+            [self.hc_bin, "send", terminal, prompt],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or "").strip()
+            raise RuntimeError(f"hc send {terminal} failed (exit {proc.returncode}): {err[:200]}")
+
+    def wait(self, terminal: str, timeout_sec: float = DEFAULT_TIMEOUT_SEC) -> tuple[bool, str]:
+        wait_secs = max(1, int(timeout_sec))
+        try:
+            proc = self._run(
+                [self.hc_bin, "wait", terminal, "--timeout", str(wait_secs)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=wait_secs + 15.0,
+            )
+        except subprocess.TimeoutExpired:
+            return False, f"hc wait timed out after {wait_secs}s"
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or "").strip()
+            return False, err[:240] or f"hc wait exited {proc.returncode}"
+        return True, ""
+
+
+class AgyRunner:
+    """Headless `agy` runner used when the configured Herdr terminal is closed."""
+
+    def __init__(
+        self,
+        agy_bin: str = "agy",
+        *,
+        runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
+    ) -> None:
+        self.agy_bin = agy_bin
+        self._run = runner or subprocess.run
+
+    def build_command(self, prompt: str, *, conversation_id: str = "") -> list[str]:
+        cid = conversation_id.strip()
+        if cid:
+            return [self.agy_bin, "--resume", cid, "-p", prompt, "--output-format", "text"]
+        return [self.agy_bin, "--continue", "-p", prompt, "--output-format", "text"]
+
+    def run_resume(
+        self,
+        prompt: str,
+        *,
+        cwd: str = "",
+        conversation_id: str = "",
+        timeout_sec: float = DEFAULT_TIMEOUT_SEC,
+    ) -> tuple[str, str | None]:
+        argv = self.build_command(prompt, conversation_id=conversation_id)
+        run_cwd: str | None = None
+        if cwd:
+            expanded = Path(cwd).expanduser()
+            if not expanded.is_dir():
+                return "", f"working directory not found: {expanded}"
+            run_cwd = str(expanded)
+        try:
+            proc = self._run(
+                argv,
+                cwd=run_cwd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout_sec,
+            )
+        except subprocess.TimeoutExpired:
+            return "", f"agy timed out after {int(timeout_sec)}s"
+        except Exception as exc:
+            return "", f"agy execution failed: {exc}"
+
+        output = strip_ansi(proc.stdout or "").strip()
+        if proc.returncode != 0:
+            err = strip_ansi(proc.stderr or proc.stdout or "").strip()[:300]
+            if output:
+                return output, None
+            return "", f"agy exit {proc.returncode}: {err or 'unknown error'}"
+        return output, None
+
+
+class HerdrSessionWorker:
+    """Manages one configured Herdr terminal session as a first-class peers-bridge peer."""
+
+    def __init__(
+        self,
+        session: SessionConfig,
+        *,
+        hub: HubClient,
+        hc: HcRunner,
+        agy: AgyRunner,
+        state_store: StateStore,
+        attachments_dir: Path = DEFAULT_ATTACHMENTS_DIR,
+        timeout_sec: float = DEFAULT_TIMEOUT_SEC,
+        heartbeat_sec: float = DEFAULT_HEARTBEAT_SEC,
+        poll_sec: float = DEFAULT_POLL_SEC,
+    ) -> None:
+        self.session = session
+        self.hub = hub
+        self.hc = hc
+        self.agy = agy
+        self.state_store = state_store
+        self.attachments_dir = Path(attachments_dir).expanduser()
+        self.timeout_sec = timeout_sec
+        self.heartbeat_sec = heartbeat_sec
+        self.poll_sec = poll_sec
+
+        self.peer_id: str = ""
+        self.revoked: bool = False
+        self.sse_connected: bool = False
+
+        self._state_lock = threading.RLock()
+        self._dispatch_lock = threading.Lock()
+        self._dispatching: bool = False
+        self._dispatching_live: bool = False
+        self._delivered_ids: set[int] = set()
+        self._in_flight_ids: set[int] = set()
+        self._last_activity: tuple[str, str] | None = None
+        self._last_live: bool | None = None
+        self._last_summary: str = ""
+        self._stop_event = threading.Event()
+        self._wake_event = threading.Event()
+        self._sse_thread: threading.Thread | None = None
+        self._worker_thread: threading.Thread | None = None
+
+    def effective_summary(self, live: bool) -> str:
+        base = self.session.summary or f"Herdr {self.session.terminal}"
+        if base.endswith(CLOSED_SUMMARY_SUFFIX):
+            base = base[: -len(CLOSED_SUMMARY_SUFFIX)].rstrip()
+        if live:
+            return base
+        return f"{base} {CLOSED_SUMMARY_SUFFIX}".strip()
+
+    def _safe_set_activity(self, state: str, detail: str = "", *, force: bool = False) -> None:
+        with self._state_lock:
+            pid = self.peer_id
+            pair = (state, detail[:120])
+            if not pid:
+                return
+            if not force and self._last_activity == pair:
+                return
+        try:
+            self.hub.set_activity(pid, pair[0], pair[1])
+            with self._state_lock:
+                self._last_activity = pair
+        except urllib.error.HTTPError as exc:
+            if exc.code == 410:
+                self._handle_revoked()
+        except Exception:
+            pass
+
+    def _safe_set_summary(self, summary: str) -> None:
+        with self._state_lock:
+            pid = self.peer_id
+            if not pid or self._last_summary == summary:
+                return
+        try:
+            self.hub.set_summary(pid, summary)
+            with self._state_lock:
+                self._last_summary = summary
+        except Exception:
+            pass
+
+    def _handle_revoked(self) -> None:
+        with self._state_lock:
+            self.revoked = True
+            self.peer_id = ""
+            self.sse_connected = False
+        self._stop_event.set()
+        self._wake_event.set()
+
+    def _adopt_peer_by_alias(self) -> str:
+        try:
+            peers = self.hub.list_peers()
+        except Exception:
+            return ""
+        want = self.session.alias.strip().lower()
+        for peer in peers:
+            alias = str(peer.get("alias") or peer.get("logical_name") or "").strip().lower()
+            pid = str(peer.get("id") or "").strip()
+            if not pid or alias != want:
+                continue
+            try:
+                hb = self.hub.heartbeat(pid, {"bridge_mode": "cloud"})
+                if hb.get("ok") and not hb.get("reregister"):
+                    return pid
+            except urllib.error.HTTPError as exc:
+                if exc.code == 410:
+                    continue
+            except Exception:
+                continue
+        return ""
+
+    def ensure_registered(self, *, live: bool | None = None) -> str:
+        """Reuse persisted `peer_id` via heartbeat when possible, else register/reclaim."""
+        with self._state_lock:
+            if self.revoked:
+                raise RuntimeError(f"peer {self.session.alias} revoked by broker")
+            if self.peer_id:
+                return self.peer_id
+
+        if live is None:
+            try:
+                terms = self.hc.list_terminals()
+                live = self.hc.is_live(self.hc.find_terminal(self.session.terminal, terms))
+            except Exception:
+                live = False
+
+        summary = self.effective_summary(live)
+        saved_id = self.session.peer_id or self.state_store.get_peer_id(self.session.alias)
+
+        # 1) Try reusing saved peer_id via heartbeat first (preserves rooms & chat history).
+        if saved_id:
+            try:
+                hb = self.hub.heartbeat(saved_id, {"bridge_mode": "cloud"})
+                if hb.get("ok") and not hb.get("reregister"):
+                    with self._state_lock:
+                        self.peer_id = saved_id
+                        self._last_live = live
+                    self.state_store.set_peer_id(self.session.alias, saved_id, self.session.terminal)
+                    self._safe_set_summary(summary)
+                    return saved_id
+            except urllib.error.HTTPError as exc:
+                if exc.code == 410:
+                    self._handle_revoked()
+                    raise RuntimeError(f"peer {self.session.alias} revoked by broker") from exc
+                if exc.code not in (404, 409):
+                    raise
+            except Exception:
+                pass
+
+        # 2) Register fresh (pid=0 prevents sibling-session collision in multi-session daemon).
+        payload: dict[str, Any] = {
+            "logical_name": self.session.alias,
+            "pid": 0,
+            "cwd": self.session.cwd or str(self.state_store.state_dir),
+            "summary": summary,
+            "bridge_mode": "cloud",
+        }
+        try:
+            res = self.hub.register(payload)
+        except urllib.error.HTTPError as exc:
+            if exc.code != 409:
+                raise
+            adopted = self._adopt_peer_by_alias()
+            if adopted:
+                with self._state_lock:
+                    self.peer_id = adopted
+                    self._last_live = live
+                self.state_store.set_peer_id(self.session.alias, adopted, self.session.terminal)
+                self._safe_set_summary(summary)
+                return adopted
+            if saved_id:
+                self.hub.unregister(saved_id)
+            res = self.hub.register(payload)
+
+        peer_id = str(res.get("id") or "").strip()
+        if not peer_id:
+            raise RuntimeError(f"register returned no id for {self.session.alias}: {res}")
+        with self._state_lock:
+            self.peer_id = peer_id
+            self._last_live = live
+            self._last_summary = summary
+        self.state_store.set_peer_id(self.session.alias, peer_id, self.session.terminal)
+        return peer_id
+
+    def heartbeat_once(self) -> None:
+        with self._state_lock:
+            pid = self.peer_id
+        if not pid:
+            self.ensure_registered()
+            return
+        try:
+            res = self.hub.heartbeat(pid, {"bridge_mode": "cloud"})
+            if res.get("reregister"):
+                with self._state_lock:
+                    self.peer_id = ""
+                self.ensure_registered()
+        except urllib.error.HTTPError as exc:
+            if exc.code == 410:
+                self._handle_revoked()
+                return
+            if exc.code == 404:
+                with self._state_lock:
+                    self.peer_id = ""
+                self.ensure_registered()
+                return
+            raise
+
+    def sync_terminal_status(self, terminals: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
+        """Inspect `hc ls` state and sync live activity & closed-terminal summary to the hub."""
+        if terminals is None:
+            try:
+                terminals = self.hc.list_terminals()
+            except Exception as exc:
+                print(f"[herdr-bridge:{self.session.alias}] hc ls error: {exc}", file=sys.stderr, flush=True)
+                return None
+
+        entry = self.hc.find_terminal(self.session.terminal, terminals)
+        live = self.hc.is_live(entry)
+        working = self.hc.is_working(entry)
+
+        with self._state_lock:
+            prev_live = self._last_live
+            self._last_live = live
+            dispatching = self._dispatching
+            pid = self.peer_id
+
+        if not pid:
+            return entry
+
+        if prev_live != live:
+            self._safe_set_summary(self.effective_summary(live))
+
+        if not dispatching:
+            children = [
+                t for t in terminals
+                if str(t.get("parent") or "").strip().lower() == self.session.terminal.strip().lower()
+                and self.hc.is_live(t)
+            ]
+            child_names = [
+                str(c.get("name") or c.get("address") or "").strip()
+                for c in children
+                if str(c.get("name") or c.get("address") or "").strip()
+            ]
+            if live and working:
+                detail = f"터미널 {self.session.terminal} 작업 중"
+                if child_names:
+                    preview = ", ".join(child_names[:2])
+                    if len(child_names) > 2:
+                        preview += f" 외 {len(child_names) - 2}개"
+                    detail = f"{detail} · 하위 워커 {len(child_names)}개 ({preview})"
+                self._safe_set_activity("working", detail)
+            elif live and child_names:
+                preview = ", ".join(child_names[:2])
+                if len(child_names) > 2:
+                    preview += f" 외 {len(child_names) - 2}개"
+                self._safe_set_activity("working", f"하위 워커 {len(child_names)}개 실행 중 ({preview})")
+            else:
+                self._safe_set_activity("idle", "")
+
+        return entry
+
+    def _mark_delivered(self, msg_id: Any) -> None:
+        if isinstance(msg_id, int) and msg_id > 0:
+            try:
+                self.hub.mark_message_delivered(msg_id)
+            except Exception as exc:
+                print(
+                    f"[herdr-bridge:{self.session.alias}] mark-delivered failed for msg={msg_id}: {exc}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+            with self._state_lock:
+                self._delivered_ids.add(msg_id)
+                if len(self._delivered_ids) > 1024:
+                    self._delivered_ids = set(sorted(self._delivered_ids)[-512:])
+
+    def _reply_to_message(self, message: dict[str, Any], text: str) -> None:
+        with self._state_lock:
+            pid = self.peer_id
+        from_id = str(message.get("from_id") or "").strip()
+        if not pid or not from_id or not text:
+            return
+        room_id = str(message.get("room_id") or "").strip()
+        msg_id = message.get("id")
+        reply_to = msg_id if isinstance(msg_id, int) and msg_id > 0 else None
+        self.hub.send_message(
+            from_id=pid,
+            to_id=from_id,
+            text=text,
+            room_id=room_id,
+            reply_to_id=reply_to,
+        )
+
+    def _check_busy_guard(
+        self,
+        message: dict[str, Any],
+        *,
+        term_entry: dict[str, Any] | None,
+        force: bool,
+    ) -> str | None:
+        """Return `'busy_rejected'` or `'busy_deferred'` if busy-guard blocks dispatch, else None."""
+        with self._state_lock:
+            internally_busy_live = self._dispatching and self._dispatching_live
+        terminal_working = self.hc.is_working(term_entry) or internally_busy_live
+        if not terminal_working or force:
+            return None
+        if is_human_message(message):
+            self._mark_delivered(message.get("id"))
+            self._reply_to_message(message, format_busy_reply(self.session.alias, self.session.terminal))
+            return "busy_rejected"
+        return "busy_deferred"
+
+    def handle_message(
+        self,
+        message: dict[str, Any],
+        *,
+        terminals: list[dict[str, Any]] | None = None,
+    ) -> str:
+        """Process one incoming message synchronously.
+
+        Returns one of: `'dispatched_hc'`, `'dispatched_agy'`, `'busy_rejected'`,
+        `'busy_deferred'`, `'skipped'`.
+        """
+        msg_id = message.get("id")
+        from_id = str(message.get("from_id") or "").strip()
+        with self._state_lock:
+            pid = self.peer_id
+            if not from_id or from_id == pid:
+                return "skipped"
+            if isinstance(msg_id, int) and msg_id in self._delivered_ids:
+                return "skipped"
+
+        raw_text = str(message.get("text") or "")
+        force, cleaned_text = strip_force_prefix(raw_text)
+
+        if terminals is None:
+            try:
+                terminals = self.hc.list_terminals()
+            except Exception as exc:
+                print(f"[herdr-bridge:{self.session.alias}] hc ls failed during dispatch: {exc}", file=sys.stderr, flush=True)
+                terminals = []
+
+        term_entry = self.hc.find_terminal(self.session.terminal, terminals)
+        busy_action = self._check_busy_guard(message, term_entry=term_entry, force=force)
+        if busy_action is not None:
+            return busy_action
+
+        live = self.hc.is_live(term_entry)
+        sender_label = str(message.get("from_alias") or from_id)
+
+        # For `!강제` override against an already-working terminal, avoid deadlocking behind an
+        # in-flight `hc wait` lock; normal dispatches serialize via per-session `_dispatch_lock`.
+        acquired = False
+        if not (force and live and self._dispatching):
+            self._dispatch_lock.acquire()
+            acquired = True
+
+        try:
+            with self._state_lock:
+                self._dispatching = True
+                self._dispatching_live = live
+
+            local_attachments = self.hub.download_attachments(message, self.attachments_dir)
+            prompt, marker = format_herdr_prompt(
+                message,
+                text_override=cleaned_text if force else None,
+                local_attachments=local_attachments,
+            )
+
+            if live:
+                return self._dispatch_live_hc(
+                    message,
+                    prompt=prompt,
+                    marker=marker,
+                    sender_label=sender_label,
+                )
+            return self._dispatch_closed_agy(
+                message,
+                prompt=prompt,
+                sender_label=sender_label,
+            )
+        finally:
+            if acquired:
+                with self._state_lock:
+                    self._dispatching = False
+                    self._dispatching_live = False
+                self._dispatch_lock.release()
+            self._safe_set_activity("idle", "", force=True)
+
+    def _dispatch_live_hc(
+        self,
+        message: dict[str, Any],
+        *,
+        prompt: str,
+        marker: str,
+        sender_label: str,
+    ) -> str:
+        terminal = self.session.terminal
+        alias = self.session.alias
+        self._safe_set_activity("working", f"{sender_label} 요청 처리 중…", force=True)
+
+        try:
+            before_screen = self.hc.read(terminal)
+        except Exception:
+            before_screen = ""
+
+        try:
+            self.hc.send(terminal, prompt)
+        except Exception as exc:
+            self._mark_delivered(message.get("id"))
+            self._reply_to_message(message, f"⚠️ [{alias}] 터미널({terminal}) 전송 실패: {exc}")
+            return "dispatched_hc"
+
+        # Mark delivered right after injection so restarts mid-turn never duplicate prompts.
+        self._mark_delivered(message.get("id"))
+
+        wait_ok, wait_err = self.hc.wait(terminal, timeout_sec=self.timeout_sec)
+
+        try:
+            after_screen = self.hc.read(terminal)
+        except Exception as exc:
+            self._reply_to_message(message, f"⚠️ [{alias}] 터미널({terminal}) 화면 읽기 실패: {exc}")
+            return "dispatched_hc"
+
+        reply = extract_hc_reply(before_screen, after_screen, prompt_marker=marker, prompt_text=prompt)
+        if not reply:
+            if not wait_ok:
+                reply = f"⚠️ [{alias}] 터미널({terminal}) 응답 대기 실패: {wait_err}"
+            else:
+                reply = f"⚠️ [{alias}] 터미널({terminal})에서 새 응답을 감지하지 못했습니다."
+
+        self._reply_to_message(message, reply)
+        return "dispatched_hc"
+
+    def _dispatch_closed_agy(
+        self,
+        message: dict[str, Any],
+        *,
+        prompt: str,
+        sender_label: str,
+    ) -> str:
+        alias = self.session.alias
+        self._safe_set_summary(self.effective_summary(live=False))
+        self._safe_set_activity("working", f"{sender_label} 요청 처리 중 (자동 재개)…", force=True)
+
+        reply, err = self.agy.run_resume(
+            prompt,
+            cwd=self.session.cwd,
+            conversation_id=self.session.conversation_id,
+            timeout_sec=self.timeout_sec,
+        )
+        self._mark_delivered(message.get("id"))
+        if err and not reply:
+            reply = f"⚠️ [{alias}] 자동 재개 실행 실패: {err}"
+        elif not reply:
+            reply = f"⚠️ [{alias}] 자동 재개 응답이 비어 있습니다."
+        self._reply_to_message(message, reply)
+        return "dispatched_agy"
+
+    def poll_once(self, *, terminals: list[dict[str, Any]] | None = None, async_dispatch: bool = False) -> int:
+        """Poll unread messages (`mark_delivered: false`) and dispatch each one."""
+        with self._state_lock:
+            pid = self.peer_id
+        if not pid:
+            return 0
+        payload = self.hub.poll_messages(pid, mark_delivered=False)
+        if payload.get("reregister"):
+            with self._state_lock:
+                self.peer_id = ""
+            self.ensure_registered()
+            return 0
+
+        messages = payload.get("messages") or []
+        if not messages:
+            return 0
+
+        handled = 0
+        for msg in messages:
+            if not isinstance(msg, dict):
+                continue
+            msg_id = msg.get("id")
+            with self._state_lock:
+                if isinstance(msg_id, int) and (msg_id in self._delivered_ids or msg_id in self._in_flight_ids):
+                    continue
+                if not async_dispatch:
+                    if isinstance(msg_id, int):
+                        self._in_flight_ids.add(msg_id)
+
+            if not async_dispatch:
+                try:
+                    status = self.handle_message(msg, terminals=terminals)
+                    if status in ("dispatched_hc", "dispatched_agy", "busy_rejected"):
+                        handled += 1
+                finally:
+                    if isinstance(msg_id, int):
+                        with self._state_lock:
+                            self._in_flight_ids.discard(msg_id)
+                continue
+
+            # Async daemon mode: fast busy-guard on poll thread so human gets instant `⏳` reply
+            # even while an earlier `hc wait` is still blocking this session's dispatch thread.
+            raw_text = str(msg.get("text") or "")
+            force, _ = strip_force_prefix(raw_text)
+            with self._state_lock:
+                busy_live = self._dispatching and self._dispatching_live
+            if busy_live and not force:
+                if is_human_message(msg):
+                    self._mark_delivered(msg_id)
+                    self._reply_to_message(msg, format_busy_reply(self.session.alias, self.session.terminal))
+                    handled += 1
+                continue
+
+            if isinstance(msg_id, int):
+                with self._state_lock:
+                    self._in_flight_ids.add(msg_id)
+            handled += 1
+
+            def _run_msg(m: dict[str, Any], mid: Any) -> None:
+                try:
+                    self.handle_message(m)
+                except Exception as exc:
+                    print(
+                        f"[herdr-bridge:{self.session.alias}] message {mid} failed: {exc}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                finally:
+                    if isinstance(mid, int):
+                        with self._state_lock:
+                            self._in_flight_ids.discard(mid)
+                    self._wake_event.set()
+
+            threading.Thread(
+                target=_run_msg,
+                args=(msg, msg_id),
+                name=f"herdr-dispatch-{self.session.alias}-{msg_id}",
+                daemon=True,
+            ).start()
+
+        return handled
+
+    def _sse_loop(self) -> None:
+        backoff_idx = 0
+        while not self._stop_event.is_set():
+            with self._state_lock:
+                pid = self.peer_id
+            if not pid:
+                self._stop_event.wait(0.25)
+                continue
+            try:
+                with self.hub.open_sse(pid, timeout=65.0) as resp:
+                    self.sse_connected = True
+                    backoff_idx = 0
+                    self._wake_event.set()
+                    event_name = ""
+                    while not self._stop_event.is_set():
+                        with self._state_lock:
+                            if self.peer_id != pid:
+                                break
+                        raw = resp.readline()
+                        if not raw:
+                            break
+                        line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+                        if not line:
+                            if event_name == "wake":
+                                self._wake_event.set()
+                            elif event_name == "revoked":
+                                self._handle_revoked()
+                                return
+                            event_name = ""
+                            continue
+                        if line.startswith(":"):
+                            continue
+                        if line.startswith("event:"):
+                            event_name = line[6:].strip()
+                            if event_name == "wake":
+                                self._wake_event.set()
+                            elif event_name == "revoked":
+                                self._handle_revoked()
+                                return
+            except urllib.error.HTTPError as exc:
+                self.sse_connected = False
+                if exc.code == 410:
+                    self._handle_revoked()
+                    return
+                delay = BACKOFF_SECONDS[min(backoff_idx, len(BACKOFF_SECONDS) - 1)]
+                backoff_idx += 1
+                self._stop_event.wait(delay)
+            except Exception:
+                self.sse_connected = False
+                delay = BACKOFF_SECONDS[min(backoff_idx, len(BACKOFF_SECONDS) - 1)]
+                backoff_idx += 1
+                self._stop_event.wait(delay)
+
+    def _run_loop(self) -> None:
+        backoff_idx = 0
+        while not self._stop_event.is_set():
+            try:
+                pid = self.ensure_registered()
+                print(
+                    f"[herdr-bridge] online alias={self.session.alias} terminal={self.session.terminal} id={pid}",
+                    flush=True,
+                )
+                break
+            except Exception as exc:
+                if self.revoked:
+                    return
+                delay = BACKOFF_SECONDS[min(backoff_idx, len(BACKOFF_SECONDS) - 1)]
+                backoff_idx += 1
+                print(
+                    f"[herdr-bridge:{self.session.alias}] register failed ({exc}); retrying in {delay}s",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                self._stop_event.wait(delay)
+
+        if self._stop_event.is_set():
+            return
+
+        self._sse_thread = threading.Thread(
+            target=self._sse_loop,
+            name=f"herdr-sse-{self.session.alias}",
+            daemon=True,
+        )
+        self._sse_thread.start()
+
+        last_hb = time.monotonic()
+        while not self._stop_event.is_set():
+            now = time.monotonic()
+            if now - last_hb >= self.heartbeat_sec:
+                try:
+                    self.heartbeat_once()
+                    last_hb = time.monotonic()
+                except Exception as exc:
+                    print(
+                        f"[herdr-bridge:{self.session.alias}] heartbeat error: {exc}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+            try:
+                self.poll_once(async_dispatch=True)
+            except Exception as exc:
+                print(
+                    f"[herdr-bridge:{self.session.alias}] poll error: {exc}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+
+            wait_for = min(self.poll_sec, max(0.5, self.heartbeat_sec - (time.monotonic() - last_hb)))
+            self._wake_event.wait(wait_for)
+            self._wake_event.clear()
+
+    def start(self) -> None:
+        self._worker_thread = threading.Thread(
+            target=self._run_loop,
+            name=f"herdr-worker-{self.session.alias}",
+            daemon=True,
+        )
+        self._worker_thread.start()
+
+    def stop(self, *, unregister: bool = True) -> None:
+        self._stop_event.set()
+        self._wake_event.set()
+        if unregister:
+            with self._state_lock:
+                pid = self.peer_id
+                self.peer_id = ""
+            if pid:
+                self.hub.unregister(pid)
+
+    def join(self, timeout: float | None = None) -> None:
+        if self._worker_thread is not None:
+            self._worker_thread.join(timeout=timeout)
+
+
+class HerdrBridgeDaemon:
+    """Runs independent per-session workers plus shared lightweight `hc ls` activity sync."""
+
+    def __init__(
+        self,
+        sessions: list[SessionConfig],
+        *,
+        broker_url: str,
+        broker_auth: str = "",
+        hc_bin: str = "hc",
+        agy_bin: str = "agy",
+        timeout_sec: float = DEFAULT_TIMEOUT_SEC,
+        state_dir: str | Path = DEFAULT_STATE_DIR,
+        attachments_dir: str | Path = DEFAULT_ATTACHMENTS_DIR,
+        heartbeat_sec: float = DEFAULT_HEARTBEAT_SEC,
+        poll_sec: float = DEFAULT_POLL_SEC,
+        status_sync_sec: float = DEFAULT_STATUS_SYNC_SEC,
+    ) -> None:
+        self.hub = HubClient(broker_url, broker_auth)
+        self.hc = HcRunner(hc_bin)
+        self.agy = AgyRunner(agy_bin)
+        self.state_store = StateStore(state_dir)
+        self.status_sync_sec = status_sync_sec
+        self._stop_event = threading.Event()
+        self.workers: list[HerdrSessionWorker] = [
+            HerdrSessionWorker(
+                sess,
+                hub=self.hub,
+                hc=self.hc,
+                agy=self.agy,
+                state_store=self.state_store,
+                attachments_dir=Path(attachments_dir),
+                timeout_sec=timeout_sec,
+                heartbeat_sec=heartbeat_sec,
+                poll_sec=poll_sec,
+            )
+            for sess in sessions
+        ]
+
+    def sync_all_statuses_once(self) -> None:
+        try:
+            terminals = self.hc.list_terminals()
+        except Exception as exc:
+            print(f"[herdr-bridge] hc ls sync error: {exc}", file=sys.stderr, flush=True)
+            terminals = []
+        for worker in self.workers:
+            worker.sync_terminal_status(terminals)
+
+    def stop(self) -> None:
+        self._stop_event.set()
+        for worker in self.workers:
+            worker.stop(unregister=True)
+
+    def run_forever(self) -> int:
+        def _handle_sig(_signum: int, _frame: Any) -> None:
+            self._stop_event.set()
+
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                signal.signal(sig, _handle_sig)
+            except Exception:
+                pass
+
+        for worker in self.workers:
+            worker.start()
+
+        try:
+            while not self._stop_event.is_set():
+                self.sync_all_statuses_once()
+                if all(w.revoked for w in self.workers) and self.workers:
+                    break
+                self._stop_event.wait(self.status_sync_sec)
+        finally:
+            self.stop()
+            for worker in self.workers:
+                worker.join(timeout=3.0)
+        return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        description="Zero-dependency daemon connecting live Herdr (hc) coding-agent terminals to peers-bridge"
+    )
+    p.add_argument("--env-file", default=os.environ.get("PEERS_ENV_FILE", ""), help="Optional .env file path")
+    p.add_argument("--broker-url", default="", help="Broker URL (or CLAUDE_PEERS_BROKER_URL)")
+    p.add_argument("--broker-auth", default="", help="Broker auth token (or CLAUDE_PEERS_BROKER_AUTH / CLAUDE_PEERS_HUB_TOKEN)")
+    p.add_argument("--config", required=True, help="JSON config file (array or {\"sessions\": [...]})")
+    p.add_argument("--hc-bin", default="hc", help="Path to hc binary (default: hc)")
+    p.add_argument("--agy-bin", default="agy", help="Path to agy binary (default: agy)")
+    p.add_argument("--timeout-sec", type=float, default=DEFAULT_TIMEOUT_SEC, help="Per-turn timeout in seconds (default: 300)")
+    p.add_argument("--state-dir", default=str(DEFAULT_STATE_DIR), help="Persistent state directory")
+    p.add_argument("--attachments-dir", default=str(DEFAULT_ATTACHMENTS_DIR), help="Directory for downloaded attachments")
+    p.add_argument("--heartbeat-sec", type=float, default=DEFAULT_HEARTBEAT_SEC, help="Heartbeat interval in seconds")
+    p.add_argument("--poll-sec", type=float, default=DEFAULT_POLL_SEC, help="Safety poll interval in seconds")
+    p.add_argument("--status-sync-sec", type=float, default=DEFAULT_STATUS_SYNC_SEC, help="hc ls status sync interval in seconds")
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    load_env_file(args.env_file or None)
+    broker_url = (args.broker_url or os.environ.get("CLAUDE_PEERS_BROKER_URL") or DEFAULT_BROKER_URL).strip()
+    broker_auth = (
+        args.broker_auth
+        or os.environ.get("CLAUDE_PEERS_BROKER_AUTH")
+        or os.environ.get("CLAUDE_PEERS_HUB_TOKEN")
+        or ""
+    ).strip()
+
+    sessions = load_sessions_config(args.config)
+    if not sessions:
+        print("Error: config contains no sessions", file=sys.stderr)
+        return 2
+
+    daemon = HerdrBridgeDaemon(
+        sessions,
+        broker_url=broker_url,
+        broker_auth=broker_auth,
+        hc_bin=args.hc_bin,
+        agy_bin=args.agy_bin,
+        timeout_sec=args.timeout_sec,
+        state_dir=args.state_dir,
+        attachments_dir=args.attachments_dir,
+        heartbeat_sec=args.heartbeat_sec,
+        poll_sec=args.poll_sec,
+        status_sync_sec=args.status_sync_sec,
+    )
+    return daemon.run_forever()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

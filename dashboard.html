@@ -186,6 +186,43 @@ dialog.kt-messenger.dragging .ktm-side-head,dialog.kt-messenger.dragging .ktm-he
 .ktm-head-acts .ktm-scope-pill{display:inline-flex;border-radius:8px;padding:2px;background:var(--kt-head-btn-bg);gap:2px}
 .ktm-head-acts .ktm-scope-pill button{padding:3px 8px;font-size:10.5px;border-radius:6px;background:transparent}
 .ktm-head-acts .ktm-scope-pill button[aria-pressed=true]{background:#fee500;color:#191919;font-weight:700}
+.ktm-work-bar{flex-shrink:0;border-bottom:1px solid rgba(45,212,191,.3);background:linear-gradient(90deg,rgba(45,212,191,.11),rgba(56,189,248,.06));color:var(--text);font-size:11.5px;transition:background .18s ease,border-color .18s ease}
+.ktm-work-bar.waiting{border-bottom-color:rgba(245,158,11,.38);background:linear-gradient(90deg,rgba(245,158,11,.15),rgba(245,158,11,.05))}
+:root[data-theme="light"] .ktm-work-bar{border-bottom-color:rgba(13,148,136,.28);background:linear-gradient(90deg,rgba(13,148,136,.10),rgba(2,132,199,.05));color:#0f172a}
+:root[data-theme="light"] .ktm-work-bar.waiting{border-bottom-color:rgba(217,119,6,.34);background:linear-gradient(90deg,rgba(245,158,11,.16),rgba(245,158,11,.06));color:#78350f}
+.ktm-work-summary{width:100%;display:flex;align-items:center;gap:8px;padding:7px 14px;border:0;border-radius:0;background:transparent;color:inherit;text-align:left;font-size:11.5px;line-height:1.35}
+.ktm-work-summary:hover{background:rgba(255,255,255,.04);color:inherit}
+:root[data-theme="light"] .ktm-work-summary:hover{background:rgba(15,23,42,.04);color:inherit}
+.ktm-work-summary:active{transform:none}
+.ktm-work-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;background:var(--teal);box-shadow:0 0 8px var(--teal);animation:ktmWorkPulse 1.5s ease-in-out infinite}
+.ktm-work-bar.waiting .ktm-work-dot{background:var(--amber);box-shadow:0 0 8px var(--amber)}
+.ktm-work-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:var(--primary-text)}
+.ktm-work-bar.waiting .ktm-work-text{color:#fde68a}
+:root[data-theme="light"] .ktm-work-text{color:#0f766e}
+:root[data-theme="light"] .ktm-work-bar.waiting .ktm-work-text{color:#92400e}
+.ktm-work-count{flex-shrink:0;padding:1.5px 7px;border-radius:999px;font-size:10px;font-weight:700;background:rgba(45,212,191,.18);color:var(--teal);border:1px solid rgba(45,212,191,.4)}
+.ktm-work-bar.waiting .ktm-work-count{background:rgba(245,158,11,.2);color:var(--amber);border-color:rgba(245,158,11,.45)}
+:root[data-theme="light"] .ktm-work-count{background:rgba(13,148,136,.14);color:#0f766e;border-color:rgba(13,148,136,.32)}
+:root[data-theme="light"] .ktm-work-bar.waiting .ktm-work-count{background:rgba(217,119,6,.16);color:#b45309;border-color:rgba(217,119,6,.36)}
+.ktm-work-chev{flex-shrink:0;font-size:11px;opacity:.75;transition:transform .16s ease}
+.ktm-work-bar.expanded .ktm-work-chev{transform:rotate(180deg)}
+.ktm-work-detail{border-top:1px solid rgba(128,128,128,.18);padding:8px 14px 10px;display:grid;gap:7px;max-height:190px;overflow-y:auto;overscroll-behavior:contain;background:rgba(0,0,0,.16)}
+:root[data-theme="light"] .ktm-work-detail{background:rgba(255,255,255,.55);border-top-color:rgba(15,23,42,.1)}
+.ktm-work-item{display:grid;gap:3px;padding:6px 9px;border-radius:8px;border:1px solid rgba(45,212,191,.22);background:rgba(15,23,36,.45)}
+.ktm-work-item.waiting{border-color:rgba(245,158,11,.32);background:rgba(56,38,14,.32)}
+:root[data-theme="light"] .ktm-work-item{background:rgba(255,255,255,.85);border-color:rgba(13,148,136,.24)}
+:root[data-theme="light"] .ktm-work-item.waiting{background:rgba(255,251,235,.92);border-color:rgba(217,119,6,.3)}
+.ktm-work-item-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ktm-work-item-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0;background:var(--teal)}
+.ktm-work-item.waiting .ktm-work-item-dot{background:var(--amber)}
+.ktm-work-item-name{font-weight:700;font-size:11.5px;color:var(--text)}
+.ktm-work-item-sub{padding:1px 5px;border-radius:5px;font-size:9.5px;font-weight:600;background:rgba(128,128,128,.16);color:var(--soft)}
+.ktm-work-item-badge{padding:1px 6px;border-radius:999px;font-size:9.5px;font-weight:700;background:rgba(45,212,191,.16);color:var(--teal);border:1px solid rgba(45,212,191,.35)}
+.ktm-work-item.waiting .ktm-work-item-badge{background:rgba(245,158,11,.18);color:var(--amber);border-color:rgba(245,158,11,.4)}
+.ktm-work-item-time{margin-left:auto;font:600 10.5px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted)}
+.ktm-work-item-detail{font-size:11px;line-height:1.4;color:var(--soft);white-space:pre-wrap;overflow-wrap:anywhere;padding-left:12px}
+@keyframes ktmWorkPulse{0%,100%{opacity:.4;transform:scale(.88)}50%{opacity:1;transform:scale(1.12)}}
+@media (prefers-reduced-motion:reduce){.ktm-work-dot{animation:none!important;opacity:.95}}
 .ktm-log-wrap{flex:1;min-height:0;position:relative;display:flex;flex-direction:column}
 .ktm-log{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:16px 18px 18px;display:flex;flex-direction:column;gap:4px;background:var(--kt-bg)}
 .ktm-scroll-bottom-btn{position:absolute;right:16px;bottom:14px;z-index:8;width:40px;height:40px;border-radius:50%;border:1px solid rgba(45,212,191,.45);background:var(--kt-head-bg,#111827);color:var(--cyan,#2dd4bf);font-size:19px;font-weight:700;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.38);padding:0;transition:transform .14s ease,opacity .14s ease,background .14s ease}
@@ -339,6 +376,8 @@ dialog.media-lightbox.html-mode{width:min(94vw,1240px);height:min(90dvh,860px)}
  .ktm-head-acts button{padding:4px 7px;font-size:11px}
  .ktm-head-acts .ktm-scope-pill button{padding:2px 6px;font-size:10px}
  .ktm-svc-banner{padding:5px 10px;font-size:11px;gap:6px}
+ .ktm-work-summary{padding:6px 10px;gap:6px;font-size:11px}
+ .ktm-work-detail{padding:6px 10px 8px}
  .ktm-log{padding:10px 10px 12px}
  .ktm-log .kt-bubble{max-width:84%}
  .ktm-log .kt-bubble.has-table{max-width:calc(100% - 34px)}
@@ -848,6 +887,15 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
     <button type="button" id="ktmClose" aria-label="Close">×</button>
    </div>
   </header>
+  <div id="ktmWorkBar" class="ktm-work-bar" hidden>
+   <button type="button" id="ktmWorkToggle" class="ktm-work-summary" aria-expanded="false" aria-controls="ktmWorkDetail">
+    <span class="ktm-work-dot" aria-hidden="true"></span>
+    <span id="ktmWorkText" class="ktm-work-text"></span>
+    <span id="ktmWorkCount" class="ktm-work-count" hidden></span>
+    <span class="ktm-work-chev" aria-hidden="true">▾</span>
+   </button>
+   <div id="ktmWorkDetail" class="ktm-work-detail" hidden></div>
+  </div>
   <div id="ktmOfflineSvcBanner" class="ktm-svc-banner" hidden><span id="ktmOfflineSvcText"></span><div class="group"><a id="ktmOfflineSvcLink" class="attachment" href="#" target="_blank" rel="noopener noreferrer">🌐 사이트 열기</a><button type="button" id="ktmOfflineSvcGuide" class="primary">🧭 연결 가이드</button></div></div>
   <div id="ktmCloudOkBanner" class="ktm-svc-banner cloud-ok" hidden><span id="ktmCloudOkText"></span><button type="button" id="ktmCloudOkDismiss">확인</button></div>
   <div id="ktmMutedBanner" class="ktm-svc-banner" hidden><span id="ktmMutedText"></span><button type="button" id="ktmMutedResumeBtn" class="primary">▶ 지금 재개</button></div>
@@ -3926,6 +3974,135 @@ function syncServerRooms(serverRooms) {
  saveCustomRooms();
 }
 let activeRoomId = 'all', allRoomScope = 'online', editingGroupId = null, ktmPendingFiles = [];
+let ktmWorkExpanded = false, ktmWorkRoomId = '';
+function formatWorkMmSs(sinceMs) {
+ if (!Number.isFinite(sinceMs) || sinceMs <= 0) return '';
+ const sec = Math.max(0, Math.floor((Date.now() - sinceMs) / 1000));
+ const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+ const mm = String(m).padStart(2, '0'), ss = String(s).padStart(2, '0');
+ return h > 0 ? (h + ':' + mm + ':' + ss) : (mm + ':' + ss);
+}
+function activeWorkForRoom(cfg) {
+ if (!cfg || cfg.type === 'history') return [];
+ const allPeers = peers(), byId = new Map(allPeers.map(p => [p.id, p]));
+ const items = [], seenHostAgents = new Set(), hostIds = new Set(), memberAgentKeys = new Set();
+ for (const memberId of cfg.members) {
+  const peer = byId.get(memberId);
+  if (!peer || !online(peer) || isHuman(peer) || isMuted(peer)) continue;
+  const hid = text(peer.host_id).trim();
+  const aid = text(peer.agent_id).trim();
+  if (hid) {
+   hostIds.add(hid);
+   if (aid) memberAgentKeys.add(hid + ':id:' + aid.toLowerCase());
+  }
+  if (isHost(peer)) hostIds.add(peer.id);
+  const act = peerActivity(peer);
+  if (act.state === 'working' || act.state === 'waiting') {
+   const label = peerLabel(peer);
+   items.push({
+    key: 'peer:' + peer.id,
+    id: peer.id,
+    name: label,
+    state: act.state,
+    detail: text(act.detail).trim() || (act.state === 'waiting' ? t('승인/입력 대기 중…','Awaiting approval…') : t('진행 중인 작업 처리 중…','Processing active task…')),
+    since: act.since || 0,
+    isSubAgent: false,
+    hostLabel: '',
+   });
+   if (hid) {
+    if (aid) seenHostAgents.add(hid + ':id:' + aid.toLowerCase());
+    if (label) seenHostAgents.add(hid + ':name:' + label.trim().toLowerCase());
+   }
+  }
+ }
+ for (const hid of hostIds) {
+  const host = byId.get(hid);
+  if (!host || !online(host) || !isHost(host) || isMuted(host)) continue;
+  const hostAgents = Array.isArray(host.agents) ? host.agents : [];
+  for (const agent of hostAgents) {
+   if (!agent) continue;
+   const st = text(agent.activity).trim().toLowerCase();
+   if (st !== 'working' && st !== 'waiting') continue;
+   const aid = text(agent.id).trim();
+   const aname = text(agent.name).trim() || aid;
+   if (!aid && !aname) continue;
+   const idKey = aid ? (hid + ':id:' + aid.toLowerCase()) : '';
+   const nameKey = aname ? (hid + ':name:' + aname.toLowerCase()) : '';
+   if ((idKey && seenHostAgents.has(idKey)) || (nameKey && seenHostAgents.has(nameKey))) continue;
+   if (idKey) seenHostAgents.add(idKey);
+   if (nameKey) seenHostAgents.add(nameKey);
+   const isSub = !(idKey && memberAgentKeys.has(idKey));
+   items.push({
+    key: 'agent:' + hid + ':' + (aid || aname),
+    id: aid || aname,
+    name: aname,
+    state: st,
+    detail: text(agent.activity_detail).trim() || (st === 'waiting' ? t('승인/입력 대기 중…','Awaiting approval…') : t('진행 중인 작업 처리 중…','Processing active task…')),
+    since: Date.parse(agent.activity_updated_at) || 0,
+    isSubAgent: isSub,
+    hostLabel: peerLabel(host),
+   });
+  }
+ }
+ items.sort((a, b) => {
+  const wa = a.state === 'waiting' ? 0 : 1, wb = b.state === 'waiting' ? 0 : 1;
+  if (wa !== wb) return wa - wb;
+  const sa = a.isSubAgent ? 1 : 0, sb = b.isSubAgent ? 1 : 0;
+  if (sa !== sb) return sa - sb;
+  return (a.since || Infinity) - (b.since || Infinity);
+ });
+ return items;
+}
+function renderMessengerWorkBar(cfg) {
+ const bar = $('ktmWorkBar'), toggleBtn = $('ktmWorkToggle'), textEl = $('ktmWorkText'), cntEl = $('ktmWorkCount'), detailEl = $('ktmWorkDetail');
+ if (!bar || !toggleBtn || !textEl || !cntEl || !detailEl) return;
+ if (cfg && ktmWorkRoomId !== cfg.id) { ktmWorkRoomId = cfg.id; ktmWorkExpanded = false; }
+ const items = activeWorkForRoom(cfg);
+ if (!items.length) {
+  bar.hidden = true;
+  bar.classList.remove('waiting', 'expanded');
+  detailEl.hidden = true;
+  detailEl.replaceChildren();
+  toggleBtn.setAttribute('aria-expanded', 'false');
+  ktmWorkExpanded = false;
+  return;
+ }
+ const primary = items[0];
+ const isWait = primary.state === 'waiting';
+ const mmss = formatWorkMmSs(primary.since);
+ const prefix = isWait
+  ? ('⏳ ' + primary.name + ' ' + t('승인 대기','Awaiting approval') + (mmss ? ' (' + mmss + ')' : ''))
+  : ('⚡ ' + primary.name + ' ' + t('작업 중','Working') + (mmss ? ' (' + mmss + ')' : ''));
+ const summaryText = primary.detail ? (prefix + ' · ' + primary.detail) : prefix;
+ bar.hidden = false;
+ bar.classList.toggle('waiting', isWait);
+ bar.classList.toggle('expanded', ktmWorkExpanded);
+ setTextIfChanged(textEl, summaryText);
+ if (items.length > 1) {
+  cntEl.hidden = false;
+  setTextIfChanged(cntEl, '+' + (items.length - 1) + t('건',''));
+ } else {
+  cntEl.hidden = true;
+ }
+ toggleBtn.setAttribute('aria-expanded', String(ktmWorkExpanded));
+ detailEl.hidden = !ktmWorkExpanded;
+ if (ktmWorkExpanded) {
+  const frag = document.createDocumentFragment();
+  for (const it of items) {
+   const row = el('div', 'ktm-work-item' + (it.state === 'waiting' ? ' waiting' : ''));
+   const top = el('div', 'ktm-work-item-top');
+   top.append(el('span', 'ktm-work-item-dot'), el('span', 'ktm-work-item-name', it.name));
+   if (it.isSubAgent) top.append(el('span', 'ktm-work-item-sub', it.hostLabel ? (t('서브 · ','Sub · ') + it.hostLabel) : t('서브 에이전트','Sub-agent')));
+   top.append(el('span', 'ktm-work-item-badge', it.state === 'waiting' ? t('승인 대기','Waiting') : t('작업 중','Working')));
+   const elapsed = formatWorkMmSs(it.since);
+   if (elapsed) top.append(el('span', 'ktm-work-item-time', elapsed));
+   row.append(top);
+   if (it.detail) row.append(el('div', 'ktm-work-item-detail', it.detail));
+   frag.append(row);
+  }
+  detailEl.replaceChildren(frag);
+ }
+}
 const readAckInFlight = new Set();
 
 function isMeSender(peerId) {
@@ -4323,6 +4500,7 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
    $('ktmOfflineSvcGuide').textContent = t('🧭 2단계 연결 가이드','🧭 2-Step Guide');
   }
  }
+ renderMessengerWorkBar(cfg);
  $('ktmForm').hidden = isHistory;
  $('ktmHistoryFoot').hidden = !isHistory;
  if (!isHistory) {
@@ -4809,6 +4987,7 @@ $('openDirectChat').addEventListener('click',() => {
  else openMessengerRoom('direct:' + peer.id);
 });
 $('ktmClose').addEventListener('click',() => { cancelInlineRename(); $('messengerDialog').close(); });
+$('ktmWorkToggle').addEventListener('click',() => { ktmWorkExpanded = !ktmWorkExpanded; renderMessengerWorkBar(roomConfig(activeRoomId)); });
 $('ktmGoAll').addEventListener('click',() => { cancelInlineRename(); activeRoomId = 'all'; renderMessenger(true); $('ktmInput').focus(); });
 $('ktmRenameBtn').addEventListener('click',openInlineRename);
 $('ktmRoomTitle').addEventListener('click',() => { if (roomConfig(activeRoomId).type === 'group') openInlineRename(); });
@@ -5798,7 +5977,8 @@ setInterval(() => {
  if (!displayed || paused) return;
  const hasActive = peers().some(p => { const s = peerActivity(p).state; return s === 'working' || s === 'waiting'; });
  const hasTypingDom = !!($('ktmLog') && $('ktmLog').querySelector('.kt-typing-row'));
- if (hasActive || hasTypingDom || Number($('workingCount').textContent) > 0) { updateWorkingLight(); refreshTopologyActivityInPlace(); refreshOpenHostPopover(); renderMessengerIfOpen(); }
+ const hasWorkBar = !!($('ktmWorkBar') && !$('ktmWorkBar').hidden);
+ if (hasActive || hasTypingDom || hasWorkBar || Number($('workingCount').textContent) > 0) { updateWorkingLight(); refreshTopologyActivityInPlace(); refreshOpenHostPopover(); renderMessengerIfOpen(); if ($('messengerDialog') && $('messengerDialog').open) renderMessengerWorkBar(roomConfig(activeRoomId)); }
 },5000);
 // --- Dedicated Task Board Space (/board or #board) ---
 let boardOpen = location.pathname.startsWith('/board') || location.hash === '#board';

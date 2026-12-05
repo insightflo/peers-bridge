@@ -835,6 +835,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 },
               ),
             ),
+          _LiveWorkStatusBar(
+            controller: widget.controller,
+            roomId: widget.roomId,
+            members: members,
+          ),
           Expanded(
             child: !hasTimelineOrTyping
                 ? Center(
@@ -2098,7 +2103,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ),
             ListTile(
               leading: const Icon(Icons.copy),
-              title: const Text('텍스트 복사'),
+              title: const Text('전체 복사'),
               onTap: () {
                 Clipboard.setData(ClipboardData(text: m.text));
                 Navigator.of(ctx).pop();
@@ -2107,6 +2112,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 ).showSnackBar(const SnackBar(content: Text('복사되었습니다.')));
               },
             ),
+            if (m.text.trim().isNotEmpty)
+              ListTile(
+                key: const ValueKey('msg-action-partial-copy'),
+                leading: const Icon(Icons.select_all_rounded),
+                title: const Text('일부 텍스트 선택 · 복사'),
+                subtitle: const Text('원하는 부분만 드래그해서 복사'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _showPartialCopySheet(context, m.text);
+                },
+              ),
             ListTile(
               leading: const Icon(Icons.push_pin_outlined),
               title: const Text('업무 현황판에 등록'),
@@ -2125,6 +2141,127 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  void _showPartialCopySheet(BuildContext context, String text) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: isDark ? AppColors.darkPanel : AppColors.lightCard,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) {
+        final maxHeight = MediaQuery.of(ctx).size.height * 0.78;
+        final textColor = isDark
+            ? AppColors.darkText
+            : const Color(0xFF0F172A);
+        final hintColor = isDark
+            ? AppColors.darkSoft
+            : const Color(0xFF475569);
+        final boxBg = isDark ? AppColors.darkCard : AppColors.lightBg;
+        final boxBorder = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+        final accent = isDark ? AppColors.teal : AppColors.lightTeal;
+
+        return ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '일부 텍스트 선택 · 복사',
+                          style: TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w700,
+                            color: textColor,
+                          ),
+                        ),
+                      ),
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          foregroundColor: accent,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          minimumSize: const Size(0, 32),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () {
+                          Clipboard.setData(ClipboardData(text: text));
+                          Navigator.of(ctx).pop();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('복사되었습니다.')),
+                          );
+                        },
+                        icon: const Icon(Icons.copy_rounded, size: 16),
+                        label: const Text(
+                          '전체 복사',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '닫기',
+                        icon: Icon(
+                          Icons.close_rounded,
+                          size: 20,
+                          color: hintColor,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => Navigator.of(ctx).pop(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '복사할 부분을 길게 누르거나 드래그해서 선택하세요.',
+                    style: TextStyle(fontSize: 12, color: hintColor),
+                  ),
+                  const SizedBox(height: 12),
+                  Flexible(
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: boxBg,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: boxBorder),
+                      ),
+                      child: SingleChildScrollView(
+                        child: SelectableText(
+                          text,
+                          key: const ValueKey('partial-copy-selectable-text'),
+                          enableInteractiveSelection: true,
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            height: 1.5,
+                            color: textColor,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -2287,6 +2424,637 @@ class _TypingIndicatorRowState extends State<_TypingIndicatorRow> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _LiveWorkItem {
+  const _LiveWorkItem({
+    required this.key,
+    required this.name,
+    required this.activity,
+    required this.detail,
+    this.updatedAt,
+    this.isSubAgent = false,
+    this.hostLabel = '',
+  });
+
+  final String key;
+  final String name;
+  final String activity; // 'working' | 'waiting'
+  final String detail;
+  final DateTime? updatedAt;
+  final bool isSubAgent;
+  final String hostLabel;
+
+  bool get isWaiting => activity == 'waiting';
+}
+
+List<_LiveWorkItem> _collectLiveWorkItems(
+  HubController controller,
+  List<PeerInfo> members,
+) {
+  final items = <_LiveWorkItem>[];
+  final seenAgentKeys = <String>{};
+  final hostIds = <String>{};
+  final memberAgentKeys = <String>{};
+
+  for (final bot in members) {
+    if (!bot.isOnline || bot.muted) continue;
+    final hid = bot.hostId?.trim() ?? '';
+    final aid = bot.agentId?.trim() ?? '';
+    if (hid.isNotEmpty) {
+      hostIds.add(hid);
+      if (aid.isNotEmpty) {
+        memberAgentKeys.add('$hid:id:${aid.toLowerCase()}');
+      }
+    }
+    if (bot.isHost) {
+      hostIds.add(bot.id);
+    }
+    if (bot.isWorking || bot.isWaiting) {
+      final act = bot.isWaiting ? 'waiting' : 'working';
+      DateTime? since;
+      final rawTs = bot.activityUpdatedAt?.trim() ?? '';
+      if (rawTs.isNotEmpty) {
+        since = DateTime.tryParse(rawTs)?.toLocal();
+      }
+      items.add(
+        _LiveWorkItem(
+          key: 'peer:${bot.id}',
+          name: bot.label,
+          activity: act,
+          detail: bot.activityDetail.trim(),
+          updatedAt: since,
+        ),
+      );
+      if (hid.isNotEmpty) {
+        if (aid.isNotEmpty) {
+          seenAgentKeys.add('$hid:id:${aid.toLowerCase()}');
+        }
+        final lbl = bot.label.trim().toLowerCase();
+        if (lbl.isNotEmpty) {
+          seenAgentKeys.add('$hid:name:$lbl');
+        }
+      }
+    }
+  }
+
+  for (final hid in hostIds) {
+    final host = controller.peerById(hid);
+    if (host == null || !host.isOnline || host.muted) continue;
+    for (final meta in host.hostAgents.values) {
+      final act = meta.activity.trim().toLowerCase();
+      if (act != 'working' && act != 'waiting') continue;
+      final aid = meta.id.trim();
+      final aname = meta.name.trim().isNotEmpty ? meta.name.trim() : aid;
+      if (aid.isEmpty && aname.isEmpty) continue;
+      final idKey = aid.isNotEmpty ? '$hid:id:${aid.toLowerCase()}' : '';
+      final nameKey = aname.isNotEmpty ? '$hid:name:${aname.toLowerCase()}' : '';
+      if ((idKey.isNotEmpty && seenAgentKeys.contains(idKey)) ||
+          (nameKey.isNotEmpty && seenAgentKeys.contains(nameKey))) {
+        continue;
+      }
+      if (idKey.isNotEmpty) seenAgentKeys.add(idKey);
+      if (nameKey.isNotEmpty) seenAgentKeys.add(nameKey);
+      DateTime? since;
+      final rawTs = meta.activityUpdatedAt?.trim() ?? '';
+      if (rawTs.isNotEmpty) {
+        since = DateTime.tryParse(rawTs)?.toLocal();
+      }
+      final isSub = idKey.isEmpty || !memberAgentKeys.contains(idKey);
+      items.add(
+        _LiveWorkItem(
+          key: 'agent:$hid:${aid.isNotEmpty ? aid : aname}',
+          name: aname,
+          activity: act,
+          detail: meta.activityDetail.trim(),
+          updatedAt: since,
+          isSubAgent: isSub,
+          hostLabel: host.label,
+        ),
+      );
+    }
+  }
+
+  items.sort((a, b) {
+    final wa = a.isWaiting ? 0 : 1;
+    final wb = b.isWaiting ? 0 : 1;
+    if (wa != wb) return wa.compareTo(wb);
+    final sa = a.isSubAgent ? 1 : 0;
+    final sb = b.isSubAgent ? 1 : 0;
+    if (sa != sb) return sa.compareTo(sb);
+    final ta = a.updatedAt?.millisecondsSinceEpoch ?? 0x7fffffffffffffff;
+    final tb = b.updatedAt?.millisecondsSinceEpoch ?? 0x7fffffffffffffff;
+    return ta.compareTo(tb);
+  });
+
+  return items;
+}
+
+String _formatWorkMmSs(DateTime? since) {
+  if (since == null) return '';
+  final rawSec = DateTime.now().difference(since).inSeconds;
+  final sec = rawSec < 0 ? 0 : rawSec;
+  final h = sec ~/ 3600;
+  final m = (sec % 3600) ~/ 60;
+  final s = sec % 60;
+  final mm = m.toString().padLeft(2, '0');
+  final ss = s.toString().padLeft(2, '0');
+  return h > 0 ? '$h:$mm:$ss' : '$mm:$ss';
+}
+
+class _LiveWorkStatusBar extends StatefulWidget {
+  const _LiveWorkStatusBar({
+    required this.controller,
+    required this.roomId,
+    required this.members,
+  });
+
+  final HubController controller;
+  final String roomId;
+  final List<PeerInfo> members;
+
+  @override
+  State<_LiveWorkStatusBar> createState() => _LiveWorkStatusBarState();
+}
+
+class _LiveWorkStatusBarState extends State<_LiveWorkStatusBar>
+    with SingleTickerProviderStateMixin {
+  Timer? _tick;
+  late final AnimationController _pulseCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulseCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1200),
+    );
+    _syncTimers(_collectLiveWorkItems(widget.controller, widget.members).isNotEmpty);
+  }
+
+  @override
+  void didUpdateWidget(covariant _LiveWorkStatusBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncTimers(_collectLiveWorkItems(widget.controller, widget.members).isNotEmpty);
+  }
+
+  void _syncTimers(bool active) {
+    if (active) {
+      _tick ??= Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
+      if (!_pulseCtrl.isAnimating) {
+        _pulseCtrl.repeat(reverse: true);
+      }
+    } else {
+      _tick?.cancel();
+      _tick = null;
+      if (_pulseCtrl.isAnimating) {
+        _pulseCtrl.stop();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    _pulseCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openDetailSheet(BuildContext context) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _LiveWorkDetailSheet(
+        controller: widget.controller,
+        roomId: widget.roomId,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = _collectLiveWorkItems(widget.controller, widget.members);
+    if (items.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cs = Theme.of(context).colorScheme;
+    final primary = items.first;
+    final isWaiting = primary.isWaiting;
+    final accent = isWaiting
+        ? AppColors.amber
+        : (isDark ? AppColors.teal : AppColors.lightTeal);
+    final bgColor = isWaiting
+        ? AppColors.amber.withValues(alpha: isDark ? 0.14 : 0.12)
+        : (isDark
+              ? AppColors.teal.withValues(alpha: 0.11)
+              : AppColors.lightTeal.withValues(alpha: 0.09));
+    final borderColor = accent.withValues(alpha: isDark ? 0.35 : 0.28);
+    final elapsed = _formatWorkMmSs(primary.updatedAt);
+    final detailBody = primary.detail.isNotEmpty
+        ? primary.detail
+        : (isWaiting ? '승인/입력 대기 중…' : '진행 중인 작업 처리 중…');
+    final detailLine = isWaiting ? '대기: $detailBody' : '진행 중: $detailBody';
+
+    return Material(
+      key: const ValueKey('chat-work-status-bar'),
+      color: bgColor,
+      child: InkWell(
+        onTap: () => _openDetailSheet(context),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: borderColor)),
+          ),
+          child: Row(
+            children: [
+              AnimatedBuilder(
+                animation: _pulseCtrl,
+                builder: (_, _) {
+                  final t = _pulseCtrl.value;
+                  return Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.45 + 0.55 * t),
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: accent.withValues(alpha: 0.45 * t),
+                          blurRadius: 6,
+                          spreadRadius: 1,
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            '${primary.name} ${isWaiting ? '승인 대기' : '작업 중'}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: isDark
+                                  ? (isWaiting
+                                        ? const Color(0xFFFDE68A)
+                                        : AppColors.primaryText)
+                                  : (isWaiting
+                                        ? const Color(0xFF92400E)
+                                        : const Color(0xFF0F766E)),
+                            ),
+                          ),
+                        ),
+                        if (elapsed.isNotEmpty) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: accent.withValues(
+                                alpha: isDark ? 0.16 : 0.12,
+                              ),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              elapsed,
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                                color: accent,
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (items.length > 1) ...[
+                          const SizedBox(width: 5),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: accent.withValues(
+                                alpha: isDark ? 0.22 : 0.16,
+                              ),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: accent.withValues(alpha: 0.45),
+                              ),
+                            ),
+                            child: Text(
+                              '+${items.length - 1}',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                color: accent,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      detailLine,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: cs.onSurface.withValues(alpha: 0.78),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: accent.withValues(alpha: 0.85),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LiveWorkDetailSheet extends StatefulWidget {
+  const _LiveWorkDetailSheet({
+    required this.controller,
+    required this.roomId,
+  });
+
+  final HubController controller;
+  final String roomId;
+
+  @override
+  State<_LiveWorkDetailSheet> createState() => _LiveWorkDetailSheetState();
+}
+
+class _LiveWorkDetailSheetState extends State<_LiveWorkDetailSheet> {
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onChanged);
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    widget.controller.removeListener(_onChanged);
+    super.dispose();
+  }
+
+  void _onChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cs = Theme.of(context).colorScheme;
+    final members = widget.controller.roomMembers(widget.roomId);
+    final items = _collectLiveWorkItems(widget.controller, members);
+
+    return SafeArea(
+      child: Container(
+        key: const ValueKey('chat-work-detail-sheet'),
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.72,
+        ),
+        decoration: BoxDecoration(
+          color: isDark ? AppColors.darkPanel : AppColors.lightCard,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+          border: Border(
+            top: BorderSide(
+              color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+            ),
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 10),
+            Container(
+              width: 38,
+              height: 4,
+              decoration: BoxDecoration(
+                color: cs.onSurface.withValues(alpha: 0.2),
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 12, 10),
+              child: Row(
+                children: [
+                  const Text(
+                    '실시간 작업 현황',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: (isDark ? AppColors.teal : AppColors.lightTeal)
+                          .withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '${items.length}건',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: isDark ? AppColors.teal : AppColors.lightTeal,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 20),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ),
+            Divider(
+              height: 1,
+              color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+            ),
+            if (items.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  '현재 진행 중인 작업이 없습니다.',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: cs.onSurface.withValues(alpha: 0.6),
+                  ),
+                ),
+              )
+            else
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+                  itemCount: items.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
+                  itemBuilder: (context, idx) {
+                    final item = items[idx];
+                    final isWaiting = item.isWaiting;
+                    final accent = isWaiting
+                        ? AppColors.amber
+                        : (isDark ? AppColors.teal : AppColors.lightTeal);
+                    final elapsed = _formatWorkMmSs(item.updatedAt);
+                    final detailText = item.detail.isNotEmpty
+                        ? item.detail
+                        : (isWaiting ? '승인/입력 대기 중…' : '진행 중인 작업 처리 중…');
+                    return Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? AppColors.darkCard
+                            : const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: accent.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  color: accent,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 7),
+                              Expanded(
+                                child: Text(
+                                  item.name,
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              if (item.isSubAgent) ...[
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: cs.onSurface.withValues(alpha: 0.08),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    item.hostLabel.isNotEmpty
+                                        ? '서브 · ${item.hostLabel}'
+                                        : '서브 에이전트',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w600,
+                                      color: cs.onSurface.withValues(
+                                        alpha: 0.72,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                              ],
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: accent.withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  isWaiting ? '승인 대기' : '작업 중',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: accent,
+                                  ),
+                                ),
+                              ),
+                              if (elapsed.isNotEmpty) ...[
+                                const SizedBox(width: 6),
+                                Text(
+                                  elapsed,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                    color: cs.onSurface.withValues(alpha: 0.58),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Padding(
+                            padding: const EdgeInsets.only(left: 15),
+                            child: Text(
+                              detailText,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                height: 1.4,
+                                color: cs.onSurface.withValues(alpha: 0.84),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

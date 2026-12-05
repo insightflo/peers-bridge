@@ -594,4 +594,259 @@ void main() {
       controller.dispose();
     },
   );
+
+  testWidgets(
+    'ChatRoomScreen long-press opens partial text selection & copy sheet with SelectableText',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      const fullMessage =
+          '첫 번째 줄: 배포 완료\n두 번째 줄: 토큰 abc-123-xyz 만 일부 복사 테스트';
+      final messages = [
+        {
+          'id': 301,
+          'from_id': 'bot1',
+          'to_id': 'me1',
+          'text': fullMessage,
+          'sent_at': DateTime.now().toUtc().toIso8601String(),
+          'delivered': true,
+          'room_id': 'direct:bot1',
+        },
+      ];
+
+      final mock = MockClient((req) async {
+        final path = req.url.path;
+        if (path.endsWith('/api/snapshot')) {
+          return http.Response(
+            jsonEncode({
+              'peers': [
+                {'id': 'me1', 'alias': 'Me', 'role': 'human', 'status': 'online'},
+                {'id': 'bot1', 'alias': '테스트봇', 'role': 'openbot', 'status': 'online'},
+              ],
+              'rooms': [],
+              'recent_messages': messages,
+              'tasks': [],
+              'task_counts': {},
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        if (path.endsWith('/api/messages')) {
+          return http.Response(
+            jsonEncode({'messages': messages, 'has_more': false}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response(jsonEncode({'ok': true}), 200);
+      });
+
+      final controller = HubController(
+        enableNotifications: false,
+        clientFactory: (p) => HubApiClient(
+          baseUrl: p.url,
+          token: p.token,
+          httpClient: mock,
+        ),
+      );
+      await controller.init();
+      await controller.addAndActivateHub(
+        url: 'http://127.0.0.1:7899',
+        token: '',
+        name: 'Test',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildDarkTheme(),
+          home: ChatRoomScreen(controller: controller, roomId: 'direct:bot1'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Long-press the message bubble to open the action sheet.
+      await tester.longPress(find.text(fullMessage));
+      await tester.pumpAndSettle();
+
+      expect(find.text('전체 복사'), findsOneWidget);
+      final partialCopyTile = find.byKey(
+        const ValueKey('msg-action-partial-copy'),
+      );
+      expect(partialCopyTile, findsOneWidget);
+
+      // Tap partial selection & copy action.
+      await tester.tap(partialCopyTile);
+      await tester.pumpAndSettle();
+
+      final selectableFinder = find.byKey(
+        const ValueKey('partial-copy-selectable-text'),
+      );
+      expect(selectableFinder, findsOneWidget);
+      final selectable = tester.widget<SelectableText>(selectableFinder);
+      expect(selectable.data, fullMessage);
+      expect(selectable.enableInteractiveSelection, isTrue);
+      expect(
+        find.text('복사할 부분을 길게 누르거나 드래그해서 선택하세요.'),
+        findsOneWidget,
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'ChatRoomScreen Live Work Status Bar shows active bot & host sub-agent work, opens detail sheet, and hides when idle',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final now = DateTime.now().toUtc();
+      final startedAt = now.subtract(const Duration(seconds: 84)).toIso8601String();
+      var isBusy = true;
+
+      final mock = MockClient((req) async {
+        final path = req.url.path;
+        if (path.endsWith('/api/snapshot')) {
+          return http.Response(
+            jsonEncode({
+              'peers': [
+                {'id': 'me1', 'alias': 'CEO', 'role': 'human', 'status': 'online'},
+                {
+                  'id': 'host-mac',
+                  'alias': 'OpenBot-Mac',
+                  'role': 'peer',
+                  'kind': 'openbot-host',
+                  'status': 'online',
+                  'agents': [
+                    {
+                      'id': 'main',
+                      'name': '운영봇',
+                      'activity': isBusy ? 'working' : 'idle',
+                      'activity_detail': isBusy ? '배포 스크립트 검증 중…' : '',
+                      'activity_updated_at': isBusy ? startedAt : null,
+                    },
+                    {
+                      'id': 'sub-qa',
+                      'name': 'QA서브',
+                      'activity': isBusy ? 'working' : 'idle',
+                      'activity_detail': isBusy ? '통합 테스트 실행 중…' : '',
+                      'activity_updated_at': isBusy ? startedAt : null,
+                    },
+                  ],
+                },
+                {
+                  'id': 'p-mac',
+                  'alias': 'OpenBot-Mac-Rep',
+                  'role': 'openbot',
+                  'kind': 'openbot',
+                  'status': 'online',
+                  'host_id': 'host-mac',
+                  'agent_id': 'main',
+                },
+              ],
+              'rooms': [],
+              'recent_messages': [],
+              'tasks': [],
+              'task_counts': {},
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        if (path.endsWith('/api/messages')) {
+          return http.Response(
+            jsonEncode({'messages': [], 'has_more': false}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response(jsonEncode({'ok': true}), 200);
+      });
+
+      final controller = HubController(
+        enableNotifications: false,
+        clientFactory: (p) => HubApiClient(
+          baseUrl: p.url,
+          token: p.token,
+          httpClient: mock,
+        ),
+      );
+      await controller.init();
+      await controller.addAndActivateHub(
+        url: 'http://127.0.0.1:7899',
+        token: '',
+        name: 'Signal Hub',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildDarkTheme(),
+          home: ChatRoomScreen(controller: controller, roomId: 'direct:p-mac'),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+
+      final barFinder = find.byKey(const ValueKey('chat-work-status-bar'));
+      expect(barFinder, findsOneWidget);
+      expect(
+        find.descendant(
+          of: barFinder,
+          matching: find.text('운영봇 작업 중'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: barFinder,
+          matching: find.textContaining('배포 스크립트 검증 중…'),
+        ),
+        findsOneWidget,
+      );
+      // Host sub-agent QA서브 is counted in the +1 pill.
+      expect(
+        find.descendant(of: barFinder, matching: find.text('+1')),
+        findsOneWidget,
+      );
+
+      // Tapping the bar opens the detail sheet listing both primary bot & sub-agent.
+      await tester.tap(barFinder);
+      await tester.pump(const Duration(milliseconds: 300));
+
+      final sheetFinder = find.byKey(const ValueKey('chat-work-detail-sheet'));
+      expect(sheetFinder, findsOneWidget);
+      expect(
+        find.descendant(of: sheetFinder, matching: find.text('실시간 작업 현황')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: sheetFinder, matching: find.text('운영봇')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: sheetFinder, matching: find.text('배포 스크립트 검증 중…')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: sheetFinder, matching: find.text('QA서브')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: sheetFinder, matching: find.text('통합 테스트 실행 중…')),
+        findsOneWidget,
+      );
+
+      // Close bottom sheet and verify bar disappears when all agents become idle.
+      Navigator.of(tester.element(sheetFinder)).pop();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      isBusy = false;
+      await controller.refresh();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byKey(const ValueKey('chat-work-status-bar')), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      controller.dispose();
+    },
+  );
 }

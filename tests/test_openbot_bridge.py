@@ -1017,6 +1017,95 @@ class CliSendAttachmentTests(unittest.TestCase):
         active = client.read_active_agents()
         self.assertEqual({"ag-art": ("working", "루틴: 카드뉴스 생성")}, active)
 
+    def test_busy_guard_rejects_human_message_with_notice_and_allows_force_prefix(self) -> None:
+        import sqlite3
+        root = tmp_dir(self)
+        auto = root / "automation"
+        fake = FakeOpenBot([{"id": "ag-rep", "name": "운영봇"}])
+        fake.write_connection(auto)
+        db_path = root / "openbot.db"
+        con = sqlite3.connect(db_path)
+        con.execute("CREATE TABLE projection_agents (agent_id TEXT, thread_id TEXT)")
+        con.execute("CREATE TABLE projection_agent_threads (thread_id TEXT, agent_id TEXT, title TEXT)")
+        con.execute("CREATE TABLE projection_turns (turn_id TEXT, thread_id TEXT, status TEXT)")
+        con.execute("CREATE TABLE projection_deliveries (delivery_id TEXT, recipient_agent_id TEXT, status TEXT)")
+        con.execute("CREATE TABLE projection_routine_runs (run_id TEXT, agent_id TEXT, routine_name TEXT, status TEXT)")
+        con.execute("INSERT INTO projection_agents VALUES ('ag-rep', 'th-1')")
+        con.execute("INSERT INTO projection_turns VALUES ('turn-1', 'th-1', 'running')")
+        con.commit()
+        con.close()
+
+        client = openbot_bridge.OpenBotClient(automation_dir=auto, transport="api", opener=fake)
+        sent_to_broker: list[tuple[str, dict[str, Any]]] = []
+        daemon = openbot_bridge.OpenBotPeersDaemon(
+            broker_url="http://broker.test",
+            broker_auth=None,
+            alias="OpenBot-Mac",
+            summary="host",
+            agent=None,
+            client=client,
+            busy_policy="reject",
+        )
+        daemon.peer_id = "host-1"
+        daemon.served = {"child-1": "ag-rep"}
+        daemon.served_alias = {"child-1": "OpenBot-Mac-Rep"}
+        daemon.agents = [{"id": "ag-rep", "name": "운영봇"}]
+        daemon._post_json = lambda path, body, timeout=8.0: (sent_to_broker.append((path, body)) or {"ok": True})  # type: ignore[method-assign]
+
+        # 1) Human message while busy -> NOT sent to OpenBot, immediate busy notice returned.
+        ok = daemon.dispatch_to_openbot(
+            {
+                "id": 901,
+                "from_id": "human-1",
+                "from_alias": "CEO",
+                "to_id": "child-1",
+                "room_id": "direct:child-1",
+                "text": "지금 상태 어때?",
+            }
+        )
+        self.assertTrue(ok)
+        posts = [r for r in fake.requests if r.method == "POST"]
+        self.assertEqual(len(posts), 0)
+        notices = [b for p, b in sent_to_broker if p == "/send-message"]
+        self.assertEqual(len(notices), 1)
+        self.assertEqual(notices[0]["to_id"], "human-1")
+        self.assertEqual(notices[0]["room_id"], "direct:child-1")
+        self.assertEqual(notices[0]["reply_to_id"], 901)
+        self.assertIn("다른 작업 진행 중", notices[0]["text"])
+        self.assertIn("!강제", notices[0]["text"])
+
+        # 2) Explicit `!강제` prefix bypasses busy-guard and strips prefix.
+        ok2 = daemon.dispatch_to_openbot(
+            {
+                "id": 902,
+                "from_id": "human-1",
+                "from_alias": "CEO",
+                "to_id": "child-1",
+                "room_id": "direct:child-1",
+                "text": "!강제 끝나면 바로 보고해줘",
+            }
+        )
+        self.assertTrue(ok2)
+        posts = [r for r in fake.requests if r.method == "POST"]
+        self.assertEqual(len(posts), 1)
+        body2 = json.loads(posts[0].data.decode("utf-8"))
+        self.assertIn("끝나면 바로 보고해줘", body2["text"])
+        self.assertNotIn("!강제", body2["text"])
+
+        # 3) Bot-to-bot message while busy is still queued (never dropped).
+        ok3 = daemon.dispatch_to_openbot(
+            {
+                "id": 903,
+                "from_id": "bot-grok",
+                "from_alias": "GrokBot",
+                "to_id": "child-1",
+                "text": "배포 완료 전달합니다.",
+            }
+        )
+        self.assertTrue(ok3)
+        posts = [r for r in fake.requests if r.method == "POST"]
+        self.assertEqual(len(posts), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
