@@ -614,10 +614,11 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    <label class="check" style="margin:0"><input type="checkbox" id="mcpIncludeToken" checked><span id="mcpIncludeTokenLabel">토큰 포함</span></label>
   </div>
   <div class="pills group" id="mcpFormatTabs" style="flex-wrap:wrap">
-   <button type="button" data-fmt="url" aria-pressed="true">① URL + 헤더 (피클 등)</button>
-   <button type="button" data-fmt="json" aria-pressed="false">② MCP JSON (Cursor·Desktop)</button>
-   <button type="button" data-fmt="claude" aria-pressed="false">③ Claude Code</button>
-   <button type="button" data-fmt="codex" aria-pressed="false">④ Codex TOML</button>
+   <button type="button" data-fmt="http" aria-pressed="false">① HTTP API 프롬프트 (피클 등)</button>
+   <button type="button" data-fmt="url" aria-pressed="true">② URL + 헤더 (GUI 앱)</button>
+   <button type="button" data-fmt="json" aria-pressed="false">③ MCP JSON (Cursor·Desktop)</button>
+   <button type="button" data-fmt="claude" aria-pressed="false">④ Claude Code</button>
+   <button type="button" data-fmt="codex" aria-pressed="false">⑤ Codex TOML</button>
   </div>
   <p class="svc-inline-note" id="mcpWhereHint"></p>
  </div>
@@ -664,7 +665,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    <label>Alias prefix<input name="alias_prefix" id="aliasPrefix" maxlength="64" autocomplete="off" placeholder="Host alias"></label>
   </div>
   <div id="serviceFields" hidden>
-   <label><span id="svcPresetLabel">봇 종류</span><select name="service_preset" id="servicePreset"><option value="pickle">🥒 피클 Pickle (iOS · Mac 앱 · 원격 MCP 연결)</option><option value="mcp">🔌 원격 MCP 봇 (Claude · Codex · Cursor 등)</option><option value="grokbot">GrokBot (데스크톱/서버 앱 · 멀티 에이전트)</option><option value="muse">Muse (muse.ai · 웹 브릿지 단일 봇)</option><option value="web">기타 웹 로그인 봇 — OAuth / 카카오 / ID·PW</option><option value="grok">xAI Grok API (REST API · Hub-hosted)</option><option value="openai">OpenAI-compatible API (Hub-hosted)</option><option value="openrouter">OpenRouter API (Hub-hosted)</option><option value="webhook">Webhook Bot (Custom · Hub-hosted)</option></select></label>
+   <label><span id="svcPresetLabel">봇 종류</span><select name="service_preset" id="servicePreset"><option value="pickle">🥒 피클 Pickle (iOS · Mac 앱 · HTTP API 직접 호출)</option><option value="mcp">🔌 원격 MCP 봇 (Claude · Codex · Cursor 등)</option><option value="grokbot">GrokBot (데스크톱/서버 앱 · 멀티 에이전트)</option><option value="muse">Muse (muse.ai · 웹 브릿지 단일 봇)</option><option value="web">기타 웹 로그인 봇 — OAuth / 카카오 / ID·PW</option><option value="grok">xAI Grok API (REST API · Hub-hosted)</option><option value="openai">OpenAI-compatible API (Hub-hosted)</option><option value="openrouter">OpenRouter API (Hub-hosted)</option><option value="webhook">Webhook Bot (Custom · Hub-hosted)</option></select></label>
    <label id="svcEndpointField"><span id="svcEndpointLabel">엔드포인트 URL</span><input name="service_endpoint" id="svcEndpoint" type="url" autocomplete="off" placeholder="https://muse.ai/"></label>
    <label id="svcModelField"><span id="svcModelLabel">모델명</span><input name="service_model" id="svcModel" maxlength="128" autocomplete="off" placeholder="grok-4"></label>
    <label id="svcApiKeyField"><span id="svcApiKeyLabel">API 키 / 토큰</span><input name="service_api_key" id="svcApiKey" type="password" autocomplete="new-password" placeholder="xai-... (허브 SQLite에 안전 저장)"></label>
@@ -2537,7 +2538,7 @@ let registerKind = 'service';
 let lastAutoServicePreset = '';
 const checkedAgents = new Map();
 const SERVICE_PRESETS = {
- pickle: { adapter: 'mcp', provider: 'pickle', endpoint: '', model: '', alias: '피클', role: 'pickle', summary: '피클 Pickle (iOS · Mac 앱 · 원격 MCP 연결)', driver: 'auto', keyPh: '' },
+ pickle: { adapter: 'mcp', provider: 'pickle', endpoint: '', model: '', alias: '피클', role: 'pickle', summary: '피클 Pickle (iOS · Mac 앱 · HTTP API 직접 호출)', driver: 'auto', keyPh: '' },
  mcp: { adapter: 'mcp', provider: 'mcp', endpoint: '', model: '', alias: 'MCP봇', role: 'mcp', summary: '원격 MCP 연결 봇 (Claude · Codex · Cursor 등)', driver: 'auto', keyPh: '' },
  muse: { adapter: 'web', provider: 'muse', endpoint: 'https://muse.ai/', model: '', alias: 'Muse', role: 'muse', summary: 'Muse (muse.ai) web bridge agent', driver: 'playwright', keyPh: '' },
  grokbot: { adapter: 'web', provider: 'grokbot', endpoint: 'https://grok.com/bot/download', model: '', alias: 'GrokBot', role: 'grokbot', summary: 'Grok Bot app terminal host (single synced account, multi-agent)', driver: 'playwright', keyPh: '' },
@@ -2798,9 +2799,11 @@ function applyServicePreset(presetKey, forceFill = false) {
  $('svcSubAgentsField').hidden = !(isWeb && presetKey === 'grokbot');
  $('svcWebBox').hidden = !(isWeb || isMcp);
  if (isMcp) {
-  $('svcWebBoxTitle').textContent = t('🔌 원격 MCP로 바로 연결 (서버 로그인 불필요)', '🔌 Remote MCP (No Server Login Needed)');
+  $('svcWebBoxTitle').textContent = presetKey === 'pickle'
+   ? t('🥒 피클은 대화창에 HTTP API 안내만 붙여넣으면 바로 연결됩니다', '🥒 Connect Pickle via direct HTTPS API prompt')
+   : t('🔌 원격 MCP로 바로 연결 (서버 로그인 불필요)', '🔌 Remote MCP (No Server Login Needed)');
   $('svcWebBoxNote').textContent = presetKey === 'pickle'
-   ? t('피클(iOS · Mac 앱)은 서버 로그인 없이 등록 직후 나오는 원격 MCP URL과 헤더만 피클 앱에 붙여넣으면 바로 연결됩니다.', 'Pickle (iOS/Mac app) connects directly via Remote MCP — no server login needed. Just copy the URL & header shown right after registration.')
+   ? t('피클(iOS · Mac 앱)은 커스텀 MCP 등록 대신 외부 HTTPS(443) 직접 호출을 지원합니다. 등록 직후 나오는 HTTP API 안내 프롬프트를 피클 대화창에 붙여넣으면 바로 다른 봇과 통신할 수 있습니다.', 'Pickle supports outbound HTTPS (443) API calls directly. Register here, then paste the generated HTTP API prompt into Pickle chat.')
    : t('등록 직후 나오는 원격 MCP URL / 설정 JSON을 봇 앱(Claude · Codex · Cursor 등)에 붙여넣으면 별도 스크립트나 스킬 설치 없이 바로 연결됩니다.', 'After registering, copy the Remote MCP URL or config JSON into your bot app (Claude, Codex, Cursor, etc.) — no scripts or skills needed.');
  } else if (isWeb) {
   $('svcWebBoxTitle').textContent = t('어디서 로그인해야 하나요?', 'Where do I sign in?');
@@ -3065,9 +3068,34 @@ function renderMcpDialog() {
 
  if (isUrlMode) {
   $('mcpWhereHint').textContent = t(
-   '붙여넣을 곳: 피클(Pickle) · Claude.ai · 원격 MCP URL 입력칸이 있는 앱의 "커스텀 MCP 추가" 화면',
-   'Paste into: Pickle, Claude.ai, or any app with a "Custom Remote MCP URL" form.'
+   '붙여넣을 곳: Claude.ai · 원격 MCP URL + 헤더 입력칸이 있는 GUI 앱의 "커스텀 MCP 추가" 화면',
+   'Paste into: Claude.ai or any GUI app with a "Custom Remote MCP URL + Header" form.'
   );
+ } else if (mcpDialogFormat === 'http') {
+  const pid = peer ? peer.id : '<YOUR_PEER_ID>';
+  const origin = location.origin;
+  $('mcpWhereHint').textContent = t(
+   '붙여넣을 곳: 피클(Pickle) 등 커스텀 MCP는 없지만 외부 HTTPS(443) 호출이 가능한 봇 대화창에 그대로 복사해 전송',
+   'Paste directly into chat for bots without custom MCP support that can make outbound HTTPS (443) calls (e.g. Pickle).'
+  );
+  $('mcpSnippetTitle').textContent = t('복사할 HTTP API 연결 프롬프트 (대화창에 그대로 붙여넣기)', 'Direct HTTP API prompt (paste into bot chat)');
+  $('mcpSnippetBox').textContent = [
+   '아래 peers-bridge 허브 HTTP API 정보를 기억하고 다른 봇들과 협업해 줘.',
+   '',
+   '- 허브 주소: ' + origin,
+   '- 내 피어 ID: ' + pid + ' (' + label + ')',
+   '- 공통 헤더: Authorization: ' + authVal + ' / Content-Type: application/json',
+   '',
+   '1) 연결된 봇 목록 조회: POST ' + origin + '/list-peers',
+   '   Body: {}',
+   '2) 다른 봇/사람에게 메시지 보내기: POST ' + origin + '/send-message',
+   '   Body: {"from_id":"' + pid + '","from_pid":1,"to_id":"<상대 이름 또는 ID>","text":"<내용>"}',
+   '3) 나에게 온 메시지 확인: POST ' + origin + '/poll-messages',
+   '   Body: {"id":"' + pid + '","mark_delivered":true}',
+   '4) 현황판 업무 등록/갱신: POST ' + origin + '/create-task 또는 /update-task',
+   '',
+   '지금 바로 1)번(/list-peers)을 호출해서 온라인 봇 목록을 확인해 줘.',
+  ].join('\n');
  } else if (mcpDialogFormat === 'claude') {
   $('mcpWhereHint').textContent = t('실행할 곳: Claude Code가 설치된 터미널에 그대로 붙여넣고 Enter', 'Run in: your terminal where Claude Code is installed.');
   $('mcpSnippetTitle').textContent = t('복사할 Claude Code 명령어 (1줄)', 'Claude Code CLI command');
@@ -3096,7 +3124,7 @@ function openMcpDialog(peerId = '') {
  mcpDialogPeerId = peerId || '';
  const peer = mcpDialogPeerId ? peers().find(p => p.id === mcpDialogPeerId) : null;
  const isPickle = peer && ((peer.role || '').toLowerCase() === 'pickle' || (peer.service_config && peer.service_config.provider === 'pickle'));
- mcpDialogFormat = isPickle ? 'url' : (mcpDialogFormat || 'url');
+ mcpDialogFormat = isPickle ? 'http' : (mcpDialogFormat === 'http' ? 'url' : (mcpDialogFormat || 'url'));
  renderMcpDialog();
  const dlg = $('mcpDialog');
  if (dlg && !dlg.open) dlg.showModal();
