@@ -790,6 +790,34 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         resumed_send = self.hub.post_json("/send-message", {"from_id": b_a, "to_id": b_b, "text": "Back online"})
         self.assertTrue(resumed_send["ok"])
 
+        # Localized / Korean agent names exposed in /list-peers (display_name, agent_name, summary) & addressable directly in /send-message
+        ob_host = self.hub.post_json("/register", {
+            "logical_name": "OpenBot-Desk",
+            "pid": 2020,
+            "cwd": "/tmp",
+            "kind": "openbot-host",
+            "agents": [
+                {"id": "agent-uuid-1", "name": "리서처"},
+                {"id": "agent-uuid-2", "name": "도우미"},
+            ],
+        })
+        hunter = self.hub.post_json("/api/peers", {
+            "kind": "openbot",
+            "alias": "OpenBot-Desk-agent-uuid-1",
+            "host_id": ob_host["id"],
+            "agent_id": "agent-uuid-1",
+        })
+        self.assertIn("리서처", hunter["summary"])
+        listed = self.hub.post_json("/list-peers", {})
+        h_entry = next(p for p in listed if p["id"] == hunter["id"])
+        self.assertEqual(h_entry["agent_name"], "리서처")
+        self.assertEqual(h_entry["display_name"], "리서처")
+        self.assertEqual(h_entry["host_alias"], "OpenBot-Desk")
+        # Direct Korean-name addressing in /send-message resolves to hunter's peer ID
+        ko_send = self.hub.post_json("/send-message", {"from_id": b_a, "to_id": "리서처", "text": "리서처에게 직접 전송"})
+        self.assertTrue(ko_send["ok"])
+        self.assertEqual(ko_send["to_id"], hunter["id"])
+
 
 class TestGrokBotBridgeAndClientFallback(unittest.TestCase):
     def test_grokbot_waits_past_interim_bubble_while_activity_mark_busy(self):

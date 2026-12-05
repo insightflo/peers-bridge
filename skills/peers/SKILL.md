@@ -32,7 +32,7 @@ Never guess another bot's exact name or peer ID. Always list live peers first:
 ```bash
 $PEERS peers
 ```
-Pick the target bot's exact `alias` (or `id`) from the returned list. Prefer `online` peers; messages to `offline` peers are queued on the hub until they return.
+Pick the target bot by its `display_name` / `agent_name` (localized names such as Korean bot names), `alias`, or `id` from the returned list (`--to` accepts any of them when unique). Prefer `online` and `muted: false` peers; messages to `offline` peers are queued on the hub until they return.
 
 ### 2. Send a Message (and Optional Files) to Another Bot
 ```bash

@@ -213,7 +213,6 @@ for (const [column, definition] of [
   ["activity", "TEXT NOT NULL DEFAULT 'idle'"],
   ["activity_detail", "TEXT NOT NULL DEFAULT ''"],
   ["activity_updated_at", "TEXT"],
-  ["muted", "INTEGER NOT NULL DEFAULT 0"],
 ]) {
   if (!hasColumn("host_agents", column)) {
     db.run(`ALTER TABLE host_agents ADD COLUMN ${column} ${definition}`);
@@ -982,13 +981,32 @@ function representativeChild(hostId: string): { id: string; alias: string | null
 // agent when the address names an OpenBot host.
 function resolveRecipient(address: string): PeerWithAlias | null {
   const peer = resolvePeer(address);
-  if (!peer || peer.kind !== "openbot-host") return peer;
-  const child = representativeChild(peer.id);
-  if (!child) {
-    throw new PeerNotFoundError(`Peer ${peer.alias ?? peer.id} is an OpenBot host with no agent peer; ` +
-      "register one from the dashboard first");
+  if (peer) {
+    if (peer.kind !== "openbot-host") return peer;
+    const child = representativeChild(peer.id);
+    if (!child) {
+      throw new PeerNotFoundError(`Peer ${peer.alias ?? peer.id} is an OpenBot host with no agent peer; ` +
+        "register one from the dashboard first");
+    }
+    return { ...peer, id: child.id, alias: child.alias, kind: "openbot" };
   }
-  return { ...peer, id: child.id, alias: child.alias, kind: "openbot" };
+  // Fallback: resolve by human-readable host_agents.name (e.g. Korean/Unicode agent names like "리서처", "도우미").
+  const trimmed = address.trim().normalize("NFKC");
+  if (!trimmed) return null;
+  const matches = db.query(
+    `SELECT p.* FROM peers p
+     JOIN host_agents ha ON ha.host_id = p.host_id AND ha.agent_id = p.agent_id
+     WHERE p.kind = 'openbot' AND LOWER(TRIM(ha.name)) = LOWER(?)
+     ORDER BY (p.status = 'online') DESC, p.registered_at ASC`,
+  ).all(trimmed) as PeerWithAlias[];
+  if (matches.length === 1) return matches[0];
+  if (matches.length > 1) {
+    const onlineMatches = matches.filter((m) => m.status === "online");
+    if (onlineMatches.length === 1) return onlineMatches[0];
+    const choices = matches.map((m) => `${m.alias ?? m.id} (${m.id})`).join(", ");
+    throw new PeerNotFoundError(`Multiple agents named "${trimmed}" found; specify peer ID instead: ${choices}`);
+  }
+  return null;
 }
 
 function normalizeAlias(value: unknown): string | null {
@@ -1506,7 +1524,32 @@ function handleListPeers(body: ListPeersRequest): PeerWithAlias[] {
     peers = peers.filter((p) => p.id !== body.exclude_id);
   }
 
-  return peers;
+  // Enrich with localized/human-readable agent names from host_agents so cross-brand bots
+  // can identify child peers whose ASCII alias is a fallback UUID (e.g. OpenBot-Mac-agent-<uuid>).
+  const hostAliasMap = new Map<string, string>();
+  for (const row of db.query("SELECT id, alias FROM peers WHERE kind = 'openbot-host'").all() as { id: string; alias: string | null }[]) {
+    hostAliasMap.set(row.id, row.alias ?? row.id);
+  }
+  const agentNameMap = new Map<string, string>();
+  for (const row of db.query("SELECT host_id, agent_id, name FROM host_agents").all() as { host_id: string; agent_id: string; name: string }[]) {
+    agentNameMap.set(`${row.host_id}\0${row.agent_id}`, row.name);
+  }
+  return peers.map((p) => {
+    const agentName = p.host_id && p.agent_id ? (agentNameMap.get(`${p.host_id}\0${p.agent_id}`) ?? null) : null;
+    const hostAlias = p.host_id ? (hostAliasMap.get(p.host_id) ?? null) : null;
+    const displayName = agentName || p.alias || p.id;
+    const summary = p.summary && p.summary.trim()
+      ? p.summary
+      : (agentName ? `${agentName}${hostAlias ? ` on ${hostAlias}` : ""}` : p.summary);
+    return {
+      ...p,
+      summary,
+      display_name: displayName,
+      agent_name: agentName,
+      host_alias: hostAlias,
+      muted: isPeerMuted(p.id),
+    };
+  });
 }
 
 function handleSendMessage(
@@ -2322,8 +2365,12 @@ function createManagedPeer(body: Record<string, unknown>) {
         "host is offline; install and start the bridge on that machine first",
         { host_id: hostId });
     }
-    if (!hostAgents(hostId).some((agent) => agent.id === agentId)) {
+    const matchedAgent = hostAgents(hostId).find((agent) => agent.id === agentId);
+    if (!matchedAgent) {
       throw new HostValidationError("agent not found on host", { host_id: hostId, agent_id: agentId });
+    }
+    if (typeof body.summary !== "string" || !body.summary.trim()) {
+      body = { ...body, summary: `${matchedAgent.name} on ${host.alias ?? host.id}` };
     }
     status = host.status;
   } else if (kind === "service") {
