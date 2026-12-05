@@ -335,10 +335,10 @@ class GrokBotCdpClient:
     def _snapshot_transcript(self) -> tuple[int, list[dict[str, Any]], bool, str, list[dict[str, Any]]]:
         page = self._get_page()
         data = page.evaluate(
-            """() => {
+            r"""() => {
               const log = document.querySelector('div[role="log"][aria-label="Conversation transcript"]');
               if (log) log.scrollTop = log.scrollHeight;
-              const IGNORE_BTN = /^(?:copy|복사|retry|다시 시도|share|공유|like|dislike|좋아요|싫어요|edit|편집|delete|삭제|more|더 보기|close|닫기|stop|중지|cancel|취소|composer actions|start voice input|start voice chat)$/i;
+              const IGNORE_BTN = /^(?:copy|복사|retry|다시 시도|share|공유|like|dislike|좋아요|싫어요|edit|편집|delete|삭제|more|더 보기|close|닫기|stop|중지|cancel|취소|composer actions|start voice input|start voice chat|terminal\s+ran\s+\d+\s+commands?)$/i;
               const rows = [...document.querySelectorAll('div.sand-virtual-transcript__row[role="article"]')];
               let maxIdx = -1;
               const assistants = [];
@@ -351,7 +351,7 @@ class GrokBotCdpClient:
                   const emojis = [];
                   for (const rb of row.querySelectorAll('button[aria-label*="reacted with" i]')) {
                     const aria = (rb.getAttribute('aria-label') || '').trim();
-                    const m = /reacted with\\s+(.+)$/i.exec(aria);
+                    const m = /reacted with\s+(.+)$/i.exec(aria);
                     const emoji = (m ? m[1] : (rb.innerText || rb.textContent || '')).trim();
                     if (emoji && !emojis.includes(emoji)) emojis.push(emoji);
                   }
@@ -445,7 +445,7 @@ class GrokBotCdpClient:
                 if (!isVisible(el)) continue;
                 busy = true;
                 const lblEl = el.querySelector?.('.sand-activity-mark__label, .sand-shimmer-text') || el;
-                const txt = (lblEl.innerText || lblEl.textContent || '').replace(/\\s+/g, ' ').trim();
+                const txt = (lblEl.innerText || lblEl.textContent || '').replace(/\s+/g, ' ').trim();
                 if (txt && !busyLabel) busyLabel = txt;
               }
               if (!busy) {
