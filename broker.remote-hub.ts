@@ -1148,7 +1148,7 @@ function advanceTasksOnBotReply(params: {
 function cleanStalePeers() {
   const peers = db.query("SELECT * FROM peers").all() as PeerWithAlias[];
   const cloudConnectedIds = new Set(
-    (db.query("SELECT peer_id FROM service_bots WHERE cloud_connected = 1").all() as { peer_id: string }[])
+    (db.query("SELECT peer_id FROM service_bots WHERE cloud_connected = 1 OR adapter = 'mcp'").all() as { peer_id: string }[])
       .map((r) => r.peer_id),
   );
   let changed = false;
