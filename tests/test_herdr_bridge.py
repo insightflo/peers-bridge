@@ -931,3 +931,65 @@ def test_sse_wakeup_triggers_worker_wake_event(
         t.join(timeout=2.0)
     assert fake_broker.peers[worker.peer_id or "peer-1"]["status"] == "offline"
 
+
+def test_host_grouped_registration_registers_parent_host_and_child_sessions(
+    fake_broker: FakeBrokerServer, tmp_path: Path
+) -> None:
+    cfg = tmp_path / "herdr-sessions.json"
+    cfg.write_text(
+        json.dumps(
+            {
+                "host_name": "Herdr-Mac",
+                "host_summary": "Mac 세션 호스트",
+                "sessions": [
+                    {"alias": "peers-bridge 리드", "terminal": "t4kw", "cwd": str(tmp_path)},
+                    {"alias": "cli-host 런타임 리드", "terminal": "cli-host", "cwd": str(tmp_path)},
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    host_name, host_summary, sessions = hb.load_herdr_config(cfg)
+    assert host_name == "Herdr-Mac"
+    assert host_summary == "Mac 세션 호스트"
+    assert len(sessions) == 2
+
+    daemon = hb.HerdrBridgeDaemon(
+        sessions,
+        broker_url=fake_broker.url,
+        broker_auth=fake_broker.expected_token,
+        state_dir=tmp_path / "state",
+        attachments_dir=tmp_path / "att",
+        host_name=host_name,
+        host_summary=host_summary,
+    )
+    daemon.hc._run = lambda cmd, **_kw: subprocess.CompletedProcess(
+        cmd,
+        0,
+        json.dumps(
+            {
+                "terminals": [
+                    {"address": "t4kw", "state": "live", "status": "done"},
+                    {"address": "cli-host", "state": "live", "status": "done"},
+                ]
+            }
+        ),
+        "",
+    )
+    host_id = daemon.ensure_host_registered()
+    assert host_id
+    registers = [r["body"] for r in fake_broker.requests if r.get("path") == "/register"]
+    host_reg = next(r for r in registers if r.get("logical_name") == "Herdr-Mac")
+    assert host_reg["kind"] == "openbot-host"
+    assert len(host_reg["agents"]) == 2
+
+    child_ids = [w.ensure_registered(live=True) for w in daemon.workers]
+    assert len(child_ids) == 2
+    registers = [r["body"] for r in fake_broker.requests if r.get("path") == "/register"]
+    child_regs = [r for r in registers if r.get("kind") == "openbot"]
+    assert len(child_regs) == 2
+    assert all(r.get("host_id") == host_id for r in child_regs)
+    assert {r.get("agent_id") for r in child_regs} == {"t4kw", "cli-host"}
+
+

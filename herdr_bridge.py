@@ -461,6 +461,18 @@ def load_sessions_config(path: str | Path) -> list[SessionConfig]:
     return sessions
 
 
+def load_herdr_config(path: str | Path) -> tuple[str, str, list[SessionConfig]]:
+    """Load `(host_name, host_summary, sessions)` from JSON config file."""
+    cfg_path = Path(path).expanduser()
+    raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+    host_name = ""
+    host_summary = ""
+    if isinstance(raw, dict):
+        host_name = str(raw.get("host_name") or "").strip()
+        host_summary = str(raw.get("host_summary") or "").strip()
+    return host_name, host_summary, load_sessions_config(cfg_path)
+
+
 class StateStore:
     """Thread-safe persistent peer_id store backed by `<state-dir>/state.json`."""
 
@@ -552,6 +564,9 @@ class HubClient:
 
     def register(self, payload: dict[str, Any]) -> dict[str, Any]:
         return self.post_json("/register", payload)
+
+    def create_managed_peer(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return self.post_json("/api/peers", payload)
 
     def heartbeat(self, peer_id: str, extra: dict[str, Any] | None = None) -> dict[str, Any]:
         body: dict[str, Any] = {"id": peer_id}
@@ -844,6 +859,7 @@ class HerdrSessionWorker:
         timeout_sec: float = DEFAULT_TIMEOUT_SEC,
         heartbeat_sec: float = DEFAULT_HEARTBEAT_SEC,
         poll_sec: float = DEFAULT_POLL_SEC,
+        host_id: str = "",
     ) -> None:
         self.session = session
         self.hub = hub
@@ -854,6 +870,7 @@ class HerdrSessionWorker:
         self.timeout_sec = timeout_sec
         self.heartbeat_sec = heartbeat_sec
         self.poll_sec = poll_sec
+        self.host_id: str = host_id.strip()
 
         self.peer_id: str = ""
         self.revoked: bool = False
@@ -958,6 +975,52 @@ class HerdrSessionWorker:
 
         summary = self.effective_summary(live)
         saved_id = self.session.peer_id or self.state_store.get_peer_id(self.session.alias)
+
+        # 0) Host-grouped mode: attach as an `openbot` child under `self.host_id` so the
+        #    hub topology, peer list, and mobile app group sessions under their server host.
+        if self.host_id:
+            existing_peers: list[dict[str, Any]] = []
+            try:
+                existing_peers = self.hub.list_peers()
+            except Exception:
+                existing_peers = []
+            matched_child_id = ""
+            for p in existing_peers:
+                if (
+                    str(p.get("host_id") or "").strip() == self.host_id
+                    and str(p.get("agent_id") or "").strip() == self.session.terminal
+                    and str(p.get("id") or "").strip()
+                ):
+                    matched_child_id = str(p["id"]).strip()
+                    break
+            if matched_child_id:
+                with self._state_lock:
+                    self.peer_id = matched_child_id
+                    self._last_live = live
+                self.state_store.set_peer_id(self.session.alias, matched_child_id, self.session.terminal)
+                self._safe_set_summary(summary)
+                return matched_child_id
+            created = self.hub.register(
+                {
+                    "logical_name": self.session.alias,
+                    "kind": "openbot",
+                    "host_id": self.host_id,
+                    "agent_id": self.session.terminal,
+                    "pid": 0,
+                    "cwd": self.session.cwd or str(self.state_store.state_dir),
+                    "summary": summary,
+                    "bridge_mode": "cloud",
+                }
+            )
+            child_id = str(created.get("id") or "").strip()
+            if not child_id:
+                raise RuntimeError(f"child register returned no id for {self.session.alias}: {created}")
+            with self._state_lock:
+                self.peer_id = child_id
+                self._last_live = live
+                self._last_summary = summary
+            self.state_store.set_peer_id(self.session.alias, child_id, self.session.terminal)
+            return child_id
 
         # 1) Try reusing saved peer_id via heartbeat first (preserves rooms & chat history).
         if saved_id:
@@ -1522,12 +1585,21 @@ class HerdrBridgeDaemon:
         heartbeat_sec: float = DEFAULT_HEARTBEAT_SEC,
         poll_sec: float = DEFAULT_POLL_SEC,
         status_sync_sec: float = DEFAULT_STATUS_SYNC_SEC,
+        host_name: str = "",
+        host_summary: str = "",
     ) -> None:
+        self.sessions = list(sessions)
         self.hub = HubClient(broker_url, broker_auth)
         self.hc = HcRunner(hc_bin)
         self.agy = AgyRunner(agy_bin)
         self.state_store = StateStore(state_dir)
+        self.heartbeat_sec = heartbeat_sec
         self.status_sync_sec = status_sync_sec
+        self.host_name = host_name.strip()
+        self.host_summary = host_summary.strip() or (
+            f"Herdr 세션 호스트 ({len(sessions)}개 세션)" if self.host_name else ""
+        )
+        self.host_id: str = ""
         self._stop_event = threading.Event()
         self.workers: list[HerdrSessionWorker] = [
             HerdrSessionWorker(
@@ -1544,6 +1616,84 @@ class HerdrBridgeDaemon:
             for sess in sessions
         ]
 
+    def _host_agents_payload(self) -> list[dict[str, str]]:
+        return [{"id": s.terminal, "name": s.alias} for s in self.sessions]
+
+    def ensure_host_registered(self) -> str:
+        """Register or reclaim the parent `openbot-host` server group when `host_name` is set."""
+        if not self.host_name:
+            return ""
+        state_key = f"__host__:{self.host_name}"
+        agents = self._host_agents_payload()
+        saved = self.state_store.get_peer_id(state_key)
+        if saved:
+            try:
+                hb = self.hub.heartbeat(saved, {"agents": agents, "bridge_mode": "cloud"})
+                if hb.get("ok") and not hb.get("reregister"):
+                    self.host_id = saved
+                    for w in self.workers:
+                        w.host_id = saved
+                    return saved
+            except Exception:
+                pass
+
+        payload: dict[str, Any] = {
+            "logical_name": self.host_name,
+            "kind": "openbot-host",
+            "pid": os.getpid(),
+            "cwd": str(self.state_store.state_dir),
+            "summary": self.host_summary,
+            "agents": agents,
+            "bridge_mode": "cloud",
+        }
+        try:
+            res = self.hub.register(payload)
+            hid = str(res.get("id") or "").strip()
+        except urllib.error.HTTPError as exc:
+            if exc.code != 409:
+                raise
+            hid = ""
+            want = self.host_name.lower()
+            for p in self.hub.list_peers():
+                if (
+                    str(p.get("alias") or "").strip().lower() == want
+                    and str(p.get("kind") or "").strip().lower() == "openbot-host"
+                    and str(p.get("id") or "").strip()
+                ):
+                    cand = str(p["id"]).strip()
+                    hb = self.hub.heartbeat(cand, {"agents": agents, "bridge_mode": "cloud"})
+                    if hb.get("ok") and not hb.get("reregister"):
+                        hid = cand
+                        break
+            if not hid:
+                raise
+        if not hid:
+            raise RuntimeError(f"host register returned no id for {self.host_name}")
+        self.host_id = hid
+        self.state_store.set_peer_id(state_key, hid, "host")
+        for w in self.workers:
+            w.host_id = hid
+        print(f"[herdr-bridge] host online name={self.host_name} id={hid} ({len(agents)} sessions)", flush=True)
+        return hid
+
+    def heartbeat_host_once(self) -> None:
+        if not self.host_name:
+            return
+        if not self.host_id:
+            self.ensure_host_registered()
+            return
+        try:
+            hb = self.hub.heartbeat(self.host_id, {"agents": self._host_agents_payload(), "bridge_mode": "cloud"})
+            if hb.get("reregister"):
+                self.host_id = ""
+                self.ensure_host_registered()
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                self.host_id = ""
+                self.ensure_host_registered()
+            else:
+                raise
+
     def sync_all_statuses_once(self) -> None:
         try:
             terminals = self.hc.list_terminals()
@@ -1556,7 +1706,10 @@ class HerdrBridgeDaemon:
     def stop(self) -> None:
         self._stop_event.set()
         for worker in self.workers:
-            worker.stop(unregister=True)
+            worker.stop(unregister=not bool(self.host_id))
+        if self.host_id:
+            self.hub.unregister(self.host_id)
+            self.host_id = ""
 
     def run_forever(self) -> int:
         def _handle_sig(_signum: int, _frame: Any) -> None:
@@ -1568,11 +1721,33 @@ class HerdrBridgeDaemon:
             except Exception:
                 pass
 
+        if self.host_name:
+            backoff_idx = 0
+            while not self._stop_event.is_set():
+                try:
+                    self.ensure_host_registered()
+                    break
+                except Exception as exc:
+                    delay = BACKOFF_SECONDS[min(backoff_idx, len(BACKOFF_SECONDS) - 1)]
+                    backoff_idx += 1
+                    print(f"[herdr-bridge] host register failed ({exc}); retrying in {delay}s", file=sys.stderr, flush=True)
+                    self._stop_event.wait(delay)
+
+        if self._stop_event.is_set():
+            return 0
+
         for worker in self.workers:
             worker.start()
 
+        last_host_hb = time.monotonic()
         try:
             while not self._stop_event.is_set():
+                if self.host_name and (time.monotonic() - last_host_hb >= self.heartbeat_sec):
+                    try:
+                        self.heartbeat_host_once()
+                        last_host_hb = time.monotonic()
+                    except Exception as exc:
+                        print(f"[herdr-bridge] host heartbeat error: {exc}", file=sys.stderr, flush=True)
                 self.sync_all_statuses_once()
                 if all(w.revoked for w in self.workers) and self.workers:
                     break
@@ -1591,7 +1766,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--env-file", default=os.environ.get("PEERS_ENV_FILE", ""), help="Optional .env file path")
     p.add_argument("--broker-url", default="", help="Broker URL (or CLAUDE_PEERS_BROKER_URL)")
     p.add_argument("--broker-auth", default="", help="Broker auth token (or CLAUDE_PEERS_BROKER_AUTH / CLAUDE_PEERS_HUB_TOKEN)")
-    p.add_argument("--config", required=True, help="JSON config file (array or {\"sessions\": [...]})")
+    p.add_argument("--config", required=True, help="JSON config file (array or {\"host_name\": ..., \"sessions\": [...]})")
+    p.add_argument("--host-name", default="", help="Optional parent openbot-host group name (e.g. Herdr-Mac)")
+    p.add_argument("--host-summary", default="", help="Optional parent host summary")
     p.add_argument("--hc-bin", default="hc", help="Path to hc binary (default: hc)")
     p.add_argument("--agy-bin", default="agy", help="Path to agy binary (default: agy)")
     p.add_argument("--timeout-sec", type=float, default=DEFAULT_TIMEOUT_SEC, help="Per-turn timeout in seconds (default: 300)")
@@ -1614,7 +1791,7 @@ def main(argv: list[str] | None = None) -> int:
         or ""
     ).strip()
 
-    sessions = load_sessions_config(args.config)
+    cfg_host_name, cfg_host_summary, sessions = load_herdr_config(args.config)
     if not sessions:
         print("Error: config contains no sessions", file=sys.stderr)
         return 2
@@ -1631,6 +1808,8 @@ def main(argv: list[str] | None = None) -> int:
         heartbeat_sec=args.heartbeat_sec,
         poll_sec=args.poll_sec,
         status_sync_sec=args.status_sync_sec,
+        host_name=(args.host_name or cfg_host_name).strip(),
+        host_summary=(args.host_summary or cfg_host_summary).strip(),
     )
     return daemon.run_forever()
 
