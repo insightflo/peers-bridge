@@ -7,9 +7,10 @@ import 'package:http_parser/http_parser.dart';
 import '../models/hub_models.dart';
 
 class HubApiException implements Exception {
-  HubApiException(this.message, {this.statusCode});
+  HubApiException(this.message, {this.statusCode, this.isAuthGate = false});
   final String message;
   final int? statusCode;
+  final bool isAuthGate;
 
   @override
   String toString() =>
@@ -155,9 +156,33 @@ class HubApiClient {
     }
     final streamed = await _client.send(req).timeout(timeout);
     final resp = await http.Response.fromStream(streamed);
+    final contentType = (resp.headers['content-type'] ?? '').toLowerCase();
+    final rawText = utf8.decode(resp.bodyBytes, allowMalformed: true).trimLeft();
+    final looksLikeHtml =
+        contentType.contains('text/html') ||
+        rawText.startsWith('<!doctype') ||
+        rawText.startsWith('<!DOCTYPE') ||
+        rawText.startsWith('<html');
+    if (looksLikeHtml) {
+      final isCfAccess =
+          rawText.contains('cloudflareaccess') ||
+          rawText.contains('Cloudflare Access') ||
+          rawText.contains('cdn-cgi/access');
+      throw HubApiException(
+        isCfAccess
+            ? 'Cloudflare Access 로그인 페이지가 API 요청을 가로막았습니다. Cloudflare Zero Trust에서 /api/* 바이패스를 추가하거나 터널 접근 정책을 확인해 주세요.'
+            : '허브가 JSON 대신 HTML 페이지를 반환했습니다. 허브 URL과 리버스 프록시·로그인 보호 설정을 확인해 주세요.',
+        statusCode: resp.statusCode,
+        isAuthGate: true,
+      );
+    }
     Map<String, dynamic> decoded = const {};
+    var validJson = false;
     try {
-      decoded = _decodeJsonBody(resp.bodyBytes);
+      if (rawText.isNotEmpty) {
+        decoded = _decodeJsonBody(resp.bodyBytes);
+        validJson = true;
+      }
     } catch (_) {}
     if (resp.statusCode >= 400) {
       final err =
@@ -167,7 +192,17 @@ class HubApiClient {
                       ? '인증 실패: 허브 토큰을 확인하세요.'
                       : resp.reasonPhrase ?? 'Request failed'))
               .toString();
-      throw HubApiException(err, statusCode: resp.statusCode);
+      throw HubApiException(
+        err,
+        statusCode: resp.statusCode,
+        isAuthGate: resp.statusCode == 401 || resp.statusCode == 403,
+      );
+    }
+    if (rawText.isNotEmpty && !validJson) {
+      throw HubApiException(
+        '허브 응답이 올바른 JSON 형식이 아닙니다.',
+        statusCode: resp.statusCode,
+      );
     }
     return decoded;
   }
@@ -202,7 +237,7 @@ class HubApiClient {
         message: e.statusCode == 401
             ? '허브는 응답했지만 토큰이 일치하지 않습니다 (401).'
             : e.message,
-        unauthorized: e.statusCode == 401,
+        unauthorized: e.statusCode == 401 || e.isAuthGate,
       );
     } catch (e) {
       return ConnectionTestResult(ok: false, message: '서버에 연결할 수 없습니다: $e');
@@ -514,13 +549,22 @@ class HubApiClient {
             ? 'SSE 인증 실패 (401)'
             : 'SSE 연결 오류 (${response.statusCode})',
         statusCode: response.statusCode,
+        isAuthGate: response.statusCode == 401 || response.statusCode == 403,
+      );
+    }
+    final sseContentType = (response.headers['content-type'] ?? '').toLowerCase();
+    if (sseContentType.contains('text/html')) {
+      throw HubApiException(
+        'Cloudflare Access 등 외부 로그인 페이지가 실시간 스트림(/api/stream)을 차단했습니다. 접근 정책에서 /api/* 바이패스를 설정해 주세요.',
+        statusCode: response.statusCode,
+        isAuthGate: true,
       );
     }
 
     var currentEvent = 'message';
     final dataLines = <String>[];
     final lines = response.stream
-        .transform(utf8.decoder)
+        .transform(const Utf8Decoder(allowMalformed: true))
         .transform(const LineSplitter());
 
     await for (final line in lines) {

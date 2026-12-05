@@ -34,11 +34,20 @@ class _HomeShellState extends State<HomeShell> {
     };
     final stateLabel = switch (c.connectionState) {
       HubConnectionState.live => 'LIVE',
-      HubConnectionState.connecting => '연결중…',
-      HubConnectionState.reconnecting => '재연결중…',
-      HubConnectionState.error => '연결 오류',
+      HubConnectionState.connecting => '연결 중',
+      HubConnectionState.reconnecting =>
+        '재연결 (${c.reconnectAttempt}/${c.maxReconnectAttempts})',
+      HubConnectionState.error => '연결 실패',
       HubConnectionState.disconnected => '연결 끊김',
     };
+    final isConnectingOrReconnecting =
+        c.connectionState == HubConnectionState.connecting ||
+        c.connectionState == HubConnectionState.reconnecting;
+    final reconnectProgress =
+        c.connectionState == HubConnectionState.reconnecting &&
+            c.maxReconnectAttempts > 0
+        ? (c.reconnectAttempt / c.maxReconnectAttempts).clamp(0.0, 1.0)
+        : null;
 
     return Scaffold(
       appBar: AppBar(
@@ -110,6 +119,14 @@ class _HomeShellState extends State<HomeShell> {
       ),
       body: Column(
         children: [
+          if (isConnectingOrReconnecting)
+            _ConnectionProgressStrip(
+              reconnecting: c.connectionState == HubConnectionState.reconnecting,
+              attempt: c.reconnectAttempt,
+              maxAttempts: c.maxReconnectAttempts,
+              progress: reconnectProgress,
+              onRetryNow: c.connectActiveHub,
+            ),
           if (c.hasUpdateAlert)
             _UpdateBanner(
               info: c.versionInfo!,
@@ -119,20 +136,10 @@ class _HomeShellState extends State<HomeShell> {
             ),
           if (c.lastError != null &&
               c.connectionState == HubConnectionState.error)
-            MaterialBanner(
-              content: Text(
-                c.lastError!,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12.5),
-              ),
-              leading: const Icon(Icons.error_outline, color: AppColors.rose),
-              actions: [
-                TextButton(
-                  onPressed: c.connectActiveHub,
-                  child: const Text('재시도'),
-                ),
-              ],
+            _ConnectionErrorBanner(
+              message: c.lastError!,
+              onRetry: c.connectActiveHub,
+              onOpenHubSettings: () => setState(() => _tabIndex = 3),
             ),
           if (c.connectionState == HubConnectionState.live && c.mePeer == null)
             MaterialBanner(
@@ -277,6 +284,153 @@ class _UpdateBanner extends StatelessWidget {
             visualDensity: VisualDensity.compact,
             icon: const Icon(Icons.close, size: 18),
             onPressed: onDismiss,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ConnectionProgressStrip extends StatelessWidget {
+  const _ConnectionProgressStrip({
+    required this.reconnecting,
+    required this.attempt,
+    required this.maxAttempts,
+    required this.progress,
+    required this.onRetryNow,
+  });
+
+  final bool reconnecting;
+  final int attempt;
+  final int maxAttempts;
+  final double? progress;
+  final VoidCallback onRetryNow;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = reconnecting
+        ? '허브에 다시 연결 중… ($attempt/$maxAttempts)'
+        : '허브에 연결하는 중…';
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        LinearProgressIndicator(
+          minHeight: 3,
+          value: progress,
+          color: AppColors.amber,
+          backgroundColor: AppColors.amber.withValues(alpha: 0.18),
+        ),
+        Container(
+          width: double.infinity,
+          color: AppColors.amber.withValues(alpha: 0.10),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          child: Row(
+            children: [
+              const Icon(Icons.sync, size: 15, color: AppColors.amber),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.amber,
+                  ),
+                ),
+              ),
+              if (reconnecting)
+                TextButton(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  onPressed: onRetryNow,
+                  child: const Text('지금 재시도', style: TextStyle(fontSize: 12)),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ConnectionErrorBanner extends StatelessWidget {
+  const _ConnectionErrorBanner({
+    required this.message,
+    required this.onRetry,
+    required this.onOpenHubSettings,
+  });
+
+  final String message;
+  final VoidCallback onRetry;
+  final VoidCallback onOpenHubSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      color: AppColors.rose.withValues(alpha: 0.13),
+      padding: const EdgeInsets.fromLTRB(14, 10, 10, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(top: 1),
+                child: Icon(
+                  Icons.error_outline,
+                  size: 18,
+                  color: AppColors.rose,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      '허브 연결 실패',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.rose,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      message,
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: onOpenHubSettings,
+                child: const Text('허브 설정'),
+              ),
+              const SizedBox(width: 6),
+              FilledButton.tonal(
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: onRetry,
+                child: const Text('다시 연결'),
+              ),
+            ],
           ),
         ],
       ),

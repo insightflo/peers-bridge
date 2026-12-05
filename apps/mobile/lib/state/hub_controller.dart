@@ -16,11 +16,22 @@ class HubController extends ChangeNotifier {
     this.enableNotifications = true,
     this.appVersion = kAppVersion,
     BackgroundAlertService? backgroundAlertService,
+    List<Duration>? reconnectDelays,
+    this.maxReconnectAttempts = 5,
   }) : _clientFactory =
            clientFactory ??
            ((p) => HubApiClient(baseUrl: p.url, token: p.token)),
        _backgroundAlertService =
-           backgroundAlertService ?? BackgroundAlertService();
+           backgroundAlertService ?? BackgroundAlertService(),
+       _reconnectDelays =
+           reconnectDelays ??
+           const [
+             Duration(seconds: 2),
+             Duration(seconds: 3),
+             Duration(seconds: 5),
+             Duration(seconds: 8),
+             Duration(seconds: 10),
+           ];
 
   static const _kHubsKey = 'peers_bridge.hubs.v1';
   static const _kActiveHubKey = 'peers_bridge.active_hub.v1';
@@ -32,6 +43,8 @@ class HubController extends ChangeNotifier {
   final HubApiClient Function(HubProfile profile) _clientFactory;
   final BackgroundAlertService _backgroundAlertService;
   final bool enableNotifications;
+  final List<Duration> _reconnectDelays;
+  final int maxReconnectAttempts;
 
   /// App version reported to the hub in `GET /api/version?app_version=`.
   /// Defaults to the shipped [kAppVersion]; tests inject a different value to
@@ -117,6 +130,7 @@ class HubController extends ChangeNotifier {
   StreamSubscription<SseEvent>? _sseSub;
   Timer? _reconnectTimer;
   int _reconnectAttempt = 0;
+  int get reconnectAttempt => _reconnectAttempt;
   int _connectionEpoch = 0;
   int _highestNotifiedMsgId = 0;
   final Set<int> _notifiedReviewTaskIds = {};
@@ -541,6 +555,7 @@ class HubController extends ChangeNotifier {
 
     _client = _clientFactory(hub);
     _connectionState = HubConnectionState.connecting;
+    _reconnectAttempt = 0;
     _lastError = null;
     _roomMessages.clear();
     _roomHasMore.clear();
@@ -564,9 +579,12 @@ class HubController extends ChangeNotifier {
       unawaited(checkForUpdates());
     } catch (e) {
       if (epoch != _connectionEpoch) return;
-      _connectionState = HubConnectionState.error;
-      _lastError = e.toString();
-      notifyListeners();
+      _lastError = e is HubApiException ? e.message : e.toString();
+      if (e is HubApiException && e.isAuthGate) {
+        _connectionState = HubConnectionState.error;
+        notifyListeners();
+        return;
+      }
       _scheduleReconnect(epoch);
     }
   }
@@ -615,15 +633,17 @@ class HubController extends ChangeNotifier {
       },
       onError: (Object err) {
         if (epoch != _connectionEpoch) return;
-        _connectionState = HubConnectionState.reconnecting;
-        _lastError = err.toString();
-        notifyListeners();
+        _lastError = err is HubApiException ? err.message : err.toString();
+        if (err is HubApiException && err.isAuthGate) {
+          _reconnectTimer?.cancel();
+          _connectionState = HubConnectionState.error;
+          notifyListeners();
+          return;
+        }
         _scheduleReconnect(epoch);
       },
       onDone: () {
         if (epoch != _connectionEpoch) return;
-        _connectionState = HubConnectionState.reconnecting;
-        notifyListeners();
         _scheduleReconnect(epoch);
       },
       cancelOnError: true,
@@ -632,23 +652,37 @@ class HubController extends ChangeNotifier {
 
   void _scheduleReconnect(int epoch) {
     _reconnectTimer?.cancel();
-    final delays = [2, 4, 8, 15];
-    final sec = delays[_reconnectAttempt.clamp(0, delays.length - 1)];
+    if (_reconnectAttempt >= maxReconnectAttempts) {
+      _connectionState = HubConnectionState.error;
+      _lastError ??=
+          '허브와 연결하지 못했습니다 ($maxReconnectAttempts회 재시도 실패). 네트워크와 허브 주소를 확인해 주세요.';
+      notifyListeners();
+      return;
+    }
+    final delayIdx = _reconnectAttempt.clamp(0, _reconnectDelays.length - 1);
+    final delay = _reconnectDelays[delayIdx];
     _reconnectAttempt++;
-    _reconnectTimer = Timer(Duration(seconds: sec), () async {
+    _connectionState = HubConnectionState.reconnecting;
+    notifyListeners();
+
+    _reconnectTimer = Timer(delay, () async {
       if (epoch != _connectionEpoch || _client == null) return;
       try {
         final snap = await _client!.fetchSnapshot();
         if (epoch != _connectionEpoch) return;
         _applySnapshot(snap);
-        _connectionState = HubConnectionState.live;
         _lastError = null;
-        _reconnectAttempt = 0;
-        notifyListeners();
+        // Keep state in `reconnecting` until SSE actually delivers a valid
+        // frame so a broken/redirected SSE stream never blinks LIVE<->retry.
         _startSse(epoch);
       } catch (e) {
         if (epoch != _connectionEpoch) return;
-        _lastError = e.toString();
+        _lastError = e is HubApiException ? e.message : e.toString();
+        if (e is HubApiException && e.isAuthGate) {
+          _connectionState = HubConnectionState.error;
+          notifyListeners();
+          return;
+        }
         _scheduleReconnect(epoch);
       }
     });
