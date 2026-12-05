@@ -860,6 +860,25 @@ class HubApiClient {
     );
   }
 
+  Future<PeerInfo> updatePeer(
+    String peerId, {
+    String? alias,
+    String? summary,
+    String? role,
+  }) async {
+    final body = <String, dynamic>{
+      if (alias != null) 'alias': alias.trim(),
+      if (summary != null) 'summary': summary.trim(),
+      if (role != null && role.trim().isNotEmpty) 'role': role.trim(),
+    };
+    final data = await _requestJson(
+      'PATCH',
+      '/api/peers/${Uri.encodeComponent(peerId)}',
+      body: body,
+    );
+    return PeerInfo.fromJson(data);
+  }
+
   Future<void> deletePeer(String peerId, {bool force = true}) async {
     await _requestJson(
       'DELETE',

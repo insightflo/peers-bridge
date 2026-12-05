@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:peers_bridge_mobile/models/hub_models.dart';
 import 'package:peers_bridge_mobile/screens/chat_room_screen.dart';
 import 'package:peers_bridge_mobile/screens/chats_tab.dart';
+import 'package:peers_bridge_mobile/screens/peers_tab.dart';
 import 'package:peers_bridge_mobile/services/hub_api_client.dart';
 import 'package:peers_bridge_mobile/state/hub_controller.dart';
 import 'package:peers_bridge_mobile/theme/app_theme.dart';
@@ -843,6 +844,145 @@ void main() {
       await controller.refresh();
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.byKey(const ValueKey('chat-work-status-bar')), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'PeersTab groups bots under host server and supports editing and deleting bots',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      var botAlias = 'cli-host 런타임 리드';
+      var botSummary = '초기 요약';
+      var botDeleted = false;
+      final patchBodies = <Map<String, dynamic>>[];
+      final deletedPaths = <String>[];
+
+      final mock = MockClient((req) async {
+        final path = req.url.path;
+        if (path.endsWith('/api/snapshot')) {
+          return http.Response(
+            jsonEncode({
+              'peers': [
+                {
+                  'id': 'host-herdr',
+                  'alias': 'Herdr-Mac',
+                  'role': 'peer',
+                  'kind': 'openbot-host',
+                  'status': 'online',
+                  'agents': [
+                    {'id': 'cli-host', 'name': botAlias},
+                  ],
+                },
+                if (!botDeleted)
+                  {
+                    'id': 'bot-cli-host',
+                    'alias': botAlias,
+                    'role': 'openbot',
+                    'kind': 'openbot',
+                    'host_id': 'host-herdr',
+                    'agent_id': 'cli-host',
+                    'status': 'online',
+                    'summary': botSummary,
+                  },
+              ],
+              'rooms': [],
+              'recent_messages': [],
+              'tasks': [],
+              'task_counts': {},
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        if (req.method == 'PATCH' && path.endsWith('/api/peers/bot-cli-host')) {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          patchBodies.add(body);
+          botAlias = (body['alias'] ?? botAlias).toString();
+          botSummary = (body['summary'] ?? botSummary).toString();
+          return http.Response(
+            jsonEncode({
+              'id': 'bot-cli-host',
+              'alias': botAlias,
+              'summary': botSummary,
+              'status': 'online',
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        if (req.method == 'DELETE' && path.endsWith('/api/peers/bot-cli-host')) {
+          deletedPaths.add(req.url.toString());
+          botDeleted = true;
+          return http.Response(jsonEncode({'ok': true}), 200);
+        }
+        if (path.endsWith('/api/stream')) {
+          return http.Response(': ok\n\n', 200);
+        }
+        return http.Response(jsonEncode({'ok': true}), 200);
+      });
+
+      final controller = HubController(
+        enableNotifications: false,
+        clientFactory: (p) => HubApiClient(
+          baseUrl: p.url,
+          token: p.token,
+          httpClient: mock,
+        ),
+      );
+      await controller.init();
+      await controller.addAndActivateHub(
+        url: 'http://127.0.0.1:7899',
+        token: '',
+        name: 'Test',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildDarkTheme(),
+          home: AnimatedBuilder(
+            animation: controller,
+            builder: (_, _) => PeersTab(controller: controller),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Host server header is displayed with child count.
+      expect(find.text('Herdr-Mac (1)'), findsOneWidget);
+      expect(find.text('cli-host 런타임 리드'), findsOneWidget);
+
+      // Tap Edit on the bot card, update alias & summary, and save.
+      await tester.tap(find.byKey(const ValueKey('peer-edit-bot-cli-host')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('edit-peer-alias-field')),
+        'cli-host 핵심 리드',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('edit-peer-summary-field')),
+        '런타임 운영 리드',
+      );
+      await tester.tap(find.byKey(const ValueKey('edit-peer-save-btn')));
+      await tester.pumpAndSettle();
+
+      expect(patchBodies.length, 1);
+      expect(patchBodies.first['alias'], 'cli-host 핵심 리드');
+      expect(patchBodies.first['summary'], '런타임 운영 리드');
+      expect(find.text('cli-host 핵심 리드'), findsOneWidget);
+
+      // Tap Delete -> confirm -> sends DELETE /api/peers/bot-cli-host?force=1 and removes card.
+      await tester.tap(find.byKey(const ValueKey('peer-delete-bot-cli-host')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('peer-delete-confirm-btn')));
+      await tester.pumpAndSettle();
+
+      expect(deletedPaths.length, 1);
+      expect(deletedPaths.first, contains('force=1'));
+      expect(find.text('cli-host 핵심 리드'), findsNothing);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();

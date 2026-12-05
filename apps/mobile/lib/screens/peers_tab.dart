@@ -235,13 +235,91 @@ class PeersTab extends StatelessWidget {
     );
   }
 
+  Future<void> _showEditPeerSheet(BuildContext context, PeerInfo peer) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => _EditPeerSheet(
+        peer: peer,
+        onSave: ({
+          required String alias,
+          required String summary,
+          required String role,
+        }) async {
+          await controller.updatePeer(
+            peer.id,
+            alias: alias,
+            summary: summary,
+            role: role,
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _confirmDeletePeer(BuildContext context, PeerInfo peer) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          peer.isHost ? '서버 호스트 삭제' : '봇 삭제',
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          peer.isHost
+              ? "'${peer.label}' 서버 호스트와 하위 봇을 삭제할까요?\n삭제 후에도 우측 상단 [복구]에서 복원할 수 있습니다."
+              : "'${peer.label}' 봇을 삭제할까요?\n삭제 후에도 우측 상단 [복구]에서 복원할 수 있습니다.",
+          style: const TextStyle(fontSize: 13.5, height: 1.45),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            key: const ValueKey('peer-delete-confirm-btn'),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.rose),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('삭제'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await controller.deletePeer(peer.id);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text("'${peer.label}' 삭제 완료")));
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('삭제 실패: $e')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final bots = controller.botPeers;
+    final hosts = controller.hostPeers;
     final onlineCount = controller.onlineBots.length;
     final workingCount = controller.workingBots.length;
     final offlineCount = bots.length - onlineCount;
     final queued = controller.queuedMessageCount;
+
+    final hostIds = hosts.map((h) => h.id).toSet();
+    final groupedBots = <String, List<PeerInfo>>{};
+    final standaloneBots = <PeerInfo>[];
+    for (final bot in bots) {
+      final hid = bot.hostId;
+      if (hid != null && hostIds.contains(hid)) {
+        groupedBots.putIfAbsent(hid, () => []).add(bot);
+      } else {
+        standaloneBots.add(bot);
+      }
+    }
 
     return Scaffold(
       body: RefreshIndicator(
@@ -278,13 +356,38 @@ class PeersTab extends StatelessWidget {
                 ),
               ],
             ),
-            if (bots.isEmpty)
+            if (bots.isEmpty && hosts.isEmpty)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 48),
                 child: Center(child: Text('아직 등록된 봇이 없습니다.')),
               )
-            else
-              for (final bot in bots) _buildPeerCard(context, bot),
+            else ...[
+              for (final host in hosts) ...[
+                _buildHostHeader(
+                  context,
+                  host,
+                  groupedBots[host.id]?.length ?? 0,
+                ),
+                for (final child in groupedBots[host.id] ?? const <PeerInfo>[])
+                  Padding(
+                    padding: const EdgeInsets.only(left: 10),
+                    child: _buildPeerCard(context, child),
+                  ),
+              ],
+              if (hosts.isNotEmpty && standaloneBots.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(2, 8, 2, 6),
+                  child: Text(
+                    '개별 봇 (${standaloneBots.length})',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.darkMuted,
+                    ),
+                  ),
+                ),
+              for (final bot in standaloneBots) _buildPeerCard(context, bot),
+            ],
           ],
         ),
       ),
@@ -292,6 +395,55 @@ class PeersTab extends StatelessWidget {
         onPressed: () => _showAddBotSheet(context),
         icon: const Icon(Icons.add),
         label: const Text('새 봇 등록'),
+      ),
+    );
+  }
+
+  Widget _buildHostHeader(BuildContext context, PeerInfo host, int childCount) {
+    final cs = Theme.of(context).colorScheme;
+    final dotColor = host.isOnline ? AppColors.emerald : AppColors.darkMuted;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(2, 10, 2, 6),
+      child: Row(
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 7),
+          Icon(Icons.dns_outlined, size: 15, color: cs.primary),
+          const SizedBox(width: 5),
+          Expanded(
+            child: Text(
+              '${host.label} ($childCount)',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          IconButton(
+            key: ValueKey('peer-edit-${host.id}'),
+            tooltip: '호스트 수정',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.edit_outlined, size: 16),
+            onPressed: () => _showEditPeerSheet(context, host),
+          ),
+          IconButton(
+            key: ValueKey('peer-delete-${host.id}'),
+            tooltip: '호스트 삭제',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(
+              Icons.delete_outline,
+              size: 16,
+              color: AppColors.rose,
+            ),
+            onPressed: () => _confirmDeletePeer(context, host),
+          ),
+        ],
       ),
     );
   }
@@ -454,9 +606,193 @@ class PeersTab extends StatelessWidget {
                     style: const TextStyle(fontSize: 12),
                   ),
                 ),
+                OutlinedButton.icon(
+                  key: ValueKey('peer-edit-${peer.id}'),
+                  onPressed: () => _showEditPeerSheet(context, peer),
+                  icon: const Icon(Icons.edit_outlined, size: 15),
+                  label: const Text('수정', style: TextStyle(fontSize: 12)),
+                ),
+                OutlinedButton.icon(
+                  key: ValueKey('peer-delete-${peer.id}'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.rose,
+                    side: BorderSide(
+                      color: AppColors.rose.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  onPressed: () => _confirmDeletePeer(context, peer),
+                  icon: const Icon(Icons.delete_outline, size: 15),
+                  label: const Text('삭제', style: TextStyle(fontSize: 12)),
+                ),
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EditPeerSheet extends StatefulWidget {
+  const _EditPeerSheet({required this.peer, required this.onSave});
+
+  final PeerInfo peer;
+  final Future<void> Function({
+    required String alias,
+    required String summary,
+    required String role,
+  })
+  onSave;
+
+  @override
+  State<_EditPeerSheet> createState() => _EditPeerSheetState();
+}
+
+class _EditPeerSheetState extends State<_EditPeerSheet> {
+  late final TextEditingController _aliasCtrl;
+  late final TextEditingController _summaryCtrl;
+  late final TextEditingController _roleCtrl;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _aliasCtrl = TextEditingController(
+      text: widget.peer.alias?.trim().isNotEmpty == true
+          ? widget.peer.alias!
+          : widget.peer.label,
+    );
+    _summaryCtrl = TextEditingController(text: widget.peer.summary);
+    _roleCtrl = TextEditingController(text: widget.peer.role ?? '');
+  }
+
+  @override
+  void dispose() {
+    _aliasCtrl.dispose();
+    _summaryCtrl.dispose();
+    _roleCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final alias = _aliasCtrl.text.trim();
+    if (alias.isEmpty) {
+      setState(() => _error = '봇 이름을 입력해 주세요.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.onSave(
+        alias: alias,
+        summary: _summaryCtrl.text.trim(),
+        role: _roleCtrl.text.trim(),
+      );
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      Navigator.of(context).pop();
+      messenger?.showSnackBar(
+        SnackBar(content: Text("'$alias' 정보가 수정되었습니다.")),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = '수정 실패: $e';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          18,
+          20,
+          MediaQuery.of(context).viewInsets.bottom + 20,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                widget.peer.isHost ? '🖥️ 서버 호스트 수정' : '🤖 봇 정보 수정',
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const ValueKey('edit-peer-alias-field'),
+                controller: _aliasCtrl,
+                decoration: const InputDecoration(
+                  labelText: '이름 (Alias)',
+                  hintText: '예: 운영봇, cli-host 런타임 리드',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                key: const ValueKey('edit-peer-summary-field'),
+                controller: _summaryCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: '설명 (Summary)',
+                  hintText: '역할이나 메모를 입력하세요',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                key: const ValueKey('edit-peer-role-field'),
+                controller: _roleCtrl,
+                decoration: const InputDecoration(
+                  labelText: '태그 (Role, 선택)',
+                  hintText: '예: openbot, mcp, claude',
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _error!,
+                  style: const TextStyle(fontSize: 12.5, color: AppColors.rose),
+                ),
+              ],
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: _saving
+                          ? null
+                          : () => Navigator.of(context).pop(),
+                      child: const Text('취소'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 2,
+                    child: FilledButton(
+                      key: const ValueKey('edit-peer-save-btn'),
+                      onPressed: _saving ? null : _submit,
+                      child: _saving
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Text('변경사항 저장'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

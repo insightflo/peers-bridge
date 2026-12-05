@@ -204,6 +204,8 @@ class HubController extends ChangeNotifier {
   List<PeerInfo> get botPeers =>
       _peers.where((p) => !p.isHuman && !p.isHost).toList();
 
+  List<PeerInfo> get hostPeers => _peers.where((p) => p.isHost).toList();
+
   List<PeerInfo> get onlineBots => botPeers.where((p) => p.isOnline).toList();
 
   List<PeerInfo> get workingBots =>
@@ -1538,6 +1540,23 @@ class HubController extends ChangeNotifier {
     final c = _client;
     if (c == null) return;
     await c.setPeerMuted(peer.id, !peer.muted);
+    await refresh();
+  }
+
+  Future<void> updatePeer(
+    String peerId, {
+    String? alias,
+    String? summary,
+    String? role,
+  }) async {
+    final c = _client;
+    if (c == null) return;
+    await c.updatePeer(
+      peerId,
+      alias: alias,
+      summary: summary,
+      role: role,
+    );
     await refresh();
   }
 
