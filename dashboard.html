@@ -442,6 +442,11 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
     <section class="panel-card"><header><h2 id="connectMachineTitle">새 머신 연결 (설치 가이드)</h2></header><div class="panel-card-body">
    <details id="installDetails"><summary id="installSummary">Setup commands (run on target machine)</summary><div class="install">
     <p class="form-note">This dashboard does not install remotely — open a terminal or SSH into the target machine and run the commands below. Once the bridge starts, it dials out to this hub and appears online here.</p>
+    <section class="install-option">
+    <h3>🔌 Quick Connect — Remote MCP <span class="badge ok">NO SCRIPT</span></h3>
+    <p class="form-note">For MCP-capable bots (Claude Code, Codex, Cursor, OpenBot, etc.): connect with a single remote Streamable HTTP URL (<code>/mcp?peer=&lt;id&gt;</code>) — <strong>no <code>peers</code> skill or Python script needed</strong>. Add a receive bridge (Option A/B below) only if you also need instant push replies when idle.</p>
+    <div style="margin-top:8px"><button type="button" id="installOpenMcpBtn" class="primary">🔌 Open Remote MCP Config</button></div>
+    </section>
     <section class="install-option recommended">
     <h3>Option A — Headless Linux server / VPS <span class="badge ok">RECOMMENDED</span></h3>
     <p class="form-note">For an always-on Linux server (cloud VM or home server). The installer sets up the OpenBot AppImage under Xvfb as systemd user units; <code>--vnc</code> adds <code>peers-x11vnc</code> for the one-time OpenBot login on port 5900.</p>
@@ -642,7 +647,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
   <button type="button" id="registerDialogCloseX" aria-label="Close">×</button>
  </div>
  <form class="form" id="registerForm">
-  <label><span id="registerKindLabel">종류</span><select name="kind" id="registerKind"><option value="service">서비스 봇 (Muse · GrokBot · 피클 · API)</option><option value="openbot">OpenBot 에이전트</option><option value="peer">일반 피어 (주소록)</option></select></label>
+  <label><span id="registerKindLabel">종류</span><select name="kind" id="registerKind"><option value="service">서비스 봇 (Muse · GrokBot · 피클 · API)</option><option value="openbot">OpenBot 에이전트</option><option value="peer">일반 피어 (MCP 전용 봇 · 주소록)</option></select></label>
   <div id="openbotFields" hidden>
    <label id="hostField">Host<select name="host_id" id="hostSelect"></select></label>
    <div class="form-note" id="noHost" hidden>No OpenBot host connected yet. Run the bridge setup commands directly on that machine first so it connects out to this hub.<button type="button" id="openInstall">View setup guide</button></div>
@@ -780,8 +785,8 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
   <details class="sub" id="svcGuideLoginDetails"><summary id="svcGuideLoginSummary">세션이 만료돼 재로그인이 필요하다면? (로그인 창만 다시 열기)</summary><pre class="svc-cmd-box"><code id="svcGuideLoginCmd"></code></pre><div class="svc-cmd-actions"><span></span><button type="button" id="svcGuideLoginCopy">📋 로그인 명령 복사</button></div></details>
  </section>
  <section class="svc-step" id="svcGuideStep3">
-  <div class="svc-step-head"><span><i class="svc-step-num">3</i><span id="svcGuideStep3Title">peers 스킬 &amp; 봇 간 협업 설치 (선택 · 다른 브랜드 봇 탐색/메시지)</span></span><div class="group"><a id="svcGuideSkillLink" class="attachment" href="/skills/peers/SKILL.md" target="_blank" rel="noopener noreferrer">📄 SKILL.md</a><button type="button" id="svcGuideCloudSendBtn" class="primary">📦 스킬+연결 지시 보내기</button></div></div>
-  <p class="svc-inline-note" id="svcGuideStep3Desc">2단계 브릿지가 ONLINE이 된 뒤 이 버튼을 누르면 1회용 보안 설정 링크(10분 만료)와 함께 <code>peers</code> 스킬(<code>SKILL.md</code>) 설치 지시를 보냅니다. 브랜드가 다른 봇(OpenBot · Grok Bot · Muse · Claude 등)끼리 서로를 찾아 질문·파일 전송을 할 수 있습니다.</p>
+  <div class="svc-step-head"><span><i class="svc-step-num">3</i><span id="svcGuideStep3Title">봇 간 협업 · 현황판 연동 (택 1 · MCP 권장)</span></span><div class="group"><button type="button" id="svcGuideMcpBtn" class="primary">🔌 MCP 설정 (권장)</button><button type="button" id="svcGuideCloudSendBtn">📦 peers 스킬 보내기</button><a id="svcGuideSkillLink" class="attachment" href="/skills/peers/SKILL.md" target="_blank" rel="noopener noreferrer">📄 SKILL.md</a></div></div>
+  <p class="svc-inline-note" id="svcGuideStep3Desc"><strong>MCP 지원 봇</strong>(Claude · Codex · Cursor · OpenBot 등)은 <strong>🔌 MCP 설정</strong>으로 URL 한 줄만 등록하면 끝나며 <strong>별도 스킬 주입이 필요 없습니다</strong>. MCP를 지원하지 않거나 로컬 파일 첨부가 필요할 때만 2단계 브릿지가 ONLINE인 상태에서 <strong>📦 peers 스킬</strong>을 설치하세요. (실시간 즉답 수신은 2단계 브릿지가 계속 담당합니다.)</p>
  </section>
  <div id="svcGuideTestStatus" class="inline-status" role="status" hidden></div>
  <div class="svc-guide-foot">
@@ -2874,7 +2879,10 @@ $('registerForm').addEventListener('submit',event => {
   form.reset(); lastAutoServicePreset = ''; setRegisterKind('service');
   await syncAfterMutation('registerStatus');
   const rd = $('registerDialog'); if (rd && rd.open) rd.close();
-  if (created && created.id) selectPeer(created.id, { switchTab: false });
+  if (created && created.id) {
+   selectPeer(created.id, { switchTab: false });
+   if (text(body.role).trim().toLowerCase() !== 'human') openMcpDialog(created.id);
+  }
  });
 });
 function openRegisterModal(defaultKind) {
@@ -3011,6 +3019,8 @@ function openMcpDialog(peerId = '') {
  if (dlg && !dlg.open) dlg.showModal();
 }
 $('openMcpDialogBtn').addEventListener('click',() => { if (selected) openMcpDialog(selected); });
+$('installOpenMcpBtn').addEventListener('click',() => openMcpDialog(selected || ''));
+$('svcGuideMcpBtn').addEventListener('click',() => { const id = svcGuidePeerId; $('svcGuideDialog').close(); openMcpDialog(id); });
 $('ktmMcpBtn').addEventListener('click',() => {
  const cfg = roomConfig(activeRoomId);
  const targetId = cfg.type === 'direct' && cfg.members[0] ? cfg.members[0] : '';
@@ -3255,7 +3265,7 @@ function applyStaticLang() {
  for (const opt of kindOpts) {
   if (opt.value === 'service') opt.textContent = t('서비스 봇 (Muse · GrokBot · 피클 · API)', 'Service Bot (Muse · GrokBot · Pickle · API)');
   else if (opt.value === 'openbot') opt.textContent = t('OpenBot 에이전트', 'OpenBot agent');
-  else if (opt.value === 'peer') opt.textContent = t('일반 피어 (주소록)', 'Peer (address-book entry)');
+  else if (opt.value === 'peer') opt.textContent = t('일반 피어 (MCP 전용 봇 · 주소록)', 'Peer (MCP-only bot / address book)');
  }
  setRegisterKind(registerKind);
  if (selected) fillEditor();
