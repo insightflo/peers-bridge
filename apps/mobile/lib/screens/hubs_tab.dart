@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../services/notification_service.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/voice_settings_sheet.dart';
 import 'onboarding_screen.dart';
 
 /// Opens [uri] in an external application. Injectable so widget tests can
@@ -180,6 +181,30 @@ class HubsTab extends StatelessWidget {
                       ),
                     ),
                   ],
+                ),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: Icon(
+                  Icons.mic_none_rounded,
+                  color: controller.voiceConfig.livekitEnabled
+                      ? AppColors.teal
+                      : null,
+                ),
+                title: const Text(
+                  '음성 입력 (LiveKit Nova-3) 설정',
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  controller.voiceConfig.livekitEnabled
+                      ? 'LiveKit Deepgram Nova-3 활성 (${controller.voiceConfig.language})'
+                      : '현재 디바이스 기본 STT · 탭해서 LiveKit 키 입력',
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+                trailing: OutlinedButton(
+                  key: const ValueKey('hubs-voice-settings-btn'),
+                  onPressed: () => showVoiceSettingsSheet(context, controller),
+                  child: const Text('키 설정', style: TextStyle(fontSize: 12)),
                 ),
               ),
             ],

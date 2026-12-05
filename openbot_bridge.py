@@ -18,6 +18,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -450,13 +451,30 @@ class OpenBotClient:
             return {}
         active: dict[str, tuple[str, str]] = {}
         con: sqlite3.Connection | None = None
+        now_utc = datetime.now(timezone.utc)
+
+        def _is_recent(iso_ts: Any, max_age_sec: float) -> bool:
+            if not iso_ts:
+                return False
+            try:
+                raw = str(iso_ts).strip()
+                if raw.endswith("Z"):
+                    raw = raw[:-1] + "+00:00"
+                dt = datetime.fromisoformat(raw)
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                age = (now_utc - dt).total_seconds()
+                return -60.0 <= age <= max_age_sec
+            except Exception:
+                return False
+
         try:
             con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=0.5)
-            # 1) Active turns (main agent chats + sub-threads)
+            # 1) Active turns (main agent chats + sub-threads) — ignore orphaned stale rows
             try:
-                for aid, status, title in con.execute(
+                for aid, status, title, started_at in con.execute(
                     """
-                    SELECT COALESCE(pa.agent_id, pat.agent_id) AS aid, pt.status, pat.title
+                    SELECT COALESCE(pa.agent_id, pat.agent_id) AS aid, pt.status, pat.title, pt.started_at
                     FROM projection_turns pt
                     LEFT JOIN projection_agents pa ON pa.thread_id = pt.thread_id
                     LEFT JOIN projection_agent_threads pat ON pat.thread_id = pt.thread_id
@@ -465,26 +483,34 @@ class OpenBotClient:
                 ):
                     if not aid:
                         continue
+                    max_age = 900.0 if status == "running" else 300.0
+                    if not _is_recent(started_at, max_age):
+                        continue
                     detail = str(title or "").strip()[:80] if title else ("작업중" if status == "running" else "대기열 처리중")
                     active[str(aid)] = ("working", detail or "작업중")
             except sqlite3.Error:
                 pass
-            # 2) Active deliveries (local scripts / messages)
+            # 2) Active deliveries (local scripts / messages) — ignore stale queued backlog
             try:
-                for aid, status in con.execute(
-                    "SELECT recipient_agent_id, status FROM projection_deliveries WHERE status IN ('running', 'queued')"
+                for aid, status, created_at in con.execute(
+                    "SELECT recipient_agent_id, status, created_at FROM projection_deliveries WHERE status IN ('running', 'queued')"
                 ):
                     if not aid:
+                        continue
+                    max_age = 900.0 if status == "running" else 300.0
+                    if not _is_recent(created_at, max_age):
                         continue
                     active.setdefault(str(aid), ("working", "작업중" if status == "running" else "대기열 처리중"))
             except sqlite3.Error:
                 pass
             # 3) Active scheduled routine runs
             try:
-                for aid, rname, status in con.execute(
-                    "SELECT agent_id, routine_name, status FROM projection_routine_runs WHERE status IN ('running', 'queued')"
+                for aid, rname, status, updated_at, created_at in con.execute(
+                    "SELECT agent_id, routine_name, status, updated_at, created_at FROM projection_routine_runs WHERE status IN ('running', 'queued')"
                 ):
                     if not aid:
+                        continue
+                    if not _is_recent(updated_at or created_at, 900.0):
                         continue
                     label = f"루틴: {str(rname).strip()[:60]}" if rname else "루틴 실행중"
                     active[str(aid)] = ("working", label)

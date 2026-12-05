@@ -156,3 +156,69 @@ def test_worker_python_syntax_valid():
         text=True,
     )
     assert res.returncode == 0, res.stderr
+
+
+def test_voice_config_put_and_delete_persists_in_hub_settings(tmp_path: Path):
+    env_sync = tmp_path / "livekit.env"
+    proc, base, token = _start_broker(
+        tmp_path,
+        {"CLAUDE_PEERS_VOICE_ENV_FILE": str(env_sync)},
+    )
+    try:
+        # Initially disabled
+        st, cfg = _req(base, token, "GET", "/api/voice/config")
+        assert st == 200
+        assert cfg["livekit_enabled"] is False
+        assert cfg["source"] == "none"
+
+        # Invalid URL rejected
+        st_bad, _ = _req(base, token, "PUT", "/api/voice/config", {"url": "http://invalid"})
+        assert st_bad == 400
+
+        # Save LiveKit credentials from UI
+        st_put, saved = _req(
+            base,
+            token,
+            "PUT",
+            "/api/voice/config",
+            {
+                "url": "wss://ui-project.livekit.cloud",
+                "api_key": "APIui123456",
+                "api_secret": "ui-secret-xyz",
+                "model": "deepgram/nova-3",
+                "language": "ko",
+            },
+        )
+        assert st_put == 200
+        assert saved["livekit_enabled"] is True
+        assert saved["source"] == "ui"
+        assert saved["api_key_set"] is True
+        assert saved["api_secret_set"] is True
+        assert "ui-secret-xyz" not in json.dumps(saved)
+        assert env_sync.is_file()
+        assert "LIVEKIT_API_SECRET=ui-secret-xyz" in env_sync.read_text()
+
+        # Token minting now succeeds immediately
+        st_tok, tok = _req(base, token, "POST", "/api/voice/token", {"language": "ko"})
+        assert st_tok == 200
+        assert tok["url"] == "wss://ui-project.livekit.cloud"
+
+        # Updating language without re-sending secret preserves secret
+        st_upd, updated = _req(
+            base,
+            token,
+            "PUT",
+            "/api/voice/config",
+            {"url": "wss://ui-project.livekit.cloud", "language": "multi"},
+        )
+        assert st_upd == 200
+        assert updated["livekit_enabled"] is True
+        assert updated["language"] == "multi"
+
+        # Delete clears UI config
+        st_del, cleared = _req(base, token, "DELETE", "/api/voice/config")
+        assert st_del == 200
+        assert cleared["livekit_enabled"] is False
+    finally:
+        proc.terminate()
+        proc.wait(timeout=5)

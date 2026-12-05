@@ -5,7 +5,7 @@ import 'dart:convert';
 /// Keep in sync with `version:` in `pubspec.yaml` (the `+N` build number is
 /// intentionally omitted here). This is what `GET /api/version` compares
 /// against the hub's expected `app_version` to decide `app_update_available`.
-const String kAppVersion = '0.3.9';
+const String kAppVersion = '0.3.10';
 
 enum AuthGateType { none, cloudflareAccess, basicAuth, customProxy }
 
@@ -896,6 +896,10 @@ class VoiceSttConfig {
     this.model = 'deepgram/nova-3',
     this.language = 'ko',
     this.agentName = 'peers-stt',
+    this.apiKeySet = false,
+    this.apiSecretSet = false,
+    this.apiKeyHint = '',
+    this.source = 'none',
   });
 
   final bool livekitEnabled;
@@ -903,6 +907,10 @@ class VoiceSttConfig {
   final String model;
   final String language;
   final String agentName;
+  final bool apiKeySet;
+  final bool apiSecretSet;
+  final String apiKeyHint;
+  final String source;
 
   factory VoiceSttConfig.fromJson(Map<String, dynamic> json) => VoiceSttConfig(
     livekitEnabled: json['livekit_enabled'] == true,
@@ -910,6 +918,10 @@ class VoiceSttConfig {
     model: _stringOrNull(json['model']) ?? 'deepgram/nova-3',
     language: _stringOrNull(json['language']) ?? 'ko',
     agentName: _stringOrNull(json['agent_name']) ?? 'peers-stt',
+    apiKeySet: json['api_key_set'] == true,
+    apiSecretSet: json['api_secret_set'] == true,
+    apiKeyHint: _stringOrNull(json['api_key_hint']) ?? '',
+    source: _stringOrNull(json['source']) ?? 'none',
   );
 }
 

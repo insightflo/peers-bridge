@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:peers_bridge_mobile/models/hub_models.dart';
 import 'package:peers_bridge_mobile/screens/chat_room_screen.dart';
+import 'package:peers_bridge_mobile/screens/hubs_tab.dart';
 import 'package:peers_bridge_mobile/services/hub_api_client.dart';
 import 'package:peers_bridge_mobile/services/media_viewer_service.dart';
 import 'package:peers_bridge_mobile/services/voice_service.dart';
@@ -322,6 +323,175 @@ void main() {
     expect(args['kind'], 'video');
     expect(args['cookie'], 'CF_Authorization=cf-jwt-token');
     expect((args['url'] as String).contains('/attachments/vid-04e9'), isTrue);
+
+    controller.dispose();
+  });
+
+  testWidgets(
+      'LiveKit key setup sheet saves via PUT /api/voice/config and finished bots do not linger as typing',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    Map<String, dynamic>? savedPayload;
+    final now = DateTime.now().toUtc();
+    final tMe = now.subtract(const Duration(seconds: 90)).toIso8601String();
+    final tBotReply = now.subtract(const Duration(seconds: 80)).toIso8601String();
+    final tStaleAct = now.subtract(const Duration(seconds: 100)).toIso8601String();
+
+    final mockClient = MockClient((req) async {
+      final path = req.url.path;
+      if (path.endsWith('/api/voice/config') && req.method == 'GET') {
+        return http.Response(
+          jsonEncode({
+            'livekit_enabled': savedPayload != null,
+            'url': savedPayload?['url'] ?? '',
+            'model': 'deepgram/nova-3',
+            'language': 'ko',
+            'api_key_set': savedPayload != null,
+            'api_secret_set': savedPayload != null,
+            'source': savedPayload != null ? 'ui' : 'none',
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (path.endsWith('/api/voice/config') && req.method == 'PUT') {
+        savedPayload = jsonDecode(req.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'ok': true,
+            'livekit_enabled': true,
+            'url': savedPayload!['url'],
+            'model': 'deepgram/nova-3',
+            'language': 'ko',
+            'api_key_set': true,
+            'api_secret_set': true,
+            'source': 'ui',
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (path.endsWith('/api/snapshot')) {
+        return http.Response(
+          jsonEncode({
+            'peers': [
+              {'id': 'me1', 'alias': 'CEO', 'role': 'human', 'status': 'online'},
+              {
+                'id': 'b1',
+                'alias': '운영봇',
+                'role': 'openbot',
+                'status': 'online',
+                // Stale queue detail from before bot already finished replying
+                'activity': 'working',
+                'activity_detail': '대기열 처리중',
+                'activity_updated_at': tStaleAct,
+              },
+              {
+                'id': 'b2',
+                'alias': '윈도우봇',
+                'role': 'openbot',
+                'status': 'online',
+              },
+            ],
+            'rooms': [],
+            'recent_messages': [
+              {
+                'id': 1,
+                'from_id': 'me1',
+                'to_id': 'b1',
+                'text': '완료했어?',
+                'sent_at': tMe,
+                'delivered': true,
+                'room_id': 'direct:b1',
+              },
+              {
+                'id': 2,
+                'from_id': 'b1',
+                'to_id': 'me1',
+                'text': '네, 모두 종결했습니다.',
+                'sent_at': tBotReply,
+                'delivered': true,
+                'room_id': 'direct:b1',
+              },
+              // Old message (> 45s) to idle bot b2 with no explicit working state
+              {
+                'id': 3,
+                'from_id': 'me1',
+                'to_id': 'b2',
+                'text': '고마워',
+                'sent_at': tMe,
+                'delivered': true,
+                'room_id': 'direct:b2',
+              },
+            ],
+            'tasks': [],
+            'task_counts': {},
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 200);
+    });
+
+    final controller = HubController(
+      enableNotifications: false,
+      clientFactory: (profile) => HubApiClient(
+        baseUrl: profile.url,
+        token: profile.token,
+        httpClient: mockClient,
+      ),
+    );
+    await controller.init();
+    await controller.addAndActivateHub(
+      url: 'https://hub.example.com',
+      token: 'secret',
+      name: 'Voice Hub',
+    );
+
+    // Finished bots must NOT show phantom typing indicators.
+    expect(controller.typingPeersForRoom('direct:b1'), isEmpty);
+    expect(controller.typingPeersForRoom('direct:b2'), isEmpty);
+
+    // HubsTab exposes "키 설정" button that opens the LiveKit config sheet and saves to hub.
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildDarkTheme(),
+        home: Scaffold(body: HubsTab(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.dragUntilVisible(
+      find.byKey(const ValueKey('hubs-voice-settings-btn')),
+      find.byType(ListView),
+      const Offset(0, -160),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('hubs-voice-settings-btn')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey('voice-lk-url')),
+      'wss://my-lk.livekit.cloud',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('voice-lk-key')),
+      'APImykey',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('voice-lk-secret')),
+      'mysecret',
+    );
+    await tester.ensureVisible(find.byKey(const ValueKey('voice-lk-save')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('voice-lk-save')));
+    await tester.pumpAndSettle();
+
+    expect(savedPayload?['url'], 'wss://my-lk.livekit.cloud');
+    expect(savedPayload?['api_key'], 'APImykey');
+    expect(savedPayload?['api_secret'], 'mysecret');
+    expect(controller.voiceConfig.livekitEnabled, isTrue);
 
     controller.dispose();
   });

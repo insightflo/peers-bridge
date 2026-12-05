@@ -576,6 +576,37 @@ class HubApiClient {
     }
   }
 
+  Future<VoiceSttConfig> saveVoiceConfig({
+    required String url,
+    String apiKey = '',
+    String apiSecret = '',
+    String model = 'deepgram/nova-3',
+    String language = 'ko',
+  }) async {
+    final data = await _requestJson(
+      'PUT',
+      '/api/voice/config',
+      body: {
+        'url': url.trim(),
+        if (apiKey.trim().isNotEmpty) 'api_key': apiKey.trim(),
+        if (apiSecret.trim().isNotEmpty) 'api_secret': apiSecret.trim(),
+        if (model.trim().isNotEmpty) 'model': model.trim(),
+        if (language.trim().isNotEmpty) 'language': language.trim(),
+      },
+      timeout: const Duration(seconds: 10),
+    );
+    return VoiceSttConfig.fromJson(data);
+  }
+
+  Future<VoiceSttConfig> clearVoiceConfig() async {
+    final data = await _requestJson(
+      'DELETE',
+      '/api/voice/config',
+      timeout: const Duration(seconds: 10),
+    );
+    return VoiceSttConfig.fromJson(data);
+  }
+
   /// Requests a short-lived LiveKit room JWT for streaming mic audio to the
   /// Deepgram Nova-3 STT worker (`POST /api/voice/token`).
   Future<LiveKitVoiceToken> fetchLiveKitVoiceToken({

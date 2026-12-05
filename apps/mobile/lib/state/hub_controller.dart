@@ -385,7 +385,8 @@ class HubController extends ChangeNotifier {
   }
 
   /// Computes live typing/working/waiting/delivering peers for [roomId],
-  /// matching `dashboard.html`'s `roomTypingPeers()`.
+  /// matching `dashboard.html`'s `roomTypingPeers()` with strict completion
+  /// guards so finished bots never linger as "typing".
   List<TypingPeerStatus> typingPeersForRoom(String roomId, {DateTime? now}) {
     final members = roomMembers(roomId);
     if (members.isEmpty) return const [];
@@ -393,8 +394,8 @@ class HubController extends ChangeNotifier {
     final nowMs = currentNow.millisecondsSinceEpoch;
     final msgs = messagesForRoom(roomId);
     final isDirect = roomId.startsWith('direct:');
-    const inferredWindowMs = 3 * 60 * 1000;
-    const explicitWindowMs = 10 * 60 * 1000;
+    const inferredWindowMs = 45 * 1000;
+    const explicitWindowMs = 5 * 60 * 1000;
     final out = <TypingPeerStatus>[];
 
     for (final bot in members) {
@@ -415,23 +416,33 @@ class HubController extends ChangeNotifier {
       }
 
       final awaitingReply = lastMeMs > 0 && lastBotMs < lastMeMs;
+      final ageSinceMe = lastMeMs > 0 ? (nowMs - lastMeMs) : 1 << 30;
       final awaitingRecent =
-          awaitingReply && (nowMs - lastMeMs).abs() < inferredWindowMs;
+          awaitingReply && ageSinceMe >= -5000 && ageSinceMe < inferredWindowMs;
       final awaitingExplicit =
-          awaitingReply && (nowMs - lastMeMs).abs() < explicitWindowMs;
+          awaitingReply && ageSinceMe >= -5000 && ageSinceMe < explicitWindowMs;
       final actSince = bot.activityUpdatedAt != null
           ? DateTime.tryParse(bot.activityUpdatedAt!)
           : null;
+      final actSinceMs = actSince?.millisecondsSinceEpoch ?? 0;
+      final actFresh =
+          actSinceMs == 0 || (nowMs - actSinceMs) < explicitWindowMs;
+      final actAfterBotReply =
+          lastBotMs == 0 || (actSinceMs > 0 && actSinceMs > lastBotMs + 2000);
       final lastMeDt = lastMeMs > 0
           ? DateTime.fromMillisecondsSinceEpoch(lastMeMs)
           : null;
       final detail = bot.activityDetail.trim();
+      final isQueueOnly = detail == '대기열 처리중';
+      final showExplicit =
+          actFresh &&
+          (awaitingExplicit || (isDirect && actAfterBotReply && !isQueueOnly));
 
       String phase = '';
       String label = '';
       DateTime? since;
 
-      if (bot.isWaiting && (isDirect || awaitingExplicit)) {
+      if (bot.isWaiting && showExplicit) {
         phase = 'waiting';
         label =
             (detail.isNotEmpty &&
@@ -441,7 +452,7 @@ class HubController extends ChangeNotifier {
             ? detail
             : '승인 대기 중…';
         since = actSince ?? lastMeDt;
-      } else if (bot.isWorking && (isDirect || awaitingExplicit)) {
+      } else if (bot.isWorking && showExplicit) {
         phase = 'working';
         label =
             (detail.isNotEmpty &&
@@ -825,6 +836,40 @@ class HubController extends ChangeNotifier {
     if (epoch != _connectionEpoch) return;
     _voiceConfig = cfg;
     notifyListeners();
+  }
+
+  Future<VoiceSttConfig> saveVoiceConfig({
+    required String url,
+    String apiKey = '',
+    String apiSecret = '',
+    String model = 'deepgram/nova-3',
+    String language = 'ko',
+  }) async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    final cfg = await c.saveVoiceConfig(
+      url: url,
+      apiKey: apiKey,
+      apiSecret: apiSecret,
+      model: model,
+      language: language,
+    );
+    _voiceConfig = cfg;
+    notifyListeners();
+    return cfg;
+  }
+
+  Future<VoiceSttConfig> clearVoiceConfig() async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    final cfg = await c.clearVoiceConfig();
+    _voiceConfig = cfg;
+    notifyListeners();
+    return cfg;
   }
 
   Future<LiveKitVoiceToken> requestLiveKitVoiceToken({

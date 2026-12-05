@@ -12,6 +12,7 @@ import '../services/voice_service.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/typing_dots.dart';
+import '../widgets/voice_settings_sheet.dart';
 
 typedef PendingAttachmentPicker = Future<List<PendingAttachment>> Function();
 typedef AttachmentLauncher = Future<bool> Function(Uri uri);
@@ -184,13 +185,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   Future<void> _switchVoiceEngine() async {
     if (!widget.controller.voiceConfig.livekitEnabled) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            '허브에 LIVEKIT_URL / KEY / SECRET 설정 시 LiveKit Nova-3를 사용할 수 있습니다.',
-          ),
-        ),
-      );
+      await showVoiceSettingsSheet(context, widget.controller);
       return;
     }
     final next = widget.controller.effectiveVoiceEngine == 'livekit'
@@ -953,7 +948,20 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    tooltip: 'LiveKit 키 설정',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 28,
+                      minHeight: 28,
+                    ),
+                    icon: const Icon(Icons.tune_rounded, size: 17),
+                    onPressed: () =>
+                        showVoiceSettingsSheet(context, widget.controller),
+                  ),
+                  const SizedBox(width: 4),
                   TextButton(
                     style: TextButton.styleFrom(
                       padding: const EdgeInsets.symmetric(horizontal: 8),

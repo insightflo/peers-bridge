@@ -29,10 +29,10 @@ import {
   type KeyObject,
 } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns/promises";
-import { existsSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-const FALLBACK_HUB_VERSION = "0.3.9";
+const FALLBACK_HUB_VERSION = "0.3.10";
 function readHubVersion(): string {
   const override = (process.env.CLAUDE_PEERS_VERSION ?? "").trim();
   if (override) return override.replace(/^v/i, "");
@@ -48,7 +48,7 @@ function readHubVersion(): string {
 const HUB_VERSION = readHubVersion();
 const UPDATE_REPO = (process.env.CLAUDE_PEERS_UPDATE_REPO ?? "insightflo/peers-bridge").trim();
 
-// LiveKit Inference Deepgram Nova-3 STT configuration (optional; zero extra deps).
+// LiveKit Inference Deepgram Nova-3 STT configuration (persisted in hub_settings or env).
 interface VoiceSttConfig {
   livekitEnabled: boolean;
   url: string;
@@ -57,24 +57,148 @@ interface VoiceSttConfig {
   agentName: string;
   model: string;
   language: string;
+  source: "ui" | "env" | "none";
+}
+
+interface StoredVoiceConfig {
+  url?: string;
+  api_key?: string;
+  api_secret?: string;
+  agent_name?: string;
+  model?: string;
+  language?: string;
+}
+
+const VOICE_SETTINGS_KEY = "voice_livekit_config";
+
+function readStoredVoiceConfig(): StoredVoiceConfig {
+  try {
+    const row = db.query("SELECT value FROM hub_settings WHERE key = ?").get(VOICE_SETTINGS_KEY) as { value: string } | null;
+    if (!row?.value) return {};
+    const parsed = JSON.parse(row.value);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as StoredVoiceConfig : {};
+  } catch {
+    return {};
+  }
+}
+
+function maskKeyHint(raw: string): string {
+  const s = raw.trim();
+  if (!s) return "";
+  if (s.length <= 6) return `${s.slice(0, 2)}…`;
+  return `${s.slice(0, 4)}…${s.slice(-3)}`;
 }
 
 function getVoiceSttConfig(): VoiceSttConfig {
-  const url = (process.env.LIVEKIT_URL ?? "").trim().replace(/\/+$/, "");
-  const apiKey = (process.env.LIVEKIT_API_KEY ?? "").trim();
-  const apiSecret = (process.env.LIVEKIT_API_SECRET ?? "").trim();
-  const agentName = (process.env.LIVEKIT_STT_AGENT_NAME ?? "peers-stt").trim() || "peers-stt";
-  const model = (process.env.LIVEKIT_STT_MODEL ?? "deepgram/nova-3").trim() || "deepgram/nova-3";
-  const language = (process.env.LIVEKIT_STT_LANGUAGE ?? "ko").trim() || "ko";
+  const stored = readStoredVoiceConfig();
+  const envUrl = (process.env.LIVEKIT_URL ?? "").trim().replace(/\/+$/, "");
+  const envKey = (process.env.LIVEKIT_API_KEY ?? "").trim();
+  const envSecret = (process.env.LIVEKIT_API_SECRET ?? "").trim();
+
+  const uiUrl = (stored.url ?? "").trim().replace(/\/+$/, "");
+  const uiKey = (stored.api_key ?? "").trim();
+  const uiSecret = (stored.api_secret ?? "").trim();
+
+  const url = uiUrl || envUrl;
+  const apiKey = uiKey || envKey;
+  const apiSecret = uiSecret || envSecret;
+  const agentName = (stored.agent_name ?? process.env.LIVEKIT_STT_AGENT_NAME ?? "peers-stt").trim() || "peers-stt";
+  const model = (stored.model ?? process.env.LIVEKIT_STT_MODEL ?? "deepgram/nova-3").trim() || "deepgram/nova-3";
+  const language = (stored.language ?? process.env.LIVEKIT_STT_LANGUAGE ?? "ko").trim() || "ko";
+  const livekitEnabled = Boolean(url && apiKey && apiSecret);
+  const source: "ui" | "env" | "none" = !livekitEnabled
+    ? "none"
+    : (uiUrl || uiKey || uiSecret) ? "ui" : "env";
   return {
-    livekitEnabled: Boolean(url && apiKey && apiSecret),
+    livekitEnabled,
     url,
     apiKey,
     apiSecret,
     agentName,
     model,
     language,
+    source,
   };
+}
+
+function publicVoiceSttConfig() {
+  const cfg = getVoiceSttConfig();
+  return {
+    livekit_enabled: cfg.livekitEnabled,
+    url: cfg.url,
+    model: cfg.model,
+    language: cfg.language,
+    agent_name: cfg.agentName,
+    api_key_set: Boolean(cfg.apiKey),
+    api_secret_set: Boolean(cfg.apiSecret),
+    api_key_hint: maskKeyHint(cfg.apiKey),
+    source: cfg.source,
+  };
+}
+
+function syncVoiceEnvFile(cfg: VoiceSttConfig): void {
+  const envFile = (process.env.CLAUDE_PEERS_VOICE_ENV_FILE ?? "").trim();
+  if (!envFile) return;
+  try {
+    mkdirSync(dirname(envFile), { recursive: true });
+    const safe = (v: string) => v.replace(/[\r\n]+/g, "").trim();
+    const lines = [
+      `LIVEKIT_URL=${safe(cfg.url)}`,
+      `LIVEKIT_API_KEY=${safe(cfg.apiKey)}`,
+      `LIVEKIT_API_SECRET=${safe(cfg.apiSecret)}`,
+      `LIVEKIT_STT_AGENT_NAME=${safe(cfg.agentName)}`,
+      `LIVEKIT_STT_MODEL=${safe(cfg.model)}`,
+      `LIVEKIT_STT_LANGUAGE=${safe(cfg.language)}`,
+      "",
+    ].join("\n");
+    writeFileSync(envFile, lines, { encoding: "utf-8", mode: 0o600 });
+    try { chmodSync(envFile, 0o600); } catch {}
+  } catch (err) {
+    console.error(`[voice] failed to sync env file ${envFile}:`, err);
+  }
+}
+
+function saveVoiceSttConfig(body: Record<string, unknown>) {
+  const prev = readStoredVoiceConfig();
+  const next: StoredVoiceConfig = { ...prev };
+
+  if (typeof body.url === "string") {
+    const u = body.url.trim().replace(/\/+$/, "");
+    if (u && !/^wss?:\/\/[^\s/$.?#].[^\s]*$/i.test(u)) {
+      throw new RequestValidationError("LiveKit URL은 wss:// 또는 ws:// 로 시작해야 합니다.");
+    }
+    next.url = u;
+  }
+  if (typeof body.api_key === "string" && body.api_key.trim()) {
+    next.api_key = body.api_key.trim().slice(0, 256);
+  }
+  if (typeof body.api_secret === "string" && body.api_secret.trim()) {
+    next.api_secret = body.api_secret.trim().slice(0, 512);
+  }
+  if (typeof body.model === "string" && body.model.trim()) {
+    next.model = body.model.trim().slice(0, 80);
+  }
+  if (typeof body.language === "string" && body.language.trim()) {
+    next.language = body.language.trim().slice(0, 16);
+  }
+  if (typeof body.agent_name === "string" && body.agent_name.trim()) {
+    next.agent_name = body.agent_name.trim().slice(0, 64);
+  }
+
+  db.run(
+    "INSERT INTO hub_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    [VOICE_SETTINGS_KEY, JSON.stringify(next)],
+  );
+  const effective = getVoiceSttConfig();
+  syncVoiceEnvFile(effective);
+  return Response.json({ ok: true, ...publicVoiceSttConfig() });
+}
+
+function clearVoiceSttConfig() {
+  db.run("DELETE FROM hub_settings WHERE key = ?", [VOICE_SETTINGS_KEY]);
+  const effective = getVoiceSttConfig();
+  syncVoiceEnvFile(effective);
+  return Response.json({ ok: true, ...publicVoiceSttConfig() });
 }
 
 function base64UrlEncode(input: string | Buffer): string {
@@ -5479,14 +5603,7 @@ async function route(req: Request, url: URL): Promise<Response> {
           return Response.json(await getVersionStatus(appVer, refresh));
         }
         case "/api/voice/config": {
-          const cfg = getVoiceSttConfig();
-          return Response.json({
-            livekit_enabled: cfg.livekitEnabled,
-            url: cfg.livekitEnabled ? cfg.url : "",
-            model: cfg.model,
-            language: cfg.language,
-            agent_name: cfg.agentName,
-          });
+          return Response.json(publicVoiceSttConfig());
         }
         case "/api/link-preview": {
           const targetUrl = (url.searchParams.get("url") ?? "").trim();
@@ -5506,6 +5623,16 @@ async function route(req: Request, url: URL): Promise<Response> {
         }
       }
       if (!api) return new Response("claude-peers broker");
+    }
+    if (path === "/api/voice/config" && method === "PUT") {
+      const vBody = await req.json();
+      if (!vBody || typeof vBody !== "object" || Array.isArray(vBody)) {
+        throw new RequestValidationError("Expected a JSON object");
+      }
+      return saveVoiceSttConfig(vBody as Record<string, unknown>);
+    }
+    if (path === "/api/voice/config" && method === "DELETE") {
+      return clearVoiceSttConfig();
     }
     const peerTestRoute = /^\/api\/peers\/([^/]+)\/test$/.exec(path);
     if (method === "POST" && peerTestRoute) {
