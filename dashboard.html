@@ -1501,8 +1501,35 @@ function schedulePeerGeometry() {
  if (dragFrame) return;
  dragFrame = requestAnimationFrame(() => { dragFrame = 0; renderTopology(); });
 }
+function startTopologyPinch() {
+ const pts = Array.from(activeTouchPointers.values());
+ if (pts.length < 2) return;
+ flushCameraPan();
+ if (dragFrame) { cancelAnimationFrame(dragFrame); dragFrame = 0; }
+ cameraDrag = null;
+ nodeDrag = null;
+ const [a, b] = pts;
+ const midX = (a.x + b.x) / 2, midY = (a.y + b.y) / 2;
+ pinchState = {
+  startDist: Math.max(10, Math.hypot(b.x - a.x, b.y - a.y)),
+  startMidX: midX,
+  startMidY: midY,
+  startWorldMid: clientToWorld(midX, midY),
+  startCam: {...camera},
+ };
+ $('topology').classList.add('panning');
+ suppressClick = {id:'*',until:Date.now() + 450};
+}
 function topologyPointerDown(event) {
- if (event.button !== 0) return;
+ if (event.pointerType !== 'touch' && event.button !== 0) return;
+ if (event.pointerType === 'touch') {
+  activeTouchPointers.set(event.pointerId, {x:event.clientX,y:event.clientY});
+  if (activeTouchPointers.size >= 2) {
+   startTopologyPinch();
+   event.preventDefault();
+   return;
+  }
+ }
  const card = event.target.closest('.peer-node');
  if (card && card.dataset.peer) {
   const point = paths.get(card.dataset.peer); if (!point) return;
@@ -1515,6 +1542,24 @@ function topologyPointerDown(event) {
  $('topology').classList.add('panning');
 }
 function topologyPointerMove(event) {
+ if (event.pointerType === 'touch' && activeTouchPointers.has(event.pointerId)) {
+  activeTouchPointers.set(event.pointerId, {x:event.clientX,y:event.clientY});
+  if (pinchState && activeTouchPointers.size >= 2) {
+   const [a, b] = Array.from(activeTouchPointers.values());
+   const dist = Math.max(10, Math.hypot(b.x - a.x, b.y - a.y));
+   const midX = (a.x + b.x) / 2, midY = (a.y + b.y) / 2;
+   const factor = dist / pinchState.startDist;
+   const zoomed = zoomAt(pinchState.startCam, pinchState.startWorldMid, factor, fitRefWidth || topologySize);
+   const rect = $('topology').getBoundingClientRect();
+   const scale = Math.min(rect.width / zoomed.w, rect.height / (zoomed.h || zoomed.w)) || 1;
+   const dxWorld = (midX - pinchState.startMidX) / scale;
+   const dyWorld = (midY - pinchState.startMidY) / scale;
+   scheduleCameraPan({x:zoomed.x - dxWorld,y:zoomed.y - dyWorld,w:zoomed.w,h:zoomed.h});
+   suppressClick = {id:'*',until:Date.now() + 450};
+   event.preventDefault();
+   return;
+  }
+ }
  let handled = false;
  if (cameraDrag && event.pointerId === cameraDrag.pointerId) {
   const delta = screenDeltaToWorld(event.clientX - cameraDrag.startClientX,event.clientY - cameraDrag.startClientY);
@@ -1544,6 +1589,25 @@ function topologyPointerMove(event) {
  if (handled) event.preventDefault();
 }
 function topologyPointerEnd(event) {
+ if (activeTouchPointers.has(event.pointerId)) {
+  activeTouchPointers.delete(event.pointerId);
+  if (pinchState) {
+   if (activeTouchPointers.size >= 2) {
+    startTopologyPinch();
+   } else {
+    flushCameraPan();
+    pinchState = null;
+    suppressClick = {id:'*',until:Date.now() + 350};
+    if (activeTouchPointers.size === 1) {
+     const [[remId, rem]] = Array.from(activeTouchPointers.entries());
+     cameraDrag = {pointerId:remId,startClientX:rem.x,startClientY:rem.y,camera:{...camera}};
+    } else {
+     $('topology').classList.remove('panning');
+    }
+   }
+   return;
+  }
+ }
  if (cameraDrag && event.pointerId === cameraDrag.pointerId) { flushCameraPan(); cameraDrag = null; $('topology').classList.remove('panning'); }
  if (nodeDrag && event.pointerId === nodeDrag.pointerId) {
   const active = nodeDrag.active, peerId = nodeDrag.peerId;
@@ -1556,7 +1620,7 @@ let latest = null, displayed = null, source = null, generation = 0, paused = fal
 let selected = '', filter = 'all', routing = 'bezier', motion = 'packet', tab = 'peers';
 let paths = new Map(), autoPositions = new Map(), wireNodes = new Map(), signalNodes = new Map(), signalLayer = null, flowLayer = null, linkLayer = null, linkPaintLayer = null, bubbleLayer = null, topologySize = 0, topologyRadius = 0, topologyBounds = null, fitRefWidth = 0, deferredPulses = [], probing = false;
 let liveFlows = [], flowTimer = null, flowSeq = 0, bubbles = [], bubbleSeq = 0;
-let camera = {x:0,y:0,w:1000,h:650}, atFit = true, layout = loadLayout(), cameraDrag = null, nodeDrag = null, dragFrame = 0, cameraDragFrame = 0, cameraDragNext = null, suppressClick = {id:'',until:0};
+let camera = {x:0,y:0,w:1000,h:650}, atFit = true, layout = loadLayout(), cameraDrag = null, nodeDrag = null, dragFrame = 0, cameraDragFrame = 0, cameraDragNext = null, suppressClick = {id:'',until:0}, activeTouchPointers = new Map(), pinchState = null;
 let peerColors = loadColors();
 const FLOW_LIFETIME = 12000, BUBBLE_LIFETIME = 60000, BUBBLE_FADE = 15000;
 const peers = () => displayed ? displayed.peers : [];
@@ -2482,7 +2546,7 @@ function renderTopology() {
   parts.push(svg('rect',{x:pillX,y:13,width:pillW,height:15,rx:4,class:'state-pill-bg ' + pillClass}),svg('text',{x:pillX + pillW / 2,y:23.5,'text-anchor':'middle',class:'state-pill-text ' + pillClass},pillText));
   group.append(...parts);
   if (num(peer.undelivered_count)) { group.append(svg('rect',{x:47,y:-45,width:42,height:20,rx:7,class:'queue-pill-bg'}),svg('text',{x:68,y:-31,'text-anchor':'middle',class:'queue-pill-text'},Math.min(num(peer.undelivered_count),999))); }
-  group.addEventListener('click',event => { if (suppressClick.id === peer.id && Date.now() < suppressClick.until) return; activateNode(event); });
+  group.addEventListener('click',event => { if ((suppressClick.id === peer.id || suppressClick.id === '*') && Date.now() < suppressClick.until) return; activateNode(event); });
   group.addEventListener('dblclick',() => { closeHostPopover(false); openNodeChat(); });
   group.addEventListener('keydown',event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); activateNode(null); } });
   group.addEventListener('pointerenter',() => highlightPeerLinks(peer.id)); group.addEventListener('pointerleave',clearPathEmphasis);
@@ -3731,14 +3795,16 @@ const topologyRoot = $('topology');
 topologyRoot.addEventListener('wheel',event => {
  if (!topologySize) return;
  event.preventDefault();
- if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+ if (!event.ctrlKey && (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY))) {
   const delta = screenDeltaToWorld(event.deltaX,event.deltaY);
   setCamera({x:camera.x + delta.x,y:camera.y + delta.y,w:camera.w,h:camera.h},true);
   return;
  }
- const factor = clampValue(Math.exp(-event.deltaY * .0015),.8,1.25);
+ const factor = clampValue(Math.exp(-event.deltaY * (event.ctrlKey ? .01 : .0015)),.75,1.33);
  setCamera(zoomAt(camera,clientToWorld(event.clientX,event.clientY),factor,fitRefWidth || topologySize),true);
 },{passive:false});
+topologyRoot.addEventListener('gesturestart',event => { event.preventDefault(); },{passive:false});
+topologyRoot.addEventListener('gesturechange',event => { event.preventDefault(); },{passive:false});
 topologyRoot.addEventListener('pointerdown',topologyPointerDown);
 window.addEventListener('pointermove',topologyPointerMove);
 window.addEventListener('pointerup',topologyPointerEnd);
