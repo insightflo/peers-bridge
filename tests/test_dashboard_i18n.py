@@ -40,6 +40,14 @@ class DashboardHistoryFooterI18nTest(unittest.TestCase):
         self.assertIn("const setTxt = (sel, ko, en) => { const n = document.querySelector(sel);", DASHBOARD)
         self.assertNotIn("sel.slice(1)", DASHBOARD)
 
+    def test_bot_manager_editor_back_navigation(self) -> None:
+        matches = re.findall(r"setTxt\('#clearSelection',[^\n]+", DASHBOARD)
+        self.assertEqual(len(matches), 1)
+        self.assertIn("← 봇 목록", matches[0])
+        self.assertIn("← Back to list", matches[0])
+        self.assertIn("if (next === 'peers' && selected) selectPeer('',{switchTab:false});", DASHBOARD)
+        self.assertIn(".editor-back-bar{position:sticky;", DASHBOARD)
+
 
 if __name__ == "__main__":
     unittest.main()

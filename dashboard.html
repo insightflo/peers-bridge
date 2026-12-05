@@ -24,6 +24,8 @@
 .badge.host{color:var(--cyan);border-color:var(--host-border)}.badge.openbot{color:var(--openbot-text);border-color:var(--openbot-border)}.badge.service{color:var(--teal);border-color:var(--ok-border);background:var(--success-bg)}.badge.off{color:var(--dead-pill-text);border-color:var(--dead-pill-stroke);background:var(--dead-pill-bg)}.peer-card.offline{opacity:.68}.peer-card.offline:hover,.peer-card.offline.selected{opacity:1}.peer-card.child{margin-left:18px}.agent-id{font:10px ui-monospace,monospace;color:var(--muted)}
 #openbotFields,#serviceFields,#editServiceFields{display:grid;grid-template-columns:minmax(0,1fr);gap:11px;min-width:0}.svc-box{border:1px solid var(--border);border-radius:8px;padding:10px;background:var(--panel-card-head);display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:8px 0;min-width:0;max-width:100%}.svc-box>*{min-width:0;max-width:100%}.svc-box-title{font-size:11px;font-weight:700;color:var(--cyan);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}.peer-add-cta{width:100%;padding:10px 14px;font-size:12.5px;font-weight:700;margin-bottom:12px;display:flex;align-items:center;justify-content:center;gap:6px}
 .manage-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--border)}
+.editor-back-bar{position:sticky;top:-18px;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-18px -18px 12px;padding:10px 16px;background:var(--inspector-bg);border-bottom:1px solid var(--border)}
+@media(max-width:760px){.editor-back-bar{top:-14px;margin:-14px -14px 12px;padding:10px 14px}}
 .manage-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:8px 0 12px}
 .manage-actions button{padding:5px 10px;font-size:11px}
 .svc-inline-note{font-size:11px;color:var(--soft);line-height:1.45;margin:0;overflow-wrap:anywhere}.svc-code-label{font-size:10.5px;font-weight:600;color:var(--soft);margin:2px 0 -2px}
@@ -582,7 +584,8 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    </div></section>
    </div>
    <div id="editor" hidden>
-    <section class="panel-card"><header class="manage-bar" style="margin:0;border-bottom:1px solid var(--border);padding:8px 10px"><button type="button" id="clearSelection" style="padding:4px 9px;font-size:11px">← 봇 목록</button><span class="eyebrow" id="manageModeLabel">봇 관리 모드</span></header><div class="panel-card-body">
+    <header class="editor-back-bar"><button type="button" id="clearSelection" style="padding:5px 10px;font-size:12px;font-weight:600">← 봇 목록</button><span class="eyebrow" id="manageModeLabel">봇 관리 모드</span></header>
+    <section class="panel-card"><div class="panel-card-body">
      <h3 id="editTitle" style="margin:0 0 2px;font-size:14px">Selected peer</h3>
      <p class="peer-id" id="editId"></p>
      <p class="form-note" id="editKind" hidden></p>
@@ -3530,9 +3533,9 @@ async function deleteSelected(force) { const id = selected; if (!id) return; con
 $('deletePeer').addEventListener('click',() => deleteSelected(false)); $('forceDelete').addEventListener('click',() => deleteSelected(true)); $('cancelDelete').addEventListener('click',() => $('forceConfirm').hidden = true);
 $('newPeer').addEventListener('click',() => openRegisterModal('service'));
 $('inspectorAddPeer').addEventListener('click',() => openRegisterModal('service'));
-$('clearSelection').addEventListener('click',() => selectPeer('',{switchTab:false}));
+$('clearSelection').addEventListener('click',() => { selectPeer('',{switchTab:false}); $('panel-peers').scrollTop = 0; });
 $('pause').addEventListener('click',() => { paused = !paused; $('pause').textContent = paused ? t('재개','Resume') : t('일시정지','Pause'); $('pause').setAttribute('aria-pressed',String(paused)); $('app').classList.toggle('paused',paused); $('pauseNotice').hidden = !paused; const root = $('topology'); if (paused && root.pauseAnimations) root.pauseAnimations(); if (!paused) { if (root.unpauseAnimations) root.unpauseAnimations(); if (latest) { displayed = latest; render(); } const pending = deferredPulses; deferredPulses = []; pending.forEach(pulse); } });
-for (const button of document.querySelectorAll('[data-tab]')) { button.addEventListener('click',() => setTab(button.dataset.tab)); button.addEventListener('keydown',event => { const tabs = ['peers','flow']; if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return; event.preventDefault(); const index = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : (tabs.indexOf(tab)+1)%2; setTab(tabs[index]); $('tab-'+tabs[index]).focus(); }); }
+for (const button of document.querySelectorAll('[data-tab]')) { button.addEventListener('click',() => { const next = button.dataset.tab; if (next === 'peers' && selected) selectPeer('',{switchTab:false}); setTab(next); if (next === 'peers') $('panel-peers').scrollTop = 0; }); button.addEventListener('keydown',event => { const tabs = ['peers','flow']; if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return; event.preventDefault(); const index = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : (tabs.indexOf(tab)+1)%2; setTab(tabs[index]); $('tab-'+tabs[index]).focus(); }); }
 for (const button of $('viewFilters').querySelectorAll('button')) button.addEventListener('click',() => { filter = button.dataset.filter; for (const candidate of $('viewFilters').querySelectorAll('button')) candidate.setAttribute('aria-pressed',String(candidate === button)); renderPeers(); renderTopology(); });
 function syncPills(id, value) { for (const candidate of $(id).querySelectorAll('button')) candidate.setAttribute('aria-pressed',String(candidate.dataset.value === value)); }
 for (const id of ['routing','motion','pairLinks','messageBubbles']) for (const button of $(id).querySelectorAll('button')) button.addEventListener('click',() => { const value = button.dataset.value; if (id === 'routing') routing = value; else if (id === 'motion') motion = value; else if (id === 'pairLinks') { pairLinks = value === 'off' ? 'off' : 'on'; savePreference('peers_bridge.pairLinks',pairLinks); } else { messageBubbles = value === 'off' ? 'off' : 'on'; savePreference('peers_bridge.bubbles',messageBubbles); if (messageBubbles === 'on' && !bubbles.length && displayed && Array.isArray(displayed.recent_messages)) { for (const msg of displayed.recent_messages.slice(0,3).reverse()) recordBubble({...msg,id:text(msg.id || 'preview') + ':preview'}); } } syncPills(id,value); renderTopology(); });
@@ -3627,7 +3630,6 @@ function applyStaticLang() {
  setTxt('#registerDialogDesc', '외부 서비스 봇(Muse · GrokBot · 피클 · API)이나 OpenBot 에이전트를 허브에 추가합니다.', 'Add an external service bot (Muse, GrokBot, Pickle, API) or OpenBot agent.');
  setTxt('#registerDialogCancel', '취소', 'Cancel');
  setTxt('#openDirectChat', '💬 대화방', '💬 Chat');
- setTxt('#clearSelection', '선택 해제', 'Clear');
  setTxt('#tokenTitle', '허브 연결', 'Connect to your hub');
  setTxt('#tokenDescription', '허브 토큰을 입력하세요. 이 브라우저에 저장되어 인증 요청에 사용됩니다.', 'Enter the hub token. It is saved in this browser and used for authenticated requests.');
  setTxt('#clearToken', '토큰 지우기', 'Clear token');
