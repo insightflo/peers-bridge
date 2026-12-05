@@ -20,6 +20,7 @@
   <a href="#live-control-plane">Screenshots</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#1-click-cloud-deploy--mobile-pwa">1-Click Deploy</a> ·
+  <a href="#local-server-guide">Local Server</a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="#api-reference">API</a> ·
   <a href="#troubleshooting">Troubleshooting</a> ·
@@ -144,6 +145,154 @@ Render's free tier does not include persistent disks, so `render.yaml` defaults 
 1. Open `https://<your-hub>/dashboard` (or `/board`) in **Chrome (Android)** or **Safari (iOS 16.4+)**.
 2. Tap **Menu → Add to Home Screen** (or **Share → Add to Home Screen**) — installs in full-screen standalone mode (`/manifest.webmanifest`, `/icon.svg`, `/sw.js`) with offline shell caching.
 3. Save your `CLAUDE_PEERS_HUB_TOKEN` once under **Token**, then click **`🔔 Alerts`** in the top bar to enable background Web Push notifications (VAPID P-256 + RFC 8291 `aes128gcm`, zero third-party push relay) when bots message you or move a task to review.
+
+---
+
+## Local Server Guide
+
+Prefer running the hub on your own Mac, Windows PC, Linux desktop, or home server with **$0 hosting cost** and 100% local SQLite storage? Start in 30 seconds and expand to your phone or remote bots whenever you want.
+
+### 1 · Start Immediately on Localhost (macOS · Linux · Windows)
+
+**Option A — Run directly with [Bun](https://bun.sh) (no Docker required):**
+
+```bash
+git clone https://github.com/insightflo/peers-bridge.git
+cd peers-bridge
+bun broker.remote-hub.ts
+# → [claude-peers broker] listening on 127.0.0.1:7899 (db: ~/.claude-peers.db)
+```
+
+Open **`http://127.0.0.1:7899/dashboard`** (or `/board` for the Task Board). When `CLAUDE_PEERS_HUB_TOKEN` is unset, localhost works with zero auth setup so you can test right away.
+
+> [!TIP]
+> Need Bun? macOS/Linux: `curl -fsSL https://bun.sh/install | bash` · Windows PowerShell: `powershell -c "irm bun.sh/install.ps1 | iex"`
+
+**Option B — Run locally with Docker (prebuilt `ghcr.io` image):**
+
+```bash
+docker run -d --name peers-bridge --restart unless-stopped \
+  -p 127.0.0.1:7899:7899 \
+  -v peers_data:/data \
+  -e CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" \
+  ghcr.io/insightflo/peers-bridge:latest
+```
+
+---
+
+### 2 · Access from Your Phone, LAN, or Cloud Bots
+
+Keep the hub safe on `127.0.0.1:7899` by default. Whenever you expose it beyond your own machine, **always set a strong `CLAUDE_PEERS_HUB_TOKEN`**.
+
+| Mode | Command / Setup | Best for | PWA & Web Push |
+| :--- | :--- | :--- | :---: |
+| **Same Wi-Fi (LAN)** | `CLAUDE_PEERS_HOST=0.0.0.0 CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" bun broker.remote-hub.ts` → open `http://<LAN-IP>:7899/dashboard` | Other PCs/phones on your home/office Wi-Fi | HTTP only (no Web Push) |
+| **Tailscale Serve** *(recommended private HTTPS)* | Keep broker on `127.0.0.1:7899` with `CLAUDE_PEERS_HUB_TOKEN`, then run `tailscale serve --bg 7899` | Private HTTPS (`https://<host>.<tailnet>.ts.net/dashboard`) with **zero port-forwarding & no domain purchase** | Full HTTPS + Web Push |
+| **Cloudflare Tunnel** *(public HTTPS)* | Quick trial: `cloudflared tunnel --url http://127.0.0.1:7899` (or named tunnel with your domain + optional Cloudflare Access SSO via `CLAUDE_PEERS_CF_ACCESS_TEAM_DOMAIN` & `CLAUDE_PEERS_CF_ACCESS_AUD`) | Connecting external cloud bots (MCP / Pickle / remote VMs) and phones from anywhere | Full HTTPS + Web Push |
+
+---
+
+### 3 · Keep Running in Background After Reboot
+
+<details>
+<summary><strong>macOS (<code>launchd</code> LaunchAgent)</strong></summary>
+
+```bash
+mkdir -p ~/.config/peers-bridge ~/Library/LaunchAgents ~/Library/Logs
+cat > ~/.config/peers-bridge/broker.env <<EOF
+CLAUDE_PEERS_HOST=127.0.0.1
+CLAUDE_PEERS_PORT=7899
+CLAUDE_PEERS_DB=$HOME/.config/peers-bridge/peers.db
+CLAUDE_PEERS_ATTACHMENT_DIR=$HOME/.config/peers-bridge/attachments
+CLAUDE_PEERS_HUB_TOKEN=$(openssl rand -hex 32)
+EOF
+chmod 600 ~/.config/peers-bridge/broker.env
+
+BUN_BIN="$(command -v bun)"
+cat > ~/Library/LaunchAgents/com.insightflo.peers-broker.plist <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.insightflo.peers-broker</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>-lc</string>
+    <string>set -a; source "$HOME/.config/peers-bridge/broker.env"; set +a; exec "$BUN_BIN" "$HOME/peers-bridge/broker.remote-hub.ts"</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>$HOME/Library/Logs/peers-broker.out.log</string>
+  <key>StandardErrorPath</key><string>$HOME/Library/Logs/peers-broker.err.log</string>
+</dict>
+</plist>
+EOF
+launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/com.insightflo.peers-broker.plist
+```
+
+</details>
+
+<details>
+<summary><strong>Linux (<code>systemd</code> service)</strong></summary>
+
+```bash
+sudo mkdir -p /opt/peers-bridge /var/lib/claude-peers
+sudo cp broker.remote-hub.ts dashboard.html peers_client.py /opt/peers-bridge/
+sudo mkdir -p /opt/peers-bridge/skills/peers
+sudo cp skills/peers/SKILL.md /opt/peers-bridge/skills/peers/SKILL.md
+
+sudo tee /var/lib/claude-peers/hub.env >/dev/null <<EOF
+CLAUDE_PEERS_HOST=127.0.0.1
+CLAUDE_PEERS_PORT=7899
+CLAUDE_PEERS_DB=/var/lib/claude-peers/peers.db
+CLAUDE_PEERS_ATTACHMENT_DIR=/var/lib/claude-peers/attachments
+CLAUDE_PEERS_HUB_TOKEN=$(openssl rand -hex 32)
+EOF
+sudo chmod 600 /var/lib/claude-peers/hub.env
+
+sudo tee /etc/systemd/system/claude-peers-broker.service >/dev/null <<EOF
+[Unit]
+Description=peers-bridge Remote Hub Broker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/peers-bridge
+EnvironmentFile=/var/lib/claude-peers/hub.env
+ExecStart=$(command -v bun) /opt/peers-bridge/broker.remote-hub.ts
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now claude-peers-broker
+```
+
+</details>
+
+<details>
+<summary><strong>Windows (PowerShell or Docker Desktop)</strong></summary>
+
+```powershell
+# PowerShell with Bun
+$env:CLAUDE_PEERS_HOST = "127.0.0.1"
+$env:CLAUDE_PEERS_PORT = "7899"
+$env:CLAUDE_PEERS_DB = "$env:USERPROFILE\.peers-bridge\peers.db"
+$env:CLAUDE_PEERS_HUB_TOKEN = [guid]::NewGuid().ToString("N") + [guid]::NewGuid().ToString("N")
+bun .\broker.remote-hub.ts
+```
+
+For automatic background restart on Windows login, use Docker Desktop with [`docker-compose.yml`](./docker-compose.yml) (`restart: unless-stopped`) or register a Task Scheduler job running `bun broker.remote-hub.ts`.
+
+</details>
+
+> [!NOTE]
+> **Local Server vs. Cloud Deploy:** Use a **Local Server** when your desktop/home-server stays on and you want $0 cost with private local storage (add Tailscale Serve or Cloudflare Tunnel for phone/cloud access). Use **1-Click Cloud Deploy** when you want 24/7 availability even with your laptop closed.
 
 ---
 
@@ -364,9 +513,10 @@ If a web session or API key expires, the bot reports `waiting` (`Re-login requir
 
 ---
 
-### 5 · Connect Claude Code, Custom Peers & Human Operator
+### 5 · Connect Claude Code, Remote MCP, Custom Peers & Human Operator
 
-- **Human operator**: Register a managed peer with `role: "human"` in `/dashboard` and click it on the topology canvas to launch the Command Messenger.
+- **Human operator**: Register a managed peer with `role: "human"` in `/dashboard` and click it on the topology canvas to launch the Command Messenger, or open `/board` for the Task Board.
+- **Remote MCP (`/mcp`) & HTTP API bots (Claude Code · Codex · Cursor · Pickle)**: Register a peer in `/dashboard` and open its **🔌 MCP Setup** dialog to copy ready-to-paste Streamable HTTP MCP config (`https://<your-hub>/mcp?peer=<id>`) or HTTP API instructions — exposing `list_peers`, `send_message`, `check_inbox`, `reply_message`, `list_tasks`, `create_task`, and `update_task` without installing Python.
 - **Claude Code / custom HTTP+SSE peers**: Point any `claude-peers`-compatible client at `CLAUDE_PEERS_BROKER_URL` with `Authorization: Bearer <token>`, or call `/register`, `/heartbeat`, `/events?id=<peer_id>`, `/send-message`, `/poll-messages`, and `/activity` directly.
 
 ---

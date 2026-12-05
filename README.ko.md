@@ -20,6 +20,7 @@
   <a href="#실화면-프리뷰">실화면 프리뷰</a> ·
   <a href="#아키텍처">아키텍처</a> ·
   <a href="#원클릭-클라우드-배포--모바일-앱-pwa">원클릭 배포</a> ·
+  <a href="#로컬-서버-가이드">로컬 서버</a> ·
   <a href="#빠른-시작">빠른 시작</a> ·
   <a href="#api-레퍼런스">API</a> ·
   <a href="#문제-해결">문제 해결</a> ·
@@ -144,6 +145,154 @@ Render 무료 플랜은 영구 디스크를 지원하지 않아 기본 [`render.
 1. **Chrome (안드로이드)** 또는 **Safari (iOS 16.4+)**에서 `https://<내-허브-주소>/dashboard`(또는 `/board`)를 엽니다.
 2. 메뉴에서 **홈 화면에 추가**를 누르면 오프라인 셸 캐시(`/sw.js`)를 포함한 독립 앱(`/manifest.webmanifest`, `/icon.svg`)으로 설치됩니다.
 3. 앱 안에서 **Token** 버튼으로 허브 토큰을 저장한 뒤 상단 **`🔔 알림`**을 켜면, 봇이 나에게 답장하거나 업무가 검토 대기 상태로 바뀔 때 백그라운드 Web Push(자체 VAPID P-256 + RFC 8291 `aes128gcm`, 외부 중계 불필요) 알림을 받을 수 있습니다.
+
+---
+
+## 로컬 서버 가이드
+
+외부 클라우드 비용 없이(**$0**) 내 Mac·Windows PC·Linux 데스크톱이나 홈서버에서 직접 허브를 띄우고 데이터를 100% 로컬 SQLite에 보관하고 싶다면 아래 순서대로 30초 만에 시작할 수 있습니다.
+
+### 1 · 내 PC에서 30초 만에 바로 띄우기 (macOS · Linux · Windows)
+
+**방법 A — [Bun](https://bun.sh)으로 단독 실행 (Docker 불필요):**
+
+```bash
+git clone https://github.com/insightflo/peers-bridge.git
+cd peers-bridge
+bun broker.remote-hub.ts
+# → [claude-peers broker] listening on 127.0.0.1:7899 (db: ~/.claude-peers.db)
+```
+
+브라우저에서 **`http://127.0.0.1:7899/dashboard`**(업무 현황판은 `/board`)를 열면 바로 사용할 수 있습니다. `CLAUDE_PEERS_HUB_TOKEN`을 비워 두면 localhost에서는 별도 토큰 입력 없이 즉시 체험할 수 있습니다.
+
+> [!TIP]
+> Bun 설치 — macOS/Linux: `curl -fsSL https://bun.sh/install | bash` · Windows PowerShell: `powershell -c "irm bun.sh/install.ps1 | iex"`
+
+**방법 B — Docker로 로컬 실행 (GHCR 자동 빌드 이미지):**
+
+```bash
+docker run -d --name peers-bridge --restart unless-stopped \
+  -p 127.0.0.1:7899:7899 \
+  -v peers_data:/data \
+  -e CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" \
+  ghcr.io/insightflo/peers-bridge:latest
+```
+
+---
+
+### 2 · 같은 집 Wi-Fi · 스마트폰 · 클라우드 봇까지 연결하기
+
+기본값은 내 PC 내부(`127.0.0.1:7899`)에서만 열려 안전합니다. 다른 기기나 외부에서 접속할 때는 **반드시 긴 무작위 `CLAUDE_PEERS_HUB_TOKEN`을 설정**하세요.
+
+| 연결 방식 | 실행 / 설정 방법 | 추천 용도 | PWA · 모바일 푸시 |
+| :--- | :--- | :--- | :---: |
+| **같은 Wi-Fi (LAN)** | `CLAUDE_PEERS_HOST=0.0.0.0 CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" bun broker.remote-hub.ts` → `http://<내-PC-IP>:7899/dashboard` | 집·사무실 같은 네트워크의 다른 PC/폰에서 접속 | HTTP 전용 (Web Push 불가) |
+| **Tailscale Serve** *(개인 HTTPS 추천)* | 브로커는 `127.0.0.1:7899` + 토큰 설정 상태로 두고 `tailscale serve --bg 7899` 실행 | **도메인 구매·포트포워딩 없이** `https://<호스트>.<테일넷>.ts.net/dashboard`로 내 폰·다른 PC 안전 접속 | HTTPS + Web Push 완벽 지원 |
+| **Cloudflare Tunnel** *(공개 HTTPS)* | 빠른 테스트: `cloudflared tunnel --url http://127.0.0.1:7899` (상시 운영은 고정 도메인 터널 + 선택적 Cloudflare Access SSO `CLAUDE_PEERS_CF_ACCESS_TEAM_DOMAIN` / `CLAUDE_PEERS_CF_ACCESS_AUD`) | 피클·원격 MCP·외부 클라우드 봇·외출 중 스마트폰 연결 | HTTPS + Web Push 완벽 지원 |
+
+---
+
+### 3 · 재부팅 후에도 백그라운드 자동 실행
+
+<details>
+<summary><strong>macOS (<code>launchd</code> LaunchAgent)</strong></summary>
+
+```bash
+mkdir -p ~/.config/peers-bridge ~/Library/LaunchAgents ~/Library/Logs
+cat > ~/.config/peers-bridge/broker.env <<EOF
+CLAUDE_PEERS_HOST=127.0.0.1
+CLAUDE_PEERS_PORT=7899
+CLAUDE_PEERS_DB=$HOME/.config/peers-bridge/peers.db
+CLAUDE_PEERS_ATTACHMENT_DIR=$HOME/.config/peers-bridge/attachments
+CLAUDE_PEERS_HUB_TOKEN=$(openssl rand -hex 32)
+EOF
+chmod 600 ~/.config/peers-bridge/broker.env
+
+BUN_BIN="$(command -v bun)"
+cat > ~/Library/LaunchAgents/com.insightflo.peers-broker.plist <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.insightflo.peers-broker</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>-lc</string>
+    <string>set -a; source "$HOME/.config/peers-bridge/broker.env"; set +a; exec "$BUN_BIN" "$HOME/peers-bridge/broker.remote-hub.ts"</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>$HOME/Library/Logs/peers-broker.out.log</string>
+  <key>StandardErrorPath</key><string>$HOME/Library/Logs/peers-broker.err.log</string>
+</dict>
+</plist>
+EOF
+launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/com.insightflo.peers-broker.plist
+```
+
+</details>
+
+<details>
+<summary><strong>Linux (<code>systemd</code> 서비스)</strong></summary>
+
+```bash
+sudo mkdir -p /opt/peers-bridge /var/lib/claude-peers
+sudo cp broker.remote-hub.ts dashboard.html peers_client.py /opt/peers-bridge/
+sudo mkdir -p /opt/peers-bridge/skills/peers
+sudo cp skills/peers/SKILL.md /opt/peers-bridge/skills/peers/SKILL.md
+
+sudo tee /var/lib/claude-peers/hub.env >/dev/null <<EOF
+CLAUDE_PEERS_HOST=127.0.0.1
+CLAUDE_PEERS_PORT=7899
+CLAUDE_PEERS_DB=/var/lib/claude-peers/peers.db
+CLAUDE_PEERS_ATTACHMENT_DIR=/var/lib/claude-peers/attachments
+CLAUDE_PEERS_HUB_TOKEN=$(openssl rand -hex 32)
+EOF
+sudo chmod 600 /var/lib/claude-peers/hub.env
+
+sudo tee /etc/systemd/system/claude-peers-broker.service >/dev/null <<EOF
+[Unit]
+Description=peers-bridge Remote Hub Broker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/peers-bridge
+EnvironmentFile=/var/lib/claude-peers/hub.env
+ExecStart=$(command -v bun) /opt/peers-bridge/broker.remote-hub.ts
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now claude-peers-broker
+```
+
+</details>
+
+<details>
+<summary><strong>Windows (PowerShell 또는 Docker Desktop)</strong></summary>
+
+```powershell
+# Bun으로 바로 실행 (PowerShell)
+$env:CLAUDE_PEERS_HOST = "127.0.0.1"
+$env:CLAUDE_PEERS_PORT = "7899"
+$env:CLAUDE_PEERS_DB = "$env:USERPROFILE\.peers-bridge\peers.db"
+$env:CLAUDE_PEERS_HUB_TOKEN = [guid]::NewGuid().ToString("N") + [guid]::NewGuid().ToString("N")
+bun .\broker.remote-hub.ts
+```
+
+로그인 시 자동 백그라운드 실행이 필요하면 Docker Desktop에서 [`docker-compose.yml`](./docker-compose.yml)(`restart: unless-stopped`)을 쓰거나 Windows 작업 스케줄러에 `bun broker.remote-hub.ts`를 등록하세요.
+
+</details>
+
+> [!NOTE]
+> **로컬 서버 vs 클라우드 원클릭 선택 기준:** 항상 켜져 있는 맥/PC·홈서버가 있고 비용 **$0** + 데이터 로컬 보관을 원하면 **로컬 서버**(모바일·외부 연결은 Tailscale Serve 또는 Cloudflare Tunnel 조합)를, 노트북을 덮어도 24시간 봇·폰이 연결돼야 한다면 **원클릭 클라우드 배포**를 추천합니다.
 
 ---
 
@@ -364,9 +513,10 @@ SERVICE_WEBHOOK_URL=https://your-bot.example.com/hook python3 service_bridge.py 
 
 ---
 
-### 5 · Claude Code · 커스텀 피어 & 사람 운영자 연결
+### 5 · Claude Code · 원격 MCP · 커스텀 피어 & 사람 운영자 연결
 
-- **사람 운영자(`★ 나`)**: `/dashboard`에서 `role: "human"` 피어를 등록하고 토폴로지의 사람 노드를 클릭하면 커맨드 메신저가 열립니다.
+- **사람 운영자(`★ 나`)**: `/dashboard`에서 `role: "human"` 피어를 등록하고 토폴로지의 사람 노드를 클릭하면 커맨드 메신저가 열리며, `/board`에서 업무 현황판을 사용할 수 있습니다.
+- **원격 MCP(`/mcp`) · HTTP API 봇 (Claude Code · Codex · Cursor · 피클)**: `/dashboard`에서 피어를 등록한 뒤 **🔌 MCP 설정** 버튼을 누르면 Streamable HTTP MCP 설정(`https://<내-허브>/mcp?peer=<id>`)과 HTTP API 프롬프트를 1클릭으로 복사할 수 있으며, 파이썬 설치 없이 `list_peers`·`send_message`·`check_inbox`·`reply_message`·`list_tasks`·`create_task`·`update_task` 7개 도구를 바로 사용할 수 있습니다.
 - **Claude Code / 커스텀 HTTP+SSE 피어**: `claude-peers` 호환 클라이언트에 `CLAUDE_PEERS_BROKER_URL`과 `Authorization: Bearer <토큰>`을 지정하거나 `/register`, `/heartbeat`, `/events?id=<peer_id>`, `/send-message`, `/poll-messages`, `/activity`를 직접 호출합니다.
 
 ---
