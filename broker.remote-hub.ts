@@ -4185,16 +4185,16 @@ async function route(req: Request, url: URL): Promise<Response> {
   // Same-origin checks and no-store headers apply to the dashboard-facing API surface.
   const api = path.startsWith("/api/") || path.startsWith("/attachments");
   const bootstrapRoute = method === "GET" ? /^\/bootstrap\/([A-Za-z0-9_-]{16,80})$/.exec(path) : null;
-  const publicShell = method === "GET" && (
+  const isGetOrHead = method === "GET" || method === "HEAD";
+  const publicShell = (isGetOrHead && (
     path === "/" ||
     path === "/health" ||
     path === "/dashboard" ||
     path === "/board" ||
     path === "/manifest.webmanifest" ||
     path === "/icon.svg" ||
-    path === "/skills/peers/SKILL.md" ||
-    !!bootstrapRoute
-  );
+    path === "/skills/peers/SKILL.md"
+  )) || (method === "GET" && !!bootstrapRoute);
   const attachmentDownload = method === "GET" || method === "HEAD" ? /^\/attachments\/([^/]+)$/.exec(path) : null;
   if (HUB_TOKEN && !publicShell) {
     const auth = req.headers.get("Authorization") ?? "";
@@ -4234,20 +4234,22 @@ async function route(req: Request, url: URL): Promise<Response> {
       return await handleDownloadAttachment(decodeURIComponent(attachmentDownload[1]), method, req, url.searchParams.get("inline") === "1");
     }
     if (isUpload) return await handleUploadAttachment(req);
-    if (method === "GET") {
+    if (isGetOrHead) {
+      const finish = (resp: Response): Response =>
+        method === "HEAD" ? new Response(null, { status: resp.status, headers: resp.headers }) : resp;
       switch (path) {
         case "/":
           return new Response(null, { status: 302, headers: { "Location": "/dashboard", "Referrer-Policy": "no-referrer" } });
         case "/health":
-          return Response.json({ status: "ok", peers: (selectAllPeers.all() as Peer[]).length });
+          return finish(Response.json({ status: "ok", peers: (selectAllPeers.all() as Peer[]).length }));
         case "/dashboard":
         case "/board": {
           const file = Bun.file(new URL("./dashboard.html", import.meta.url));
-          return new Response(await file.exists() ? file : "<!doctype html><html><head><title>Peers Dashboard</title></head><body><h1>Peers Dashboard</h1></body></html>",
-            { headers: { "Content-Type": "text/html; charset=utf-8", "Referrer-Policy": "no-referrer" } });
+          return finish(new Response(await file.exists() ? file : "<!doctype html><html><head><title>Peers Dashboard</title></head><body><h1>Peers Dashboard</h1></body></html>",
+            { headers: { "Content-Type": "text/html; charset=utf-8", "Referrer-Policy": "no-referrer" } }));
         }
         case "/manifest.webmanifest":
-          return new Response(JSON.stringify({
+          return finish(new Response(JSON.stringify({
             name: "peers-bridge",
             short_name: "peers-bridge",
             description: "Cross-network multi-agent signal hub, messenger, and task board",
@@ -4269,9 +4271,9 @@ async function route(req: Request, url: URL): Promise<Response> {
               "Cache-Control": "public, max-age=3600",
               "Referrer-Policy": "no-referrer",
             },
-          });
+          }));
         case "/icon.svg":
-          return new Response(
+          return finish(new Response(
             `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#0b101a"/><g transform="translate(80 80) scale(11)" fill="none" stroke="#2dd4bf" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9 16 16 26 9M6 23 16 16 26 23M16 3V29"/><circle cx="16" cy="16" r="4" fill="#0b101a"/><circle cx="6" cy="9" r="2.2" fill="#2dd4bf" stroke="none"/><circle cx="26" cy="23" r="2.2" fill="#2dd4bf" stroke="none"/><circle cx="26" cy="9" r="1.7" fill="#38bdf8" stroke="none"/><circle cx="6" cy="23" r="1.7" fill="#38bdf8" stroke="none"/></g></svg>`,
             {
               headers: {
@@ -4280,16 +4282,20 @@ async function route(req: Request, url: URL): Promise<Response> {
                 "Referrer-Policy": "no-referrer",
               },
             },
-          );
+          ));
         case "/skills/peers/SKILL.md": {
           const file = Bun.file(new URL("./skills/peers/SKILL.md", import.meta.url));
           if (!(await file.exists())) {
-            return Response.json({ error: "skill_not_found" }, { status: 404 });
+            return finish(Response.json({ error: "skill_not_found" }, { status: 404 }));
           }
-          return new Response(file, {
+          return finish(new Response(file, {
             headers: { "Content-Type": "text/markdown; charset=utf-8", "Referrer-Policy": "no-referrer" },
-          });
+          }));
         }
+      }
+    }
+    if (method === "GET") {
+      switch (path) {
         case "/api/peers":
           cleanStalePeers();
           return Response.json({ peers: dashboardPeers() });

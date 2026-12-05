@@ -1074,12 +1074,16 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         self.assertEqual(restored["id"], ko_pid)
         self.assertEqual(restored["alias"], "피클")
 
-        # Public PWA manifest + icon endpoints work without auth (installable mobile shell)
+        # Public PWA manifest + icon + HEAD health probe endpoints work without auth
         manifest = json.loads(urllib.request.urlopen(f"{self.base}/manifest.webmanifest", timeout=5).read().decode())
         self.assertEqual(manifest["start_url"], "/dashboard")
         self.assertEqual(manifest["display"], "standalone")
         icon_svg = urllib.request.urlopen(f"{self.base}/icon.svg", timeout=5).read().decode()
         self.assertIn("<svg", icon_svg)
+        with urllib.request.urlopen(urllib.request.Request(f"{self.base}/health", method="HEAD"), timeout=5) as head_health:
+            self.assertEqual(head_health.status, 200)
+        with urllib.request.urlopen(urllib.request.Request(f"{self.base}/icon.svg", method="HEAD"), timeout=5) as head_icon:
+            self.assertEqual(head_icon.status, 200)
         dash_html = urllib.request.urlopen(f"{self.base}/dashboard", timeout=5).read().decode()
         self.assertIn('href="/manifest.webmanifest"', dash_html)
 
