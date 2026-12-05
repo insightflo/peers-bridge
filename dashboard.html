@@ -1295,7 +1295,10 @@ function attachmentList(message, rich = false) {
  const filePills = [];
  for (const item of items) {
   const mime = text(item.mime || '').toLowerCase(), inlineHref = attachmentUrl(item.id,true), dlHref = attachmentUrl(item.id,false), label = text(item.name || 'file');
-  if (mime.startsWith('image/')) {
+  const isImg = mime.startsWith('image/') || /\.(?:png|jpe?g|gif|webp|avif|bmp|svg)$/i.test(label);
+  const isVid = mime.startsWith('video/') || /\.(?:mp4|webm|mov|m4v|ogv)$/i.test(label);
+  const isAud = mime.startsWith('audio/') || /\.(?:mp3|m4a|wav|ogg|aac|flac)$/i.test(label);
+  if (isImg) {
    const box = el('div');
    const btn = el('button','kt-media-img-btn'); btn.type = 'button'; btn.title = t('클릭하여 원본 확대', 'Click to expand image');
    const img = document.createElement('img'); img.className = 'kt-media-img'; img.loading = 'lazy'; img.alt = label; img.src = inlineHref;
@@ -1304,14 +1307,14 @@ function attachmentList(message, rich = false) {
    const cap = document.createElement('a'); cap.className = 'kt-media-cap'; cap.href = dlHref; cap.download = label; cap.textContent = '🖼 ' + label + ' · ' + fileSize(item.size);
    cap.addEventListener('click',event => event.stopPropagation());
    box.append(btn,cap); stack.append(box);
-  } else if (mime.startsWith('video/')) {
+  } else if (isVid) {
    const box = el('div');
-   const video = document.createElement('video'); video.className = 'kt-media-video'; video.controls = true; video.playsInline = true; video.preload = 'metadata'; video.src = inlineHref;
+   const video = document.createElement('video'); video.className = 'kt-media-video'; video.controls = true; video.playsInline = true; video.preload = 'metadata'; video.src = inlineHref + '#t=0.001';
    video.addEventListener('click',event => event.stopPropagation());
    const cap = document.createElement('a'); cap.className = 'kt-media-cap'; cap.href = dlHref; cap.download = label; cap.textContent = '🎬 ' + label + ' · ' + fileSize(item.size) + t(' (다운로드)', ' (Download)');
    cap.addEventListener('click',event => event.stopPropagation());
    box.append(video,cap); stack.append(box);
-  } else if (mime.startsWith('audio/')) {
+  } else if (isAud) {
    const box = el('div');
    const audio = document.createElement('audio'); audio.className = 'kt-media-audio'; audio.controls = true; audio.preload = 'metadata'; audio.src = inlineHref;
    audio.addEventListener('click',event => event.stopPropagation());

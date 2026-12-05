@@ -19,8 +19,10 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
+import mimetypes
 import os
 import re
 import signal
@@ -30,6 +32,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -123,6 +126,67 @@ class HubClient:
             f"{self.broker_url}{path}",
             data=json.dumps(payload).encode("utf-8"),
             headers=self._headers("application/json"),
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8")
+            return json.loads(raw) if raw.strip() else {}
+
+    def download_attachment(self, attachment_id: str, dest_path: Path, timeout: float = 120.0) -> int:
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        url = f"{self.broker_url}/attachments/{urllib.parse.quote(attachment_id, safe='')}"
+        req = urllib.request.Request(url, headers=self._headers(None), method="GET")
+        tmp = dest_path.with_name(dest_path.name + f".part-{uuid.uuid4().hex[:8]}")
+        written = 0
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp, tmp.open("wb") as fh:
+                while True:
+                    chunk = resp.read(262144)
+                    if not chunk:
+                        break
+                    fh.write(chunk)
+                    written += len(chunk)
+            os.replace(tmp, dest_path)
+            return written
+        except Exception:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
+
+    def upload_attachment_bytes(
+        self,
+        data: bytes,
+        filename: str,
+        mime: str = "application/octet-stream",
+        from_id: str | None = None,
+        timeout: float = 120.0,
+    ) -> dict[str, Any]:
+        boundary = f"----PeersGrokBoundary{uuid.uuid4().hex}"
+        safe_name = re.sub(r'[\r\n"/\\]+', "_", filename or "media.bin").strip() or "media.bin"
+        parts: list[bytes] = []
+        if from_id:
+            parts.append(
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="from_id"\r\n\r\n'
+                f"{from_id}\r\n".encode("utf-8")
+            )
+        parts.append(
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="file"; filename="{safe_name}"\r\n'
+            f"Content-Type: {mime or 'application/octet-stream'}\r\n\r\n".encode("utf-8")
+            + data
+            + b"\r\n"
+        )
+        parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+        body = b"".join(parts)
+        headers = self._headers(f"multipart/form-data; boundary={boundary}")
+        headers["Content-Length"] = str(len(body))
+        req = urllib.request.Request(
+            f"{self.broker_url}/api/attachments",
+            data=body,
+            headers=headers,
             method="POST",
         )
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -294,17 +358,45 @@ class GrokBotCdpClient:
                   if (emojis.length) userReactions.push({ idx, key, emojis });
                   continue;
                 }
-                if (row.querySelector('.sand-activity-mark, .sand-activity-slot') && !row.querySelector('.sand-message-prose')) continue;
+                if (row.querySelector('.sand-activity-mark, .sand-activity-slot') && !row.querySelector('.sand-message-prose, video, img, audio')) continue;
                 const key = row.getAttribute('data-row-key') || String(idx);
                 const block = row.querySelector('.sand-message-block') || row;
-                // Extract visible choice buttons inside assistant block if any
+                // Extract media attachments (<video>, <img>, <audio>) inside assistant message block
+                const media = [];
+                const seenMedia = new Set();
+                const addMedia = (kind, rawSrc, alt) => {
+                  const src = (rawSrc || '').trim();
+                  if (!src || seenMedia.has(src)) return;
+                  if (/^(?:sand-avatar|sand-favicon):/i.test(src)) return;
+                  if (/^data:image\/svg/i.test(src)) return;
+                  seenMedia.add(src);
+                  media.push({ kind, src, alt: (alt || '').trim() });
+                };
+                for (const v of block.querySelectorAll('video')) {
+                  const s = v.getAttribute('src') || v.currentSrc || (v.querySelector('source') && v.querySelector('source').getAttribute('src')) || '';
+                  addMedia('video', s, v.getAttribute('title') || '');
+                }
+                for (const im of block.querySelectorAll('img')) {
+                  const s = im.getAttribute('src') || im.currentSrc || '';
+                  const w = im.naturalWidth || im.getBoundingClientRect().width || 0;
+                  const h = im.naturalHeight || im.getBoundingClientRect().height || 0;
+                  if (w > 0 && h > 0 && w < 36 && h < 36) continue;
+                  addMedia('image', s, im.getAttribute('alt') || '');
+                }
+                for (const au of block.querySelectorAll('audio')) {
+                  const s = au.getAttribute('src') || au.currentSrc || (au.querySelector('source') && au.querySelector('source').getAttribute('src')) || '';
+                  addMedia('audio', s, au.getAttribute('title') || '');
+                }
+                // Extract visible choice buttons inside assistant block (never media thumb / duration buttons like "0:41")
+                const DURATION_RE = /^\d{1,2}:\d{2}(?::\d{2})?$/;
                 const choices = [];
                 const seen = new Set();
                 const removeIdx = new Set();
                 const allBtns = [...block.querySelectorAll('button')];
                 allBtns.forEach((btn, i) => {
-                  const lbl = (btn.innerText || btn.textContent || '').replace(/\\s+/g, ' ').trim();
-                  if (!lbl || IGNORE_BTN.test(lbl)) { removeIdx.add(i); return; }
+                  const lbl = (btn.innerText || btn.textContent || '').replace(/\s+/g, ' ').trim();
+                  const hasMediaChild = Boolean(btn.querySelector('video, img, audio, .sand-video-thumb__poster'));
+                  if (hasMediaChild || DURATION_RE.test(lbl) || !lbl || IGNORE_BTN.test(lbl)) { removeIdx.add(i); return; }
                   const r = btn.getBoundingClientRect();
                   const cs = getComputedStyle(btn);
                   if (!btn.disabled && r.width > 0 && r.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden' && lbl.length <= 100 && !seen.has(lbl)) {
@@ -314,31 +406,26 @@ class GrokBotCdpClient:
                   }
                 });
                 let body = '';
-                if (removeIdx.size) {
+                {
                   const host = document.createElement('div');
                   host.style.cssText = 'position:fixed;left:-99999px;top:0;visibility:hidden;pointer-events:none;';
                   const clone = block.cloneNode(true);
-                  const cloneBtns = [...clone.querySelectorAll('button')];
-                  for (const i of removeIdx) if (cloneBtns[i]) cloneBtns[i].remove();
-                  clone.querySelectorAll('time, [data-find-skip], [hidden], .sand-activity-slot, .sand-activity-mark').forEach(n => n.remove());
-                  host.appendChild(clone);
-                  document.body.appendChild(host);
-                  try { body = (clone.innerText || clone.textContent || '').trim(); } finally { host.remove(); }
-                } else {
-                  const clone = block.cloneNode(true);
-                  clone.querySelectorAll('time, [data-find-skip], [hidden], .sand-activity-slot, .sand-activity-mark').forEach(n => n.remove());
-                  const host = document.createElement('div');
-                  host.style.cssText = 'position:fixed;left:-99999px;top:0;visibility:hidden;pointer-events:none;';
+                  if (removeIdx.size) {
+                    const cloneBtns = [...clone.querySelectorAll('button')];
+                    for (const i of removeIdx) if (cloneBtns[i]) cloneBtns[i].remove();
+                  }
+                  clone.querySelectorAll('time, [data-find-skip], [hidden], .sand-activity-slot, .sand-activity-mark, .sand-video-thumb__duration, video, audio').forEach(n => n.remove());
                   host.appendChild(clone);
                   document.body.appendChild(host);
                   try { body = (clone.innerText || clone.textContent || '').trim(); } finally { host.remove(); }
                 }
+                if (media.length && DURATION_RE.test(body)) body = '';
                 let finalText = body;
                 if (choices.length && choices.length <= 8) {
-                  const choiceBlock = '[선택지]\\n' + choices.map(c => '- ' + c).join('\\n');
-                  finalText = body ? body + '\\n\\n' + choiceBlock : choiceBlock;
+                  const choiceBlock = '[선택지]\n' + choices.map(c => '- ' + c).join('\n');
+                  finalText = body ? body + '\n\n' + choiceBlock : choiceBlock;
                 }
-                if (finalText) assistants.push({ idx, key, text: finalText });
+                if (finalText || media.length) assistants.push({ idx, key, text: finalText, media });
               }
               assistants.sort((a, b) => a.idx - b.idx);
               userReactions.sort((a, b) => a.idx - b.idx);
@@ -398,13 +485,85 @@ class GrokBotCdpClient:
         snap = self._snapshot_transcript()
         return bot_name, list(snap[1]), bool(snap[2]), str(snap[3] or "")
 
+    def fetch_media_bytes(self, src: str, fallback_kind: str = "image") -> tuple[bytes, str, str]:
+        """Download sand-media://, blob:, data:, or http(s):// media via CDP Network.loadNetworkResource."""
+        if src.startswith("data:"):
+            header, _, b64 = src.partition(",")
+            mime = header[5:].split(";")[0] or "application/octet-stream"
+            data = base64.b64decode(b64) if ";base64" in header else urllib.parse.unquote_to_bytes(b64)
+            ext = mimetypes.guess_extension(mime) or (".mp4" if fallback_kind == "video" else ".png")
+            return data, f"grokbot-media{ext}", mime
+
+        page = self._get_page()
+        cdp = page.context.new_cdp_session(page)
+        stream_handle = None
+        try:
+            frame_id = cdp.send("Page.getFrameTree")["frameTree"]["frame"]["id"]
+            res = cdp.send(
+                "Network.loadNetworkResource",
+                {
+                    "frameId": frame_id,
+                    "url": src,
+                    "options": {"disableCache": False, "includeCredentials": True},
+                },
+            )
+            resource = res.get("resource") or {}
+            if not resource.get("success") or not resource.get("stream"):
+                raise RuntimeError(f"CDP loadNetworkResource failed for {src[:80]}: {resource}")
+            stream_handle = resource["stream"]
+            headers = {str(k).lower(): str(v) for k, v in (resource.get("headers") or {}).items()}
+            mime = headers.get("content-type", "").split(";")[0].strip()
+            chunks: list[bytes] = []
+            total = 0
+            max_bytes = 95 * 1024 * 1024
+            while True:
+                part = cdp.send("IO.read", {"handle": stream_handle, "size": 1048576})
+                raw_chunk = part.get("data") or ""
+                if raw_chunk:
+                    chunk_bytes = (
+                        base64.b64decode(raw_chunk)
+                        if part.get("base64Encoded")
+                        else raw_chunk.encode("latin1")
+                    )
+                    total += len(chunk_bytes)
+                    if total > max_bytes:
+                        raise RuntimeError(f"Media exceeds 95MB bridge cap ({total} bytes)")
+                    chunks.append(chunk_bytes)
+                if part.get("eof"):
+                    break
+            data = b"".join(chunks)
+            parsed = urllib.parse.urlparse(src)
+            decoded_path = urllib.parse.unquote(parsed.path or "")
+            base = os.path.basename(decoded_path.rstrip("/"))
+            if not mime:
+                mime = mimetypes.guess_type(base)[0] or (
+                    "video/mp4" if fallback_kind == "video" else ("audio/mpeg" if fallback_kind == "audio" else "image/png")
+                )
+            if not base or "." not in base:
+                ext = mimetypes.guess_extension(mime) or (
+                    ".mp4" if fallback_kind == "video" else (".mp3" if fallback_kind == "audio" else ".png")
+                )
+                base = f"grokbot-{hashlib.sha1(src.encode('utf-8')).hexdigest()[:10]}{ext}"
+            return data, base, mime
+        finally:
+            if stream_handle:
+                try:
+                    cdp.send("IO.close", {"handle": stream_handle})
+                except Exception:
+                    pass
+            try:
+                cdp.detach()
+            except Exception:
+                pass
+
     def send_and_wait(
         self,
         bot_name: str,
         prompt_text: str,
         on_progress: Callable[[str], None] | None = None,
-        on_bubble: Callable[[str, str], None] | None = None,
-    ) -> str:
+        on_bubble: Callable[[str, str, list[dict[str, Any]]], None] | None = None,
+        file_paths: list[str] | None = None,
+    ) -> tuple[str, list[dict[str, Any]]]:
         page = self._get_page()
         self.select_bot(bot_name)
         self.last_reply_was_reaction = False
@@ -415,6 +574,16 @@ class GrokBotCdpClient:
         before_assistants = snap0[1]
         before_keys = {a["key"] for a in before_assistants}
         self.last_before_keys = [str(a["key"]) for a in before_assistants]
+
+        if file_paths:
+            existing_files = [p for p in file_paths if os.path.isfile(p)]
+            if existing_files:
+                try:
+                    file_input = page.locator('input.sand-prompt-file-input[type="file"], input[type="file"]').first
+                    file_input.set_input_files(existing_files, timeout=5000)
+                    time.sleep(0.6)
+                except Exception as exc:
+                    print(f"[grokbot-cdp] set_input_files failed: {exc}", file=sys.stderr, flush=True)
 
         composer = page.locator('div[role="textbox"][aria-label="Prompt"], div[contenteditable="true"][role="textbox"], textarea').first
         composer.click(timeout=5000)
@@ -435,21 +604,35 @@ class GrokBotCdpClient:
         last_busy_at = 0.0
         last_progress_label = ""
         saw_busy = False
-        row_state: dict[str, tuple[str, float, int]] = {}  # key -> (text, last_changed_mono, idx)
+        row_state: dict[str, tuple[str, float, int]] = {}  # key -> (sig, last_changed_mono, idx)
         streamed_keys: set[str] = set()
         latest_new_rows: list[dict[str, Any]] = []
+
+        def _row_sig(row: dict[str, Any]) -> str:
+            txt = str(row.get("text") or "").strip()
+            med = [str(m.get("src") or "") for m in (row.get("media") or [])]
+            return f"{txt}|{'|'.join(med)}"
 
         def _flush_remaining(rows: list[dict[str, Any]]) -> None:
             if on_bubble:
                 for row in rows:
                     k = str(row["key"])
-                    txt = str(row["text"] or "").strip()
-                    if txt and k not in streamed_keys:
+                    txt = str(row.get("text") or "").strip()
+                    med = list(row.get("media") or [])
+                    if (txt or med) and k not in streamed_keys:
                         streamed_keys.add(k)
-                        on_bubble(k, txt)
+                        on_bubble(k, txt, med)
             self.last_delivered_keys = [
-                str(r["key"]) for r in rows if str(r.get("text") or "").strip()
+                str(r["key"])
+                for r in rows
+                if str(r.get("text") or "").strip() or list(r.get("media") or [])
             ]
+
+        def _collect_all_media(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            out_m: list[dict[str, Any]] = []
+            for r in rows:
+                out_m.extend(list(r.get("media") or []))
+            return out_m
 
         while time.monotonic() < deadline:
             time.sleep(0.8)
@@ -474,12 +657,12 @@ class GrokBotCdpClient:
             latest_new_rows = new_rows
             for row in new_rows:
                 k = str(row["key"])
-                txt = str(row.get("text") or "").strip()
-                if not txt:
+                sig = _row_sig(row)
+                if sig == "|":
                     continue
                 prev = row_state.get(k)
-                if prev is None or prev[0] != txt:
-                    row_state[k] = (txt, now, int(row["idx"]))
+                if prev is None or prev[0] != sig:
+                    row_state[k] = (sig, now, int(row["idx"]))
 
             # Stream finalized bubbles incrementally as Grok Bot emits multi-step progress updates.
             if on_bubble and new_rows:
@@ -491,16 +674,17 @@ class GrokBotCdpClient:
                     state = row_state.get(k)
                     if not state:
                         continue
-                    txt, changed_at, r_idx = state
+                    _sig, changed_at, r_idx = state
                     has_newer = r_idx < max_new_idx
                     elapsed = now - changed_at
                     if (has_newer and elapsed >= 1.0) or (busy and elapsed >= stable_sec):
                         streamed_keys.add(k)
-                        on_bubble(k, txt)
+                        on_bubble(k, str(row.get("text") or "").strip(), list(row.get("media") or []))
 
-            joined = "\n\n".join(a["text"] for a in new_rows if a["text"].strip()).strip()
-            if joined and joined != last_joined:
-                last_joined = joined
+            joined_sigs = "\n\n".join(_row_sig(a) for a in new_rows if _row_sig(a) != "|").strip()
+            joined_text = "\n\n".join(str(a.get("text") or "").strip() for a in new_rows if str(a.get("text") or "").strip()).strip()
+            if joined_sigs and joined_sigs != last_joined:
+                last_joined = joined_sigs
                 last_change = now
                 if on_progress and not busy:
                     detail = f"{bot_name} 응답 작성 중…"
@@ -521,23 +705,21 @@ class GrokBotCdpClient:
                 continue
             quiet_after_busy = (now - last_busy_at) if saw_busy else stable_sec
             if last_joined:
-                # Require BOTH text stability AND a quiet window after the last busy indicator
-                # so interim status bubbles ("먼저 확인할게요.") wait for follow-up tool execution.
                 if (now - last_change) >= stable_sec and quiet_after_busy >= post_busy_grace_sec:
                     _flush_remaining(new_rows)
-                    return last_joined
+                    return joined_text, _collect_all_media(new_rows)
             elif last_reaction:
-                # Grok Bot intentionally acknowledged with an emoji reaction (e.g. 👍) instead of a text bubble.
                 if (now - last_reaction_change) >= stable_sec and quiet_after_busy >= post_busy_grace_sec:
                     self.last_reply_was_reaction = True
-                    return last_reaction
+                    return last_reaction, []
 
         if last_joined:
             _flush_remaining(latest_new_rows)
-            return last_joined
+            joined_text = "\n\n".join(str(a.get("text") or "").strip() for a in latest_new_rows if str(a.get("text") or "").strip()).strip()
+            return joined_text, _collect_all_media(latest_new_rows)
         if last_reaction:
             self.last_reply_was_reaction = True
-            return last_reaction
+            return last_reaction, []
         raise TimeoutError(f"Grok Bot '{bot_name}' did not reply within {int(self.response_timeout_sec)}s")
 
 
@@ -576,6 +758,8 @@ class GrokBotBridgeDaemon:
         self._wake = threading.Event()
         self._revoked = False
         self._last_agent_refresh = 0.0
+        self._attachment_dir = Path.home() / ".peers-bridge" / "attachments" / "grokbot"
+        self._uploaded_media_cache: dict[str, str] = {}
         self._load_state()
 
     def _load_state(self) -> None:
@@ -785,7 +969,62 @@ class GrokBotBridgeDaemon:
                 pass
         return self.host_id or to_id, "Grok Bot"
 
-    def _format_prompt(self, msg: dict[str, Any]) -> str:
+    def _download_incoming_attachments(self, msg: dict[str, Any]) -> list[dict[str, Any]]:
+        raw = msg.get("attachments")
+        if not isinstance(raw, list) or not raw:
+            return []
+        msg_id = str(msg.get("id") or "0")
+        out: list[dict[str, Any]] = []
+        for idx, att in enumerate(raw[:5]):
+            if not isinstance(att, dict):
+                continue
+            aid = str(att.get("id") or "").strip()
+            if not aid:
+                continue
+            raw_name = str(att.get("name") or f"file-{idx}").strip()
+            safe_name = re.sub(r"[/\\:\x00-\x1f]+", "_", os.path.basename(raw_name)) or f"file-{idx}"
+            dest = self._attachment_dir / msg_id / safe_name
+            size = att.get("size")
+            if dest.is_file() and (not isinstance(size, int) or dest.stat().st_size == size):
+                out.append({"path": str(dest.resolve()), "name": safe_name, "mime": att.get("mime") or "", "size": dest.stat().st_size})
+                continue
+            try:
+                written = self.hub.download_attachment(aid, dest)
+                out.append({"path": str(dest.resolve()), "name": safe_name, "mime": att.get("mime") or "", "size": written})
+            except Exception as exc:
+                print(f"[{self.alias}] Incoming attachment download failed ({safe_name}): {exc}", file=sys.stderr, flush=True)
+                out.append({"name": safe_name, "error": str(exc)})
+        return out
+
+    def _upload_row_media(self, from_peer_id: str, media: list[dict[str, Any]]) -> list[str]:
+        if not media:
+            return []
+        attachment_ids: list[str] = []
+        for item in media[:5]:
+            src = str(item.get("src") or "").strip()
+            if not src:
+                continue
+            cached = self._uploaded_media_cache.get(src)
+            if cached:
+                attachment_ids.append(cached)
+                continue
+            try:
+                data, filename, mime = self.cdp.fetch_media_bytes(src, fallback_kind=str(item.get("kind") or "image"))
+                if not data:
+                    continue
+                uploaded = self.hub.upload_attachment_bytes(data, filename, mime=mime, from_id=from_peer_id)
+                aid = str(uploaded.get("id") or "").strip()
+                if aid:
+                    self._uploaded_media_cache[src] = aid
+                    if len(self._uploaded_media_cache) > 200:
+                        self._uploaded_media_cache.pop(next(iter(self._uploaded_media_cache)))
+                    attachment_ids.append(aid)
+                    print(f"[{self.alias}] Uploaded outbound media {filename} ({mime}, {len(data)}B) -> {aid}", flush=True)
+            except Exception as exc:
+                print(f"[{self.alias}] Outbound media upload failed ({src[:80]}): {exc}", file=sys.stderr, flush=True)
+        return attachment_ids
+
+    def _format_prompt(self, msg: dict[str, Any], local_attachments: list[dict[str, Any]] | None = None) -> str:
         lines: list[str] = []
         from_id = str(msg.get("from_id") or "").strip()
         from_role = str(msg.get("from_role") or "").strip().lower()
@@ -807,6 +1046,13 @@ class GrokBotBridgeDaemon:
         body = str(msg.get("text") or "").strip()
         if body:
             lines.append(body)
+        if local_attachments:
+            lines.append("[첨부파일]")
+            for att in local_attachments:
+                if att.get("path"):
+                    lines.append(f"- {att['name']} ({att.get('mime') or 'file'}, {att.get('size', 0)}B): {att['path']}")
+                else:
+                    lines.append(f"- {att.get('name', 'file')} (다운로드 실패: {att.get('error', 'unknown')})")
         return "\n".join(lines).strip() or "(empty)"
 
     def poll_once(self) -> int:
@@ -847,7 +1093,9 @@ class GrokBotBridgeDaemon:
             from_kind = str(msg.get("from_kind") or "").strip().lower()
             room_id = msg.get("room_id")
             reply_from_id, bot_name = self._resolve_target_bot(to_id)
-            prompt = self._format_prompt(msg)
+            local_attachments = self._download_incoming_attachments(msg)
+            incoming_file_paths = [str(a["path"]) for a in local_attachments if a.get("path")]
+            prompt = self._format_prompt(msg, local_attachments=local_attachments)
 
             is_human_sender = from_role == "human" or from_id == "dashboard"
             if is_human_sender and from_id:
@@ -897,16 +1145,19 @@ class GrokBotBridgeDaemon:
 
             streamed_count = 0
 
-            def _emit_bubble(row_key: str, text: str) -> None:
+            def _emit_bubble(row_key: str, text: str, media: list[dict[str, Any]] | None = None) -> None:
                 nonlocal streamed_count
                 clean = (text or "").strip()
-                if not clean:
+                att_ids = self._upload_row_media(reply_from_id, media or [])
+                if not clean and not att_ids:
                     return
                 out_msg: dict[str, Any] = {
                     "from_id": reply_from_id,
                     "to_id": target_to_id,
                     "text": clean,
                 }
+                if att_ids:
+                    out_msg["attachments"] = att_ids
                 if streamed_count == 0 and attach_reply_to is not None:
                     out_msg["reply_to_id"] = attach_reply_to
                 if target_room_id:
@@ -918,11 +1169,12 @@ class GrokBotBridgeDaemon:
 
             self._report_activity(reply_from_id, "working", f"{bot_name} 처리 중…")
             try:
-                reply_text = self.cdp.send_and_wait(
+                reply_text, reply_media = self.cdp.send_and_wait(
                     bot_name,
                     prompt,
                     on_progress=lambda d: self._report_activity(reply_from_id, "working", d),
                     on_bubble=_emit_bubble,
+                    file_paths=incoming_file_paths,
                 )
                 self._record_delivered_keys(bot_name, getattr(self.cdp, "last_before_keys", []))
                 self._record_delivered_keys(bot_name, getattr(self.cdp, "last_delivered_keys", []))
@@ -932,17 +1184,21 @@ class GrokBotBridgeDaemon:
                         f"[{self.alias}] Reaction-only ack ({reply_text}) to bot {from_id} — closed cleanly without echo",
                         flush=True,
                     )
-                elif streamed_count == 0 and reply_text:
-                    out: dict[str, Any] = {
-                        "from_id": reply_from_id,
-                        "to_id": target_to_id,
-                        "text": reply_text,
-                    }
-                    if attach_reply_to is not None:
-                        out["reply_to_id"] = attach_reply_to
-                    if target_room_id:
-                        out["room_id"] = target_room_id
-                    self.hub.post_json("/send-message", out)
+                elif streamed_count == 0 and (reply_text or reply_media):
+                    att_ids = self._upload_row_media(reply_from_id, reply_media)
+                    if reply_text or att_ids:
+                        out: dict[str, Any] = {
+                            "from_id": reply_from_id,
+                            "to_id": target_to_id,
+                            "text": reply_text,
+                        }
+                        if att_ids:
+                            out["attachments"] = att_ids
+                        if attach_reply_to is not None:
+                            out["reply_to_id"] = attach_reply_to
+                        if target_room_id:
+                            out["room_id"] = target_room_id
+                        self.hub.post_json("/send-message", out)
                 self._report_activity(reply_from_id, "idle", "")
                 handled += 1
             except Exception as exc:
@@ -1010,12 +1266,14 @@ class GrokBotBridgeDaemon:
         for row in assistants:
             key = str(row.get("key") or "").strip()
             txt = str(row.get("text") or "").strip()
-            if not key or not txt or key in delivered_set:
+            med = list(row.get("media") or [])
+            sig = f"{txt}|{'|'.join(str(m.get('src') or '') for m in med)}"
+            if not key or (not txt and not med) or key in delivered_set:
                 continue
             pkey = (bot_name, key)
             prev = self._followup_pending.get(pkey)
-            if prev is None or prev[0] != txt:
-                self._followup_pending[pkey] = (txt, now)
+            if prev is None or prev[0] != sig:
+                self._followup_pending[pkey] = (sig, now)
                 continue
             elapsed = now - prev[1]
             has_newer = int(row.get("idx", -1)) < max_idx
@@ -1029,19 +1287,23 @@ class GrokBotBridgeDaemon:
 
             to_id, room_id = self._resolve_human_route(bot_name, peer_id or self.host_id)
             if to_id and peer_id:
-                out: dict[str, Any] = {
-                    "from_id": peer_id,
-                    "to_id": to_id,
-                    "text": txt,
-                }
-                if room_id:
-                    out["room_id"] = room_id
-                try:
-                    self.hub.post_json("/send-message", out)
-                    sent_count += 1
-                except Exception as exc:
-                    print(f"[{self.alias}] Follow-up delivery error: {exc}", file=sys.stderr, flush=True)
-                    continue
+                att_ids = self._upload_row_media(peer_id, med)
+                if txt or att_ids:
+                    out: dict[str, Any] = {
+                        "from_id": peer_id,
+                        "to_id": to_id,
+                        "text": txt,
+                    }
+                    if att_ids:
+                        out["attachments"] = att_ids
+                    if room_id:
+                        out["room_id"] = room_id
+                    try:
+                        self.hub.post_json("/send-message", out)
+                        sent_count += 1
+                    except Exception as exc:
+                        print(f"[{self.alias}] Follow-up delivery error: {exc}", file=sys.stderr, flush=True)
+                        continue
             self._followup_pending.pop(pkey, None)
             self._record_delivered_keys(bot_name, [key])
             delivered_set.add(key)

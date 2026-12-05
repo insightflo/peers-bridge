@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/hub_models.dart';
+import '../services/media_viewer_service.dart';
 import '../services/voice_service.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
@@ -23,6 +24,7 @@ class ChatRoomScreen extends StatefulWidget {
     this.attachmentPicker,
     this.attachmentLauncher,
     this.voiceService,
+    this.mediaViewerService,
   });
 
   final HubController controller;
@@ -30,6 +32,7 @@ class ChatRoomScreen extends StatefulWidget {
   final PendingAttachmentPicker? attachmentPicker;
   final AttachmentLauncher? attachmentLauncher;
   final VoiceService? voiceService;
+  final MediaViewerService? mediaViewerService;
 
   @override
   State<ChatRoomScreen> createState() => _ChatRoomScreenState();
@@ -287,18 +290,64 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
-  Future<void> _openAttachment(MessageAttachment att) async {
-    final rawUrl = widget.controller.client?.attachmentUrl(
+  MediaViewerService get _mediaViewer =>
+      widget.mediaViewerService ?? MediaViewerService.instance;
+
+  Future<void> _openAttachment(MessageAttachment att, {String? kind}) async {
+    final inlineUrl = widget.controller.client?.attachmentUrl(
+      att.id,
+      inline: true,
+    );
+    final downloadUrl = widget.controller.client?.attachmentUrl(
       att.id,
       inline: false,
     );
-    if (rawUrl == null) return;
+    if (downloadUrl == null) return;
+
+    final resolvedKind =
+        kind ??
+        (att.isVideo
+            ? 'video'
+            : att.isAudio
+            ? 'audio'
+            : att.isImage
+            ? 'image'
+            : 'file');
+
+    // On Android (when no custom test launcher is injected), open videos/audio/
+    // images or Cloudflare-Access-gated files inside the authenticated in-app
+    // MediaViewerActivity so cookies & headers work seamlessly.
+    final hub = widget.controller.activeHub;
+    final cookie = hub?.extraHeaders['Cookie'] ?? '';
+    final cfId = hub?.cfAccessClientId ?? '';
+    final cfSecret = hub?.cfAccessClientSecret ?? '';
+    final preferInApp =
+        widget.attachmentLauncher == null &&
+        _mediaViewer.isSupported &&
+        (resolvedKind != 'file' ||
+            cookie.isNotEmpty ||
+            cfId.isNotEmpty ||
+            att.mime.toLowerCase() == 'text/html');
+
+    if (preferInApp) {
+      final openedInApp = await _mediaViewer.openMedia(
+        url: inlineUrl ?? downloadUrl,
+        downloadUrl: downloadUrl,
+        title: att.name,
+        kind: resolvedKind,
+        cookie: cookie,
+        cfClientId: cfId,
+        cfClientSecret: cfSecret,
+      );
+      if (openedInApp) return;
+    }
+
     final launcher =
         widget.attachmentLauncher ??
         (uri) => launchUrl(uri, mode: LaunchMode.externalApplication);
     var opened = false;
     try {
-      opened = await launcher(Uri.parse(rawUrl));
+      opened = await launcher(Uri.parse(downloadUrl));
     } catch (_) {}
     if (!mounted || opened) return;
     ScaffoldMessenger.of(
@@ -1574,6 +1623,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     if (att.isImage && url != null) {
       return GestureDetector(
         onTap: () {
+          if (widget.attachmentLauncher == null && _mediaViewer.isSupported) {
+            unawaited(_openAttachment(att, kind: 'image'));
+            return;
+          }
           showDialog<void>(
             context: context,
             builder: (_) => Dialog(
@@ -1589,12 +1642,184 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           child: Image.network(
             url,
             headers: imgHeaders,
-            height: 170,
+            height: 176,
             fit: BoxFit.cover,
-            errorBuilder: (_, _, _) => Text(
-              '🖼 ${att.name}',
-              style: TextStyle(fontSize: 12, color: fg),
+            loadingBuilder: (_, child, progress) {
+              if (progress == null) return child;
+              return Container(
+                height: 120,
+                width: 210,
+                color: Colors.black.withValues(alpha: 0.22),
+                alignment: Alignment.center,
+                child: const SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              );
+            },
+            errorBuilder: (_, _, _) => Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.image_outlined, size: 16, color: fg),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      '${att.name}${att.sizeLabel.isNotEmpty ? ' · ${att.sizeLabel}' : ''}',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: fg),
+                    ),
+                  ),
+                ],
+              ),
             ),
+          ),
+        ),
+      );
+    }
+    if (att.isVideo && url != null) {
+      return GestureDetector(
+        key: ValueKey('video-att-${att.id}'),
+        onTap: () => _openAttachment(att, kind: 'video'),
+        child: Container(
+          width: 230,
+          decoration: BoxDecoration(
+            color: const Color(0xFF0A0F18),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.teal.withValues(alpha: 0.42)),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                height: 124,
+                width: double.infinity,
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFF132238), Color(0xFF090E17)],
+                  ),
+                ),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: AppColors.myBubbleDark.withValues(alpha: 0.92),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: AppColors.teal.withValues(alpha: 0.7),
+                          width: 1.5,
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.play_arrow_rounded,
+                        color: Color(0xFFF0FDFA),
+                        size: 28,
+                      ),
+                    ),
+                    Positioned(
+                      top: 8,
+                      left: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        child: Text(
+                          att.sizeLabel.isNotEmpty
+                              ? 'VIDEO · ${att.sizeLabel}'
+                              : 'VIDEO',
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.teal,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 7,
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.movie_outlined,
+                      size: 14,
+                      color: AppColors.teal,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        att.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.darkText,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (att.isAudio && url != null) {
+      return GestureDetector(
+        onTap: () => _openAttachment(att, kind: 'audio'),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: AppColors.teal.withValues(alpha: 0.35)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.play_circle_outline_rounded,
+                size: 20,
+                color: AppColors.teal,
+              ),
+              const SizedBox(width: 7),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 175),
+                child: Text(
+                  '${att.name}${att.sizeLabel.isNotEmpty ? ' · ${att.sizeLabel}' : ''}',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: fg,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       );

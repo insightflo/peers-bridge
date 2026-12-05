@@ -13,6 +13,7 @@ class MainActivity : FlutterActivity() {
         private const val WEB_AUTH_CHANNEL = "si.insightflo.peers_bridge/web_auth"
         private const val APP_UPDATER_CHANNEL = "si.insightflo.peers_bridge/app_updater"
         private const val VOICE_CHANNEL = "si.insightflo.peers_bridge/voice"
+        private const val MEDIA_VIEWER_CHANNEL = "si.insightflo.peers_bridge/media_viewer"
         private const val REQ_WEB_LOGIN = 4201
     }
 
@@ -141,6 +142,30 @@ class MainActivity : FlutterActivity() {
                 }
                 "stopSpeak" -> {
                     vb.stopSpeak()
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, MEDIA_VIEWER_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "openMedia" -> {
+                    val url = call.argument<String>("url")?.trim().orEmpty()
+                    if (url.isEmpty()) {
+                        result.error("invalid_args", "url is required", null)
+                        return@setMethodCallHandler
+                    }
+                    val intent = Intent(this, MediaViewerActivity::class.java).apply {
+                        putExtra(MediaViewerActivity.EXTRA_URL, url)
+                        putExtra(MediaViewerActivity.EXTRA_DOWNLOAD_URL, call.argument<String>("downloadUrl") ?: url)
+                        putExtra(MediaViewerActivity.EXTRA_TITLE, call.argument<String>("title") ?: "미디어")
+                        putExtra(MediaViewerActivity.EXTRA_KIND, call.argument<String>("kind") ?: "video")
+                        putExtra(MediaViewerActivity.EXTRA_COOKIE, call.argument<String>("cookie") ?: "")
+                        putExtra(MediaViewerActivity.EXTRA_CF_CLIENT_ID, call.argument<String>("cfClientId") ?: "")
+                        putExtra(MediaViewerActivity.EXTRA_CF_CLIENT_SECRET, call.argument<String>("cfClientSecret") ?: "")
+                    }
+                    startActivity(intent)
                     result.success(true)
                 }
                 else -> result.notImplemented()

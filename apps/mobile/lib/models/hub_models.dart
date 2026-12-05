@@ -5,7 +5,7 @@ import 'dart:convert';
 /// Keep in sync with `version:` in `pubspec.yaml` (the `+N` build number is
 /// intentionally omitted here). This is what `GET /api/version` compares
 /// against the hub's expected `app_version` to decide `app_update_available`.
-const String kAppVersion = '0.3.8';
+const String kAppVersion = '0.3.9';
 
 enum AuthGateType { none, cloudflareAccess, basicAuth, customProxy }
 
@@ -274,7 +274,33 @@ class MessageAttachment {
   final String mime;
   final String sha256;
 
-  bool get isImage => mime.toLowerCase().startsWith('image/');
+  bool get isImage =>
+      mime.toLowerCase().startsWith('image/') ||
+      RegExp(
+        r'\.(?:png|jpe?g|gif|webp|avif|bmp|svg)$',
+        caseSensitive: false,
+      ).hasMatch(name);
+
+  bool get isVideo =>
+      mime.toLowerCase().startsWith('video/') ||
+      RegExp(
+        r'\.(?:mp4|webm|mov|m4v|ogv|mkv)$',
+        caseSensitive: false,
+      ).hasMatch(name);
+
+  bool get isAudio =>
+      mime.toLowerCase().startsWith('audio/') ||
+      RegExp(
+        r'\.(?:mp3|m4a|wav|ogg|aac|flac)$',
+        caseSensitive: false,
+      ).hasMatch(name);
+
+  String get sizeLabel {
+    if (size <= 0) return '';
+    if (size < 1024) return '$size B';
+    if (size < 1024 * 1024) return '${(size / 1024).toStringAsFixed(1)} KB';
+    return '${(size / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
 
   factory MessageAttachment.fromJson(Map<String, dynamic> json) =>
       MessageAttachment(

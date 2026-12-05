@@ -7,8 +7,10 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:peers_bridge_mobile/models/hub_models.dart';
 import 'package:peers_bridge_mobile/screens/chat_room_screen.dart';
 import 'package:peers_bridge_mobile/services/hub_api_client.dart';
+import 'package:peers_bridge_mobile/services/media_viewer_service.dart';
 import 'package:peers_bridge_mobile/services/voice_service.dart';
 import 'package:peers_bridge_mobile/state/hub_controller.dart';
 import 'package:peers_bridge_mobile/theme/app_theme.dart';
@@ -192,6 +194,134 @@ void main() {
       (nativeCalls.last.arguments as Map)['text'],
       '음성 읽기 테스트 메시지입니다.',
     );
+
+    controller.dispose();
+  });
+
+  testWidgets(
+      'Video attachments render as Signal Hub video card and open in-app MediaViewer with Cloudflare Cookie',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+
+    const mediaChannel = MethodChannel('si.insightflo.peers_bridge/media_test');
+    final mediaCalls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      mediaChannel,
+      (call) async {
+        mediaCalls.add(call);
+        return true;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        mediaChannel,
+        null,
+      );
+    });
+
+    final mediaViewer = MediaViewerService(
+      channel: mediaChannel,
+      isAndroidOverride: true,
+    );
+
+    expect(
+      const MessageAttachment(
+        id: 'v1',
+        name: 'promo.mp4',
+        size: 9443204,
+        mime: 'application/octet-stream',
+      ).isVideo,
+      isTrue,
+    );
+
+    final mockClient = MockClient((req) async {
+      final path = req.url.path;
+      if (path.endsWith('/api/snapshot')) {
+        return http.Response(
+          jsonEncode({
+            'peers': [
+              {'id': 'me1', 'alias': 'CEO', 'role': 'human', 'status': 'online'},
+              {'id': 'b1', 'alias': 'GrokBot', 'role': 'openbot', 'status': 'online'},
+            ],
+            'rooms': [],
+            'recent_messages': [
+              {
+                'id': 42,
+                'from_id': 'b1',
+                'to_id': 'me1',
+                'text': '완성된 홍보 영상입니다.',
+                'sent_at': '2026-12-05T14:11:00Z',
+                'delivered': true,
+                'room_id': 'direct:b1',
+                'attachments': [
+                  {
+                    'id': 'vid-04e9',
+                    'name': 'peers-bridge-promo_16x9.mp4',
+                    'size': 9443204,
+                    'mime': 'video/mp4',
+                  },
+                ],
+              },
+            ],
+            'tasks': [],
+            'task_counts': {},
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (path.endsWith('/api/messages')) {
+        return http.Response(
+          jsonEncode({'messages': [], 'has_more': false}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 200);
+    });
+
+    final controller = HubController(
+      enableNotifications: false,
+      clientFactory: (profile) => HubApiClient(
+        baseUrl: profile.url,
+        token: profile.token,
+        extraHeaders: profile.serviceAuthHeaders,
+        httpClient: mockClient,
+      ),
+    );
+    await controller.init();
+    await controller.addAndActivateHub(
+      url: 'https://hub.example.com',
+      token: 'secret',
+      name: 'Media Hub',
+      extraHeaders: const {'Cookie': 'CF_Authorization=cf-jwt-token'},
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildDarkTheme(),
+        home: ChatRoomScreen(
+          controller: controller,
+          roomId: 'direct:b1',
+          mediaViewerService: mediaViewer,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('video-att-vid-04e9')), findsOneWidget);
+    expect(find.text('peers-bridge-promo_16x9.mp4'), findsOneWidget);
+    expect(find.text('VIDEO · 9.0 MB'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('video-att-vid-04e9')));
+    await tester.pumpAndSettle();
+
+    expect(mediaCalls.length, 1);
+    expect(mediaCalls.first.method, 'openMedia');
+    final args = mediaCalls.first.arguments as Map;
+    expect(args['kind'], 'video');
+    expect(args['cookie'], 'CF_Authorization=cf-jwt-token');
+    expect((args['url'] as String).contains('/attachments/vid-04e9'), isTrue);
 
     controller.dispose();
   });
