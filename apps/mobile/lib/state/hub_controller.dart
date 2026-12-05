@@ -7,6 +7,7 @@ import '../models/hub_models.dart';
 import '../services/background_alert_service.dart';
 import '../services/hub_api_client.dart';
 import '../services/notification_service.dart';
+import '../services/web_auth_service.dart';
 
 enum HubConnectionState { disconnected, connecting, live, reconnecting, error }
 
@@ -16,6 +17,7 @@ class HubController extends ChangeNotifier {
     this.enableNotifications = true,
     this.appVersion = kAppVersion,
     BackgroundAlertService? backgroundAlertService,
+    WebAuthService? webAuthService,
     List<Duration>? reconnectDelays,
     this.maxReconnectAttempts = 5,
     Future<VersionInfo?> Function(String appVersion)? standaloneUpdateFetcher,
@@ -28,6 +30,7 @@ class HubController extends ChangeNotifier {
            )),
        _backgroundAlertService =
            backgroundAlertService ?? BackgroundAlertService(),
+       _webAuthService = webAuthService ?? WebAuthService(),
        _standaloneUpdateFetcher =
            standaloneUpdateFetcher ??
            (clientFactory == null
@@ -52,6 +55,11 @@ class HubController extends ChangeNotifier {
 
   final HubApiClient Function(HubProfile profile) _clientFactory;
   final BackgroundAlertService _backgroundAlertService;
+  final WebAuthService _webAuthService;
+  bool get supportsInteractiveWebLogin => _webAuthService.isSupported;
+
+  Future<String?> runInteractiveWebLogin(String hubUrl) =>
+      _webAuthService.openInteractiveLogin(normalizeHubUrl(hubUrl));
   final Future<VersionInfo?> Function(String appVersion)?
   _standaloneUpdateFetcher;
   final bool enableNotifications;
@@ -342,8 +350,9 @@ class HubController extends ChangeNotifier {
 
   Future<void> _syncBackgroundAlerts() async {
     final hub = activeHub;
+    final cookie = hub?.extraHeaders['Cookie'] ?? '';
     final desiredKey = (_backgroundAlertsEnabled && hub != null)
-        ? '${hub.id}|${hub.url}|${hub.token}|${hub.cfAccessClientId}|${hub.cfAccessClientSecret}'
+        ? '${hub.id}|${hub.url}|${hub.token}|${hub.cfAccessClientId}|${hub.cfAccessClientSecret}|$cookie'
         : null;
     if (desiredKey == _backgroundSyncKey) return;
 
@@ -361,6 +370,7 @@ class HubController extends ChangeNotifier {
       myPeerId: mePeer?.id,
       cfClientId: hub.cfAccessClientId,
       cfClientSecret: hub.cfAccessClientSecret,
+      cookie: cookie,
     );
     if (started) _backgroundSyncKey = desiredKey;
   }

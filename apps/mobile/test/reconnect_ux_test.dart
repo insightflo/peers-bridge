@@ -9,6 +9,7 @@ import 'package:peers_bridge_mobile/models/hub_models.dart';
 import 'package:peers_bridge_mobile/screens/home_shell.dart';
 import 'package:peers_bridge_mobile/screens/onboarding_screen.dart';
 import 'package:peers_bridge_mobile/services/hub_api_client.dart';
+import 'package:peers_bridge_mobile/services/web_auth_service.dart';
 import 'package:peers_bridge_mobile/state/hub_controller.dart';
 import 'package:peers_bridge_mobile/theme/app_theme.dart';
 
@@ -360,4 +361,94 @@ void main() {
     expect(controller.versionInfo?.latestRelease?.version, '0.9.0');
     controller.disconnect();
   });
+
+  testWidgets('HomeShell launches interactive Cloudflare WebView login and reconnects with Cookie',
+      (tester) async {
+    final seenCookies = <String>[];
+    final mock = MockClient((req) async {
+      final cookie = req.headers['Cookie'] ?? '';
+      if (cookie.isNotEmpty) seenCookies.add(cookie);
+      if (cookie != 'CF_Authorization=jwt-ok') {
+        return http.Response(
+          '<!doctype html><html><title>Sign in · Cloudflare Access</title></html>',
+          200,
+          headers: {'content-type': 'text/html'},
+        );
+      }
+      if (req.url.path == '/api/snapshot') {
+        return http.Response(
+          jsonEncode({
+            'peers': [{'id': 'p1', 'alias': 'Bot1', 'status': 'online'}],
+            'rooms': [],
+            'tasks': [],
+            'task_counts': {},
+            'recent_messages': [],
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (req.url.path == '/api/stream') {
+        return http.Response(': connected\n\n', 200);
+      }
+      return http.Response(jsonEncode({'ok': true}), 200);
+    });
+
+    final fakeWebAuth = _FakeWebAuthService('CF_Authorization=jwt-ok');
+
+    SharedPreferences.setMockInitialValues({});
+    final controller = HubController(
+      enableNotifications: false,
+      webAuthService: fakeWebAuth,
+      clientFactory: (p) => HubApiClient(
+        baseUrl: p.url,
+        token: p.token,
+        extraHeaders: p.serviceAuthHeaders,
+        httpClient: mock,
+      ),
+    );
+    await controller.init();
+    await controller.addAndActivateHub(
+      url: 'https://peers.example.test',
+      token: 'hub-tok',
+      name: 'CF Hub',
+    );
+    expect(controller.connectionState, HubConnectionState.error);
+    expect(controller.lastAuthGate, AuthGateType.cloudflareAccess);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildDarkTheme(),
+        home: AnimatedBuilder(
+          animation: controller,
+          builder: (_, _) => HomeShell(controller: controller),
+        ),
+      ),
+    );
+
+    expect(find.text('🔐 Cloudflare 로그인'), findsOneWidget);
+    await tester.tap(find.text('🔐 Cloudflare 로그인'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+
+    expect(fakeWebAuth.openedUrl, 'https://peers.example.test');
+    expect(seenCookies, contains('CF_Authorization=jwt-ok'));
+    expect(controller.lastAuthGate, AuthGateType.none);
+    expect(controller.peers.map((p) => p.alias), contains('Bot1'));
+    expect(controller.activeHub?.extraHeaders['Cookie'], 'CF_Authorization=jwt-ok');
+
+    controller.disconnect();
+  });
+}
+
+class _FakeWebAuthService extends WebAuthService {
+  _FakeWebAuthService(this._cookie) : super(isAndroidOverride: true);
+  final String _cookie;
+  String? openedUrl;
+
+  @override
+  Future<String?> openInteractiveLogin(String hubUrl) async {
+    openedUrl = hubUrl;
+    return _cookie;
+  }
 }

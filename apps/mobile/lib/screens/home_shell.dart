@@ -21,6 +21,29 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _tabIndex = 0;
 
+  Future<void> _handleServiceAuthAction(
+    HubProfile hub,
+    AuthGateType gate,
+  ) async {
+    final canWebLogin =
+        (gate == AuthGateType.cloudflareAccess ||
+            gate == AuthGateType.customProxy) &&
+        widget.controller.supportsInteractiveWebLogin;
+    if (canWebLogin) {
+      final cookie = await widget.controller.runInteractiveWebLogin(hub.url);
+      if (!mounted) return;
+      if (cookie != null && cookie.isNotEmpty) {
+        await widget.controller.updateHubAuth(
+          hub.id,
+          extraHeaders: {...hub.extraHeaders, 'Cookie': cookie},
+        );
+        return;
+      }
+    }
+    if (!mounted) return;
+    await _openServiceAuthDialog(hub, gate);
+  }
+
   Future<void> _openServiceAuthDialog(HubProfile hub, AuthGateType gate) async {
     final cfIdCtrl = TextEditingController(text: hub.cfAccessClientId);
     final cfSecretCtrl = TextEditingController(text: hub.cfAccessClientSecret);
@@ -280,7 +303,7 @@ class _HomeShellState extends State<HomeShell> {
               authGate: c.lastAuthGate,
               onConfigureAuth: c.lastAuthGate != AuthGateType.none &&
                       c.activeHub != null
-                  ? () => _openServiceAuthDialog(c.activeHub!, c.lastAuthGate)
+                  ? () => _handleServiceAuthAction(c.activeHub!, c.lastAuthGate)
                   : null,
               onRetry: c.connectActiveHub,
               onOpenHubSettings: () => setState(() => _tabIndex = 3),
@@ -515,9 +538,9 @@ class _ConnectionErrorBanner extends StatelessWidget {
   final VoidCallback? onConfigureAuth;
 
   String get _authButtonLabel => switch (authGate) {
-    AuthGateType.cloudflareAccess => '🔐 Cloudflare 인증',
+    AuthGateType.cloudflareAccess => '🔐 Cloudflare 로그인',
     AuthGateType.basicAuth => '🔐 프록시 로그인',
-    AuthGateType.customProxy => '🔐 서비스 인증',
+    AuthGateType.customProxy => '🔐 서비스 로그인',
     AuthGateType.none => '',
   };
 

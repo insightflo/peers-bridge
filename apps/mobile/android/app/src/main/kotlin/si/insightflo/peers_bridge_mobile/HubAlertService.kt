@@ -30,6 +30,7 @@ class HubAlertService : Service() {
         const val EXTRA_MY_PEER_ID = "myPeerId"
         const val EXTRA_CF_CLIENT_ID = "cfClientId"
         const val EXTRA_CF_CLIENT_SECRET = "cfClientSecret"
+        const val EXTRA_COOKIE = "cookie"
 
         private const val STATUS_CHANNEL_ID = "peers_bridge_bg_status"
         private const val ALERT_CHANNEL_ID = "peers_bridge_messages"
@@ -100,6 +101,7 @@ class HubAlertService : Service() {
                     myPeerId = intent.getStringExtra(EXTRA_MY_PEER_ID).orEmpty(),
                     cfClientId = intent.getStringExtra(EXTRA_CF_CLIENT_ID).orEmpty(),
                     cfClientSecret = intent.getStringExtra(EXTRA_CF_CLIENT_SECRET).orEmpty(),
+                    cookie = intent.getStringExtra(EXTRA_COOKIE).orEmpty(),
                 )
                 return START_REDELIVER_INTENT
             }
@@ -123,6 +125,7 @@ class HubAlertService : Service() {
         myPeerId: String,
         cfClientId: String,
         cfClientSecret: String,
+        cookie: String,
     ) {
         stopWorker()
         synchronized(stateLock) {
@@ -135,7 +138,7 @@ class HubAlertService : Service() {
         stopped = false
         val workerGeneration = generation
         val thread = Thread {
-            runSseLoop(workerGeneration, url.trimEnd('/'), token, cfClientId.trim(), cfClientSecret.trim())
+            runSseLoop(workerGeneration, url.trimEnd('/'), token, cfClientId.trim(), cfClientSecret.trim(), cookie.trim())
         }
         thread.name = "peers-bridge-bg-sse"
         thread.isDaemon = true
@@ -177,6 +180,7 @@ class HubAlertService : Service() {
         token: String,
         cfClientId: String,
         cfClientSecret: String,
+        cookie: String,
     ) {
         val endpoint = "$hubUrl/api/stream"
         val backoffMs = longArrayOf(3_000L, 6_000L, 15_000L, 30_000L)
@@ -200,6 +204,9 @@ class HubAlertService : Service() {
                 }
                 if (cfClientSecret.isNotEmpty()) {
                     created.setRequestProperty("CF-Access-Client-Secret", cfClientSecret)
+                }
+                if (cookie.isNotEmpty()) {
+                    created.setRequestProperty("Cookie", cookie)
                 }
 
                 val trimmedToken = token.trim()

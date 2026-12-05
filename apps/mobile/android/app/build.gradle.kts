@@ -31,11 +31,25 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        val ksPath = System.getenv("ANDROID_KEYSTORE_PATH")?.trim().orEmpty()
+        val ksPass = System.getenv("ANDROID_KEYSTORE_PASSWORD")?.trim().orEmpty()
+        val keyAliasEnv = System.getenv("ANDROID_KEY_ALIAS")?.trim().orEmpty()
+        val keyPass = System.getenv("ANDROID_KEY_PASSWORD")?.trim().orEmpty()
+        if (ksPath.isNotEmpty() && file(ksPath).exists() && ksPass.isNotEmpty() && keyAliasEnv.isNotEmpty()) {
+            create("release") {
+                storeFile = file(ksPath)
+                storePassword = ksPass
+                keyAlias = keyAliasEnv
+                keyPassword = if (keyPass.isNotEmpty()) keyPass else ksPass
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            val relSigning = signingConfigs.findByName("release")
+            signingConfig = relSigning ?: signingConfigs.getByName("debug")
         }
     }
 }

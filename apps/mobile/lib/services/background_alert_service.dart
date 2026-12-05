@@ -22,6 +22,7 @@ class BackgroundAlertService {
     String? myPeerId,
     String? cfClientId,
     String? cfClientSecret,
+    String? cookie,
   }) async {
     if (!_isAndroid) return false;
     try {
@@ -34,6 +35,7 @@ class BackgroundAlertService {
           'cfClientId': cfClientId.trim(),
         if (cfClientSecret != null && cfClientSecret.trim().isNotEmpty)
           'cfClientSecret': cfClientSecret.trim(),
+        if (cookie != null && cookie.trim().isNotEmpty) 'cookie': cookie.trim(),
       });
       return result ?? false;
     } on MissingPluginException {

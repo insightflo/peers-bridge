@@ -39,6 +39,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   bool _obscureCfSecret = true;
   bool _testing = false;
   bool _connecting = false;
+  bool _webLoggingIn = false;
+  String _capturedCookie = '';
   AuthGateType _detectedAuthGate = AuthGateType.none;
   ConnectionTestResult? _testResult;
 
@@ -65,6 +67,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
 
   Map<String, String> _collectExtraHeaders() {
     final headers = <String, String>{};
+    if (_capturedCookie.trim().isNotEmpty) {
+      headers['Cookie'] = _capturedCookie.trim();
+    }
     if (_detectedAuthGate == AuthGateType.basicAuth &&
         _basicUserCtrl.text.trim().isNotEmpty) {
       final creds = base64Encode(
@@ -82,6 +87,23 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       }
     }
     return headers;
+  }
+
+  Future<void> _launchWebLogin() async {
+    final normalized = normalizeHubUrl(_urlCtrl.text);
+    if (normalized.isEmpty) return;
+    setState(() => _webLoggingIn = true);
+    final cookie = await widget.controller.runInteractiveWebLogin(normalized);
+    if (!mounted) return;
+    setState(() {
+      _webLoggingIn = false;
+      if (cookie != null && cookie.isNotEmpty) {
+        _capturedCookie = cookie;
+      }
+    });
+    if (cookie != null && cookie.isNotEmpty) {
+      await _runTest();
+    }
   }
 
   Future<void> _runTest() async {
@@ -407,7 +429,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     final (title, guide) = switch (_detectedAuthGate) {
       AuthGateType.cloudflareAccess => (
         '🔐 Cloudflare Access 인증 감지됨',
-        'Cloudflare Zero Trust → Access → Service Auth → Service Tokens에서 발급한 Client ID / Secret을 입력하세요.',
+        '아래 버튼으로 Cloudflare 로그인 화면에서 바로 인증하거나, Service Token을 직접 입력할 수 있습니다.',
       ),
       AuthGateType.basicAuth => (
         '🔐 HTTP Basic 프록시 인증 감지됨',
@@ -415,10 +437,14 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       ),
       AuthGateType.customProxy => (
         '🔐 외부 프록시 / SSO 인증 감지됨',
-        '이 서버 앞단 인증을 통과하기 위한 HTTP 헤더 이름과 값을 입력하세요.',
+        '로그인 화면에서 바로 인증하거나, 통과용 HTTP 헤더를 직접 입력할 수 있습니다.',
       ),
       AuthGateType.none => ('', ''),
     };
+    final canWebLogin =
+        (_detectedAuthGate == AuthGateType.cloudflareAccess ||
+            _detectedAuthGate == AuthGateType.customProxy) &&
+        widget.controller.supportsInteractiveWebLogin;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -445,7 +471,49 @@ class _OnboardingScreenState extends State<OnboardingScreen>
               color: cs.onSurface.withValues(alpha: 0.78),
             ),
           ),
-          const SizedBox(height: 12),
+          if (canWebLogin) ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: _webLoggingIn ? null : _launchWebLogin,
+                icon: _webLoggingIn
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.login),
+                label: Text(
+                  _detectedAuthGate == AuthGateType.cloudflareAccess
+                      ? (_capturedCookie.isNotEmpty
+                            ? 'Cloudflare 다시 로그인'
+                            : 'Cloudflare 로그인 화면 열기')
+                      : '서비스 로그인 화면 열기',
+                ),
+              ),
+            ),
+            if (_capturedCookie.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              const Text(
+                '✅ 로그인 세션이 저장되었습니다. 연결하기를 눌러주세요.',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppColors.emerald,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+            const SizedBox(height: 10),
+            Text(
+              '또는 수동 입력 (선택)',
+              style: TextStyle(
+                fontSize: 11.5,
+                color: cs.onSurface.withValues(alpha: 0.65),
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
           if (_detectedAuthGate == AuthGateType.cloudflareAccess) ...[
             TextField(
               controller: _cfIdCtrl,
