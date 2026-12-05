@@ -328,7 +328,68 @@ dialog.media-lightbox.html-mode{width:min(94vw,1240px);height:min(90dvh,860px)}
  .ktm-history-foot{padding:7px 10px;font-size:11px}
  .ktm-drop-overlay{border-radius:0}
 }
-@media(min-width:1700px){.topology{min-height:620px}.canvas-head{padding:28px 38px 12px}}@media(max-width:1250px){.instruments{gap:14px;padding-left:18px;padding-right:18px}.switches{gap:6px}.light{padding:4px}.dial{padding-left:12px}.topline{gap:10px;padding-left:18px;padding-right:18px}.brand b{font-size:15px}.pills button{padding:5px 10px}}@media(max-width:1050px){.instruments{flex-wrap:wrap}.switches{margin-left:0}.workspace{grid-template-columns:minmax(0,1fr) 6px var(--inspector-width,350px)}.topline{flex-wrap:wrap}.brand{flex:1}.topline>.pills{order:3;width:100%;justify-content:center}.topology{min-height:400px}.canvas-head{padding:18px 18px 10px}}@media(max-width:760px){.app{height:auto;min-height:100dvh}.workspace{grid-template-columns:1fr}.splitter{display:none}.canvas{min-height:540px}.topology{height:clamp(430px,56dvh,620px)}.app:has(.chrome.instruments-collapsed) .topology{height:clamp(500px,72dvh,740px)}.inspector{border-left:0;border-top:1px solid var(--border)}.tab-panel{max-height:650px}.topline{padding:10px 12px}.topline .group{gap:4px}.topline button{font-size:11px;padding:6px 8px}.instruments{padding:12px;gap:14px}.delivery{min-width:100px}.canvas-head{padding:12px 14px 8px}.canvas-foot{padding:10px 14px}.canvas-head h1{font-size:17px}.lights{gap:5px}}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media(min-width:1700px){.topology{min-height:620px}.canvas-head{padding:28px 38px 12px}}@media(max-width:1250px){.instruments{gap:14px;padding-left:18px;padding-right:18px}.switches{gap:6px}.light{padding:4px}.dial{padding-left:12px}.topline{gap:10px;padding-left:18px;padding-right:18px}.brand b{font-size:15px}.pills button{padding:5px 10px}}@media(max-width:1050px){.instruments{flex-wrap:wrap}.switches{margin-left:0}.workspace{grid-template-columns:minmax(0,1fr) 6px var(--inspector-width,350px)}.topline{flex-wrap:wrap}.brand{flex:1}.topline>.pills{order:3;width:100%;justify-content:center}.topology{min-height:400px}.canvas-head{padding:18px 18px 10px}}@media(max-width:760px){.app{height:auto;min-height:100dvh}.workspace{grid-template-columns:1fr}.splitter{display:none}.canvas{min-height:540px}.topology{height:clamp(430px,56dvh,620px)}.app:has(.chrome.instruments-collapsed) .topology{height:clamp(500px,72dvh,740px)}.inspector{border-left:0;border-top:1px solid var(--border)}.tab-panel{max-height:650px}.topline{padding:10px 12px}.topline .group{gap:4px}.topline button{font-size:11px;padding:6px 8px}.instruments{padding:12px;gap:14px}.delivery{min-width:100px}.canvas-head{padding:12px 14px 8px}.canvas-foot{padding:10px 14px}.canvas-head h1{font-size:17px}.lights{gap:5px}}
+.board-launch{display:inline-flex;align-items:center;gap:6px}
+.board-launch[aria-pressed=true]{background:var(--primary-bg);border-color:var(--primary-border);color:var(--primary-text)}
+body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #viewFilters,body.board-mode #toggleInstruments,body.board-mode #toggleInspector{display:none!important}
+.board-space{min-height:0;display:flex;flex-direction:column;overflow:hidden;background:radial-gradient(ellipse at 50% 0%,var(--canvas-glow),transparent 62%),var(--bg)}
+.board-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:14px 24px 10px;border-bottom:1px solid var(--border);background:var(--chrome-bg);flex-shrink:0}
+.board-head-left{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.board-head-left h1{margin:0;font-size:17px;font-weight:700;letter-spacing:-.3px;display:flex;align-items:center;gap:7px}
+.board-summary{font:11px ui-monospace,SFMono-Regular,monospace;color:var(--soft)}
+.board-head-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.board-auto-toggle{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--border);border-radius:8px;background:var(--pills-bg);font-size:11.5px;color:var(--soft);cursor:pointer;user-select:none}
+.board-auto-toggle input{width:auto;margin:0;accent-color:var(--teal)}
+.board-search{width:170px;padding:6px 10px;font-size:12px;border-radius:8px}
+.board-filters{display:flex;align-items:center;gap:6px;padding:9px 24px;border-bottom:1px solid var(--border-subtle);background:var(--panel);overflow-x:auto;flex-shrink:0;scrollbar-width:none}
+.board-filters::-webkit-scrollbar{display:none}
+.board-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:11px;white-space:nowrap;border:1px solid var(--border);background:var(--btn-bg);color:var(--soft)}
+.board-chip[aria-pressed=true]{background:var(--btn-active-bg);border-color:var(--btn-active-border);color:var(--btn-active-text);font-weight:600}
+.board-chip i{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+.board-mobile-tabs{display:none;gap:5px;padding:8px 12px;border-bottom:1px solid var(--border-subtle);background:var(--panel);overflow-x:auto;flex-shrink:0;scrollbar-width:none}
+.board-mobile-tabs::-webkit-scrollbar{display:none}
+.board-mobile-tabs button{flex:1;min-width:max-content;padding:6px 10px;font-size:11.5px;font-weight:600;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;gap:5px}
+.board-columns{flex:1;min-height:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;padding:14px 20px 20px;overflow-x:auto;overflow-y:hidden}
+.board-col{display:flex;flex-direction:column;min-height:0;border:1px solid var(--border);border-radius:12px;background:var(--panel);overflow:hidden}
+.board-col-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 13px;border-bottom:1px solid var(--border-subtle);background:var(--panel-card-head);flex-shrink:0}
+.board-col-title{font-size:12.5px;font-weight:700;display:flex;align-items:center;gap:6px}
+.board-col-cnt{font:700 11px ui-monospace,SFMono-Regular,monospace;padding:2px 7px;border-radius:999px;background:var(--pills-bg);border:1px solid var(--border);color:var(--soft)}
+.board-col[data-status="review"] .board-col-cnt{background:var(--wait-bg);border-color:var(--wait-stroke);color:var(--wait-text)}
+.board-col[data-status="in_progress"] .board-col-cnt{background:var(--work-bg);border-color:var(--work-stroke);color:var(--work-text)}
+.board-col[data-status="done"] .board-col-cnt{background:var(--success-bg);border-color:var(--ok-border);color:var(--success-text)}
+.board-col-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:10px;display:flex;flex-direction:column;gap:9px}
+.task-card{border:1px solid var(--card-border);border-radius:10px;background:var(--card-grad);padding:11px 12px;display:flex;flex-direction:column;gap:7px;transition:border-color .15s,transform .12s}
+.task-card:hover{border-color:var(--cyan)}
+.task-card.high{border-left:3px solid var(--rose)}
+.task-card-meta{display:flex;align-items:center;justify-content:space-between;gap:6px;font:10px ui-monospace,SFMono-Regular,monospace;color:var(--muted)}
+.task-card-meta-left{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.task-tag{padding:1px 6px;border-radius:999px;border:1px solid var(--border);background:var(--pills-bg);font-size:9.5px;color:var(--soft)}
+.task-tag.high{border-color:var(--danger-border);color:var(--rose)}
+.task-tag.prog{border-color:var(--work-stroke);background:var(--work-bg);color:var(--work-text)}
+.task-title{margin:0;font-size:13px;font-weight:600;line-height:1.4;color:var(--text);cursor:pointer;overflow-wrap:anywhere}
+.task-title:hover{color:var(--cyan)}
+.task-update{margin:0;font-size:11.5px;line-height:1.45;color:var(--soft);background:var(--panel-card-head);border:1px solid var(--border-subtle);border-radius:7px;padding:6px 8px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.task-assignees{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+.task-bot-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;font-size:10.5px;border:1px solid var(--border);background:var(--pills-bg);color:var(--soft)}
+.task-bot-pill i{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+.task-bot-pill.working{border-color:var(--work-stroke);color:var(--work-text)}
+.task-bot-pill.responded{border-color:var(--ok-border);color:var(--success-text)}
+.task-acts{display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding-top:4px;border-top:1px solid var(--border-subtle)}
+.task-acts button{padding:3px 8px;font-size:11px;border-radius:6px}
+.task-acts .task-spacer{flex:1}
+@media(max-width:1100px){.board-columns{grid-template-columns:repeat(2,minmax(0,1fr));overflow-y:auto}}
+@media(max-width:860px){
+ .board-head{padding:10px 12px;gap:8px}
+ .board-head-left h1{font-size:15px}
+ .board-search{width:100%;order:3}
+ .board-filters{padding:7px 12px}
+ .board-mobile-tabs{display:flex}
+ .board-columns{display:block;padding:10px 12px 24px;overflow-y:auto}
+ .board-col{display:none;max-height:none}
+ .board-col.mobile-active{display:flex}
+ .board-col-body{overflow:visible}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
@@ -337,7 +398,7 @@ dialog.media-lightbox.html-mode{width:min(94vw,1240px);height:min(90dvh,860px)}
  <div class="topline">
   <div class="brand"><svg class="brandmark" viewBox="0 0 32 32" aria-hidden="true"><path d="M6 9 16 16 26 9M6 23 16 16 26 23M16 3V29" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="16" cy="16" r="4" fill="var(--bg)" stroke="currentColor"/><circle cx="6" cy="9" r="2" fill="currentColor"/><circle cx="26" cy="23" r="2" fill="currentColor"/></svg><div><b>peers-bridge</b><small>Live Signal Hub</small></div><span class="dot off" id="sseDot" role="status" aria-label="Stream disconnected"></span></div>
   <nav class="pills group" aria-label="Peer visibility" id="viewFilters"><button type="button" data-filter="all" aria-pressed="true">All</button><button type="button" data-filter="online" aria-pressed="false">Online</button><button type="button" data-filter="offline" aria-pressed="false">Offline</button><button type="button" data-filter="managed" aria-pressed="false">Managed</button></nav>
-  <div class="group"><button type="button" id="openMessenger" class="chat-launch"><span id="openMessengerLabel">💬 대화방</span> <span id="messengerUnread" class="unread-dot" hidden>0</span></button><button type="button" id="newPeer" class="primary">+ New Peer</button><button type="button" id="toggleInstruments" aria-pressed="true" aria-expanded="true" aria-controls="instrumentsBar" title="상단 지표 바 접기">지표 ▴</button><button type="button" id="toggleInspector" aria-pressed="false" title="우측 인스펙터 패널 열기">Inspector</button><button type="button" id="pause" aria-pressed="false">Pause</button><button type="button" id="tokenButton">Token</button><button type="button" id="langToggle" class="lang-btn" data-lang-toggle aria-label="Switch language">🌐 <span id="langLabel">EN</span></button><button type="button" id="themeToggle" class="theme-btn" data-theme-toggle aria-label="Switch to light theme"><svg class="theme-icon theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg><svg class="theme-icon theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span id="themeLabel">Light</span></button></div>
+  <div class="group"><button type="button" id="openMessenger" class="chat-launch"><span id="openMessengerLabel">💬 대화방</span> <span id="messengerUnread" class="unread-dot" hidden>0</span></button><button type="button" id="toggleBoard" class="board-launch" aria-pressed="false" title="업무 현황판 열기"><span id="toggleBoardLabel">📋 현황판</span> <span id="boardReviewBadge" class="unread-dot" hidden>0</span></button><button type="button" id="newPeer" class="primary">+ New Peer</button><button type="button" id="toggleInstruments" aria-pressed="true" aria-expanded="true" aria-controls="instrumentsBar" title="상단 지표 바 접기">지표 ▴</button><button type="button" id="toggleInspector" aria-pressed="false" title="우측 인스펙터 패널 열기">Inspector</button><button type="button" id="pause" aria-pressed="false">Pause</button><button type="button" id="tokenButton">Token</button><button type="button" id="langToggle" class="lang-btn" data-lang-toggle aria-label="Switch language">🌐 <span id="langLabel">EN</span></button><button type="button" id="themeToggle" class="theme-btn" data-theme-toggle aria-label="Switch to light theme"><svg class="theme-icon theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg><svg class="theme-icon theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span id="themeLabel">Light</span></button></div>
  </div>
  <div class="instruments" id="instrumentsBar">
   <div class="lights"><span class="light" id="onlineLight" title="온라인 봇 수"><i class="dot off" id="onlineDot"></i> ONLINE <strong id="onlineCount">—</strong></span><span class="light" id="workingLight" title="현재 작업중 / 승인대기 중인 봇"><i class="dot off" id="workingDot"></i> WORKING <strong id="workingCount">0</strong></span><span class="light" id="offlineLight" title="오프라인 봇 수"><i class="dot off" id="offlineDot"></i> OFFLINE <strong id="offlineCount">—</strong></span><span class="light" id="queueLight" title="아직 전달되지 않은 대기 메시지 수"><i class="dot off" id="queueDot"></i> QUEUED <strong id="queuedCount">—</strong></span></div>
@@ -478,7 +539,53 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
   <section class="tab-panel" id="panel-flow" role="tabpanel" aria-labelledby="tab-flow" hidden><div class="flow-filters"><p class="form-note" id="flowPurposeNote" style="margin-bottom:8px">봇 간 메시지 전달 상태(전달됨 / 큐 대기) 확인용 로그 · 대화는 토폴로지 클릭 또는 💬 대화방에서 진행하세요.</p><label class="form-note" for="flowPeer" id="flowPeerLabel">대상 봇</label><select id="flowPeer"><option value="">All peers</option></select><label class="check"><input type="checkbox" id="undeliveredOnly"><span id="undeliveredOnlyLabel">미전달(큐 대기)만 보기</span></label><p class="form-note" id="flowLimitNote">최신 순 · 최근 100건</p></div><div id="flowList"></div></section>
  </aside>
 </main>
+<section id="boardSpace" class="board-space" aria-label="Task Board" hidden>
+ <header class="board-head">
+  <div class="board-head-left">
+   <button type="button" id="boardBackBtn">← 토폴로지</button>
+   <h1><span id="boardTitleText">📋 업무 현황판</span></h1>
+   <span id="boardSummary" class="board-summary"></span>
+  </div>
+  <div class="board-head-right">
+   <label class="board-auto-toggle" title="대화방에서 봇에게 지시하면 자동으로 현황판에 등록합니다"><input type="checkbox" id="boardAutoToggle" checked><span id="boardAutoLabel">채팅 자동 등록</span></label>
+   <input type="search" id="boardSearch" class="board-search" placeholder="업무 검색…" autocomplete="off">
+   <button type="button" id="boardNewBtn" class="primary">+ 새 업무</button>
+  </div>
+ </header>
+ <div id="boardFilters" class="board-filters" role="group" aria-label="Filter by bot"></div>
+ <div id="boardMobileTabs" class="board-mobile-tabs" role="tablist" aria-label="Task status tabs"></div>
+ <div id="boardColumns" class="board-columns">
+  <section class="board-col" data-status="queued"><header class="board-col-head"><span class="board-col-title" id="colTitleQueued">⏳ 대기</span><span class="board-col-cnt" id="colCntQueued">0</span></header><div class="board-col-body" id="colBodyQueued"></div></section>
+  <section class="board-col" data-status="in_progress"><header class="board-col-head"><span class="board-col-title" id="colTitleProgress">⚡ 진행 중</span><span class="board-col-cnt" id="colCntProgress">0</span></header><div class="board-col-body" id="colBodyProgress"></div></section>
+  <section class="board-col" data-status="review"><header class="board-col-head"><span class="board-col-title" id="colTitleReview">👀 확인 필요</span><span class="board-col-cnt" id="colCntReview">0</span></header><div class="board-col-body" id="colBodyReview"></div></section>
+  <section class="board-col" data-status="done"><header class="board-col-head"><span class="board-col-title" id="colTitleDone">✅ 완료</span><span class="board-col-cnt" id="colCntDone">0</span></header><div class="board-col-body" id="colBodyDone"></div></section>
+ </div>
+</section>
 </div>
+<dialog id="taskDialog" class="svc-guide-dialog" aria-labelledby="taskDialogTitle">
+ <div class="svc-guide-head">
+  <div><h2 id="taskDialogTitle">새 업무 등록</h2><p class="form-note" id="taskDialogDesc">현황판에 업무를 등록하고 필요 시 담당 봇에게 바로 지시를 전송합니다.</p></div>
+  <button type="button" id="taskDialogCloseX" aria-label="Close">×</button>
+ </div>
+ <form id="taskForm" class="form">
+  <input type="hidden" id="taskEditId" value="">
+  <label><span id="taskTitleLbl">업무 제목</span><input id="taskTitleInput" maxlength="140" required placeholder="예: 화요일 홍보글 예약 확인"></label>
+  <label><span id="taskDescLbl">상세 내용 / 지시사항</span><textarea id="taskDescInput" rows="3" maxlength="4000" placeholder="봇에게 전달할 상세 지시나 메모"></textarea></label>
+  <div class="group">
+   <label><span id="taskStatusLbl">상태</span><select id="taskStatusSelect"><option value="queued">⏳ 대기</option><option value="in_progress">⚡ 진행 중</option><option value="review">👀 확인 필요</option><option value="done">✅ 완료</option></select></label>
+   <label><span id="taskPriorityLbl">우선순위</span><select id="taskPrioritySelect"><option value="normal">보통</option><option value="high">높음</option><option value="low">낮음</option></select></label>
+  </div>
+  <label id="taskUpdateWrap" hidden><span id="taskUpdateLbl">최근 진행상황 / 메모</span><textarea id="taskUpdateInput" rows="2" maxlength="500" placeholder="진행상황 메모"></textarea></label>
+  <div class="field-label"><span id="taskAssigneesLbl">담당 봇</span></div>
+  <div id="taskAssigneePicks" class="ktm-member-picks"></div>
+  <label class="check" id="taskDispatchWrap"><input type="checkbox" id="taskDispatchCheck" checked><span id="taskDispatchLbl">등록하면서 선택한 봇에게 바로 지시 전송</span></label>
+  <div class="inline-status error" id="taskDialogError" role="alert" hidden></div>
+  <div class="svc-guide-foot" style="margin-top:4px;padding-top:10px">
+   <button type="button" id="taskDialogCancel">취소</button>
+   <button type="submit" class="primary" id="taskDialogSave">저장</button>
+  </div>
+ </form>
+</dialog>
 <dialog id="tokenDialog" aria-labelledby="tokenTitle"><h2 id="tokenTitle">Connect to your hub</h2><p id="tokenDescription">Enter the hub token. It is saved in this browser and used for authenticated requests.</p><form id="tokenForm" class="form"><label>Hub token<input id="tokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="HUB_TOKEN"></label><div class="inline-status error" id="tokenError" role="alert" hidden></div><button type="submit" class="primary">Save &amp; connect</button></form><div class="group"><button type="button" id="clearToken">Clear token</button><button type="button" id="closeToken">Cancel</button></div></dialog>
 <dialog id="registerDialog" class="svc-guide-dialog" aria-labelledby="registerDialogTitle">
  <div class="svc-guide-head">
@@ -1307,11 +1414,11 @@ let peerColors = loadColors();
 const FLOW_LIFETIME = 12000, BUBBLE_LIFETIME = 60000, BUBBLE_FADE = 15000;
 const peers = () => displayed ? displayed.peers : [];
 function filtered() { return orderedPeers().filter(peer => filter === 'all' || (filter === 'online' && online(peer)) || (filter === 'offline' && !online(peer)) || (filter === 'managed' && managed(peer))); }
-function normalize(data) { if (!data || typeof data !== 'object' || !Array.isArray(data.peers)) throw new Error('Invalid broker snapshot'); return {...data, peers: data.peers.filter(p => p && typeof p.id === 'string'), rooms: Array.isArray(data.rooms) ? data.rooms.filter(r => r && typeof r.id === 'string' && Array.isArray(r.members)).map(r => ({id:text(r.id),name:text(r.name),members:r.members.map(text).filter(Boolean)})) : null, recent_messages: Array.isArray(data.recent_messages) ? data.recent_messages.filter(m => m && typeof m === 'object') : [], topology_edges: Array.isArray(data.topology_edges) ? data.topology_edges.filter(e => e && typeof e === 'object') : []}; }
+function normalize(data) { if (!data || typeof data !== 'object' || !Array.isArray(data.peers)) throw new Error('Invalid broker snapshot'); return {...data, peers: data.peers.filter(p => p && typeof p.id === 'string'), rooms: Array.isArray(data.rooms) ? data.rooms.filter(r => r && typeof r.id === 'string' && Array.isArray(r.members)).map(r => ({id:text(r.id),name:text(r.name),members:r.members.map(text).filter(Boolean)})) : null, tasks: Array.isArray(data.tasks) ? data.tasks.filter(x => x && typeof x === 'object') : [], task_counts: data.task_counts && typeof data.task_counts === 'object' ? data.task_counts : null, auto_task_enabled: data.auto_task_enabled !== false, recent_messages: Array.isArray(data.recent_messages) ? data.recent_messages.filter(m => m && typeof m === 'object') : [], topology_edges: Array.isArray(data.topology_edges) ? data.topology_edges.filter(e => e && typeof e === 'object') : []}; }
 function setConnection(connected, label) { live = connected; $('sseDot').classList.toggle('off', !connected); $('sseDot').setAttribute('aria-label', connected ? 'Stream connected' : 'Stream disconnected'); $('connection').textContent = label || (connected ? 'LIVE STREAM' : 'RECONNECTING'); const ring = document.getElementById('hubRing'); if (ring) ring.classList.toggle('live', live); }
 function openToken(required = false) { $('tokenInput').value = ''; status('tokenError', ''); $('tokenDescription').textContent = required ? 'This hub requires a valid token. Enter it to reconnect.' : 'Update your hub token, or clear it to use an unauthenticated local hub.'; if (!$('tokenDialog').open) $('tokenDialog').showModal(); $('tokenInput').focus(); }
 class ApiError extends Error { constructor(code, body) { const detail = body.message || (body.error === 'alias_conflict' && body.alias ? 'Alias already in use: ' + text(body.alias) : body.error) || 'Request failed'; super('HTTP ' + code + ' · ' + text(detail)); this.status = code; this.code = body.error; } }
-const API_BASE = location.pathname.startsWith('/dashboard') ? '/dashboard/api' : '/api';
+const API_BASE = location.pathname.startsWith('/dashboard') ? '/dashboard/api' : (location.pathname.startsWith('/board') ? '/board/api' : '/api');
 async function api(path, options = {}, epoch = generation) {
  const requestToken = token;
  const target = path.startsWith('/api/') ? API_BASE + path.slice(4) : path;
@@ -2009,7 +2116,7 @@ function render() {
  $('clients').textContent = 'SSE · ' + (num(hub.sse_peer_clients) + num(hub.sse_dashboard_clients)) + ' clients';
  $('peerTotal').textContent = t(peers().length + ' 세션', peers().length + ' sessions'); updateCanvasSubtitle();
  $('updated').textContent = t('갱신 ', 'Updated ') + relative(data.ts);
- renderOptions(); if (registerKind === 'openbot') renderOpenbotRegister(); renderPeers(); renderFlow(); renderSelectedMessages(); renderTopology(); refreshOpenPairPopover(); refreshOpenHostPopover(); updateUnreadBadge(); renderMessengerIfOpen(); renderServiceGuideIfOpen();
+ renderOptions(); if (registerKind === 'openbot') renderOpenbotRegister(); renderPeers(); renderFlow(); renderSelectedMessages(); renderTopology(); refreshOpenPairPopover(); refreshOpenHostPopover(); updateUnreadBadge(); updateBoardBadge(); renderBoardIfOpen(); renderMessengerIfOpen(); renderServiceGuideIfOpen();
 }
 function renderOptions() {
  const select = $('flowPeer');
@@ -2910,6 +3017,16 @@ function applyStaticLang() {
  if (lbl) lbl.textContent = lang === 'ko' ? 'EN' : '한국어';
  if (lbtn) { lbtn.title = t('Switch UI to English', '한국어 UI로 전환'); lbtn.setAttribute('aria-label', lbtn.title); }
  setTxt('#openMessengerLabel', '💬 대화방', '💬 Chat');
+ setTxt('#toggleBoardLabel', '📋 현황판', '📋 Board');
+ setTxt('#boardBackBtn', '← 토폴로지', '← Topology');
+ setTxt('#boardTitleText', '📋 업무 현황판', '📋 Task Board');
+ setTxt('#boardAutoLabel', '채팅 자동 등록', 'Auto-track chat');
+ setTxt('#boardNewBtn', '+ 새 업무', '+ New Task');
+ setPh('boardSearch', '업무 검색…', 'Search tasks…');
+ setTxt('#colTitleQueued', '⏳ 대기', '⏳ Queued');
+ setTxt('#colTitleProgress', '⚡ 진행 중', '⚡ In Progress');
+ setTxt('#colTitleReview', '👀 확인 필요', '👀 Needs Review');
+ setTxt('#colTitleDone', '✅ 완료', '✅ Done');
  setTxt('#newPeer', '+ 새 피어', '+ New Peer');
  setTxt('#toggleInspector', '인스펙터', 'Inspector');
  setTxt('#pause', paused ? '재개' : '일시정지', paused ? 'Resume' : 'Pause');
@@ -3868,6 +3985,32 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
    copyBtn.type = 'button'; copyBtn.title = t('메시지 내용 복사', 'Copy message text');
    copyBtn.addEventListener('click',event => { event.stopPropagation(); copyPlainText(item.text, copyBtn); });
    acts.append(copyBtn);
+   if (item.id != null && text(item.text).trim()) {
+    const pinBtn = el('button','kt-act-btn','📌');
+    pinBtn.type = 'button'; pinBtn.title = t('업무 현황판에 등록', 'Add to Task Board');
+    pinBtn.addEventListener('click',async event => {
+     event.stopPropagation();
+     pinBtn.disabled = true;
+     try {
+      const assignees = item.fromMe
+       ? item.recipients.map(r => r.id).filter(Boolean)
+       : (item.fromId ? [item.fromId] : []);
+      await api('/api/tasks',{method:'POST',body:JSON.stringify({
+       description: item.text,
+       assignees,
+       room_id: cfg.type === 'history' ? (item.room || null) : cfg.id,
+       source_message_id: item.id,
+       status: item.fromMe ? 'in_progress' : 'review',
+      })});
+      pinBtn.textContent = '✓';
+      setTimeout(() => { pinBtn.textContent = '📌'; pinBtn.disabled = false; }, 1400);
+     } catch (error) {
+      status('ktmStatus', error.message);
+      pinBtn.disabled = false;
+     }
+    });
+    acts.append(pinBtn);
+   }
    wrap.append(bubble,meta,acts); col.append(wrap); row.append(col); log.append(row);
    prevSender = senderKey; prevMinute = minuteKey;
   }
@@ -5087,6 +5230,301 @@ setInterval(() => {
  const hasTypingDom = !!($('ktmLog') && $('ktmLog').querySelector('.kt-typing-row'));
  if (hasActive || hasTypingDom || Number($('workingCount').textContent) > 0) { updateWorkingLight(); refreshTopologyActivityInPlace(); refreshOpenHostPopover(); renderMessengerIfOpen(); }
 },5000);
+// --- Dedicated Task Board Space (/board or #board) ---
+let boardOpen = location.pathname.startsWith('/board') || location.hash === '#board';
+let boardAssigneeFilter = '';
+let boardSearchQuery = '';
+let boardMobileStatus = 'review';
+let boardMobilePicked = false;
+const BOARD_STATUSES = [
+ {id:'queued', icon:'⏳', ko:'대기', en:'Queued', bodyId:'colBodyQueued', cntId:'colCntQueued'},
+ {id:'in_progress', icon:'⚡', ko:'진행 중', en:'In Progress', bodyId:'colBodyProgress', cntId:'colCntProgress'},
+ {id:'review', icon:'👀', ko:'확인 필요', en:'Review', bodyId:'colBodyReview', cntId:'colCntReview'},
+ {id:'done', icon:'✅', ko:'완료', en:'Done', bodyId:'colBodyDone', cntId:'colCntDone'},
+];
+function boardTasks() {
+ return displayed && Array.isArray(displayed.tasks) ? displayed.tasks : [];
+}
+function updateBoardBadge() {
+ const badge = $('boardReviewBadge'); if (!badge) return;
+ const counts = displayed && displayed.task_counts ? displayed.task_counts : null;
+ const reviewCnt = counts ? num(counts.review) : boardTasks().filter(x => x.status === 'review').length;
+ badge.hidden = reviewCnt === 0;
+ badge.textContent = reviewCnt > 99 ? '99+' : String(reviewCnt);
+}
+function setBoardMode(open, pushUrl = true) {
+ boardOpen = !!open;
+ document.body.classList.toggle('board-mode', boardOpen);
+ const space = $('boardSpace'), btn = $('toggleBoard');
+ if (space) space.hidden = !boardOpen;
+ if (btn) {
+  btn.setAttribute('aria-pressed', String(boardOpen));
+  btn.title = boardOpen ? t('토폴로지로 돌아가기', 'Back to topology') : t('업무 현황판 열기', 'Open task board');
+ }
+ if (pushUrl && typeof history !== 'undefined' && history.replaceState) {
+  try {
+   if (boardOpen && !location.pathname.startsWith('/board') && location.hash !== '#board') {
+    history.replaceState(null, '', location.pathname + location.search + '#board');
+   } else if (!boardOpen && location.hash === '#board') {
+    history.replaceState(null, '', location.pathname + location.search);
+   }
+  } catch {}
+ }
+ if (boardOpen) {
+  renderBoard();
+ } else {
+  requestAnimationFrame(() => {
+   if (atFit && topologyBounds) { camera = fitCameraForBounds(topologyBounds, topologySize); fitRefWidth = camera.w; applyCamera(); }
+   else renderTopology();
+  });
+ }
+}
+function renderBoardIfOpen() {
+ if (boardOpen) renderBoard();
+}
+function renderBoard() {
+ const allTasks = boardTasks();
+ const autoCb = $('boardAutoToggle');
+ if (autoCb && displayed) autoCb.checked = displayed.auto_task_enabled !== false;
+
+ // Assignee filter chips
+ const filtersEl = $('boardFilters');
+ if (filtersEl) {
+  filtersEl.replaceChildren();
+  const bots = botPeers();
+  const activeCountByBot = new Map();
+  for (const tk of allTasks) {
+   if (tk.status === 'done') continue;
+   for (const aid of (tk.assignees || [])) activeCountByBot.set(aid, (activeCountByBot.get(aid) || 0) + 1);
+  }
+  const addChip = (id, label, color, cnt) => {
+   const b = el('button','board-chip');
+   b.type = 'button';
+   b.setAttribute('aria-pressed', String(boardAssigneeFilter === id));
+   if (color) { const d = el('i'); d.style.background = color; b.append(d); }
+   b.append(document.createTextNode(label + (cnt > 0 ? ' · ' + cnt : '')));
+   b.addEventListener('click',() => { boardAssigneeFilter = id; renderBoard(); });
+   filtersEl.append(b);
+  };
+  const openTotal = allTasks.filter(x => x.status !== 'done').length;
+  addChip('', t('전체','All'), '', openTotal);
+  for (const bot of bots) {
+   addChip(bot.id, peerLabel(bot), colorForEndpoint(bot.id), activeCountByBot.get(bot.id) || 0);
+  }
+ }
+
+ const q = boardSearchQuery.trim().toLowerCase();
+ const visible = allTasks.filter(tk => {
+  if (boardAssigneeFilter && !(tk.assignees || []).includes(boardAssigneeFilter)) return false;
+  if (q) {
+   const hay = (text(tk.title) + ' ' + text(tk.description) + ' ' + text(tk.latest_update) + ' ' + (tk.assignees || []).map(id => displayName(id)).join(' ')).toLowerCase();
+   if (!hay.includes(q)) return false;
+  }
+  return true;
+ });
+
+ const grouped = {queued:[], in_progress:[], review:[], done:[]};
+ for (const tk of visible) {
+  (grouped[tk.status] || grouped.queued).push(tk);
+ }
+ if (!boardMobilePicked) {
+  if (grouped.review.length) boardMobileStatus = 'review';
+  else if (grouped.in_progress.length) boardMobileStatus = 'in_progress';
+  else if (grouped.queued.length) boardMobileStatus = 'queued';
+  else boardMobileStatus = 'done';
+ }
+
+ const summaryEl = $('boardSummary');
+ if (summaryEl) {
+  summaryEl.textContent = t(
+   '진행 중 ' + grouped.in_progress.length + ' · 확인 필요 ' + grouped.review.length + ' · 대기 ' + grouped.queued.length + ' · 완료 ' + grouped.done.length,
+   'In progress ' + grouped.in_progress.length + ' · Review ' + grouped.review.length + ' · Queued ' + grouped.queued.length + ' · Done ' + grouped.done.length
+  );
+ }
+
+ // Mobile status tabs
+ const mobTabs = $('boardMobileTabs');
+ if (mobTabs) {
+  mobTabs.replaceChildren();
+  for (const st of [BOARD_STATUSES[2], BOARD_STATUSES[1], BOARD_STATUSES[0], BOARD_STATUSES[3]]) {
+   const tb = el('button','',st.icon + ' ' + t(st.ko, st.en) + ' (' + grouped[st.id].length + ')');
+   tb.type = 'button';
+   tb.setAttribute('role','tab');
+   tb.setAttribute('aria-selected', String(boardMobileStatus === st.id));
+   tb.addEventListener('click',() => { boardMobileStatus = st.id; boardMobilePicked = true; renderBoard(); });
+   mobTabs.append(tb);
+  }
+ }
+
+ const peerById = new Map(peers().map(p => [p.id, p]));
+ for (const st of BOARD_STATUSES) {
+  const col = $('boardColumns').querySelector('.board-col[data-status="' + st.id + '"]');
+  if (col) col.classList.toggle('mobile-active', boardMobileStatus === st.id);
+  const cntEl = $(st.cntId), bodyEl = $(st.bodyId);
+  const list = grouped[st.id];
+  if (cntEl) cntEl.textContent = String(list.length);
+  if (!bodyEl) continue;
+  bodyEl.replaceChildren();
+  if (!list.length) {
+   bodyEl.append(el('p','empty',t('항목이 없습니다.','No tasks here.')));
+   continue;
+  }
+  for (const tk of list) {
+   const card = el('article','task-card' + (tk.priority === 'high' ? ' high' : ''));
+   card.dataset.taskId = String(tk.id);
+
+   const meta = el('div','task-card-meta');
+   const metaLeft = el('span','task-card-meta-left');
+   metaLeft.append(el('span','','#' + tk.id));
+   if (tk.auto_created) metaLeft.append(el('span','task-tag',t('자동','auto')));
+   if (tk.priority === 'high') metaLeft.append(el('span','task-tag high',t('높음','high')));
+   const assignees = Array.isArray(tk.assignees) ? tk.assignees : [];
+   const responded = Array.isArray(tk.responded) ? tk.responded : [];
+   if (assignees.length > 1) {
+    metaLeft.append(el('span','task-tag prog', responded.length + '/' + assignees.length + t(' 응답',' replied')));
+   }
+   meta.append(metaLeft, el('time','',relative(tk.updated_at || tk.created_at)));
+   card.append(meta);
+
+   const title = el('h3','task-title',text(tk.title));
+   title.addEventListener('click',() => openTaskDialog(tk));
+   card.append(title);
+
+   if (assignees.length) {
+    const aWrap = el('div','task-assignees');
+    for (const aid of assignees) {
+     const pObj = peerById.get(aid);
+     const act = pObj ? peerActivity(pObj) : {state:'idle'};
+     const isResp = responded.includes(aid);
+     const pill = el('span','task-bot-pill' + (act.state === 'working' ? ' working' : (isResp ? ' responded' : '')));
+     const dot = el('i'); dot.style.background = act.state === 'working' ? 'var(--cyan)' : colorForEndpoint(aid);
+     pill.append(dot, document.createTextNode(displayName(aid) + (isResp && assignees.length > 1 ? ' ✓' : '')));
+     aWrap.append(pill);
+    }
+    card.append(aWrap);
+   }
+
+   if (text(tk.latest_update).trim()) {
+    card.append(el('p','task-update',text(tk.latest_update)));
+   } else if (text(tk.description).trim() && text(tk.description).trim() !== text(tk.title).trim()) {
+    card.append(el('p','task-update',text(tk.description)));
+   }
+
+   const acts = el('div','task-acts');
+   if (tk.room_id) {
+    const goChat = el('button','',t('💬 대화방','💬 Chat'));
+    goChat.type = 'button';
+    goChat.addEventListener('click',() => {
+     openMessengerRoom(tk.room_id);
+     const jumpId = tk.latest_message_id || tk.source_message_id;
+     if (jumpId) setTimeout(() => jumpToMessageBubble(jumpId), 220);
+    });
+    acts.append(goChat);
+   }
+   const moveBtn = (label, nextStatus, cls = '') => {
+    const b = el('button', cls, label);
+    b.type = 'button';
+    b.addEventListener('click',async () => {
+     b.disabled = true;
+     try { await api('/api/tasks/' + tk.id, {method:'PATCH', body:JSON.stringify({status:nextStatus})}); await refresh(); }
+     catch {}
+     finally { b.disabled = false; }
+    });
+    return b;
+   };
+   if (tk.status === 'queued') {
+    acts.append(moveBtn(t('▶ 시작','▶ Start'), 'in_progress'), moveBtn(t('✓ 완료','✓ Done'), 'done', 'primary'));
+   } else if (tk.status === 'in_progress') {
+    acts.append(moveBtn(t('👀 확인','👀 Review'), 'review'), moveBtn(t('✓ 완료','✓ Done'), 'done', 'primary'));
+   } else if (tk.status === 'review') {
+    acts.append(moveBtn(t('✓ 완료','✓ Done'), 'done', 'primary'), moveBtn(t('↩ 진행','↩ Reopen'), 'in_progress'));
+   } else {
+    acts.append(moveBtn(t('↩ 재오픈','↩ Reopen'), 'in_progress'));
+   }
+   acts.append(el('span','task-spacer'));
+   const editBtn = el('button','','✎');
+   editBtn.type = 'button'; editBtn.title = t('편집','Edit');
+   editBtn.addEventListener('click',() => openTaskDialog(tk));
+   const delBtn = el('button','danger','×');
+   delBtn.type = 'button'; delBtn.title = t('삭제','Delete');
+   delBtn.addEventListener('click',async () => {
+    delBtn.disabled = true;
+    try { await api('/api/tasks/' + tk.id, {method:'DELETE'}); await refresh(); }
+    catch { delBtn.disabled = false; }
+   });
+   acts.append(editBtn, delBtn);
+   card.append(acts);
+   bodyEl.append(card);
+  }
+ }
+}
+function openTaskDialog(existing = null) {
+ const dlg = $('taskDialog'); if (!dlg) return;
+ $('taskEditId').value = existing ? String(existing.id) : '';
+ $('taskDialogTitle').textContent = existing ? t('업무 편집 #' + existing.id, 'Edit Task #' + existing.id) : t('새 업무 등록', 'New Task');
+ $('taskDialogDesc').textContent = existing ? t('업무 제목, 상태, 담당 봇을 수정합니다.', 'Update task details, status, or assignees.') : t('현황판에 업무를 등록하고 필요 시 담당 봇에게 바로 지시를 전송합니다.', 'Create a task and optionally dispatch it straight to assigned bots.');
+ $('taskTitleInput').value = existing ? text(existing.title) : '';
+ $('taskDescInput').value = existing ? text(existing.description) : '';
+ $('taskStatusSelect').value = existing ? existing.status : 'queued';
+ $('taskPrioritySelect').value = existing ? (existing.priority || 'normal') : 'normal';
+ $('taskUpdateWrap').hidden = !existing;
+ $('taskUpdateInput').value = existing ? text(existing.latest_update) : '';
+ $('taskDispatchWrap').hidden = !!existing;
+ $('taskDispatchCheck').checked = !existing;
+ status('taskDialogError', '');
+ const picks = $('taskAssigneePicks'); picks.replaceChildren();
+ const selectedIds = new Set(existing ? (existing.assignees || []) : (boardAssigneeFilter ? [boardAssigneeFilter] : []));
+ for (const bot of botPeers()) {
+  const lbl = el('label','ktm-pick');
+  const cb = el('input'); cb.type = 'checkbox'; cb.value = bot.id; cb.checked = selectedIds.has(bot.id);
+  const dot = el('i', online(bot) ? 'dot' : 'dot off');
+  lbl.append(cb, dot, el('span','',peerLabel(bot)));
+  picks.append(lbl);
+ }
+ if (!dlg.open) dlg.showModal();
+ $('taskTitleInput').focus();
+}
+$('toggleBoard').addEventListener('click',() => setBoardMode(!boardOpen));
+$('boardBackBtn').addEventListener('click',() => setBoardMode(false));
+$('boardNewBtn').addEventListener('click',() => openTaskDialog(null));
+$('boardSearch').addEventListener('input',() => { boardSearchQuery = $('boardSearch').value; renderBoard(); });
+$('boardAutoToggle').addEventListener('change',async () => {
+ const enabled = $('boardAutoToggle').checked;
+ try { await api('/api/settings', {method:'PATCH', body:JSON.stringify({auto_task_enabled: enabled})}); await refresh(); }
+ catch { $('boardAutoToggle').checked = !enabled; }
+});
+$('taskDialogCloseX').addEventListener('click',() => $('taskDialog').close());
+$('taskDialogCancel').addEventListener('click',() => $('taskDialog').close());
+$('taskForm').addEventListener('submit',async event => {
+ event.preventDefault();
+ const saveBtn = $('taskDialogSave'); saveBtn.disabled = true; status('taskDialogError','');
+ try {
+  const editId = $('taskEditId').value.trim();
+  const assignees = [...$('taskAssigneePicks').querySelectorAll('input:checked')].map(i => i.value);
+  const payload = {
+   title: $('taskTitleInput').value.trim(),
+   description: $('taskDescInput').value.trim(),
+   status: $('taskStatusSelect').value,
+   priority: $('taskPrioritySelect').value,
+   assignees,
+  };
+  if (editId) {
+   payload.latest_update = $('taskUpdateInput').value.trim();
+   await api('/api/tasks/' + editId, {method:'PATCH', body:JSON.stringify(payload)});
+  } else {
+   payload.dispatch = $('taskDispatchCheck').checked && assignees.length > 0;
+   const me = mePeer(); if (me) payload.from_id = me.id;
+   await api('/api/tasks', {method:'POST', body:JSON.stringify(payload)});
+  }
+  $('taskDialog').close();
+  await refresh();
+ } catch (error) {
+  status('taskDialogError', error.message);
+ } finally {
+  saveBtn.disabled = false;
+ }
+});
+setBoardMode(boardOpen, false);
 applyStaticLang();
 renderTopology(); bootstrap();
 })();

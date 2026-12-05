@@ -349,6 +349,60 @@ class PeersClient:
             body["attachments"] = att_ids
         return self.request_json("POST", "/send-message", body)
 
+    def list_tasks(self, status: str = "", assignee: str = "", limit: int = 100) -> dict[str, Any]:
+        body: dict[str, Any] = {"limit": limit}
+        if status:
+            body["status"] = status
+        if assignee:
+            body["assignee"] = assignee
+        return self.request_json("POST", "/list-tasks", body)
+
+    def create_task(
+        self,
+        title: str,
+        description: str = "",
+        assignees: list[str] | None = None,
+        status: str = "queued",
+        priority: str = "normal",
+        room_id: str = "",
+        latest_update: str = "",
+    ) -> dict[str, Any]:
+        pid = self.ensure_online()
+        body: dict[str, Any] = {
+            "from_id": pid,
+            "created_by": pid,
+            "title": title,
+            "description": description,
+            "status": status,
+            "priority": priority,
+        }
+        if assignees:
+            body["assignees"] = assignees
+        if room_id:
+            body["room_id"] = room_id
+        if latest_update:
+            body["latest_update"] = latest_update
+        return self.request_json("POST", "/create-task", body)
+
+    def update_task(
+        self,
+        task_id: int,
+        status: str | None = None,
+        latest_update: str | None = None,
+        title: str | None = None,
+        priority: str | None = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {"id": task_id}
+        if status is not None:
+            body["status"] = status
+        if latest_update is not None:
+            body["latest_update"] = latest_update
+        if title is not None:
+            body["title"] = title
+        if priority is not None:
+            body["priority"] = priority
+        return self.request_json("POST", "/update-task", body)
+
     def reply_to(self, msg_id: int, text: str, files: list[str] | None = None) -> dict[str, Any]:
         route = (self.state.get("inbox_index") or {}).get(str(msg_id))
         if not route or not route.get("from_id"):
@@ -497,6 +551,29 @@ def build_parser() -> argparse.ArgumentParser:
     p_listen.add_argument("--exec", required=True, help="Shell command invoked with message text on stdin")
     p_listen.add_argument("--poll-sec", type=float, default=20.0)
     p_listen.add_argument("--timeout-sec", type=float, default=300.0)
+
+    p_task = sub.add_parser("task", help="Manage tasks on the hub's Task Board")
+    tsub = p_task.add_subparsers(dest="task_cmd", required=True)
+    pt_list = tsub.add_parser("list", help="List tasks on the Task Board")
+    pt_list.add_argument("--status", default="", choices=("", "queued", "in_progress", "review", "done"))
+    pt_list.add_argument("--assignee", default="", help="Filter by assignee alias or peer ID")
+    pt_list.add_argument("--limit", type=int, default=50)
+
+    pt_new = tsub.add_parser("create", help="Create a task card on the Task Board")
+    pt_new.add_argument("--title", required=True, help="Short task title")
+    pt_new.add_argument("--desc", default="", help="Optional details")
+    pt_new.add_argument("--assignee", action="append", default=[], help="Assignee alias/name/ID (repeatable)")
+    pt_new.add_argument("--status", default="in_progress", choices=("queued", "in_progress", "review", "done"))
+    pt_new.add_argument("--priority", default="normal", choices=("low", "normal", "high"))
+    pt_new.add_argument("--room", default="", help="Optional room_id")
+    pt_new.add_argument("--update", default="", help="Initial progress note")
+
+    pt_upd = tsub.add_parser("update", help="Update a task's status or progress note")
+    pt_upd.add_argument("task_id", type=int, help="Task ID")
+    pt_upd.add_argument("--status", default=None, choices=("queued", "in_progress", "review", "done"))
+    pt_upd.add_argument("--update", default=None, help="Latest progress note")
+    pt_upd.add_argument("--title", default=None, help="Updated title")
+    pt_upd.add_argument("--priority", default=None, choices=("low", "normal", "high"))
     return p
 
 
@@ -561,6 +638,32 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "listen":
         client.listen_exec(args.exec, safety_poll_sec=args.poll_sec, cmd_timeout_sec=args.timeout_sec)
         return 0
+    if args.cmd == "task":
+        if args.task_cmd == "list":
+            print(json.dumps(client.list_tasks(status=args.status, assignee=args.assignee, limit=args.limit), ensure_ascii=False, indent=2))
+            return 0
+        if args.task_cmd == "create":
+            res = client.create_task(
+                title=args.title,
+                description=args.desc,
+                assignees=args.assignee,
+                status=args.status,
+                priority=args.priority,
+                room_id=args.room,
+                latest_update=args.update,
+            )
+            print(json.dumps(res, ensure_ascii=False))
+            return 0
+        if args.task_cmd == "update":
+            res = client.update_task(
+                task_id=args.task_id,
+                status=args.status,
+                latest_update=args.update,
+                title=args.title,
+                priority=args.priority,
+            )
+            print(json.dumps(res, ensure_ascii=False))
+            return 0
     return 1
 
 

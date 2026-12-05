@@ -500,6 +500,474 @@ function recoverLegacyGroupRooms() {
 }
 recoverLegacyGroupRooms();
 
+// --- Task Board (Mission Control) ---
+db.run(`
+  CREATE TABLE IF NOT EXISTS hub_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  )
+`);
+db.run(`
+  CREATE TABLE IF NOT EXISTS tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'queued',
+    assignees_json TEXT NOT NULL DEFAULT '[]',
+    responded_json TEXT NOT NULL DEFAULT '[]',
+    room_id TEXT,
+    source_message_id INTEGER,
+    latest_message_id INTEGER,
+    latest_update TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT 'dashboard',
+    auto_created INTEGER NOT NULL DEFAULT 0,
+    priority TEXT NOT NULL DEFAULT 'normal',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    completed_at TEXT
+  )
+`);
+db.run("CREATE INDEX IF NOT EXISTS idx_tasks_status_updated ON tasks(status, updated_at DESC)");
+
+type TaskStatus = "queued" | "in_progress" | "review" | "done";
+type TaskPriority = "low" | "normal" | "high";
+
+interface TaskRow {
+  id: number;
+  title: string;
+  description: string;
+  status: string;
+  assignees_json: string;
+  responded_json: string;
+  room_id: string | null;
+  source_message_id: number | null;
+  latest_message_id: number | null;
+  latest_update: string;
+  created_by: string;
+  auto_created: number;
+  priority: string;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+}
+
+interface TaskPublic {
+  id: number;
+  title: string;
+  description: string;
+  status: TaskStatus;
+  assignees: string[];
+  responded: string[];
+  room_id: string | null;
+  source_message_id: number | null;
+  latest_message_id: number | null;
+  latest_update: string;
+  created_by: string;
+  auto_created: boolean;
+  priority: TaskPriority;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+}
+
+const VALID_TASK_STATUSES = new Set<TaskStatus>(["queued", "in_progress", "review", "done"]);
+const VALID_TASK_PRIORITIES = new Set<TaskPriority>(["low", "normal", "high"]);
+
+function isAutoTaskEnabled(): boolean {
+  const row = db.query("SELECT value FROM hub_settings WHERE key = 'auto_task_enabled'").get() as { value: string } | null;
+  return row ? row.value !== "0" : true;
+}
+
+function setAutoTaskEnabled(enabled: boolean): boolean {
+  db.run(
+    "INSERT INTO hub_settings (key, value) VALUES ('auto_task_enabled', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    [enabled ? "1" : "0"],
+  );
+  broadcastSnapshot();
+  return enabled;
+}
+
+function normalizeTaskStatus(raw: unknown, fallback: TaskStatus = "queued"): TaskStatus {
+  if (raw === undefined || raw === null || raw === "") return fallback;
+  const val = String(raw).trim().toLowerCase() as TaskStatus;
+  if (!VALID_TASK_STATUSES.has(val)) {
+    throw new RequestValidationError("status must be one of: queued, in_progress, review, done");
+  }
+  return val;
+}
+
+function normalizeTaskPriority(raw: unknown, fallback: TaskPriority = "normal"): TaskPriority {
+  if (raw === undefined || raw === null || raw === "") return fallback;
+  const val = String(raw).trim().toLowerCase() as TaskPriority;
+  if (!VALID_TASK_PRIORITIES.has(val)) {
+    throw new RequestValidationError("priority must be one of: low, normal, high");
+  }
+  return val;
+}
+
+function normalizeTaskAssignees(raw: unknown): string[] {
+  if (raw === undefined || raw === null) return [];
+  const arr = Array.isArray(raw) ? raw : [raw];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of arr) {
+    if (typeof item !== "string" || !item.trim()) continue;
+    const resolved = resolveRecipient(item.trim()) ?? resolvePeer(item.trim());
+    const id = resolved ? resolved.id : item.trim();
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+    if (out.length >= 30) break;
+  }
+  return out;
+}
+
+function toTaskPublic(row: TaskRow): TaskPublic {
+  return {
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    status: (VALID_TASK_STATUSES.has(row.status as TaskStatus) ? row.status : "queued") as TaskStatus,
+    assignees: parseRoomMembersJson(row.assignees_json),
+    responded: parseRoomMembersJson(row.responded_json),
+    room_id: row.room_id,
+    source_message_id: row.source_message_id,
+    latest_message_id: row.latest_message_id,
+    latest_update: row.latest_update,
+    created_by: row.created_by,
+    auto_created: row.auto_created === 1,
+    priority: (VALID_TASK_PRIORITIES.has(row.priority as TaskPriority) ? row.priority : "normal") as TaskPriority,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    completed_at: row.completed_at,
+  };
+}
+
+function getTaskById(id: number): TaskRow | null {
+  return db.query("SELECT * FROM tasks WHERE id = ?").get(id) as TaskRow | null;
+}
+
+function listTasks(limit = 150, statusFilter = "", assigneeFilter = ""): TaskPublic[] {
+  const safeLimit = Number.isInteger(limit) && limit > 0 ? Math.min(limit, 500) : 150;
+  const clauses: string[] = [];
+  const params: unknown[] = [];
+  if (statusFilter && VALID_TASK_STATUSES.has(statusFilter as TaskStatus)) {
+    clauses.push("status = ?");
+    params.push(statusFilter);
+  }
+  const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+  const rows = db.query(
+    `SELECT * FROM tasks ${where}
+     ORDER BY CASE status WHEN 'review' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'queued' THEN 2 ELSE 3 END,
+              updated_at DESC, id DESC
+     LIMIT ?`,
+  ).all(...params, safeLimit) as TaskRow[];
+  let out = rows.map(toTaskPublic);
+  if (assigneeFilter) {
+    const resolved = resolveRecipient(assigneeFilter) ?? resolvePeer(assigneeFilter);
+    const wantId = resolved ? resolved.id : assigneeFilter;
+    out = out.filter((t) => t.assignees.includes(wantId));
+  }
+  return out;
+}
+
+function taskCounts(): Record<TaskStatus, number> {
+  const counts: Record<TaskStatus, number> = { queued: 0, in_progress: 0, review: 0, done: 0 };
+  const rows = db.query("SELECT status, COUNT(*) AS cnt FROM tasks GROUP BY status").all() as { status: string; cnt: number }[];
+  for (const r of rows) {
+    if (r.status in counts) counts[r.status as TaskStatus] = r.cnt;
+  }
+  return counts;
+}
+
+const TRIVIAL_CHAT_RE = /^(?:응+|어+|네+|예+|그래|좋아|좋아요|알았어|알겠어|알겠어요|고마워|고마워요|감사|감사해|감사합니다|수고|수고했어|수고했어요|안녕|안녕하세요|하이|ㅎㅇ|ㅋㅋ+|ㅎㅎ+|ㅇㅇ+|ㄴㄴ+|ok|okay|yes|no|yep|nope|thanks?|thx|ty|cool|nice|got it|sounds good|done|👍|👌|🙏|🎉|테스트|test)[.!?~ ]*$/i;
+
+function summarizeTaskTitle(raw: string): string {
+  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  let first = lines[0] ?? raw.trim();
+  // Strip leading "[그룹 의견 정리 요청 · ...]" header if a real instruction follows on line 2
+  if (first.startsWith("[") && first.endsWith("]") && lines.length > 1) {
+    first = lines[1];
+  }
+  const strippedMentions = first.replace(/^(?:@\S+\s+)+/, "").trim();
+  if (strippedMentions.length >= 3) first = strippedMentions;
+  first = first.replace(/\s+/g, " ").trim();
+  if (first.length > 96) return first.slice(0, 95).trimEnd() + "…";
+  return first || "새 업무";
+}
+
+function shouldAutoCreateTask(rawText: string): boolean {
+  if (!isAutoTaskEnabled()) return false;
+  const clean = rawText.replace(/\s+/g, " ").trim();
+  if (clean.length < 5) return false;
+  if (TRIVIAL_CHAT_RE.test(clean)) return false;
+  if (/^\d+$/.test(clean)) return false;
+  return true;
+}
+
+function clipTaskSnippet(raw: string, max = 180): string {
+  const clean = raw.replace(/\s+/g, " ").trim();
+  return clean.length > max ? clean.slice(0, max - 1).trimEnd() + "…" : clean;
+}
+
+function createTaskRecord(input: {
+  title: string;
+  description?: string;
+  status?: TaskStatus;
+  assignees?: string[];
+  room_id?: string | null;
+  source_message_id?: number | null;
+  latest_message_id?: number | null;
+  latest_update?: string;
+  created_by?: string;
+  auto_created?: boolean;
+  priority?: TaskPriority;
+}): TaskPublic {
+  const title = input.title.trim().slice(0, 140);
+  if (!title) throw new RequestValidationError("title must not be empty");
+  const status = input.status ?? "queued";
+  const now = new Date().toISOString();
+  const completedAt = status === "done" ? now : null;
+  const inserted = db.run(
+    `INSERT INTO tasks (title, description, status, assignees_json, responded_json, room_id, source_message_id, latest_message_id, latest_update, created_by, auto_created, priority, created_at, updated_at, completed_at)
+     VALUES (?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      title,
+      (input.description ?? "").trim().slice(0, 4000),
+      status,
+      JSON.stringify(input.assignees ?? []),
+      input.room_id ?? null,
+      input.source_message_id ?? null,
+      input.latest_message_id ?? input.source_message_id ?? null,
+      (input.latest_update ?? "").trim().slice(0, 500),
+      (input.created_by ?? "dashboard").trim() || "dashboard",
+      input.auto_created ? 1 : 0,
+      input.priority ?? "normal",
+      now,
+      now,
+      completedAt,
+    ],
+  );
+  const row = getTaskById(Number(inserted.lastInsertRowid))!;
+  return toTaskPublic(row);
+}
+
+function handleCreateTask(body: Record<string, unknown>, defaultCreator = "dashboard"): { task: TaskPublic; dispatched?: number[] } {
+  const rawTitle = typeof body.title === "string" ? body.title.trim() : "";
+  const rawDesc = typeof body.description === "string" ? body.description.trim() : "";
+  const title = rawTitle || (rawDesc ? summarizeTaskTitle(rawDesc) : "");
+  if (!title) throw new RequestValidationError("title or description is required");
+  const status = normalizeTaskStatus(body.status, "queued");
+  const priority = normalizeTaskPriority(body.priority, "normal");
+  const assignees = normalizeTaskAssignees(body.assignees ?? body.assignee ?? body.to_ids ?? body.to_id);
+  const roomId = normalizeRoomId(body.room_id);
+  const sourceMessageId = normalizeReplyToId(body.source_message_id);
+  const latestUpdate = typeof body.latest_update === "string" ? body.latest_update : "";
+  const createdBy = typeof body.created_by === "string" && body.created_by.trim() ? body.created_by.trim() : defaultCreator;
+  let effectiveRoomId = roomId;
+  if (!effectiveRoomId && assignees.length === 1) effectiveRoomId = `direct:${assignees[0]}`;
+
+  const dispatched: number[] = [];
+  let firstMsgId = sourceMessageId;
+  if (body.dispatch === true && assignees.length > 0) {
+    const human = db.query("SELECT id, alias FROM peers WHERE LOWER(role) = 'human' ORDER BY last_seen DESC LIMIT 1").get() as { id: string; alias: string | null } | null;
+    const fromId = typeof body.from_id === "string" && body.from_id.trim() ? body.from_id.trim() : (human?.id ?? "dashboard");
+    const fromAlias = human && human.id === fromId ? (human.alias ?? human.id) : "Dashboard";
+    const fromKind = human && human.id === fromId ? "peer" : "system";
+    const dispatchText = rawDesc && rawDesc !== rawTitle ? `${title}\n\n${rawDesc}` : (rawDesc || title);
+    const dispatchRoom = effectiveRoomId ?? (assignees.length === 1 ? `direct:${assignees[0]}` : "all");
+    effectiveRoomId = dispatchRoom;
+    for (const targetId of assignees) {
+      if (isPeerMuted(targetId)) continue;
+      const mid = insertMessageRow(fromId, targetId, dispatchText, fromAlias, fromKind, [], dispatchRoom, null);
+      notifyMessage(targetId, mid);
+      dispatched.push(mid);
+      if (firstMsgId === null) firstMsgId = mid;
+    }
+  }
+
+  const task = createTaskRecord({
+    title,
+    description: rawDesc,
+    status,
+    assignees,
+    room_id: effectiveRoomId,
+    source_message_id: firstMsgId,
+    latest_message_id: firstMsgId,
+    latest_update: latestUpdate,
+    created_by: createdBy,
+    auto_created: false,
+    priority,
+  });
+  broadcastSnapshot();
+  return dispatched.length ? { task, dispatched } : { task };
+}
+
+function handlePatchTask(rawId: string | number, body: Record<string, unknown>): TaskPublic {
+  const id = typeof rawId === "number" ? rawId : Number(rawId);
+  if (!Number.isInteger(id) || id <= 0) throw new RequestValidationError("Invalid task id");
+  const existing = getTaskById(id);
+  if (!existing) throw new PeerNotFoundError(`Task ${id} not found`);
+
+  const title = typeof body.title === "string" && body.title.trim() ? body.title.trim().slice(0, 140) : existing.title;
+  const description = typeof body.description === "string" ? body.description.trim().slice(0, 4000) : existing.description;
+  const status = "status" in body ? normalizeTaskStatus(body.status) : (existing.status as TaskStatus);
+  const priority = "priority" in body ? normalizeTaskPriority(body.priority) : (existing.priority as TaskPriority);
+  const assignees = ("assignees" in body || "assignee" in body)
+    ? normalizeTaskAssignees(body.assignees ?? body.assignee)
+    : parseRoomMembersJson(existing.assignees_json);
+  const latestUpdate = typeof body.latest_update === "string" ? body.latest_update.trim().slice(0, 500) : existing.latest_update;
+  const roomId = "room_id" in body ? normalizeRoomId(body.room_id) : existing.room_id;
+  const now = new Date().toISOString();
+  const completedAt = status === "done" ? (existing.completed_at ?? now) : null;
+
+  db.run(
+    `UPDATE tasks SET title = ?, description = ?, status = ?, priority = ?, assignees_json = ?, latest_update = ?, room_id = ?, updated_at = ?, completed_at = ?
+     WHERE id = ?`,
+    [title, description, status, priority, JSON.stringify(assignees), latestUpdate, roomId, now, completedAt, id],
+  );
+  broadcastSnapshot();
+  return toTaskPublic(getTaskById(id)!);
+}
+
+function handleDeleteTask(rawId: string | number): { ok: true; id: number } {
+  const id = typeof rawId === "number" ? rawId : Number(rawId);
+  if (!Number.isInteger(id) || id <= 0) throw new RequestValidationError("Invalid task id");
+  const res = db.run("DELETE FROM tasks WHERE id = ?", [id]);
+  if (res.changes === 0) throw new PeerNotFoundError(`Task ${id} not found`);
+  broadcastSnapshot();
+  return { ok: true, id };
+}
+
+function recordAutoTaskForHumanMessage(params: {
+  fromId: string;
+  targets: PeerWithAlias[];
+  text: string;
+  roomId: string | null;
+  replyToId: number | null;
+  firstMessageId: number;
+}): void {
+  const botTargets = params.targets.filter((t) => (t.role ?? "").toLowerCase() !== "human");
+  if (!botTargets.length) return;
+  const now = new Date().toISOString();
+
+  // If replying to an existing non-done task's message, attach as a follow-up update instead of duplicating cards.
+  if (params.replyToId) {
+    const linked = db.query(
+      `SELECT * FROM tasks WHERE status != 'done' AND (source_message_id = ? OR latest_message_id = ?) ORDER BY updated_at DESC LIMIT 1`,
+    ).get(params.replyToId, params.replyToId) as TaskRow | null;
+    if (linked) {
+      db.run(
+        `UPDATE tasks SET status = 'in_progress', latest_message_id = ?, latest_update = ?, updated_at = ? WHERE id = ?`,
+        [params.firstMessageId, `후속 지시: ${clipTaskSnippet(params.text, 140)}`, now, linked.id],
+      );
+      broadcastSnapshot();
+      return;
+    }
+  }
+
+  if (!shouldAutoCreateTask(params.text)) return;
+  const effectiveRoom = params.roomId || (botTargets.length === 1 ? `direct:${botTargets[0].id}` : "all");
+  createTaskRecord({
+    title: summarizeTaskTitle(params.text),
+    description: params.text.trim(),
+    status: "queued",
+    assignees: botTargets.map((t) => t.id),
+    room_id: effectiveRoom,
+    source_message_id: params.firstMessageId,
+    latest_message_id: params.firstMessageId,
+    latest_update: "",
+    created_by: params.fromId,
+    auto_created: true,
+    priority: "normal",
+  });
+  broadcastSnapshot();
+}
+
+function advanceTasksOnMessageDelivered(msgId: number): void {
+  const msg = db.query("SELECT id, to_id, room_id FROM messages WHERE id = ?").get(msgId) as { id: number; to_id: string; room_id: string | null } | null;
+  if (!msg) return;
+  const now = new Date().toISOString();
+  // Match exact source/latest message OR most recent queued task assigned to this bot
+  const exact = db.query(
+    `SELECT id FROM tasks WHERE status = 'queued' AND (source_message_id = ? OR latest_message_id = ?)`,
+  ).all(msgId, msgId) as { id: number }[];
+  if (exact.length) {
+    for (const row of exact) {
+      db.run("UPDATE tasks SET status = 'in_progress', updated_at = ? WHERE id = ?", [now, row.id]);
+    }
+    return;
+  }
+  const queued = db.query("SELECT id, assignees_json FROM tasks WHERE status = 'queued' ORDER BY updated_at DESC LIMIT 20").all() as { id: number; assignees_json: string }[];
+  for (const row of queued) {
+    if (parseRoomMembersJson(row.assignees_json).includes(msg.to_id)) {
+      db.run("UPDATE tasks SET status = 'in_progress', updated_at = ? WHERE id = ?", [now, row.id]);
+      break;
+    }
+  }
+}
+
+function advanceTasksOnBotActivity(peerId: string, state: string, detail: string): void {
+  if (state !== "working" && state !== "waiting") return;
+  const active = db.query(
+    "SELECT id, status, assignees_json FROM tasks WHERE status IN ('queued', 'in_progress') ORDER BY updated_at DESC LIMIT 25",
+  ).all() as { id: number; status: string; assignees_json: string }[];
+  const now = new Date().toISOString();
+  for (const row of active) {
+    const assignees = parseRoomMembersJson(row.assignees_json);
+    if (!assignees.includes(peerId)) continue;
+    if (state === "working" && row.status === "queued") {
+      db.run(
+        "UPDATE tasks SET status = 'in_progress', latest_update = CASE WHEN ? != '' THEN ? ELSE latest_update END, updated_at = ? WHERE id = ?",
+        [detail, detail, now, row.id],
+      );
+      break;
+    }
+    if (state === "waiting") {
+      db.run(
+        "UPDATE tasks SET status = 'review', latest_update = CASE WHEN ? != '' THEN ? ELSE latest_update END, updated_at = ? WHERE id = ?",
+        [detail, detail, now, row.id],
+      );
+      break;
+    }
+  }
+}
+
+function advanceTasksOnBotReply(params: {
+  botId: string;
+  roomId: string | null;
+  replyToId: number | null;
+  msgId: number;
+  text: string;
+}): void {
+  const candidates = db.query(
+    "SELECT * FROM tasks WHERE status IN ('queued', 'in_progress', 'review') ORDER BY updated_at DESC LIMIT 40",
+  ).all() as TaskRow[];
+  let match: TaskRow | null = null;
+  if (params.replyToId) {
+    match = candidates.find((c) => c.source_message_id === params.replyToId || c.latest_message_id === params.replyToId) ?? null;
+  }
+  if (!match && params.roomId) {
+    match = candidates.find((c) => c.room_id === params.roomId && parseRoomMembersJson(c.assignees_json).includes(params.botId)) ?? null;
+  }
+  if (!match) {
+    match = candidates.find((c) => parseRoomMembersJson(c.assignees_json).includes(params.botId)) ?? null;
+  }
+  if (!match) return;
+
+  const assignees = parseRoomMembersJson(match.assignees_json);
+  const responded = parseRoomMembersJson(match.responded_json);
+  if (!responded.includes(params.botId)) responded.push(params.botId);
+  const allResponded = assignees.length <= 1 || assignees.every((id) => responded.includes(id));
+  const nextStatus: TaskStatus = allResponded ? "review" : "in_progress";
+  const now = new Date().toISOString();
+  db.run(
+    `UPDATE tasks SET status = ?, responded_json = ?, latest_message_id = ?, latest_update = ?, updated_at = ? WHERE id = ?`,
+    [nextStatus, JSON.stringify(responded), params.msgId, clipTaskSnippet(params.text, 180), now, match.id],
+  );
+}
+
 // Offline managed entries are durable address-book entries, not live processes.
 function cleanStalePeers() {
   const peers = db.query("SELECT * FROM peers").all() as PeerWithAlias[];
@@ -1491,6 +1959,9 @@ function handleActivity(body: Record<string, unknown>): { ok: boolean; reregiste
     return { ok: false, reregister: true };
   }
   const changed = applyActivityPayload(existing, body);
+  if (typeof body.activity === "string") {
+    advanceTasksOnBotActivity(existing.id, body.activity.trim().toLowerCase(), typeof body.activity_detail === "string" ? body.activity_detail.trim() : "");
+  }
   if (changed) broadcastSnapshot();
   return { ok: true };
 }
@@ -1664,6 +2135,9 @@ function handleSendMessage(
   }
   const id = insertMessageRow(body.from_id, target.id, body.text, sender?.alias ?? null,
     sender ? "peer" : "system", attachments, roomId, replyToId);
+  if (sender && (sender.role ?? "").toLowerCase() !== "human" && (target.role ?? "").toLowerCase() === "human") {
+    advanceTasksOnBotReply({ botId: sender.id, roomId, replyToId, msgId: id, text: body.text });
+  }
   notifyMessage(target.id, id);
   return { ok: true, to_id: target.id, to_alias: target.alias };
 }
@@ -1686,7 +2160,10 @@ function handlePollMessages(body: PollMessagesRequest & { mark_delivered?: boole
     : selectUndeliveredMessages(body.id);
 
   if (body.mark_delivered !== false) {
-    for (const msg of messages) markDelivered.run(msg.id);
+    for (const msg of messages) {
+      markDelivered.run(msg.id);
+      advanceTasksOnMessageDelivered(msg.id);
+    }
     if (messages.length || statusChanged) broadcastSnapshot();
   } else if (statusChanged) {
     broadcastSnapshot();
@@ -1796,6 +2273,9 @@ function snapshot() {
     },
     peers,
     rooms: listChatRooms(),
+    tasks: listTasks(120),
+    task_counts: taskCounts(),
+    auto_task_enabled: isAutoTaskEnabled(),
     recent_messages: recentMessages(100),
     topology_edges: db.query(`SELECT m.from_id, m.to_id,
       COALESCE(sender.alias, m.from_alias) AS from_alias, target.alias AS to_alias,
@@ -3073,13 +3553,15 @@ async function route(req: Request, url: URL): Promise<Response> {
   const rawPath = url.pathname;
   // `/dashboard/api/*` is the dashboard's prefixed view of the same API; attachments
   // answer on both `/attachments` and `/api/attachments` so the prefix works there too.
-  let path = rawPath.startsWith("/dashboard/api/") ? rawPath.slice("/dashboard".length) : rawPath;
+  let path = rawPath.startsWith("/dashboard/api/")
+    ? rawPath.slice("/dashboard".length)
+    : (rawPath.startsWith("/board/api/") ? rawPath.slice("/board".length) : rawPath);
   if (path === "/api/attachments" || path.startsWith("/api/attachments/")) path = path.slice(4);
   const method = req.method;
   // Same-origin checks and no-store headers apply to the dashboard-facing API surface.
   const api = path.startsWith("/api/") || path.startsWith("/attachments");
   const bootstrapRoute = method === "GET" ? /^\/bootstrap\/([A-Za-z0-9_-]{16,80})$/.exec(path) : null;
-  const publicShell = method === "GET" && (path === "/" || path === "/health" || path === "/dashboard" || path === "/skills/peers/SKILL.md" || !!bootstrapRoute);
+  const publicShell = method === "GET" && (path === "/" || path === "/health" || path === "/dashboard" || path === "/board" || path === "/skills/peers/SKILL.md" || !!bootstrapRoute);
   const attachmentDownload = method === "GET" || method === "HEAD" ? /^\/attachments\/([^/]+)$/.exec(path) : null;
   if (HUB_TOKEN && !publicShell) {
     const auth = req.headers.get("Authorization") ?? "";
@@ -3122,7 +3604,8 @@ async function route(req: Request, url: URL): Promise<Response> {
           return new Response(null, { status: 302, headers: { "Location": "/dashboard", "Referrer-Policy": "no-referrer" } });
         case "/health":
           return Response.json({ status: "ok", peers: (selectAllPeers.all() as Peer[]).length });
-        case "/dashboard": {
+        case "/dashboard":
+        case "/board": {
           const file = Bun.file(new URL("./dashboard.html", import.meta.url));
           return new Response(await file.exists() ? file : "<!doctype html><html><head><title>Peers Dashboard</title></head><body><h1>Peers Dashboard</h1></body></html>",
             { headers: { "Content-Type": "text/html; charset=utf-8", "Referrer-Policy": "no-referrer" } });
@@ -3141,6 +3624,16 @@ async function route(req: Request, url: URL): Promise<Response> {
           return Response.json({ peers: dashboardPeers() });
         case "/api/rooms":
           return Response.json({ rooms: listChatRooms() });
+        case "/api/tasks": {
+          const requested = Number(url.searchParams.get("limit") ?? "200");
+          const statusFilter = (url.searchParams.get("status") ?? "").trim().toLowerCase();
+          const assigneeFilter = (url.searchParams.get("assignee") ?? "").trim();
+          return Response.json({
+            tasks: listTasks(requested, statusFilter, assigneeFilter),
+            counts: taskCounts(),
+            auto_task_enabled: isAutoTaskEnabled(),
+          });
+        }
         case "/api/snapshot":
           cleanStalePeers();
           return Response.json(snapshot());
@@ -3252,6 +3745,10 @@ async function route(req: Request, url: URL): Promise<Response> {
     if (method === "DELETE" && roomRoute) {
       return Response.json(deleteChatRoom(decodeURIComponent(roomRoute[1])));
     }
+    const taskRoute = /^\/api\/tasks\/(\d+)$/.exec(path);
+    if (method === "DELETE" && taskRoute) {
+      return Response.json(handleDeleteTask(Number(taskRoute[1])));
+    }
     if (method === "POST" || method === "PATCH") {
       const body = await req.json();
       if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -3263,11 +3760,22 @@ async function route(req: Request, url: URL): Promise<Response> {
       if (method === "PATCH" && roomRoute) {
         return Response.json(patchChatRoom(decodeURIComponent(roomRoute[1]), body));
       }
+      if (method === "PATCH" && taskRoute) {
+        return Response.json(handlePatchTask(Number(taskRoute[1]), body));
+      }
+      if (method === "PATCH" && path === "/api/settings") {
+        if (typeof body.auto_task_enabled === "boolean") {
+          return Response.json({ ok: true, auto_task_enabled: setAutoTaskEnabled(body.auto_task_enabled) });
+        }
+        throw new RequestValidationError("Expected boolean setting");
+      }
       if (method === "POST") switch (path) {
         case "/api/peers":
           return Response.json(createManagedPeer(body), { status: 201 });
         case "/api/rooms":
           return Response.json(createOrUpsertChatRoom(body), { status: 201 });
+        case "/api/tasks":
+          return Response.json(handleCreateTask(body), { status: 201 });
         case "/api/messages": {
           if (typeof body.text !== "string") {
             throw new RequestValidationError("to_id and text must be strings");
@@ -3327,6 +3835,17 @@ async function route(req: Request, url: URL): Promise<Response> {
               notifyMessage(target.id, id);
               sent.push({ id, to_id: target.id, to_alias: target.alias });
             }
+            const senderPeer = fromKind === "peer" ? getPeer(fromId) : null;
+            if ((fromKind === "system" || (senderPeer?.role ?? "").toLowerCase() === "human") && sent.length > 0 && body.auto_task !== false) {
+              recordAutoTaskForHumanMessage({
+                fromId,
+                targets,
+                text: body.text,
+                roomId,
+                replyToId,
+                firstMessageId: sent[0].id,
+              });
+            }
             return Response.json({ ok: true, sent, count: sent.length, from_id: fromId, from_alias: fromAlias, room_id: roomId, reply_to_id: replyToId }, { status: 201 });
           }
           if (typeof body.to_id !== "string") {
@@ -3341,6 +3860,19 @@ async function route(req: Request, url: URL): Promise<Response> {
             );
           }
           const id = insertMessageRow(fromId, target.id, body.text, fromAlias, fromKind, attachments, roomId, replyToId);
+          const singleSenderPeer = fromKind === "peer" ? getPeer(fromId) : null;
+          if ((fromKind === "system" || (singleSenderPeer?.role ?? "").toLowerCase() === "human") && body.auto_task !== false) {
+            recordAutoTaskForHumanMessage({
+              fromId,
+              targets: [target],
+              text: body.text,
+              roomId,
+              replyToId,
+              firstMessageId: id,
+            });
+          } else if (singleSenderPeer && (singleSenderPeer.role ?? "").toLowerCase() !== "human" && (target.role ?? "").toLowerCase() === "human") {
+            advanceTasksOnBotReply({ botId: singleSenderPeer.id, roomId, replyToId, msgId: id, text: body.text });
+          }
           notifyMessage(target.id, id);
           return Response.json({ ok: true, id, from_id: fromId, from_alias: fromAlias, to_id: target.id, to_alias: target.alias, room_id: roomId, reply_to_id: replyToId }, { status: 201 });
         }
@@ -3381,8 +3913,22 @@ async function route(req: Request, url: URL): Promise<Response> {
             throw new RequestValidationError("id must be a positive integer");
           }
           markDelivered.run(body.id);
+          advanceTasksOnMessageDelivered(body.id);
           broadcastSnapshot();
           return Response.json({ ok: true });
+        case "/list-tasks": {
+          const lim = typeof body.limit === "number" ? body.limit : 100;
+          const st = typeof body.status === "string" ? body.status.trim().toLowerCase() : "";
+          const asg = typeof body.assignee === "string" ? body.assignee.trim() : "";
+          return Response.json({ tasks: listTasks(lim, st, asg), counts: taskCounts(), auto_task_enabled: isAutoTaskEnabled() });
+        }
+        case "/create-task":
+          return Response.json(handleCreateTask(body, typeof body.from_id === "string" && body.from_id.trim() ? body.from_id.trim() : "peer"), { status: 201 });
+        case "/update-task":
+          if (!Number.isInteger(body.id) || Number(body.id) <= 0) {
+            throw new RequestValidationError("id must be a positive integer");
+          }
+          return Response.json({ ok: true, task: handlePatchTask(Number(body.id), body) });
         case "/unregister":
           handleUnregister(body);
           return Response.json({ ok: true });

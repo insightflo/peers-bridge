@@ -893,6 +893,79 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         self.assertGreaterEqual(len(page3["messages"]), 5)
         self.assertFalse(page3["has_more"])
 
+        # Task Board: auto-registration skips trivial chat, merges group fan-out into 1 card,
+        # auto-advances queued -> in_progress (delivery/activity) -> review (all replies) -> done (PATCH)
+        # Clear any earlier auto-tasks first for clean assertions
+        t_init = json.loads(urllib.request.urlopen(
+            urllib.request.Request(f"{self.base}/api/tasks", headers={"Authorization": f"Bearer {self.token}"}),
+            timeout=5,
+        ).read().decode())
+        for old_t in t_init["tasks"]:
+            urllib.request.urlopen(urllib.request.Request(
+                f"{self.base}/api/tasks/{old_t['id']}",
+                headers={"Authorization": f"Bearer {self.token}"},
+                method="DELETE",
+            ), timeout=5)
+
+        # Trivial ack should NOT create a task
+        self.hub.post_json("/api/messages", {"from_id": human["id"], "to_id": b_a, "room_id": f"direct:{b_a}", "text": "고마워!"})
+        t_after_trivial = json.loads(urllib.request.urlopen(
+            urllib.request.Request(f"{self.base}/api/tasks", headers={"Authorization": f"Bearer {self.token}"}),
+            timeout=5,
+        ).read().decode())
+        self.assertEqual(len(t_after_trivial["tasks"]), 0)
+
+        # Group fan-out to 2 bots creates ONE unified task card with 2 assignees
+        grp_sent = self.hub.post_json("/api/messages", {
+            "from_id": human["id"],
+            "to_ids": [b_a, b_b],
+            "room_id": "grp:taskroom",
+            "text": "이번 주 배포 일정 점검하고 보고해줘",
+        })
+        t_after_fanout = json.loads(urllib.request.urlopen(
+            urllib.request.Request(f"{self.base}/api/tasks", headers={"Authorization": f"Bearer {self.token}"}),
+            timeout=5,
+        ).read().decode())
+        self.assertEqual(len(t_after_fanout["tasks"]), 1)
+        tk = t_after_fanout["tasks"][0]
+        self.assertEqual(tk["status"], "queued")
+        self.assertEqual(set(tk["assignees"]), {b_a, b_b})
+        self.assertTrue(tk["auto_created"])
+
+        # Bot polls message -> transitions queued -> in_progress
+        self.hub.post_json("/mark-message-delivered", {"id": grp_sent["sent"][0]["id"]})
+        # First bot replies -> stays in_progress (1/2 replied)
+        self.hub.post_json("/send-message", {"from_id": b_a, "to_id": human["id"], "room_id": "grp:taskroom", "text": "1차 점검 완료했습니다."})
+        t_mid = json.loads(urllib.request.urlopen(
+            urllib.request.Request(f"{self.base}/api/tasks", headers={"Authorization": f"Bearer {self.token}"}),
+            timeout=5,
+        ).read().decode())["tasks"][0]
+        self.assertEqual(t_mid["status"], "in_progress")
+        self.assertEqual(t_mid["responded"], [b_a])
+
+        # Second bot replies -> all 2/2 replied -> transitions to review!
+        self.hub.post_json("/send-message", {"from_id": b_b, "to_id": human["id"], "room_id": "grp:taskroom", "text": "2차 점검도 완료!"})
+        t_rev = json.loads(urllib.request.urlopen(
+            urllib.request.Request(f"{self.base}/api/tasks", headers={"Authorization": f"Bearer {self.token}"}),
+            timeout=5,
+        ).read().decode())["tasks"][0]
+        self.assertEqual(t_rev["status"], "review")
+        self.assertEqual(set(t_rev["responded"]), {b_a, b_b})
+        self.assertIn("2차 점검도 완료", t_rev["latest_update"])
+
+        # Bot CLI /create-task and /update-task endpoints work directly
+        cli_created = self.hub.post_json("/create-task", {
+            "from_id": b_a,
+            "title": "화요일 게시 예약",
+            "assignees": [b_a],
+            "status": "in_progress",
+            "latest_update": "루틴 등록 완료",
+        })
+        cli_tid = cli_created["task"]["id"]
+        cli_upd = self.hub.post_json("/update-task", {"id": cli_tid, "status": "done", "latest_update": "게시 완료"})
+        self.assertEqual(cli_upd["task"]["status"], "done")
+        self.assertEqual(cli_upd["task"]["latest_update"], "게시 완료")
+
 
 class TestGrokBotBridgeAndClientFallback(unittest.TestCase):
     def test_grokbot_waits_past_interim_bubble_while_activity_mark_busy(self):

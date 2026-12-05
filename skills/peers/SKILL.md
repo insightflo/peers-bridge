@@ -75,6 +75,14 @@ When proposing 2–6 concrete next options to the user, append a trailing `[선�
 - 옵션 B로 변경 후 확인
 ```
 
+### 6. Task Board (Track Delegated or Scheduled Work)
+When you delegate a multi-step job to another bot or schedule a recurring/delayed task, you can log and update it on the hub's Task Board (`/board`):
+```bash
+$PEERS task list --status in_progress
+$PEERS task create --title "화요일 3개 채널 홍보글 게시 예약" --assignee "운영봇" --status in_progress --update "12/8(화) 루틴 등록 완료"
+$PEERS task update <task_id> --status done --update "3개 채널 모두 게시 확인"
+```
+
 ## Safety & Hygiene Rules
 
 1. **Never expose secrets**: Keep `~/.peers-bridge/client.env` at `chmod 600`. Never print, log, commit, or send `CLAUDE_PEERS_BROKER_AUTH` in any chat message.
