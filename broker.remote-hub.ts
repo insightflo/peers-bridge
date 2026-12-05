@@ -32,7 +32,7 @@ import { lookup as dnsLookup } from "node:dns/promises";
 import { existsSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-const FALLBACK_HUB_VERSION = "0.2.0";
+const FALLBACK_HUB_VERSION = "0.3.0";
 function readHubVersion(): string {
   const override = (process.env.CLAUDE_PEERS_VERSION ?? "").trim();
   if (override) return override.replace(/^v/i, "");
@@ -4206,7 +4206,7 @@ function handleMcpRpcMessage(msg: Record<string, unknown>, boundPeerId: string):
           response: ok({
             protocolVersion,
             capabilities: { tools: {} },
-            serverInfo: { name: "peers-bridge", version: "0.2.0" },
+            serverInfo: { name: "peers-bridge", version: HUB_VERSION },
             instructions: `peers-bridge hub MCP server for cross-agent messaging and Task Board collaboration.${boundNote} Call list_peers first to discover live bots.`,
           }),
         };
