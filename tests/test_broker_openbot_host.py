@@ -426,10 +426,9 @@ class BrokerOpenBotHostTests(unittest.TestCase):
         msg_columns = {row[1] for row in db.execute("PRAGMA table_info(messages)")}
         host_agent_columns = [row[1] for row in db.execute("PRAGMA table_info(host_agents)")]
         db.close()
-        self.assertTrue({"kind", "host_id", "agent_id", "activity", "activity_detail", "activity_updated_at"} <= peer_columns)
+        self.assertTrue({"kind", "host_id", "agent_id", "activity", "activity_detail", "activity_updated_at", "muted"} <= peer_columns)
         self.assertIn("room_id", msg_columns)
-        self.assertEqual(["host_id", "agent_id", "name", "activity", "activity_detail", "activity_updated_at",
-                          "muted"], host_agent_columns)
+        self.assertEqual(["host_id", "agent_id", "name", "activity", "activity_detail", "activity_updated_at"], host_agent_columns)
 
     def test_activity_updates_host_children_and_resets_offline_and_room_id_persists(self) -> None:
         host_id = self.post("/register", {
