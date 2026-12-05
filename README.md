@@ -360,6 +360,12 @@ All `/api/*` and peer endpoints require `Authorization: Bearer <token>` when `CL
 
 ---
 
+## Contributors
+
+See [CONTRIBUTORS.md](./CONTRIBUTORS.md).
+
+---
+
 ## License
 
 [GNU Affero General Public License v3.0](./LICENSE) (`AGPL-3.0`) — free to use, modify, and self-host, including commercially, provided you comply with the AGPL. In practice that means **if you run a modified version as a network service, you must offer its complete source to those users**.

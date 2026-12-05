@@ -360,6 +360,12 @@ SERVICE_WEBHOOK_URL=https://your-bot.example.com/hook python3 service_bridge.py 
 
 ---
 
+## 기여자
+
+[CONTRIBUTORS.md](./CONTRIBUTORS.md)를 참고하세요.
+
+---
+
 ## 라이선스
 
 [GNU Affero General Public License v3.0](./LICENSE) (`AGPL-3.0`) — 상업적 사용을 포함해 자유롭게 사용·수정·셀프 호스팅할 수 있습니다(AGPL 조건 준수 시). 핵심은 **수정한 버전을 네트워크 서비스로 운영한다면 그 이용자에게 전체 소스를 제공해야 한다**는 점입니다.
