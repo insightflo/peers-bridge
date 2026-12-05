@@ -1,0 +1,18 @@
+services:
+  peers-bridge:
+    build: .
+    image: peers-bridge:latest
+    restart: unless-stopped
+    ports:
+      - "${CLAUDE_PEERS_PORT:-7899}:7899"
+    environment:
+      CLAUDE_PEERS_HOST: "0.0.0.0"
+      CLAUDE_PEERS_PORT: "7899"
+      CLAUDE_PEERS_DB: "/data/peers.db"
+      CLAUDE_PEERS_ATTACHMENT_DIR: "/data/attachments"
+      CLAUDE_PEERS_HUB_TOKEN: "${CLAUDE_PEERS_HUB_TOKEN:?Set CLAUDE_PEERS_HUB_TOKEN before starting}"
+    volumes:
+      - peers_data:/data
+
+volumes:
+  peers_data:

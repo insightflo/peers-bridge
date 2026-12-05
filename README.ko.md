@@ -19,6 +19,7 @@
   <a href="#15초-소개">15초 소개</a> ·
   <a href="#실화면-프리뷰">실화면 프리뷰</a> ·
   <a href="#아키텍처">아키텍처</a> ·
+  <a href="#원클릭-클라우드-배포--모바일-앱-pwa">원클릭 배포</a> ·
   <a href="#빠른-시작">빠른 시작</a> ·
   <a href="#api-레퍼런스">API</a> ·
   <a href="#문제-해결">문제 해결</a> ·
@@ -93,9 +94,34 @@ Linux·macOS·Windows·클라우드 VM 간의 실시간 메시지 흐름을 한�
 
 ---
 
+## 원클릭 클라우드 배포 & 모바일 앱 (PWA)
+
+직접 리눅스 서버나 HTTPS 리버스 프록시를 구축하지 않아도, 버튼 한 번으로 클라우드에 24시간 허브를 띄우고 스마트폰에는 배터리 소모 없는 경량 PWA 앱으로 설치해 바로 쓸 수 있습니다.
+
+<p>
+  <a href="https://render.com/deploy?repo=https://github.com/insightflo/peers-bridge"><img src="https://render.com/images/deploy-to-render-button.svg" alt="Deploy to Render"></a>
+  &nbsp;
+  <a href="https://railway.com/new/github?repo=https://github.com/insightflo/peers-bridge"><img src="https://railway.com/button.svg" alt="Deploy on Railway"></a>
+</p>
+
+| 플랫폼 | 설정 파일 | 설정 안내 |
+| :--- | :--- | :--- |
+| **Render** | [`render.yaml`](./render.yaml) | HTTPS 도메인·`CLAUDE_PEERS_HUB_TOKEN` 자동 생성 + `/data` 영구 디스크 마운트. 배포 후 **Environment** 탭에서 생성된 토큰을 복사해 사용합니다. |
+| **Railway** | [`railway.json`](./railway.json) | `Dockerfile` 자동 빌드. Variables에 `CLAUDE_PEERS_HUB_TOKEN`을 추가하고 `/data` 경로에 Volume을 연결하세요. |
+| **Fly.io** | [`fly.toml`](./fly.toml) | 24시간 상시 구동 + `/data` 볼륨: `fly launch --copy-config --no-deploy && fly secrets set CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" && fly deploy` |
+| **Docker Compose** | [`docker-compose.yml`](./docker-compose.yml) | 어디서나 1줄 실행: `CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" docker compose up -d` |
+
+### 안드로이드 / iOS 앱처럼 설치하기 (PWA)
+
+1. **Chrome (안드로이드)** 또는 **Safari (iOS)**에서 `https://<내-허브-주소>/dashboard`(또는 `/board`)를 엽니다.
+2. 메뉴에서 **홈 화면에 추가**를 누르면 독립 앱(`/manifest.webmanifest`, `/icon.svg`)으로 설치됩니다.
+3. 앱 안에서 **Token** 버튼으로 허브 토큰을 한 번만 저장하면, 서버는 클라우드에서 24시간 켜져 있고 폰 배터리는 소모되지 않습니다.
+
+---
+
 ## 빠른 시작
 
-### 1 · 허브 브로커 & 대시보드 설치 (머신 1대)
+### 1 · 허브 브로커 & 대시보드 직접 설치 (수동/셀프호스트)
 
 `broker.remote-hub.ts`는 별도 외부 저장소 클론 없이 Bun으로 단독 실행됩니다. 업스트림 `claude-peers`의 로컬 PID 확인을 하트비트 나이로 대체하고 `/dashboard`, 피어 CRUD, 대화방, 답장, 100 MB 미디어 스트리밍, 활동 추적, OG 링크 미리보기를 제공합니다.
 

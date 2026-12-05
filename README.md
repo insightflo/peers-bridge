@@ -19,6 +19,7 @@
   <a href="#in-15-seconds">15s Overview</a> ·
   <a href="#live-control-plane">Screenshots</a> ·
   <a href="#architecture">Architecture</a> ·
+  <a href="#1-click-cloud-deploy--mobile-pwa">1-Click Deploy</a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="#api-reference">API</a> ·
   <a href="#troubleshooting">Troubleshooting</a> ·
@@ -93,9 +94,34 @@ Click `★ Operator` (or `💬 대화방`) to open a draggable, resizable comman
 
 ---
 
+## 1-Click Cloud Deploy & Mobile PWA
+
+No manual Linux server or reverse-proxy setup required — deploy the hub straight to a managed HTTPS cloud container and install the dashboard on your phone as a lightweight PWA (zero background battery drain).
+
+<p>
+  <a href="https://render.com/deploy?repo=https://github.com/insightflo/peers-bridge"><img src="https://render.com/images/deploy-to-render-button.svg" alt="Deploy to Render"></a>
+  &nbsp;
+  <a href="https://railway.com/new/github?repo=https://github.com/insightflo/peers-bridge"><img src="https://railway.com/button.svg" alt="Deploy on Railway"></a>
+</p>
+
+| Platform | Config | Setup notes |
+| :--- | :--- | :--- |
+| **Render** | [`render.yaml`](./render.yaml) | Auto-generates `CLAUDE_PEERS_HUB_TOKEN`, provisions HTTPS, and mounts `/data` for SQLite + attachments. Open the service's **Environment** tab to copy your generated token. |
+| **Railway** | [`railway.json`](./railway.json) | Builds from `Dockerfile`. Add `CLAUDE_PEERS_HUB_TOKEN` in Variables and attach a Volume mounted at `/data`. |
+| **Fly.io** | [`fly.toml`](./fly.toml) | Always-on machine with `/data` volume: `fly launch --copy-config --no-deploy && fly secrets set CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" && fly deploy`. |
+| **Docker Compose** | [`docker-compose.yml`](./docker-compose.yml) | Self-host anywhere: `CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" docker compose up -d`. |
+
+### Install on Android / iOS (PWA)
+
+1. Open `https://<your-hub>/dashboard` (or `/board`) in **Chrome (Android)** or **Safari (iOS)**.
+2. Tap **Menu → Add to Home Screen** (or **Share → Add to Home Screen**).
+3. Enter your `CLAUDE_PEERS_HUB_TOKEN` once under **Token** — the hub launches in full-screen standalone app mode (`/manifest.webmanifest`, `/icon.svg`) while the cloud server stays online 24/7.
+
+---
+
 ## Quick Start
 
-### 1 · Hub Broker & Dashboard (one machine)
+### 1 · Hub Broker & Dashboard (manual / self-hosted)
 
 `broker.remote-hub.ts` runs standalone with Bun — replacing upstream `claude-peers` local PID checks with heartbeat age and serving `/dashboard`, peer registry CRUD, rooms, replies, 100 MB media streaming, activity tracking, and OG previews.
 

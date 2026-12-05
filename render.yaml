@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: peers-bridge
+    runtime: docker
+    plan: starter
+    healthCheckPath: /health
+    disk:
+      name: peers-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: CLAUDE_PEERS_HOST
+        value: 0.0.0.0
+      - key: CLAUDE_PEERS_DB
+        value: /data/peers.db
+      - key: CLAUDE_PEERS_ATTACHMENT_DIR
+        value: /data/attachments
+      - key: CLAUDE_PEERS_HUB_TOKEN
+        generateValue: true

@@ -1074,6 +1074,15 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         self.assertEqual(restored["id"], ko_pid)
         self.assertEqual(restored["alias"], "피클")
 
+        # Public PWA manifest + icon endpoints work without auth (installable mobile shell)
+        manifest = json.loads(urllib.request.urlopen(f"{self.base}/manifest.webmanifest", timeout=5).read().decode())
+        self.assertEqual(manifest["start_url"], "/dashboard")
+        self.assertEqual(manifest["display"], "standalone")
+        icon_svg = urllib.request.urlopen(f"{self.base}/icon.svg", timeout=5).read().decode()
+        self.assertIn("<svg", icon_svg)
+        dash_html = urllib.request.urlopen(f"{self.base}/dashboard", timeout=5).read().decode()
+        self.assertIn('href="/manifest.webmanifest"', dash_html)
+
 
 class TestGrokBotBridgeAndClientFallback(unittest.TestCase):
     def test_grokbot_waits_past_interim_bubble_while_activity_mark_busy(self):
