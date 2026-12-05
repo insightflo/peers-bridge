@@ -1050,6 +1050,30 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         self.assertEqual(ut_data["task"]["status"], "done")
         self.assertEqual(len(ut_data["task"]["updates"]), 2)
 
+        # Korean peer alias + adapter='mcp' + delete -> trash archive -> 1-click restore with original ID
+        ko_pickle = self.hub.post_json("/api/peers", {
+            "kind": "service",
+            "alias": "피클",
+            "role": "pickle",
+            "summary": "피클 MCP",
+            "service_config": {"adapter": "mcp", "provider": "pickle"},
+        })
+        self.assertEqual(ko_pickle["alias"], "피클")
+        ko_pid = ko_pickle["id"]
+        urllib.request.urlopen(urllib.request.Request(
+            f"{self.base}/api/peers/{ko_pid}?force=1",
+            headers={"Authorization": f"Bearer {self.token}"},
+            method="DELETE",
+        ), timeout=5)
+        del_list = json.loads(urllib.request.urlopen(urllib.request.Request(
+            f"{self.base}/api/peers/deleted",
+            headers={"Authorization": f"Bearer {self.token}"},
+        ), timeout=5).read().decode())["deleted_peers"]
+        self.assertTrue(any(d["id"] == ko_pid and d["alias"] == "피클" for d in del_list))
+        restored = self.hub.post_json(f"/api/peers/deleted/{ko_pid}/restore", {})
+        self.assertEqual(restored["id"], ko_pid)
+        self.assertEqual(restored["alias"], "피클")
+
 
 class TestGrokBotBridgeAndClientFallback(unittest.TestCase):
     def test_grokbot_waits_past_interim_bubble_while_activity_mark_busy(self):

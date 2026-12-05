@@ -500,6 +500,20 @@ function recoverLegacyGroupRooms() {
 }
 recoverLegacyGroupRooms();
 
+db.run(`
+  CREATE TABLE IF NOT EXISTS deleted_peers (
+    id TEXT PRIMARY KEY,
+    alias TEXT,
+    role TEXT NOT NULL DEFAULT 'peer',
+    summary TEXT NOT NULL DEFAULT '',
+    cwd TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL DEFAULT 'peer',
+    service_config_json TEXT,
+    deleted_at TEXT NOT NULL
+  )
+`);
+db.run("CREATE INDEX IF NOT EXISTS idx_deleted_peers_at ON deleted_peers(deleted_at DESC)");
+
 // --- Task Board (Mission Control) ---
 db.run(`
   CREATE TABLE IF NOT EXISTS hub_settings (
@@ -1400,7 +1414,7 @@ type RegisterWithAliasRequest = RegisterRequest & {
   bridge_mode?: string;
 };
 type PeerKind = "peer" | "openbot-host" | "openbot" | "service";
-type ServiceAdapterKind = "api" | "webhook" | "web";
+type ServiceAdapterKind = "api" | "webhook" | "web" | "mcp";
 type ServiceBotRow = {
   peer_id: string;
   adapter: ServiceAdapterKind;
@@ -1673,14 +1687,14 @@ function normalizeAlias(value: unknown): string | null {
   }
   if (!isValidAlias(alias)) {
     throw new AliasValidationError(
-      "Alias must be 1-64 characters using ASCII letters, digits, spaces, or . _ @ -",
+      "Alias must be 1-64 characters starting with a letter or number (Korean/Unicode, ASCII, spaces, or . _ @ -)",
     );
   }
   return alias;
 }
 
 function isValidAlias(alias: string): boolean {
-  return /^[A-Za-z0-9][A-Za-z0-9._@ -]{0,63}$/.test(alias);
+  return /^[\p{L}\p{N}][\p{L}\p{N}._@ -]{0,63}$/u.test(alias);
 }
 
 function aliasKey(alias: string): string {
@@ -1707,7 +1721,7 @@ function normalizeKind(value: unknown): PeerKind {
   return value as PeerKind;
 }
 
-const SERVICE_ADAPTERS: readonly ServiceAdapterKind[] = ["api", "webhook", "web"];
+const SERVICE_ADAPTERS: readonly ServiceAdapterKind[] = ["api", "webhook", "web", "mcp"];
 
 function validateServiceUrl(raw: string, required: boolean): string {
   const trimmed = raw.trim();
@@ -1800,12 +1814,12 @@ function normalizeServiceConfig(
   const obj = raw as Record<string, unknown>;
   const adapterRaw = obj.adapter ?? existing?.adapter ?? "api";
   if (typeof adapterRaw !== "string" || !(SERVICE_ADAPTERS as readonly string[]).includes(adapterRaw)) {
-    throw new RequestValidationError("service_config.adapter must be api, webhook, or web");
+    throw new RequestValidationError("service_config.adapter must be api, webhook, web, or mcp");
   }
   const adapter = adapterRaw as ServiceAdapterKind;
   const provider = typeof obj.provider === "string" ? obj.provider.trim().slice(0, 64) : (existing?.provider ?? "");
   const endpointRaw = typeof obj.endpoint === "string" ? obj.endpoint : (existing?.endpoint ?? "");
-  const endpoint = validateServiceUrl(endpointRaw, true);
+  const endpoint = validateServiceUrl(endpointRaw, adapter !== "mcp");
   const model = typeof obj.model === "string" ? obj.model.trim().slice(0, 128) : (existing?.model ?? "");
   const systemPrompt = typeof obj.system_prompt === "string"
     ? obj.system_prompt.trim().slice(0, 4000)
@@ -2434,6 +2448,7 @@ function snapshot() {
       delivery_rate: counts.total ? (counts.total - counts.undelivered) / counts.total : 0,
     },
     peers,
+    deleted_peers: listDeletedPeers(20),
     rooms: listChatRooms(),
     tasks: listTasks(120),
     task_counts: taskCounts(),
@@ -3049,6 +3064,9 @@ function createManagedPeer(body: Record<string, unknown>) {
     if (serviceCfg.adapter === "web") {
       storedKind = (serviceCfg.provider === "grokbot" || parsedSubs.length > 0) ? "openbot-host" : "peer";
       status = "offline";
+    } else if (serviceCfg.adapter === "mcp") {
+      storedKind = "peer";
+      status = "offline";
     } else {
       storedKind = "service";
       status = "online";
@@ -3125,6 +3143,104 @@ function patchPeer(id: string, body: Record<string, unknown>) {
   return dashboardPeers().find((candidate) => candidate.id === id);
 }
 
+interface DeletedPeerPublic {
+  id: string;
+  alias: string | null;
+  role: string;
+  summary: string;
+  cwd: string;
+  kind: string;
+  deleted_at: string;
+  has_service_config: boolean;
+}
+
+function listDeletedPeers(limit = 25): DeletedPeerPublic[] {
+  const rows = db.query(
+    "SELECT id, alias, role, summary, cwd, kind, service_config_json, deleted_at FROM deleted_peers ORDER BY deleted_at DESC LIMIT ?",
+  ).all(limit) as {
+    id: string; alias: string | null; role: string; summary: string; cwd: string;
+    kind: string; service_config_json: string | null; deleted_at: string;
+  }[];
+  return rows.map((r) => ({
+    id: r.id,
+    alias: r.alias,
+    role: r.role,
+    summary: r.summary,
+    cwd: r.cwd,
+    kind: r.kind,
+    deleted_at: r.deleted_at,
+    has_service_config: Boolean(r.service_config_json),
+  }));
+}
+
+function archiveDeletedPeer(peer: PeerWithAlias) {
+  const svc = getServiceBot(peer.id);
+  const svcJson = svc ? JSON.stringify({
+    adapter: svc.adapter,
+    provider: svc.provider,
+    endpoint: svc.endpoint,
+    model: svc.model,
+    api_key: svc.api_key,
+    system_prompt: svc.system_prompt,
+    driver: svc.driver,
+    sub_agents: svc.sub_agents,
+    cloud_connected: svc.cloud_connected,
+  }) : null;
+  db.run(
+    `INSERT OR REPLACE INTO deleted_peers (id, alias, role, summary, cwd, kind, service_config_json, deleted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [peer.id, peer.alias ?? null, peer.role ?? "peer", peer.summary ?? "", peer.cwd ?? "", peer.kind ?? "peer", svcJson, new Date().toISOString()],
+  );
+  // Cap trash to most recent 50 entries
+  db.run(
+    `DELETE FROM deleted_peers WHERE id NOT IN (SELECT id FROM deleted_peers ORDER BY deleted_at DESC LIMIT 50)`,
+  );
+}
+
+function restoreDeletedPeer(id: string, overrideAlias?: unknown) {
+  const archived = db.query("SELECT * FROM deleted_peers WHERE id = ?").get(id) as {
+    id: string; alias: string | null; role: string; summary: string; cwd: string;
+    kind: string; service_config_json: string | null; deleted_at: string;
+  } | null;
+  if (!archived) throw new PeerNotFoundError(`Deleted peer ${id} not found`);
+  const alias = overrideAlias !== undefined && overrideAlias !== null && String(overrideAlias).trim() !== ""
+    ? requiredAlias(overrideAlias)
+    : (archived.alias ? normalizeAlias(archived.alias) : null);
+  if (alias && findAliasConflict(alias)) {
+    throw new AliasConflictError(alias);
+  }
+  const restoredId = getPeer(archived.id) ? generateId() : archived.id;
+  revokedPeerIds.delete(restoredId);
+  const now = new Date().toISOString();
+  let svcCfg: Omit<ServiceBotRow, "peer_id" | "updated_at"> | null = null;
+  if (archived.service_config_json) {
+    try {
+      const parsed = JSON.parse(archived.service_config_json);
+      svcCfg = normalizeServiceConfig(parsed, null);
+    } catch { /* ignore malformed archive */ }
+  }
+  const storedKind: PeerKind = (archived.kind === "service" || archived.kind === "openbot-host" || archived.kind === "openbot" || archived.kind === "peer")
+    ? (archived.kind as PeerKind)
+    : "peer";
+  const status: "online" | "offline" = (archived.role === "human" || (svcCfg && (svcCfg.adapter === "api" || svcCfg.adapter === "webhook"))) ? "online" : "offline";
+  db.run(
+    `INSERT INTO peers (id, alias, alias_key, pid, cwd, summary, role, managed, status, registered_at, last_seen, kind, host_id, agent_id)
+     VALUES (?, ?, ?, 0, ?, ?, ?, 1, ?, ?, ?, ?, NULL, NULL)`,
+    [restoredId, alias, alias ? aliasKey(alias) : null, archived.cwd, archived.summary, archived.role, status, now, now, storedKind],
+  );
+  if (svcCfg) upsertServiceBot(restoredId, svcCfg);
+  db.run("DELETE FROM deleted_peers WHERE id = ?", [archived.id]);
+  broadcastSnapshot();
+  return dashboardPeers().find((p) => p.id === restoredId);
+}
+
+function purgeDeletedPeer(id: string): { ok: true; id: string } {
+  const res = db.run("DELETE FROM deleted_peers WHERE id = ?", [id]);
+  if (res.changes === 0) throw new PeerNotFoundError(`Deleted peer ${id} not found`);
+  broadcastSnapshot();
+  return { ok: true, id };
+}
+
 function removePeer(id: string, force: boolean): Response {
   const peer = getPeer(id);
   if (!peer) throw new PeerNotFoundError(`Peer ${id} not found`);
@@ -3132,6 +3248,7 @@ function removePeer(id: string, force: boolean): Response {
     return Response.json({ error: "peer_online",
       message: "Stop peer or pass force=1 to delete an online peer" }, { status: 409 });
   }
+  archiveDeletedPeer(peer);
   revokedPeerIds.set(id, Date.now());
   const removedIds = peer.kind === "openbot-host" ? [id, ...hostChildren(id).map((c) => c.id)] : [id];
   for (const removedId of removedIds) {
@@ -4128,6 +4245,8 @@ async function route(req: Request, url: URL): Promise<Response> {
         case "/api/peers":
           cleanStalePeers();
           return Response.json({ peers: dashboardPeers() });
+        case "/api/peers/deleted":
+          return Response.json({ deleted_peers: listDeletedPeers(50) });
         case "/api/rooms":
           return Response.json({ rooms: listChatRooms() });
         case "/api/tasks": {
@@ -4242,6 +4361,18 @@ async function route(req: Request, url: URL): Promise<Response> {
         throw new RequestValidationError("Expected a JSON object");
       }
       return createCloudBootstrap(decodeURIComponent(peerBootstrapRoute[1]), req, url, bBody as Record<string, unknown>);
+    }
+    const deletedPeerRestoreRoute = /^\/api\/peers\/deleted\/([^/]+)\/restore$/.exec(path);
+    if (method === "POST" && deletedPeerRestoreRoute) {
+      const rBody = await req.json().catch(() => ({}));
+      const aliasOverride = (rBody && typeof rBody === "object" && !Array.isArray(rBody))
+        ? (rBody as Record<string, unknown>).alias
+        : undefined;
+      return Response.json(restoreDeletedPeer(decodeURIComponent(deletedPeerRestoreRoute[1]), aliasOverride), { status: 201 });
+    }
+    const deletedPeerRoute = /^\/api\/peers\/deleted\/([^/]+)$/.exec(path);
+    if (method === "DELETE" && deletedPeerRoute) {
+      return Response.json(purgeDeletedPeer(decodeURIComponent(deletedPeerRoute[1])));
     }
     const peerRoute = /^\/api\/peers\/([^/]+)$/.exec(path);
     if (method === "DELETE" && peerRoute) {

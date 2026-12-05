@@ -439,22 +439,23 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
     <section class="panel-card"><header class="section-title" style="margin-bottom:0"><h2 id="peerListCardTitle">등록된 봇 목록</h2><small id="listCount">0 registered</small></header><div class="panel-card-body">
      <div id="peerList"><p class="empty">Waiting for peers…</p></div>
     </div></section>
-    <section class="panel-card"><header><h2 id="connectMachineTitle">새 머신 연결 (설치 가이드)</h2></header><div class="panel-card-body">
-   <details id="installDetails"><summary id="installSummary">Setup commands (run on target machine)</summary><div class="install">
-    <p class="form-note">This dashboard does not install remotely — open a terminal or SSH into the target machine and run the commands below. Once the bridge starts, it dials out to this hub and appears online here.</p>
-    <section class="install-option">
-    <h3>🔌 Quick Connect — Remote MCP <span class="badge ok">NO SCRIPT</span></h3>
-    <p class="form-note">For MCP-capable bots (Claude Code, Codex, Cursor, OpenBot, etc.): connect with a single remote Streamable HTTP URL (<code>/mcp?peer=&lt;id&gt;</code>) — <strong>no <code>peers</code> skill or Python script needed</strong>. Add a receive bridge (Option A/B below) only if you also need instant push replies when idle.</p>
-    <div style="margin-top:8px"><button type="button" id="installOpenMcpBtn" class="primary">🔌 Open Remote MCP Config</button></div>
-    </section>
+    <section class="panel-card" id="deletedPeersCard" hidden><header class="section-title" style="margin-bottom:0"><h2 id="deletedPeersTitle">🗑️ 삭제된 피어</h2><small id="deletedPeersCount">0</small></header><div class="panel-card-body">
+     <details id="deletedPeersDetails"><summary id="deletedPeersSummary">삭제 목록 보기 · 1클릭 복구</summary><div id="deletedPeerList" style="margin-top:8px"></div></details>
+    </div></section>
+    <section class="panel-card"><header><h2 id="connectMachineTitle">새 봇 · 머신 연결 가이드</h2></header><div class="panel-card-body">
+   <details id="installDetails"><summary id="installSummary">연결 방법 보기 (MCP · OpenBot 브릿지)</summary><div class="install">
     <section class="install-option recommended">
-    <h3>Option A — Headless Linux server / VPS <span class="badge ok">RECOMMENDED</span></h3>
-    <p class="form-note">For an always-on Linux server (cloud VM or home server). The installer sets up the OpenBot AppImage under Xvfb as systemd user units; <code>--vnc</code> adds <code>peers-x11vnc</code> for the one-time OpenBot login on port 5900.</p>
+    <h3>방법 1 · 🔌 원격 MCP 연결 <span class="badge ok">피클 · Claude · Codex · Cursor</span></h3>
+    <p class="form-note">서버 로그인이나 파이썬 설치 없이 <strong>URL 한 줄</strong>만 앱에 붙여넣으면 연결됩니다. (MCP 연결 시 <code>peers</code> 스킬 주입 불필요 · 피어 이름 한글 가능)</p>
+    <div style="margin-top:8px"><button type="button" id="installOpenMcpBtn" class="primary">🔌 MCP 설정 복사하기</button></div>
+    </section>
+    <section class="install-option">
+    <h3>방법 2 · 🖥️ OpenBot 수신 브릿지 (24시간 상시 즉답 · Linux 서버)</h3>
+    <p class="form-note">대시보드에서 말을 걸면 잠든 봇을 즉시 깨워 답장시키려면 봇이 있는 머신에서 아래 명령을 실행하세요.</p>
     <ol class="steps">
-     <li><strong>1 · Clone the repository</strong><div class="code"><pre><code>git clone https://github.com/insightflo/peers-bridge.git</code></pre><button type="button" class="copy">Copy</button></div></li>
-     <li><strong>2 · Run the installer from the clone</strong> <span class="form-note">after <code>cd peers-bridge</code></span><div class="code"><pre><code>bash scripts/install-openbot-host-linux.sh --repo "$PWD" --name &lt;alias&gt; --broker-url <span data-broker></span> --broker-auth &lt;token&gt; --vnc</code></pre><button type="button" class="copy">Copy</button></div><p class="form-note">Creates <code>peers-xvfb</code>, <code>peers-openbot</code>, <code>peers-openbot-bridge</code>, and <code>peers-x11vnc</code>; writes <code>~/.config/peers-bridge/openbot-&lt;name&gt;.env</code>; installs the AppImage under <code>~/.local/opt/openbot</code>. The command above automatically uses this hub's URL in <code>--broker-url</code>.</p></li>
-     <li><strong>3 · One-time login, then verify</strong><div class="code"><pre><code>systemctl --user is-active peers-xvfb peers-openbot peers-openbot-bridge
-systemctl --user is-active peers-x11vnc</code></pre><button type="button" class="copy">Copy</button></div><p class="form-note">Create the VNC password with <code>x11vnc -storepasswd …</code> when prompted, open an SSH tunnel (<code>ssh -L 5900:localhost:5900 &lt;host&gt;</code>) and connect to <code>localhost:5900</code>, log in to OpenBot once, and enable <strong>Local scripts</strong> for each agent. The host should then appear online with its agents.</p></li>
+     <li><strong>1 · 저장소 받기</strong><div class="code"><pre><code>git clone https://github.com/insightflo/peers-bridge.git</code></pre><button type="button" class="copy">복사</button></div></li>
+     <li><strong>2 · 설치 실행</strong> <span class="form-note">(<code>cd peers-bridge</code> 후 실행)</span><div class="code"><pre><code>bash scripts/install-openbot-host-linux.sh --repo "$PWD" --name &lt;별칭&gt; --broker-url <span data-broker></span> --broker-auth &lt;토큰&gt; --vnc</code></pre><button type="button" class="copy">복사</button></div></li>
+     <li><strong>3 · 상태 확인</strong><div class="code"><pre><code>systemctl --user is-active peers-xvfb peers-openbot peers-openbot-bridge</code></pre><button type="button" class="copy">복사</button></div></li>
     </ol>
     </section>
     <h3>Option B — macOS desktop / laptop</h3>
@@ -604,27 +605,34 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
 </dialog>
 <dialog id="mcpDialog" class="svc-guide-dialog" aria-labelledby="mcpDialogTitle">
  <div class="svc-guide-head">
-  <div><h2 id="mcpDialogTitle">🔌 원격 MCP 연결</h2><p class="form-note" id="mcpDialogDesc">봇에 아래 원격 Streamable HTTP MCP 설정을 붙여넣으면 별도 스크립트 설치 없이 peers-bridge 툴을 바로 쓸 수 있습니다.</p></div>
+  <div><h2 id="mcpDialogTitle">🔌 원격 MCP 연결</h2><p class="form-note" id="mcpDialogDesc">봇 앱의 MCP 설정에 아래 내용만 붙여넣으면 별도 스크립트나 스킬 설치 없이 바로 연결됩니다.</p></div>
   <button type="button" id="mcpDialogCloseX" aria-label="Close">×</button>
  </div>
  <div class="svc-step">
-  <div class="svc-step-head"><span id="mcpUrlLabel">원격 MCP URL (Streamable HTTP)</span><button type="button" id="mcpCopyUrlBtn">복사</button></div>
-  <div id="mcpUrlBox" class="svc-cmd-box"></div>
- </div>
- <div class="svc-step">
   <div class="svc-step-head">
-   <div class="pills group" id="mcpFormatTabs">
-    <button type="button" data-fmt="json" aria-pressed="true">MCP JSON</button>
-    <button type="button" data-fmt="claude" aria-pressed="false">Claude Code</button>
-    <button type="button" data-fmt="codex" aria-pressed="false">Codex TOML</button>
-   </div>
-   <button type="button" id="mcpCopySnippetBtn" class="primary">설정 복사</button>
+   <span id="mcpStep1Title">1 · 사용하는 앱 형식을 고르세요</span>
+   <label class="check" style="margin:0"><input type="checkbox" id="mcpIncludeToken" checked><span id="mcpIncludeTokenLabel">토큰 포함</span></label>
   </div>
-  <label class="check" style="margin:2px 0"><input type="checkbox" id="mcpIncludeToken" checked><span id="mcpIncludeTokenLabel">현재 허브 토큰 포함 (공유 시 해제)</span></label>
+  <div class="pills group" id="mcpFormatTabs" style="flex-wrap:wrap">
+   <button type="button" data-fmt="url" aria-pressed="true">① URL + 헤더 (피클 등)</button>
+   <button type="button" data-fmt="json" aria-pressed="false">② MCP JSON (Cursor·Desktop)</button>
+   <button type="button" data-fmt="claude" aria-pressed="false">③ Claude Code</button>
+   <button type="button" data-fmt="codex" aria-pressed="false">④ Codex TOML</button>
+  </div>
+  <p class="svc-inline-note" id="mcpWhereHint"></p>
+ </div>
+ <div class="svc-step" id="mcpUrlOnlyBox">
+  <div class="svc-step-head"><span id="mcpUrlLabel">복사 1 · 서버 URL (Streamable HTTP)</span><button type="button" id="mcpCopyUrlBtn" class="primary">📋 URL 복사</button></div>
+  <div id="mcpUrlBox" class="svc-cmd-box"></div>
+  <div class="svc-step-head" style="margin-top:6px"><span id="mcpAuthLabel">복사 2 · 인증 헤더 (Authorization)</span><button type="button" id="mcpCopyAuthBtn">📋 헤더 값 복사</button></div>
+  <div id="mcpAuthBox" class="svc-cmd-box"></div>
+ </div>
+ <div class="svc-step" id="mcpSnippetStep" hidden>
+  <div class="svc-step-head"><span id="mcpSnippetTitle">복사할 설정</span><button type="button" id="mcpCopySnippetBtn" class="primary">📋 설정 복사</button></div>
   <pre id="mcpSnippetBox" class="svc-cmd-box" style="margin:0;white-space:pre-wrap"></pre>
  </div>
  <div class="svc-step">
-  <div class="svc-step-head"><span id="mcpToolsLabel">제공 MCP 툴 (7종)</span></div>
+  <div class="svc-step-head"><span id="mcpToolsLabel">연결 후 자동 활성화되는 MCP 툴 (7종)</span></div>
   <div class="task-assignees">
    <span class="task-bot-pill">list_peers</span>
    <span class="task-bot-pill">send_message</span>
@@ -634,7 +642,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    <span class="task-bot-pill">create_task</span>
    <span class="task-bot-pill">update_task</span>
   </div>
-  <p class="form-note" id="mcpNoteText">※ MCP는 봇이 능동적으로 다른 봇 호출·현황판 갱신을 하는 도구입니다. 대시보드 채팅에서 잠든 봇을 깨워 즉답시키려면 기존 브리지(OpenBot/GrokBot)를 함께 유지하세요.</p>
+  <p class="form-note" id="mcpNoteText">※ 피클 등 MCP 전용 앱은 서버 로그인이 필요 없습니다. 연결 후 앱에서 "연결된 봇 목록 보여줘"라고 말하면 바로 작동합니다.</p>
  </div>
  <div class="svc-guide-foot">
   <button type="button" id="mcpDialogCloseBtn">닫기</button>
@@ -656,7 +664,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    <label>Alias prefix<input name="alias_prefix" id="aliasPrefix" maxlength="64" autocomplete="off" placeholder="Host alias"></label>
   </div>
   <div id="serviceFields" hidden>
-   <label><span id="svcPresetLabel">서비스 프리셋</span><select name="service_preset" id="servicePreset"><option value="muse">Muse (muse.ai · 웹 브릿지 단일 봇)</option><option value="grokbot">GrokBot (데스크톱/서버 앱 · 멀티 에이전트)</option><option value="pickle">Pickle 피클 (iOS · Apple Silicon Mac 앱)</option><option value="web">기타 웹 로그인 봇 — OAuth / 카카오 / ID·PW</option><option value="grok">xAI Grok API (REST API · Hub-hosted)</option><option value="openai">OpenAI-compatible API (Hub-hosted)</option><option value="openrouter">OpenRouter API (Hub-hosted)</option><option value="webhook">Webhook Bot (Custom · Hub-hosted)</option></select></label>
+   <label><span id="svcPresetLabel">봇 종류</span><select name="service_preset" id="servicePreset"><option value="pickle">🥒 피클 Pickle (iOS · Mac 앱 · 원격 MCP 연결)</option><option value="mcp">🔌 원격 MCP 봇 (Claude · Codex · Cursor 등)</option><option value="grokbot">GrokBot (데스크톱/서버 앱 · 멀티 에이전트)</option><option value="muse">Muse (muse.ai · 웹 브릿지 단일 봇)</option><option value="web">기타 웹 로그인 봇 — OAuth / 카카오 / ID·PW</option><option value="grok">xAI Grok API (REST API · Hub-hosted)</option><option value="openai">OpenAI-compatible API (Hub-hosted)</option><option value="openrouter">OpenRouter API (Hub-hosted)</option><option value="webhook">Webhook Bot (Custom · Hub-hosted)</option></select></label>
    <label id="svcEndpointField"><span id="svcEndpointLabel">엔드포인트 URL</span><input name="service_endpoint" id="svcEndpoint" type="url" autocomplete="off" placeholder="https://muse.ai/"></label>
    <label id="svcModelField"><span id="svcModelLabel">모델명</span><input name="service_model" id="svcModel" maxlength="128" autocomplete="off" placeholder="grok-4"></label>
    <label id="svcApiKeyField"><span id="svcApiKeyLabel">API 키 / 토큰</span><input name="service_api_key" id="svcApiKey" type="password" autocomplete="new-password" placeholder="xai-... (허브 SQLite에 안전 저장)"></label>
@@ -670,7 +678,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
     <button type="button" class="copy" id="svcWebPreviewCopy" hidden>Copy</button>
    </div>
   </div>
-  <label id="aliasField">Alias<input name="alias" required maxlength="64" autocomplete="off" placeholder="e.g. Muse, GrokBot"></label>
+  <label id="aliasField"><span id="aliasFieldLabel">피어 이름 (한글·영문 가능)</span><input name="alias" required maxlength="64" autocomplete="off" placeholder="예: 피클, 운영봇, Claude"></label>
   <label>Tag<input name="role" maxlength="64" autocomplete="off" placeholder="e.g. muse, grokbot, openbot"></label>
   <label>Summary<textarea name="summary" placeholder="What is this peer working on?"></textarea></label>
   <label id="cwdField">Working directory<input name="cwd" placeholder="/path/to/project"></label>
@@ -778,10 +786,10 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
   <p class="svc-inline-note" id="svcGuideStep1Desc">로그인은 브릿지를 상시 실행할 머신에서 1회 진행해야 합니다. 화면이 있는 Mac · Windows · Ubuntu 데스크톱은 화면공유 없이 브라우저를 바로 띄워 로그인하고, 터미널 전용 Linux 서버(24시간 권장)는 아래 2단계의 '터미널 서버 (VNC)' 탭 안내대로 1회 화면공유 로그인 후 창 없이 백그라운드로 실행합니다.</p>
  </section>
  <section class="svc-step" id="svcGuideStep2">
-  <div class="svc-step-head"><span><i class="svc-step-num">2</i><span id="svcGuideStep2Title">실시간 웹 브릿지 설치 &amp; 실행 (필수 · 수 초 내 즉답)</span></span><div class="pills group" id="svcGuideMode"><button type="button" data-mode="vps" aria-pressed="true">☁️ 터미널 서버 (VNC)</button><button type="button" data-mode="desktop" aria-pressed="false">🖥️ 데스크톱 (Mac·Win·Ubuntu)</button><button type="button" data-mode="env" aria-pressed="false">⚡ 1줄 빠른 실행</button><button type="button" data-mode="cloud" aria-pressed="false">🤝 클라우드 협업</button></div></div>
-  <p class="svc-inline-note" id="svcGuideStep2Desc">24시간 상시 실행할 터미널 전용 Linux 서버에서 아래 순서대로 1회 VNC 로그인 후 창 없이(headless) 실행하세요(&lt;YOUR_HUB_TOKEN&gt;만 본인 허브 토큰으로 교체).</p>
+  <div class="svc-step-head"><span><i class="svc-step-num">2</i><span id="svcGuideStep2Title">수신 브릿지 실행 (실시간 즉답용 · 아래 명령 복사)</span></span><div class="pills group" id="svcGuideMode"><button type="button" data-mode="desktop" aria-pressed="true">🖥️ 내 PC (Mac·Win)</button><button type="button" data-mode="vps" aria-pressed="false">☁️ Linux 서버</button></div></div>
+  <p class="svc-inline-note" id="svcGuideStep2Desc">내 PC 터미널에 아래 명령을 복사해 실행하면 실시간 즉답이 켜집니다(&lt;YOUR_HUB_TOKEN&gt;만 본인 토큰으로 교체).</p>
   <pre class="svc-cmd-box"><code id="svcGuideRunCmd"></code></pre>
-  <div class="svc-cmd-actions"><span class="form-note" id="svcGuideDirHint">실행 위치: 브릿지를 상시 실행할 서버 터미널</span><button type="button" class="primary" id="svcGuideRunCopy">📋 명령어 복사</button></div>
+  <div class="svc-cmd-actions"><span class="form-note" id="svcGuideDirHint">실행 위치: 내 PC 터미널</span><button type="button" class="primary" id="svcGuideRunCopy">📋 명령어 복사</button></div>
   <details class="sub" id="svcGuideLoginDetails"><summary id="svcGuideLoginSummary">세션이 만료돼 재로그인이 필요하다면? (로그인 창만 다시 열기)</summary><pre class="svc-cmd-box"><code id="svcGuideLoginCmd"></code></pre><div class="svc-cmd-actions"><span></span><button type="button" id="svcGuideLoginCopy">📋 로그인 명령 복사</button></div></details>
  </section>
  <section class="svc-step" id="svcGuideStep3">
@@ -1470,7 +1478,7 @@ let peerColors = loadColors();
 const FLOW_LIFETIME = 12000, BUBBLE_LIFETIME = 60000, BUBBLE_FADE = 15000;
 const peers = () => displayed ? displayed.peers : [];
 function filtered() { return orderedPeers().filter(peer => filter === 'all' || (filter === 'online' && online(peer)) || (filter === 'offline' && !online(peer)) || (filter === 'managed' && managed(peer))); }
-function normalize(data) { if (!data || typeof data !== 'object' || !Array.isArray(data.peers)) throw new Error('Invalid broker snapshot'); return {...data, peers: data.peers.filter(p => p && typeof p.id === 'string'), rooms: Array.isArray(data.rooms) ? data.rooms.filter(r => r && typeof r.id === 'string' && Array.isArray(r.members)).map(r => ({id:text(r.id),name:text(r.name),members:r.members.map(text).filter(Boolean)})) : null, tasks: Array.isArray(data.tasks) ? data.tasks.filter(x => x && typeof x === 'object') : [], task_counts: data.task_counts && typeof data.task_counts === 'object' ? data.task_counts : null, auto_task_enabled: data.auto_task_enabled === true, recent_messages: Array.isArray(data.recent_messages) ? data.recent_messages.filter(m => m && typeof m === 'object') : [], topology_edges: Array.isArray(data.topology_edges) ? data.topology_edges.filter(e => e && typeof e === 'object') : []}; }
+function normalize(data) { if (!data || typeof data !== 'object' || !Array.isArray(data.peers)) throw new Error('Invalid broker snapshot'); return {...data, peers: data.peers.filter(p => p && typeof p.id === 'string'), deleted_peers: Array.isArray(data.deleted_peers) ? data.deleted_peers.filter(p => p && typeof p.id === 'string') : [], rooms: Array.isArray(data.rooms) ? data.rooms.filter(r => r && typeof r.id === 'string' && Array.isArray(r.members)).map(r => ({id:text(r.id),name:text(r.name),members:r.members.map(text).filter(Boolean)})) : null, tasks: Array.isArray(data.tasks) ? data.tasks.filter(x => x && typeof x === 'object') : [], task_counts: data.task_counts && typeof data.task_counts === 'object' ? data.task_counts : null, auto_task_enabled: data.auto_task_enabled === true, recent_messages: Array.isArray(data.recent_messages) ? data.recent_messages.filter(m => m && typeof m === 'object') : [], topology_edges: Array.isArray(data.topology_edges) ? data.topology_edges.filter(e => e && typeof e === 'object') : []}; }
 function setConnection(connected, label) { live = connected; $('sseDot').classList.toggle('off', !connected); $('sseDot').setAttribute('aria-label', connected ? 'Stream connected' : 'Stream disconnected'); $('connection').textContent = label || (connected ? 'LIVE STREAM' : 'RECONNECTING'); const ring = document.getElementById('hubRing'); if (ring) ring.classList.toggle('live', live); }
 function openToken(required = false) { $('tokenInput').value = ''; status('tokenError', ''); $('tokenDescription').textContent = required ? 'This hub requires a valid token. Enter it to reconnect.' : 'Update your hub token, or clear it to use an unauthenticated local hub.'; if (!$('tokenDialog').open) $('tokenDialog').showModal(); $('tokenInput').focus(); }
 class ApiError extends Error { constructor(code, body) { const detail = body.message || (body.error === 'alias_conflict' && body.alias ? 'Alias already in use: ' + text(body.alias) : body.error) || 'Request failed'; super('HTTP ' + code + ' · ' + text(detail)); this.status = code; this.code = body.error; } }
@@ -2184,6 +2192,7 @@ function renderOptions() {
  syncSelectionControls();
 }
 function renderPeers() {
+ renderDeletedPeers();
  const list = $('peerList'); list.replaceChildren(); const visible = filtered(); $('listCount').textContent = visible.length + ' of ' + peers().length;
  if (!visible.length) { list.append(el('p','empty',displayed ? 'No peers match this view. Register a peer to get started.' : 'Waiting for peers…')); return; }
  for (const peer of visible) {
@@ -2206,6 +2215,47 @@ function renderPeers() {
   const summary = isHost(peer) ? [text(peer.summary).trim(), agentCount(peer) + ' agents'].filter(Boolean).join(' · ') : text(peer.summary).trim();
   if (summary) card.append(el('p','',summary)); if (peer.cwd) card.append(el('small','',peer.cwd));
   const seen = el('small','','Last seen · ' + relative(peer.last_seen)); seen.title = text(peer.last_seen); card.append(seen); list.append(card);
+ }
+}
+function renderDeletedPeers() {
+ const card = $('deletedPeersCard'), list = $('deletedPeerList'), cnt = $('deletedPeersCount');
+ if (!card || !list) return;
+ const deleted = displayed && Array.isArray(displayed.deleted_peers) ? displayed.deleted_peers : [];
+ card.hidden = deleted.length === 0;
+ if (cnt) cnt.textContent = String(deleted.length);
+ list.replaceChildren();
+ for (const dp of deleted) {
+  const item = el('article','peer-card offline');
+  item.dataset.deletedPeerId = dp.id;
+  const head = el('header');
+  head.append(el('span','peer-name', text(dp.alias || dp.id)), el('span','badge off', text(dp.role || dp.kind || 'peer')));
+  item.append(head, el('div','peer-id', dp.id + ' · ' + relative(dp.deleted_at)));
+  if (text(dp.summary).trim()) item.append(el('p','',text(dp.summary)));
+  const foot = el('footer');
+  const restoreBtn = el('button','primary',t('♻️ 복구','♻️ Restore'));
+  restoreBtn.type = 'button';
+  restoreBtn.addEventListener('click',async () => {
+   restoreBtn.disabled = true;
+   try {
+    await api('/api/peers/deleted/' + encodeURIComponent(dp.id) + '/restore', {method:'POST', body:'{}'});
+    await refresh();
+   } catch (err) {
+    alert(err.message);
+    restoreBtn.disabled = false;
+   }
+  });
+  const purgeBtn = el('button','danger',t('영구 삭제','Purge'));
+  purgeBtn.type = 'button';
+  purgeBtn.addEventListener('click',async () => {
+   purgeBtn.disabled = true;
+   try {
+    await api('/api/peers/deleted/' + encodeURIComponent(dp.id), {method:'DELETE'});
+    await refresh();
+   } catch { purgeBtn.disabled = false; }
+  });
+  foot.append(restoreBtn, purgeBtn);
+  item.append(foot);
+  list.append(item);
  }
 }
 function renderFlow() {
@@ -2487,9 +2537,10 @@ let registerKind = 'service';
 let lastAutoServicePreset = '';
 const checkedAgents = new Map();
 const SERVICE_PRESETS = {
+ pickle: { adapter: 'mcp', provider: 'pickle', endpoint: '', model: '', alias: '피클', role: 'pickle', summary: '피클 Pickle (iOS · Mac 앱 · 원격 MCP 연결)', driver: 'auto', keyPh: '' },
+ mcp: { adapter: 'mcp', provider: 'mcp', endpoint: '', model: '', alias: 'MCP봇', role: 'mcp', summary: '원격 MCP 연결 봇 (Claude · Codex · Cursor 등)', driver: 'auto', keyPh: '' },
  muse: { adapter: 'web', provider: 'muse', endpoint: 'https://muse.ai/', model: '', alias: 'Muse', role: 'muse', summary: 'Muse (muse.ai) web bridge agent', driver: 'playwright', keyPh: '' },
  grokbot: { adapter: 'web', provider: 'grokbot', endpoint: 'https://grok.com/bot/download', model: '', alias: 'GrokBot', role: 'grokbot', summary: 'Grok Bot app terminal host (single synced account, multi-agent)', driver: 'playwright', keyPh: '' },
- pickle: { adapter: 'web', provider: 'pickle', endpoint: 'https://pickle.com/', model: '', alias: 'Pickle', role: 'pickle', summary: 'Pickle (iOS / Apple Silicon Mac app)', driver: 'auto', keyPh: '' },
  web: { adapter: 'web', provider: 'web', endpoint: 'https://', model: '', alias: 'WebBot', role: 'web', summary: 'Web-login service bot', driver: 'playwright', keyPh: '' },
  grok: { adapter: 'api', provider: 'grok', endpoint: 'https://api.x.ai/v1', model: 'grok-4', alias: 'xAI-Grok-API', role: 'grok-api', summary: 'xAI Grok REST API bot (hub-hosted)', driver: 'auto', keyPh: 'xai-...' },
  openai: { adapter: 'api', provider: 'openai', endpoint: 'https://api.openai.com/v1', model: 'gpt-4o-mini', alias: 'OpenAI-Bot', role: 'openai', summary: 'OpenAI-compatible API bot (hub-hosted)', driver: 'auto', keyPh: 'sk-...' },
@@ -2702,7 +2753,12 @@ function openServiceGuide(peerId) {
  const dlg = $('svcGuideDialog'); if (!dlg || !peerId) return;
  svcGuidePeerId = text(peerId);
  const peer = peers().find(p => p.id === svcGuidePeerId);
- const drv = peer && peer.service_config ? peer.service_config.driver : 'playwright';
+ const sc = peer && peer.service_config ? peer.service_config : null;
+ if (!sc || sc.adapter === 'mcp' || sc.provider === 'pickle') {
+  openMcpDialog(svcGuidePeerId);
+  return;
+ }
+ const drv = sc.driver || 'auto';
  svcGuideCmdMode = drv === 'playwright' ? 'vps' : 'desktop';
  status('svcGuideTestStatus', '');
  renderServiceGuide();
@@ -2733,23 +2789,29 @@ function applyServicePreset(presetKey, forceFill = false) {
  $('svcModel').value = p.model;
  $('svcApiKey').placeholder = p.keyPh || t('API 키 또는 토큰','API key or token');
  $('svcDriver').value = p.driver || 'ego';
- const isApi = p.adapter === 'api', isWeb = p.adapter === 'web';
+ const isApi = p.adapter === 'api', isWeb = p.adapter === 'web', isMcp = p.adapter === 'mcp';
+ $('svcEndpointField').hidden = isMcp;
  $('svcModelField').hidden = !isApi;
  $('svcSystemField').hidden = !isApi;
- $('svcApiKeyField').hidden = isWeb;
+ $('svcApiKeyField').hidden = isWeb || isMcp;
  $('svcDriverField').hidden = !isWeb;
  $('svcSubAgentsField').hidden = !(isWeb && presetKey === 'grokbot');
- $('svcWebBox').hidden = !isWeb;
- if (isWeb) {
+ $('svcWebBox').hidden = !(isWeb || isMcp);
+ if (isMcp) {
+  $('svcWebBoxTitle').textContent = t('🔌 원격 MCP로 바로 연결 (서버 로그인 불필요)', '🔌 Remote MCP (No Server Login Needed)');
+  $('svcWebBoxNote').textContent = presetKey === 'pickle'
+   ? t('피클(iOS · Mac 앱)은 서버 로그인 없이 등록 직후 나오는 원격 MCP URL과 헤더만 피클 앱에 붙여넣으면 바로 연결됩니다.', 'Pickle (iOS/Mac app) connects directly via Remote MCP — no server login needed. Just copy the URL & header shown right after registration.')
+   : t('등록 직후 나오는 원격 MCP URL / 설정 JSON을 봇 앱(Claude · Codex · Cursor 등)에 붙여넣으면 별도 스크립트나 스킬 설치 없이 바로 연결됩니다.', 'After registering, copy the Remote MCP URL or config JSON into your bot app (Claude, Codex, Cursor, etc.) — no scripts or skills needed.');
+ } else if (isWeb) {
+  $('svcWebBoxTitle').textContent = t('어디서 로그인해야 하나요?', 'Where do I sign in?');
   $('svcWebBoxNote').textContent = presetKey === 'grokbot'
-   ? t('Grok Bot은 웹이 아니라 데스크톱/서버 앱입니다. OpenBot처럼 각 서버가 개별로 나뉘지 않고, 1개의 단말(호스트)에 로그인하면 계정의 모든 봇이 하위 에이전트로 자동 동기화됩니다.', 'Grok Bot is a native app (not a web login). Unlike OpenBot (one host per server), a single logged-in Grok Bot terminal host automatically syncs all bots from your account as child agents.')
-   : (presetKey === 'pickle'
-    ? t('Pickle(pickle.com)은 웹 앱·공개 API·Linux CLI가 없는 모바일(iOS/Android) 전용 앱입니다. Apple Silicon 맥 App Store에서 iOS 앱을 설치해 로컬로 사용할 수 있으며, 리눅스 서버 헤드리스 연동은 지원되지 않습니다.', 'Pickle (pickle.com) is a mobile-only app (iOS/Android) without a web app, public API, or Linux CLI. It can run locally on Apple Silicon Macs via the Mac App Store, but headless Linux server bridges are not supported.')
-    : t('로그인은 브릿지를 상시 실행할 머신에서 1회 진행합니다. 화면이 있는 Mac · Windows · Ubuntu 데스크톱은 화면공유 없이 브라우저를 바로 띄우고, 터미널 전용 Linux 서버(24시간 권장)는 임시 VNC 화면공유로 1회 로그인 후 창 없이 상시 실행됩니다.', 'Sign in once on the machine that will run the bridge 24/7: open the browser directly on Mac/Windows/Ubuntu desktops (no VNC), or use temporary localhost VNC once on a headless Linux server then run headless.'));
+   ? t('Grok Bot은 웹이 아니라 데스크톱/서버 앱입니다. 1개의 단말(호스트)에 로그인하면 계정의 모든 봇이 하위 에이전트로 자동 동기화됩니다.', 'Grok Bot is a native app. A single logged-in host automatically syncs all bots from your account as child agents.')
+   : t('로그인은 브릿지를 상시 실행할 머신에서 1회 진행합니다. 내 PC(Mac·Win)는 브라우저를 바로 띄우고, 터미널 전용 Linux 서버는 1회 VNC 로그인 후 창 없이 상시 실행됩니다.', 'Sign in once on the machine running the bridge: directly on Mac/Windows desktops, or via 1-time VNC on a headless Linux server.');
  }
- $('svcEndpoint').required = true;
+ $('svcEndpoint').required = !isMcp;
  $('svcModel').required = isApi;
  $('svcApiKey').required = isApi;
+ $('registerSubmit').textContent = isMcp ? t('등록하고 MCP 설정 열기', 'Register & Open MCP Config') : t('서비스 봇 연결', 'Connect Service Bot');
  lastAutoServicePreset = presetKey;
  updateServicePreviewCmd();
 }
@@ -2852,23 +2914,26 @@ $('registerForm').addEventListener('submit',event => {
    const svcPayload = {
     adapter: preset.adapter,
     provider: preset.provider,
-    endpoint: $('svcEndpoint').value.trim(),
+    endpoint: preset.adapter === 'mcp' ? '' : $('svcEndpoint').value.trim(),
     model: preset.adapter === 'api' ? $('svcModel').value.trim() : '',
-    api_key: preset.adapter === 'web' ? '' : $('svcApiKey').value.trim(),
+    api_key: (preset.adapter === 'web' || preset.adapter === 'mcp') ? '' : $('svcApiKey').value.trim(),
     system_prompt: preset.adapter === 'api' ? $('svcSystemPrompt').value.trim() : '',
     driver: preset.adapter === 'web' ? ($('svcDriver').value || 'auto') : 'auto',
     sub_agents: (preset.adapter === 'web' && preset.provider === 'grokbot') ? $('svcSubAgents').value.trim() : '',
    };
    const created = await api('/api/peers',{method:'POST',body:JSON.stringify({kind:'service',alias,role,summary,service_config:svcPayload})});
    form.reset(); lastAutoServicePreset = ''; setRegisterKind('service');
-   status('registerStatus', preset.adapter === 'web'
-    ? t('웹 서비스 봇이 등록되었습니다. 열린 2단계 연결 가이드를 따라 브릿지를 실행하면 바로 온라인이 됩니다.','Web service bot registered. Follow the 2-step guide to bring it online.')
-    : t('서비스 봇이 연결되어 온라인 상태입니다! 대화방에서 바로 말을 걸어보세요.','Service bot connected and online! You can chat with it right away.'), 'success');
+   status('registerStatus', preset.adapter === 'mcp'
+    ? t('등록 완료! 열린 MCP 설정을 봇 앱에 붙여넣으면 바로 연결됩니다.','Registered! Paste the MCP config into your bot app to connect.')
+    : (preset.adapter === 'web'
+     ? t('웹 서비스 봇이 등록되었습니다. 열린 연결 가이드를 따라 브릿지를 실행하면 바로 온라인이 됩니다.','Web service bot registered. Follow the guide to bring it online.')
+     : t('서비스 봇이 연결되어 온라인 상태입니다! 대화방에서 바로 말을 걸어보세요.','Service bot connected and online! You can chat with it right away.')), 'success');
    await syncAfterMutation('registerStatus');
    if (created && created.id) {
     const rd = $('registerDialog'); if (rd && rd.open) rd.close();
     selectPeer(created.id, { switchTab: false });
-    openServiceGuide(created.id);
+    if (preset.adapter === 'mcp') openMcpDialog(created.id);
+    else openServiceGuide(created.id);
    }
   });
   return;
@@ -2979,26 +3044,42 @@ $('peerHistoryChatBtn').addEventListener('click',() => { const id = selected; $(
 $('openSvcGuideBtn').addEventListener('click',() => { if (selected) openServiceGuide(selected); });
 $('editCloudBootstrapBtn').addEventListener('click',() => { if (selected) triggerCloudBootstrap(selected, 'serviceTestStatus', $('editCloudBootstrapBtn'), false); });
 $('svcGuideCloudSendBtn').addEventListener('click',() => { if (svcGuidePeerId) triggerCloudBootstrap(svcGuidePeerId, 'svcGuideTestStatus', $('svcGuideCloudSendBtn'), true); });
-let mcpDialogPeerId = '', mcpDialogFormat = 'json';
+let mcpDialogPeerId = '', mcpDialogFormat = 'url';
 function renderMcpDialog() {
  const peer = mcpDialogPeerId ? peers().find(p => p.id === mcpDialogPeerId) : null;
  const label = peer ? peerLabel(peer) : 'peers-bridge';
  $('mcpDialogTitle').textContent = peer ? t('🔌 ' + label + ' 원격 MCP 연결', '🔌 Remote MCP · ' + label) : t('🔌 원격 MCP 연결', '🔌 Remote MCP Connection');
  $('mcpDialogDesc').textContent = t(
-  '봇에 아래 원격 Streamable HTTP MCP 설정을 붙여넣으면 별도 스크립트 설치 없이 peers-bridge 툴을 바로 쓸 수 있습니다.',
-  'Paste this Streamable HTTP MCP config into your bot to call peers-bridge tools natively with zero script install.'
+  '봇 앱의 MCP 설정에 아래 내용만 붙여넣으면 별도 스크립트나 스킬 설치 없이 바로 연결됩니다.',
+  'Paste the snippet below into your bot app MCP settings — no scripts or skills needed.'
  );
  const baseUrl = location.origin + '/mcp' + (peer ? ('?peer=' + encodeURIComponent(peer.id)) : '');
- $('mcpUrlBox').textContent = baseUrl;
  const includeTok = $('mcpIncludeToken').checked && !!token;
  const authVal = 'Bearer ' + (includeTok ? token : '<HUB_TOKEN>');
- let snippet = '';
- if (mcpDialogFormat === 'claude') {
-  snippet = 'claude mcp add --transport http peers-bridge "' + baseUrl + '" --header "Authorization: ' + authVal + '"';
+ $('mcpUrlBox').textContent = baseUrl;
+ $('mcpAuthBox').textContent = authVal;
+
+ const isUrlMode = mcpDialogFormat === 'url';
+ $('mcpUrlOnlyBox').hidden = !isUrlMode;
+ $('mcpSnippetStep').hidden = isUrlMode;
+
+ if (isUrlMode) {
+  $('mcpWhereHint').textContent = t(
+   '붙여넣을 곳: 피클(Pickle) · Claude.ai · 원격 MCP URL 입력칸이 있는 앱의 "커스텀 MCP 추가" 화면',
+   'Paste into: Pickle, Claude.ai, or any app with a "Custom Remote MCP URL" form.'
+  );
+ } else if (mcpDialogFormat === 'claude') {
+  $('mcpWhereHint').textContent = t('실행할 곳: Claude Code가 설치된 터미널에 그대로 붙여넣고 Enter', 'Run in: your terminal where Claude Code is installed.');
+  $('mcpSnippetTitle').textContent = t('복사할 Claude Code 명령어 (1줄)', 'Claude Code CLI command');
+  $('mcpSnippetBox').textContent = 'claude mcp add --transport http peers-bridge "' + baseUrl + '" --header "Authorization: ' + authVal + '"';
  } else if (mcpDialogFormat === 'codex') {
-  snippet = '[mcp_servers.peers-bridge]\nurl = "' + baseUrl + '"\nhttp_headers = { Authorization = "' + authVal + '" }';
+  $('mcpWhereHint').textContent = t('붙여넣을 곳: ~/.codex/config.toml 파일 맨 아래', 'Paste into: ~/.codex/config.toml');
+  $('mcpSnippetTitle').textContent = t('복사할 Codex TOML 설정', 'Codex TOML block');
+  $('mcpSnippetBox').textContent = '[mcp_servers.peers-bridge]\nurl = "' + baseUrl + '"\nhttp_headers = { Authorization = "' + authVal + '" }';
  } else {
-  snippet = JSON.stringify({
+  $('mcpWhereHint').textContent = t('붙여넣을 곳: Cursor (.cursor/mcp.json) · Claude Desktop · OpenBot · Windsurf MCP 설정 파일', 'Paste into: Cursor, Claude Desktop, OpenBot, or Windsurf MCP JSON config.');
+  $('mcpSnippetTitle').textContent = t('복사할 MCP JSON 설정', 'MCP JSON config');
+  $('mcpSnippetBox').textContent = JSON.stringify({
    mcpServers: {
     'peers-bridge': {
      url: baseUrl,
@@ -3007,13 +3088,15 @@ function renderMcpDialog() {
    },
   }, null, 2);
  }
- $('mcpSnippetBox').textContent = snippet;
  for (const b of $('mcpFormatTabs').querySelectorAll('button')) {
   b.setAttribute('aria-pressed', String(b.dataset.fmt === mcpDialogFormat));
  }
 }
 function openMcpDialog(peerId = '') {
  mcpDialogPeerId = peerId || '';
+ const peer = mcpDialogPeerId ? peers().find(p => p.id === mcpDialogPeerId) : null;
+ const isPickle = peer && ((peer.role || '').toLowerCase() === 'pickle' || (peer.service_config && peer.service_config.provider === 'pickle'));
+ mcpDialogFormat = isPickle ? 'url' : (mcpDialogFormat || 'url');
  renderMcpDialog();
  const dlg = $('mcpDialog');
  if (dlg && !dlg.open) dlg.showModal();
@@ -3027,10 +3110,11 @@ $('ktmMcpBtn').addEventListener('click',() => {
  openMcpDialog(targetId);
 });
 for (const b of $('mcpFormatTabs').querySelectorAll('button')) {
- b.addEventListener('click',() => { mcpDialogFormat = b.dataset.fmt || 'json'; renderMcpDialog(); });
+ b.addEventListener('click',() => { mcpDialogFormat = b.dataset.fmt || 'url'; renderMcpDialog(); });
 }
 $('mcpIncludeToken').addEventListener('change', renderMcpDialog);
 $('mcpCopyUrlBtn').addEventListener('click',() => copyPlainText($('mcpUrlBox').textContent, $('mcpCopyUrlBtn')));
+$('mcpCopyAuthBtn').addEventListener('click',() => copyPlainText($('mcpAuthBox').textContent, $('mcpCopyAuthBtn')));
 $('mcpCopySnippetBtn').addEventListener('click',() => copyPlainText($('mcpSnippetBox').textContent, $('mcpCopySnippetBtn')));
 $('mcpDialogCloseX').addEventListener('click',() => $('mcpDialog').close());
 $('mcpDialogCloseBtn').addEventListener('click',() => $('mcpDialog').close());
