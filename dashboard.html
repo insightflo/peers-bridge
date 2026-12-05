@@ -26,6 +26,15 @@
 .manage-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--border)}
 .editor-back-bar{position:sticky;top:-18px;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-18px -18px 12px;padding:10px 16px;background:var(--inspector-bg);border-bottom:1px solid var(--border)}
 @media(max-width:760px){.editor-back-bar{top:-14px;margin:-14px -14px 12px;padding:10px 14px}}
+.star-banner{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 24px;border-top:1px solid var(--warn-border);background:color-mix(in srgb,var(--amber) 9%,var(--chrome-bg));font-size:12px;color:var(--text);flex-wrap:wrap}
+.star-banner-text{display:flex;align-items:center;gap:7px;min-width:0;flex:1 1 240px;line-height:1.4}
+.star-banner-actions{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.star-cta{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:7px;border:1px solid var(--warn-border);background:color-mix(in srgb,var(--amber) 18%,transparent);color:var(--text);font-size:11.5px;font-weight:700;text-decoration:none;white-space:nowrap}
+.star-cta:hover{border-color:var(--amber);background:color-mix(in srgb,var(--amber) 28%,transparent)}
+.star-ghost{padding:4px 9px;font-size:11px;background:transparent;border-color:transparent;color:var(--muted)}
+.star-ghost:hover{color:var(--text);border-color:var(--border)}
+.star-close{padding:2px 7px;font-size:14px;line-height:1.1;background:transparent;border-color:transparent;color:var(--muted)}
+@media(max-width:760px){.star-banner{padding:7px 12px;font-size:11.5px}}
 .manage-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:8px 0 12px}
 .manage-actions button{padding:5px 10px;font-size:11px}
 .svc-inline-note{font-size:11px;color:var(--soft);line-height:1.45;margin:0;overflow-wrap:anywhere}.svc-code-label{font-size:10.5px;font-weight:600;color:var(--soft);margin:2px 0 -2px}
@@ -484,6 +493,14 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
   <span class="clients" id="clients">SSE · — clients</span>
    <div class="switches"><div><div class="switch-label">Wire routing</div><div class="pills group" id="routing"><button type="button" data-value="bezier" aria-pressed="true">Bezier</button><button type="button" data-value="rounded" aria-pressed="false">Rounded</button></div></div><div><div class="switch-label">Signal motion</div><div class="pills group" id="motion"><button type="button" data-value="packet" aria-pressed="true">Packet</button><button type="button" data-value="pulse" aria-pressed="false">Pulse</button></div></div><div><div class="switch-label">Pair links</div><div class="pills group" id="pairLinks"><button type="button" data-value="on" aria-pressed="true">On</button><button type="button" data-value="off" aria-pressed="false">Off</button></div></div><div title="실시간 메시지 도착 시 노드 옆에 60초간 말풍선 표시 (On 전환 시 최근 메시지 미리보기)"><div class="switch-label">Bubbles</div><div class="pills group" id="messageBubbles"><button type="button" data-value="on" aria-pressed="true">On</button><button type="button" data-value="off" aria-pressed="false">Off</button></div></div></div>
  </div>
+ <div class="star-banner" id="starBanner" role="region" aria-label="GitHub Star recommendation" hidden>
+  <span class="star-banner-text" id="starBannerText">⭐ peers-bridge가 도움이 되셨나요? GitHub Star 하나가 오픈소스 개발에 큰 힘이 됩니다.</span>
+  <div class="star-banner-actions">
+   <a id="starBannerGo" class="star-cta" href="https://github.com/insightflo/peers-bridge" target="_blank" rel="noopener noreferrer">⭐ GitHub Star</a>
+   <button type="button" id="starBannerAlready" class="star-ghost">이미 했어요</button>
+   <button type="button" id="starBannerClose" class="star-close" aria-label="나중에 보기" title="14일간 숨기기">×</button>
+  </div>
+ </div>
 </header>
 <main class="workspace inspector-collapsed" id="workspace">
  <section class="canvas" aria-label="Live peer topology">
@@ -685,6 +702,14 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
   <div class="svc-step-head"><span>💻 PC (Chrome / Edge)</span></div>
   <p class="svc-inline-note">주소창 오른쪽 끝의 <strong>설치 아이콘(🖥️↓)</strong> 또는 브라우저 메뉴(<code>⋮</code>) → <strong>전송, 저장 및 공유 → 페이지 앱으로 설치</strong>를 누르세요.</p>
  </div>
+ <div id="installStarBox" class="svc-step" hidden>
+  <div class="svc-step-head"><span id="installStarTitle">⭐ GitHub Star로 응원해 주세요</span></div>
+  <p class="svc-inline-note" id="installStarDesc">peers-bridge가 유용하셨다면 GitHub 저장소에 Star를 눌러주세요. 이미 누르셨다면 제외할 수 있습니다.</p>
+  <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+   <a id="installStarGo" class="star-cta" href="https://github.com/insightflo/peers-bridge" target="_blank" rel="noopener noreferrer">⭐ GitHub Star 하러 가기</a>
+   <button type="button" id="installStarAlready" class="star-ghost">이미 했어요</button>
+  </div>
+ </div>
  <div class="svc-guide-foot">
   <button type="button" id="installAppCloseBtn" class="primary">확인</button>
  </div>
@@ -713,6 +738,14 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
   <div id="updateSelfRunWrap" style="margin-top:8px" hidden><button type="button" id="updateServerRunBtn" class="primary">⬆️ 지금 서버 업데이트 실행</button></div>
   <div id="updateCmdWrap" class="code" style="margin-top:8px"><pre><code id="updateCmdPre"></code></pre><button type="button" id="updateCmdCopyBtn" class="copy">복사</button></div>
   <div class="inline-status" id="updateDialogStatus" role="status" hidden></div>
+ </div>
+ <div id="updateStarBox" class="svc-step" hidden>
+  <div class="svc-step-head"><span id="updateStarTitle">⭐ GitHub Star로 응원해 주세요</span></div>
+  <p class="svc-inline-note" id="updateStarDesc">오픈소스 peers-bridge가 도움이 되셨다면 Star로 응원해 주세요. 이미 하셨다면 숨길 수 있습니다.</p>
+  <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+   <a id="updateStarGo" class="star-cta" href="https://github.com/insightflo/peers-bridge" target="_blank" rel="noopener noreferrer">⭐ GitHub Star 하러 가기</a>
+   <button type="button" id="updateStarAlready" class="star-ghost">이미 했어요</button>
+  </div>
  </div>
  <div class="svc-guide-foot">
   <button type="button" id="updateDialogCloseBtn" class="primary">닫기</button>
@@ -3592,6 +3625,7 @@ function applyStaticLang() {
  setTxt('#toggleInspector', '봇 관리', 'Bot Manager');
  setTxt('#pause', paused ? '재개' : '일시정지', paused ? 'Resume' : 'Pause');
  setTxt('#installAppBtn', '📲 앱 설치', '📲 Install App');
+ syncGithubStarUi();
  const pushOn = $('pushToggle') && $('pushToggle').getAttribute('aria-pressed') === 'true';
  setTxt('#pushToggleLabel', pushOn ? '알림 켜짐' : '알림', pushOn ? 'Alerts On' : 'Alerts');
  setTxt('#tokenButton', '토큰', 'Token');
@@ -6502,6 +6536,54 @@ if ($('installAppTriggerBtn')) $('installAppTriggerBtn').addEventListener('click
  if ($('installAppNativeWrap')) $('installAppNativeWrap').hidden = true;
  if ($('installAppDialog').open) $('installAppDialog').close();
 });
+// --- GitHub Star Recommendation (skip if already starred; snooze on close) ---
+var GITHUB_STAR_STORAGE_KEY = 'peers_bridge.github_star';
+var GITHUB_STAR_SNOOZE_MS = 14 * 24 * 60 * 60 * 1000;
+function readGithubStarState() {
+ try { return localStorage.getItem(GITHUB_STAR_STORAGE_KEY || 'peers_bridge.github_star') || ''; } catch { return ''; }
+}
+function isGithubStarred() { return readGithubStarState() === 'starred'; }
+function shouldShowGithubStarBanner() {
+ const state = readGithubStarState();
+ if (state === 'starred') return false;
+ if (state.startsWith('snooze:')) {
+  const until = Number(state.slice(7));
+  if (Number.isFinite(until) && Date.now() < until) return false;
+ }
+ return true;
+}
+function syncGithubStarUi() {
+ const starred = isGithubStarred();
+ const banner = $('starBanner');
+ if (banner) banner.hidden = !shouldShowGithubStarBanner();
+ if ($('installStarBox')) $('installStarBox').hidden = starred;
+ if ($('updateStarBox')) $('updateStarBox').hidden = starred;
+ const setT = (id, ko, en) => { const n = $(id); if (n) n.textContent = t(ko, en); };
+ setT('starBannerText', '⭐ peers-bridge가 도움이 되셨나요? GitHub Star 하나가 오픈소스 개발에 큰 힘이 됩니다.', '⭐ Enjoying peers-bridge? A GitHub Star helps support open-source development.');
+ setT('starBannerGo', '⭐ GitHub Star', '⭐ Star on GitHub');
+ setT('starBannerAlready', '이미 했어요', 'Already starred');
+ setT('installStarTitle', '⭐ GitHub Star로 응원해 주세요', '⭐ Support with a GitHub Star');
+ setT('installStarDesc', 'peers-bridge가 유용하셨다면 GitHub 저장소에 Star를 눌러주세요. 이미 누르셨다면 제외할 수 있습니다.', 'If peers-bridge is useful, consider starring it on GitHub. Already starred? Dismiss anytime.');
+ setT('installStarGo', '⭐ GitHub Star 하러 가기', '⭐ Star on GitHub');
+ setT('installStarAlready', '이미 했어요', 'Already starred');
+ setT('updateStarTitle', '⭐ GitHub Star로 응원해 주세요', '⭐ Support with a GitHub Star');
+ setT('updateStarDesc', '오픈소스 peers-bridge가 도움이 되셨다면 Star로 응원해 주세요. 이미 하셨다면 숨길 수 있습니다.', 'Support open-source peers-bridge with a GitHub Star. Hide this if you already starred.');
+ setT('updateStarGo', '⭐ GitHub Star 하러 가기', '⭐ Star on GitHub');
+ setT('updateStarAlready', '이미 했어요', 'Already starred');
+}
+function markGithubStarred() {
+ try { localStorage.setItem(GITHUB_STAR_STORAGE_KEY, 'starred'); } catch {}
+ syncGithubStarUi();
+}
+function snoozeGithubStarBanner() {
+ try { localStorage.setItem(GITHUB_STAR_STORAGE_KEY, 'snooze:' + (Date.now() + GITHUB_STAR_SNOOZE_MS)); } catch {}
+ syncGithubStarUi();
+}
+for (const id of ['starBannerGo', 'starBannerAlready', 'installStarGo', 'installStarAlready', 'updateStarGo', 'updateStarAlready']) {
+ if ($(id)) $(id).addEventListener('click', markGithubStarred);
+}
+if ($('starBannerClose')) $('starBannerClose').addEventListener('click', snoozeGithubStarBanner);
+syncGithubStarUi();
 // --- Mobile Overflow Bottom Sheet & Long-Press Icon Tooltip ---
 function renderMobileMenuSheet() {
  const list = $('mobileMenuList');

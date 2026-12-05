@@ -56,6 +56,11 @@ class HubController extends ChangeNotifier {
   static const _kBgAlertsEnabledKey = 'peers_bridge.bg_alerts_enabled.v1';
   static const _kVoiceEnginePrefKey = 'peers_bridge.voice_engine.v1';
   static const _kReadMapPrefix = 'peers_bridge.read_map.';
+  static const _kGithubStarStateKey = 'peers_bridge.github_star_state.v1';
+  static const _kGithubStarSnoozeUntilKey =
+      'peers_bridge.github_star_snooze_until.v1';
+  static const String kGithubRepoUrl =
+      'https://github.com/insightflo/peers-bridge';
 
   final HubApiClient Function(HubProfile profile) _clientFactory;
   final BackgroundAlertService _backgroundAlertService;
@@ -172,6 +177,18 @@ class HubController extends ChangeNotifier {
   /// reports an update AND the user has not dismissed it for this hub session.
   bool get hasUpdateAlert =>
       (_versionInfo?.updateAvailable ?? false) && !_updateBannerDismissed;
+
+  String _githubStarState = '';
+  int _githubStarSnoozeUntilMs = 0;
+
+  /// True once the user clicked "Star" or "이미 했어요" so prompts stay hidden.
+  bool get githubStarred => _githubStarState == 'starred';
+
+  /// True when the user has not starred yet and any snooze period has elapsed.
+  bool get shouldShowGithubStarPrompt =>
+      !githubStarred &&
+      (_githubStarSnoozeUntilMs <= 0 ||
+          DateTime.now().millisecondsSinceEpoch >= _githubStarSnoozeUntilMs);
 
   // All messages merged by room id (sorted ascending by id).
   final Map<String, List<ChatMessage>> _roomMessages = {};
@@ -548,6 +565,8 @@ class HubController extends ChangeNotifier {
     _notificationsEnabled = prefs.getBool(_kNotifEnabledKey) ?? true;
     _backgroundAlertsEnabled = prefs.getBool(_kBgAlertsEnabledKey) ?? false;
     _voiceEnginePref = prefs.getString(_kVoiceEnginePrefKey) ?? 'auto';
+    _githubStarState = prefs.getString(_kGithubStarStateKey) ?? '';
+    _githubStarSnoozeUntilMs = prefs.getInt(_kGithubStarSnoozeUntilKey) ?? 0;
     _initialized = true;
     notifyListeners();
 
@@ -608,6 +627,29 @@ class HubController extends ChangeNotifier {
       ThemeMode.system => 'system',
       ThemeMode.dark => 'dark',
     });
+  }
+
+  /// Marks GitHub Star as completed (or explicitly skipped because the user
+  /// already starred) so the star prompt will never show again on this device.
+  Future<void> markGithubStarred() async {
+    _githubStarState = 'starred';
+    _githubStarSnoozeUntilMs = 0;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kGithubStarStateKey, 'starred');
+    await prefs.remove(_kGithubStarSnoozeUntilKey);
+  }
+
+  /// Temporarily hides the GitHub Star banner for [snooze] (default 14 days).
+  Future<void> dismissGithubStarPrompt({
+    Duration snooze = const Duration(days: 14),
+  }) async {
+    if (githubStarred) return;
+    _githubStarSnoozeUntilMs =
+        DateTime.now().millisecondsSinceEpoch + snooze.inMilliseconds;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_kGithubStarSnoozeUntilKey, _githubStarSnoozeUntilMs);
   }
 
   Future<void> setBackgroundAlertsEnabled(bool enabled) async {

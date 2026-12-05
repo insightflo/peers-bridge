@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../models/hub_models.dart';
 import '../state/hub_controller.dart';
@@ -10,9 +11,10 @@ import 'hubs_tab.dart';
 import 'peers_tab.dart';
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.controller});
+  const HomeShell({super.key, required this.controller, this.launcher});
 
   final HubController controller;
+  final UrlLauncher? launcher;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -20,6 +22,12 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _tabIndex = 0;
+
+  Future<bool> _launchExternal(Uri uri) {
+    final custom = widget.launcher;
+    if (custom != null) return custom(uri);
+    return launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
 
   String? _upgradeSameHostHttpsUrl(String currentUrl, String finalOrigin) {
     if (finalOrigin.isEmpty) return null;
@@ -388,6 +396,23 @@ class _HomeShellState extends State<HomeShell> {
               onOpenHubTab: () => setState(() => _tabIndex = 3),
               onDismiss: c.dismissUpdateBanner,
             ),
+          if (!c.hasUpdateAlert &&
+              c.connectionState == HubConnectionState.live &&
+              c.shouldShowGithubStarPrompt)
+            _GithubStarBanner(
+              onStar: () async {
+                await _launchExternal(Uri.parse(HubController.kGithubRepoUrl));
+                await c.markGithubStarred();
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('GitHub Star 응원 감사합니다! ⭐'),
+                  ),
+                );
+              },
+              onAlreadyStarred: () => c.markGithubStarred(),
+              onDismiss: () => c.dismissGithubStarPrompt(),
+            ),
           if (c.lastError != null &&
               c.connectionState == HubConnectionState.error)
             _ConnectionErrorBanner(
@@ -421,7 +446,7 @@ class _HomeShellState extends State<HomeShell> {
                 ChatsTab(controller: c),
                 BoardTab(controller: c),
                 PeersTab(controller: c),
-                HubsTab(controller: c),
+                HubsTab(controller: c, launcher: widget.launcher),
               ],
             ),
           ),
@@ -584,6 +609,69 @@ class _UpdateBanner extends StatelessWidget {
             color: AppColors.amber,
           ),
       ],
+    );
+  }
+}
+
+class _GithubStarBanner extends StatelessWidget {
+  const _GithubStarBanner({
+    required this.onStar,
+    required this.onAlreadyStarred,
+    required this.onDismiss,
+  });
+
+  final VoidCallback onStar;
+  final VoidCallback onAlreadyStarred;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const ValueKey('github-star-banner'),
+      width: double.infinity,
+      color: AppColors.amber.withValues(alpha: 0.11),
+      padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+      child: Row(
+        children: [
+          const Icon(Icons.star_rounded, size: 18, color: AppColors.amber),
+          const SizedBox(width: 8),
+          const Expanded(
+            child: Text(
+              'peers-bridge가 도움이 되셨나요? GitHub Star로 응원해 주세요!',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+          ),
+          const SizedBox(width: 6),
+          FilledButton.tonal(
+            key: const ValueKey('github-star-go-btn'),
+            style: FilledButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+            ),
+            onPressed: onStar,
+            child: const Text('⭐ Star', style: TextStyle(fontSize: 11.5)),
+          ),
+          TextButton(
+            key: const ValueKey('github-star-already-btn'),
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+            ),
+            onPressed: onAlreadyStarred,
+            child: const Text('이미 했어요', style: TextStyle(fontSize: 11)),
+          ),
+          IconButton(
+            key: const ValueKey('github-star-dismiss-btn'),
+            tooltip: '나중에 보기',
+            iconSize: 17,
+            visualDensity: VisualDensity.compact,
+            onPressed: onDismiss,
+            icon: const Icon(Icons.close),
+          ),
+        ],
+      ),
     );
   }
 }

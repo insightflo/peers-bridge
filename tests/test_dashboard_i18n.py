@@ -48,6 +48,16 @@ class DashboardHistoryFooterI18nTest(unittest.TestCase):
         self.assertIn("if (next === 'peers' && selected) selectPeer('',{switchTab:false});", DASHBOARD)
         self.assertIn(".editor-back-bar{position:sticky;", DASHBOARD)
 
+    def test_github_star_prompt_with_already_starred_exclusion(self) -> None:
+        self.assertIn('id="starBanner"', DASHBOARD)
+        self.assertIn('id="installStarBox"', DASHBOARD)
+        self.assertIn('id="updateStarBox"', DASHBOARD)
+        self.assertIn("https://github.com/insightflo/peers-bridge", DASHBOARD)
+        self.assertIn("function markGithubStarred()", DASHBOARD)
+        self.assertIn("function snoozeGithubStarBanner()", DASHBOARD)
+        self.assertIn("이미 했어요", DASHBOARD)
+        self.assertIn("Already starred", DASHBOARD)
+
 
 if __name__ == "__main__":
     unittest.main()

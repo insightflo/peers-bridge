@@ -216,7 +216,83 @@ class HubsTab extends StatelessWidget {
           launch: _launch,
           preferInAppUpdater: launcher == null,
         ),
+        if (!controller.githubStarred) ...[
+          const SizedBox(height: 14),
+          _GithubStarCard(
+            onStar: () async {
+              await _launch(Uri.parse(HubController.kGithubRepoUrl));
+              await controller.markGithubStarred();
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('GitHub Star 응원 감사합니다! ⭐'),
+                ),
+              );
+            },
+            onAlreadyStarred: () => controller.markGithubStarred(),
+          ),
+        ],
       ],
+    );
+  }
+}
+
+class _GithubStarCard extends StatelessWidget {
+  const _GithubStarCard({
+    required this.onStar,
+    required this.onAlreadyStarred,
+  });
+
+  final VoidCallback onStar;
+  final VoidCallback onAlreadyStarred;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      key: const ValueKey('hubs-github-star-card'),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.star_rounded, color: AppColors.amber, size: 20),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'GitHub Star로 응원해 주세요',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'peers-bridge가 유용하셨다면 GitHub 저장소에 Star를 눌러주세요. 이미 누르셨다면 제외할 수 있습니다.',
+              style: TextStyle(fontSize: 12, color: AppColors.darkMuted),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                FilledButton.tonalIcon(
+                  key: const ValueKey('hubs-github-star-go-btn'),
+                  onPressed: onStar,
+                  icon: const Icon(Icons.star_outline_rounded, size: 17),
+                  label: const Text('⭐ GitHub Star 하러 가기'),
+                ),
+                TextButton(
+                  key: const ValueKey('hubs-github-star-already-btn'),
+                  onPressed: onAlreadyStarred,
+                  child: const Text('이미 했어요'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
