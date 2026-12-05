@@ -3149,9 +3149,9 @@ async function route(req: Request, url: URL): Promise<Response> {
           return openStream(req, dashboardSubscribers, () => event("snapshot", snapshot()), 20_000);
         case "/api/messages": {
           // Dashboard history (same projection as snapshot.recent_messages),
-          // with optional bidirectional pair filtering (`pair_a`, `pair_b` as comma-separated peer IDs).
+          // with optional bidirectional pair filtering (`pair_a`, `pair_b`) or room filtering (`room_id`).
           const requested = Number(url.searchParams.get("limit") ?? "200");
-          const limit = Number.isInteger(requested) && requested > 0 ? Math.min(requested, 500) : 200;
+          const limit = Number.isInteger(requested) && requested > 0 ? Math.min(requested, 1000) : 200;
           const rawA = (url.searchParams.get("pair_a") ?? "").trim();
           const rawB = (url.searchParams.get("pair_b") ?? "").trim();
           if (rawA && rawB) {
@@ -3166,6 +3166,29 @@ async function route(req: Request, url: URL): Promise<Response> {
                   OR (m.from_id IN (${phB}) AND m.to_id IN (${phA}))
                ORDER BY m.id DESC LIMIT ?`,
             ).all(...idsA, ...idsB, ...idsB, ...idsA, limit) as MessageRow[];
+            return Response.json({ messages: rows.map(toMessage) });
+          }
+          const rawRoom = (url.searchParams.get("room_id") ?? "").trim();
+          if (rawRoom) {
+            if (rawRoom.startsWith("direct:")) {
+              const targetId = rawRoom.slice(7).trim();
+              if (!targetId) return Response.json({ messages: [] });
+              const targetPeer = getPeer(targetId);
+              const matchIds = targetPeer?.host_id ? [targetId, targetPeer.host_id] : [targetId];
+              const ph = matchIds.map(() => "?").join(", ");
+              const rows = db.query(
+                `${messageProjection}
+                 WHERE m.room_id = ?
+                    OR ((m.room_id IS NULL OR m.room_id = '') AND (m.from_id IN (${ph}) OR m.to_id IN (${ph})))
+                 ORDER BY m.id DESC LIMIT ?`,
+              ).all(rawRoom, ...matchIds, ...matchIds, limit) as MessageRow[];
+              return Response.json({ messages: rows.map(toMessage) });
+            }
+            const rows = db.query(
+              `${messageProjection}
+               WHERE m.room_id = ?
+               ORDER BY m.id DESC LIMIT ?`,
+            ).all(rawRoom, limit) as MessageRow[];
             return Response.json({ messages: rows.map(toMessage) });
           }
           return Response.json({ messages: recentMessages(limit) });

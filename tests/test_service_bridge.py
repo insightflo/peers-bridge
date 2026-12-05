@@ -831,6 +831,45 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         formatted_human = gbd._format_prompt({"from_id": human["id"], "from_role": "human", "from_display_name": "Operator", "room_id": "direct:x", "text": "안녕"})
         self.assertEqual(formatted_human, "안녕")
 
+        # Room-scoped history via GET /api/messages?room_id=... survives >100 newer messages in other rooms
+        self.hub.post_json("/api/messages", {
+            "from_id": human["id"],
+            "to_id": b_a,
+            "room_id": "grp:historytest",
+            "text": "오래된 단톡방 첫 메시지",
+        })
+        self.hub.post_json("/api/messages", {
+            "from_id": b_a,
+            "to_id": human["id"],
+            "room_id": "grp:historytest",
+            "text": "오래된 단톡방 첫 답장",
+        })
+        # Push 105 newer 1:1 messages in another room so snapshot.recent_messages (limit 100) drops the group room
+        for i in range(105):
+            self.hub.post_json("/api/messages", {
+                "from_id": human["id"],
+                "to_id": b_b,
+                "room_id": f"direct:{b_b}",
+                "text": f"1:1 noise {i}",
+            })
+        snap_req = urllib.request.Request(f"{self.base}/api/snapshot", headers={"Authorization": f"Bearer {self.token}"})
+        snap_data = json.loads(urllib.request.urlopen(snap_req, timeout=5).read().decode())
+        self.assertEqual(len([m for m in snap_data["recent_messages"] if m.get("room_id") == "grp:historytest"]), 0)
+        grp_req = urllib.request.Request(
+            f"{self.base}/api/messages?room_id=grp:historytest&limit=500",
+            headers={"Authorization": f"Bearer {self.token}"},
+        )
+        grp_data = json.loads(urllib.request.urlopen(grp_req, timeout=5).read().decode())
+        grp_texts = [m["text"] for m in grp_data["messages"]]
+        self.assertIn("오래된 단톡방 첫 메시지", grp_texts)
+        self.assertIn("오래된 단톡방 첫 답장", grp_texts)
+        direct_req = urllib.request.Request(
+            f"{self.base}/api/messages?room_id=direct:{b_b}&limit=500",
+            headers={"Authorization": f"Bearer {self.token}"},
+        )
+        direct_data = json.loads(urllib.request.urlopen(direct_req, timeout=5).read().decode())
+        self.assertGreaterEqual(len(direct_data["messages"]), 105)
+
 
 class TestGrokBotBridgeAndClientFallback(unittest.TestCase):
     def test_grokbot_waits_past_interim_bubble_while_activity_mark_busy(self):

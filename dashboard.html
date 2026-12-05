@@ -1323,10 +1323,61 @@ async function api(path, options = {}, epoch = generation) {
 }
 function accept(data) { latest = normalize(data); if (Array.isArray(latest.rooms)) syncServerRooms(latest.rooms); if (!paused) { displayed = latest; render(); } }
 async function refresh(epoch = generation) { const snapshot = await api('/api/snapshot', {}, epoch); if (epoch === generation) accept(snapshot); }
-async function bootstrap() {
+const roomHistoryCache = new Map(), roomHistoryLoaded = new Set(), roomHistoryInFlight = new Map();
+function resetRoomHistoryCache() {
+ roomHistoryCache.clear();
+ roomHistoryLoaded.clear();
+ roomHistoryInFlight.clear();
+}
+function recordLiveMessageInRoomCache(message) {
+ if (!message || typeof message !== 'object') return;
+ const explicit = text(message.room_id).trim();
+ const keys = [];
+ if (explicit && roomHistoryCache.has(explicit)) keys.push(explicit);
+ if (roomHistoryCache.has('history')) keys.push('history');
+ for (const k of keys) {
+  const prev = roomHistoryCache.get(k) || [];
+  if (message.id == null || !prev.some(m => m.id === message.id)) {
+   roomHistoryCache.set(k, [message, ...prev].slice(0, 1000));
+  }
+ }
+}
+function messengerMessagePool(roomId = '') {
+ const recent = displayed ? displayed.recent_messages : [];
+ if (roomId) {
+  const cached = roomHistoryCache.get(roomId);
+  return cached && cached.length ? mergeMessagesById(recent, cached) : recent;
+ }
+ if (!roomHistoryCache.size) return recent;
+ return mergeMessagesById(recent, ...roomHistoryCache.values());
+}
+function ensureRoomHistory(roomId, force = false) {
+ if (!roomId || !displayed) return;
+ if (!force && (roomHistoryLoaded.has(roomId) || roomHistoryInFlight.has(roomId))) return;
+ const epoch = generation;
+ const url = roomId === 'history'
+  ? '/api/messages?limit=500'
+  : ('/api/messages?room_id=' + encodeURIComponent(roomId) + '&limit=500');
+ const p = api(url, {}, epoch).then(res => {
+  if (epoch !== generation) return;
+  const msgs = Array.isArray(res && res.messages) ? res.messages : [];
+  roomHistoryCache.set(roomId, msgs);
+  roomHistoryLoaded.add(roomId);
+  const dlg = $('messengerDialog');
+  if (dlg && dlg.open) {
+   if (roomId === activeRoomId) renderMessenger(true);
+   else renderMessengerSidebar();
+  }
+ }).catch(() => {}).finally(() => {
+  if (roomHistoryInFlight.get(roomId) === p) roomHistoryInFlight.delete(roomId);
+ });
+ roomHistoryInFlight.set(roomId, p);
+}
+function bootstrap() {
  const epoch = ++generation;
+ resetRoomHistoryCache();
  if (source) source.close(); source = null; setConnection(false, 'CONNECTING');
- try { await refresh(epoch); if (epoch !== generation) return; status('globalError', ''); connect(epoch); } catch (error) { if (epoch !== generation) return; setConnection(false, error.status === 401 ? 'TOKEN REQUIRED' : 'UNAVAILABLE'); status('globalError', error.message); }
+ refresh(epoch).then(() => { if (epoch !== generation) return; status('globalError', ''); connect(epoch); }).catch(error => { if (epoch !== generation) return; setConnection(false, error.status === 401 ? 'TOKEN REQUIRED' : 'UNAVAILABLE'); status('globalError', error.message); });
 }
 function connect(epoch) {
  const stream = new EventSource(API_BASE + '/stream' + (token ? '?token=' + encodeURIComponent(token) : '')); source = stream;
@@ -1338,7 +1389,7 @@ function connect(epoch) {
    const message = JSON.parse(event.data); if (!message || typeof message !== 'object') return;
    flowBetween(message); recordBubble(message);
    if (paused) deferredPulses = [...deferredPulses.slice(-49), message];
-   else { pulse(message); if (displayed) { const messages = displayed.recent_messages; if (message.id == null || !messages.some(m => m.id === message.id)) displayed = {...displayed, recent_messages: [message, ...messages].slice(0,100)}; renderFlow(); renderSelectedMessages(); refreshOpenPairPopover(); renderMessengerIfOpen(); updateUnreadBadge(); } }
+   else { pulse(message); recordLiveMessageInRoomCache(message); if (displayed) { const messages = displayed.recent_messages; if (message.id == null || !messages.some(m => m.id === message.id)) displayed = {...displayed, recent_messages: [message, ...messages].slice(0,100)}; renderFlow(); renderSelectedMessages(); refreshOpenPairPopover(); renderMessengerIfOpen(); updateUnreadBadge(); } }
   } catch { status('globalError', 'Could not read a live message event.'); }
  });
  stream.onerror = async () => { if (epoch !== generation || source !== stream) return; setConnection(false); if (probing) return; probing = true; try { await refresh(epoch); } catch (error) { if (epoch === generation) status('globalError', error.message); } finally { probing = false; } };
@@ -1412,9 +1463,9 @@ function endpointGroupIds(endpointId) {
  }
  return [...ids];
 }
-function mergeMessagesById(primary, secondary) {
+function mergeMessagesById(primary, ...others) {
  const byId = new Map();
- for (const list of [secondary, primary]) {
+ for (const list of [...others, primary]) {
   if (!Array.isArray(list)) continue;
   for (const m of list) {
    if (!m || typeof m !== 'object') continue;
@@ -3241,7 +3292,7 @@ function buildRoomIndex(rawList) {
  return {sorted, map};
 }
 function roomRawMessages(cfg, index = null) {
- const all = displayed ? displayed.recent_messages : [];
+ const all = messengerMessagePool(cfg ? cfg.id : '');
  const {sorted, map} = index || buildRoomIndex(all);
  if (cfg.type === 'history') return sorted;
  if (cfg.type === 'all') return sorted.filter(m => map.get(m) === 'all');
@@ -3370,7 +3421,7 @@ function makeTypingSidebarEl(typingList, isDirect) {
 function renderMessengerSidebar() {
  const me = mePeer(), bots = botPeers(), list = $('ktmRoomList');
  $('ktmMeBanner').hidden = !!me;
- const allMsgs = displayed ? displayed.recent_messages : [];
+ const allMsgs = messengerMessagePool();
  const roomIdx = buildRoomIndex(allMsgs);
  const sidebarSig = [
   activeRoomId,
@@ -3426,6 +3477,7 @@ function renderMessengerSidebar() {
  if (customRooms.length) {
   list.append(el('div','ktm-room-sec',t('초대 그룹 대화방','Invited Group Rooms')));
   for (const grp of customRooms) {
+   ensureRoomHistory(grp.id);
    const cfg = roomConfig(grp.id), raw = roomRawMessages(cfg,roomIdx), tl = groupRoomTimeline(raw,cfg,roomIdx.map), last = tl[tl.length - 1];
    const unreadCnt = unreadForMe(raw).length;
    const grpTyping = roomTypingPeers(cfg, raw);
@@ -3532,7 +3584,8 @@ function renderMessengerMain(scrollToBottom = false) {
   $('ktmInput').placeholder = cfg.type === 'direct' ? t('메시지 입력… (Enter 전송 · Shift+Enter 줄바꿈)', 'Type a message… (Enter to send · Shift+Enter newline)') : t('메시지 입력… (@이름 으로 대상 지정 · Enter 전송 · Shift+Enter 줄바꿈)', 'Type a message… (@name to target · Enter to send · Shift+Enter newline)');
   updateKtmTargetSummary(cfg);
  }
- const roomIdx = buildRoomIndex(displayed ? displayed.recent_messages : []);
+ ensureRoomHistory(cfg.id);
+ const roomIdx = buildRoomIndex(messengerMessagePool(cfg.id));
  const raw = roomRawMessages(cfg,roomIdx);
  if (!isHistory) markIncomingRead(raw);
  const timeline = groupRoomTimeline(raw,cfg,roomIdx.map);
@@ -4654,7 +4707,7 @@ function hideSummaryPanel() {
  if (panel) panel.hidden = true;
 }
 function collectGroupSummaryItems(cfg, scope = 'latest_round') {
- const allMsgs = displayed ? displayed.recent_messages : [];
+ const allMsgs = messengerMessagePool(cfg ? cfg.id : '');
  const roomIdx = buildRoomIndex(allMsgs);
  const raw = roomRawMessages(cfg, roomIdx);
  const timeline = groupRoomTimeline(raw, cfg, roomIdx.map).filter(it => {
