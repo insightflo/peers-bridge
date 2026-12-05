@@ -575,7 +575,7 @@ const VALID_TASK_PRIORITIES = new Set<TaskPriority>(["low", "normal", "high"]);
 
 function isAutoTaskEnabled(): boolean {
   const row = db.query("SELECT value FROM hub_settings WHERE key = 'auto_task_enabled'").get() as { value: string } | null;
-  return row ? row.value !== "0" : true;
+  return row ? row.value === "1" : false;
 }
 
 function setAutoTaskEnabled(enabled: boolean): boolean {
@@ -682,6 +682,15 @@ function taskCounts(): Record<TaskStatus, number> {
 }
 
 const TRIVIAL_CHAT_RE = /^(?:응+|어+|네+|예+|그래|좋아|좋아요|알았어|알겠어|알겠어요|고마워|고마워요|감사|감사해|감사합니다|수고|수고했어|수고했어요|안녕|안녕하세요|하이|ㅎㅇ|ㅋㅋ+|ㅎㅎ+|ㅇㅇ+|ㄴㄴ+|ok|okay|yes|no|yep|nope|thanks?|thx|ty|cool|nice|got it|sounds good|done|👍|👌|🙏|🎉|테스트|test)[.!?~ ]*$/i;
+const EXPLICIT_TASK_TRIGGER_RE = /^(?:(?:@\S+\s+)*)?(?:\/(?:일|업무|task|todo)(?:\s+|$)|📌\s*)/i;
+
+function hasExplicitTaskTrigger(raw: string): boolean {
+  return EXPLICIT_TASK_TRIGGER_RE.test(raw.trim());
+}
+
+function stripExplicitTaskTrigger(raw: string): string {
+  return raw.trim().replace(EXPLICIT_TASK_TRIGGER_RE, "").trim();
+}
 
 function summarizeTaskTitle(raw: string): string {
   const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
@@ -690,8 +699,10 @@ function summarizeTaskTitle(raw: string): string {
   if (first.startsWith("[") && first.endsWith("]") && lines.length > 1) {
     first = lines[1];
   }
+  const strippedTrigger = stripExplicitTaskTrigger(first);
+  if (strippedTrigger) first = strippedTrigger;
   const strippedMentions = first.replace(/^(?:@\S+\s+)+/, "").trim();
-  if (strippedMentions.length >= 3) first = strippedMentions;
+  if (strippedMentions.length >= 2) first = strippedMentions;
   first = first.replace(/\s+/g, " ").trim();
   if (first.length > 96) return first.slice(0, 95).trimEnd() + "…";
   return first || "새 업무";
@@ -847,13 +858,16 @@ function recordAutoTaskForHumanMessage(params: {
   roomId: string | null;
   replyToId: number | null;
   firstMessageId: number;
+  explicitTrigger?: boolean;
 }): void {
   const botTargets = params.targets.filter((t) => (t.role ?? "").toLowerCase() !== "human");
   if (!botTargets.length) return;
   const now = new Date().toISOString();
+  const explicit = Boolean(params.explicitTrigger) || hasExplicitTaskTrigger(params.text);
 
-  // If replying to an existing non-done task's message, attach as a follow-up update instead of duplicating cards.
-  if (params.replyToId) {
+  // If replying to an existing non-done task's message without an explicit new-task trigger,
+  // attach as a follow-up update instead of duplicating cards.
+  if (params.replyToId && !explicit) {
     const linked = db.query(
       `SELECT * FROM tasks WHERE status != 'done' AND (source_message_id = ? OR latest_message_id = ?) ORDER BY updated_at DESC LIMIT 1`,
     ).get(params.replyToId, params.replyToId) as TaskRow | null;
@@ -867,11 +881,11 @@ function recordAutoTaskForHumanMessage(params: {
     }
   }
 
-  if (!shouldAutoCreateTask(params.text)) return;
+  if (!explicit && !shouldAutoCreateTask(params.text)) return;
   const effectiveRoom = params.roomId || (botTargets.length === 1 ? `direct:${botTargets[0].id}` : "all");
   createTaskRecord({
     title: summarizeTaskTitle(params.text),
-    description: params.text.trim(),
+    description: explicit ? (stripExplicitTaskTrigger(params.text) || params.text.trim()) : params.text.trim(),
     status: "queued",
     assignees: botTargets.map((t) => t.id),
     room_id: effectiveRoom,
@@ -879,7 +893,7 @@ function recordAutoTaskForHumanMessage(params: {
     latest_message_id: params.firstMessageId,
     latest_update: "",
     created_by: params.fromId,
-    auto_created: true,
+    auto_created: !explicit,
     priority: "normal",
   });
   broadcastSnapshot();
@@ -3844,6 +3858,7 @@ async function route(req: Request, url: URL): Promise<Response> {
                 roomId,
                 replyToId,
                 firstMessageId: sent[0].id,
+                explicitTrigger: body.create_task === true,
               });
             }
             return Response.json({ ok: true, sent, count: sent.length, from_id: fromId, from_alias: fromAlias, room_id: roomId, reply_to_id: replyToId }, { status: 201 });
@@ -3869,6 +3884,7 @@ async function route(req: Request, url: URL): Promise<Response> {
               roomId,
               replyToId,
               firstMessageId: id,
+              explicitTrigger: body.create_task === true,
             });
           } else if (singleSenderPeer && (singleSenderPeer.role ?? "").toLowerCase() !== "human" && (target.role ?? "").toLowerCase() === "human") {
             advanceTasksOnBotReply({ botId: singleSenderPeer.id, roomId, replyToId, msgId: id, text: body.text });

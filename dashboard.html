@@ -547,7 +547,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    <span id="boardSummary" class="board-summary"></span>
   </div>
   <div class="board-head-right">
-   <label class="board-auto-toggle" title="대화방에서 봇에게 지시하면 자동으로 현황판에 등록합니다"><input type="checkbox" id="boardAutoToggle" checked><span id="boardAutoLabel">채팅 자동 등록</span></label>
+   <label class="board-auto-toggle" title="끄면 /일, /task, 📌 접두사 또는 📌 버튼으로만 등록됩니다"><input type="checkbox" id="boardAutoToggle"><span id="boardAutoLabel">모든 대화 자동 등록 (끄면 /일·📌만)</span></label>
    <input type="search" id="boardSearch" class="board-search" placeholder="업무 검색…" autocomplete="off">
    <button type="button" id="boardNewBtn" class="primary">+ 새 업무</button>
   </div>
@@ -695,6 +695,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    <div class="ktm-input-row">
     <input type="file" id="ktmFileInput" multiple hidden>
     <button type="button" id="ktmAttachBtn" class="ktm-attach-btn" title="파일·이미지·영상 첨부 (최대 5개 · 각 100MB · 드래그앤드롭 / ⌘V 지원)" aria-label="Attach files">📎</button>
+    <button type="button" id="ktmTaskToggle" class="ktm-attach-btn" aria-pressed="false" title="켜고 보내면 업무 현황판에 함께 등록 (/일, 📌 접두사로도 가능)" aria-label="Register as task">📌</button>
     <textarea id="ktmInput" rows="2" placeholder="메시지 입력… (Enter 전송 · Shift+Enter 줄바꿈)"></textarea>
     <button type="submit" id="ktmSend" class="ktm-send-btn">전송</button>
    </div>
@@ -1414,7 +1415,7 @@ let peerColors = loadColors();
 const FLOW_LIFETIME = 12000, BUBBLE_LIFETIME = 60000, BUBBLE_FADE = 15000;
 const peers = () => displayed ? displayed.peers : [];
 function filtered() { return orderedPeers().filter(peer => filter === 'all' || (filter === 'online' && online(peer)) || (filter === 'offline' && !online(peer)) || (filter === 'managed' && managed(peer))); }
-function normalize(data) { if (!data || typeof data !== 'object' || !Array.isArray(data.peers)) throw new Error('Invalid broker snapshot'); return {...data, peers: data.peers.filter(p => p && typeof p.id === 'string'), rooms: Array.isArray(data.rooms) ? data.rooms.filter(r => r && typeof r.id === 'string' && Array.isArray(r.members)).map(r => ({id:text(r.id),name:text(r.name),members:r.members.map(text).filter(Boolean)})) : null, tasks: Array.isArray(data.tasks) ? data.tasks.filter(x => x && typeof x === 'object') : [], task_counts: data.task_counts && typeof data.task_counts === 'object' ? data.task_counts : null, auto_task_enabled: data.auto_task_enabled !== false, recent_messages: Array.isArray(data.recent_messages) ? data.recent_messages.filter(m => m && typeof m === 'object') : [], topology_edges: Array.isArray(data.topology_edges) ? data.topology_edges.filter(e => e && typeof e === 'object') : []}; }
+function normalize(data) { if (!data || typeof data !== 'object' || !Array.isArray(data.peers)) throw new Error('Invalid broker snapshot'); return {...data, peers: data.peers.filter(p => p && typeof p.id === 'string'), rooms: Array.isArray(data.rooms) ? data.rooms.filter(r => r && typeof r.id === 'string' && Array.isArray(r.members)).map(r => ({id:text(r.id),name:text(r.name),members:r.members.map(text).filter(Boolean)})) : null, tasks: Array.isArray(data.tasks) ? data.tasks.filter(x => x && typeof x === 'object') : [], task_counts: data.task_counts && typeof data.task_counts === 'object' ? data.task_counts : null, auto_task_enabled: data.auto_task_enabled === true, recent_messages: Array.isArray(data.recent_messages) ? data.recent_messages.filter(m => m && typeof m === 'object') : [], topology_edges: Array.isArray(data.topology_edges) ? data.topology_edges.filter(e => e && typeof e === 'object') : []}; }
 function setConnection(connected, label) { live = connected; $('sseDot').classList.toggle('off', !connected); $('sseDot').setAttribute('aria-label', connected ? 'Stream connected' : 'Stream disconnected'); $('connection').textContent = label || (connected ? 'LIVE STREAM' : 'RECONNECTING'); const ring = document.getElementById('hubRing'); if (ring) ring.classList.toggle('live', live); }
 function openToken(required = false) { $('tokenInput').value = ''; status('tokenError', ''); $('tokenDescription').textContent = required ? 'This hub requires a valid token. Enter it to reconnect.' : 'Update your hub token, or clear it to use an unauthenticated local hub.'; if (!$('tokenDialog').open) $('tokenDialog').showModal(); $('tokenInput').focus(); }
 class ApiError extends Error { constructor(code, body) { const detail = body.message || (body.error === 'alias_conflict' && body.alias ? 'Alias already in use: ' + text(body.alias) : body.error) || 'Request failed'; super('HTTP ' + code + ' · ' + text(detail)); this.status = code; this.code = body.error; } }
@@ -3020,7 +3021,7 @@ function applyStaticLang() {
  setTxt('#toggleBoardLabel', '📋 현황판', '📋 Board');
  setTxt('#boardBackBtn', '← 토폴로지', '← Topology');
  setTxt('#boardTitleText', '📋 업무 현황판', '📋 Task Board');
- setTxt('#boardAutoLabel', '채팅 자동 등록', 'Auto-track chat');
+ setTxt('#boardAutoLabel', '모든 대화 자동 (끄면 /일·📌만)', 'Auto-track all (off: /task·📌)');
  setTxt('#boardNewBtn', '+ 새 업무', '+ New Task');
  setPh('boardSearch', '업무 검색…', 'Search tasks…');
  setTxt('#colTitleQueued', '⏳ 대기', '⏳ Queued');
@@ -5198,11 +5199,13 @@ $('ktmForm').addEventListener('submit',async event => {
   const body = {text:textVal,room_id:cfg.id};
   if (me) body.from_id = me.id;
   if (ktmReplyTo && Number.isInteger(ktmReplyTo.id)) body.reply_to_id = ktmReplyTo.id;
+  if ($('ktmTaskToggle') && $('ktmTaskToggle').getAttribute('aria-pressed') === 'true') body.create_task = true;
   if (attIds.length) body.attachments = attIds;
   if (sendTargets.length === 1) body.to_id = sendTargets[0];
   else body.to_ids = sendTargets;
   await api('/api/messages',{method:'POST',body:JSON.stringify(body)});
   input.value = ''; ktmPendingFiles = []; renderKtmFiles(); clearKtmReply(); status('ktmStatus','');
+  if ($('ktmTaskToggle')) $('ktmTaskToggle').setAttribute('aria-pressed','false');
   const fromId = me ? me.id : 'dashboard';
   for (const tid of sendTargets) pulse({from_id:fromId,to_id:tid});
   await refresh(); renderMessenger(true);
@@ -5285,7 +5288,7 @@ function renderBoardIfOpen() {
 function renderBoard() {
  const allTasks = boardTasks();
  const autoCb = $('boardAutoToggle');
- if (autoCb && displayed) autoCb.checked = displayed.auto_task_enabled !== false;
+ if (autoCb && displayed) autoCb.checked = displayed.auto_task_enabled === true;
 
  // Assignee filter chips
  const filtersEl = $('boardFilters');
@@ -5485,6 +5488,11 @@ function openTaskDialog(existing = null) {
  $('taskTitleInput').focus();
 }
 $('toggleBoard').addEventListener('click',() => setBoardMode(!boardOpen));
+$('ktmTaskToggle').addEventListener('click',() => {
+ const btn = $('ktmTaskToggle');
+ const next = btn.getAttribute('aria-pressed') !== 'true';
+ btn.setAttribute('aria-pressed', String(next));
+});
 $('boardBackBtn').addEventListener('click',() => setBoardMode(false));
 $('boardNewBtn').addEventListener('click',() => openTaskDialog(null));
 $('boardSearch').addEventListener('input',() => { boardSearchQuery = $('boardSearch').value; renderBoard(); });

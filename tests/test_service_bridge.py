@@ -907,20 +907,21 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
                 method="DELETE",
             ), timeout=5)
 
-        # Trivial ack should NOT create a task
-        self.hub.post_json("/api/messages", {"from_id": human["id"], "to_id": b_a, "room_id": f"direct:{b_a}", "text": "고마워!"})
-        t_after_trivial = json.loads(urllib.request.urlopen(
+        # Normal chat message does NOT auto-create a task by default (explicit trigger mode)
+        self.hub.post_json("/api/messages", {"from_id": human["id"], "to_id": b_a, "room_id": f"direct:{b_a}", "text": "그냥 일반적인 질문이에요"})
+        t_after_normal = json.loads(urllib.request.urlopen(
             urllib.request.Request(f"{self.base}/api/tasks", headers={"Authorization": f"Bearer {self.token}"}),
             timeout=5,
         ).read().decode())
-        self.assertEqual(len(t_after_trivial["tasks"]), 0)
+        self.assertEqual(len(t_after_normal["tasks"]), 0)
+        self.assertFalse(t_after_normal["auto_task_enabled"])
 
-        # Group fan-out to 2 bots creates ONE unified task card with 2 assignees
+        # Explicit trigger (/일 ...) on group fan-out to 2 bots creates ONE unified task card with stripped title
         grp_sent = self.hub.post_json("/api/messages", {
             "from_id": human["id"],
             "to_ids": [b_a, b_b],
             "room_id": "grp:taskroom",
-            "text": "이번 주 배포 일정 점검하고 보고해줘",
+            "text": "/일 이번 주 배포 일정 점검하고 보고해줘",
         })
         t_after_fanout = json.loads(urllib.request.urlopen(
             urllib.request.Request(f"{self.base}/api/tasks", headers={"Authorization": f"Bearer {self.token}"}),
@@ -928,9 +929,10 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         ).read().decode())
         self.assertEqual(len(t_after_fanout["tasks"]), 1)
         tk = t_after_fanout["tasks"][0]
+        self.assertEqual(tk["title"], "이번 주 배포 일정 점검하고 보고해줘")
         self.assertEqual(tk["status"], "queued")
         self.assertEqual(set(tk["assignees"]), {b_a, b_b})
-        self.assertTrue(tk["auto_created"])
+        self.assertFalse(tk["auto_created"])
 
         # Bot polls message -> transitions queued -> in_progress
         self.hub.post_json("/mark-message-delivered", {"id": grp_sent["sent"][0]["id"]})
