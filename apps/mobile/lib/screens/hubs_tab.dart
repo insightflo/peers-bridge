@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/notification_service.dart';
@@ -6,18 +7,25 @@ import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
 import 'onboarding_screen.dart';
 
+/// Opens [uri] in an external application. Injectable so widget tests can
+/// capture the URL without going through platform channels.
+typedef UrlLauncher = Future<bool> Function(Uri uri);
+
+Future<bool> _defaultLaunchExternal(Uri uri) =>
+    launchUrl(uri, mode: LaunchMode.externalApplication);
+
 class HubsTab extends StatelessWidget {
-  const HubsTab({super.key, required this.controller});
+  const HubsTab({super.key, required this.controller, this.launcher});
 
   final HubController controller;
+  final UrlLauncher? launcher;
+
+  UrlLauncher get _launch => launcher ?? _defaultLaunchExternal;
 
   Future<void> _openWebDashboard() async {
     final hub = controller.activeHub;
     if (hub == null) return;
-    await launchUrl(
-      Uri.parse('${hub.url}/dashboard'),
-      mode: LaunchMode.externalApplication,
-    );
+    await _launch(Uri.parse('${hub.url}/dashboard'));
   }
 
   @override
@@ -177,7 +185,313 @@ class HubsTab extends StatelessWidget {
             ],
           ),
         ),
+        const SizedBox(height: 20),
+        _VersionSyncCard(controller: controller, launch: _launch),
       ],
+    );
+  }
+}
+
+/// "버전 및 업데이트 동기화" card: shows app / server / latest-release
+/// versions, a status pill, and the right action for the current state —
+/// APK download for the app, server self-update (or copyable command when the
+/// hub has self-update disabled). Reads everything from
+/// [HubController.versionInfo]; never displays hub tokens.
+class _VersionSyncCard extends StatelessWidget {
+  const _VersionSyncCard({required this.controller, required this.launch});
+
+  final HubController controller;
+  final UrlLauncher launch;
+
+  static const _mono = TextStyle(
+    fontFamily: 'monospace',
+    fontSize: 12,
+    height: 1.35,
+  );
+
+  // ---- Derived labels -------------------------------------------------
+
+  String get _appVersionLabel => 'v${controller.appVersion}';
+
+  String get _serverVersionLabel {
+    final info = controller.versionInfo;
+    if (info == null) return '확인 중';
+    final v = info.serverVersion.trim();
+    return v.isEmpty ? '알 수 없음' : 'v$v';
+  }
+
+  String get _releaseLabel {
+    final info = controller.versionInfo;
+    if (info == null) return '확인 중';
+    final label = info.latestRelease?.label ?? '';
+    if (label.isNotEmpty) return 'v$label';
+    if (info.checkError != null) return '확인 불가 (오프라인)';
+    return '없음';
+  }
+
+  /// (label, color) for the status pill.
+  (String, Color) get _status {
+    final info = controller.versionInfo;
+    if (info == null) return ('확인 중', AppColors.darkMuted);
+    if (info.versionMismatch) return ('앱·서버 버전 차이', AppColors.amber);
+    if (info.updateAvailable) return ('업데이트 필요', AppColors.rose);
+    return ('최신 상태', AppColors.emerald);
+  }
+
+  bool get _showApkButton {
+    final info = controller.versionInfo;
+    if (info == null) return false;
+    return info.appUpdateAvailable || info.latestRelease?.downloadUrl != null;
+  }
+
+  bool get _serverNeedsUpdate {
+    final info = controller.versionInfo;
+    if (info == null) return false;
+    return info.serverUpdateAvailable || info.versionMismatch;
+  }
+
+  // ---- Actions --------------------------------------------------------
+
+  Future<void> _downloadApk(BuildContext context) async {
+    final url = controller.versionInfo?.latestRelease?.downloadUrl;
+    if (url == null) return;
+    final ok = await launch(Uri.parse(url));
+    if (!ok && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('링크를 열 수 없습니다. 브라우저에서 다시 시도해 주세요.')),
+      );
+    }
+  }
+
+  Future<void> _triggerServerUpdate(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final result = await controller.triggerServerUpdate();
+    if (!context.mounted) return;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          result.ok
+              ? '서버 업데이트 완료${result.status.isNotEmpty ? ' · ${result.status}' : ''}'
+              : '서버 업데이트 실패${result.message.isNotEmpty ? ' · ${result.message}' : ''}',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _copyUpdateCommand(BuildContext context, String cmd) async {
+    await Clipboard.setData(ClipboardData(text: cmd));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('업데이트 명령을 복사했습니다.')));
+  }
+
+  // ---- Build ----------------------------------------------------------
+
+  Widget _row(String label, String value, {Color? valueColor}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 132,
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: AppColors.darkMuted,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: valueColor,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final info = controller.versionInfo;
+    final (statusLabel, statusColor) = _status;
+    final apkUrl = info?.latestRelease?.downloadUrl;
+    final cmd = info?.updateCommand.trim() ?? '';
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.sync_alt, size: 18, color: AppColors.teal),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    '버전 및 업데이트 동기화',
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: statusColor.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    statusLabel,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: statusColor,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            _row('앱 버전', _appVersionLabel),
+            _row('서버 버전', _serverVersionLabel),
+            _row('최신 GitHub Release', _releaseLabel),
+            if (info?.checkError != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4, left: 132),
+                child: Text(
+                  '릴리스 확인 실패: ${info!.checkError}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppColors.amber,
+                  ),
+                ),
+              ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                TextButton.icon(
+                  onPressed: controller.checkingUpdates
+                      ? null
+                      : () => controller.checkForUpdates(refresh: true),
+                  icon: controller.checkingUpdates
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh, size: 16),
+                  label: const Text('다시 확인'),
+                ),
+              ],
+            ),
+            if (_showApkButton) ...[
+              const Divider(height: 1),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.android, color: AppColors.emerald),
+                title: const Text(
+                  '최신 Android APK 다운로드 · 설치',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                subtitle: apkUrl == null
+                    ? const Text('릴리스에 다운로드 링크가 없습니다. 다시 확인해 주세요.')
+                    : null,
+                trailing: const Icon(Icons.open_in_new, size: 18),
+                enabled: apkUrl != null,
+                onTap: apkUrl == null ? null : () => _downloadApk(context),
+              ),
+            ],
+            if (_serverNeedsUpdate && info != null)
+              if (info.selfUpdateEnabled) ...[
+                const Divider(height: 1),
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: controller.triggeringServerUpdate
+                          ? null
+                          : () => _triggerServerUpdate(context),
+                      icon: controller.triggeringServerUpdate
+                          ? SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: cs.onPrimary,
+                              ),
+                            )
+                          : const Icon(Icons.cloud_upload_outlined, size: 18),
+                      label: Text(
+                        controller.triggeringServerUpdate
+                            ? '서버 업데이트 중…'
+                            : '서버 지금 업데이트',
+                      ),
+                    ),
+                  ),
+                ),
+              ] else ...[
+                const Divider(height: 1),
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        '이 허브는 자체 업데이트가 비활성화되어 있습니다. 서버에서 아래 명령을 직접 실행하세요.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.darkMuted,
+                        ),
+                      ),
+                      if (cmd.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: cs.surfaceContainerHighest.withValues(
+                              alpha: 0.5,
+                            ),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: SelectableText(
+                            cmd,
+                            style: _mono,
+                            textAlign: TextAlign.left,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        TextButton.icon(
+                          onPressed: () => _copyUpdateCommand(context, cmd),
+                          icon: const Icon(Icons.copy_all_outlined, size: 16),
+                          label: const Text('업데이트 명령 복사'),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+          ],
+        ),
+      ),
     );
   }
 }

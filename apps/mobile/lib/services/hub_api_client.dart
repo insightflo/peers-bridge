@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 
@@ -103,6 +104,8 @@ class HubApiClient {
   }) : baseUrl = normalizeHubUrl(baseUrl),
        _client = httpClient ?? http.Client();
 
+  static const _updateTimeout = Duration(seconds: 60);
+
   final String baseUrl;
   final String token;
   final http.Client _client;
@@ -152,14 +155,10 @@ class HubApiClient {
     }
     final streamed = await _client.send(req).timeout(timeout);
     final resp = await http.Response.fromStream(streamed);
-    final bodyText = utf8.decode(resp.bodyBytes, allowMalformed: true);
     Map<String, dynamic> decoded = const {};
-    if (bodyText.trim().isNotEmpty) {
-      try {
-        final raw = jsonDecode(bodyText);
-        if (raw is Map<String, dynamic>) decoded = raw;
-      } catch (_) {}
-    }
+    try {
+      decoded = _decodeJsonBody(resp.bodyBytes);
+    } catch (_) {}
     if (resp.statusCode >= 400) {
       final err =
           (decoded['message'] ??
@@ -215,6 +214,68 @@ class HubApiClient {
     return HubSnapshot.fromJson(data);
   }
 
+  /// Fetches the hub's version/update status (`GET /api/version`).
+  ///
+  /// [appVersion] is sent as `app_version` so the hub can decide
+  /// `app_update_available` server-side; it defaults to the shipped
+  /// [kAppVersion]. Pass [refresh] to ask the hub to re-query GitHub instead
+  /// of serving its cached release lookup (`&refresh=1`).
+  Future<VersionInfo> fetchVersionInfo({
+    String appVersion = kAppVersion,
+    bool refresh = false,
+  }) async {
+    final data = await _requestJson(
+      'GET',
+      '/api/version',
+      query: {'app_version': appVersion, if (refresh) 'refresh': '1'},
+    );
+    return VersionInfo.fromJson(data);
+  }
+
+  /// Triggers the hub's self-update (`POST /api/system/update`).
+  ///
+  /// A 2xx response is returned as-is. A 4xx JSON error (e.g. 403
+  /// `self_update_disabled`, 409 already-updating) is converted into a
+  /// `ServerUpdateResult(ok: false, ...)` carrying `error`, `message` and
+  /// `update_command` so callers can render the manual fallback instead of
+  /// catching an opaque exception. Network/transport failures still throw.
+  Future<ServerUpdateResult> triggerServerUpdate() async {
+    final uri = _uri('/api/system/update');
+    final req = http.Request('POST', uri);
+    req.headers.addAll(_headers(jsonBody: true));
+    req.body = '{}';
+
+    final streamed = await _client.send(req).timeout(_updateTimeout);
+    final resp = await http.Response.fromStream(streamed);
+    Map<String, dynamic> decoded = const {};
+    try {
+      decoded = _decodeJsonBody(resp.bodyBytes);
+    } catch (_) {}
+
+    if (resp.statusCode >= 200 && resp.statusCode < 300) {
+      return ServerUpdateResult.fromJson(decoded, ok: true);
+    }
+    // 4xx with a JSON body is an *expected* business outcome (self-update
+    // disabled, busy, forbidden): surface it, don't throw.
+    if (resp.statusCode >= 400 && resp.statusCode < 500 && decoded.isNotEmpty) {
+      return ServerUpdateResult.fromJson(decoded, ok: false);
+    }
+    final err =
+        (decoded['message'] ??
+                decoded['error'] ??
+                resp.reasonPhrase ??
+                'Server update failed')
+            .toString();
+    throw HubApiException(err, statusCode: resp.statusCode);
+  }
+
+  Map<String, dynamic> _decodeJsonBody(Uint8List bytes) {
+    final text = utf8.decode(bytes, allowMalformed: true);
+    if (text.trim().isEmpty) return const {};
+    final raw = jsonDecode(text);
+    return raw is Map<String, dynamic> ? raw : const {};
+  }
+
   Future<MessagePage> fetchRoomMessages(
     String roomId, {
     int limit = 50,
@@ -260,14 +321,10 @@ class HubApiClient {
         .send(req)
         .timeout(const Duration(minutes: 2));
     final resp = await http.Response.fromStream(streamed);
-    final bodyText = utf8.decode(resp.bodyBytes, allowMalformed: true);
     Map<String, dynamic> decoded = const {};
-    if (bodyText.trim().isNotEmpty) {
-      try {
-        final raw = jsonDecode(bodyText);
-        if (raw is Map<String, dynamic>) decoded = raw;
-      } catch (_) {}
-    }
+    try {
+      decoded = _decodeJsonBody(resp.bodyBytes);
+    } catch (_) {}
     if (resp.statusCode == 201) {
       return MessageAttachment.fromJson(decoded);
     }

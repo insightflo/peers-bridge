@@ -1,5 +1,12 @@
 import 'dart:convert';
 
+/// Single source of truth for the mobile app version.
+///
+/// Keep in sync with `version:` in `pubspec.yaml` (the `+N` build number is
+/// intentionally omitted here). This is what `GET /api/version` compares
+/// against the hub's expected `app_version` to decide `app_update_available`.
+const String kAppVersion = '0.2.0';
+
 class HubProfile {
   const HubProfile({
     required this.id,
@@ -432,4 +439,157 @@ class SseEvent {
       return null;
     }
   }
+}
+
+/// Latest GitHub release published for the project, as reported by the hub
+/// (`GET /api/version` → `latest_release`). All fields are optional because the
+/// hub may have no network access to GitHub or the release may be missing.
+class ReleaseInfo {
+  const ReleaseInfo({
+    this.version = '',
+    this.tag = '',
+    this.htmlUrl,
+    this.apkUrl,
+    this.publishedAt,
+    this.notes,
+  });
+
+  final String version;
+  final String tag;
+  final String? htmlUrl;
+  final String? apkUrl;
+  final String? publishedAt;
+  final String? notes;
+
+  /// Display label: prefers a non-empty `version`, then falls back to `tag`.
+  String get label {
+    final v = version.trim();
+    if (v.isNotEmpty) return v;
+    final t = tag.trim();
+    if (t.isNotEmpty) return t;
+    return '';
+  }
+
+  /// Best URL to open for download: APK asset first, release page second.
+  String? get downloadUrl {
+    final apk = apkUrl?.trim() ?? '';
+    if (apk.isNotEmpty) return apk;
+    final html = htmlUrl?.trim() ?? '';
+    if (html.isNotEmpty) return html;
+    return null;
+  }
+
+  factory ReleaseInfo.fromJson(Map<String, dynamic> json) => ReleaseInfo(
+    version: _stringOrNull(json['version']) ?? '',
+    tag: _stringOrNull(json['tag']) ?? '',
+    htmlUrl: _stringOrNull(json['html_url']),
+    apkUrl: _stringOrNull(json['apk_url']),
+    publishedAt: _stringOrNull(json['published_at']),
+    notes: _stringOrNull(json['notes']),
+  );
+}
+
+/// Snapshot of `GET /api/version` on the hub. Mirrors the server contract
+/// field-for-field so the UI can reason about app/server update parity.
+///
+/// Every field tolerates absence or wrong type so an older hub that does not
+/// implement the endpoint never crashes the app (it simply reads as
+/// "unknown / up to date").
+class VersionInfo {
+  const VersionInfo({
+    this.serverVersion = '',
+    this.appVersion = '',
+    this.repo = '',
+    this.latestRelease,
+    this.checkedAt,
+    this.checkError,
+    this.serverUpdateAvailable = false,
+    this.appUpdateAvailable = false,
+    this.versionMismatch = false,
+    this.updateAvailable = false,
+    this.deployMode = '',
+    this.selfUpdateEnabled = false,
+    this.updateCommand = '',
+    this.updating = false,
+  });
+
+  final String serverVersion;
+  final String appVersion;
+  final String repo;
+  final ReleaseInfo? latestRelease;
+  final String? checkedAt;
+  final String? checkError;
+  final bool serverUpdateAvailable;
+  final bool appUpdateAvailable;
+  final bool versionMismatch;
+  final bool updateAvailable;
+  final String deployMode;
+  final bool selfUpdateEnabled;
+  final String updateCommand;
+  final bool updating;
+
+  factory VersionInfo.fromJson(Map<String, dynamic> json) {
+    final rawRelease = json['latest_release'];
+    return VersionInfo(
+      serverVersion: _stringOrNull(json['server_version']) ?? '',
+      appVersion: _stringOrNull(json['app_version']) ?? '',
+      repo: _stringOrNull(json['repo']) ?? '',
+      latestRelease: rawRelease is Map<String, dynamic>
+          ? ReleaseInfo.fromJson(rawRelease)
+          : null,
+      checkedAt: _stringOrNull(json['checked_at']),
+      checkError: _stringOrNull(json['check_error']),
+      serverUpdateAvailable: json['server_update_available'] == true,
+      appUpdateAvailable: json['app_update_available'] == true,
+      versionMismatch: json['version_mismatch'] == true,
+      updateAvailable: json['update_available'] == true,
+      deployMode: _stringOrNull(json['deploy_mode']) ?? '',
+      selfUpdateEnabled: json['self_update_enabled'] == true,
+      updateCommand: _stringOrNull(json['update_command']) ?? '',
+      updating: json['updating'] == true,
+    );
+  }
+}
+
+/// Result of `POST /api/system/update`. On failure the hub answers with a JSON
+/// body shaped `{ok: false, error, message, update_command}` and a 4xx status;
+/// we surface that as a normal `ok: false` result instead of throwing so the
+/// UI can show the manual command fallback.
+class ServerUpdateResult {
+  const ServerUpdateResult({
+    required this.ok,
+    this.status = '',
+    this.message = '',
+    this.output = '',
+    this.updateCommand = '',
+    this.error,
+  });
+
+  final bool ok;
+  final String status;
+  final String message;
+  final String output;
+  final String updateCommand;
+  final String? error;
+
+  factory ServerUpdateResult.fromJson(Map<String, dynamic> json, {bool? ok}) =>
+      ServerUpdateResult(
+        ok: ok ?? json['ok'] == true,
+        status: _stringOrNull(json['status']) ?? '',
+        message: _stringOrNull(json['message']) ?? '',
+        output: _stringOrNull(json['output']) ?? '',
+        updateCommand: _stringOrNull(json['update_command']) ?? '',
+        error: _stringOrNull(json['error']),
+      );
+}
+
+/// Reads `value` as a non-empty string, or `null` when it is absent/blank.
+///
+/// Numeric versions like `2` from a sloppy JSON encoder are stringified rather
+/// than dropped, but `null` and `''` both normalize to `null` so nullable
+/// fields (e.g. `check_error`) behave as "not set".
+String? _stringOrNull(dynamic value) {
+  if (value == null) return null;
+  final s = value.toString().trim();
+  return s.isEmpty ? null : s;
 }

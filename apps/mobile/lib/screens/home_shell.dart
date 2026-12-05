@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../models/hub_models.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
 import 'board_tab.dart';
@@ -109,6 +110,13 @@ class _HomeShellState extends State<HomeShell> {
       ),
       body: Column(
         children: [
+          if (c.hasUpdateAlert)
+            _UpdateBanner(
+              info: c.versionInfo!,
+              appVersion: c.appVersion,
+              onOpenHubTab: () => setState(() => _tabIndex = 3),
+              onDismiss: c.dismissUpdateBanner,
+            ),
           if (c.lastError != null &&
               c.connectionState == HubConnectionState.error)
             MaterialBanner(
@@ -197,6 +205,78 @@ class _HomeShellState extends State<HomeShell> {
             icon: Icon(Icons.hub_outlined),
             selectedIcon: Icon(Icons.hub),
             label: '허브',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Compact, dismissible strip shown right under the AppBar when the hub says
+/// an app and/or server update is available. Its only job is to tell the user
+/// *what* is out of date and get them to the 허브 tab, where the full
+/// version-sync card (download / server update / copy command) lives.
+class _UpdateBanner extends StatelessWidget {
+  const _UpdateBanner({
+    required this.info,
+    required this.appVersion,
+    required this.onOpenHubTab,
+    required this.onDismiss,
+  });
+
+  final VersionInfo info;
+  final String appVersion;
+  final VoidCallback onOpenHubTab;
+  final VoidCallback onDismiss;
+
+  /// Builds the `앱 vX → vY / 서버 vZ → vW` detail. Target app version is the
+  /// latest GitHub release (falls back to the hub's expected `app_version`);
+  /// target server version is the hub's `app_version`, i.e. the version the
+  /// repo/package is actually at.
+  String get _detail {
+    final parts = <String>[];
+    if (info.appUpdateAvailable) {
+      final target = info.latestRelease?.label ?? '';
+      final to = target.isNotEmpty ? target : info.appVersion;
+      parts.add('앱 v$appVersion${to.isNotEmpty ? ' → v$to' : ''}');
+    }
+    if (info.serverUpdateAvailable || info.versionMismatch) {
+      final from = info.serverVersion.isNotEmpty ? info.serverVersion : '?';
+      parts.add(
+        '서버 v$from${info.appVersion.isNotEmpty ? ' → v${info.appVersion}' : ''}',
+      );
+    }
+    if (parts.isEmpty) return '새 업데이트 있음';
+    return '새 업데이트 있음 · ${parts.join(' / ')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      color: AppColors.amber.withValues(alpha: 0.14),
+      padding: const EdgeInsets.fromLTRB(14, 6, 4, 6),
+      child: Row(
+        children: [
+          const Icon(Icons.system_update_alt, size: 18, color: AppColors.amber),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              _detail,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          TextButton(onPressed: onOpenHubTab, child: const Text('허브 탭')),
+          IconButton(
+            tooltip: '닫기',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.close, size: 18),
+            onPressed: onDismiss,
           ),
         ],
       ),

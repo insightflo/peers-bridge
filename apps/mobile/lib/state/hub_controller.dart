@@ -14,6 +14,7 @@ class HubController extends ChangeNotifier {
   HubController({
     HubApiClient Function(HubProfile profile)? clientFactory,
     this.enableNotifications = true,
+    this.appVersion = kAppVersion,
     BackgroundAlertService? backgroundAlertService,
   }) : _clientFactory =
            clientFactory ??
@@ -31,6 +32,11 @@ class HubController extends ChangeNotifier {
   final HubApiClient Function(HubProfile profile) _clientFactory;
   final BackgroundAlertService _backgroundAlertService;
   final bool enableNotifications;
+
+  /// App version reported to the hub in `GET /api/version?app_version=`.
+  /// Defaults to the shipped [kAppVersion]; tests inject a different value to
+  /// exercise the outdated/up-to-date branches without touching the constant.
+  final String appVersion;
 
   bool _initialized = false;
   bool get initialized => _initialized;
@@ -77,6 +83,26 @@ class HubController extends ChangeNotifier {
 
   bool _autoTaskEnabled = false;
   bool get autoTaskEnabled => _autoTaskEnabled;
+
+  VersionInfo? _versionInfo;
+
+  /// Last successful `GET /api/version` for the active hub, or `null` before
+  /// the first check / after switching hubs or disconnecting.
+  VersionInfo? get versionInfo => _versionInfo;
+
+  bool _checkingUpdates = false;
+  bool get checkingUpdates => _checkingUpdates;
+
+  bool _triggeringServerUpdate = false;
+  bool get triggeringServerUpdate => _triggeringServerUpdate;
+
+  bool _updateBannerDismissed = false;
+  bool get updateBannerDismissed => _updateBannerDismissed;
+
+  /// Whether the HomeShell update banner should be visible: only when the hub
+  /// reports an update AND the user has not dismissed it for this hub session.
+  bool get hasUpdateAlert =>
+      (_versionInfo?.updateAvailable ?? false) && !_updateBannerDismissed;
 
   // All messages merged by room id (sorted ascending by id).
   final Map<String, List<ChatMessage>> _roomMessages = {};
@@ -417,7 +443,91 @@ class HubController extends ChangeNotifier {
     _roomHasMore.clear();
     _roomNextBeforeId.clear();
     _hasSeededNotifBaseline = false;
+    _resetUpdateState();
     notifyListeners();
+  }
+
+  /// Clears version/update state. Called on hub switch and disconnect so a
+  /// stale hub's `updateAvailable` never leaks into the next hub's banner.
+  void _resetUpdateState() {
+    _versionInfo = null;
+    _checkingUpdates = false;
+    _triggeringServerUpdate = false;
+    _updateBannerDismissed = false;
+  }
+
+  void dismissUpdateBanner() {
+    if (_updateBannerDismissed) return;
+    _updateBannerDismissed = true;
+    notifyListeners();
+  }
+
+  /// Fetches `GET /api/version` for the active hub.
+  ///
+  /// Fail-open: any error (offline, 404 on an older hub, auth, timeout) is
+  /// swallowed and the previous [versionInfo] is kept, because an update check
+  /// must never disrupt chat/SSE. Pass [refresh] to force the hub to re-query
+  /// GitHub instead of using its cached release lookup; an explicit refresh
+  /// is never dropped even if a background check is still in flight.
+  Future<void> checkForUpdates({bool refresh = false}) async {
+    final c = _client;
+    if (c == null || (_checkingUpdates && !refresh)) return;
+    final epoch = _connectionEpoch;
+    _checkingUpdates = true;
+    notifyListeners();
+    try {
+      final info = await c.fetchVersionInfo(
+        appVersion: appVersion,
+        refresh: refresh,
+      );
+      if (epoch != _connectionEpoch) return;
+      _versionInfo = info;
+    } catch (_) {
+      // Fail-open: keep whatever we had (possibly null). Do not touch
+      // lastError — that drives the connection-error banner.
+    } finally {
+      if (epoch == _connectionEpoch) {
+        _checkingUpdates = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  /// Triggers the hub's self-update and, on success, re-checks versions so the
+  /// card reflects the new server version.
+  ///
+  ///
+  /// Always resolves to a [ServerUpdateResult] (never throws): a 4xx from the
+  /// hub (self-update disabled / busy) and transport failures both come back as
+  /// `ok: false` with `error`/`message` set so the UI can show a SnackBar.
+  Future<ServerUpdateResult> triggerServerUpdate() async {
+    final c = _client;
+    if (c == null || _triggeringServerUpdate) {
+      return const ServerUpdateResult(
+        ok: false,
+        error: 'not_connected',
+        message: '허브에 연결되지 않았습니다.',
+      );
+    }
+    final epoch = _connectionEpoch;
+    _triggeringServerUpdate = true;
+    notifyListeners();
+    ServerUpdateResult result;
+    try {
+      result = await c.triggerServerUpdate();
+    } catch (e) {
+      result = ServerUpdateResult(
+        ok: false,
+        error: 'request_failed',
+        message: e.toString(),
+      );
+    }
+    if (epoch == _connectionEpoch) {
+      _triggeringServerUpdate = false;
+      notifyListeners();
+      if (result.ok) await checkForUpdates(refresh: true);
+    }
+    return result;
   }
 
   Future<void> connectActiveHub() async {
@@ -438,6 +548,7 @@ class HubController extends ChangeNotifier {
     _hasSeededNotifBaseline = false;
     _notifiedReviewTaskIds.clear();
     _highestNotifiedMsgId = 0;
+    _resetUpdateState();
     notifyListeners();
 
     try {
@@ -448,6 +559,9 @@ class HubController extends ChangeNotifier {
       _reconnectAttempt = 0;
       notifyListeners();
       _startSse(epoch);
+      // Non-blocking: the update check runs in the background and must never
+      // delay or break the SSE hookup above.
+      unawaited(checkForUpdates());
     } catch (e) {
       if (epoch != _connectionEpoch) return;
       _connectionState = HubConnectionState.error;
