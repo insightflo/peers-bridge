@@ -11,10 +11,12 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val BG_CHANNEL = "si.insightflo.peers_bridge/bg_alerts"
         private const val WEB_AUTH_CHANNEL = "si.insightflo.peers_bridge/web_auth"
+        private const val APP_UPDATER_CHANNEL = "si.insightflo.peers_bridge/app_updater"
         private const val REQ_WEB_LOGIN = 4201
     }
 
     private var pendingWebAuthResult: MethodChannel.Result? = null
+    private lateinit var appUpdater: AppUpdater
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -67,6 +69,39 @@ class MainActivity : FlutterActivity() {
                     }
                     @Suppress("DEPRECATION")
                     startActivityForResult(intent, REQ_WEB_LOGIN)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        appUpdater = AppUpdater(this)
+        val updaterChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, APP_UPDATER_CHANNEL)
+        updaterChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "downloadAndInstall" -> {
+                    val url = call.argument<String>("url")?.trim().orEmpty()
+                    if (url.isEmpty()) {
+                        result.error("invalid_args", "url is required", null)
+                        return@setMethodCallHandler
+                    }
+                    appUpdater.downloadAndInstall(
+                        downloadUrl = url,
+                        onProgress = { pct, recv, total ->
+                            updaterChannel.invokeMethod(
+                                "progress",
+                                mapOf("percent" to pct, "received" to recv, "total" to total),
+                            )
+                        },
+                        onComplete = { ok, needsPerm, msg ->
+                            result.success(
+                                mapOf(
+                                    "ok" to ok,
+                                    "needsPermission" to needsPerm,
+                                    "message" to msg,
+                                ),
+                            )
+                        },
+                    )
                 }
                 else -> result.notImplemented()
             }

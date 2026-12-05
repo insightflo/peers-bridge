@@ -293,6 +293,23 @@ class _HomeShellState extends State<HomeShell> {
             _UpdateBanner(
               info: c.versionInfo!,
               appVersion: c.appVersion,
+              updating: c.appUpdating,
+              updateProgress: c.appUpdateProgress,
+              updateStatus: c.appUpdateStatus,
+              onInstallNow: c.supportsInAppApkUpdate &&
+                      (c.versionInfo?.appUpdateAvailable ?? false) &&
+                      (c.versionInfo?.latestRelease?.apkUrl?.isNotEmpty ??
+                          false)
+                  ? () async {
+                      final res = await c.downloadAndInstallAppUpdate();
+                      if (!context.mounted) return;
+                      if (res.message.isNotEmpty) {
+                        ScaffoldMessenger.of(
+                          context,
+                        ).showSnackBar(SnackBar(content: Text(res.message)));
+                      }
+                    }
+                  : null,
               onOpenHubTab: () => setState(() => _tabIndex = 3),
               onDismiss: c.dismissUpdateBanner,
             ),
@@ -396,18 +413,27 @@ class _UpdateBanner extends StatelessWidget {
     required this.appVersion,
     required this.onOpenHubTab,
     required this.onDismiss,
+    this.updating = false,
+    this.updateProgress,
+    this.updateStatus,
+    this.onInstallNow,
   });
 
   final VersionInfo info;
   final String appVersion;
   final VoidCallback onOpenHubTab;
   final VoidCallback onDismiss;
+  final bool updating;
+  final double? updateProgress;
+  final String? updateStatus;
+  final VoidCallback? onInstallNow;
 
   /// Builds the `앱 vX → vY / 서버 vZ → vW` detail. Target app version is the
   /// latest GitHub release (falls back to the hub's expected `app_version`);
   /// target server version is the hub's `app_version`, i.e. the version the
   /// repo/package is actually at.
   String get _detail {
+    if (updating && updateStatus != null) return updateStatus!;
     final parts = <String>[];
     if (info.appUpdateAvailable) {
       final target = info.latestRelease?.label ?? '';
@@ -426,34 +452,54 @@ class _UpdateBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      color: AppColors.amber.withValues(alpha: 0.14),
-      padding: const EdgeInsets.fromLTRB(14, 6, 4, 6),
-      child: Row(
-        children: [
-          const Icon(Icons.system_update_alt, size: 18, color: AppColors.amber),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              _detail,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: double.infinity,
+          color: AppColors.amber.withValues(alpha: 0.14),
+          padding: const EdgeInsets.fromLTRB(14, 6, 4, 6),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.system_update_alt,
+                size: 18,
+                color: AppColors.amber,
               ),
-            ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  _detail,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (onInstallNow != null)
+                TextButton(
+                  onPressed: updating ? null : onInstallNow,
+                  child: Text(updating ? '다운로드 중' : '지금 업데이트'),
+                ),
+              TextButton(onPressed: onOpenHubTab, child: const Text('허브 탭')),
+              IconButton(
+                tooltip: '닫기',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.close, size: 18),
+                onPressed: onDismiss,
+              ),
+            ],
           ),
-          TextButton(onPressed: onOpenHubTab, child: const Text('허브 탭')),
-          IconButton(
-            tooltip: '닫기',
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.close, size: 18),
-            onPressed: onDismiss,
+        ),
+        if (updating)
+          LinearProgressIndicator(
+            minHeight: 3,
+            value: updateProgress,
+            color: AppColors.amber,
           ),
-        ],
-      ),
+      ],
     );
   }
 }

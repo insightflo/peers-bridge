@@ -186,7 +186,11 @@ class HubsTab extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 20),
-        _VersionSyncCard(controller: controller, launch: _launch),
+        _VersionSyncCard(
+          controller: controller,
+          launch: _launch,
+          preferInAppUpdater: launcher == null,
+        ),
       ],
     );
   }
@@ -198,10 +202,15 @@ class HubsTab extends StatelessWidget {
 /// hub has self-update disabled). Reads everything from
 /// [HubController.versionInfo]; never displays hub tokens.
 class _VersionSyncCard extends StatelessWidget {
-  const _VersionSyncCard({required this.controller, required this.launch});
+  const _VersionSyncCard({
+    required this.controller,
+    required this.launch,
+    this.preferInAppUpdater = true,
+  });
 
   final HubController controller;
   final UrlLauncher launch;
+  final bool preferInAppUpdater;
 
   static const _mono = TextStyle(
     fontFamily: 'monospace',
@@ -255,6 +264,20 @@ class _VersionSyncCard extends StatelessWidget {
   Future<void> _downloadApk(BuildContext context) async {
     final url = controller.versionInfo?.latestRelease?.downloadUrl;
     if (url == null) return;
+    if (preferInAppUpdater &&
+        controller.supportsInAppApkUpdate &&
+        (controller.versionInfo?.latestRelease?.apkUrl?.isNotEmpty ?? false)) {
+      final res = await controller.downloadAndInstallAppUpdate();
+      if (!context.mounted) return;
+      if (!res.fallbackToBrowser) {
+        if (res.message.isNotEmpty) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(res.message)));
+        }
+        return;
+      }
+    }
     final ok = await launch(Uri.parse(url));
     if (!ok && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -405,18 +428,44 @@ class _VersionSyncCard extends StatelessWidget {
               const Divider(height: 1),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.android, color: AppColors.emerald),
+                leading: controller.appUpdating
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.android, color: AppColors.emerald),
                 title: const Text(
                   '최신 Android APK 다운로드 · 설치',
                   style: TextStyle(fontWeight: FontWeight.w600),
                 ),
-                subtitle: apkUrl == null
-                    ? const Text('릴리스에 다운로드 링크가 없습니다. 다시 확인해 주세요.')
-                    : null,
-                trailing: const Icon(Icons.open_in_new, size: 18),
-                enabled: apkUrl != null,
-                onTap: apkUrl == null ? null : () => _downloadApk(context),
+                subtitle: controller.appUpdateStatus != null
+                    ? Text(
+                        controller.appUpdateStatus!,
+                        style: const TextStyle(fontSize: 12),
+                      )
+                    : (apkUrl == null
+                          ? const Text('릴리스에 다운로드 링크가 없습니다. 다시 확인해 주세요.')
+                          : null),
+                trailing: Icon(
+                  controller.supportsInAppApkUpdate
+                      ? Icons.system_update
+                      : Icons.open_in_new,
+                  size: 18,
+                ),
+                enabled: apkUrl != null && !controller.appUpdating,
+                onTap: apkUrl == null || controller.appUpdating
+                    ? null
+                    : () => _downloadApk(context),
               ),
+              if (controller.appUpdating)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: LinearProgressIndicator(
+                    minHeight: 4,
+                    value: controller.appUpdateProgress,
+                  ),
+                ),
             ],
             if (_serverNeedsUpdate && info != null)
               if (info.selfUpdateEnabled) ...[

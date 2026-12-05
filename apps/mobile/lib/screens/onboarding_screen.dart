@@ -235,39 +235,75 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         children: [
           if (widget.controller.hasUpdateAlert &&
               widget.controller.versionInfo?.latestRelease?.downloadUrl != null)
-            Container(
-              width: double.infinity,
-              color: AppColors.amber.withValues(alpha: 0.14),
-              padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.system_update_alt,
-                    size: 18,
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: double.infinity,
+                  color: AppColors.amber.withValues(alpha: 0.14),
+                  padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.system_update_alt,
+                        size: 18,
+                        color: AppColors.amber,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          widget.controller.appUpdating &&
+                                  widget.controller.appUpdateStatus != null
+                              ? widget.controller.appUpdateStatus!
+                              : '새 앱 버전(v${widget.controller.versionInfo!.latestRelease!.label})이 출시되었습니다.',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: widget.controller.appUpdating
+                            ? null
+                            : () async {
+                                if (widget.controller.supportsInAppApkUpdate) {
+                                  final res = await widget.controller
+                                      .downloadAndInstallAppUpdate();
+                                  if (!context.mounted) return;
+                                  if (!res.fallbackToBrowser) {
+                                    if (res.message.isNotEmpty) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                            SnackBar(
+                                              content: Text(res.message),
+                                            ),
+                                          );
+                                    }
+                                    return;
+                                  }
+                                }
+                                await _launchUrl(
+                                  widget
+                                      .controller
+                                      .versionInfo!
+                                      .latestRelease!
+                                      .downloadUrl!,
+                                );
+                              },
+                        child: Text(
+                          widget.controller.appUpdating ? '다운로드 중' : '지금 업데이트',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (widget.controller.appUpdating)
+                  LinearProgressIndicator(
+                    minHeight: 3,
+                    value: widget.controller.appUpdateProgress,
                     color: AppColors.amber,
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      '새 앱 버전(v${widget.controller.versionInfo!.latestRelease!.label})이 출시되었습니다.',
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => _launchUrl(
-                      widget
-                          .controller
-                          .versionInfo!
-                          .latestRelease!
-                          .downloadUrl!,
-                    ),
-                    child: const Text('APK 설치'),
-                  ),
-                ],
-              ),
+              ],
             ),
           Expanded(
             child: TabBarView(

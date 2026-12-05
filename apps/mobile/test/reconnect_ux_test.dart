@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:peers_bridge_mobile/models/hub_models.dart';
 import 'package:peers_bridge_mobile/screens/home_shell.dart';
 import 'package:peers_bridge_mobile/screens/onboarding_screen.dart';
+import 'package:peers_bridge_mobile/services/app_update_service.dart';
 import 'package:peers_bridge_mobile/services/hub_api_client.dart';
 import 'package:peers_bridge_mobile/services/web_auth_service.dart';
 import 'package:peers_bridge_mobile/state/hub_controller.dart';
@@ -439,6 +440,53 @@ void main() {
 
     controller.disconnect();
   });
+
+  test('In-app APK updater reports progress and triggers native installer', () async {
+    final ghMock = MockClient((req) async {
+      return http.Response(
+        jsonEncode({
+          'tag_name': 'v0.9.9',
+          'html_url': 'https://github.com/insightflo/peers-bridge/releases/tag/v0.9.9',
+          'assets': [
+            {
+              'name': 'peers-bridge-android.apk',
+              'browser_download_url':
+                  'https://github.com/insightflo/peers-bridge/releases/download/v0.9.9/peers-bridge-android.apk',
+            },
+          ],
+        }),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    final fakeUpdater = _FakeAppUpdateService();
+    final progressValues = <double?>[];
+
+    SharedPreferences.setMockInitialValues({});
+    final controller = HubController(
+      enableNotifications: false,
+      appVersion: '0.3.4',
+      appUpdateService: fakeUpdater,
+      standaloneUpdateFetcher: (v) => HubApiClient.fetchLatestReleaseFromGitHub(
+        appVersion: v,
+        httpClient: ghMock,
+      ),
+    );
+    controller.addListener(() {
+      if (controller.appUpdating) progressValues.add(controller.appUpdateProgress);
+    });
+    await controller.init();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(controller.hasUpdateAlert, isTrue);
+
+    final res = await controller.downloadAndInstallAppUpdate();
+    expect(res.ok, isTrue);
+    expect(fakeUpdater.requestedUrl, endsWith('peers-bridge-android.apk'));
+    expect(progressValues, contains(0.5));
+    expect(progressValues, contains(1.0));
+    expect(controller.appUpdating, isFalse);
+    controller.disconnect();
+  });
 }
 
 class _FakeWebAuthService extends WebAuthService {
@@ -450,5 +498,22 @@ class _FakeWebAuthService extends WebAuthService {
   Future<String?> openInteractiveLogin(String hubUrl) async {
     openedUrl = hubUrl;
     return _cookie;
+  }
+}
+
+class _FakeAppUpdateService extends AppUpdateService {
+  _FakeAppUpdateService() : super(isAndroidOverride: true);
+  String? requestedUrl;
+
+  @override
+  Future<AppUpdateInstallResult> downloadAndInstall(
+    String apkUrl, {
+    void Function(double? fraction, int receivedBytes, int totalBytes)?
+    onProgress,
+  }) async {
+    requestedUrl = apkUrl;
+    onProgress?.call(0.5, 25 * 1024 * 1024, 50 * 1024 * 1024);
+    onProgress?.call(1.0, 50 * 1024 * 1024, 50 * 1024 * 1024);
+    return const AppUpdateInstallResult(ok: true, message: '설치 화면을 열었습니다.');
   }
 }

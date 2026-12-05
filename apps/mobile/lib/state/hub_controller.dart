@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/hub_models.dart';
+import '../services/app_update_service.dart';
 import '../services/background_alert_service.dart';
 import '../services/hub_api_client.dart';
 import '../services/notification_service.dart';
@@ -18,6 +19,7 @@ class HubController extends ChangeNotifier {
     this.appVersion = kAppVersion,
     BackgroundAlertService? backgroundAlertService,
     WebAuthService? webAuthService,
+    AppUpdateService? appUpdateService,
     List<Duration>? reconnectDelays,
     this.maxReconnectAttempts = 5,
     Future<VersionInfo?> Function(String appVersion)? standaloneUpdateFetcher,
@@ -31,6 +33,7 @@ class HubController extends ChangeNotifier {
        _backgroundAlertService =
            backgroundAlertService ?? BackgroundAlertService(),
        _webAuthService = webAuthService ?? WebAuthService(),
+       _appUpdateService = appUpdateService ?? AppUpdateService(),
        _standaloneUpdateFetcher =
            standaloneUpdateFetcher ??
            (clientFactory == null
@@ -56,7 +59,9 @@ class HubController extends ChangeNotifier {
   final HubApiClient Function(HubProfile profile) _clientFactory;
   final BackgroundAlertService _backgroundAlertService;
   final WebAuthService _webAuthService;
+  final AppUpdateService _appUpdateService;
   bool get supportsInteractiveWebLogin => _webAuthService.isSupported;
+  bool get supportsInAppApkUpdate => _appUpdateService.isSupported;
 
   Future<String?> runInteractiveWebLogin(String hubUrl) =>
       _webAuthService.openInteractiveLogin(normalizeHubUrl(hubUrl));
@@ -134,6 +139,15 @@ class HubController extends ChangeNotifier {
 
   bool _updateBannerDismissed = false;
   bool get updateBannerDismissed => _updateBannerDismissed;
+
+  bool _appUpdating = false;
+  bool get appUpdating => _appUpdating;
+
+  double? _appUpdateProgress;
+  double? get appUpdateProgress => _appUpdateProgress;
+
+  String? _appUpdateStatus;
+  String? get appUpdateStatus => _appUpdateStatus;
 
   /// Whether the HomeShell update banner should be visible: only when the hub
   /// reports an update AND the user has not dismissed it for this hub session.
@@ -630,6 +644,54 @@ class HubController extends ChangeNotifier {
       if (result.ok) await checkForUpdates(refresh: true);
     }
     return result;
+  }
+
+  /// Downloads the latest release APK inside the Android app (reporting live
+  /// progress via [appUpdateProgress] / [appUpdateStatus]) and immediately
+  /// opens Android's native installer sheet. On non-Android platforms returns
+  /// `fallbackToBrowser: true`.
+  Future<AppUpdateInstallResult> downloadAndInstallAppUpdate() async {
+    final apkUrl = _versionInfo?.latestRelease?.apkUrl;
+    if (apkUrl == null || apkUrl.isEmpty) {
+      return const AppUpdateInstallResult(
+        ok: false,
+        message: '다운로드할 APK 주소가 없습니다.',
+      );
+    }
+    if (_appUpdating) {
+      return const AppUpdateInstallResult(
+        ok: false,
+        message: '이미 업데이트를 다운로드 중입니다.',
+      );
+    }
+    _appUpdating = true;
+    _appUpdateProgress = null;
+    _appUpdateStatus = '업데이트 다운로드 준비 중…';
+    notifyListeners();
+    try {
+      final res = await _appUpdateService.downloadAndInstall(
+        apkUrl,
+        onProgress: (fraction, recv, total) {
+          _appUpdateProgress = fraction;
+          if (fraction != null) {
+            final pct = (fraction * 100).round();
+            final mb = (recv / (1024 * 1024)).toStringAsFixed(1);
+            _appUpdateStatus = total > 0
+                ? 'APK 다운로드 중… $pct% (${mb}MB)'
+                : 'APK 다운로드 중… ${mb}MB';
+          } else {
+            final mb = (recv / (1024 * 1024)).toStringAsFixed(1);
+            _appUpdateStatus = 'APK 다운로드 중… ${mb}MB';
+          }
+          notifyListeners();
+        },
+      );
+      _appUpdateStatus = res.message.isNotEmpty ? res.message : null;
+      return res;
+    } finally {
+      _appUpdating = false;
+      notifyListeners();
+    }
   }
 
   Future<void> connectActiveHub() async {
