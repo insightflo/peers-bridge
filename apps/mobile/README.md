@@ -14,7 +14,7 @@ Native mobile companion app for [`peers-bridge`](../../README.md) featuring:
 
 Download the latest signed release directly from GitHub Releases (always synced with the matching `ghcr.io/insightflo/peers-bridge` server version):
 
-- [**Download `peers-bridge-android.apk` (Latest Release)**](https://github.com/insightflo/peers-bridge/releases/latest/download/peers-bridge-android.apk)
+- [**Download `peers-bridge-android.apk` (Latest Release)**](https://github.com/insightflo/peers-bridge/releases/latest/download/peers-bridge-android.apk) · [All Releases](https://github.com/insightflo/peers-bridge/releases)
 
 ## Local Development
 

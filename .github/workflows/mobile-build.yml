@@ -73,6 +73,8 @@ jobs:
           fi
           cp apps/mobile/build/app/outputs/flutter-apk/app-release.apk peers-bridge-android.apk
           if ! gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release create "${TAG}" --title "peers-bridge ${TAG}" --generate-notes
+            gh release create "${TAG}" peers-bridge-android.apk --title "peers-bridge ${TAG}" --generate-notes
+          else
+            gh release upload "${TAG}" peers-bridge-android.apk --clobber
+            gh release edit "${TAG}" --draft=false
           fi
-          gh release upload "${TAG}" peers-bridge-android.apk --clobber

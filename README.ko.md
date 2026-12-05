@@ -147,7 +147,7 @@ Render 무료 플랜은 영구 디스크를 지원하지 않아 기본 [`render.
   2. 대시보드 상단 **`📲 앱 설치`** 버튼을 누르거나, **브라우저 자체 메뉴**(크롬 오른쪽 위 `⋮` → **홈 화면에 추가 / 앱 설치**, 사파리 하단 공유 `⬆️` → **홈 화면에 추가**)를 누르면 독립 앱으로 설치됩니다.
   3. 앱 안에서 **Token** 버튼으로 허브 토큰을 저장한 뒤 상단 **`🔔 알림`**을 켜면 백그라운드 Web Push(자체 VAPID P-256 + RFC 8291 `aes128gcm`) 알림을 받을 수 있습니다.
 - **네이티브 Flutter 앱 ([`apps/mobile`](./apps/mobile/README.md))**:
-  - **Android APK 바로 다운로드**: [**`peers-bridge-android.apk` (최신 GitHub Release)**](https://github.com/insightflo/peers-bridge/releases/latest/download/peers-bridge-android.apk) — 매 GitHub Release 발행 시 Docker 이미지(`ghcr.io/insightflo/peers-bridge:latest`)와 동일 버전으로 자동 첨부됩니다.
+  - **Android APK 바로 다운로드**: [**`peers-bridge-android.apk` (최신 릴리스)**](https://github.com/insightflo/peers-bridge/releases/latest/download/peers-bridge-android.apk) · [전체 릴리스 보기](https://github.com/insightflo/peers-bridge/releases) — 매 GitHub Release 발행 시 Docker 이미지(`ghcr.io/insightflo/peers-bridge:latest`)와 동일 버전으로 자동 첨부됩니다.
   - 앱 내 1클릭 클라우드 배포 온보딩, 다중 허브 전환, **사진·파일 첨부 전송**(최대 5개), 업무 현황판, MCP 1클릭 복사, **Firebase 없는 Android 백그라운드 상시 알림**(옵트인), **앱·서버 상호 업데이트 알림**(버전 차이·새 릴리스 감지 시 APK 바로 설치 및 서버 업데이트 실행/명령 복사)을 지원합니다.
 - **모바일 최적화 대시보드 UX**: 스크롤 없는 `100dvh` 레이아웃, 아이콘형 상단 바 + 전체 메뉴 시트, 토폴로지 위로 뜨는 인스펙터·지표 카드, **토폴로지 두 손가락 핀치 확대/축소 및 이동**, 오프라인 피어 **⚡ 깨우기 버튼·쿨다운 배지**를 지원합니다.
 
