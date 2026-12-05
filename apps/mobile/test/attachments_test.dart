@@ -1,0 +1,467 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:peers_bridge_mobile/models/hub_models.dart';
+import 'package:peers_bridge_mobile/screens/chat_room_screen.dart';
+import 'package:peers_bridge_mobile/services/hub_api_client.dart';
+import 'package:peers_bridge_mobile/state/hub_controller.dart';
+
+http.StreamedResponse _jsonStreamResp(Object data, [int status = 200]) {
+  final bytes = utf8.encode(jsonEncode(data));
+  return http.StreamedResponse(
+    Stream.value(bytes),
+    status,
+    headers: const {'content-type': 'application/json; charset=utf-8'},
+  );
+}
+
+class CapturedUpload {
+  CapturedUpload({
+    required this.headers,
+    required this.fields,
+    required this.filename,
+    required this.bodyBytes,
+  });
+
+  final Map<String, String> headers;
+  final Map<String, String> fields;
+  final String? filename;
+  final List<int> bodyBytes;
+}
+
+class FakeHubServer {
+  final uploads = <CapturedUpload>[];
+  final messageBodies = <Map<String, dynamic>>[];
+  bool failUploads = false;
+  List<Map<String, dynamic>> roomMessages = const [];
+
+  http.Client createClient() {
+    return MockClient.streaming((request, bodyStream) async {
+      final bodyBytes = await bodyStream.toBytes();
+      final path = request.url.path;
+
+      if (path == '/attachments' && request.method == 'POST') {
+        if (request is! http.MultipartRequest) {
+          return _jsonStreamResp({'error': 'expected multipart'}, 400);
+        }
+        uploads.add(
+          CapturedUpload(
+            headers: Map<String, String>.from(request.headers),
+            fields: Map<String, String>.from(request.fields),
+            filename: request.files.isEmpty
+                ? null
+                : request.files.first.filename,
+            bodyBytes: List<int>.unmodifiable(bodyBytes),
+          ),
+        );
+        if (failUploads) {
+          return _jsonStreamResp({'error': 'upload failed'}, 500);
+        }
+        final index = uploads.length;
+        return _jsonStreamResp({
+          'id': 'att$index',
+          'name': request.files.first.filename ?? 'file',
+          'size': request.files.first.length,
+          'mime': 'text/plain',
+          'sha256': 'sha$index',
+        }, 201);
+      }
+
+      if (path == '/api/messages' && request.method == 'POST') {
+        final decoded = jsonDecode(
+          utf8.decode(bodyBytes, allowMalformed: true),
+        );
+        if (decoded is Map<String, dynamic>) {
+          messageBodies.add(decoded);
+        }
+        return _jsonStreamResp({
+          'ok': true,
+          'id': 100 + messageBodies.length,
+          'from_id': 'op01',
+          'to_id': 'bot01',
+        }, 201);
+      }
+
+      if (path == '/health') {
+        return _jsonStreamResp({'status': 'ok', 'peers': 2});
+      }
+
+      if (path == '/api/snapshot') {
+        return _jsonStreamResp({
+          'peers': [
+            {
+              'id': 'op01',
+              'alias': 'Operator',
+              'role': 'human',
+              'status': 'online',
+            },
+            {
+              'id': 'bot01',
+              'alias': 'Hunter',
+              'display_name': '리서처',
+              'role': 'openbot',
+              'status': 'online',
+            },
+          ],
+          'recent_messages': const [],
+          'rooms': const [],
+          'tasks': const [],
+          'task_counts': const {
+            'queued': 0,
+            'in_progress': 0,
+            'review': 0,
+            'done': 0,
+          },
+          'auto_task_enabled': false,
+        });
+      }
+
+      if (path == '/api/messages' && request.method == 'GET') {
+        return _jsonStreamResp({
+          'messages': roomMessages,
+          'has_more': false,
+          'next_before_id': null,
+        });
+      }
+
+      if (path == '/api/stream') {
+        final streamController = StreamController<List<int>>();
+        return http.StreamedResponse(streamController.stream, 200);
+      }
+
+      return _jsonStreamResp({'ok': true});
+    });
+  }
+}
+
+Future<HubController> _connectedController(FakeHubServer server) async {
+  SharedPreferences.setMockInitialValues({});
+  final controller = HubController(
+    enableNotifications: false,
+    clientFactory: (profile) => HubApiClient(
+      baseUrl: profile.url,
+      token: profile.token,
+      httpClient: server.createClient(),
+    ),
+  );
+  addTearDown(controller.dispose);
+  await controller.init();
+  await controller.addAndActivateHub(
+    url: 'https://hub.example.com',
+    token: 'secret',
+    name: '테스트 허브',
+  );
+  return controller;
+}
+
+Future<void> _pumpChat(
+  WidgetTester tester,
+  HubController controller, {
+  Future<List<PendingAttachment>> Function()? attachmentPicker,
+  Future<bool> Function(Uri uri)? attachmentLauncher,
+}) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      home: ChatRoomScreen(
+        controller: controller,
+        roomId: 'direct:bot01',
+        attachmentPicker: attachmentPicker,
+        attachmentLauncher: attachmentLauncher,
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  test(
+    'uploadAttachment posts multipart file and parses UTF-8 201 response',
+    () async {
+      late CapturedUpload captured;
+      final client = HubApiClient(
+        baseUrl: 'https://hub.example.com',
+        token: 'secret',
+        httpClient: MockClient.streaming((request, bodyStream) async {
+          final bodyBytes = await bodyStream.toBytes();
+          expect(request.method, 'POST');
+          expect(request.url.path, '/attachments');
+          final multipart = request as http.MultipartRequest;
+          captured = CapturedUpload(
+            headers: Map<String, String>.from(multipart.headers),
+            fields: Map<String, String>.from(multipart.fields),
+            filename: multipart.files.single.filename,
+            bodyBytes: bodyBytes,
+          );
+          return _jsonStreamResp({
+            'id': 'uploaded01',
+            'name': '한글 파일.txt',
+            'size': 12,
+            'mime': 'text/plain',
+            'sha256': 'abc123',
+          }, 201);
+        }),
+      );
+
+      final bytes = utf8.encode('hello attachment');
+      final attachment = await client.uploadAttachment(
+        bytes: bytes,
+        filename: '한글 파일.txt',
+        fromId: 'op01',
+      );
+
+      expect(attachment.id, 'uploaded01');
+      expect(attachment.name, '한글 파일.txt');
+      expect(attachment.size, 12);
+      expect(attachment.mime, 'text/plain');
+      expect(attachment.sha256, 'abc123');
+      expect(captured.fields['from_id'], 'op01');
+      expect(captured.filename, '한글 파일.txt');
+      expect(
+        captured.headers.entries.any(
+          (entry) =>
+              entry.key.toLowerCase() == 'authorization' &&
+              entry.value == 'Bearer secret',
+        ),
+        isTrue,
+      );
+      expect(
+        captured.headers.entries.any(
+          (entry) =>
+              entry.key.toLowerCase() == 'content-type' &&
+              entry.value.toLowerCase().startsWith('multipart/form-data'),
+        ),
+        isTrue,
+      );
+      expect(latin1.decode(captured.bodyBytes), contains('hello attachment'));
+      expect(
+        latin1.decode(captured.bodyBytes).toLowerCase(),
+        contains('content-type: text/plain'),
+      );
+    },
+  );
+
+  test('uploadAttachment throws HubApiException on 400 413 and 5xx', () async {
+    for (final status in [400, 413, 500]) {
+      final client = HubApiClient(
+        baseUrl: 'https://hub.example.com',
+        token: 'secret',
+        httpClient: MockClient.streaming((request, bodyStream) async {
+          await bodyStream.toBytes();
+          return _jsonStreamResp({'error': 'upload rejected'}, status);
+        }),
+      );
+      await expectLater(
+        client.uploadAttachment(bytes: const [1, 2, 3], filename: 'a.txt'),
+        throwsA(
+          isA<HubApiException>().having(
+            (error) => error.statusCode,
+            'statusCode',
+            status,
+          ),
+        ),
+      );
+    }
+  });
+
+  test(
+    'sendMessage includes non-empty attachment id list in JSON body',
+    () async {
+      final server = FakeHubServer();
+      final client = HubApiClient(
+        baseUrl: 'https://hub.example.com',
+        token: 'secret',
+        httpClient: server.createClient(),
+      );
+
+      await client.sendMessage(
+        fromId: 'op01',
+        toId: 'bot01',
+        text: '',
+        roomId: 'direct:bot01',
+        attachments: ['att1', 'att2'],
+      );
+
+      expect(server.messageBodies, hasLength(1));
+      expect(server.messageBodies.single['text'], '');
+      expect(server.messageBodies.single['attachments'], ['att1', 'att2']);
+    },
+  );
+
+  test(
+    'HubController uploads pending attachments and sends attachment-only message',
+    () async {
+      final server = FakeHubServer();
+      final controller = await _connectedController(server);
+
+      await controller.sendRoomMessage(
+        roomId: 'direct:bot01',
+        text: '',
+        attachments: const [
+          PendingAttachment(name: '첫번째.txt', bytes: [97, 98]),
+          PendingAttachment(name: 'second.txt', bytes: [99, 100]),
+        ],
+      );
+
+      expect(server.uploads, hasLength(2));
+      expect(server.uploads[0].fields['from_id'], 'op01');
+      expect(server.messageBodies, hasLength(1));
+      expect(server.messageBodies.single['text'], '');
+      expect(server.messageBodies.single['attachments'], ['att1', 'att2']);
+    },
+  );
+
+  testWidgets('composer blocks empty text with no attachments', (tester) async {
+    final server = FakeHubServer();
+    final controller = await _connectedController(server);
+    await _pumpChat(tester, controller, attachmentPicker: () async => const []);
+
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(server.uploads, isEmpty);
+    expect(server.messageBodies, isEmpty);
+  });
+
+  testWidgets('composer caps selections at five and removes preview chips', (
+    tester,
+  ) async {
+    final server = FakeHubServer();
+    final controller = await _connectedController(server);
+    await _pumpChat(
+      tester,
+      controller,
+      attachmentPicker: () async => [
+        for (var i = 1; i <= 6; i++)
+          PendingAttachment(name: 'file$i.txt', bytes: [i]),
+      ],
+    );
+
+    await tester.tap(find.byIcon(Icons.attach_file));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(InputChip), findsNWidgets(5));
+    expect(find.text('file5.txt'), findsOneWidget);
+    expect(find.text('file6.txt'), findsNothing);
+
+    final firstChip = find.widgetWithText(InputChip, 'file1.txt');
+    expect(firstChip, findsOneWidget);
+    await tester.tap(
+      find.descendant(of: firstChip, matching: find.byIcon(Icons.close)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('file1.txt'), findsNothing);
+    expect(find.byType(InputChip), findsNWidgets(4));
+  });
+
+  testWidgets('composer sends an attachment-only message', (tester) async {
+    final server = FakeHubServer();
+    final controller = await _connectedController(server);
+    await _pumpChat(
+      tester,
+      controller,
+      attachmentPicker: () async => const [
+        PendingAttachment(name: 'report.txt', bytes: [1, 2, 3]),
+      ],
+    );
+
+    await tester.tap(find.byIcon(Icons.attach_file));
+    await tester.pumpAndSettle();
+    expect(find.text('report.txt'), findsOneWidget);
+
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(server.uploads, hasLength(1));
+    expect(server.messageBodies, hasLength(1));
+    expect(server.messageBodies.single['text'], '');
+    expect(server.messageBodies.single['attachments'], ['att1']);
+    expect(find.text('report.txt'), findsNothing);
+  });
+
+  testWidgets('failed upload keeps pending attachment chips for retry', (
+    tester,
+  ) async {
+    final server = FakeHubServer()..failUploads = true;
+    final controller = await _connectedController(server);
+    await _pumpChat(
+      tester,
+      controller,
+      attachmentPicker: () async => const [
+        PendingAttachment(name: 'retry.txt', bytes: [1, 2, 3]),
+      ],
+    );
+
+    await tester.tap(find.byIcon(Icons.attach_file));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(server.uploads, hasLength(1));
+    expect(server.messageBodies, isEmpty);
+    expect(find.text('retry.txt'), findsOneWidget);
+
+    server.failUploads = false;
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(server.uploads, hasLength(2));
+    expect(server.messageBodies, hasLength(1));
+    expect(server.messageBodies.single['attachments'], ['att2']);
+    expect(find.text('retry.txt'), findsNothing);
+  });
+
+  testWidgets('received non-image attachment opens download URL', (
+    tester,
+  ) async {
+    final server = FakeHubServer()
+      ..roomMessages = [
+        {
+          'id': 42,
+          'from_id': 'bot01',
+          'to_id': 'op01',
+          'from_display_name': '리서처',
+          'text': '',
+          'sent_at': '2026-12-05T08:00:00Z',
+          'room_id': 'direct:bot01',
+          'attachments': [
+            {
+              'id': 'att-file',
+              'name': 'report.pdf',
+              'size': 123,
+              'mime': 'application/pdf',
+            },
+          ],
+        },
+      ];
+    final controller = await _connectedController(server);
+    final launched = <Uri>[];
+
+    await _pumpChat(
+      tester,
+      controller,
+      attachmentPicker: () async => const [],
+      attachmentLauncher: (uri) async {
+        launched.add(uri);
+        return true;
+      },
+    );
+
+    expect(find.textContaining('report.pdf'), findsOneWidget);
+    await tester.tap(find.textContaining('report.pdf'));
+    await tester.pumpAndSettle();
+
+    expect(launched, hasLength(1));
+    expect(launched.single.path, '/attachments/att-file');
+    expect(launched.single.queryParameters['inline'], isNull);
+    expect(launched.single.queryParameters['token'], 'secret');
+  });
+}

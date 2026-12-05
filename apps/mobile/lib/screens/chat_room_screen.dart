@@ -1,20 +1,29 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../models/hub_models.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
+
+typedef PendingAttachmentPicker = Future<List<PendingAttachment>> Function();
+typedef AttachmentLauncher = Future<bool> Function(Uri uri);
 
 class ChatRoomScreen extends StatefulWidget {
   const ChatRoomScreen({
     super.key,
     required this.controller,
     required this.roomId,
+    this.attachmentPicker,
+    this.attachmentLauncher,
   });
 
   final HubController controller;
   final String roomId;
+  final PendingAttachmentPicker? attachmentPicker;
+  final AttachmentLauncher? attachmentLauncher;
 
   @override
   State<ChatRoomScreen> createState() => _ChatRoomScreenState();
@@ -24,10 +33,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final _textCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
 
+  static const int _maxAttachments = 5;
+
   bool _sending = false;
   bool _createTask = false;
   ChatMessage? _replyTo;
   final Set<String> _mentionIds = {};
+  final List<PendingAttachment> _pendingAttachments = [];
 
   @override
   void initState() {
@@ -71,9 +83,78 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     });
   }
 
+  Future<List<PendingAttachment>> _defaultPickAttachments() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.any,
+      allowMultiple: true,
+      withData: true,
+    );
+    if (result == null) return const [];
+    return [
+      for (final file in result.files)
+        if (file.bytes != null && file.bytes!.isNotEmpty)
+          PendingAttachment(name: file.name, bytes: file.bytes!),
+    ];
+  }
+
+  Future<void> _addAttachments() async {
+    if (_sending) return;
+    if (_pendingAttachments.length >= _maxAttachments) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('첨부파일은 최대 5개까지 선택할 수 있습니다.')),
+      );
+      return;
+    }
+
+    List<PendingAttachment> picked;
+    try {
+      picked = await (widget.attachmentPicker ?? _defaultPickAttachments)();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('파일을 열 수 없습니다: $e')));
+      return;
+    }
+    if (!mounted) return;
+
+    final usable = picked.where((item) => item.bytes.isNotEmpty).toList();
+    if (usable.isEmpty) return;
+    final remaining = _maxAttachments - _pendingAttachments.length;
+    final accepted = usable.take(remaining).toList();
+    setState(() => _pendingAttachments.addAll(accepted));
+    if (usable.length > accepted.length) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('첨부파일은 최대 5개까지 선택할 수 있습니다.')),
+      );
+    }
+  }
+
+  Future<void> _openAttachment(MessageAttachment att) async {
+    final rawUrl = widget.controller.client?.attachmentUrl(
+      att.id,
+      inline: false,
+    );
+    if (rawUrl == null) return;
+    final launcher =
+        widget.attachmentLauncher ??
+        (uri) => launchUrl(uri, mode: LaunchMode.externalApplication);
+    var opened = false;
+    try {
+      opened = await launcher(Uri.parse(rawUrl));
+    } catch (_) {}
+    if (!mounted || opened) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('첨부파일을 열 수 없습니다: ${att.name}')));
+  }
+
   Future<void> _send() async {
     final text = _textCtrl.text.trim();
-    if (text.isEmpty || _sending) return;
+    if ((text.isEmpty && _pendingAttachments.isEmpty) || _sending) return;
+    final attachments = List<PendingAttachment>.unmodifiable(
+      _pendingAttachments,
+    );
     setState(() => _sending = true);
     try {
       await widget.controller.sendRoomMessage(
@@ -82,19 +163,21 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         replyToId: _replyTo?.id,
         createTask: _createTask,
         mentionPeerIds: _mentionIds.isEmpty ? null : _mentionIds.toList(),
+        attachments: attachments.isEmpty ? null : attachments,
       );
       _textCtrl.clear();
       setState(() {
         _replyTo = null;
         _createTask = false;
         _mentionIds.clear();
+        _pendingAttachments.clear();
       });
       _scrollToBottom();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('전송 실패: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('전송 실패: $e')));
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -111,8 +194,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   List<PeerInfo> _mentionableBots() {
     if (widget.roomId.startsWith('direct:')) return const [];
     if (widget.roomId == 'all') return controllerBots();
-    final room =
-        widget.controller.rooms.where((r) => r.id == widget.roomId).firstOrNull;
+    final room = widget.controller.rooms
+        .where((r) => r.id == widget.roomId)
+        .firstOrNull;
     if (room == null) return controllerBots();
     return room.members
         .map(widget.controller.peerById)
@@ -131,6 +215,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final myId = widget.controller.mePeer?.id;
     final mentionBots = _mentionableBots();
     final msgById = <int, ChatMessage>{for (final m in messages) m.id: m};
+    final canSend =
+        !_sending &&
+        (_textCtrl.text.trim().isNotEmpty || _pendingAttachments.isNotEmpty);
 
     return Scaffold(
       appBar: AppBar(
@@ -145,13 +232,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               widget.roomId == 'all'
                   ? '온라인 봇 ${widget.controller.onlineBots.length}명'
                   : widget.roomId.startsWith('direct:')
-                      ? (widget.controller
-                                  .peerById(widget.roomId.substring(7))
-                                  ?.isOnline ==
-                              true
-                          ? '온라인'
-                          : '오프라인')
-                      : '그룹 대화방',
+                  ? (widget.controller
+                                .peerById(widget.roomId.substring(7))
+                                ?.isOnline ==
+                            true
+                        ? '온라인'
+                        : '오프라인')
+                  : '그룹 대화방',
               style: TextStyle(
                 fontSize: 11,
                 color: cs.onSurface.withValues(alpha: 0.6),
@@ -202,8 +289,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       final m = messages[loading ? idx - 1 : idx];
                       final isMine =
                           m.fromId == myId || m.fromId == 'dashboard';
-                      final quoted =
-                          m.replyToId != null ? msgById[m.replyToId!] : null;
+                      final quoted = m.replyToId != null
+                          ? msgById[m.replyToId!]
+                          : null;
 
                       final bubbleBg = isMine
                           ? AppColors.kakaoYellow
@@ -211,8 +299,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       final bubbleFg = isMine
                           ? const Color(0xFF191919)
                           : (isDark
-                              ? AppColors.darkText
-                              : const Color(0xFF111827));
+                                ? AppColors.darkText
+                                : const Color(0xFF111827));
 
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 10),
@@ -223,8 +311,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           children: [
                             if (!isMine)
                               Padding(
-                                padding:
-                                    const EdgeInsets.only(left: 4, bottom: 3),
+                                padding: const EdgeInsets.only(
+                                  left: 4,
+                                  bottom: 3,
+                                ),
                                 child: Text(
                                   m.senderLabel,
                                   style: TextStyle(
@@ -250,8 +340,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                       _formatClock(m.sentAt),
                                       style: TextStyle(
                                         fontSize: 10.5,
-                                        color:
-                                            cs.onSurface.withValues(alpha: 0.5),
+                                        color: cs.onSurface.withValues(
+                                          alpha: 0.5,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -263,7 +354,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                       constraints: BoxConstraints(
                                         maxWidth:
                                             MediaQuery.of(context).size.width *
-                                                0.74,
+                                            0.74,
                                       ),
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 12,
@@ -293,12 +384,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                               ),
                                               padding:
                                                   const EdgeInsets.symmetric(
-                                                horizontal: 8,
-                                                vertical: 4,
-                                              ),
+                                                    horizontal: 8,
+                                                    vertical: 4,
+                                                  ),
                                               decoration: BoxDecoration(
-                                                color: Colors.black
-                                                    .withValues(alpha: 0.08),
+                                                color: Colors.black.withValues(
+                                                  alpha: 0.08,
+                                                ),
                                                 borderRadius:
                                                     BorderRadius.circular(8),
                                               ),
@@ -308,8 +400,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                                 overflow: TextOverflow.ellipsis,
                                                 style: TextStyle(
                                                   fontSize: 11.5,
-                                                  color: bubbleFg
-                                                      .withValues(alpha: 0.8),
+                                                  color: bubbleFg.withValues(
+                                                    alpha: 0.8,
+                                                  ),
                                                 ),
                                               ),
                                             ),
@@ -324,8 +417,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                             ),
                                           for (final att in m.attachments)
                                             Padding(
-                                              padding:
-                                                  const EdgeInsets.only(top: 6),
+                                              padding: const EdgeInsets.only(
+                                                top: 6,
+                                              ),
                                               child: _buildAttachment(
                                                 context,
                                                 att,
@@ -347,8 +441,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                       _formatClock(m.sentAt),
                                       style: TextStyle(
                                         fontSize: 10.5,
-                                        color:
-                                            cs.onSurface.withValues(alpha: 0.5),
+                                        color: cs.onSurface.withValues(
+                                          alpha: 0.5,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -425,50 +520,110 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   top: BorderSide(color: cs.outline.withValues(alpha: 0.4)),
                 ),
               ),
-              child: Row(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  IconButton(
-                    tooltip: '업무 현황판에 자동 등록(📌)',
-                    onPressed: () => setState(() => _createTask = !_createTask),
-                    icon: Icon(
-                      _createTask ? Icons.push_pin : Icons.push_pin_outlined,
-                      color: _createTask ? AppColors.amber : null,
-                    ),
-                  ),
-                  Expanded(
-                    child: TextField(
-                      controller: _textCtrl,
-                      minLines: 1,
-                      maxLines: 4,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => _send(),
-                      decoration: InputDecoration(
-                        hintText: _createTask
-                            ? '📌 업무로 보낼 지시 입력…'
-                            : '메시지 입력…',
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
+                  if (_pendingAttachments.isNotEmpty)
+                    SizedBox(
+                      height: 42,
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Row(
+                          children: [
+                            for (
+                              var index = 0;
+                              index < _pendingAttachments.length;
+                              index++
+                            )
+                              Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: InputChip(
+                                  visualDensity: VisualDensity.compact,
+                                  avatar: const Icon(
+                                    Icons.insert_drive_file_outlined,
+                                    size: 16,
+                                  ),
+                                  label: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 150,
+                                    ),
+                                    child: Text(
+                                      _pendingAttachments[index].name,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  deleteIcon: const Icon(Icons.close, size: 16),
+                                  onDeleted: _sending
+                                      ? null
+                                      : () => setState(
+                                          () => _pendingAttachments.removeAt(
+                                            index,
+                                          ),
+                                        ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  FilledButton(
-                    onPressed: _sending ? null : _send,
-                    style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
+                  Row(
+                    children: [
+                      IconButton(
+                        tooltip: '사진·파일 첨부',
+                        onPressed: _sending ? null : _addAttachments,
+                        icon: const Icon(Icons.attach_file),
                       ),
-                    ),
-                    child: _sending
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.send, size: 18),
+                      IconButton(
+                        tooltip: '업무 현황판에 자동 등록(📌)',
+                        onPressed: () =>
+                            setState(() => _createTask = !_createTask),
+                        icon: Icon(
+                          _createTask
+                              ? Icons.push_pin
+                              : Icons.push_pin_outlined,
+                          color: _createTask ? AppColors.amber : null,
+                        ),
+                      ),
+                      Expanded(
+                        child: TextField(
+                          controller: _textCtrl,
+                          minLines: 1,
+                          maxLines: 4,
+                          textInputAction: TextInputAction.send,
+                          onChanged: (_) => setState(() {}),
+                          onSubmitted: (_) => _send(),
+                          decoration: InputDecoration(
+                            hintText: _createTask
+                                ? '📌 업무로 보낼 지시 입력…'
+                                : '메시지 입력…',
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      FilledButton(
+                        onPressed: canSend ? _send : null,
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                        ),
+                        child: _sending
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.send, size: 18),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -510,15 +665,39 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         ),
       );
     }
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Text(
-        '📎 ${att.name}',
-        style: TextStyle(fontSize: 12, color: fg),
+    final downloadUrl = widget.controller.client?.attachmentUrl(
+      att.id,
+      inline: false,
+    );
+    return GestureDetector(
+      onTap: downloadUrl == null ? null : () => _openAttachment(att),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.insert_drive_file_outlined, size: 15, color: fg),
+            const SizedBox(width: 5),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 190),
+              child: Text(
+                att.name,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: fg),
+              ),
+            ),
+            const SizedBox(width: 5),
+            Icon(
+              Icons.open_in_new,
+              size: 13,
+              color: fg.withValues(alpha: 0.75),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -544,9 +723,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               onTap: () {
                 Clipboard.setData(ClipboardData(text: m.text));
                 Navigator.of(ctx).pop();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('복사되었습니다.')),
-                );
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(const SnackBar(content: Text('복사되었습니다.')));
               },
             ),
             ListTile(

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 
 import '../models/hub_models.dart';
 
@@ -32,7 +33,8 @@ String normalizeHubUrl(String raw) {
   var value = raw.trim();
   if (value.isEmpty) return '';
   if (!value.startsWith('http://') && !value.startsWith('https://')) {
-    final isLocal = value.startsWith('127.') ||
+    final isLocal =
+        value.startsWith('127.') ||
         value.startsWith('localhost') ||
         value.startsWith('10.') ||
         value.startsWith('192.168.');
@@ -55,25 +57,62 @@ String deriveHubName(String url) {
   return 'peers-bridge';
 }
 
+const _attachmentMimeTypes = {
+  'png': 'image/png',
+  'jpg': 'image/jpeg',
+  'jpeg': 'image/jpeg',
+  'gif': 'image/gif',
+  'webp': 'image/webp',
+  'heic': 'image/heic',
+  'heif': 'image/heif',
+  'svg': 'image/svg+xml',
+  'pdf': 'application/pdf',
+  'txt': 'text/plain',
+  'md': 'text/plain',
+  'csv': 'text/csv',
+  'html': 'text/html',
+  'htm': 'text/html',
+  'json': 'application/json',
+  'zip': 'application/zip',
+  'docx':
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'pptx':
+      'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'mp3': 'audio/mpeg',
+  'wav': 'audio/wav',
+  'm4a': 'audio/mp4',
+  'mp4': 'video/mp4',
+  'mov': 'video/quicktime',
+  'webm': 'video/webm',
+};
+
+MediaType? _mediaTypeForFilename(String filename) {
+  final dotIndex = filename.lastIndexOf('.');
+  if (dotIndex < 0 || dotIndex == filename.length - 1) return null;
+  final mime =
+      _attachmentMimeTypes[filename.substring(dotIndex + 1).toLowerCase()];
+  return mime == null ? null : MediaType.parse(mime);
+}
+
 class HubApiClient {
   HubApiClient({
     required String baseUrl,
     required this.token,
     http.Client? httpClient,
-  })  : baseUrl = normalizeHubUrl(baseUrl),
-        _client = httpClient ?? http.Client();
+  }) : baseUrl = normalizeHubUrl(baseUrl),
+       _client = httpClient ?? http.Client();
 
   final String baseUrl;
   final String token;
   final http.Client _client;
 
   Map<String, String> _headers({bool jsonBody = false}) {
-    final headers = <String, String>{
-      'Accept': 'application/json',
-    };
+    final headers = <String, String>{'Accept': 'application/json'};
     if (token.trim().isNotEmpty) {
-      headers['Authorization'] =
-          token.startsWith('Bearer ') ? token.trim() : 'Bearer ${token.trim()}';
+      headers['Authorization'] = token.startsWith('Bearer ')
+          ? token.trim()
+          : 'Bearer ${token.trim()}';
     }
     if (jsonBody) {
       headers['Content-Type'] = 'application/json';
@@ -92,8 +131,10 @@ class HubApiClient {
       if (inline) 'inline': '1',
       if (cleanToken.isNotEmpty) 'token': cleanToken,
     };
-    return _uri('/attachments/${Uri.encodeComponent(attachmentId)}', query)
-        .toString();
+    return _uri(
+      '/attachments/${Uri.encodeComponent(attachmentId)}',
+      query,
+    ).toString();
   }
 
   Future<Map<String, dynamic>> _requestJson(
@@ -120,12 +161,13 @@ class HubApiClient {
       } catch (_) {}
     }
     if (resp.statusCode >= 400) {
-      final err = (decoded['message'] ??
-              decoded['error'] ??
-              (resp.statusCode == 401
-                  ? '인증 실패: 허브 토큰을 확인하세요.'
-                  : resp.reasonPhrase ?? 'Request failed'))
-          .toString();
+      final err =
+          (decoded['message'] ??
+                  decoded['error'] ??
+                  (resp.statusCode == 401
+                      ? '인증 실패: 허브 토큰을 확인하세요.'
+                      : resp.reasonPhrase ?? 'Request failed'))
+              .toString();
       throw HubApiException(err, statusCode: resp.statusCode);
     }
     return decoded;
@@ -164,10 +206,7 @@ class HubApiClient {
         unauthorized: e.statusCode == 401,
       );
     } catch (e) {
-      return ConnectionTestResult(
-        ok: false,
-        message: '서버에 연결할 수 없습니다: $e',
-      );
+      return ConnectionTestResult(ok: false, message: '서버에 연결할 수 없습니다: $e');
     }
   }
 
@@ -198,6 +237,49 @@ class HubApiClient {
     );
   }
 
+  Future<MessageAttachment> uploadAttachment({
+    required List<int> bytes,
+    required String filename,
+    String? fromId,
+  }) async {
+    final req = http.MultipartRequest('POST', _uri('/attachments'));
+    req.headers.addAll(_headers());
+    if (fromId != null && fromId.isNotEmpty) {
+      req.fields['from_id'] = fromId;
+    }
+    req.files.add(
+      http.MultipartFile.fromBytes(
+        'file',
+        bytes,
+        filename: filename,
+        contentType: _mediaTypeForFilename(filename),
+      ),
+    );
+
+    final streamed = await _client
+        .send(req)
+        .timeout(const Duration(minutes: 2));
+    final resp = await http.Response.fromStream(streamed);
+    final bodyText = utf8.decode(resp.bodyBytes, allowMalformed: true);
+    Map<String, dynamic> decoded = const {};
+    if (bodyText.trim().isNotEmpty) {
+      try {
+        final raw = jsonDecode(bodyText);
+        if (raw is Map<String, dynamic>) decoded = raw;
+      } catch (_) {}
+    }
+    if (resp.statusCode == 201) {
+      return MessageAttachment.fromJson(decoded);
+    }
+    final err =
+        (decoded['message'] ??
+                decoded['error'] ??
+                resp.reasonPhrase ??
+                'Attachment upload failed')
+            .toString();
+    throw HubApiException(err, statusCode: resp.statusCode);
+  }
+
   Future<void> sendMessage({
     String? fromId,
     String? toId,
@@ -206,6 +288,7 @@ class HubApiClient {
     String? roomId,
     int? replyToId,
     bool createTask = false,
+    List<String>? attachments,
   }) async {
     final body = <String, dynamic>{
       'text': text,
@@ -217,6 +300,8 @@ class HubApiClient {
       if (roomId != null && roomId.isNotEmpty) 'room_id': roomId,
       'reply_to_id': ?replyToId,
       if (createTask) 'create_task': true,
+      if (attachments != null && attachments.isNotEmpty)
+        'attachments': attachments,
     };
     await _requestJson('POST', '/api/messages', body: body);
   }
@@ -225,18 +310,16 @@ class HubApiClient {
     required String name,
     required List<String> members,
   }) async {
-    final data = await _requestJson('POST', '/api/rooms', body: {
-      'name': name,
-      'members': members,
-    });
+    final data = await _requestJson(
+      'POST',
+      '/api/rooms',
+      body: {'name': name, 'members': members},
+    );
     return ChatRoomInfo.fromJson(data);
   }
 
   Future<void> deleteRoom(String roomId) async {
-    await _requestJson(
-      'DELETE',
-      '/api/rooms/${Uri.encodeComponent(roomId)}',
-    );
+    await _requestJson('DELETE', '/api/rooms/${Uri.encodeComponent(roomId)}');
   }
 
   Future<TaskItem> createTask({
@@ -248,15 +331,19 @@ class HubApiClient {
     bool dispatch = false,
     String? fromId,
   }) async {
-    final data = await _requestJson('POST', '/api/tasks', body: {
-      'title': title,
-      'description': description,
-      'status': status,
-      'priority': priority,
-      'assignees': assignees,
-      'dispatch': dispatch,
-      if (fromId != null && fromId.isNotEmpty) 'from_id': fromId,
-    });
+    final data = await _requestJson(
+      'POST',
+      '/api/tasks',
+      body: {
+        'title': title,
+        'description': description,
+        'status': status,
+        'priority': priority,
+        'assignees': assignees,
+        'dispatch': dispatch,
+        if (fromId != null && fromId.isNotEmpty) 'from_id': fromId,
+      },
+    );
     final taskJson = (data['task'] is Map<String, dynamic>)
         ? data['task'] as Map<String, dynamic>
         : data;
@@ -287,10 +374,14 @@ class HubApiClient {
     required String text,
     String? fromId,
   }) async {
-    await _requestJson('POST', '/api/tasks/$taskId/followup', body: {
-      'text': text,
-      if (fromId != null && fromId.isNotEmpty) 'from_id': fromId,
-    });
+    await _requestJson(
+      'POST',
+      '/api/tasks/$taskId/followup',
+      body: {
+        'text': text,
+        if (fromId != null && fromId.isNotEmpty) 'from_id': fromId,
+      },
+    );
   }
 
   Future<void> deleteTask(int taskId) async {
@@ -304,13 +395,17 @@ class HubApiClient {
     String summary = '',
     Map<String, dynamic>? serviceConfig,
   }) async {
-    final data = await _requestJson('POST', '/api/peers', body: {
-      'alias': alias,
-      'role': role,
-      'kind': kind,
-      'summary': summary,
-      'service_config': ?serviceConfig,
-    });
+    final data = await _requestJson(
+      'POST',
+      '/api/peers',
+      body: {
+        'alias': alias,
+        'role': role,
+        'kind': kind,
+        'summary': summary,
+        'service_config': ?serviceConfig,
+      },
+    );
     return PeerInfo.fromJson(data);
   }
 
@@ -353,9 +448,9 @@ class HubApiClient {
     req.headers['Accept'] = 'text/event-stream';
     req.headers['Cache-Control'] = 'no-cache';
 
-    final response = await _client.send(req).timeout(
-          const Duration(seconds: 15),
-        );
+    final response = await _client
+        .send(req)
+        .timeout(const Duration(seconds: 15));
     if (response.statusCode >= 400) {
       throw HubApiException(
         response.statusCode == 401

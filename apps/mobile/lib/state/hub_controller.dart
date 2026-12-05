@@ -7,20 +7,15 @@ import '../models/hub_models.dart';
 import '../services/hub_api_client.dart';
 import '../services/notification_service.dart';
 
-enum HubConnectionState {
-  disconnected,
-  connecting,
-  live,
-  reconnecting,
-  error,
-}
+enum HubConnectionState { disconnected, connecting, live, reconnecting, error }
 
 class HubController extends ChangeNotifier {
   HubController({
     HubApiClient Function(HubProfile profile)? clientFactory,
     this.enableNotifications = true,
-  }) : _clientFactory = clientFactory ??
-            ((p) => HubApiClient(baseUrl: p.url, token: p.token));
+  }) : _clientFactory =
+           clientFactory ??
+           ((p) => HubApiClient(baseUrl: p.url, token: p.token));
 
   static const _kHubsKey = 'peers_bridge.hubs.v1';
   static const _kActiveHubKey = 'peers_bridge.active_hub.v1';
@@ -111,8 +106,7 @@ class HubController extends ChangeNotifier {
       botPeers.fold(0, (acc, p) => acc + p.undeliveredCount);
 
   int get reviewTaskCount =>
-      _taskCounts['review'] ??
-      _tasks.where((t) => t.status == 'review').length;
+      _taskCounts['review'] ?? _tasks.where((t) => t.status == 'review').length;
 
   int get totalUnreadCount {
     var total = 0;
@@ -263,14 +257,11 @@ class HubController extends ChangeNotifier {
     _themeMode = mode;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _kThemeModeKey,
-      switch (mode) {
-        ThemeMode.light => 'light',
-        ThemeMode.system => 'system',
-        ThemeMode.dark => 'dark',
-      },
-    );
+    await prefs.setString(_kThemeModeKey, switch (mode) {
+      ThemeMode.light => 'light',
+      ThemeMode.system => 'system',
+      ThemeMode.dark => 'dark',
+    });
   }
 
   Future<bool> setNotificationsEnabled(bool enabled) async {
@@ -555,7 +546,9 @@ class HubController extends ChangeNotifier {
     for (final msg in incoming) {
       final roomId = explicitRoomId ?? _classifyRoomForMessage(msg);
       final existing = _roomMessages[roomId] ?? <ChatMessage>[];
-      final byId = <int, ChatMessage>{for (final item in existing) item.id: item};
+      final byId = <int, ChatMessage>{
+        for (final item in existing) item.id: item,
+      };
       byId[msg.id] = msg;
       final merged = byId.values.toList()..sort((a, b) => a.id.compareTo(b.id));
       _roomMessages[roomId] = merged;
@@ -579,8 +572,8 @@ class HubController extends ChangeNotifier {
           final body = msg.text.trim().isNotEmpty
               ? msg.text.trim()
               : (msg.attachments.isNotEmpty
-                  ? '📎 첨부파일 ${msg.attachments.length}개'
-                  : '새 메시지');
+                    ? '📎 첨부파일 ${msg.attachments.length}개'
+                    : '새 메시지');
           NotificationService.instance.showAlert(
             title: msg.senderLabel,
             body: body,
@@ -637,15 +630,19 @@ class HubController extends ChangeNotifier {
     if (c == null || _loadingRooms.contains(roomId)) return;
     if (!hasMoreForRoom(roomId)) return;
     final current = _roomMessages[roomId];
-    final beforeId = _roomNextBeforeId[roomId] ??
+    final beforeId =
+        _roomNextBeforeId[roomId] ??
         (current != null && current.isNotEmpty ? current.first.id : null);
     if (beforeId == null) return;
 
     _loadingRooms.add(roomId);
     notifyListeners();
     try {
-      final page =
-          await c.fetchRoomMessages(roomId, limit: 50, beforeId: beforeId);
+      final page = await c.fetchRoomMessages(
+        roomId,
+        limit: 50,
+        beforeId: beforeId,
+      );
       _ingestMessages(
         page.messages,
         explicitRoomId: roomId,
@@ -678,13 +675,28 @@ class HubController extends ChangeNotifier {
     int? replyToId,
     bool createTask = false,
     List<String>? mentionPeerIds,
+    List<PendingAttachment>? attachments,
   }) async {
     final c = _client;
     if (c == null) throw HubApiException('허브에 연결되지 않았습니다.');
     final trimmed = text.trim();
-    if (trimmed.isEmpty) return;
+    final pending = attachments ?? const <PendingAttachment>[];
+    if (trimmed.isEmpty && pending.isEmpty) return;
+    if (pending.length > 5) {
+      throw HubApiException('첨부파일은 한 번에 최대 5개까지 보낼 수 있습니다.');
+    }
 
     final senderId = mePeer?.id;
+    final attachmentIds = <String>[];
+    for (final item in pending) {
+      final uploaded = await c.uploadAttachment(
+        bytes: item.bytes,
+        filename: item.name,
+        fromId: senderId,
+      );
+      attachmentIds.add(uploaded.id);
+    }
+
     if (roomId.startsWith('direct:')) {
       final targetId = roomId.substring(7);
       await c.sendMessage(
@@ -694,6 +706,7 @@ class HubController extends ChangeNotifier {
         roomId: roomId,
         replyToId: replyToId,
         createTask: createTask,
+        attachments: attachmentIds,
       );
     } else if (roomId == 'all') {
       final targets = (mentionPeerIds != null && mentionPeerIds.isNotEmpty)
@@ -709,6 +722,7 @@ class HubController extends ChangeNotifier {
         roomId: 'all',
         replyToId: replyToId,
         createTask: createTask,
+        attachments: attachmentIds,
       );
     } else {
       final room = _rooms.where((r) => r.id == roomId).firstOrNull;
@@ -725,6 +739,7 @@ class HubController extends ChangeNotifier {
         roomId: roomId,
         replyToId: replyToId,
         createTask: createTask,
+        attachments: attachmentIds,
       );
     }
     await loadRoomInitial(roomId);

@@ -32,20 +32,20 @@ class HubProfile {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'url': url,
-        'token': token,
-        'addedAt': addedAt,
-      };
+    'id': id,
+    'name': name,
+    'url': url,
+    'token': token,
+    'addedAt': addedAt,
+  };
 
   factory HubProfile.fromJson(Map<String, dynamic> json) => HubProfile(
-        id: (json['id'] ?? '').toString(),
-        name: (json['name'] ?? 'peers-bridge').toString(),
-        url: (json['url'] ?? '').toString(),
-        token: (json['token'] ?? '').toString(),
-        addedAt: json['addedAt']?.toString(),
-      );
+    id: (json['id'] ?? '').toString(),
+    name: (json['name'] ?? 'peers-bridge').toString(),
+    url: (json['url'] ?? '').toString(),
+    token: (json['token'] ?? '').toString(),
+    addedAt: json['addedAt']?.toString(),
+  );
 }
 
 class PeerInfo {
@@ -102,23 +102,23 @@ class PeerInfo {
   }
 
   factory PeerInfo.fromJson(Map<String, dynamic> json) => PeerInfo(
-        id: (json['id'] ?? '').toString(),
-        alias: json['alias']?.toString(),
-        displayName: json['display_name']?.toString(),
-        agentName: json['agent_name']?.toString(),
-        hostAlias: json['host_alias']?.toString(),
-        role: json['role']?.toString(),
-        kind: json['kind']?.toString(),
-        status: (json['status'] ?? 'offline').toString(),
-        activity: (json['activity'] ?? 'idle').toString(),
-        activityDetail: (json['activity_detail'] ?? '').toString(),
-        summary: (json['summary'] ?? '').toString(),
-        hostId: json['host_id']?.toString(),
-        agentId: json['agent_id']?.toString(),
-        muted: json['muted'] == true || json['muted'] == 1,
-        undeliveredCount: (json['undelivered_count'] as num?)?.toInt() ?? 0,
-        lastSeen: json['last_seen']?.toString(),
-      );
+    id: (json['id'] ?? '').toString(),
+    alias: json['alias']?.toString(),
+    displayName: json['display_name']?.toString(),
+    agentName: json['agent_name']?.toString(),
+    hostAlias: json['host_alias']?.toString(),
+    role: json['role']?.toString(),
+    kind: json['kind']?.toString(),
+    status: (json['status'] ?? 'offline').toString(),
+    activity: (json['activity'] ?? 'idle').toString(),
+    activityDetail: (json['activity_detail'] ?? '').toString(),
+    summary: (json['summary'] ?? '').toString(),
+    hostId: json['host_id']?.toString(),
+    agentId: json['agent_id']?.toString(),
+    muted: json['muted'] == true || json['muted'] == 1,
+    undeliveredCount: (json['undelivered_count'] as num?)?.toInt() ?? 0,
+    lastSeen: json['last_seen']?.toString(),
+  );
 }
 
 class MessageAttachment {
@@ -127,12 +127,14 @@ class MessageAttachment {
     required this.name,
     required this.size,
     required this.mime,
+    this.sha256 = '',
   });
 
   final String id;
   final String name;
   final int size;
   final String mime;
+  final String sha256;
 
   bool get isImage => mime.toLowerCase().startsWith('image/');
 
@@ -142,7 +144,17 @@ class MessageAttachment {
         name: (json['name'] ?? 'file').toString(),
         size: (json['size'] as num?)?.toInt() ?? 0,
         mime: (json['mime'] ?? 'application/octet-stream').toString(),
+        sha256: (json['sha256'] ?? '').toString(),
       );
+}
+
+class PendingAttachment {
+  const PendingAttachment({required this.name, required this.bytes});
+
+  final String name;
+  final List<int> bytes;
+
+  int get size => bytes.length;
 }
 
 class ChatMessage {
