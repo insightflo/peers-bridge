@@ -1,6 +1,8 @@
 # Third-Party Licenses
 
-This repository (`peers-bridge`) is licensed under the [PolyForm Noncommercial License 1.0.0](./LICENSE) (`Copyright 2026 InsightFlo`).
+This repository (`peers-bridge`) is licensed under the [GNU Affero General Public License v3.0](./LICENSE) (`Copyright 2026 InsightFlo`). A separate commercial license is available from InsightFlo for use cases that AGPL copyleft does not fit.
+
+Releases up to and including `v0.1.0` were published under the PolyForm Noncommercial License 1.0.0; `v0.2.0` and later are AGPL-3.0.
 
 It includes modified portions of the following third-party open-source software, whose original copyright notices and license terms are preserved below.
 

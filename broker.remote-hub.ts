@@ -10,7 +10,7 @@
  * Copyright (c) 2026 Louis Arge — MIT License (see THIRD_PARTY_LICENSES.md).
  *
  * Remote-hub, dashboard, media, room, activity, and link-preview extensions:
- * Copyright (c) 2026 InsightFlo — PolyForm Noncommercial License 1.0.0 (see LICENSE).
+ * Copyright (c) 2026 InsightFlo — GNU Affero General Public License v3.0 (see LICENSE).
  *
  * Run standalone: bun broker.remote-hub.ts
  */

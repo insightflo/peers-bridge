@@ -1,0 +1,62 @@
+# Contributing to peers-bridge
+
+Thanks for taking the time to contribute. This project is dual-licensed
+(**AGPL-3.0** for the open-source community, with a **separate commercial license**
+available from InsightFlo), so contributions need a Contributor License Agreement
+before they can be merged.
+
+## Before you start
+
+- **Open an issue first** for anything larger than a typo or a one-line fix. It saves
+  you from building something that does not fit the project's direction.
+- **Search existing issues and pull requests** so you are not duplicating work.
+- **Security issues** do not go in the public tracker. Email
+  [insightflo@gmail.com](mailto:insightflo@gmail.com) instead.
+
+## Contributor License Agreement (required)
+
+Read [CLA.md](./CLA.md). Then include this line in your first pull request description:
+
+```text
+I have read the CLA Document and I hereby sign the CLA.
+```
+
+A pull request without that line cannot be merged. The CLA keeps copyright with you
+while granting InsightFlo the right to distribute your work under AGPL-3.0 **and**
+under a commercial license — without it, the dual-license model would not be possible.
+
+## Workflow
+
+1. Fork the repository and create a topic branch (`feat/…`, `fix/…`, `docs/…`).
+2. Make your change; keep commits focused and messages in the existing style.
+3. Add or update tests for behavior changes.
+4. Run the test suite and confirm it is green before opening the pull request:
+
+   ```bash
+   python3 -m pytest tests/ -q
+   ```
+
+   The tests import the repository as the `peers_bridge` package, so run them from a
+   directory where that name resolves — for example a parent folder containing a
+   `peers_bridge` symlink to the checkout.
+
+5. Open the pull request against `main` and describe what changed and why.
+
+## What reviewers look for
+
+- **Behavior is tested.** New endpoints, adapters, and bridge paths need a test.
+- **No secrets in the diff.** Tokens, hub URLs, email addresses, and personal hostnames
+  stay in environment files, never in source.
+- **Licensing is respected.** Third-party code must be compatible with AGPL-3.0 and
+  recorded in [THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md) with its original
+  notice.
+- **The runtime adapters keep working.** Changes to shared code paths are expected to
+  keep the OpenBot, Hermes, and Claude Code bridges functional.
+
+## Style
+
+- Python: standard library only for `peers_client.py` and the bridge scripts, no new
+  runtime dependencies.
+- TypeScript: `broker.remote-hub.ts` runs standalone on Bun with no build step.
+- Documentation: update both `README.md` and `README.ko.md` when user-facing behavior
+  changes.

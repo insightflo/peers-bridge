@@ -319,7 +319,15 @@ class BrokerOpenBotHostTests(unittest.TestCase):
     def test_message_to_host_prefers_an_online_representative(self) -> None:
         host_id = self.register_host()
         first = self.create_child(host_id, "alpha", alias="Alpha")
+        # registered_at is an ISO millisecond timestamp, so two children created
+        # back to back can collide. The tie is broken by id, not by creation
+        # order, so settle the timestamps here to keep this assertion about
+        # routing rather than about clock resolution.
+        with sqlite3.connect(self.db_path) as db:
+            db.execute("UPDATE peers SET registered_at = '2026-01-01T00:00:00.001Z' WHERE id = ?", (first["id"],))
         second = self.create_child(host_id, "beta", alias="Beta")
+        with sqlite3.connect(self.db_path) as db:
+            db.execute("UPDATE peers SET registered_at = '2026-01-01T00:00:00.002Z' WHERE id = ?", (second["id"],))
         # Children follow their host; register_host left both online, so the first registered wins.
         self.assertEqual(first["id"], self.post("/send-message", {"from_id": "cli", "from_pid": 1, "to_id": host_id,
                                                                   "text": "one"})["to_id"])
@@ -420,7 +428,8 @@ class BrokerOpenBotHostTests(unittest.TestCase):
         db.close()
         self.assertTrue({"kind", "host_id", "agent_id", "activity", "activity_detail", "activity_updated_at"} <= peer_columns)
         self.assertIn("room_id", msg_columns)
-        self.assertEqual(["host_id", "agent_id", "name", "activity", "activity_detail", "activity_updated_at"], host_agent_columns)
+        self.assertEqual(["host_id", "agent_id", "name", "activity", "activity_detail", "activity_updated_at",
+                          "muted"], host_agent_columns)
 
     def test_activity_updates_host_children_and_resets_offline_and_room_id_persists(self) -> None:
         host_id = self.post("/register", {

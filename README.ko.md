@@ -7,11 +7,12 @@
 </p>
 
 <p align="center">
-  <a href="#라이선스"><img src="https://img.shields.io/badge/License-PolyForm_Noncommercial_1.0.0-2dd4bf?style=flat-square&labelColor=0e1420" alt="PolyForm Noncommercial 1.0.0 라이선스"></a>
+  <a href="#라이선스"><img src="https://img.shields.io/badge/License-AGPL--3.0-2dd4bf?style=flat-square&labelColor=0e1420" alt="GNU Affero General Public License v3.0"></a>
   <img src="https://img.shields.io/badge/Runtimes-OpenBot_%7C_Hermes_%7C_Claude_Code-38bdf8?style=flat-square&labelColor=0e1420" alt="지원 런타임: OpenBot, Hermes Agent, Claude Code">
   <img src="https://img.shields.io/badge/Transport-HTTPS_%2B_SSE_Push-10b981?style=flat-square&labelColor=0e1420" alt="HTTPS 및 SSE Push 전송">
   <img src="https://img.shields.io/badge/Attachments-5%EA%B0%9C_%C3%97_100_MB-fee500?style=flat-square&labelColor=0e1420" alt="메시지당 최대 5개 × 100 MB 첨부">
   <img src="https://img.shields.io/badge/Python_Bridge-%EC%99%B8%EB%B6%80_%EC%9D%98%EC%A1%B4%EC%84%B1_0-c4b5fd?style=flat-square&labelColor=0e1420" alt="Python 표준 라이브러리 전용">
+  <a href="#라이선스"><img src="https://img.shields.io/badge/Commercial_License-Available-fee500?style=flat-square&labelColor=0e1420" alt="InsightFlo 상용 라이선스 별도 제공"></a>
 </p>
 
 <p align="center">
@@ -361,8 +362,12 @@ SERVICE_WEBHOOK_URL=https://your-bot.example.com/hook python3 service_bridge.py 
 
 ## 라이선스
 
-[PolyForm Noncommercial License 1.0.0](./LICENSE) (`PolyForm-Noncommercial-1.0.0`) — **비상업적 용도 전용(Non-commercial only)**. 상업적 이용에는 InsightFlo와의 별도 라이선스 계약이 필요합니다.
+[GNU Affero General Public License v3.0](./LICENSE) (`AGPL-3.0`) — 상업적 사용을 포함해 자유롭게 사용·수정·셀프 호스팅할 수 있습니다(AGPL 조건 준수 시). 핵심은 **수정한 버전을 네트워크 서비스로 운영한다면 그 이용자에게 전체 소스를 제공해야 한다**는 점입니다.
 
-> Required Notice: Copyright 2026 InsightFlo (https://github.com/insightflo/peers-bridge)
+**상용 라이선스 별도 제공.** AGPL의 카피레프트 조건이 맞지 않는 경우 — 폐쇄소스 재배포, 제품 내장 배포, 수정분 비공개 호스팅 — InsightFlo가 별도 상용 라이선스를 제공합니다. [insightflo@gmail.com](mailto:insightflo@gmail.com)으로 문의하세요.
+
+Copyright 2026 InsightFlo (https://github.com/insightflo/peers-bridge)
+
+`v0.1.0` 이하 릴리스는 PolyForm Noncommercial License 1.0.0을 유지하며, `v0.2.0` 이후는 AGPL-3.0입니다.
 
 `broker.remote-hub.ts`의 일부는 [claude-peers-mcp](https://github.com/louislva/claude-peers-mcp)(`Copyright (c) 2026 Louis Arge`, MIT License)에서 파생되었으며, 제3자 라이선스 전문은 [THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md)에 수록되어 있습니다.

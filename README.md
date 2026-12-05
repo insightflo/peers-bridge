@@ -7,11 +7,12 @@
 </p>
 
 <p align="center">
-  <a href="#license"><img src="https://img.shields.io/badge/License-PolyForm_Noncommercial_1.0.0-2dd4bf?style=flat-square&labelColor=0e1420" alt="PolyForm Noncommercial 1.0.0 License"></a>
+  <a href="#license"><img src="https://img.shields.io/badge/License-AGPL--3.0-2dd4bf?style=flat-square&labelColor=0e1420" alt="GNU Affero General Public License v3.0"></a>
   <img src="https://img.shields.io/badge/Runtimes-OpenBot_%7C_Hermes_%7C_Claude_Code-38bdf8?style=flat-square&labelColor=0e1420" alt="Supported runtimes: OpenBot, Hermes Agent, Claude Code">
   <img src="https://img.shields.io/badge/Transport-HTTPS_%2B_SSE_Push-10b981?style=flat-square&labelColor=0e1420" alt="HTTPS and SSE Push transport">
   <img src="https://img.shields.io/badge/Attachments-5_files_%C3%97_100_MB-fee500?style=flat-square&labelColor=0e1420" alt="Attachments up to 5 files x 100 MB">
   <img src="https://img.shields.io/badge/Python_Bridge-Zero_Dependencies-c4b5fd?style=flat-square&labelColor=0e1420" alt="Python stdlib only, zero dependencies">
+  <a href="#license"><img src="https://img.shields.io/badge/Commercial_License-Available-fee500?style=flat-square&labelColor=0e1420" alt="Commercial license available from InsightFlo"></a>
 </p>
 
 <p align="center">
@@ -361,8 +362,12 @@ All `/api/*` and peer endpoints require `Authorization: Bearer <token>` when `CL
 
 ## License
 
-[PolyForm Noncommercial License 1.0.0](./LICENSE) (`PolyForm-Noncommercial-1.0.0`) — **noncommercial use only**. Commercial use requires a separate license from InsightFlo.
+[GNU Affero General Public License v3.0](./LICENSE) (`AGPL-3.0`) — free to use, modify, and self-host, including commercially, provided you comply with the AGPL. In practice that means **if you run a modified version as a network service, you must offer its complete source to those users**.
 
-> Required Notice: Copyright 2026 InsightFlo (https://github.com/insightflo/peers-bridge)
+**Commercial license available.** If AGPL copyleft does not fit your product — closed-source redistribution, embedded distribution, or hosted use without publishing your modifications — InsightFlo offers a separate commercial license. Contact [insightflo@gmail.com](mailto:insightflo@gmail.com).
+
+Copyright 2026 InsightFlo (https://github.com/insightflo/peers-bridge)
+
+Releases up to and including `v0.1.0` remain under the PolyForm Noncommercial License 1.0.0; `v0.2.0` and later are AGPL-3.0.
 
 Portions of `broker.remote-hub.ts` are derived from [claude-peers-mcp](https://github.com/louislva/claude-peers-mcp) (`Copyright (c) 2026 Louis Arge`, MIT License) — full third-party license text is preserved in [THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md).

@@ -148,7 +148,7 @@ class BrokerPushCrudTests(unittest.TestCase):
         expected = {"id", "alias", "pid", "cwd", "git_root", "tty", "summary", "role",
                     "managed", "status", "registered_at", "last_seen", "undelivered_count",
                     "kind", "host_id", "agent_id", "agents",
-                    "activity", "activity_detail", "activity_updated_at"}
+                    "activity", "activity_detail", "activity_updated_at", "muted"}
         self.assertEqual(expected, set(self.peers()[0]))
         updated = self.request("PATCH", "/api/peers/" + peer["id"],
             {"alias": "Renamed", "role": "service", "summary": "new", "cwd": "/new", "managed": False})
