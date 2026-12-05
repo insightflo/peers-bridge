@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/typing_dots.dart';
 import 'chat_room_screen.dart';
 
 class ChatsTab extends StatelessWidget {
@@ -183,6 +184,7 @@ class ChatsTab extends StatelessWidget {
                   final memberCount = controller.roomMemberCount(roomId);
                   final latest = controller.latestMessageForRoom(roomId);
                   final unread = controller.unreadCountForRoom(roomId);
+                  final typing = controller.typingPeersForRoom(roomId);
 
                   final isAll = roomId == 'all';
                   final isDirect = roomId.startsWith('direct:');
@@ -196,17 +198,83 @@ class ChatsTab extends StatelessWidget {
                       ? AppColors.avatarColorFor(peer?.id ?? roomId)
                       : AppColors.cyan;
 
+                  final String? latestSenderPrefix =
+                      (!isDirect &&
+                          latest != null &&
+                          !controller.isMySender(latest.fromId))
+                      ? '${controller.senderLabelFor(latest)}: '
+                      : null;
+
                   final preview = latest != null
                       ? (latest.text.trim().isNotEmpty
-                            ? latest.text.trim()
-                            : '📎 첨부파일 ${latest.attachments.length}개')
+                            ? '${latestSenderPrefix ?? ''}${latest.text.trim()}'
+                            : '${latestSenderPrefix ?? ''}📎 첨부파일 ${latest.attachments.length}개')
                       : (isAll
                             ? '온라인 봇 ${controller.onlineBots.length}명에게 동시 전달'
                             : isDirect
-                            ? (peer?.summary.isNotEmpty == true
+                            ? (peer?.muted == true
+                                  ? '⏸ 일시정지됨 · 송수신 차단'
+                                  : peer?.summary.isNotEmpty == true
                                   ? peer!.summary
-                                  : '1:1 대화 시작하기')
+                                  : peer?.isOnline == true
+                                  ? '온라인 · 1:1 대화 가능'
+                                  : '오프라인 · 메시지 큐 대기')
                             : '초대된 그룹 대화방');
+
+                  Widget? typingPreview;
+                  if (typing.isNotEmpty) {
+                    final first = typing.first;
+                    final phaseColor = switch (first.phase) {
+                      'waiting' => AppColors.amber,
+                      'queued' => AppColors.amber,
+                      'working' => AppColors.cyan,
+                      _ => AppColors.teal,
+                    };
+                    final typingText = isDirect
+                        ? switch (first.phase) {
+                            'waiting' => '승인 대기 중…',
+                            'queued' => '메시지 전달 중…',
+                            _ => '답변 입력 중…',
+                          }
+                        : (typing.length == 1
+                              ? '${first.name} 입력 중…'
+                              : '${first.name} 외 ${typing.length - 1}명 입력 중…');
+                    typingPreview = Row(
+                      children: [
+                        TypingDots(color: phaseColor, size: 4),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            typingText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: phaseColor,
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  }
+
+                  final String? badgeLabel = peer == null
+                      ? null
+                      : peer.muted
+                      ? '일시정지'
+                      : peer.isWaiting
+                      ? '승인대기'
+                      : peer.isWorking
+                      ? '작업중'
+                      : null;
+                  final Color badgeColor = peer == null
+                      ? AppColors.cyan
+                      : peer.muted
+                      ? AppColors.rose
+                      : peer.isWaiting
+                      ? AppColors.amber
+                      : AppColors.cyan;
 
                   return InkWell(
                     onTap: () {
@@ -277,7 +345,11 @@ class ChatsTab extends StatelessWidget {
                                     width: 13,
                                     height: 13,
                                     decoration: BoxDecoration(
-                                      color: peer.isWorking
+                                      color: peer.muted
+                                          ? AppColors.rose
+                                          : peer.isWaiting
+                                          ? AppColors.amber
+                                          : peer.isWorking
                                           ? AppColors.cyan
                                           : peer.isOnline
                                           ? AppColors.emerald
@@ -326,7 +398,7 @@ class ChatsTab extends StatelessWidget {
                                         ),
                                       ),
                                     ],
-                                    if (peer != null && peer.isWorking) ...[
+                                    if (badgeLabel != null) ...[
                                       const SizedBox(width: 6),
                                       Container(
                                         padding: const EdgeInsets.symmetric(
@@ -334,24 +406,24 @@ class ChatsTab extends StatelessWidget {
                                           vertical: 1,
                                         ),
                                         decoration: BoxDecoration(
-                                          color: AppColors.cyan.withValues(
+                                          color: badgeColor.withValues(
                                             alpha: 0.14,
                                           ),
                                           borderRadius: BorderRadius.circular(
                                             4,
                                           ),
                                           border: Border.all(
-                                            color: AppColors.cyan.withValues(
+                                            color: badgeColor.withValues(
                                               alpha: 0.45,
                                             ),
                                           ),
                                         ),
-                                        child: const Text(
-                                          '작업중',
+                                        child: Text(
+                                          badgeLabel,
                                           style: TextStyle(
                                             fontSize: 9.5,
                                             fontWeight: FontWeight.w700,
-                                            color: AppColors.cyan,
+                                            color: badgeColor,
                                           ),
                                         ),
                                       ),
@@ -373,17 +445,19 @@ class ChatsTab extends StatelessWidget {
                                 Row(
                                   children: [
                                     Expanded(
-                                      child: Text(
-                                        preview,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          color: cs.onSurface.withValues(
-                                            alpha: 0.64,
+                                      child:
+                                          typingPreview ??
+                                          Text(
+                                            preview,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              color: cs.onSurface.withValues(
+                                                alpha: 0.64,
+                                              ),
+                                            ),
                                           ),
-                                        ),
-                                      ),
                                     ),
                                     if (unread > 0) ...[
                                       const SizedBox(width: 8),

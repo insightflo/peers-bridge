@@ -159,6 +159,7 @@ class HubController extends ChangeNotifier {
   final Map<String, bool> _roomHasMore = {};
   final Map<String, int?> _roomNextBeforeId = {};
   final Set<String> _loadingRooms = {};
+  final Set<int> _readAckInFlight = {};
   Map<String, int> _readWatermarks = {};
 
   HubApiClient? _client;
@@ -203,12 +204,31 @@ class HubController extends ChangeNotifier {
     return total;
   }
 
+  List<PeerInfo> get sortedDirectBots {
+    final bots = List<PeerInfo>.from(botPeers);
+    bots.sort((a, b) {
+      final oa = a.isOnline ? 0 : 1;
+      final ob = b.isOnline ? 0 : 1;
+      if (oa != ob) return oa.compareTo(ob);
+      final la = latestMessageForRoom('direct:${a.id}');
+      final lb = latestMessageForRoom('direct:${b.id}');
+      final ta = la != null
+          ? (DateTime.tryParse(la.sentAt)?.millisecondsSinceEpoch ?? 0)
+          : 0;
+      final tb = lb != null
+          ? (DateTime.tryParse(lb.sentAt)?.millisecondsSinceEpoch ?? 0)
+          : 0;
+      return tb.compareTo(ta);
+    });
+    return bots;
+  }
+
   List<String> get allRoomIds {
     final ids = <String>['all'];
     for (final r in _rooms) {
       if (!ids.contains(r.id)) ids.add(r.id);
     }
-    for (final bot in botPeers) {
+    for (final bot in sortedDirectBots) {
       final did = 'direct:${bot.id}';
       if (!ids.contains(did)) ids.add(did);
     }
@@ -228,6 +248,29 @@ class HubController extends ChangeNotifier {
     final peer = peerById(m.fromId);
     if (peer != null) return peer.isHuman ? '나' : peer.label;
     return m.senderLabel;
+  }
+
+  bool isMySender(String fromId) {
+    final myId = mePeer?.id;
+    return fromId == 'dashboard' || (myId != null && fromId == myId);
+  }
+
+  List<PeerInfo> roomMembers(String roomId) {
+    if (roomId == 'all') return botPeers;
+    if (roomId.startsWith('direct:')) {
+      final p = peerById(roomId.substring(7));
+      return p != null ? [p] : const [];
+    }
+    for (final r in _rooms) {
+      if (r.id == roomId) {
+        return r.members
+            .map(peerById)
+            .whereType<PeerInfo>()
+            .where((p) => !p.isHuman)
+            .toList();
+      }
+    }
+    return const [];
   }
 
   int roomMemberCount(String roomId) {
@@ -267,6 +310,157 @@ class HubController extends ChangeNotifier {
   List<ChatMessage> messagesForRoom(String roomId) =>
       _roomMessages[roomId] ?? const [];
 
+  /// Collapses fan-out messages sent by "나" to multiple bots in a group/all
+  /// room within 4 seconds into a single KakaoTalk-style bubble with an exact
+  /// undelivered count (`1`, `2`, ...) matching `dashboard.html`'s
+  /// `groupRoomTimeline()`.
+  List<TimelineMessage> timelineForRoom(String roomId) {
+    final raw = messagesForRoom(roomId);
+    if (raw.isEmpty) return const [];
+    final isDirect = roomId.startsWith('direct:');
+    final out = <TimelineMessage>[];
+
+    for (final m in raw) {
+      final fromMe = isMySender(m.fromId);
+      final attKey = m.attachments.map((a) => a.id).join(',');
+      final stamp = DateTime.tryParse(m.sentAt)?.millisecondsSinceEpoch ?? 0;
+
+      if (!isDirect && fromMe && out.isNotEmpty) {
+        final prev = out.last;
+        final prevAttKey = prev.primary.attachments.map((a) => a.id).join(',');
+        final prevStamp =
+            DateTime.tryParse(prev.primary.sentAt)?.millisecondsSinceEpoch ?? 0;
+        final alreadyHasRecipient = prev.recipients.any(
+          (r) => r.peerId == m.toId,
+        );
+        if (prev.fromMe &&
+            prev.primary.replyToId == m.replyToId &&
+            prev.primary.text == m.text &&
+            prevAttKey == attKey &&
+            (stamp - prevStamp).abs() <= 4000 &&
+            !alreadyHasRecipient) {
+          out[out.length - 1] = TimelineMessage(
+            primary: prev.primary,
+            ids: [...prev.ids, m.id],
+            recipients: [
+              ...prev.recipients,
+              RecipientDelivery(peerId: m.toId, delivered: m.delivered),
+            ],
+            undeliveredCount: prev.undeliveredCount + (m.delivered ? 0 : 1),
+            fromMe: true,
+          );
+          continue;
+        }
+      }
+
+      out.add(
+        TimelineMessage(
+          primary: m,
+          ids: [m.id],
+          recipients: [
+            RecipientDelivery(peerId: m.toId, delivered: m.delivered),
+          ],
+          undeliveredCount: m.delivered ? 0 : 1,
+          fromMe: fromMe,
+        ),
+      );
+    }
+    return out;
+  }
+
+  /// Computes live typing/working/waiting/delivering peers for [roomId],
+  /// matching `dashboard.html`'s `roomTypingPeers()`.
+  List<TypingPeerStatus> typingPeersForRoom(String roomId, {DateTime? now}) {
+    final members = roomMembers(roomId);
+    if (members.isEmpty) return const [];
+    final currentNow = now ?? DateTime.now();
+    final nowMs = currentNow.millisecondsSinceEpoch;
+    final msgs = messagesForRoom(roomId);
+    final isDirect = roomId.startsWith('direct:');
+    const inferredWindowMs = 3 * 60 * 1000;
+    const explicitWindowMs = 10 * 60 * 1000;
+    final out = <TypingPeerStatus>[];
+
+    for (final bot in members) {
+      if (!bot.isOnline || bot.isHuman || bot.muted) continue;
+      var lastMeMs = 0;
+      var lastMeDelivered = false;
+      var lastBotMs = 0;
+      for (final m in msgs) {
+        final ms = DateTime.tryParse(m.sentAt)?.millisecondsSinceEpoch ?? 0;
+        if (ms == 0) continue;
+        if (isMySender(m.fromId) && m.toId == bot.id && ms >= lastMeMs) {
+          lastMeMs = ms;
+          lastMeDelivered = m.delivered;
+        }
+        if (m.fromId == bot.id && ms > lastBotMs) {
+          lastBotMs = ms;
+        }
+      }
+
+      final awaitingReply = lastMeMs > 0 && lastBotMs < lastMeMs;
+      final awaitingRecent =
+          awaitingReply && (nowMs - lastMeMs).abs() < inferredWindowMs;
+      final awaitingExplicit =
+          awaitingReply && (nowMs - lastMeMs).abs() < explicitWindowMs;
+      final actSince = bot.activityUpdatedAt != null
+          ? DateTime.tryParse(bot.activityUpdatedAt!)
+          : null;
+      final lastMeDt = lastMeMs > 0
+          ? DateTime.fromMillisecondsSinceEpoch(lastMeMs)
+          : null;
+      final detail = bot.activityDetail.trim();
+
+      String phase = '';
+      String label = '';
+      DateTime? since;
+
+      if (bot.isWaiting && (isDirect || awaitingExplicit)) {
+        phase = 'waiting';
+        label =
+            (detail.isNotEmpty &&
+                detail != '승인/입력 대기' &&
+                detail != '승인대기' &&
+                detail != 'Awaiting approval')
+            ? detail
+            : '승인 대기 중…';
+        since = actSince ?? lastMeDt;
+      } else if (bot.isWorking && (isDirect || awaitingExplicit)) {
+        phase = 'working';
+        label =
+            (detail.isNotEmpty &&
+                detail != '작업중' &&
+                detail != '응답 대기중' &&
+                detail != 'Working' &&
+                detail != 'Awaiting reply')
+            ? detail
+            : '답변 작성 중…';
+        since = actSince ?? lastMeDt;
+      } else if (awaitingRecent && !lastMeDelivered) {
+        phase = 'queued';
+        label = '메시지 전달 중…';
+        since = lastMeDt;
+      } else if (awaitingRecent && lastMeDelivered) {
+        phase = 'thinking';
+        label = '답변 준비 중…';
+        since = lastMeDt;
+      }
+
+      if (phase.isNotEmpty) {
+        out.add(
+          TypingPeerStatus(
+            peer: bot,
+            name: bot.label,
+            phase: phase,
+            label: label,
+            since: since,
+          ),
+        );
+      }
+    }
+    return out;
+  }
+
   bool hasMoreForRoom(String roomId) => _roomHasMore[roomId] ?? true;
 
   bool isLoadingRoom(String roomId) => _loadingRooms.contains(roomId);
@@ -284,7 +478,9 @@ class HubController extends ChangeNotifier {
     final myId = mePeer?.id;
     var count = 0;
     for (final m in list) {
-      if (m.id > seen && m.fromId != myId && m.fromId != 'dashboard') {
+      if (m.fromId == myId || m.fromId == 'dashboard') continue;
+      if (m.delivered) continue;
+      if (m.id > seen) {
         count++;
       }
     }
@@ -938,6 +1134,9 @@ class HubController extends ChangeNotifier {
           _readWatermarks[roomId] = msg.id;
           unawaited(_saveReadWatermarks());
         }
+        if (myId != null && !msg.delivered && msg.toId == myId) {
+          unawaited(_ackIncomingReadOnServer(roomId));
+        }
       }
 
       if (notifyOnNew &&
@@ -954,12 +1153,47 @@ class HubController extends ChangeNotifier {
                     ? '📎 첨부파일 ${msg.attachments.length}개'
                     : '새 메시지');
           NotificationService.instance.showAlert(
-            title: msg.senderLabel,
+            title: senderLabelFor(msg),
             body: body,
             payload: roomId,
           );
         }
       }
+    }
+  }
+
+  Future<void> _ackIncomingReadOnServer(String roomId) async {
+    final c = _client;
+    final myId = mePeer?.id;
+    if (c == null || myId == null) return;
+    final list = _roomMessages[roomId];
+    if (list == null || list.isEmpty) return;
+    final ids = <int>[];
+    for (final m in list) {
+      if (!m.delivered &&
+          m.toId == myId &&
+          m.id > 0 &&
+          !_readAckInFlight.contains(m.id)) {
+        ids.add(m.id);
+      }
+    }
+    if (ids.isEmpty) return;
+    _readAckInFlight.addAll(ids);
+    try {
+      await c.markMessagesRead(ids);
+      final current = _roomMessages[roomId];
+      if (current != null) {
+        final acked = ids.toSet();
+        _roomMessages[roomId] = [
+          for (final m in current)
+            acked.contains(m.id) ? m.copyWith(delivered: true) : m,
+        ];
+        notifyListeners();
+      }
+    } catch (_) {
+      // Best-effort sync; keep local watermark even on older hubs.
+    } finally {
+      _readAckInFlight.removeAll(ids);
     }
   }
 
@@ -974,11 +1208,14 @@ class HubController extends ChangeNotifier {
     final latest = latestMessageForRoom(roomId);
     if (latest == null) return;
     final prev = _readWatermarks[roomId] ?? 0;
+    var changed = false;
     if (latest.id > prev) {
       _readWatermarks[roomId] = latest.id;
       unawaited(_saveReadWatermarks());
-      notifyListeners();
+      changed = true;
     }
+    unawaited(_ackIncomingReadOnServer(roomId));
+    if (changed) notifyListeners();
   }
 
   Future<void> loadRoomInitial(String roomId) async {

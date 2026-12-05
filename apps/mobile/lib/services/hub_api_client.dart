@@ -544,6 +544,23 @@ class HubApiClient {
     await _requestJson('POST', '/api/messages', body: body);
   }
 
+  /// Marks incoming messages as read/delivered on the hub (`POST /api/messages/read`).
+  ///
+  /// Matches the web dashboard's `markIncomingRead` so read state stays synced
+  /// across mobile, web dashboard, and bots. Silently ignores errors when
+  /// talking to older hubs that do not expose this endpoint.
+  Future<void> markMessagesRead(List<int> ids) async {
+    final valid = ids.where((id) => id > 0).toSet().toList();
+    if (valid.isEmpty) return;
+    for (var i = 0; i < valid.length; i += 100) {
+      final chunk = valid.sublist(
+        i,
+        i + 100 > valid.length ? valid.length : i + 100,
+      );
+      await _requestJson('POST', '/api/messages/read', body: {'ids': chunk});
+    }
+  }
+
   Future<ChatRoomInfo> createRoom({
     required String name,
     required List<String> members,

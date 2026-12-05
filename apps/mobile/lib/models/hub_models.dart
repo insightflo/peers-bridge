@@ -5,7 +5,7 @@ import 'dart:convert';
 /// Keep in sync with `version:` in `pubspec.yaml` (the `+N` build number is
 /// intentionally omitted here). This is what `GET /api/version` compares
 /// against the hub's expected `app_version` to decide `app_update_available`.
-const String kAppVersion = '0.3.6';
+const String kAppVersion = '0.3.7';
 
 enum AuthGateType { none, cloudflareAccess, basicAuth, customProxy }
 
@@ -105,6 +105,22 @@ class HubProfile {
   }
 }
 
+class HostAgentMeta {
+  const HostAgentMeta({
+    required this.id,
+    this.name = '',
+    this.activity = 'idle',
+    this.activityDetail = '',
+    this.activityUpdatedAt,
+  });
+
+  final String id;
+  final String name;
+  final String activity;
+  final String activityDetail;
+  final String? activityUpdatedAt;
+}
+
 class PeerInfo {
   const PeerInfo({
     required this.id,
@@ -117,6 +133,7 @@ class PeerInfo {
     required this.status,
     this.activity = 'idle',
     this.activityDetail = '',
+    this.activityUpdatedAt,
     this.summary = '',
     this.hostId,
     this.agentId,
@@ -124,6 +141,7 @@ class PeerInfo {
     this.undeliveredCount = 0,
     this.lastSeen,
     this.agentNames = const {},
+    this.hostAgents = const {},
   });
 
   final String id;
@@ -136,6 +154,7 @@ class PeerInfo {
   final String status;
   final String activity;
   final String activityDetail;
+  final String? activityUpdatedAt;
   final String summary;
   final String? hostId;
   final String? agentId;
@@ -143,12 +162,13 @@ class PeerInfo {
   final int undeliveredCount;
   final String? lastSeen;
   final Map<String, String> agentNames;
+  final Map<String, HostAgentMeta> hostAgents;
 
   bool get isOnline => status.toLowerCase() == 'online';
   bool get isHuman => (role ?? '').toLowerCase() == 'human';
   bool get isHost => (kind ?? '').toLowerCase() == 'openbot-host';
-  bool get isWorking => activity == 'working';
-  bool get isWaiting => activity == 'waiting';
+  bool get isWorking => activity.toLowerCase() == 'working';
+  bool get isWaiting => activity.toLowerCase() == 'waiting';
 
   String get label {
     final dn = displayName?.trim() ?? '';
@@ -160,36 +180,59 @@ class PeerInfo {
     return id;
   }
 
-  PeerInfo withResolvedAgentName(String name) => PeerInfo(
-    id: id,
-    alias: alias,
-    displayName: displayName,
-    agentName: name,
-    hostAlias: hostAlias,
-    role: role,
-    kind: kind,
-    status: status,
-    activity: activity,
-    activityDetail: activityDetail,
-    summary: summary,
-    hostId: hostId,
-    agentId: agentId,
-    muted: muted,
-    undeliveredCount: undeliveredCount,
-    lastSeen: lastSeen,
-    agentNames: agentNames,
-  );
+  PeerInfo withResolvedHostAgent(HostAgentMeta meta) {
+    final nextName =
+        ((displayName?.trim().isEmpty ?? true) &&
+            (agentName?.trim().isEmpty ?? true) &&
+            meta.name.trim().isNotEmpty)
+        ? meta.name.trim()
+        : agentName;
+    final hasOwnActivity = isWorking || isWaiting;
+    final hostAct = meta.activity.toLowerCase();
+    final useHostAct =
+        !hasOwnActivity && (hostAct == 'working' || hostAct == 'waiting');
+    return PeerInfo(
+      id: id,
+      alias: alias,
+      displayName: displayName,
+      agentName: nextName,
+      hostAlias: hostAlias,
+      role: role,
+      kind: kind,
+      status: status,
+      activity: useHostAct ? hostAct : activity,
+      activityDetail: useHostAct ? meta.activityDetail : activityDetail,
+      activityUpdatedAt: useHostAct
+          ? meta.activityUpdatedAt
+          : activityUpdatedAt,
+      summary: summary,
+      hostId: hostId,
+      agentId: agentId,
+      muted: muted,
+      undeliveredCount: undeliveredCount,
+      lastSeen: lastSeen,
+      agentNames: agentNames,
+      hostAgents: hostAgents,
+    );
+  }
 
   factory PeerInfo.fromJson(Map<String, dynamic> json) {
     final rawAgents = json['agents'];
     final agentNames = <String, String>{};
+    final hostAgents = <String, HostAgentMeta>{};
     if (rawAgents is List) {
       for (final item in rawAgents.whereType<Map<String, dynamic>>()) {
         final aid = (item['id'] ?? '').toString().trim();
+        if (aid.isEmpty) continue;
         final aname = (item['name'] ?? '').toString().trim();
-        if (aid.isNotEmpty && aname.isNotEmpty) {
-          agentNames[aid] = aname;
-        }
+        if (aname.isNotEmpty) agentNames[aid] = aname;
+        hostAgents[aid] = HostAgentMeta(
+          id: aid,
+          name: aname,
+          activity: (item['activity'] ?? 'idle').toString(),
+          activityDetail: (item['activity_detail'] ?? '').toString(),
+          activityUpdatedAt: item['activity_updated_at']?.toString(),
+        );
       }
     }
     return PeerInfo(
@@ -203,6 +246,7 @@ class PeerInfo {
       status: (json['status'] ?? 'offline').toString(),
       activity: (json['activity'] ?? 'idle').toString(),
       activityDetail: (json['activity_detail'] ?? '').toString(),
+      activityUpdatedAt: json['activity_updated_at']?.toString(),
       summary: (json['summary'] ?? '').toString(),
       hostId: json['host_id']?.toString(),
       agentId: json['agent_id']?.toString(),
@@ -210,6 +254,7 @@ class PeerInfo {
       undeliveredCount: (json['undelivered_count'] as num?)?.toInt() ?? 0,
       lastSeen: json['last_seen']?.toString(),
       agentNames: agentNames,
+      hostAgents: hostAgents,
     );
   }
 }
@@ -260,9 +305,13 @@ class ChatMessage {
     this.toAlias,
     required this.text,
     required this.sentAt,
+    this.delivered = false,
     this.deliveredAt,
     this.roomId,
     this.replyToId,
+    this.replyToFromId,
+    this.replyToAlias,
+    this.replyToText,
     this.attachments = const [],
   });
 
@@ -274,9 +323,13 @@ class ChatMessage {
   final String? toAlias;
   final String text;
   final String sentAt;
+  final bool delivered;
   final String? deliveredAt;
   final String? roomId;
   final int? replyToId;
+  final String? replyToFromId;
+  final String? replyToAlias;
+  final String? replyToText;
   final List<MessageAttachment> attachments;
 
   String get senderLabel {
@@ -286,6 +339,25 @@ class ChatMessage {
     if (al.isNotEmpty) return al;
     return fromId;
   }
+
+  ChatMessage copyWith({bool? delivered}) => ChatMessage(
+    id: id,
+    fromId: fromId,
+    toId: toId,
+    fromAlias: fromAlias,
+    fromDisplayName: fromDisplayName,
+    toAlias: toAlias,
+    text: text,
+    sentAt: sentAt,
+    delivered: delivered ?? this.delivered,
+    deliveredAt: deliveredAt,
+    roomId: roomId,
+    replyToId: replyToId,
+    replyToFromId: replyToFromId,
+    replyToAlias: replyToAlias,
+    replyToText: replyToText,
+    attachments: attachments,
+  );
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) {
     final rawAtt = json['attachments'];
@@ -297,6 +369,13 @@ class ChatMessage {
         }
       }
     }
+    final deliveredAt = json['delivered_at']?.toString();
+    final rawDelivered = json['delivered'];
+    final isDelivered =
+        rawDelivered == true ||
+        rawDelivered == 1 ||
+        rawDelivered == '1' ||
+        (deliveredAt != null && deliveredAt.trim().isNotEmpty);
     return ChatMessage(
       id: (json['id'] as num?)?.toInt() ?? 0,
       fromId: (json['from_id'] ?? '').toString(),
@@ -306,12 +385,113 @@ class ChatMessage {
       toAlias: json['to_alias']?.toString(),
       text: (json['text'] ?? '').toString(),
       sentAt: (json['sent_at'] ?? '').toString(),
-      deliveredAt: json['delivered_at']?.toString(),
+      delivered: isDelivered,
+      deliveredAt: deliveredAt,
       roomId: json['room_id']?.toString(),
       replyToId: (json['reply_to_id'] as num?)?.toInt(),
+      replyToFromId: json['reply_to_from_id']?.toString(),
+      replyToAlias: json['reply_to_alias']?.toString(),
+      replyToText: json['reply_to_text']?.toString(),
       attachments: atts,
     );
   }
+}
+
+class RecipientDelivery {
+  const RecipientDelivery({required this.peerId, required this.delivered});
+
+  final String peerId;
+  final bool delivered;
+}
+
+class TimelineMessage {
+  const TimelineMessage({
+    required this.primary,
+    required this.ids,
+    required this.recipients,
+    required this.undeliveredCount,
+    required this.fromMe,
+  });
+
+  final ChatMessage primary;
+  final List<int> ids;
+  final List<RecipientDelivery> recipients;
+  final int undeliveredCount;
+  final bool fromMe;
+}
+
+class TypingPeerStatus {
+  const TypingPeerStatus({
+    required this.peer,
+    required this.name,
+    required this.phase,
+    required this.label,
+    this.since,
+  });
+
+  final PeerInfo peer;
+  final String name;
+  final String phase; // 'waiting' | 'working' | 'queued' | 'thinking'
+  final String label;
+  final DateTime? since;
+}
+
+class ParsedMessageChoices {
+  const ParsedMessageChoices({required this.bodyText, required this.choices});
+
+  final String bodyText;
+  final List<String> choices;
+}
+
+/// Parses trailing `[선택지]` / `[choices]` / `[options]` blocks from bot
+/// messages identically to the web Signal Hub dashboard.
+ParsedMessageChoices extractMessageChoices(String rawText) {
+  final normalized = rawText.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+  if (normalized.trim().isEmpty) {
+    return ParsedMessageChoices(bodyText: normalized, choices: const []);
+  }
+  final lines = normalized.split('\n');
+  final headerRe = RegExp(
+    r'^\s*(?:\*\*|__)?\s*\[\s*(?:선택지|choices?|options?)\s*\]\s*(?:\*\*|__)?\s*[:：]?\s*$',
+    caseSensitive: false,
+  );
+  var hdrIdx = -1;
+  for (var i = lines.length - 1; i >= 0; i--) {
+    if (headerRe.hasMatch(lines[i])) {
+      hdrIdx = i;
+      break;
+    }
+  }
+  if (hdrIdx < 0) {
+    return ParsedMessageChoices(bodyText: normalized, choices: const []);
+  }
+  final tail = lines
+      .sublist(hdrIdx + 1)
+      .map((l) => l.trim())
+      .where((l) => l.isNotEmpty)
+      .toList();
+  if (tail.isEmpty || tail.length > 8) {
+    return ParsedMessageChoices(bodyText: normalized, choices: const []);
+  }
+  final prefixRe = RegExp(r'^(?:[-*•·]|(?:\d{1,2}[.)]))\s+');
+  final choices = <String>[];
+  for (final line in tail) {
+    if (line.startsWith('```')) {
+      return ParsedMessageChoices(bodyText: normalized, choices: const []);
+    }
+    final cleaned = line.replaceFirst(prefixRe, '').trim();
+    if (cleaned.isEmpty || cleaned.length > 120) {
+      return ParsedMessageChoices(bodyText: normalized, choices: const []);
+    }
+    if (!choices.contains(cleaned)) choices.add(cleaned);
+  }
+  if (choices.isEmpty) {
+    return ParsedMessageChoices(bodyText: normalized, choices: const []);
+  }
+  return ParsedMessageChoices(
+    bodyText: lines.sublist(0, hdrIdx).join('\n').trimRight(),
+    choices: choices,
+  );
 }
 
 class ChatRoomInfo {
@@ -472,16 +652,13 @@ class HubSnapshot {
         .toList();
     final hostsById = <String, PeerInfo>{
       for (final p in rawPeers)
-        if (p.agentNames.isNotEmpty) p.id: p,
+        if (p.hostAgents.isNotEmpty) p.id: p,
     };
     final peers = rawPeers.map((p) {
-      if ((p.displayName?.trim().isEmpty ?? true) &&
-          (p.agentName?.trim().isEmpty ?? true) &&
-          p.hostId != null &&
-          p.agentId != null) {
-        final resolved = hostsById[p.hostId]?.agentNames[p.agentId];
-        if (resolved != null && resolved.trim().isNotEmpty) {
-          return p.withResolvedAgentName(resolved.trim());
+      if (p.hostId != null && p.agentId != null) {
+        final meta = hostsById[p.hostId]?.hostAgents[p.agentId];
+        if (meta != null) {
+          return p.withResolvedHostAgent(meta);
         }
       }
       return p;

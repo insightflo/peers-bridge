@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:peers_bridge_mobile/models/hub_models.dart';
 import 'package:peers_bridge_mobile/screens/chat_room_screen.dart';
+import 'package:peers_bridge_mobile/screens/chats_tab.dart';
 import 'package:peers_bridge_mobile/services/hub_api_client.dart';
 import 'package:peers_bridge_mobile/state/hub_controller.dart';
 import 'package:peers_bridge_mobile/theme/app_theme.dart';
@@ -246,8 +247,8 @@ void main() {
     // AppBar shows resolved Korean room title, never raw grp:mx90x5nz.
     expect(find.text('윈도우봇, 클라우드봇, 리눅스봇 외 2명'), findsOneWidget);
     expect(find.text('grp:mx90x5nz'), findsNothing);
-    // Peer message sender renders resolved Korean name instead of OpenBot-Mac-Rep.
-    expect(find.text('운영봇'), findsOneWidget);
+    // Peer message sender & member strip render resolved Korean name instead of OpenBot-Mac-Rep.
+    expect(find.text('운영봇'), findsAtLeastNWidgets(1));
     expect(find.text('OpenBot-Mac-Rep'), findsNothing);
     // Both peer and self messages render cleanly.
     expect(find.text('신규 배포 준비 완료했습니다.'), findsOneWidget);
@@ -270,6 +271,233 @@ void main() {
       AppColors.myBubbleDark,
     );
 
+    controller.dispose();
+  });
+
+  test('extractMessageChoices parses Korean and English choice blocks', () {
+    final parsed = extractMessageChoices(
+      '배포 방식을 골라주세요.\n\n[선택지]\n1. 지금 바로 배포\n2. 테스트 후 배포',
+    );
+    expect(parsed.bodyText, '배포 방식을 골라주세요.');
+    expect(parsed.choices, ['지금 바로 배포', '테스트 후 배포']);
+
+    final plain = extractMessageChoices('일반 메시지입니다.');
+    expect(plain.choices, isEmpty);
+  });
+
+  testWidgets(
+      'Read receipts, fan-out collapse, read-ack POST, typing indicators, and quick choices work end-to-end',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final now = DateTime.now().toUtc();
+    final tMsg = now.subtract(const Duration(seconds: 25)).toIso8601String();
+    final tFanout1 = now.subtract(const Duration(seconds: 20)).toIso8601String();
+    final tFanout2 = now.subtract(const Duration(seconds: 19)).toIso8601String();
+    final tFanout3 = now.subtract(const Duration(seconds: 18)).toIso8601String();
+
+    final readAckIds = <int>[];
+    final sentPayloads = <Map<String, dynamic>>[];
+
+    final mockClient = MockClient((req) async {
+      final path = req.url.path;
+      if (path.endsWith('/api/messages/read')) {
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        readAckIds.addAll((body['ids'] as List).cast<int>());
+        return http.Response(jsonEncode({'ok': true}), 200);
+      }
+      if (path.endsWith('/api/messages') && req.method == 'POST') {
+        sentPayloads.add(jsonDecode(req.body) as Map<String, dynamic>);
+        return http.Response(jsonEncode({'ok': true, 'id': 99}), 201);
+      }
+      if (path.endsWith('/api/snapshot')) {
+        return http.Response(
+          jsonEncode({
+            'peers': [
+              {'id': 'me1', 'alias': 'CEO', 'role': 'human', 'status': 'online'},
+              {
+                'id': 'host-mac',
+                'alias': 'OpenBot-Mac',
+                'role': 'peer',
+                'kind': 'openbot-host',
+                'status': 'online',
+                'agents': [
+                  {
+                    'id': 'main',
+                    'name': '운영봇',
+                    'activity': 'working',
+                    'activity_detail': 'APK 빌드 로그 분석 중…',
+                    'activity_updated_at': tMsg,
+                  },
+                ],
+              },
+              {
+                'id': 'p-mac',
+                'alias': 'OpenBot-Mac-Rep',
+                'role': 'openbot',
+                'kind': 'openbot',
+                'status': 'online',
+                'host_id': 'host-mac',
+                'agent_id': 'main',
+              },
+              {
+                'id': 'p-win',
+                'alias': '윈도우봇',
+                'role': 'openbot',
+                'kind': 'openbot',
+                'status': 'online',
+              },
+              {
+                'id': 'p-a1',
+                'alias': '클라우드봇',
+                'role': 'openbot',
+                'kind': 'openbot',
+                'status': 'online',
+              },
+            ],
+            'rooms': [
+              {
+                'id': 'grp:team1',
+                'name': '릴리즈팀',
+                'members': ['p-mac', 'p-win', 'p-a1'],
+              },
+            ],
+            'recent_messages': [
+              // Incoming unread bot message with quick choices and server-supplied reply preview
+              {
+                'id': 50,
+                'from_id': 'p-mac',
+                'to_id': 'me1',
+                'from_alias': 'OpenBot-Mac-Rep',
+                'text': '진행할까요?\n\n[선택지]\n- 예, 진행\n- 보류',
+                'sent_at': tMsg,
+                'delivered': false,
+                'room_id': 'grp:team1',
+                'reply_to_id': 12,
+                'reply_to_from_id': 'me1',
+                'reply_to_text': '이전 지시 내용',
+              },
+              // 3 fan-out messages from "나" within 2s: 1 delivered, 2 undelivered -> unread badge "2"
+              {
+                'id': 51,
+                'from_id': 'me1',
+                'to_id': 'p-mac',
+                'text': '모두 상태 보고해줘',
+                'sent_at': tFanout1,
+                'delivered': true,
+                'room_id': 'grp:team1',
+              },
+              {
+                'id': 52,
+                'from_id': 'me1',
+                'to_id': 'p-win',
+                'text': '모두 상태 보고해줘',
+                'sent_at': tFanout2,
+                'delivered': false,
+                'room_id': 'grp:team1',
+              },
+              {
+                'id': 53,
+                'from_id': 'me1',
+                'to_id': 'p-a1',
+                'text': '모두 상태 보고해줘',
+                'sent_at': tFanout3,
+                'delivered': false,
+                'room_id': 'grp:team1',
+              },
+            ],
+            'tasks': [],
+            'task_counts': {},
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (path.endsWith('/api/messages')) {
+        return http.Response(
+          jsonEncode({'messages': [], 'has_more': false}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 200);
+    });
+
+    final controller = HubController(
+      enableNotifications: false,
+      clientFactory: (profile) => HubApiClient(
+        baseUrl: profile.url,
+        token: profile.token,
+        httpClient: mockClient,
+      ),
+    );
+    await controller.init();
+    await controller.addAndActivateHub(
+      url: 'https://hub.example.com',
+      token: 'secret',
+      name: 'Signal Hub',
+    );
+
+    // 1) Host agent activity inherited by child peer p-mac.
+    expect(controller.peerById('p-mac')?.isWorking, isTrue);
+    expect(controller.peerById('p-mac')?.activityDetail, 'APK 빌드 로그 분석 중…');
+
+    // 2) Fan-out messages collapse into 1 bubble with undeliveredCount == 2.
+    final timeline = controller.timelineForRoom('grp:team1');
+    expect(timeline.length, 2);
+    expect(timeline.last.recipients.length, 3);
+    expect(timeline.last.undeliveredCount, 2);
+
+    // 3) Typing peers detect working (p-mac) and queued (p-win, p-a1).
+    final typing = controller.typingPeersForRoom('grp:team1');
+    expect(typing.any((t) => t.peer.id == 'p-mac' && t.phase == 'working'), isTrue);
+    expect(typing.any((t) => t.peer.id == 'p-win' && t.phase == 'queued'), isTrue);
+
+    // 4) ChatsTab shows live typing indicator preview for the room.
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildDarkTheme(),
+        home: ChatsTab(controller: controller),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.textContaining('입력 중…'), findsWidgets);
+
+    // 5) ChatRoomScreen renders unread count '2', typing bubble, server quote fallback, and quick choices.
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildDarkTheme(),
+        home: ChatRoomScreen(controller: controller, roomId: 'grp:team1'),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+
+    // Incoming message 50 was acked to POST /api/messages/read.
+    expect(readAckIds, contains(50));
+    // Fan-out collapsed into a single bubble showing unread count '2'.
+    expect(find.text('모두 상태 보고해줘'), findsOneWidget);
+    expect(find.byKey(const ValueKey('unread-count-51')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('unread-count-51'))).data,
+      '2',
+    );
+    // Typing bubble renders host-resolved live activity detail.
+    expect(find.text('APK 빌드 로그 분석 중…'), findsOneWidget);
+    // Server-supplied quoted reply fallback renders even without msg #12 loaded.
+    expect(find.text('나에게 답장'), findsOneWidget);
+    expect(find.text('이전 지시 내용'), findsOneWidget);
+    // Quick choice button renders and sends immediately as a reply when tapped.
+    expect(find.text('예, 진행'), findsOneWidget);
+    await tester.ensureVisible(find.text('예, 진행'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.text('예, 진행'));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(sentPayloads.isNotEmpty, isTrue);
+    expect(sentPayloads.last['text'], '예, 진행');
+    expect(sentPayloads.last['reply_to_id'], 50);
+
+    // Cleanly unmount typing timers/animations before test ends.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
     controller.dispose();
   });
 }
