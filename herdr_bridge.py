@@ -860,6 +860,7 @@ class HerdrSessionWorker:
         heartbeat_sec: float = DEFAULT_HEARTBEAT_SEC,
         poll_sec: float = DEFAULT_POLL_SEC,
         host_id: str = "",
+        busy_policy: str = "queue",
     ) -> None:
         self.session = session
         self.hub = hub
@@ -871,6 +872,8 @@ class HerdrSessionWorker:
         self.heartbeat_sec = heartbeat_sec
         self.poll_sec = poll_sec
         self.host_id: str = host_id.strip()
+        bp = str(busy_policy or "queue").strip().lower()
+        self.busy_policy: str = bp if bp in ("queue", "reject") else "queue"
 
         self.peer_id: str = ""
         self.revoked: bool = False
@@ -1148,7 +1151,7 @@ class HerdrSessionWorker:
                 preview = ", ".join(child_names[:2])
                 if len(child_names) > 2:
                     preview += f" 외 {len(child_names) - 2}개"
-                self._safe_set_activity("working", f"하위 워커 {len(child_names)}개 실행 중 ({preview})")
+                self._safe_set_activity("working", f"하위 워커 {len(child_names)}개 실행 중 ({preview}) · 메인 입력 가능")
             else:
                 self._safe_set_activity("idle", "")
 
@@ -1194,6 +1197,8 @@ class HerdrSessionWorker:
         force: bool,
     ) -> str | None:
         """Return `'busy_rejected'` or `'busy_deferred'` if busy-guard blocks dispatch, else None."""
+        if self.busy_policy == "queue":
+            return None
         with self._state_lock:
             internally_busy_live = self._dispatching and self._dispatching_live
         terminal_working = self.hc.is_working(term_entry) or internally_busy_live
@@ -1241,7 +1246,35 @@ class HerdrSessionWorker:
             return busy_action
 
         live = self.hc.is_live(term_entry)
+        terminal_was_working = self.hc.is_working(term_entry)
+        with self._state_lock:
+            already_waiting_live = self._dispatching and self._dispatching_live
         sender_label = str(message.get("from_alias") or from_id)
+
+        # In queue mode (default for coding agents), if our bridge is already waiting on
+        # a previous live turn, inject the follow-up directly into the coding agent's input
+        # queue right away so messages are never blocked or dropped.
+        if live and self.busy_policy == "queue" and already_waiting_live:
+            local_attachments = self.hub.download_attachments(message, self.attachments_dir)
+            prompt_text, _ = format_incoming_prompt(
+                message,
+                text_override=cleaned_text,
+                local_attachments=local_attachments,
+            )
+            self.hc.send(self.session.terminal, prompt_text)
+            self._mark_delivered(msg_id)
+            if is_human_message(message):
+                self._reply_to_message(
+                    message,
+                    f"📨 [{self.session.alias}] 현재 턴 진행 중이라 터미널({self.session.terminal}) 입력 대기열에 전달했습니다.",
+                )
+            return "queued_hc"
+
+        if live and self.busy_policy == "queue" and terminal_was_working and is_human_message(message):
+            self._reply_to_message(
+                message,
+                f"📨 [{self.session.alias}] 메인 세션 작업 중이라 터미널({self.session.terminal}) 입력 대기열에 전달했습니다. 현재 턴이 끝나면 이어서 답변할게요.",
+            )
 
         # For `!강제` override against an already-working terminal, avoid deadlocking behind an
         # in-flight `hc wait` lock; normal dispatches serialize via per-session `_dispatch_lock`.
@@ -1587,6 +1620,7 @@ class HerdrBridgeDaemon:
         status_sync_sec: float = DEFAULT_STATUS_SYNC_SEC,
         host_name: str = "",
         host_summary: str = "",
+        busy_policy: str = "queue",
     ) -> None:
         self.sessions = list(sessions)
         self.hub = HubClient(broker_url, broker_auth)
@@ -1612,6 +1646,7 @@ class HerdrBridgeDaemon:
                 timeout_sec=timeout_sec,
                 heartbeat_sec=heartbeat_sec,
                 poll_sec=poll_sec,
+                busy_policy=busy_policy,
             )
             for sess in sessions
         ]
@@ -1769,6 +1804,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--config", required=True, help="JSON config file (array or {\"host_name\": ..., \"sessions\": [...]})")
     p.add_argument("--host-name", default="", help="Optional parent openbot-host group name (e.g. Herdr-Mac)")
     p.add_argument("--host-summary", default="", help="Optional parent host summary")
+    p.add_argument("--busy-policy", default="queue", choices=("queue", "reject"), help="Behavior when main coding-agent terminal is busy (default: queue)")
     p.add_argument("--hc-bin", default="hc", help="Path to hc binary (default: hc)")
     p.add_argument("--agy-bin", default="agy", help="Path to agy binary (default: agy)")
     p.add_argument("--timeout-sec", type=float, default=DEFAULT_TIMEOUT_SEC, help="Per-turn timeout in seconds (default: 300)")
@@ -1810,6 +1846,7 @@ def main(argv: list[str] | None = None) -> int:
         status_sync_sec=args.status_sync_sec,
         host_name=(args.host_name or cfg_host_name).strip(),
         host_summary=(args.host_summary or cfg_host_summary).strip(),
+        busy_policy=args.busy_policy,
     )
     return daemon.run_forever()
 

@@ -361,6 +361,7 @@ def _make_worker(
     session: hb.SessionConfig,
     hc_runner_fn: Any,
     agy_runner_fn: Any = None,
+    busy_policy: str = "queue",
 ) -> hb.HerdrSessionWorker:
     hub = hb.HubClient(fake_broker.url, "tok-123")
     hc = hb.HcRunner("hc", runner=hc_runner_fn)
@@ -374,6 +375,7 @@ def _make_worker(
         state_store=store,
         attachments_dir=tmp_path / "attachments",
         timeout_sec=30.0,
+        busy_policy=busy_policy,
     )
     worker.ensure_registered()
     return worker
@@ -407,6 +409,7 @@ def test_busy_guard_rejects_human_message_when_terminal_working(
         tmp_path,
         session=hb.SessionConfig(alias="OpsLead", terminal="cli-host", cwd=str(tmp_path)),
         hc_runner_fn=fake_hc,
+        busy_policy="reject",
     )
 
     msg = {
@@ -452,6 +455,7 @@ def test_busy_guard_defers_non_human_peer_message_without_spam(
         tmp_path,
         session=hb.SessionConfig(alias="OpsLead", terminal="cli-host", cwd=str(tmp_path)),
         hc_runner_fn=fake_hc,
+        busy_policy="reject",
     )
     msg = {
         "id": 102,
@@ -512,6 +516,7 @@ def test_busy_guard_allows_force_override(
         tmp_path,
         session=hb.SessionConfig(alias="OpsLead", terminal="cli-host", cwd=str(tmp_path)),
         hc_runner_fn=fake_hc,
+        busy_policy="reject",
     )
     msg = {
         "id": 103,
@@ -531,6 +536,84 @@ def test_busy_guard_allows_force_override(
     assert fake_broker.sent_messages[-1]["text"] == "긴급 확인 완료했습니다."
     assert fake_broker.sent_messages[-1]["room_id"] == "room-urgent"
     assert fake_broker.sent_messages[-1]["reply_to_id"] == 103
+
+
+def test_default_queue_policy_queues_into_busy_coding_agent_and_accepts_when_only_children_working(
+    fake_broker: FakeBrokerServer, tmp_path: Path
+) -> None:
+    hc_calls: list[list[str]] = []
+    read_count = 0
+    main_status = "working"
+
+    def fake_hc(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        nonlocal read_count
+        hc_calls.append(list(cmd))
+        sub = cmd[1]
+        if sub == "ls":
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                json.dumps(
+                    {
+                        "terminals": [
+                            {"address": "cli-host", "state": "live", "status": main_status},
+                            {"address": "t6xp", "state": "live", "parent": "cli-host", "name": "worker-1"},
+                        ]
+                    }
+                ),
+                "",
+            )
+        if sub == "read":
+            read_count += 1
+            if read_count % 2 == 1:
+                return subprocess.CompletedProcess(cmd, 0, "  이전\n────────\n>\n? for shortcuts\n", "")
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                "  이전\n\n────────────\n> [peers-bridge · CEO] 확인\n\n  답변 완료\n────────────\n>\n? for shortcuts\n",
+                "",
+            )
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    worker = _make_worker(
+        fake_broker,
+        tmp_path,
+        session=hb.SessionConfig(alias="OpsLead", terminal="cli-host", cwd=str(tmp_path)),
+        hc_runner_fn=fake_hc,
+    )
+    # 1) Default busy_policy='queue': main terminal working -> still injects via hc send + sends queue ack + final reply.
+    out1 = worker.handle_message(
+        {
+            "id": 104,
+            "from_id": "ceo-peer",
+            "from_alias": "CEO",
+            "from_role": "human",
+            "room_id": "direct:ops",
+            "text": "확인",
+        }
+    )
+    assert out1 == "dispatched_hc"
+    assert any("입력 대기열에 전달했습니다" in m["text"] for m in fake_broker.sent_messages)
+    assert fake_broker.sent_messages[-1]["text"] == "답변 완료"
+
+    # 2) Only child worker running while main terminal is done -> status reports '메인 입력 가능' and no busy notice.
+    main_status = "done"
+    fake_broker.sent_messages.clear()
+    worker.sync_terminal_status()
+    assert "메인 입력 가능" in fake_broker.activities[-1]["activity_detail"]
+    out2 = worker.handle_message(
+        {
+            "id": 105,
+            "from_id": "ceo-peer",
+            "from_alias": "CEO",
+            "from_role": "human",
+            "room_id": "direct:ops",
+            "text": "확인",
+        }
+    )
+    assert out2 == "dispatched_hc"
+    assert not any("입력 대기열에 전달했습니다" in m["text"] for m in fake_broker.sent_messages)
+    assert fake_broker.sent_messages[-1]["text"] == "답변 완료"
 
 
 # ---------------------------------------------------------------------------
