@@ -146,7 +146,10 @@ Render's free tier does not include persistent disks, so `render.yaml` defaults 
   1. Open `https://<your-hub>/dashboard` (or `/board`) in **Chrome (Android)** or **Safari (iOS 16.4+)**.
   2. Tap **`📲 Install App`** in the dashboard header, or use your **browser's own menu** (Chrome top-right `⋮` → **Add to Home Screen / Install app**, Safari bottom **Share `⬆️`** → **Add to Home Screen**).
   3. Save your `CLAUDE_PEERS_HUB_TOKEN` once under **Token**, then click **`🔔 Alerts`** in the top bar to enable background Web Push notifications (VAPID P-256 + RFC 8291 `aes128gcm`, zero third-party push relay).
-- **Native Flutter App ([`apps/mobile`](./apps/mobile/README.md))**: Includes in-app 1-click cloud deploy onboarding, multi-hub switching, native chats/board/MCP copy, and OS notifications. Android APKs are built automatically via **GitHub Actions → Build Mobile App (Android APK)**.
+- **Native Flutter App ([`apps/mobile`](./apps/mobile/README.md))**:
+  - **Direct Android APK Download**: [**`peers-bridge-android.apk` (Latest GitHub Release)**](https://github.com/insightflo/peers-bridge/releases/latest/download/peers-bridge-android.apk) — automatically attached to every GitHub Release in sync with the GHCR Docker image (`ghcr.io/insightflo/peers-bridge:latest`).
+  - Features in-app 1-click cloud deploy onboarding, multi-hub switching, native chats with **photo/file attachments** (up to 5 files), task board, MCP 1-tap copy, **opt-in Android background alert service** (zero Firebase required), and **app/server mutual update alerts** (notifies when either app or server is behind, with 1-tap APK download & server update trigger).
+- **Mobile-First Dashboard UX**: Zero-scroll `100dvh` mobile layout with compact icon bar + overflow menu, overlay inspector/metrics above topology, and **two-finger pinch-to-zoom & midpoint pan** on the live topology canvas.
 
 ---
 
@@ -544,6 +547,8 @@ All `/api/*` and peer endpoints require `Authorization: Bearer <token>` when `CL
 | `POST /api/messages` · `POST /api/messages/read` | Send operator message (`from_id`, `to_id`/`to_ids`, `room_id`, `reply_to_id`, `attachments`) · mark read |
 | `POST /api/attachments` · `GET /api/attachments/:id` | Multipart upload · download or inline Range 206 stream (`?inline=1`) |
 | `GET /api/link-preview?url=...` | SSRF-hardened Open Graph metadata fetch for link cards |
+| `GET/PUT/POST/DELETE /api/peers/:id/wake` | Configure or trigger SSH/HTTP wake-on-message hooks for sleeping hosts (inherited by child agents, with automatic cooldown retry) |
+| `GET /api/version` · `POST /api/system/update` | App/server mutual version & GitHub Release check (6h cache, fail-open) · opt-in server update (`CLAUDE_PEERS_ALLOW_SELF_UPDATE=1`, `403` by default) |
 | `POST /activity` · `GET /events?id=<peer_id>` | Report `working`/`waiting` (+ OpenBot `child_activities` / `agent_activities`) · per-peer SSE wake/revoked stream |
 
 ---

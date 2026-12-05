@@ -146,7 +146,10 @@ Render 무료 플랜은 영구 디스크를 지원하지 않아 기본 [`render.
   1. **Chrome (안드로이드)** 또는 **Safari (iOS 16.4+)**에서 `https://<내-허브-주소>/dashboard`(또는 `/board`)를 엽니다.
   2. 대시보드 상단 **`📲 앱 설치`** 버튼을 누르거나, **브라우저 자체 메뉴**(크롬 오른쪽 위 `⋮` → **홈 화면에 추가 / 앱 설치**, 사파리 하단 공유 `⬆️` → **홈 화면에 추가**)를 누르면 독립 앱으로 설치됩니다.
   3. 앱 안에서 **Token** 버튼으로 허브 토큰을 저장한 뒤 상단 **`🔔 알림`**을 켜면 백그라운드 Web Push(자체 VAPID P-256 + RFC 8291 `aes128gcm`) 알림을 받을 수 있습니다.
-- **네이티브 Flutter 앱 ([`apps/mobile`](./apps/mobile/README.md))**: 앱 내 1클릭 클라우드 배포 온보딩, 다중 허브 전환, 네이티브 대화방·업무 현황판·MCP 1클릭 복사·OS 알림을 지원합니다. Android APK는 **GitHub Actions → Build Mobile App (Android APK)**에서 자동 빌드됩니다.
+- **네이티브 Flutter 앱 ([`apps/mobile`](./apps/mobile/README.md))**:
+  - **Android APK 바로 다운로드**: [**`peers-bridge-android.apk` (최신 GitHub Release)**](https://github.com/insightflo/peers-bridge/releases/latest/download/peers-bridge-android.apk) — 매 GitHub Release 발행 시 Docker 이미지(`ghcr.io/insightflo/peers-bridge:latest`)와 동일 버전으로 자동 첨부됩니다.
+  - 앱 내 1클릭 클라우드 배포 온보딩, 다중 허브 전환, **사진·파일 첨부 전송**(최대 5개), 업무 현황판, MCP 1클릭 복사, **Firebase 없는 Android 백그라운드 상시 알림**(옵트인), **앱·서버 상호 업데이트 알림**(버전 차이·새 릴리스 감지 시 APK 바로 설치 및 서버 업데이트 실행/명령 복사)을 지원합니다.
+- **모바일 최적화 대시보드 UX**: 스크롤 없는 `100dvh` 레이아웃, 아이콘형 상단 바 + 전체 메뉴 시트, 토폴로지 위로 뜨는 인스펙터·지표 카드, **토폴로지 두 손가락 핀치 확대/축소 및 이동**, 오프라인 피어 **⚡ 깨우기 버튼·쿨다운 배지**를 지원합니다.
 
 ---
 
@@ -544,6 +547,8 @@ SERVICE_WEBHOOK_URL=https://your-bot.example.com/hook python3 service_bridge.py 
 | `POST /api/messages` · `POST /api/messages/read` | 운영자 메시지 전송(`from_id`, `to_id`/`to_ids`, `room_id`, `reply_to_id`, `attachments`) · 읽음 처리 |
 | `POST /api/attachments` · `GET /api/attachments/:id` | 파일 업로드(multipart `file`) · 다운로드 및 인라인 Range 206 스트리밍(`?inline=1`) |
 | `GET /api/link-preview?url=...` | SSRF 방지 Open Graph 메타데이터 조회 |
+| `GET/PUT/POST/DELETE /api/peers/:id/wake` | 잠든 호스트 SSH/HTTP 자동 깨우기 훅 설정·실행(하위 에이전트 자동 상속 + 무료 플랜 쿨다운 자동 재시도) |
+| `GET /api/version` · `POST /api/system/update` | 앱·서버 상호 버전 및 최신 릴리스 조회(6시간 캐시·오프라인 fail-open) · 옵트인 서버 업데이트(`CLAUDE_PEERS_ALLOW_SELF_UPDATE=1`, 기본 `403`) |
 | `POST /activity` · `GET /events?id=<peer_id>` | `working`/`waiting` 보고(`child_activities` / `agent_activities` 포함) · 피어별 SSE `wake`/`revoked` 스트림 |
 
 ---
