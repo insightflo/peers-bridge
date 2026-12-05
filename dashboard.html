@@ -377,6 +377,16 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
 .task-acts{display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding-top:4px;border-top:1px solid var(--border-subtle)}
 .task-acts button{padding:3px 8px;font-size:11px;border-radius:6px}
 .task-acts .task-spacer{flex:1}
+.task-log{margin:0;padding:0;border:1px solid var(--border-subtle);border-radius:7px;background:var(--panel-card-head)}
+.task-log summary{padding:5px 8px;font-size:11px;color:var(--soft);user-select:none}
+.task-log-list{display:flex;flex-direction:column;gap:5px;padding:0 8px 7px;max-height:160px;overflow-y:auto}
+.task-log-item{font-size:11px;line-height:1.4;color:var(--soft);padding-top:5px;border-top:1px solid var(--border-subtle)}
+.task-log-item header{display:flex;justify-content:space-between;gap:6px;font:10px ui-monospace,SFMono-Regular,monospace;color:var(--muted);margin-bottom:2px}
+.task-log-item.followup header strong{color:var(--amber)}
+.task-log-item.reply header strong{color:var(--cyan)}
+.task-followup-form{display:flex;gap:5px;padding-top:4px}
+.task-followup-form input{flex:1;padding:5px 8px;font-size:11.5px;border-radius:7px}
+.task-followup-form button{padding:5px 10px;font-size:11px;flex-shrink:0}
 @media(max-width:1100px){.board-columns{grid-template-columns:repeat(2,minmax(0,1fr));overflow-y:auto}}
 @media(max-width:860px){
  .board-head{padding:10px 12px;gap:8px}
@@ -5239,6 +5249,8 @@ let boardAssigneeFilter = '';
 let boardSearchQuery = '';
 let boardMobileStatus = 'review';
 let boardMobilePicked = false;
+const expandedTaskLogs = new Set();
+let openFollowupTaskId = null;
 const BOARD_STATUSES = [
  {id:'queued', icon:'⏳', ko:'대기', en:'Queued', bodyId:'colBodyQueued', cntId:'colCntQueued'},
  {id:'in_progress', icon:'⚡', ko:'진행 중', en:'In Progress', bodyId:'colBodyProgress', cntId:'colCntProgress'},
@@ -5286,6 +5298,9 @@ function renderBoardIfOpen() {
  if (boardOpen) renderBoard();
 }
 function renderBoard() {
+ const focusedFollowup = document.activeElement && document.activeElement.matches && document.activeElement.matches('.task-followup-form input')
+  ? { taskId: openFollowupTaskId, val: document.activeElement.value }
+  : null;
  const allTasks = boardTasks();
  const autoCb = $('boardAutoToggle');
  if (autoCb && displayed) autoCb.checked = displayed.auto_task_enabled === true;
@@ -5386,6 +5401,10 @@ function renderBoard() {
    if (assignees.length > 1) {
     metaLeft.append(el('span','task-tag prog', responded.length + '/' + assignees.length + t(' 응답',' replied')));
    }
+   const updates = Array.isArray(tk.updates) ? tk.updates : [];
+   if (updates.length > 1) {
+    metaLeft.append(el('span','task-tag', updates.length + t('회 업데이트',' updates')));
+   }
    meta.append(metaLeft, el('time','',relative(tk.updated_at || tk.created_at)));
    card.append(meta);
 
@@ -5413,6 +5432,27 @@ function renderBoard() {
     card.append(el('p','task-update',text(tk.description)));
    }
 
+   if (updates.length > 1) {
+    const det = el('details','task-log');
+    if (expandedTaskLogs.has(tk.id)) det.open = true;
+    det.addEventListener('toggle',() => {
+     if (det.open) expandedTaskLogs.add(tk.id);
+     else expandedTaskLogs.delete(tk.id);
+    });
+    det.append(el('summary','',t('📝 진행 기록 (' + updates.length + '건)','📝 Progress log (' + updates.length + ')')));
+    const logList = el('div','task-log-list');
+    for (const u of updates.slice().reverse()) {
+     const itemEl = el('div','task-log-item ' + text(u.kind || 'note'));
+     const head = el('header');
+     const who = u.kind === 'followup' ? t('나 · 후속 지시','Me · Follow-up') : (u.by && u.by !== 'dashboard' ? displayName(u.by) : t('메모','Note'));
+     head.append(el('strong','',who), el('span','',localHourMinute(u.at) || relative(u.at)));
+     itemEl.append(head, el('div','',text(u.text)));
+     logList.append(itemEl);
+    }
+    det.append(logList);
+    card.append(det);
+   }
+
    const acts = el('div','task-acts');
    if (tk.room_id) {
     const goChat = el('button','',t('💬 대화방','💬 Chat'));
@@ -5423,6 +5463,21 @@ function renderBoard() {
      if (jumpId) setTimeout(() => jumpToMessageBubble(jumpId), 220);
     });
     acts.append(goChat);
+   }
+   if (assignees.length && tk.status !== 'done') {
+    const fuBtn = el('button','',t('↪ 이어서','↪ Follow-up'));
+    fuBtn.type = 'button';
+    fuBtn.title = t('이 업무를 담당 봇에게 바로 이어서 지시','Send a follow-up instruction for this task');
+    fuBtn.setAttribute('aria-pressed', String(openFollowupTaskId === tk.id));
+    fuBtn.addEventListener('click',() => {
+     openFollowupTaskId = openFollowupTaskId === tk.id ? null : tk.id;
+     renderBoard();
+     if (openFollowupTaskId === tk.id) {
+      const inp = $('boardColumns').querySelector('.task-card[data-task-id="' + tk.id + '"] .task-followup-form input');
+      if (inp) inp.focus();
+     }
+    });
+    acts.append(fuBtn);
    }
    const moveBtn = (label, nextStatus, cls = '') => {
     const b = el('button', cls, label);
@@ -5457,8 +5512,38 @@ function renderBoard() {
    });
    acts.append(editBtn, delBtn);
    card.append(acts);
+
+   if (openFollowupTaskId === tk.id) {
+    const fForm = el('form','task-followup-form');
+    const fInput = el('input');
+    fInput.type = 'text';
+    fInput.required = true;
+    fInput.maxLength = 1000;
+    fInput.placeholder = t('담당 봇에게 이어서 지시할 내용…','Follow-up instruction to assigned bot(s)…');
+    const fSend = el('button','primary',t('전송','Send'));
+    fSend.type = 'submit';
+    fForm.addEventListener('submit',async ev => {
+     ev.preventDefault();
+     const txt = fInput.value.trim(); if (!txt) return;
+     fSend.disabled = true;
+     try {
+      const me = mePeer();
+      await api('/api/tasks/' + tk.id + '/followup', {method:'POST', body:JSON.stringify({text:txt, ...(me ? {from_id:me.id} : {})})});
+      openFollowupTaskId = null;
+      expandedTaskLogs.add(tk.id);
+      await refresh();
+     } catch { fSend.disabled = false; }
+    });
+    fForm.append(fInput, fSend);
+    if (focusedFollowup && focusedFollowup.taskId === tk.id) fInput.value = focusedFollowup.val;
+    card.append(fForm);
+   }
    bodyEl.append(card);
   }
+ }
+ if (focusedFollowup && focusedFollowup.taskId) {
+  const restoreInp = $('boardColumns').querySelector('.task-card[data-task-id="' + focusedFollowup.taskId + '"] .task-followup-form input');
+  if (restoreInp) { restoreInp.focus(); restoreInp.setSelectionRange(restoreInp.value.length, restoreInp.value.length); }
  }
 }
 function openTaskDialog(existing = null) {

@@ -964,9 +964,33 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
             "latest_update": "루틴 등록 완료",
         })
         cli_tid = cli_created["task"]["id"]
-        cli_upd = self.hub.post_json("/update-task", {"id": cli_tid, "status": "done", "latest_update": "게시 완료"})
+        # Interim progress reply keeps task in_progress (does NOT prematurely jump to review) and appends to updates timeline
+        self.hub.post_json("/send-message", {"from_id": b_a, "to_id": human["id"], "room_id": f"direct:{b_a}", "text": "먼저 확인할게요. 답변 오면 바로 알려드릴게요."})
+        t_interim = next(t for t in json.loads(urllib.request.urlopen(
+            urllib.request.Request(f"{self.base}/api/tasks", headers={"Authorization": f"Bearer {self.token}"}),
+            timeout=5,
+        ).read().decode())["tasks"] if t["id"] == cli_tid)
+        self.assertEqual(t_interim["status"], "in_progress")
+        self.assertGreaterEqual(len(t_interim["updates"]), 2)
+
+        # Final completion reply transitions to review and accumulates timeline
+        self.hub.post_json("/send-message", {"from_id": b_a, "to_id": human["id"], "room_id": f"direct:{b_a}", "text": "최종 게시 완료했습니다!"})
+        t_review = next(t for t in json.loads(urllib.request.urlopen(
+            urllib.request.Request(f"{self.base}/api/tasks", headers={"Authorization": f"Bearer {self.token}"}),
+            timeout=5,
+        ).read().decode())["tasks"] if t["id"] == cli_tid)
+        self.assertEqual(t_review["status"], "review")
+        self.assertGreaterEqual(len(t_review["updates"]), 3)
+
+        # Follow-up from board flips back to in_progress and appends followup log
+        fu_res = self.hub.post_json(f"/api/tasks/{cli_tid}/followup", {"from_id": human["id"], "text": "링크도 같이 정리해줘"})
+        self.assertTrue(fu_res["ok"])
+        self.assertEqual(fu_res["task"]["status"], "in_progress")
+        self.assertEqual(fu_res["task"]["updates"][-1]["kind"], "followup")
+
+        cli_upd = self.hub.post_json("/update-task", {"id": cli_tid, "status": "done", "latest_update": "링크 정리까지 게시 완료"})
         self.assertEqual(cli_upd["task"]["status"], "done")
-        self.assertEqual(cli_upd["task"]["latest_update"], "게시 완료")
+        self.assertEqual(cli_upd["task"]["latest_update"], "링크 정리까지 게시 완료")
 
 
 class TestGrokBotBridgeAndClientFallback(unittest.TestCase):

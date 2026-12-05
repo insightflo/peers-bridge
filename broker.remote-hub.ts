@@ -515,6 +515,7 @@ db.run(`
     status TEXT NOT NULL DEFAULT 'queued',
     assignees_json TEXT NOT NULL DEFAULT '[]',
     responded_json TEXT NOT NULL DEFAULT '[]',
+    updates_json TEXT NOT NULL DEFAULT '[]',
     room_id TEXT,
     source_message_id INTEGER,
     latest_message_id INTEGER,
@@ -527,10 +528,21 @@ db.run(`
     completed_at TEXT
   )
 `);
+if (!hasColumn("tasks", "updates_json")) {
+  db.run("ALTER TABLE tasks ADD COLUMN updates_json TEXT NOT NULL DEFAULT '[]'");
+}
 db.run("CREATE INDEX IF NOT EXISTS idx_tasks_status_updated ON tasks(status, updated_at DESC)");
 
 type TaskStatus = "queued" | "in_progress" | "review" | "done";
 type TaskPriority = "low" | "normal" | "high";
+type TaskUpdateKind = "reply" | "followup" | "note" | "status";
+
+interface TaskUpdateEntry {
+  at: string;
+  by: string;
+  kind: TaskUpdateKind;
+  text: string;
+}
 
 interface TaskRow {
   id: number;
@@ -539,6 +551,7 @@ interface TaskRow {
   status: string;
   assignees_json: string;
   responded_json: string;
+  updates_json?: string;
   room_id: string | null;
   source_message_id: number | null;
   latest_message_id: number | null;
@@ -558,6 +571,7 @@ interface TaskPublic {
   status: TaskStatus;
   assignees: string[];
   responded: string[];
+  updates: TaskUpdateEntry[];
   room_id: string | null;
   source_message_id: number | null;
   latest_message_id: number | null;
@@ -568,6 +582,43 @@ interface TaskPublic {
   created_at: string;
   updated_at: string;
   completed_at: string | null;
+}
+
+function parseTaskUpdatesJson(raw: string | undefined | null): TaskUpdateEntry[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const out: TaskUpdateEntry[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") continue;
+      const text = typeof item.text === "string" ? item.text.trim() : "";
+      if (!text) continue;
+      const kind = (item.kind === "reply" || item.kind === "followup" || item.kind === "note" || item.kind === "status")
+        ? item.kind
+        : "note";
+      out.push({
+        at: typeof item.at === "string" ? item.at : "",
+        by: typeof item.by === "string" ? item.by : "",
+        kind,
+        text,
+      });
+    }
+    return out.slice(-40);
+  } catch {
+    return [];
+  }
+}
+
+function appendTaskUpdate(rawJson: string | undefined | null, entry: TaskUpdateEntry): string {
+  const list = parseTaskUpdatesJson(rawJson);
+  const cleanText = clipTaskSnippet(entry.text, 240);
+  if (!cleanText) return JSON.stringify(list);
+  const last = list[list.length - 1];
+  if (!last || last.text !== cleanText || last.by !== entry.by || last.kind !== entry.kind) {
+    list.push({ at: entry.at, by: entry.by, kind: entry.kind, text: cleanText });
+  }
+  return JSON.stringify(list.slice(-40));
 }
 
 const VALID_TASK_STATUSES = new Set<TaskStatus>(["queued", "in_progress", "review", "done"]);
@@ -631,6 +682,7 @@ function toTaskPublic(row: TaskRow): TaskPublic {
     status: (VALID_TASK_STATUSES.has(row.status as TaskStatus) ? row.status : "queued") as TaskStatus,
     assignees: parseRoomMembersJson(row.assignees_json),
     responded: parseRoomMembersJson(row.responded_json),
+    updates: parseTaskUpdatesJson(row.updates_json),
     room_id: row.room_id,
     source_message_id: row.source_message_id,
     latest_message_id: row.latest_message_id,
@@ -740,19 +792,25 @@ function createTaskRecord(input: {
   const status = input.status ?? "queued";
   const now = new Date().toISOString();
   const completedAt = status === "done" ? now : null;
+  const initUpdate = (input.latest_update ?? "").trim().slice(0, 500);
+  const creator = (input.created_by ?? "dashboard").trim() || "dashboard";
+  const updatesJson = initUpdate
+    ? appendTaskUpdate("[]", { at: now, by: creator, kind: "note", text: initUpdate })
+    : "[]";
   const inserted = db.run(
-    `INSERT INTO tasks (title, description, status, assignees_json, responded_json, room_id, source_message_id, latest_message_id, latest_update, created_by, auto_created, priority, created_at, updated_at, completed_at)
-     VALUES (?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO tasks (title, description, status, assignees_json, responded_json, updates_json, room_id, source_message_id, latest_message_id, latest_update, created_by, auto_created, priority, created_at, updated_at, completed_at)
+     VALUES (?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       title,
       (input.description ?? "").trim().slice(0, 4000),
       status,
       JSON.stringify(input.assignees ?? []),
+      updatesJson,
       input.room_id ?? null,
       input.source_message_id ?? null,
       input.latest_message_id ?? input.source_message_id ?? null,
-      (input.latest_update ?? "").trim().slice(0, 500),
-      (input.created_by ?? "dashboard").trim() || "dashboard",
+      initUpdate,
+      creator,
       input.auto_created ? 1 : 0,
       input.priority ?? "normal",
       now,
@@ -832,14 +890,74 @@ function handlePatchTask(rawId: string | number, body: Record<string, unknown>):
   const roomId = "room_id" in body ? normalizeRoomId(body.room_id) : existing.room_id;
   const now = new Date().toISOString();
   const completedAt = status === "done" ? (existing.completed_at ?? now) : null;
+  const actor = typeof body.by === "string" && body.by.trim()
+    ? body.by.trim()
+    : (typeof body.from_id === "string" && body.from_id.trim() ? body.from_id.trim() : "dashboard");
+  let updatesJson = existing.updates_json ?? "[]";
+  const addedLog = typeof body.add_update === "string" && body.add_update.trim()
+    ? body.add_update.trim().slice(0, 500)
+    : (typeof body.latest_update === "string" && body.latest_update.trim() && body.latest_update.trim() !== existing.latest_update
+      ? body.latest_update.trim().slice(0, 500)
+      : "");
+  if (addedLog) {
+    updatesJson = appendTaskUpdate(updatesJson, { at: now, by: actor, kind: "note", text: addedLog });
+  }
+  const finalLatest = addedLog || latestUpdate;
+  // Reset responded_json when reopening a task back to in_progress so the next round of replies tracks cleanly
+  const respondedJson = (existing.status === "done" || existing.status === "review") && status === "in_progress"
+    ? "[]"
+    : existing.responded_json;
 
   db.run(
-    `UPDATE tasks SET title = ?, description = ?, status = ?, priority = ?, assignees_json = ?, latest_update = ?, room_id = ?, updated_at = ?, completed_at = ?
+    `UPDATE tasks SET title = ?, description = ?, status = ?, priority = ?, assignees_json = ?, responded_json = ?, updates_json = ?, latest_update = ?, room_id = ?, updated_at = ?, completed_at = ?
      WHERE id = ?`,
-    [title, description, status, priority, JSON.stringify(assignees), latestUpdate, roomId, now, completedAt, id],
+    [title, description, status, priority, JSON.stringify(assignees), respondedJson, updatesJson, finalLatest, roomId, now, completedAt, id],
   );
   broadcastSnapshot();
   return toTaskPublic(getTaskById(id)!);
+}
+
+function handleTaskFollowup(rawId: string | number, body: Record<string, unknown>): { ok: true; task: TaskPublic; sent: number[] } {
+  const id = typeof rawId === "number" ? rawId : Number(rawId);
+  if (!Number.isInteger(id) || id <= 0) throw new RequestValidationError("Invalid task id");
+  const existing = getTaskById(id);
+  if (!existing) throw new PeerNotFoundError(`Task ${id} not found`);
+  const text = typeof body.text === "string" ? body.text.trim() : "";
+  if (!text) throw new RequestValidationError("text is required");
+
+  const assignees = parseRoomMembersJson(existing.assignees_json);
+  const targetIds = Array.isArray(body.assignees) && body.assignees.length
+    ? normalizeTaskAssignees(body.assignees)
+    : assignees;
+  if (!targetIds.length) throw new RequestValidationError("This task has no assigned bot to send a follow-up to");
+
+  const human = db.query("SELECT id, alias FROM peers WHERE LOWER(role) = 'human' ORDER BY last_seen DESC LIMIT 1").get() as { id: string; alias: string | null } | null;
+  const fromId = typeof body.from_id === "string" && body.from_id.trim() ? body.from_id.trim() : (human?.id ?? "dashboard");
+  const fromAlias = human && human.id === fromId ? (human.alias ?? human.id) : "Dashboard";
+  const fromKind = human && human.id === fromId ? "peer" : "system";
+  const roomId = existing.room_id || (targetIds.length === 1 ? `direct:${targetIds[0]}` : "all");
+  const replyToId = existing.latest_message_id ?? existing.source_message_id ?? null;
+
+  const sent: number[] = [];
+  for (const tid of targetIds) {
+    if (isPeerMuted(tid)) continue;
+    const mid = insertMessageRow(fromId, tid, text, fromAlias, fromKind, [], roomId, replyToId);
+    notifyMessage(tid, mid);
+    sent.push(mid);
+  }
+  if (!sent.length) {
+    throw new RequestValidationError("All assigned bots are paused (muted)");
+  }
+  const now = new Date().toISOString();
+  const snippet = clipTaskSnippet(text, 180);
+  const updatesJson = appendTaskUpdate(existing.updates_json, { at: now, by: fromId, kind: "followup", text: snippet });
+  const remainingResponded = parseRoomMembersJson(existing.responded_json).filter((rid) => !targetIds.includes(rid));
+  db.run(
+    `UPDATE tasks SET status = 'in_progress', responded_json = ?, updates_json = ?, latest_message_id = ?, latest_update = ?, updated_at = ?, completed_at = NULL WHERE id = ?`,
+    [JSON.stringify(remainingResponded), updatesJson, sent[0], `후속 지시: ${snippet}`, now, id],
+  );
+  broadcastSnapshot();
+  return { ok: true, task: toTaskPublic(getTaskById(id)!), sent };
 }
 
 function handleDeleteTask(rawId: string | number): { ok: true; id: number } {
@@ -865,16 +983,32 @@ function recordAutoTaskForHumanMessage(params: {
   const now = new Date().toISOString();
   const explicit = Boolean(params.explicitTrigger) || hasExplicitTaskTrigger(params.text);
 
-  // If replying to an existing non-done task's message without an explicit new-task trigger,
-  // attach as a follow-up update instead of duplicating cards.
-  if (params.replyToId && !explicit) {
-    const linked = db.query(
-      `SELECT * FROM tasks WHERE status != 'done' AND (source_message_id = ? OR latest_message_id = ?) ORDER BY updated_at DESC LIMIT 1`,
-    ).get(params.replyToId, params.replyToId) as TaskRow | null;
+  // If replying to an existing non-done task (via replyToId OR continuing in the same room within 4h)
+  // without an explicit new-task trigger, append as a multi-turn follow-up instead of duplicating cards.
+  if (!explicit) {
+    let linked: TaskRow | null = null;
+    if (params.replyToId) {
+      linked = db.query(
+        `SELECT * FROM tasks WHERE status != 'done' AND (source_message_id = ? OR latest_message_id = ?) ORDER BY updated_at DESC LIMIT 1`,
+      ).get(params.replyToId, params.replyToId) as TaskRow | null;
+    }
+    const effectiveRoom = params.roomId || (botTargets.length === 1 ? `direct:${botTargets[0].id}` : null);
+    if (!linked && effectiveRoom) {
+      const recentCutoff = new Date(Date.now() - 4 * 60 * 60_000).toISOString();
+      const roomTasks = db.query(
+        `SELECT * FROM tasks WHERE status IN ('queued', 'in_progress', 'review') AND room_id = ? AND updated_at >= ? ORDER BY updated_at DESC LIMIT 10`,
+      ).all(effectiveRoom, recentCutoff) as TaskRow[];
+      const targetIdSet = new Set(botTargets.map((t) => t.id));
+      linked = roomTasks.find((t) => parseRoomMembersJson(t.assignees_json).some((id) => targetIdSet.has(id))) ?? null;
+    }
     if (linked) {
+      const targetIdSet = new Set(botTargets.map((t) => t.id));
+      const remainingResponded = parseRoomMembersJson(linked.responded_json).filter((id) => !targetIdSet.has(id));
+      const snippet = clipTaskSnippet(params.text, 160);
+      const updatesJson = appendTaskUpdate(linked.updates_json, { at: now, by: params.fromId, kind: "followup", text: snippet });
       db.run(
-        `UPDATE tasks SET status = 'in_progress', latest_message_id = ?, latest_update = ?, updated_at = ? WHERE id = ?`,
-        [params.firstMessageId, `후속 지시: ${clipTaskSnippet(params.text, 140)}`, now, linked.id],
+        `UPDATE tasks SET status = 'in_progress', responded_json = ?, updates_json = ?, latest_message_id = ?, latest_update = ?, updated_at = ? WHERE id = ?`,
+        [JSON.stringify(remainingResponded), updatesJson, params.firstMessageId, `후속 지시: ${snippet}`, now, linked.id],
       );
       broadcastSnapshot();
       return;
@@ -948,6 +1082,17 @@ function advanceTasksOnBotActivity(peerId: string, state: string, detail: string
   }
 }
 
+const INTERIM_PROGRESS_RE = /(?:확인해\s*볼게|확인\s*중|진행\s*중|진행할게|진행하겠|전달했|전했어요|보냈어요|답변\s*오면|알려드릴게|기다리|예약해\s*뒀|예약했|작업\s*중|먼저\s*확인|잠시만|곧\s*알려|1단계|단계\s*진행|working on|in progress|checking|will update|scheduled for|on it)/i;
+const REVIEW_OR_DONE_RE = /(?:\[선택지\]|\[Choices\]|\?|할까요|어떻게\s*할|확인해\s*주|로그인|승인|완료했|완료됐|완료되었|끝났|마쳤|배포\s*완료|최종\s*결과|최종\s*완료|please confirm|ready for review|all done|completed)/i;
+
+function isInterimBotProgress(botId: string, replyText: string): boolean {
+  const peer = getPeer(botId);
+  if (peer && (peer.activity ?? "").toLowerCase() === "working") return true;
+  const clean = replyText.trim();
+  if (!clean) return false;
+  return INTERIM_PROGRESS_RE.test(clean) && !REVIEW_OR_DONE_RE.test(clean);
+}
+
 function advanceTasksOnBotReply(params: {
   botId: string;
   roomId: string | null;
@@ -972,13 +1117,16 @@ function advanceTasksOnBotReply(params: {
 
   const assignees = parseRoomMembersJson(match.assignees_json);
   const responded = parseRoomMembersJson(match.responded_json);
-  if (!responded.includes(params.botId)) responded.push(params.botId);
-  const allResponded = assignees.length <= 1 || assignees.every((id) => responded.includes(id));
+  const interim = isInterimBotProgress(params.botId, params.text);
+  if (!interim && !responded.includes(params.botId)) responded.push(params.botId);
+  const allResponded = !interim && (assignees.length <= 1 || assignees.every((id) => responded.includes(id)));
   const nextStatus: TaskStatus = allResponded ? "review" : "in_progress";
   const now = new Date().toISOString();
+  const snippet = clipTaskSnippet(params.text, 180);
+  const updatesJson = appendTaskUpdate(match.updates_json, { at: now, by: params.botId, kind: "reply", text: snippet });
   db.run(
-    `UPDATE tasks SET status = ?, responded_json = ?, latest_message_id = ?, latest_update = ?, updated_at = ? WHERE id = ?`,
-    [nextStatus, JSON.stringify(responded), params.msgId, clipTaskSnippet(params.text, 180), now, match.id],
+    `UPDATE tasks SET status = ?, responded_json = ?, updates_json = ?, latest_message_id = ?, latest_update = ?, updated_at = ? WHERE id = ?`,
+    [nextStatus, JSON.stringify(responded), updatesJson, params.msgId, snippet, now, match.id],
   );
 }
 
@@ -3760,6 +3908,7 @@ async function route(req: Request, url: URL): Promise<Response> {
       return Response.json(deleteChatRoom(decodeURIComponent(roomRoute[1])));
     }
     const taskRoute = /^\/api\/tasks\/(\d+)$/.exec(path);
+    const taskFollowupRoute = /^\/api\/tasks\/(\d+)\/followup$/.exec(path);
     if (method === "DELETE" && taskRoute) {
       return Response.json(handleDeleteTask(Number(taskRoute[1])));
     }
@@ -3767,6 +3916,9 @@ async function route(req: Request, url: URL): Promise<Response> {
       const body = await req.json();
       if (!body || typeof body !== "object" || Array.isArray(body)) {
         throw new RequestValidationError("Expected a JSON object");
+      }
+      if (method === "POST" && taskFollowupRoute) {
+        return Response.json(handleTaskFollowup(Number(taskFollowupRoute[1]), body), { status: 201 });
       }
       if (method === "PATCH" && peerRoute) {
         return Response.json(patchPeer(decodeURIComponent(peerRoute[1]), body));
