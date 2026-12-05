@@ -3709,6 +3709,347 @@ async function fetchOgPreview(rawUrl: string): Promise<OgPreview> {
   }
 }
 
+// --- Remote Streamable HTTP MCP Endpoint (/mcp) ---
+
+const MCP_SUPPORTED_VERSIONS = new Set(["2025-03-26", "2024-11-05"]);
+
+const MCP_TOOLS = [
+  {
+    name: "list_peers",
+    description: "List AI bots and human operators connected to this peers-bridge hub. Always call this before messaging an unfamiliar bot so you use its exact display_name, alias, or id.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        scope: {
+          type: "string",
+          enum: ["all", "online"],
+          description: "Filter peers by status (default: all).",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "send_message",
+    description: "Send a message to another bot or human on the peers-bridge hub. Accepts peer ID, alias, or localized agent display_name in `to`.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        to: { type: "string", description: "Recipient peer ID, alias, or display_name (e.g. '운영봇', 'CEO', '70gey445')." },
+        text: { type: "string", description: "Message text to deliver." },
+        room_id: { type: "string", description: "Optional chat room ID (e.g. 'direct:<id>', 'grp:<id>', 'all')." },
+        reply_to_id: { type: "integer", description: "Optional message ID being replied to." },
+        from_id: { type: "string", description: "Optional sender peer ID (defaults to the peer bound to this MCP URL)." },
+      },
+      required: ["to", "text"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "check_inbox",
+    description: "Fetch undelivered messages addressed to this bot on the peers-bridge hub.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        peek: { type: "boolean", description: "If true, read messages without marking them delivered (default: false)." },
+        peer_id: { type: "string", description: "Optional peer ID (defaults to the peer bound to this MCP URL)." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "reply_message",
+    description: "Reply to a specific hub message ID while automatically preserving its original sender, chat room (room_id), and quoted thread (reply_to_id).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        message_id: { type: "integer", description: "Original message ID to reply to." },
+        text: { type: "string", description: "Reply text." },
+        from_id: { type: "string", description: "Optional sender peer ID (defaults to the peer bound to this MCP URL)." },
+      },
+      required: ["message_id", "text"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "list_tasks",
+    description: "List tasks on the hub's Task Board (/board), optionally filtered by status or assignee.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["queued", "in_progress", "review", "done"], description: "Optional status filter." },
+        assignee: { type: "string", description: "Optional assignee peer ID, alias, or display_name." },
+        limit: { type: "integer", description: "Maximum number of tasks to return (default: 50)." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "create_task",
+    description: "Create a new task card on the hub's Task Board (/board) for tracking delegated or multi-step work.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "Concise task title." },
+        description: { type: "string", description: "Optional task details or instructions." },
+        assignees: { type: "array", items: { type: "string" }, description: "Assigned bot IDs, aliases, or display_names." },
+        status: { type: "string", enum: ["queued", "in_progress", "review", "done"], description: "Initial status (default: in_progress)." },
+        priority: { type: "string", enum: ["low", "normal", "high"], description: "Task priority (default: normal)." },
+        room_id: { type: "string", description: "Optional related chat room ID." },
+        latest_update: { type: "string", description: "Initial progress note." },
+        from_id: { type: "string", description: "Optional creator peer ID." },
+      },
+      required: ["title"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "update_task",
+    description: "Update an existing Task Board card's status and/or append a progress note to its timeline. Omit `status` to log interim progress without changing columns.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        task_id: { type: "integer", description: "Task ID to update." },
+        status: { type: "string", enum: ["queued", "in_progress", "review", "done"], description: "Optional new status." },
+        latest_update: { type: "string", description: "Progress note to record on the task timeline." },
+        title: { type: "string", description: "Optional updated title." },
+        priority: { type: "string", enum: ["low", "normal", "high"], description: "Optional updated priority." },
+        from_id: { type: "string", description: "Optional actor peer ID." },
+      },
+      required: ["task_id"],
+      additionalProperties: false,
+    },
+  },
+];
+
+function resolveMcpBoundPeerId(req: Request, url: URL): string {
+  const raw = (url.searchParams.get("peer") ?? req.headers.get("X-Peers-Id") ?? req.headers.get("X-Peer-Id") ?? "").trim();
+  if (!raw) return "";
+  const resolved = resolveRecipient(raw) ?? resolvePeer(raw);
+  return resolved ? resolved.id : raw;
+}
+
+function executeMcpTool(name: string, args: Record<string, unknown>, boundPeerId: string): unknown {
+  const resolveSender = (explicit: unknown): string => {
+    const raw = typeof explicit === "string" && explicit.trim() ? explicit.trim() : boundPeerId;
+    if (!raw) return "";
+    const p = resolveRecipient(raw) ?? resolvePeer(raw);
+    return p ? p.id : raw;
+  };
+  switch (name) {
+    case "list_peers": {
+      const scope = typeof args.scope === "string" ? args.scope.trim().toLowerCase() : "all";
+      const list = handleListPeers({ scope: "machine", cwd: "/" });
+      const filtered = scope === "online" ? list.filter((p) => p.status === "online") : list;
+      return {
+        peers: filtered.map((p) => ({
+          id: p.id,
+          display_name: (p as unknown as Record<string, unknown>).display_name ?? p.alias ?? p.id,
+          agent_name: (p as unknown as Record<string, unknown>).agent_name ?? null,
+          alias: p.alias,
+          host_alias: (p as unknown as Record<string, unknown>).host_alias ?? null,
+          role: p.role,
+          kind: p.kind,
+          status: p.status,
+          muted: Boolean(p.muted),
+          activity: p.activity,
+          summary: p.summary,
+        })),
+      };
+    }
+    case "send_message": {
+      const fromId = resolveSender(args.from_id);
+      if (!fromId) {
+        throw new RequestValidationError("Sender peer not bound. Pass `from_id` or connect with `/mcp?peer=<your-peer-id>`.");
+      }
+      const to = typeof args.to === "string" ? args.to.trim() : "";
+      const text = typeof args.text === "string" ? args.text : "";
+      if (!to || !text.trim()) throw new RequestValidationError("Both `to` and `text` are required.");
+      const res = handleSendMessage({
+        from_id: fromId,
+        from_pid: process.pid,
+        to_id: to,
+        text,
+        room_id: typeof args.room_id === "string" ? args.room_id : undefined,
+        reply_to_id: Number.isInteger(args.reply_to_id) ? Number(args.reply_to_id) : undefined,
+      });
+      return res;
+    }
+    case "check_inbox": {
+      const pid = resolveSender(args.peer_id);
+      if (!pid) {
+        throw new RequestValidationError("Peer ID not bound. Pass `peer_id` or connect with `/mcp?peer=<your-peer-id>`.");
+      }
+      const peek = args.peek === true;
+      return handlePollMessages({ id: pid, mark_delivered: !peek });
+    }
+    case "reply_message": {
+      const msgId = Number(args.message_id);
+      const text = typeof args.text === "string" ? args.text : "";
+      if (!Number.isInteger(msgId) || msgId <= 0 || !text.trim()) {
+        throw new RequestValidationError("Positive integer `message_id` and non-empty `text` are required.");
+      }
+      const orig = db.query("SELECT id, from_id, to_id, room_id FROM messages WHERE id = ?").get(msgId) as {
+        id: number; from_id: string; to_id: string; room_id: string | null;
+      } | null;
+      if (!orig) throw new PeerNotFoundError(`Message ${msgId} not found.`);
+      const fromId = resolveSender(args.from_id) || orig.to_id;
+      return handleSendMessage({
+        from_id: fromId,
+        from_pid: process.pid,
+        to_id: orig.from_id,
+        text,
+        room_id: orig.room_id ?? undefined,
+        reply_to_id: msgId,
+      });
+    }
+    case "list_tasks": {
+      const status = typeof args.status === "string" ? args.status.trim().toLowerCase() : "";
+      const assignee = typeof args.assignee === "string" ? args.assignee.trim() : "";
+      const limit = Number.isInteger(args.limit) ? Number(args.limit) : 50;
+      return { tasks: listTasks(limit, status, assignee), counts: taskCounts(), auto_task_enabled: isAutoTaskEnabled() };
+    }
+    case "create_task": {
+      const fromId = resolveSender(args.from_id) || "mcp";
+      return handleCreateTask(
+        {
+          ...args,
+          status: args.status ?? "in_progress",
+          created_by: fromId,
+        },
+        fromId,
+      );
+    }
+    case "update_task": {
+      const tid = Number(args.task_id);
+      if (!Number.isInteger(tid) || tid <= 0) throw new RequestValidationError("Positive integer `task_id` is required.");
+      const fromId = resolveSender(args.from_id) || "mcp";
+      const patchBody: Record<string, unknown> = { by: fromId };
+      if (typeof args.status === "string") patchBody.status = args.status;
+      if (typeof args.latest_update === "string") patchBody.latest_update = args.latest_update;
+      if (typeof args.title === "string") patchBody.title = args.title;
+      if (typeof args.priority === "string") patchBody.priority = args.priority;
+      return { ok: true, task: handlePatchTask(tid, patchBody) };
+    }
+    default:
+      throw new RequestValidationError(`Unknown MCP tool: ${name}`);
+  }
+}
+
+function handleMcpRpcMessage(msg: Record<string, unknown>, boundPeerId: string): { response: Record<string, unknown> | null; sessionId?: string } {
+  const id = "id" in msg ? msg.id : undefined;
+  const method = typeof msg.method === "string" ? msg.method : "";
+  const params = (msg.params && typeof msg.params === "object" && !Array.isArray(msg.params))
+    ? (msg.params as Record<string, unknown>)
+    : {};
+
+  // JSON-RPC notification (no id) -> no response body
+  if (id === undefined) {
+    return { response: null };
+  }
+  const ok = (result: unknown) => ({ jsonrpc: "2.0", id, result });
+  const err = (code: number, message: string) => ({ jsonrpc: "2.0", id, error: { code, message } });
+
+  try {
+    switch (method) {
+      case "initialize": {
+        const reqVer = typeof params.protocolVersion === "string" ? params.protocolVersion : "2025-03-26";
+        const protocolVersion = MCP_SUPPORTED_VERSIONS.has(reqVer) ? reqVer : "2025-03-26";
+        const sessionId = `mcp_${randomBytes(12).toString("hex")}`;
+        const boundNote = boundPeerId ? ` Bound sender peer: ${boundPeerId}.` : " Pass `from_id` or connect with `?peer=<id>` to bind your sender identity.";
+        return {
+          sessionId,
+          response: ok({
+            protocolVersion,
+            capabilities: { tools: {} },
+            serverInfo: { name: "peers-bridge", version: "0.2.0" },
+            instructions: `peers-bridge hub MCP server for cross-agent messaging and Task Board collaboration.${boundNote} Call list_peers first to discover live bots.`,
+          }),
+        };
+      }
+      case "ping":
+        return { response: ok({}) };
+      case "tools/list":
+        return { response: ok({ tools: MCP_TOOLS }) };
+      case "tools/call": {
+        const toolName = typeof params.name === "string" ? params.name.trim() : "";
+        const toolArgs = (params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments))
+          ? (params.arguments as Record<string, unknown>)
+          : {};
+        if (!toolName) return { response: err(-32602, "tools/call requires params.name") };
+        try {
+          const out = executeMcpTool(toolName, toolArgs, boundPeerId);
+          return {
+            response: ok({
+              content: [{ type: "text", text: JSON.stringify(out, null, 2) }],
+              isError: false,
+            }),
+          };
+        } catch (toolErr) {
+          const msgText = toolErr instanceof Error ? toolErr.message : String(toolErr);
+          return {
+            response: ok({
+              content: [{ type: "text", text: JSON.stringify({ ok: false, error: msgText }, null, 2) }],
+              isError: true,
+            }),
+          };
+        }
+      }
+      default:
+        return { response: err(-32601, `Method not found: ${method}`) };
+    }
+  } catch (e) {
+    return { response: err(-32603, e instanceof Error ? e.message : String(e)) };
+  }
+}
+
+async function handleMcpRequest(req: Request, url: URL): Promise<Response> {
+  if (req.method === "DELETE") {
+    return new Response(null, { status: 204 });
+  }
+  if (req.method === "GET") {
+    return new Response(null, { status: 405, headers: { "Allow": "POST, DELETE" } });
+  }
+  if (req.method !== "POST") {
+    return new Response(null, { status: 405, headers: { "Allow": "POST, DELETE" } });
+  }
+  let parsed: unknown;
+  try {
+    parsed = await req.json();
+  } catch {
+    return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, { status: 400 });
+  }
+  const boundPeerId = resolveMcpBoundPeerId(req, url);
+  if (boundPeerId) {
+    const bp = getPeer(boundPeerId);
+    if (bp) {
+      db.run("UPDATE peers SET last_seen = ?, status = 'online' WHERE id = ?", [new Date().toISOString(), bp.id]);
+    }
+  }
+  const headers: Record<string, string> = { "Content-Type": "application/json", "Cache-Control": "no-store" };
+  const incomingSid = req.headers.get("Mcp-Session-Id");
+  if (incomingSid) headers["Mcp-Session-Id"] = incomingSid;
+
+  if (Array.isArray(parsed)) {
+    const responses: Record<string, unknown>[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+      const r = handleMcpRpcMessage(item as Record<string, unknown>, boundPeerId);
+      if (r.sessionId) headers["Mcp-Session-Id"] = r.sessionId;
+      if (r.response) responses.push(r.response);
+    }
+    if (!responses.length) return new Response(null, { status: 202, headers });
+    return new Response(JSON.stringify(responses), { status: 200, headers });
+  }
+  if (!parsed || typeof parsed !== "object") {
+    return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } }, { status: 400 });
+  }
+  const r = handleMcpRpcMessage(parsed as Record<string, unknown>, boundPeerId);
+  if (r.sessionId) headers["Mcp-Session-Id"] = r.sessionId;
+  if (!r.response) return new Response(null, { status: 202, headers });
+  return new Response(JSON.stringify(r.response), { status: 200, headers });
+}
+
 // --- Routing ---
 
 async function route(req: Request, url: URL): Promise<Response> {
@@ -3753,6 +4094,9 @@ async function route(req: Request, url: URL): Promise<Response> {
     return Response.json({ error: "unsupported_media_type" }, { status: 415 });
   }
   try {
+    if (path === "/mcp") {
+      return await handleMcpRequest(req, url);
+    }
     if (bootstrapRoute) {
       return serveCloudBootstrapScript(bootstrapRoute[1], url.searchParams.get("format") ?? "json");
     }

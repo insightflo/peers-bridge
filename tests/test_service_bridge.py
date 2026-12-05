@@ -992,6 +992,64 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         self.assertEqual(cli_upd["task"]["status"], "done")
         self.assertEqual(cli_upd["task"]["latest_update"], "링크 정리까지 게시 완료")
 
+        # Remote Streamable HTTP MCP endpoint (/mcp?peer=<id>): auth, initialize, tools/list, tools/call
+        with self.assertRaises(urllib.error.HTTPError) as unauth:
+            urllib.request.urlopen(urllib.request.Request(
+                f"{self.base}/mcp",
+                data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}).encode(),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            ), timeout=5)
+        self.assertEqual(unauth.exception.code, 401)
+
+        def mcp_call(peer_id: str, payload: dict[str, Any]):
+            req = urllib.request.Request(
+                f"{self.base}/mcp?peer={urllib.parse.quote(peer_id)}",
+                data=json.dumps(payload).encode(),
+                headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                raw = resp.read().decode()
+                return resp.status, dict(resp.headers), (json.loads(raw) if raw.strip() else None)
+
+        st_init, hdrs_init, res_init = mcp_call(b_a, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}})
+        self.assertEqual(st_init, 200)
+        self.assertEqual(res_init["result"]["serverInfo"]["name"], "peers-bridge")
+        self.assertTrue(any(k.lower() == "mcp-session-id" for k in hdrs_init))
+
+        st_notif, _, _ = mcp_call(b_a, {"jsonrpc": "2.0", "method": "notifications/initialized"})
+        self.assertEqual(st_notif, 202)
+
+        _, _, res_tools = mcp_call(b_a, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+        tool_names = {t["name"] for t in res_tools["result"]["tools"]}
+        self.assertEqual(tool_names, {"list_peers", "send_message", "check_inbox", "reply_message", "list_tasks", "create_task", "update_task"})
+
+        # Call list_peers & send_message to Korean name "리서처" via MCP, then check_inbox & reply_message as hunter
+        _, _, res_lp = mcp_call(b_a, {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "list_peers", "arguments": {}}})
+        lp_data = json.loads(res_lp["result"]["content"][0]["text"])
+        self.assertTrue(any(p["display_name"] == "리서처" for p in lp_data["peers"]))
+
+        _, _, res_send = mcp_call(b_a, {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "send_message", "arguments": {"to": "리서처", "text": "MCP로 인사합니다"}}})
+        self.assertFalse(res_send["result"]["isError"])
+        send_data = json.loads(res_send["result"]["content"][0]["text"])
+        self.assertTrue(send_data["ok"])
+        self.assertEqual(send_data["to_id"], hunter["id"])
+
+        _, _, res_inb = mcp_call(hunter["id"], {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "check_inbox", "arguments": {}}})
+        inb_msgs = json.loads(res_inb["result"]["content"][0]["text"])["messages"]
+        mcp_msg = next(m for m in inb_msgs if m["text"] == "MCP로 인사합니다")
+        _, _, res_rep = mcp_call(hunter["id"], {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "reply_message", "arguments": {"message_id": mcp_msg["id"], "text": "MCP 답장 완료"}}})
+        self.assertFalse(res_rep["result"]["isError"])
+
+        # Task Board via MCP create_task + update_task + list_tasks
+        _, _, res_ct = mcp_call(b_a, {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "create_task", "arguments": {"title": "MCP 자동 업무", "assignees": ["리서처"], "latest_update": "시작함"}}})
+        mcp_tid = json.loads(res_ct["result"]["content"][0]["text"])["task"]["id"]
+        _, _, res_ut = mcp_call(hunter["id"], {"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": {"name": "update_task", "arguments": {"task_id": mcp_tid, "status": "done", "latest_update": "MCP로 완료 보고"}}})
+        ut_data = json.loads(res_ut["result"]["content"][0]["text"])
+        self.assertEqual(ut_data["task"]["status"], "done")
+        self.assertEqual(len(ut_data["task"]["updates"]), 2)
+
 
 class TestGrokBotBridgeAndClientFallback(unittest.TestCase):
     def test_grokbot_waits_past_interim_bubble_while_activity_mark_busy(self):

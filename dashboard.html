@@ -516,6 +516,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
      <p class="form-note" id="editKind" hidden></p>
      <div class="manage-actions">
       <button type="button" id="openDirectChat" class="chat-launch">💬 대화방</button>
+      <button type="button" id="openMcpDialogBtn" title="이 봇용 원격 Streamable HTTP MCP 설정 복사">🔌 MCP 연결</button>
       <button type="button" id="toggleMutePeer" title="이 봇의 송수신을 즉시 일시정지하거나 재개합니다">⏸ 일시정지</button>
       <button type="button" id="openPeerHistoryBtn">📜 송수신 기록 (<span id="peerMsgCount">0</span>)</button>
      </div>
@@ -596,6 +597,44 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
   </div>
  </form>
 </dialog>
+<dialog id="mcpDialog" class="svc-guide-dialog" aria-labelledby="mcpDialogTitle">
+ <div class="svc-guide-head">
+  <div><h2 id="mcpDialogTitle">🔌 원격 MCP 연결</h2><p class="form-note" id="mcpDialogDesc">봇에 아래 원격 Streamable HTTP MCP 설정을 붙여넣으면 별도 스크립트 설치 없이 peers-bridge 툴을 바로 쓸 수 있습니다.</p></div>
+  <button type="button" id="mcpDialogCloseX" aria-label="Close">×</button>
+ </div>
+ <div class="svc-step">
+  <div class="svc-step-head"><span id="mcpUrlLabel">원격 MCP URL (Streamable HTTP)</span><button type="button" id="mcpCopyUrlBtn">복사</button></div>
+  <div id="mcpUrlBox" class="svc-cmd-box"></div>
+ </div>
+ <div class="svc-step">
+  <div class="svc-step-head">
+   <div class="pills group" id="mcpFormatTabs">
+    <button type="button" data-fmt="json" aria-pressed="true">MCP JSON</button>
+    <button type="button" data-fmt="claude" aria-pressed="false">Claude Code</button>
+    <button type="button" data-fmt="codex" aria-pressed="false">Codex TOML</button>
+   </div>
+   <button type="button" id="mcpCopySnippetBtn" class="primary">설정 복사</button>
+  </div>
+  <label class="check" style="margin:2px 0"><input type="checkbox" id="mcpIncludeToken" checked><span id="mcpIncludeTokenLabel">현재 허브 토큰 포함 (공유 시 해제)</span></label>
+  <pre id="mcpSnippetBox" class="svc-cmd-box" style="margin:0;white-space:pre-wrap"></pre>
+ </div>
+ <div class="svc-step">
+  <div class="svc-step-head"><span id="mcpToolsLabel">제공 MCP 툴 (7종)</span></div>
+  <div class="task-assignees">
+   <span class="task-bot-pill">list_peers</span>
+   <span class="task-bot-pill">send_message</span>
+   <span class="task-bot-pill">check_inbox</span>
+   <span class="task-bot-pill">reply_message</span>
+   <span class="task-bot-pill">list_tasks</span>
+   <span class="task-bot-pill">create_task</span>
+   <span class="task-bot-pill">update_task</span>
+  </div>
+  <p class="form-note" id="mcpNoteText">※ MCP는 봇이 능동적으로 다른 봇 호출·현황판 갱신을 하는 도구입니다. 대시보드 채팅에서 잠든 봇을 깨워 즉답시키려면 기존 브리지(OpenBot/GrokBot)를 함께 유지하세요.</p>
+ </div>
+ <div class="svc-guide-foot">
+  <button type="button" id="mcpDialogCloseBtn">닫기</button>
+ </div>
+</dialog>
 <dialog id="tokenDialog" aria-labelledby="tokenTitle"><h2 id="tokenTitle">Connect to your hub</h2><p id="tokenDescription">Enter the hub token. It is saved in this browser and used for authenticated requests.</p><form id="tokenForm" class="form"><label>Hub token<input id="tokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="HUB_TOKEN"></label><div class="inline-status error" id="tokenError" role="alert" hidden></div><button type="submit" class="primary">Save &amp; connect</button></form><div class="group"><button type="button" id="clearToken">Clear token</button><button type="button" id="closeToken">Cancel</button></div></dialog>
 <dialog id="registerDialog" class="svc-guide-dialog" aria-labelledby="registerDialogTitle">
  <div class="svc-guide-head">
@@ -666,6 +705,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    </div>
    <div class="ktm-head-acts">
     <div id="ktmScopeWrap" class="ktm-scope-pill" hidden><button type="button" data-scope="online" aria-pressed="true">온라인만</button><button type="button" data-scope="all" aria-pressed="false">전체</button></div>
+    <button type="button" id="ktmMcpBtn" hidden title="이 봇용 원격 MCP 연결 설정 복사">🔌 MCP</button>
     <button type="button" id="ktmCloudBootstrapBtn" hidden title="이 봇에게 peers_client.py + peers 스킬(SKILL.md) 1회용 설치 지시 전송">📦 peers 스킬</button>
     <button type="button" id="ktmMuteBtn" hidden title="이 봇의 송수신을 즉시 일시정지/재개 (대기열 즉시 비움)">⏸ 일시정지</button>
     <button type="button" id="ktmSummarizeBtn" hidden title="이 방에 모인 에이전트 의견을 한 에이전트에게 정리 요청">📋 의견 정리</button>
@@ -2931,6 +2971,60 @@ $('peerHistoryChatBtn').addEventListener('click',() => { const id = selected; $(
 $('openSvcGuideBtn').addEventListener('click',() => { if (selected) openServiceGuide(selected); });
 $('editCloudBootstrapBtn').addEventListener('click',() => { if (selected) triggerCloudBootstrap(selected, 'serviceTestStatus', $('editCloudBootstrapBtn'), false); });
 $('svcGuideCloudSendBtn').addEventListener('click',() => { if (svcGuidePeerId) triggerCloudBootstrap(svcGuidePeerId, 'svcGuideTestStatus', $('svcGuideCloudSendBtn'), true); });
+let mcpDialogPeerId = '', mcpDialogFormat = 'json';
+function renderMcpDialog() {
+ const peer = mcpDialogPeerId ? peers().find(p => p.id === mcpDialogPeerId) : null;
+ const label = peer ? peerLabel(peer) : 'peers-bridge';
+ $('mcpDialogTitle').textContent = peer ? t('🔌 ' + label + ' 원격 MCP 연결', '🔌 Remote MCP · ' + label) : t('🔌 원격 MCP 연결', '🔌 Remote MCP Connection');
+ $('mcpDialogDesc').textContent = t(
+  '봇에 아래 원격 Streamable HTTP MCP 설정을 붙여넣으면 별도 스크립트 설치 없이 peers-bridge 툴을 바로 쓸 수 있습니다.',
+  'Paste this Streamable HTTP MCP config into your bot to call peers-bridge tools natively with zero script install.'
+ );
+ const baseUrl = location.origin + '/mcp' + (peer ? ('?peer=' + encodeURIComponent(peer.id)) : '');
+ $('mcpUrlBox').textContent = baseUrl;
+ const includeTok = $('mcpIncludeToken').checked && !!token;
+ const authVal = 'Bearer ' + (includeTok ? token : '<HUB_TOKEN>');
+ let snippet = '';
+ if (mcpDialogFormat === 'claude') {
+  snippet = 'claude mcp add --transport http peers-bridge "' + baseUrl + '" --header "Authorization: ' + authVal + '"';
+ } else if (mcpDialogFormat === 'codex') {
+  snippet = '[mcp_servers.peers-bridge]\nurl = "' + baseUrl + '"\nhttp_headers = { Authorization = "' + authVal + '" }';
+ } else {
+  snippet = JSON.stringify({
+   mcpServers: {
+    'peers-bridge': {
+     url: baseUrl,
+     headers: { Authorization: authVal },
+    },
+   },
+  }, null, 2);
+ }
+ $('mcpSnippetBox').textContent = snippet;
+ for (const b of $('mcpFormatTabs').querySelectorAll('button')) {
+  b.setAttribute('aria-pressed', String(b.dataset.fmt === mcpDialogFormat));
+ }
+}
+function openMcpDialog(peerId = '') {
+ mcpDialogPeerId = peerId || '';
+ renderMcpDialog();
+ const dlg = $('mcpDialog');
+ if (dlg && !dlg.open) dlg.showModal();
+}
+$('openMcpDialogBtn').addEventListener('click',() => { if (selected) openMcpDialog(selected); });
+$('ktmMcpBtn').addEventListener('click',() => {
+ const cfg = roomConfig(activeRoomId);
+ const targetId = cfg.type === 'direct' && cfg.members[0] ? cfg.members[0] : '';
+ openMcpDialog(targetId);
+});
+for (const b of $('mcpFormatTabs').querySelectorAll('button')) {
+ b.addEventListener('click',() => { mcpDialogFormat = b.dataset.fmt || 'json'; renderMcpDialog(); });
+}
+$('mcpIncludeToken').addEventListener('change', renderMcpDialog);
+$('mcpCopyUrlBtn').addEventListener('click',() => copyPlainText($('mcpUrlBox').textContent, $('mcpCopyUrlBtn')));
+$('mcpCopySnippetBtn').addEventListener('click',() => copyPlainText($('mcpSnippetBox').textContent, $('mcpCopySnippetBtn')));
+$('mcpDialogCloseX').addEventListener('click',() => $('mcpDialog').close());
+$('mcpDialogCloseBtn').addEventListener('click',() => $('mcpDialog').close());
+$('mcpDialog').addEventListener('click',event => { if (event.target === $('mcpDialog')) $('mcpDialog').close(); });
 $('ktmCloudBootstrapBtn').addEventListener('click',() => {
  const cfg = roomConfig(activeRoomId);
  const targetId = cfg.type === 'direct' && cfg.members[0] ? cfg.members[0] : '';
@@ -3768,12 +3862,14 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
  const offBanner = $('ktmOfflineSvcBanner');
  const cloudOkBanner = $('ktmCloudOkBanner');
  const cloudChatBtn = $('ktmCloudBootstrapBtn');
+ const ktmMcpBtn = $('ktmMcpBtn');
  const ktmMuteBtn = $('ktmMuteBtn');
  const mutedBanner = $('ktmMutedBanner');
  const directPeer = cfg.type === 'direct' && cfg.members.length === 1 ? peers().find(p => p.id === cfg.members[0]) : null;
  const isDirectWebSvc = !!(directPeer && directPeer.service_config && directPeer.service_config.adapter === 'web');
  const isCloudDone = !!(isDirectWebSvc && directPeer.service_config.cloud_connected);
  if (cloudChatBtn) cloudChatBtn.hidden = !(directPeer && online(directPeer) && !isHuman(directPeer));
+ if (ktmMcpBtn) ktmMcpBtn.hidden = !(directPeer && !isHuman(directPeer));
  if (ktmMuteBtn) {
   const showDirectMute = !!(directPeer && !isHuman(directPeer));
   ktmMuteBtn.hidden = !showDirectMute;
