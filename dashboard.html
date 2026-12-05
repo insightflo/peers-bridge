@@ -137,21 +137,23 @@ dialog.kt-messenger.dragging .ktm-side-head,dialog.kt-messenger.dragging .ktm-he
 .ktm-room-prev.typing{color:var(--cyan);font-weight:600;display:inline-flex;align-items:center;gap:5px}
 .ktm-room-prev.typing.waiting{color:var(--amber)}
 .ktm-room-prev.typing.queued{color:var(--teal)}
+.kt-typing-host{display:grid;gap:6px}
+.kt-typing-host:empty{display:none}
 .kt-typing-row{animation:ktTypingIn .18s ease-out}
 .kt-typing-bubble{cursor:default!important;display:inline-flex;align-items:center;gap:9px;padding:9px 13px;min-height:36px;max-width:340px}
 .kt-typing-bubble:hover{filter:none!important}
 .kt-typing-bubble:active{transform:none!important}
 .kt-typing-dots{display:inline-flex;align-items:center;gap:4px;height:14px;flex-shrink:0}
-.kt-typing-dots i{display:block;width:6px;height:6px;border-radius:50%;background:var(--cyan);opacity:.4;animation:ktTypingBounce 1.25s ease-in-out infinite}
-.kt-typing-dots i:nth-child(2){animation-delay:.18s}
-.kt-typing-dots i:nth-child(3){animation-delay:.36s}
+.kt-typing-dots i{display:block;width:6px;height:6px;border-radius:50%;background:var(--cyan);opacity:.5;animation:ktTypingBounce 1.5s ease-in-out infinite}
+.kt-typing-dots i:nth-child(2){animation-delay:.22s}
+.kt-typing-dots i:nth-child(3){animation-delay:.44s}
 .kt-typing-row.waiting .kt-typing-dots i,.ktm-room-prev.typing.waiting .kt-typing-dots i{background:var(--amber)}
 .kt-typing-row.queued .kt-typing-dots i,.ktm-room-prev.typing.queued .kt-typing-dots i{background:var(--teal)}
 .ktm-room-prev.typing .kt-typing-dots{gap:2.5px;height:10px}
 .ktm-room-prev.typing .kt-typing-dots i{width:4px;height:4px}
 .kt-typing-label{font-size:11.5px;line-height:1.35;color:var(--kt-sender-text);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:240px}
 .kt-typing-elapsed{font:9.5px ui-monospace,SFMono-Regular,monospace;color:var(--kt-time-text);white-space:nowrap;flex-shrink:0}
-@keyframes ktTypingBounce{0%,60%,100%{transform:translateY(0);opacity:.35}30%{transform:translateY(-4px);opacity:1}}
+@keyframes ktTypingBounce{0%,65%,100%{transform:translateY(0);opacity:.45}32%{transform:translateY(-2.5px);opacity:.95}}
 @keyframes ktTypingIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.kt-typing-dots i,.kt-typing-row{animation:none!important;opacity:.85}}
 .ktm-main{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--kt-bg)}
@@ -3368,9 +3370,24 @@ function makeTypingSidebarEl(typingList, isDirect) {
 function renderMessengerSidebar() {
  const me = mePeer(), bots = botPeers(), list = $('ktmRoomList');
  $('ktmMeBanner').hidden = !!me;
- list.replaceChildren();
  const allMsgs = displayed ? displayed.recent_messages : [];
  const roomIdx = buildRoomIndex(allMsgs);
+ const sidebarSig = [
+  activeRoomId,
+  lang,
+  me ? me.id : '',
+  allMsgs.length,
+  allMsgs[0] ? (text(allMsgs[0].id) + ':' + allMsgs[0].delivered) : '',
+  allMsgs.filter(m => !delivered(m)).length,
+  ...customRooms.map(r => r.id + ':' + r.name + ':' + r.members.join(',')),
+  ...bots.map(b => {
+   const a = peerActivity(b);
+   return b.id + ':' + peerLabel(b) + ':' + (online(b) ? 1 : 0) + ':' + (isMuted(b) ? 1 : 0) + ':' + a.state + ':' + a.detail;
+  }),
+ ].join('|');
+ if (list.dataset.renderSig === sidebarSig) return;
+ list.dataset.renderSig = sidebarSig;
+ list.replaceChildren();
  const addRoomItem = (cfg, avKind, avLabel, avColor, isOnline, unreadCnt, subtitle, lastTime, activityState = '', typingList = null) => {
   const btn = el('button','ktm-room-item' + (activeRoomId === cfg.id ? ' active' : '') + (isOnline === false ? ' offline' : ''));
   btn.type = 'button';
@@ -3520,16 +3537,22 @@ function renderMessengerMain(scrollToBottom = false) {
  if (!isHistory) markIncomingRead(raw);
  const timeline = groupRoomTimeline(raw,cfg,roomIdx.map);
  const typingPeers = isHistory ? [] : roomTypingPeers(cfg, raw);
- const logSig = [
+ const msgSig = [
   cfg.id,
   lang,
+  !timeline.length && !typingPeers.length ? 'empty' : 'has',
   ...timeline.map(it => text(it.id) + ':' + (it.ids ? it.ids.join(',') : '') + ':' + it.undelivered),
-  'T:' + typingPeers.map(tp => tp.id + ':' + tp.phase + ':' + tp.label + ':' + formatTypingElapsed(tp.since)).join(','),
  ].join('|');
- if (!scrollToBottom && log.dataset.renderSig === logSig) return;
- if (!scrollToBottom && hasSelectionInside(log)) { deferredSelectionRenders.add('messenger'); return; }
- log.dataset.renderSig = logSig;
  const wasNearBottom = scrollToBottom || (log.scrollHeight - log.scrollTop - log.clientHeight < 64);
+ const needsMessageRebuild = scrollToBottom || log.dataset.renderSig !== msgSig;
+ if (!needsMessageRebuild) {
+  syncTypingHost(log, typingPeers);
+  if (wasNearBottom) log.scrollTop = log.scrollHeight;
+  return;
+ }
+ if (!scrollToBottom && hasSelectionInside(log)) { deferredSelectionRenders.add('messenger'); return; }
+ log.dataset.renderSig = msgSig;
+ const existingTypingHost = log.querySelector('.kt-typing-host');
  log.replaceChildren();
  if (!timeline.length && !typingPeers.length) {
   const emptyText = cfg.type === 'all' ? t('전체 봇 대상 대화가 아직 없습니다. 아래에 전체 지시를 입력해 보세요. (개별 1:1 지시는 전체 대화기록에서 볼 수 있습니다)', 'No broadcast messages yet. Send a command below (1:1 messages appear in All History).')
@@ -3670,10 +3693,33 @@ function renderMessengerMain(scrollToBottom = false) {
    prevSender = senderKey; prevMinute = minuteKey;
   }
  }
- if (typingPeers.length) {
-  const visible = typingPeers.slice(0, 4);
-  for (const tp of visible) {
-   const row = el('div','kt-row left first kt-typing-row ' + tp.phase);
+ if (existingTypingHost) log.append(existingTypingHost);
+ syncTypingHost(log, typingPeers);
+ if (wasNearBottom) log.scrollTop = log.scrollHeight;
+}
+function syncTypingHost(log, typingPeers) {
+ let host = log.querySelector('.kt-typing-host');
+ if (!typingPeers.length) {
+  if (host) host.remove();
+  return;
+ }
+ if (!host) {
+  host = el('div', 'kt-typing-host');
+  log.append(host);
+ } else if (host.parentNode !== log || log.lastElementChild !== host) {
+  log.append(host);
+ }
+ const visible = typingPeers.slice(0, 4);
+ const wantedIds = new Set(visible.map(tp => tp.id));
+ for (const oldRow of [...host.querySelectorAll('.kt-typing-row')]) {
+  if (!wantedIds.has(oldRow.dataset.typingPeerId)) oldRow.remove();
+ }
+ for (const tp of visible) {
+  const elapsed = formatTypingElapsed(tp.since);
+  const labelTxt = clipText(tp.label, 42);
+  let row = [...host.querySelectorAll('.kt-typing-row')].find(el => el.dataset.typingPeerId === tp.id);
+  if (!row) {
+   row = el('div','kt-row left first kt-typing-row ' + tp.phase);
    row.setAttribute('role','status');
    row.setAttribute('aria-live','polite');
    row.dataset.typingPeerId = tp.id;
@@ -3684,23 +3730,38 @@ function renderMessengerMain(scrollToBottom = false) {
    col.append(el('div','kt-sender',tp.name));
    const wrap = el('div','kt-bubble-wrap');
    const bubble = el('div','kt-bubble kt-typing-bubble');
-   bubble.append(makeTypingDots(), el('span','kt-typing-label',clipText(tp.label, 42)));
-   const elapsed = formatTypingElapsed(tp.since);
-   wrap.append(bubble);
-   if (elapsed) {
-    const meta = el('div','kt-meta');
-    meta.append(el('span','kt-typing-elapsed',elapsed));
-    wrap.append(meta);
-   }
-   col.append(wrap); row.append(av,col); log.append(row);
-  }
-  if (typingPeers.length > visible.length) {
-   const more = el('div','kt-date-row');
-   more.append(el('span','kt-date',t('외 ' + (typingPeers.length - visible.length) + '명 답변 준비 중…', '+' + (typingPeers.length - visible.length) + ' more preparing reply…')));
-   log.append(more);
+   bubble.append(makeTypingDots(), el('span','kt-typing-label',labelTxt));
+   const meta = el('div','kt-meta');
+   const elapsedEl = el('span','kt-typing-elapsed',elapsed);
+   meta.append(elapsedEl);
+   meta.hidden = !elapsed;
+   wrap.append(bubble, meta);
+   col.append(wrap); row.append(av,col);
+   host.append(row);
+  } else {
+   const wantCls = 'kt-row left first kt-typing-row ' + tp.phase;
+   if (row.className !== wantCls) row.className = wantCls;
+   setTextIfChanged(row.querySelector('.kt-typing-label'), labelTxt);
+   const meta = row.querySelector('.kt-meta');
+   const elapsedEl = row.querySelector('.kt-typing-elapsed');
+   if (elapsedEl) setTextIfChanged(elapsedEl, elapsed);
+   if (meta) meta.hidden = !elapsed;
   }
  }
- if (wasNearBottom) log.scrollTop = log.scrollHeight;
+ let more = host.querySelector('.kt-typing-more');
+ if (typingPeers.length > visible.length) {
+  const moreTxt = t('외 ' + (typingPeers.length - visible.length) + '명 답변 준비 중…', '+' + (typingPeers.length - visible.length) + ' more preparing reply…');
+  if (!more) {
+   more = el('div','kt-date-row kt-typing-more');
+   more.append(el('span','kt-date',moreTxt));
+   host.append(more);
+  } else {
+   setTextIfChanged(more.querySelector('.kt-date'), moreTxt);
+   if (host.lastElementChild !== more) host.append(more);
+  }
+ } else if (more) {
+  more.remove();
+ }
 }
 function renderMessenger(scrollToBottom = false) {
  renderMessengerSidebar();
