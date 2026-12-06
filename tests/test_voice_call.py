@@ -179,6 +179,67 @@ class BrokerVoiceCallAndPerBotVoiceTests(unittest.TestCase):
         finally:
             self._stop_broker(proc, tmp)
 
+    def test_elevenlabs_pcm_tts_uses_streaming_endpoint(self) -> None:
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        import threading
+
+        seen: list[str] = []
+        pcm_payload = b"\x01\x02" * 480
+
+        class _MockElevenLabs(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                seen.append(self.path)
+                length = int(self.headers.get("Content-Length") or "0")
+                if length:
+                    self.rfile.read(length)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.end_headers()
+                self.wfile.write(pcm_payload[:480])
+                self.wfile.flush()
+                self.wfile.write(pcm_payload[480:])
+                self.wfile.flush()
+
+            def log_message(self, format: str, *args) -> None:
+                return
+
+        srv = HTTPServer(("127.0.0.1", 0), _MockElevenLabs)
+        port = srv.server_address[1]
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        proc, base, tmp = self._start_broker({})
+        try:
+            self._req(
+                base,
+                "PUT",
+                "/api/voice/config",
+                {
+                    "tts_provider": "elevenlabs",
+                    "tts_api_key": "el_stream_key",
+                    "tts_base_url": f"http://127.0.0.1:{port}",
+                },
+            )
+            req = urllib.request.Request(
+                f"{base}/api/voice/tts",
+                data=json.dumps({"text": "빠른 스트리밍 테스트입니다.", "format": "pcm", "stream": True}).encode("utf-8"),
+                headers={"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.headers.get("X-TTS-Streaming"), "1")
+                self.assertEqual(resp.headers.get("X-PCM-Sample-Rate"), "24000")
+                got = resp.read()
+            self.assertEqual(got, pcm_payload)
+            self.assertEqual(len(seen), 1)
+            self.assertIn("/stream?", seen[0])
+            self.assertIn("output_format=pcm_24000", seen[0])
+            self.assertIn("optimize_streaming_latency=3", seen[0])
+        finally:
+            self._stop_broker(proc, tmp)
+            srv.shutdown()
+            srv.server_close()
+
 
 class VoiceWorkerHelperTests(unittest.TestCase):
     def test_worker_syntax_and_speech_cleaning(self) -> None:
@@ -199,6 +260,41 @@ class VoiceWorkerHelperTests(unittest.TestCase):
         self.assertNotIn("print(1)", out)
         self.assertNotIn("https://example.com", out)
         self.assertNotIn("옵션 1", out)
+
+    def test_worker_sentence_splitting_and_fast_vad_helpers(self) -> None:
+        import re
+
+        src = WORKER_PATH.read_text(encoding="utf-8")
+        ns: dict = {}
+        m_re = re.search(r"_TERMINAL_UTTERANCE_RE = re\.compile\(.*?\n\)", src, re.S)
+        m_term = re.search(r"def _looks_like_complete_utterance\(.*?\n    return bool\(.*?\)\n", src, re.S)
+        m_split = re.search(r"def split_sentences_for_speech\(.*?\n    return chunks\n", src, re.S)
+        self.assertIsNotNone(m_re)
+        self.assertIsNotNone(m_term)
+        self.assertIsNotNone(m_split)
+        exec("import re\n" + m_re.group(0) + "\n" + m_term.group(0) + "\n" + m_split.group(0), ns)
+
+        complete = ns["_looks_like_complete_utterance"]
+        self.assertTrue(complete("오늘 날씨 알려줘"))
+        self.assertTrue(complete("확인했습니다."))
+        self.assertTrue(complete("How are you?"))
+        self.assertFalse(complete("음 그러니까"))
+
+        split_fn = ns["split_sentences_for_speech"]
+        long_reply = (
+            "네, 바로 확인했습니다. "
+            "첫 번째 서버 상태는 정상이고 응답 시간도 40밀리초로 아주 빠릅니다. "
+            "두 번째로 요청하신 배포 파이프라인도 모두 통과되어 최신 버전으로 반영 완료되었습니다. "
+            "추가로 확인하실 부분이 있으면 언제든 말씀해 주세요."
+        )
+        chunks = split_fn(long_reply)
+        self.assertGreaterEqual(len(chunks), 2)
+        self.assertLessEqual(len(chunks[0]), 110)
+        self.assertEqual(" ".join(chunks), long_reply)
+        self.assertIn('PEERS_CALL_DEBOUNCE_SEC", "0.35"', src)
+        self.assertIn('PEERS_CALL_FAST_DEBOUNCE_SEC", "0.22"', src)
+        self.assertIn('PEERS_CALL_FILLER_DELAY_SEC", "1.6"', src)
+        self.assertIn("clear_queue", src)
 
 
 if __name__ == "__main__":

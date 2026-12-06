@@ -1091,6 +1091,7 @@ async function handleVoiceTts(body: Record<string, unknown>) {
   const explicitVoice = typeof body.voice === "string" && body.voice.trim() ? body.voice.trim().slice(0, 128) : "";
   const voice = explicitVoice || resolvedPeerVoice?.voice_id || cfg.ttsVoice || defaultTtsVoice(provider);
   const wantPcm = typeof body.format === "string" && body.format.trim().toLowerCase() === "pcm";
+  const wantStream = body.stream === true || wantPcm;
   const reqLang = typeof body.language === "string" && body.language.trim()
     ? body.language.trim()
     : (/[가-힣]/.test(clean) ? "ko-KR" : "en-US");
@@ -1118,8 +1119,8 @@ async function handleVoiceTts(body: Record<string, unknown>) {
           { status: 502 },
         );
       }
-      const audio = await res.arrayBuffer();
-      return new Response(audio, {
+      const audioBody = wantStream && res.body ? res.body : await res.arrayBuffer();
+      return new Response(audioBody, {
         status: 200,
         headers: {
           "Content-Type": wantPcm ? "audio/pcm; rate=24000; channels=1" : "audio/mpeg",
@@ -1127,14 +1128,17 @@ async function handleVoiceTts(body: Record<string, unknown>) {
           "X-TTS-Provider": provider,
           "X-TTS-Voice": voice,
           ...(wantPcm ? { "X-PCM-Sample-Rate": "24000", "X-PCM-Channels": "1" } : {}),
+          ...(wantStream ? { "X-TTS-Streaming": "1" } : {}),
         },
       });
     }
 
     if (provider === "elevenlabs") {
       const elUrl = wantPcm
-        ? `${base}/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=pcm_24000`
-        : `${base}/v1/text-to-speech/${encodeURIComponent(voice)}`;
+        ? `${base}/v1/text-to-speech/${encodeURIComponent(voice)}/stream?output_format=pcm_24000&optimize_streaming_latency=3`
+        : (wantStream
+          ? `${base}/v1/text-to-speech/${encodeURIComponent(voice)}/stream?optimize_streaming_latency=3`
+          : `${base}/v1/text-to-speech/${encodeURIComponent(voice)}`);
       const res = await fetch(elUrl, {
         method: "POST",
         headers: {
@@ -1155,8 +1159,8 @@ async function handleVoiceTts(body: Record<string, unknown>) {
           { status: 502 },
         );
       }
-      const audio = await res.arrayBuffer();
-      return new Response(audio, {
+      const audioBody = wantStream && res.body ? res.body : await res.arrayBuffer();
+      return new Response(audioBody, {
         status: 200,
         headers: {
           "Content-Type": wantPcm ? "audio/pcm; rate=24000; channels=1" : "audio/mpeg",
@@ -1164,6 +1168,7 @@ async function handleVoiceTts(body: Record<string, unknown>) {
           "X-TTS-Provider": provider,
           "X-TTS-Voice": voice,
           ...(wantPcm ? { "X-PCM-Sample-Rate": "24000", "X-PCM-Channels": "1" } : {}),
+          ...(wantStream ? { "X-TTS-Streaming": "1" } : {}),
         },
       });
     }

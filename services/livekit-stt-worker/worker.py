@@ -52,7 +52,91 @@ TTS_SAMPLE_RATE = 24000
 TTS_CHANNELS = 1
 TTS_FRAME_SAMPLES = 480  # 20 ms at 24 kHz
 TTS_FRAME_BYTES = TTS_FRAME_SAMPLES * 2  # int16 mono
-CALL_UTTERANCE_DEBOUNCE_SEC = float(os.environ.get("PEERS_CALL_DEBOUNCE_SEC", "0.9") or "0.9")
+CALL_UTTERANCE_DEBOUNCE_SEC = float(os.environ.get("PEERS_CALL_DEBOUNCE_SEC", "0.35") or "0.35")
+CALL_FAST_TERMINAL_DEBOUNCE_SEC = float(os.environ.get("PEERS_CALL_FAST_DEBOUNCE_SEC", "0.22") or "0.22")
+CALL_FILLER_DELAY_SEC = float(os.environ.get("PEERS_CALL_FILLER_DELAY_SEC", "1.6") or "1.6")
+CALL_STT_ENDPOINTING_MS = int(os.environ.get("PEERS_CALL_ENDPOINTING_MS", "300") or "300")
+
+_KO_FILLERS = ("네, 잠시만요.", "확인해 볼게요.")
+_EN_FILLERS = ("Sure, one moment.", "Let me check.")
+_TERMINAL_UTTERANCE_RE = re.compile(
+    r"(?:[.!?。！？]|(?:습니까|을까|나요|요|다|죠|네|습니다|입니다|할게요|볼게요|주세요|해줘|알려줘))\s*$"
+)
+
+
+def _looks_like_complete_utterance(text: str) -> bool:
+    s = (text or "").strip()
+    if len(s) < 2:
+        return False
+    return bool(_TERMINAL_UTTERANCE_RE.search(s))
+
+
+def split_sentences_for_speech(
+    text: str,
+    *,
+    first_max: int = 110,
+    chunk_max: int = 220,
+) -> list[str]:
+    """Split cleaned text into low-latency speech chunks.
+
+    Keeps the very first chunk short (<= first_max) so streaming TTS starts
+    audible playback as quickly as possible, then groups remaining sentences
+    into smooth ~chunk_max segments.
+    """
+    clean = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not clean:
+        return []
+    if len(clean) <= first_max:
+        return [clean]
+
+    raw_parts = [p.strip() for p in re.split(r"(?<=[.!?。！？])\s+", clean) if p.strip()]
+    # Sub-split any overly long sentence on commas/clauses so first audio still starts fast.
+    units: list[str] = []
+    for part in raw_parts:
+        limit = first_max if not units else chunk_max
+        if len(part) <= limit:
+            units.append(part)
+            continue
+        sub_parts = [sp.strip() for sp in re.split(r"(?<=[,;·:])\s+", part) if sp.strip()]
+        buf = ""
+        for sp in sub_parts:
+            cur_limit = first_max if not units and not buf else chunk_max
+            if buf and len(buf) + 1 + len(sp) > cur_limit:
+                units.append(buf)
+                buf = sp
+            else:
+                buf = f"{buf} {sp}".strip() if buf else sp
+        if buf:
+            units.append(buf)
+
+    chunks: list[str] = []
+    cur = ""
+    for unit in units:
+        limit = first_max if not chunks else chunk_max
+        if not cur:
+            cur = unit
+        elif len(cur) + 1 + len(unit) <= limit:
+            cur = f"{cur} {unit}"
+        else:
+            chunks.append(cur)
+            cur = unit
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
+def _create_stt_engine(model: str, language: str) -> inference.STT:
+    """Create LiveKit Inference STT with fast Deepgram endpointing when supported."""
+    if CALL_STT_ENDPOINTING_MS > 0 and "deepgram" in model.lower():
+        try:
+            return inference.STT(
+                model=model,
+                language=language,
+                extra_kwargs={"endpointing": CALL_STT_ENDPOINTING_MS},
+            )
+        except TypeError:
+            pass
+    return inference.STT(model=model, language=language)
 
 
 def _broker_config() -> tuple[str, str]:
@@ -181,6 +265,7 @@ def _hub_synthesize_pcm_sync(text: str, peer_id: str, voice_id: str, language: s
     body: dict[str, Any] = {
         "text": text,
         "format": "pcm",
+        "stream": True,
         "language": language,
     }
     if peer_id:
@@ -193,6 +278,139 @@ def _hub_synthesize_pcm_sync(text: str, peer_id: str, voice_id: str, language: s
     except ValueError:
         sample_rate = TTS_SAMPLE_RATE
     return raw, sample_rate
+
+
+async def _stream_hub_tts_to_audio_source(
+    *,
+    audio_source: rtc.AudioSource,
+    text: str,
+    peer_id: str,
+    voice_id: str,
+    language: str,
+    cancel_event: asyncio.Event,
+) -> bool:
+    """Stream raw 24 kHz s16le PCM straight from `/api/voice/tts` into LiveKit AudioSource.
+
+    Starts emitting 20 ms WebRTC audio frames the moment the first 960 bytes
+    arrive from ElevenLabs/OpenAI via the hub (no waiting for full synthesis),
+    and immediately closes the upstream socket on barge-in.
+    """
+    broker_url, broker_auth = _broker_config()
+    if not broker_url:
+        raise RuntimeError("CLAUDE_PEERS_BROKER_URL is not set on voice worker")
+    body: dict[str, Any] = {
+        "text": text,
+        "format": "pcm",
+        "stream": True,
+        "language": language,
+    }
+    if peer_id:
+        body["peer_id"] = peer_id
+    if voice_id:
+        body["voice"] = voice_id
+
+    headers = {
+        "User-Agent": "peers-voice-worker/2.1",
+        "Content-Type": "application/json",
+    }
+    if broker_auth:
+        headers["Authorization"] = broker_auth
+
+    loop = asyncio.get_running_loop()
+    frame_queue: asyncio.Queue[tuple[bytes, int] | Exception | None] = asyncio.Queue(maxsize=48)
+    stop_flag = threading.Event()
+
+    def _enqueue(item: tuple[bytes, int] | Exception | None) -> None:
+        if stop_flag.is_set() and item is not None and not isinstance(item, Exception):
+            return
+        try:
+            loop.call_soon_threadsafe(frame_queue.put_nowait, item)
+        except Exception:
+            pass
+
+    def _producer() -> None:
+        resp = None
+        try:
+            req = urllib.request.Request(
+                f"{broker_url}/api/voice/tts",
+                data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+                headers=headers,
+                method="POST",
+            )
+            resp = urllib.request.urlopen(req, timeout=25.0)
+            hdrs = {k.lower(): v for k, v in resp.headers.items()}
+            try:
+                sr = int(hdrs.get("x-pcm-sample-rate") or TTS_SAMPLE_RATE)
+            except ValueError:
+                sr = TTS_SAMPLE_RATE
+            samples_per_chunk = max(160, int(sr * 0.02))
+            bytes_per_chunk = samples_per_chunk * 2
+            buf = bytearray()
+            while not stop_flag.is_set():
+                chunk = resp.read(bytes_per_chunk * 2)
+                if not chunk:
+                    break
+                buf.extend(chunk)
+                while len(buf) >= bytes_per_chunk and not stop_flag.is_set():
+                    frame_bytes = bytes(buf[:bytes_per_chunk])
+                    del buf[:bytes_per_chunk]
+                    # Apply light backpressure if queue is full.
+                    while frame_queue.qsize() >= 40 and not stop_flag.is_set():
+                        time.sleep(0.01)
+                    if stop_flag.is_set():
+                        break
+                    _enqueue((frame_bytes, sr))
+            if not stop_flag.is_set() and len(buf) >= 2:
+                usable = len(buf) - (len(buf) % 2)
+                tail = bytes(buf[:usable])
+                if len(tail) < bytes_per_chunk:
+                    tail = tail + b"\x00" * (bytes_per_chunk - len(tail))
+                _enqueue((tail, sr))
+        except Exception as exc:
+            if not stop_flag.is_set():
+                _enqueue(exc)
+        finally:
+            if resp is not None:
+                try:
+                    resp.close()
+                except Exception:
+                    pass
+            _enqueue(None)
+
+    prod_thread = threading.Thread(
+        target=_producer,
+        name=f"tts-stream-{peer_id}",
+        daemon=True,
+    )
+    prod_thread.start()
+
+    try:
+        while True:
+            if cancel_event.is_set():
+                stop_flag.set()
+                return False
+            try:
+                item = await asyncio.wait_for(frame_queue.get(), timeout=0.05)
+            except asyncio.TimeoutError:
+                continue
+            if item is None:
+                return not cancel_event.is_set()
+            if isinstance(item, Exception):
+                raise item
+            frame_bytes, sr = item
+            if cancel_event.is_set():
+                stop_flag.set()
+                return False
+            samples_per_chunk = len(frame_bytes) // 2
+            frame = rtc.AudioFrame(
+                data=frame_bytes,
+                sample_rate=sr,
+                num_channels=TTS_CHANNELS,
+                samples_per_channel=samples_per_chunk,
+            )
+            await audio_source.capture_frame(frame)
+    finally:
+        stop_flag.set()
 
 
 def _stream_hub_replies_thread(
@@ -388,13 +606,19 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
     track_opts = rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE)
     await ctx.room.local_participant.publish_track(local_track, track_opts)
 
-    stt_engine = inference.STT(model=model, language=language)
+    stt_engine = _create_stt_engine(model, language)
     loop = asyncio.get_running_loop()
     reply_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
     sse_stop = threading.Event()
     done_event = asyncio.Event()
     cancel_speech = asyncio.Event()
+    filler_cancel = asyncio.Event()
     is_speaking = False
+    is_playing_filler = False
+    turn_seq = 0
+    filler_idx = 0
+    filler_task: asyncio.Task[None] | None = None
+    filler_cache: dict[str, tuple[bytes, int]] = {}
 
     baseline_id = await asyncio.to_thread(_hub_get_latest_msg_id_sync, chat_room_id)
     sse_thread = threading.Thread(
@@ -412,22 +636,92 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
     )
     sse_thread.start()
 
+    def _clear_audio_source_queue() -> None:
+        clear_fn = getattr(audio_source, "clear_queue", None)
+        if callable(clear_fn):
+            try:
+                clear_fn()
+            except Exception:
+                pass
+
+    def _cancel_filler() -> None:
+        nonlocal filler_task
+        filler_cancel.set()
+        if filler_task is not None and not filler_task.done():
+            filler_task.cancel()
+        filler_task = None
+
     async def _trigger_barge_in(reason: str = "speech") -> None:
         nonlocal is_speaking
+        _cancel_filler()
         if is_speaking and not cancel_speech.is_set():
             cancel_speech.set()
+            _clear_audio_source_queue()
             logger.info("Barge-in triggered (%s) in room=%s", reason, ctx.room.name)
             await _publish_json(ctx.room, CALL_EVENT_TOPIC, {"type": "barge_in", "reason": reason})
+        elif is_playing_filler:
+            _clear_audio_source_queue()
+
+    async def _maybe_play_thinking_filler(expected_turn: int) -> None:
+        nonlocal is_playing_filler, filler_idx
+        if CALL_FILLER_DELAY_SEC <= 0:
+            return
+        try:
+            await asyncio.sleep(CALL_FILLER_DELAY_SEC)
+        except asyncio.CancelledError:
+            return
+        if (
+            done_event.is_set()
+            or filler_cancel.is_set()
+            or turn_seq != expected_turn
+            or is_speaking
+            or not reply_queue.empty()
+        ):
+            return
+        pool = _EN_FILLERS if language.lower().startswith("en") else _KO_FILLERS
+        phrase = pool[filler_idx % len(pool)]
+        filler_idx += 1
+        try:
+            cached = filler_cache.get(phrase)
+            if cached is None:
+                pcm_bytes, sr = await asyncio.to_thread(
+                    _hub_synthesize_pcm_sync, phrase, peer_id, voice_id, language
+                )
+                cached = (pcm_bytes, sr)
+                filler_cache[phrase] = cached
+            if (
+                done_event.is_set()
+                or filler_cancel.is_set()
+                or turn_seq != expected_turn
+                or is_speaking
+                or not reply_queue.empty()
+            ):
+                return
+            is_playing_filler = True
+            await _publish_json(ctx.room, CALL_EVENT_TOPIC, {"type": "bot_filler", "text": phrase})
+            await _play_pcm_to_audio_source(audio_source, cached[0], cached[1], filler_cancel)
+        except asyncio.CancelledError:
+            return
+        except Exception as exc:
+            logger.debug("Thinking filler skipped: %s", exc)
+        finally:
+            is_playing_filler = False
 
     async def _dispatch_user_text(text: str) -> None:
+        nonlocal turn_seq, filler_task
         clean_u = text.strip()
         if not clean_u:
             return
         await _trigger_barge_in("user_turn")
+        turn_seq += 1
+        cur_turn = turn_seq
+        filler_cancel.clear()
         await _publish_json(ctx.room, CALL_EVENT_TOPIC, {"type": "user_sent", "text": clean_u})
         try:
             await asyncio.to_thread(_hub_send_user_utterance_sync, human_id, peer_id, chat_room_id, clean_u)
             await _publish_json(ctx.room, CALL_EVENT_TOPIC, {"type": "bot_thinking"})
+            if CALL_FILLER_DELAY_SEC > 0:
+                filler_task = asyncio.create_task(_maybe_play_thinking_filler(cur_turn))
         except Exception as exc:
             logger.warning("Failed to post call utterance to hub: %s", exc)
             await _publish_json(
@@ -448,6 +742,10 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
             spoken = clean_text_for_speech(raw_text)
             if not spoken:
                 continue
+            # Stop any active thinking filler immediately as the real reply arrives.
+            _cancel_filler()
+            if is_playing_filler:
+                _clear_audio_source_queue()
             cancel_speech.clear()
             is_speaking = True
             await _publish_json(
@@ -462,11 +760,20 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
                 },
             )
             try:
-                pcm_bytes, sr = await asyncio.to_thread(
-                    _hub_synthesize_pcm_sync, spoken, peer_id, voice_id, language
-                )
-                if not cancel_speech.is_set():
-                    await _play_pcm_to_audio_source(audio_source, pcm_bytes, sr, cancel_speech)
+                segments = split_sentences_for_speech(spoken)
+                for seg in segments:
+                    if cancel_speech.is_set() or done_event.is_set():
+                        break
+                    ok = await _stream_hub_tts_to_audio_source(
+                        audio_source=audio_source,
+                        text=seg,
+                        peer_id=peer_id,
+                        voice_id=voice_id,
+                        language=language,
+                        cancel_event=cancel_speech,
+                    )
+                    if not ok:
+                        break
             except Exception as exc:
                 logger.warning("Call TTS synthesis failed: %s", exc)
                 await _publish_json(
@@ -497,12 +804,17 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
             if utterance:
                 await _dispatch_user_text(utterance)
 
-        def _schedule_flush() -> None:
+        def _schedule_flush(preview_text: str = "") -> None:
             nonlocal flush_handle
             if flush_handle is not None:
                 flush_handle.cancel()
+            delay = (
+                CALL_FAST_TERMINAL_DEBOUNCE_SEC
+                if _looks_like_complete_utterance(preview_text)
+                else CALL_UTTERANCE_DEBOUNCE_SEC
+            )
             flush_handle = loop.call_later(
-                CALL_UTTERANCE_DEBOUNCE_SEC,
+                delay,
                 lambda: asyncio.create_task(_flush_utterance()),
             )
 
@@ -520,7 +832,7 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
         async def _consume() -> None:
             async for event in stt_stream:
                 if event.type == stt.SpeechEventType.START_OF_SPEECH:
-                    if is_speaking:
+                    if is_speaking or is_playing_filler:
                         await _trigger_barge_in("start_of_speech")
                     continue
                 if event.type == stt.SpeechEventType.END_OF_SPEECH:
@@ -535,7 +847,7 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
                 if not text:
                     continue
                 if event.type == stt.SpeechEventType.INTERIM_TRANSCRIPT:
-                    if is_speaking and len(text) >= 2:
+                    if (is_speaking or is_playing_filler) and len(text) >= 2:
                         await _trigger_barge_in("interim_speech")
                     preview = " ".join([*pending_parts, text]).strip()
                     await _publish_json(ctx.room, CALL_EVENT_TOPIC, {"type": "interim", "text": preview})
@@ -543,7 +855,7 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
                     pending_parts.append(text)
                     preview = " ".join(pending_parts).strip()
                     await _publish_json(ctx.room, CALL_EVENT_TOPIC, {"type": "interim", "text": preview})
-                    _schedule_flush()
+                    _schedule_flush(preview)
 
         feeder = asyncio.create_task(_feed())
         consumer = asyncio.create_task(_consume())
@@ -638,7 +950,9 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
         await done_event.wait()
     finally:
         sse_stop.set()
+        _cancel_filler()
         cancel_speech.set()
+        _clear_audio_source_queue()
         if not speaker_task.done():
             speaker_task.cancel()
         for task in active_stt_tasks.values():
@@ -658,7 +972,7 @@ async def entrypoint(ctx: JobContext) -> None:
     logger.info("Joining STT room=%s model=%s language=%s", ctx.room.name, model, language)
 
     await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
-    stt_engine = inference.STT(model=model, language=language)
+    stt_engine = _create_stt_engine(model, language)
     active_tasks: dict[str, asyncio.Task[None]] = {}
 
     def _start_for_track(track: rtc.Track) -> None:
