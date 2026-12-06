@@ -399,32 +399,105 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             ? 'image'
             : 'file');
 
-    // On Android (when no custom test launcher is injected), open videos/audio/
-    // images or Cloudflare-Access-gated files inside the authenticated in-app
-    // MediaViewerActivity so cookies & headers work seamlessly.
+    // On Android (when no custom test launcher is injected), download regular
+    // files directly via native authenticated HTTP into Android Downloads, and
+    // open videos/audio/images/HTML inside the authenticated MediaViewerActivity
+    // so Cloudflare Access cookies, Bearer tokens, and User-Agent headers work.
     final hub = widget.controller.activeHub;
     final cookie = hub?.extraHeaders['Cookie'] ?? '';
+    final userAgent = hub?.extraHeaders['User-Agent'] ?? '';
+    final authToken = hub?.token ?? '';
     final cfId = hub?.cfAccessClientId ?? '';
     final cfSecret = hub?.cfAccessClientSecret ?? '';
-    final preferInApp =
-        widget.attachmentLauncher == null &&
-        _mediaViewer.isSupported &&
-        (resolvedKind != 'file' ||
-            cookie.isNotEmpty ||
-            cfId.isNotEmpty ||
-            att.mime.toLowerCase() == 'text/html');
+    final isHtmlDoc =
+        att.mime.toLowerCase() == 'text/html' ||
+        att.name.toLowerCase().endsWith('.html') ||
+        att.name.toLowerCase().endsWith('.htm');
 
-    if (preferInApp) {
-      final openedInApp = await _mediaViewer.openMedia(
-        url: inlineUrl ?? downloadUrl,
-        downloadUrl: downloadUrl,
-        title: att.name,
-        kind: resolvedKind,
-        cookie: cookie,
-        cfClientId: cfId,
-        cfClientSecret: cfSecret,
-      );
-      if (openedInApp) return;
+    if (widget.attachmentLauncher == null && _mediaViewer.isSupported) {
+      if (resolvedKind == 'file' && !isHtmlDoc) {
+        final s = AppStrings.of(context, widget.controller);
+        final messenger = ScaffoldMessenger.of(context);
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              duration: const Duration(seconds: 2),
+              content: Text(
+                s.t('다운로드 중: ${att.name}…', 'Downloading: ${att.name}…'),
+              ),
+            ),
+          );
+        final res = await _mediaViewer.downloadFile(
+          url: downloadUrl,
+          filename: att.name,
+          mimeType: att.mime,
+          cookie: cookie,
+          authToken: authToken,
+          userAgent: userAgent,
+          cfClientId: cfId,
+          cfClientSecret: cfSecret,
+        );
+        if (!mounted) return;
+        messenger.hideCurrentSnackBar();
+        if (res.ok) {
+          final savedName = res.filename.isNotEmpty ? res.filename : att.name;
+          messenger.showSnackBar(
+            SnackBar(
+              duration: const Duration(seconds: 5),
+              content: Text(
+                s.t(
+                  '다운로드 완료 (Downloads): $savedName',
+                  'Downloaded to Downloads: $savedName',
+                ),
+              ),
+              action: res.uri.isNotEmpty
+                  ? SnackBarAction(
+                      label: s.t('열기', 'Open'),
+                      onPressed: () {
+                        unawaited(
+                          _mediaViewer.openDownloadedFile(
+                            uri: res.uri,
+                            mimeType: res.mimeType.isNotEmpty
+                                ? res.mimeType
+                                : att.mime,
+                          ),
+                        );
+                      },
+                    )
+                  : null,
+            ),
+          );
+          return;
+        }
+        if (res.error != 'missing_plugin' &&
+            res.error != 'unsupported_platform') {
+          messenger.showSnackBar(
+            SnackBar(
+              content: Text(
+                s.t(
+                  '다운로드 실패: ${res.error.isNotEmpty ? res.error : att.name}',
+                  'Download failed: ${res.error.isNotEmpty ? res.error : att.name}',
+                ),
+              ),
+            ),
+          );
+          return;
+        }
+      } else {
+        final openedInApp = await _mediaViewer.openMedia(
+          url: inlineUrl ?? downloadUrl,
+          downloadUrl: downloadUrl,
+          title: att.name,
+          kind: resolvedKind,
+          cookie: cookie,
+          authToken: authToken,
+          userAgent: userAgent,
+          cfClientId: cfId,
+          cfClientSecret: cfSecret,
+        );
+        if (openedInApp) return;
+      }
     }
 
     final launcher =

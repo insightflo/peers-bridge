@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -10,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:peers_bridge_mobile/models/hub_models.dart';
 import 'package:peers_bridge_mobile/screens/chat_room_screen.dart';
 import 'package:peers_bridge_mobile/services/hub_api_client.dart';
+import 'package:peers_bridge_mobile/services/media_viewer_service.dart';
 import 'package:peers_bridge_mobile/state/hub_controller.dart';
 
 http.StreamedResponse _jsonStreamResp(Object data, [int status = 200]) {
@@ -464,4 +466,84 @@ void main() {
     expect(launched.single.queryParameters['inline'], isNull);
     expect(launched.single.queryParameters['token'], 'secret');
   });
+
+  testWidgets(
+    'Android non-media file attachment downloads natively with auth headers and offers Open action',
+    (tester) async {
+      final server = FakeHubServer()
+        ..roomMessages = [
+          {
+            'id': 55,
+            'from_id': 'bot01',
+            'to_id': 'op01',
+            'from_display_name': '리서처',
+            'text': '',
+            'sent_at': '2026-12-06T08:00:00Z',
+            'room_id': 'direct:bot01',
+            'attachments': [
+              {
+                'id': 'att-zip',
+                'name': 'summary.pdf',
+                'size': 2048,
+                'mime': 'application/pdf',
+              },
+            ],
+          },
+        ];
+      final controller = await _connectedController(server);
+      final calls = <MethodCall>[];
+      const testChannel = MethodChannel('test.peers_bridge/media_viewer_dl');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(testChannel, (call) async {
+            calls.add(call);
+            if (call.method == 'downloadFile') {
+              return <String, Object?>{
+                'ok': true,
+                'filename': 'summary.pdf',
+                'uri': 'content://media/external/downloads/123',
+                'mimeType': 'application/pdf',
+                'bytes': 2048,
+                'error': '',
+              };
+            }
+            if (call.method == 'openDownloadedFile') return true;
+            return true;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(testChannel, null),
+      );
+
+      final fakeViewer = MediaViewerService(
+        channel: testChannel,
+        isAndroidOverride: true,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ChatRoomScreen(
+            controller: controller,
+            roomId: 'direct:bot01',
+            attachmentPicker: () async => const [],
+            mediaViewerService: fakeViewer,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining('summary.pdf'));
+      await tester.pumpAndSettle();
+
+      expect(calls.map((c) => c.method), ['downloadFile']);
+      final args = Map<Object?, Object?>.from(calls.first.arguments as Map);
+      expect(args['filename'], 'summary.pdf');
+      expect(args['authToken'], 'secret');
+      expect(args['url'].toString(), contains('/attachments/att-zip'));
+      expect(find.textContaining('다운로드 완료 (Downloads): summary.pdf'), findsOneWidget);
+
+      await tester.tap(find.text('열기'));
+      await tester.pumpAndSettle();
+      expect(calls.map((c) => c.method), ['downloadFile', 'openDownloadedFile']);
+    },
+  );
 }

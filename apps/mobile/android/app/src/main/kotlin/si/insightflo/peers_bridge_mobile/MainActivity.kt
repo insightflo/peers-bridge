@@ -162,11 +162,52 @@ class MainActivity : FlutterActivity() {
                         putExtra(MediaViewerActivity.EXTRA_TITLE, call.argument<String>("title") ?: "미디어")
                         putExtra(MediaViewerActivity.EXTRA_KIND, call.argument<String>("kind") ?: "video")
                         putExtra(MediaViewerActivity.EXTRA_COOKIE, call.argument<String>("cookie") ?: "")
+                        putExtra(MediaViewerActivity.EXTRA_AUTH_TOKEN, call.argument<String>("authToken") ?: "")
+                        putExtra(MediaViewerActivity.EXTRA_USER_AGENT, call.argument<String>("userAgent") ?: "")
                         putExtra(MediaViewerActivity.EXTRA_CF_CLIENT_ID, call.argument<String>("cfClientId") ?: "")
                         putExtra(MediaViewerActivity.EXTRA_CF_CLIENT_SECRET, call.argument<String>("cfClientSecret") ?: "")
                     }
                     startActivity(intent)
                     result.success(true)
+                }
+                "downloadFile" -> {
+                    val url = call.argument<String>("url")?.trim().orEmpty()
+                    val filename = call.argument<String>("filename")?.trim().orEmpty()
+                    if (url.isEmpty()) {
+                        result.error("invalid_args", "url is required", null)
+                        return@setMethodCallHandler
+                    }
+                    AttachmentDownloader.downloadAsync(
+                        context = this,
+                        url = url,
+                        filename = filename.ifEmpty { "peers-bridge-file" },
+                        mimeType = call.argument<String>("mimeType") ?: "",
+                        cookie = call.argument<String>("cookie") ?: "",
+                        authToken = call.argument<String>("authToken") ?: "",
+                        cfClientId = call.argument<String>("cfClientId") ?: "",
+                        cfClientSecret = call.argument<String>("cfClientSecret") ?: "",
+                        userAgent = call.argument<String>("userAgent") ?: "",
+                    ) { res ->
+                        result.success(
+                            mapOf(
+                                "ok" to res.ok,
+                                "filename" to res.filename,
+                                "uri" to res.uri,
+                                "mimeType" to res.mimeType,
+                                "bytes" to res.bytes,
+                                "error" to res.error,
+                            ),
+                        )
+                    }
+                }
+                "openDownloadedFile" -> {
+                    val uri = call.argument<String>("uri")?.trim().orEmpty()
+                    val mime = call.argument<String>("mimeType") ?: ""
+                    if (uri.isEmpty()) {
+                        result.success(false)
+                        return@setMethodCallHandler
+                    }
+                    result.success(AttachmentDownloader.openUri(this, uri, mime))
                 }
                 else -> result.notImplemented()
             }

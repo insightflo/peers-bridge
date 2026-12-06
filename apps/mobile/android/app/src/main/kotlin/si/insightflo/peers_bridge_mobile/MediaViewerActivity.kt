@@ -2,12 +2,9 @@ package si.insightflo.peers_bridge_mobile
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.DownloadManager
-import android.content.Context
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
-import android.os.Environment
 import android.view.Gravity
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -34,6 +31,8 @@ class MediaViewerActivity : Activity() {
         const val EXTRA_TITLE = "title"
         const val EXTRA_KIND = "kind" // "video" | "audio" | "image" | "file"
         const val EXTRA_COOKIE = "cookie"
+        const val EXTRA_AUTH_TOKEN = "auth_token"
+        const val EXTRA_USER_AGENT = "user_agent"
         const val EXTRA_CF_CLIENT_ID = "cf_client_id"
         const val EXTRA_CF_CLIENT_SECRET = "cf_client_secret"
     }
@@ -49,6 +48,8 @@ class MediaViewerActivity : Activity() {
         val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifEmpty { "미디어 보기" }
         val kind = intent.getStringExtra(EXTRA_KIND).orEmpty().ifEmpty { "video" }
         val cookie = intent.getStringExtra(EXTRA_COOKIE).orEmpty().trim()
+        val authToken = intent.getStringExtra(EXTRA_AUTH_TOKEN).orEmpty().trim()
+        val userAgent = intent.getStringExtra(EXTRA_USER_AGENT).orEmpty().trim()
         val cfClientId = intent.getStringExtra(EXTRA_CF_CLIENT_ID).orEmpty().trim()
         val cfClientSecret = intent.getStringExtra(EXTRA_CF_CLIENT_SECRET).orEmpty().trim()
 
@@ -110,7 +111,7 @@ class MediaViewerActivity : Activity() {
             setTextColor(Color.parseColor("#2DD4BF"))
             setBackgroundColor(Color.TRANSPARENT)
             setOnClickListener {
-                enqueueDownload(downloadUrl, title, cookie, cfClientId, cfClientSecret)
+                enqueueDownload(downloadUrl, title, cookie, authToken, cfClientId, cfClientSecret, userAgent)
             }
         }
 
@@ -128,8 +129,14 @@ class MediaViewerActivity : Activity() {
             settings.displayZoomControls = false
             settings.loadWithOverviewMode = true
             settings.useWideViewPort = true
+            if (userAgent.isNotEmpty()) {
+                settings.userAgentString = userAgent
+            }
             webChromeClient = WebChromeClient()
             webViewClient = WebViewClient()
+            setDownloadListener { dlUrl, _, _, mime, _ ->
+                enqueueDownload(dlUrl.ifBlank { downloadUrl }, title, cookie, authToken, cfClientId, cfClientSecret, userAgent, mime)
+            }
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 0,
@@ -226,25 +233,29 @@ class MediaViewerActivity : Activity() {
         url: String,
         filename: String,
         cookie: String,
+        authToken: String,
         cfClientId: String,
         cfClientSecret: String,
+        userAgent: String,
+        mimeType: String = "",
     ) {
-        try {
-            val safeName = filename.replace(Regex("[/\\\\:*?\"<>|]"), "_").ifEmpty { "peers-bridge-media" }
-            val req = DownloadManager.Request(Uri.parse(url)).apply {
-                setTitle(safeName)
-                setDescription("peers-bridge 미디어 다운로드")
-                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safeName)
-                if (cookie.isNotEmpty()) addRequestHeader("Cookie", cookie)
-                if (cfClientId.isNotEmpty()) addRequestHeader("CF-Access-Client-Id", cfClientId)
-                if (cfClientSecret.isNotEmpty()) addRequestHeader("CF-Access-Client-Secret", cfClientSecret)
+        Toast.makeText(this, "다운로드 중: $filename", Toast.LENGTH_SHORT).show()
+        AttachmentDownloader.downloadAsync(
+            context = this,
+            url = url,
+            filename = filename,
+            mimeType = mimeType,
+            cookie = cookie,
+            authToken = authToken,
+            cfClientId = cfClientId,
+            cfClientSecret = cfClientSecret,
+            userAgent = userAgent,
+        ) { res ->
+            if (res.ok) {
+                Toast.makeText(this, "저장 완료 (Downloads): ${res.filename}", Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(this, "다운로드 실패: ${res.error}", Toast.LENGTH_LONG).show()
             }
-            val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            dm.enqueue(req)
-            Toast.makeText(this, "다운로드를 시작했습니다: $safeName", Toast.LENGTH_SHORT).show()
-        } catch (e: Throwable) {
-            Toast.makeText(this, "다운로드 실패: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
 
