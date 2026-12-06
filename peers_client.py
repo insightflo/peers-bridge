@@ -20,10 +20,12 @@ Features:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import mimetypes
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -38,6 +40,84 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_BROKER_URL = "http://127.0.0.1:7899"
+CLIENT_VERSION = "0.3.40"
+CLIENT_ADAPTER = "peers_client.py"
+
+
+def _file_sha256(path: Path) -> str:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return ""
+
+
+def _self_sha256() -> str:
+    return _file_sha256(Path(__file__).resolve())
+
+
+def _is_git_checkout(target: Path) -> bool:
+    for parent in (target.parent, target.parent.parent):
+        if (parent / ".git").exists():
+            return True
+    return False
+
+
+def _discover_skill_targets(extra_paths: list[Path] | None = None) -> list[Path]:
+    targets: list[Path] = []
+    seen: set[Path] = set()
+
+    def _add(p: Path) -> None:
+        rp = p.expanduser()
+        if rp not in seen:
+            seen.add(rp)
+            targets.append(rp)
+
+    if extra_paths is not None:
+        for p in extra_paths:
+            _add(p)
+        return targets
+
+    peers_dir = Path.home() / ".peers-bridge"
+    if peers_dir.is_dir():
+        _add(peers_dir / "SKILL.md")
+    for candidate in (
+        Path.home() / ".agents" / "skills" / "peers" / "SKILL.md",
+        Path.home() / ".claude" / "skills" / "peers" / "SKILL.md",
+        Path.home() / ".codex" / "skills" / "peers" / "SKILL.md",
+    ):
+        if candidate.is_file():
+            _add(candidate)
+    env_paths = os.environ.get("PEERS_SKILL_PATHS", "").strip()
+    if env_paths:
+        for raw in env_paths.split(","):
+            raw = raw.strip()
+            if raw:
+                _add(Path(raw))
+    return targets
+
+
+def _atomic_write_verified(target: Path, data: bytes, *, expected_sha256: str, verify_python: bool) -> None:
+    actual = hashlib.sha256(data).hexdigest()
+    if expected_sha256 and actual.lower() != expected_sha256.lower():
+        raise RuntimeError(f"SHA-256 mismatch for {target.name}: expected {expected_sha256[:12]}, got {actual[:12]}")
+    if verify_python:
+        compile(data.decode("utf-8"), str(target), "exec")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f".{target.name}.tmp.{os.getpid()}")
+    try:
+        tmp.write_bytes(data)
+        if target.exists():
+            try:
+                shutil.copymode(target, tmp)
+            except OSError:
+                pass
+        os.replace(tmp, target)
+    except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def slugify(name: str) -> str:
@@ -220,7 +300,13 @@ class PeersClient:
         """Heartbeat existing peer_id, or register/reclaim cleanly."""
         if self.peer_id:
             try:
-                hb_payload: dict[str, Any] = {"id": self.peer_id, "bridge_mode": "cloud"}
+                hb_payload: dict[str, Any] = {
+                    "id": self.peer_id,
+                    "bridge_mode": "cloud",
+                    "client_version": CLIENT_VERSION,
+                    "client_adapter": CLIENT_ADAPTER,
+                    "client_sha256": _self_sha256(),
+                }
                 if self.is_host and self.agents:
                     hb_payload["agents"] = self.agents
                 hb = self.request_json("POST", "/heartbeat", hb_payload)
@@ -240,6 +326,9 @@ class PeersClient:
             "cwd": str(self.state_dir),
             "summary": self.summary,
             "bridge_mode": "cloud",
+            "client_version": CLIENT_VERSION,
+            "client_adapter": CLIENT_ADAPTER,
+            "client_sha256": _self_sha256(),
         }
         if self.is_host:
             payload["kind"] = "openbot-host"
@@ -434,6 +523,68 @@ class PeersClient:
             files=files,
         )
 
+    def self_update(
+        self,
+        *,
+        force: bool = False,
+        sync_skill: bool = True,
+        target_path: Path | None = None,
+        skill_paths: list[Path] | None = None,
+    ) -> dict[str, Any]:
+        """Pull latest peers_client.py and SKILL.md from the hub with SHA-256 + syntax checks."""
+        manifest = self.request_json("GET", "/api/bundle/manifest")
+        hub_version = str(manifest.get("version") or "")
+        files = manifest.get("files") if isinstance(manifest.get("files"), dict) else {}
+        result: dict[str, Any] = {
+            "ok": True,
+            "current_version": CLIENT_VERSION,
+            "hub_version": hub_version,
+            "updated": [],
+            "skipped": [],
+        }
+
+        def _fetch_bytes(bundle_name: str) -> bytes:
+            req = urllib.request.Request(
+                f"{self.broker_url}/api/bundle/{urllib.parse.quote(bundle_name, safe='')}",
+                headers=self._headers(json_body=False),
+                method="GET",
+            )
+            with urllib.request.urlopen(req, timeout=20.0) as resp:
+                return resp.read()
+
+        script_target = (target_path or Path(__file__)).expanduser().resolve()
+        client_entry = files.get(CLIENT_ADAPTER)
+        if isinstance(client_entry, dict):
+            want_sha = str(client_entry.get("sha256") or "")
+            cur_sha = _file_sha256(script_target)
+            if not force and _is_git_checkout(script_target):
+                result["skipped"].append({"path": str(script_target), "reason": "git_checkout"})
+            elif want_sha and cur_sha == want_sha and not force:
+                result["skipped"].append({"path": str(script_target), "reason": "up_to_date"})
+            else:
+                raw = _fetch_bytes(CLIENT_ADAPTER)
+                _atomic_write_verified(script_target, raw, expected_sha256=want_sha, verify_python=True)
+                result["updated"].append({"path": str(script_target), "file": CLIENT_ADAPTER, "sha256": want_sha})
+
+        skill_entry = files.get("SKILL.md")
+        if sync_skill and isinstance(skill_entry, dict):
+            want_sha = str(skill_entry.get("sha256") or "")
+            raw_skill: bytes | None = None
+            for sp in _discover_skill_targets(skill_paths):
+                sp_res = sp.expanduser().resolve() if sp.exists() else sp.expanduser()
+                if not force and _is_git_checkout(sp_res):
+                    result["skipped"].append({"path": str(sp_res), "reason": "git_checkout"})
+                    continue
+                if want_sha and _file_sha256(sp_res) == want_sha and not force:
+                    result["skipped"].append({"path": str(sp_res), "reason": "up_to_date"})
+                    continue
+                if raw_skill is None:
+                    raw_skill = _fetch_bytes("SKILL.md")
+                _atomic_write_verified(sp_res, raw_skill, expected_sha256=want_sha, verify_python=False)
+                result["updated"].append({"path": str(sp_res), "file": "SKILL.md", "sha256": want_sha})
+
+        return result
+
     def listen_exec(self, command: str, safety_poll_sec: float = 20.0, cmd_timeout_sec: float = 300.0) -> None:
         """Real-time SSE daemon: invokes `command` on each incoming message and replies with stdout."""
         stop = threading.Event()
@@ -578,6 +729,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_listen.add_argument("--poll-sec", type=float, default=20.0)
     p_listen.add_argument("--timeout-sec", type=float, default=300.0)
 
+    p_upd = sub.add_parser("update", help="Update peers_client.py and installed SKILL.md from the hub")
+    p_upd.add_argument("--force", action="store_true", help="Overwrite even if up-to-date or inside a git checkout")
+    p_upd.add_argument("--no-skill", action="store_true", help="Skip syncing SKILL.md files")
+
     p_task = sub.add_parser("task", help="Manage tasks on the hub's Task Board")
     tsub = p_task.add_subparsers(dest="task_cmd", required=True)
     pt_list = tsub.add_parser("list", help="List tasks on the Task Board")
@@ -609,6 +764,16 @@ def main(argv: list[str] | None = None) -> int:
     broker_url = (args.broker_url or os.environ.get("CLAUDE_PEERS_BROKER_URL") or DEFAULT_BROKER_URL).strip()
     broker_auth = (args.broker_auth or os.environ.get("CLAUDE_PEERS_BROKER_AUTH") or "").strip()
     name = (args.name or os.environ.get("CLAUDE_PEERS_NAME") or "").strip()
+    if args.cmd == "update":
+        client = PeersClient(
+            broker_url=broker_url,
+            broker_auth=broker_auth,
+            name=name or "updater",
+            state_dir=Path(args.state_dir).expanduser() if args.state_dir else None,
+        )
+        res = client.self_update(force=args.force, sync_skill=not args.no_skill)
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
     if not name:
         print("Error: --name (or CLAUDE_PEERS_NAME) is required", file=sys.stderr)
         return 2

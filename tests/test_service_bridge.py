@@ -1061,7 +1061,7 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
 
         _, _, res_tools = mcp_call(b_a, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
         tool_names = {t["name"] for t in res_tools["result"]["tools"]}
-        self.assertEqual(tool_names, {"list_peers", "send_message", "check_inbox", "reply_message", "list_tasks", "create_task", "update_task"})
+        self.assertEqual(tool_names, {"list_peers", "send_message", "notify_human", "check_inbox", "reply_message", "list_tasks", "create_task", "update_task"})
 
         # Call list_peers & send_message to Korean name "리서처" via MCP, then check_inbox & reply_message as hunter
         _, _, res_lp = mcp_call(b_a, {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "list_peers", "arguments": {}}})

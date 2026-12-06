@@ -23,6 +23,9 @@ HOST_REGISTER_FIELDS = {
     "git_root",
     "tty",
     "summary",
+    "client_version",
+    "client_adapter",
+    "client_sha256",
 }
 
 
@@ -266,7 +269,9 @@ class OpenBotHostModeTests(unittest.TestCase):
         daemon.heartbeat()  # first refresh (never refreshed yet) → agents sent
         self.assertEqual(self.AGENTS, bodies[-1]["agents"])
         daemon.heartbeat()  # interval not elapsed → agents omitted, list unchanged on broker
-        self.assertEqual({"id": self.HOST_ID}, bodies[-1])
+        self.assertEqual(self.HOST_ID, bodies[-1]["id"])
+        self.assertNotIn("agents", bodies[-1])
+        self.assertEqual(openbot_bridge.BRIDGE_VERSION, bodies[-1]["client_version"])
         self.assertEqual(1, len(self.fake.requests))
         daemon.refresh_agents(force=True)
         daemon.heartbeat()
@@ -418,7 +423,9 @@ class OpenBotLegacyModeTests(unittest.TestCase):
         daemon.register()
         daemon.heartbeat()
         self.assertEqual(HOST_REGISTER_FIELDS, set(bodies[0]))
-        self.assertEqual({"id": "ujebusm9"}, bodies[1])
+        self.assertEqual("ujebusm9", bodies[1]["id"])
+        self.assertEqual(openbot_bridge.BRIDGE_VERSION, bodies[1]["client_version"])
+        self.assertEqual("openbot_bridge.py", bodies[1]["client_adapter"])
         self.assertEqual([], self.fake.requests)
 
     def test_legacy_dispatch_uses_self_agent_even_with_served_mapping(self) -> None:

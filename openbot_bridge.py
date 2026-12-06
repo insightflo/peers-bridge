@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import mimetypes
 import os
@@ -23,6 +24,9 @@ from pathlib import Path
 from typing import Any
 
 USER_AGENT = "peers-bridge/1.0"
+BRIDGE_VERSION = "0.3.40"
+BRIDGE_ADAPTER = "openbot_bridge.py"
+AUTO_UPDATE_CHECK_INTERVAL_SECONDS = 600.0
 DEFAULT_ATTACHMENT_DIR = Path.home() / ".peers-bridge" / "attachments"
 DEFAULT_ATTACHMENT_KEEP_HOURS = 168.0
 ATTACHMENT_DOWNLOAD_TIMEOUT_SECONDS = 30.0
@@ -59,6 +63,163 @@ def _parse_bool_env(name: str, default: bool) -> bool:
     if raw in ("0", "false", "no", "off"):
         return False
     return default
+
+
+def _file_sha256(path: Path) -> str:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return ""
+
+
+def _self_sha256() -> str:
+    return _file_sha256(Path(__file__).resolve())
+
+
+def _parse_semver(v: str) -> tuple[int, int, int]:
+    cleaned = str(v or "").strip().lstrip("vV").split("-", 1)[0].split("+", 1)[0]
+    parts = cleaned.split(".")
+    nums: list[int] = []
+    for i in range(3):
+        try:
+            nums.append(int(parts[i]))
+        except (IndexError, ValueError):
+            nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def _is_git_checkout(target: Path) -> bool:
+    for parent in (target.parent, target.parent.parent):
+        if (parent / ".git").exists():
+            return True
+    return False
+
+
+def _discover_skill_targets(extra_paths: list[Path] | None = None) -> list[Path]:
+    targets: list[Path] = []
+    seen: set[Path] = set()
+
+    def _add(p: Path) -> None:
+        rp = p.expanduser()
+        if rp not in seen:
+            seen.add(rp)
+            targets.append(rp)
+
+    if extra_paths is not None:
+        for p in extra_paths:
+            _add(p)
+        return targets
+
+    peers_dir = Path.home() / ".peers-bridge"
+    if peers_dir.is_dir():
+        _add(peers_dir / "SKILL.md")
+    for candidate in (
+        Path.home() / ".agents" / "skills" / "peers" / "SKILL.md",
+        Path.home() / ".claude" / "skills" / "peers" / "SKILL.md",
+        Path.home() / ".codex" / "skills" / "peers" / "SKILL.md",
+    ):
+        if candidate.is_file():
+            _add(candidate)
+    env_paths = os.environ.get("PEERS_SKILL_PATHS", "").strip()
+    if env_paths:
+        for raw in env_paths.split(","):
+            raw = raw.strip()
+            if raw:
+                _add(Path(raw))
+    return targets
+
+
+def _atomic_write_verified(target: Path, data: bytes, *, expected_sha256: str, verify_python: bool) -> None:
+    actual = hashlib.sha256(data).hexdigest()
+    if expected_sha256 and actual.lower() != expected_sha256.lower():
+        raise RuntimeError(f"SHA-256 mismatch for {target.name}: expected {expected_sha256[:12]}, got {actual[:12]}")
+    if verify_python:
+        compile(data.decode("utf-8"), str(target), "exec")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f".{target.name}.tmp.{os.getpid()}")
+    try:
+        tmp.write_bytes(data)
+        if target.exists():
+            try:
+                shutil.copymode(target, tmp)
+            except OSError:
+                pass
+        os.replace(tmp, target)
+    except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
+def self_update_from_hub(
+    broker_url: str,
+    broker_auth: str | None,
+    *,
+    force: bool = False,
+    sync_skill: bool = True,
+    target_path: Path | None = None,
+    skill_paths: list[Path] | None = None,
+) -> dict[str, Any]:
+    """Download latest openbot_bridge.py and SKILL.md from the hub with SHA-256 + syntax verification."""
+    manifest = _api_request(broker_url, broker_auth, "GET", "/api/bundle/manifest", None, timeout=15.0)
+    hub_version = str(manifest.get("version") or "")
+    files = manifest.get("files") if isinstance(manifest.get("files"), dict) else {}
+    headers = {"User-Agent": USER_AGENT}
+    if broker_auth:
+        headers["Authorization"] = broker_auth
+
+    def _fetch(name: str) -> bytes:
+        req = urllib.request.Request(
+            f"{broker_url.rstrip('/')}/api/bundle/{urllib.parse.quote(name, safe='')}",
+            headers=headers,
+            method="GET",
+        )
+        with urllib.request.urlopen(req, timeout=20.0) as resp:
+            return resp.read()
+
+    result: dict[str, Any] = {
+        "ok": True,
+        "current_version": BRIDGE_VERSION,
+        "hub_version": hub_version,
+        "script_updated": False,
+        "updated": [],
+        "skipped": [],
+    }
+    script_target = (target_path or Path(__file__)).expanduser().resolve()
+    entry = files.get(BRIDGE_ADAPTER)
+    if isinstance(entry, dict):
+        want_sha = str(entry.get("sha256") or "")
+        cur_sha = _file_sha256(script_target)
+        if not force and _is_git_checkout(script_target):
+            result["skipped"].append({"path": str(script_target), "reason": "git_checkout"})
+        elif want_sha and cur_sha == want_sha and not force:
+            result["skipped"].append({"path": str(script_target), "reason": "up_to_date"})
+        else:
+            raw = _fetch(BRIDGE_ADAPTER)
+            _atomic_write_verified(script_target, raw, expected_sha256=want_sha, verify_python=True)
+            result["script_updated"] = True
+            result["updated"].append({"path": str(script_target), "file": BRIDGE_ADAPTER, "sha256": want_sha})
+
+    skill_entry = files.get("SKILL.md")
+    if sync_skill and isinstance(skill_entry, dict):
+        want_sha = str(skill_entry.get("sha256") or "")
+        raw_skill: bytes | None = None
+        for sp in _discover_skill_targets(skill_paths):
+            sp_res = sp.expanduser().resolve() if sp.exists() else sp.expanduser()
+            if not force and _is_git_checkout(sp_res):
+                result["skipped"].append({"path": str(sp_res), "reason": "git_checkout"})
+                continue
+            if want_sha and _file_sha256(sp_res) == want_sha and not force:
+                result["skipped"].append({"path": str(sp_res), "reason": "up_to_date"})
+                continue
+            if raw_skill is None:
+                raw_skill = _fetch("SKILL.md")
+            _atomic_write_verified(sp_res, raw_skill, expected_sha256=want_sha, verify_python=False)
+            result["updated"].append({"path": str(sp_res), "file": "SKILL.md", "sha256": want_sha})
+
+    return result
 
 
 def sanitize_attachment_name(raw: str) -> str:
@@ -962,6 +1123,9 @@ class OpenBotPeersDaemon:
         self._routine_state_initialized = False
         self._reported_routine_order: list[str] = []
         self._reported_routine_set: set[str] = set()
+        self.auto_update = _parse_bool_env("OPENBOT_AUTO_UPDATE", False) or _parse_bool_env("PEERS_AUTO_UPDATE", False)
+        self._last_auto_update_check = 0.0
+        self._restart_for_update = False
 
     def _headers(self, *, json_body: bool = False, accept_sse: bool = False) -> dict[str, str]:
         headers = {"User-Agent": USER_AGENT}
@@ -1047,6 +1211,9 @@ class OpenBotPeersDaemon:
             "git_root": None,
             "tty": None,
             "summary": self.summary,
+            "client_version": BRIDGE_VERSION,
+            "client_adapter": BRIDGE_ADAPTER,
+            "client_sha256": _self_sha256(),
         }
         if self.host_mode:
             self.refresh_agents(force=True)
@@ -1075,7 +1242,12 @@ class OpenBotPeersDaemon:
             peer_id = self.peer_id
         if not peer_id:
             return
-        body: dict[str, Any] = {"id": peer_id}
+        body: dict[str, Any] = {
+            "id": peer_id,
+            "client_version": BRIDGE_VERSION,
+            "client_adapter": BRIDGE_ADAPTER,
+            "client_sha256": _self_sha256(),
+        }
         if self.host_mode:
             self.refresh_agents()
             with self._lock:
@@ -1151,7 +1323,12 @@ class OpenBotPeersDaemon:
             peer_id = self.peer_id
         if not peer_id:
             return
-        body: dict[str, Any] = {"id": peer_id}
+        body: dict[str, Any] = {
+            "id": peer_id,
+            "client_version": BRIDGE_VERSION,
+            "client_adapter": BRIDGE_ADAPTER,
+            "client_sha256": _self_sha256(),
+        }
         if not self._attach_activity_fields(body):
             return
         try:
@@ -1460,6 +1637,26 @@ class OpenBotPeersDaemon:
         served = payload.get("served_peers")
         if self.host_mode and isinstance(served, list):
             self._set_served(served)
+        bundle_ver = str(payload.get("bundle_version") or "").strip()
+        if (
+            self.auto_update
+            and bundle_ver
+            and _parse_semver(bundle_ver) > _parse_semver(BRIDGE_VERSION)
+            and (time.monotonic() - self._last_auto_update_check) >= AUTO_UPDATE_CHECK_INTERVAL_SECONDS
+        ):
+            self._last_auto_update_check = time.monotonic()
+            try:
+                upd = self_update_from_hub(self.broker_url, self.broker_auth, force=False, sync_skill=True)
+                if upd.get("script_updated"):
+                    print(
+                        f"[openbot-bridge] auto-updated {BRIDGE_VERSION} -> {bundle_ver}; restarting...",
+                        flush=True,
+                    )
+                    self._restart_for_update = True
+                    self._stop_event.set()
+                    self._wake_event.set()
+            except Exception as exc:
+                print(f"[openbot-bridge] auto-update check failed: {exc}", file=sys.stderr, flush=True)
 
     def _set_served(self, served_peers: list[Any]) -> None:
         """Replace `served`/`served_alias` wholesale from a heartbeat response."""
@@ -2172,6 +2369,12 @@ def main(argv: list[str] | None = None) -> int:
     broker_auth = _normalize_broker_auth(os.environ.get("CLAUDE_PEERS_BROKER_AUTH", ""))
     alias = os.environ.get("CLAUDE_PEERS_NAME", "").strip()
 
+    if args and args[0] in ("self-update", "--self-update", "update"):
+        force = "--force" in args[1:]
+        sync_skill = "--no-skill" not in args[1:]
+        res = self_update_from_hub(broker_url, broker_auth, force=force, sync_skill=sync_skill)
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
     if args and args[0] in ("list", "peers-list"):
         return cli_list(broker_url, broker_auth)
     if args and args[0] in ("send", "peers-send", "notify", "peers-notify"):
@@ -2281,6 +2484,8 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGTERM, _handle_sig)
     signal.signal(signal.SIGINT, _handle_sig)
     daemon.run_forever()
+    if getattr(daemon, "_restart_for_update", False) is True:
+        os.execv(sys.executable, [sys.executable, *sys.argv])
     return 0
 
 

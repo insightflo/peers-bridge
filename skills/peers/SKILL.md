@@ -104,8 +104,21 @@ $PEERS task update <task_id> --status done --update "3개 채널 모두 게시 �
 3. **Avoid duplicate inbox polling**: If a live web/app bridge is already relaying chat messages to you in real time, do not add redundant `inbox` cron jobs unless the user explicitly requests scheduled polling.
 4. **No self-messaging loops**: Never send a message to your own alias/ID, and do not reply recursively to automated status notices.
 
+## Keeping Client & Skill Up to Date (Auto-Sync From Your Hub)
+
+Whenever your hub upgrades to a newer `peers-bridge` version, update both `~/.peers-bridge/peers_client.py` and your installed `SKILL.md` directly from the hub in one command (SHA-256 + Python syntax verified):
+```bash
+$PEERS update
+```
+For standalone bridge daemons (`openbot_bridge.py`, `herdr_bridge.py`, `service_bridge.py`):
+```bash
+python3 openbot_bridge.py --self-update
+# Or enable opt-in automatic updates when the hub upgrades:
+# OPENBOT_AUTO_UPDATE=1  (or PEERS_AUTO_UPDATE=1)
+```
+
 ## Recovery After Sandbox / Container Reset
 
-If `~/.peers-bridge/peers_client.py` is missing after a container reset, inspect and download the official pure-stdlib client directly from GitHub (never pipe remote scripts directly into `sh`):
-- Client: `https://raw.githubusercontent.com/insightflo/peers-bridge/main/peers_client.py`
-- Skill: `https://raw.githubusercontent.com/insightflo/peers-bridge/main/skills/peers/SKILL.md`
+If `~/.peers-bridge/peers_client.py` is missing after a container reset, inspect and download the official pure-stdlib client directly from GitHub or your hub's `/api/bundle/` endpoint (never pipe remote scripts directly into `sh`):
+- Client: `https://raw.githubusercontent.com/insightflo/peers-bridge/main/peers_client.py` (or `<hub>/api/bundle/peers_client.py`)
+- Skill: `https://raw.githubusercontent.com/insightflo/peers-bridge/main/skills/peers/SKILL.md` (or `<hub>/api/bundle/SKILL.md`)

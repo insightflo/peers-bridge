@@ -14,9 +14,11 @@ Features:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -32,7 +34,152 @@ from pathlib import Path
 from typing import Any, Callable
 
 USER_AGENT = "herdr-bridge/1.0"
+BRIDGE_VERSION = "0.3.40"
+BRIDGE_ADAPTER = "herdr_bridge.py"
 DEFAULT_BROKER_URL = "http://127.0.0.1:7899"
+
+
+def _file_sha256(path: Path) -> str:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return ""
+
+
+def _self_sha256() -> str:
+    return _file_sha256(Path(__file__).resolve())
+
+
+def _is_git_checkout(target: Path) -> bool:
+    for parent in (target.parent, target.parent.parent):
+        if (parent / ".git").exists():
+            return True
+    return False
+
+
+def _discover_skill_targets(extra_paths: list[Path] | None = None) -> list[Path]:
+    targets: list[Path] = []
+    seen: set[Path] = set()
+
+    def _add(p: Path) -> None:
+        rp = p.expanduser()
+        if rp not in seen:
+            seen.add(rp)
+            targets.append(rp)
+
+    if extra_paths is not None:
+        for p in extra_paths:
+            _add(p)
+        return targets
+
+    peers_dir = Path.home() / ".peers-bridge"
+    if peers_dir.is_dir():
+        _add(peers_dir / "SKILL.md")
+    for candidate in (
+        Path.home() / ".agents" / "skills" / "peers" / "SKILL.md",
+        Path.home() / ".claude" / "skills" / "peers" / "SKILL.md",
+        Path.home() / ".codex" / "skills" / "peers" / "SKILL.md",
+    ):
+        if candidate.is_file():
+            _add(candidate)
+    env_paths = os.environ.get("PEERS_SKILL_PATHS", "").strip()
+    if env_paths:
+        for raw in env_paths.split(","):
+            raw = raw.strip()
+            if raw:
+                _add(Path(raw))
+    return targets
+
+
+def _atomic_write_verified(target: Path, data: bytes, *, expected_sha256: str, verify_python: bool) -> None:
+    actual = hashlib.sha256(data).hexdigest()
+    if expected_sha256 and actual.lower() != expected_sha256.lower():
+        raise RuntimeError(f"SHA-256 mismatch for {target.name}: expected {expected_sha256[:12]}, got {actual[:12]}")
+    if verify_python:
+        compile(data.decode("utf-8"), str(target), "exec")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f".{target.name}.tmp.{os.getpid()}")
+    try:
+        tmp.write_bytes(data)
+        if target.exists():
+            try:
+                shutil.copymode(target, tmp)
+            except OSError:
+                pass
+        os.replace(tmp, target)
+    except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
+def self_update_from_hub(
+    broker_url: str,
+    broker_auth: str,
+    *,
+    force: bool = False,
+    sync_skill: bool = True,
+    target_path: Path | None = None,
+    skill_paths: list[Path] | None = None,
+) -> dict[str, Any]:
+    """Download latest herdr_bridge.py and SKILL.md from the hub with SHA-256 + syntax verification."""
+    auth_header = broker_auth.strip()
+    if auth_header and " " not in auth_header:
+        auth_header = f"Bearer {auth_header}"
+    headers = {"User-Agent": USER_AGENT}
+    if auth_header:
+        headers["Authorization"] = auth_header
+
+    def _fetch(path: str) -> bytes:
+        req = urllib.request.Request(f"{broker_url.rstrip('/')}{path}", headers=headers, method="GET")
+        with urllib.request.urlopen(req, timeout=20.0) as resp:
+            return resp.read()
+
+    manifest = json.loads(_fetch("/api/bundle/manifest").decode("utf-8"))
+    hub_version = str(manifest.get("version") or "")
+    files = manifest.get("files") if isinstance(manifest.get("files"), dict) else {}
+    result: dict[str, Any] = {
+        "ok": True,
+        "current_version": BRIDGE_VERSION,
+        "hub_version": hub_version,
+        "script_updated": False,
+        "updated": [],
+        "skipped": [],
+    }
+    script_target = (target_path or Path(__file__)).expanduser().resolve()
+    entry = files.get(BRIDGE_ADAPTER)
+    if isinstance(entry, dict):
+        want_sha = str(entry.get("sha256") or "")
+        if not force and _is_git_checkout(script_target):
+            result["skipped"].append({"path": str(script_target), "reason": "git_checkout"})
+        elif want_sha and _file_sha256(script_target) == want_sha and not force:
+            result["skipped"].append({"path": str(script_target), "reason": "up_to_date"})
+        else:
+            raw = _fetch(f"/api/bundle/{urllib.parse.quote(BRIDGE_ADAPTER, safe='')}")
+            _atomic_write_verified(script_target, raw, expected_sha256=want_sha, verify_python=True)
+            result["script_updated"] = True
+            result["updated"].append({"path": str(script_target), "file": BRIDGE_ADAPTER, "sha256": want_sha})
+
+    skill_entry = files.get("SKILL.md")
+    if sync_skill and isinstance(skill_entry, dict):
+        want_sha = str(skill_entry.get("sha256") or "")
+        raw_skill: bytes | None = None
+        for sp in _discover_skill_targets(skill_paths):
+            sp_res = sp.expanduser().resolve() if sp.exists() else sp.expanduser()
+            if not force and _is_git_checkout(sp_res):
+                result["skipped"].append({"path": str(sp_res), "reason": "git_checkout"})
+                continue
+            if want_sha and _file_sha256(sp_res) == want_sha and not force:
+                result["skipped"].append({"path": str(sp_res), "reason": "up_to_date"})
+                continue
+            if raw_skill is None:
+                raw_skill = _fetch("/api/bundle/SKILL.md")
+            _atomic_write_verified(sp_res, raw_skill, expected_sha256=want_sha, verify_python=False)
+            result["updated"].append({"path": str(sp_res), "file": "SKILL.md", "sha256": want_sha})
+
+    return result
 DEFAULT_STATE_DIR = Path.home() / ".peers-bridge" / "herdr-state"
 DEFAULT_ATTACHMENTS_DIR = Path.home() / ".peers-bridge" / "herdr-attachments"
 DEFAULT_TIMEOUT_SEC = 300.0
@@ -585,13 +732,22 @@ class HubClient:
             return json.loads(raw) if raw else {}
 
     def register(self, payload: dict[str, Any]) -> dict[str, Any]:
-        return self.post_json("/register", payload)
+        enriched = dict(payload)
+        enriched.setdefault("client_version", BRIDGE_VERSION)
+        enriched.setdefault("client_adapter", BRIDGE_ADAPTER)
+        enriched.setdefault("client_sha256", _self_sha256())
+        return self.post_json("/register", enriched)
 
     def create_managed_peer(self, payload: dict[str, Any]) -> dict[str, Any]:
         return self.post_json("/api/peers", payload)
 
     def heartbeat(self, peer_id: str, extra: dict[str, Any] | None = None) -> dict[str, Any]:
-        body: dict[str, Any] = {"id": peer_id}
+        body: dict[str, Any] = {
+            "id": peer_id,
+            "client_version": BRIDGE_VERSION,
+            "client_adapter": BRIDGE_ADAPTER,
+            "client_sha256": _self_sha256(),
+        }
         if extra:
             body.update(extra)
         return self.post_json("/heartbeat", body)
@@ -2036,7 +2192,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--env-file", default=os.environ.get("PEERS_ENV_FILE", ""), help="Optional .env file path")
     p.add_argument("--broker-url", default="", help="Broker URL (or CLAUDE_PEERS_BROKER_URL)")
     p.add_argument("--broker-auth", default="", help="Broker auth token (or CLAUDE_PEERS_BROKER_AUTH / CLAUDE_PEERS_HUB_TOKEN)")
-    p.add_argument("--config", required=True, help="JSON config file (array or {\"host_name\": ..., \"sessions\": [...]})")
+    p.add_argument("--self-update", action="store_true", help="Update herdr_bridge.py and installed SKILL.md from the hub and exit")
+    p.add_argument("--force", action="store_true", help="With --self-update: overwrite even if up-to-date or inside a git checkout")
+    p.add_argument("--no-skill", action="store_true", help="With --self-update: skip syncing SKILL.md")
+    p.add_argument("--config", default="", help="JSON config file (array or {\"host_name\": ..., \"sessions\": [...]})")
     p.add_argument("--host-name", default="", help="Optional parent openbot-host group name (e.g. Herdr-Mac)")
     p.add_argument("--host-summary", default="", help="Optional parent host summary")
     p.add_argument("--busy-policy", default="queue", choices=("queue", "reject"), help="Behavior when main coding-agent terminal is busy (default: queue)")
@@ -2063,6 +2222,14 @@ def main(argv: list[str] | None = None) -> int:
         or os.environ.get("CLAUDE_PEERS_HUB_TOKEN")
         or ""
     ).strip()
+
+    if args.self_update:
+        res = self_update_from_hub(broker_url, broker_auth, force=args.force, sync_skill=not args.no_skill)
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
+    if not args.config:
+        print("Error: --config is required (unless using --self-update)", file=sys.stderr)
+        return 2
 
     cfg_host_name, cfg_host_summary, sessions = load_herdr_config(args.config)
     if not sessions:

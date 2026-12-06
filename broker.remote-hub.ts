@@ -29,7 +29,7 @@ import {
   type KeyObject,
 } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns/promises";
-import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 const FALLBACK_HUB_VERSION = "0.3.11";
@@ -1421,6 +1421,9 @@ for (const [column, definition] of [
   ["activity_updated_at", "TEXT"],
   ["muted", "INTEGER NOT NULL DEFAULT 0"],
   ["alias_custom", "INTEGER NOT NULL DEFAULT 0"],
+  ["client_version", "TEXT"],
+  ["client_adapter", "TEXT"],
+  ["client_sha256", "TEXT"],
 ]) {
   if (!hasColumn("peers", column)) {
     db.run(`ALTER TABLE peers ADD COLUMN ${column} ${definition}`);
@@ -2723,6 +2726,10 @@ type HostAgent = {
   activity_detail?: string;
   activity_updated_at?: string | null;
   alias_custom?: number | boolean;
+  client_version?: string | null;
+  client_adapter?: string | null;
+  client_sha256?: string | null;
+  update_available?: boolean;
 };
 type ActivityState = "idle" | "working" | "waiting";
 const ACTIVITY_STATES = new Set<string>(["idle", "working", "waiting"]);
@@ -2855,6 +2862,10 @@ type PeerWithAlias = Peer & {
   activity_detail?: string;
   activity_updated_at?: string | null;
   alias_custom?: number | boolean;
+  client_version?: string | null;
+  client_adapter?: string | null;
+  client_sha256?: string | null;
+  update_available?: boolean;
 };
 type SetAliasRequest = { id: string; alias: string };
 type AttachmentRow = {
@@ -3326,6 +3337,83 @@ function deletePeerCascade(id: string) {
   })();
 }
 
+function sanitizeClientMetaField(value: unknown, maxLen: number): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > maxLen) return null;
+  return trimmed;
+}
+
+function applyClientMeta(peerId: string, body: Record<string, unknown>): void {
+  const ver = sanitizeClientMetaField(body.client_version, 32);
+  const adapter = sanitizeClientMetaField(body.client_adapter, 64);
+  const sha = sanitizeClientMetaField(body.client_sha256, 64);
+  if (ver === null && adapter === null && sha === null) return;
+  db.run(
+    `UPDATE peers SET
+       client_version = COALESCE(?, client_version),
+       client_adapter = COALESCE(?, client_adapter),
+       client_sha256 = COALESCE(?, client_sha256)
+     WHERE id = ?`,
+    [ver, adapter, sha, peerId],
+  );
+}
+
+const BUNDLE_FILES: Record<string, { rel: string; contentType: string }> = {
+  "peers_client.py": { rel: "./peers_client.py", contentType: "text/x-python; charset=utf-8" },
+  "openbot_bridge.py": { rel: "./openbot_bridge.py", contentType: "text/x-python; charset=utf-8" },
+  "herdr_bridge.py": { rel: "./herdr_bridge.py", contentType: "text/x-python; charset=utf-8" },
+  "service_bridge.py": { rel: "./service_bridge.py", contentType: "text/x-python; charset=utf-8" },
+  "SKILL.md": { rel: "./skills/peers/SKILL.md", contentType: "text/markdown; charset=utf-8" },
+};
+
+const bundleHashCache = new Map<string, { mtimeMs: number; size: number; sha256: string }>();
+
+async function computeBundleEntry(name: string): Promise<{ sha256: string; size: number; url: string } | null> {
+  const spec = BUNDLE_FILES[name];
+  if (!spec) return null;
+  const fileUrl = new URL(spec.rel, import.meta.url);
+  const file = Bun.file(fileUrl);
+  if (!(await file.exists())) return null;
+  const stat = statSync(fileUrl);
+  const cached = bundleHashCache.get(name);
+  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+    return { sha256: cached.sha256, size: cached.size, url: `/api/bundle/${encodeURIComponent(name)}` };
+  }
+  const bytes = await file.arrayBuffer();
+  const sha256 = createHash("sha256").update(new Uint8Array(bytes)).digest("hex");
+  bundleHashCache.set(name, { mtimeMs: stat.mtimeMs, size: stat.size, sha256 });
+  return { sha256, size: stat.size, url: `/api/bundle/${encodeURIComponent(name)}` };
+}
+
+async function getBundleManifest(): Promise<{
+  version: string;
+  files: Record<string, { sha256: string; size: number; url: string }>;
+}> {
+  const files: Record<string, { sha256: string; size: number; url: string }> = {};
+  for (const name of Object.keys(BUNDLE_FILES)) {
+    const entry = await computeBundleEntry(name);
+    if (entry) files[name] = entry;
+  }
+  return { version: HUB_VERSION, files };
+}
+
+async function serveBundleFile(name: string): Promise<Response> {
+  const spec = BUNDLE_FILES[name];
+  if (!spec) return Response.json({ error: "bundle_file_not_found" }, { status: 404 });
+  const entry = await computeBundleEntry(name);
+  if (!entry) return Response.json({ error: "bundle_file_unavailable" }, { status: 404 });
+  const file = Bun.file(new URL(spec.rel, import.meta.url));
+  return new Response(file, {
+    headers: {
+      "Content-Type": spec.contentType,
+      "Cache-Control": "no-store",
+      "X-Bundle-Version": HUB_VERSION,
+      "X-Bundle-Sha256": entry.sha256,
+    },
+  });
+}
+
 function handleRegister(body: RegisterWithAliasRequest): RegisterResponse & { alias: string | null } {
   cleanStalePeers();
   const id = generateId();
@@ -3359,6 +3447,7 @@ function handleRegister(body: RegisterWithAliasRequest): RegisterResponse & { al
       setHostChildrenStatus(namedPeer.id, "online");
     }
     if (body.bridge_mode === "cloud") setServiceCloudConnected(namedPeer.id, true);
+    applyClientMeta(namedPeer.id, body as unknown as Record<string, unknown>);
     broadcastSnapshot();
     return { id: namedPeer.id, alias: namedPeer.alias };
   }
@@ -3382,6 +3471,7 @@ function handleRegister(body: RegisterWithAliasRequest): RegisterResponse & { al
       updatedAlias ? aliasKey(updatedAlias) : null, body.cwd, body.git_root ?? null,
       body.tty ?? null, body.summary ?? "", now, kind, hostId, agentId, existing.id]);
     if (kind === "openbot-host" && agents) replaceHostAgents(existing.id, agents);
+    applyClientMeta(existing.id, body as unknown as Record<string, unknown>);
     broadcastSnapshot();
     return { id: existing.id, alias: updatedAlias };
   }
@@ -3404,6 +3494,7 @@ function handleRegister(body: RegisterWithAliasRequest): RegisterResponse & { al
     agentId,
   );
   if (kind === "openbot-host" && agents) replaceHostAgents(id, agents);
+  applyClientMeta(id, body as unknown as Record<string, unknown>);
   broadcastSnapshot();
   return { id, alias };
 }
@@ -3414,8 +3505,14 @@ function handleHeartbeat(body: HeartbeatRequest & {
   activity_detail?: string;
   child_activities?: Record<string, unknown>;
   bridge_mode?: string;
+  client_version?: string;
+  client_adapter?: string;
+  client_sha256?: string;
 }): {
-  ok: boolean; reregister?: boolean; served_peers?: { id: string; alias: string | null; agent_id: string | null }[];
+  ok: boolean;
+  reregister?: boolean;
+  bundle_version?: string;
+  served_peers?: { id: string; alias: string | null; agent_id: string | null }[];
 } {
   if (isRevoked(body.id)) throw new PeerRevokedError();
   const agents = normalizeAgents(body.agents);
@@ -3436,10 +3533,11 @@ function handleHeartbeat(body: HeartbeatRequest & {
   }
   updateLastSeen.run(new Date().toISOString(), body.id);
   if (agents) replaceHostAgents(existing.id, agents);
+  applyClientMeta(existing.id, body as unknown as Record<string, unknown>);
   applyActivityPayload(existing, body as unknown as Record<string, unknown>);
   broadcastSnapshot();
-  if (existing.kind !== "openbot-host") return { ok: true };
-  return { ok: true, served_peers: hostChildren(existing.id) };
+  if (existing.kind !== "openbot-host") return { ok: true, bundle_version: HUB_VERSION };
+  return { ok: true, bundle_version: HUB_VERSION, served_peers: hostChildren(existing.id) };
 }
 
 function handleActivity(body: Record<string, unknown>): { ok: boolean; reregister?: boolean } {
@@ -3786,6 +3884,7 @@ function dashboardPeers() {
   const peers = db.query(`SELECT p.id, p.alias, p.alias_custom, p.pid, p.cwd, p.git_root, p.tty, p.summary,
     p.role, p.managed, p.status, p.registered_at, p.last_seen, p.kind, p.host_id, p.agent_id,
     p.activity, p.activity_detail, p.activity_updated_at, p.muted,
+    p.client_version, p.client_adapter, p.client_sha256,
     (SELECT COUNT(*) FROM messages m WHERE m.to_id = p.id AND m.delivered = 0)
       AS undelivered_count FROM peers p ORDER BY p.registered_at, p.id`).all() as
         (PeerWithAlias & { undelivered_count: number; agents: HostAgent[]; muted?: number | boolean; display_name?: string; agent_name?: string | null })[];
@@ -3797,6 +3896,7 @@ function dashboardPeers() {
     agentNameMap.set(`${row.host_id}\0${row.agent_id}`, row.name);
   }
   const mutedHosts = new Set(peers.filter((p) => p.kind === "openbot-host" && Boolean(p.muted)).map((p) => p.id));
+  const peerById = new Map(peers.map((p) => [p.id, p]));
   const now = Date.now();
   for (const peer of peers) {
     peer.alias_custom = Boolean(peer.alias_custom);
@@ -3805,6 +3905,15 @@ function dashboardPeers() {
     peer.display_name = (peer.alias_custom && peer.alias?.trim()) ? peer.alias.trim() : (agentName || peer.alias || peer.id);
     peer.muted = Boolean(peer.muted) || Boolean(peer.host_id && mutedHosts.has(peer.host_id));
     peer.agents = peer.kind === "openbot-host" ? hostAgents(peer.id, peer.status === "online") : [];
+    const parentHost = peer.host_id ? peerById.get(peer.host_id) : undefined;
+    if (!peer.client_version && parentHost?.client_version) peer.client_version = parentHost.client_version;
+    if (!peer.client_adapter && parentHost?.client_adapter) peer.client_adapter = parentHost.client_adapter;
+    if (!peer.client_sha256 && parentHost?.client_sha256) peer.client_sha256 = parentHost.client_sha256;
+    const effectiveVer = (peer.client_version ?? "").trim();
+    const isLegacyOpenBot = (peer.kind === "openbot-host" || peer.kind === "openbot") && peer.status === "online" && !effectiveVer;
+    peer.update_available = Boolean(
+      (effectiveVer && compareSemver(HUB_VERSION, effectiveVer) > 0) || isLegacyOpenBot,
+    );
     const svcRow = serviceRows.get(peer.id);
     if (svcRow) {
       (peer as PeerWithAlias & { service_config?: ServiceConfigPublic }).service_config =
@@ -6826,6 +6935,9 @@ async function route(req: Request, url: URL): Promise<Response> {
           const refresh = url.searchParams.get("refresh") === "1";
           return Response.json(await getVersionStatus(appVer, refresh));
         }
+        case "/api/bundle/manifest": {
+          return Response.json(await getBundleManifest());
+        }
         case "/api/voice/config": {
           return Response.json(publicVoiceSttConfig());
         }
@@ -6845,6 +6957,10 @@ async function route(req: Request, url: URL): Promise<Response> {
           return openStream(req, subscribers, () => ": connected\n\n", 25_000,
             () => peerSubscribers.delete(id));
         }
+      }
+      if (path.startsWith("/api/bundle/") && path !== "/api/bundle/manifest") {
+        const bundleName = decodeURIComponent(path.slice("/api/bundle/".length));
+        return await serveBundleFile(bundleName);
       }
       if (!api) return new Response("claude-peers broker");
     }

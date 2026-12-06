@@ -5,7 +5,7 @@ import 'dart:convert';
 /// Keep in sync with `version:` in `pubspec.yaml` (the `+N` build number is
 /// intentionally omitted here). This is what `GET /api/version` compares
 /// against the hub's expected `app_version` to decide `app_update_available`.
-const String kAppVersion = '0.3.39';
+const String kAppVersion = '0.3.40';
 
 enum AuthGateType { none, cloudflareAccess, basicAuth, customProxy }
 
@@ -143,6 +143,9 @@ class PeerInfo {
     this.lastSeen,
     this.agentNames = const {},
     this.hostAgents = const {},
+    this.clientVersion,
+    this.clientAdapter,
+    this.updateAvailable = false,
   });
 
   final String id;
@@ -165,12 +168,27 @@ class PeerInfo {
   final String? lastSeen;
   final Map<String, String> agentNames;
   final Map<String, HostAgentMeta> hostAgents;
+  final String? clientVersion;
+  final String? clientAdapter;
+  final bool updateAvailable;
 
   bool get isOnline => status.toLowerCase() == 'online';
   bool get isHuman => (role ?? '').toLowerCase() == 'human';
   bool get isHost => (kind ?? '').toLowerCase() == 'openbot-host';
   bool get isWorking => activity.toLowerCase() == 'working';
   bool get isWaiting => activity.toLowerCase() == 'waiting';
+
+  String get adapterUpdateCommand {
+    final adapter = (clientAdapter != null && clientAdapter!.trim().isNotEmpty)
+        ? clientAdapter!.trim()
+        : ((isHost || (kind ?? '').toLowerCase() == 'openbot')
+              ? 'openbot_bridge.py'
+              : 'peers_client.py');
+    if (adapter == 'peers_client.py') {
+      return 'python3 ~/.peers-bridge/peers_client.py update';
+    }
+    return 'python3 $adapter --self-update';
+  }
 
   String get label {
     if (aliasCustom) {
@@ -221,6 +239,9 @@ class PeerInfo {
       lastSeen: lastSeen,
       agentNames: agentNames,
       hostAgents: hostAgents,
+      clientVersion: clientVersion,
+      clientAdapter: clientAdapter,
+      updateAvailable: updateAvailable,
     );
   }
 
@@ -264,6 +285,10 @@ class PeerInfo {
       lastSeen: json['last_seen']?.toString(),
       agentNames: agentNames,
       hostAgents: hostAgents,
+      clientVersion: _stringOrNull(json['client_version']),
+      clientAdapter: _stringOrNull(json['client_adapter']),
+      updateAvailable:
+          json['update_available'] == true || json['update_available'] == 1,
     );
   }
 }

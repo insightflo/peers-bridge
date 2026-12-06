@@ -26,10 +26,12 @@ Examples:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import mimetypes
 import os
 import re
+import shutil
 import signal
 import sys
 import threading
@@ -48,7 +50,91 @@ from service_adapters.base import default_state_dir, slugify
 from service_adapters.webhook import WebhookAdapter
 
 USER_AGENT = "peers-bridge-service/1.0"
+BRIDGE_VERSION = "0.3.40"
+BRIDGE_ADAPTER = "service_bridge.py"
 DEFAULT_BROKER_URL = "http://127.0.0.1:7899"
+
+
+def _file_sha256(path: Path) -> str:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return ""
+
+
+def _self_sha256() -> str:
+    return _file_sha256(Path(__file__).resolve())
+
+
+def _is_git_checkout(target: Path) -> bool:
+    for parent in (target.parent, target.parent.parent):
+        if (parent / ".git").exists():
+            return True
+    return False
+
+
+def _atomic_write_verified(target: Path, data: bytes, *, expected_sha256: str, verify_python: bool) -> None:
+    actual = hashlib.sha256(data).hexdigest()
+    if expected_sha256 and actual.lower() != expected_sha256.lower():
+        raise RuntimeError(f"SHA-256 mismatch for {target.name}: expected {expected_sha256[:12]}, got {actual[:12]}")
+    if verify_python:
+        compile(data.decode("utf-8"), str(target), "exec")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f".{target.name}.tmp.{os.getpid()}")
+    try:
+        tmp.write_bytes(data)
+        if target.exists():
+            try:
+                shutil.copymode(target, tmp)
+            except OSError:
+                pass
+        os.replace(tmp, target)
+    except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
+def self_update_from_hub(broker_url: str, broker_auth: str, *, force: bool = False) -> dict[str, Any]:
+    auth_header = broker_auth.strip()
+    if auth_header and " " not in auth_header:
+        auth_header = f"Bearer {auth_header}"
+    headers = {"User-Agent": USER_AGENT}
+    if auth_header:
+        headers["Authorization"] = auth_header
+
+    def _fetch(path: str) -> bytes:
+        req = urllib.request.Request(f"{broker_url.rstrip('/')}{path}", headers=headers, method="GET")
+        with urllib.request.urlopen(req, timeout=20.0) as resp:
+            return resp.read()
+
+    manifest = json.loads(_fetch("/api/bundle/manifest").decode("utf-8"))
+    hub_version = str(manifest.get("version") or "")
+    files = manifest.get("files") if isinstance(manifest.get("files"), dict) else {}
+    result: dict[str, Any] = {
+        "ok": True,
+        "current_version": BRIDGE_VERSION,
+        "hub_version": hub_version,
+        "script_updated": False,
+        "updated": [],
+        "skipped": [],
+    }
+    script_target = Path(__file__).resolve()
+    entry = files.get(BRIDGE_ADAPTER)
+    if isinstance(entry, dict):
+        want_sha = str(entry.get("sha256") or "")
+        if not force and _is_git_checkout(script_target):
+            result["skipped"].append({"path": str(script_target), "reason": "git_checkout"})
+        elif want_sha and _file_sha256(script_target) == want_sha and not force:
+            result["skipped"].append({"path": str(script_target), "reason": "up_to_date"})
+        else:
+            raw = _fetch(f"/api/bundle/{urllib.parse.quote(BRIDGE_ADAPTER, safe='')}")
+            _atomic_write_verified(script_target, raw, expected_sha256=want_sha, verify_python=True)
+            result["script_updated"] = True
+            result["updated"].append({"path": str(script_target), "file": BRIDGE_ADAPTER, "sha256": want_sha})
+    return result
 DEFAULT_HEARTBEAT_SEC = 15.0
 DEFAULT_SAFETY_POLL_SEC = 20.0
 DEFAULT_ATTACHMENT_DIR = os.path.expanduser("~/.peers-bridge/attachments")
@@ -220,6 +306,9 @@ class ServiceBridgeDaemon:
                 hb = self.hub.post_json("/heartbeat", {
                     "id": self._saved_peer_id,
                     "logical_name": self.alias,
+                    "client_version": BRIDGE_VERSION,
+                    "client_adapter": BRIDGE_ADAPTER,
+                    "client_sha256": _self_sha256(),
                 })
                 if hb.get("ok") and not hb.get("reregister"):
                     self.peer_id = self._saved_peer_id
@@ -232,6 +321,9 @@ class ServiceBridgeDaemon:
             "pid": os.getpid(),
             "cwd": str(self.state_dir),
             "summary": self.summary,
+            "client_version": BRIDGE_VERSION,
+            "client_adapter": BRIDGE_ADAPTER,
+            "client_sha256": _self_sha256(),
         }
         try:
             res = self.hub.post_json("/register", payload)
@@ -428,7 +520,15 @@ class ServiceBridgeDaemon:
             if not self.peer_id:
                 continue
             try:
-                res = self.hub.post_json("/heartbeat", {"id": self.peer_id})
+                res = self.hub.post_json(
+                    "/heartbeat",
+                    {
+                        "id": self.peer_id,
+                        "client_version": BRIDGE_VERSION,
+                        "client_adapter": BRIDGE_ADAPTER,
+                        "client_sha256": _self_sha256(),
+                    },
+                )
                 if res.get("reregister"):
                     self.register()
             except urllib.error.HTTPError as exc:
@@ -547,9 +647,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--login", action="store_true", help="Run interactive human sign-in (for --adapter web)")
     parser.add_argument("--check", action="store_true", help="Verify adapter auth/session and exit")
     parser.add_argument("--once", action="store_true", help="Register, poll once, and exit")
+    parser.add_argument("--self-update", action="store_true", help="Update service_bridge.py from the hub and exit")
+    parser.add_argument("--force", action="store_true", help="With --self-update: overwrite even if up-to-date or inside a git checkout")
     args = parser.parse_args(argv)
 
     load_env_file(args.env_file)
+    if args.self_update:
+        broker_url = os.environ.get("CLAUDE_PEERS_BROKER_URL", DEFAULT_BROKER_URL).strip()
+        broker_auth = os.environ.get("CLAUDE_PEERS_BROKER_AUTH", "").strip()
+        res = self_update_from_hub(broker_url, broker_auth, force=args.force)
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
     name = (args.name or os.environ.get("CLAUDE_PEERS_NAME", "")).strip()
     if not name:
         print("Error: --name (or CLAUDE_PEERS_NAME) is required", file=sys.stderr)
