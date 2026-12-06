@@ -403,41 +403,31 @@ class HubsTab extends StatelessWidget {
               const Divider(height: 1),
               ListTile(
                 leading: Icon(
-                  Icons.mic_none_rounded,
-                  color: controller.voiceConfig.hasCloudStt
+                  Icons.record_voice_over_rounded,
+                  color: (controller.voiceConfig.hasCloudStt ||
+                          controller.voiceConfig.ttsEnabled ||
+                          controller.voiceConfig.livekitEnabled)
                       ? AppColors.teal
                       : null,
                 ),
                 title: Text(
-                  s.t('음성 입력 (STT) 설정', 'Voice Input (STT) Settings'),
+                  s.t('🎙️ 음성 · TTS · 통화 설정', '🎙️ Voice · TTS · Call Settings'),
                   style: const TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
                 subtitle: Text(
-                  controller.voiceConfig.directSttEnabled &&
-                          controller.voiceConfig.provider != 'livekit'
-                      ? s.t(
-                          '${controller.voiceConfig.shortLabel} 직접 연동 활성 (${controller.voiceConfig.language} · 워커 불필요)',
-                          '${controller.voiceConfig.shortLabel} direct STT active (${controller.voiceConfig.language} · no worker)',
-                        )
-                      : (controller.voiceConfig.livekitEnabled
-                            ? s.t(
-                                'LiveKit Nova-3 활성 (${controller.voiceConfig.language})',
-                                'LiveKit Nova-3 active (${controller.voiceConfig.language})',
-                              )
-                            : s.t(
-                                '현재 디바이스 기본 STT · 키 1개로 Deepgram/Groq 활성화',
-                                'Using device STT · Add 1 API key for Deepgram/Groq',
-                              )),
+                  'STT: ${controller.voiceConfig.hasCloudStt ? controller.voiceConfig.shortLabel : s.t('기본', 'Device')}'
+                  ' · TTS: ${controller.voiceConfig.ttsEnabled ? controller.voiceConfig.ttsShortLabel : s.t('기본', 'Device')}'
+                  ' · ${s.t('통화', 'Call')}: ${controller.voiceConfig.livekitEnabled ? (controller.voiceConfig.workerOnline ? s.t('LiveKit 온라인', 'LiveKit Ready') : s.t('LiveKit 워커 대기', 'Worker Offline')) : s.t('턴제', 'Turn')}',
                   style: const TextStyle(fontSize: 11.5),
                 ),
                 trailing: OutlinedButton(
                   key: const ValueKey('hubs-voice-settings-btn'),
                   onPressed: () => showVoiceSettingsSheet(context, controller),
                   child: Text(
-                    s.t('키 설정', 'Configure'),
+                    s.t('설정', 'Configure'),
                     style: const TextStyle(fontSize: 12),
                   ),
                 ),

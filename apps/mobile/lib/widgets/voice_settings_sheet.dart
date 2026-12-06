@@ -57,9 +57,11 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
   bool _saving = false;
   bool _testing = false;
   bool _testingTts = false;
+  bool _testingLiveKit = false;
   String? _errorMsg;
   VoiceTestResult? _testResult;
   VoiceTestResult? _ttsTestResult;
+  VoiceTestResult? _lkTestResult;
 
   static String _defaultDirectModel(String provider) {
     switch (provider) {
@@ -225,11 +227,77 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
     }
   }
 
+  Future<void> _runLiveKitTest() async {
+    setState(() {
+      _testingLiveKit = true;
+      _errorMsg = null;
+      _lkTestResult = null;
+    });
+    try {
+      final res = await widget.controller.testVoiceConfig(
+        provider: 'livekit',
+        url: _urlCtrl.text,
+        apiKey: _keyCtrl.text,
+        apiSecret: _secretCtrl.text,
+        model: _modelCtrl.text,
+        language: _language,
+      );
+      if (!mounted) return;
+      setState(() {
+        _lkTestResult = res;
+        _testingLiveKit = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMsg = e.toString();
+        _testingLiveKit = false;
+      });
+    }
+  }
+
+  Widget _statusChip(String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.35), width: 0.8),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          color: color,
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionHeader(String title, {String? badge, Color? badgeColor}) {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            title,
+            style: const TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.1,
+            ),
+          ),
+        ),
+        if (badge != null && badgeColor != null) _statusChip(badge, badgeColor),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context, widget.controller);
     final cur = widget.controller.voiceConfig;
-    final busy = _saving || _testing || _testingTts;
+    final busy = _saving || _testing || _testingTts || _testingLiveKit;
     final isLiveKit = _provider == 'livekit';
     final isCloudTts = _ttsProvider != 'device';
 
@@ -297,45 +365,51 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                 children: [
                   Expanded(
                     child: Text(
-                      s.t('🎙️ 음성 입력(STT) · 읽기(TTS)', '🎙️ Voice STT & TTS'),
+                      s.t('🎙️ 음성 · TTS · 실시간 통화 설정', '🎙️ Voice · TTS · LiveKit Call'),
                       style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: badgeColor.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      badgeLabel,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: badgeColor,
-                      ),
-                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  _statusChip('STT: $badgeLabel', badgeColor),
+                  _statusChip(
+                    'TTS: ${cur.ttsEnabled ? cur.ttsShortLabel : s.t('기본', 'Device')}',
+                    cur.ttsEnabled ? AppColors.emerald : AppColors.darkMuted,
+                  ),
+                  _statusChip(
+                    '${s.t('통화', 'Call')}: ${cur.livekitEnabled ? (cur.workerOnline ? s.t('LiveKit 온라인', 'LiveKit Ready') : s.t('워커 대기', 'Worker Offline')) : s.t('턴제', 'Turn')}',
+                    cur.livekitEnabled
+                        ? (cur.workerOnline ? AppColors.emerald : AppColors.amber)
+                        : AppColors.darkMuted,
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               Text(
                 s.t(
-                  'API 키 1개만 입력하면 별도 워커 없이 고품질 음성 입력(STT)과 음성 읽기(TTS)를 앱·웹 모두에서 바로 사용할 수 있습니다.',
-                  'Enter a single API key for worker-free Cloud STT & custom Cloud TTS on both mobile and web.',
+                  'STT(음성 입력), TTS(ElevenLabs 등 봇 목소리), LiveKit(양방향 실시간 통화)을 각각 독립적으로 설정하고 저장할 수 있습니다.',
+                  'Configure STT (voice input), TTS (ElevenLabs per-bot voices), and LiveKit (full-duplex calls) independently in one place.',
                 ),
                 style: const TextStyle(
                   fontSize: 12,
                   color: AppColors.darkMuted,
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
+              _sectionHeader(
+                s.t('1. 🎙️ 음성 입력 (STT)', '1. 🎙️ Voice Input (STT)'),
+                badge: badgeLabel,
+                badgeColor: badgeColor,
+              ),
+              const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 key: const ValueKey('voice-provider-select'),
                 initialValue: _provider,
@@ -457,82 +531,39 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                   ],
                 ),
               ] else ...[
-                TextField(
-                  key: const ValueKey('voice-lk-url'),
-                  controller: _urlCtrl,
-                  keyboardType: TextInputType.url,
-                  decoration: const InputDecoration(
-                    labelText: 'LiveKit URL',
-                    hintText: 'wss://your-project.livekit.cloud',
+                Text(
+                  s.t(
+                    '아래 "3. 📞 실시간 통화 (LiveKit)" 섹션의 URL · API Key · Secret을 그대로 사용합니다.',
+                    'Uses the LiveKit URL · API Key · Secret configured in Section 3 below.',
+                  ),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.darkMuted,
                   ),
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  key: const ValueKey('voice-lk-key'),
-                  controller: _keyCtrl,
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: _language,
                   decoration: InputDecoration(
-                    labelText: 'LiveKit API Key',
-                    hintText: cur.apiKeySet
-                        ? s.t(
-                            '저장됨 (${cur.apiKeyHint}) — 변경 시 입력',
-                            'Saved (${cur.apiKeyHint}) — enter to replace',
-                          )
-                        : 'APIxxxxxxxxxxxx',
+                    labelText: s.t('인식 언어', 'Recognition Language'),
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  key: const ValueKey('voice-lk-secret'),
-                  controller: _secretCtrl,
-                  obscureText: true,
-                  decoration: InputDecoration(
-                    labelText: 'LiveKit API Secret',
-                    hintText: cur.apiSecretSet
-                        ? s.t('저장됨 — 변경 시에만 입력', 'Saved — enter only to replace')
-                        : 'API Secret',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: TextField(
-                        controller: _modelCtrl,
-                        decoration: InputDecoration(
-                          labelText: s.t('STT 모델', 'STT Model'),
-                          hintText: 'deepgram/nova-3',
-                        ),
-                      ),
+                  items: [
+                    DropdownMenuItem(
+                      value: 'ko',
+                      child: Text(s.t('한국어', 'Korean')),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      flex: 2,
-                      child: DropdownButtonFormField<String>(
-                        initialValue: _language,
-                        decoration: InputDecoration(
-                          labelText: s.t('언어', 'Language'),
-                        ),
-                        items: [
-                          DropdownMenuItem(
-                            value: 'ko',
-                            child: Text(s.t('한국어', 'Korean')),
-                          ),
-                          DropdownMenuItem(
-                            value: 'multi',
-                            child: Text(s.t('다국어', 'Multi')),
-                          ),
-                          DropdownMenuItem(
-                            value: 'en',
-                            child: Text(s.t('영어', 'English')),
-                          ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _language = v);
-                        },
-                      ),
+                    DropdownMenuItem(
+                      value: 'multi',
+                      child: Text(s.t('다국어', 'Multi')),
+                    ),
+                    DropdownMenuItem(
+                      value: 'en',
+                      child: Text(s.t('영어', 'English')),
                     ),
                   ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _language = v);
+                  },
                 ),
               ],
               const SizedBox(height: 12),
@@ -586,6 +617,12 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                 ),
               ],
               const Divider(height: 24),
+              _sectionHeader(
+                s.t('2. 🔊 음성 읽기 · 봇 목소리 (TTS)', '2. 🔊 Voice Output · Bot Voices (TTS)'),
+                badge: cur.ttsEnabled ? cur.ttsShortLabel : s.t('기본', 'Device'),
+                badgeColor: cur.ttsEnabled ? AppColors.emerald : AppColors.darkMuted,
+              ),
+              const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 key: const ValueKey('voice-tts-provider-select'),
                 initialValue: _ttsProvider,
@@ -727,6 +764,102 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                   ),
                 ],
               ],
+              const Divider(height: 24),
+              _sectionHeader(
+                s.t('3. 📞 실시간 통화 (LiveKit WebRTC)', '3. 📞 Real-Time Calls (LiveKit WebRTC)'),
+                badge: cur.livekitEnabled
+                    ? (cur.workerOnline
+                          ? s.t('통화 준비됨', 'Ready')
+                          : s.t('워커 미연결', 'Worker Offline'))
+                    : s.t('선택 · 미설정', 'Optional'),
+                badgeColor: cur.livekitEnabled
+                    ? (cur.workerOnline ? AppColors.emerald : AppColors.amber)
+                    : AppColors.darkMuted,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                s.t(
+                  'LiveKit 키를 입력하고 워커(services/livekit-stt-worker)를 켜면 봇과 양방향 전화 통화·말 끊기(Barge-in)가 활성화됩니다. 미설정 시 턴제 통화로 자동 동작합니다.',
+                  'Add LiveKit credentials and run services/livekit-stt-worker for full-duplex calls with barge-in. Automatically falls back to turn-based calls if unset.',
+                ),
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: AppColors.darkMuted,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                key: const ValueKey('voice-lk-url'),
+                controller: _urlCtrl,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                  labelText: 'LiveKit URL',
+                  hintText: 'wss://your-project.livekit.cloud',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                key: const ValueKey('voice-lk-key'),
+                controller: _keyCtrl,
+                decoration: InputDecoration(
+                  labelText: 'LiveKit API Key',
+                  hintText: cur.apiKeySet
+                      ? s.t(
+                          '저장됨 (${cur.apiKeyHint}) — 변경 시 입력',
+                          'Saved (${cur.apiKeyHint}) — enter to replace',
+                        )
+                      : 'APIxxxxxxxxxxxx',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                key: const ValueKey('voice-lk-secret'),
+                controller: _secretCtrl,
+                obscureText: true,
+                decoration: InputDecoration(
+                  labelText: 'LiveKit API Secret',
+                  hintText: cur.apiSecretSet
+                      ? s.t('저장됨 — 변경 시에만 입력', 'Saved — enter only to replace')
+                      : 'API Secret',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                key: const ValueKey('voice-lk-model'),
+                controller: _modelCtrl,
+                decoration: InputDecoration(
+                  labelText: s.t('LiveKit 통화 STT 모델', 'LiveKit Call STT Model'),
+                  hintText: 'deepgram/nova-3',
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  key: const ValueKey('voice-call-lk-test'),
+                  onPressed: busy ? null : _runLiveKitTest,
+                  icon: _testingLiveKit
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.call_rounded, size: 16),
+                  label: Text(
+                    _testingLiveKit
+                        ? s.t('LiveKit 연결 테스트 중…', 'Testing LiveKit connection…')
+                        : s.t('📞 LiveKit 통화 연결 테스트', '📞 Test LiveKit Connection'),
+                  ),
+                ),
+              ),
+              if (_lkTestResult != null) ...[
+                const SizedBox(height: 8),
+                _VoiceTestResultCard(
+                  cardKey: const ValueKey('voice-call-lk-test-result'),
+                  result: _lkTestResult!,
+                  strings: s,
+                ),
+              ],
               if (_errorMsg != null) ...[
                 const SizedBox(height: 10),
                 Text(
@@ -796,29 +929,20 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                               await widget.controller.setVoiceEnginePref(
                                 _enginePref,
                               );
-                              final saved = isLiveKit
-                                  ? await widget.controller.saveVoiceConfig(
-                                      provider: 'livekit',
-                                      url: _urlCtrl.text,
-                                      apiKey: _keyCtrl.text,
-                                      apiSecret: _secretCtrl.text,
-                                      model: _modelCtrl.text,
-                                      language: _language,
-                                      ttsProvider: _ttsProvider,
-                                      ttsApiKey: _ttsKeyCtrl.text,
-                                      ttsModel: _ttsModelCtrl.text,
-                                      ttsVoice: _ttsVoiceCtrl.text,
-                                    )
-                                  : await widget.controller.saveVoiceConfig(
-                                      provider: _provider,
-                                      directApiKey: _directKeyCtrl.text,
-                                      directModel: _directModelCtrl.text,
-                                      language: _language,
-                                      ttsProvider: _ttsProvider,
-                                      ttsApiKey: _ttsKeyCtrl.text,
-                                      ttsModel: _ttsModelCtrl.text,
-                                      ttsVoice: _ttsVoiceCtrl.text,
-                                    );
+                              final saved = await widget.controller.saveVoiceConfig(
+                                provider: _provider,
+                                directApiKey: isLiveKit ? '' : _directKeyCtrl.text,
+                                directModel: isLiveKit ? '' : _directModelCtrl.text,
+                                url: _urlCtrl.text,
+                                apiKey: _keyCtrl.text,
+                                apiSecret: _secretCtrl.text,
+                                model: _modelCtrl.text,
+                                language: _language,
+                                ttsProvider: _ttsProvider,
+                                ttsApiKey: _ttsKeyCtrl.text,
+                                ttsModel: _ttsModelCtrl.text,
+                                ttsVoice: _ttsVoiceCtrl.text,
+                              );
                               if (!context.mounted) return;
                               Navigator.of(context).pop();
                               widget.hostMessenger?.showSnackBar(
