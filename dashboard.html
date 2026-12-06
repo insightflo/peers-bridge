@@ -7509,8 +7509,84 @@ function handleAutoReadNewMessages(cfg, timeline, log, { skipSpeak = false } = {
  const targetBtn = log ? [...log.querySelectorAll('[data-tts-key]')].find(b => b.dataset.ttsKey === key) || null : null;
  void speakMessageText(target.text, targetBtn, key, { isAutoRead: true, peerId: target.fromId || '' });
 }
+let activeTtsAbort = null;
+const ttsBlobCache = new Map();
+function cleanTextForChatSpeech(rawText) {
+ let s = text(rawText);
+ s = s.replace(/```[\s\S]*?```/g, ' ');
+ s = s.split(/\n\s*\[(?:선택지|Choices)\]\s*\n/i)[0];
+ s = s.replace(/\[([^\]]+)\]\((?:https?|file):\/\/[^)]+\)/g, '$1');
+ s = s.replace(/https?:\/\/\S+/g, '');
+ s = s.replace(/[`*_~#>|]+/g, ' ');
+ return s.replace(/\s+/g, ' ').trim().slice(0, 1500);
+}
+function splitSpeechChunks(clean, firstMax = 110, chunkMax = 240) {
+ if (!clean) return [];
+ if (clean.length <= firstMax) return [clean];
+ const rawParts = clean.split(/(?<=[.!?。！？])\s+/).map(p => p.trim()).filter(Boolean);
+ const units = [];
+ for (const part of rawParts) {
+  const limit = units.length === 0 ? firstMax : chunkMax;
+  if (part.length <= limit) { units.push(part); continue; }
+  const subs = part.split(/(?<=[,;·:])\s+/).map(p => p.trim()).filter(Boolean);
+  let buf = '';
+  for (const sp of subs) {
+   const curLim = (units.length === 0 && !buf) ? firstMax : chunkMax;
+   if (buf && (buf.length + 1 + sp.length) > curLim) { units.push(buf); buf = sp; }
+   else { buf = buf ? (buf + ' ' + sp) : sp; }
+  }
+  if (buf) units.push(buf);
+ }
+ const chunks = [];
+ let cur = '';
+ for (const u of units) {
+  const lim = chunks.length === 0 ? firstMax : chunkMax;
+  if (!cur) cur = u;
+  else if (cur.length + 1 + u.length <= lim) cur = cur + ' ' + u;
+  else { chunks.push(cur); cur = u; }
+ }
+ if (cur) chunks.push(cur);
+ return chunks;
+}
+async function fetchTtsChunkBlob(chunkText, ttsLang, opts, signal) {
+ const peerId = (opts && opts.peerId) ? String(opts.peerId) : '';
+ const voice = (opts && opts.voice) ? String(opts.voice) : '';
+ const cacheKey = `${voiceServerCfg.tts_provider || ''}|${peerId}|${voice}|${ttsLang}|${chunkText}`;
+ if (ttsBlobCache.has(cacheKey)) {
+  const hit = ttsBlobCache.get(cacheKey);
+  ttsBlobCache.delete(cacheKey);
+  ttsBlobCache.set(cacheKey, hit);
+  return hit;
+ }
+ const headers = { 'Content-Type': 'application/json' };
+ if (token) headers['Authorization'] = 'Bearer ' + token;
+ const ttsBody = { text: chunkText, language: ttsLang, stream: true };
+ if (peerId) ttsBody.peer_id = peerId;
+ if (voice) ttsBody.voice = voice;
+ const resp = await fetch('/api/voice/tts', {
+  method: 'POST',
+  headers,
+  body: JSON.stringify(ttsBody),
+  signal,
+ });
+ if (!resp.ok) {
+  const errObj = await resp.json().catch(() => ({}));
+  throw new Error(errObj.message || ('HTTP ' + resp.status));
+ }
+ const blob = await resp.blob();
+ ttsBlobCache.set(cacheKey, blob);
+ if (ttsBlobCache.size > 40) {
+  const oldest = ttsBlobCache.keys().next().value;
+  if (oldest !== undefined) ttsBlobCache.delete(oldest);
+ }
+ return blob;
+}
 function stopActiveTts() {
  activeTtsSeq += 1;
+ if (activeTtsAbort) {
+  try { activeTtsAbort.abort(); } catch {}
+  activeTtsAbort = null;
+ }
  if (activeTtsAudio) {
   try { activeTtsAudio.onended = null; activeTtsAudio.onerror = null; activeTtsAudio.pause(); activeTtsAudio.src = ''; } catch {}
   activeTtsAudio = null;
@@ -7535,7 +7611,7 @@ function stopActiveTts() {
  }
 }
 async function speakMessageText(rawText, btn = null, ttsKey = '', opts = {}) {
- const clean = text(rawText).replace(/```[\s\S]*?```/g, ' ').replace(/\s+/g, ' ').trim();
+ const clean = cleanTextForChatSpeech(rawText);
  if (!clean) {
   if (opts && typeof opts.onDone === 'function') { try { opts.onDone(); } catch {} }
   return;
@@ -7559,41 +7635,53 @@ async function speakMessageText(rawText, btn = null, ttsKey = '', opts = {}) {
   (voiceServerCfg.tts_enabled && voiceServerCfg.tts_provider && voiceServerCfg.tts_provider !== 'device')
   || (opts && opts.tryCloudFirst && voiceCatalogCache && voiceCatalogCache.tts_enabled)
  );
+ const ttsLang = /[가-힣]/.test(clean) ? 'ko-KR' : (lang === 'en' ? 'en-US' : 'ko-KR');
  if (useCloudTts) {
+  const abortCtrl = typeof AbortController === 'function' ? new AbortController() : null;
+  activeTtsAbort = abortCtrl;
+  const chunks = splitSpeechChunks(clean);
   try {
-   const headers = { 'Content-Type': 'application/json' };
-   if (token) headers['Authorization'] = 'Bearer ' + token;
-   const ttsBody = {
-    text: clean.slice(0, 1500),
-    language: /[가-힣]/.test(clean) ? 'ko-KR' : (lang === 'en' ? 'en-US' : 'ko-KR'),
-   };
-   if (opts && opts.peerId) ttsBody.peer_id = opts.peerId;
-   if (opts && opts.voice) ttsBody.voice = opts.voice;
-   const resp = await fetch('/api/voice/tts', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(ttsBody),
-   });
-   if (!resp.ok) {
-    const errObj = await resp.json().catch(() => ({}));
-    throw new Error(errObj.message || ('HTTP ' + resp.status));
+   let curPromise = fetchTtsChunkBlob(chunks[0], ttsLang, opts, abortCtrl ? abortCtrl.signal : undefined);
+   for (let i = 0; i < chunks.length; i++) {
+    const blob = await curPromise;
+    if (seq !== activeTtsSeq) return;
+    // Prefetch the next sentence immediately while the current chunk plays.
+    const nextPromise = (i + 1 < chunks.length)
+     ? fetchTtsChunkBlob(chunks[i + 1], ttsLang, opts, abortCtrl ? abortCtrl.signal : undefined).catch(err => ({ __ttsErr: err }))
+     : null;
+    if (activeTtsBlobUrl) {
+     try { URL.revokeObjectURL(activeTtsBlobUrl); } catch {}
+     activeTtsBlobUrl = '';
+    }
+    const objUrl = URL.createObjectURL(blob);
+    const audio = new Audio(objUrl);
+    activeTtsAudio = audio;
+    activeTtsBlobUrl = objUrl;
+    if (i === 0) {
+     activeTtsState = 'playing';
+     if (activeTtsBtn) applyTtsBtnState(activeTtsBtn, 'playing');
+     refreshVisibleTtsButtons();
+    }
+    await new Promise((resolve, reject) => {
+     audio.onended = () => resolve();
+     audio.onerror = () => resolve();
+     const playRes = audio.play();
+     if (playRes && typeof playRes.then === 'function') {
+      playRes.catch(reject);
+     }
+    });
+    if (seq !== activeTtsSeq) return;
+    if (nextPromise) {
+     const resolved = await nextPromise;
+     if (seq !== activeTtsSeq) return;
+     if (resolved && resolved.__ttsErr) throw resolved.__ttsErr;
+     curPromise = Promise.resolve(resolved);
+    }
    }
-   const blob = await resp.blob();
-   if (seq !== activeTtsSeq) return;
-   const objUrl = URL.createObjectURL(blob);
-   const audio = new Audio(objUrl);
-   activeTtsAudio = audio;
-   activeTtsBlobUrl = objUrl;
-   audio.onended = audio.onerror = () => {
-    if (seq === activeTtsSeq) stopActiveTts();
-   };
-   activeTtsState = 'playing';
-   if (activeTtsBtn) applyTtsBtnState(activeTtsBtn, 'playing');
-   refreshVisibleTtsButtons();
-   await audio.play();
+   if (seq === activeTtsSeq) stopActiveTts();
    return;
   } catch (err) {
-   if (seq !== activeTtsSeq) return;
+   if (seq !== activeTtsSeq || (err && err.name === 'AbortError')) return;
    if (activeTtsAudio) {
     try { activeTtsAudio.onended = null; activeTtsAudio.onerror = null; activeTtsAudio.pause(); activeTtsAudio.src = ''; } catch {}
     activeTtsAudio = null;
@@ -7621,7 +7709,7 @@ async function speakMessageText(rawText, btn = null, ttsKey = '', opts = {}) {
   return;
  }
  const utter = new SpeechSynthesisUtterance(clean.slice(0, 1200));
- utter.lang = /[가-힣]/.test(clean) ? 'ko-KR' : (lang === 'en' ? 'en-US' : 'ko-KR');
+ utter.lang = ttsLang;
  utter.onend = utter.onerror = () => {
   if (seq === activeTtsSeq) stopActiveTts();
  };

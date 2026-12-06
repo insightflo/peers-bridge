@@ -23,6 +23,73 @@ import 'voice_call_screen.dart';
 typedef PendingAttachmentPicker = Future<List<PendingAttachment>> Function();
 typedef AttachmentLauncher = Future<bool> Function(Uri uri);
 
+/// Splits a chat message into low-latency speech chunks: the first chunk stays
+/// short (<= [firstMax] chars) so cloud TTS begins audible playback quickly,
+/// while remaining sentences are grouped into smooth ~[chunkMax]-char segments.
+List<String> splitChatTextForTts(
+  String rawText, {
+  int firstMax = 110,
+  int chunkMax = 240,
+}) {
+  var s = rawText.replaceAll(RegExp(r'```[\s\S]*?```'), ' ');
+  s = s.split(RegExp(r'\n\s*\[(?:선택지|Choices)\]\s*\n', caseSensitive: false)).first;
+  s = s.replaceAllMapped(
+    RegExp(r'\[([^\]]+)\]\((?:https?|file)://[^)]+\)'),
+    (m) => m.group(1) ?? '',
+  );
+  s = s.replaceAll(RegExp(r'https?://\S+'), '');
+  s = s.replaceAll(RegExp(r'[`*_~#>|]+'), ' ');
+  s = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (s.isEmpty) return const [];
+  if (s.length > 1500) s = s.substring(0, 1500);
+  if (s.length <= firstMax) return [s];
+
+  final rawParts = s
+      .split(RegExp(r'(?<=[.!?。！？])\s+'))
+      .map((p) => p.trim())
+      .where((p) => p.isNotEmpty)
+      .toList();
+  final units = <String>[];
+  for (final part in rawParts) {
+    final limit = units.isEmpty ? firstMax : chunkMax;
+    if (part.length <= limit) {
+      units.add(part);
+      continue;
+    }
+    final subs = part
+        .split(RegExp(r'(?<=[,;·:])\s+'))
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty);
+    var buf = '';
+    for (final sp in subs) {
+      final curLimit = (units.isEmpty && buf.isEmpty) ? firstMax : chunkMax;
+      if (buf.isNotEmpty && buf.length + 1 + sp.length > curLimit) {
+        units.add(buf);
+        buf = sp;
+      } else {
+        buf = buf.isEmpty ? sp : '$buf $sp';
+      }
+    }
+    if (buf.isNotEmpty) units.add(buf);
+  }
+
+  final chunks = <String>[];
+  var cur = '';
+  for (final u in units) {
+    final limit = chunks.isEmpty ? firstMax : chunkMax;
+    if (cur.isEmpty) {
+      cur = u;
+    } else if (cur.length + 1 + u.length <= limit) {
+      cur = '$cur $u';
+    } else {
+      chunks.add(cur);
+      cur = u;
+    }
+  }
+  if (cur.isNotEmpty) chunks.add(cur);
+  return chunks;
+}
+
 class ChatRoomScreen extends StatefulWidget {
   const ChatRoomScreen({
     super.key,
@@ -67,6 +134,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   String _voiceStatus = '';
   String _voiceBaseText = '';
   int? _speakingMsgId;
+  int _ttsPlaySeq = 0;
+  Completer<void>? _ttsSegmentDone;
+  final Map<String, Uint8List> _ttsChunkCache = {};
   bool _showScrollToBottom = false;
   bool _initialScrollDone = false;
   int _pendingNewCount = 0;
@@ -105,6 +175,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   @override
   void dispose() {
+    _ttsPlaySeq++;
+    if (_ttsSegmentDone != null && !_ttsSegmentDone!.isCompleted) {
+      _ttsSegmentDone!.complete();
+    }
+    _ttsSegmentDone = null;
     _voiceSub?.cancel();
     unawaited(_cleanupLiveKitStt());
     if (_voiceActive) unawaited(_voice.stopStt());
@@ -121,6 +196,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     switch (ev.kind) {
       case VoiceEventKind.state:
         if (ev.state == 'tts_done') {
+          final segDone = _ttsSegmentDone;
+          if (segDone != null && !segDone.isCompleted) {
+            segDone.complete();
+            break;
+          }
           setState(() => _speakingMsgId = null);
           break;
         }
@@ -526,48 +606,131 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
+  Future<Uint8List> _fetchTtsChunkCached(
+    String chunkText, {
+    required String language,
+    required String peerId,
+  }) async {
+    final prov = widget.controller.voiceConfig.ttsProvider;
+    final key = '$prov|$peerId|$language|$chunkText';
+    final cached = _ttsChunkCache.remove(key);
+    if (cached != null) {
+      _ttsChunkCache[key] = cached;
+      return cached;
+    }
+    final bytes = await widget.controller.synthesizeSpeechBytes(
+      chunkText,
+      language: language,
+      peerId: peerId,
+    );
+    _ttsChunkCache[key] = bytes;
+    if (_ttsChunkCache.length > 40) {
+      _ttsChunkCache.remove(_ttsChunkCache.keys.first);
+    }
+    return bytes;
+  }
+
+  void _cancelActiveTtsSequence() {
+    _ttsPlaySeq++;
+    final segDone = _ttsSegmentDone;
+    _ttsSegmentDone = null;
+    if (segDone != null && !segDone.isCompleted) {
+      segDone.complete();
+    }
+  }
+
   Future<void> _toggleSpeakMessage(ChatMessage m) async {
     if (_speakingMsgId == m.id) {
+      _cancelActiveTtsSequence();
       await _voice.stopSpeak();
       if (mounted) setState(() => _speakingMsgId = null);
       return;
     }
+    _cancelActiveTtsSequence();
+    final seq = ++_ttsPlaySeq;
     if (widget.controller.voiceConfig.ttsEnabled &&
         widget.controller.voiceConfig.ttsProvider != 'device') {
+      final chunks = splitChatTextForTts(m.text);
+      if (chunks.isEmpty) return;
       if (mounted) setState(() => _speakingMsgId = m.id);
       try {
         final hasKorean = RegExp(r'[가-힣]').hasMatch(m.text);
-        final bytes = await widget.controller.synthesizeSpeechBytes(
-          m.text,
-          language: hasKorean ? 'ko-KR' : 'en-US',
+        final ttsLang = hasKorean ? 'ko-KR' : 'en-US';
+        var curFuture = _fetchTtsChunkCached(
+          chunks.first,
+          language: ttsLang,
           peerId: m.fromId,
         );
-        if (!mounted || _speakingMsgId != m.id) return;
-        final tmpFile = File(
-          '${Directory.systemTemp.path}/peers_tts_${DateTime.now().millisecondsSinceEpoch}.mp3',
-        );
-        tmpFile.writeAsBytesSync(bytes);
-        final played = await _voice.playAudioFile(tmpFile.path);
-        if (played) return;
+        for (var i = 0; i < chunks.length; i++) {
+          final bytes = await curFuture;
+          if (!mounted || seq != _ttsPlaySeq || _speakingMsgId != m.id) return;
+
+          // Prefetch the next sentence immediately while current chunk plays.
+          Future<({Uint8List? bytes, Object? err})>? nextFuture;
+          if (i + 1 < chunks.length) {
+            nextFuture = _fetchTtsChunkCached(
+              chunks[i + 1],
+              language: ttsLang,
+              peerId: m.fromId,
+            ).then<({Uint8List? bytes, Object? err})>(
+              (b) => (bytes: b, err: null),
+            ).catchError(
+              (Object e) => (bytes: null, err: e),
+            );
+          }
+
+          final tmpFile = File(
+            '${Directory.systemTemp.path}/peers_tts_${DateTime.now().millisecondsSinceEpoch}_$i.mp3',
+          );
+          tmpFile.writeAsBytesSync(bytes);
+          final isLast = i == chunks.length - 1;
+          Completer<void>? segDone;
+          if (!isLast) {
+            segDone = Completer<void>();
+            _ttsSegmentDone = segDone;
+          } else {
+            _ttsSegmentDone = null;
+          }
+          final played = await _voice.playAudioFile(tmpFile.path);
+          if (!played) {
+            _ttsSegmentDone = null;
+            if (i == 0) {
+              break; // Fall back to device TTS below.
+            }
+            if (mounted && seq == _ttsPlaySeq) {
+              setState(() => _speakingMsgId = null);
+            }
+            return;
+          }
+          if (isLast) return;
+          await segDone!.future;
+          if (!mounted || seq != _ttsPlaySeq || _speakingMsgId != m.id) return;
+          if (nextFuture != null) {
+            final prefetched = await nextFuture;
+            if (!mounted || seq != _ttsPlaySeq || _speakingMsgId != m.id) return;
+            if (prefetched.err != null) throw prefetched.err!;
+            curFuture = Future.value(prefetched.bytes!);
+          }
+        }
       } catch (e) {
-        if (mounted) {
-          final s = AppStrings.of(context, widget.controller);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                s.t(
-                  '클라우드 TTS 실패 (내장 TTS로 전환): $e',
-                  'Cloud TTS failed (using device TTS): $e',
-                ),
+        _ttsSegmentDone = null;
+        if (!mounted || seq != _ttsPlaySeq) return;
+        final s = AppStrings.of(context, widget.controller);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              s.t(
+                '클라우드 TTS 실패 (내장 TTS로 전환): $e',
+                'Cloud TTS failed (using device TTS): $e',
               ),
             ),
-          );
-        }
+          ),
+        );
       }
-      if (!mounted || _speakingMsgId != m.id) return;
+      if (!mounted || seq != _ttsPlaySeq || _speakingMsgId != m.id) return;
     }
     final ok = await _voice.speak(m.text);
-    if (mounted) {
+    if (mounted && seq == _ttsPlaySeq) {
       setState(() => _speakingMsgId = ok ? m.id : null);
       if (!ok) {
         final s = AppStrings.of(context, widget.controller);

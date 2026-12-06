@@ -168,4 +168,21 @@ void main() {
       expect(find.byKey(const ValueKey('peer-voice-scout')), findsOneWidget);
     },
   );
+
+  test('splitChatTextForTts strips markdown/choices and keeps first chunk short', () {
+    const longMsg =
+        '네, 바로 확인했습니다! '
+        '첫 번째 서버 상태는 정상이고 응답 시간도 40밀리초로 아주 빠르며 현재 연결된 모든 에이전트가 정상 작동 중입니다. '
+        '두 번째로 요청하신 배포 파이프라인도 모두 통과되어 최신 버전으로 반영 완료되었고 추가 오류는 발견되지 않았습니다. '
+        '```dart\nprint("hidden");\n```\n'
+        '자세한 링크: https://example.com/report\n\n'
+        '[선택지]\n- 다음 단계 진행\n- 종료';
+    final chunks = splitChatTextForTts(longMsg);
+    expect(chunks.length, greaterThanOrEqualTo(2));
+    expect(chunks.first.length, lessThanOrEqualTo(110));
+    expect(chunks.join(' '), contains('네, 바로 확인했습니다!'));
+    expect(chunks.join(' '), isNot(contains('hidden')));
+    expect(chunks.join(' '), isNot(contains('https://example.com')));
+    expect(chunks.join(' '), isNot(contains('다음 단계 진행')));
+  });
 }

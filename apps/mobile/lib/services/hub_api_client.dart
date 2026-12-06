@@ -848,6 +848,7 @@ class HubApiClient {
     final payload = <String, dynamic>{
       'text': text,
       'language': language,
+      'stream': true,
       if (peerId != null && peerId.trim().isNotEmpty) 'peer_id': peerId.trim(),
       if (voice != null && voice.trim().isNotEmpty) 'voice': voice.trim(),
     };
