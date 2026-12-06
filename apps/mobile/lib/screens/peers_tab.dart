@@ -548,8 +548,21 @@ class PeersTab extends StatelessWidget {
     );
   }
 
+  String _peerMonogram(String label) {
+    final clean = label.trim();
+    if (clean.isEmpty) return '?';
+    final runes = clean.runes.toList();
+    if (runes.length == 1) return String.fromCharCode(runes.first);
+    if (runes.first >= 0xAC00 && runes.first <= 0xD7A3) {
+      return String.fromCharCodes(runes.take(2));
+    }
+    return String.fromCharCode(runes.first).toUpperCase();
+  }
+
   Widget _buildPeerCard(BuildContext context, AppStrings s, PeerInfo peer) {
     final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final avatarAccent = AppColors.avatarColorFor(peer.id);
     final stateColor = peer.muted
         ? AppColors.rose
         : peer.isWorking
@@ -578,37 +591,106 @@ class PeersTab extends StatelessWidget {
           children: [
             Row(
               children: [
-                Container(
-                  width: 9,
-                  height: 9,
-                  decoration: BoxDecoration(
-                    color: stateColor,
-                    shape: BoxShape.circle,
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            avatarAccent,
+                            Color.lerp(avatarAccent, Colors.black, 0.16)!,
+                          ],
+                        ),
+                        borderRadius: BorderRadius.circular(15),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(
+                              alpha: isDark ? 0.28 : 0.10,
+                            ),
+                            blurRadius: 3,
+                            offset: const Offset(0, 1),
+                          ),
+                        ],
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        _peerMonogram(peer.label),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      right: -2,
+                      bottom: -2,
+                      child: Container(
+                        width: 12,
+                        height: 12,
+                        decoration: BoxDecoration(
+                          color: stateColor,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: isDark
+                                ? AppColors.darkCard
+                                : AppColors.lightCard,
+                            width: 2,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        peer.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'ID: ${peer.id}${peer.hostAlias != null ? ' · ${peer.hostAlias}' : ''}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontFamily: 'monospace',
+                          color: cs.onSurface.withValues(alpha: 0.55),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    peer.label,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
-                    vertical: 2,
+                    vertical: 3,
                   ),
                   decoration: BoxDecoration(
-                    color: stateColor.withValues(alpha: 0.16),
+                    color: stateColor.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
                     stateText,
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 10.5,
                       fontWeight: FontWeight.w700,
                       color: stateColor,
                     ),
@@ -616,17 +698,8 @@ class PeersTab extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 4),
-            Text(
-              'ID: ${peer.id}${peer.hostAlias != null ? ' · ${peer.hostAlias}' : ''}',
-              style: TextStyle(
-                fontSize: 11,
-                fontFamily: 'monospace',
-                color: cs.onSurface.withValues(alpha: 0.55),
-              ),
-            ),
             if (peer.activityDetail.isNotEmpty || peer.summary.isNotEmpty) ...[
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               Text(
                 peer.activityDetail.isNotEmpty
                     ? peer.activityDetail
@@ -635,16 +708,27 @@ class PeersTab extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 12.5,
+                  height: 1.35,
                   color: cs.onSurface.withValues(alpha: 0.78),
                 ),
               ),
             ],
             const SizedBox(height: 10),
             Wrap(
-              spacing: 8,
+              spacing: 6,
               runSpacing: 6,
               children: [
                 FilledButton.tonalIcon(
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
                   onPressed: () {
                     Navigator.of(context).push(
                       MaterialPageRoute(
@@ -655,13 +739,23 @@ class PeersTab extends StatelessWidget {
                       ),
                     );
                   },
-                  icon: const Icon(Icons.chat_bubble_outline, size: 15),
+                  icon: const Icon(Icons.chat_bubble_outline_rounded, size: 15),
                   label: Text(
                     s.t('대화', 'Chat'),
                     style: const TextStyle(fontSize: 12),
                   ),
                 ),
                 OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
                   onPressed: () => _showMcpConfigSheet(context, peer),
                   icon: const Icon(Icons.electrical_services, size: 15),
                   label: Text(
@@ -670,6 +764,16 @@ class PeersTab extends StatelessWidget {
                   ),
                 ),
                 OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
                   onPressed: () => controller.togglePeerMute(peer),
                   icon: Icon(
                     peer.muted ? Icons.play_arrow : Icons.pause,
@@ -682,6 +786,16 @@ class PeersTab extends StatelessWidget {
                 ),
                 OutlinedButton.icon(
                   key: ValueKey('peer-edit-${peer.id}'),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
                   onPressed: () => _showEditPeerSheet(context, peer),
                   icon: const Icon(Icons.edit_outlined, size: 15),
                   label: Text(
@@ -692,6 +806,14 @@ class PeersTab extends StatelessWidget {
                 OutlinedButton.icon(
                   key: ValueKey('peer-delete-${peer.id}'),
                   style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                     foregroundColor: AppColors.rose,
                     side: BorderSide(
                       color: AppColors.rose.withValues(alpha: 0.45),

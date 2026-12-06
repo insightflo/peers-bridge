@@ -91,29 +91,42 @@ ThemeData buildDarkTheme() {
       color: AppColors.darkCard,
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: AppColors.darkBorder),
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: AppColors.darkBorderSubtle),
       ),
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: AppColors.darkPanel,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: AppColors.darkPanel,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: AppColors.darkChrome,
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         borderSide: const BorderSide(color: AppColors.darkBorder),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         borderSide: const BorderSide(color: AppColors.darkBorder),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         borderSide: const BorderSide(color: AppColors.teal, width: 1.5),
       ),
     ),
     navigationBarTheme: NavigationBarThemeData(
+      height: 64,
       backgroundColor: AppColors.darkChrome,
+      surfaceTintColor: Colors.transparent,
       indicatorColor: AppColors.teal.withValues(alpha: 0.16),
+      indicatorShape: const StadiumBorder(),
       labelTextStyle: WidgetStateProperty.resolveWith(
         (states) => TextStyle(
           fontSize: 11.5,
@@ -153,31 +166,59 @@ ThemeData buildLightTheme() {
     ),
     cardTheme: CardThemeData(
       color: AppColors.lightCard,
-      elevation: 0,
+      elevation: 0.6,
+      shadowColor: const Color(0x180F172A),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: AppColors.lightBorder),
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: AppColors.lightBorder.withValues(alpha: 0.72),
+          width: 0.8,
+        ),
       ),
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: AppColors.lightCard,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: AppColors.lightCard,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: Colors.white,
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         borderSide: const BorderSide(color: AppColors.lightBorder),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         borderSide: const BorderSide(color: AppColors.lightBorder),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         borderSide: const BorderSide(color: AppColors.lightTeal, width: 1.5),
       ),
     ),
     navigationBarTheme: NavigationBarThemeData(
+      height: 64,
       backgroundColor: AppColors.lightCard,
+      surfaceTintColor: Colors.transparent,
       indicatorColor: AppColors.lightTeal.withValues(alpha: 0.14),
+      indicatorShape: const StadiumBorder(),
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (states) => TextStyle(
+          fontSize: 11.5,
+          fontWeight: states.contains(WidgetState.selected)
+              ? FontWeight.w700
+              : FontWeight.w500,
+          color: states.contains(WidgetState.selected)
+              ? AppColors.lightTeal
+              : const Color(0xFF64748B),
+        ),
+      ),
     ),
   );
 }

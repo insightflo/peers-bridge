@@ -282,10 +282,12 @@ class _HomeShellState extends State<HomeShell> {
       appBar: AppBar(
         backgroundColor: isDark ? AppColors.darkChrome : AppColors.lightCard,
         bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
+          preferredSize: const Size.fromHeight(0.6),
           child: Container(
-            height: 1,
-            color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+            height: 0.6,
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.08)
+                : const Color(0xFFE5ECF2),
           ),
         ),
         title: Column(
@@ -501,7 +503,10 @@ class _HomeShellState extends State<HomeShell> {
         decoration: BoxDecoration(
           border: Border(
             top: BorderSide(
-              color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+              width: 0.6,
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : const Color(0xFFE5ECF2),
             ),
           ),
         ),
@@ -512,13 +517,15 @@ class _HomeShellState extends State<HomeShell> {
             NavigationDestination(
               icon: Badge(
                 isLabelVisible: c.totalUnreadCount > 0,
+                backgroundColor: AppColors.rose,
                 label: Text('${c.totalUnreadCount}'),
-                child: const Icon(Icons.chat_bubble_outline),
+                child: const Icon(Icons.chat_bubble_outline_rounded),
               ),
               selectedIcon: Badge(
                 isLabelVisible: c.totalUnreadCount > 0,
+                backgroundColor: AppColors.rose,
                 label: Text('${c.totalUnreadCount}'),
-                child: const Icon(Icons.chat_bubble),
+                child: const Icon(Icons.chat_bubble_rounded),
               ),
               label: s.t('대화방', 'Chats'),
             ),
