@@ -114,15 +114,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         if (seg.isEmpty) return;
         final prefix = _voiceBaseText.trimRight();
         final combined = prefix.isEmpty ? seg : '$prefix $seg';
-        setState(() {
-          _textCtrl.value = TextEditingValue(
-            text: combined,
-            selection: TextSelection.collapsed(offset: combined.length),
-          );
-          if (ev.isFinal) {
-            _voiceBaseText = combined;
-          }
-        });
+        _textCtrl.value = TextEditingValue(
+          text: combined,
+          selection: TextSelection.collapsed(offset: combined.length),
+        );
+        if (ev.isFinal) {
+          _voiceBaseText = combined;
+        }
+        _syncMentionAutocomplete();
         break;
       case VoiceEventKind.error:
         setState(() {

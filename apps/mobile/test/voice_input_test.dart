@@ -495,4 +495,131 @@ void main() {
 
     controller.dispose();
   });
+
+  testWidgets(
+      'Final transcript delivered asynchronously after tapping Done still populates composer',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+
+    const testChannel = MethodChannel('si.insightflo.peers_bridge/voice_late');
+    final nativeCalls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      testChannel,
+      (call) async {
+        nativeCalls.add(call);
+        return true;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        testChannel,
+        null,
+      );
+    });
+
+    final voiceService = VoiceService(
+      channel: testChannel,
+      isAndroidOverride: true,
+    );
+
+    final mockClient = MockClient((req) async {
+      final path = req.url.path;
+      if (path.endsWith('/api/snapshot')) {
+        return http.Response(
+          jsonEncode({
+            'peers': [
+              {'id': 'me1', 'alias': 'CEO', 'role': 'human', 'status': 'online'},
+              {'id': 'b1', 'alias': '운영봇', 'role': 'openbot', 'status': 'online'},
+            ],
+            'recent_messages': [],
+            'rooms': [],
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (path.endsWith('/api/voice/config')) {
+        return http.Response(
+          jsonEncode({'livekit_enabled': false}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (path.endsWith('/api/messages')) {
+        return http.Response(
+          jsonEncode({'messages': [], 'has_more': false}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (path.endsWith('/api/tasks')) {
+        return http.Response(
+          jsonEncode({'tasks': [], 'counts': {}}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (path.endsWith('/api/version')) {
+        return http.Response(
+          jsonEncode({'server_version': kAppVersion, 'update_available': false}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 200);
+    });
+
+    final controller = HubController(
+      clientFactory: (p) => HubApiClient(
+        baseUrl: p.url,
+        token: p.token,
+        httpClient: mockClient,
+      ),
+      enableNotifications: false,
+      standaloneUpdateFetcher: (_) async => null,
+    );
+    await controller.init();
+    await controller.addAndActivateHub(
+      name: 'Voice Late Hub',
+      url: 'https://hub.example.test',
+      token: 't',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildDarkTheme(),
+        home: ChatRoomScreen(
+          controller: controller,
+          roomId: 'direct:b1',
+          voiceService: voiceService,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Start device STT and tap Done BEFORE onResults fires
+    await tester.tap(find.byKey(const ValueKey('voice-mic-btn')));
+    await tester.pumpAndSettle();
+    expect(nativeCalls.last.method, 'startDeviceStt');
+
+    await tester.tap(find.text('완료'));
+    await tester.pumpAndSettle();
+    expect(nativeCalls.last.method, 'stopStt');
+
+    // Native SpeechRecognizer flushes final onResults() asynchronously after stopListening()
+    voiceService.emitForTest(
+      const VoiceEvent(
+        kind: VoiceEventKind.transcript,
+        text: '방금 말한 내용이 입력창에 들어갑니다',
+        isFinal: true,
+        engine: 'device',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final textField = tester.widget<TextField>(find.byType(TextField));
+    expect(textField.controller?.text, '방금 말한 내용이 입력창에 들어갑니다');
+
+    controller.dispose();
+  });
 }

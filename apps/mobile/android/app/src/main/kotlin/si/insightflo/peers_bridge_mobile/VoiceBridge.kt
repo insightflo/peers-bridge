@@ -49,6 +49,35 @@ class VoiceBridge(
     private var pendingSpeakLang: String = "ko"
     private var pendingPermissionAction: (() -> Unit)? = null
     private var activeEngine: String? = null
+    private var deviceLastPartial: String = ""
+    private var deviceEmittedFinal: Boolean = false
+    private var deviceFinishing: Boolean = false
+    private var finishTimeoutRunnable: Runnable? = null
+    private var liveKitCleanupRunnable: Runnable? = null
+
+    private fun extractRecognitionText(bundle: Bundle?): String {
+        if (bundle == null) return ""
+        val primary = bundle.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+            ?.firstOrNull()
+            ?.trim()
+            .orEmpty()
+        val unstable = bundle.getStringArrayList("android.speech.extra.UNSTABLE_TEXT")
+            ?.firstOrNull()
+            ?.trim()
+            .orEmpty()
+        return when {
+            primary.isNotEmpty() && unstable.isNotEmpty() && !primary.endsWith(unstable) -> "$primary $unstable".trim()
+            primary.isNotEmpty() -> primary
+            else -> unstable
+        }
+    }
+
+    private fun cancelPendingTimers() {
+        finishTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        finishTimeoutRunnable = null
+        liveKitCleanupRunnable?.let { mainHandler.removeCallbacks(it) }
+        liveKitCleanupRunnable = null
+    }
 
     private fun emit(method: String, args: Map<String, Any?>) {
         mainHandler.post {
@@ -103,6 +132,9 @@ class VoiceBridge(
                     return@ensureRecordAudioPermission
                 }
                 activeEngine = "device"
+                deviceLastPartial = ""
+                deviceEmittedFinal = false
+                deviceFinishing = false
                 val localeTag = if (language.lowercase(Locale.US).startsWith("en")) "en-US" else "ko-KR"
                 val recognizer = SpeechRecognizer.createSpeechRecognizer(activity)
                 speechRecognizer = recognizer
@@ -122,40 +154,62 @@ class VoiceBridge(
                     override fun onRmsChanged(rmsdB: Float) {}
                     override fun onBufferReceived(buffer: ByteArray?) {}
 
-                    override fun onEndOfSpeech() {}
+                    override fun onEndOfSpeech() {
+                        if (activeEngine == "device" && !deviceEmittedFinal) {
+                            emit(
+                                "onVoiceState",
+                                mapOf(
+                                    "state" to "listening",
+                                    "engine" to "device",
+                                    "message" to "음성 인식 결과 정리 중…",
+                                ),
+                            )
+                        }
+                    }
 
                     override fun onError(error: Int) {
+                        val fallbackPartial = deviceLastPartial.trim()
+                        if (!deviceEmittedFinal && fallbackPartial.isNotEmpty()) {
+                            deviceEmittedFinal = true
+                            emit(
+                                "onVoiceTranscript",
+                                mapOf("text" to fallbackPartial, "isFinal" to true, "engine" to "device"),
+                            )
+                        }
+                        val hadText = deviceEmittedFinal
                         val msg = when (error) {
-                            SpeechRecognizer.ERROR_NO_MATCH -> ""
-                            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> ""
+                            SpeechRecognizer.ERROR_NO_MATCH,
+                            SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                                if (hadText) "" else "음성이 인식되지 않았습니다. 마이크를 다시 눌러 말씀해 주세요."
+                            SpeechRecognizer.ERROR_CLIENT -> ""
                             SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "마이크 권한이 필요합니다."
                             SpeechRecognizer.ERROR_AUDIO -> "마이크 오디오 입력 오류"
                             SpeechRecognizer.ERROR_NETWORK,
                             SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "음성 인식 네트워크 오류"
-                            else -> "음성 인식 오류 (코드 $error)"
+                            else -> if (hadText) "" else "음성 인식 오류 (코드 $error)"
                         }
-                        stopSttInternal(emitIdle = true)
+                        stopSttInternal(emitIdle = true, forceCancel = true)
                         if (msg.isNotEmpty()) {
                             emit("onVoiceError", mapOf("message" to msg))
                         }
                     }
 
                     override fun onResults(results: Bundle?) {
-                        val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        val text = list?.firstOrNull()?.trim().orEmpty()
-                        if (text.isNotEmpty()) {
+                        val text = extractRecognitionText(results).ifEmpty { deviceLastPartial.trim() }
+                        if (text.isNotEmpty() && !deviceEmittedFinal) {
+                            deviceEmittedFinal = true
                             emit(
                                 "onVoiceTranscript",
                                 mapOf("text" to text, "isFinal" to true, "engine" to "device"),
                             )
                         }
-                        stopSttInternal(emitIdle = true)
+                        stopSttInternal(emitIdle = true, forceCancel = true)
                     }
 
                     override fun onPartialResults(partialResults: Bundle?) {
-                        val list = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        val text = list?.firstOrNull()?.trim().orEmpty()
+                        val text = extractRecognitionText(partialResults)
                         if (text.isNotEmpty()) {
+                            deviceLastPartial = text
                             emit(
                                 "onVoiceTranscript",
                                 mapOf("text" to text, "isFinal" to false, "engine" to "device"),
@@ -168,6 +222,7 @@ class VoiceBridge(
 
                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, activity.packageName)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeTag)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, localeTag)
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
@@ -307,6 +362,7 @@ class VoiceBridge(
     try {
       if (room) {
         await room.localParticipant.setMicrophoneEnabled(false);
+        await new Promise(r => setTimeout(r, 350));
         await room.disconnect();
       }
     } catch(e){}
@@ -352,13 +408,59 @@ class VoiceBridge(
     }
 
     fun stopStt() {
-        mainHandler.post { stopSttInternal(emitIdle = true) }
+        mainHandler.post { stopSttInternal(emitIdle = true, forceCancel = false) }
     }
 
-    private fun stopSttInternal(emitIdle: Boolean) {
+    private fun destroyLiveKitWebView(wv: WebView?) {
+        if (wv == null) return
+        try {
+            (wv.parent as? ViewGroup)?.removeView(wv)
+            wv.stopLoading()
+            wv.destroy()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun stopSttInternal(emitIdle: Boolean, forceCancel: Boolean = true) {
+        cancelPendingTimers()
+
+        // Graceful stop for device SpeechRecognizer: call stopListening() ONLY and wait
+        // up to 2.5s for onResults() to deliver the final transcription instead of
+        // calling cancel()+destroy() immediately (which discards the user's speech!).
+        val rec = speechRecognizer
+        if (!forceCancel && activeEngine == "device" && rec != null) {
+            if (!deviceFinishing) {
+                deviceFinishing = true
+                try {
+                    rec.stopListening()
+                } catch (_: Throwable) {
+                    stopSttInternal(emitIdle = emitIdle, forceCancel = true)
+                    return
+                }
+                val timeoutTask = Runnable {
+                    val partial = deviceLastPartial.trim()
+                    if (!deviceEmittedFinal && partial.isNotEmpty()) {
+                        deviceEmittedFinal = true
+                        emit(
+                            "onVoiceTranscript",
+                            mapOf("text" to partial, "isFinal" to true, "engine" to "device"),
+                        )
+                    }
+                    stopSttInternal(emitIdle = emitIdle, forceCancel = true)
+                }
+                finishTimeoutRunnable = timeoutTask
+                mainHandler.postDelayed(timeoutTask, 2500L)
+            }
+            return
+        }
+
         val prevEngine = activeEngine ?: "device"
         activeEngine = null
-        speechRecognizer?.let {
+        deviceFinishing = false
+        deviceLastPartial = ""
+        deviceEmittedFinal = false
+
+        rec?.let {
             try {
                 it.stopListening()
                 it.cancel()
@@ -368,19 +470,22 @@ class VoiceBridge(
         }
         speechRecognizer = null
 
-        liveKitWebView?.let { wv ->
+        val wv = liveKitWebView
+        liveKitWebView = null
+        if (wv != null) {
             try {
                 wv.evaluateJavascript("window.__stopLiveKitStt && window.__stopLiveKitStt();", null)
             } catch (_: Throwable) {
             }
-            try {
-                (wv.parent as? ViewGroup)?.removeView(wv)
-                wv.stopLoading()
-                wv.destroy()
-            } catch (_: Throwable) {
+            if (!forceCancel) {
+                // Allow any in-flight final Deepgram transcript packet (~650ms) to arrive.
+                val cleanup = Runnable { destroyLiveKitWebView(wv) }
+                liveKitCleanupRunnable = cleanup
+                mainHandler.postDelayed(cleanup, 650L)
+            } else {
+                destroyLiveKitWebView(wv)
             }
         }
-        liveKitWebView = null
 
         if (emitIdle) {
             emit("onVoiceState", mapOf("state" to "idle", "engine" to prevEngine))
