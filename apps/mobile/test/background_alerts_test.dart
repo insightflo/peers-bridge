@@ -343,4 +343,40 @@ void main() {
     );
     expect(find.textContaining('Firebase 없이'), findsOneWidget);
   });
+
+  testWidgets(
+      'HubsTab permission buttons open Notification, Battery, and App Permissions settings',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return true;
+    });
+    final service = BackgroundAlertService(
+      channel: channel,
+      isAndroidOverride: true,
+    );
+    final controller = _controllerWithBackgroundService(service);
+    addTearDown(controller.dispose);
+    await controller.init();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: HubsTab(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('hubs-open-notif-settings-btn')));
+    await tester.tap(find.byKey(const ValueKey('hubs-open-battery-settings-btn')));
+    await tester.tap(find.byKey(const ValueKey('hubs-open-app-settings-btn')));
+    await tester.pumpAndSettle();
+
+    expect(calls.map((c) => c.method), [
+      'openNotificationSettings',
+      'openBatterySettings',
+      'openAppDetailsSettings',
+    ]);
+  });
 }

@@ -129,9 +129,22 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           _voiceStatus = '';
         });
         if (ev.message.isNotEmpty) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text(ev.message)));
+          final isPermError =
+              ev.message.contains('권한') ||
+              ev.message.toLowerCase().contains('permission');
+          final s = AppStrings.of(context, widget.controller);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(ev.message),
+              action: isPermError
+                  ? SnackBarAction(
+                      label: s.t('권한 설정', 'Settings'),
+                      onPressed: () =>
+                          widget.controller.openAppDetailsSettings(),
+                    )
+                  : null,
+            ),
+          );
         }
         break;
     }

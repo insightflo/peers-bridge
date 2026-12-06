@@ -706,7 +706,29 @@ class HubController extends ChangeNotifier {
     await prefs.setInt(_kGithubStarSnoozeUntilKey, _githubStarSnoozeUntilMs);
   }
 
+  AppPermissionStatus? _permissionStatus;
+  AppPermissionStatus? get permissionStatus => _permissionStatus;
+
+  Future<AppPermissionStatus?> refreshPermissionStatus() async {
+    final status = await _backgroundAlertService.getPermissionStatus();
+    _permissionStatus = status;
+    notifyListeners();
+    return status;
+  }
+
+  Future<bool> openAppDetailsSettings() =>
+      _backgroundAlertService.openAppDetailsSettings();
+
+  Future<bool> openNotificationSettings() =>
+      _backgroundAlertService.openNotificationSettings();
+
+  Future<bool> openBatterySettings() =>
+      _backgroundAlertService.openBatterySettings();
+
   Future<void> setBackgroundAlertsEnabled(bool enabled) async {
+    if (enabled && enableNotifications) {
+      await NotificationService.instance.requestPermission();
+    }
     _backgroundAlertsEnabled = enabled;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
@@ -717,8 +739,9 @@ class HubController extends ChangeNotifier {
   Future<void> _syncBackgroundAlerts() async {
     final hub = activeHub;
     final cookie = hub?.extraHeaders['Cookie'] ?? '';
+    final userAgent = hub?.extraHeaders['User-Agent'] ?? '';
     final desiredKey = (_backgroundAlertsEnabled && hub != null)
-        ? '${hub.id}|${hub.url}|${hub.token}|${hub.cfAccessClientId}|${hub.cfAccessClientSecret}|$cookie'
+        ? '${hub.id}|${hub.url}|${hub.token}|${hub.cfAccessClientId}|${hub.cfAccessClientSecret}|$cookie|$userAgent'
         : null;
     if (desiredKey == _backgroundSyncKey) return;
 
@@ -737,6 +760,7 @@ class HubController extends ChangeNotifier {
       cfClientId: hub.cfAccessClientId,
       cfClientSecret: hub.cfAccessClientSecret,
       cookie: cookie,
+      userAgent: userAgent,
     );
     if (started) _backgroundSyncKey = desiredKey;
   }

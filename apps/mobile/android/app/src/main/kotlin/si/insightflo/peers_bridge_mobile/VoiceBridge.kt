@@ -3,6 +3,7 @@ package si.insightflo.peers_bridge_mobile
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -38,6 +39,7 @@ class VoiceBridge(
 ) {
     companion object {
         const val REQ_RECORD_AUDIO = 4205
+        const val REQ_SYSTEM_SPEECH = 4206
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -119,10 +121,71 @@ class VoiceBridge(
         return true
     }
 
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        if (requestCode != REQ_SYSTEM_SPEECH) return false
+        activeEngine = null
+        if (resultCode == Activity.RESULT_OK) {
+            val text = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+                .orEmpty()
+            if (text.isNotEmpty()) {
+                emit(
+                    "onVoiceTranscript",
+                    mapOf("text" to text, "isFinal" to true, "engine" to "device"),
+                )
+            } else {
+                emit(
+                    "onVoiceError",
+                    mapOf("message" to "음성이 인식되지 않았습니다. 다시 말씀해 주세요."),
+                )
+            }
+        }
+        emit("onVoiceState", mapOf("state" to "idle", "engine" to "device"))
+        return true
+    }
+
+    @Suppress("DEPRECATION")
     fun startDeviceStt(language: String) {
         mainHandler.post {
             ensureRecordAudioPermission {
-                stopSttInternal(emitIdle = false)
+                stopSttInternal(emitIdle = false, forceCancel = true)
+                val isEnglish = language.lowercase(Locale.US).startsWith("en")
+                val localeTag = if (isEnglish) "en-US" else "ko-KR"
+
+                // Prefer Android's native system speech sheet (ACTION_RECOGNIZE_SPEECH)
+                // which works reliably across Samsung One UI, Pixel, and Android 11-16
+                // with instant visual feedback and automatic end-of-speech completion.
+                val sysIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeTag)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, localeTag)
+                    putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, activity.packageName)
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                    putExtra(
+                        RecognizerIntent.EXTRA_PROMPT,
+                        if (isEnglish) "Speak your message…" else "보낼 내용을 말씀하세요…",
+                    )
+                }
+                try {
+                    activeEngine = "device"
+                    emit(
+                        "onVoiceState",
+                        mapOf(
+                            "state" to "listening",
+                            "engine" to "device",
+                            "message" to if (isEnglish) "Listening via system speech…" else "시스템 음성 입력 실행 중…",
+                        ),
+                    )
+                    activity.startActivityForResult(sysIntent, REQ_SYSTEM_SPEECH)
+                    return@ensureRecordAudioPermission
+                } catch (_: ActivityNotFoundException) {
+                    // Fall through to inline SpeechRecognizer on devices without a system speech activity.
+                    activeEngine = null
+                } catch (_: Throwable) {
+                    activeEngine = null
+                }
+
                 if (!SpeechRecognizer.isRecognitionAvailable(activity)) {
                     emit(
                         "onVoiceError",
@@ -135,7 +198,6 @@ class VoiceBridge(
                 deviceLastPartial = ""
                 deviceEmittedFinal = false
                 deviceFinishing = false
-                val localeTag = if (language.lowercase(Locale.US).startsWith("en")) "en-US" else "ko-KR"
                 val recognizer = SpeechRecognizer.createSpeechRecognizer(activity)
                 speechRecognizer = recognizer
                 recognizer.setRecognitionListener(object : RecognitionListener {

@@ -133,6 +133,11 @@ class HubsTab extends StatelessWidget {
                             'Notification permission is required. Please enable it in system settings.',
                           ),
                         ),
+                        action: SnackBarAction(
+                          label: s.t('권한 설정', 'Settings'),
+                          onPressed: () =>
+                              controller.openNotificationSettings(),
+                        ),
                       ),
                     );
                   }
@@ -148,12 +153,108 @@ class HubsTab extends StatelessWidget {
                 ),
                 subtitle: Text(
                   s.t(
-                    'Firebase 없이 저전력 포그라운드 SSE 연결을 유지합니다. 배터리 사용량이 표시될 수 있으므로 필요할 때만 켜세요.',
-                    'Maintains a low-power foreground SSE connection without Firebase. Enable only when needed.',
+                    'Firebase 없이 포그라운드 SSE로 앱이 닫혀도 푸시 알림을 받습니다. 아래 알림 허용 · 배터리 제한 해제를 함께 켜주세요.',
+                    'Maintains a low-power foreground SSE connection without Firebase so push alerts work while closed.',
                   ),
                 ),
                 value: controller.backgroundAlertsEnabled,
-                onChanged: (v) => controller.setBackgroundAlertsEnabled(v),
+                onChanged: (v) async {
+                  await controller.setBackgroundAlertsEnabled(v);
+                  if (v && context.mounted) {
+                    final perm = await controller.refreshPermissionStatus();
+                    if (!context.mounted) return;
+                    if (perm != null &&
+                        (!perm.notificationsGranted ||
+                            !perm.batteryOptimizationIgnored)) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          duration: const Duration(seconds: 5),
+                          content: Text(
+                            s.t(
+                              '앱이 닫혀도 알림을 받으려면 알림 권한과 배터리 제한 해제를 허용해 주세요.',
+                              'Allow Notifications and Unrestricted battery so alerts work while closed.',
+                            ),
+                          ),
+                          action: SnackBarAction(
+                            label: s.t('배터리 설정', 'Battery'),
+                            onPressed: () => controller.openBatterySettings(),
+                          ),
+                        ),
+                      );
+                    }
+                  }
+                },
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 2, 16, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      s.t(
+                        '앱이 닫혀있을 때 푸시가 안 오면 아래에서 권한을 허용해 주세요.',
+                        'If push alerts stop when closed, grant permissions below.',
+                      ),
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.darkMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        OutlinedButton.icon(
+                          key: const ValueKey('hubs-open-notif-settings-btn'),
+                          style: OutlinedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: () =>
+                              controller.openNotificationSettings(),
+                          icon: const Icon(
+                            Icons.notifications_outlined,
+                            size: 16,
+                          ),
+                          label: Text(
+                            s.t('알림 권한', 'Notifications'),
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                        OutlinedButton.icon(
+                          key: const ValueKey('hubs-open-battery-settings-btn'),
+                          style: OutlinedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: () => controller.openBatterySettings(),
+                          icon: const Icon(
+                            Icons.battery_charging_full_outlined,
+                            size: 16,
+                          ),
+                          label: Text(
+                            s.t('배터리 제한 해제', 'Unrestricted Battery'),
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                        FilledButton.tonalIcon(
+                          key: const ValueKey('hubs-open-app-settings-btn'),
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: () => controller.openAppDetailsSettings(),
+                          icon: const Icon(
+                            Icons.admin_panel_settings_outlined,
+                            size: 16,
+                          ),
+                          label: Text(
+                            s.t('앱 권한 설정 열기', 'Open App Permissions'),
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
               const Divider(height: 1),
               ListTile(

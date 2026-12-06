@@ -1,8 +1,17 @@
 package si.insightflo.peers_bridge_mobile
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -40,6 +49,7 @@ class MainActivity : FlutterActivity() {
                         putExtra(HubAlertService.EXTRA_CF_CLIENT_ID, call.argument<String>("cfClientId") ?: "")
                         putExtra(HubAlertService.EXTRA_CF_CLIENT_SECRET, call.argument<String>("cfClientSecret") ?: "")
                         putExtra(HubAlertService.EXTRA_COOKIE, call.argument<String>("cookie") ?: "")
+                        putExtra(HubAlertService.EXTRA_USER_AGENT, call.argument<String>("userAgent") ?: "")
                     }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         startForegroundService(intent)
@@ -49,10 +59,47 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
                 "stop" -> {
-                    stopService(Intent(this, HubAlertService::class.java))
+                    val stopIntent = Intent(this, HubAlertService::class.java).apply {
+                        action = HubAlertService.ACTION_STOP
+                    }
+                    try {
+                        startService(stopIntent)
+                    } catch (_: Throwable) {
+                        stopService(Intent(this, HubAlertService::class.java))
+                    }
                     result.success(true)
                 }
                 "isRunning" -> result.success(HubAlertService.isRunning)
+                "getPermissionStatus" -> {
+                    val notifOk = NotificationManagerCompat.from(this).areNotificationsEnabled()
+                    val micOk = ContextCompat.checkSelfPermission(
+                        this,
+                        Manifest.permission.RECORD_AUDIO,
+                    ) == PackageManager.PERMISSION_GRANTED
+                    val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                    val batteryUnrestricted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        pm?.isIgnoringBatteryOptimizations(packageName) == true
+                    } else {
+                        true
+                    }
+                    result.success(
+                        mapOf(
+                            "notificationsGranted" to notifOk,
+                            "micGranted" to micOk,
+                            "batteryOptimizationIgnored" to batteryUnrestricted,
+                            "backgroundServiceRunning" to HubAlertService.isRunning,
+                        ),
+                    )
+                }
+                "openAppDetailsSettings" -> {
+                    result.success(openAppDetailsSettings())
+                }
+                "openNotificationSettings" -> {
+                    result.success(openNotificationSettings())
+                }
+                "openBatterySettings" -> {
+                    result.success(openBatterySettings())
+                }
                 else -> result.notImplemented()
             }
         }
@@ -231,8 +278,72 @@ class MainActivity : FlutterActivity() {
         super.onDestroy()
     }
 
+    private fun openAppDetailsSettings(): Boolean {
+        return try {
+            startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.fromParts("package", packageName, null)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                },
+            )
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun openNotificationSettings(): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startActivity(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                        putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    },
+                )
+                true
+            } else {
+                openAppDetailsSettings()
+            }
+        } catch (_: Throwable) {
+            openAppDetailsSettings()
+        }
+    }
+
+    @SuppressLint("BatteryLife")
+    private fun openBatterySettings(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+            if (pm?.isIgnoringBatteryOptimizations(packageName) != true) {
+                try {
+                    startActivity(
+                        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                            data = Uri.parse("package:$packageName")
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        },
+                    )
+                    return true
+                } catch (_: Throwable) {
+                }
+            }
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    },
+                )
+                return true
+            } catch (_: Throwable) {
+            }
+        }
+        return openAppDetailsSettings()
+    }
+
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (voiceBridge?.onActivityResult(requestCode, resultCode, data) == true) {
+            return
+        }
         if (requestCode == REQ_WEB_LOGIN) {
             val cb = pendingWebAuthResult
             pendingWebAuthResult = null

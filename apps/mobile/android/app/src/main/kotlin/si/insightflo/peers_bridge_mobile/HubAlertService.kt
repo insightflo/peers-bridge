@@ -31,7 +31,9 @@ class HubAlertService : Service() {
         const val EXTRA_CF_CLIENT_ID = "cfClientId"
         const val EXTRA_CF_CLIENT_SECRET = "cfClientSecret"
         const val EXTRA_COOKIE = "cookie"
+        const val EXTRA_USER_AGENT = "userAgent"
 
+        private const val PREFS_NAME = "peers_bridge_bg_service"
         private const val STATUS_CHANNEL_ID = "peers_bridge_bg_status"
         private const val ALERT_CHANNEL_ID = "peers_bridge_messages"
         private const val STATUS_NOTIFICATION_ID = 4100
@@ -67,14 +69,64 @@ class HubAlertService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private fun saveConfig(
+        url: String,
+        token: String,
+        hubName: String,
+        myPeerId: String,
+        cfClientId: String,
+        cfClientSecret: String,
+        cookie: String,
+        userAgent: String,
+    ) {
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+            .putBoolean("enabled", true)
+            .putString(EXTRA_URL, url)
+            .putString(EXTRA_TOKEN, token)
+            .putString(EXTRA_HUB_NAME, hubName)
+            .putString(EXTRA_MY_PEER_ID, myPeerId)
+            .putString(EXTRA_CF_CLIENT_ID, cfClientId)
+            .putString(EXTRA_CF_CLIENT_SECRET, cfClientSecret)
+            .putString(EXTRA_COOKIE, cookie)
+            .putString(EXTRA_USER_AGENT, userAgent)
+            .apply()
+    }
+
+    private fun clearSavedConfig() {
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().clear().apply()
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent == null) {
-            stopSelf()
-            return START_NOT_STICKY
+            val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+            val enabled = prefs.getBoolean("enabled", false)
+            val savedUrl = prefs.getString(EXTRA_URL, "").orEmpty().trim()
+            if (!enabled || savedUrl.isEmpty()) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            currentHubName = prefs.getString(EXTRA_HUB_NAME, "peers-bridge")
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: "peers-bridge"
+            createNotificationChannels()
+            startForegroundWithType(buildStatusNotification())
+            isRunning = true
+            startWorker(
+                url = savedUrl,
+                token = prefs.getString(EXTRA_TOKEN, "").orEmpty(),
+                myPeerId = prefs.getString(EXTRA_MY_PEER_ID, "").orEmpty(),
+                cfClientId = prefs.getString(EXTRA_CF_CLIENT_ID, "").orEmpty(),
+                cfClientSecret = prefs.getString(EXTRA_CF_CLIENT_SECRET, "").orEmpty(),
+                cookie = prefs.getString(EXTRA_COOKIE, "").orEmpty(),
+                userAgent = prefs.getString(EXTRA_USER_AGENT, "").orEmpty(),
+            )
+            return START_STICKY
         }
 
         when (intent.action) {
             ACTION_STOP -> {
+                clearSavedConfig()
                 stopWorker()
                 isRunning = false
                 removeForegroundNotification()
@@ -92,18 +144,26 @@ class HubAlertService : Service() {
                     ?.trim()
                     ?.takeIf { it.isNotEmpty() }
                     ?: "peers-bridge"
+                val token = intent.getStringExtra(EXTRA_TOKEN).orEmpty()
+                val myPeerId = intent.getStringExtra(EXTRA_MY_PEER_ID).orEmpty()
+                val cfClientId = intent.getStringExtra(EXTRA_CF_CLIENT_ID).orEmpty()
+                val cfClientSecret = intent.getStringExtra(EXTRA_CF_CLIENT_SECRET).orEmpty()
+                val cookie = intent.getStringExtra(EXTRA_COOKIE).orEmpty()
+                val userAgent = intent.getStringExtra(EXTRA_USER_AGENT).orEmpty()
+                saveConfig(url, token, currentHubName, myPeerId, cfClientId, cfClientSecret, cookie, userAgent)
                 createNotificationChannels()
                 startForegroundWithType(buildStatusNotification())
                 isRunning = true
                 startWorker(
                     url = url,
-                    token = intent.getStringExtra(EXTRA_TOKEN).orEmpty(),
-                    myPeerId = intent.getStringExtra(EXTRA_MY_PEER_ID).orEmpty(),
-                    cfClientId = intent.getStringExtra(EXTRA_CF_CLIENT_ID).orEmpty(),
-                    cfClientSecret = intent.getStringExtra(EXTRA_CF_CLIENT_SECRET).orEmpty(),
-                    cookie = intent.getStringExtra(EXTRA_COOKIE).orEmpty(),
+                    token = token,
+                    myPeerId = myPeerId,
+                    cfClientId = cfClientId,
+                    cfClientSecret = cfClientSecret,
+                    cookie = cookie,
+                    userAgent = userAgent,
                 )
-                return START_REDELIVER_INTENT
+                return START_STICKY
             }
             else -> {
                 stopSelf()
@@ -126,6 +186,7 @@ class HubAlertService : Service() {
         cfClientId: String,
         cfClientSecret: String,
         cookie: String,
+        userAgent: String,
     ) {
         stopWorker()
         synchronized(stateLock) {
@@ -138,7 +199,15 @@ class HubAlertService : Service() {
         stopped = false
         val workerGeneration = generation
         val thread = Thread {
-            runSseLoop(workerGeneration, url.trimEnd('/'), token, cfClientId.trim(), cfClientSecret.trim(), cookie.trim())
+            runSseLoop(
+                workerGeneration,
+                url.trimEnd('/'),
+                token,
+                cfClientId.trim(),
+                cfClientSecret.trim(),
+                cookie.trim(),
+                userAgent.trim(),
+            )
         }
         thread.name = "peers-bridge-bg-sse"
         thread.isDaemon = true
@@ -181,8 +250,10 @@ class HubAlertService : Service() {
         cfClientId: String,
         cfClientSecret: String,
         cookie: String,
+        userAgent: String,
     ) {
-        val endpoint = "$hubUrl/api/stream"
+        val initialEndpoint = "$hubUrl/api/stream"
+        val initialHost = runCatching { URL(initialEndpoint).host.lowercase() }.getOrDefault("")
         val backoffMs = longArrayOf(3_000L, 6_000L, 15_000L, 30_000L)
         var failureCount = 0
 
@@ -190,42 +261,68 @@ class HubAlertService : Service() {
             var connection: HttpURLConnection? = null
             var input: InputStream? = null
             try {
-                val created = URL(endpoint).openConnection() as HttpURLConnection
-                connection = created
-                activeConnection = created
-                created.requestMethod = "GET"
-                created.connectTimeout = 10_000
-                created.readTimeout = 45_000
-                created.doInput = true
-                created.setRequestProperty("Accept", "text/event-stream")
-                created.setRequestProperty("Cache-Control", "no-cache")
-                if (cfClientId.isNotEmpty()) {
-                    created.setRequestProperty("CF-Access-Client-Id", cfClientId)
-                }
-                if (cfClientSecret.isNotEmpty()) {
-                    created.setRequestProperty("CF-Access-Client-Secret", cfClientSecret)
-                }
-                if (cookie.isNotEmpty()) {
-                    created.setRequestProperty("Cookie", cookie)
-                }
-
-                val trimmedToken = token.trim()
-                if (trimmedToken.isNotEmpty()) {
-                    val authorization = if (trimmedToken.startsWith("Bearer ")) {
-                        trimmedToken
-                    } else {
-                        "Bearer $trimmedToken"
+                var currentUrl = initialEndpoint
+                var status = 0
+                var hop = 0
+                while (hop < 5 && isCurrentWorker(workerGeneration)) {
+                    val target = URL(currentUrl)
+                    val created = target.openConnection() as HttpURLConnection
+                    connection = created
+                    activeConnection = created
+                    created.requestMethod = "GET"
+                    created.instanceFollowRedirects = false
+                    created.connectTimeout = 10_000
+                    created.readTimeout = 45_000
+                    created.doInput = true
+                    created.setRequestProperty("Accept", "text/event-stream")
+                    created.setRequestProperty("Cache-Control", "no-cache")
+                    created.setRequestProperty(
+                        "User-Agent",
+                        userAgent.ifEmpty { "peers-bridge-android/1.0" },
+                    )
+                    val sameHost = initialHost.isEmpty() || target.host.lowercase() == initialHost
+                    if (sameHost) {
+                        if (cfClientId.isNotEmpty()) {
+                            created.setRequestProperty("CF-Access-Client-Id", cfClientId)
+                        }
+                        if (cfClientSecret.isNotEmpty()) {
+                            created.setRequestProperty("CF-Access-Client-Secret", cfClientSecret)
+                        }
+                        if (cookie.isNotEmpty()) {
+                            created.setRequestProperty("Cookie", cookie)
+                        }
+                        val trimmedToken = token.trim()
+                        if (trimmedToken.isNotEmpty()) {
+                            val authorization = if (trimmedToken.startsWith("Bearer ")) {
+                                trimmedToken
+                            } else {
+                                "Bearer $trimmedToken"
+                            }
+                            created.setRequestProperty("Authorization", authorization)
+                        }
                     }
-                    created.setRequestProperty("Authorization", authorization)
+
+                    status = created.responseCode
+                    if (status in 300..399) {
+                        val loc = created.getHeaderField("Location").orEmpty().trim()
+                        created.disconnect()
+                        if (loc.isEmpty() || loc.contains("cloudflareaccess.com", ignoreCase = true)) {
+                            break
+                        }
+                        currentUrl = URL(target, loc).toString()
+                        hop++
+                        continue
+                    }
+                    break
                 }
 
-                val status = created.responseCode
-                if (status !in 200..299) {
+                val active = connection
+                if (active == null || status !in 200..299) {
                     if (isCurrentWorker(workerGeneration)) {
                         Log.w(TAG, "SSE connection rejected with HTTP $status")
                     }
                 } else {
-                    input = created.inputStream
+                    input = active.inputStream
                     activeInput = input
                     failureCount = 0
                     parseSseStream(workerGeneration, input)

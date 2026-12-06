@@ -237,10 +237,11 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('hubs-github-star-card')),
+      find.byKey(const ValueKey('hubs-github-star-already-btn')),
       300,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('hubs-github-star-card')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('hubs-github-star-already-btn')));
