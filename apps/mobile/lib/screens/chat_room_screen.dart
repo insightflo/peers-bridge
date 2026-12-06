@@ -53,6 +53,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   ChatMessage? _replyTo;
   final Set<String> _mentionIds = {};
   final List<PendingAttachment> _pendingAttachments = [];
+  final Map<String, FileDownloadResult> _downloadedFiles = {};
   final Set<int> _consumedChoiceMsgIds = {};
   StreamSubscription<VoiceEvent>? _voiceSub;
   bool _voiceActive = false;
@@ -594,6 +595,270 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   MediaViewerService get _mediaViewer =>
       widget.mediaViewerService ?? MediaViewerService.instance;
 
+  static const Set<String> _textPreviewExtensions = {
+    'txt',
+    'md',
+    'markdown',
+    'log',
+    'csv',
+    'tsv',
+    'json',
+    'yaml',
+    'yml',
+    'toml',
+    'ini',
+    'conf',
+    'cfg',
+    'env',
+    'key',
+    'pem',
+    'pub',
+    'xml',
+    'sql',
+    'sh',
+    'bash',
+    'zsh',
+    'py',
+    'js',
+    'mjs',
+    'cjs',
+    'ts',
+    'tsx',
+    'jsx',
+    'dart',
+    'kt',
+    'kts',
+    'java',
+    'go',
+    'rs',
+    'c',
+    'cc',
+    'cpp',
+    'h',
+    'hpp',
+    'css',
+    'scss',
+    'properties',
+    'gitignore',
+    'dockerfile',
+  };
+
+  bool _isTextPreviewableFile(String filename, String mime) {
+    final cleanMime = mime.split(';').first.trim().toLowerCase();
+    if (cleanMime.startsWith('text/') && cleanMime != 'text/html') {
+      return true;
+    }
+    if (cleanMime == 'application/json' ||
+        cleanMime == 'application/xml' ||
+        cleanMime == 'application/javascript' ||
+        cleanMime == 'application/x-yaml') {
+      return true;
+    }
+    final dot = filename.lastIndexOf('.');
+    if (dot >= 0 && dot + 1 < filename.length) {
+      final ext = filename.substring(dot + 1).trim().toLowerCase();
+      if (_textPreviewExtensions.contains(ext)) return true;
+    }
+    return false;
+  }
+
+  Future<void> _showDownloadedTextSheet({
+    required String filename,
+    required String uri,
+    required String mimeType,
+    required String text,
+    required bool truncated,
+  }) async {
+    if (!mounted) return;
+    final s = AppStrings.of(context, widget.controller);
+    var copied = false;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) {
+        final theme = Theme.of(ctx);
+        final maxH = MediaQuery.of(ctx).size.height * 0.82;
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            return SizedBox(
+              height: maxH,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.description_outlined, size: 20),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                filename,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 14,
+                                ),
+                              ),
+                              Text(
+                                s.t(
+                                  'Downloads에 저장됨',
+                                  'Saved to Downloads',
+                                ),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () async {
+                            await Clipboard.setData(ClipboardData(text: text));
+                            setSheetState(() => copied = true);
+                          },
+                          icon: Icon(
+                            copied ? Icons.check : Icons.copy,
+                            size: 16,
+                          ),
+                          label: Text(
+                            copied ? s.t('복사됨', 'Copied') : s.t('복사', 'Copy'),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: s.t('외부 앱으로 열기', 'Open in external app'),
+                          icon: const Icon(Icons.open_in_new, size: 19),
+                          onPressed: () async {
+                            final opened = await _mediaViewer
+                                .openDownloadedFile(
+                                  uri: uri,
+                                  mimeType: mimeType,
+                                  filename: filename,
+                                );
+                            if (!opened && ctx.mounted) {
+                              ScaffoldMessenger.of(ctx).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    s.t(
+                                      '이 파일을 열 수 있는 외부 앱이 없습니다.',
+                                      'No external app available to open this file.',
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                        ),
+                        IconButton(
+                          tooltip: s.t('닫기', 'Close'),
+                          icon: const Icon(Icons.close, size: 20),
+                          onPressed: () => Navigator.of(ctx).pop(),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  if (truncated)
+                    Container(
+                      color: theme.colorScheme.secondaryContainer.withValues(
+                        alpha: 0.45,
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 6,
+                      ),
+                      child: Text(
+                        s.t(
+                          '파일이 커서 앞부분만 미리 표시합니다. 전체 내용은 Downloads 폴더나 외부 앱에서 확인하세요.',
+                          'Large file truncated for preview. Open externally or check Downloads for full content.',
+                        ),
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                    ),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(16),
+                      child: SelectableText(
+                        text,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 13,
+                          height: 1.45,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  /// Opens an already-downloaded file. Returns `'in_app'` if opened in the
+  /// in-app text viewer, `'external'` if launched in an external Android app,
+  /// or `null` if no viewer could open it.
+  Future<String?> _openSavedAttachment(
+    FileDownloadResult saved,
+    MessageAttachment att, {
+    bool forceExternal = false,
+  }) async {
+    if (saved.uri.isEmpty) return null;
+    final savedName = saved.filename.isNotEmpty ? saved.filename : att.name;
+    final savedMime = saved.mimeType.isNotEmpty ? saved.mimeType : att.mime;
+
+    if (!forceExternal && _isTextPreviewableFile(savedName, savedMime)) {
+      final preview = await _mediaViewer.readDownloadedText(uri: saved.uri);
+      if (preview.ok && mounted) {
+        unawaited(
+          _showDownloadedTextSheet(
+            filename: savedName,
+            uri: saved.uri,
+            mimeType: savedMime,
+            text: preview.text,
+            truncated: preview.truncated,
+          ),
+        );
+        return 'in_app';
+      }
+    }
+
+    final opened = await _mediaViewer.openDownloadedFile(
+      uri: saved.uri,
+      mimeType: savedMime,
+      filename: savedName,
+    );
+    if (opened) return 'external';
+
+    // Last-chance fallback: if the file wasn't recognized by extension/MIME
+    // (e.g. a plain-text file with no extension) and no external app handles it,
+    // check whether it is readable UTF-8 text and preview it in-app.
+    if (!forceExternal) {
+      final preview = await _mediaViewer.readDownloadedText(uri: saved.uri);
+      if (preview.ok && mounted) {
+        unawaited(
+          _showDownloadedTextSheet(
+            filename: savedName,
+            uri: saved.uri,
+            mimeType: savedMime,
+            text: preview.text,
+            truncated: preview.truncated,
+          ),
+        );
+        return 'in_app';
+      }
+    }
+    return null;
+  }
+
   Future<void> _openAttachment(MessageAttachment att, {String? kind}) async {
     final inlineUrl = widget.controller.client?.attachmentUrl(
       att.id,
@@ -616,9 +881,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             : 'file');
 
     // On Android (when no custom test launcher is injected), download regular
-    // files directly via native authenticated HTTP into Android Downloads, and
-    // open videos/audio/images/HTML inside the authenticated MediaViewerActivity
-    // so Cloudflare Access cookies, Bearer tokens, and User-Agent headers work.
+    // files directly via native authenticated HTTP into Android Downloads and
+    // open them right away, and open videos/audio/images/HTML inside the
+    // authenticated MediaViewerActivity so Cloudflare Access cookies, Bearer
+    // tokens, and User-Agent headers work.
     final hub = widget.controller.activeHub;
     final cookie = hub?.extraHeaders['Cookie'] ?? '';
     final userAgent = hub?.extraHeaders['User-Agent'] ?? '';
@@ -634,6 +900,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       if (resolvedKind == 'file' && !isHtmlDoc) {
         final s = AppStrings.of(context, widget.controller);
         final messenger = ScaffoldMessenger.of(context);
+
+        final cached = _downloadedFiles[att.id];
+        if (cached != null && cached.uri.isNotEmpty) {
+          final cachedMode = await _openSavedAttachment(cached, att);
+          if (cachedMode != null) return;
+          _downloadedFiles.remove(att.id);
+        }
+
         messenger
           ..hideCurrentSnackBar()
           ..showSnackBar(
@@ -657,27 +931,37 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         if (!mounted) return;
         messenger.hideCurrentSnackBar();
         if (res.ok) {
+          if (res.uri.isNotEmpty) {
+            setState(() => _downloadedFiles[att.id] = res);
+          }
           final savedName = res.filename.isNotEmpty ? res.filename : att.name;
+          final openedMode = res.uri.isNotEmpty
+              ? await _openSavedAttachment(res, att)
+              : null;
+          if (!mounted) return;
+          if (openedMode == 'in_app') {
+            return;
+          }
           messenger.showSnackBar(
             SnackBar(
               duration: const Duration(seconds: 5),
               content: Text(
-                s.t(
-                  '다운로드 완료 (Downloads): $savedName',
-                  'Downloaded to Downloads: $savedName',
-                ),
+                openedMode == 'external'
+                    ? s.t(
+                        '다운로드 완료 (Downloads): $savedName',
+                        'Downloaded to Downloads: $savedName',
+                      )
+                    : s.t(
+                        'Downloads에 저장됨 ($savedName) · 열 수 있는 앱이 없습니다',
+                        'Saved to Downloads ($savedName) · No app to open this file',
+                      ),
               ),
               action: res.uri.isNotEmpty
                   ? SnackBarAction(
                       label: s.t('열기', 'Open'),
                       onPressed: () {
                         unawaited(
-                          _mediaViewer.openDownloadedFile(
-                            uri: res.uri,
-                            mimeType: res.mimeType.isNotEmpty
-                                ? res.mimeType
-                                : att.mime,
-                          ),
+                          _openSavedAttachment(res, att, forceExternal: true),
                         );
                       },
                     )
@@ -3630,9 +3914,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             ),
             const SizedBox(width: 5),
             Icon(
-              Icons.open_in_new,
+              _downloadedFiles.containsKey(att.id)
+                  ? Icons.check_circle_outline
+                  : Icons.open_in_new,
               size: 13,
-              color: fg.withValues(alpha: 0.75),
+              color: _downloadedFiles.containsKey(att.id)
+                  ? Colors.greenAccent.shade200
+                  : fg.withValues(alpha: 0.75),
             ),
           ],
         ),

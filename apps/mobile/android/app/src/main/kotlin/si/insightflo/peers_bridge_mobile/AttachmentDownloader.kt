@@ -1,5 +1,8 @@
 package si.insightflo.peers_bridge_mobile
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -9,14 +12,17 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.charset.StandardCharsets
 import java.util.Locale
 
 data class AttachmentDownloadResult(
@@ -74,19 +80,80 @@ object AttachmentDownloader {
         return if (cleaned.isNotEmpty()) cleaned else "peers-bridge-file"
     }
 
+    private val textLikeExtensions = setOf(
+        "txt", "md", "markdown", "log", "csv", "tsv", "json", "yaml", "yml",
+        "toml", "ini", "conf", "cfg", "env", "key", "pem", "pub", "xml",
+        "sql", "sh", "bash", "zsh", "py", "js", "mjs", "cjs", "ts", "tsx",
+        "jsx", "dart", "kt", "kts", "java", "go", "rs", "c", "cc", "cpp",
+        "h", "hpp", "css", "scss", "properties", "gitignore", "dockerfile",
+    )
+
+    private val explicitExtensionMimes = mapOf(
+        "pdf" to "application/pdf",
+        "html" to "text/html",
+        "htm" to "text/html",
+        "json" to "application/json",
+        "csv" to "text/csv",
+        "xml" to "application/xml",
+        "zip" to "application/zip",
+        "gz" to "application/gzip",
+        "tgz" to "application/gzip",
+        "tar" to "application/x-tar",
+        "7z" to "application/x-7z-compressed",
+        "rar" to "application/vnd.rar",
+        "doc" to "application/msword",
+        "docx" to "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xls" to "application/vnd.ms-excel",
+        "xlsx" to "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "ppt" to "application/vnd.ms-powerpoint",
+        "pptx" to "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "hwp" to "application/x-hwp",
+        "hwpx" to "application/haansofthwpx",
+        "apk" to "application/vnd.android.package-archive",
+    )
+
+    private fun extensionOf(filename: String): String {
+        val base = filename.trim().substringAfterLast('/')
+        if (!base.contains('.')) return ""
+        return base.substringAfterLast('.', "").lowercase(Locale.ROOT)
+    }
+
+    private fun isGenericMime(mime: String): Boolean {
+        return mime.isEmpty() ||
+            mime == "application/octet-stream" ||
+            mime == "binary/octet-stream" ||
+            mime == "*/*"
+    }
+
+    private fun mimeFromFilename(filename: String): String {
+        val ext = extensionOf(filename)
+        if (ext.isEmpty()) return ""
+        explicitExtensionMimes[ext]?.let { return it }
+        if (ext in textLikeExtensions) return "text/plain"
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)?.lowercase(Locale.ROOT).orEmpty()
+    }
+
+    private fun isTextLikeFile(filename: String, mime: String): Boolean {
+        val clean = mime.substringBefore(";").trim().lowercase(Locale.ROOT)
+        if (clean.startsWith("text/") && clean != "text/html") return true
+        if (clean == "application/json" || clean == "application/xml" || clean == "application/javascript" || clean == "application/x-yaml") {
+            return true
+        }
+        return extensionOf(filename) in textLikeExtensions
+    }
+
     private fun resolveMimeType(filename: String, headerMime: String, fallbackMime: String): String {
         val fromHeader = headerMime.substringBefore(";").trim().lowercase(Locale.ROOT)
-        if (fromHeader.isNotEmpty() && fromHeader != "application/octet-stream") {
+        if (!isGenericMime(fromHeader)) {
             return fromHeader
         }
         val fromFallback = fallbackMime.substringBefore(";").trim().lowercase(Locale.ROOT)
-        if (fromFallback.isNotEmpty() && fromFallback != "application/octet-stream") {
+        if (!isGenericMime(fromFallback)) {
             return fromFallback
         }
-        val ext = filename.substringAfterLast('.', "").lowercase(Locale.ROOT)
-        if (ext.isNotEmpty()) {
-            val guessed = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
-            if (!guessed.isNullOrBlank()) return guessed
+        val fromExt = mimeFromFilename(filename)
+        if (fromExt.isNotEmpty()) {
+            return fromExt
         }
         return "application/octet-stream"
     }
@@ -291,24 +358,161 @@ object AttachmentDownloader {
         return total
     }
 
-    fun openUri(context: Context, uriString: String, mimeType: String = ""): Boolean {
+    private fun queryDisplayName(context: Context, uri: Uri): String {
+        return runCatching {
+            context.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0).orEmpty() else ""
+            }.orEmpty()
+        }.getOrDefault("")
+    }
+
+    private fun buildOpenMimeCandidates(
+        context: Context,
+        uri: Uri,
+        mimeType: String,
+        displayName: String,
+    ): List<String> {
+        val candidates = LinkedHashSet<String>()
+        val cleanInput = mimeType.substringBefore(";").trim().lowercase(Locale.ROOT)
+        if (!isGenericMime(cleanInput) && cleanInput != "text/markdown" && cleanInput != "text/x-markdown") {
+            candidates.add(cleanInput)
+        }
+        val fromExt = mimeFromFilename(displayName)
+        if (!isGenericMime(fromExt)) {
+            candidates.add(fromExt)
+        }
+        val fromResolver = runCatching {
+            context.contentResolver.getType(uri)?.substringBefore(";")?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        }.getOrDefault("")
+        if (!isGenericMime(fromResolver)) {
+            candidates.add(fromResolver)
+        }
+        if (isTextLikeFile(displayName, cleanInput) || candidates.any { it.startsWith("text/") }) {
+            candidates.add("text/plain")
+        }
+        candidates.add("*/*")
+        return candidates.toList()
+    }
+
+    fun openUri(
+        context: Context,
+        uriString: String,
+        mimeType: String = "",
+        filename: String = "",
+    ): Boolean {
+        val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return false
+        val displayName = filename.trim().ifEmpty { queryDisplayName(context, uri) }
+        val clipLabel = displayName.ifEmpty { "file" }
+        val candidates = buildOpenMimeCandidates(context, uri, mimeType, displayName)
+        val needNewTask = context !is Activity
+
+        for (candidateMime in candidates) {
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, candidateMime)
+                clipData = ClipData.newRawUri(clipLabel, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (needNewTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (candidateMime != "*/*") {
+                try {
+                    context.startActivity(viewIntent)
+                    return true
+                } catch (_: ActivityNotFoundException) {
+                    continue
+                } catch (_: Throwable) {
+                    continue
+                }
+            } else {
+                // Only show the wildcard chooser if at least one activity can handle it.
+                val handlers = runCatching {
+                    context.packageManager.queryIntentActivities(viewIntent, 0)
+                }.getOrDefault(emptyList())
+                if (handlers.isEmpty()) {
+                    return false
+                }
+                val chooser = Intent.createChooser(viewIntent, displayName.ifBlank { null }).apply {
+                    clipData = ClipData.newRawUri(clipLabel, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    if (needNewTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                return try {
+                    context.startActivity(chooser)
+                    true
+                } catch (_: Throwable) {
+                    false
+                }
+            }
+        }
+        return false
+    }
+
+    fun readTextPreviewAsync(
+        context: Context,
+        uriString: String,
+        maxBytes: Int = 512 * 1024,
+        onComplete: (Map<String, Any>) -> Unit,
+    ) {
+        val appCtx = context.applicationContext
+        val safeLimit = maxBytes.coerceIn(4 * 1024, 2 * 1024 * 1024)
+        Thread {
+            val payload = readTextPreviewBlocking(appCtx, uriString, safeLimit)
+            mainHandler.post { onComplete(payload) }
+        }.start()
+    }
+
+    private fun readTextPreviewBlocking(
+        context: Context,
+        uriString: String,
+        maxBytes: Int,
+    ): Map<String, Any> {
         return try {
             val uri = Uri.parse(uriString)
-            val resolvedMime = mimeType.trim().ifEmpty {
-                context.contentResolver.getType(uri) ?: "*/*"
+            val stream = context.contentResolver.openInputStream(uri)
+                ?: return mapOf("ok" to false, "error" to "open_failed")
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(16 * 1024)
+            var totalRead = 0
+            var truncated = false
+            stream.use { input ->
+                while (true) {
+                    val remaining = maxBytes - totalRead
+                    if (remaining <= 0) {
+                        if (input.read() >= 0) truncated = true
+                        break
+                    }
+                    val n = input.read(buf, 0, minOf(buf.size, remaining))
+                    if (n < 0) break
+                    if (n > 0) {
+                        out.write(buf, 0, n)
+                        totalRead += n
+                    }
+                }
             }
-            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, resolvedMime)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val bytes = out.toByteArray()
+            val sampleLen = minOf(bytes.size, 4096)
+            for (i in 0 until sampleLen) {
+                if (bytes[i].toInt() == 0) {
+                    return mapOf("ok" to false, "error" to "binary_file")
+                }
             }
-            val chooser = Intent.createChooser(viewIntent, null).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(chooser)
-            true
-        } catch (_: Throwable) {
-            false
+            val text = String(bytes, StandardCharsets.UTF_8)
+            mapOf(
+                "ok" to true,
+                "text" to text,
+                "truncated" to truncated,
+                "bytes" to totalRead,
+            )
+        } catch (e: Throwable) {
+            mapOf(
+                "ok" to false,
+                "error" to (e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName),
+            )
         }
     }
 }

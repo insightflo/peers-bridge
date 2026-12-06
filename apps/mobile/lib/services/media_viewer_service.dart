@@ -30,6 +30,32 @@ class FileDownloadResult {
   }
 }
 
+class DownloadedTextPreview {
+  const DownloadedTextPreview({
+    required this.ok,
+    this.text = '',
+    this.truncated = false,
+    this.bytes = 0,
+    this.error = '',
+  });
+
+  final bool ok;
+  final String text;
+  final bool truncated;
+  final int bytes;
+  final String error;
+
+  factory DownloadedTextPreview.fromMap(Map<Object?, Object?> map) {
+    return DownloadedTextPreview(
+      ok: map['ok'] == true,
+      text: (map['text'] ?? '').toString(),
+      truncated: map['truncated'] == true,
+      bytes: (map['bytes'] as num?)?.toInt() ?? 0,
+      error: (map['error'] ?? '').toString(),
+    );
+  }
+}
+
 /// Bridges Flutter to Android's native [MediaViewerActivity] and
 /// [AttachmentDownloader] so media previews and file downloads work reliably
 /// behind Cloudflare Access and Bearer token auth.
@@ -125,16 +151,52 @@ class MediaViewerService {
   Future<bool> openDownloadedFile({
     required String uri,
     String mimeType = '',
+    String filename = '',
   }) async {
     if (!isSupported || uri.trim().isEmpty) return false;
     try {
       final ok = await _channel.invokeMethod<bool>('openDownloadedFile', {
         'uri': uri,
         'mimeType': mimeType,
+        'filename': filename,
       });
       return ok ?? false;
     } on MissingPluginException {
       return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  Future<DownloadedTextPreview> readDownloadedText({
+    required String uri,
+    int maxBytes = 512 * 1024,
+  }) async {
+    if (!isSupported || uri.trim().isEmpty) {
+      return const DownloadedTextPreview(
+        ok: false,
+        error: 'unsupported_platform',
+      );
+    }
+    try {
+      final raw = await _channel.invokeMethod<Map<Object?, Object?>>(
+        'readDownloadedText',
+        {
+          'uri': uri,
+          'maxBytes': maxBytes,
+        },
+      );
+      if (raw == null) {
+        return const DownloadedTextPreview(ok: false, error: 'empty_response');
+      }
+      return DownloadedTextPreview.fromMap(raw);
+    } on MissingPluginException {
+      return const DownloadedTextPreview(ok: false, error: 'missing_plugin');
+    } on PlatformException catch (e) {
+      return DownloadedTextPreview(
+        ok: false,
+        error: e.message ?? e.code,
+      );
     }
   }
 }

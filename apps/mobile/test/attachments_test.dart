@@ -534,16 +534,200 @@ void main() {
       await tester.tap(find.textContaining('summary.pdf'));
       await tester.pumpAndSettle();
 
-      expect(calls.map((c) => c.method), ['downloadFile']);
-      final args = Map<Object?, Object?>.from(calls.first.arguments as Map);
-      expect(args['filename'], 'summary.pdf');
-      expect(args['authToken'], 'secret');
-      expect(args['url'].toString(), contains('/attachments/att-zip'));
+      // Downloads and immediately opens the file without needing a second tap.
+      expect(calls.map((c) => c.method), ['downloadFile', 'openDownloadedFile']);
+      final dlArgs = Map<Object?, Object?>.from(calls.first.arguments as Map);
+      expect(dlArgs['filename'], 'summary.pdf');
+      expect(dlArgs['authToken'], 'secret');
+      expect(dlArgs['url'].toString(), contains('/attachments/att-zip'));
+      final openArgs = Map<Object?, Object?>.from(calls[1].arguments as Map);
+      expect(openArgs['uri'], 'content://media/external/downloads/123');
+      expect(openArgs['mimeType'], 'application/pdf');
+      expect(openArgs['filename'], 'summary.pdf');
       expect(find.textContaining('다운로드 완료 (Downloads): summary.pdf'), findsOneWidget);
 
+      // Tapping the SnackBar Open action reopens the file.
       await tester.tap(find.text('열기'));
       await tester.pumpAndSettle();
-      expect(calls.map((c) => c.method), ['downloadFile', 'openDownloadedFile']);
+      expect(calls.map((c) => c.method), [
+        'downloadFile',
+        'openDownloadedFile',
+        'openDownloadedFile',
+      ]);
+
+      // Tapping the attachment again uses the cached download URI without re-downloading.
+      await tester.tap(find.textContaining('summary.pdf'));
+      await tester.pumpAndSettle();
+      expect(calls.map((c) => c.method), [
+        'downloadFile',
+        'openDownloadedFile',
+        'openDownloadedFile',
+        'openDownloadedFile',
+      ]);
+    },
+  );
+
+  testWidgets(
+    'Android text file attachment opens in-app preview sheet with copy and external open',
+    (tester) async {
+      final server = FakeHubServer()
+        ..roomMessages = [
+          {
+            'id': 56,
+            'from_id': 'bot01',
+            'to_id': 'op01',
+            'from_display_name': '리서처',
+            'text': '',
+            'sent_at': '2026-12-06T08:05:00Z',
+            'room_id': 'direct:bot01',
+            'attachments': [
+              {
+                'id': 'att-key',
+                'name': 'api_key.txt',
+                'size': 42,
+                'mime': 'text/plain',
+              },
+            ],
+          },
+        ];
+      final controller = await _connectedController(server);
+      final calls = <MethodCall>[];
+      const testChannel = MethodChannel('test.peers_bridge/media_viewer_txt');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(testChannel, (call) async {
+            calls.add(call);
+            if (call.method == 'downloadFile') {
+              return <String, Object?>{
+                'ok': true,
+                'filename': 'api_key.txt',
+                'uri': 'content://media/external/downloads/456',
+                'mimeType': 'text/plain',
+                'bytes': 42,
+                'error': '',
+              };
+            }
+            if (call.method == 'readDownloadedText') {
+              return <String, Object?>{
+                'ok': true,
+                'text': 'SAMPLE_API_KEY=demo-123456',
+                'truncated': false,
+                'bytes': 26,
+              };
+            }
+            if (call.method == 'openDownloadedFile') return true;
+            return true;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(testChannel, null),
+      );
+
+      final fakeViewer = MediaViewerService(
+        channel: testChannel,
+        isAndroidOverride: true,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ChatRoomScreen(
+            controller: controller,
+            roomId: 'direct:bot01',
+            attachmentPicker: () async => const [],
+            mediaViewerService: fakeViewer,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining('api_key.txt'));
+      await tester.pumpAndSettle();
+
+      expect(calls.map((c) => c.method), ['downloadFile', 'readDownloadedText']);
+      expect(find.text('SAMPLE_API_KEY=demo-123456'), findsOneWidget);
+      expect(find.text('Downloads에 저장됨'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('외부 앱으로 열기'));
+      await tester.pumpAndSettle();
+      expect(calls.map((c) => c.method), [
+        'downloadFile',
+        'readDownloadedText',
+        'openDownloadedFile',
+      ]);
+    },
+  );
+
+  testWidgets(
+    'Android binary attachment shows clear message when no app can open it',
+    (tester) async {
+      final server = FakeHubServer()
+        ..roomMessages = [
+          {
+            'id': 57,
+            'from_id': 'bot01',
+            'to_id': 'op01',
+            'from_display_name': '리서처',
+            'text': '',
+            'sent_at': '2026-12-06T08:06:00Z',
+            'room_id': 'direct:bot01',
+            'attachments': [
+              {
+                'id': 'att-bin',
+                'name': 'archive.7z',
+                'size': 4096,
+                'mime': 'application/x-7z-compressed',
+              },
+            ],
+          },
+        ];
+      final controller = await _connectedController(server);
+      const testChannel = MethodChannel('test.peers_bridge/media_viewer_noapp');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(testChannel, (call) async {
+            if (call.method == 'downloadFile') {
+              return <String, Object?>{
+                'ok': true,
+                'filename': 'archive.7z',
+                'uri': 'content://media/external/downloads/789',
+                'mimeType': 'application/x-7z-compressed',
+                'bytes': 4096,
+                'error': '',
+              };
+            }
+            if (call.method == 'openDownloadedFile') return false;
+            if (call.method == 'readDownloadedText') {
+              return <String, Object?>{'ok': false, 'error': 'binary_file'};
+            }
+            return false;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(testChannel, null),
+      );
+
+      final fakeViewer = MediaViewerService(
+        channel: testChannel,
+        isAndroidOverride: true,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ChatRoomScreen(
+            controller: controller,
+            roomId: 'direct:bot01',
+            attachmentPicker: () async => const [],
+            mediaViewerService: fakeViewer,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining('archive.7z'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('열 수 있는 앱이 없습니다'),
+        findsOneWidget,
+      );
     },
   );
 }

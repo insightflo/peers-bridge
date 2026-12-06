@@ -277,11 +277,23 @@ class MainActivity : FlutterActivity() {
                 "openDownloadedFile" -> {
                     val uri = call.argument<String>("uri")?.trim().orEmpty()
                     val mime = call.argument<String>("mimeType") ?: ""
+                    val filename = call.argument<String>("filename") ?: ""
                     if (uri.isEmpty()) {
                         result.success(false)
                         return@setMethodCallHandler
                     }
-                    result.success(AttachmentDownloader.openUri(this, uri, mime))
+                    result.success(AttachmentDownloader.openUri(this, uri, mime, filename))
+                }
+                "readDownloadedText" -> {
+                    val uri = call.argument<String>("uri")?.trim().orEmpty()
+                    val maxBytes = call.argument<Int>("maxBytes") ?: (512 * 1024)
+                    if (uri.isEmpty()) {
+                        result.success(mapOf("ok" to false, "error" to "empty_uri"))
+                        return@setMethodCallHandler
+                    }
+                    AttachmentDownloader.readTextPreviewAsync(this, uri, maxBytes) { payload ->
+                        result.success(payload)
+                    }
                 }
                 else -> result.notImplemented()
             }
