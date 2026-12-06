@@ -467,7 +467,45 @@ class HubApiClient {
           .send(req)
           .timeout(const Duration(seconds: 8));
       final resp = await http.Response.fromStream(streamed);
-      if (resp.statusCode != 200) return null;
+      if (resp.statusCode != 200) {
+        if (endpoint != null) return null;
+        // Fallback to github.com/releases/latest redirect (no 60/hr API rate limit).
+        final webReq = http.Request(
+          'HEAD',
+          Uri.parse('https://github.com/$repo/releases/latest'),
+        )..followRedirects = false;
+        webReq.headers['User-Agent'] = 'peers-bridge-mobile/$appVersion';
+        final webStreamed = await client
+            .send(webReq)
+            .timeout(const Duration(seconds: 8));
+        final loc = (webStreamed.headers['location'] ?? '').trim();
+        await webStreamed.stream.drain<void>();
+        final match = RegExp(r'/releases/tag/([^/?#]+)', caseSensitive: false)
+            .firstMatch(loc);
+        if (match == null) return null;
+        final tag = Uri.decodeComponent(match.group(1)!).trim();
+        final ver = tag.replaceFirst(RegExp(r'^[vV]'), '');
+        if (ver.isEmpty) return null;
+        final release = ReleaseInfo(
+          version: ver,
+          tag: tag,
+          htmlUrl: 'https://github.com/$repo/releases/tag/${Uri.encodeComponent(tag)}',
+          apkUrl:
+              'https://github.com/$repo/releases/download/${Uri.encodeComponent(tag)}/peers-bridge-android.apk',
+        );
+        final appUpdate = compareSemver(ver, appVersion) > 0;
+        return VersionInfo(
+          serverVersion: '',
+          appVersion: appVersion,
+          repo: repo,
+          latestRelease: release,
+          checkedAt: DateTime.now().toUtc().toIso8601String(),
+          serverUpdateAvailable: false,
+          appUpdateAvailable: appUpdate,
+          versionMismatch: false,
+          updateAvailable: appUpdate,
+        );
+      }
       final raw = jsonDecode(utf8.decode(resp.bodyBytes, allowMalformed: true));
       if (raw is! Map<String, dynamic>) return null;
       final tag = (raw['tag_name'] ?? '').toString().trim();

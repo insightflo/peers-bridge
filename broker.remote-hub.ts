@@ -5887,12 +5887,41 @@ function defaultUpdateCommand(mode: "docker" | "paas" | "systemd" | "local"): st
   }
 }
 
+async function fetchLatestReleaseViaRedirect(): Promise<LatestReleaseInfo | null> {
+  try {
+    const webUrl = `https://github.com/${UPDATE_REPO}/releases/latest`;
+    const resp = await fetch(webUrl, {
+      method: "HEAD",
+      redirect: "manual",
+      signal: AbortSignal.timeout(8_000),
+      headers: { "User-Agent": `peers-bridge-hub/${HUB_VERSION}` },
+    });
+    const loc = (resp.headers.get("location") ?? "").trim();
+    const match = /\/releases\/tag\/([^/?#]+)/i.exec(loc);
+    if (!match) return null;
+    const tag = decodeURIComponent(match[1]).trim();
+    const ver = normalizeSemver(tag) ?? tag.replace(/^v/i, "");
+    if (!tag || !ver) return null;
+    return {
+      version: ver,
+      tag,
+      html_url: `https://github.com/${UPDATE_REPO}/releases/tag/${encodeURIComponent(tag)}`,
+      apk_url: `https://github.com/${UPDATE_REPO}/releases/download/${encodeURIComponent(tag)}/peers-bridge-android.apk`,
+      published_at: null,
+      notes: "",
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function fetchLatestRelease(forceRefresh = false): Promise<{ checkedAt: number; release: LatestReleaseInfo | null; error: string | null }> {
   const now = Date.now();
   if (!forceRefresh && releaseCache && now - releaseCache.checkedAt < RELEASE_CACHE_TTL_MS) {
     return releaseCache;
   }
-  const apiUrl = (process.env.CLAUDE_PEERS_RELEASES_API_URL ?? `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`).trim();
+  const customApiUrl = (process.env.CLAUDE_PEERS_RELEASES_API_URL ?? "").trim();
+  const apiUrl = customApiUrl || `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`;
   try {
     const headers: Record<string, string> = {
       "Accept": "application/vnd.github+json",
@@ -5906,6 +5935,16 @@ async function fetchLatestRelease(forceRefresh = false): Promise<{ checkedAt: nu
       return releaseCache;
     }
     if (!resp.ok) {
+      // Unauthenticated api.github.com calls from cloud IPs frequently hit the
+      // 60 req/hr rate limit (HTTP 403/429). Fall back to github.com/releases/latest
+      // redirect lookup which has no REST API rate limit.
+      if (!customApiUrl) {
+        const fallback = await fetchLatestReleaseViaRedirect();
+        if (fallback) {
+          releaseCache = { checkedAt: now, release: fallback, error: null };
+          return releaseCache;
+        }
+      }
       releaseCache = { checkedAt: now, release: null, error: `github_http_${resp.status}` };
       return releaseCache;
     }
