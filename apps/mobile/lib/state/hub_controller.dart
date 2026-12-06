@@ -306,6 +306,19 @@ class HubController extends ChangeNotifier {
     return null;
   }
 
+  ChatRoomInfo? roomById(String roomId) {
+    for (final r in _rooms) {
+      if (r.id == roomId) return r;
+    }
+    return null;
+  }
+
+  String peerMcpUrl(String peerId) {
+    final base = (activeHub?.url ?? '').replaceAll(RegExp(r'/+$'), '');
+    if (base.isEmpty) return '';
+    return '$base/mcp?peer=${Uri.encodeQueryComponent(peerId)}';
+  }
+
   String peerLabelById(String id) => peerById(id)?.label ?? id;
 
   String senderLabelFor(ChatMessage m) {
@@ -350,6 +363,7 @@ class HubController extends ChangeNotifier {
 
   String roomTitle(String roomId) {
     if (roomId == 'all') return strings.t('전체 대화방', 'All Bots');
+    if (roomId == 'history') return strings.t('전체 대화기록', 'All History');
     for (final r in _rooms) {
       if (r.id == roomId) {
         if (r.name.trim().isNotEmpty) return r.name.trim();
@@ -1489,6 +1503,63 @@ class HubController extends ChangeNotifier {
     await refresh();
   }
 
+  /// Resolves target bot IDs for group/all room messages, honoring `@all` / `@전체`,
+  /// explicit chip selections, and typed `@BotName` mentions in [text].
+  List<String> resolveMentionTargets({
+    required String roomId,
+    required String text,
+    List<String>? explicitMentionIds,
+    bool includeOfflineInAll = false,
+  }) {
+    final pool = roomId == 'all'
+        ? (includeOfflineInAll ? botPeers : onlineBots)
+        : roomMembers(roomId);
+    final poolIds = pool.map((b) => b.id).toSet();
+    final lowerText = text.toLowerCase();
+    final hasAllMention = RegExp(
+      r'(?:^|\s)@(?:all|전체)(?=$|\s|[,.:;!?])',
+      caseSensitive: false,
+    ).hasMatch(lowerText);
+    if (hasAllMention) {
+      return pool.map((b) => b.id).toList();
+    }
+
+    final resolved = <String>[];
+    void addId(String id) {
+      if (id.isNotEmpty && !resolved.contains(id)) resolved.add(id);
+    }
+
+    if (explicitMentionIds != null) {
+      for (final id in explicitMentionIds) {
+        addId(id);
+      }
+    }
+
+    // Parse typed @Name mentions against all bots in room (longest name first).
+    final candidates = (roomId == 'all' ? botPeers : roomMembers(roomId))
+      ..sort((a, b) => b.label.length.compareTo(a.label.length));
+    for (final bot in candidates) {
+      final names = <String>{
+        bot.label.trim(),
+        if ((bot.alias ?? '').trim().isNotEmpty) bot.alias!.trim(),
+      }..removeWhere((n) => n.isEmpty);
+      for (final name in names) {
+        final escaped = RegExp.escape(name);
+        final re = RegExp(
+          '(?:^|\\s)@$escaped(?=\$|\\s|[,.:;!?])',
+          caseSensitive: false,
+        );
+        if (re.hasMatch(text)) {
+          addId(bot.id);
+          break;
+        }
+      }
+    }
+
+    if (resolved.isNotEmpty) return resolved;
+    return pool.where((b) => poolIds.contains(b.id)).map((b) => b.id).toList();
+  }
+
   Future<void> sendRoomMessage({
     required String roomId,
     required String text,
@@ -1496,6 +1567,7 @@ class HubController extends ChangeNotifier {
     bool createTask = false,
     List<String>? mentionPeerIds,
     List<PendingAttachment>? attachments,
+    bool includeOfflineInAll = false,
   }) async {
     final c = _client;
     if (c == null) throw HubApiException('허브에 연결되지 않았습니다.');
@@ -1534,15 +1606,23 @@ class HubController extends ChangeNotifier {
         attachments: attachmentIds,
       );
     } else if (roomId == 'all') {
-      final targets = (mentionPeerIds != null && mentionPeerIds.isNotEmpty)
-          ? mentionPeerIds
-          : onlineBots.map((b) => b.id).toList();
+      final targets = resolveMentionTargets(
+        roomId: 'all',
+        text: trimmed,
+        explicitMentionIds: mentionPeerIds,
+        includeOfflineInAll: includeOfflineInAll,
+      );
       if (targets.isEmpty) {
         throw HubApiException(
-          strings.t(
-            '전송할 온라인 봇이 없습니다. 봇을 먼저 연결해 주세요.',
-            'No online bots available. Please connect a bot first.',
-          ),
+          includeOfflineInAll
+              ? strings.t(
+                  '등록된 봇이 없습니다. 봇을 먼저 등록해 주세요.',
+                  'No registered bots available.',
+                )
+              : strings.t(
+                  '전송할 온라인 봇이 없습니다. 봇을 먼저 연결해 주세요.',
+                  'No online bots available. Please connect a bot first.',
+                ),
         );
       }
       await c.sendMessage(
@@ -1555,10 +1635,11 @@ class HubController extends ChangeNotifier {
         attachments: attachmentIds,
       );
     } else {
-      final room = _rooms.where((r) => r.id == roomId).firstOrNull;
-      final targets = (mentionPeerIds != null && mentionPeerIds.isNotEmpty)
-          ? mentionPeerIds
-          : (room?.members ?? const []);
+      final targets = resolveMentionTargets(
+        roomId: roomId,
+        text: trimmed,
+        explicitMentionIds: mentionPeerIds,
+      );
       if (targets.isEmpty) {
         throw HubApiException(
           strings.t('이 그룹방에 참여 중인 봇이 없습니다.', 'No bots in this group room.'),
@@ -1577,6 +1658,26 @@ class HubController extends ChangeNotifier {
     await loadRoomInitial(roomId);
   }
 
+  /// Sends a single-bot targeted message inside a group/all room (used by
+  /// "의견 정리 / Summarize" matching Web's `#ktmSumSend`).
+  Future<void> sendDirectTargetInRoom({
+    required String roomId,
+    required String targetBotId,
+    required String text,
+  }) async {
+    final c = _client;
+    if (c == null) throw HubApiException('허브에 연결되지 않았습니다.');
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return;
+    await c.sendMessage(
+      fromId: mePeer?.id,
+      toId: targetBotId,
+      text: trimmed,
+      roomId: roomId,
+    );
+    await loadRoomInitial(roomId);
+  }
+
   Future<ChatRoomInfo> createGroupRoom({
     required String name,
     required List<String> memberIds,
@@ -1586,6 +1687,44 @@ class HubController extends ChangeNotifier {
     final created = await c.createRoom(name: name, members: memberIds);
     await refresh();
     return created;
+  }
+
+  Future<ChatRoomInfo> updateGroupRoom({
+    required String roomId,
+    String? name,
+    List<String>? memberIds,
+  }) async {
+    final c = _client;
+    if (c == null) throw HubApiException('허브에 연결되지 않았습니다.');
+    final updated = await c.updateRoom(
+      roomId: roomId,
+      name: name,
+      members: memberIds,
+    );
+    await refresh();
+    return updated;
+  }
+
+  Future<void> deleteGroupRoom(String roomId) async {
+    final c = _client;
+    if (c == null) throw HubApiException('허브에 연결되지 않았습니다.');
+    await c.deleteRoom(roomId);
+    _roomMessages.remove(roomId);
+    _roomHasMore.remove(roomId);
+    _roomNextBeforeId.remove(roomId);
+    await refresh();
+  }
+
+  Future<String> wakePeer(String peerId) async {
+    final c = _client;
+    if (c == null) throw HubApiException('허브에 연결되지 않았습니다.');
+    final res = await c.wakePeer(peerId);
+    await refresh();
+    final detail = (res['detail'] ?? '').toString().trim();
+    if (detail.isNotEmpty) return detail;
+    return res['ok'] == true
+        ? strings.t('깨우기 신호를 보냈습니다.', 'Wake signal sent.')
+        : strings.t('깨우기 요청에 실패했습니다.', 'Failed to send wake signal.');
   }
 
   Future<void> createTask({

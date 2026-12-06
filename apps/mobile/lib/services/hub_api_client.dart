@@ -761,6 +761,23 @@ class HubApiClient {
     return ChatRoomInfo.fromJson(data);
   }
 
+  Future<ChatRoomInfo> updateRoom({
+    required String roomId,
+    String? name,
+    List<String>? members,
+  }) async {
+    final body = <String, dynamic>{
+      'name': ?name,
+      'members': ?members,
+    };
+    final data = await _requestJson(
+      'PATCH',
+      '/api/rooms/${Uri.encodeComponent(roomId)}',
+      body: body,
+    );
+    return ChatRoomInfo.fromJson(data);
+  }
+
   Future<void> deleteRoom(String roomId) async {
     await _requestJson('DELETE', '/api/rooms/${Uri.encodeComponent(roomId)}');
   }
@@ -857,6 +874,14 @@ class HubApiClient {
       'PATCH',
       '/api/peers/${Uri.encodeComponent(peerId)}',
       body: {'muted': muted},
+    );
+  }
+
+  Future<Map<String, dynamic>> wakePeer(String peerId) async {
+    return _requestJson(
+      'POST',
+      '/api/peers/${Uri.encodeComponent(peerId)}/wake',
+      body: const {},
     );
   }
 

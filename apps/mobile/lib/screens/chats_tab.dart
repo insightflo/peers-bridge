@@ -61,16 +61,44 @@ class ChatsTab extends StatelessWidget {
                     controller: nameCtrl,
                     decoration: InputDecoration(
                       labelText: s.t('그룹방 이름', 'Group Name'),
-                      hintText: s.t('예: 배포 점검팀', 'e.g. Release Team'),
+                      hintText: s.t(
+                        '비우면 멤버 이름으로 자동 표시',
+                        'Leave blank to use member names',
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Text(
-                    s.t('초대할 봇 선택', 'Select Bots to Invite'),
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  Row(
+                    children: [
+                      Text(
+                        s.t('초대할 봇 선택', 'Select Bots to Invite'),
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const Spacer(),
+                      if (bots.any((b) => b.isOnline))
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          onPressed: () {
+                            setModalState(() {
+                              selected
+                                ..clear()
+                                ..addAll(
+                                  bots.where((b) => b.isOnline).map((b) => b.id),
+                                );
+                            });
+                          },
+                          child: Text(
+                            s.t('온라인만 선택', 'Select online'),
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                    ],
                   ),
                   const SizedBox(height: 8),
                   if (bots.isEmpty)
@@ -100,25 +128,26 @@ class ChatsTab extends StatelessWidget {
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton(
-                      onPressed: () async {
-                        final name = nameCtrl.text.trim();
-                        if (name.isEmpty || selected.isEmpty) return;
-                        final room = await controller.createGroupRoom(
-                          name: name,
-                          memberIds: selected.toList(),
-                        );
-                        if (!ctx.mounted) return;
-                        Navigator.of(ctx).pop(true);
-                        if (!context.mounted) return;
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => ChatRoomScreen(
-                              controller: controller,
-                              roomId: room.id,
-                            ),
-                          ),
-                        );
-                      },
+                      onPressed: selected.isEmpty
+                          ? null
+                          : () async {
+                              final name = nameCtrl.text.trim();
+                              final room = await controller.createGroupRoom(
+                                name: name,
+                                memberIds: selected.toList(),
+                              );
+                              if (!ctx.mounted) return;
+                              Navigator.of(ctx).pop(true);
+                              if (!context.mounted) return;
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => ChatRoomScreen(
+                                    controller: controller,
+                                    roomId: room.id,
+                                  ),
+                                ),
+                              );
+                            },
                       child: Text(s.t('그룹방 생성', 'Create Group')),
                     ),
                   ),
@@ -158,10 +187,15 @@ class ChatsTab extends StatelessWidget {
     final s = AppStrings.of(context, controller);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final roomIds = List<String>.from(controller.allRoomIds);
-    // Keep 'all' at top, then sort rest by latest message id desc.
+    // Keep 'all' and 'history' at top, then sort rest by latest message id desc.
+    if (roomIds.isNotEmpty && !roomIds.contains('history')) {
+      roomIds.insert(1, 'history');
+    }
     roomIds.sort((a, b) {
       if (a == 'all') return -1;
       if (b == 'all') return 1;
+      if (a == 'history') return -1;
+      if (b == 'history') return 1;
       final ma = controller.latestMessageForRoom(a)?.id ?? 0;
       final mb = controller.latestMessageForRoom(b)?.id ?? 0;
       return mb.compareTo(ma);
@@ -202,6 +236,7 @@ class ChatsTab extends StatelessWidget {
                   final typing = controller.typingPeersForRoom(roomId);
 
                   final isAll = roomId == 'all';
+                  final isHistory = roomId == 'history';
                   final isDirect = roomId.startsWith('direct:');
                   final peer = isDirect
                       ? controller.peerById(roomId.substring(7))
@@ -209,18 +244,26 @@ class ChatsTab extends StatelessWidget {
 
                   final accent = isAll
                       ? AppColors.teal
+                      : isHistory
+                      ? AppColors.amber
                       : isDirect
                       ? AppColors.avatarColorFor(peer?.id ?? roomId)
                       : AppColors.cyan;
 
                   final String? latestSenderPrefix =
                       (!isDirect &&
+                          !isHistory &&
                           latest != null &&
                           !controller.isMySender(latest.fromId))
                       ? '${controller.senderLabelFor(latest)}: '
                       : null;
 
-                  final preview = latest != null
+                  final preview = isHistory
+                      ? s.t(
+                          '모든 대화방 통합 기록 (읽기 전용)',
+                          'Unified feed across all rooms (read-only)',
+                        )
+                      : latest != null
                       ? (latest.text.trim().isNotEmpty
                             ? '${latestSenderPrefix ?? ''}${latest.text.trim()}'
                             : '${latestSenderPrefix ?? ''}${s.t('📎 첨부파일 ${latest.attachments.length}개', '📎 ${latest.attachments.length} attachment(s)')}')
@@ -337,6 +380,12 @@ class ChatsTab extends StatelessWidget {
                                 child: isAll
                                     ? Icon(
                                         Icons.hub_outlined,
+                                        color: accent,
+                                        size: 22,
+                                      )
+                                    : isHistory
+                                    ? Icon(
+                                        Icons.history_rounded,
                                         color: accent,
                                         size: 22,
                                       )

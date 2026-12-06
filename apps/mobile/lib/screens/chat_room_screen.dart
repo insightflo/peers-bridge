@@ -60,6 +60,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   bool _showScrollToBottom = false;
   int _pendingNewCount = 0;
   int _lastSeenLatestMsgId = 0;
+  bool _allIncludeOffline = false;
+  int _mentionStart = -1;
+  int _mentionEnd = -1;
+  String _mentionQuery = '';
 
   VoiceService get _voice => widget.voiceService ?? VoiceService.instance;
 
@@ -459,6 +463,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         createTask: overrideText != null ? false : _createTask,
         mentionPeerIds: _mentionIds.isEmpty ? null : _mentionIds.toList(),
         attachments: attachments.isEmpty ? null : attachments,
+        includeOfflineInAll: _allIncludeOffline,
       );
       if (overrideText == null) {
         _textCtrl.clear();
@@ -467,6 +472,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           _createTask = false;
           _mentionIds.clear();
           _pendingAttachments.clear();
+          _mentionStart = -1;
+          _mentionEnd = -1;
+          _mentionQuery = '';
         });
       }
       _scrollToBottom();
@@ -585,6 +593,645 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     return spans;
   }
 
+  void _syncMentionAutocomplete() {
+    final isMulti =
+        widget.roomId == 'all' || widget.roomId.startsWith('grp:');
+    if (!isMulti) {
+      setState(() {
+        _mentionStart = -1;
+        _mentionEnd = -1;
+        _mentionQuery = '';
+      });
+      return;
+    }
+    final text = _textCtrl.text;
+    final sel = _textCtrl.selection;
+    final pos = sel.isValid && sel.baseOffset >= 0
+        ? sel.baseOffset.clamp(0, text.length)
+        : text.length;
+    final before = text.substring(0, pos);
+    final match = RegExp(r'(^|\s)(@[^\s@]*)$').firstMatch(before);
+    if (match == null) {
+      setState(() {
+        _mentionStart = -1;
+        _mentionEnd = -1;
+        _mentionQuery = '';
+      });
+      return;
+    }
+    final token = match.group(2)!;
+    final start = pos - token.length;
+    final query = token.substring(1);
+    setState(() {
+      _mentionStart = start;
+      _mentionEnd = pos;
+      _mentionQuery = query;
+    });
+  }
+
+  List<_MentionCandidate> _buildMentionCandidates(
+    AppStrings s,
+    List<PeerInfo> members,
+  ) {
+    if (_mentionStart < 0) return const [];
+    final q = _mentionQuery.trim().toLowerCase();
+    final out = <_MentionCandidate>[];
+    if (q.isEmpty ||
+        'all'.startsWith(q) ||
+        '전체'.startsWith(q) ||
+        '모두'.startsWith(q)) {
+      out.add(
+        _MentionCandidate(
+          isAll: true,
+          label: s.isEnglish ? 'all' : '전체',
+          subtitle: s.t('방의 모든 대상에게 전송', 'Send to everyone in room'),
+        ),
+      );
+    }
+    final sorted = List<PeerInfo>.from(members)
+      ..sort((a, b) {
+        final oa = a.isOnline ? 0 : 1;
+        final ob = b.isOnline ? 0 : 1;
+        if (oa != ob) return oa.compareTo(ob);
+        return a.label.compareTo(b.label);
+      });
+    for (final bot in sorted) {
+      final label = bot.label.toLowerCase();
+      final alias = (bot.alias ?? '').toLowerCase();
+      if (q.isEmpty || label.contains(q) || alias.contains(q)) {
+        out.add(
+          _MentionCandidate(
+            peer: bot,
+            label: bot.label,
+            subtitle: bot.isOnline ? 'ON' : 'OFF',
+          ),
+        );
+      }
+    }
+    return out;
+  }
+
+  void _insertMention(_MentionCandidate item) {
+    final text = _textCtrl.text;
+    final start = _mentionStart.clamp(0, text.length);
+    final end = _mentionEnd.clamp(start, text.length);
+    final replacement = '@${item.label} ';
+    final nextText = text.replaceRange(start, end, replacement);
+    final caret = start + replacement.length;
+    _textCtrl.value = TextEditingValue(
+      text: nextText,
+      selection: TextSelection.collapsed(offset: caret),
+    );
+    setState(() {
+      if (item.isAll) {
+        _mentionIds.clear();
+      } else if (item.peer != null) {
+        _mentionIds.add(item.peer!.id);
+      }
+      _mentionStart = -1;
+      _mentionEnd = -1;
+      _mentionQuery = '';
+    });
+  }
+
+  Future<void> _showRenameRoomDialog(AppStrings s) async {
+    final room = widget.controller.roomById(widget.roomId);
+    final ctrl = TextEditingController(text: room?.name ?? '');
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(s.t('방 이름 변경', 'Rename Room')),
+        content: TextField(
+          key: const ValueKey('rename-room-input'),
+          controller: ctrl,
+          autofocus: true,
+          maxLength: 48,
+          decoration: InputDecoration(
+            labelText: s.t('새 방 이름', 'New room name'),
+            hintText: s.t('비우면 멤버 이름으로 표시', 'Leave blank for member names'),
+          ),
+          onSubmitted: (_) => Navigator.of(ctx).pop(true),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(s.t('취소', 'Cancel')),
+          ),
+          FilledButton(
+            key: const ValueKey('rename-room-save-btn'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(s.t('저장', 'Save')),
+          ),
+        ],
+      ),
+    );
+    final nextName = ctrl.text.trim();
+    if (confirmed != true || !mounted) return;
+    try {
+      await widget.controller.updateGroupRoom(
+        roomId: widget.roomId,
+        name: nextName,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(s.t('방 이름을 변경했습니다.', 'Room name updated.')),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(s.t('변경 실패: $e', 'Rename failed: $e'))),
+      );
+    }
+  }
+
+  Future<void> _showEditMembersSheet(AppStrings s) async {
+    final room = widget.controller.roomById(widget.roomId);
+    final selected = <String>{...(room?.members ?? const [])};
+    final bots = widget.controller.botPeers;
+
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            20,
+            20,
+            MediaQuery.of(ctx).viewInsets.bottom + 20,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    s.t('그룹 멤버 편집', 'Edit Group Members'),
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const Spacer(),
+                  if (bots.any((b) => b.isOnline))
+                    TextButton(
+                      onPressed: () {
+                        setModalState(() {
+                          selected
+                            ..clear()
+                            ..addAll(
+                              bots.where((b) => b.isOnline).map((b) => b.id),
+                            );
+                        });
+                      },
+                      child: Text(s.t('온라인만 선택', 'Select online')),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  for (final b in bots)
+                    FilterChip(
+                      label: Text(b.label),
+                      selected: selected.contains(b.id),
+                      onSelected: (v) {
+                        setModalState(() {
+                          if (v) {
+                            selected.add(b.id);
+                          } else {
+                            selected.remove(b.id);
+                          }
+                        });
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  key: const ValueKey('edit-members-save-btn'),
+                  onPressed: selected.isEmpty
+                      ? null
+                      : () => Navigator.of(ctx).pop(true),
+                  child: Text(s.t('멤버 저장', 'Save Members')),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (saved != true || !mounted) return;
+    try {
+      await widget.controller.updateGroupRoom(
+        roomId: widget.roomId,
+        memberIds: selected.toList(),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(s.t('그룹 멤버를 업데이트했습니다.', 'Group members updated.')),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(s.t('저장 실패: $e', 'Update failed: $e'))),
+      );
+    }
+  }
+
+  Future<void> _confirmDeleteRoom(AppStrings s) async {
+    final title = widget.controller.roomTitle(widget.roomId);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(s.t('그룹방 삭제', 'Delete Group Room')),
+        content: Text(
+          s.t(
+            '"$title" 그룹방을 삭제하시겠습니까?',
+            'Delete group room "$title"?',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(s.t('취소', 'Cancel')),
+          ),
+          FilledButton(
+            key: const ValueKey('delete-room-confirm-btn'),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.rose),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(s.t('삭제', 'Delete')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await widget.controller.deleteGroupRoom(widget.roomId);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(s.t('삭제 실패: $e', 'Delete failed: $e'))),
+      );
+    }
+  }
+
+  Future<void> _showInviteToGroupSheet(AppStrings s, PeerInfo directPeer) async {
+    final nameCtrl = TextEditingController();
+    final selected = <String>{directPeer.id};
+    final bots = widget.controller.botPeers;
+    ChatRoomInfo? createdRoom;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            20,
+            20,
+            MediaQuery.of(ctx).viewInsets.bottom + 20,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                s.t('그룹방 초대', 'Invite to Group'),
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: nameCtrl,
+                decoration: InputDecoration(
+                  labelText: s.t('그룹방 이름', 'Group Name'),
+                  hintText: s.t(
+                    '비우면 멤버 이름으로 자동 표시',
+                    'Leave blank to use member names',
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  for (final b in bots)
+                    FilterChip(
+                      label: Text(b.label),
+                      selected: selected.contains(b.id),
+                      onSelected: (v) {
+                        setModalState(() {
+                          if (v) {
+                            selected.add(b.id);
+                          } else {
+                            selected.remove(b.id);
+                          }
+                        });
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: selected.isEmpty
+                      ? null
+                      : () async {
+                          createdRoom = await widget.controller.createGroupRoom(
+                            name: nameCtrl.text.trim(),
+                            memberIds: selected.toList(),
+                          );
+                          if (ctx.mounted) Navigator.of(ctx).pop();
+                        },
+                  child: Text(s.t('그룹방 열기', 'Open Group Room')),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (createdRoom != null && mounted) {
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => ChatRoomScreen(
+            controller: widget.controller,
+            roomId: createdRoom!.id,
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _copyMcpUrl(AppStrings s, PeerInfo peer) async {
+    final url = widget.controller.peerMcpUrl(peer.id);
+    if (url.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: url));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          s.t('MCP 연결 URL을 복사했습니다.', 'Copied MCP endpoint URL.'),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _wakePeer(AppStrings s, PeerInfo peer) async {
+    try {
+      final msg = await widget.controller.wakePeer(peer.id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(s.t('깨우기 실패: $e', 'Wake failed: $e'))),
+      );
+    }
+  }
+
+  List<TimelineMessage> _collectSummaryItems(
+    List<TimelineMessage> timeline,
+    String scope,
+  ) {
+    final valid = timeline
+        .where((item) => item.primary.text.trim().isNotEmpty)
+        .toList();
+    if (valid.isEmpty) return const [];
+    if (scope == 'latest_round') {
+      final lastMineIdx = valid.lastIndexWhere((it) => it.fromMe);
+      if (lastMineIdx >= 0) {
+        final slice = valid.sublist(lastMineIdx);
+        if (slice.length > 1) return slice;
+      }
+      return valid.length <= 15 ? valid : valid.sublist(valid.length - 15);
+    }
+    if (scope == 'last_15') {
+      return valid.length <= 15 ? valid : valid.sublist(valid.length - 15);
+    }
+    if (scope == 'last_30') {
+      return valid.length <= 30 ? valid : valid.sublist(valid.length - 30);
+    }
+    final botOnly = valid.where((it) => !it.fromMe).toList();
+    return botOnly.length <= 20 ? botOnly : botOnly.sublist(botOnly.length - 20);
+  }
+
+  Future<void> _showSummarizeSheet(
+    AppStrings s,
+    List<PeerInfo> members,
+    List<TimelineMessage> timeline,
+  ) async {
+    final bots = members.isNotEmpty ? members : widget.controller.botPeers;
+    if (bots.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(s.t('정리할 봇이 없습니다.', 'No bots available to summarize.')),
+        ),
+      );
+      return;
+    }
+    String selectedBotId =
+        bots.where((b) => b.isOnline && !b.muted).firstOrNull?.id ??
+        bots.first.id;
+    String scope = 'latest_round';
+    final promptCtrl = TextEditingController(
+      text: s.t(
+        '아래 그룹 대화방에 모인 에이전트별 의견을 공통점·차이점·핵심 결론 순으로 한 번에 정리해 줘.',
+        'Summarize the agent opinions below by commonalities, differences, and key conclusions.',
+      ),
+    );
+
+    final shouldSend = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final items = _collectSummaryItems(timeline, scope);
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              20,
+              20,
+              MediaQuery.of(ctx).viewInsets.bottom + 20,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    s.t('📋 그룹 의견 한 번에 정리', '📋 Summarize Group Opinions'),
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    s.t('정리할 봇', 'Summarizer bot'),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final b in bots)
+                        ChoiceChip(
+                          label: Text(
+                            '${b.label}${b.isOnline ? '' : ' (OFF)'}',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          selected: selectedBotId == b.id,
+                          onSelected: (_) =>
+                              setModalState(() => selectedBotId = b.id),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    s.t('포함 범위', 'Scope'),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final entry in [
+                        ('latest_round', s.t('최근 라운드', 'Latest round')),
+                        ('last_15', s.t('최근 15건', 'Last 15')),
+                        ('last_30', s.t('최근 30건', 'Last 30')),
+                        ('bots_20', s.t('봇 발언만 20건', 'Bots only (20)')),
+                      ])
+                        ChoiceChip(
+                          label: Text(
+                            entry.$2,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          selected: scope == entry.$1,
+                          onSelected: (_) =>
+                              setModalState(() => scope = entry.$1),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    s.t(
+                      '포함될 메시지: ${items.length}건',
+                      'Messages included: ${items.length}',
+                    ),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.darkMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: promptCtrl,
+                    minLines: 2,
+                    maxLines: 4,
+                    decoration: InputDecoration(
+                      labelText: s.t('정리 지시문', 'Summary instruction'),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      key: const ValueKey('summarize-send-btn'),
+                      onPressed: items.isEmpty
+                          ? null
+                          : () => Navigator.of(ctx).pop(true),
+                      child: Text(s.t('✨ 정리 요청 보내기', '✨ Send Summary Request')),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+
+    final instruction = promptCtrl.text.trim();
+    if (shouldSend != true || !mounted) return;
+
+    final items = _collectSummaryItems(timeline, scope);
+    if (items.isEmpty) return;
+
+    const maxTotal = 24000;
+    const maxEach = 3500;
+    final lines = <String>[];
+    var used = 0;
+    for (final it in items) {
+      final who = it.fromMe
+          ? s.t('나', 'Me')
+          : widget.controller.senderLabelFor(it.primary);
+      final body = it.primary.text.trim();
+      final clipped = body.length > maxEach
+          ? '${body.substring(0, maxEach)}…'
+          : body;
+      final entry = '[$who]\n$clipped';
+      if (used + entry.length > maxTotal && lines.isNotEmpty) {
+        lines.add(s.t('… (이후 메시지 생략)', '… (remaining messages truncated)'));
+        break;
+      }
+      lines.add(entry);
+      used += entry.length;
+    }
+
+    final roomName = widget.controller.roomTitle(widget.roomId);
+    final header = s.t(
+      '[그룹 의견 정리 요청 · $roomName]',
+      '[Group opinion summary · $roomName]',
+    );
+    final divider = s.t(
+      '--- 모인 의견 (${items.length}건) ---',
+      '--- Collected opinions (${items.length}) ---',
+    );
+    final footer = s.t('--- 끝 ---', '--- End ---');
+    final fullText =
+        '$header\n$instruction\n\n$divider\n${lines.join('\n\n')}\n$footer';
+
+    try {
+      await widget.controller.sendDirectTargetInRoom(
+        roomId: widget.roomId,
+        targetBotId: selectedBotId,
+        text: fullText,
+      );
+      _scrollToBottom();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(s.t('정리 요청 실패: $e', 'Summary failed: $e'))),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -602,14 +1249,24 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
     final memberCount = widget.controller.roomMemberCount(widget.roomId);
     final isDirect = widget.roomId.startsWith('direct:');
-    final isGroup = !isDirect;
+    final isHistory = widget.roomId == 'history';
+    final isAll = widget.roomId == 'all';
+    final isGroup = widget.roomId.startsWith('grp:');
+    final isMulti = isGroup || isAll;
     final directPeer = isDirect
         ? widget.controller.peerById(widget.roomId.substring(7))
         : null;
+    final mentionCandidates = _buildMentionCandidates(s, members);
 
     final String subtitleText;
     final Color subtitleColor;
-    if (widget.roomId == 'all') {
+    if (isHistory) {
+      subtitleText = s.t(
+        '모든 대화방 통합 기록 (읽기 전용)',
+        'Unified feed across all rooms (read-only)',
+      );
+      subtitleColor = cs.onSurface.withValues(alpha: 0.58);
+    } else if (isAll) {
       final activeCount = widget.controller.workingBots.length;
       subtitleText = activeCount > 0
           ? s.t(
@@ -699,7 +1356,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     ),
                   ),
                 ),
-                if (isGroup && memberCount > 0) ...[
+                if (isMulti && memberCount > 0) ...[
                   const SizedBox(width: 6),
                   Text(
                     '$memberCount',
@@ -725,11 +1382,90 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           ],
         ),
         actions: [
+          if (isMulti)
+            IconButton(
+              key: const ValueKey('chat-summarize-btn'),
+              tooltip: s.t('의견 정리', 'Summarize'),
+              icon: const Icon(Icons.summarize_outlined, size: 20),
+              onPressed: () => _showSummarizeSheet(s, members, timeline),
+            ),
           IconButton(
             tooltip: s.t('새로고침', 'Refresh'),
             icon: const Icon(Icons.refresh, size: 20),
             onPressed: () => widget.controller.loadRoomInitial(widget.roomId),
           ),
+          if (isGroup)
+            PopupMenuButton<String>(
+              key: const ValueKey('chat-room-menu-btn'),
+              tooltip: s.t('방 설정', 'Room options'),
+              onSelected: (value) {
+                switch (value) {
+                  case 'rename':
+                    _showRenameRoomDialog(s);
+                  case 'members':
+                    _showEditMembersSheet(s);
+                  case 'delete':
+                    _confirmDeleteRoom(s);
+                }
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: 'rename',
+                  child: Text(s.t('✏️ 방 이름 변경', '✏️ Rename room')),
+                ),
+                PopupMenuItem(
+                  value: 'members',
+                  child: Text(s.t('👥 멤버 편집', '👥 Edit members')),
+                ),
+                PopupMenuItem(
+                  value: 'delete',
+                  child: Text(
+                    s.t('🗑️ 방 삭제', '🗑️ Delete room'),
+                    style: const TextStyle(color: AppColors.rose),
+                  ),
+                ),
+              ],
+            )
+          else if (directPeer != null)
+            PopupMenuButton<String>(
+              key: const ValueKey('chat-room-menu-btn'),
+              tooltip: s.t('봇 도구', 'Bot tools'),
+              onSelected: (value) {
+                switch (value) {
+                  case 'mute':
+                    widget.controller.togglePeerMute(directPeer);
+                  case 'invite':
+                    _showInviteToGroupSheet(s, directPeer);
+                  case 'mcp':
+                    _copyMcpUrl(s, directPeer);
+                  case 'wake':
+                    _wakePeer(s, directPeer);
+                }
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: 'mute',
+                  child: Text(
+                    directPeer.muted
+                        ? s.t('▶ 일시정지 해제', '▶ Resume bot')
+                        : s.t('⏸ 봇 일시정지', '⏸ Pause bot'),
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'invite',
+                  child: Text(s.t('👥 + 그룹 초대', '👥 + Invite to Group')),
+                ),
+                PopupMenuItem(
+                  value: 'mcp',
+                  child: Text(s.t('🔌 MCP URL 복사', '🔌 Copy MCP URL')),
+                ),
+                if (!directPeer.isOnline)
+                  PopupMenuItem(
+                    value: 'wake',
+                    child: Text(s.t('⚡ 봇 깨우기', '⚡ Wake bot')),
+                  ),
+              ],
+            ),
         ],
       ),
       body: Column(
@@ -790,7 +1526,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ),
             ),
           // Group / All-room live member status strip (tap chip to @mention)
-          if (isGroup && members.isNotEmpty)
+          if (isMulti && members.isNotEmpty)
             Container(
               height: 40,
               decoration: BoxDecoration(
@@ -811,9 +1547,48 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   horizontal: 12,
                   vertical: 6,
                 ),
-                itemCount: members.length,
+                itemCount: members.length + (isAll ? 1 : 0),
                 separatorBuilder: (_, _) => const SizedBox(width: 6),
-                itemBuilder: (context, idx) {
+                itemBuilder: (context, rawIdx) {
+                  if (isAll && rawIdx == 0) {
+                    return InkWell(
+                      key: const ValueKey('all-scope-toggle'),
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: () => setState(
+                        () => _allIncludeOffline = !_allIncludeOffline,
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _allIncludeOffline
+                              ? AppColors.amber.withValues(alpha: 0.16)
+                              : AppColors.teal.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: _allIncludeOffline
+                                ? AppColors.amber
+                                : AppColors.teal.withValues(alpha: 0.6),
+                          ),
+                        ),
+                        child: Text(
+                          _allIncludeOffline
+                              ? s.t('대상: 전체', 'Scope: All')
+                              : s.t('대상: 온라인만', 'Scope: Online'),
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: _allIncludeOffline
+                                ? AppColors.amber
+                                : AppColors.teal,
+                          ),
+                        ),
+                      ),
+                    );
+                  }
+                  final idx = isAll ? rawIdx - 1 : rawIdx;
                   final bot = members[idx];
                   final selected = _mentionIds.contains(bot.id);
                   final dotColor = bot.muted
@@ -1203,6 +1978,122 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 ],
               ),
             ),
+          if (isHistory)
+            SafeArea(
+              top: false,
+              child: Container(
+                key: const ValueKey('history-readonly-footer'),
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: isDark ? AppColors.darkChrome : AppColors.lightCard,
+                  border: Border(
+                    top: BorderSide(
+                      color: isDark
+                          ? AppColors.darkBorder
+                          : AppColors.lightBorder,
+                    ),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        s.t('전체 대화기록 (읽기 전용)', 'All History (read-only)'),
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: cs.onSurface.withValues(alpha: 0.7),
+                        ),
+                      ),
+                    ),
+                    FilledButton.tonal(
+                      key: const ValueKey('history-open-all-btn'),
+                      onPressed: () {
+                        Navigator.of(context).pushReplacement(
+                          MaterialPageRoute(
+                            builder: (_) => ChatRoomScreen(
+                              controller: widget.controller,
+                              roomId: 'all',
+                            ),
+                          ),
+                        );
+                      },
+                      child: Text(
+                        s.t('📢 전체 대화방으로', '📢 Open All Room'),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else ...[
+          if (mentionCandidates.isNotEmpty)
+            Container(
+              key: const ValueKey('chat-mention-menu'),
+              constraints: const BoxConstraints(maxHeight: 168),
+              decoration: BoxDecoration(
+                color: isDark ? AppColors.darkCard : cs.surface,
+                border: Border(
+                  top: BorderSide(
+                    color: isDark
+                        ? AppColors.darkBorder
+                        : AppColors.lightBorder,
+                  ),
+                ),
+              ),
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                itemCount: mentionCandidates.length,
+                separatorBuilder: (_, _) => const Divider(height: 1),
+                itemBuilder: (ctx, i) {
+                  final cand = mentionCandidates[i];
+                  return ListTile(
+                    dense: true,
+                    visualDensity: VisualDensity.compact,
+                    leading: CircleAvatar(
+                      radius: 13,
+                      backgroundColor: cand.isAll
+                          ? AppColors.amber.withValues(alpha: 0.22)
+                          : AppColors.avatarColorFor(
+                              cand.peer?.id ?? cand.label,
+                            ).withValues(alpha: 0.22),
+                      child: Text(
+                        cand.isAll ? '📢' : _monogram(cand.label),
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    title: Text(
+                      '@${cand.label}',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    trailing: Text(
+                      cand.subtitle,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: cand.isAll
+                            ? AppColors.amber
+                            : (cand.peer?.isOnline == true
+                                  ? AppColors.emerald
+                                  : AppColors.darkMuted),
+                      ),
+                    ),
+                    onTap: () => _insertMention(cand),
+                  );
+                },
+              ),
+            ),
           if (_replyTo != null)
             Container(
               decoration: BoxDecoration(
@@ -1343,7 +2234,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           minLines: 1,
                           maxLines: 4,
                           textInputAction: TextInputAction.send,
-                          onChanged: (_) => setState(() {}),
+                          onChanged: (_) => _syncMentionAutocomplete(),
                           onSubmitted: (_) => _send(),
                           decoration: InputDecoration(
                             hintText: _createTask
@@ -1419,6 +2310,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ),
             ),
           ),
+          ],
         ],
       ),
     );
@@ -3190,4 +4082,18 @@ class _LiveWorkDetailSheetState extends State<_LiveWorkDetailSheet> {
       ),
     );
   }
+}
+
+class _MentionCandidate {
+  const _MentionCandidate({
+    this.peer,
+    this.isAll = false,
+    required this.label,
+    required this.subtitle,
+  });
+
+  final PeerInfo? peer;
+  final bool isAll;
+  final String label;
+  final String subtitle;
 }
