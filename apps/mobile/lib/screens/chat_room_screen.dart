@@ -1094,18 +1094,41 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 runSpacing: 6,
                 children: [
                   for (final b in bots)
-                    FilterChip(
-                      label: Text(b.label),
-                      selected: selected.contains(b.id),
-                      onSelected: (v) {
-                        setModalState(() {
-                          if (v) {
-                            selected.add(b.id);
-                          } else {
-                            selected.remove(b.id);
-                          }
-                        });
-                      },
+                    Opacity(
+                      opacity: b.isOnline ? 1.0 : 0.48,
+                      child: FilterChip(
+                        avatar: Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: b.isOnline
+                                ? AppColors.emerald
+                                : Colors.transparent,
+                            shape: BoxShape.circle,
+                            border: b.isOnline
+                                ? null
+                                : Border.all(
+                                    color: AppColors.darkMuted,
+                                    width: 1.6,
+                                  ),
+                          ),
+                        ),
+                        label: Text(
+                          b.isOnline
+                              ? b.label
+                              : '${b.label} (${s.t('오프라인', 'Off')})',
+                        ),
+                        selected: selected.contains(b.id),
+                        onSelected: (v) {
+                          setModalState(() {
+                            if (v) {
+                              selected.add(b.id);
+                            } else {
+                              selected.remove(b.id);
+                            }
+                          });
+                        },
+                      ),
                     ),
                 ],
               ),
@@ -1229,18 +1252,41 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 runSpacing: 6,
                 children: [
                   for (final b in bots)
-                    FilterChip(
-                      label: Text(b.label),
-                      selected: selected.contains(b.id),
-                      onSelected: (v) {
-                        setModalState(() {
-                          if (v) {
-                            selected.add(b.id);
-                          } else {
-                            selected.remove(b.id);
-                          }
-                        });
-                      },
+                    Opacity(
+                      opacity: b.isOnline ? 1.0 : 0.48,
+                      child: FilterChip(
+                        avatar: Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: b.isOnline
+                                ? AppColors.emerald
+                                : Colors.transparent,
+                            shape: BoxShape.circle,
+                            border: b.isOnline
+                                ? null
+                                : Border.all(
+                                    color: AppColors.darkMuted,
+                                    width: 1.6,
+                                  ),
+                          ),
+                        ),
+                        label: Text(
+                          b.isOnline
+                              ? b.label
+                              : '${b.label} (${s.t('오프라인', 'Off')})',
+                        ),
+                        selected: selected.contains(b.id),
+                        onSelected: (v) {
+                          setModalState(() {
+                            if (v) {
+                              selected.add(b.id);
+                            } else {
+                              selected.remove(b.id);
+                            }
+                          });
+                        },
+                      ),
                     ),
                 ],
               ),
@@ -1650,15 +1696,44 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           children: [
             Row(
               children: [
+                if (directPeer != null) ...[
+                  Container(
+                    width: 9,
+                    height: 9,
+                    margin: const EdgeInsets.only(right: 7),
+                    decoration: BoxDecoration(
+                      color: directPeer.muted
+                          ? AppColors.rose
+                          : directPeer.isOnline
+                          ? AppColors.emerald
+                          : Colors.transparent,
+                      shape: BoxShape.circle,
+                      border: !directPeer.isOnline && !directPeer.muted
+                          ? Border.all(color: AppColors.darkMuted, width: 1.8)
+                          : null,
+                      boxShadow: directPeer.isOnline && !directPeer.muted
+                          ? [
+                              BoxShadow(
+                                color: AppColors.emerald.withValues(alpha: 0.55),
+                                blurRadius: 5,
+                              ),
+                            ]
+                          : const [],
+                    ),
+                  ),
+                ],
                 Flexible(
                   child: Text(
                     widget.controller.roomTitle(widget.roomId),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
                       letterSpacing: -0.2,
+                      color: directPeer != null && !directPeer.isOnline
+                          ? cs.onSurface.withValues(alpha: 0.55)
+                          : null,
                     ),
                   ),
                 ),

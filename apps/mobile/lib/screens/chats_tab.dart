@@ -279,18 +279,41 @@ class ChatsTab extends StatelessWidget {
                         runSpacing: 6,
                         children: [
                           for (final b in bots)
-                            FilterChip(
-                              label: Text(b.label),
-                              selected: selected.contains(b.id),
-                              onSelected: (v) {
-                                setModalState(() {
-                                  if (v) {
-                                    selected.add(b.id);
-                                  } else {
-                                    selected.remove(b.id);
-                                  }
-                                });
-                              },
+                            Opacity(
+                              opacity: b.isOnline ? 1.0 : 0.48,
+                              child: FilterChip(
+                                avatar: Container(
+                                  width: 8,
+                                  height: 8,
+                                  decoration: BoxDecoration(
+                                    color: b.isOnline
+                                        ? AppColors.emerald
+                                        : Colors.transparent,
+                                    shape: BoxShape.circle,
+                                    border: b.isOnline
+                                        ? null
+                                        : Border.all(
+                                            color: AppColors.darkMuted,
+                                            width: 1.6,
+                                          ),
+                                  ),
+                                ),
+                                label: Text(
+                                  b.isOnline
+                                      ? b.label
+                                      : '${b.label} (${s.t('오프라인', 'Off')})',
+                                ),
+                                selected: selected.contains(b.id),
+                                onSelected: (v) {
+                                  setModalState(() {
+                                    if (v) {
+                                      selected.add(b.id);
+                                    } else {
+                                      selected.remove(b.id);
+                                    }
+                                  });
+                                },
+                              ),
                             ),
                         ],
                       ),
@@ -497,6 +520,10 @@ class ChatsTab extends StatelessWidget {
                     final pair = botPairRooms[index - roomIds.length - 1];
                     final latest = pair.latestMessage;
                     final title = controller.roomTitle(pair.id);
+                    final peerA = controller.peerById(pair.peerAId);
+                    final peerB = controller.peerById(pair.peerBId);
+                    final bothOffline =
+                        (peerA?.isOnline != true) && (peerB?.isOnline != true);
                     final senderPrefix = '${controller.senderLabelFor(latest)}: ';
                     final preview = latest.text.trim().isNotEmpty
                         ? '$senderPrefix${latest.text.trim()}'
@@ -513,66 +540,69 @@ class ChatsTab extends StatelessWidget {
                           ),
                         );
                       },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 11,
-                        ),
-                        child: Row(
-                          children: [
-                            _buildBotPairAvatar(
-                              pair.peerAId,
-                              pair.peerBId,
-                              isDark,
-                            ),
-                            const SizedBox(width: 13),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Flexible(
-                                        child: Text(
-                                          title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 15,
-                                            letterSpacing: -0.2,
+                      child: Opacity(
+                        opacity: bothOffline ? 0.50 : 1.0,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 11,
+                          ),
+                          child: Row(
+                            children: [
+                              _buildBotPairAvatar(
+                                pair.peerAId,
+                                pair.peerBId,
+                                isDark,
+                              ),
+                              const SizedBox(width: 13),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            title,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 15,
+                                              letterSpacing: -0.2,
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                      const Spacer(),
-                                      Text(
-                                        _formatTime(latest.sentAt, s),
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: cs.onSurface.withValues(
-                                            alpha: 0.45,
+                                        const Spacer(),
+                                        Text(
+                                          _formatTime(latest.sentAt, s),
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: cs.onSurface.withValues(
+                                              alpha: 0.45,
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    preview,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12.8,
-                                      height: 1.32,
-                                      color: cs.onSurface.withValues(
-                                        alpha: 0.62,
+                                      ],
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      preview,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12.8,
+                                        height: 1.32,
+                                        color: cs.onSurface.withValues(
+                                          alpha: 0.62,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     );
@@ -677,9 +707,12 @@ class ChatsTab extends StatelessWidget {
                     );
                   }
 
+                  final isOfflinePeer = peer != null && !peer.isOnline;
                   final String? badgeLabel = peer != null
                       ? (peer.muted
                             ? s.t('일시정지', 'PAUSED')
+                            : !peer.isOnline
+                            ? s.t('오프라인', 'OFFLINE')
                             : peer.isWaiting
                             ? s.t('승인대기', 'WAITING')
                             : peer.isWorking
@@ -689,10 +722,17 @@ class ChatsTab extends StatelessWidget {
                   final Color badgeColor = peer != null
                       ? (peer.muted
                             ? AppColors.rose
+                            : !peer.isOnline
+                            ? (isDark ? AppColors.darkMuted : AppColors.lightMuted)
                             : peer.isWaiting
                             ? AppColors.amber
                             : AppColors.cyan)
                       : AppColors.violet;
+                  final List<Color> avatarGrad = isOfflinePeer
+                      ? (isDark
+                            ? const [Color(0xFF475569), Color(0xFF334155)]
+                            : const [Color(0xFFCBD5E1), Color(0xFF94A3B8)])
+                      : [accent, Color.lerp(accent, Colors.black, 0.16)!];
 
                   return InkWell(
                     onTap: () {
@@ -712,181 +752,209 @@ class ChatsTab extends StatelessWidget {
                       ),
                       child: Row(
                         children: [
-                          Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              if (!isDirect && !isAll && !isHistory)
-                                _buildGroupMosaicAvatar(roomId, isDark, accent)
-                              else
-                                Container(
-                                  width: 50,
-                                  height: 50,
-                                  decoration: BoxDecoration(
-                                    gradient: LinearGradient(
-                                      begin: Alignment.topLeft,
-                                      end: Alignment.bottomRight,
-                                      colors: [
-                                        accent,
-                                        Color.lerp(accent, Colors.black, 0.16)!,
-                                      ],
-                                    ),
-                                    borderRadius: BorderRadius.circular(18),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Colors.black.withValues(
-                                          alpha: isDark ? 0.30 : 0.10,
-                                        ),
-                                        blurRadius: 4,
-                                        offset: const Offset(0, 1.5),
-                                      ),
-                                    ],
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: isAll
-                                      ? const Icon(
-                                          Icons.hub_rounded,
-                                          color: Colors.white,
-                                          size: 24,
-                                        )
-                                      : isHistory
-                                      ? const Icon(
-                                          Icons.history_rounded,
-                                          color: Colors.white,
-                                          size: 24,
-                                        )
-                                      : Text(
-                                          _avatarMonogram(title),
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 15.5,
-                                            letterSpacing: -0.3,
-                                          ),
-                                        ),
-                                ),
-                              if (peer != null)
-                                Positioned(
-                                  right: -2,
-                                  bottom: -2,
-                                  child: Container(
-                                    width: 14,
-                                    height: 14,
+                          Opacity(
+                            opacity: isOfflinePeer ? 0.48 : 1.0,
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                if (!isDirect && !isAll && !isHistory)
+                                  _buildGroupMosaicAvatar(roomId, isDark, accent)
+                                else
+                                  Container(
+                                    width: 50,
+                                    height: 50,
                                     decoration: BoxDecoration(
-                                      color: peer.muted
-                                          ? AppColors.rose
-                                          : peer.isWaiting
-                                          ? AppColors.amber
-                                          : peer.isWorking
-                                          ? AppColors.cyan
-                                          : peer.isOnline
-                                          ? AppColors.emerald
-                                          : AppColors.darkMuted,
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: isDark
-                                            ? AppColors.darkChrome
-                                            : Colors.white,
-                                        width: 2.4,
+                                      gradient: LinearGradient(
+                                        begin: Alignment.topLeft,
+                                        end: Alignment.bottomRight,
+                                        colors: avatarGrad,
+                                      ),
+                                      borderRadius: BorderRadius.circular(18),
+                                      boxShadow: isOfflinePeer
+                                          ? const []
+                                          : [
+                                              BoxShadow(
+                                                color: Colors.black.withValues(
+                                                  alpha: isDark ? 0.30 : 0.10,
+                                                ),
+                                                blurRadius: 4,
+                                                offset: const Offset(0, 1.5),
+                                              ),
+                                            ],
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: isAll
+                                        ? const Icon(
+                                            Icons.hub_rounded,
+                                            color: Colors.white,
+                                            size: 24,
+                                          )
+                                        : isHistory
+                                        ? const Icon(
+                                            Icons.history_rounded,
+                                            color: Colors.white,
+                                            size: 24,
+                                          )
+                                        : Text(
+                                            _avatarMonogram(title),
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 15.5,
+                                              letterSpacing: -0.3,
+                                            ),
+                                          ),
+                                  ),
+                                if (peer != null)
+                                  Positioned(
+                                    right: -2,
+                                    bottom: -2,
+                                    child: Container(
+                                      width: 14,
+                                      height: 14,
+                                      decoration: BoxDecoration(
+                                        color: peer.muted
+                                            ? AppColors.rose
+                                            : !peer.isOnline
+                                            ? (isDark
+                                                  ? AppColors.darkChrome
+                                                  : Colors.white)
+                                            : peer.isWaiting
+                                            ? AppColors.amber
+                                            : peer.isWorking
+                                            ? AppColors.cyan
+                                            : AppColors.emerald,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: !peer.isOnline && !peer.muted
+                                              ? AppColors.darkMuted
+                                              : (isDark
+                                                    ? AppColors.darkChrome
+                                                    : Colors.white),
+                                          width: 2.4,
+                                        ),
+                                        boxShadow: peer.isOnline && !peer.muted
+                                            ? [
+                                                BoxShadow(
+                                                  color:
+                                                      (peer.isWaiting
+                                                              ? AppColors.amber
+                                                              : peer.isWorking
+                                                              ? AppColors.cyan
+                                                              : AppColors.emerald)
+                                                          .withValues(
+                                                            alpha: 0.55,
+                                                          ),
+                                                  blurRadius: 5,
+                                                ),
+                                              ]
+                                            : const [],
                                       ),
                                     ),
                                   ),
-                                ),
-                            ],
+                              ],
+                            ),
                           ),
                           const SizedBox(width: 13),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Row(
-                                  children: [
-                                    Flexible(
-                                      child: Text(
-                                        title,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 15,
-                                          letterSpacing: -0.2,
-                                        ),
-                                      ),
-                                    ),
-                                    if (!isDirect && memberCount > 0) ...[
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        '$memberCount',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
-                                          color: cs.onSurface.withValues(
-                                            alpha: 0.48,
+                                Opacity(
+                                  opacity: isOfflinePeer ? 0.50 : 1.0,
+                                  child: Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 15,
+                                            letterSpacing: -0.2,
                                           ),
                                         ),
                                       ),
-                                    ],
-                                    if (badgeLabel != null) ...[
-                                      const SizedBox(width: 6),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 5,
-                                          vertical: 1,
+                                      if (!isDirect && memberCount > 0) ...[
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          '$memberCount',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: cs.onSurface.withValues(
+                                              alpha: 0.48,
+                                            ),
+                                          ),
                                         ),
-                                        decoration: BoxDecoration(
-                                          color: badgeColor.withValues(
-                                            alpha: 0.14,
+                                      ],
+                                      if (badgeLabel != null) ...[
+                                        const SizedBox(width: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 5,
+                                            vertical: 1,
                                           ),
-                                          borderRadius: BorderRadius.circular(
-                                            4,
-                                          ),
-                                          border: Border.all(
+                                          decoration: BoxDecoration(
                                             color: badgeColor.withValues(
+                                              alpha: 0.14,
+                                            ),
+                                            borderRadius: BorderRadius.circular(
+                                              4,
+                                            ),
+                                            border: Border.all(
+                                              color: badgeColor.withValues(
+                                                alpha: 0.45,
+                                              ),
+                                            ),
+                                          ),
+                                          child: Text(
+                                            badgeLabel,
+                                            style: TextStyle(
+                                              fontSize: 9.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: badgeColor,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                      const Spacer(),
+                                      if (latest != null)
+                                        Text(
+                                          _formatTime(latest.sentAt, s),
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: cs.onSurface.withValues(
                                               alpha: 0.45,
                                             ),
                                           ),
                                         ),
-                                        child: Text(
-                                          badgeLabel,
-                                          style: TextStyle(
-                                            fontSize: 9.5,
-                                            fontWeight: FontWeight.w700,
-                                            color: badgeColor,
-                                          ),
-                                        ),
-                                      ),
                                     ],
-                                    const Spacer(),
-                                    if (latest != null)
-                                      Text(
-                                        _formatTime(latest.sentAt, s),
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: cs.onSurface.withValues(
-                                            alpha: 0.45,
-                                          ),
-                                        ),
-                                      ),
-                                  ],
+                                  ),
                                 ),
                                 const SizedBox(height: 4),
                                 Row(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Expanded(
-                                      child:
-                                          typingPreview ??
-                                          Text(
-                                            preview,
-                                            maxLines: 2,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 12.8,
-                                              height: 1.32,
-                                              color: cs.onSurface.withValues(
-                                                alpha: 0.62,
+                                      child: Opacity(
+                                        opacity: isOfflinePeer ? 0.50 : 1.0,
+                                        child:
+                                            typingPreview ??
+                                            Text(
+                                              preview,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 12.8,
+                                                height: 1.32,
+                                                color: cs.onSurface.withValues(
+                                                  alpha: 0.62,
+                                                ),
                                               ),
                                             ),
-                                          ),
+                                      ),
                                     ),
                                     if (unread > 0) ...[
                                       const SizedBox(width: 8),
