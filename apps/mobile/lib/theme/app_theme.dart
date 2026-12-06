@@ -18,15 +18,20 @@ class AppColors {
   static const livePillBg = Color(0xFF0D2E26);
   static const livePillText = Color(0xFF34D399);
 
-  // KakaoTalk-inspired messenger structure with Signal Hub (non-Kakao) palette
-  static const chatBgDark = Color(0xFF0A0F18);
-  static const chatBgLight = Color(0xFFEDF2F7);
-  static const myBubbleDark = Color(0xFF115E59);
+  // KakaoTalk-inspired messenger structure with Peers Bridge Signal Teal palette
+  // (intentionally distinct from Kakao yellow #FEE500 / sky-blue #B2C7D9).
+  static const chatBgDark = Color(0xFF171D26);
+  static const chatHeaderDark = Color(0xFF121821);
+  static const chatBgLight = Color(0xFFDAE6E4);
+  static const chatHeaderLight = Color(0xFFD0DFDC);
+  static const myBubbleDark = Color(0xFF138A7E);
   static const myBubbleDarkBorder = Color(0xFF2DD4BF);
-  static const myBubbleLight = Color(0xFF0F766E);
-  static const peerBubbleDark = Color(0xFF162032);
-  static const peerBubbleDarkBorder = Color(0xFF26344B);
+  static const myBubbleLight = Color(0xFF0D9488);
+  static const peerBubbleDark = Color(0xFF263042);
+  static const peerBubbleDarkBorder = Color(0xFF334158);
   static const peerBubbleLight = Color(0xFFFFFFFF);
+  static const chatUnreadDark = Color(0xFF5EEAD4);
+  static const chatUnreadLight = Color(0xFF0F766E);
 
   static const teal = Color(0xFF2DD4BF);
   static const cyan = Color(0xFF38BDF8);
@@ -42,11 +47,12 @@ class AppColors {
 
   static const _avatarPalette = [
     Color(0xFF0D9488), // teal
-    Color(0xFF0284C7), // sky/cyan
-    Color(0xFF6366F1), // indigo
-    Color(0xFF8B5CF6), // violet
+    Color(0xFF0284C7), // ocean blue
+    Color(0xFF4F46E5), // indigo
+    Color(0xFF7C3AED), // violet
     Color(0xFFD97706), // amber
     Color(0xFF059669), // emerald
+    Color(0xFFDB2777), // magenta
   ];
 
   static Color avatarColorFor(String seed) {

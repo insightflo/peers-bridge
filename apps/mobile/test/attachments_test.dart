@@ -344,7 +344,7 @@ void main() {
       ],
     );
 
-    await tester.tap(find.byIcon(Icons.attach_file));
+    await tester.tap(find.byIcon(Icons.add_rounded));
     await tester.pumpAndSettle();
 
     expect(find.byType(InputChip), findsNWidgets(5));
@@ -373,7 +373,7 @@ void main() {
       ],
     );
 
-    await tester.tap(find.byIcon(Icons.attach_file));
+    await tester.tap(find.byIcon(Icons.add_rounded));
     await tester.pumpAndSettle();
     expect(find.text('report.txt'), findsOneWidget);
 
@@ -400,7 +400,7 @@ void main() {
       ],
     );
 
-    await tester.tap(find.byIcon(Icons.attach_file));
+    await tester.tap(find.byIcon(Icons.add_rounded));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(FilledButton));
     await tester.pumpAndSettle();

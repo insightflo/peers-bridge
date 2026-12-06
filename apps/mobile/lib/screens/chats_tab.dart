@@ -12,18 +12,107 @@ class ChatsTab extends StatelessWidget {
 
   final HubController controller;
 
-  String _formatTime(String iso) {
+  String _formatTime(String iso, AppStrings s) {
     if (iso.isEmpty) return '';
     try {
       final dt = DateTime.parse(iso).toLocal();
       final now = DateTime.now();
-      if (dt.year == now.year && dt.month == now.month && dt.day == now.day) {
-        return DateFormat('HH:mm').format(dt);
+      final today = DateTime(now.year, now.month, now.day);
+      final target = DateTime(dt.year, dt.month, dt.day);
+      final diffDays = today.difference(target).inDays;
+      if (diffDays == 0) {
+        final h12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
+        final mm = dt.minute.toString().padLeft(2, '0');
+        final isAm = dt.hour < 12;
+        if (s.isEnglish) return '$h12:$mm ${isAm ? 'AM' : 'PM'}';
+        return '${isAm ? '오전' : '오후'} $h12:$mm';
       }
-      return DateFormat('M/d').format(dt);
+      if (diffDays == 1) {
+        return s.t('어제', 'Yesterday');
+      }
+      if (dt.year == now.year) {
+        return s.isEnglish
+            ? DateFormat('MMM d').format(dt)
+            : '${dt.month}월 ${dt.day}일';
+      }
+      return DateFormat('yyyy.M.d').format(dt);
     } catch (_) {
       return '';
     }
+  }
+
+  Widget _buildGroupMosaicAvatar(
+    String roomId,
+    bool isDark,
+    Color fallbackAccent,
+  ) {
+    final members = controller.roomMembers(roomId).take(4).toList();
+    if (members.length < 2) {
+      return Container(
+        width: 50,
+        height: 50,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              fallbackAccent,
+              Color.lerp(fallbackAccent, Colors.black, 0.16)!,
+            ],
+          ),
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.28 : 0.10),
+              blurRadius: 4,
+              offset: const Offset(0, 1.5),
+            ),
+          ],
+        ),
+        alignment: Alignment.center,
+        child: const Icon(Icons.groups_rounded, color: Colors.white, size: 24),
+      );
+    }
+    Widget miniTile(String label, Color color, double size, double radius) {
+      return Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(radius),
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          _avatarMonogram(label).characters.first,
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: size * 0.48,
+            fontWeight: FontWeight.w700,
+            height: 1.0,
+          ),
+        ),
+      );
+    }
+
+    return SizedBox(
+      width: 50,
+      height: 50,
+      child: Wrap(
+        spacing: 2,
+        runSpacing: 2,
+        alignment: WrapAlignment.center,
+        runAlignment: WrapAlignment.center,
+        children: [
+          for (final m in members)
+            miniTile(
+              m.label,
+              AppColors.avatarColorFor(m.id),
+              members.length == 2 ? 23 : 23,
+              9,
+            ),
+        ],
+      ),
+    );
   }
 
   Future<void> _showCreateGroupDialog(BuildContext context) async {
@@ -202,7 +291,7 @@ class ChatsTab extends StatelessWidget {
     });
 
     return Scaffold(
-      backgroundColor: isDark ? AppColors.darkBg : AppColors.lightBg,
+      backgroundColor: isDark ? AppColors.darkChrome : Colors.white,
       body: RefreshIndicator(
         onRefresh: controller.refresh,
         child: roomIds.isEmpty
@@ -217,15 +306,16 @@ class ChatsTab extends StatelessWidget {
                 ],
               )
             : ListView.separated(
-                padding: const EdgeInsets.fromLTRB(0, 6, 0, 84),
+                padding: const EdgeInsets.fromLTRB(0, 4, 0, 88),
                 itemCount: roomIds.length,
                 separatorBuilder: (_, _) => Divider(
-                  height: 1,
-                  indent: 78,
+                  height: 0.6,
+                  thickness: 0.6,
+                  indent: 79,
                   endIndent: 16,
                   color: isDark
                       ? AppColors.darkBorderSubtle
-                      : AppColors.lightBorder.withValues(alpha: 0.65),
+                      : const Color(0xFFE9EEF3),
                 ),
                 itemBuilder: (context, index) {
                   final roomId = roomIds[index];
@@ -361,59 +451,62 @@ class ChatsTab extends StatelessWidget {
                           Stack(
                             clipBehavior: Clip.none,
                             children: [
-                              Container(
-                                width: 48,
-                                height: 48,
-                                decoration: BoxDecoration(
-                                  color: accent.withValues(
-                                    alpha: isDark ? 0.18 : 0.14,
-                                  ),
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(
-                                    color: accent.withValues(
-                                      alpha: isDark ? 0.48 : 0.35,
+                              if (!isDirect && !isAll && !isHistory)
+                                _buildGroupMosaicAvatar(roomId, isDark, accent)
+                              else
+                                Container(
+                                  width: 50,
+                                  height: 50,
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                      colors: [
+                                        accent,
+                                        Color.lerp(accent, Colors.black, 0.16)!,
+                                      ],
                                     ),
-                                    width: 1.1,
-                                  ),
-                                ),
-                                alignment: Alignment.center,
-                                child: isAll
-                                    ? Icon(
-                                        Icons.hub_outlined,
-                                        color: accent,
-                                        size: 22,
-                                      )
-                                    : isHistory
-                                    ? Icon(
-                                        Icons.history_rounded,
-                                        color: accent,
-                                        size: 22,
-                                      )
-                                    : !isDirect
-                                    ? Icon(
-                                        Icons.groups_rounded,
-                                        color: accent,
-                                        size: 22,
-                                      )
-                                    : Text(
-                                        _avatarMonogram(title),
-                                        style: TextStyle(
-                                          color: isDark
-                                              ? AppColors.darkText
-                                              : accent,
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 15,
-                                          letterSpacing: -0.3,
+                                    borderRadius: BorderRadius.circular(18),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(
+                                          alpha: isDark ? 0.30 : 0.10,
                                         ),
+                                        blurRadius: 4,
+                                        offset: const Offset(0, 1.5),
                                       ),
-                              ),
+                                    ],
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: isAll
+                                      ? const Icon(
+                                          Icons.hub_rounded,
+                                          color: Colors.white,
+                                          size: 24,
+                                        )
+                                      : isHistory
+                                      ? const Icon(
+                                          Icons.history_rounded,
+                                          color: Colors.white,
+                                          size: 24,
+                                        )
+                                      : Text(
+                                          _avatarMonogram(title),
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 15.5,
+                                            letterSpacing: -0.3,
+                                          ),
+                                        ),
+                                ),
                               if (peer != null)
                                 Positioned(
                                   right: -2,
                                   bottom: -2,
                                   child: Container(
-                                    width: 13,
-                                    height: 13,
+                                    width: 14,
+                                    height: 14,
                                     decoration: BoxDecoration(
                                       color: peer.muted
                                           ? AppColors.rose
@@ -427,9 +520,9 @@ class ChatsTab extends StatelessWidget {
                                       shape: BoxShape.circle,
                                       border: Border.all(
                                         color: isDark
-                                            ? AppColors.darkBg
-                                            : AppColors.lightBg,
-                                        width: 2.2,
+                                            ? AppColors.darkChrome
+                                            : Colors.white,
+                                        width: 2.4,
                                       ),
                                     ),
                                   ),
@@ -501,11 +594,11 @@ class ChatsTab extends StatelessWidget {
                                     const Spacer(),
                                     if (latest != null)
                                       Text(
-                                        _formatTime(latest.sentAt),
+                                        _formatTime(latest.sentAt, s),
                                         style: TextStyle(
                                           fontSize: 11,
                                           color: cs.onSurface.withValues(
-                                            alpha: 0.48,
+                                            alpha: 0.45,
                                           ),
                                         ),
                                       ),
@@ -513,18 +606,20 @@ class ChatsTab extends StatelessWidget {
                                 ),
                                 const SizedBox(height: 4),
                                 Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Expanded(
                                       child:
                                           typingPreview ??
                                           Text(
                                             preview,
-                                            maxLines: 1,
+                                            maxLines: 2,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
-                                              fontSize: 13,
+                                              fontSize: 12.8,
+                                              height: 1.32,
                                               color: cs.onSurface.withValues(
-                                                alpha: 0.64,
+                                                alpha: 0.62,
                                               ),
                                             ),
                                           ),

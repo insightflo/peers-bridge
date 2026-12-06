@@ -743,9 +743,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     await _send(overrideText: choice, overrideReplyToId: sourceMsg.id);
   }
 
-  String _formatClock(String iso) {
+  String _formatClock(String iso, AppStrings s) {
     try {
-      return DateFormat('HH:mm').format(DateTime.parse(iso).toLocal());
+      final dt = DateTime.parse(iso).toLocal();
+      final h12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
+      final mm = dt.minute.toString().padLeft(2, '0');
+      final isAm = dt.hour < 12;
+      if (s.isEnglish) return '$h12:$mm ${isAm ? 'AM' : 'PM'}';
+      return '${isAm ? '오전' : '오후'} $h12:$mm';
     } catch (_) {
       return '';
     }
@@ -1579,12 +1584,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     return Scaffold(
       backgroundColor: isDark ? AppColors.chatBgDark : AppColors.chatBgLight,
       appBar: AppBar(
-        backgroundColor: isDark ? AppColors.darkChrome : AppColors.lightCard,
+        backgroundColor: isDark
+            ? AppColors.chatHeaderDark
+            : AppColors.chatHeaderLight,
         bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
+          preferredSize: const Size.fromHeight(0.6),
           child: Container(
-            height: 1,
-            color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+            height: 0.6,
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.08)
+                : Colors.black.withValues(alpha: 0.08),
           ),
         ),
         title: Column(
@@ -2435,12 +2444,22 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       ),
                     ),
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       IconButton(
                         tooltip: s.t('사진·파일 첨부', 'Attach files'),
                         visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.all(6),
+                        constraints: const BoxConstraints(
+                          minWidth: 34,
+                          minHeight: 34,
+                        ),
                         onPressed: _sending ? null : _addAttachments,
-                        icon: const Icon(Icons.attach_file, size: 21),
+                        icon: Icon(
+                          Icons.add_rounded,
+                          size: 24,
+                          color: cs.onSurface.withValues(alpha: 0.72),
+                        ),
                       ),
                       IconButton(
                         tooltip: s.t(
@@ -2448,32 +2467,24 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           'Auto-create task on board (📌)',
                         ),
                         visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.all(5),
+                        constraints: const BoxConstraints(
+                          minWidth: 30,
+                          minHeight: 34,
+                        ),
                         onPressed: () =>
                             setState(() => _createTask = !_createTask),
                         icon: Icon(
                           _createTask
                               ? Icons.push_pin
                               : Icons.push_pin_outlined,
-                          size: 20,
-                          color: _createTask ? AppColors.amber : null,
+                          size: 18,
+                          color: _createTask
+                              ? AppColors.amber
+                              : cs.onSurface.withValues(alpha: 0.56),
                         ),
                       ),
-                      IconButton(
-                        key: const ValueKey('voice-mic-btn'),
-                        tooltip: s.t(
-                          '음성 입력 (입력창 확인 후 전송)',
-                          'Voice input (review before sending)',
-                        ),
-                        visualDensity: VisualDensity.compact,
-                        onPressed: _sending ? null : _toggleVoiceInput,
-                        icon: Icon(
-                          _voiceActive
-                              ? Icons.stop_circle_rounded
-                              : Icons.mic_none_rounded,
-                          size: 22,
-                          color: _voiceActive ? AppColors.rose : null,
-                        ),
-                      ),
+                      const SizedBox(width: 2),
                       Expanded(
                         child: TextField(
                           controller: _textCtrl,
@@ -2496,34 +2507,56 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                 : s.t('메시지 입력…', 'Type a message…'),
                             filled: true,
                             fillColor: isDark
-                                ? const Color(0xFF090F19)
-                                : const Color(0xFFF1F5F9),
+                                ? const Color(0xFF1A2230)
+                                : const Color(0xFFF1F5F6),
+                            suffixIcon: IconButton(
+                              key: const ValueKey('voice-mic-btn'),
+                              tooltip: s.t(
+                                '음성 입력 (입력창 확인 후 전송)',
+                                'Voice input (review before sending)',
+                              ),
+                              visualDensity: VisualDensity.compact,
+                              onPressed: _sending ? null : _toggleVoiceInput,
+                              icon: Icon(
+                                _voiceActive
+                                    ? Icons.stop_circle_rounded
+                                    : Icons.mic_none_rounded,
+                                size: 21,
+                                color: _voiceActive
+                                    ? AppColors.rose
+                                    : cs.onSurface.withValues(alpha: 0.62),
+                              ),
+                            ),
                             border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(22),
+                              borderRadius: BorderRadius.circular(23),
                               borderSide: BorderSide(
                                 color: isDark
-                                    ? AppColors.darkBorder
-                                    : AppColors.lightBorder,
+                                    ? Colors.white.withValues(alpha: 0.08)
+                                    : Colors.black.withValues(alpha: 0.07),
                               ),
                             ),
                             enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(22),
+                              borderRadius: BorderRadius.circular(23),
                               borderSide: BorderSide(
                                 color: isDark
-                                    ? AppColors.darkBorder
-                                    : AppColors.lightBorder,
+                                    ? Colors.white.withValues(alpha: 0.08)
+                                    : Colors.black.withValues(alpha: 0.07),
                               ),
                             ),
                             focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(22),
-                              borderSide: const BorderSide(
-                                color: AppColors.teal,
-                                width: 1.4,
+                              borderRadius: BorderRadius.circular(23),
+                              borderSide: BorderSide(
+                                color: isDark
+                                    ? AppColors.teal
+                                    : AppColors.lightTeal,
+                                width: 1.3,
                               ),
                             ),
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 15,
-                              vertical: 10,
+                            contentPadding: const EdgeInsets.fromLTRB(
+                              16,
+                              10,
+                              6,
+                              10,
                             ),
                           ),
                         ),
@@ -2535,7 +2568,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           backgroundColor: isDark
                               ? AppColors.myBubbleDark
                               : AppColors.lightTeal,
-                          foregroundColor: const Color(0xFFF0FDFA),
+                          foregroundColor: Colors.white,
                           shape: const CircleBorder(),
                           padding: const EdgeInsets.all(11),
                           minimumSize: const Size(42, 42),
@@ -2571,7 +2604,6 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     required bool isDark,
     required bool isGroup,
   }) {
-    final cs = Theme.of(context).colorScheme;
     final item = timeline[index];
     final m = item.primary;
     final prev = index > 0 ? timeline[index - 1] : null;
@@ -2653,14 +2685,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final bubbleBg = isMine
         ? (isDark ? AppColors.myBubbleDark : AppColors.myBubbleLight)
         : (isDark ? AppColors.peerBubbleDark : AppColors.peerBubbleLight);
-    final bubbleBorder = isMine
-        ? (isDark
-              ? AppColors.myBubbleDarkBorder.withValues(alpha: 0.36)
-              : AppColors.myBubbleLight)
-        : (isDark ? AppColors.peerBubbleDarkBorder : AppColors.lightBorder);
     final bubbleFg = isMine
-        ? const Color(0xFFF0FDFA)
-        : (isDark ? AppColors.darkText : const Color(0xFF0F172A));
+        ? Colors.white
+        : (isDark ? const Color(0xFFF1F5FB) : const Color(0xFF111827));
     final peerAccent = AppColors.avatarColorFor(m.fromId);
     final showTime = !nextSameMinute;
     final showUnread = item.undeliveredCount > 0;
@@ -2683,20 +2710,24 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               Text(
                 '${item.undeliveredCount}',
                 key: ValueKey('unread-count-${m.id}'),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 10.5,
                   fontWeight: FontWeight.w800,
                   height: 1.15,
-                  color: AppColors.amber,
+                  color: isDark
+                      ? AppColors.chatUnreadDark
+                      : AppColors.chatUnreadLight,
                 ),
               ),
             if (showTime)
               Text(
-                _formatClock(m.sentAt),
+                _formatClock(m.sentAt, s),
                 style: TextStyle(
                   fontSize: 10,
                   height: 1.2,
-                  color: cs.onSurface.withValues(alpha: 0.45),
+                  color: isDark
+                      ? const Color(0xFF8C9DB5)
+                      : const Color(0xFF4B6160),
                 ),
               ),
           ],
@@ -2706,8 +2737,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
     return Padding(
       padding: EdgeInsets.only(
-        top: showDatePill ? 8 : (isFirstInGroup ? 8 : 3),
-        bottom: 2,
+        top: showDatePill ? 10 : (isFirstInGroup ? 10 : 3.5),
+        bottom: 1.5,
       ),
       child: Column(
         crossAxisAlignment: isMine
@@ -2719,17 +2750,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               child: Container(
                 margin: const EdgeInsets.only(top: 4, bottom: 12),
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 4,
+                  horizontal: 13,
+                  vertical: 4.5,
                 ),
                 decoration: BoxDecoration(
                   color: isDark
-                      ? AppColors.darkCard
+                      ? Colors.white.withValues(alpha: 0.08)
                       : Colors.black.withValues(alpha: 0.08),
                   borderRadius: BorderRadius.circular(999),
-                  border: isDark
-                      ? Border.all(color: AppColors.darkBorder)
-                      : null,
                 ),
                 child: Text(
                   _formatDateBadge(m.sentAt, s),
@@ -2737,8 +2765,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     fontSize: 11,
                     fontWeight: FontWeight.w500,
                     color: isDark
-                        ? AppColors.darkSoft
-                        : const Color(0xFF334155),
+                        ? const Color(0xFFCBD5E1)
+                        : const Color(0xFF283C3B),
                   ),
                 ),
               ),
@@ -2751,27 +2779,38 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             children: [
               if (!isMine) ...[
                 SizedBox(
-                  width: 34,
+                  width: 36,
                   child: isFirstInGroup
                       ? Container(
-                          width: 34,
-                          height: 34,
+                          width: 36,
+                          height: 36,
                           decoration: BoxDecoration(
-                            color: peerAccent.withValues(
-                              alpha: isDark ? 0.22 : 0.14,
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                peerAccent,
+                                Color.lerp(peerAccent, Colors.black, 0.16)!,
+                              ],
                             ),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: peerAccent.withValues(alpha: 0.5),
-                            ),
+                            borderRadius: BorderRadius.circular(14),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(
+                                  alpha: isDark ? 0.28 : 0.10,
+                                ),
+                                blurRadius: 3,
+                                offset: const Offset(0, 1),
+                              ),
+                            ],
                           ),
                           alignment: Alignment.center,
                           child: Text(
                             _monogram(senderName),
-                            style: TextStyle(
-                              fontSize: 11.5,
+                            style: const TextStyle(
+                              fontSize: 12,
                               fontWeight: FontWeight.w700,
-                              color: isDark ? AppColors.darkText : peerAccent,
+                              color: Colors.white,
                             ),
                           ),
                         )
@@ -2791,11 +2830,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         child: Text(
                           '$senderName$botToBotSuffix',
                           style: TextStyle(
-                            fontSize: 11.5,
+                            fontSize: 12,
                             fontWeight: FontWeight.w600,
                             color: isDark
-                                ? AppColors.darkSoft
-                                : const Color(0xFF334155),
+                                ? const Color(0xFFB8C7DC)
+                                : const Color(0xFF2A3E3D),
                           ),
                         ),
                       ),
@@ -2807,7 +2846,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           style: TextStyle(
                             fontSize: 10.5,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.teal.withValues(alpha: 0.85),
+                            color: isDark
+                                ? AppColors.teal.withValues(alpha: 0.9)
+                                : AppColors.lightTeal,
                           ),
                         ),
                       ),
@@ -2820,32 +2861,54 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           child: GestureDetector(
                             onLongPress: () =>
                                 _showMessageActions(context, item),
-                            child: Container(
-                              constraints: BoxConstraints(
-                                maxWidth:
-                                    MediaQuery.of(context).size.width * 0.72,
-                              ),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 9,
-                              ),
-                              decoration: BoxDecoration(
-                                color: bubbleBg,
-                                border: Border.all(
-                                  color: bubbleBorder,
-                                  width: 1,
-                                ),
-                                borderRadius: BorderRadius.only(
-                                  topLeft: Radius.circular(
-                                    !isMine && isFirstInGroup ? 4 : 15,
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                if (isFirstInGroup)
+                                  Positioned(
+                                    top: 0,
+                                    left: isMine ? null : -5,
+                                    right: isMine ? -5 : null,
+                                    child: CustomPaint(
+                                      size: const Size(8, 10),
+                                      painter: _BubbleTailPainter(
+                                        color: bubbleBg,
+                                        isRight: isMine,
+                                      ),
+                                    ),
                                   ),
-                                  topRight: Radius.circular(
-                                    isMine && isFirstInGroup ? 4 : 15,
+                                Container(
+                                  constraints: BoxConstraints(
+                                    maxWidth:
+                                        MediaQuery.of(context).size.width *
+                                        0.72,
                                   ),
-                                  bottomLeft: const Radius.circular(15),
-                                  bottomRight: const Radius.circular(15),
-                                ),
-                              ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 13,
+                                    vertical: 9.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: bubbleBg,
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(
+                                          alpha: isDark ? 0.28 : 0.08,
+                                        ),
+                                        blurRadius: 3,
+                                        offset: const Offset(0, 1),
+                                      ),
+                                    ],
+                                    borderRadius: BorderRadius.only(
+                                      topLeft: Radius.circular(
+                                        !isMine && isFirstInGroup ? 3 : 16,
+                                      ),
+                                      topRight: Radius.circular(
+                                        isMine && isFirstInGroup ? 3 : 16,
+                                      ),
+                                      bottomLeft: const Radius.circular(16),
+                                      bottomRight: const Radius.circular(16),
+                                    ),
+                                  ),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
@@ -2981,6 +3044,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                     ),
                                 ],
                               ),
+                            ),
+                              ],
                             ),
                           ),
                         ),
@@ -4342,4 +4407,35 @@ class _MentionCandidate {
   final bool isAll;
   final String label;
   final String subtitle;
+}
+
+class _BubbleTailPainter extends CustomPainter {
+  const _BubbleTailPainter({required this.color, required this.isRight});
+
+  final Color color;
+  final bool isRight;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill;
+    final path = Path();
+    if (isRight) {
+      path.moveTo(0, 0);
+      path.lineTo(size.width, 0);
+      path.quadraticBezierTo(size.width * 0.35, size.height * 0.35, 0, size.height);
+      path.close();
+    } else {
+      path.moveTo(size.width, 0);
+      path.lineTo(0, 0);
+      path.quadraticBezierTo(size.width * 0.65, size.height * 0.35, size.width, size.height);
+      path.close();
+    }
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(_BubbleTailPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.isRight != isRight;
 }
