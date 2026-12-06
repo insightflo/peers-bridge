@@ -1585,4 +1585,184 @@ def test_followup_watcher_runs_periodically_inside_worker_run_loop(
     assert fake_broker.sent_messages[0]["to_id"] == "ceo-id"
 
 
+def test_extract_hc_reply_handles_terminal_resize_reflow_without_duplicating_history() -> None:
+    """When terminal width changes (e.g. 65 cols -> 110 cols), reflowed old lines must NOT be re-sent."""
+    narrow_before = "\n".join(
+        [
+            "────────────────────────────────────────",
+            "> [peers-bridge · CEO] 봇끼리 대화 분리해줘",
+            "",
+            "  봇끼리 대화를 별도 방으로 분리했고",
+            "  테스트 88/88 통과 확인했습니다.",
+            "────────────────────────────────────────",
+            "> [peers-bridge · CEO] 0",
+            "",
+            "  허브 단일 배포원(SSOT) 기반 어댑터 자동 업데이트를",
+            "  v0.3.40으로 구현·배포했습니다.",
+            "  • 브로커·번들·모바일 테스트 모두 통과했습니다.",
+            "────────────────────────────────────────",
+            ">",
+            "? for shortcuts",
+        ]
+    )
+    wide_after_same_content = "\n".join(
+        [
+            "• 이전 턴에서 위로 스크롤되어 새로 보이는 오래된 줄",
+            "──────────────────────────────────────────────────────────────────────",
+            "> [peers-bridge · CEO] 봇끼리 대화 분리해줘",
+            "",
+            "  봇끼리 대화를 별도 방으로 분리했고 테스트 88/88 통과 확인했습니다.",
+            "──────────────────────────────────────────────────────────────────────",
+            "> [peers-bridge · CEO] 0",
+            "",
+            "  허브 단일 배포원(SSOT) 기반 어댑터 자동 업데이트를 v0.3.40으로 구현·배포했습니다.",
+            "  • 브로커·번들·모바일 테스트 모두 통과했습니다.",
+            "──────────────────────────────────────────────────────────────────────",
+            ">",
+            "? for shortcuts",
+        ]
+    )
+    assert hb.extract_hc_reply(narrow_before, wide_after_same_content) == ""
+
+    # When a brand-new follow-up paragraph appears AFTER the reflowed content, extract ONLY the new paragraph.
+    wide_after_with_new = "\n".join(
+        [
+            "• 이전 턴에서 위로 스크롤되어 새로 보이는 오래된 줄",
+            "──────────────────────────────────────────────────────────────────────",
+            "> [peers-bridge · CEO] 봇끼리 대화 분리해줘",
+            "",
+            "  봇끼리 대화를 별도 방으로 분리했고 테스트 88/88 통과 확인했습니다.",
+            "──────────────────────────────────────────────────────────────────────",
+            "> [peers-bridge · CEO] 0",
+            "",
+            "  허브 단일 배포원(SSOT) 기반 어댑터 자동 업데이트를 v0.3.40으로 구현·배포했습니다.",
+            "  • 브로커·번들·모바일 테스트 모두 통과했습니다.",
+            "",
+            "  방금 Android APK v0.3.40 CI 빌드도 정상 완료되었습니다.",
+            "──────────────────────────────────────────────────────────────────────",
+            ">",
+            "? for shortcuts",
+        ]
+    )
+    extracted = hb.extract_hc_reply(narrow_before, wide_after_with_new)
+    assert extracted == "방금 Android APK v0.3.40 CI 빌드도 정상 완료되었습니다."
+    assert "봇끼리 대화" not in extracted
+    assert "SSOT" not in extracted
+
+
+def test_extract_hc_reply_isolates_latest_turn_when_before_scrolled_out() -> None:
+    """Even if before_screen scrolled completely off-screen, never dump earlier user turns."""
+    old_before = "아주 오래전 화면 내용\n완전히 스크롤 아웃됨\n"
+    multi_turn_after = "\n".join(
+        [
+            "────────────────────────────────────────",
+            "> [peers-bridge · CEO] 예전 질문 1",
+            "",
+            "  예전 답변 1 (포함되면 안 됨)",
+            "────────────────────────────────────────",
+            "> [peers-bridge · CEO] 최근 질문 2",
+            "",
+            "○ Thought for 4.2s (Wrapped thought line one",
+            "  and wrapped thought line two)",
+            "● Ran 1 command (pytest) (ctrl+o to expand)",
+            "",
+            "  최신 답변 2만 깔끔하게 추출되어야 합니다.",
+            "────────────────────────────────────────",
+            ">",
+            "? for shortcuts",
+        ]
+    )
+    extracted = hb.extract_hc_reply(old_before, multi_turn_after)
+    assert extracted == "최신 답변 2만 깔끔하게 추출되어야 합니다."
+    assert "예전 답변" not in extracted
+    assert "Wrapped thought" not in extracted
+
+
+def test_strip_already_sent_reply_trims_overlap_and_suppresses_reflow_duplicates() -> None:
+    prev = (
+        "허브 단일 배포원(SSOT) 기반 어댑터·스킬 자동 업데이트를 v0.3.40으로 구현·배포했습니다.\n"
+        "• 브로커·번들·모바일 테스트 모두 통과했습니다."
+    )
+    # 1) Reflowed exact duplicate with extra earlier scrollback prepended -> suppressed in follow-up mode
+    reflowed_dup = (
+        "이전 턴 잔여 텍스트\n\n"
+        "허브 단일 배포원(SSOT) 기반 어댑터·스킬 자동 업데이트를\n"
+        "v0.3.40으로 구현·배포했습니다.\n"
+        "• 브로커·번들·모바일 테스트 모두 통과했습니다."
+    )
+    assert hb.strip_already_sent_reply(reflowed_dup, [prev], suppress_full_duplicate=True) == ""
+
+    # 2) Already-sent prefix + brand-new suffix -> strips old prefix, keeps only new suffix
+    overlapped = (
+        "허브 단일 배포원(SSOT) 기반 어댑터·스킬 자동 업데이트를\n"
+        "v0.3.40으로 구현·배포했습니다.\n"
+        "• 브로커·번들·모바일 테스트 모두 통과했습니다.\n\n"
+        "추가로 APK v0.3.40 릴리스 파일도 정상 발행되었습니다."
+    )
+    trimmed = hb.strip_already_sent_reply(overlapped, [prev], suppress_full_duplicate=False)
+    assert trimmed == "추가로 APK v0.3.40 릴리스 파일도 정상 발행되었습니다."
+
+
+def test_followup_watcher_ignores_terminal_reflow_without_resending(
+    fake_broker: FakeBrokerServer, tmp_path: Path
+) -> None:
+    """Resizing a terminal between narrow and wide widths must NEVER re-send old replies."""
+    narrow_snap = "\n".join(
+        [
+            "> [peers-bridge · CEO] 0",
+            "",
+            "  허브 단일 배포원(SSOT) 기반 어댑터 자동 업데이트를",
+            "  v0.3.40으로 구현·배포 완료했습니다.",
+            "────────────────────────────────────────",
+            ">",
+            "? for shortcuts",
+        ]
+    )
+    wide_snap = "\n".join(
+        [
+            "• 예전 턴 1에서 남아 있던 내용",
+            "> [peers-bridge · CEO] 0",
+            "",
+            "  허브 단일 배포원(SSOT) 기반 어댑터 자동 업데이트를 v0.3.40으로 구현·배포 완료했습니다.",
+            "──────────────────────────────────────────────────────────────────────",
+            ">",
+            "? for shortcuts",
+        ]
+    )
+    reads = [wide_snap, narrow_snap]
+
+    def fake_hc(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        sub = cmd[1]
+        if sub == "ls":
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                json.dumps({"terminals": [{"address": "t4kw", "agent": "antigravity", "state": "live", "status": "done"}]}),
+                "",
+            )
+        if sub == "read":
+            return subprocess.CompletedProcess(cmd, 0, reads.pop(0) if reads else narrow_snap, "")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    worker = _make_worker(
+        fake_broker,
+        tmp_path,
+        session=hb.SessionConfig(alias="PeersLead", terminal="t4kw"),
+        hc_runner_fn=fake_hc,
+    )
+    worker.peer_id = "peer-reflow"
+    worker._record_forwarded_context(
+        message={"id": 50, "from_id": "ceo-id", "room_id": "direct:peer-reflow"},
+        snapshot=narrow_snap,
+        reply="허브 단일 배포원(SSOT) 기반 어댑터 자동 업데이트를\nv0.3.40으로 구현·배포 완료했습니다.",
+        terminal_state="waiting",
+        now=1000.0,
+    )
+
+    assert worker.check_followup_once(now=1008.0) is None
+    assert worker.check_followup_once(now=1016.0) is None
+    assert len(fake_broker.sent_messages) == 0
+
+
+
 

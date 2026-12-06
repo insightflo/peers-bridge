@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 USER_AGENT = "herdr-bridge/1.0"
-BRIDGE_VERSION = "0.3.40"
+BRIDGE_VERSION = "0.3.41"
 BRIDGE_ADAPTER = "herdr_bridge.py"
 DEFAULT_BROKER_URL = "http://127.0.0.1:7899"
 
@@ -390,6 +390,65 @@ def _strip_tui_footer(lines: list[str]) -> list[str]:
     return lines[:end]
 
 
+def _normalize_lines_with_map(lines: list[str]) -> tuple[str, list[int]]:
+    """Collapse whitespace across `lines` into a single string and map each char index -> line index."""
+    chars: list[str] = []
+    line_map: list[int] = []
+    in_space = True
+    for line_idx, raw in enumerate(lines):
+        stripped = raw.strip()
+        if not stripped or HORIZONTAL_RULE_RE.match(stripped) or BARE_PROMPT_RE.match(raw):
+            continue
+        for ch in stripped:
+            if ch.isspace():
+                if not in_space:
+                    chars.append(" ")
+                    line_map.append(line_idx)
+                    in_space = True
+            else:
+                chars.append(ch)
+                line_map.append(line_idx)
+                in_space = False
+        if not in_space:
+            chars.append(" ")
+            line_map.append(line_idx)
+            in_space = True
+    while chars and chars[-1] == " ":
+        chars.pop()
+        line_map.pop()
+    return "".join(chars), line_map
+
+
+def _find_before_tail_end_normalized(before_lines: list[str], after_lines: list[str]) -> int | None:
+    """Reflow-safe fallback: locate the whitespace-collapsed tail of `before_lines` in `after_lines`.
+
+    When a terminal resizes or toggles panes, line wraps shift and exact line-by-line matching
+    fails. Comparing whitespace-collapsed trailing anchors recovers the exact boundary line.
+    """
+    before_norm, _ = _normalize_lines_with_map(before_lines)
+    after_norm, after_map = _normalize_lines_with_map(after_lines)
+    if len(before_norm) < 12 or not after_norm:
+        return None
+
+    candidate_lens: list[int] = []
+    for n in (180, 120, 80, 48, 28, 16):
+        if len(before_norm) >= n:
+            candidate_lens.append(n)
+    if len(before_norm) not in candidate_lens:
+        candidate_lens.append(len(before_norm))
+
+    for length in candidate_lens:
+        needle = before_norm[-length:].strip()
+        if len(needle) < 12:
+            continue
+        pos = after_norm.rfind(needle)
+        if pos != -1:
+            end_idx = pos + len(needle) - 1
+            if 0 <= end_idx < len(after_map):
+                return after_map[end_idx] + 1
+    return None
+
+
 def _find_before_tail_end(before_lines: list[str], after_lines: list[str]) -> int | None:
     """Locate where `before_lines` ends inside `after_lines`; return index right after the match."""
     trimmed_before = list(before_lines)
@@ -419,7 +478,103 @@ def _find_before_tail_end(before_lines: list[str], after_lines: list[str]) -> in
             if norm_after[pos] == anchor:
                 return pos + 1
         break
+
+    # Reflow-safe fallback when terminal width changed and every line re-wrapped.
+    return _find_before_tail_end_normalized(trimmed_before, after_lines)
+
+
+def _find_last_user_prompt_idx(lines: list[str]) -> int | None:
+    """Locate the last column-0 user prompt turn line (`> ...`, `❯ ...`, `› ...`) in `lines`."""
+    for i in range(len(lines) - 1, -1, -1):
+        raw = lines[i]
+        if re.match(r"^[>❯›]\s+\S", raw):
+            return i
+        if "[peers-bridge · " in raw and re.match(r"^\s*[>❯›]\s+", raw):
+            return i
     return None
+
+
+def _map_norm_end_to_raw_offset(raw: str, norm_end_idx: int) -> int:
+    """Map an end index in `_normalize_reply_text(raw)` back to the character offset in `raw`."""
+    if norm_end_idx <= 0:
+        return 0
+    norm_pos = 0
+    in_space = True
+    for raw_idx, ch in enumerate(raw):
+        if ch.isspace():
+            if not in_space:
+                norm_pos += 1
+                in_space = True
+                if norm_pos >= norm_end_idx:
+                    return raw_idx + 1
+        else:
+            norm_pos += 1
+            in_space = False
+            if norm_pos >= norm_end_idx:
+                return raw_idx + 1
+    return len(raw)
+
+
+def strip_already_sent_reply(
+    reply: str,
+    recent_sent: list[str],
+    *,
+    suppress_full_duplicate: bool = True,
+) -> str:
+    """Trim any already-sent reply prefix/overlap from `reply` (whitespace/reflow tolerant).
+
+    - When `suppress_full_duplicate=True` (follow-up mode), returns `""` if `reply` is an
+      exact/contained/tail-same duplicate of any recently sent reply.
+    - In both modes, if an earlier sent reply (or its trailing anchor) appears as a prefix
+      inside `reply` followed by genuinely new content, trims everything up through the end
+      of that already-sent block so only the brand-new content is sent.
+    """
+    current = (reply or "").strip()
+    if not current or not recent_sent:
+        return current
+
+    for prev_raw in reversed(recent_sent):
+        norm_prev = _normalize_reply_text(prev_raw)
+        norm_cur = _normalize_reply_text(current)
+        if not norm_prev or not norm_cur:
+            continue
+
+        if suppress_full_duplicate:
+            if norm_cur == norm_prev:
+                return ""
+            if len(norm_cur) >= 16 and norm_cur in norm_prev:
+                return ""
+            tail_check_len = min(len(norm_prev), 120)
+            if tail_check_len >= 32 and norm_cur.endswith(norm_prev[-tail_check_len:]):
+                return ""
+
+        # Check if previous reply (or its trailing anchor) appears inside current reply
+        # with genuinely new text after it — slice to keep ONLY the brand-new suffix.
+        anchor_lens: list[int] = [len(norm_prev)]
+        for n in (160, 100, 60, 36):
+            if len(norm_prev) > n:
+                anchor_lens.append(n)
+        for idx_len, length in enumerate(anchor_lens):
+            needle = norm_prev[-length:].strip()
+            min_len = 8 if idx_len == 0 else 24
+            if len(needle) < min_len:
+                continue
+            pos = norm_cur.rfind(needle)
+            if pos == -1:
+                continue
+            end_norm = pos + len(needle)
+            remainder_norm = norm_cur[end_norm:].strip()
+            if not remainder_norm:
+                if suppress_full_duplicate:
+                    return ""
+                break
+            raw_cut = _map_norm_end_to_raw_offset(current, end_norm)
+            trimmed = current[raw_cut:].lstrip(" \t\r\n")
+            if trimmed:
+                current = trimmed
+            break
+
+    return current.strip()
 
 
 def _skip_echoed_prompt(lines: list[str], start_idx: int, prompt_text: str) -> int:
@@ -546,9 +701,15 @@ def extract_hc_reply(
                     break
 
     if not marker_found:
-        candidate = _strip_leading_prompt_block(candidate)
+        # Never leak older user turns from scrollback: if candidate contains a column-0
+        # user prompt turn (`> ...`), slice to start right after the LAST user prompt.
+        last_prompt_idx = _find_last_user_prompt_idx(candidate)
+        if last_prompt_idx is not None:
+            candidate = candidate[_skip_echoed_prompt(candidate, last_prompt_idx, prompt_text) :]
+        else:
+            candidate = _strip_leading_prompt_block(candidate)
 
-    # 3) Strip TUI chrome lines (including wrapped `● Ran (...)` continuations).
+    # 3) Strip TUI chrome lines (including wrapped `● Ran (...)` & `○ Thought for (...)` continuations).
     cleaned: list[str] = []
     in_wrapped_tool = False
     paren_balance = 0
@@ -559,7 +720,7 @@ def extract_hc_reply(
                 in_wrapped_tool = False
             continue
         if _is_chrome_line(line):
-            if TOOL_CHROME_RE.match(line) and not EXPAND_CHROME_RE.search(line):
+            if (TOOL_CHROME_RE.match(line) or THOUGHT_CHROME_RE.match(line)) and not EXPAND_CHROME_RE.search(line):
                 bal = line.count("(") - line.count(")")
                 if bal > 0:
                     in_wrapped_tool = True
@@ -1082,6 +1243,7 @@ class HerdrSessionWorker:
         self.last_reply_target: dict[str, Any] | None = None
         self.last_forwarded_snapshot: str = ""
         self.last_forwarded_reply: str = ""
+        self._recent_sent_replies: list[str] = []
         self.last_seen_state: str = ""
         self.last_activity_ts: float = 0.0
         self._last_followup_mono: float = 0.0
@@ -1398,7 +1560,12 @@ class HerdrSessionWorker:
                 "reply_to_id": reply_to,
             }
             self.last_forwarded_snapshot = snapshot
-            self.last_forwarded_reply = _normalize_reply_text(reply)
+            norm_rep = _normalize_reply_text(reply)
+            self.last_forwarded_reply = norm_rep
+            if norm_rep:
+                self._recent_sent_replies.append(reply)
+                if len(self._recent_sent_replies) > 10:
+                    self._recent_sent_replies = self._recent_sent_replies[-10:]
             self.last_seen_state = terminal_state
             self.last_activity_ts = ts
             self._last_followup_mono = time.monotonic()
@@ -1443,6 +1610,9 @@ class HerdrSessionWorker:
                 target = dict(self.last_reply_target)
                 prev_snapshot = self.last_forwarded_snapshot
                 prev_reply = self.last_forwarded_reply
+                recent_sent = list(self._recent_sent_replies)
+                if prev_reply and not recent_sent:
+                    recent_sent = [prev_reply]
                 pid = self.peer_id
                 self._last_followup_mono = time.monotonic()
 
@@ -1482,8 +1652,30 @@ class HerdrSessionWorker:
             if strip_ansi(current_snapshot) == strip_ansi(prev_snapshot):
                 return None
 
-            reply = extract_hc_reply(prev_snapshot, current_snapshot)
+            # Ignore pure terminal resize/reflow where whitespace-collapsed tail is unchanged.
+            prev_clean_norm = _normalize_reply_text(
+                "\n".join(_strip_tui_footer(strip_ansi(prev_snapshot).split("\n")))
+            )
+            cur_clean_norm = _normalize_reply_text(
+                "\n".join(_strip_tui_footer(strip_ansi(current_snapshot).split("\n")))
+            )
+            if cur_clean_norm == prev_clean_norm or (
+                len(prev_clean_norm) >= 40
+                and cur_clean_norm.endswith(prev_clean_norm[-min(len(prev_clean_norm), 140) :])
+            ):
+                with self._state_lock:
+                    self.last_forwarded_snapshot = current_snapshot
+                return None
+
+            raw_reply = extract_hc_reply(prev_snapshot, current_snapshot)
+            if not raw_reply or len(raw_reply.strip()) < MIN_FOLLOWUP_REPLY_CHARS:
+                return None
+
+            reply = strip_already_sent_reply(raw_reply, recent_sent, suppress_full_duplicate=True)
             if not reply or len(reply.strip()) < MIN_FOLLOWUP_REPLY_CHARS:
+                if not reply:
+                    with self._state_lock:
+                        self.last_forwarded_snapshot = current_snapshot
                 return None
 
             norm_reply = _normalize_reply_text(reply)
@@ -1501,6 +1693,9 @@ class HerdrSessionWorker:
             with self._state_lock:
                 self.last_forwarded_snapshot = current_snapshot
                 self.last_forwarded_reply = norm_reply
+                self._recent_sent_replies.append(reply)
+                if len(self._recent_sent_replies) > 10:
+                    self._recent_sent_replies = self._recent_sent_replies[-10:]
                 self.last_seen_state = "waiting"
 
             self.hub.send_message(
@@ -1708,6 +1903,14 @@ class HerdrSessionWorker:
             return "dispatched_hc"
 
         extracted_reply = extract_hc_reply(before_screen, after_screen, prompt_marker=marker, prompt_text=prompt)
+        with self._state_lock:
+            recent_sent = list(self._recent_sent_replies)
+        if extracted_reply and recent_sent:
+            extracted_reply = strip_already_sent_reply(
+                extracted_reply,
+                recent_sent,
+                suppress_full_duplicate=False,
+            )
         reply = extracted_reply
         if not reply:
             if not wait_ok:
