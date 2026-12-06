@@ -1,7 +1,6 @@
 package si.insightflo.peers_bridge_mobile
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -20,14 +19,12 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val BG_CHANNEL = "si.insightflo.peers_bridge/bg_alerts"
         private const val WEB_AUTH_CHANNEL = "si.insightflo.peers_bridge/web_auth"
-        private const val APP_UPDATER_CHANNEL = "si.insightflo.peers_bridge/app_updater"
         private const val VOICE_CHANNEL = "si.insightflo.peers_bridge/voice"
         private const val MEDIA_VIEWER_CHANNEL = "si.insightflo.peers_bridge/media_viewer"
         private const val REQ_WEB_LOGIN = 4201
     }
 
     private var pendingWebAuthResult: MethodChannel.Result? = null
-    private lateinit var appUpdater: AppUpdater
     private var voiceBridge: VoiceBridge? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -124,39 +121,6 @@ class MainActivity : FlutterActivity() {
             }
         }
 
-        appUpdater = AppUpdater(this)
-        val updaterChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, APP_UPDATER_CHANNEL)
-        updaterChannel.setMethodCallHandler { call, result ->
-            when (call.method) {
-                "downloadAndInstall" -> {
-                    val url = call.argument<String>("url")?.trim().orEmpty()
-                    if (url.isEmpty()) {
-                        result.error("invalid_args", "url is required", null)
-                        return@setMethodCallHandler
-                    }
-                    appUpdater.downloadAndInstall(
-                        downloadUrl = url,
-                        onProgress = { pct, recv, total ->
-                            updaterChannel.invokeMethod(
-                                "progress",
-                                mapOf("percent" to pct, "received" to recv, "total" to total),
-                            )
-                        },
-                        onComplete = { ok, needsPerm, msg ->
-                            result.success(
-                                mapOf(
-                                    "ok" to ok,
-                                    "needsPermission" to needsPerm,
-                                    "message" to msg,
-                                ),
-                            )
-                        },
-                    )
-                }
-                else -> result.notImplemented()
-            }
-        }
-
         val voiceChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, VOICE_CHANNEL)
         val vb = VoiceBridge(this, voiceChannel)
         voiceBridge = vb
@@ -168,14 +132,9 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
                 "startLiveKitStt" -> {
-                    val url = call.argument<String>("url")?.trim().orEmpty()
-                    val token = call.argument<String>("token")?.trim().orEmpty()
-                    if (url.isEmpty() || token.isEmpty()) {
-                        result.error("invalid_args", "url and token are required", null)
-                        return@setMethodCallHandler
-                    }
-                    vb.startLiveKitStt(url, token)
-                    result.success(true)
+                    // Hidden WebView LiveKit bridge removed for Google Play Protect compliance;
+                    // return false so Flutter cleanly guides users to Direct STT or Device STT.
+                    result.success(false)
                 }
                 "startAudioRecording" -> {
                     vb.startAudioRecording()
@@ -319,22 +278,10 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    @SuppressLint("BatteryLife")
     private fun openBatterySettings(): Boolean {
+        // Open Android's standard Battery Optimization Settings screen without
+        // requesting the restricted REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
-            if (pm?.isIgnoringBatteryOptimizations(packageName) != true) {
-                try {
-                    startActivity(
-                        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                            data = Uri.parse("package:$packageName")
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        },
-                    )
-                    return true
-                } catch (_: Throwable) {
-                }
-            }
             try {
                 startActivity(
                     Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {

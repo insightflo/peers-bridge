@@ -403,17 +403,28 @@ class _HomeShellState extends State<HomeShell> {
               updating: c.appUpdating,
               updateProgress: c.appUpdateProgress,
               updateStatus: c.appUpdateStatus,
-              onInstallNow: c.supportsInAppApkUpdate &&
-                      (c.versionInfo?.appUpdateAvailable ?? false) &&
-                      (c.versionInfo?.latestRelease?.apkUrl?.isNotEmpty ??
+              onInstallNow: (c.versionInfo?.appUpdateAvailable ?? false) &&
+                      (c.versionInfo?.latestRelease?.downloadUrl?.isNotEmpty ??
                           false)
                   ? () async {
-                      final res = await c.downloadAndInstallAppUpdate();
-                      if (!context.mounted) return;
-                      if (res.message.isNotEmpty) {
-                        ScaffoldMessenger.of(
-                          context,
-                        ).showSnackBar(SnackBar(content: Text(res.message)));
+                      if (c.supportsInAppApkUpdate &&
+                          (c.versionInfo?.latestRelease?.apkUrl?.isNotEmpty ??
+                              false)) {
+                        final res = await c.downloadAndInstallAppUpdate();
+                        if (!context.mounted) return;
+                        if (!res.fallbackToBrowser) {
+                          if (res.message.isNotEmpty) {
+                            ScaffoldMessenger.of(
+                              context,
+                            ).showSnackBar(SnackBar(content: Text(res.message)));
+                          }
+                          return;
+                        }
+                      }
+                      final url =
+                          c.versionInfo?.latestRelease?.downloadUrl ?? '';
+                      if (url.isNotEmpty) {
+                        await _launchExternal(Uri.parse(url));
                       }
                     }
                   : null,

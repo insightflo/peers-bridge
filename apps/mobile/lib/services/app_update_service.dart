@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 class AppUpdateInstallResult {
@@ -15,9 +14,13 @@ class AppUpdateInstallResult {
   final bool fallbackToBrowser;
 }
 
-/// Downloads the release APK inside the Android app with live progress and
-/// launches Android's native package installer via FileProvider (zero external
-/// browser hops). On non-Android platforms returns `fallbackToBrowser: true`.
+/// Handles app update handoff.
+///
+/// To stay compliant with Google Play Protect and avoid the high-risk
+/// `REQUEST_INSTALL_PACKAGES` permission, production Android builds default to
+/// opening the official GitHub Release APK link in the external browser
+/// (`fallbackToBrowser: true`). Tests may still inject `isAndroidOverride: true`
+/// to exercise custom updaters.
 class AppUpdateService {
   AppUpdateService({MethodChannel? channel, bool? isAndroidOverride})
     : _channel = channel ?? const MethodChannel(channelName),
@@ -28,9 +31,7 @@ class AppUpdateService {
   final MethodChannel _channel;
   final bool? _isAndroidOverride;
 
-  bool get isSupported =>
-      _isAndroidOverride ??
-      (!kIsWeb && defaultTargetPlatform == TargetPlatform.android);
+  bool get isSupported => _isAndroidOverride ?? false;
 
   Future<AppUpdateInstallResult> downloadAndInstall(
     String apkUrl, {

@@ -1,7 +1,6 @@
 package si.insightflo.peers_bridge_mobile
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -11,29 +10,22 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import java.io.File
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
-import android.view.View
-import android.view.ViewGroup
-import android.webkit.JavascriptInterface
-import android.webkit.PermissionRequest
-import android.webkit.WebChromeClient
-import android.webkit.WebView
-import android.widget.FrameLayout
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.plugin.common.MethodChannel
-import org.json.JSONObject
+import java.io.File
 import java.util.Locale
 
 /**
  * Native Android voice engine for peers-bridge:
- * 1) Built-in device STT via [SpeechRecognizer] (zero external deps, free Korean/English).
- * 2) LiveKit Inference Deepgram Nova-3 STT via a tiny attached 1x1 WebView running
- *    `livekit-client` JS SDK + WebRTC audio capture (zero 40MB libwebrtc APK bloat).
+ * 1) Built-in device STT via system speech sheet (`ACTION_RECOGNIZE_SPEECH`)
+ *    with inline [SpeechRecognizer] fallback (zero external deps, free).
+ * 2) Direct Cloud STT recording via native [MediaRecorder] (AAC 16kHz mono),
+ *    proxied by the user's hub to Deepgram Nova-3 / Groq / OpenAI Whisper.
  * 3) Built-in device TTS via [TextToSpeech] for reading messages aloud.
  */
 class VoiceBridge(
@@ -47,7 +39,6 @@ class VoiceBridge(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var speechRecognizer: SpeechRecognizer? = null
-    private var liveKitWebView: WebView? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pendingSpeakText: String? = null
@@ -58,7 +49,6 @@ class VoiceBridge(
     private var deviceEmittedFinal: Boolean = false
     private var deviceFinishing: Boolean = false
     private var finishTimeoutRunnable: Runnable? = null
-    private var liveKitCleanupRunnable: Runnable? = null
     private var mediaRecorder: MediaRecorder? = null
     private var recordedAudioFile: File? = null
 
@@ -82,8 +72,6 @@ class VoiceBridge(
     private fun cancelPendingTimers() {
         finishTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
         finishTimeoutRunnable = null
-        liveKitCleanupRunnable?.let { mainHandler.removeCallbacks(it) }
-        liveKitCleanupRunnable = null
     }
 
     private fun emit(method: String, args: Map<String, Any?>) {
@@ -158,9 +146,6 @@ class VoiceBridge(
                 val isEnglish = language.lowercase(Locale.US).startsWith("en")
                 val localeTag = if (isEnglish) "en-US" else "ko-KR"
 
-                // Prefer Android's native system speech sheet (ACTION_RECOGNIZE_SPEECH)
-                // which works reliably across Samsung One UI, Pixel, and Android 11-16
-                // with instant visual feedback and automatic end-of-speech completion.
                 val sysIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeTag)
@@ -185,7 +170,6 @@ class VoiceBridge(
                     activity.startActivityForResult(sysIntent, REQ_SYSTEM_SPEECH)
                     return@ensureRecordAudioPermission
                 } catch (_: ActivityNotFoundException) {
-                    // Fall through to inline SpeechRecognizer on devices without a system speech activity.
                     activeEngine = null
                 } catch (_: Throwable) {
                     activeEngine = null
@@ -194,7 +178,7 @@ class VoiceBridge(
                 if (!SpeechRecognizer.isRecognitionAvailable(activity)) {
                     emit(
                         "onVoiceError",
-                        mapOf("message" to "이 기기에서 기본 음성 인식 서비스를 찾을 수 없습니다. Google 음성 서비스를 확인하거나 LiveKit Nova-3를 사용해 주세요."),
+                        mapOf("message" to "이 기기에서 기본 음성 인식 서비스를 찾을 수 없습니다. 음성 설정에서 Deepgram/Groq API 키를 입력해 주세요."),
                     )
                     emit("onVoiceState", mapOf("state" to "idle", "engine" to "device"))
                     return@ensureRecordAudioPermission
@@ -315,185 +299,13 @@ class VoiceBridge(
         }
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
-    fun startLiveKitStt(url: String, token: String) {
-        mainHandler.post {
-            ensureRecordAudioPermission {
-                stopSttInternal(emitIdle = false)
-                activeEngine = "livekit"
-                emit(
-                    "onVoiceState",
-                    mapOf(
-                        "state" to "connecting",
-                        "engine" to "livekit",
-                        "message" to "LiveKit Nova-3 연결 중…",
-                    ),
-                )
-
-                val wv = WebView(activity).apply {
-                    visibility = View.INVISIBLE
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.mediaPlaybackRequiresUserGesture = false
-                    webChromeClient = object : WebChromeClient() {
-                        override fun onPermissionRequest(request: PermissionRequest?) {
-                            if (request == null) return
-                            val audioOnly = request.resources.filter {
-                                it == PermissionRequest.RESOURCE_AUDIO_CAPTURE
-                            }.toTypedArray()
-                            if (audioOnly.isNotEmpty()) {
-                                request.grant(audioOnly)
-                            } else {
-                                request.deny()
-                            }
-                        }
-                    }
-                    addJavascriptInterface(
-                        object {
-                            @JavascriptInterface
-                            fun onEvent(rawJson: String) {
-                                try {
-                                    val obj = JSONObject(rawJson)
-                                    when (obj.optString("kind")) {
-                                        "state" -> emit(
-                                            "onVoiceState",
-                                            mapOf(
-                                                "state" to obj.optString("state", "listening"),
-                                                "engine" to "livekit",
-                                                "message" to obj.optString("message", ""),
-                                            ),
-                                        )
-                                        "transcript" -> emit(
-                                            "onVoiceTranscript",
-                                            mapOf(
-                                                "text" to obj.optString("text", ""),
-                                                "isFinal" to obj.optBoolean("isFinal", false),
-                                                "engine" to "livekit",
-                                            ),
-                                        )
-                                        "error" -> {
-                                            val errMsg = obj.optString("message", "LiveKit STT 오류")
-                                            mainHandler.post { stopSttInternal(emitIdle = true) }
-                                            emit("onVoiceError", mapOf("message" to errMsg))
-                                        }
-                                        "closed" -> {
-                                            mainHandler.post { stopSttInternal(emitIdle = true) }
-                                        }
-                                    }
-                                } catch (_: Throwable) {
-                                }
-                            }
-                        },
-                        "PeersVoiceJs",
-                    )
-                }
-
-                val root = activity.window?.decorView as? ViewGroup
-                root?.addView(wv, FrameLayout.LayoutParams(1, 1))
-                liveKitWebView = wv
-
-                val safeUrl = JSONObject.quote(url)
-                val safeToken = JSONObject.quote(token)
-                val html = """
-<!doctype html>
-<html>
-<head><meta charset="utf-8"></head>
-<body>
-<script>
-(function(){
-  const LK_URL = $safeUrl;
-  const LK_TOKEN = $safeToken;
-  let room = null;
-  function send(obj){ try { PeersVoiceJs.onEvent(JSON.stringify(obj)); } catch(e){} }
-  function loadSdk(){
-    const urls = [
-      'https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.min.js',
-      'https://unpkg.com/livekit-client@2/dist/livekit-client.umd.min.js'
-    ];
-    return new Promise((resolve, reject) => {
-      let i = 0;
-      function next(){
-        if (window.LivekitClient) return resolve(window.LivekitClient);
-        if (i >= urls.length) return reject(new Error('livekit-client SDK 로드 실패'));
-        const s = document.createElement('script');
-        s.src = urls[i++];
-        s.async = true;
-        s.onload = () => window.LivekitClient ? resolve(window.LivekitClient) : next();
-        s.onerror = next;
-        document.head.appendChild(s);
-      }
-      next();
-    });
-  }
-  window.__stopLiveKitStt = async function(){
-    try {
-      if (room) {
-        await room.localParticipant.setMicrophoneEnabled(false);
-        await new Promise(r => setTimeout(r, 350));
-        await room.disconnect();
-      }
-    } catch(e){}
-    room = null;
-  };
-  loadSdk().then(async (LK) => {
-    room = new LK.Room({ adaptiveStream: false, dynacast: false });
-    const decoder = new TextDecoder();
-    room.on(LK.RoomEvent.DataReceived, (payload, _p, _k, topic) => {
-      if (topic && topic !== 'stt.transcript') return;
-      try {
-        const msg = JSON.parse(decoder.decode(payload));
-        if (msg.type === 'ready') {
-          send({ kind: 'state', state: 'listening', message: '듣는 중 · LiveKit Nova-3 (입력창 확인 후 전송)' });
-          return;
-        }
-        if (typeof msg.text === 'string' && msg.text.trim()) {
-          send({ kind: 'transcript', text: msg.text.trim(), isFinal: msg.is_final === true || msg.type === 'final' });
-        }
-      } catch(e){}
-    });
-    room.on(LK.RoomEvent.Disconnected, () => send({ kind: 'closed' }));
-    await room.connect(LK_URL, LK_TOKEN);
-    await room.localParticipant.setMicrophoneEnabled(true);
-    send({ kind: 'state', state: 'listening', message: '듣는 중 · LiveKit Nova-3 (입력창 확인 후 전송)' });
-  }).catch((err) => {
-    send({ kind: 'error', message: (err && err.message) ? err.message : String(err) });
-  });
-})();
-</script>
-</body>
-</html>
-""".trimIndent()
-                wv.loadDataWithBaseURL(
-                    "https://livekit.peers.local/",
-                    html,
-                    "text/html",
-                    "utf-8",
-                    null,
-                )
-            }
-        }
-    }
-
     fun stopStt() {
         mainHandler.post { stopSttInternal(emitIdle = true, forceCancel = false) }
-    }
-
-    private fun destroyLiveKitWebView(wv: WebView?) {
-        if (wv == null) return
-        try {
-            (wv.parent as? ViewGroup)?.removeView(wv)
-            wv.stopLoading()
-            wv.destroy()
-        } catch (_: Throwable) {
-        }
     }
 
     private fun stopSttInternal(emitIdle: Boolean, forceCancel: Boolean = true) {
         cancelPendingTimers()
 
-        // Graceful stop for device SpeechRecognizer: call stopListening() ONLY and wait
-        // up to 2.5s for onResults() to deliver the final transcription instead of
-        // calling cancel()+destroy() immediately (which discards the user's speech!).
         val rec = speechRecognizer
         if (!forceCancel && activeEngine == "device" && rec != null) {
             if (!deviceFinishing) {
@@ -536,23 +348,6 @@ class VoiceBridge(
             }
         }
         speechRecognizer = null
-
-        val wv = liveKitWebView
-        liveKitWebView = null
-        if (wv != null) {
-            try {
-                wv.evaluateJavascript("window.__stopLiveKitStt && window.__stopLiveKitStt();", null)
-            } catch (_: Throwable) {
-            }
-            if (!forceCancel) {
-                // Allow any in-flight final Deepgram transcript packet (~650ms) to arrive.
-                val cleanup = Runnable { destroyLiveKitWebView(wv) }
-                liveKitCleanupRunnable = cleanup
-                mainHandler.postDelayed(cleanup, 650L)
-            } else {
-                destroyLiveKitWebView(wv)
-            }
-        }
 
         releaseMediaRecorder(deleteFile = forceCancel)
 

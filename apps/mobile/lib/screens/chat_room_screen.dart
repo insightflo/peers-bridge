@@ -289,7 +289,31 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           roomId: widget.roomId,
         );
         if (!mounted || !_voiceActive) return;
-        await _voice.startLiveKitStt(url: tok.url, token: tok.token);
+        final ok = await _voice.startLiveKitStt(url: tok.url, token: tok.token);
+        if (!ok && mounted) {
+          _voiceActiveEngine = 'device';
+          setState(() {
+            _voiceStatus = s.t('마이크 준비 중…', 'Preparing microphone…');
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                s.t(
+                  '모바일 앱에서는 워커 없는 Deepgram/Groq/OpenAI 직접 연동(음성 설정)을 권장합니다. 기본 음성 입력으로 전환합니다.',
+                  'Direct Deepgram/Groq/OpenAI STT is recommended on mobile. Switching to device STT.',
+                ),
+              ),
+            ),
+          );
+          final devOk = await _voice.startDeviceStt(language: s.languageCode);
+          if (!devOk && mounted) {
+            _voiceActiveEngine = '';
+            setState(() {
+              _voiceActive = false;
+              _voiceStatus = '';
+            });
+          }
+        }
       } catch (e) {
         if (!mounted) return;
         _voiceActiveEngine = '';
