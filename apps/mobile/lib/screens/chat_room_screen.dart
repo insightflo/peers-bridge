@@ -11,11 +11,13 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/hub_models.dart';
+import '../services/hub_api_client.dart';
 import '../services/media_viewer_service.dart';
 import '../services/voice_service.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/bot_voice_picker_sheet.dart';
+import '../widgets/hub_auth_sheet.dart';
 import '../widgets/typing_dots.dart';
 import '../widgets/voice_settings_sheet.dart';
 import 'voice_call_screen.dart';
@@ -1366,12 +1368,55 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     } catch (e) {
       if (!mounted) return;
       final s = AppStrings.of(context, widget.controller);
+      final isAuthErr =
+          e is HubApiException &&
+          (e.authGate != AuthGateType.none ||
+              e.statusCode == 401 ||
+              e.statusCode == 403);
+      if (isAuthErr) {
+        widget.controller.recordApiAuthFailure(e);
+      }
+      final activeHub = widget.controller.activeHub;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(s.t('전송 실패: $e', 'Send failed: $e'))),
+        SnackBar(
+          duration: Duration(seconds: isAuthErr ? 6 : 4),
+          content: Text(
+            isAuthErr
+                ? s.t(
+                    '인증이 만료되어 전송하지 못했습니다. 다시 로그인해 주세요.',
+                    'Authentication expired — sign in again to send.',
+                  )
+                : s.t('전송 실패: $e', 'Send failed: $e'),
+          ),
+          action: isAuthErr && activeHub != null && !widget.controller.isDemoMode
+              ? SnackBarAction(
+                  label: s.t('다시 로그인', 'Sign In'),
+                  onPressed: () {
+                    unawaited(_openReauthFromChat(activeHub, e.authGate));
+                  },
+                )
+              : null,
+        ),
       );
     } finally {
       if (mounted) setState(() => _sending = false);
     }
+  }
+
+  Future<void> _openReauthFromChat(HubProfile hub, AuthGateType gate) async {
+    if ((gate == AuthGateType.cloudflareAccess ||
+            gate == AuthGateType.customProxy) &&
+        widget.controller.supportsInteractiveWebLogin) {
+      final ok = await runHubWebReauth(context, widget.controller, hub);
+      if (ok || !mounted) return;
+    }
+    if (!mounted) return;
+    await showHubAuthSheet(
+      context,
+      widget.controller,
+      hub,
+      detectedGate: gate,
+    );
   }
 
   Future<void> _sendQuickChoice(ChatMessage sourceMsg, String choice) async {
@@ -2532,6 +2577,49 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       ),
       body: Column(
         children: [
+          if (widget.controller.needsReauth &&
+              widget.controller.activeHub != null &&
+              !widget.controller.isDemoMode)
+            Container(
+              key: const ValueKey('chat-auth-expired-banner'),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              color: AppColors.amber.withValues(alpha: isDark ? 0.18 : 0.14),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.lock_clock_outlined,
+                    size: 16,
+                    color: AppColors.amber,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      s.t(
+                        '허브 인증이 만료되었습니다. 다시 로그인하면 바로 전송됩니다.',
+                        'Hub authentication expired. Sign in again to send.',
+                      ),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    key: const ValueKey('chat-auth-relogin-btn'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
+                    onPressed: () => _openReauthFromChat(
+                      widget.controller.activeHub!,
+                      widget.controller.lastAuthGate,
+                    ),
+                    child: Text(s.t('다시 로그인', 'Sign In')),
+                  ),
+                ],
+              ),
+            ),
           if (loading && timeline.isEmpty)
             const LinearProgressIndicator(minHeight: 2),
           // 1:1 muted banner

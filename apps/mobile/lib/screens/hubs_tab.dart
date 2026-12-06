@@ -7,6 +7,7 @@ import '../models/hub_models.dart';
 import '../services/notification_service.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/hub_auth_sheet.dart';
 import '../widgets/voice_settings_sheet.dart';
 import 'onboarding_screen.dart';
 
@@ -104,14 +105,88 @@ class HubsTab extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 12),
               ),
-              trailing: IconButton(
-                tooltip: s.t('삭제', 'Delete'),
-                icon: const Icon(Icons.delete_outline, color: AppColors.rose),
-                onPressed: () => controller.removeHub(hub.id),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (hub.id != '__demo_hub__')
+                    IconButton(
+                      key: ValueKey('hub-auth-btn-${hub.id}'),
+                      tooltip: s.t('인증 · 재로그인', 'Auth & Re-Login'),
+                      icon: Icon(
+                        Icons.vpn_key_outlined,
+                        color: (hub.id == active?.id && controller.needsReauth)
+                            ? AppColors.amber
+                            : cs.primary,
+                      ),
+                      onPressed: () =>
+                          showHubAuthSheet(context, controller, hub),
+                    ),
+                  IconButton(
+                    tooltip: s.t('삭제', 'Delete'),
+                    icon: const Icon(Icons.delete_outline, color: AppColors.rose),
+                    onPressed: () => controller.removeHub(hub.id),
+                  ),
+                ],
               ),
               onTap: () => controller.selectHub(hub.id),
             ),
           ),
+        if (active != null && !controller.isDemoMode) ...[
+          const SizedBox(height: 6),
+          Card(
+            shape: controller.needsReauth
+                ? RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: const BorderSide(color: AppColors.amber, width: 1.4),
+                  )
+                : null,
+            child: ListTile(
+              key: const ValueKey('hubs-reauth-tile'),
+              leading: Icon(
+                Icons.lock_open_rounded,
+                color: controller.needsReauth ? AppColors.amber : cs.primary,
+              ),
+              title: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      s.t('허브 인증 · 재로그인', 'Hub Auth & Re-Login'),
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  if (controller.needsReauth)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.amber.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        s.t('인증 필요', 'Auth needed'),
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.amber,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              subtitle: Text(
+                s.t(
+                  'Cloudflare 웹 로그인 · 허브 토큰 · 서비스 인증 갱신',
+                  'Refresh Cloudflare web sign-in, hub token, or proxy auth',
+                ),
+                style: const TextStyle(fontSize: 12),
+              ),
+              trailing: const Icon(Icons.chevron_right, size: 18),
+              onTap: () => showHubAuthSheet(context, controller, active),
+            ),
+          ),
+        ],
         if (active != null) ...[
           const SizedBox(height: 6),
           Card(

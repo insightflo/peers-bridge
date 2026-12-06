@@ -184,6 +184,18 @@ class HubController extends ChangeNotifier {
   AuthGateType _lastAuthGate = AuthGateType.none;
   AuthGateType get lastAuthGate => _lastAuthGate;
 
+  bool _authExpired = false;
+  bool get needsReauth => _authExpired || _lastAuthGate != AuthGateType.none;
+
+  void recordApiAuthFailure(HubApiException err) {
+    _authExpired = true;
+    _lastError = err.message;
+    if (err.authGate != AuthGateType.none) {
+      _lastAuthGate = err.authGate;
+    }
+    notifyListeners();
+  }
+
   List<PeerInfo> _peers = const [];
   List<PeerInfo> get peers => _peers;
 
@@ -1459,6 +1471,7 @@ class HubController extends ChangeNotifier {
     _reconnectAttempt = 0;
     _lastError = null;
     _lastAuthGate = AuthGateType.none;
+    _authExpired = false;
     _roomMessages.clear();
     _roomHasMore.clear();
     _roomNextBeforeId.clear();
@@ -1485,6 +1498,11 @@ class HubController extends ChangeNotifier {
       if (epoch != _connectionEpoch) return;
       _lastError = e is HubApiException ? e.message : e.toString();
       _lastAuthGate = e is HubApiException ? e.authGate : AuthGateType.none;
+      _authExpired =
+          e is HubApiException &&
+          (e.authGate != AuthGateType.none ||
+              e.statusCode == 401 ||
+              e.statusCode == 403);
       if (e is HubApiException && e.isAuthGate) {
         _connectionState = HubConnectionState.error;
         notifyListeners();

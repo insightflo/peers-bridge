@@ -8,6 +8,7 @@ import '../models/hub_models.dart';
 import '../services/notification_service.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/hub_auth_sheet.dart';
 import 'board_tab.dart';
 import 'chat_room_screen.dart';
 import 'chats_tab.dart';
@@ -571,15 +572,25 @@ class _HomeShellState extends State<HomeShell> {
               onAlreadyStarred: () => c.markGithubStarred(),
               onDismiss: () => c.dismissGithubStarPrompt(),
             ),
-          if (c.lastError != null &&
-              c.connectionState == HubConnectionState.error)
+          if ((c.lastError != null &&
+                  c.connectionState == HubConnectionState.error) ||
+              (c.needsReauth && !c.isDemoMode))
             _ConnectionErrorBanner(
               s: s,
-              message: c.lastError!,
+              message: c.lastError ??
+                  s.t(
+                    '허브 인증이 만료되었습니다. 다시 로그인해 주세요.',
+                    'Hub authentication expired. Please sign in again.',
+                  ),
               authGate: c.lastAuthGate,
-              onConfigureAuth: c.lastAuthGate != AuthGateType.none &&
-                      c.activeHub != null
-                  ? () => _handleServiceAuthAction(c.activeHub!, c.lastAuthGate)
+              onConfigureAuth: c.activeHub != null && !c.isDemoMode
+                  ? () {
+                      if (c.lastAuthGate != AuthGateType.none) {
+                        _handleServiceAuthAction(c.activeHub!, c.lastAuthGate);
+                      } else {
+                        showHubAuthSheet(context, c, c.activeHub!);
+                      }
+                    }
                   : null,
               onRetry: c.connectActiveHub,
               onOpenHubSettings: () => setState(() => _tabIndex = 3),
