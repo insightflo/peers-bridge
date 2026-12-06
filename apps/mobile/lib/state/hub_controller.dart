@@ -341,14 +341,74 @@ class HubController extends ChangeNotifier {
     return fromId == 'dashboard' || (myId != null && fromId == myId);
   }
 
+  static String _canonicalPeerRoomId(String a, String b) {
+    final pair = [a.trim(), b.trim()]..sort();
+    return 'peer:${pair[0]}:${pair[1]}';
+  }
+
+  static (String, String)? parseBotPairRoomId(String roomId) {
+    if (!roomId.startsWith('peer:')) return null;
+    final rest = roomId.substring(5);
+    final idx = rest.indexOf(':');
+    if (idx <= 0 || idx >= rest.length - 1) return null;
+    final a = rest.substring(0, idx).trim();
+    final b = rest.substring(idx + 1).trim();
+    if (a.isEmpty || b.isEmpty) return null;
+    return (a, b);
+  }
+
+  static String normalizeRoomId(String roomId) {
+    final trimmed = roomId.trim();
+    if (!trimmed.startsWith('peer:')) return trimmed;
+    final parsed = parseBotPairRoomId(trimmed);
+    if (parsed == null) return trimmed;
+    return _canonicalPeerRoomId(parsed.$1, parsed.$2);
+  }
+
+  List<BotPairRoom> get botToBotRooms {
+    final result = <BotPairRoom>[];
+    for (final entry in _roomMessages.entries) {
+      if (!entry.key.startsWith('peer:') || entry.value.isEmpty) continue;
+      final parsed = parseBotPairRoomId(entry.key);
+      if (parsed == null) continue;
+      result.add(
+        BotPairRoom(
+          id: entry.key,
+          peerAId: parsed.$1,
+          peerBId: parsed.$2,
+          latestMessage: entry.value.last,
+        ),
+      );
+    }
+    result.sort((a, b) {
+      final ta =
+          DateTime.tryParse(a.latestMessage.sentAt)?.millisecondsSinceEpoch ??
+          0;
+      final tb =
+          DateTime.tryParse(b.latestMessage.sentAt)?.millisecondsSinceEpoch ??
+          0;
+      if (ta != tb) return tb.compareTo(ta);
+      return b.latestMessage.id.compareTo(a.latestMessage.id);
+    });
+    return result;
+  }
+
   List<PeerInfo> roomMembers(String roomId) {
-    if (roomId == 'all') return botPeers;
-    if (roomId.startsWith('direct:')) {
-      final p = peerById(roomId.substring(7));
+    final normalized = normalizeRoomId(roomId);
+    if (normalized == 'all') return botPeers;
+    if (normalized.startsWith('direct:')) {
+      final p = peerById(normalized.substring(7));
       return p != null ? [p] : const [];
     }
+    if (normalized.startsWith('peer:')) {
+      final parsed = parseBotPairRoomId(normalized);
+      if (parsed == null) return const [];
+      final a = peerById(parsed.$1);
+      final b = parsed.$2 == parsed.$1 ? null : peerById(parsed.$2);
+      return [?a, ?b];
+    }
     for (final r in _rooms) {
-      if (r.id == roomId) {
+      if (r.id == normalized) {
         return r.members
             .map(peerById)
             .whereType<PeerInfo>()
@@ -360,9 +420,15 @@ class HubController extends ChangeNotifier {
   }
 
   int roomMemberCount(String roomId) {
-    if (roomId == 'all') return botPeers.length;
+    final normalized = normalizeRoomId(roomId);
+    if (normalized == 'all') return botPeers.length;
+    if (normalized.startsWith('peer:')) {
+      final parsed = parseBotPairRoomId(normalized);
+      if (parsed == null) return 0;
+      return parsed.$1 == parsed.$2 ? 1 : 2;
+    }
     for (final r in _rooms) {
-      if (r.id == roomId) {
+      if (r.id == normalized) {
         final valid = r.members.where((id) => peerById(id) != null).toList();
         return valid.isNotEmpty ? valid.length : r.members.length;
       }
@@ -371,10 +437,17 @@ class HubController extends ChangeNotifier {
   }
 
   String roomTitle(String roomId) {
-    if (roomId == 'all') return strings.t('전체 대화방', 'All Bots');
-    if (roomId == 'history') return strings.t('전체 대화기록', 'All History');
+    final normalized = normalizeRoomId(roomId);
+    if (normalized == 'all') return strings.t('전체 대화방', 'All Bots');
+    if (normalized == 'history') return strings.t('전체 대화기록', 'All History');
+    if (normalized.startsWith('peer:')) {
+      final parsed = parseBotPairRoomId(normalized);
+      if (parsed != null) {
+        return '${peerLabelById(parsed.$1)} ↔ ${peerLabelById(parsed.$2)}';
+      }
+    }
     for (final r in _rooms) {
-      if (r.id == roomId) {
+      if (r.id == normalized) {
         if (r.name.trim().isNotEmpty) return r.name.trim();
         final valid = r.members.where((id) => peerById(id) != null).toList();
         final source = valid.isNotEmpty ? valid : r.members;
@@ -389,24 +462,27 @@ class HubController extends ChangeNotifier {
             : '${names.take(3).join(', ')} 외 ${names.length - 3}명';
       }
     }
-    if (roomId.startsWith('direct:')) {
-      final pid = roomId.substring(7);
+    if (normalized.startsWith('direct:')) {
+      final pid = normalized.substring(7);
       return peerLabelById(pid);
     }
-    return roomId;
+    return normalized;
   }
 
   List<ChatMessage> messagesForRoom(String roomId) =>
-      _roomMessages[roomId] ?? const [];
+      _roomMessages[normalizeRoomId(roomId)] ?? const [];
 
-  /// Collapses fan-out messages sent by "나" to multiple bots in a group/all
-  /// room within 4 seconds into a single KakaoTalk-style bubble with an exact
-  /// undelivered count (`1`, `2`, ...) matching `dashboard.html`'s
+  /// Collapses fan-out messages sent by "나" or a bot to multiple recipients
+  /// in a group/all room within 4 seconds into a single KakaoTalk-style bubble
+  /// with an exact undelivered count (`1`, `2`, ...) matching `dashboard.html`'s
   /// `groupRoomTimeline()`.
   List<TimelineMessage> timelineForRoom(String roomId) {
-    final raw = messagesForRoom(roomId);
+    final normalized = normalizeRoomId(roomId);
+    final raw = messagesForRoom(normalized);
     if (raw.isEmpty) return const [];
-    final isDirect = roomId.startsWith('direct:');
+    final isDirect = normalized.startsWith('direct:');
+    final isBotPair = normalized.startsWith('peer:');
+    final canCollapseFanout = !isDirect && !isBotPair;
     final out = <TimelineMessage>[];
 
     for (final m in raw) {
@@ -414,7 +490,7 @@ class HubController extends ChangeNotifier {
       final attKey = m.attachments.map((a) => a.id).join(',');
       final stamp = DateTime.tryParse(m.sentAt)?.millisecondsSinceEpoch ?? 0;
 
-      if (!isDirect && fromMe && out.isNotEmpty) {
+      if (canCollapseFanout && out.isNotEmpty) {
         final prev = out.last;
         final prevAttKey = prev.primary.attachments.map((a) => a.id).join(',');
         final prevStamp =
@@ -422,10 +498,20 @@ class HubController extends ChangeNotifier {
         final alreadyHasRecipient = prev.recipients.any(
           (r) => r.peerId == m.toId,
         );
-        if (prev.fromMe &&
+        final sameSender = fromMe
+            ? prev.fromMe
+            : (!prev.fromMe && prev.primary.fromId == m.fromId);
+        final sameRoom =
+            (prev.primary.roomId?.trim() ?? '') == (m.roomId?.trim() ?? '');
+        final sameAttachments = fromMe
+            ? prevAttKey == attKey
+            : (prevAttKey == attKey ||
+                  prev.primary.attachments.length == m.attachments.length);
+        if (sameSender &&
+            sameRoom &&
             prev.primary.replyToId == m.replyToId &&
             prev.primary.text == m.text &&
-            prevAttKey == attKey &&
+            sameAttachments &&
             (stamp - prevStamp).abs() <= 4000 &&
             !alreadyHasRecipient) {
           out[out.length - 1] = TimelineMessage(
@@ -436,7 +522,7 @@ class HubController extends ChangeNotifier {
               RecipientDelivery(peerId: m.toId, delivered: m.delivered),
             ],
             undeliveredCount: prev.undeliveredCount + (m.delivered ? 0 : 1),
-            fromMe: true,
+            fromMe: fromMe,
           );
           continue;
         }
@@ -566,7 +652,7 @@ class HubController extends ChangeNotifier {
   bool isLoadingRoom(String roomId) => _loadingRooms.contains(roomId);
 
   ChatMessage? latestMessageForRoom(String roomId) {
-    final list = _roomMessages[roomId];
+    final list = _roomMessages[normalizeRoomId(roomId)];
     if (list == null || list.isEmpty) return null;
     return list.last;
   }
@@ -1491,11 +1577,25 @@ class HubController extends ChangeNotifier {
 
   String _classifyRoomForMessage(ChatMessage m) {
     final rid = m.roomId?.trim() ?? '';
-    if (rid.isNotEmpty) return rid;
-    final myId = mePeer?.id;
-    if (myId != null && (m.fromId == myId || m.toId == myId)) {
-      final other = m.fromId == myId ? m.toId : m.fromId;
+    final involvesMe = isMySender(m.fromId) || isMySender(m.toId);
+    if (rid.isNotEmpty) {
+      if (rid.startsWith('peer:')) {
+        return normalizeRoomId(rid);
+      }
+      if (rid.startsWith('direct:') &&
+          !involvesMe &&
+          m.fromId.trim().isNotEmpty &&
+          m.toId.trim().isNotEmpty) {
+        return _canonicalPeerRoomId(m.fromId, m.toId);
+      }
+      return rid;
+    }
+    if (involvesMe) {
+      final other = isMySender(m.fromId) ? m.toId : m.fromId;
       return 'direct:$other';
+    }
+    if (m.fromId.trim().isNotEmpty && m.toId.trim().isNotEmpty) {
+      return _canonicalPeerRoomId(m.fromId, m.toId);
     }
     return 'all';
   }
@@ -1506,8 +1606,33 @@ class HubController extends ChangeNotifier {
     required bool notifyOnNew,
   }) {
     final myId = mePeer?.id;
+    final normalizedExplicit = explicitRoomId != null
+        ? normalizeRoomId(explicitRoomId)
+        : null;
     for (final msg in incoming) {
-      final roomId = explicitRoomId ?? _classifyRoomForMessage(msg);
+      final involvesMe = isMySender(msg.fromId) || isMySender(msg.toId);
+      String roomId;
+      if (normalizedExplicit != null) {
+        if (normalizedExplicit.startsWith('direct:') && !involvesMe) {
+          final rid = msg.roomId?.trim() ?? '';
+          if (rid.isNotEmpty && !rid.startsWith('direct:')) {
+            roomId = _classifyRoomForMessage(msg);
+          } else if (msg.fromId.trim().isNotEmpty &&
+              msg.toId.trim().isNotEmpty) {
+            roomId = _canonicalPeerRoomId(msg.fromId, msg.toId);
+          } else {
+            continue;
+          }
+        } else if (normalizedExplicit == 'all' &&
+            !involvesMe &&
+            (msg.roomId?.trim() ?? '') != 'all') {
+          roomId = _classifyRoomForMessage(msg);
+        } else {
+          roomId = normalizedExplicit;
+        }
+      } else {
+        roomId = _classifyRoomForMessage(msg);
+      }
       final existing = _roomMessages[roomId] ?? <ChatMessage>[];
       final byId = <int, ChatMessage>{
         for (final item in existing) item.id: item,
@@ -1812,11 +1937,20 @@ class HubController extends ChangeNotifier {
         attachments: attachmentIds,
       );
     } else {
-      final targets = resolveMentionTargets(
+      var targets = resolveMentionTargets(
         roomId: roomId,
         text: trimmed,
         explicitMentionIds: mentionPeerIds,
       );
+      if (targets.isEmpty && roomId.startsWith('peer:')) {
+        final parsed = parseBotPairRoomId(roomId);
+        if (parsed != null) {
+          targets = [
+            parsed.$1,
+            if (parsed.$2 != parsed.$1) parsed.$2,
+          ];
+        }
+      }
       if (targets.isEmpty) {
         throw HubApiException(
           strings.t('이 그룹방에 참여 중인 봇이 없습니다.', 'No bots in this group room.'),
@@ -1826,7 +1960,7 @@ class HubController extends ChangeNotifier {
         fromId: senderId,
         toIds: targets,
         text: trimmed,
-        roomId: roomId,
+        roomId: normalizeRoomId(roomId),
         replyToId: replyToId,
         createTask: createTask,
         attachments: attachmentIds,
@@ -1858,10 +1992,15 @@ class HubController extends ChangeNotifier {
   Future<ChatRoomInfo> createGroupRoom({
     required String name,
     required List<String> memberIds,
+    bool botRelay = false,
   }) async {
     final c = _client;
     if (c == null) throw HubApiException('허브에 연결되지 않았습니다.');
-    final created = await c.createRoom(name: name, members: memberIds);
+    final created = await c.createRoom(
+      name: name,
+      members: memberIds,
+      botRelay: botRelay,
+    );
     await refresh();
     return created;
   }
@@ -1870,6 +2009,7 @@ class HubController extends ChangeNotifier {
     required String roomId,
     String? name,
     List<String>? memberIds,
+    bool? botRelay,
   }) async {
     final c = _client;
     if (c == null) throw HubApiException('허브에 연결되지 않았습니다.');
@@ -1877,6 +2017,7 @@ class HubController extends ChangeNotifier {
       roomId: roomId,
       name: name,
       members: memberIds,
+      botRelay: botRelay,
     );
     await refresh();
     return updated;

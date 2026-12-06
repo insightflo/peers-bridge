@@ -932,11 +932,16 @@ class HubApiClient {
   Future<ChatRoomInfo> createRoom({
     required String name,
     required List<String> members,
+    bool botRelay = false,
   }) async {
     final data = await _requestJson(
       'POST',
       '/api/rooms',
-      body: {'name': name, 'members': members},
+      body: {
+        'name': name,
+        'members': members,
+        'bot_relay': botRelay,
+      },
     );
     return ChatRoomInfo.fromJson(data);
   }
@@ -945,10 +950,12 @@ class HubApiClient {
     required String roomId,
     String? name,
     List<String>? members,
+    bool? botRelay,
   }) async {
     final body = <String, dynamic>{
       'name': ?name,
       'members': ?members,
+      'bot_relay': ?botRelay,
     };
     final data = await _requestJson(
       'PATCH',

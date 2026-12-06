@@ -1346,4 +1346,358 @@ void main() {
       controller.dispose();
     },
   );
+
+  testWidgets(
+    'Bot-to-bot messages isolate into peer:A:B rooms, never pollute direct/all, and render dialogue in ChatsTab & ChatRoomScreen',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final now = DateTime.now().toUtc();
+      final t1 = now.subtract(const Duration(seconds: 60)).toIso8601String();
+      final t2 = now.subtract(const Duration(seconds: 40)).toIso8601String();
+      final t3 = now.subtract(const Duration(seconds: 20)).toIso8601String();
+
+      final mock = MockClient((req) async {
+        final path = req.url.path;
+        if (path.endsWith('/api/snapshot')) {
+          return http.Response(
+            jsonEncode({
+              'peers': [
+                {'id': 'me1', 'alias': 'CEO', 'role': 'human', 'status': 'online'},
+                {
+                  'id': 'p-mac',
+                  'alias': 'mac-bot',
+                  'display_name': '운영봇',
+                  'role': 'openbot',
+                  'status': 'online',
+                },
+                {
+                  'id': 'p-pve',
+                  'alias': 'pve-bot',
+                  'display_name': '서버봇',
+                  'role': 'openbot',
+                  'status': 'online',
+                },
+              ],
+              'rooms': [],
+              'recent_messages': [
+                // Human <-> p-mac 1:1 message
+                {
+                  'id': 901,
+                  'from_id': 'p-mac',
+                  'to_id': 'me1',
+                  'text': '운영자님, 1:1 보고입니다.',
+                  'sent_at': t1,
+                  'delivered': true,
+                },
+                // Bot-to-bot message without explicit room_id
+                {
+                  'id': 902,
+                  'from_id': 'p-mac',
+                  'to_id': 'p-pve',
+                  'text': '서버 디스크 용량 확인해줘',
+                  'sent_at': t2,
+                  'delivered': true,
+                },
+                // Reply in reverse order (p-pve -> p-mac) with uncanonicalized peer: room_id
+                {
+                  'id': 903,
+                  'from_id': 'p-pve',
+                  'to_id': 'p-mac',
+                  'text': '확인 완료, 여유 공간 72%입니다.',
+                  'sent_at': t3,
+                  'delivered': true,
+                  'room_id': 'peer:p-pve:p-mac',
+                },
+              ],
+              'tasks': [],
+              'task_counts': {},
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        if (path.endsWith('/api/messages')) {
+          final rid = req.url.queryParameters['room_id'] ?? '';
+          if (rid == 'direct:p-mac') {
+            // Simulate legacy/buggy server returning a leaked bot-to-bot row inside direct:p-mac
+            return http.Response(
+              jsonEncode({
+                'messages': [
+                  {
+                    'id': 901,
+                    'from_id': 'p-mac',
+                    'to_id': 'me1',
+                    'text': '운영자님, 1:1 보고입니다.',
+                    'sent_at': t1,
+                    'delivered': true,
+                  },
+                  {
+                    'id': 904,
+                    'from_id': 'p-mac',
+                    'to_id': 'p-pve',
+                    'text': '직접방으로 새면 안 되는 봇끼리 메시지',
+                    'sent_at': t3,
+                    'delivered': true,
+                  },
+                ],
+                'has_more': false,
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response(
+            jsonEncode({'messages': [], 'has_more': false}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response(jsonEncode({'ok': true}), 200);
+      });
+
+      final controller = HubController(
+        enableNotifications: false,
+        clientFactory: (p) => HubApiClient(
+          baseUrl: p.url,
+          token: p.token,
+          httpClient: mock,
+        ),
+      );
+      await controller.init();
+      await controller.addAndActivateHub(
+        url: 'http://127.0.0.1:7899',
+        token: '',
+        name: 'Signal Hub',
+      );
+
+      // Defense-in-depth: even after loading direct:p-mac, leaked bot-to-bot message is reclassified.
+      await controller.loadRoomInitial('direct:p-mac');
+
+      // Bot-to-bot messages NEVER appear inside direct:p-mac or all.
+      expect(
+        controller.messagesForRoom('direct:p-mac').map((m) => m.id).toList(),
+        [901],
+      );
+      expect(controller.messagesForRoom('all'), isEmpty);
+
+      // Canonical peer:p-mac:p-pve room holds all bot-to-bot messages.
+      expect(controller.botToBotRooms.length, 1);
+      final pairRoom = controller.botToBotRooms.first;
+      expect(pairRoom.id, 'peer:p-mac:p-pve');
+      expect(pairRoom.peerAId, 'p-mac');
+      expect(pairRoom.peerBId, 'p-pve');
+      expect(
+        controller.messagesForRoom('peer:p-mac:p-pve').map((m) => m.id).toList(),
+        [902, 903, 904],
+      );
+      expect(controller.roomTitle('peer:p-mac:p-pve'), '운영봇 ↔ 서버봇');
+
+      // ChatsTab renders the '봇끼리 대화' section and the pair room row.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildDarkTheme(),
+          home: ChatsTab(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('봇끼리 대화'), findsOneWidget);
+      final pairTile = find.byKey(const ValueKey('peer-room-peer:p-mac:p-pve'));
+      expect(pairTile, findsOneWidget);
+      expect(find.text('운영봇 ↔ 서버봇'), findsOneWidget);
+
+      // Tapping the pair room opens ChatRoomScreen with Bot-to-Bot header, placeholder, and two-sided bot bubbles.
+      await tester.tap(pairTile);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ChatRoomScreen), findsOneWidget);
+      expect(find.text('🤖 봇끼리 대화'), findsOneWidget);
+      expect(find.text('두 봇에게 개입/메시지 보내기…'), findsOneWidget);
+      expect(find.text('서버 디스크 용량 확인해줘'), findsOneWidget);
+      expect(find.text('확인 완료, 여유 공간 72%입니다.'), findsOneWidget);
+
+      // Peer B bubble uses distinct slate/indigo surface, NOT human Mint-Teal.
+      final peerBBubble = tester.widget<Container>(
+        find.ancestor(
+          of: find.text('확인 완료, 여유 공간 72%입니다.'),
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is Container &&
+                w.decoration is BoxDecoration &&
+                (w.decoration as BoxDecoration).color == const Color(0xFF2B2D4A),
+          ),
+        ),
+      );
+      expect(
+        (peerBBubble.decoration as BoxDecoration).color,
+        isNot(AppColors.myBubbleDark),
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'Creating a Bot-to-Bot Group Room sends bot_relay: true, shows 봇 단톡 badge, and collapses bot fan-out',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final createdRoomBodies = <Map<String, dynamic>>[];
+      final dynamicRooms = <Map<String, dynamic>>[];
+      final now = DateTime.now().toUtc();
+      final tFan1 = now.subtract(const Duration(seconds: 10)).toIso8601String();
+      final tFan2 = now.subtract(const Duration(seconds: 9)).toIso8601String();
+
+      final mock = MockClient((req) async {
+        final path = req.url.path;
+        if (path.endsWith('/api/rooms') && req.method == 'POST') {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          createdRoomBodies.add(body);
+          final created = {
+            'id': 'grp:relay1',
+            'name': body['name'] ?? '봇 협업방',
+            'members': body['members'] ?? ['p-mac', 'p-pve'],
+            'bot_relay': body['bot_relay'] == true,
+          };
+          dynamicRooms
+            ..clear()
+            ..add(created);
+          return http.Response(
+            jsonEncode(created),
+            201,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        if (path.endsWith('/api/snapshot')) {
+          return http.Response(
+            jsonEncode({
+              'peers': [
+                {'id': 'me1', 'alias': 'CEO', 'role': 'human', 'status': 'online'},
+                {
+                  'id': 'p-mac',
+                  'alias': 'mac-bot',
+                  'display_name': '운영봇',
+                  'role': 'openbot',
+                  'status': 'online',
+                },
+                {
+                  'id': 'p-pve',
+                  'alias': 'pve-bot',
+                  'display_name': '서버봇',
+                  'role': 'openbot',
+                  'status': 'online',
+                },
+              ],
+              'rooms': dynamicRooms,
+              'recent_messages': [
+                if (dynamicRooms.isNotEmpty) ...[
+                  {
+                    'id': 950,
+                    'from_id': 'p-mac',
+                    'to_id': 'me1',
+                    'text': '서버봇님 배포 준비됐나요?',
+                    'sent_at': tFan1,
+                    'delivered': true,
+                    'room_id': 'grp:relay1',
+                  },
+                  {
+                    'id': 951,
+                    'from_id': 'p-mac',
+                    'to_id': 'p-pve',
+                    'text': '서버봇님 배포 준비됐나요?',
+                    'sent_at': tFan2,
+                    'delivered': false,
+                    'room_id': 'grp:relay1',
+                  },
+                ],
+              ],
+              'tasks': [],
+              'task_counts': {},
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        if (path.endsWith('/api/messages')) {
+          return http.Response(
+            jsonEncode({'messages': [], 'has_more': false}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response(jsonEncode({'ok': true}), 200);
+      });
+
+      final controller = HubController(
+        enableNotifications: false,
+        clientFactory: (p) => HubApiClient(
+          baseUrl: p.url,
+          token: p.token,
+          httpClient: mock,
+        ),
+      );
+      await controller.init();
+      await controller.addAndActivateHub(
+        url: 'http://127.0.0.1:7899',
+        token: '',
+        name: 'Signal Hub',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildDarkTheme(),
+          home: AnimatedBuilder(
+            animation: controller,
+            builder: (_, _) => ChatsTab(controller: controller),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Open "새 그룹방" bottom sheet.
+      await tester.tap(find.text('새 그룹방'));
+      await tester.pumpAndSettle();
+
+      // Enter room name, select both bots, and enable bot_relay switch.
+      await tester.enterText(find.byType(TextField), '봇 협업방');
+      await tester.tap(find.widgetWithText(FilterChip, '운영봇'));
+      await tester.tap(find.widgetWithText(FilterChip, '서버봇'));
+      final relaySwitch = find.byKey(
+        const ValueKey('create-room-bot-relay-switch'),
+      );
+      expect(relaySwitch, findsOneWidget);
+      await tester.tap(relaySwitch);
+      await tester.pumpAndSettle();
+
+      // Submit room creation.
+      await tester.tap(find.text('그룹방 생성'));
+      await tester.pumpAndSettle();
+
+      // Verify POST /api/rooms payload included bot_relay: true.
+      expect(createdRoomBodies.length, 1);
+      expect(createdRoomBodies.first['name'], '봇 협업방');
+      expect(createdRoomBodies.first['bot_relay'], isTrue);
+      expect(controller.roomById('grp:relay1')?.botRelay, isTrue);
+
+      // Bot fan-out inside grp:relay1 collapses into 1 crisp bubble.
+      final timeline = controller.timelineForRoom('grp:relay1');
+      expect(timeline.length, 1);
+      expect(timeline.first.recipients.length, 2);
+
+      // ChatRoomScreen shows the 🤖 봇 단톡 indicator in its subtitle.
+      expect(find.byType(ChatRoomScreen), findsOneWidget);
+      expect(find.textContaining('🤖 봇 단톡'), findsOneWidget);
+
+      // Pop back to ChatsTab and verify the '봇 단톡' badge renders on the room row.
+      Navigator.of(tester.element(find.byType(ChatRoomScreen))).pop();
+      await tester.pumpAndSettle();
+      expect(find.text('봇 협업방'), findsOneWidget);
+      expect(find.text('봇 단톡'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      controller.dispose();
+    },
+  );
 }

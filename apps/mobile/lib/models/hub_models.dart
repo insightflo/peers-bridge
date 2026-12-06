@@ -5,7 +5,7 @@ import 'dart:convert';
 /// Keep in sync with `version:` in `pubspec.yaml` (the `+N` build number is
 /// intentionally omitted here). This is what `GET /api/version` compares
 /// against the hub's expected `app_version` to decide `app_update_available`.
-const String kAppVersion = '0.3.35';
+const String kAppVersion = '0.3.36';
 
 enum AuthGateType { none, cloudflareAccess, basicAuth, customProxy }
 
@@ -535,12 +535,36 @@ class ChatRoomInfo {
     required this.name,
     required this.members,
     this.updatedAt,
+    this.botRelay = false,
   });
 
   final String id;
   final String name;
   final List<String> members;
   final String? updatedAt;
+  final bool botRelay;
+
+  ChatRoomInfo copyWith({
+    String? id,
+    String? name,
+    List<String>? members,
+    String? updatedAt,
+    bool? botRelay,
+  }) => ChatRoomInfo(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    members: members ?? this.members,
+    updatedAt: updatedAt ?? this.updatedAt,
+    botRelay: botRelay ?? this.botRelay,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'members': members,
+    if (updatedAt != null) 'updated_at': updatedAt,
+    'bot_relay': botRelay,
+  };
 
   factory ChatRoomInfo.fromJson(Map<String, dynamic> json) {
     final rawMembers = json['members'];
@@ -552,8 +576,23 @@ class ChatRoomInfo {
       name: (json['name'] ?? '').toString(),
       members: members,
       updatedAt: json['updated_at']?.toString(),
+      botRelay: json['bot_relay'] == true || json['bot_relay'] == 1,
     );
   }
+}
+
+class BotPairRoom {
+  const BotPairRoom({
+    required this.id,
+    required this.peerAId,
+    required this.peerBId,
+    required this.latestMessage,
+  });
+
+  final String id;
+  final String peerAId;
+  final String peerBId;
+  final ChatMessage latestMessage;
 }
 
 class TaskUpdateEntry {

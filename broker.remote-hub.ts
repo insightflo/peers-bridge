@@ -1492,11 +1492,15 @@ db.run(`
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL DEFAULT '',
     members_json TEXT NOT NULL DEFAULT '[]',
+    bot_relay INTEGER NOT NULL DEFAULT 0,
     deleted INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )
 `);
+if (!hasColumn("chat_rooms", "bot_relay")) {
+  db.run("ALTER TABLE chat_rooms ADD COLUMN bot_relay INTEGER NOT NULL DEFAULT 0");
+}
 mkdirSync(ATTACHMENT_DIR, { recursive: true });
 const migrateAliases = db.transaction(() => {
   db.run(`
@@ -1540,6 +1544,7 @@ interface ChatRoomRow {
   id: string;
   name: string;
   members_json: string;
+  bot_relay?: number;
   deleted: number;
   created_at: string;
   updated_at: string;
@@ -1549,6 +1554,7 @@ interface ChatRoomPublic {
   id: string;
   name: string;
   members: string[];
+  bot_relay: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -1577,6 +1583,7 @@ function toChatRoomPublic(row: ChatRoomRow): ChatRoomPublic {
     id: row.id,
     name: row.name,
     members: parseRoomMembersJson(row.members_json),
+    bot_relay: Boolean(row.bot_relay),
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -1584,7 +1591,7 @@ function toChatRoomPublic(row: ChatRoomRow): ChatRoomPublic {
 
 function listChatRooms(): ChatRoomPublic[] {
   const rows = db.query(
-    "SELECT id, name, members_json, deleted, created_at, updated_at FROM chat_rooms WHERE deleted = 0 ORDER BY updated_at DESC, created_at DESC",
+    "SELECT id, name, members_json, bot_relay, deleted, created_at, updated_at FROM chat_rooms WHERE deleted = 0 ORDER BY updated_at DESC, created_at DESC",
   ).all() as ChatRoomRow[];
   return rows.map(toChatRoomPublic);
 }
@@ -1630,41 +1637,45 @@ function createOrUpsertChatRoom(body: Record<string, unknown>): ChatRoomPublic {
   const id = normalizeChatRoomId(body.id, true);
   const name = normalizeChatRoomName(body.name);
   const members = normalizeChatRoomMembers(body.members);
+  const botRelay = body.bot_relay === true || body.bot_relay === 1 ? 1 : 0;
   const now = new Date().toISOString();
   const existing = db.query("SELECT id, created_at FROM chat_rooms WHERE id = ?").get(id) as { id: string; created_at: string } | null;
   if (existing) {
     db.run(
-      "UPDATE chat_rooms SET name = ?, members_json = ?, deleted = 0, updated_at = ? WHERE id = ?",
-      [name, JSON.stringify(members), now, id],
+      "UPDATE chat_rooms SET name = ?, members_json = ?, bot_relay = ?, deleted = 0, updated_at = ? WHERE id = ?",
+      [name, JSON.stringify(members), botRelay, now, id],
     );
   } else {
     db.run(
-      "INSERT INTO chat_rooms (id, name, members_json, deleted, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?)",
-      [id, name, JSON.stringify(members), now, now],
+      "INSERT INTO chat_rooms (id, name, members_json, bot_relay, deleted, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?)",
+      [id, name, JSON.stringify(members), botRelay, now, now],
     );
   }
   broadcastSnapshot();
-  const row = db.query("SELECT id, name, members_json, deleted, created_at, updated_at FROM chat_rooms WHERE id = ?").get(id) as ChatRoomRow;
+  const row = db.query("SELECT id, name, members_json, bot_relay, deleted, created_at, updated_at FROM chat_rooms WHERE id = ?").get(id) as ChatRoomRow;
   return toChatRoomPublic(row);
 }
 
 function patchChatRoom(rawId: string, body: Record<string, unknown>): ChatRoomPublic {
   const id = normalizeChatRoomId(rawId, false);
   const existing = db.query(
-    "SELECT id, name, members_json, deleted, created_at, updated_at FROM chat_rooms WHERE id = ? AND deleted = 0",
+    "SELECT id, name, members_json, bot_relay, deleted, created_at, updated_at FROM chat_rooms WHERE id = ? AND deleted = 0",
   ).get(id) as ChatRoomRow | null;
   if (!existing) throw new PeerNotFoundError(`Chat room ${id} not found`);
   const nextName = "name" in body ? normalizeChatRoomName(body.name) : existing.name;
   const nextMembers = "members" in body
     ? normalizeChatRoomMembers(body.members)
     : parseRoomMembersJson(existing.members_json);
+  const nextBotRelay = "bot_relay" in body
+    ? (body.bot_relay === true || body.bot_relay === 1 ? 1 : 0)
+    : (existing.bot_relay ? 1 : 0);
   const now = new Date().toISOString();
   db.run(
-    "UPDATE chat_rooms SET name = ?, members_json = ?, updated_at = ? WHERE id = ?",
-    [nextName, JSON.stringify(nextMembers), now, id],
+    "UPDATE chat_rooms SET name = ?, members_json = ?, bot_relay = ?, updated_at = ? WHERE id = ?",
+    [nextName, JSON.stringify(nextMembers), nextBotRelay, now, id],
   );
   broadcastSnapshot();
-  const updated = db.query("SELECT id, name, members_json, deleted, created_at, updated_at FROM chat_rooms WHERE id = ?").get(id) as ChatRoomRow;
+  const updated = db.query("SELECT id, name, members_json, bot_relay, deleted, created_at, updated_at FROM chat_rooms WHERE id = ?").get(id) as ChatRoomRow;
   return toChatRoomPublic(updated);
 }
 
@@ -3596,6 +3607,67 @@ function handleSendMessage(
     });
   }
   notifyMessage(target.id, id);
+  // Bot-to-Bot Group Chat (bot_relay=1): fan out a bot's message to the other
+  // sibling bots in the group room with a strict circuit-breaker guard so bots
+  // can collaborate directly without infinite ping-pong loops.
+  if (
+    roomId &&
+    roomId.startsWith("grp:") &&
+    sender &&
+    sender.id !== "dashboard" &&
+    (sender.role ?? "").toLowerCase() !== "human"
+  ) {
+    const roomRow = db.query(
+      "SELECT id, name, members_json, bot_relay FROM chat_rooms WHERE id = ? AND deleted = 0",
+    ).get(roomId) as { id: string; name: string; members_json: string; bot_relay: number } | null;
+    if (roomRow && roomRow.bot_relay === 1) {
+      const members = parseRoomMembersJson(roomRow.members_json);
+      const isMember = members.includes(sender.id) ||
+        (sender.kind === "openbot-host" && hostChildren(sender.id).some((c) => members.includes(c.id)));
+      if (isMember && members.length >= 2) {
+        const windowCutoff = new Date(Date.now() - 3 * 60_000).toISOString();
+        const recentRoomRows = db.query(
+          `SELECT from_id, text, sent_at FROM messages
+           WHERE room_id = ? AND sent_at >= ? AND from_id != 'dashboard'
+           ORDER BY id DESC LIMIT 60`,
+        ).all(roomId, windowCutoff) as { from_id: string; text: string; sent_at: string }[];
+        const normTxt = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+        const seenTurns = new Set<string>();
+        let botTurnCount = 0;
+        let duplicateSameBot = false;
+        const incomingNorm = normTxt(body.text);
+        for (const r of recentRoomRows) {
+          const rPeer = getPeer(r.from_id);
+          if (rPeer && (rPeer.role ?? "").toLowerCase() === "human") continue;
+          const turnKey = `${r.from_id}|${normTxt(r.text)}`;
+          if (!seenTurns.has(turnKey)) {
+            seenTurns.add(turnKey);
+            botTurnCount++;
+          } else if (r.from_id === sender.id && incomingNorm && normTxt(r.text) === incomingNorm) {
+            duplicateSameBot = true;
+          }
+        }
+        if (botTurnCount <= 12 && !duplicateSameBot) {
+          for (const memberId of members) {
+            if (memberId === sender.id || memberId === target.id) continue;
+            const sibling = getPeer(memberId);
+            if (!sibling || (sibling.role ?? "").toLowerCase() === "human" || sibling.muted) continue;
+            const relayId = insertMessageRow(
+              sender.id,
+              sibling.id,
+              body.text,
+              sender.alias ?? null,
+              "peer",
+              attachments,
+              roomId,
+              replyToId,
+            );
+            notifyMessage(sibling.id, relayId);
+          }
+        }
+      }
+    }
+  }
   return { ok: true, to_id: target.id, to_alias: target.alias };
 }
 
@@ -6594,12 +6666,59 @@ async function route(req: Request, url: URL): Promise<Response> {
               const targetPeer = getPeer(targetId);
               const matchIds = targetPeer?.host_id ? [targetId, targetPeer.host_id] : [targetId];
               const ph = matchIds.map(() => "?").join(", ");
+              // Only include legacy (room_id IS NULL) messages exchanged with human/dashboard,
+              // never leaking bot-to-bot chatter into a 1:1 human↔bot chat room.
+              const humanIds = [
+                "dashboard",
+                ...(db.query("SELECT id FROM peers WHERE LOWER(role) = 'human'").all() as { id: string }[]).map((r) => r.id),
+              ];
+              const hPh = humanIds.map(() => "?").join(", ");
               const beforeClause = beforeId !== null ? " AND m.id < ?" : "";
-              const params = [rawRoom, ...matchIds, ...matchIds, ...(beforeId !== null ? [beforeId] : []), limit + 1];
+              const params = [
+                rawRoom,
+                ...matchIds, ...humanIds,
+                ...humanIds, ...matchIds,
+                ...(beforeId !== null ? [beforeId] : []),
+                limit + 1,
+              ];
               const rows = db.query(
                 `${messageProjection}
                  WHERE (m.room_id = ?
-                    OR ((m.room_id IS NULL OR m.room_id = '') AND (m.from_id IN (${ph}) OR m.to_id IN (${ph}))))${beforeClause}
+                    OR ((m.room_id IS NULL OR m.room_id = '')
+                        AND ((m.from_id IN (${ph}) AND m.to_id IN (${hPh}))
+                          OR (m.from_id IN (${hPh}) AND m.to_id IN (${ph})))))
+                 ${beforeClause}
+                 ORDER BY m.id DESC LIMIT ?`,
+              ).all(...params) as MessageRow[];
+              return pageResult(rows);
+            }
+            if (rawRoom.startsWith("peer:")) {
+              const parts = rawRoom.slice(5).split(":").map((s) => s.trim()).filter(Boolean);
+              if (parts.length !== 2) {
+                return Response.json({ messages: [], has_more: false, next_before_id: null });
+              }
+              const [idA, idB] = parts;
+              const pA = getPeer(idA);
+              const pB = getPeer(idB);
+              const idsA = pA?.host_id ? [idA, pA.host_id] : [idA];
+              const idsB = pB?.host_id ? [idB, pB.host_id] : [idB];
+              const phA = idsA.map(() => "?").join(", ");
+              const phB = idsB.map(() => "?").join(", ");
+              const revRoom = `peer:${idB}:${idA}`;
+              const beforeClause = beforeId !== null ? " AND m.id < ?" : "";
+              const params = [
+                ...idsA, ...idsB,
+                ...idsB, ...idsA,
+                rawRoom, revRoom,
+                ...(beforeId !== null ? [beforeId] : []),
+                limit + 1,
+              ];
+              const rows = db.query(
+                `${messageProjection}
+                 WHERE ((m.from_id IN (${phA}) AND m.to_id IN (${phB}))
+                     OR (m.from_id IN (${phB}) AND m.to_id IN (${phA})))
+                   AND (m.room_id IS NULL OR m.room_id = '' OR m.room_id = ? OR m.room_id = ?)
+                 ${beforeClause}
                  ORDER BY m.id DESC LIMIT ?`,
               ).all(...params) as MessageRow[];
               return pageResult(rows);

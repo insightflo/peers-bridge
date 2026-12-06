@@ -74,7 +74,6 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   @override
   void initState() {
     super.initState();
-    widget.controller.setOpenRoom(widget.roomId);
     widget.controller.addListener(_onStateChanged);
     _scrollCtrl.addListener(_onScroll);
     _voiceSub = _voice.events.listen(_onVoiceEvent);
@@ -83,13 +82,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       _lastSeenLatestMsgId = cachedMsgs.last.id;
       _scrollToBottom(animate: false, settlePasses: 4);
     }
-    widget.controller.loadRoomInitial(widget.roomId).then((_) {
+    Future<void>.microtask(() {
       if (!mounted) return;
-      final msgs = widget.controller.messagesForRoom(widget.roomId);
-      if (msgs.isNotEmpty) {
-        _lastSeenLatestMsgId = msgs.last.id;
-      }
-      _scrollToBottom(animate: false, settlePasses: 4, markInitialDone: true);
+      widget.controller.setOpenRoom(widget.roomId);
+      widget.controller.loadRoomInitial(widget.roomId).then((_) {
+        if (!mounted) return;
+        final msgs = widget.controller.messagesForRoom(widget.roomId);
+        if (msgs.isNotEmpty) {
+          _lastSeenLatestMsgId = msgs.last.id;
+        }
+        _scrollToBottom(animate: false, settlePasses: 4, markInitialDone: true);
+      });
     });
   }
 
@@ -837,7 +840,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   String _senderGroupKey(TimelineMessage item, bool isGroup) {
     if (item.fromMe) return '__ME__';
     final m = item.primary;
-    final target = (isGroup && !widget.controller.isMySender(m.toId))
+    final target =
+        (isGroup &&
+            item.recipients.length == 1 &&
+            !widget.controller.isMySender(m.toId))
         ? ':${m.toId}'
         : '';
     return '${m.fromId}$target';
@@ -884,7 +890,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   void _syncMentionAutocomplete() {
     final isMulti =
-        widget.roomId == 'all' || widget.roomId.startsWith('grp:');
+        widget.roomId == 'all' ||
+        widget.roomId.startsWith('grp:') ||
+        widget.roomId.startsWith('peer:');
     if (!isMulti) {
       setState(() {
         _mentionStart = -1;
@@ -1538,10 +1546,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
     final memberCount = widget.controller.roomMemberCount(widget.roomId);
     final isDirect = widget.roomId.startsWith('direct:');
+    final isBotPair = widget.roomId.startsWith('peer:');
     final isHistory = widget.roomId == 'history';
     final isAll = widget.roomId == 'all';
     final isGroup = widget.roomId.startsWith('grp:');
     final isMulti = isGroup || isAll;
+    final roomInfo = isGroup ? widget.controller.roomById(widget.roomId) : null;
+    final isBotRelayGroup = roomInfo?.botRelay == true;
     final directPeer = isDirect
         ? widget.controller.peerById(widget.roomId.substring(7))
         : null;
@@ -1555,6 +1566,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         'Unified feed across all rooms (read-only)',
       );
       subtitleColor = cs.onSurface.withValues(alpha: 0.58);
+    } else if (isBotPair) {
+      subtitleText = s.t('🤖 봇끼리 대화', '🤖 Bot-to-Bot Chat');
+      subtitleColor = AppColors.violet;
     } else if (isAll) {
       final activeCount = widget.controller.workingBots.length;
       subtitleText = activeCount > 0
@@ -1585,18 +1599,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       final busyMembers = members
           .where((p) => p.isOnline && (p.isWorking || p.isWaiting))
           .length;
+      final botRelayPrefix = isBotRelayGroup
+          ? s.t('🤖 봇 단톡 · ', '🤖 Bot Group · ')
+          : '';
       subtitleText = busyMembers > 0
-          ? s.t(
-              '온라인 $onlineMembers명 · 활동중 $busyMembers명',
-              '$onlineMembers online · $busyMembers active',
-            )
-          : s.t(
-              '온라인 $onlineMembers / ${members.length}명',
-              '$onlineMembers / ${members.length} online',
-            );
+          ? '$botRelayPrefix${s.t('온라인 $onlineMembers명 · 활동중 $busyMembers명', '$onlineMembers online · $busyMembers active')}'
+          : '$botRelayPrefix${s.t('온라인 $onlineMembers / ${members.length}명', '$onlineMembers / ${members.length} online')}';
       subtitleColor = busyMembers > 0
           ? AppColors.cyan
-          : cs.onSurface.withValues(alpha: 0.58);
+          : (isBotRelayGroup
+                ? AppColors.violet
+                : cs.onSurface.withValues(alpha: 0.58));
     }
 
     final liveWorkItems = _collectLiveWorkItems(widget.controller, members);
@@ -2581,6 +2594,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                     '${_mentionIds.map(widget.controller.peerLabelById).join(', ')}에게 전송…',
                                     'Send to ${_mentionIds.map(widget.controller.peerLabelById).join(', ')}…',
                                   )
+                                : isBotPair
+                                ? s.t(
+                                    '두 봇에게 개입/메시지 보내기…',
+                                    'Message both bots…',
+                                  )
                                 : s.t('메시지 입력…', 'Type a message…'),
                             filled: true,
                             fillColor: isDark
@@ -2691,7 +2709,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final m = item.primary;
     final prev = index > 0 ? timeline[index - 1] : null;
     final next = index + 1 < timeline.length ? timeline[index + 1] : null;
-    final isMine = item.fromMe;
+    final isMine = widget.controller.isMySender(m.fromId);
+    final isBotPair = widget.roomId.startsWith('peer:');
+    final pairIds = isBotPair
+        ? HubController.parseBotPairRoomId(widget.roomId)
+        : null;
+    final isPeerB =
+        !isMine && isBotPair && pairIds != null && m.fromId == pairIds.$2;
+    final alignRight = isMine || isPeerB;
 
     final curDate = _dateKey(m.sentAt);
     final prevDate = prev != null ? _dateKey(prev.primary.sentAt) : '';
@@ -2723,7 +2748,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
     final senderName = widget.controller.senderLabelFor(m);
     final botToBotSuffix =
-        (!isMine && isGroup && !widget.controller.isMySender(m.toId))
+        (!isMine &&
+            isGroup &&
+            item.recipients.length == 1 &&
+            !widget.controller.isMySender(m.toId))
         ? ' → ${widget.controller.peerLabelById(m.toId)}'
         : '';
     final singleTargetRoute =
@@ -2767,16 +2795,69 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
     final bubbleBg = isMine
         ? (isDark ? AppColors.myBubbleDark : AppColors.myBubbleLight)
+        : isPeerB
+        ? (isDark ? const Color(0xFF2B2D4A) : const Color(0xFFEEF2FF))
         : (isDark ? AppColors.peerBubbleDark : AppColors.peerBubbleLight);
     final bubbleFg = isMine
         ? AppColors.myBubbleText
+        : isPeerB
+        ? (isDark ? const Color(0xFFEEF3FB) : const Color(0xFF1E1B4B))
         : (isDark ? const Color(0xFFEEF3FB) : const Color(0xFF111827));
+    final peerBBorder = isPeerB
+        ? Border.all(
+            color: isDark
+                ? const Color(0xFF434873)
+                : const Color(0xFFC7D2FE),
+            width: 0.8,
+          )
+        : null;
     final peerAccent = AppColors.avatarColorFor(m.fromId);
     final showTime = !nextSameMinute;
     final showUnread = item.undeliveredCount > 0;
 
     final showQuickSpeak = !isMine && displayText.trim().isNotEmpty;
     final isSpeakingThis = _speakingMsgId == m.id;
+
+    Widget buildPeerAvatar() {
+      return SizedBox(
+        width: 36,
+        child: isFirstInGroup
+            ? Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      peerAccent,
+                      Color.lerp(peerAccent, Colors.black, 0.16)!,
+                    ],
+                  ),
+                  borderRadius: BorderRadius.circular(14),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(
+                        alpha: isDark ? 0.28 : 0.10,
+                      ),
+                      blurRadius: 3,
+                      offset: const Offset(0, 1),
+                    ),
+                  ],
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  _monogram(senderName),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+              )
+            : null,
+      );
+    }
 
     Widget buildMetaColumn({required bool alignRight}) {
       if (!showUnread && !showTime && !showQuickSpeak) {
@@ -2857,7 +2938,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         bottom: 1,
       ),
       child: Column(
-        crossAxisAlignment: isMine
+        crossAxisAlignment: alignRight
             ? CrossAxisAlignment.end
             : CrossAxisAlignment.start,
         children: [
@@ -2888,61 +2969,28 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ),
             ),
           Row(
-            mainAxisAlignment: isMine
+            mainAxisAlignment: alignRight
                 ? MainAxisAlignment.end
                 : MainAxisAlignment.start,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (!isMine) ...[
-                SizedBox(
-                  width: 36,
-                  child: isFirstInGroup
-                      ? Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [
-                                peerAccent,
-                                Color.lerp(peerAccent, Colors.black, 0.16)!,
-                              ],
-                            ),
-                            borderRadius: BorderRadius.circular(14),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(
-                                  alpha: isDark ? 0.28 : 0.10,
-                                ),
-                                blurRadius: 3,
-                                offset: const Offset(0, 1),
-                              ),
-                            ],
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            _monogram(senderName),
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                            ),
-                          ),
-                        )
-                      : null,
-                ),
+              if (!alignRight) ...[
+                buildPeerAvatar(),
                 const SizedBox(width: 8),
               ],
               Flexible(
                 child: Column(
-                  crossAxisAlignment: isMine
+                  crossAxisAlignment: alignRight
                       ? CrossAxisAlignment.end
                       : CrossAxisAlignment.start,
                   children: [
                     if (!isMine && isFirstInGroup)
                       Padding(
-                        padding: const EdgeInsets.only(left: 2, bottom: 4),
+                        padding: EdgeInsets.only(
+                          left: alignRight ? 0 : 2,
+                          right: alignRight ? 2 : 0,
+                          bottom: 4,
+                        ),
                         child: Text(
                           '$senderName$botToBotSuffix',
                           style: TextStyle(
@@ -2972,7 +3020,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        if (isMine) buildMetaColumn(alignRight: true),
+                        if (alignRight) buildMetaColumn(alignRight: true),
                         Flexible(
                           child: GestureDetector(
                             onLongPress: () =>
@@ -2983,13 +3031,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                 if (isFirstInGroup)
                                   Positioned(
                                     top: 0,
-                                    left: isMine ? null : -5,
-                                    right: isMine ? -5 : null,
+                                    left: alignRight ? null : -5,
+                                    right: alignRight ? -5 : null,
                                     child: CustomPaint(
                                       size: const Size(8, 10),
                                       painter: _BubbleTailPainter(
                                         color: bubbleBg,
-                                        isRight: isMine,
+                                        isRight: alignRight,
                                       ),
                                     ),
                                   ),
@@ -3005,6 +3053,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                   ),
                                   decoration: BoxDecoration(
                                     color: bubbleBg,
+                                    border: peerBBorder,
                                     boxShadow: [
                                       BoxShadow(
                                         color: Colors.black.withValues(
@@ -3016,10 +3065,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                     ],
                                     borderRadius: BorderRadius.only(
                                       topLeft: Radius.circular(
-                                        !isMine && isFirstInGroup ? 3 : 14,
+                                        !alignRight && isFirstInGroup ? 3 : 14,
                                       ),
                                       topRight: Radius.circular(
-                                        isMine && isFirstInGroup ? 3 : 14,
+                                        alignRight && isFirstInGroup ? 3 : 14,
                                       ),
                                       bottomLeft: const Radius.circular(14),
                                       bottomRight: const Radius.circular(14),
@@ -3231,12 +3280,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                             ),
                           ),
                         ),
-                        if (!isMine) buildMetaColumn(alignRight: false),
+                        if (!alignRight) buildMetaColumn(alignRight: false),
                       ],
                     ),
                   ],
                 ),
               ),
+              if (isPeerB) ...[
+                const SizedBox(width: 8),
+                buildPeerAvatar(),
+              ],
             ],
           ),
         ],
