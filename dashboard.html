@@ -2,18 +2,19 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#0b101a">
+<meta name="theme-color" id="themeColorMeta" content="#0b101a">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="peers-bridge">
 <link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/icon.svg">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <title>peers-bridge · Live Signal Hub</title>
-<script>try{if(localStorage.getItem('peers_bridge.theme')==='light')document.documentElement.dataset.theme='light';var _l=localStorage.getItem('peers_bridge.lang');if(_l==='ko'||_l==='en')document.documentElement.lang=_l;else document.documentElement.lang=((navigator.language||'').toLowerCase().startsWith('ko')?'ko':'en');}catch{}</script>
+<script>try{if(localStorage.getItem('peers_bridge.theme')==='light'){document.documentElement.dataset.theme='light';var _tc=document.getElementById('themeColorMeta');if(_tc)_tc.setAttribute('content','#ffffff');}var _l=localStorage.getItem('peers_bridge.lang');if(_l==='ko'||_l==='en')document.documentElement.lang=_l;else document.documentElement.lang=((navigator.language||'').toLowerCase().startsWith('ko')?'ko':'en');}catch{}</script>
 <style>
 :root{color-scheme:dark;--bg:#090c12;--chrome-bg:#0b101a;--panel:#0e1420;--inspector-bg:#0c121d;--card:#131c2b;--card-grad:linear-gradient(150deg,#142031,#101723);--card-border:#233145;--card-selected-bg:#12272c;--card-selected-border:#3c7b77;--panel-card-bg:#0f1724;--panel-card-head:#111b29;--border:#263248;--border-subtle:#1b2535;--text:#e8eef8;--soft:#a9b8cf;--muted:#7c8da6;--teal:#2dd4bf;--cyan:#38bdf8;--amber:#f59e0b;--rose:#fb7185;--btn-bg:#141e2d;--btn-active-bg:#122737;--btn-active-border:#31586d;--btn-active-text:#a8e8f8;--primary-bg:#10332f;--primary-hover:#15423d;--primary-border:#28635a;--primary-text:#9bf5e5;--danger-border:#713746;--pills-bg:#0b111b;--pills-active-bg:#142936;--pills-active-border:#2c5360;--pills-active-text:#a8eee3;--pills-active-shadow:none;--input-bg:#090f19;--tab-active-bg:#13212e;--tab-active-border:#294553;--dot-glow:#2dd4bf66;--dot-warn-glow:#f59e0b44;--ok-border:#28554d;--online-border:#234b47;--warn-border:#664b24;--host-border:#31586d;--openbot-text:#c4b5fd;--openbot-border:#4c3f6b;--canvas-glow:#102c3433;--canvas-dot:#a1b3cc20;--node-shell-bg:#152235;--node-shell-stroke:#3b5870;--node-offline-bg:#101827;--node-offline-stroke:#36465d;--node-sub:#a9b8cf;--node-shadow:drop-shadow(0 4px 12px rgba(0,0,0,.5));--live-dot:#10b981;--live-pill-bg:#0d2e26;--live-pill-stroke:#10b98188;--live-pill-text:#34d399;--dead-dot:#64748b;--dead-pill-bg:#2c161e;--dead-pill-stroke:#fb718566;--dead-pill-text:#fb7185;--work-bg:#0c2d3d;--work-stroke:#38bdf888;--work-text:#38bdf8;--wait-bg:#38260e;--wait-stroke:#f59e0b88;--wait-text:#fbbf24;--status-offline-stroke:#687790;--hub-shell-bg:#0f2431;--hub-shell-stroke:#2dd4bf;--hub-inner-stroke:#2d5d6b;--hub-shadow:drop-shadow(0 0 18px rgba(45,212,191,.2));--signal-glow:#2dd4bf;--svg-halo:#090c12;--anchor-stroke:#0c121d;--packet-dot:#b2fff0;--bubble-bg:#0d1b1a;--bubble-text:#d7e5e0;--orbit-ring:#2d465e;--host-shell-bg:#131f31;--host-shell-opacity:.52;--queue-pill-bg:#382810;--queue-pill-stroke:#806025;--queue-pill-text:#f59e0b;--live-flows-bg:#0d1722cc;--live-flows-border:#233e48;--live-flow-label:#c8fff4;--flow-route-label:#dffff7;--flow-item-bg:#101b27;--flow-item-accent:#2a5b54;--send-hint-bg:#111e2c;--install-opt-bg:#0d1b1a;--install-opt-border:#28554d;--install-rec-ring:#2dd4bf22;--notice-bg:#261e10;--notice-text:#f6c87c;--error-bg:#2a1720;--error-text:#ffacba;--success-bg:#102922;--success-text:#91ead7;--dialog-bg:#0e1725;--dialog-border:#315268;--dialog-shadow:0 20px 100px #0009;--dialog-backdrop:#03070dc9;--img-outline:oklch(1 0 0 / .1);--kt-shadow:0 20px 56px rgba(0,0,0,.62),0 2px 10px rgba(0,0,0,.35);--kt-border:#2b3952;--kt-bg:#1b2029;--kt-head-bg:#141923;--kt-head-border:#263248;--kt-head-text:#edf2fa;--kt-head-sub:#8b9cb5;--kt-head-btn-bg:rgba(255,255,255,.06);--kt-head-btn-hover:rgba(255,255,255,.14);--kt-foot-bg:#141923;--kt-foot-border:#263248;--kt-date-bg:rgba(255,255,255,.09);--kt-date-text:#c4d1e5;--kt-left-bg:#2b3342;--kt-left-text:#eef3fb;--kt-left-shadow:0 1px 2px rgba(0,0,0,.3);--kt-right-bg:#fee500;--kt-right-text:#191919;--kt-right-shadow:0 1px 2px rgba(0,0,0,.34);--kt-sender-text:#b8c7dc;--kt-time-text:#8596af;--kt-unread:#fee500;--kt-unread-shadow:none;--kt-left-attach-bg:rgba(255,255,255,.06);--kt-left-attach-border:rgba(255,255,255,.14);--kt-left-attach-text:#7dd3fc;--kt-right-attach-bg:rgba(0,0,0,.08);--kt-right-attach-border:rgba(0,0,0,.18);--kt-right-attach-text:#191919}
 :root[data-theme="light"]{color-scheme:light;--bg:#f2f5fa;--chrome-bg:#ffffff;--panel:#f7f9fc;--inspector-bg:#ffffff;--card:#ffffff;--card-grad:linear-gradient(150deg,#ffffff,#f7faff);--card-border:#dbe3ee;--card-selected-bg:#ecfdf8;--card-selected-border:#0d9488;--panel-card-bg:#ffffff;--panel-card-head:#f5f8fc;--border:#d6e0ec;--border-subtle:#e6edf5;--text:#0f172a;--soft:#334155;--muted:#64748b;--teal:#0d9488;--cyan:#0284c7;--amber:#d97706;--rose:#e11d48;--btn-bg:#ffffff;--btn-active-bg:#e0f2fe;--btn-active-border:#7dd3fc;--btn-active-text:#0369a1;--primary-bg:#0f766e;--primary-hover:#0d9488;--primary-border:#0d9488;--primary-text:#ffffff;--danger-border:#fda4af;--pills-bg:#eef2f7;--pills-active-bg:#ffffff;--pills-active-border:#99d5cc;--pills-active-text:#0f766e;--pills-active-shadow:0 1px 2px rgba(15,23,42,.08);--input-bg:#ffffff;--tab-active-bg:#f0f9ff;--tab-active-border:#bae6fd;--dot-glow:#0d948844;--dot-warn-glow:#d9770644;--ok-border:#99e2d8;--online-border:#99e2d8;--warn-border:#fcd34d;--host-border:#7dd3fc;--openbot-text:#6d28d9;--openbot-border:#c4b5fd;--canvas-glow:#0d948814;--canvas-dot:#64748b1c;--orbit-ring:#b6c5d8;--host-shell-bg:#dfe9f6;--host-shell-opacity:.58;--node-shell-bg:#ffffff;--node-shell-stroke:#94a3b8;--node-offline-bg:#f8fafc;--node-offline-stroke:#94a3b8;--node-sub:#475569;--node-shadow:drop-shadow(0 3px 10px rgba(15,23,42,.12));--live-dot:#059669;--live-pill-bg:#d1fae5;--live-pill-stroke:#10b98188;--live-pill-text:#047857;--dead-dot:#94a3b8;--dead-pill-bg:#ffe4e6;--dead-pill-stroke:#f43f5e66;--dead-pill-text:#be123c;--work-bg:#e0f2fe;--work-stroke:#0284c788;--work-text:#0369a1;--wait-bg:#fef3c7;--wait-stroke:#d9770688;--wait-text:#b45309;--status-offline-stroke:#94a3b8;--hub-shell-bg:#ffffff;--hub-shell-stroke:#0d9488;--hub-inner-stroke:#99e2d8;--hub-shadow:drop-shadow(0 6px 18px rgba(13,148,136,.16));--signal-glow:#0d948888;--svg-halo:#f2f5fa;--anchor-stroke:#ffffff;--packet-dot:#0d9488;--bubble-bg:#ffffff;--bubble-text:#1e293b;--queue-pill-bg:#fef3c7;--queue-pill-stroke:#f59e0b;--queue-pill-text:#b45309;--live-flows-bg:#ffffffee;--live-flows-border:#cbd5e1;--live-flow-label:#0f172a;--flow-route-label:#0f172a;--flow-item-bg:#f8fafc;--flow-item-accent:#0d9488;--send-hint-bg:#f1f5f9;--install-opt-bg:#f0fdfa;--install-opt-border:#99e2d8;--install-rec-ring:#0d948822;--notice-bg:#fffbeb;--notice-text:#92400e;--error-bg:#fff1f2;--error-text:#be123c;--success-bg:#ecfdf5;--success-text:#065f46;--dialog-bg:#ffffff;--dialog-border:#cbd5e1;--dialog-shadow:0 20px 60px rgba(15,23,42,.22);--dialog-backdrop:#0f172a66;--img-outline:oklch(0 0 0 / .1);--kt-shadow:0 18px 48px rgba(15,23,42,.22),0 2px 8px rgba(15,23,42,.08);--kt-border:rgba(15,23,42,.12);--kt-bg:#b2c7d9;--kt-head-bg:#a9bfd2;--kt-head-border:rgba(25,35,50,.1);--kt-head-text:#191919;--kt-head-sub:#3c4f61;--kt-head-btn-bg:rgba(255,255,255,.35);--kt-head-btn-hover:rgba(255,255,255,.62);--kt-foot-bg:#ffffff;--kt-foot-border:#dde4ec;--kt-date-bg:rgba(0,0,0,.16);--kt-date-text:#ffffff;--kt-left-bg:#ffffff;--kt-left-text:#191919;--kt-left-shadow:0 1px 1.5px rgba(15,23,42,.1);--kt-right-bg:#fee500;--kt-right-text:#191919;--kt-right-shadow:0 1px 1.5px rgba(15,23,42,.12);--kt-sender-text:#263544;--kt-time-text:#44576a;--kt-unread:#ffeb33;--kt-unread-shadow:0 .5px 2px rgba(15,25,40,.6);--kt-left-attach-bg:#f4f7fa;--kt-left-attach-border:#d7e0ea;--kt-left-attach-text:#0369a1;--kt-right-attach-bg:rgba(0,0,0,.07);--kt-right-attach-border:rgba(0,0,0,.16);--kt-right-attach-text:#191919}
@@ -452,6 +453,29 @@ dialog.media-lightbox.html-mode{width:min(94vw,1240px);height:min(90dvh,860px)}
 }
 @media(min-width:1700px){.topology{min-height:620px}.canvas-head{padding:28px 38px 12px}}@media(max-width:1250px){.instruments{gap:14px;padding-left:18px;padding-right:18px}.switches{gap:6px}.light{padding:4px}.dial{padding-left:12px}.topline{gap:10px;padding-left:18px;padding-right:18px}.brand b{font-size:15px}.pills button{padding:5px 10px}}@media(max-width:1050px){.instruments{flex-wrap:wrap}.switches{margin-left:0}.workspace{grid-template-columns:minmax(0,1fr) 6px var(--inspector-width,350px)}.topline{flex-wrap:wrap}.brand{flex:1}.topline>.pills{order:3;width:100%;justify-content:center}.topology{min-height:400px}.canvas-head{padding:18px 18px 10px}}@media(max-width:760px){.app{height:100dvh;overflow:hidden}.workspace{grid-template-columns:1fr;min-height:0;overflow:hidden}.splitter{display:none}.canvas{min-height:0;overflow:hidden}.topology{flex:1 1 auto;min-height:0;height:auto}.inspector-backdrop{display:none}.workspace:not(.inspector-collapsed) .inspector-backdrop{display:block;position:fixed;inset:0;background:var(--dialog-backdrop);backdrop-filter:blur(3px);z-index:39}.inspector{position:fixed;left:0;right:0;bottom:0;height:min(82dvh,700px);z-index:40;border-left:0;border-top:1px solid var(--border);border-radius:18px 18px 0 0;box-shadow:0 -16px 48px rgba(0,0,0,.62);padding-bottom:env(safe-area-inset-bottom,0px)}.inspector-title{padding:14px 16px 10px}.tab-panel{max-height:none;padding:14px}.topline{padding:8px 12px;gap:6px;min-height:48px}.brand{gap:8px;min-width:0}.brandmark{width:24px;height:24px}.brand b{font-size:15px}.brand small{display:none}.topline>.pills{padding:2px}.topline>.pills button{flex:1;padding:4px 6px;font-size:11px;text-align:center}.top-actions{gap:5px;flex-shrink:0}.top-actions .mob-secondary{display:none!important}.top-actions .mob-only{display:inline-flex!important}.top-actions .mob-primary{position:relative;min-width:34px;height:34px;padding:0 7px;display:inline-flex;align-items:center;justify-content:center;gap:3px;font-size:15px;line-height:1}.top-actions .mob-primary .btn-lbl{display:none!important}.top-actions .mob-primary .unread-dot{position:absolute;top:-4px;right:-4px;font-size:9px;min-width:16px;height:16px;padding:0 4px;line-height:16px}.instruments{position:fixed;left:10px;right:10px;top:98px;max-height:56dvh;overflow-y:auto;z-index:34;background:var(--chrome-bg);border:1px solid var(--dialog-border);border-radius:14px;box-shadow:var(--dialog-shadow);padding:12px;gap:12px;flex-wrap:wrap}.instruments-mob-head{display:flex!important;align-items:center;justify-content:space-between;width:100%;padding-bottom:6px;border-bottom:1px solid var(--border-subtle);margin-bottom:2px}.delivery{min-width:100px}.canvas-head{padding:6px 12px 4px;gap:6px}.canvas-head>div:first-child{display:none}.canvas-status{width:100%;flex-direction:row;align-items:center;justify-content:space-between;gap:6px}.canvas-status #updated{display:none}.camera-controls{gap:4px}.camera-controls button{padding:3px 7px;font-size:10.5px}.canvas-foot{padding:5px 12px;font-size:9.5px}.canvas-foot .legend{gap:8px;flex-wrap:nowrap;overflow:hidden}.canvas-foot .legend span:last-child{display:none}.lights{gap:5px;flex-wrap:wrap}.popover{position:fixed!important;left:10px!important;right:10px!important;bottom:10px!important;top:auto!important;width:auto!important;max-height:76dvh!important;z-index:36}}
 .inspector-backdrop,.instruments-mob-head{display:none}
+.offline-banner{display:flex;align-items:center;justify-content:center;gap:8px;padding:6px 14px;background:var(--notice-bg);color:var(--notice-text);border-bottom:1px solid var(--warn-border);font-size:12px;font-weight:600;z-index:4}
+.offline-banner[hidden]{display:none!important}
+dialog.pwa-file-dialog{width:min(680px,calc(100vw - 24px));max-height:min(86dvh,780px);padding:0;overflow:hidden;display:none;flex-direction:column}
+dialog.pwa-file-dialog[open]{display:flex}
+.pwa-file-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-bottom:1px solid var(--border);background:var(--panel-card-head)}
+.pwa-file-head-info{min-width:0;flex:1}
+.pwa-file-head-info h3{margin:0;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pwa-file-head-info small{display:block;font-size:11px;color:var(--muted);margin-top:2px}
+.pwa-file-acts{display:flex;align-items:center;gap:6px;flex-shrink:0;flex-wrap:wrap}
+.pwa-file-acts button,.pwa-file-acts a{padding:5px 10px;font-size:12px;text-decoration:none}
+.pwa-file-body{margin:0;padding:14px 16px;overflow:auto;flex:1;min-height:140px;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;user-select:text;-webkit-user-select:text;background:var(--input-bg);color:var(--text)}
+@media(max-width:760px){
+ html,body{overscroll-behavior-y:none;-webkit-tap-highlight-color:transparent}
+ .chrome{padding-top:env(safe-area-inset-top,0px);padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+ .canvas-foot{padding-bottom:calc(6px + env(safe-area-inset-bottom,0px))}
+ input:not([type=checkbox]):not([type=radio]),select,textarea{font-size:16px}
+ dialog.pwa-file-dialog[open]{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;border:0;border-radius:0;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+ dialog.voice-call-dialog[open]{padding-top:calc(16px + env(safe-area-inset-top,0px));padding-bottom:calc(20px + env(safe-area-inset-bottom,0px))}
+}
+@media(display-mode:standalone){
+ html,body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+ .chrome{padding-top:env(safe-area-inset-top,0px)}
+}
 .mob-only{display:none}.top-actions .mob-primary{display:inline-flex;align-items:center;gap:5px}.btn-ico{display:inline-flex;align-items:center;justify-content:center;line-height:1}.mob-tip{position:fixed;z-index:9999;pointer-events:none;padding:6px 11px;border-radius:999px;background:var(--chrome-bg);color:var(--text);border:1px solid var(--cyan);box-shadow:0 8px 24px rgba(0,0,0,.45);font-size:12px;font-weight:600;white-space:nowrap;transform:translateX(-50%);transition:opacity .15s}.mob-sheet{width:min(440px,100%);max-width:100%;margin:auto auto 0 auto;border-radius:18px 18px 0 0;padding:14px 16px calc(16px + env(safe-area-inset-bottom,0px));max-height:82dvh;overflow-y:auto}.mob-sheet-handle{width:38px;height:4px;border-radius:999px;background:var(--border);margin:0 auto 12px}.mob-sheet-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}.mob-sheet-head h2{margin:0;font-size:15px}.mob-sheet-grid{display:grid;grid-template-columns:1fr;gap:6px}.mob-sheet-item{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 12px;border-radius:10px;background:var(--panel-card-head);border:1px solid var(--border);color:var(--text);text-align:left;font-size:13px;font-weight:600}.mob-sheet-item:hover{border-color:var(--cyan)}.mob-sheet-left{display:flex;align-items:center;gap:10px;min-width:0}.mob-sheet-ico{width:24px;text-align:center;font-size:16px;flex-shrink:0}.mob-sheet-meta{font-size:11px;font-weight:500;color:var(--muted);white-space:nowrap}
 .board-launch{display:inline-flex;align-items:center;gap:6px}
 .board-launch[aria-pressed=true]{background:var(--primary-bg);border-color:var(--primary-border);color:var(--primary-text)}
@@ -628,6 +652,7 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
  <section class="canvas" aria-label="Live peer topology">
   <div class="canvas-head"><div><div class="eyebrow">Network / topology</div><h1>Every peer. One shared signal.</h1><p id="canvasSubtitle">Waiting for the first broker snapshot.</p></div><div class="canvas-status"><span class="live-label" id="connection">CONNECTING</span><p id="updated">No snapshot yet</p><div class="camera-controls" aria-label="Topology camera controls"><button type="button" id="zoomOut" aria-label="Zoom out">−</button><span id="zoomLevel" aria-live="polite">100%</span><button type="button" id="zoomIn" aria-label="Zoom in">+</button><button type="button" id="fitCamera">Fit</button><button type="button" id="autoLayout">Auto layout</button></div></div></div>
   <div class="notice error" id="globalError" role="alert" hidden></div>
+  <div class="offline-banner" id="offlineBanner" role="status" hidden>📡 오프라인 상태입니다 · 네트워크가 복구되면 자동으로 다시 연결됩니다</div>
   <div class="notice" id="pauseNotice" role="status" hidden>View paused. The stream stays connected; resume to see the latest state.</div>
   <svg class="topology" id="topology" viewBox="0 0 1000 760" role="group" aria-label="Broker hub and connected peers" tabindex="0"></svg>
   <div class="live-flows" id="liveFlows" hidden><div class="live-flows-title">Live flows</div><ol id="liveFlowList"></ol></div>
@@ -817,6 +842,10 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
  <div class="svc-guide-head">
   <div><h2 id="installAppTitle">📲 스마트폰 · PC에 앱처럼 설치하기</h2><p class="form-note" id="installAppDesc">별도 앱스토어 없이 지금 보고 있는 브라우저에서 홈 화면에 추가하면 독립 앱처럼 실행되고 푸시 알림을 받을 수 있습니다.</p></div>
   <button type="button" id="installAppCloseX" aria-label="Close">×</button>
+ </div>
+ <div id="installIosPushHint" class="svc-step" style="border-color:var(--warn-border);background:var(--notice-bg)" hidden>
+  <div class="svc-step-head"><span style="color:var(--notice-text)">🔔 아이폰 푸시 알림을 켜려면 먼저 홈 화면에 추가해 주세요</span></div>
+  <p class="svc-inline-note" style="color:var(--notice-text)">iOS 보안 정책상 Safari 탭에서는 푸시 알림이 비활성화됩니다. 아래 순서대로 <strong>홈 화면에 추가</strong>한 뒤, 생성된 아이콘으로 열어 <strong>🔔 알림</strong>을 켜면 봇 답장을 아이폰 잠금화면·배지 알림으로 받을 수 있습니다.</p>
  </div>
  <div id="installAppNativeWrap" class="svc-step" hidden>
   <div class="svc-step-head"><span id="installAppNativeTitle">⚡ 1클릭 바로 설치 지원됨</span></div>
@@ -1240,6 +1269,21 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
   </div>
  </div>
  <div id="voiceCallAudioMount" hidden aria-hidden="true"></div>
+</dialog>
+<dialog id="pwaFilePreviewDialog" class="pwa-file-dialog" aria-labelledby="pwaFilePreviewTitle">
+ <header class="pwa-file-head">
+  <div class="pwa-file-head-info">
+   <h3 id="pwaFilePreviewTitle">파일 미리보기</h3>
+   <small id="pwaFilePreviewMeta"></small>
+  </div>
+  <div class="pwa-file-acts">
+   <button type="button" id="pwaFileCopyBtn" class="primary">📋 복사</button>
+   <button type="button" id="pwaFileShareBtn" hidden>↗️ 공유</button>
+   <a id="pwaFileDownloadLink" class="attachment" href="#" download>⬇ 저장</a>
+   <button type="button" id="pwaFileCloseBtn" aria-label="Close">×</button>
+  </div>
+ </header>
+ <pre id="pwaFilePreviewBody" class="pwa-file-body"></pre>
 </dialog>
 <script>
 (() => {
@@ -1696,10 +1740,26 @@ function attachmentList(message, rich = false) {
    row.append(link,previewBtn);
    stack.append(row);
   } else {
-   const link = document.createElement('a'); link.className = 'attachment'; link.href = dlHref; link.download = label; link.title = mime + ' · download';
-   link.textContent = '📄 ' + label + ' · ' + fileSize(item.size);
-   link.addEventListener('click',event => event.stopPropagation());
-   filePills.push(link);
+   const isTextPreviewable = (mime.startsWith('text/') && mime !== 'text/html') ||
+    mime === 'application/json' || mime === 'application/xml' || mime === 'application/javascript' || mime === 'application/x-yaml' ||
+    /\.(?:txt|md|markdown|log|csv|tsv|json|ya?ml|toml|ini|conf|cfg|env|key|pem|pub|xml|sql|sh|bash|zsh|py|mjs|cjs|jsx?|tsx?|dart|kts?|java|go|rs|cc?|cpp|hpp|h|css|scss|properties)$/i.test(label);
+   if (isTextPreviewable) {
+    const row = el('div','kt-html-row');
+    const previewBtn = el('button','attachment', '📄 ' + label + ' · ' + fileSize(item.size));
+    previewBtn.type = 'button';
+    previewBtn.title = t('앱 안에서 바로 보기 · 복사', 'Preview & copy in-app');
+    previewBtn.addEventListener('click', event => {
+     event.stopPropagation();
+     void openTextFilePreview(inlineHref, dlHref, label, mime, item.size);
+    });
+    row.append(previewBtn);
+    stack.append(row);
+   } else {
+    const link = document.createElement('a'); link.className = 'attachment'; link.href = dlHref; link.download = label; link.title = mime + ' · download';
+    link.textContent = '📄 ' + label + ' · ' + fileSize(item.size);
+    link.addEventListener('click',event => event.stopPropagation());
+    filePills.push(link);
+   }
   }
  }
  if (filePills.length) { const pills = el('div','attachments'); pills.append(...filePills); stack.append(pills); }
@@ -3869,8 +3929,37 @@ if ($('copyHubOrigin')) $('copyHubOrigin').addEventListener('click',() => copyPl
 if ($('copySavedToken')) $('copySavedToken').addEventListener('click',() => { if (token) copyPlainText(token, $('copySavedToken')); });
 function saveToken(value) { token = value; try { if (value) localStorage.setItem('peers_bridge.token',value); else localStorage.removeItem('peers_bridge.token'); } catch { status('globalError','Browser storage is unavailable. This token will last only for this page session.'); } $('tokenInput').value = ''; $('tokenDialog').close(); bootstrap(); }
 $('tokenForm').addEventListener('submit',event => { event.preventDefault(); saveToken($('tokenInput').value.trim()); }); $('clearToken').addEventListener('click',() => saveToken(''));
-window.addEventListener('online',() => { if (!source) bootstrap(); });
-window.addEventListener('pagehide',() => { if (source) source.close(); });
+function syncOnlineState() {
+ const off = typeof navigator !== 'undefined' && navigator.onLine === false;
+ const banner = $('offlineBanner');
+ if (banner) {
+  banner.textContent = t('📡 오프라인 상태입니다 · 네트워크가 복구되면 자동으로 다시 연결됩니다', '📡 Offline · Will reconnect automatically when network returns');
+  banner.hidden = !off;
+ }
+}
+function reconnectIfNeeded() {
+ syncOnlineState();
+ if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+ if (!source || source.readyState === 2) {
+  bootstrap();
+ } else {
+  refresh(generation).catch(() => {});
+ }
+ if (swReg && swReg.pushManager) {
+  swReg.pushManager.getSubscription().then(existing => {
+   setPushButtonState(!!existing);
+   if (existing) {
+    api('/api/push/subscribe', { method: 'POST', body: JSON.stringify({ subscription: existing.toJSON(), label: navigator.userAgent.slice(0, 80) }) }).catch(() => {});
+   }
+  }).catch(() => {});
+ }
+}
+window.addEventListener('online', () => { reconnectIfNeeded(); });
+window.addEventListener('offline', () => { syncOnlineState(); setConnection(false, 'OFFLINE'); });
+window.addEventListener('pagehide', () => { if (source) { try { source.close(); } catch {} source = null; } });
+window.addEventListener('pageshow', ev => { if (ev.persisted || !source || source.readyState === 2) reconnectIfNeeded(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reconnectIfNeeded(); });
+syncOnlineState();
 // Install panel: prefill the broker URL from this origin and copy each code block as plain text.
 for (const node of document.querySelectorAll('#installDetails [data-broker]')) node.textContent = text(location.origin);
 for (const button of document.querySelectorAll('#installDetails .copy')) button.addEventListener('click',async () => {
@@ -4069,6 +4158,8 @@ function applyTheme(next) {
  document.documentElement.classList.add('theme-switching');
  if (theme === 'light') document.documentElement.dataset.theme = 'light';
  else delete document.documentElement.dataset.theme;
+ const tc = $('themeColorMeta');
+ if (tc) tc.setAttribute('content', theme === 'light' ? '#ffffff' : '#0b101a');
  savePreference('peers_bridge.theme',theme);
  syncThemeButton();
  renderTopology(); renderFlow(); renderSelectedMessages(); renderLiveFlows(); refreshOpenPairPopover(); renderMessengerIfOpen();
@@ -4597,11 +4688,23 @@ function unreadForMe(messages, filterFn) {
  const me = mePeer(); if (!me) return [];
  return (Array.isArray(messages) ? messages : []).filter(m => m && !delivered(m) && linkEndpointId(m.to_id) === me.id && (!filterFn || filterFn(m)));
 }
+function syncOsAppBadge(count) {
+ try {
+  if (count > 0 && typeof navigator.setAppBadge === 'function') {
+   navigator.setAppBadge(count).catch(() => {});
+  } else if (count === 0 && typeof navigator.clearAppBadge === 'function') {
+   navigator.clearAppBadge().catch(() => {});
+  }
+ } catch {}
+}
 function updateUnreadBadge() {
- const badge = $('messengerUnread'); if (!badge) return;
+ const badge = $('messengerUnread');
  const count = unreadForMe(displayed ? displayed.recent_messages : []).length;
- badge.hidden = count === 0;
- badge.textContent = count > 99 ? '99+' : String(count);
+ if (badge) {
+  badge.hidden = count === 0;
+  badge.textContent = count > 99 ? '99+' : String(count);
+ }
+ syncOsAppBadge(count);
 }
 async function markIncomingRead(messages) {
  const me = mePeer(); if (!me) return;
@@ -6853,13 +6956,79 @@ function openUrlTargetFromPush(rawUrl) {
   openMessengerRoom(firstUnreadRoomId() || activeRoomId);
  } catch {}
 }
+function isStandalonePwa() {
+ try {
+  return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+ } catch { return false; }
+}
+function isIosBrowser() {
+ const ua = navigator.userAgent || '';
+ return /iphone|ipad|ipod/i.test(ua) || (/macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+}
+let activePreviewFile = { name: '', text: '', mime: 'text/plain', dlHref: '' };
+async function openTextFilePreview(inlineHref, dlHref, name, mime, size) {
+ const dlg = $('pwaFilePreviewDialog');
+ if (!dlg) { window.open(dlHref, '_blank', 'noopener'); return; }
+ activePreviewFile = { name: name || 'file.txt', text: '', mime: mime || 'text/plain', dlHref };
+ $('pwaFilePreviewTitle').textContent = name || 'file.txt';
+ $('pwaFilePreviewMeta').textContent = fileSize(size) + (mime ? ' · ' + mime : '');
+ $('pwaFilePreviewBody').textContent = t('파일 내용을 불러오는 중…', 'Loading file content…');
+ const dl = $('pwaFileDownloadLink');
+ dl.href = dlHref;
+ dl.download = name || 'file.txt';
+ dl.textContent = t('⬇ 저장', '⬇ Save');
+ $('pwaFileCopyBtn').textContent = t('📋 복사', '📋 Copy');
+ const shareBtn = $('pwaFileShareBtn');
+ if (shareBtn) {
+  shareBtn.hidden = typeof navigator.share !== 'function';
+  shareBtn.textContent = t('↗️ 공유', '↗️ Share');
+ }
+ if (!dlg.open) dlg.showModal();
+ try {
+  const headers = token ? { Authorization: 'Bearer ' + token } : {};
+  const resp = await fetch(inlineHref, { headers, credentials: 'include' });
+  if (!resp.ok) throw new Error('HTTP ' + resp.status);
+  const raw = await resp.text();
+  const limit = 512 * 1024;
+  const truncated = raw.length > limit;
+  const shown = truncated ? raw.slice(0, limit) + '\n\n' + t('… (파일이 커서 앞부분만 표시했습니다. 저장 버튼으로 전체 파일을 받으세요)', '… (Truncated. Tap Save for full file.)') : raw;
+  activePreviewFile.text = raw;
+  $('pwaFilePreviewBody').textContent = shown;
+ } catch (err) {
+  $('pwaFilePreviewBody').textContent = t('미리보기를 불러오지 못했습니다: ', 'Failed to load preview: ') + (err && err.message ? err.message : String(err));
+ }
+}
+if ($('pwaFileCloseBtn')) $('pwaFileCloseBtn').addEventListener('click', () => $('pwaFilePreviewDialog').close());
+if ($('pwaFilePreviewDialog')) $('pwaFilePreviewDialog').addEventListener('click', ev => { if (ev.target === $('pwaFilePreviewDialog')) $('pwaFilePreviewDialog').close(); });
+if ($('pwaFileCopyBtn')) $('pwaFileCopyBtn').addEventListener('click', async () => {
+ if (!activePreviewFile.text) return;
+ await copyPlainText(activePreviewFile.text, $('pwaFileCopyBtn'));
+ $('pwaFileCopyBtn').textContent = t('✓ 복사됨', '✓ Copied');
+ setTimeout(() => { if ($('pwaFileCopyBtn')) $('pwaFileCopyBtn').textContent = t('📋 복사', '📋 Copy'); }, 1500);
+});
+if ($('pwaFileShareBtn')) $('pwaFileShareBtn').addEventListener('click', async () => {
+ if (typeof navigator.share !== 'function') return;
+ try {
+  const file = typeof File === 'function' ? new File([activePreviewFile.text || ''], activePreviewFile.name || 'file.txt', { type: 'text/plain' }) : null;
+  if (file && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
+   await navigator.share({ title: activePreviewFile.name, files: [file] });
+  } else {
+   await navigator.share({ title: activePreviewFile.name, text: activePreviewFile.text || activePreviewFile.dlHref });
+  }
+ } catch {}
+});
 async function initPwaAndPush() {
+ if (isStandalonePwa() && $('installAppBtn')) {
+  $('installAppBtn').hidden = true;
+ }
  if (!('serviceWorker' in navigator)) return;
  try {
   swReg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
   navigator.serviceWorker.addEventListener('message', event => {
    if (event.data && event.data.type === 'peers-open-url' && event.data.url) {
     openUrlTargetFromPush(event.data.url);
+   } else if (event.data && event.data.type === 'peers-push-rotated' && event.data.subscription) {
+    api('/api/push/subscribe', { method: 'POST', body: JSON.stringify({ subscription: event.data.subscription, label: navigator.userAgent.slice(0, 80) }) }).catch(() => {});
    }
   });
   if (swReg.pushManager) {
@@ -6876,9 +7045,12 @@ async function toggleWebPush() {
  const btn = $('pushToggle');
  if (!btn) return;
  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
-  const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
-  status('globalError', isIos
-   ? t('iPhone/iPad에서는 Safari 공유 버튼 → "홈 화면에 추가"로 앱을 설치한 뒤 알림을 켤 수 있습니다.', 'On iOS, tap Share → Add to Home Screen first, then enable Alerts inside the installed app.')
+  if (isIosBrowser() && !isStandalonePwa()) {
+   openInstallAppGuide({ iosPushHint: true });
+   return;
+  }
+  status('globalError', isIosBrowser()
+   ? t('iPhone/iPad에서는 iOS 16.4 이상 · 홈 화면에 추가된 앱에서 푸시 알림을 켤 수 있습니다.', 'On iOS, push notifications require iOS 16.4+ inside the Home Screen web app.')
    : t('이 브라우저는 Web Push 알림을 지원하지 않습니다. (HTTPS 환경 필요)', 'Web Push notifications are not supported in this browser (HTTPS required).'));
   return;
  }
@@ -6936,8 +7108,10 @@ window.addEventListener('appinstalled', () => {
  deferredInstallPrompt = null;
  if ($('installAppNativeWrap')) $('installAppNativeWrap').hidden = true;
 });
-async function openInstallAppGuide() {
- if (deferredInstallPrompt) {
+async function openInstallAppGuide(opts) {
+ const showIosHint = !!(opts && opts.iosPushHint);
+ if ($('installIosPushHint')) $('installIosPushHint').hidden = !showIosHint;
+ if (!showIosHint && deferredInstallPrompt) {
   try {
    deferredInstallPrompt.prompt();
    const choice = await deferredInstallPrompt.userChoice;
@@ -6952,7 +7126,7 @@ async function openInstallAppGuide() {
  const dlg = $('installAppDialog');
  if (dlg && !dlg.open) dlg.showModal();
 }
-if ($('installAppBtn')) $('installAppBtn').addEventListener('click', openInstallAppGuide);
+if ($('installAppBtn')) $('installAppBtn').addEventListener('click', () => openInstallAppGuide());
 if ($('installAppCloseX')) $('installAppCloseX').addEventListener('click', () => $('installAppDialog').close());
 if ($('installAppCloseBtn')) $('installAppCloseBtn').addEventListener('click', () => $('installAppDialog').close());
 if ($('installAppTriggerBtn')) $('installAppTriggerBtn').addEventListener('click', async () => {
@@ -7030,7 +7204,7 @@ function renderMobileMenuSheet() {
   { ico: '＋', label: t('새 피어 / 봇 등록', 'Add New Peer / Bot'), meta: '', target: 'newPeer' },
   { ico: '📊', label: t('상단 지표 바', 'Top Metrics Bar'), meta: instOpen ? t('열림', 'Shown') : t('접힘', 'Hidden'), target: 'toggleInstruments' },
   { ico: '🤖', label: t('봇 관리', 'Bot Manager'), meta: inspOpen ? t('열림', 'Open') : t('닫힘', 'Closed'), target: 'toggleInspector' },
-  { ico: '📲', label: t('스마트폰·PC 앱 설치', 'Install App (PWA)'), meta: deferredInstallPrompt ? t('1클릭 가능', '1-tap ready') : t('안내 보기', 'Guide'), target: 'installAppBtn' },
+  ...(isStandalonePwa() ? [] : [{ ico: '📲', label: t('스마트폰·PC 앱 설치', 'Install App (PWA)'), meta: deferredInstallPrompt ? t('1클릭 가능', '1-tap ready') : t('안내 보기', 'Guide'), target: 'installAppBtn' }]),
   { ico: '⬆️', label: t('버전 · 업데이트 동기화', 'Updates & APK'), meta: hubVersionInfo && hubVersionInfo.server_update_available ? t('새 버전 있음!', 'Update!') : (hubVersionInfo ? 'v' + hubVersionInfo.server_version : t('확인', 'Check')), target: 'updateAppBtn' },
   { ico: '🔔', label: t('푸시 알림 설정', 'Push Notifications'), meta: pushOn ? t('켜짐', 'On') : t('꺼짐', 'Off'), target: 'pushToggle' },
   { ico: paused ? '▶️' : '⏸️', label: paused ? t('실시간 스트림 재개', 'Resume Stream') : t('실시간 스트림 일시정지', 'Pause Stream'), meta: paused ? t('일시정지됨', 'Paused') : 'LIVE', target: 'pause' },
@@ -8886,6 +9060,13 @@ initPwaAndPush();
 setTimeout(() => { void checkHubUpdates(false); void loadVoiceConfig(); }, 1200);
 if (/^#room=.+/.test(location.hash || '')) {
  setTimeout(() => openUrlTargetFromPush(location.href), 600);
+} else if (isStandalonePwa() && !boardOpen && window.innerWidth <= 760) {
+ // When launched as an installed mobile PWA on /dashboard, land directly in Messenger.
+ setTimeout(() => {
+  if (!boardOpen && $('messengerDialog') && !$('messengerDialog').open) {
+   openMessengerRoom(firstUnreadRoomId() || activeRoomId);
+  }
+ }, 550);
 }
 })();
 </script>

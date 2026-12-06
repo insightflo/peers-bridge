@@ -1112,10 +1112,19 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         self.assertEqual(restored["id"], ko_pid)
         self.assertEqual(restored["alias"], "피클")
 
-        # Public PWA manifest + icon + HEAD health probe endpoints work without auth
+        # Public PWA manifest + PNG/SVG icons + HEAD health probe endpoints work without auth
         manifest = json.loads(urllib.request.urlopen(f"{self.base}/manifest.webmanifest", timeout=5).read().decode())
         self.assertEqual(manifest["start_url"], "/dashboard")
         self.assertEqual(manifest["display"], "standalone")
+        self.assertEqual(manifest["id"], "/dashboard")
+        icon_srcs = [ic["src"] for ic in manifest.get("icons", [])]
+        for expected_png in ("/icon-192.png", "/icon-512.png", "/icon-maskable-512.png"):
+            self.assertIn(expected_png, icon_srcs)
+        for png_path in ("/apple-touch-icon.png", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png"):
+            with urllib.request.urlopen(f"{self.base}{png_path}", timeout=5) as png_resp:
+                self.assertEqual(png_resp.status, 200)
+                self.assertEqual(png_resp.headers.get("Content-Type"), "image/png")
+                self.assertTrue(png_resp.read(8).startswith(b"\x89PNG\r\n\x1a\n"))
         icon_svg = urllib.request.urlopen(f"{self.base}/icon.svg", timeout=5).read().decode()
         self.assertIn("<svg", icon_svg)
         with urllib.request.urlopen(urllib.request.Request(f"{self.base}/health", method="HEAD"), timeout=5) as head_health:
@@ -1124,7 +1133,12 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
             self.assertEqual(head_icon.status, 200)
         dash_html = urllib.request.urlopen(f"{self.base}/dashboard", timeout=5).read().decode()
         self.assertIn('href="/manifest.webmanifest"', dash_html)
+        self.assertIn('href="/apple-touch-icon.png"', dash_html)
+        self.assertIn('viewport-fit=cover', dash_html)
         self.assertIn('id="pushToggle"', dash_html)
+        self.assertIn('id="pwaFilePreviewDialog"', dash_html)
+        self.assertIn('id="offlineBanner"', dash_html)
+        self.assertIn('setAppBadge', dash_html)
 
         # Service Worker (/sw.js) GET + HEAD + Service-Worker-Allowed header
         with urllib.request.urlopen(f"{self.base}/sw.js", timeout=5) as sw_resp:
@@ -1133,6 +1147,9 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
             sw_body = sw_resp.read().decode()
             self.assertIn("showNotification", sw_body)
             self.assertIn("SHELL_CACHE", sw_body)
+            self.assertIn("/icon-192.png", sw_body)
+            self.assertIn("setAppBadge", sw_body)
+            self.assertIn("pushsubscriptionchange", sw_body)
         with urllib.request.urlopen(urllib.request.Request(f"{self.base}/sw.js", method="HEAD"), timeout=5) as sw_head:
             self.assertEqual(sw_head.status, 200)
 

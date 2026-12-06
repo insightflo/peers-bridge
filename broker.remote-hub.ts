@@ -6850,18 +6850,40 @@ interface PushNotificationPayload {
   url?: string;
   tag?: string;
   kind?: string;
+  badge?: number;
+}
+
+function countHumanUnreadMessages(): number {
+  try {
+    const row = db.query(
+      `SELECT COUNT(*) AS n
+         FROM messages m
+        WHERE m.delivered = 0
+          AND (
+            m.to_id = 'dashboard'
+            OR m.to_id IN (SELECT id FROM peers WHERE LOWER(COALESCE(role, '')) = 'human')
+          )`,
+    ).get() as { n: number } | null;
+    return Number(row?.n ?? 0) || 0;
+  } catch {
+    return 0;
+  }
 }
 
 async function sendWebPushToAll(payload: PushNotificationPayload): Promise<{ sent: number; failed: number; pruned: number }> {
   const subs = db.query("SELECT endpoint, p256dh, auth, label FROM push_subscriptions").all() as PushSubscriptionRow[];
   if (!subs.length) return { sent: 0, failed: 0, pruned: 0 };
   const vapid = getOrCreateVapidKeys();
+  const badgeCount = typeof payload.badge === "number" && Number.isFinite(payload.badge)
+    ? Math.max(0, Math.floor(payload.badge))
+    : countHumanUnreadMessages();
   const plaintext = Buffer.from(JSON.stringify({
     title: payload.title.slice(0, 100),
     body: payload.body.slice(0, 220),
     url: payload.url ?? "/dashboard",
     tag: payload.tag ?? "peers-bridge",
     kind: payload.kind ?? "message",
+    badge: badgeCount,
   }), "utf8");
 
   let sent = 0;
@@ -6899,8 +6921,17 @@ async function sendWebPushToAll(payload: PushNotificationPayload): Promise<{ sen
   return { sent, failed, pruned };
 }
 
-const SERVICE_WORKER_JS = `const SHELL_CACHE = "peers-bridge-shell-v1";
-const SHELL_URLS = ["/dashboard", "/board", "/manifest.webmanifest", "/icon.svg"];
+const SERVICE_WORKER_JS = `const SHELL_CACHE = "peers-bridge-shell-v2";
+const SHELL_URLS = [
+  "/dashboard",
+  "/board",
+  "/manifest.webmanifest",
+  "/icon.svg",
+  "/apple-touch-icon.png",
+  "/icon-192.png",
+  "/icon-512.png",
+  "/icon-maskable-512.png",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -6938,7 +6969,7 @@ self.addEventListener("fetch", (event) => {
 });
 
 self.addEventListener("push", (event) => {
-  let data = { title: "peers-bridge", body: "새 메시지가 도착했습니다.", url: "/dashboard", tag: "peers-bridge" };
+  let data = { title: "peers-bridge", body: "새 메시지가 도착했습니다.", url: "/dashboard", tag: "peers-bridge", badge: 1 };
   try {
     if (event.data) {
       const parsed = event.data.json();
@@ -6947,16 +6978,49 @@ self.addEventListener("push", (event) => {
   } catch {
     try { if (event.data) data.body = event.data.text(); } catch {}
   }
-  event.waitUntil(
+  const tasks = [
     self.registration.showNotification(data.title || "peers-bridge", {
       body: data.body || "",
-      icon: "/icon.svg",
-      badge: "/icon.svg",
+      icon: "/icon-192.png",
+      badge: "/icon-192.png",
       tag: data.tag || "peers-bridge",
       renotify: true,
       data: { url: data.url || "/dashboard" },
-    })
-  );
+    }),
+  ];
+  try {
+    if (self.navigator && typeof self.navigator.setAppBadge === "function") {
+      const count = typeof data.badge === "number" && data.badge > 0 ? data.badge : 1;
+      tasks.push(self.navigator.setAppBadge(count).catch(() => {}));
+    }
+  } catch {}
+  event.waitUntil(Promise.all(tasks));
+});
+
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil((async () => {
+    try {
+      const appServerKey = event.oldSubscription && event.oldSubscription.options
+        ? event.oldSubscription.options.applicationServerKey
+        : null;
+      if (!appServerKey || !self.registration.pushManager) return;
+      const newSub = await self.registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: appServerKey,
+      });
+      // Notify open tabs so authenticated clients can persist the rotated subscription.
+      const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      for (const client of clients) {
+        client.postMessage({ type: "peers-push-rotated", subscription: newSub.toJSON() });
+      }
+      await fetch("/api/push/subscribe", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subscription: newSub.toJSON(), label: "sw-rotated" }),
+      }).catch(() => {});
+    } catch {}
+  })());
 });
 
 self.addEventListener("notificationclick", (event) => {
@@ -6998,6 +7062,10 @@ async function route(req: Request, url: URL): Promise<Response> {
     path === "/board" ||
     path === "/manifest.webmanifest" ||
     path === "/icon.svg" ||
+    path === "/apple-touch-icon.png" ||
+    path === "/icon-192.png" ||
+    path === "/icon-512.png" ||
+    path === "/icon-maskable-512.png" ||
     path === "/sw.js" ||
     path === "/skills/peers/SKILL.md"
   )) || (method === "GET" && !!bootstrapRoute);
@@ -7057,20 +7125,28 @@ async function route(req: Request, url: URL): Promise<Response> {
         }
         case "/manifest.webmanifest":
           return finish(new Response(JSON.stringify({
+            id: "/dashboard",
             name: "peers-bridge",
             short_name: "peers-bridge",
             description: "Cross-network multi-agent signal hub, messenger, and task board",
             start_url: "/dashboard",
             scope: "/",
             display: "standalone",
+            display_override: ["standalone", "minimal-ui"],
+            orientation: "any",
+            categories: ["productivity", "communication"],
+            launch_handler: { client_mode: "focus-existing" },
             background_color: "#090c12",
             theme_color: "#0b101a",
             icons: [
-              { src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any maskable" },
+              { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+              { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+              { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+              { src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
             ],
             shortcuts: [
-              { name: "Dashboard", short_name: "Hub", url: "/dashboard" },
-              { name: "Task Board", short_name: "Board", url: "/board" },
+              { name: "Dashboard", short_name: "Hub", url: "/dashboard", icons: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }] },
+              { name: "Task Board", short_name: "Board", url: "/board", icons: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }] },
             ],
           }), {
             headers: {
@@ -7079,6 +7155,22 @@ async function route(req: Request, url: URL): Promise<Response> {
               "Referrer-Policy": "no-referrer",
             },
           }));
+        case "/apple-touch-icon.png":
+        case "/icon-192.png":
+        case "/icon-512.png":
+        case "/icon-maskable-512.png": {
+          const pngFile = Bun.file(new URL(`./assets/pwa${path}`, import.meta.url));
+          if (await pngFile.exists()) {
+            return finish(new Response(pngFile, {
+              headers: {
+                "Content-Type": "image/png",
+                "Cache-Control": "public, max-age=86400",
+                "Referrer-Policy": "no-referrer",
+              },
+            }));
+          }
+          return finish(new Response(null, { status: 404 }));
+        }
         case "/icon.svg":
           return finish(new Response(
             `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#0b101a"/><g transform="translate(80 80) scale(11)" fill="none" stroke="#2dd4bf" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9 16 16 26 9M6 23 16 16 26 23M16 3V29"/><circle cx="16" cy="16" r="4" fill="#0b101a"/><circle cx="6" cy="9" r="2.2" fill="#2dd4bf" stroke="none"/><circle cx="26" cy="23" r="2.2" fill="#2dd4bf" stroke="none"/><circle cx="26" cy="9" r="1.7" fill="#38bdf8" stroke="none"/><circle cx="6" cy="23" r="1.7" fill="#38bdf8" stroke="none"/></g></svg>`,
