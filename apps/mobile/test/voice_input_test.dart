@@ -1012,4 +1012,151 @@ void main() {
 
     controller.dispose();
   });
+
+  testWidgets(
+    'Bot bubble 1-tap speaker plays/stops TTS and Auto-Read toggle reads new incoming bot replies',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final nativeCalls = <MethodCall>[];
+      const voiceChannel = MethodChannel('si.insightflo.peers_bridge/voice');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(voiceChannel, (call) async {
+        nativeCalls.add(call);
+        if (call.method == 'speak' || call.method == 'stopSpeak') return true;
+        return null;
+      });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(voiceChannel, null);
+      });
+
+      final voiceService = VoiceService(
+        channel: voiceChannel,
+        isAndroidOverride: true,
+      );
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final messages = <Map<String, dynamic>>[
+        {
+          'id': 301,
+          'from_id': 'b1',
+          'from_alias': 'Bot',
+          'from_display_name': '봇',
+          'to_id': 'me1',
+          'text': '원탭 음성 읽기 테스트입니다.',
+          'sent_at': now - 20000,
+          'delivered': true,
+          'room_id': 'direct:b1',
+        },
+      ];
+
+      final mockClient = MockClient((req) async {
+        if (req.url.path == '/api/voice/config') {
+          return http.Response(
+            jsonEncode({'provider': 'device', 'tts_provider': 'device'}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        if (req.url.path == '/api/messages' && req.method == 'GET') {
+          return http.Response(
+            jsonEncode({
+              'messages': messages,
+              'has_more': false,
+              'next_before_id': null,
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        if (req.url.path == '/api/snapshot') {
+          return http.Response(
+            jsonEncode({
+              'peers': [
+                {'id': 'me1', 'alias': 'CEO', 'role': 'human', 'status': 'online'},
+                {'id': 'b1', 'alias': 'Bot', 'role': 'openbot', 'status': 'online'},
+              ],
+              'rooms': const [],
+              'recent_messages': messages,
+              'tasks': const [],
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response('{}', 200);
+      });
+
+      final controller = HubController(
+        enableNotifications: false,
+        clientFactory: (p) => HubApiClient(
+          baseUrl: p.url,
+          token: p.token,
+          httpClient: mockClient,
+        ),
+      );
+      await controller.init();
+      await controller.addAndActivateHub(
+        url: 'https://hub.example.test',
+        token: 'tok',
+        name: 'Quick TTS Hub',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildDarkTheme(),
+          home: ChatRoomScreen(
+            controller: controller,
+            roomId: 'direct:b1',
+            voiceService: voiceService,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1-tap speaker button beside bot bubble starts and stops TTS.
+      final speakBtn = find.byKey(const ValueKey('msg-speak-301'));
+      expect(speakBtn, findsOneWidget);
+      await tester.tap(speakBtn);
+      await tester.pump();
+      expect(nativeCalls.last.method, 'speak');
+      expect((nativeCalls.last.arguments as Map)['text'], '원탭 음성 읽기 테스트입니다.');
+
+      // Second tap stops speaking.
+      await tester.tap(speakBtn);
+      await tester.pump();
+      expect(nativeCalls.last.method, 'stopSpeak');
+
+      // Enable Auto-Read toggle and verify newly arriving bot reply speaks automatically.
+      final autoBtn = find.byKey(const ValueKey('chat-auto-read-tts-btn'));
+      expect(autoBtn, findsOneWidget);
+      expect(controller.autoReadTts, isFalse);
+      await tester.tap(autoBtn);
+      await tester.pump();
+      expect(controller.autoReadTts, isTrue);
+
+      messages.add({
+        'id': 302,
+        'from_id': 'b1',
+        'from_alias': 'Bot',
+        'from_display_name': '봇',
+        'to_id': 'me1',
+        'text': '새 답장이 도착해서 자동으로 읽습니다.',
+        'sent_at': now - 1000,
+        'delivered': false,
+        'room_id': 'direct:b1',
+      });
+      await controller.refresh();
+      await tester.pump();
+
+      expect(nativeCalls.last.method, 'speak');
+      expect(
+        (nativeCalls.last.arguments as Map)['text'],
+        '새 답장이 도착해서 자동으로 읽습니다.',
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      controller.dispose();
+    },
+  );
 }

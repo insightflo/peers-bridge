@@ -48,6 +48,7 @@ class HubAlertService : Service() {
 
     private val stateLock = Any()
     private val seenReviewTaskIds = mutableSetOf<Long>()
+    private val humanPeerIds = mutableSetOf<String>()
 
     @Volatile
     private var workerThread: Thread? = null
@@ -202,6 +203,8 @@ class HubAlertService : Service() {
             highestSeenMsgId = persistedLastSeen
             baselineSeeded = persistedLastSeen > 0L
             humanPeerId = myPeerId.trim()
+            humanPeerIds.clear()
+            if (humanPeerId.isNotEmpty()) humanPeerIds.add(humanPeerId)
             seenReviewTaskIds.clear()
         }
 
@@ -414,15 +417,19 @@ class HubAlertService : Service() {
         synchronized(stateLock) {
             val peers = snapshot.optJSONArray("peers")
             if (peers != null) {
+                var firstHuman = ""
                 for (index in 0 until peers.length()) {
                     val peer = peers.optJSONObject(index) ?: continue
-                    if (peer.optString("role") == "human") {
+                    if (peer.optString("role").equals("human", ignoreCase = true)) {
                         val id = peer.optString("id").trim()
                         if (id.isNotEmpty()) {
-                            humanPeerId = id
-                            break
+                            humanPeerIds.add(id)
+                            if (firstHuman.isEmpty()) firstHuman = id
                         }
                     }
+                }
+                if (firstHuman.isNotEmpty()) {
+                    humanPeerId = firstHuman
                 }
             }
 
@@ -483,7 +490,13 @@ class HubAlertService : Service() {
             if (!isNew) continue
 
             val fromId = message.optString("from_id").trim()
-            if (fromId.isEmpty() || fromId == humanPeerId || fromId == "dashboard") continue
+            if (fromId.isEmpty() || fromId == humanPeerId || humanPeerIds.contains(fromId) || fromId == "dashboard") continue
+            // Only notify messages addressed to the human user (ignore bot-to-bot chatter).
+            val toId = message.optString("to_id").trim()
+            val isAddressedToMe = toId == "dashboard" ||
+                (humanPeerId.isNotEmpty() && toId == humanPeerId) ||
+                humanPeerIds.contains(toId)
+            if (!isAddressedToMe) continue
             // When the Flutter UI is open in the foreground, HubController handles
             // in-app alerts while respecting the currently open chat room.
             if (MainActivity.isForeground) continue
@@ -499,13 +512,8 @@ class HubAlertService : Service() {
                 "새 메시지"
             }
             val explicitRoomId = nonBlankString(message, "room_id")
-            val toId = message.optString("to_id").trim()
             val targetPayload = when {
                 explicitRoomId != null -> explicitRoomId
-                humanPeerId.isNotEmpty() && (fromId == humanPeerId || toId == humanPeerId) -> {
-                    val other = if (fromId == humanPeerId) toId else fromId
-                    if (other.isNotEmpty()) "direct:$other" else "all"
-                }
                 fromId.isNotEmpty() -> "direct:$fromId"
                 else -> "all"
             }

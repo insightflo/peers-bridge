@@ -11,6 +11,22 @@ services:
       CLAUDE_PEERS_DB: "/data/peers.db"
       CLAUDE_PEERS_ATTACHMENT_DIR: "/data/attachments"
       CLAUDE_PEERS_HUB_TOKEN: "${CLAUDE_PEERS_HUB_TOKEN:?Set CLAUDE_PEERS_HUB_TOKEN before starting}"
+      # Optional Voice STT & TTS (or configure live with zero restart in Dashboard/App -> Voice Settings).
+      # See .env.example for all providers, models, voices, and LiveKit worker variables.
+      # PEERS_STT_PROVIDER: "${PEERS_STT_PROVIDER:-}"   # deepgram | groq | openai
+      # DEEPGRAM_API_KEY: "${DEEPGRAM_API_KEY:-}"
+      # GROQ_STT_API_KEY: "${GROQ_STT_API_KEY:-}"
+      # OPENAI_STT_API_KEY: "${OPENAI_STT_API_KEY:-}"
+      # PEERS_STT_MODEL: "${PEERS_STT_MODEL:-}"
+      # PEERS_STT_LANGUAGE: "${PEERS_STT_LANGUAGE:-ko}"
+      # PEERS_STT_BASE_URL: "${PEERS_STT_BASE_URL:-}"
+      # PEERS_TTS_PROVIDER: "${PEERS_TTS_PROVIDER:-device}"   # device | openai | elevenlabs | google | deepgram
+      # OPENAI_TTS_API_KEY: "${OPENAI_TTS_API_KEY:-}"
+      # ELEVENLABS_API_KEY: "${ELEVENLABS_API_KEY:-}"
+      # GOOGLE_TTS_API_KEY: "${GOOGLE_TTS_API_KEY:-}"
+      # PEERS_TTS_MODEL: "${PEERS_TTS_MODEL:-}"
+      # PEERS_TTS_VOICE: "${PEERS_TTS_VOICE:-}"
+      # PEERS_TTS_BASE_URL: "${PEERS_TTS_BASE_URL:-}"
     volumes:
       - peers_data:/data
 

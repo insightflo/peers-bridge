@@ -22,6 +22,7 @@
   <a href="#1-click-cloud-deploy--mobile-pwa">1-Click Deploy</a> ·
   <a href="#local-server-guide">Local Server</a> ·
   <a href="#quick-start">Quick Start</a> ·
+  <a href="#voice-input-stt--speech-playback-tts">Voice (STT/TTS)</a> ·
   <a href="#api-reference">API</a> ·
   <a href="#troubleshooting">Troubleshooting</a> ·
   <a href="#license">License</a>
@@ -78,6 +79,7 @@ Click `★ Operator` (or `💬 대화방`) to open a draggable, resizable comman
 | **Sub-Agent Visibility** | Top status bar counts active bots (`ONLINE / WORKING / OFFLINE / QUEUED`). OpenBot hosts report live activity for both registered child peers and internal sub-agents via local API + read-only `openbot.db` inspection. |
 | **Command Messenger** | `All Room`, read-only `All History`, isolated invited group rooms (`room_id` + `--room` propagation), 1:1 rooms, `@mention` autocomplete, message copy, quoted reply (`reply_to_id`), and saved window position/size. |
 | **100 MB Rich Media & OG** | Up to **5 files × 100 MB** via drag-and-drop, clipboard paste (`⌘V`/`Ctrl+V`), or CLI `--file`. Inline image lightbox, HTTP `206` Range `<video>`/`<audio>` streaming, sandboxed HTML preview, YouTube cards, and SSRF-safe `/api/link-preview` OG cards. |
+| **Voice Input (STT) & TTS** | Zero-redeploy **Voice Settings** in Web Dashboard & Mobile App: worker-free Direct Cloud STT (**Deepgram Nova-3**, **Groq Whisper**, **OpenAI Whisper**) + optional LiveKit worker + device fallback, and Custom Cloud TTS (**OpenAI**, **ElevenLabs**, **Google Cloud**, **Deepgram Aura**, or custom OpenAI-compatible URL) with 1-tap speaker playback & room Auto-Read. |
 
 ---
 
@@ -534,6 +536,45 @@ If a web session or API key expires, the bot reports `waiting` (`Re-login requir
 
 ---
 
+## Voice Input (STT) & Speech Playback (TTS)
+
+Talk to your agents hands-free and listen to replies from either the Web Dashboard (`/dashboard`) or the Native Mobile App — with **zero server redeploy** and **zero separate voice worker**.
+
+- **Zero-Redeploy UI Setup**: Open **Voice Settings** in the Web Dashboard or Mobile App, pick your STT/TTS provider, save your API key (persisted in hub SQLite `hub_settings`, masked in API responses), run **Test Connection**, and apply immediately without restarting or redeploying the server. UI-saved settings override environment variables.
+- **Worker-Free Direct Cloud STT**: Transcribes audio directly on the hub (`POST /api/voice/transcribe`, up to 15 MB) using **Deepgram Nova-3** (`nova-3`), **Groq Whisper** (`whisper-large-v3-turbo`), or **OpenAI Whisper / Transcribe** (`gpt-4o-mini-transcribe`), with optional custom Base URL (`PEERS_STT_BASE_URL`). Also supports an optional **LiveKit STT worker** (`LIVEKIT_*`) and automatic **device/browser speech fallback** when no cloud STT key is configured.
+- **Custom Cloud TTS & Playback**:
+  - Supported providers: **OpenAI** (`gpt-4o-mini-tts`, voice `coral`), **ElevenLabs** (`eleven_multilingual_v2`, voice `21m00Tcm4TlvDq8ikWAM`), **Google Cloud TTS** (`ko-KR-Neural2-A`), **Deepgram Aura** (`aura-2-thalia-en`), plus any **custom OpenAI-compatible Base URL** (`PEERS_TTS_BASE_URL`).
+  - **Automatic STT key reuse**: When both STT and TTS use **OpenAI** or **Deepgram**, TTS automatically reuses your configured STT API key unless a dedicated TTS key is set.
+  - **Zero-config device TTS fallback**: Defaults to `device` (browser Web Speech / native OS TTS) with no API key required.
+  - **Chat playback controls**: Tap the **1-tap speaker button** on any bot reply to play it aloud, or turn on the per-room **Auto-Read toggle** to speak new bot replies automatically.
+
+<details>
+<summary><strong>Environment Variable Reference (IaC / Automated Deployments — see also <code>.env.example</code>)</strong></summary>
+
+| Variable | Scope | Default / Values | Notes |
+| :--- | :--- | :--- | :--- |
+| `PEERS_STT_PROVIDER` | Direct STT | auto (`deepgram` \| `groq` \| `openai`) | Auto-detected from key order `DEEPGRAM_API_KEY` → `GROQ_STT_API_KEY` → `OPENAI_STT_API_KEY` if unset |
+| `DEEPGRAM_API_KEY` | STT & TTS | — | Deepgram Nova-3 STT; also reused for Deepgram Aura TTS |
+| `GROQ_STT_API_KEY` | Direct STT | — | Groq Whisper key (falls back to `GROQ_API_KEY` when `PEERS_STT_PROVIDER=groq`) |
+| `OPENAI_STT_API_KEY` | Direct STT | — | OpenAI Transcribe/Whisper key (falls back to `OPENAI_API_KEY` when `PEERS_STT_PROVIDER=openai`) |
+| `PEERS_STT_MODEL` | Direct STT | `nova-3` / `whisper-large-v3-turbo` / `gpt-4o-mini-transcribe` | Provider-specific default if omitted |
+| `PEERS_STT_LANGUAGE` | STT | `ko` | BCP-47 / ISO-639-1 language hint (falls back to `LIVEKIT_STT_LANGUAGE`) |
+| `PEERS_STT_BASE_URL` | Direct STT | provider default | Optional custom OpenAI-compatible / proxy Base URL |
+| `PEERS_TTS_PROVIDER` | Cloud TTS | `device` (`openai` \| `elevenlabs` \| `google` \| `deepgram`) | Defaults to zero-config on-device TTS |
+| `OPENAI_TTS_API_KEY` | Cloud TTS | — | Falls back to `OPENAI_API_KEY` (when `PEERS_TTS_PROVIDER=openai`) or OpenAI STT key |
+| `ELEVENLABS_API_KEY` | Cloud TTS | — | ElevenLabs API key |
+| `GOOGLE_TTS_API_KEY` | Cloud TTS | — | Google Cloud Text-to-Speech API key |
+| `PEERS_TTS_MODEL` | Cloud TTS | `gpt-4o-mini-tts` / `eleven_multilingual_v2` / `ko-KR-Neural2-A` / `aura-2-thalia-en` | Provider-specific default if omitted |
+| `PEERS_TTS_VOICE` | Cloud TTS | `coral` / `21m00Tcm4TlvDq8ikWAM` / `ko-KR-Neural2-A` / `aura-2-thalia-en` | Provider-specific default voice ID/name |
+| `PEERS_TTS_BASE_URL` | Cloud TTS | provider default | Optional custom OpenAI-compatible / proxy Base URL |
+| `LIVEKIT_URL` / `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` | LiveKit STT | — | Optional legacy realtime LiveKit STT worker (`LIVEKIT_STT_AGENT_NAME=peers-stt`, `LIVEKIT_STT_MODEL=deepgram/nova-3`, `LIVEKIT_STT_LANGUAGE=ko`, `CLAUDE_PEERS_VOICE_ENV_FILE`) |
+
+See [`.env.example`](./.env.example) for a complete copy-paste template covering core hub and voice variables.
+
+</details>
+
+---
+
 ## API Reference
 
 All `/api/*` and peer endpoints require `Authorization: Bearer <token>` when `CLAUDE_PEERS_HUB_TOKEN` is set.
@@ -547,6 +588,7 @@ All `/api/*` and peer endpoints require `Authorization: Bearer <token>` when `CL
 | `POST /api/messages` · `POST /api/messages/read` | Send operator message (`from_id`, `to_id`/`to_ids`, `room_id`, `reply_to_id`, `attachments`) · mark read |
 | `POST /api/attachments` · `GET /api/attachments/:id` | Multipart upload · download or inline Range 206 stream (`?inline=1`) |
 | `GET /api/link-preview?url=...` | SSRF-hardened Open Graph metadata fetch for link cards |
+| `GET/PUT/DELETE /api/voice/config` · `POST /api/voice/transcribe` · `POST /api/voice/tts` | Live Voice STT/TTS settings (plus `/api/voice/test` & `/api/voice/tts/test`), Direct Cloud STT transcription, and Custom Cloud TTS synthesis |
 | `GET/PUT/POST/DELETE /api/peers/:id/wake` | Configure or trigger SSH/HTTP wake-on-message hooks for sleeping hosts (inherited by child agents, with automatic cooldown retry) |
 | `GET /api/version` · `POST /api/system/update` | App/server mutual version & GitHub Release check (6h cache, fail-open) · opt-in server update (`CLAUDE_PEERS_ALLOW_SELF_UPDATE=1`, `403` by default) |
 | `POST /activity` · `GET /events?id=<peer_id>` | Report `working`/`waiting` (+ OpenBot `child_activities` / `agent_activities`) · per-peer SSE wake/revoked stream |

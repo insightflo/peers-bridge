@@ -74,6 +74,13 @@ dialog.svc-guide-dialog{width:min(560px,calc(100vw - 28px));max-height:min(88dvh
 .kt-act-btn{padding:3px 6px;font-size:10px;line-height:1.2;border-radius:7px;border:1px solid var(--border);background:var(--inspector-bg);color:var(--soft);white-space:nowrap}
 .kt-act-btn:hover{border-color:var(--cyan);color:var(--text)}
 .kt-act-btn.copied{color:var(--teal);border-color:var(--ok-border)}
+.kt-tts-quick{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;font-size:11.5px;line-height:1;border-radius:999px;border:1px solid var(--border);background:var(--inspector-bg);color:var(--soft);opacity:.72;transition:opacity .14s,border-color .14s,background .14s,color .14s,transform .12s;flex-shrink:0}
+.kt-tts-quick:not(:last-child){margin-bottom:2px}
+.kt-tts-quick:hover,.kt-tts-quick:focus-visible{opacity:1;border-color:var(--teal);color:var(--teal)}
+.kt-row:hover .kt-tts-quick{opacity:.96}
+.kt-tts-quick.tts-loading,.kt-act-btn.kt-speak-btn.tts-loading{opacity:1;border-color:var(--teal);background:var(--success-bg);color:var(--teal)}
+.kt-tts-quick.tts-playing,.kt-act-btn.kt-speak-btn.tts-playing{opacity:1;border-color:var(--teal);background:var(--success-bg);color:var(--teal);box-shadow:0 0 0 2px color-mix(in srgb,var(--teal) 24%,transparent)}
+.kt-row:has(.kt-act-btn.kt-speak-btn.tts-playing) .kt-bubble-acts,.kt-row:has(.kt-act-btn.kt-speak-btn.tts-loading) .kt-bubble-acts{opacity:1;pointer-events:auto}
 .kt-quote{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid rgba(128,128,128,.26);border-radius:0;background:transparent;padding:0 0 6px;margin:0 0 6px;cursor:pointer;color:inherit;transition:opacity .12s}
 .kt-quote:hover{border-color:rgba(128,128,128,.4);opacity:.85;color:inherit}
 .kt-quote:active{transform:none}
@@ -197,6 +204,9 @@ dialog.kt-messenger.dragging .ktm-side-head,dialog.kt-messenger.dragging .ktm-he
 .ktm-head-acts .ktm-scope-pill{display:inline-flex;border-radius:8px;padding:2px;background:var(--kt-head-btn-bg);gap:2px}
 .ktm-head-acts .ktm-scope-pill button{padding:3px 8px;font-size:10.5px;border-radius:6px;background:transparent}
 .ktm-head-acts .ktm-scope-pill button[aria-pressed=true]{background:#fee500;color:#191919;font-weight:700}
+.ktm-head-acts .ktm-auto-read-btn{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;border:1px solid transparent}
+.ktm-head-acts .ktm-auto-read-btn[aria-pressed="true"],.ktm-head-acts .ktm-auto-read-btn.auto-read-on{border-color:var(--teal);background:var(--success-bg);color:var(--teal);font-weight:700}
+.ktm-head-acts .ktm-auto-read-btn[aria-pressed="true"]:hover,.ktm-head-acts .ktm-auto-read-btn.auto-read-on:hover{border-color:var(--teal);background:var(--success-bg);color:var(--teal);filter:brightness(1.06)}
 .ktm-work-bar{flex-shrink:0;border-bottom:1px solid rgba(45,212,191,.3);background:linear-gradient(90deg,rgba(45,212,191,.11),rgba(56,189,248,.06));color:var(--text);font-size:11.5px;transition:background .18s ease,border-color .18s ease}
 .ktm-work-bar.waiting{border-bottom-color:rgba(245,158,11,.38);background:linear-gradient(90deg,rgba(245,158,11,.15),rgba(245,158,11,.05))}
 :root[data-theme="light"] .ktm-work-bar{border-bottom-color:rgba(13,148,136,.28);background:linear-gradient(90deg,rgba(13,148,136,.10),rgba(2,132,199,.05));color:#0f172a}
@@ -386,6 +396,8 @@ dialog.media-lightbox.html-mode{width:min(94vw,1240px);height:min(90dvh,860px)}
  .ktm-head-acts{gap:4px}
  .ktm-head-acts button{padding:4px 7px;font-size:11px}
  .ktm-head-acts .ktm-scope-pill button{padding:2px 6px;font-size:10px}
+ .ktm-head-acts .ktm-auto-read-btn{padding:4px 7px;font-size:10.5px}
+ .kt-tts-quick{width:28px;height:28px;font-size:12.5px;opacity:.88}
  .ktm-svc-banner{padding:5px 10px;font-size:11px;gap:6px}
  .ktm-work-summary{padding:6px 10px;gap:6px;font-size:11px}
  .ktm-work-detail{padding:6px 10px 8px}
@@ -947,6 +959,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    </div>
    <div class="ktm-head-acts">
     <div id="ktmScopeWrap" class="ktm-scope-pill" hidden><button type="button" data-scope="online" aria-pressed="true">온라인만</button><button type="button" data-scope="all" aria-pressed="false">전체</button></div>
+    <button type="button" id="ktmAutoReadBtn" class="ktm-auto-read-btn" aria-pressed="false" title="새 봇 메시지 자동 읽기 켜기">🔊 자동읽기</button>
     <button type="button" id="ktmMcpBtn" hidden title="이 봇용 원격 MCP 연결 설정 복사">🔌 MCP</button>
     <button type="button" id="ktmCloudBootstrapBtn" hidden title="이 봇에게 peers_client.py + peers 스킬(SKILL.md) 1회용 설치 지시 전송">📦 peers 스킬</button>
     <button type="button" id="ktmMuteBtn" hidden title="이 봇의 송수신을 즉시 일시정지/재개 (대기열 즉시 비움)">⏸ 일시정지</button>
@@ -1894,8 +1907,10 @@ function ensureRoomHistory(roomId, {force = false, previewOnly = false} = {}) {
   });
   const dlg = $('messengerDialog');
   if (dlg && dlg.open) {
-   if (!previewOnly && roomId === activeRoomId) renderMessenger(true);
-   else renderMessengerSidebar();
+   if (!previewOnly && roomId === activeRoomId) {
+    advanceAutoReadBaselineFromMessages(roomId, merged);
+    renderMessenger(true);
+   } else renderMessengerSidebar();
   }
  }).catch(() => {}).finally(() => {
   if (roomHistoryInFlight.get(flightKey) === p) roomHistoryInFlight.delete(flightKey);
@@ -3715,6 +3730,7 @@ function applyStaticLang() {
  if (scopeBtns[1]) scopeBtns[1].textContent = t('전체', 'All');
  setTxt('#ktmDeleteRoomBtn', '방 삭제', 'Delete room');
  setTxt('#ktmSummarizeBtn', '📋 의견 정리', '📋 Summarize');
+ syncAutoReadBtnUi();
  setTxt('#ktmSumTitle', '📋 그룹 의견 한 번에 정리 시키기', '📋 Summarize Group Opinions');
  setTxt('#ktmSumSend', '✨ 정리 요청', '✨ Send Summary Request');
  setTitle('ktmRenameBtn', '방 이름 변경', 'Rename room');
@@ -4524,6 +4540,11 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
  $('ktmInviteBtn').hidden = cfg.type === 'all' || isHistory;
  $('ktmInviteBtn').textContent = cfg.type === 'direct' ? t('+ 그룹 초대','+ Invite to Group') : t('멤버 편집','Edit Members');
  $('ktmDeleteRoomBtn').hidden = cfg.type !== 'group';
+ const autoReadBtn = $('ktmAutoReadBtn');
+ if (autoReadBtn) {
+  autoReadBtn.hidden = isHistory;
+  syncAutoReadBtnUi();
+ }
  const sumBtn = $('ktmSummarizeBtn');
  if (sumBtn) sumBtn.hidden = !(cfg.type === 'group' || cfg.type === 'all');
  if (cfg.type !== 'group' && cfg.type !== 'all') hideSummaryPanel();
@@ -4593,10 +4614,12 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
  const raw = roomRawMessages(cfg,roomIdx);
  if (!isHistory) markIncomingRead(raw);
  const timeline = groupRoomTimeline(raw,cfg,roomIdx.map);
+ const isAutoReadBaselineInit = ensureAutoReadBaseline(cfg, timeline);
  const typingPeers = isHistory ? [] : roomTypingPeers(cfg, raw);
  const msgSig = [
   cfg.id,
   lang,
+  canUseTts() ? 'tts' : 'notts',
   histTopState,
   !timeline.length && !typingPeers.length ? 'empty' : 'has',
   ...timeline.map(it => text(it.id) + ':' + (it.ids ? it.ids.join(',') : '') + ':' + it.undelivered),
@@ -4738,6 +4761,16 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
    const ogCards = renderOgCards(item.text);
    if (ogCards) bubble.append(ogCards);
    const meta = el('div','kt-meta');
+   const hasSpeakableText = Boolean(text(item.text).trim()) && canUseTts();
+   const ttsKey = makeTtsMessageKey(item);
+   if (!isRight && hasSpeakableText) {
+    const quickSpeakBtn = el('button','kt-tts-quick kt-speak-btn','🔊');
+    quickSpeakBtn.type = 'button';
+    quickSpeakBtn.dataset.ttsKey = ttsKey;
+    applyTtsBtnState(quickSpeakBtn, activeTtsKey === ttsKey ? activeTtsState : 'idle');
+    quickSpeakBtn.addEventListener('click',event => { event.stopPropagation(); speakMessageText(item.text, quickSpeakBtn, ttsKey); });
+    meta.append(quickSpeakBtn);
+   }
    if (item.undelivered > 0) {
     const unread = el('span','kt-unread',String(item.undelivered));
     unread.title = t(item.undelivered + '명 미전달 (대기중)', item.undelivered + ' undelivered (queued)');
@@ -4762,10 +4795,12 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
    copyBtn.type = 'button'; copyBtn.title = t('메시지 내용 복사', 'Copy message text');
    copyBtn.addEventListener('click',event => { event.stopPropagation(); copyPlainText(item.text, copyBtn); });
    acts.append(copyBtn);
-   if (text(item.text).trim() && 'speechSynthesis' in window) {
-    const speakBtn = el('button','kt-act-btn','🔊');
-    speakBtn.type = 'button'; speakBtn.title = t('음성으로 듣기 (디바이스 내장 TTS)', 'Read aloud (Device TTS)');
-    speakBtn.addEventListener('click',event => { event.stopPropagation(); speakMessageText(item.text, speakBtn); });
+   if (isRight && hasSpeakableText) {
+    const speakBtn = el('button','kt-act-btn kt-speak-btn','🔊');
+    speakBtn.type = 'button';
+    speakBtn.dataset.ttsKey = ttsKey;
+    applyTtsBtnState(speakBtn, activeTtsKey === ttsKey ? activeTtsState : 'idle');
+    speakBtn.addEventListener('click',event => { event.stopPropagation(); speakMessageText(item.text, speakBtn, ttsKey); });
     acts.append(speakBtn);
    }
    if (item.id != null && text(item.text).trim()) {
@@ -4804,6 +4839,7 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
  else if (wasNearBottom) log.scrollTop = log.scrollHeight;
  const latestItemId = timeline.length ? Number(timeline[timeline.length - 1].id || 0) : 0;
  syncKtmScrollBottomState(cfg.id, latestItemId, scrollToBottom || wasNearBottom);
+ handleAutoReadNewMessages(cfg, timeline, log, { skipSpeak: isAutoReadBaselineInit || preserveScroll });
 }
 function syncTypingHost(log, typingPeers) {
  let host = log.querySelector('.kt-typing-host');
@@ -5072,6 +5108,7 @@ $('ktmRenameInput').addEventListener('keydown',event => {
  if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelInlineRename(); }
 });
 $('messengerDialog').addEventListener('click',event => { if (Date.now() < suppressDialogBackdropUntil) return; if (event.target === $('messengerDialog')) $('messengerDialog').close(); });
+$('messengerDialog').addEventListener('close',() => { resetAutoReadBaseline(); });
 $('ktmNewGroup').addEventListener('click',() => showGroupEditor(null,[]));
 $('ktmGroupCancel').addEventListener('click',hideGroupEditor);
 $('ktmPickOnline').addEventListener('click',() => {
@@ -6798,13 +6835,155 @@ if ($('updateServerRunBtn')) $('updateServerRunBtn').addEventListener('click', a
   btn.disabled = false;
  }
 });
-// ---- Voice Input (Device STT + LiveKit Inference Deepgram Nova-3) & Device TTS ----
+// ---- Voice Input (Device STT + LiveKit Inference Deepgram Nova-3) & Device/Cloud TTS ----
+const AUTO_READ_TTS_STORAGE_KEY = 'peers_bridge.auto_read_tts.v1';
+let autoReadTtsEnabled = (() => {
+ try {
+  const v = localStorage.getItem(AUTO_READ_TTS_STORAGE_KEY);
+  return v === 'true' || v === '1';
+ } catch { return false; }
+})();
+let autoReadBaselineReady = false;
+let autoReadBaselineRoomId = '';
+let autoReadBaselineMaxId = 0;
+const autoReadSpokenIds = new Set();
+
 let activeTtsBtn = null;
+let activeTtsKey = '';
+let activeTtsState = 'idle'; // 'idle' | 'loading' | 'playing'
+let activeTtsSeq = 0;
 let activeTtsAudio = null;
 let activeTtsBlobUrl = '';
+
+function canUseTts() {
+ return ('speechSynthesis' in window) || Boolean(voiceServerCfg && voiceServerCfg.tts_enabled && voiceServerCfg.tts_provider && voiceServerCfg.tts_provider !== 'device');
+}
+function makeTtsMessageKey(item) {
+ if (item && item.id != null) return 'msg:' + item.id;
+ return 'tmp:' + text(item && item.sent_at) + ':' + text(item && item.fromId) + ':' + text(item && item.text).slice(0, 32);
+}
+function applyTtsBtnState(btn, state) {
+ if (!btn) return;
+ const isLoading = state === 'loading';
+ const isPlaying = state === 'playing';
+ btn.classList.toggle('tts-loading', isLoading);
+ btn.classList.toggle('tts-playing', isPlaying);
+ btn.setAttribute('aria-pressed', String(isLoading || isPlaying));
+ btn.textContent = isLoading ? '⏳' : (isPlaying ? '⏹' : '🔊');
+ btn.title = isPlaying
+  ? t('음성 재생 중지', 'Stop reading aloud')
+  : (isLoading
+   ? t('음성 생성 중… (클릭하여 취소)', 'Generating audio… (click to cancel)')
+   : t('음성으로 듣기 (클릭하여 재생)', 'Read aloud (click to play)'));
+ btn.setAttribute('aria-label', btn.title);
+}
+function refreshVisibleTtsButtons() {
+ const log = $('ktmLog');
+ if (!log) return;
+ for (const btn of log.querySelectorAll('[data-tts-key]')) {
+  const key = btn.dataset.ttsKey || '';
+  const st = (activeTtsKey && key === activeTtsKey) ? activeTtsState : 'idle';
+  applyTtsBtnState(btn, st);
+ }
+}
+function syncAutoReadBtnUi() {
+ const btn = $('ktmAutoReadBtn');
+ if (!btn) return;
+ btn.textContent = t('🔊 자동읽기', '🔊 Auto-Read');
+ btn.setAttribute('aria-pressed', String(autoReadTtsEnabled));
+ btn.classList.toggle('auto-read-on', autoReadTtsEnabled);
+ btn.title = autoReadTtsEnabled
+  ? t('자동읽기 켜짐 — 새 봇 메시지를 자동으로 읽습니다 (클릭하여 끄기)', 'Auto-Read ON — new bot messages are read aloud automatically (click to disable)')
+  : t('새 봇 메시지 자동 읽기 켜기', 'Enable automatic reading of new bot messages');
+}
+function saveAutoReadTtsPref(enabled) {
+ autoReadTtsEnabled = Boolean(enabled);
+ try { localStorage.setItem(AUTO_READ_TTS_STORAGE_KEY, autoReadTtsEnabled ? 'true' : 'false'); } catch {}
+ syncAutoReadBtnUi();
+}
+function globalMaxMessageId() {
+ let maxId = 0;
+ const recent = displayed && Array.isArray(displayed.recent_messages) ? displayed.recent_messages : [];
+ for (const m of recent) {
+  const id = num(m && m.id);
+  if (id > maxId) maxId = id;
+ }
+ return maxId;
+}
+function maxIdInList(list) {
+ let maxId = 0;
+ if (!Array.isArray(list)) return 0;
+ for (const it of list) {
+  const id = num(it && it.id);
+  if (id > maxId) maxId = id;
+ }
+ return maxId;
+}
+function resetAutoReadBaseline() {
+ autoReadBaselineReady = false;
+ autoReadBaselineRoomId = '';
+}
+function advanceAutoReadBaselineFromMessages(roomId, messages) {
+ if (!roomId || roomId !== autoReadBaselineRoomId) return;
+ const m = maxIdInList(messages);
+ if (m > autoReadBaselineMaxId) autoReadBaselineMaxId = m;
+}
+function ensureAutoReadBaseline(cfg, timeline) {
+ if (!cfg || !displayed) return true;
+ if (!autoReadBaselineReady || autoReadBaselineRoomId !== cfg.id) {
+  autoReadBaselineRoomId = cfg.id;
+  autoReadBaselineMaxId = Math.max(globalMaxMessageId(), maxIdInList(timeline));
+  autoReadBaselineReady = true;
+  return true;
+ }
+ return false;
+}
+function seedAutoReadBaselineCurrentRoom() {
+ const dlg = $('messengerDialog');
+ if (!dlg || !dlg.open || !displayed) return;
+ const cfg = roomConfig(activeRoomId);
+ const roomIdx = buildRoomIndex(messengerMessagePool(cfg.id));
+ const raw = roomRawMessages(cfg, roomIdx);
+ autoReadBaselineRoomId = cfg.id;
+ autoReadBaselineMaxId = Math.max(autoReadBaselineMaxId, globalMaxMessageId(), maxIdInList(raw));
+ autoReadBaselineReady = true;
+}
+function handleAutoReadNewMessages(cfg, timeline, log, { skipSpeak = false } = {}) {
+ if (!cfg || !displayed || !autoReadBaselineReady || cfg.id !== autoReadBaselineRoomId) return;
+ const latestInTimeline = maxIdInList(timeline);
+ if (skipSpeak || cfg.type === 'history') {
+  if (latestInTimeline > autoReadBaselineMaxId) autoReadBaselineMaxId = latestInTimeline;
+  return;
+ }
+ const newBotItems = [];
+ for (const item of timeline) {
+  const msgId = num(item && item.id);
+  if (msgId <= 0 || msgId <= autoReadBaselineMaxId) continue;
+  if (item.fromMe || isMeSender(item.fromId)) continue;
+  if (!text(item.text).trim()) continue;
+  if (autoReadSpokenIds.has(msgId)) continue;
+  newBotItems.push(item);
+ }
+ if (latestInTimeline > autoReadBaselineMaxId) autoReadBaselineMaxId = latestInTimeline;
+ if (!autoReadTtsEnabled || !newBotItems.length || !canUseTts()) return;
+ const dlg = $('messengerDialog');
+ if (!dlg || !dlg.open) return;
+ for (const item of newBotItems) autoReadSpokenIds.add(num(item.id));
+ if (autoReadSpokenIds.size > 500) {
+  const cutoff = autoReadBaselineMaxId - 200;
+  for (const id of autoReadSpokenIds) {
+   if (id < cutoff) autoReadSpokenIds.delete(id);
+  }
+ }
+ const target = newBotItems[newBotItems.length - 1];
+ const key = makeTtsMessageKey(target);
+ const targetBtn = log ? [...log.querySelectorAll('[data-tts-key]')].find(b => b.dataset.ttsKey === key) || null : null;
+ void speakMessageText(target.text, targetBtn, key, { isAutoRead: true });
+}
 function stopActiveTts() {
+ activeTtsSeq += 1;
  if (activeTtsAudio) {
-  try { activeTtsAudio.pause(); activeTtsAudio.src = ''; } catch {}
+  try { activeTtsAudio.onended = null; activeTtsAudio.onerror = null; activeTtsAudio.pause(); activeTtsAudio.src = ''; } catch {}
   activeTtsAudio = null;
  }
  if (activeTtsBlobUrl) {
@@ -6814,21 +6993,28 @@ function stopActiveTts() {
  if ('speechSynthesis' in window) {
   try { window.speechSynthesis.cancel(); } catch {}
  }
- if (activeTtsBtn) {
-  activeTtsBtn.textContent = '🔊';
-  activeTtsBtn = null;
- }
+ const prevBtn = activeTtsBtn;
+ activeTtsBtn = null;
+ activeTtsKey = '';
+ activeTtsState = 'idle';
+ if (prevBtn) applyTtsBtnState(prevBtn, 'idle');
+ refreshVisibleTtsButtons();
 }
-async function speakMessageText(rawText, btn) {
+async function speakMessageText(rawText, btn = null, ttsKey = '', opts = {}) {
  const clean = text(rawText).replace(/```[\s\S]*?```/g, ' ').replace(/\s+/g, ' ').trim();
  if (!clean) return;
- if (activeTtsBtn === btn) {
+ const key = ttsKey || (btn && btn.dataset && btn.dataset.ttsKey) || '';
+ if ((key && activeTtsKey === key) || (btn && activeTtsBtn === btn)) {
   stopActiveTts();
   return;
  }
  stopActiveTts();
- activeTtsBtn = btn;
- if (btn) btn.textContent = '⏳';
+ const seq = activeTtsSeq;
+ activeTtsBtn = btn || null;
+ activeTtsKey = key;
+ activeTtsState = 'loading';
+ if (activeTtsBtn) applyTtsBtnState(activeTtsBtn, 'loading');
+ refreshVisibleTtsButtons();
 
  if (voiceServerCfg.tts_enabled && voiceServerCfg.tts_provider && voiceServerCfg.tts_provider !== 'device') {
   try {
@@ -6847,34 +7033,65 @@ async function speakMessageText(rawText, btn) {
     throw new Error(errObj.message || ('HTTP ' + resp.status));
    }
    const blob = await resp.blob();
-   if (activeTtsBtn !== btn) return;
+   if (seq !== activeTtsSeq) return;
    const objUrl = URL.createObjectURL(blob);
    const audio = new Audio(objUrl);
    activeTtsAudio = audio;
    activeTtsBlobUrl = objUrl;
    audio.onended = audio.onerror = () => {
-    if (activeTtsBtn === btn) stopActiveTts();
+    if (seq === activeTtsSeq) stopActiveTts();
    };
-   if (btn) btn.textContent = '⏹';
+   activeTtsState = 'playing';
+   if (activeTtsBtn) applyTtsBtnState(activeTtsBtn, 'playing');
+   refreshVisibleTtsButtons();
    await audio.play();
    return;
   } catch (err) {
+   if (seq !== activeTtsSeq) return;
+   if (activeTtsAudio) {
+    try { activeTtsAudio.onended = null; activeTtsAudio.onerror = null; activeTtsAudio.pause(); activeTtsAudio.src = ''; } catch {}
+    activeTtsAudio = null;
+   }
+   if (activeTtsBlobUrl) {
+    try { URL.revokeObjectURL(activeTtsBlobUrl); } catch {}
+    activeTtsBlobUrl = '';
+   }
+   if (err && err.name === 'NotAllowedError') {
+    stopActiveTts();
+    if (opts && opts.isAutoRead) {
+     status('ktmStatus', t('브라우저 자동재생 정책으로 자동 읽기가 차단되었습니다. 말풍선 🔊 버튼을 한 번 눌러 활성화하세요.', 'Browser autoplay blocked Auto-Read. Click any 🔊 button once to enable audio.'));
+    }
+    return;
+   }
    status('ktmStatus', t('클라우드 TTS 실패 (기본 TTS로 전환): ', 'Cloud TTS failed (fallback to device): ') + (err.message || String(err)));
-   if (activeTtsBtn !== btn) return;
+   if (seq !== activeTtsSeq) return;
   }
  }
 
  if (!('speechSynthesis' in window)) {
-  stopActiveTts();
+  if (seq === activeTtsSeq) stopActiveTts();
   return;
  }
  const utter = new SpeechSynthesisUtterance(clean.slice(0, 1200));
  utter.lang = /[가-힣]/.test(clean) ? 'ko-KR' : (lang === 'en' ? 'en-US' : 'ko-KR');
  utter.onend = utter.onerror = () => {
-  if (activeTtsBtn === btn) stopActiveTts();
+  if (seq === activeTtsSeq) stopActiveTts();
  };
- if (btn) btn.textContent = '⏹';
+ activeTtsState = 'playing';
+ if (activeTtsBtn) applyTtsBtnState(activeTtsBtn, 'playing');
+ refreshVisibleTtsButtons();
  window.speechSynthesis.speak(utter);
+}
+if ($('ktmAutoReadBtn')) {
+ $('ktmAutoReadBtn').addEventListener('click', () => {
+  const next = !autoReadTtsEnabled;
+  saveAutoReadTtsPref(next);
+  if (!next) {
+   stopActiveTts();
+  } else {
+   seedAutoReadBaselineCurrentRoom();
+  }
+ });
 }
 
 let voiceServerCfg = { provider: 'none', direct_stt_enabled: false, direct_provider: 'deepgram', direct_model: 'nova-3', livekit_enabled: false, model: 'deepgram/nova-3', language: 'ko', agent_name: 'peers-stt' };
@@ -7130,6 +7347,7 @@ async function loadVoiceConfig() {
   if (cfg && typeof cfg === 'object') {
    voiceServerCfg = { ...voiceServerCfg, ...cfg };
    updateVoiceUiState();
+   renderMessengerIfOpen();
   }
  } catch {}
 }

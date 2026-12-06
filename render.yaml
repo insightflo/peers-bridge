@@ -20,3 +20,32 @@ services:
         value: /data/attachments
       - key: CLAUDE_PEERS_HUB_TOKEN
         generateValue: true
+      # Optional Voice STT & TTS:
+      # Recommended: configure live with zero redeploy in Dashboard / Mobile App -> Voice Settings.
+      # For IaC / Render Environment setup, uncomment and add keys (or see .env.example):
+      # - key: PEERS_STT_PROVIDER        # deepgram | groq | openai
+      #   sync: false
+      # - key: DEEPGRAM_API_KEY
+      #   sync: false
+      # - key: GROQ_STT_API_KEY
+      #   sync: false
+      # - key: OPENAI_STT_API_KEY
+      #   sync: false
+      # - key: PEERS_STT_MODEL
+      #   sync: false
+      # - key: PEERS_STT_LANGUAGE
+      #   value: ko
+      # - key: PEERS_TTS_PROVIDER        # device | openai | elevenlabs | google | deepgram
+      #   sync: false
+      # - key: OPENAI_TTS_API_KEY
+      #   sync: false
+      # - key: ELEVENLABS_API_KEY
+      #   sync: false
+      # - key: GOOGLE_TTS_API_KEY
+      #   sync: false
+      # - key: PEERS_TTS_MODEL
+      #   sync: false
+      # - key: PEERS_TTS_VOICE
+      #   sync: false
+      # - key: PEERS_TTS_BASE_URL
+      #   sync: false

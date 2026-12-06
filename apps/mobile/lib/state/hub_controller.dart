@@ -62,6 +62,7 @@ class HubController extends ChangeNotifier {
   static const _kNotifEnabledKey = 'peers_bridge.notif_enabled.v1';
   static const _kBgAlertsEnabledKey = 'peers_bridge.bg_alerts_enabled.v1';
   static const _kVoiceEnginePrefKey = 'peers_bridge.voice_engine.v1';
+  static const _kAutoReadTtsKey = 'peers_bridge.auto_read_tts.v1';
   static const _kReadMapPrefix = 'peers_bridge.read_map.';
   static const _kGithubStarStateKey = 'peers_bridge.github_star_state.v1';
   static const _kGithubStarSnoozeUntilKey =
@@ -144,6 +145,9 @@ class HubController extends ChangeNotifier {
   /// `'auto'` (LiveKit Nova-3 when hub enables it, else device), `'livekit'`, or `'device'`.
   String _voiceEnginePref = 'auto';
   String get voiceEnginePref => _voiceEnginePref;
+
+  bool _autoReadTts = false;
+  bool get autoReadTts => _autoReadTts;
 
   String get effectiveVoiceEngine {
     if (_voiceEnginePref == 'device') return 'device';
@@ -619,6 +623,7 @@ class HubController extends ChangeNotifier {
     _backgroundAlertsEnabled =
         prefs.getBool(_kBgAlertsEnabledKey) ?? enableNotifications;
     _voiceEnginePref = prefs.getString(_kVoiceEnginePrefKey) ?? 'auto';
+    _autoReadTts = prefs.getBool(_kAutoReadTtsKey) ?? false;
     _githubStarState = prefs.getString(_kGithubStarStateKey) ?? '';
     _githubStarSnoozeUntilMs = prefs.getInt(_kGithubStarSnoozeUntilKey) ?? 0;
     _initialized = true;
@@ -973,6 +978,14 @@ class HubController extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kVoiceEnginePrefKey, pref);
+  }
+
+  Future<void> setAutoReadTts(bool enabled) async {
+    if (_autoReadTts == enabled) return;
+    _autoReadTts = enabled;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kAutoReadTtsKey, enabled);
   }
 
   Future<void> refreshVoiceConfig() async {
@@ -1514,12 +1527,15 @@ class HubController extends ChangeNotifier {
         }
       }
 
-      if (notifyOnNew &&
-          msg.id > _highestNotifiedMsgId &&
-          msg.fromId != myId &&
-          msg.fromId != 'dashboard') {
+      final isAddressedToMe =
+          msg.toId == 'dashboard' ||
+          (myId != null && myId.isNotEmpty && msg.toId == myId);
+      if (notifyOnNew && msg.id > _highestNotifiedMsgId) {
         _highestNotifiedMsgId = msg.id;
-        if (_notificationsEnabled &&
+        if (msg.fromId != myId &&
+            msg.fromId != 'dashboard' &&
+            isAddressedToMe &&
+            _notificationsEnabled &&
             enableNotifications &&
             _currentlyOpenRoomId != roomId) {
           final body = msg.text.trim().isNotEmpty

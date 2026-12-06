@@ -436,13 +436,23 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final latestId = msgs.isNotEmpty ? msgs.last.id : 0;
     if (latestId > _lastSeenLatestMsgId) {
       if (_lastSeenLatestMsgId > 0) {
+        final newMsgs = msgs
+            .where((m) => m.id > _lastSeenLatestMsgId)
+            .toList();
         if (_showScrollToBottom) {
-          final added = msgs
-              .where((m) => m.id > _lastSeenLatestMsgId)
-              .length;
-          _pendingNewCount += added > 0 ? added : 1;
+          _pendingNewCount += newMsgs.isNotEmpty ? newMsgs.length : 1;
         } else {
           _scrollToBottom();
+        }
+        if (widget.controller.autoReadTts) {
+          final incomingBotMsgs = newMsgs.where(
+            (m) =>
+                !widget.controller.isMySender(m.fromId) &&
+                m.text.trim().isNotEmpty,
+          );
+          if (incomingBotMsgs.isNotEmpty) {
+            unawaited(_toggleSpeakMessage(incomingBotMsgs.last));
+          }
         }
       }
       _lastSeenLatestMsgId = latestId;
@@ -1665,6 +1675,46 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           ],
         ),
         actions: [
+          if (!isHistory)
+            IconButton(
+              key: const ValueKey('chat-auto-read-tts-btn'),
+              tooltip: widget.controller.autoReadTts
+                  ? s.t('자동 읽기 켜짐 (탭하여 끄기)', 'Auto-Read ON (tap to disable)')
+                  : s.t('새 봇 답장 자동 읽기', 'Auto-Read new bot replies'),
+              icon: Icon(
+                widget.controller.autoReadTts
+                    ? Icons.record_voice_over_rounded
+                    : Icons.volume_up_outlined,
+                size: 20,
+                color: widget.controller.autoReadTts
+                    ? (isDark ? AppColors.teal : AppColors.lightTeal)
+                    : null,
+              ),
+              onPressed: () async {
+                final next = !widget.controller.autoReadTts;
+                await widget.controller.setAutoReadTts(next);
+                if (!next && _speakingMsgId != null) {
+                  await _voice.stopSpeak();
+                  if (mounted) setState(() => _speakingMsgId = null);
+                }
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(
+                      duration: const Duration(seconds: 2),
+                      content: Text(
+                        next
+                            ? s.t(
+                                '새 봇 답장을 자동으로 읽어줍니다.',
+                                'Auto-Read enabled for new bot replies.',
+                              )
+                            : s.t('자동 읽기가 꺼졌습니다.', 'Auto-Read disabled.'),
+                      ),
+                    ),
+                  );
+              },
+            ),
           if (isMulti)
             IconButton(
               key: const ValueKey('chat-summarize-btn'),
@@ -2725,8 +2775,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final showTime = !nextSameMinute;
     final showUnread = item.undeliveredCount > 0;
 
+    final showQuickSpeak = !isMine && displayText.trim().isNotEmpty;
+    final isSpeakingThis = _speakingMsgId == m.id;
+
     Widget buildMetaColumn({required bool alignRight}) {
-      if (!showUnread && !showTime) return const SizedBox.shrink();
+      if (!showUnread && !showTime && !showQuickSpeak) {
+        return const SizedBox.shrink();
+      }
       return Padding(
         padding: EdgeInsets.only(
           left: alignRight ? 0 : 6,
@@ -2739,6 +2794,34 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ? CrossAxisAlignment.end
               : CrossAxisAlignment.start,
           children: [
+            if (showQuickSpeak)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 3),
+                child: Tooltip(
+                  message: isSpeakingThis
+                      ? s.t('읽기 중지', 'Stop reading')
+                      : s.t('음성으로 듣기', 'Listen'),
+                  child: InkWell(
+                    key: ValueKey('msg-speak-${m.id}'),
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: () => _toggleSpeakMessage(m),
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: Icon(
+                        isSpeakingThis
+                            ? Icons.stop_circle_outlined
+                            : Icons.volume_up_outlined,
+                        size: 15,
+                        color: isSpeakingThis
+                            ? (isDark ? AppColors.teal : AppColors.lightTeal)
+                            : (isDark
+                                  ? const Color(0xFF8C9DB5)
+                                  : const Color(0xFF4B6160)),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             if (showUnread)
               Text(
                 '${item.undeliveredCount}',

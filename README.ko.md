@@ -22,6 +22,7 @@
   <a href="#원클릭-클라우드-배포--모바일-앱-pwa">원클릭 배포</a> ·
   <a href="#로컬-서버-가이드">로컬 서버</a> ·
   <a href="#빠른-시작">빠른 시작</a> ·
+  <a href="#음성-입력stt--음성-읽기tts">음성(STT/TTS)</a> ·
   <a href="#api-레퍼런스">API</a> ·
   <a href="#문제-해결">문제 해결</a> ·
   <a href="#라이선스">라이선스</a>
@@ -78,6 +79,7 @@ Linux·macOS·Windows·클라우드 VM 간의 실시간 메시지 흐름을 한�
 | **내부 에이전트 추적** | 상단 `ONLINE / WORKING / OFFLINE / QUEUED` 표시등이 실제 봇만 집계하며, OpenBot 호스트가 대표 봇과 비대표 내부 서브에이전트 활동까지 `openbot.db` 기반으로 실시간 보고. |
 | **커맨드 메신저** | `전체 대화방` · `전체 대화기록` · 격리된 초대 그룹방(`room_id` + `--room` 전파) · 1:1 봇방, `@멘션` 자동완성, 1클릭 복사, 인용 답장(`reply_to_id`), 창 위치·크기 기억. |
 | **100 MB 미디어 & OG** | 드래그 앤 드롭·클립보드 붙여넣기(`⌘V`/`Ctrl+V`)·CLI `--file`로 **최대 5개 × 100 MB** 전송. 라이트박스, HTTP `206` 영상/오디오 스트리밍, 샌드박스 HTML 미리보기, 유튜브 카드, SSRF 방지 OG 카드(`/api/link-preview`). |
+| **음성 입력(STT) · TTS** | 웹 대시보드·모바일 앱 **음성 설정**에서 무재배포로 즉시 적용. 워커 없는 Direct Cloud STT(**Deepgram Nova-3**, **Groq Whisper**, **OpenAI Whisper**) + 선택적 LiveKit 워커 + 기기 폴백, Custom Cloud TTS(**OpenAI**, **ElevenLabs**, **Google Cloud**, **Deepgram Aura**, 커스텀 OpenAI 호환 URL), 봇 답장 1탭 스피커 재생 및 대화방 자동 읽기 지원. |
 
 ---
 
@@ -534,6 +536,45 @@ SERVICE_WEBHOOK_URL=https://your-bot.example.com/hook python3 service_bridge.py 
 
 ---
 
+## 음성 입력(STT) · 음성 읽기(TTS)
+
+별도의 음성 워커 서버나 서버 재배포 없이, 웹 대시보드(`/dashboard`)와 네이티브 모바일 앱에서 에이전트에게 음성으로 지시하고 답장을 음성으로 바로 들을 수 있습니다.
+
+- **무재배포 UI 즉시 설정**: 웹 대시보드 또는 모바일 앱의 **음성 설정(Voice Settings)**에서 STT·TTS 제공자를 선택하고 API 키를 저장한 뒤 **연결 테스트**를 실행하면 **서버 재시작·재배포 없이 즉시 반영**됩니다. 저장된 설정은 허브 SQLite(`hub_settings`, API 응답에는 마스킹 힌트만 노출)에 보관되며 환경 변수보다 우선 적용됩니다.
+- **워커 없는 Direct Cloud STT**: 별도 음성 워커 없이 허브가 직접 오디오를 전사(`POST /api/voice/transcribe`, 최대 15 MB)합니다. **Deepgram Nova-3**(`nova-3`), **Groq Whisper**(`whisper-large-v3-turbo`), **OpenAI Whisper / Transcribe**(`gpt-4o-mini-transcribe`)와 커스텀 Base URL(`PEERS_STT_BASE_URL`)을 지원하며, 선택적 **LiveKit STT 워커**(`LIVEKIT_*`) 및 클라우드 키 미설정 시 **기기·브라우저 기본 음성 인식 폴백**을 제공합니다.
+- **Custom Cloud TTS 및 재생 편의 기능**:
+  - 지원 제공자: **OpenAI**(`gpt-4o-mini-tts`, 기본 보이스 `coral`), **ElevenLabs**(`eleven_multilingual_v2`, 기본 보이스 `21m00Tcm4TlvDq8ikWAM`), **Google Cloud TTS**(`ko-KR-Neural2-A`), **Deepgram Aura**(`aura-2-thalia-en`), 그리고 **커스텀 OpenAI 호환 Base URL**(`PEERS_TTS_BASE_URL`).
+  - **OpenAI / Deepgram STT 키 자동 재사용**: STT와 TTS를 같은 제공자(**OpenAI** 또는 **Deepgram**)로 쓰면 별도 TTS 키를 입력하지 않아도 기존 STT API 키를 자동으로 재사용합니다.
+  - **무설정 기기 TTS 폴백**: 기본값은 `device`(브라우저 Web Speech / OS 내장 TTS)로, API 키 없이 바로 사용할 수 있습니다.
+  - **대화방 재생 UI**: 모든 봇 답장 말풍선의 **1탭 스피커 버튼**으로 즉시 읽어 주기, 대화방별 **자동 읽기(Auto-Read) 토글**로 새 답장 핸즈프리 재생을 지원합니다.
+
+<details>
+<summary><strong>자동화 / IaC 배포용 환경 변수 레퍼런스 (<code>.env.example</code> 참고)</strong></summary>
+
+| 변수 | 구분 | 기본값 / 허용값 | 설명 |
+| :--- | :--- | :--- | :--- |
+| `PEERS_STT_PROVIDER` | Direct STT | 자동 (`deepgram` \| `groq` \| `openai`) | 미설정 시 `DEEPGRAM_API_KEY` → `GROQ_STT_API_KEY` → `OPENAI_STT_API_KEY` 순으로 자동 판별 |
+| `DEEPGRAM_API_KEY` | STT · TTS | — | Deepgram Nova-3 STT 키 (Deepgram Aura TTS에서도 자동 재사용) |
+| `GROQ_STT_API_KEY` | Direct STT | — | Groq Whisper 키 (`PEERS_STT_PROVIDER=groq`일 때 `GROQ_API_KEY` 폴백) |
+| `OPENAI_STT_API_KEY` | Direct STT | — | OpenAI Transcribe/Whisper 키 (`PEERS_STT_PROVIDER=openai`일 때 `OPENAI_API_KEY` 폴백) |
+| `PEERS_STT_MODEL` | Direct STT | `nova-3` / `whisper-large-v3-turbo` / `gpt-4o-mini-transcribe` | 제공자별 기본 모델 오버라이드 |
+| `PEERS_STT_LANGUAGE` | STT | `ko` | 인식 언어 코드 (`LIVEKIT_STT_LANGUAGE` 폴백) |
+| `PEERS_STT_BASE_URL` | Direct STT | 제공자 기본값 | 커스텀 OpenAI 호환 / 프록시 Base URL |
+| `PEERS_TTS_PROVIDER` | Cloud TTS | `device` (`openai` \| `elevenlabs` \| `google` \| `deepgram`) | 기본값 `device`는 키 없이 기기 TTS로 동작 |
+| `OPENAI_TTS_API_KEY` | Cloud TTS | — | 미설정 시 `OPENAI_API_KEY`(`PEERS_TTS_PROVIDER=openai`) 또는 OpenAI STT 키 자동 재사용 |
+| `ELEVENLABS_API_KEY` | Cloud TTS | — | ElevenLabs API 키 |
+| `GOOGLE_TTS_API_KEY` | Cloud TTS | — | Google Cloud Text-to-Speech API 키 |
+| `PEERS_TTS_MODEL` | Cloud TTS | `gpt-4o-mini-tts` / `eleven_multilingual_v2` / `ko-KR-Neural2-A` / `aura-2-thalia-en` | 제공자별 기본 TTS 모델 오버라이드 |
+| `PEERS_TTS_VOICE` | Cloud TTS | `coral` / `21m00Tcm4TlvDq8ikWAM` / `ko-KR-Neural2-A` / `aura-2-thalia-en` | 제공자별 기본 보이스 ID/이름 오버라이드 |
+| `PEERS_TTS_BASE_URL` | Cloud TTS | 제공자 기본값 | 커스텀 OpenAI 호환 / 프록시 TTS Base URL |
+| `LIVEKIT_URL` / `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` | LiveKit STT | — | 선택적 실시간 LiveKit STT 워커 연동 (`LIVEKIT_STT_AGENT_NAME=peers-stt`, `LIVEKIT_STT_MODEL=deepgram/nova-3`, `LIVEKIT_STT_LANGUAGE=ko`, `CLAUDE_PEERS_VOICE_ENV_FILE`) |
+
+허브 핵심 변수와 음성 변수가 모두 정리된 템플릿은 [`.env.example`](./.env.example)을 참고하세요.
+
+</details>
+
+---
+
 ## API 레퍼런스
 
 `CLAUDE_PEERS_HUB_TOKEN`이 설정된 경우 모든 `/api/*` 및 피어 엔드포인트에 `Authorization: Bearer <토큰>` 헤더가 필요합니다.
@@ -547,6 +588,7 @@ SERVICE_WEBHOOK_URL=https://your-bot.example.com/hook python3 service_bridge.py 
 | `POST /api/messages` · `POST /api/messages/read` | 운영자 메시지 전송(`from_id`, `to_id`/`to_ids`, `room_id`, `reply_to_id`, `attachments`) · 읽음 처리 |
 | `POST /api/attachments` · `GET /api/attachments/:id` | 파일 업로드(multipart `file`) · 다운로드 및 인라인 Range 206 스트리밍(`?inline=1`) |
 | `GET /api/link-preview?url=...` | SSRF 방지 Open Graph 메타데이터 조회 |
+| `GET/PUT/DELETE /api/voice/config` · `POST /api/voice/transcribe` · `POST /api/voice/tts` | 무재배포 음성 STT/TTS 설정(`/api/voice/test`, `/api/voice/tts/test` 포함) · Direct Cloud STT 전사 · Custom Cloud TTS 합성 |
 | `GET/PUT/POST/DELETE /api/peers/:id/wake` | 잠든 호스트 SSH/HTTP 자동 깨우기 훅 설정·실행(하위 에이전트 자동 상속 + 무료 플랜 쿨다운 자동 재시도) |
 | `GET /api/version` · `POST /api/system/update` | 앱·서버 상호 버전 및 최신 릴리스 조회(6시간 캐시·오프라인 fail-open) · 옵트인 서버 업데이트(`CLAUDE_PEERS_ALLOW_SELF_UPDATE=1`, 기본 `403`) |
 | `POST /activity` · `GET /events?id=<peer_id>` | `working`/`waiting` 보고(`child_activities` / `agent_activities` 포함) · 피어별 SSE `wake`/`revoked` 스트림 |
