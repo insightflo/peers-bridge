@@ -176,6 +176,14 @@ class HubAlertService : Service() {
         }
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.w(TAG, "Foreground service timeout reached (startId=$startId, fgsType=$fgsType); stopping cleanly")
+        stopWorker()
+        isRunning = false
+        removeForegroundNotification()
+        stopSelf(startId)
+    }
+
     override fun onDestroy() {
         stopWorker()
         isRunning = false
@@ -655,8 +663,12 @@ class HubAlertService : Service() {
         }
     }
 
-    @Suppress("DEPRECATION")
     private fun removeForegroundNotification() {
-        stopForeground(true)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } else {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+        }
     }
 }

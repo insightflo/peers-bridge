@@ -1,0 +1,1857 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import '../models/hub_models.dart';
+import 'hub_api_client.dart';
+
+/// Reserved hub identifier for the built-in interactive Demo Mode sandbox.
+const String kDemoHubId = '__demo_hub__';
+
+/// Reserved pseudo-URL for the built-in interactive Demo Mode sandbox.
+const String kDemoHubUrl = 'demo://peers-bridge';
+
+/// Non-secret placeholder token used exclusively inside the local Demo Mode.
+const String kDemoHubToken = 'demo-mode-token';
+
+/// Returns `true` when [profile] refers to the local Demo Mode hub.
+bool isDemoHub(HubProfile? profile) =>
+    profile != null &&
+    (profile.id == kDemoHubId || profile.url == kDemoHubUrl);
+
+/// Builds a [HubProfile] for the interactive local Demo Mode sandbox.
+HubProfile createDemoHubProfile({bool korean = true}) => HubProfile(
+  id: kDemoHubId,
+  name: korean ? '데모 허브 (체험 모드)' : 'Demo Hub (Sandbox)',
+  url: kDemoHubUrl,
+  token: kDemoHubToken,
+  addedAt: '2026-01-01T00:00:00Z',
+);
+
+/// Convenience alias for [createDemoHubProfile].
+HubProfile createDemoHubConfig({bool korean = true}) =>
+    createDemoHubProfile(korean: korean);
+
+const _demoMimeTypes = <String, String>{
+  'png': 'image/png',
+  'jpg': 'image/jpeg',
+  'jpeg': 'image/jpeg',
+  'gif': 'image/gif',
+  'webp': 'image/webp',
+  'svg': 'image/svg+xml',
+  'pdf': 'application/pdf',
+  'txt': 'text/plain',
+  'md': 'text/markdown',
+  'csv': 'text/csv',
+  'html': 'text/html',
+  'htm': 'text/html',
+  'json': 'application/json',
+  'zip': 'application/zip',
+  'mp3': 'audio/mpeg',
+  'wav': 'audio/wav',
+  'm4a': 'audio/mp4',
+  'mp4': 'video/mp4',
+  'mov': 'video/quicktime',
+  'webm': 'video/webm',
+};
+
+String _detectMimeType(String filename) {
+  final dot = filename.lastIndexOf('.');
+  if (dot < 0 || dot == filename.length - 1) {
+    return 'application/octet-stream';
+  }
+  final ext = filename.substring(dot + 1).toLowerCase();
+  return _demoMimeTypes[ext] ?? 'application/octet-stream';
+}
+
+/// Self-contained, in-memory [HubApiClient] powering Demo Mode with zero
+/// network calls.
+///
+/// Pre-populates generic OSS peers (`me`, `scout`, `builder`, `reviewer`),
+/// direct/group/all rooms, quick-reply choice buttons, a sample text
+/// attachment card, and Task Board items across all four statuses
+/// (`queued`, `in_progress`, `review`, `done`). All mutations emit live
+/// [SseEvent] updates through [connectSse], and sending messages to online
+/// demo bots schedules cancelable simulated replies.
+class DemoHubApiClient extends HubApiClient {
+  DemoHubApiClient({
+    this.korean = true,
+    this.replyDelay = const Duration(milliseconds: 350),
+    super.httpClient,
+  }) : super(baseUrl: 'http://localhost', token: kDemoHubToken) {
+    _seedInitialData();
+  }
+
+  /// Controls whether seeded copy and simulated bot replies default to Korean.
+  final bool korean;
+
+  /// Delay before online demo bots respond to user messages.
+  ///
+  /// Keep configurable so unit and widget tests can use short delays and
+  /// verify clean timer cancellation on [close].
+  final Duration replyDelay;
+
+  final StreamController<SseEvent> _streamController =
+      StreamController<SseEvent>.broadcast();
+  final Set<Timer> _pendingTimers = <Timer>{};
+
+  final List<PeerInfo> _peers = <PeerInfo>[];
+  final List<DeletedPeerInfo> _deletedPeers = <DeletedPeerInfo>[];
+  final List<ChatRoomInfo> _rooms = <ChatRoomInfo>[];
+  final List<ChatMessage> _messages = <ChatMessage>[];
+  final List<TaskItem> _tasks = <TaskItem>[];
+  final Map<String, MessageAttachment> _attachmentsById =
+      <String, MessageAttachment>{};
+
+  late VoiceSttConfig _voiceConfig;
+  final bool _autoTaskEnabled = false;
+  bool _closed = false;
+
+  int _nextMessageId = 1;
+  int _nextTaskId = 1;
+  int _nextRoomSeq = 1;
+  int _nextPeerSeq = 1;
+  int _nextAttachmentSeq = 1;
+
+  bool get isClosed => _closed;
+
+  @override
+  String get baseUrl => kDemoHubUrl;
+
+  @override
+  Map<String, String> get imageHeaders => const {};
+
+  @override
+  String attachmentUrl(String attachmentId, {bool inline = true}) {
+    final encoded = Uri.encodeComponent(attachmentId);
+    return '$kDemoHubUrl/attachments/$encoded${inline ? '?inline=1' : ''}';
+  }
+
+  String _t(String ko, String en) => korean ? ko : en;
+
+  String _isoOffset(Duration offset) =>
+      DateTime.now().toUtc().add(offset).toIso8601String();
+
+  String _nowIso() => DateTime.now().toUtc().toIso8601String();
+
+  void _seedInitialData() {
+    _voiceConfig = VoiceSttConfig(
+      provider: 'none',
+      ttsProvider: 'device',
+      ttsEnabled: false,
+      language: korean ? 'ko' : 'en',
+      source: 'demo',
+    );
+
+    final now = _nowIso();
+
+    _peers.addAll([
+      PeerInfo(
+        id: 'me',
+        alias: 'Operator',
+        displayName: 'Operator',
+        role: 'human',
+        kind: 'peer',
+        status: 'online',
+        summary: _t('모바일 운영자', 'Mobile operator'),
+        lastSeen: now,
+      ),
+      PeerInfo(
+        id: 'scout',
+        alias: 'Scout',
+        displayName: 'Scout',
+        role: 'claude',
+        kind: 'mcp',
+        status: 'online',
+        activity: 'idle',
+        summary: _t(
+          '리서치·코드 분석 및 일정 요약 에이전트',
+          'Research, code analysis & sprint summary agent',
+        ),
+        lastSeen: now,
+        clientVersion: kAppVersion,
+        clientAdapter: 'peers_client.py',
+        voiceId: 'nova',
+        voiceLabel: _t('노바 (선명한 여성)', 'Nova (Clear Female)'),
+        voiceProvider: 'device',
+        effectiveVoiceId: 'nova',
+        effectiveVoiceLabel: _t('노바 (선명한 여성)', 'Nova (Clear Female)'),
+        effectiveVoiceProvider: 'device',
+      ),
+      PeerInfo(
+        id: 'builder',
+        alias: 'Builder',
+        displayName: 'Builder',
+        role: 'codex',
+        kind: 'mcp',
+        status: 'online',
+        activity: 'idle',
+        summary: _t(
+          '기능 구현·테스트 자동화 및 빌드 에이전트',
+          'Feature implementation, test automation & build agent',
+        ),
+        lastSeen: now,
+        clientVersion: kAppVersion,
+        clientAdapter: 'peers_client.py',
+        voiceId: 'echo',
+        voiceLabel: _t('에코 (차분한 남성)', 'Echo (Calm Male)'),
+        voiceProvider: 'device',
+        effectiveVoiceId: 'echo',
+        effectiveVoiceLabel: _t('에코 (차분한 남성)', 'Echo (Calm Male)'),
+        effectiveVoiceProvider: 'device',
+      ),
+      PeerInfo(
+        id: 'reviewer',
+        alias: 'Reviewer',
+        displayName: 'Reviewer',
+        role: 'mcp',
+        kind: 'service',
+        status: 'offline',
+        activity: 'idle',
+        summary: _t(
+          'PR 코드 리뷰·보안 점검 에이전트 (오프라인 대기)',
+          'PR code review & security audit agent (offline standby)',
+        ),
+        lastSeen: _isoOffset(const Duration(minutes: -42)),
+        clientVersion: kAppVersion,
+        clientAdapter: 'peers_client.py',
+      ),
+    ]);
+
+    _rooms.add(
+      ChatRoomInfo(
+        id: 'grp:launch',
+        name: 'Launch Crew',
+        members: const ['scout', 'builder', 'reviewer'],
+        updatedAt: _isoOffset(const Duration(minutes: -4)),
+        botRelay: true,
+      ),
+    );
+
+    const sampleAttachment = MessageAttachment(
+      id: 'demo_att_checklist',
+      name: 'release-checklist.md',
+      size: 1842,
+      mime: 'text/markdown',
+      sha256: 'demo-sha256-release-checklist',
+    );
+    _attachmentsById[sampleAttachment.id] = sampleAttachment;
+
+    // 1) Offline reviewer message (older)
+    _addSeedMessage(
+      fromId: 'reviewer',
+      toId: 'me',
+      roomId: 'direct:reviewer',
+      text: _t(
+        '직전 릴리스 보안 점검과 정적 분석을 마쳤습니다. 현재는 오프라인 대기 중이며, 봇 탭에서 깨우거나 메시지를 남겨 두면 재연결 시 바로 처리합니다.',
+        'Completed the previous release security check and static analysis. I am currently offline on standby — wake me from the Bots tab or leave a message for when I reconnect.',
+      ),
+      sentAt: _isoOffset(const Duration(minutes: -45)),
+      delivered: true,
+    );
+
+    // 2) All-bots room broadcast
+    _addSeedMessage(
+      fromId: 'scout',
+      toId: 'me',
+      roomId: 'all',
+      text: _t(
+        '📣 데모 허브 준비 완료! 온라인 에이전트(Scout, Builder)가 대기 중입니다. 전체 대화방에서 `@Scout` 또는 `@Builder`로 지목하거나 모든 봇에게 한 번에 물어보세요.',
+        '📣 Demo Hub is ready! Online agents (Scout, Builder) are standing by. Mention `@Scout` or `@Builder` here, or broadcast to all online bots at once.',
+      ),
+      sentAt: _isoOffset(const Duration(minutes: -20)),
+      delivered: true,
+    );
+
+    // 3) 1:1 direct:builder with sample text attachment card
+    _addSeedMessage(
+      fromId: 'me',
+      toId: 'builder',
+      roomId: 'direct:builder',
+      text: _t(
+        '이번 오픈소스 릴리스 체크리스트와 테스트 결과 공유해 줄래?',
+        'Can you share the open-source release checklist and test results?',
+      ),
+      sentAt: _isoOffset(const Duration(minutes: -14)),
+      delivered: true,
+    );
+    _addSeedMessage(
+      fromId: 'builder',
+      toId: 'me',
+      roomId: 'direct:builder',
+      text: _t(
+        '단위 테스트와 정적 분석 모두 통과했습니다. 아래 체크리스트 문서를 첨부해 두었어요.',
+        'All unit tests and static analysis checks passed. I attached the release checklist below.',
+      ),
+      sentAt: _isoOffset(const Duration(minutes: -12)),
+      delivered: true,
+      attachments: const [sampleAttachment],
+    );
+
+    // 4) Group room grp:launch collaboration
+    final launchAskTime = _isoOffset(const Duration(minutes: -8));
+    final launchAskText = _t(
+      '출시 전 최종 점검 현황 공유해 주세요!',
+      'Please share the final pre-launch readiness update!',
+    );
+    _addSeedMessage(
+      fromId: 'me',
+      toId: 'scout',
+      roomId: 'grp:launch',
+      text: launchAskText,
+      sentAt: launchAskTime,
+      delivered: true,
+    );
+    _addSeedMessage(
+      fromId: 'me',
+      toId: 'builder',
+      roomId: 'grp:launch',
+      text: launchAskText,
+      sentAt: launchAskTime,
+      delivered: true,
+    );
+    _addSeedMessage(
+      fromId: 'scout',
+      toId: 'me',
+      roomId: 'grp:launch',
+      text: _t(
+        '릴리스 노트 초안과 스토어 스크린샷 문구 정리를 완료했습니다. 업무 보드의 확인필요(Review) 카드에서 바로 검토하실 수 있어요.',
+        'Drafted the release notes and store listing copy. You can review them right away on the Task Board under Review.',
+      ),
+      sentAt: _isoOffset(const Duration(minutes: -6)),
+      delivered: true,
+    );
+    _addSeedMessage(
+      fromId: 'builder',
+      toId: 'me',
+      roomId: 'grp:launch',
+      text: _t(
+        '빌드 파이프라인과 회귀 테스트가 모두 녹색(100% 통과)입니다. 추가 수정 사항이 있으면 바로 말씀해 주세요.',
+        'The build pipeline and regression suite are all green (100% passing). Let me know if you need any last-minute tweaks.',
+      ),
+      sentAt: _isoOffset(const Duration(minutes: -4)),
+      delivered: true,
+    );
+
+    // 5) 1:1 direct:scout welcome message with quick-reply choice buttons
+    _addSeedMessage(
+      fromId: 'scout',
+      toId: 'me',
+      roomId: 'direct:scout',
+      text: _t(
+        '안녕하세요! **peers-bridge 데모 허브**에 오신 것을 환영합니다. 👋\n'
+            '서버 설정 없이 1:1 채팅, 그룹 협업방, 업무 보드, 파일 첨부, 빠른 선택지를 지금 바로 체험해 보세요.\n\n'
+            '[선택지]\n'
+            '- 프로젝트 상태 요약\n'
+            '- 오늘 할 일 보기\n'
+            '- 기능 안내',
+        'Welcome to the **peers-bridge Demo Hub**! 👋\n'
+            'Try 1:1 chats, group rooms, the task board, file attachments, and quick-reply choices right away — no server setup needed.\n\n'
+            '[choices]\n'
+            '- Project status summary\n'
+            '- Show today\'s tasks\n'
+            '- Feature guide',
+      ),
+      sentAt: _isoOffset(const Duration(minutes: -2)),
+      delivered: false,
+    );
+
+    // Seed Task Board items across queued, in_progress, review, done
+    _tasks.addAll([
+      TaskItem(
+        id: _nextTaskId++,
+        title: _t('다국어 온보딩 카피 다듬기', 'Polish multilingual onboarding copy'),
+        description: _t(
+          '첫 실행 화면의 한국어/영어 안내 문구와 데모 진입 버튼을 점검합니다.',
+          'Review Korean/English welcome strings and the one-tap demo entry copy.',
+        ),
+        status: 'queued',
+        priority: 'low',
+        assignees: const ['scout'],
+        roomId: 'direct:scout',
+        latestUpdate: _t('대기열에 등록됨', 'Added to backlog queue'),
+        createdAt: _isoOffset(const Duration(hours: -3)),
+        updatedAt: _isoOffset(const Duration(hours: -2)),
+        updates: [
+          TaskUpdateEntry(
+            at: _isoOffset(const Duration(hours: -3)),
+            by: 'Operator',
+            kind: 'created',
+            text: _t('업무 생성됨', 'Task created'),
+          ),
+        ],
+      ),
+      TaskItem(
+        id: _nextTaskId++,
+        title: _t(
+          '오프라인 봇 재연결 알림 테스트',
+          'Verify offline bot reconnect alerts',
+        ),
+        description: _t(
+          '오프라인 상태인 Reviewer 봇에게 보낸 메시지가 재연결 시 누락 없이 전달되는지 확인합니다.',
+          'Confirm messages queued for an offline bot deliver cleanly upon reconnect.',
+        ),
+        status: 'in_progress',
+        priority: 'high',
+        assignees: const ['builder'],
+        responded: const ['builder'],
+        roomId: 'direct:builder',
+        latestUpdate: _t(
+          'Builder가 재전송 큐 시나리오 테스트 실행 중',
+          'Builder is running delivery queue tests',
+        ),
+        createdAt: _isoOffset(const Duration(hours: -2)),
+        updatedAt: _isoOffset(const Duration(minutes: -18)),
+        updates: [
+          TaskUpdateEntry(
+            at: _isoOffset(const Duration(minutes: -18)),
+            by: 'Builder',
+            kind: 'progress',
+            text: _t(
+              '재전송 큐 시나리오 4/5 통과',
+              'Delivery queue scenarios 4/5 passing',
+            ),
+          ),
+        ],
+      ),
+      TaskItem(
+        id: _nextTaskId++,
+        title: _t(
+          'v$kAppVersion 릴리스 노트 및 체크리스트 검토',
+          'Review v$kAppVersion release notes & checklist',
+        ),
+        description: _t(
+          'Launch Crew가 정리한 릴리스 노트와 스토어 심사 안내 문구를 최종 확인합니다.',
+          'Final review of the release notes and store review guide drafted by Launch Crew.',
+        ),
+        status: 'review',
+        priority: 'high',
+        assignees: const ['scout', 'builder'],
+        responded: const ['scout', 'builder'],
+        roomId: 'grp:launch',
+        latestUpdate: _t(
+          'Scout가 초안 작성을 마쳐 확인을 기다리고 있습니다.',
+          'Scout finished the draft and requested your review.',
+        ),
+        createdAt: _isoOffset(const Duration(hours: -4)),
+        updatedAt: _isoOffset(const Duration(minutes: -6)),
+        updates: [
+          TaskUpdateEntry(
+            at: _isoOffset(const Duration(minutes: -6)),
+            by: 'Scout',
+            kind: 'review',
+            text: _t('초안 및 체크리스트 첨부 완료', 'Draft and checklist attached'),
+          ),
+        ],
+      ),
+      TaskItem(
+        id: _nextTaskId++,
+        title: _t('CI 정적 분석 및 단위 테스트 통과', 'Pass CI static analysis & unit tests'),
+        description: _t(
+          '모바일 클라이언트 전체 분석기와 핵심 테스트 스위트 검증을 완료했습니다.',
+          'Completed full analyzer and core unit test suite verification.',
+        ),
+        status: 'done',
+        priority: 'normal',
+        assignees: const ['builder', 'reviewer'],
+        responded: const ['builder', 'reviewer'],
+        roomId: 'grp:launch',
+        latestUpdate: _t('모든 검사 항목 통과 완료', 'All checks passed'),
+        createdAt: _isoOffset(const Duration(hours: -5)),
+        updatedAt: _isoOffset(const Duration(minutes: -30)),
+        updates: [
+          TaskUpdateEntry(
+            at: _isoOffset(const Duration(minutes: -30)),
+            by: 'Reviewer',
+            kind: 'done',
+            text: _t('정적 분석·보안 체크 이상 없음', 'Analyzer and security checks clean'),
+          ),
+        ],
+      ),
+    ]);
+  }
+
+  ChatMessage _addSeedMessage({
+    required String fromId,
+    required String toId,
+    required String roomId,
+    required String text,
+    required String sentAt,
+    required bool delivered,
+    List<MessageAttachment> attachments = const [],
+  }) {
+    final fromPeer = _peerById(fromId);
+    final toPeer = _peerById(toId);
+    final msg = ChatMessage(
+      id: _nextMessageId++,
+      fromId: fromId,
+      toId: toId,
+      fromAlias: fromPeer?.alias ?? fromId,
+      fromDisplayName: fromPeer?.displayName ?? fromPeer?.alias ?? fromId,
+      toAlias: toPeer?.alias ?? toId,
+      text: text,
+      sentAt: sentAt,
+      delivered: delivered,
+      deliveredAt: delivered ? sentAt : null,
+      roomId: roomId,
+      attachments: attachments,
+    );
+    _messages.add(msg);
+    return msg;
+  }
+
+  PeerInfo? _peerById(String id) {
+    for (final p in _peers) {
+      if (p.id == id) return p;
+    }
+    return null;
+  }
+
+  ChatMessage? _messageById(int id) {
+    for (final m in _messages) {
+      if (m.id == id) return m;
+    }
+    return null;
+  }
+
+  Map<String, int> _computeTaskCounts() {
+    final counts = <String, int>{
+      'queued': 0,
+      'in_progress': 0,
+      'review': 0,
+      'done': 0,
+    };
+    for (final t in _tasks) {
+      counts[t.status] = (counts[t.status] ?? 0) + 1;
+    }
+    return counts;
+  }
+
+  void _recomputePeerUndeliveredCounts() {
+    for (var i = 0; i < _peers.length; i++) {
+      final peer = _peers[i];
+      final count = _messages
+          .where((m) => m.toId == peer.id && !m.delivered)
+          .length;
+      if (peer.undeliveredCount != count) {
+        _peers[i] = _copyPeer(peer, undeliveredCount: count);
+      }
+    }
+  }
+
+  HubSnapshot _buildSnapshot() {
+    _recomputePeerUndeliveredCounts();
+    return HubSnapshot(
+      peers: List<PeerInfo>.unmodifiable(_peers),
+      recentMessages: List<ChatMessage>.unmodifiable(_messages),
+      rooms: List<ChatRoomInfo>.unmodifiable(_rooms),
+      tasks: List<TaskItem>.unmodifiable(_tasks),
+      taskCounts: Map<String, int>.unmodifiable(_computeTaskCounts()),
+      autoTaskEnabled: _autoTaskEnabled,
+    );
+  }
+
+  Map<String, dynamic> _peerToJson(PeerInfo p) => <String, dynamic>{
+    'id': p.id,
+    'alias': p.alias,
+    'alias_custom': p.aliasCustom,
+    'display_name': p.displayName,
+    'agent_name': p.agentName,
+    'host_alias': p.hostAlias,
+    'role': p.role,
+    'kind': p.kind,
+    'status': p.status,
+    'activity': p.activity,
+    'activity_detail': p.activityDetail,
+    'activity_updated_at': p.activityUpdatedAt,
+    'summary': p.summary,
+    'host_id': p.hostId,
+    'agent_id': p.agentId,
+    'muted': p.muted,
+    'undelivered_count': p.undeliveredCount,
+    'last_seen': p.lastSeen,
+    'client_version': p.clientVersion,
+    'client_adapter': p.clientAdapter,
+    'update_available': p.updateAvailable,
+    'voice_id': p.voiceId,
+    'voice_label': p.voiceLabel,
+    'voice_provider': p.voiceProvider,
+    'effective_voice_id': p.effectiveVoiceId,
+    'effective_voice_label': p.effectiveVoiceLabel,
+    'effective_voice_provider': p.effectiveVoiceProvider,
+  };
+
+  Map<String, dynamic> _attachmentToJson(MessageAttachment a) =>
+      <String, dynamic>{
+        'id': a.id,
+        'name': a.name,
+        'size': a.size,
+        'mime': a.mime,
+        'sha256': a.sha256,
+      };
+
+  Map<String, dynamic> _messageToJson(ChatMessage m) => <String, dynamic>{
+    'id': m.id,
+    'from_id': m.fromId,
+    'to_id': m.toId,
+    'from_alias': m.fromAlias,
+    'from_display_name': m.fromDisplayName,
+    'to_alias': m.toAlias,
+    'text': m.text,
+    'sent_at': m.sentAt,
+    'delivered': m.delivered,
+    'delivered_at': m.deliveredAt,
+    'room_id': m.roomId,
+    'reply_to_id': m.replyToId,
+    'reply_to_from_id': m.replyToFromId,
+    'reply_to_alias': m.replyToAlias,
+    'reply_to_text': m.replyToText,
+    'attachments': m.attachments.map(_attachmentToJson).toList(),
+  };
+
+  Map<String, dynamic> _taskToJson(TaskItem t) => <String, dynamic>{
+    'id': t.id,
+    'title': t.title,
+    'description': t.description,
+    'status': t.status,
+    'priority': t.priority,
+    'assignees': t.assignees,
+    'responded': t.responded,
+    'updates': t.updates
+        .map(
+          (u) => <String, dynamic>{
+            'at': u.at,
+            'by': u.by,
+            'kind': u.kind,
+            'text': u.text,
+          },
+        )
+        .toList(),
+    'room_id': t.roomId,
+    'latest_update': t.latestUpdate,
+    'created_at': t.createdAt,
+    'updated_at': t.updatedAt,
+  };
+
+  Map<String, dynamic> _snapshotToJson() {
+    final snap = _buildSnapshot();
+    return <String, dynamic>{
+      'peers': snap.peers.map(_peerToJson).toList(),
+      'recent_messages': snap.recentMessages.map(_messageToJson).toList(),
+      'rooms': snap.rooms.map((r) => r.toJson()).toList(),
+      'tasks': snap.tasks.map(_taskToJson).toList(),
+      'task_counts': snap.taskCounts,
+      'auto_task_enabled': snap.autoTaskEnabled,
+    };
+  }
+
+  SseEvent _buildSnapshotEvent() =>
+      SseEvent(event: 'snapshot', data: jsonEncode(_snapshotToJson()));
+
+  SseEvent _buildMessageEvent(ChatMessage msg) =>
+      SseEvent(event: 'message', data: jsonEncode(_messageToJson(msg)));
+
+  void _emitEvent(SseEvent event) {
+    if (_closed || _streamController.isClosed) return;
+    _streamController.add(event);
+  }
+
+  void _emitSnapshot() => _emitEvent(_buildSnapshotEvent());
+
+  PeerInfo _copyPeer(
+    PeerInfo p, {
+    String? alias,
+    bool? aliasCustom,
+    String? displayName,
+    String? role,
+    String? status,
+    String? activity,
+    String? activityDetail,
+    String? activityUpdatedAt,
+    String? summary,
+    bool? muted,
+    int? undeliveredCount,
+    String? lastSeen,
+    bool updateVoice = false,
+    String? voiceId,
+    String? voiceLabel,
+    String? voiceProvider,
+  }) {
+    final nextVoiceId = updateVoice ? _nonEmptyOrNull(voiceId) : p.voiceId;
+    final nextVoiceLabel = updateVoice
+        ? _nonEmptyOrNull(voiceLabel)
+        : p.voiceLabel;
+    final nextVoiceProvider = updateVoice
+        ? _nonEmptyOrNull(voiceProvider)
+        : p.voiceProvider;
+    return PeerInfo(
+      id: p.id,
+      alias: alias ?? p.alias,
+      aliasCustom: aliasCustom ?? p.aliasCustom,
+      displayName: displayName ?? p.displayName,
+      agentName: p.agentName,
+      hostAlias: p.hostAlias,
+      role: role ?? p.role,
+      kind: p.kind,
+      status: status ?? p.status,
+      activity: activity ?? p.activity,
+      activityDetail: activityDetail ?? p.activityDetail,
+      activityUpdatedAt: activityUpdatedAt ?? p.activityUpdatedAt,
+      summary: summary ?? p.summary,
+      hostId: p.hostId,
+      agentId: p.agentId,
+      muted: muted ?? p.muted,
+      undeliveredCount: undeliveredCount ?? p.undeliveredCount,
+      lastSeen: lastSeen ?? p.lastSeen,
+      agentNames: p.agentNames,
+      hostAgents: p.hostAgents,
+      clientVersion: p.clientVersion,
+      clientAdapter: p.clientAdapter,
+      updateAvailable: p.updateAvailable,
+      voiceId: nextVoiceId,
+      voiceLabel: nextVoiceLabel,
+      voiceProvider: nextVoiceProvider,
+      effectiveVoiceId: nextVoiceId,
+      effectiveVoiceLabel: nextVoiceLabel,
+      effectiveVoiceProvider: nextVoiceProvider,
+    );
+  }
+
+  TaskItem _copyTask(
+    TaskItem t, {
+    String? title,
+    String? description,
+    String? status,
+    String? priority,
+    List<String>? assignees,
+    List<String>? responded,
+    List<TaskUpdateEntry>? updates,
+    String? roomId,
+    String? latestUpdate,
+    String? updatedAt,
+  }) => TaskItem(
+    id: t.id,
+    title: title ?? t.title,
+    description: description ?? t.description,
+    status: status ?? t.status,
+    priority: priority ?? t.priority,
+    assignees: assignees ?? t.assignees,
+    responded: responded ?? t.responded,
+    updates: updates ?? t.updates,
+    roomId: roomId ?? t.roomId,
+    latestUpdate: latestUpdate ?? t.latestUpdate,
+    createdAt: t.createdAt,
+    updatedAt: updatedAt ?? t.updatedAt,
+  );
+
+  String? _nonEmptyOrNull(String? value) {
+    if (value == null) return null;
+    final trimmed = value.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  /// Health check summary matching the `/health` contract without network I/O.
+  Future<Map<String, dynamic>> checkHealth() async => <String, dynamic>{
+    'ok': true,
+    'status': 'ok',
+    'version': kAppVersion,
+    'peers': _peers.length,
+    'demo': true,
+  };
+
+  @override
+  Future<ConnectionTestResult> testConnection() async => ConnectionTestResult(
+    ok: true,
+    message: _t(
+      '데모 허브 연결 준비 완료 (피어 ${_peers.length}개)',
+      'Demo Hub ready (${_peers.length} peers)',
+    ),
+    peerCount: _peers.length,
+  );
+
+  @override
+  Future<HubSnapshot> fetchSnapshot() async => _buildSnapshot();
+
+  @override
+  Future<VersionInfo> fetchVersionInfo({
+    String appVersion = kAppVersion,
+    bool refresh = false,
+  }) async => VersionInfo(
+    serverVersion: kAppVersion,
+    appVersion: appVersion,
+    repo: 'insightflo/peers-bridge',
+    checkedAt: _nowIso(),
+    serverUpdateAvailable: false,
+    appUpdateAvailable: false,
+    versionMismatch: false,
+    updateAvailable: false,
+    deployMode: 'demo',
+    selfUpdateEnabled: false,
+  );
+
+  /// Demo mode never queries GitHub Releases over the network.
+  Future<VersionInfo?> fetchLatestRelease() async => null;
+
+  @override
+  Future<ServerUpdateResult> triggerServerUpdate() async => ServerUpdateResult(
+    ok: false,
+    status: 'demo',
+    error: 'demo_mode',
+    message: _t(
+      '데모 모드에서는 서버 자가 업데이트를 실행할 수 없습니다.',
+      'Server self-update is not available in Demo Mode.',
+    ),
+  );
+
+  String _effectiveRoomId(ChatMessage m) {
+    final rid = m.roomId?.trim() ?? '';
+    if (rid.isNotEmpty) return rid;
+    if (m.fromId == 'me' || m.fromId == 'dashboard') {
+      return 'direct:${m.toId}';
+    }
+    if (m.toId == 'me' || m.toId == 'dashboard') {
+      return 'direct:${m.fromId}';
+    }
+    final pair = [m.fromId, m.toId]..sort();
+    return 'peer:${pair[0]}:${pair[1]}';
+  }
+
+  @override
+  Future<MessagePage> fetchRoomMessages(
+    String roomId, {
+    int limit = 50,
+    int? beforeId,
+  }) async {
+    final normalized = roomId.trim();
+    var filtered = _messages.where((m) {
+      if (normalized == 'history') return true;
+      return _effectiveRoomId(m) == normalized;
+    }).toList()..sort((a, b) => a.id.compareTo(b.id));
+
+    if (beforeId != null) {
+      filtered = filtered.where((m) => m.id < beforeId).toList();
+    }
+
+    final safeLimit = limit <= 0 ? 50 : limit;
+    final hasMore = filtered.length > safeLimit;
+    final page = hasMore
+        ? filtered.sublist(filtered.length - safeLimit)
+        : filtered;
+    final nextBeforeId = hasMore && page.isNotEmpty ? page.first.id : null;
+
+    return MessagePage(
+      messages: List<ChatMessage>.unmodifiable(page),
+      hasMore: hasMore,
+      nextBeforeId: nextBeforeId,
+    );
+  }
+
+  @override
+  Future<MessageAttachment> uploadAttachment({
+    required List<int> bytes,
+    required String filename,
+    String? fromId,
+  }) async {
+    final cleanName = filename.trim().isEmpty ? 'attachment.bin' : filename.trim();
+    final id = 'demo_att_${_nextAttachmentSeq++}';
+    final attachment = MessageAttachment(
+      id: id,
+      name: cleanName,
+      size: bytes.length,
+      mime: _detectMimeType(cleanName),
+      sha256: 'demo-sha256-$id',
+    );
+    _attachmentsById[id] = attachment;
+    return attachment;
+  }
+
+  @override
+  Future<void> sendMessage({
+    String? fromId,
+    String? toId,
+    List<String>? toIds,
+    required String text,
+    String? roomId,
+    int? replyToId,
+    bool createTask = false,
+    List<String>? attachments,
+  }) async {
+    final senderId = (fromId != null && fromId.trim().isNotEmpty)
+        ? fromId.trim()
+        : 'me';
+    final sender = _peerById(senderId);
+
+    final targets = <String>[];
+    if (toIds != null && toIds.isNotEmpty) {
+      for (final id in toIds) {
+        final trimmed = id.trim();
+        if (trimmed.isNotEmpty && !targets.contains(trimmed)) {
+          targets.add(trimmed);
+        }
+      }
+    } else if (toId != null && toId.trim().isNotEmpty) {
+      targets.add(toId.trim());
+    } else if (roomId != null && roomId.startsWith('direct:')) {
+      targets.add(roomId.substring(7));
+    } else if (roomId == 'all') {
+      targets.addAll(
+        _peers
+            .where((p) => !p.isHuman && p.isOnline)
+            .map((p) => p.id),
+      );
+    } else if (roomId != null) {
+      for (final room in _rooms) {
+        if (room.id == roomId) {
+          targets.addAll(room.members);
+          break;
+        }
+      }
+    }
+
+    if (targets.isEmpty) {
+      targets.add('scout');
+    }
+
+    final resolvedRoomId = (roomId != null && roomId.trim().isNotEmpty)
+        ? roomId.trim()
+        : (targets.length == 1 ? 'direct:${targets.first}' : 'all');
+
+    final resolvedAttachments = <MessageAttachment>[];
+    if (attachments != null) {
+      for (final attId in attachments) {
+        final existing = _attachmentsById[attId];
+        if (existing != null) {
+          resolvedAttachments.add(existing);
+        } else if (attId.trim().isNotEmpty) {
+          resolvedAttachments.add(
+            MessageAttachment(
+              id: attId.trim(),
+              name: attId.trim(),
+              size: 0,
+              mime: 'application/octet-stream',
+            ),
+          );
+        }
+      }
+    }
+
+    final replyTarget = replyToId != null ? _messageById(replyToId) : null;
+    final sentAt = _nowIso();
+    var hadOfflineTarget = false;
+    final onlineBotTargets = <PeerInfo>[];
+
+    for (final targetId in targets) {
+      final targetPeer = _peerById(targetId);
+      final isOnline = targetPeer?.isOnline ?? false;
+      if (!isOnline) {
+        hadOfflineTarget = true;
+      } else if (targetPeer != null && !targetPeer.isHuman && !targetPeer.muted) {
+        onlineBotTargets.add(targetPeer);
+      }
+
+      final msg = ChatMessage(
+        id: _nextMessageId++,
+        fromId: senderId,
+        toId: targetId,
+        fromAlias: sender?.alias ?? senderId,
+        fromDisplayName: sender?.displayName ?? sender?.alias ?? senderId,
+        toAlias: targetPeer?.alias ?? targetId,
+        text: text,
+        sentAt: sentAt,
+        delivered: isOnline,
+        deliveredAt: isOnline ? sentAt : null,
+        roomId: resolvedRoomId,
+        replyToId: replyToId,
+        replyToFromId: replyTarget?.fromId,
+        replyToAlias: replyTarget?.senderLabel,
+        replyToText: replyTarget?.text,
+        attachments: List<MessageAttachment>.unmodifiable(resolvedAttachments),
+      );
+      _messages.add(msg);
+      _emitEvent(_buildMessageEvent(msg));
+    }
+
+    if (createTask) {
+      final summaryTitle = text.trim().isEmpty
+          ? _t('첨부파일 확인 요청', 'Attachment review request')
+          : (text.trim().length > 48
+                ? '${text.trim().substring(0, 48)}…'
+                : text.trim());
+      final createdAt = _nowIso();
+      _tasks.insert(
+        0,
+        TaskItem(
+          id: _nextTaskId++,
+          title: summaryTitle,
+          description: text.trim(),
+          status: onlineBotTargets.isNotEmpty ? 'in_progress' : 'queued',
+          priority: 'normal',
+          assignees: List<String>.unmodifiable(targets),
+          roomId: resolvedRoomId,
+          latestUpdate: _t('채팅에서 업무로 등록됨', 'Created from chat message'),
+          createdAt: createdAt,
+          updatedAt: createdAt,
+          updates: [
+            TaskUpdateEntry(
+              at: createdAt,
+              by: sender?.label ?? senderId,
+              kind: 'created',
+              text: _t('채팅 메시지로 업무 등록', 'Created task from chat'),
+            ),
+          ],
+        ),
+      );
+      _emitSnapshot();
+    } else if (hadOfflineTarget) {
+      _emitSnapshot();
+    }
+
+    // Schedule simulated replies from online demo bots when the human operator
+    // sends a message.
+    if (senderId == 'me' || senderId == 'dashboard') {
+      for (var i = 0; i < onlineBotTargets.length; i++) {
+        final bot = onlineBotTargets[i];
+        final stagger = replyDelay == Duration.zero
+            ? Duration.zero
+            : replyDelay + Duration(milliseconds: i * 180);
+        _scheduleBotReply(
+          bot: bot,
+          roomId: resolvedRoomId,
+          userText: text,
+          attachmentCount: resolvedAttachments.length,
+          delay: stagger,
+        );
+      }
+    }
+  }
+
+  void _scheduleBotReply({
+    required PeerInfo bot,
+    required String roomId,
+    required String userText,
+    required int attachmentCount,
+    required Duration delay,
+  }) {
+    if (_closed) return;
+    late final Timer timer;
+    timer = Timer(delay, () {
+      _pendingTimers.remove(timer);
+      if (_closed) return;
+      final latestBot = _peerById(bot.id);
+      if (latestBot == null || !latestBot.isOnline || latestBot.muted) return;
+
+      final replyText = _composeBotReply(
+        bot: latestBot,
+        roomId: roomId,
+        userText: userText,
+        attachmentCount: attachmentCount,
+      );
+      final sentAt = _nowIso();
+      final reply = ChatMessage(
+        id: _nextMessageId++,
+        fromId: latestBot.id,
+        toId: 'me',
+        fromAlias: latestBot.alias ?? latestBot.id,
+        fromDisplayName: latestBot.displayName ?? latestBot.label,
+        toAlias: _peerById('me')?.alias ?? 'Operator',
+        text: replyText,
+        sentAt: sentAt,
+        delivered: false,
+        roomId: roomId,
+      );
+      _messages.add(reply);
+      _emitEvent(_buildMessageEvent(reply));
+    });
+    _pendingTimers.add(timer);
+  }
+
+  String _composeBotReply({
+    required PeerInfo bot,
+    required String roomId,
+    required String userText,
+    required int attachmentCount,
+  }) {
+    final trimmed = userText.trim();
+    final lower = trimmed.toLowerCase();
+    final counts = _computeTaskCounts();
+    final onlineCount = _peers.where((p) => !p.isHuman && p.isOnline).length;
+    final totalBots = _peers.where((p) => !p.isHuman).length;
+
+    // Handle quick-reply choices and common summary queries cleanly.
+    if (trimmed.contains('프로젝트 상태 요약') ||
+        lower.contains('project status summary')) {
+      return _t(
+        '📊 **데모 프로젝트 현황 요약**\n'
+            '• 온라인 에이전트: $onlineCount / $totalBots대 (Scout, Builder 활성)\n'
+            '• 업무 보드: 대기 ${counts['queued']} · 진행중 ${counts['in_progress']} · 확인필요 ${counts['review']} · 완료 ${counts['done']}\n'
+            '• 다음 권장 작업: 업무 보드의 **확인필요(Review)** 카드를 검토해 보세요.\n\n'
+            '[선택지]\n'
+            '- 오늘 할 일 보기\n'
+            '- 기능 안내',
+        '📊 **Demo Project Status Summary**\n'
+            '• Online agents: $onlineCount / $totalBots active\n'
+            '• Task Board: ${counts['queued']} queued · ${counts['in_progress']} in progress · ${counts['review']} review · ${counts['done']} done\n'
+            '• Next step: check the **Review** item on the Task Board.\n\n'
+            '[choices]\n'
+            '- Show today\'s tasks\n'
+            '- Feature guide',
+      );
+    }
+
+    if (trimmed.contains('오늘 할 일 보기') ||
+        lower.contains("today's tasks") ||
+        lower.contains('today tasks')) {
+      final activeTasks = _tasks.where((t) => t.status != 'done').take(4);
+      final buffer = StringBuffer(
+        _t('📋 **진행·대기 중인 업무 목록**\n', '📋 **Active & Queued Tasks**\n'),
+      );
+      if (activeTasks.isEmpty) {
+        buffer.writeln(_t('• 모든 업무가 완료되었습니다! 🎉', '• All tasks are complete! 🎉'));
+      } else {
+        for (final t in activeTasks) {
+          buffer.writeln('• [#${t.id}] ${t.title} (${t.status})');
+        }
+      }
+      buffer.write(
+        _t(
+          '\n[선택지]\n- 프로젝트 상태 요약\n- 기능 안내',
+          '\n[choices]\n- Project status summary\n- Feature guide',
+        ),
+      );
+      return buffer.toString();
+    }
+
+    if (trimmed.contains('기능 안내') || lower.contains('feature guide')) {
+      return _t(
+        '✨ **peers-bridge 핵심 기능 안내**\n'
+            '1. **채팅 탭**: 1:1 봇 대화, 그룹방(Launch Crew), 전체 대화방(@멘션 지원)\n'
+            '2. **업무 보드**: 대기 → 진행중 → 확인필요 → 완료 상태 전환 및 추가 지시\n'
+            '3. **봇 탭**: 온라인/오프라인 상태 확인, 오프라인 봇 깨우기(Wake), 새 봇 등록\n'
+            '4. **첨부파일 & 선택지**: 파일 첨부 전송 및 버튼형 빠른 응답 지원\n\n'
+            '[선택지]\n'
+            '- 프로젝트 상태 요약\n'
+            '- 오늘 할 일 보기',
+        '✨ **peers-bridge Feature Guide**\n'
+            '1. **Chats tab**: 1:1 bot chats, Group rooms (Launch Crew), and All Bots broadcast\n'
+            '2. **Task Board**: Track tasks across Queued → In Progress → Review → Done\n'
+            '3. **Bots tab**: Inspect online/offline agents, wake offline bots, or register new ones\n'
+            '4. **Attachments & Quick Replies**: Share files and tap structured choice chips\n\n'
+            '[choices]\n'
+            '- Project status summary\n'
+            '- Show today\'s tasks',
+      );
+    }
+
+    if (attachmentCount > 0 && trimmed.isEmpty) {
+      return _t(
+        '첨부파일 $attachmentCount건을 잘 받았습니다. 데모 모드에서 파일 메타데이터를 확인했어요!',
+        'Received $attachmentCount attachment(s) and verified metadata in Demo Mode!',
+      );
+    }
+
+    if (bot.id == 'builder') {
+      final snippet = trimmed.length > 60
+          ? '${trimmed.substring(0, 60)}…'
+          : trimmed;
+      if (roomId == 'grp:launch') {
+        return _t(
+          'Builder 확인했습니다! "$snippet" 기준으로 빌드와 테스트 항목을 바로 점검해 둘게요.',
+          'Builder here — noted "$snippet". I will verify the build and test checks right away.',
+        );
+      }
+      return _t(
+        '요청하신 "$snippet" 내용을 반영할 준비가 되었습니다. 테스트 통과 여부까지 묶어서 보고드릴게요.',
+        'Ready to implement "$snippet". I will bundle test verification with the update.',
+      );
+    }
+
+    if (bot.id == 'scout') {
+      final snippet = trimmed.length > 60
+          ? '${trimmed.substring(0, 60)}…'
+          : trimmed;
+      if (roomId == 'grp:launch') {
+        return _t(
+          'Scout 정리 완료: "$snippet" 건을 Launch Crew 체크리스트에 반영했습니다.',
+          'Scout update: logged "$snippet" on the Launch Crew checklist.',
+        );
+      }
+      return _t(
+        '"$snippet" 요청을 확인했어요! 관련 현황을 정리해 두었으며, 필요하면 업무 보드에도 바로 등록할 수 있습니다.',
+        'Got "$snippet"! I summarized the context and can also log it as a task on the Board whenever you like.',
+      );
+    }
+
+    final snippet = trimmed.length > 60
+        ? '${trimmed.substring(0, 60)}…'
+        : trimmed;
+    return _t(
+      '${bot.label} 응답: "$snippet" 메시지를 정상적으로 수신했습니다.',
+      '${bot.label} reply: received "$snippet" loud and clear.',
+    );
+  }
+
+  @override
+  Future<void> markMessagesRead(List<int> ids) async {
+    final targetIds = ids.where((id) => id > 0).toSet();
+    if (targetIds.isEmpty) return;
+    var changed = false;
+    final now = _nowIso();
+    for (var i = 0; i < _messages.length; i++) {
+      final m = _messages[i];
+      if (targetIds.contains(m.id) && !m.delivered) {
+        _messages[i] = ChatMessage(
+          id: m.id,
+          fromId: m.fromId,
+          toId: m.toId,
+          fromAlias: m.fromAlias,
+          fromDisplayName: m.fromDisplayName,
+          toAlias: m.toAlias,
+          text: m.text,
+          sentAt: m.sentAt,
+          delivered: true,
+          deliveredAt: m.deliveredAt ?? now,
+          roomId: m.roomId,
+          replyToId: m.replyToId,
+          replyToFromId: m.replyToFromId,
+          replyToAlias: m.replyToAlias,
+          replyToText: m.replyToText,
+          attachments: m.attachments,
+        );
+        changed = true;
+      }
+    }
+    if (changed) {
+      _emitSnapshot();
+    }
+  }
+
+  @override
+  Future<VoiceSttConfig> fetchVoiceConfig() async => _voiceConfig;
+
+  @override
+  Future<VoiceSttConfig> saveVoiceConfig({
+    String provider = '',
+    String directApiKey = '',
+    String directModel = '',
+    String ttsProvider = '',
+    String ttsApiKey = '',
+    String ttsModel = '',
+    String ttsVoice = '',
+    String url = '',
+    String apiKey = '',
+    String apiSecret = '',
+    String model = 'deepgram/nova-3',
+    String language = 'ko',
+  }) async {
+    _voiceConfig = VoiceSttConfig(
+      provider: provider.trim().isNotEmpty ? provider.trim() : _voiceConfig.provider,
+      directSttEnabled: false,
+      directProvider: _voiceConfig.directProvider,
+      directModel: directModel.trim().isNotEmpty
+          ? directModel.trim()
+          : _voiceConfig.directModel,
+      ttsProvider: ttsProvider.trim().isNotEmpty
+          ? ttsProvider.trim()
+          : _voiceConfig.ttsProvider,
+      ttsEnabled: false,
+      ttsModel: ttsModel.trim().isNotEmpty ? ttsModel.trim() : _voiceConfig.ttsModel,
+      ttsVoice: ttsVoice.trim().isNotEmpty ? ttsVoice.trim() : _voiceConfig.ttsVoice,
+      livekitEnabled: false,
+      workerOnline: false,
+      model: model.trim().isNotEmpty ? model.trim() : _voiceConfig.model,
+      language: language.trim().isNotEmpty
+          ? language.trim()
+          : _voiceConfig.language,
+      source: 'demo',
+    );
+    return _voiceConfig;
+  }
+
+  @override
+  Future<VoiceSttConfig> clearVoiceConfig() async {
+    _voiceConfig = VoiceSttConfig(
+      provider: 'none',
+      ttsProvider: 'device',
+      ttsEnabled: false,
+      language: korean ? 'ko' : 'en',
+      source: 'demo',
+    );
+    return _voiceConfig;
+  }
+
+  @override
+  Future<VoiceTestResult> testVoiceConfig({
+    String provider = '',
+    String directApiKey = '',
+    String directModel = '',
+    String url = '',
+    String apiKey = '',
+    String apiSecret = '',
+    String model = '',
+    String language = '',
+  }) async => VoiceTestResult(
+    ok: true,
+    serverAuthOk: true,
+    workerOnline: false,
+    provider: provider.trim().isNotEmpty ? provider.trim() : 'device',
+    latencyMs: 12,
+    model: model.trim().isNotEmpty ? model.trim() : _voiceConfig.model,
+    detail: _t(
+      '데모 모드에서는 기기 내장 음성 인식을 사용합니다.',
+      'Demo Mode uses built-in on-device speech recognition.',
+    ),
+  );
+
+  @override
+  Future<VoiceTestResult> testTtsConfig({
+    String ttsProvider = '',
+    String ttsApiKey = '',
+    String ttsModel = '',
+    String ttsVoice = '',
+    String sttProvider = '',
+    String directApiKey = '',
+  }) async => VoiceTestResult(
+    ok: true,
+    serverAuthOk: true,
+    provider: ttsProvider.trim().isNotEmpty ? ttsProvider.trim() : 'device',
+    latencyMs: 10,
+    detail: _t(
+      '데모 모드에서는 기기 내장 TTS를 사용합니다.',
+      'Demo Mode uses built-in on-device TTS.',
+    ),
+  );
+
+  @override
+  Future<Uint8List> synthesizeSpeechBytes(
+    String text, {
+    String language = 'ko-KR',
+    String? peerId,
+    String? voice,
+  }) async => Uint8List(0);
+
+  @override
+  Future<VoiceCatalog> fetchVoiceCatalog() async => const VoiceCatalog(
+    provider: 'device',
+    ttsEnabled: false,
+    presets: [
+      VoiceOption(
+        id: 'nova',
+        name: 'Nova',
+        labelKo: '노바 (선명한 여성)',
+        labelEn: 'Nova (Clear Female)',
+        category: 'preset',
+        gender: 'female',
+      ),
+      VoiceOption(
+        id: 'echo',
+        name: 'Echo',
+        labelKo: '에코 (차분한 남성)',
+        labelEn: 'Echo (Calm Male)',
+        category: 'preset',
+        gender: 'male',
+      ),
+      VoiceOption(
+        id: 'alloy',
+        name: 'Alloy',
+        labelKo: '알로이 (균형 잡힌 톤)',
+        labelEn: 'Alloy (Balanced)',
+        category: 'preset',
+        gender: 'neutral',
+      ),
+      VoiceOption(
+        id: 'shimmer',
+        name: 'Shimmer',
+        labelKo: '쉬머 (따뜻한 여성)',
+        labelEn: 'Shimmer (Warm Female)',
+        category: 'preset',
+        gender: 'female',
+      ),
+    ],
+  );
+
+  /// Alias for [fetchVoiceCatalog].
+  Future<VoiceCatalog> fetchVoiceVoices() => fetchVoiceCatalog();
+
+  @override
+  Future<VoiceCallToken> requestVoiceCallToken(
+    String peerId, {
+    String? roomId,
+    String? language,
+  }) async {
+    final peer = _peerById(peerId);
+    return VoiceCallToken(
+      mode: 'turn',
+      livekitEnabled: false,
+      workerOnline: false,
+      ttsEnabled: false,
+      peerId: peerId,
+      peerLabel: peer?.label ?? peerId,
+      humanId: 'me',
+      chatRoomId: (roomId != null && roomId.trim().isNotEmpty)
+          ? roomId.trim()
+          : 'direct:$peerId',
+      voiceId: peer?.effectiveVoiceId ?? '',
+      voiceLabel: peer?.effectiveVoiceLabel ?? '',
+      voiceProvider: 'device',
+      language: (language != null && language.trim().isNotEmpty)
+          ? language.trim()
+          : (korean ? 'ko' : 'en'),
+    );
+  }
+
+  @override
+  Future<String> transcribeAudioBytes(
+    Uint8List bytes, {
+    String mimeType = 'audio/mp4',
+    String language = 'ko',
+  }) async => '';
+
+  @override
+  Future<LiveKitVoiceToken> fetchLiveKitVoiceToken({
+    String language = 'ko',
+    String? roomId,
+  }) async {
+    throw HubApiException(
+      _t(
+        '데모 모드에서는 클라우드 LiveKit 음성 서버가 비활성화되어 있습니다.',
+        'Cloud LiveKit voice streaming is disabled in Demo Mode.',
+      ),
+      statusCode: 400,
+    );
+  }
+
+  @override
+  Future<ChatRoomInfo> createRoom({
+    required String name,
+    required List<String> members,
+    bool botRelay = false,
+  }) async {
+    final cleanMembers = members
+        .map((m) => m.trim())
+        .where((m) => m.isNotEmpty)
+        .toSet()
+        .toList();
+    final room = ChatRoomInfo(
+      id: 'grp:demo_${_nextRoomSeq++}',
+      name: name.trim(),
+      members: List<String>.unmodifiable(cleanMembers),
+      updatedAt: _nowIso(),
+      botRelay: botRelay,
+    );
+    _rooms.add(room);
+    _emitSnapshot();
+    return room;
+  }
+
+  @override
+  Future<ChatRoomInfo> updateRoom({
+    required String roomId,
+    String? name,
+    List<String>? members,
+    bool? botRelay,
+  }) async {
+    final idx = _rooms.indexWhere((r) => r.id == roomId);
+    if (idx < 0) {
+      throw HubApiException('Room not found: $roomId', statusCode: 404);
+    }
+    final current = _rooms[idx];
+    final updated = current.copyWith(
+      name: name != null ? name.trim() : current.name,
+      members: members != null
+          ? List<String>.unmodifiable(
+              members.map((m) => m.trim()).where((m) => m.isNotEmpty).toSet(),
+            )
+          : current.members,
+      botRelay: botRelay ?? current.botRelay,
+      updatedAt: _nowIso(),
+    );
+    _rooms[idx] = updated;
+    _emitSnapshot();
+    return updated;
+  }
+
+  @override
+  Future<void> deleteRoom(String roomId) async {
+    _rooms.removeWhere((r) => r.id == roomId);
+    _messages.removeWhere((m) => _effectiveRoomId(m) == roomId);
+    _emitSnapshot();
+  }
+
+  @override
+  Future<TaskItem> createTask({
+    required String title,
+    String description = '',
+    String status = 'queued',
+    String priority = 'normal',
+    List<String> assignees = const [],
+    bool dispatch = false,
+    String? fromId,
+  }) async {
+    final now = _nowIso();
+    final author = _peerById(fromId ?? 'me')?.label ?? 'Operator';
+    final cleanAssignees = assignees
+        .map((a) => a.trim())
+        .where((a) => a.isNotEmpty)
+        .toSet()
+        .toList();
+    final task = TaskItem(
+      id: _nextTaskId++,
+      title: title.trim(),
+      description: description.trim(),
+      status: status.trim().isEmpty ? 'queued' : status.trim(),
+      priority: priority.trim().isEmpty ? 'normal' : priority.trim(),
+      assignees: List<String>.unmodifiable(cleanAssignees),
+      roomId: cleanAssignees.length == 1
+          ? 'direct:${cleanAssignees.first}'
+          : 'grp:launch',
+      latestUpdate: dispatch && cleanAssignees.isNotEmpty
+          ? _t('담당 봇에게 지시 전송됨', 'Dispatched to assigned bots')
+          : _t('새 업무 등록됨', 'Task created'),
+      createdAt: now,
+      updatedAt: now,
+      updates: [
+        TaskUpdateEntry(
+          at: now,
+          by: author,
+          kind: dispatch ? 'dispatched' : 'created',
+          text: dispatch && cleanAssignees.isNotEmpty
+              ? _t('담당 봇에게 지시 전송됨', 'Dispatched to assigned bots')
+              : _t('업무 생성됨', 'Task created'),
+        ),
+      ],
+    );
+    _tasks.insert(0, task);
+    _emitSnapshot();
+    return task;
+  }
+
+  @override
+  Future<TaskItem> updateTask(
+    int taskId, {
+    String? status,
+    String? title,
+    String? description,
+    String? priority,
+    String? latestUpdate,
+  }) async {
+    final idx = _tasks.indexWhere((t) => t.id == taskId);
+    if (idx < 0) {
+      throw HubApiException('Task not found: $taskId', statusCode: 404);
+    }
+    final current = _tasks[idx];
+    final now = _nowIso();
+    final nextStatus = status?.trim().isNotEmpty == true
+        ? status!.trim()
+        : current.status;
+    final nextUpdates = List<TaskUpdateEntry>.from(current.updates);
+    String nextLatest = current.latestUpdate;
+    if (latestUpdate != null && latestUpdate.trim().isNotEmpty) {
+      nextLatest = latestUpdate.trim();
+      nextUpdates.add(
+        TaskUpdateEntry(at: now, by: 'Operator', kind: 'note', text: nextLatest),
+      );
+    } else if (nextStatus != current.status) {
+      nextLatest = _t('상태 변경: $nextStatus', 'Status changed to $nextStatus');
+      nextUpdates.add(
+        TaskUpdateEntry(
+          at: now,
+          by: 'Operator',
+          kind: 'status',
+          text: nextLatest,
+        ),
+      );
+    }
+    final updated = _copyTask(
+      current,
+      title: title != null ? title.trim() : current.title,
+      description: description != null ? description.trim() : current.description,
+      status: nextStatus,
+      priority: priority != null ? priority.trim() : current.priority,
+      latestUpdate: nextLatest,
+      updates: List<TaskUpdateEntry>.unmodifiable(nextUpdates),
+      updatedAt: now,
+    );
+    _tasks[idx] = updated;
+    _emitSnapshot();
+    return updated;
+  }
+
+  @override
+  Future<void> followupTask(
+    int taskId, {
+    required String text,
+    String? fromId,
+  }) async {
+    final idx = _tasks.indexWhere((t) => t.id == taskId);
+    if (idx < 0) {
+      throw HubApiException('Task not found: $taskId', statusCode: 404);
+    }
+    final current = _tasks[idx];
+    final now = _nowIso();
+    final author = _peerById(fromId ?? 'me')?.label ?? 'Operator';
+    final cleanText = text.trim();
+    final nextUpdates = <TaskUpdateEntry>[
+      ...current.updates,
+      TaskUpdateEntry(at: now, by: author, kind: 'followup', text: cleanText),
+    ];
+    _tasks[idx] = _copyTask(
+      current,
+      latestUpdate: cleanText,
+      updates: List<TaskUpdateEntry>.unmodifiable(nextUpdates),
+      updatedAt: now,
+    );
+    _emitSnapshot();
+  }
+
+  @override
+  Future<void> deleteTask(int taskId) async {
+    _tasks.removeWhere((t) => t.id == taskId);
+    _emitSnapshot();
+  }
+
+  @override
+  Future<PeerInfo> createPeer({
+    required String alias,
+    String role = 'mcp',
+    String kind = 'service',
+    String summary = '',
+    Map<String, dynamic>? serviceConfig,
+  }) async {
+    final cleanAlias = alias.trim().isEmpty ? 'Bot $_nextPeerSeq' : alias.trim();
+    final slug = cleanAlias
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    final id = slug.isNotEmpty && _peerById(slug) == null
+        ? slug
+        : 'demo_bot_${_nextPeerSeq++}';
+    final peer = PeerInfo(
+      id: id,
+      alias: cleanAlias,
+      displayName: cleanAlias,
+      role: role.trim().isEmpty ? 'mcp' : role.trim(),
+      kind: kind.trim().isEmpty ? 'service' : kind.trim(),
+      status: 'online',
+      activity: 'idle',
+      summary: summary.trim(),
+      lastSeen: _nowIso(),
+      clientVersion: kAppVersion,
+      clientAdapter: 'peers_client.py',
+    );
+    _peers.add(peer);
+    _emitSnapshot();
+    return peer;
+  }
+
+  /// Convenience alias for [createPeer].
+  Future<PeerInfo> registerPeer({
+    required String alias,
+    String role = 'mcp',
+    String kind = 'service',
+    String summary = '',
+    Map<String, dynamic>? serviceConfig,
+  }) => createPeer(
+    alias: alias,
+    role: role,
+    kind: kind,
+    summary: summary,
+    serviceConfig: serviceConfig,
+  );
+
+  @override
+  Future<void> setPeerMuted(String peerId, bool muted) async {
+    final idx = _peers.indexWhere((p) => p.id == peerId);
+    if (idx < 0) return;
+    _peers[idx] = _copyPeer(_peers[idx], muted: muted);
+    _emitSnapshot();
+  }
+
+  @override
+  Future<Map<String, dynamic>> wakePeer(String peerId) async {
+    final idx = _peers.indexWhere((p) => p.id == peerId);
+    if (idx < 0) {
+      throw HubApiException('Peer not found: $peerId', statusCode: 404);
+    }
+    final now = _nowIso();
+    final target = _peers[idx];
+    final wasOffline = !target.isOnline;
+    _peers[idx] = _copyPeer(target, status: 'online', lastSeen: now);
+
+    // Deliver any queued messages addressed to the newly awakened peer.
+    for (var i = 0; i < _messages.length; i++) {
+      final m = _messages[i];
+      if (m.toId == peerId && !m.delivered) {
+        _messages[i] = ChatMessage(
+          id: m.id,
+          fromId: m.fromId,
+          toId: m.toId,
+          fromAlias: m.fromAlias,
+          fromDisplayName: m.fromDisplayName,
+          toAlias: m.toAlias,
+          text: m.text,
+          sentAt: m.sentAt,
+          delivered: true,
+          deliveredAt: now,
+          roomId: m.roomId,
+          replyToId: m.replyToId,
+          replyToFromId: m.replyToFromId,
+          replyToAlias: m.replyToAlias,
+          replyToText: m.replyToText,
+          attachments: m.attachments,
+        );
+      }
+    }
+
+    _emitSnapshot();
+    return <String, dynamic>{
+      'ok': true,
+      'peer_id': peerId,
+      'detail': wasOffline
+          ? _t(
+              '${target.label} 봇이 온라인 상태로 전환되었습니다.',
+              '${target.label} is now online.',
+            )
+          : _t(
+              '${target.label} 봇에게 깨우기 신호를 보냈습니다.',
+              'Wake signal sent to ${target.label}.',
+            ),
+    };
+  }
+
+  @override
+  Future<PeerInfo> updatePeer(
+    String peerId, {
+    String? alias,
+    String? summary,
+    String? role,
+    String? voiceId,
+    String? voiceLabel,
+    String? voiceProvider,
+    bool updateVoice = false,
+  }) async {
+    final idx = _peers.indexWhere((p) => p.id == peerId);
+    if (idx < 0) {
+      throw HubApiException('Peer not found: $peerId', statusCode: 404);
+    }
+    final current = _peers[idx];
+    final cleanAlias = alias?.trim();
+    final shouldApplyVoice =
+        updateVoice ||
+        voiceId != null ||
+        voiceLabel != null ||
+        voiceProvider != null;
+    final updated = _copyPeer(
+      current,
+      alias: (cleanAlias != null && cleanAlias.isNotEmpty)
+          ? cleanAlias
+          : current.alias,
+      aliasCustom: (cleanAlias != null && cleanAlias.isNotEmpty)
+          ? true
+          : current.aliasCustom,
+      displayName: (cleanAlias != null && cleanAlias.isNotEmpty)
+          ? cleanAlias
+          : current.displayName,
+      summary: summary != null ? summary.trim() : current.summary,
+      role: (role != null && role.trim().isNotEmpty) ? role.trim() : current.role,
+      updateVoice: shouldApplyVoice,
+      voiceId: updateVoice ? voiceId : (voiceId ?? current.voiceId),
+      voiceLabel: updateVoice ? voiceLabel : (voiceLabel ?? current.voiceLabel),
+      voiceProvider: updateVoice
+          ? voiceProvider
+          : (voiceProvider ?? current.voiceProvider),
+    );
+    _peers[idx] = updated;
+    _emitSnapshot();
+    return updated;
+  }
+
+  @override
+  Future<void> deletePeer(String peerId, {bool force = true}) async {
+    final idx = _peers.indexWhere((p) => p.id == peerId);
+    if (idx < 0) return;
+    final removed = _peers.removeAt(idx);
+    _deletedPeers.removeWhere((d) => d.id == peerId);
+    _deletedPeers.insert(
+      0,
+      DeletedPeerInfo(
+        id: removed.id,
+        alias: removed.alias ?? removed.label,
+        role: removed.role,
+        kind: removed.kind,
+        deletedAt: _nowIso(),
+      ),
+    );
+    for (var i = 0; i < _rooms.length; i++) {
+      final room = _rooms[i];
+      if (room.members.contains(peerId)) {
+        _rooms[i] = room.copyWith(
+          members: room.members.where((m) => m != peerId).toList(),
+        );
+      }
+    }
+    _emitSnapshot();
+  }
+
+  @override
+  Future<List<DeletedPeerInfo>> fetchDeletedPeers() async =>
+      List<DeletedPeerInfo>.unmodifiable(_deletedPeers);
+
+  @override
+  Future<void> restoreDeletedPeer(String peerId) async {
+    final idx = _deletedPeers.indexWhere((d) => d.id == peerId);
+    if (idx < 0) return;
+    final deleted = _deletedPeers.removeAt(idx);
+    if (_peerById(peerId) == null) {
+      _peers.add(
+        PeerInfo(
+          id: deleted.id,
+          alias: deleted.alias ?? deleted.id,
+          displayName: deleted.alias ?? deleted.id,
+          role: deleted.role ?? 'mcp',
+          kind: deleted.kind ?? 'service',
+          status: 'online',
+          lastSeen: _nowIso(),
+          clientVersion: kAppVersion,
+          clientAdapter: 'peers_client.py',
+        ),
+      );
+    }
+    _emitSnapshot();
+  }
+
+  /// Emits an initial `snapshot` event followed by all live `message` and
+  /// `snapshot` events until [close] is called.
+  @override
+  Stream<SseEvent> connectSse() {
+    return Stream<SseEvent>.multi((controller) {
+      if (_closed) {
+        controller.close();
+        return;
+      }
+      controller.add(_buildSnapshotEvent());
+      final sub = _streamController.stream.listen(
+        controller.add,
+        onError: controller.addError,
+        onDone: controller.close,
+      );
+      controller.onCancel = () => sub.cancel();
+    });
+  }
+
+  /// Convenience alias for [connectSse].
+  Stream<SseEvent> connectStream() => connectSse();
+
+  @override
+  void close() {
+    if (_closed) return;
+    _closed = true;
+    for (final timer in _pendingTimers) {
+      timer.cancel();
+    }
+    _pendingTimers.clear();
+    if (!_streamController.isClosed) {
+      _streamController.close();
+    }
+    super.close();
+  }
+}

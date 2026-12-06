@@ -4,6 +4,7 @@ import '../l10n/app_strings.dart';
 import '../models/hub_models.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
+import 'bot_voice_picker_sheet.dart';
 
 /// Opens a modal bottom sheet allowing the user to configure and test cloud STT
 /// (Deepgram Nova-3, Groq Whisper, OpenAI Whisper, or legacy LiveKit) and
@@ -764,6 +765,123 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                   ),
                 ],
               ],
+              Builder(
+                builder: (ctx) {
+                  final scheme = Theme.of(ctx).colorScheme;
+                  final bots = widget.controller.peers
+                      .where((p) => !p.isHuman && !p.isHost)
+                      .toList();
+                  if (bots.isEmpty) return const SizedBox.shrink();
+                  return Container(
+                    key: const ValueKey('voice-per-bot-section'),
+                    margin: const EdgeInsets.only(top: 12),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerHighest.withValues(
+                        alpha: 0.35,
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: scheme.outlineVariant.withValues(alpha: 0.5),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          s.t('🎭 봇별 목소리 지정', '🎭 Per-Bot Voices'),
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          s.t(
+                            '각 봇을 눌러 ElevenLabs/클라우드 목소리를 개별 지정하고 미리 들어볼 수 있습니다.',
+                            'Tap any bot to assign and preview its distinct TTS/call voice.',
+                          ),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.darkMuted,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        for (final bot in bots)
+                          ListTile(
+                            key: ValueKey('voice-sheet-bot-${bot.id}'),
+                            dense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 0,
+                            ),
+                            leading: Icon(
+                              Icons.record_voice_over_outlined,
+                              size: 18,
+                              color: bot.isOnline
+                                  ? AppColors.teal
+                                  : AppColors.darkMuted,
+                            ),
+                            title: Text(
+                              bot.label,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.teal.withValues(
+                                      alpha: 0.14,
+                                    ),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    (bot.voiceLabel?.trim().isNotEmpty == true
+                                            ? bot.voiceLabel!.trim()
+                                            : (bot.effectiveVoiceLabel
+                                                    ?.trim() ??
+                                                ''))
+                                        .isNotEmpty
+                                        ? (bot.voiceLabel?.trim().isNotEmpty ==
+                                                true
+                                            ? bot.voiceLabel!.trim()
+                                            : (bot.effectiveVoiceLabel
+                                                    ?.trim() ??
+                                                ''))
+                                        : s.t('자동 배정', 'Auto'),
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.teal,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                const Icon(Icons.chevron_right, size: 16),
+                              ],
+                            ),
+                            onTap: () async {
+                              final changed = await showBotVoicePickerSheet(
+                                ctx,
+                                widget.controller,
+                                bot,
+                              );
+                              if (changed && mounted) setState(() {});
+                            },
+                          ),
+                      ],
+                    ),
+                  );
+                },
+              ),
               const Divider(height: 24),
               _sectionHeader(
                 s.t('3. 📞 실시간 통화 (LiveKit WebRTC)', '3. 📞 Real-Time Calls (LiveKit WebRTC)'),

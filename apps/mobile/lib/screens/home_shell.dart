@@ -15,10 +15,16 @@ import 'hubs_tab.dart';
 import 'peers_tab.dart';
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.controller, this.launcher});
+  const HomeShell({
+    super.key,
+    required this.controller,
+    this.launcher,
+    this.isPlayStoreBuild,
+  });
 
   final HubController controller;
   final UrlLauncher? launcher;
+  final bool? isPlayStoreBuild;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -345,6 +351,8 @@ class _HomeShellState extends State<HomeShell> {
         : null;
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isPlayStore = widget.isPlayStoreBuild ?? c.isPlayStoreBuild;
+    final showUpdateBanner = c.hasUpdateAlert && !isPlayStore;
     return Scaffold(
       appBar: AppBar(
         backgroundColor: isDark ? AppColors.darkChrome : AppColors.lightCard,
@@ -456,6 +464,44 @@ class _HomeShellState extends State<HomeShell> {
       ),
       body: Column(
         children: [
+          if (c.isDemoMode)
+            Container(
+              key: const Key('home-demo-banner'),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              color: AppColors.teal.withValues(alpha: isDark ? 0.16 : 0.12),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.science_outlined,
+                    size: 16,
+                    color: AppColors.teal,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      s.t(
+                        '데모 모드 · 샘플 데이터로 체험 중',
+                        'Demo Mode · Exploring sample data',
+                      ),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    key: const Key('home-demo-exit-btn'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
+                    onPressed: () => c.exitDemoMode(),
+                    child: Text(s.t('허브 연결', 'Connect Hub')),
+                  ),
+                ],
+              ),
+            ),
           if (isConnectingOrReconnecting)
             _ConnectionProgressStrip(
               s: s,
@@ -465,7 +511,7 @@ class _HomeShellState extends State<HomeShell> {
               progress: reconnectProgress,
               onRetryNow: c.connectActiveHub,
             ),
-          if (c.hasUpdateAlert)
+          if (showUpdateBanner)
             _UpdateBanner(
               s: s,
               info: c.versionInfo!,
@@ -501,7 +547,8 @@ class _HomeShellState extends State<HomeShell> {
               onOpenHubTab: () => setState(() => _tabIndex = 3),
               onDismiss: c.dismissUpdateBanner,
             ),
-          if (!c.hasUpdateAlert &&
+          if (!showUpdateBanner &&
+              !c.isDemoMode &&
               c.connectionState == HubConnectionState.live &&
               c.shouldShowGithubStarPrompt)
             _GithubStarBanner(
@@ -619,7 +666,11 @@ class _HomeShellState extends State<HomeShell> {
                 ChatsTab(controller: c),
                 BoardTab(controller: c),
                 PeersTab(controller: c),
-                HubsTab(controller: c, launcher: widget.launcher),
+                HubsTab(
+                  controller: c,
+                  launcher: widget.launcher,
+                  isPlayStoreBuild: isPlayStore,
+                ),
               ],
             ),
           ),

@@ -8,6 +8,7 @@ import '../l10n/app_strings.dart';
 import '../models/hub_models.dart';
 import '../services/app_update_service.dart';
 import '../services/background_alert_service.dart';
+import '../services/demo_hub_client.dart';
 import '../services/hub_api_client.dart';
 import '../services/notification_service.dart';
 import '../services/web_auth_service.dart';
@@ -27,15 +28,11 @@ class HubController extends ChangeNotifier {
     Future<VersionInfo?> Function(String appVersion)? standaloneUpdateFetcher,
     this.defaultLanguage = AppLanguage.ko,
     Locale? Function()? systemLocaleProvider,
+    this.isPlayStoreBuild = kIsPlayStoreBuild,
   }) : _appLanguage = defaultLanguage,
        _systemLocaleProvider = systemLocaleProvider,
-       _clientFactory =
-           clientFactory ??
-           ((p) => HubApiClient(
-             baseUrl: p.url,
-             token: p.token,
-             extraHeaders: p.serviceAuthHeaders,
-           )),
+       _backgroundAlertsEnabled = enableNotifications && !isPlayStoreBuild,
+       _customClientFactory = clientFactory,
        _backgroundAlertService =
            backgroundAlertService ?? BackgroundAlertService(),
        _webAuthService = webAuthService ?? WebAuthService(),
@@ -70,12 +67,29 @@ class HubController extends ChangeNotifier {
   static const String kGithubRepoUrl =
       'https://github.com/insightflo/peers-bridge';
 
-  final HubApiClient Function(HubProfile profile) _clientFactory;
+  final HubApiClient Function(HubProfile profile)? _customClientFactory;
+  HubApiClient _createClient(HubProfile p) {
+    final custom = _customClientFactory;
+    if (custom != null) return custom(p);
+    if (isDemoHub(p)) {
+      return DemoHubApiClient(korean: _appLanguage != AppLanguage.en);
+    }
+    return HubApiClient(
+      baseUrl: p.url,
+      token: p.token,
+      extraHeaders: p.serviceAuthHeaders,
+    );
+  }
+
+  bool get isDemoMode => isDemoHub(activeHub);
+
   final BackgroundAlertService _backgroundAlertService;
   final WebAuthService _webAuthService;
   final AppUpdateService _appUpdateService;
   bool get supportsInteractiveWebLogin => _webAuthService.isSupported;
-  bool get supportsInAppApkUpdate => _appUpdateService.isSupported;
+  bool get supportsInAppApkUpdate =>
+      !isPlayStoreBuild && _appUpdateService.isSupported;
+  final bool isPlayStoreBuild;
 
   Future<String?> runInteractiveWebLogin(String hubUrl) =>
       _webAuthService.openInteractiveLogin(normalizeHubUrl(hubUrl));
@@ -134,7 +148,7 @@ class HubController extends ChangeNotifier {
   bool _notificationsEnabled = true;
   bool get notificationsEnabled => _notificationsEnabled;
 
-  bool _backgroundAlertsEnabled = false;
+  bool _backgroundAlertsEnabled;
   bool get backgroundAlertsEnabled => _backgroundAlertsEnabled;
   String? _backgroundSyncKey;
   bool _didRequestNotifPermission = false;
@@ -151,9 +165,11 @@ class HubController extends ChangeNotifier {
 
   String get effectiveVoiceEngine {
     if (_voiceEnginePref == 'device') return 'device';
-    if (_voiceConfig.provider == 'livekit' && _voiceConfig.livekitEnabled) {
-      return 'livekit';
-    }
+    final p = _voiceConfig.provider.toLowerCase();
+    final isDirectProvider =
+        p == 'deepgram' || p == 'groq' || p == 'openai' || p == 'custom';
+    if (isDirectProvider && _voiceConfig.directSttEnabled) return 'cloud';
+    if (p == 'livekit' && _voiceConfig.livekitEnabled) return 'livekit';
     if (_voiceConfig.directSttEnabled) return 'cloud';
     if (_voiceConfig.livekitEnabled) return 'livekit';
     return 'device';
@@ -704,10 +720,13 @@ class HubController extends ChangeNotifier {
       fallback: defaultLanguage,
     );
     _notificationsEnabled = prefs.getBool(_kNotifEnabledKey) ?? true;
-    // Enable background push alerts by default on real devices (enableNotifications)
-    // so Android receives push notifications while closed just like Web Push.
+    // Direct APK builds enable background push alerts by default on real devices
+    // (enableNotifications) so Android receives push notifications while closed.
+    // Play Store builds default to opt-in (false) so foreground service usage is
+    // strictly user-initiated.
     _backgroundAlertsEnabled =
-        prefs.getBool(_kBgAlertsEnabledKey) ?? enableNotifications;
+        prefs.getBool(_kBgAlertsEnabledKey) ??
+        (enableNotifications && !isPlayStoreBuild);
     _voiceEnginePref = prefs.getString(_kVoiceEnginePrefKey) ?? 'auto';
     _autoReadTts = prefs.getBool(_kAutoReadTtsKey) ?? false;
     _githubStarState = prefs.getString(_kGithubStarStateKey) ?? '';
@@ -845,7 +864,8 @@ class HubController extends ChangeNotifier {
     final hub = activeHub;
     final cookie = hub?.extraHeaders['Cookie'] ?? '';
     final userAgent = hub?.extraHeaders['User-Agent'] ?? '';
-    final desiredKey = (_backgroundAlertsEnabled && hub != null)
+    final desiredKey =
+        (_backgroundAlertsEnabled && hub != null && !isDemoHub(hub))
         ? '${hub.id}|${hub.url}|${hub.token}|${hub.cfAccessClientId}|${hub.cfAccessClientSecret}|$cookie|$userAgent'
         : null;
     if (desiredKey == _backgroundSyncKey) return;
@@ -896,7 +916,7 @@ class HubController extends ChangeNotifier {
         message: strings.t('허브 주소를 입력하세요.', 'Please enter a hub URL.'),
       );
     }
-    final temp = _clientFactory(
+    final temp = _createClient(
       HubProfile(
         id: 'test',
         name: 'test',
@@ -994,6 +1014,22 @@ class HubController extends ChangeNotifier {
     await _loadReadWatermarks(hubId);
     notifyListeners();
     await connectActiveHub();
+  }
+
+  Future<void> enterDemoMode() async {
+    final demo = createDemoHubProfile(korean: _appLanguage != AppLanguage.en);
+    final updated = _hubs.where((h) => h.id != kDemoHubId).toList();
+    updated.insert(0, demo);
+    _hubs = updated;
+    _activeHubId = demo.id;
+    await _saveHubs();
+    await _loadReadWatermarks(demo.id);
+    notifyListeners();
+    await connectActiveHub();
+  }
+
+  Future<void> exitDemoMode() async {
+    await removeHub(kDemoHubId);
   }
 
   Future<void> removeHub(String hubId) async {
@@ -1418,7 +1454,7 @@ class HubController extends ChangeNotifier {
     _sseSub?.cancel();
     _client?.close();
 
-    _client = _clientFactory(hub);
+    _client = _createClient(hub);
     _connectionState = HubConnectionState.connecting;
     _reconnectAttempt = 0;
     _lastError = null;

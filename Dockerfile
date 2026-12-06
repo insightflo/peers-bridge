@@ -5,6 +5,7 @@ WORKDIR /app
 COPY VERSION broker.remote-hub.ts dashboard.html peers_client.py openbot_bridge.py herdr_bridge.py service_bridge.py ./
 COPY skills/peers/SKILL.md ./skills/peers/SKILL.md
 COPY assets/pwa ./assets/pwa
+COPY docs/privacy.html ./docs/privacy.html
 
 RUN mkdir -p /data/attachments && chown -R bun:bun /app /data
 

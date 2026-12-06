@@ -1554,6 +1554,20 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
             except Exception:
                 broker3.kill()
 
+    def test_public_privacy_policy_route(self) -> None:
+        # Unauthenticated GET /privacy must be publicly accessible even when HUB_TOKEN is set.
+        with urllib.request.urlopen(f"{self.base}/privacy", timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertTrue(resp.headers.get("Content-Type", "").startswith("text/html"))
+            body = resp.read().decode("utf-8")
+            self.assertIn("Privacy Policy", body)
+            self.assertIn("개인정보처리방침", body)
+
+        head_req = urllib.request.Request(f"{self.base}/privacy", method="HEAD")
+        with urllib.request.urlopen(head_req, timeout=5) as head_resp:
+            self.assertEqual(head_resp.status, 200)
+            self.assertTrue(head_resp.headers.get("Content-Type", "").startswith("text/html"))
+
 
 class TestGrokBotBridgeAndClientFallback(unittest.TestCase):
     def test_grokbot_waits_past_interim_bubble_while_activity_mark_busy(self):

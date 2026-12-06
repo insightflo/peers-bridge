@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:livekit_client/livekit_client.dart' as lk;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/app_strings.dart';
@@ -13,6 +15,7 @@ import '../services/media_viewer_service.dart';
 import '../services/voice_service.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/bot_voice_picker_sheet.dart';
 import '../widgets/typing_dots.dart';
 import '../widgets/voice_settings_sheet.dart';
 import 'voice_call_screen.dart';
@@ -56,6 +59,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final Map<String, FileDownloadResult> _downloadedFiles = {};
   final Set<int> _consumedChoiceMsgIds = {};
   StreamSubscription<VoiceEvent>? _voiceSub;
+  lk.Room? _lkSttRoom;
+  lk.EventsListener<lk.RoomEvent>? _lkSttListener;
   bool _voiceActive = false;
   bool _voiceTranscribing = false;
   String _voiceActiveEngine = '';
@@ -101,6 +106,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   @override
   void dispose() {
     _voiceSub?.cancel();
+    unawaited(_cleanupLiveKitStt());
     if (_voiceActive) unawaited(_voice.stopStt());
     if (_speakingMsgId != null) unawaited(_voice.stopSpeak());
     widget.controller.removeListener(_onStateChanged);
@@ -244,11 +250,149 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       return;
     }
 
+    if (_lkSttRoom != null || _voiceActiveEngine == 'livekit') {
+      _voiceActiveEngine = '';
+      setState(() {
+        _voiceActive = false;
+        _voiceStatus = '';
+      });
+      await _cleanupLiveKitStt();
+      await _voice.stopStt();
+      return;
+    }
+
     setState(() {
       _voiceActive = false;
       _voiceStatus = '';
     });
     await _voice.stopStt();
+  }
+
+  Future<void> _cleanupLiveKitStt() async {
+    final listener = _lkSttListener;
+    final room = _lkSttRoom;
+    _lkSttListener = null;
+    _lkSttRoom = null;
+    try {
+      await listener?.dispose();
+    } catch (_) {}
+    if (room != null) {
+      try {
+        await room.localParticipant?.setMicrophoneEnabled(false);
+      } catch (_) {}
+      try {
+        await room.disconnect();
+      } catch (_) {}
+      try {
+        await room.dispose();
+      } catch (_) {}
+    }
+  }
+
+  Future<bool> _startNativeDartLiveKitStt(
+    LiveKitVoiceToken tok,
+    AppStrings s,
+  ) async {
+    await _cleanupLiveKitStt();
+    try {
+      final room = lk.Room(
+        roomOptions: const lk.RoomOptions(
+          defaultAudioCaptureOptions: lk.AudioCaptureOptions(
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          ),
+        ),
+      );
+      final listener = room.createListener();
+      _lkSttRoom = room;
+      _lkSttListener = listener;
+
+      listener.on<lk.DataReceivedEvent>((event) {
+        if (!mounted || !_voiceActive || _voiceActiveEngine != 'livekit') {
+          return;
+        }
+        if (event.topic != 'stt.transcript') return;
+        try {
+          final decoded = jsonDecode(
+            utf8.decode(event.data, allowMalformed: true),
+          );
+          if (decoded is! Map<String, dynamic>) return;
+          final type = (decoded['type'] ?? '').toString();
+          if (type == 'ready') {
+            setState(() {
+              _voiceStatus = s.t(
+                '듣는 중 · LiveKit Nova-3 (말한 뒤 완료 클릭)',
+                'Listening · LiveKit Nova-3 (tap Done)',
+              );
+            });
+            return;
+          }
+          final spoken = (decoded['text'] ?? '').toString().trim();
+          if (spoken.isEmpty) return;
+          final isFinal = decoded['is_final'] == true || type == 'final';
+          final prefix = _voiceBaseText;
+          final sep = prefix.isNotEmpty && !prefix.endsWith(' ') ? ' ' : '';
+          final combined = '$prefix$sep$spoken';
+          if (isFinal) {
+            _voiceBaseText = combined;
+          }
+          _textCtrl.value = TextEditingValue(
+            text: combined,
+            selection: TextSelection.collapsed(offset: combined.length),
+          );
+        } catch (_) {}
+      });
+
+      listener.on<lk.RoomDisconnectedEvent>((_) {
+        if (!mounted || _voiceActiveEngine != 'livekit') return;
+        _voiceActiveEngine = '';
+        setState(() {
+          _voiceActive = false;
+          _voiceStatus = '';
+        });
+      });
+
+      await room.connect(tok.url, tok.token);
+      if (!mounted || !_voiceActive) {
+        await _cleanupLiveKitStt();
+        return false;
+      }
+      await room.localParticipant?.setMicrophoneEnabled(true);
+      if (!mounted || !_voiceActive) {
+        await _cleanupLiveKitStt();
+        return false;
+      }
+      setState(() {
+        _voiceStatus = s.t(
+          '듣는 중 · LiveKit Nova-3 (말한 뒤 완료 클릭)',
+          'Listening · LiveKit Nova-3 (tap Done)',
+        );
+      });
+      return true;
+    } catch (_) {
+      await _cleanupLiveKitStt();
+      return false;
+    }
+  }
+
+  Future<void> _startCloudAudioRecording(AppStrings s) async {
+    _voiceActiveEngine = 'cloud';
+    setState(() {
+      _voiceActive = true;
+      _voiceStatus = s.t(
+        '녹음 중 · ${widget.controller.voiceConfig.shortLabel} (말한 뒤 완료 클릭)',
+        'Recording · ${widget.controller.voiceConfig.shortLabel} (tap Done)',
+      );
+    });
+    final ok = await _voice.startAudioRecording();
+    if (!ok && mounted) {
+      _voiceActiveEngine = '';
+      setState(() {
+        _voiceActive = false;
+        _voiceStatus = '';
+      });
+    }
   }
 
   Future<void> _toggleVoiceInput() async {
@@ -271,25 +415,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       );
       return;
     }
+    if (!widget.controller.voiceConfig.hasCloudStt &&
+        widget.controller.client != null) {
+      try {
+        await widget.controller.refreshVoiceConfig();
+      } catch (_) {}
+      if (!mounted) return;
+    }
     _voiceBaseText = _textCtrl.text.trimRight();
     final engine = widget.controller.effectiveVoiceEngine;
     if (engine == 'cloud') {
-      _voiceActiveEngine = 'cloud';
-      setState(() {
-        _voiceActive = true;
-        _voiceStatus = s.t(
-          '녹음 중 · ${widget.controller.voiceConfig.shortLabel} (말한 뒤 완료 클릭)',
-          'Recording · ${widget.controller.voiceConfig.shortLabel} (tap Done)',
-        );
-      });
-      final ok = await _voice.startAudioRecording();
-      if (!ok && mounted) {
-        _voiceActiveEngine = '';
-        setState(() {
-          _voiceActive = false;
-          _voiceStatus = '';
-        });
-      }
+      await _startCloudAudioRecording(s);
       return;
     }
     if (engine == 'livekit') {
@@ -304,8 +440,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           roomId: widget.roomId,
         );
         if (!mounted || !_voiceActive) return;
-        final ok = await _voice.startLiveKitStt(url: tok.url, token: tok.token);
+        // Try platform channel first (preserves test hooks), then real Dart
+        // LiveKit WebRTC client (livekit_client) for native Android streaming.
+        var ok = await _voice.startLiveKitStt(url: tok.url, token: tok.token);
+        if (!ok && mounted && _voiceActive) {
+          ok = await _startNativeDartLiveKitStt(tok, s);
+        }
         if (!ok && mounted) {
+          if (widget.controller.voiceConfig.directSttEnabled) {
+            await _startCloudAudioRecording(s);
+            return;
+          }
           _voiceActiveEngine = 'device';
           setState(() {
             _voiceStatus = s.t('마이크 준비 중…', 'Preparing microphone…');
@@ -314,8 +459,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             SnackBar(
               content: Text(
                 s.t(
-                  '모바일 앱에서는 워커 없는 Deepgram/Groq/OpenAI 직접 연동(음성 설정)을 권장합니다. 기본 음성 입력으로 전환합니다.',
-                  'Direct Deepgram/Groq/OpenAI STT is recommended on mobile. Switching to device STT.',
+                  'LiveKit STT 연결에 실패해 기기 기본 음성 입력으로 전환합니다.',
+                  'LiveKit STT unavailable — switching to device STT.',
                 ),
               ),
             ),
@@ -331,6 +476,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         }
       } catch (e) {
         if (!mounted) return;
+        if (widget.controller.voiceConfig.directSttEnabled) {
+          await _startCloudAudioRecording(s);
+          return;
+        }
         _voiceActiveEngine = '';
         setState(() {
           _voiceActive = false;
@@ -2157,6 +2306,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               tooltip: s.t('봇 도구', 'Bot tools'),
               onSelected: (value) {
                 switch (value) {
+                  case 'voice':
+                    unawaited(
+                      showBotVoicePickerSheet(
+                        context,
+                        widget.controller,
+                        directPeer,
+                        voiceService: _voice,
+                      ),
+                    );
                   case 'mute':
                     widget.controller.togglePeerMute(directPeer);
                   case 'invite':
@@ -2167,29 +2325,45 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     _wakePeer(s, directPeer);
                 }
               },
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                  value: 'mute',
-                  child: Text(
-                    directPeer.muted
-                        ? s.t('▶ 일시정지 해제', '▶ Resume bot')
-                        : s.t('⏸ 봇 일시정지', '⏸ Pause bot'),
-                  ),
-                ),
-                PopupMenuItem(
-                  value: 'invite',
-                  child: Text(s.t('👥 + 그룹 초대', '👥 + Invite to Group')),
-                ),
-                PopupMenuItem(
-                  value: 'mcp',
-                  child: Text(s.t('🔌 MCP URL 복사', '🔌 Copy MCP URL')),
-                ),
-                if (!directPeer.isOnline)
+              itemBuilder: (_) {
+                final curVoice =
+                    (directPeer.voiceLabel?.trim().isNotEmpty == true
+                            ? directPeer.voiceLabel!.trim()
+                            : directPeer.effectiveVoiceLabel?.trim()) ??
+                        '';
+                return [
                   PopupMenuItem(
-                    value: 'wake',
-                    child: Text(s.t('⚡ 봇 깨우기', '⚡ Wake bot')),
+                    key: const ValueKey('chat-room-bot-voice-item'),
+                    value: 'voice',
+                    child: Text(
+                      curVoice.isNotEmpty
+                          ? s.t('🎙️ 봇 목소리 설정 ($curVoice)', '🎙️ Bot Voice ($curVoice)')
+                          : s.t('🎙️ 봇 목소리 설정', '🎙️ Bot Voice'),
+                    ),
                   ),
-              ],
+                  PopupMenuItem(
+                    value: 'mute',
+                    child: Text(
+                      directPeer.muted
+                          ? s.t('▶ 일시정지 해제', '▶ Resume bot')
+                          : s.t('⏸ 봇 일시정지', '⏸ Pause bot'),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'invite',
+                    child: Text(s.t('👥 + 그룹 초대', '👥 + Invite to Group')),
+                  ),
+                  PopupMenuItem(
+                    value: 'mcp',
+                    child: Text(s.t('🔌 MCP URL 복사', '🔌 Copy MCP URL')),
+                  ),
+                  if (!directPeer.isOnline)
+                    PopupMenuItem(
+                      value: 'wake',
+                      child: Text(s.t('⚡ 봇 깨우기', '⚡ Wake bot')),
+                    ),
+                ];
+              },
             ),
         ],
       ),

@@ -9,6 +9,7 @@ import '../models/hub_models.dart';
 import '../services/voice_service.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/bot_voice_picker_sheet.dart';
 import 'chat_room_screen.dart';
 
 class PeersTab extends StatelessWidget {
@@ -1073,6 +1074,19 @@ class PeersTab extends StatelessWidget {
                   ),
                 ),
                 const Spacer(),
+                _peerIconAction(
+                  key: ValueKey('peer-voice-${peer.id}'),
+                  context: context,
+                  tooltip: s.t('목소리 설정', 'Bot Voice'),
+                  icon: Icons.record_voice_over_outlined,
+                  color: AppColors.teal,
+                  onTap: () => showBotVoicePickerSheet(
+                    context,
+                    controller,
+                    peer,
+                  ),
+                ),
+                const SizedBox(width: 4),
                 _peerIconAction(
                   context: context,
                   tooltip: s.t('MCP 연결', 'MCP Setup'),

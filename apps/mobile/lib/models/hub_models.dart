@@ -5,7 +5,26 @@ import 'dart:convert';
 /// Keep in sync with `version:` in `pubspec.yaml` (the `+N` build number is
 /// intentionally omitted here). This is what `GET /api/version` compares
 /// against the hub's expected `app_version` to decide `app_update_available`.
-const String kAppVersion = '0.4.2';
+const String kAppVersion = '0.4.3';
+
+/// Distribution channel injected at build time via `--dart-define=DISTRIBUTION=play`.
+/// Defaults to `'direct'` (GitHub Release APK).
+const String kDistributionChannel = String.fromEnvironment(
+  'DISTRIBUTION',
+  defaultValue: 'direct',
+);
+
+/// True when built for Google Play Store (`--dart-define=DISTRIBUTION=play`).
+/// Play Store builds never prompt for or launch external APK downloads.
+const bool kIsPlayStoreBuild = kDistributionChannel == 'play';
+
+/// Official Google Play Store listing URL for Play Store app updates.
+const String kPlayStoreUrl =
+    'https://play.google.com/store/apps/details?id=si.insightflo.peers_bridge_mobile';
+
+/// Public privacy policy URL linked from app settings and Play Console.
+const String kPrivacyPolicyUrl =
+    'https://github.com/insightflo/peers-bridge/blob/main/docs/PRIVACY_POLICY.md';
 
 enum AuthGateType { none, cloudflareAccess, basicAuth, customProxy }
 

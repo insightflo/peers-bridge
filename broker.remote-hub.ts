@@ -7060,6 +7060,7 @@ async function route(req: Request, url: URL): Promise<Response> {
     path === "/health" ||
     path === "/dashboard" ||
     path === "/board" ||
+    path === "/privacy" ||
     path === "/manifest.webmanifest" ||
     path === "/icon.svg" ||
     path === "/apple-touch-icon.png" ||
@@ -7122,6 +7123,17 @@ async function route(req: Request, url: URL): Promise<Response> {
           const file = Bun.file(new URL("./dashboard.html", import.meta.url));
           return finish(new Response(await file.exists() ? file : "<!doctype html><html><head><title>Peers Dashboard</title></head><body><h1>Peers Dashboard</h1></body></html>",
             { headers: { "Content-Type": "text/html; charset=utf-8", "Referrer-Policy": "no-referrer" } }));
+        }
+        case "/privacy": {
+          const file = Bun.file(new URL("./docs/privacy.html", import.meta.url));
+          const fallbackHtml = `<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Privacy Policy / 개인정보처리방침 — peers-bridge</title><style>body{font-family:system-ui,-apple-system,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;line-height:1.65;background:#090c12;color:#e6edf7}a{color:#38bdf8}@media(prefers-color-scheme:light){body{background:#f8fafc;color:#0f172a}a{color:#0284c7}}</style></head><body><h1>peers-bridge Privacy Policy / 개인정보처리방침</h1><p><strong>Zero Developer Telemetry · BYO Self-Hosted Architecture.</strong> peers-bridge connects exclusively to the self-hosted hub and optional voice/AI providers configured by the user. No personal data or analytics are collected by the developer. Hub URLs, Bearer tokens, and Cloudflare Access cookies are stored locally on the device (<code>allowBackup="false"</code>) and removed immediately when you delete the hub, clear app storage, or uninstall the app.</p><p><strong>개발자 수집 정보 0건 · 셀프 호스팅 구조.</strong> peers-bridge는 사용자가 직접 설정한 허브 서버(및 선택적 음성/AI 제공자)와만 통신하며 개발자 서버로 개인정보나 텔레메트리를 전송하지 않습니다. 허브 삭제, 앱 데이터 삭제 또는 앱 제거 시 기기 내 모든 자격 증명이 즉시 파기됩니다.</p><p>Full policy &amp; contact: <a href="https://insightflo.github.io/peers-bridge/privacy.html">https://insightflo.github.io/peers-bridge/privacy.html</a> · <a href="https://github.com/insightflo/peers-bridge/issues">GitHub Issues</a></p></body></html>`;
+          return finish(new Response(await file.exists() ? file : fallbackHtml, {
+            headers: {
+              "Content-Type": "text/html; charset=utf-8",
+              "Cache-Control": "public, max-age=3600",
+              "Referrer-Policy": "no-referrer",
+            },
+          }));
         }
         case "/manifest.webmanifest":
           return finish(new Response(JSON.stringify({

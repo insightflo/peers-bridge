@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/app_strings.dart';
+import '../models/hub_models.dart';
 import '../services/notification_service.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
@@ -17,12 +18,20 @@ Future<bool> _defaultLaunchExternal(Uri uri) =>
     launchUrl(uri, mode: LaunchMode.externalApplication);
 
 class HubsTab extends StatelessWidget {
-  const HubsTab({super.key, required this.controller, this.launcher});
+  const HubsTab({
+    super.key,
+    required this.controller,
+    this.launcher,
+    this.isPlayStoreBuild,
+  });
 
   final HubController controller;
   final UrlLauncher? launcher;
+  final bool? isPlayStoreBuild;
 
   UrlLauncher get _launch => launcher ?? _defaultLaunchExternal;
+  bool get _isPlayStoreBuild =>
+      isPlayStoreBuild ?? controller.isPlayStoreBuild;
 
   Future<void> _openWebDashboard() async {
     final hub = controller.activeHub;
@@ -432,6 +441,20 @@ class HubsTab extends StatelessWidget {
                   ),
                 ),
               ),
+              const Divider(height: 1),
+              ListTile(
+                key: const ValueKey('hubs-privacy-policy-tile'),
+                leading: const Icon(Icons.privacy_tip_outlined, size: 20),
+                title: Text(
+                  s.t('개인정보처리방침', 'Privacy Policy'),
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                trailing: const Icon(Icons.open_in_new, size: 18),
+                onTap: () => _launch(Uri.parse(kPrivacyPolicyUrl)),
+              ),
             ],
           ),
         ),
@@ -441,6 +464,7 @@ class HubsTab extends StatelessWidget {
           controller: controller,
           launch: _launch,
           preferInAppUpdater: launcher == null,
+          isPlayStoreBuild: _isPlayStoreBuild,
         ),
         if (!controller.githubStarred) ...[
           const SizedBox(height: 14),
@@ -550,12 +574,14 @@ class _VersionSyncCard extends StatelessWidget {
     required this.controller,
     required this.launch,
     this.preferInAppUpdater = true,
+    this.isPlayStoreBuild = kIsPlayStoreBuild,
   });
 
   final AppStrings s;
   final HubController controller;
   final UrlLauncher launch;
   final bool preferInAppUpdater;
+  final bool isPlayStoreBuild;
 
   static const _mono = TextStyle(
     fontFamily: 'monospace',
@@ -597,9 +623,15 @@ class _VersionSyncCard extends StatelessWidget {
   }
 
   bool get _showApkButton {
+    if (isPlayStoreBuild) return false;
     final info = controller.versionInfo;
     if (info == null) return false;
     return info.appUpdateAvailable || info.latestRelease?.downloadUrl != null;
+  }
+
+  bool get _showPlayStoreUpdateButton {
+    if (!isPlayStoreBuild) return false;
+    return controller.versionInfo?.appUpdateAvailable ?? false;
   }
 
   bool get _serverNeedsUpdate {
@@ -610,7 +642,24 @@ class _VersionSyncCard extends StatelessWidget {
 
   // ---- Actions --------------------------------------------------------
 
+  Future<void> _openPlayStore(BuildContext context) async {
+    final ok = await launch(Uri.parse(kPlayStoreUrl));
+    if (!ok && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              'Google Play를 열 수 없습니다. 잠시 후 다시 시도해 주세요.',
+              'Could not open Google Play. Please try again later.',
+            ),
+          ),
+        ),
+      );
+    }
+  }
+
   Future<void> _downloadApk(BuildContext context) async {
+    if (isPlayStoreBuild) return;
     final url = controller.versionInfo?.latestRelease?.downloadUrl;
     if (url == null) return;
     if (preferInAppUpdater &&
@@ -793,6 +842,23 @@ class _VersionSyncCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (_showPlayStoreUpdateButton) ...[
+              const Divider(height: 1),
+              ListTile(
+                key: const ValueKey('hubs-play-store-update-tile'),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.shop_rounded, color: AppColors.emerald),
+                title: Text(
+                  s.t(
+                    'Google Play에서 업데이트',
+                    'Update on Google Play',
+                  ),
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                trailing: const Icon(Icons.open_in_new, size: 18),
+                onTap: () => _openPlayStore(context),
+              ),
+            ],
             if (_showApkButton) ...[
               const Divider(height: 1),
               ListTile(

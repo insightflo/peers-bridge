@@ -14,10 +14,12 @@ class OnboardingScreen extends StatefulWidget {
     super.key,
     required this.controller,
     this.isModal = false,
+    this.isPlayStoreBuild,
   });
 
   final HubController controller;
   final bool isModal;
+  final bool? isPlayStoreBuild;
 
   @override
   State<OnboardingScreen> createState() => _OnboardingScreenState();
@@ -294,7 +296,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           ),
           body: Column(
             children: [
-              if (widget.controller.hasUpdateAlert &&
+              if (!(widget.isPlayStoreBuild ??
+                      widget.controller.isPlayStoreBuild) &&
+                  widget.controller.hasUpdateAlert &&
                   widget.controller.versionInfo?.latestRelease?.downloadUrl !=
                       null)
                 Column(
@@ -541,6 +545,35 @@ class _OnboardingScreenState extends State<OnboardingScreen>
             ),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _tabController.animateTo(1),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Card(
+          key: const Key('onboarding-demo-card'),
+          child: ListTile(
+            key: const Key('onboarding-demo-btn'),
+            leading: const Icon(
+              Icons.play_circle_outline,
+              color: AppColors.teal,
+            ),
+            title: Text(s.t('데모 허브 체험하기', 'Try Interactive Demo')),
+            subtitle: Text(
+              s.t(
+                '서버 없이 샘플 AI 봇·대화방·업무 현황판을 바로 둘러볼 수 있습니다.',
+                'Explore sample AI bots, chat rooms, and task board right away — no server required.',
+              ),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: _connecting
+                ? null
+                : () async {
+                    setState(() => _connecting = true);
+                    try {
+                      await widget.controller.enterDemoMode();
+                    } finally {
+                      if (mounted) setState(() => _connecting = false);
+                    }
+                  },
           ),
         ),
       ],

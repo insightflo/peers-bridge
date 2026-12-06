@@ -1,3 +1,5 @@
+import org.gradle.api.GradleException
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
@@ -21,7 +23,6 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "si.insightflo.peers_bridge_mobile"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
@@ -48,7 +49,13 @@ android {
 
     buildTypes {
         release {
+            val requireReleaseSigning =
+                System.getenv("REQUIRE_RELEASE_SIGNING")?.equals("true", ignoreCase = true) == true ||
+                    project.findProperty("requireReleaseSigning")?.toString()?.equals("true", ignoreCase = true) == true
             val relSigning = signingConfigs.findByName("release")
+            if (requireReleaseSigning && relSigning == null) {
+                throw GradleException("Release signing keystore is required for Play Store / release builds")
+            }
             signingConfig = relSigning ?: signingConfigs.getByName("debug")
         }
     }

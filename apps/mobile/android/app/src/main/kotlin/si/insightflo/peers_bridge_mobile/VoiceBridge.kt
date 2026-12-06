@@ -173,6 +173,124 @@ class VoiceBridge(
                 val isEnglish = language.lowercase(Locale.US).startsWith("en")
                 val localeTag = if (isEnglish) "en-US" else "ko-KR"
 
+                // Prefer inline SpeechRecognizer so dictation stays inside the chat
+                // composer bar without popping up Android's full-screen Google dialog.
+                if (SpeechRecognizer.isRecognitionAvailable(activity)) {
+                    try {
+                        activeEngine = "device"
+                        deviceLastPartial = ""
+                        deviceEmittedFinal = false
+                        deviceFinishing = false
+                        val recognizer = SpeechRecognizer.createSpeechRecognizer(activity)
+                        speechRecognizer = recognizer
+                        recognizer.setRecognitionListener(object : RecognitionListener {
+                            override fun onReadyForSpeech(params: Bundle?) {
+                                emit(
+                                    "onVoiceState",
+                                    mapOf(
+                                        "state" to "listening",
+                                        "engine" to "device",
+                                        "message" to if (isEnglish) "Listening · Device STT (tap Done)" else "듣는 중 · 디바이스 기본 (입력창 확인 후 전송)",
+                                    ),
+                                )
+                            }
+
+                            override fun onBeginningOfSpeech() {}
+                            override fun onRmsChanged(rmsdB: Float) {}
+                            override fun onBufferReceived(buffer: ByteArray?) {}
+
+                            override fun onEndOfSpeech() {
+                                if (activeEngine == "device" && !deviceEmittedFinal) {
+                                    emit(
+                                        "onVoiceState",
+                                        mapOf(
+                                            "state" to "listening",
+                                            "engine" to "device",
+                                            "message" to "음성 인식 결과 정리 중…",
+                                        ),
+                                    )
+                                }
+                            }
+
+                            override fun onError(error: Int) {
+                                val fallbackPartial = deviceLastPartial.trim()
+                                if (!deviceEmittedFinal && fallbackPartial.isNotEmpty()) {
+                                    deviceEmittedFinal = true
+                                    emit(
+                                        "onVoiceTranscript",
+                                        mapOf("text" to fallbackPartial, "isFinal" to true, "engine" to "device"),
+                                    )
+                                }
+                                val hadText = deviceEmittedFinal
+                                val msg = when (error) {
+                                    SpeechRecognizer.ERROR_NO_MATCH,
+                                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                                        if (hadText) "" else "음성이 인식되지 않았습니다. 마이크를 다시 눌러 말씀해 주세요."
+                                    SpeechRecognizer.ERROR_CLIENT -> ""
+                                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "마이크 권한이 필요합니다."
+                                    SpeechRecognizer.ERROR_AUDIO -> "마이크 오디오 입력 오류"
+                                    SpeechRecognizer.ERROR_NETWORK,
+                                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "음성 인식 네트워크 오류"
+                                    else -> if (hadText) "" else "음성 인식 오류 (코드 $error)"
+                                }
+                                stopSttInternal(emitIdle = true, forceCancel = true)
+                                if (msg.isNotEmpty()) {
+                                    emit("onVoiceError", mapOf("message" to msg))
+                                }
+                            }
+
+                            override fun onResults(results: Bundle?) {
+                                val text = extractRecognitionText(results).ifEmpty { deviceLastPartial.trim() }
+                                if (text.isNotEmpty() && !deviceEmittedFinal) {
+                                    deviceEmittedFinal = true
+                                    emit(
+                                        "onVoiceTranscript",
+                                        mapOf("text" to text, "isFinal" to true, "engine" to "device"),
+                                    )
+                                }
+                                stopSttInternal(emitIdle = true, forceCancel = true)
+                            }
+
+                            override fun onPartialResults(partialResults: Bundle?) {
+                                val text = extractRecognitionText(partialResults)
+                                if (text.isNotEmpty()) {
+                                    deviceLastPartial = text
+                                    emit(
+                                        "onVoiceTranscript",
+                                        mapOf("text" to text, "isFinal" to false, "engine" to "device"),
+                                    )
+                                }
+                            }
+
+                            override fun onEvent(eventType: Int, params: Bundle?) {}
+                        })
+
+                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, activity.packageName)
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeTag)
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, localeTag)
+                            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
+                            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
+                        }
+                        emit(
+                            "onVoiceState",
+                            mapOf(
+                                "state" to "connecting",
+                                "engine" to "device",
+                                "message" to "마이크 준비 중…",
+                            ),
+                        )
+                        recognizer.startListening(intent)
+                        return@ensureRecordAudioPermission
+                    } catch (_: Throwable) {
+                        stopSttInternal(emitIdle = false, forceCancel = true)
+                    }
+                }
+
+                // Fallback only when inline SpeechRecognizer is unavailable on this device.
                 val sysIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeTag)
@@ -195,132 +313,13 @@ class VoiceBridge(
                         ),
                     )
                     activity.startActivityForResult(sysIntent, REQ_SYSTEM_SPEECH)
-                    return@ensureRecordAudioPermission
-                } catch (_: ActivityNotFoundException) {
-                    activeEngine = null
                 } catch (_: Throwable) {
                     activeEngine = null
-                }
-
-                if (!SpeechRecognizer.isRecognitionAvailable(activity)) {
                     emit(
                         "onVoiceError",
                         mapOf("message" to "이 기기에서 기본 음성 인식 서비스를 찾을 수 없습니다. 음성 설정에서 Deepgram/Groq API 키를 입력해 주세요."),
                     )
                     emit("onVoiceState", mapOf("state" to "idle", "engine" to "device"))
-                    return@ensureRecordAudioPermission
-                }
-                activeEngine = "device"
-                deviceLastPartial = ""
-                deviceEmittedFinal = false
-                deviceFinishing = false
-                val recognizer = SpeechRecognizer.createSpeechRecognizer(activity)
-                speechRecognizer = recognizer
-                recognizer.setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) {
-                        emit(
-                            "onVoiceState",
-                            mapOf(
-                                "state" to "listening",
-                                "engine" to "device",
-                                "message" to "듣는 중 · 디바이스 기본 (입력창 확인 후 전송)",
-                            ),
-                        )
-                    }
-
-                    override fun onBeginningOfSpeech() {}
-                    override fun onRmsChanged(rmsdB: Float) {}
-                    override fun onBufferReceived(buffer: ByteArray?) {}
-
-                    override fun onEndOfSpeech() {
-                        if (activeEngine == "device" && !deviceEmittedFinal) {
-                            emit(
-                                "onVoiceState",
-                                mapOf(
-                                    "state" to "listening",
-                                    "engine" to "device",
-                                    "message" to "음성 인식 결과 정리 중…",
-                                ),
-                            )
-                        }
-                    }
-
-                    override fun onError(error: Int) {
-                        val fallbackPartial = deviceLastPartial.trim()
-                        if (!deviceEmittedFinal && fallbackPartial.isNotEmpty()) {
-                            deviceEmittedFinal = true
-                            emit(
-                                "onVoiceTranscript",
-                                mapOf("text" to fallbackPartial, "isFinal" to true, "engine" to "device"),
-                            )
-                        }
-                        val hadText = deviceEmittedFinal
-                        val msg = when (error) {
-                            SpeechRecognizer.ERROR_NO_MATCH,
-                            SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
-                                if (hadText) "" else "음성이 인식되지 않았습니다. 마이크를 다시 눌러 말씀해 주세요."
-                            SpeechRecognizer.ERROR_CLIENT -> ""
-                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "마이크 권한이 필요합니다."
-                            SpeechRecognizer.ERROR_AUDIO -> "마이크 오디오 입력 오류"
-                            SpeechRecognizer.ERROR_NETWORK,
-                            SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "음성 인식 네트워크 오류"
-                            else -> if (hadText) "" else "음성 인식 오류 (코드 $error)"
-                        }
-                        stopSttInternal(emitIdle = true, forceCancel = true)
-                        if (msg.isNotEmpty()) {
-                            emit("onVoiceError", mapOf("message" to msg))
-                        }
-                    }
-
-                    override fun onResults(results: Bundle?) {
-                        val text = extractRecognitionText(results).ifEmpty { deviceLastPartial.trim() }
-                        if (text.isNotEmpty() && !deviceEmittedFinal) {
-                            deviceEmittedFinal = true
-                            emit(
-                                "onVoiceTranscript",
-                                mapOf("text" to text, "isFinal" to true, "engine" to "device"),
-                            )
-                        }
-                        stopSttInternal(emitIdle = true, forceCancel = true)
-                    }
-
-                    override fun onPartialResults(partialResults: Bundle?) {
-                        val text = extractRecognitionText(partialResults)
-                        if (text.isNotEmpty()) {
-                            deviceLastPartial = text
-                            emit(
-                                "onVoiceTranscript",
-                                mapOf("text" to text, "isFinal" to false, "engine" to "device"),
-                            )
-                        }
-                    }
-
-                    override fun onEvent(eventType: Int, params: Bundle?) {}
-                })
-
-                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, activity.packageName)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeTag)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, localeTag)
-                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
-                }
-                emit(
-                    "onVoiceState",
-                    mapOf(
-                        "state" to "connecting",
-                        "engine" to "device",
-                        "message" to "마이크 준비 중…",
-                    ),
-                )
-                try {
-                    recognizer.startListening(intent)
-                } catch (e: Throwable) {
-                    stopSttInternal(emitIdle = true)
-                    emit("onVoiceError", mapOf("message" to "음성 인식 시작 실패: ${e.message}"))
                 }
             }
         }
