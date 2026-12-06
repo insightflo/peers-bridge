@@ -845,7 +845,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       return [TextSpan(text: text, style: baseStyle)];
     }
     final mentionColor = isMine
-        ? const Color(0xFF99F6E4)
+        ? const Color(0xFF0A4F48)
         : (isDark ? AppColors.teal : AppColors.lightTeal);
     final spans = <InlineSpan>[];
     var cursor = 0;
@@ -1563,13 +1563,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       if (directPeer.muted) {
         subtitleText = s.t('⏸ 일시정지됨', '⏸ Paused');
         subtitleColor = AppColors.rose;
-      } else if (directPeer.isWaiting) {
-        subtitleText = '● ${s.t('승인대기', 'Waiting')}';
-        subtitleColor = AppColors.amber;
-      } else if (directPeer.isWorking) {
-        subtitleText = '● ${s.t('작업중', 'Working')}';
-        subtitleColor = AppColors.cyan;
-      } else if (directPeer.isOnline) {
+      } else if (directPeer.isWaiting || directPeer.isWorking || directPeer.isOnline) {
         subtitleText = s.t('● 온라인', '● Online');
         subtitleColor = AppColors.livePillText;
       } else {
@@ -1595,8 +1589,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           : cs.onSurface.withValues(alpha: 0.58);
     }
 
-    final visibleTyping = typingPeers.take(4).toList();
-    final extraTypingCount = typingPeers.length - visibleTyping.length;
+    final liveWorkItems = _collectLiveWorkItems(widget.controller, members);
+    // Avoid duplicating working/waiting indicators in the chat list when the
+    // slim top _LiveWorkStatusBar is already showing active work.
+    final filteredTyping = liveWorkItems.isNotEmpty
+        ? typingPeers
+              .where((t) => t.phase != 'working' && t.phase != 'waiting')
+              .toList()
+        : typingPeers;
+    final visibleTyping = filteredTyping.take(4).toList();
+    final extraTypingCount = filteredTyping.length - visibleTyping.length;
     final hasTimelineOrTyping = timeline.isNotEmpty || visibleTyping.isNotEmpty;
 
     final totalListItems =
@@ -2591,7 +2593,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         onPressed: canSend ? _send : null,
                         style: FilledButton.styleFrom(
                           backgroundColor: isDark
-                              ? AppColors.myBubbleDark
+                              ? AppColors.actionTealDark
                               : AppColors.lightTeal,
                           foregroundColor: Colors.white,
                           disabledBackgroundColor: isDark
@@ -2717,8 +2719,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         ? (isDark ? AppColors.myBubbleDark : AppColors.myBubbleLight)
         : (isDark ? AppColors.peerBubbleDark : AppColors.peerBubbleLight);
     final bubbleFg = isMine
-        ? Colors.white
-        : (isDark ? const Color(0xFFF1F5FB) : const Color(0xFF111827));
+        ? AppColors.myBubbleText
+        : (isDark ? const Color(0xFFEEF3FB) : const Color(0xFF111827));
     final peerAccent = AppColors.avatarColorFor(m.fromId);
     final showTime = !nextSameMinute;
     final showUnread = item.undeliveredCount > 0;
@@ -2768,8 +2770,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
     return Padding(
       padding: EdgeInsets.only(
-        top: showDatePill ? 10 : (isFirstInGroup ? 10 : 3.5),
-        bottom: 1.5,
+        top: showDatePill ? 8 : (isFirstInGroup ? 8.5 : 2.5),
+        bottom: 1,
       ),
       child: Column(
         crossAxisAlignment: isMine
@@ -2912,18 +2914,18 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                   constraints: BoxConstraints(
                                     maxWidth:
                                         MediaQuery.of(context).size.width *
-                                        0.72,
+                                        0.78,
                                   ),
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 13,
-                                    vertical: 9.5,
+                                    horizontal: 11.5,
+                                    vertical: 8,
                                   ),
                                   decoration: BoxDecoration(
                                     color: bubbleBg,
                                     boxShadow: [
                                       BoxShadow(
                                         color: Colors.black.withValues(
-                                          alpha: isDark ? 0.28 : 0.08,
+                                          alpha: isDark ? 0.24 : 0.07,
                                         ),
                                         blurRadius: 3,
                                         offset: const Offset(0, 1),
@@ -2931,13 +2933,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                     ],
                                     borderRadius: BorderRadius.only(
                                       topLeft: Radius.circular(
-                                        !isMine && isFirstInGroup ? 3 : 16,
+                                        !isMine && isFirstInGroup ? 3 : 14,
                                       ),
                                       topRight: Radius.circular(
-                                        isMine && isFirstInGroup ? 3 : 16,
+                                        isMine && isFirstInGroup ? 3 : 14,
                                       ),
-                                      bottomLeft: const Radius.circular(16),
-                                      bottomRight: const Radius.circular(16),
+                                      bottomLeft: const Radius.circular(14),
+                                      bottomRight: const Radius.circular(14),
                                     ),
                                   ),
                               child: Column(
@@ -2945,22 +2947,18 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                 children: [
                                   if (quoteWho != null && quoteBody != null)
                                     Container(
+                                      width: double.infinity,
                                       margin: const EdgeInsets.only(bottom: 6),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 4,
-                                      ),
+                                      padding: const EdgeInsets.only(bottom: 6),
                                       decoration: BoxDecoration(
-                                        color: Colors.black.withValues(
-                                          alpha: isDark ? 0.22 : 0.08,
-                                        ),
-                                        border: const Border(
-                                          left: BorderSide(
-                                            color: AppColors.teal,
-                                            width: 2.5,
+                                        border: Border(
+                                          bottom: BorderSide(
+                                            color: bubbleFg.withValues(
+                                              alpha: isMine ? 0.16 : 0.14,
+                                            ),
+                                            width: 0.8,
                                           ),
                                         ),
-                                        borderRadius: BorderRadius.circular(6),
                                       ),
                                       child: Column(
                                         crossAxisAlignment:
@@ -2969,21 +2967,22 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                           Text(
                                             s.t('$quoteWho에게 답장', 'Reply to $quoteWho'),
                                             style: TextStyle(
-                                              fontSize: 10.5,
+                                              fontSize: 11,
                                               fontWeight: FontWeight.w700,
                                               color: isMine
-                                                  ? const Color(0xFF99F6E4)
+                                                  ? const Color(0xFF0A4F48)
                                                   : AppColors.teal,
                                             ),
                                           ),
+                                          const SizedBox(height: 1),
                                           Text(
                                             quoteBody,
-                                            maxLines: 2,
+                                            maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
                                               fontSize: 11.5,
                                               color: bubbleFg.withValues(
-                                                alpha: 0.82,
+                                                alpha: 0.72,
                                               ),
                                             ),
                                           ),
@@ -2997,8 +2996,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                           children: _buildRichMessageSpans(
                                             _buildLongMessagePreview(displayText),
                                             TextStyle(
-                                              fontSize: 14,
-                                              height: 1.42,
+                                              fontSize: 13.5,
+                                              height: 1.44,
                                               color: bubbleFg,
                                             ),
                                             isDark,
@@ -3028,7 +3027,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                             border: Border(
                                               top: BorderSide(
                                                 color: bubbleFg.withValues(
-                                                  alpha: isMine ? 0.22 : 0.12,
+                                                  alpha: isMine ? 0.16 : 0.12,
                                                 ),
                                                 width: 0.7,
                                               ),
@@ -3064,8 +3063,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                           children: _buildRichMessageSpans(
                                             displayText,
                                             TextStyle(
-                                              fontSize: 14,
-                                              height: 1.42,
+                                              fontSize: 13.5,
+                                              height: 1.44,
                                               color: bubbleFg,
                                             ),
                                             isDark,

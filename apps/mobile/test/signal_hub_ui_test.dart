@@ -483,8 +483,8 @@ void main() {
       tester.widget<Text>(find.byKey(const ValueKey('unread-count-51'))).data,
       '2',
     );
-    // Typing bubble renders host-resolved live activity detail.
-    expect(find.text('APK 빌드 로그 분석 중…'), findsOneWidget);
+    // Live work status bar renders host-resolved live activity detail once (no duplicate typing bubble).
+    expect(find.textContaining('APK 빌드 로그 분석 중…'), findsOneWidget);
     // Server-supplied quoted reply fallback renders even without msg #12 loaded.
     expect(find.text('나에게 답장'), findsOneWidget);
     expect(find.text('이전 지시 내용'), findsOneWidget);

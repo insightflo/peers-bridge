@@ -18,17 +18,19 @@ class AppColors {
   static const livePillBg = Color(0xFF0D2E26);
   static const livePillText = Color(0xFF34D399);
 
-  // KakaoTalk-inspired messenger structure with Peers Bridge Signal Teal palette
+  // KakaoTalk/Web-inspired high-contrast separation with Peers Bridge Signal Mint-Teal
   // (intentionally distinct from Kakao yellow #FEE500 / sky-blue #B2C7D9).
   static const chatBgDark = Color(0xFF151C26);
   static const chatHeaderDark = Color(0xFF101620);
   static const chatBgLight = Color(0xFFDCE7E5);
   static const chatHeaderLight = Color(0xFFD2E0DD);
-  static const myBubbleDark = Color(0xFF138A7E);
-  static const myBubbleDarkBorder = Color(0xFF2DD4BF);
-  static const myBubbleLight = Color(0xFF0D9488);
-  static const peerBubbleDark = Color(0xFF232D3F);
-  static const peerBubbleDarkBorder = Color(0xFF313F57);
+  static const myBubbleDark = Color(0xFF8CEEE0);
+  static const myBubbleDarkBorder = Color(0xFF5EEAD4);
+  static const myBubbleLight = Color(0xFF9EF3E6);
+  static const myBubbleText = Color(0xFF072522);
+  static const actionTealDark = Color(0xFF138A7E);
+  static const peerBubbleDark = Color(0xFF263042);
+  static const peerBubbleDarkBorder = Color(0xFF334158);
   static const peerBubbleLight = Color(0xFFFFFFFF);
   static const chatUnreadDark = Color(0xFF5EEAD4);
   static const chatUnreadLight = Color(0xFF0F766E);
@@ -256,7 +258,7 @@ ThemeData buildDarkTheme() {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
-      backgroundColor: AppColors.myBubbleDark,
+      backgroundColor: AppColors.actionTealDark,
       foregroundColor: Colors.white,
       elevation: 3,
       highlightElevation: 5,
