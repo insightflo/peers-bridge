@@ -1005,6 +1005,42 @@ class HubController extends ChangeNotifier {
     return cfg;
   }
 
+  Future<VoiceTestResult> testVoiceConfig({
+    String url = '',
+    String apiKey = '',
+    String apiSecret = '',
+    String model = '',
+    String language = '',
+  }) async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    final res = await c.testVoiceConfig(
+      url: url,
+      apiKey: apiKey,
+      apiSecret: apiSecret,
+      model: model,
+      language: language,
+    );
+    _voiceConfig = VoiceSttConfig(
+      livekitEnabled: _voiceConfig.livekitEnabled,
+      workerOnline: res.workerOnline,
+      url: _voiceConfig.url,
+      model: _voiceConfig.model,
+      language: _voiceConfig.language,
+      agentName: res.agentName.isNotEmpty
+          ? res.agentName
+          : _voiceConfig.agentName,
+      apiKeySet: _voiceConfig.apiKeySet,
+      apiSecretSet: _voiceConfig.apiSecretSet,
+      apiKeyHint: _voiceConfig.apiKeyHint,
+      source: _voiceConfig.source,
+    );
+    notifyListeners();
+    return res;
+  }
+
   Future<LiveKitVoiceToken> requestLiveKitVoiceToken({
     String language = 'ko',
     String? roomId,

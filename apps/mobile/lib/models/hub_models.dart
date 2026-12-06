@@ -5,7 +5,7 @@ import 'dart:convert';
 /// Keep in sync with `version:` in `pubspec.yaml` (the `+N` build number is
 /// intentionally omitted here). This is what `GET /api/version` compares
 /// against the hub's expected `app_version` to decide `app_update_available`.
-const String kAppVersion = '0.3.23';
+const String kAppVersion = '0.3.24';
 
 enum AuthGateType { none, cloudflareAccess, basicAuth, customProxy }
 
@@ -901,6 +901,7 @@ class ServerUpdateResult {
 class VoiceSttConfig {
   const VoiceSttConfig({
     this.livekitEnabled = false,
+    this.workerOnline = false,
     this.url = '',
     this.model = 'deepgram/nova-3',
     this.language = 'ko',
@@ -912,6 +913,7 @@ class VoiceSttConfig {
   });
 
   final bool livekitEnabled;
+  final bool workerOnline;
   final String url;
   final String model;
   final String language;
@@ -923,6 +925,7 @@ class VoiceSttConfig {
 
   factory VoiceSttConfig.fromJson(Map<String, dynamic> json) => VoiceSttConfig(
     livekitEnabled: json['livekit_enabled'] == true,
+    workerOnline: json['worker_online'] == true,
     url: _stringOrNull(json['url']) ?? '',
     model: _stringOrNull(json['model']) ?? 'deepgram/nova-3',
     language: _stringOrNull(json['language']) ?? 'ko',
@@ -932,6 +935,38 @@ class VoiceSttConfig {
     apiKeyHint: _stringOrNull(json['api_key_hint']) ?? '',
     source: _stringOrNull(json['source']) ?? 'none',
   );
+}
+
+/// Diagnostic result returned by `POST /api/voice/test`.
+class VoiceTestResult {
+  const VoiceTestResult({
+    required this.ok,
+    this.serverAuthOk = false,
+    this.workerOnline = false,
+    this.latencyMs = 0,
+    this.agentName = 'peers-stt',
+    this.model = 'deepgram/nova-3',
+    this.detail = '',
+  });
+
+  final bool ok;
+  final bool serverAuthOk;
+  final bool workerOnline;
+  final int latencyMs;
+  final String agentName;
+  final String model;
+  final String detail;
+
+  factory VoiceTestResult.fromJson(Map<String, dynamic> json) =>
+      VoiceTestResult(
+        ok: json['ok'] == true,
+        serverAuthOk: json['server_auth_ok'] == true,
+        workerOnline: json['worker_online'] == true,
+        latencyMs: (json['latency_ms'] as num?)?.toInt() ?? 0,
+        agentName: _stringOrNull(json['agent_name']) ?? 'peers-stt',
+        model: _stringOrNull(json['model']) ?? 'deepgram/nova-3',
+        detail: _stringOrNull(json['detail']) ?? '',
+      );
 }
 
 /// Short-lived LiveKit JWT token returned by `POST /api/voice/token`.

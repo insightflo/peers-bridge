@@ -840,6 +840,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
   <div id="voiceSettingsStatus" class="inline-status" role="status" hidden></div>
   <div class="svc-guide-foot">
    <button type="button" id="voiceSettingsClearBtn">초기화</button>
+   <button type="button" id="voiceSettingsTestBtn">🔌 연결 테스트</button>
    <button type="button" id="voiceSettingsCloseBtn">닫기</button>
    <button type="submit" id="voiceSettingsSaveBtn" class="primary">저장</button>
   </div>
@@ -3752,6 +3753,10 @@ function applyStaticLang() {
  if (selected) fillEditor();
  const inspBtn = $('toggleInspector');
  if (inspBtn) inspBtn.title = inspectorCollapsed ? t('우측 봇 관리 패널 열기','Open Bot Manager panel') : t('우측 봇 관리 패널 닫기','Close Bot Manager panel');
+ setTxt('#voiceSettingsTestBtn', '🔌 연결 테스트', '🔌 Test');
+ setTxt('#voiceSettingsClearBtn', '초기화', 'Reset');
+ setTxt('#voiceSettingsCloseBtn', '닫기', 'Close');
+ setTxt('#voiceSettingsSaveBtn', '저장', 'Save');
  if (typeof syncInstrumentsToggle === 'function') syncInstrumentsToggle();
  syncThemeButton();
  if (ktmReplyTo) {
@@ -6974,10 +6979,16 @@ async function openVoiceSettingsDialog() {
  const badge = $('voiceSettingsBadge');
  if (badge) {
   badge.hidden = false;
-  badge.className = 'inline-status ' + (voiceServerCfg.livekit_enabled ? 'ok' : '');
-  badge.textContent = voiceServerCfg.livekit_enabled
-   ? t('✅ LiveKit Deepgram Nova-3 활성화됨 (' + (voiceServerCfg.source === 'ui' ? 'UI 저장됨' : '서버 환경변수') + ')', '✅ LiveKit Deepgram Nova-3 enabled (' + voiceServerCfg.source + ')')
-   : t('⚪ LiveKit 미설정 — 현재 디바이스 기본 내장 STT 사용 중', '⚪ LiveKit not configured — using built-in device STT');
+  if (voiceServerCfg.livekit_enabled && voiceServerCfg.worker_online) {
+   badge.className = 'inline-status success';
+   badge.textContent = t('✅ LiveKit Deepgram Nova-3 준비됨 (워커 온라인 · ' + (voiceServerCfg.source === 'ui' ? 'UI 저장됨' : '서버 환경변수') + ')', '✅ LiveKit Deepgram Nova-3 ready (worker online · ' + voiceServerCfg.source + ')');
+  } else if (voiceServerCfg.livekit_enabled) {
+   badge.className = 'inline-status';
+   badge.textContent = t('⚠️ LiveKit 키 저장됨 — STT 워커 오프라인 (연결 테스트로 확인)', '⚠️ LiveKit keys saved — STT worker offline (click Test to verify)');
+  } else {
+   badge.className = 'inline-status';
+   badge.textContent = t('⚪ LiveKit 미설정 — 현재 디바이스 기본 내장 STT 사용 중', '⚪ LiveKit not configured — using built-in device STT');
+  }
  }
  status('voiceSettingsStatus', '');
  if (!dlg.open) dlg.showModal();
@@ -7022,13 +7033,42 @@ if ($('voiceSettingsForm')) $('voiceSettingsForm').addEventListener('submit', as
   const res = await api('/api/voice/config', { method: 'PUT', body: JSON.stringify(payload) });
   voiceServerCfg = { ...voiceServerCfg, ...res };
   updateVoiceUiState();
-  status('voiceSettingsStatus', res.livekit_enabled ? t('✅ 저장 완료! LiveKit Nova-3가 활성화되었습니다.', '✅ Saved! LiveKit Nova-3 is now enabled.') : t('✅ 저장되었습니다. (URL·API Key·Secret 모두 입력 시 Nova-3 활성화)', '✅ Saved. Enter URL, API Key, and Secret to enable Nova-3.'), 'ok');
+  status('voiceSettingsStatus', res.livekit_enabled ? t('✅ 저장 완료! LiveKit Nova-3가 활성화되었습니다.', '✅ Saved! LiveKit Nova-3 is now enabled.') : t('✅ 저장되었습니다. (URL·API Key·Secret 모두 입력 시 Nova-3 활성화)', '✅ Saved. Enter URL, API Key, and Secret to enable Nova-3.'), 'success');
   if ($('voiceLkKey')) $('voiceLkKey').value = '';
   if ($('voiceLkSecret')) $('voiceLkSecret').value = '';
  } catch (err) {
   status('voiceSettingsStatus', err.message || String(err));
  } finally {
   if (saveBtn) saveBtn.disabled = false;
+ }
+});
+if ($('voiceSettingsTestBtn')) $('voiceSettingsTestBtn').addEventListener('click', async () => {
+ const testBtn = $('voiceSettingsTestBtn');
+ if (testBtn) testBtn.disabled = true;
+ status('voiceSettingsStatus', t('⏳ LiveKit 서버 인증 및 STT 워커 상태를 확인하는 중…', '⏳ Testing LiveKit server auth and STT worker…'), 'info');
+ try {
+  const payload = {
+   url: ($('voiceLkUrl')?.value || '').trim(),
+   api_key: ($('voiceLkKey')?.value || '').trim(),
+   api_secret: ($('voiceLkSecret')?.value || '').trim(),
+   model: ($('voiceLkModel')?.value || 'deepgram/nova-3').trim(),
+   language: ($('voiceLkLang')?.value || 'ko').trim(),
+  };
+  const res = await api('/api/voice/test', { method: 'POST', body: JSON.stringify(payload) });
+  voiceServerCfg = { ...voiceServerCfg, worker_online: !!res.worker_online };
+  const msg = res.detail || (res.ok ? t('✅ LiveKit 연결 테스트 성공!', '✅ LiveKit connection test succeeded!') : t('❌ LiveKit 연결 테스트 실패', '❌ LiveKit connection test failed'));
+  status('voiceSettingsStatus', res.ok ? '✅ ' + msg : (res.server_auth_ok ? '⚠️ ' + msg : '❌ ' + msg), res.ok ? 'success' : (res.server_auth_ok ? 'info' : 'error'));
+  const badge = $('voiceSettingsBadge');
+  if (badge && res.server_auth_ok) {
+   badge.className = 'inline-status ' + (res.worker_online ? 'success' : '');
+   badge.textContent = res.worker_online
+    ? t('✅ LiveKit Deepgram Nova-3 준비됨 (워커 온라인)', '✅ LiveKit Deepgram Nova-3 ready (worker online)')
+    : t('⚠️ LiveKit 키 인증 성공 — STT 워커 오프라인', '⚠️ LiveKit auth OK — STT worker offline');
+  }
+ } catch (err) {
+  status('voiceSettingsStatus', '❌ ' + (err.message || String(err)), 'error');
+ } finally {
+  if (testBtn) testBtn.disabled = false;
  }
 });
 if ($('voiceSettingsClearBtn')) $('voiceSettingsClearBtn').addEventListener('click', async () => {
@@ -7039,7 +7079,7 @@ if ($('voiceSettingsClearBtn')) $('voiceSettingsClearBtn').addEventListener('cli
   if ($('voiceLkUrl')) $('voiceLkUrl').value = voiceServerCfg.url || '';
   if ($('voiceLkKey')) $('voiceLkKey').value = '';
   if ($('voiceLkSecret')) $('voiceLkSecret').value = '';
-  status('voiceSettingsStatus', t('LiveKit 키 설정이 초기화되었습니다.', 'LiveKit credentials cleared.'), 'ok');
+  status('voiceSettingsStatus', t('LiveKit 키 설정이 초기화되었습니다.', 'LiveKit credentials cleared.'), 'success');
  } catch (err) {
   status('voiceSettingsStatus', err.message || String(err));
  }

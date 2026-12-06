@@ -222,3 +222,89 @@ def test_voice_config_put_and_delete_persists_in_hub_settings(tmp_path: Path):
     finally:
         proc.terminate()
         proc.wait(timeout=5)
+
+
+def test_voice_connection_test_and_worker_heartbeat(tmp_path: Path):
+    import http.server
+    import threading
+
+    received_auth: list[str] = []
+    auth_mode = {"status": 200}
+
+    class _MockLiveKitHandler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            if self.path == "/twirp/livekit.RoomService/ListRooms":
+                received_auth.append(self.headers.get("Authorization", ""))
+                code = auth_mode["status"]
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"rooms":[]}' if code == 200 else b'{"msg":"invalid"}')
+                return
+            self.send_response(404)
+            self.end_headers()
+
+        def log_message(self, format, *args):
+            return
+
+    lk_port = _free_port()
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", lk_port), _MockLiveKitHandler)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+
+    proc, base, token = _start_broker(tmp_path)
+    try:
+        # 1) Missing credentials returns ok=False clearly
+        st, r1 = _req(base, token, "POST", "/api/voice/test", {})
+        assert st == 200
+        assert r1["ok"] is False
+        assert r1["server_auth_ok"] is False
+
+        # 2) Valid mock LiveKit server, but worker offline -> server_auth_ok=True, worker_online=False
+        payload = {
+            "url": f"ws://127.0.0.1:{lk_port}",
+            "api_key": "APItest123",
+            "api_secret": "super-secret-for-test",
+            "model": "deepgram/nova-3",
+        }
+        st2, r2 = _req(base, token, "POST", "/api/voice/test", payload)
+        assert st2 == 200
+        assert r2["server_auth_ok"] is True
+        assert r2["worker_online"] is False
+        assert r2["ok"] is False
+        assert r2["latency_ms"] >= 1
+        assert received_auth and received_auth[-1].startswith("Bearer ")
+
+        # 3) Worker sends heartbeat -> now GET /api/voice/config and POST /api/voice/test report worker_online=True & ok=True
+        st_hb, hb = _req(
+            base,
+            token,
+            "POST",
+            "/api/voice/worker-heartbeat",
+            {"agent_name": "peers-stt", "model": "deepgram/nova-3"},
+        )
+        assert st_hb == 200
+        assert hb["ok"] is True
+
+        st_cfg, cfg = _req(base, token, "GET", "/api/voice/config")
+        assert st_cfg == 200
+        assert cfg["worker_online"] is True
+
+        st3, r3 = _req(base, token, "POST", "/api/voice/test", payload)
+        assert st3 == 200
+        assert r3["ok"] is True
+        assert r3["server_auth_ok"] is True
+        assert r3["worker_online"] is True
+
+        # 4) Bad credentials (401 from LiveKit) -> server_auth_ok=False
+        auth_mode["status"] = 401
+        st4, r4 = _req(base, token, "POST", "/api/voice/test", payload)
+        assert st4 == 200
+        assert r4["ok"] is False
+        assert r4["server_auth_ok"] is False
+        assert "401" in r4["detail"]
+    finally:
+        proc.terminate()
+        proc.wait(timeout=5)
+        srv.shutdown()
+        srv.server_close()

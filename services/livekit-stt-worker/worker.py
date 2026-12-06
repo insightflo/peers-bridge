@@ -17,6 +17,9 @@ import asyncio
 import json
 import logging
 import os
+import threading
+import time
+import urllib.request
 from typing import Any
 
 from livekit import rtc
@@ -193,7 +196,37 @@ async def entrypoint(ctx: JobContext) -> None:
     await stt_engine.aclose()
 
 
+def _start_broker_heartbeat() -> None:
+    broker_url = (os.environ.get("CLAUDE_PEERS_BROKER_URL") or "").strip().rstrip("/")
+    broker_auth = (os.environ.get("CLAUDE_PEERS_BROKER_AUTH") or "").strip()
+    if not broker_url:
+        return
+
+    endpoint = f"{broker_url}/api/voice/worker-heartbeat"
+    payload = json.dumps({"agent_name": AGENT_NAME}).encode("utf-8")
+
+    def _loop() -> None:
+        while True:
+            try:
+                headers = {
+                    "Content-Type": "application/json",
+                    "User-Agent": "peers-stt-worker/1.0",
+                }
+                if broker_auth:
+                    headers["Authorization"] = f"Bearer {broker_auth}"
+                req = urllib.request.Request(endpoint, data=payload, headers=headers, method="POST")
+                with urllib.request.urlopen(req, timeout=5):
+                    pass
+            except Exception as exc:
+                logger.debug("Broker voice worker heartbeat failed: %s", exc)
+            time.sleep(25)
+
+    t = threading.Thread(target=_loop, name="peers-stt-heartbeat", daemon=True)
+    t.start()
+
+
 if __name__ == "__main__":
+    _start_broker_heartbeat()
     cli.run_app(
         WorkerOptions(
             entrypoint_fnc=entrypoint,

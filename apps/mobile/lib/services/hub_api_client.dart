@@ -725,6 +725,31 @@ class HubApiClient {
     return VoiceSttConfig.fromJson(data);
   }
 
+  /// Tests LiveKit server authentication and STT worker availability via
+  /// `POST /api/voice/test`. Any non-empty fields override the hub's saved
+  /// values so users can test credentials before saving.
+  Future<VoiceTestResult> testVoiceConfig({
+    String url = '',
+    String apiKey = '',
+    String apiSecret = '',
+    String model = '',
+    String language = '',
+  }) async {
+    final data = await _requestJson(
+      'POST',
+      '/api/voice/test',
+      body: {
+        if (url.trim().isNotEmpty) 'url': url.trim(),
+        if (apiKey.trim().isNotEmpty) 'api_key': apiKey.trim(),
+        if (apiSecret.trim().isNotEmpty) 'api_secret': apiSecret.trim(),
+        if (model.trim().isNotEmpty) 'model': model.trim(),
+        if (language.trim().isNotEmpty) 'language': language.trim(),
+      },
+      timeout: const Duration(seconds: 12),
+    );
+    return VoiceTestResult.fromJson(data);
+  }
+
   /// Requests a short-lived LiveKit room JWT for streaming mic audio to the
   /// Deepgram Nova-3 STT worker (`POST /api/voice/token`).
   Future<LiveKitVoiceToken> fetchLiveKitVoiceToken({

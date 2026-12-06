@@ -622,4 +622,115 @@ void main() {
 
     controller.dispose();
   });
+
+  testWidgets(
+      'Voice settings sheet runs LiveKit connection test and renders diagnostic result',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    Map<String, dynamic>? testPayload;
+
+    final mockClient = MockClient((req) async {
+      final path = req.url.path;
+      if (path.endsWith('/api/voice/config') && req.method == 'GET') {
+        return http.Response(
+          jsonEncode({
+            'livekit_enabled': true,
+            'worker_online': false,
+            'url': 'wss://saved.livekit.cloud',
+            'api_key_set': true,
+            'api_secret_set': true,
+            'api_key_hint': 'API1…99',
+            'model': 'deepgram/nova-3',
+            'language': 'ko',
+            'source': 'ui',
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (path.endsWith('/api/voice/test') && req.method == 'POST') {
+        testPayload = jsonDecode(req.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'ok': true,
+            'server_auth_ok': true,
+            'worker_online': true,
+            'latency_ms': 42,
+            'agent_name': 'peers-stt',
+            'model': 'deepgram/nova-3',
+            'detail': 'LiveKit 서버 인증(42ms) 및 STT 워커(peers-stt) 정상 연결 확인!',
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (path.endsWith('/api/snapshot')) {
+        return http.Response(
+          jsonEncode({
+            'peers': [
+              {'id': 'me1', 'alias': 'CEO', 'role': 'human', 'status': 'online'},
+            ],
+            'recent_messages': [],
+            'rooms': [],
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (path.endsWith('/api/version')) {
+        return http.Response(
+          jsonEncode({'server_version': kAppVersion, 'update_available': false}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 200);
+    });
+
+    final controller = HubController(
+      clientFactory: (p) => HubApiClient(
+        baseUrl: p.url,
+        token: p.token,
+        httpClient: mockClient,
+      ),
+      enableNotifications: false,
+      standaloneUpdateFetcher: (_) async => null,
+    );
+    await controller.init();
+    await controller.addAndActivateHub(
+      name: 'Test Voice Hub',
+      url: 'https://hub.example.test',
+      token: 't',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildDarkTheme(),
+        home: Scaffold(body: HubsTab(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.dragUntilVisible(
+      find.byKey(const ValueKey('hubs-voice-settings-btn')),
+      find.byType(ListView),
+      const Offset(0, -160),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('hubs-voice-settings-btn')));
+    await tester.pumpAndSettle();
+
+    final testBtn = find.byKey(const ValueKey('voice-lk-test'));
+    await tester.ensureVisible(testBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(testBtn);
+    await tester.pumpAndSettle();
+
+    expect(testPayload?['url'], 'wss://saved.livekit.cloud');
+    expect(find.byKey(const ValueKey('voice-lk-test-result')), findsOneWidget);
+    expect(find.textContaining('42ms'), findsWidgets);
+    expect(controller.voiceConfig.workerOnline, isTrue);
+
+    controller.dispose();
+  });
 }

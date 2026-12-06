@@ -70,6 +70,28 @@ interface StoredVoiceConfig {
 }
 
 const VOICE_SETTINGS_KEY = "voice_livekit_config";
+let voiceWorkerLastSeenMs = 0;
+let voiceWorkerAgentName = "";
+
+function isVoiceWorkerOnline(expectedAgent?: string): boolean {
+  if (voiceWorkerLastSeenMs <= 0) return false;
+  if (Date.now() - voiceWorkerLastSeenMs > 90_000) return false;
+  const exp = (expectedAgent ?? "").trim();
+  if (exp && voiceWorkerAgentName && voiceWorkerAgentName !== exp) return false;
+  return true;
+}
+
+function recordVoiceWorkerHeartbeat(body: Record<string, unknown>) {
+  voiceWorkerLastSeenMs = Date.now();
+  const name = typeof body.agent_name === "string" ? body.agent_name.trim() : "";
+  if (name) voiceWorkerAgentName = name;
+  return Response.json({
+    ok: true,
+    worker_online: true,
+    agent_name: voiceWorkerAgentName || getVoiceSttConfig().agentName,
+    last_seen: new Date(voiceWorkerLastSeenMs).toISOString(),
+  });
+}
 
 function readStoredVoiceConfig(): StoredVoiceConfig {
   try {
@@ -123,6 +145,7 @@ function getVoiceSttConfig(): VoiceSttConfig {
 
 function publicVoiceSttConfig() {
   const cfg = getVoiceSttConfig();
+  const workerOnline = isVoiceWorkerOnline(cfg.agentName);
   return {
     livekit_enabled: cfg.livekitEnabled,
     url: cfg.url,
@@ -133,6 +156,8 @@ function publicVoiceSttConfig() {
     api_secret_set: Boolean(cfg.apiSecret),
     api_key_hint: maskKeyHint(cfg.apiKey),
     source: cfg.source,
+    worker_online: workerOnline,
+    worker_last_seen: voiceWorkerLastSeenMs > 0 ? new Date(voiceWorkerLastSeenMs).toISOString() : null,
   };
 }
 
@@ -277,6 +302,118 @@ function mintLiveKitSttToken(body: Record<string, unknown>) {
     language: reqLang,
     agent_name: cfg.agentName,
     expires_at: new Date(expSec * 1000).toISOString(),
+  });
+}
+
+async function testLiveKitSttConfig(body: Record<string, unknown>) {
+  const saved = getVoiceSttConfig();
+  const rawUrl = typeof body.url === "string" && body.url.trim()
+    ? body.url.trim().replace(/\/+$/, "")
+    : saved.url;
+  const apiKey = typeof body.api_key === "string" && body.api_key.trim()
+    ? body.api_key.trim()
+    : saved.apiKey;
+  const apiSecret = typeof body.api_secret === "string" && body.api_secret.trim()
+    ? body.api_secret.trim()
+    : saved.apiSecret;
+  const model = typeof body.model === "string" && body.model.trim()
+    ? body.model.trim()
+    : saved.model;
+  const agentName = typeof body.agent_name === "string" && body.agent_name.trim()
+    ? body.agent_name.trim()
+    : saved.agentName;
+
+  if (!rawUrl || !apiKey || !apiSecret) {
+    return Response.json({
+      ok: false,
+      server_auth_ok: false,
+      worker_online: isVoiceWorkerOnline(agentName),
+      latency_ms: 0,
+      agent_name: agentName,
+      model,
+      detail: "LiveKit URL, API Key, API Secret을 모두 입력해 주세요.",
+    });
+  }
+  if (!/^wss?:\/\/[^\s/$.?#].[^\s]*$/i.test(rawUrl)) {
+    return Response.json({
+      ok: false,
+      server_auth_ok: false,
+      worker_online: isVoiceWorkerOnline(agentName),
+      latency_ms: 0,
+      agent_name: agentName,
+      model,
+      detail: "LiveKit URL은 wss:// 또는 ws:// 로 시작해야 합니다.",
+    });
+  }
+
+  const httpBase = rawUrl.replace(/^wss:\/\//i, "https://").replace(/^ws:\/\//i, "http://");
+  const nowSec = Math.floor(Date.now() / 1000);
+  const jwt = signLiveKitJwt(apiKey, apiSecret, {
+    nbf: nowSec - 5,
+    exp: nowSec + 60,
+    video: { roomList: true },
+  });
+
+  const startedAt = Date.now();
+  let serverAuthOk = false;
+  let authError = "";
+  try {
+    const res = await fetch(`${httpBase}/twirp/livekit.RoomService/ListRooms`, {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${jwt}`,
+        "Content-Type": "application/json",
+      },
+      body: "{}",
+      signal: AbortSignal.timeout(6000),
+    });
+    if (res.ok) {
+      serverAuthOk = true;
+    } else if (res.status === 401 || res.status === 403) {
+      authError = `API Key 또는 API Secret이 올바르지 않습니다 (HTTP ${res.status}).`;
+    } else {
+      const txt = (await res.text().catch(() => "")).trim().slice(0, 140);
+      authError = `LiveKit 서버 응답 오류 (HTTP ${res.status}${txt ? `: ${txt}` : ""})`;
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    authError = `LiveKit 서버에 연결할 수 없습니다: ${msg}`;
+  }
+  const latencyMs = Math.max(1, Date.now() - startedAt);
+  const workerOnline = isVoiceWorkerOnline(agentName);
+
+  if (!serverAuthOk) {
+    return Response.json({
+      ok: false,
+      server_auth_ok: false,
+      worker_online: workerOnline,
+      latency_ms: latencyMs,
+      agent_name: agentName,
+      model,
+      detail: authError,
+    });
+  }
+
+  if (!workerOnline) {
+    return Response.json({
+      ok: false,
+      server_auth_ok: true,
+      worker_online: false,
+      latency_ms: latencyMs,
+      agent_name: agentName,
+      model,
+      detail: `LiveKit 키 인증은 성공(${latencyMs}ms)했지만, STT 워커(${agentName})가 실행 중이 아닙니다. 서버에서 livekit-stt-worker를 켜거나 '디바이스 기본' STT를 사용해 주세요.`,
+    });
+  }
+
+  return Response.json({
+    ok: true,
+    server_auth_ok: true,
+    worker_online: true,
+    latency_ms: latencyMs,
+    agent_name: agentName,
+    model,
+    detail: `LiveKit 서버 인증 성공 (${latencyMs}ms) · STT 워커(${agentName}) 온라인 — 바로 사용 가능합니다!`,
   });
 }
 
@@ -5885,6 +6022,10 @@ async function route(req: Request, url: URL): Promise<Response> {
         }
         case "/api/voice/token":
           return mintLiveKitSttToken(body);
+        case "/api/voice/test":
+          return await testLiveKitSttConfig(body);
+        case "/api/voice/worker-heartbeat":
+          return recordVoiceWorkerHeartbeat(body);
         case "/register":
           return Response.json(handleRegister(body));
         case "/heartbeat":
@@ -5956,6 +6097,7 @@ async function route(req: Request, url: URL): Promise<Response> {
 
 restoreRecentCloudPeers();
 restorePendingWakeTimers();
+syncVoiceEnvFile(getVoiceSttConfig());
 cleanStalePeers();
 setInterval(cleanStalePeers, 30_000);
 gcAttachments();
