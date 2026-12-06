@@ -851,10 +851,28 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    <label>LiveKit STT 모델<input id="voiceLkModel" type="text" value="deepgram/nova-3" placeholder="deepgram/nova-3"></label>
   </div>
   <label>사용 엔진<select id="voiceEngineSelect"><option value="auto">자동 (클라우드 STT 우선 · 미설정 시 기본)</option><option value="device">디바이스 기본 내장 STT만 사용</option></select></label>
+  <hr style="border:0;border-top:1px solid var(--border);margin:8px 0">
+  <label><span id="voiceTtsProviderLabel">🔊 음성 읽기 (TTS) 방식</span>
+   <select id="voiceTtsProviderSelect">
+    <option value="device">디바이스 기본 내장 TTS (무료)</option>
+    <option value="openai">OpenAI TTS (gpt-4o-mini-tts · 한국어 자연스러움)</option>
+    <option value="elevenlabs">ElevenLabs (다국어 고품질)</option>
+    <option value="google">Google Cloud TTS (Neural2 · 한국어)</option>
+    <option value="deepgram">Deepgram Aura (영어 중심 · STT 키 공유 가능)</option>
+   </select>
+  </label>
+  <div id="voiceTtsFields" hidden>
+   <label><span id="voiceTtsKeyLabel">TTS API Key</span><input id="voiceTtsKey" type="password" autocomplete="off" spellcheck="false" placeholder="API Key (OpenAI/Deepgram STT와 같으면 비워도 자동 공유)"></label>
+   <div class="group">
+    <label style="flex:1">음성 (Voice / ID)<input id="voiceTtsVoice" type="text" placeholder="coral"></label>
+    <label style="flex:1">TTS 모델<input id="voiceTtsModel" type="text" placeholder="gpt-4o-mini-tts"></label>
+   </div>
+  </div>
   <div id="voiceSettingsStatus" class="inline-status" role="status" hidden></div>
   <div class="svc-guide-foot">
    <button type="button" id="voiceSettingsClearBtn">초기화</button>
-   <button type="button" id="voiceSettingsTestBtn">🔌 연결 테스트</button>
+   <button type="button" id="voiceSettingsTestBtn">🔌 STT 테스트</button>
+   <button type="button" id="voiceTtsTestBtn">🔊 TTS 테스트</button>
    <button type="button" id="voiceSettingsCloseBtn">닫기</button>
    <button type="submit" id="voiceSettingsSaveBtn" class="primary">저장</button>
   </div>
@@ -3767,7 +3785,8 @@ function applyStaticLang() {
  if (selected) fillEditor();
  const inspBtn = $('toggleInspector');
  if (inspBtn) inspBtn.title = inspectorCollapsed ? t('우측 봇 관리 패널 열기','Open Bot Manager panel') : t('우측 봇 관리 패널 닫기','Close Bot Manager panel');
- setTxt('#voiceSettingsTestBtn', '🔌 연결 테스트', '🔌 Test');
+ setTxt('#voiceSettingsTestBtn', '🔌 STT 테스트', '🔌 Test STT');
+ setTxt('#voiceTtsTestBtn', '🔊 TTS 테스트', '🔊 Test TTS');
  setTxt('#voiceSettingsClearBtn', '초기화', 'Reset');
  setTxt('#voiceSettingsCloseBtn', '닫기', 'Close');
  setTxt('#voiceSettingsSaveBtn', '저장', 'Save');
@@ -6781,25 +6800,79 @@ if ($('updateServerRunBtn')) $('updateServerRunBtn').addEventListener('click', a
 });
 // ---- Voice Input (Device STT + LiveKit Inference Deepgram Nova-3) & Device TTS ----
 let activeTtsBtn = null;
-function speakMessageText(rawText, btn) {
- if (!('speechSynthesis' in window)) return;
+let activeTtsAudio = null;
+let activeTtsBlobUrl = '';
+function stopActiveTts() {
+ if (activeTtsAudio) {
+  try { activeTtsAudio.pause(); activeTtsAudio.src = ''; } catch {}
+  activeTtsAudio = null;
+ }
+ if (activeTtsBlobUrl) {
+  try { URL.revokeObjectURL(activeTtsBlobUrl); } catch {}
+  activeTtsBlobUrl = '';
+ }
+ if ('speechSynthesis' in window) {
+  try { window.speechSynthesis.cancel(); } catch {}
+ }
+ if (activeTtsBtn) {
+  activeTtsBtn.textContent = '🔊';
+  activeTtsBtn = null;
+ }
+}
+async function speakMessageText(rawText, btn) {
  const clean = text(rawText).replace(/```[\s\S]*?```/g, ' ').replace(/\s+/g, ' ').trim();
  if (!clean) return;
- if (activeTtsBtn === btn && window.speechSynthesis.speaking) {
-  window.speechSynthesis.cancel();
-  if (activeTtsBtn) activeTtsBtn.textContent = '🔊';
-  activeTtsBtn = null;
+ if (activeTtsBtn === btn) {
+  stopActiveTts();
   return;
  }
- window.speechSynthesis.cancel();
- if (activeTtsBtn) activeTtsBtn.textContent = '🔊';
+ stopActiveTts();
+ activeTtsBtn = btn;
+ if (btn) btn.textContent = '⏳';
+
+ if (voiceServerCfg.tts_enabled && voiceServerCfg.tts_provider && voiceServerCfg.tts_provider !== 'device') {
+  try {
+   const headers = { 'Content-Type': 'application/json' };
+   if (token) headers['Authorization'] = 'Bearer ' + token;
+   const resp = await fetch('/api/voice/tts', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+     text: clean.slice(0, 1500),
+     language: /[가-힣]/.test(clean) ? 'ko-KR' : (lang === 'en' ? 'en-US' : 'ko-KR'),
+    }),
+   });
+   if (!resp.ok) {
+    const errObj = await resp.json().catch(() => ({}));
+    throw new Error(errObj.message || ('HTTP ' + resp.status));
+   }
+   const blob = await resp.blob();
+   if (activeTtsBtn !== btn) return;
+   const objUrl = URL.createObjectURL(blob);
+   const audio = new Audio(objUrl);
+   activeTtsAudio = audio;
+   activeTtsBlobUrl = objUrl;
+   audio.onended = audio.onerror = () => {
+    if (activeTtsBtn === btn) stopActiveTts();
+   };
+   if (btn) btn.textContent = '⏹';
+   await audio.play();
+   return;
+  } catch (err) {
+   status('ktmStatus', t('클라우드 TTS 실패 (기본 TTS로 전환): ', 'Cloud TTS failed (fallback to device): ') + (err.message || String(err)));
+   if (activeTtsBtn !== btn) return;
+  }
+ }
+
+ if (!('speechSynthesis' in window)) {
+  stopActiveTts();
+  return;
+ }
  const utter = new SpeechSynthesisUtterance(clean.slice(0, 1200));
  utter.lang = /[가-힣]/.test(clean) ? 'ko-KR' : (lang === 'en' ? 'en-US' : 'ko-KR');
  utter.onend = utter.onerror = () => {
-  if (btn) btn.textContent = '🔊';
-  if (activeTtsBtn === btn) activeTtsBtn = null;
+  if (activeTtsBtn === btn) stopActiveTts();
  };
- activeTtsBtn = btn;
  if (btn) btn.textContent = '⏹';
  window.speechSynthesis.speak(utter);
 }
@@ -7089,6 +7162,37 @@ function syncVoiceProviderFields(resetDefaultModel = false) {
   }
  }
 }
+function defaultTtsDefaults(p) {
+ if (p === 'elevenlabs') return { model: 'eleven_multilingual_v2', voice: '21m00Tcm4TlvDq8ikWAM', label: 'ElevenLabs API Key', ph: 'sk_xxxxxxxx…' };
+ if (p === 'google') return { model: 'ko-KR-Neural2-A', voice: 'ko-KR-Neural2-A', label: 'Google Cloud TTS API Key', ph: 'AIzaSyxxxxxx…' };
+ if (p === 'deepgram') return { model: 'aura-2-thalia-en', voice: 'aura-2-thalia-en', label: 'Deepgram API Key (비우면 STT 키 공유)', ph: 'dg_xxxxxxxx…' };
+ return { model: 'gpt-4o-mini-tts', voice: 'coral', label: 'OpenAI API Key (비우면 STT 키 공유)', ph: 'sk-xxxxxxxx…' };
+}
+function syncVoiceTtsFields(resetDefaults = false) {
+ const tp = ($('voiceTtsProviderSelect')?.value || 'device').trim();
+ const isDev = tp === 'device';
+ if ($('voiceTtsFields')) $('voiceTtsFields').hidden = isDev;
+ if (!isDev) {
+  const d = defaultTtsDefaults(tp);
+  if ($('voiceTtsKeyLabel')) $('voiceTtsKeyLabel').textContent = d.label;
+  if ($('voiceTtsKey')) {
+   const same = voiceServerCfg.tts_api_key_set && voiceServerCfg.tts_provider === tp;
+   $('voiceTtsKey').placeholder = same
+    ? (voiceServerCfg.tts_reusing_stt_key
+      ? t('STT API 키 자동 공유됨 (' + (voiceServerCfg.tts_api_key_hint || '***') + ')', 'Reusing STT API key (' + (voiceServerCfg.tts_api_key_hint || '***') + ')')
+      : t('저장됨 (' + (voiceServerCfg.tts_api_key_hint || '***') + ') — 변경 시 입력', 'Saved (' + (voiceServerCfg.tts_api_key_hint || '***') + ') — enter to replace'))
+    : d.ph;
+  }
+  if ($('voiceTtsVoice')) {
+   $('voiceTtsVoice').placeholder = d.voice;
+   if (resetDefaults || !$('voiceTtsVoice').value.trim()) $('voiceTtsVoice').value = d.voice;
+  }
+  if ($('voiceTtsModel')) {
+   $('voiceTtsModel').placeholder = d.model;
+   if (resetDefaults || !$('voiceTtsModel').value.trim()) $('voiceTtsModel').value = d.model;
+  }
+ }
+}
 async function openVoiceSettingsDialog() {
  await loadVoiceConfig();
  const dlg = $('voiceSettingsDialog'); if (!dlg) return;
@@ -7114,7 +7218,13 @@ async function openVoiceSettingsDialog() {
  if ($('voiceLkModel')) $('voiceLkModel').value = voiceServerCfg.model || 'deepgram/nova-3';
  if ($('voiceLkLang')) $('voiceLkLang').value = voiceServerCfg.language || 'ko';
  if ($('voiceEngineSelect')) $('voiceEngineSelect').value = voiceEnginePref === 'device' ? 'device' : 'auto';
+ const initialTts = voiceServerCfg.tts_provider || 'device';
+ if ($('voiceTtsProviderSelect')) $('voiceTtsProviderSelect').value = initialTts;
+ if ($('voiceTtsKey')) $('voiceTtsKey').value = '';
+ if ($('voiceTtsVoice')) $('voiceTtsVoice').value = voiceServerCfg.tts_voice || (initialTts !== 'device' ? defaultTtsDefaults(initialTts).voice : '');
+ if ($('voiceTtsModel')) $('voiceTtsModel').value = voiceServerCfg.tts_model || (initialTts !== 'device' ? defaultTtsDefaults(initialTts).model : '');
  syncVoiceProviderFields(false);
+ syncVoiceTtsFields(false);
  const badge = $('voiceSettingsBadge');
  if (badge) {
   badge.hidden = false;
@@ -7156,11 +7266,21 @@ if ($('ktmVoiceEngineToggle')) $('ktmVoiceEngineToggle').addEventListener('click
  if (wasActive) await toggleVoiceInput();
 });
 if ($('voiceProviderSelect')) $('voiceProviderSelect').addEventListener('change', () => syncVoiceProviderFields(true));
+if ($('voiceTtsProviderSelect')) $('voiceTtsProviderSelect').addEventListener('change', () => syncVoiceTtsFields(true));
 if ($('voiceSettingsCloseX')) $('voiceSettingsCloseX').addEventListener('click', () => $('voiceSettingsDialog')?.close());
 if ($('voiceSettingsCloseBtn')) $('voiceSettingsCloseBtn').addEventListener('click', () => $('voiceSettingsDialog')?.close());
 if ($('voiceSettingsDialog')) $('voiceSettingsDialog').addEventListener('click', e => { if (e.target === $('voiceSettingsDialog')) $('voiceSettingsDialog').close(); });
 function buildVoiceSettingsPayload() {
  const provider = ($('voiceProviderSelect')?.value || 'deepgram').trim();
+ const ttsProvider = ($('voiceTtsProviderSelect')?.value || 'device').trim();
+ const ttsPart = {
+  tts_provider: ttsProvider,
+  ...(ttsProvider !== 'device' ? {
+   tts_api_key: ($('voiceTtsKey')?.value || '').trim(),
+   tts_voice: ($('voiceTtsVoice')?.value || '').trim(),
+   tts_model: ($('voiceTtsModel')?.value || '').trim(),
+  } : {}),
+ };
  if (provider === 'livekit') {
   return {
    provider: 'livekit',
@@ -7169,6 +7289,7 @@ function buildVoiceSettingsPayload() {
    api_secret: ($('voiceLkSecret')?.value || '').trim(),
    model: ($('voiceLkModel')?.value || 'deepgram/nova-3').trim(),
    language: ($('voiceLkLang')?.value || 'ko').trim(),
+   ...ttsPart,
   };
  }
  return {
@@ -7176,6 +7297,7 @@ function buildVoiceSettingsPayload() {
   direct_api_key: ($('voiceDirectKey')?.value || '').trim(),
   direct_model: ($('voiceDirectModel')?.value || defaultDirectModelForProvider(provider)).trim(),
   language: ($('voiceLkLang')?.value || 'ko').trim(),
+  ...ttsPart,
  };
 }
 if ($('voiceSettingsForm')) $('voiceSettingsForm').addEventListener('submit', async e => {
@@ -7211,6 +7333,21 @@ if ($('voiceSettingsTestBtn')) $('voiceSettingsTestBtn').addEventListener('click
   voiceServerCfg = { ...voiceServerCfg, worker_online: !!res.worker_online };
   const msg = res.detail || (res.ok ? t('✅ 연결 테스트 성공!', '✅ Connection test succeeded!') : t('❌ 연결 테스트 실패', '❌ Connection test failed'));
   status('voiceSettingsStatus', res.ok ? '✅ ' + msg : (res.server_auth_ok ? '⚠️ ' + msg : '❌ ' + msg), res.ok ? 'success' : (res.server_auth_ok ? 'info' : 'error'));
+ } catch (err) {
+  status('voiceSettingsStatus', '❌ ' + (err.message || String(err)), 'error');
+ } finally {
+  if (testBtn) testBtn.disabled = false;
+ }
+});
+if ($('voiceTtsTestBtn')) $('voiceTtsTestBtn').addEventListener('click', async () => {
+ const testBtn = $('voiceTtsTestBtn');
+ if (testBtn) testBtn.disabled = true;
+ status('voiceSettingsStatus', t('⏳ TTS API 연결 상태를 확인하는 중…', '⏳ Testing TTS connection…'), 'info');
+ try {
+  const payload = buildVoiceSettingsPayload();
+  const res = await api('/api/voice/tts/test', { method: 'POST', body: JSON.stringify(payload) });
+  const msg = res.detail || (res.ok ? t('✅ TTS 테스트 성공!', '✅ TTS test succeeded!') : t('❌ TTS 테스트 실패', '❌ TTS test failed'));
+  status('voiceSettingsStatus', res.ok ? '✅ ' + msg : '❌ ' + msg, res.ok ? 'success' : 'error');
  } catch (err) {
   status('voiceSettingsStatus', '❌ ' + (err.message || String(err)), 'error');
  } finally {

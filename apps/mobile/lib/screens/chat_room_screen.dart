@@ -103,6 +103,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     if (!mounted) return;
     switch (ev.kind) {
       case VoiceEventKind.state:
+        if (ev.state == 'tts_done') {
+          setState(() => _speakingMsgId = null);
+          break;
+        }
         setState(() {
           _voiceActive = ev.state != 'idle';
           if (ev.message.isNotEmpty) {
@@ -367,6 +371,39 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       await _voice.stopSpeak();
       if (mounted) setState(() => _speakingMsgId = null);
       return;
+    }
+    if (widget.controller.voiceConfig.ttsEnabled &&
+        widget.controller.voiceConfig.ttsProvider != 'device') {
+      if (mounted) setState(() => _speakingMsgId = m.id);
+      try {
+        final hasKorean = RegExp(r'[가-힣]').hasMatch(m.text);
+        final bytes = await widget.controller.synthesizeSpeechBytes(
+          m.text,
+          language: hasKorean ? 'ko-KR' : 'en-US',
+        );
+        if (!mounted || _speakingMsgId != m.id) return;
+        final tmpFile = File(
+          '${Directory.systemTemp.path}/peers_tts_${DateTime.now().millisecondsSinceEpoch}.mp3',
+        );
+        tmpFile.writeAsBytesSync(bytes);
+        final played = await _voice.playAudioFile(tmpFile.path);
+        if (played) return;
+      } catch (e) {
+        if (mounted) {
+          final s = AppStrings.of(context, widget.controller);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                s.t(
+                  '클라우드 TTS 실패 (내장 TTS로 전환): $e',
+                  'Cloud TTS failed (using device TTS): $e',
+                ),
+              ),
+            ),
+          );
+        }
+      }
+      if (!mounted || _speakingMsgId != m.id) return;
     }
     final ok = await _voice.speak(m.text);
     if (mounted) {

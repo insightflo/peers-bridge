@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.Bundle
@@ -51,6 +52,8 @@ class VoiceBridge(
     private var finishTimeoutRunnable: Runnable? = null
     private var mediaRecorder: MediaRecorder? = null
     private var recordedAudioFile: File? = null
+    private var mediaPlayer: MediaPlayer? = null
+    private var playingAudioFile: File? = null
 
     private fun extractRecognitionText(bundle: Bundle?): String {
         if (bundle == null) return ""
@@ -501,11 +504,68 @@ class VoiceBridge(
                 tts?.stop()
             } catch (_: Throwable) {
             }
+            stopAudioPlaybackInternal()
         }
+    }
+
+    private fun stopAudioPlaybackInternal() {
+        val mp = mediaPlayer
+        mediaPlayer = null
+        if (mp != null) {
+            try {
+                if (mp.isPlaying) mp.stop()
+            } catch (_: Throwable) {
+            }
+            try {
+                mp.reset()
+                mp.release()
+            } catch (_: Throwable) {
+            }
+        }
+        try {
+            playingAudioFile?.delete()
+        } catch (_: Throwable) {
+        }
+        playingAudioFile = null
+    }
+
+    fun playAudioFile(path: String): Boolean {
+        val file = File(path)
+        if (!file.exists() || file.length() == 0L) return false
+        mainHandler.post {
+            try {
+                tts?.stop()
+            } catch (_: Throwable) {
+            }
+            stopAudioPlaybackInternal()
+            try {
+                val mp = MediaPlayer()
+                mp.setDataSource(file.absolutePath)
+                mp.setOnCompletionListener {
+                    stopAudioPlaybackInternal()
+                    emit("onVoiceState", mapOf("state" to "tts_done", "engine" to "tts"))
+                }
+                mp.setOnErrorListener { _, _, _ ->
+                    stopAudioPlaybackInternal()
+                    emit("onVoiceState", mapOf("state" to "tts_done", "engine" to "tts"))
+                    true
+                }
+                mp.prepare()
+                mp.start()
+                mediaPlayer = mp
+                playingAudioFile = file
+            } catch (e: Throwable) {
+                stopAudioPlaybackInternal()
+                emit("onVoiceError", mapOf("message" to "TTS 오디오 재생 실패: ${e.message}"))
+                emit("onVoiceState", mapOf("state" to "tts_done", "engine" to "tts"))
+            }
+        }
+        return true
     }
 
     fun dispose() {
         stopSttInternal(emitIdle = false)
+        stopAudioPlaybackInternal()
         try {
             tts?.stop()
             tts?.shutdown()

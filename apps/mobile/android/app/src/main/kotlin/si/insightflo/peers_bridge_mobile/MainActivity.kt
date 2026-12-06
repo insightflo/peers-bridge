@@ -155,6 +155,10 @@ class MainActivity : FlutterActivity() {
                     vb.speak(text, lang)
                     result.success(true)
                 }
+                "playAudioFile" -> {
+                    val path = call.argument<String>("path")?.trim().orEmpty()
+                    result.success(if (path.isNotEmpty()) vb.playAudioFile(path) else false)
+                }
                 "stopSpeak" -> {
                     vb.stopSpeak()
                     result.success(true)

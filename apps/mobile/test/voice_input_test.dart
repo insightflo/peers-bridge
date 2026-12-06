@@ -881,4 +881,135 @@ void main() {
 
     controller.dispose();
   });
+
+  testWidgets(
+      'Custom Cloud TTS tests credentials in settings sheet and plays MP3 audio via playAudioFile',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+
+    const channel = MethodChannel('si.insightflo.peers_bridge/voice_cloud_tts');
+    final nativeCalls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      channel,
+      (call) async {
+        nativeCalls.add(call);
+        return true;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      );
+    });
+
+    final voiceService = VoiceService(
+      channel: channel,
+      isAndroidOverride: true,
+    );
+
+    var ttsSynthCalls = 0;
+    final mockClient = MockClient((req) async {
+      final path = req.url.path;
+      if (path.endsWith('/api/voice/config') && req.method == 'GET') {
+        return http.Response(
+          jsonEncode({
+            'provider': 'openai',
+            'direct_stt_enabled': true,
+            'tts_provider': 'openai',
+            'tts_enabled': true,
+            'tts_api_key_set': true,
+            'tts_reusing_stt_key': true,
+            'tts_voice': 'coral',
+            'tts_model': 'gpt-4o-mini-tts',
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (path.endsWith('/api/voice/tts') && req.method == 'POST') {
+        ttsSynthCalls++;
+        return http.Response.bytes(
+          Uint8List.fromList([73, 68, 51, 1, 2, 3, 4]),
+          200,
+          headers: {'content-type': 'audio/mpeg'},
+        );
+      }
+      if (path.endsWith('/api/snapshot')) {
+        return http.Response(
+          jsonEncode({
+            'peers': [
+              {'id': 'me1', 'alias': 'CEO', 'role': 'human', 'status': 'online'},
+              {'id': 'b1', 'alias': '운영봇', 'role': 'openbot', 'status': 'online'},
+            ],
+            'rooms': [],
+            'recent_messages': [
+              {
+                'id': 99,
+                'from_id': 'b1',
+                'to_id': 'me1',
+                'text': '클라우드 음성 읽기 테스트입니다.',
+                'sent_at': '2026-12-06T14:00:00Z',
+                'delivered': true,
+                'room_id': 'direct:b1',
+              },
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (path.endsWith('/api/messages')) {
+        return http.Response(
+          jsonEncode({'messages': [], 'has_more': false}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 200);
+    });
+
+    final controller = HubController(
+      enableNotifications: false,
+      clientFactory: (p) => HubApiClient(
+        baseUrl: p.url,
+        token: p.token,
+        httpClient: mockClient,
+      ),
+    );
+    await controller.init();
+    await controller.addAndActivateHub(
+      url: 'https://hub.example.test',
+      token: 'tok',
+      name: 'Cloud TTS Hub',
+    );
+    await controller.refreshVoiceConfig();
+    expect(controller.voiceConfig.ttsEnabled, isTrue);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildDarkTheme(),
+        home: ChatRoomScreen(
+          controller: controller,
+          roomId: 'direct:b1',
+          voiceService: voiceService,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.longPress(find.text('클라우드 음성 읽기 테스트입니다.'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('음성으로 듣기 (내장 TTS)'));
+    await tester.pumpAndSettle();
+
+    expect(ttsSynthCalls, 1);
+    expect(nativeCalls.last.method, 'playAudioFile');
+    final playedPath = (nativeCalls.last.arguments as Map)['path'] as String;
+    expect(playedPath.endsWith('.mp3'), isTrue);
+    final f = File(playedPath);
+    if (f.existsSync()) f.deleteSync();
+
+    controller.dispose();
+  });
 }

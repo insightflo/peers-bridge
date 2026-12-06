@@ -698,6 +698,10 @@ class HubApiClient {
     String provider = '',
     String directApiKey = '',
     String directModel = '',
+    String ttsProvider = '',
+    String ttsApiKey = '',
+    String ttsModel = '',
+    String ttsVoice = '',
     String url = '',
     String apiKey = '',
     String apiSecret = '',
@@ -712,6 +716,10 @@ class HubApiClient {
         if (directApiKey.trim().isNotEmpty)
           'direct_api_key': directApiKey.trim(),
         if (directModel.trim().isNotEmpty) 'direct_model': directModel.trim(),
+        if (ttsProvider.trim().isNotEmpty) 'tts_provider': ttsProvider.trim(),
+        if (ttsApiKey.trim().isNotEmpty) 'tts_api_key': ttsApiKey.trim(),
+        if (ttsModel.trim().isNotEmpty) 'tts_model': ttsModel.trim(),
+        if (ttsVoice.trim().isNotEmpty) 'tts_voice': ttsVoice.trim(),
         if (url.trim().isNotEmpty) 'url': url.trim(),
         if (apiKey.trim().isNotEmpty) 'api_key': apiKey.trim(),
         if (apiSecret.trim().isNotEmpty) 'api_secret': apiSecret.trim(),
@@ -762,6 +770,64 @@ class HubApiClient {
       timeout: const Duration(seconds: 12),
     );
     return VoiceTestResult.fromJson(data);
+  }
+
+  /// Tests Cloud TTS provider authentication (OpenAI / ElevenLabs / Google /
+  /// Deepgram Aura) via `POST /api/voice/tts/test`.
+  Future<VoiceTestResult> testTtsConfig({
+    String ttsProvider = '',
+    String ttsApiKey = '',
+    String ttsModel = '',
+    String ttsVoice = '',
+    String sttProvider = '',
+    String directApiKey = '',
+  }) async {
+    final data = await _requestJson(
+      'POST',
+      '/api/voice/tts/test',
+      body: {
+        if (ttsProvider.trim().isNotEmpty) 'tts_provider': ttsProvider.trim(),
+        if (ttsApiKey.trim().isNotEmpty) 'tts_api_key': ttsApiKey.trim(),
+        if (ttsModel.trim().isNotEmpty) 'tts_model': ttsModel.trim(),
+        if (ttsVoice.trim().isNotEmpty) 'tts_voice': ttsVoice.trim(),
+        if (sttProvider.trim().isNotEmpty) 'provider': sttProvider.trim(),
+        if (directApiKey.trim().isNotEmpty)
+          'direct_api_key': directApiKey.trim(),
+      },
+      timeout: const Duration(seconds: 12),
+    );
+    return VoiceTestResult.fromJson(data);
+  }
+
+  /// Synthesizes MP3 audio bytes via the hub's Cloud TTS proxy
+  /// (`POST /api/voice/tts`).
+  Future<Uint8List> synthesizeSpeechBytes(
+    String text, {
+    String language = 'ko-KR',
+  }) async {
+    final streamed = await _sendPreservingAuthRedirects(
+      (target) {
+        final req = http.Request('POST', target);
+        req.headers.addAll(_headers(jsonBody: true));
+        req.body = jsonEncode({'text': text, 'language': language});
+        return req;
+      },
+      _uri('/api/voice/tts'),
+      timeout: const Duration(seconds: 30),
+    );
+    final resp = await http.Response.fromStream(streamed);
+    if (resp.statusCode >= 400) {
+      final raw = utf8.decode(resp.bodyBytes, allowMalformed: true);
+      String msg = 'TTS 음성 생성 실패 (HTTP ${resp.statusCode})';
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map && decoded['message'] != null) {
+          msg = decoded['message'].toString();
+        }
+      } catch (_) {}
+      throw HubApiException(msg, statusCode: resp.statusCode);
+    }
+    return resp.bodyBytes;
   }
 
   /// Sends recorded audio bytes directly to the hub's worker-free STT proxy

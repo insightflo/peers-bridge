@@ -5,7 +5,7 @@ import 'dart:convert';
 /// Keep in sync with `version:` in `pubspec.yaml` (the `+N` build number is
 /// intentionally omitted here). This is what `GET /api/version` compares
 /// against the hub's expected `app_version` to decide `app_update_available`.
-const String kAppVersion = '0.3.26';
+const String kAppVersion = '0.3.27';
 
 enum AuthGateType { none, cloudflareAccess, basicAuth, customProxy }
 
@@ -897,7 +897,7 @@ class ServerUpdateResult {
       );
 }
 
-/// Voice STT capability returned by `GET /api/voice/config`.
+/// Voice STT & TTS capability returned by `GET /api/voice/config`.
 class VoiceSttConfig {
   const VoiceSttConfig({
     this.provider = 'none',
@@ -906,6 +906,13 @@ class VoiceSttConfig {
     this.directApiKeySet = false,
     this.directApiKeyHint = '',
     this.directModel = 'nova-3',
+    this.ttsProvider = 'device',
+    this.ttsEnabled = false,
+    this.ttsApiKeySet = false,
+    this.ttsApiKeyHint = '',
+    this.ttsReusingSttKey = false,
+    this.ttsModel = '',
+    this.ttsVoice = '',
     this.livekitEnabled = false,
     this.workerOnline = false,
     this.url = '',
@@ -924,6 +931,13 @@ class VoiceSttConfig {
   final bool directApiKeySet;
   final String directApiKeyHint;
   final String directModel;
+  final String ttsProvider; // 'device' | 'openai' | 'elevenlabs' | 'google' | 'deepgram'
+  final bool ttsEnabled;
+  final bool ttsApiKeySet;
+  final String ttsApiKeyHint;
+  final bool ttsReusingSttKey;
+  final String ttsModel;
+  final String ttsVoice;
   final bool livekitEnabled;
   final bool workerOnline;
   final String url;
@@ -957,6 +971,21 @@ class VoiceSttConfig {
     }
   }
 
+  String get ttsShortLabel {
+    switch (ttsProvider) {
+      case 'openai':
+        return 'OpenAI TTS';
+      case 'elevenlabs':
+        return 'ElevenLabs';
+      case 'google':
+        return 'Google TTS';
+      case 'deepgram':
+        return 'Deepgram Aura';
+      default:
+        return '내장 TTS';
+    }
+  }
+
   factory VoiceSttConfig.fromJson(Map<String, dynamic> json) {
     final directEnabled = json['direct_stt_enabled'] == true;
     final lkEnabled = json['livekit_enabled'] == true;
@@ -972,6 +1001,13 @@ class VoiceSttConfig {
       directApiKeySet: json['direct_api_key_set'] == true,
       directApiKeyHint: _stringOrNull(json['direct_api_key_hint']) ?? '',
       directModel: _stringOrNull(json['direct_model']) ?? 'nova-3',
+      ttsProvider: _stringOrNull(json['tts_provider']) ?? 'device',
+      ttsEnabled: json['tts_enabled'] == true,
+      ttsApiKeySet: json['tts_api_key_set'] == true,
+      ttsApiKeyHint: _stringOrNull(json['tts_api_key_hint']) ?? '',
+      ttsReusingSttKey: json['tts_reusing_stt_key'] == true,
+      ttsModel: _stringOrNull(json['tts_model']) ?? '',
+      ttsVoice: _stringOrNull(json['tts_voice']) ?? '',
       livekitEnabled: lkEnabled,
       workerOnline: json['worker_online'] == true,
       url: _stringOrNull(json['url']) ?? '',

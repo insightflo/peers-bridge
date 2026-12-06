@@ -1112,3 +1112,477 @@ def test_host_grouped_registration_registers_parent_host_and_child_sessions(
     assert {r.get("agent_id") for r in child_regs} == {"t4kw", "cli-host"}
 
 
+# ---------------------------------------------------------------------------
+# 6. Proactive Follow-up Message Watcher tests
+# ---------------------------------------------------------------------------
+
+
+def test_followup_watcher_forwards_async_completion_after_running_to_waiting_transition(
+    fake_broker: FakeBrokerServer, tmp_path: Path
+) -> None:
+    term_status = "done"
+    read_calls = 0
+    screen = (
+        "  이전 로그\n"
+        "────────────────────\n>\n? for shortcuts\n"
+    )
+    interim_screen = (
+        "  이전 로그\n\n"
+        "────────────────────\n"
+        "> [peers-bridge · CEO] 5분짜리 CI 빌드 돌려줘\n\n"
+        "▸ Thought for 3s, 110 tokens\n\n"
+        "  CI 빌드를 백그라운드로 시작했습니다. 완료되면 바로 알려드릴게요.\n\n"
+        "────────────────────\n>\n? for shortcuts\n"
+    )
+    completion_screen = (
+        "  이전 로그\n\n"
+        "────────────────────\n"
+        "> [peers-bridge · CEO] 5분짜리 CI 빌드 돌려줘\n\n"
+        "▸ Thought for 3s, 110 tokens\n\n"
+        "  CI 빌드를 백그라운드로 시작했습니다. 완료되면 바로 알려드릴게요.\n\n"
+        "● Ran (gh run watch 47562881370) (ctrl+o to expand)\n"
+        "  ⎿ Run completed with conclusion: success\n\n"
+        "▸ Thought for 4s, 140 tokens\n\n"
+        "  ✅ CI 빌드 #47562881370 완료되었습니다!\n"
+        "  • Android APK 업로드 성공\n\n"
+        "────────────────────\n>\n? for shortcuts\n"
+    )
+
+    def fake_hc(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        nonlocal read_calls, screen
+        sub = cmd[1]
+        if sub == "ls":
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                json.dumps({"terminals": [{"address": "t4kw", "state": "live", "status": term_status}]}),
+                "",
+            )
+        if sub == "read":
+            read_calls += 1
+            return subprocess.CompletedProcess(cmd, 0, screen, "")
+        if sub == "send":
+            screen = interim_screen
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        if sub == "wait":
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        raise AssertionError(f"Unexpected cmd: {cmd}")
+
+    worker = _make_worker(
+        fake_broker,
+        tmp_path,
+        session=hb.SessionConfig(alias="BridgeDev", terminal="t4kw", cwd=str(tmp_path)),
+        hc_runner_fn=fake_hc,
+    )
+
+    msg = {
+        "id": 501,
+        "from_id": "ceo-id",
+        "from_alias": "CEO",
+        "from_kind": "peer",
+        "from_role": "human",
+        "room_id": "room-ci",
+        "text": "5분짜리 CI 빌드 돌려줘",
+    }
+    assert worker.handle_message(msg) == "dispatched_hc"
+    assert len(fake_broker.sent_messages) == 1
+    assert fake_broker.sent_messages[0]["text"] == "CI 빌드를 백그라운드로 시작했습니다. 완료되면 바로 알려드릴게요."
+    assert worker.last_reply_target == {"to_id": "ceo-id", "room_id": "room-ci", "reply_to_id": 501}
+    assert worker.last_forwarded_snapshot == interim_screen
+    assert worker.last_forwarded_reply == "CI 빌드를 백그라운드로 시작했습니다. 완료되면 바로 알려드릴게요."
+    assert worker.last_seen_state == "waiting"
+    assert worker.last_activity_ts > 0
+
+    # Tick 1: agent wakes up and is running -> updates state & broker activity, does NOT hc read or send.
+    term_status = "working"
+    reads_before_running = read_calls
+    assert worker.check_followup_once() is None
+    assert worker.last_seen_state == "running"
+    assert fake_broker.activities[-1]["activity"] == "working"
+    assert read_calls == reads_before_running
+    assert len(fake_broker.sent_messages) == 1
+
+    # Tick 2: agent finishes (running -> waiting) with completion prose -> forwards follow-up cleanly!
+    term_status = "done"
+    screen = completion_screen
+    followup = worker.check_followup_once()
+    assert followup == "✅ CI 빌드 #47562881370 완료되었습니다!\n• Android APK 업로드 성공"
+    assert worker.last_seen_state == "waiting"
+    assert fake_broker.activities[-1]["activity"] == "idle"
+    assert len(fake_broker.sent_messages) == 2
+    sent = fake_broker.sent_messages[1]
+    assert sent["from_id"] == worker.peer_id
+    assert sent["to_id"] == "ceo-id"
+    assert sent["room_id"] == "room-ci"
+    assert "reply_to_id" not in sent
+    assert sent["text"] == followup
+    assert worker.last_forwarded_snapshot == completion_screen
+    assert worker.last_forwarded_reply == hb._normalize_reply_text(followup)
+
+    # Tick 3: unchanged screen -> NEVER double-posts.
+    assert worker.check_followup_once() is None
+    assert len(fake_broker.sent_messages) == 2
+
+
+def test_followup_watcher_detects_fast_wakeup_while_waiting_and_multiple_followups(
+    fake_broker: FakeBrokerServer, tmp_path: Path
+) -> None:
+    screen_v1 = (
+        "> [peers-bridge · CEO] 배포 진행해줘\n\n"
+        "  1단계 빌드 시작했습니다.\n"
+        "────────────────────\n>\n? for shortcuts\n"
+    )
+    screen_v2 = (
+        "> [peers-bridge · CEO] 배포 진행해줘\n\n"
+        "  1단계 빌드 시작했습니다.\n\n"
+        "  2단계 빌드 완료, 이제 서버 배포합니다.\n"
+        "────────────────────\n>\n? for shortcuts\n"
+    )
+    screen_v3 = (
+        "> [peers-bridge · CEO] 배포 진행해줘\n\n"
+        "  1단계 빌드 시작했습니다.\n\n"
+        "  2단계 빌드 완료, 이제 서버 배포합니다.\n\n"
+        "  3단계 프로덕션 배포까지 모두 완료했습니다.\n"
+        "────────────────────\n>\n? for shortcuts\n"
+    )
+    current_screen = "  초기 화면\n────────\n>\n? for shortcuts\n"
+
+    def fake_hc(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        nonlocal current_screen
+        sub = cmd[1]
+        if sub == "ls":
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                json.dumps({"terminals": [{"address": "t4kw", "state": "live", "status": "done"}]}),
+                "",
+            )
+        if sub == "read":
+            return subprocess.CompletedProcess(cmd, 0, current_screen, "")
+        if sub == "send":
+            current_screen = screen_v1
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    worker = _make_worker(
+        fake_broker,
+        tmp_path,
+        session=hb.SessionConfig(alias="DeployBot", terminal="t4kw"),
+        hc_runner_fn=fake_hc,
+    )
+    worker.handle_message(
+        {
+            "id": 510,
+            "from_id": "ceo-id",
+            "from_alias": "CEO",
+            "from_role": "human",
+            "room_id": "room-deploy",
+            "text": "배포 진행해줘",
+        }
+    )
+    assert len(fake_broker.sent_messages) == 1
+
+    # Fast wakeup while terminal stays waiting (status=done on both ticks) -> follow-up #1.
+    current_screen = screen_v2
+    assert worker.check_followup_once() == "2단계 빌드 완료, 이제 서버 배포합니다."
+    assert len(fake_broker.sent_messages) == 2
+
+    # Second async follow-up -> follow-up #2, without repeating #1.
+    current_screen = screen_v3
+    assert worker.check_followup_once() == "3단계 프로덕션 배포까지 모두 완료했습니다."
+    assert len(fake_broker.sent_messages) == 3
+    assert fake_broker.sent_messages[2]["text"] == "3단계 프로덕션 배포까지 모두 완료했습니다."
+
+
+def test_followup_watcher_ignores_chrome_only_short_noise_and_duplicates(
+    fake_broker: FakeBrokerServer, tmp_path: Path
+) -> None:
+    base_screen = (
+        "> [peers-bridge · CEO] 상태 확인\n\n"
+        "  백그라운드 점검 진행 중입니다.\n"
+        "────────────────────\n>\n? for shortcuts\n"
+    )
+    current_screen = "  init\n────────\n>\n? for shortcuts\n"
+
+    def fake_hc(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        nonlocal current_screen
+        sub = cmd[1]
+        if sub == "ls":
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                json.dumps({"terminals": [{"address": "t4kw", "state": "live", "status": "done"}]}),
+                "",
+            )
+        if sub == "read":
+            return subprocess.CompletedProcess(cmd, 0, current_screen, "")
+        if sub == "send":
+            current_screen = base_screen
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    worker = _make_worker(
+        fake_broker,
+        tmp_path,
+        session=hb.SessionConfig(alias="OpsBot", terminal="t4kw"),
+        hc_runner_fn=fake_hc,
+    )
+    worker.handle_message(
+        {
+            "id": 520,
+            "from_id": "ceo-id",
+            "from_alias": "CEO",
+            "from_role": "human",
+            "room_id": "room-ops",
+            "text": "상태 확인",
+        }
+    )
+    assert len(fake_broker.sent_messages) == 1
+
+    # 1) Pure TUI chrome + echoed prompt with no assistant prose -> ignored.
+    current_screen = (
+        "> [peers-bridge · CEO] 상태 확인\n\n"
+        "  백그라운드 점검 진행 중입니다.\n\n"
+        "> 로컬 프롬프트만 입력\n\n"
+        "○ Thought for 2s, 50 tokens\n"
+        "● Ran (ps aux) (ctrl+o to expand)\n"
+        "  ⎿ 12 lines\n"
+        "────────────────────\n>\n? for shortcuts\n"
+    )
+    assert worker.check_followup_once() is None
+    assert len(fake_broker.sent_messages) == 1
+
+    # 2) Short noise (< 3 chars) -> ignored.
+    current_screen = (
+        "> [peers-bridge · CEO] 상태 확인\n\n"
+        "  백그라운드 점검 진행 중입니다.\n\n"
+        "  ok\n"
+        "────────────────────\n>\n? for shortcuts\n"
+    )
+    assert worker.check_followup_once() is None
+    assert len(fake_broker.sent_messages) == 1
+
+    # 3) Duplicate of last_forwarded_reply (different whitespace) -> ignored.
+    current_screen = (
+        "> [peers-bridge · CEO] 상태 확인\n\n"
+        "  백그라운드 점검 진행 중입니다.\n\n"
+        "    백그라운드   점검\n  진행 중입니다.\n"
+        "────────────────────\n>\n? for shortcuts\n"
+    )
+    assert worker.check_followup_once() is None
+    assert len(fake_broker.sent_messages) == 1
+    assert worker.last_forwarded_snapshot == current_screen
+
+
+def test_followup_watcher_respects_env_window_and_skips_during_active_dispatch(
+    fake_broker: FakeBrokerServer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HERDR_FOLLOWUP_WINDOW_SEC", "120")
+    hc_calls: list[list[str]] = []
+    screen = (
+        "  초기 응답 완료\n\n"
+        "  늦은 후속 완료 보고입니다.\n"
+        "────────────────────\n>\n? for shortcuts\n"
+    )
+
+    def fake_hc(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        hc_calls.append(list(cmd))
+        if cmd[1] == "ls":
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                json.dumps({"terminals": [{"address": "t4kw", "state": "live", "status": "done"}]}),
+                "",
+            )
+        if cmd[1] == "read":
+            return subprocess.CompletedProcess(cmd, 0, screen, "")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    worker = _make_worker(
+        fake_broker,
+        tmp_path,
+        session=hb.SessionConfig(alias="WindowBot", terminal="t4kw"),
+        hc_runner_fn=fake_hc,
+    )
+    assert worker.followup_window_sec == 120.0
+    base_ts = 1_700_000_000.0
+    worker._record_forwarded_context(
+        message={"id": 530, "from_id": "ceo-id", "room_id": "room-win"},
+        snapshot="  초기 응답 완료\n────────────────────\n>\n? for shortcuts\n",
+        reply="초기 응답 완료",
+        terminal_state="waiting",
+        now=base_ts,
+    )
+    hc_calls.clear()
+
+    # Active dispatch guard: _dispatching=True -> must skip without touching hc.
+    worker._dispatching = True
+    assert worker.check_followup_once(now=base_ts + 10) is None
+    assert hc_calls == []
+    worker._dispatching = False
+
+    # Active dispatch guard: _dispatch_lock held -> must skip without blocking or touching hc.
+    with worker._dispatch_lock:
+        assert worker.check_followup_once(now=base_ts + 10) is None
+        assert hc_calls == []
+
+    # Expired window (> 120s) -> must skip without touching hc or sending.
+    assert worker.check_followup_once(now=base_ts + 121) is None
+    assert hc_calls == []
+    assert fake_broker.sent_messages == []
+
+    # Within window (<= 120s) -> forwards follow-up.
+    assert worker.check_followup_once(now=base_ts + 60) == "늦은 후속 완료 보고입니다."
+    assert len(fake_broker.sent_messages) == 1
+
+
+def test_followup_watcher_recovers_final_reply_after_hc_wait_timeout(
+    fake_broker: FakeBrokerServer, tmp_path: Path
+) -> None:
+    term_status = "working"
+    screen = (
+        "  이전 화면\n"
+        "────────────────────\n>\n? for shortcuts\n"
+    )
+    timeout_screen = (
+        "  이전 화면\n\n"
+        "────────────────────\n"
+        "> [peers-bridge · CEO] 전체 테스트 돌려줘\n\n"
+        "● Ran (pytest tests/) (ctrl+o to expand)\n"
+        "────────────────────\n>\n? for shortcuts\n"
+    )
+    finished_screen = (
+        "  이전 화면\n\n"
+        "────────────────────\n"
+        "> [peers-bridge · CEO] 전체 테스트 돌려줘\n\n"
+        "● Ran (pytest tests/) (ctrl+o to expand)\n\n"
+        "  전체 테스트 120/120 모두 통과했습니다.\n"
+        "────────────────────\n>\n? for shortcuts\n"
+    )
+
+    def fake_hc(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        nonlocal screen
+        sub = cmd[1]
+        if sub == "ls":
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                json.dumps({"terminals": [{"address": "t4kw", "state": "live", "status": term_status}]}),
+                "",
+            )
+        if sub == "read":
+            return subprocess.CompletedProcess(cmd, 0, screen, "")
+        if sub == "send":
+            screen = timeout_screen
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        if sub == "wait":
+            return subprocess.CompletedProcess(cmd, 1, "", "timed out after 300s")
+        raise AssertionError(f"Unexpected cmd: {cmd}")
+
+    worker = _make_worker(
+        fake_broker,
+        tmp_path,
+        session=hb.SessionConfig(alias="TimeoutBot", terminal="t4kw"),
+        hc_runner_fn=fake_hc,
+    )
+    worker.handle_message(
+        {
+            "id": 540,
+            "from_id": "ceo-id",
+            "from_alias": "CEO",
+            "from_role": "human",
+            "room_id": "room-test",
+            "text": "전체 테스트 돌려줘",
+        }
+    )
+    assert "응답 대기 실패" in fake_broker.sent_messages[-1]["text"]
+    assert worker.last_seen_state == "running"
+
+    # Once the long test finishes and terminal returns to done, follow-up watcher delivers the result.
+    term_status = "done"
+    screen = finished_screen
+    assert worker.check_followup_once() == "전체 테스트 120/120 모두 통과했습니다."
+    assert fake_broker.sent_messages[-1]["text"] == "전체 테스트 120/120 모두 통과했습니다."
+    assert fake_broker.sent_messages[-1]["room_id"] == "room-test"
+
+
+def test_followup_watcher_runs_periodically_inside_worker_run_loop(
+    fake_broker: FakeBrokerServer, tmp_path: Path
+) -> None:
+    screen_lock = threading.Lock()
+    state = {
+        "screen": (
+            "> [peers-bridge · CEO] 비동기 작업 시작해줘\n\n"
+            "  작업을 백그라운드로 시작했습니다.\n"
+            "────────────────────\n>\n? for shortcuts\n"
+        ),
+        "status": "done",
+    }
+
+    def fake_hc(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        sub = cmd[1]
+        with screen_lock:
+            cur_screen = state["screen"]
+            cur_status = state["status"]
+        if sub == "ls":
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                json.dumps({"terminals": [{"address": "t4kw", "state": "live", "status": cur_status}]}),
+                "",
+            )
+        if sub == "read":
+            return subprocess.CompletedProcess(cmd, 0, cur_screen, "")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    hub = hb.HubClient(fake_broker.url, "tok-123")
+    hc = hb.HcRunner("hc", runner=fake_hc)
+    agy = hb.AgyRunner("agy")
+    store = hb.StateStore(tmp_path / "state")
+    worker = hb.HerdrSessionWorker(
+        hb.SessionConfig(alias="LoopBot", terminal="t4kw"),
+        hub=hub,
+        hc=hc,
+        agy=agy,
+        state_store=store,
+        attachments_dir=tmp_path / "att",
+        heartbeat_sec=30.0,
+        poll_sec=5.0,
+        followup_poll_sec=0.05,
+        followup_window_sec=600.0,
+    )
+    worker.ensure_registered()
+    worker._record_forwarded_context(
+        message={"id": 550, "from_id": "ceo-id", "room_id": "room-loop"},
+        snapshot=state["screen"],
+        reply="작업을 백그라운드로 시작했습니다.",
+        terminal_state="waiting",
+    )
+
+    worker.start()
+    try:
+        # Simulate background task waking up and posting completion output.
+        with screen_lock:
+            state["screen"] = (
+                "> [peers-bridge · CEO] 비동기 작업 시작해줘\n\n"
+                "  작업을 백그라운드로 시작했습니다.\n\n"
+                "  비동기 작업이 정상 완료되었습니다!\n"
+                "────────────────────\n>\n? for shortcuts\n"
+            )
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            with fake_broker.lock:
+                if fake_broker.sent_messages:
+                    break
+            time.sleep(0.03)
+    finally:
+        worker.stop(unregister=True)
+        worker.join(timeout=3.0)
+
+    assert len(fake_broker.sent_messages) == 1
+    assert fake_broker.sent_messages[0]["text"] == "비동기 작업이 정상 완료되었습니다!"
+    assert fake_broker.sent_messages[0]["room_id"] == "room-loop"
+    assert fake_broker.sent_messages[0]["to_id"] == "ceo-id"
+
+
+

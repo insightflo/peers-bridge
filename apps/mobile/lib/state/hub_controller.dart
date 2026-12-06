@@ -978,6 +978,10 @@ class HubController extends ChangeNotifier {
     String provider = '',
     String directApiKey = '',
     String directModel = '',
+    String ttsProvider = '',
+    String ttsApiKey = '',
+    String ttsModel = '',
+    String ttsVoice = '',
     String url = '',
     String apiKey = '',
     String apiSecret = '',
@@ -992,6 +996,10 @@ class HubController extends ChangeNotifier {
       provider: provider,
       directApiKey: directApiKey,
       directModel: directModel,
+      ttsProvider: ttsProvider,
+      ttsApiKey: ttsApiKey,
+      ttsModel: ttsModel,
+      ttsVoice: ttsVoice,
       url: url,
       apiKey: apiKey,
       apiSecret: apiSecret,
@@ -1001,6 +1009,39 @@ class HubController extends ChangeNotifier {
     _voiceConfig = cfg;
     notifyListeners();
     return cfg;
+  }
+
+  Future<VoiceTestResult> testTtsConfig({
+    String ttsProvider = '',
+    String ttsApiKey = '',
+    String ttsModel = '',
+    String ttsVoice = '',
+    String sttProvider = '',
+    String directApiKey = '',
+  }) async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    return c.testTtsConfig(
+      ttsProvider: ttsProvider,
+      ttsApiKey: ttsApiKey,
+      ttsModel: ttsModel,
+      ttsVoice: ttsVoice,
+      sttProvider: sttProvider,
+      directApiKey: directApiKey,
+    );
+  }
+
+  Future<Uint8List> synthesizeSpeechBytes(
+    String text, {
+    String language = 'ko-KR',
+  }) async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    return c.synthesizeSpeechBytes(text, language: language);
   }
 
   Future<VoiceSttConfig> clearVoiceConfig() async {

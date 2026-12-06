@@ -446,3 +446,127 @@ def test_direct_stt_deepgram_and_groq_zero_worker(tmp_path: Path):
         proc.wait(timeout=5)
         srv.shutdown()
         srv.server_close()
+
+
+def test_custom_cloud_tts_openai_elevenlabs_google_and_stt_key_reuse(tmp_path: Path):
+    import http.server
+    import threading
+
+    seen: list[tuple[str, str, str]] = []
+
+    class _MockTtsHandler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(("GET", self.path, self.headers.get("Authorization", self.headers.get("xi-api-key", ""))))
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"ok":true}')
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            _ = self.rfile.read(length)
+            auth = self.headers.get("Authorization", self.headers.get("xi-api-key", ""))
+            seen.append(("POST", self.path, auth))
+            if self.path.startswith("/v1/text:synthesize"):
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                b64 = base64.b64encode(b"ID3GOOGLEMP3").decode()
+                self.wfile.write(json.dumps({"audioContent": b64}).encode())
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/mpeg")
+            self.end_headers()
+            self.wfile.write(b"ID3MOCKMP3AUDIO")
+
+        def log_message(self, format, *args):
+            return
+
+    mock_port = _free_port()
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", mock_port), _MockTtsHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    proc, base, token = _start_broker(tmp_path)
+    try:
+        # 1) Save OpenAI STT key + set TTS provider to openai WITHOUT separate tts_api_key -> auto-reuses STT key!
+        st, saved = _req(
+            base,
+            token,
+            "PUT",
+            "/api/voice/config",
+            {
+                "provider": "openai",
+                "direct_api_key": "sk-shared-openai-key",
+                "tts_provider": "openai",
+                "tts_voice": "coral",
+                "tts_model": "gpt-4o-mini-tts",
+                "tts_base_url": f"http://127.0.0.1:{mock_port}",
+            },
+        )
+        assert st == 200
+        assert saved["tts_enabled"] is True
+        assert saved["tts_reusing_stt_key"] is True
+        assert "sk-shared-openai-key" not in json.dumps(saved)
+
+        st_t, res_t = _req(base, token, "POST", "/api/voice/tts/test", {"tts_provider": "openai"})
+        assert st_t == 200
+        assert res_t["ok"] is True
+        assert seen[-1] == ("GET", "/v1/models", "Bearer sk-shared-openai-key")
+
+        # Synthesize audio bytes via POST /api/voice/tts
+        req = urllib.request.Request(
+            f"{base}/api/voice/tts",
+            data=json.dumps({"text": "안녕하세요 테스트입니다"}).encode(),
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            assert resp.headers.get("Content-Type") == "audio/mpeg"
+            assert resp.read() == b"ID3MOCKMP3AUDIO"
+        assert seen[-1] == ("POST", "/v1/audio/speech", "Bearer sk-shared-openai-key")
+
+        # 2) Switch to ElevenLabs with dedicated key
+        st2, saved2 = _req(
+            base,
+            token,
+            "PUT",
+            "/api/voice/config",
+            {
+                "tts_provider": "elevenlabs",
+                "tts_api_key": "el_secret_999",
+                "tts_voice": "voice_abc",
+                "tts_model": "eleven_multilingual_v2",
+                "tts_base_url": f"http://127.0.0.1:{mock_port}",
+            },
+        )
+        assert st2 == 200
+        assert saved2["tts_provider"] == "elevenlabs"
+        assert saved2["tts_reusing_stt_key"] is False
+        assert "el_secret_999" not in json.dumps(saved2)
+
+        with urllib.request.urlopen(req, timeout=5) as resp2:
+            assert resp2.read() == b"ID3MOCKMP3AUDIO"
+        assert seen[-1] == ("POST", "/v1/text-to-speech/voice_abc", "el_secret_999")
+
+        # 3) Switch to Google Cloud TTS -> base64 decoded MP3
+        st3, _ = _req(
+            base,
+            token,
+            "PUT",
+            "/api/voice/config",
+            {
+                "tts_provider": "google",
+                "tts_api_key": "AIzaGoogleTest",
+                "tts_voice": "ko-KR-Neural2-A",
+                "tts_base_url": f"http://127.0.0.1:{mock_port}",
+            },
+        )
+        assert st3 == 200
+        with urllib.request.urlopen(req, timeout=5) as resp3:
+            assert resp3.read() == b"ID3GOOGLEMP3"
+        assert seen[-1][1].startswith("/v1/text:synthesize?key=AIzaGoogleTest")
+    finally:
+        proc.terminate()
+        proc.wait(timeout=5)
+        srv.shutdown()
+        srv.server_close()

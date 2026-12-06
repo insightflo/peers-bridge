@@ -40,6 +40,9 @@ DEFAULT_READ_LINES = 200
 DEFAULT_HEARTBEAT_SEC = 20.0
 DEFAULT_POLL_SEC = 15.0
 DEFAULT_STATUS_SYNC_SEC = 5.0
+DEFAULT_FOLLOWUP_POLL_SEC = 8.0
+DEFAULT_FOLLOWUP_WINDOW_SEC = 3600.0
+MIN_FOLLOWUP_REPLY_CHARS = 3
 MAX_ATTACHMENT_NAME_LENGTH = 128
 ATTACHMENT_DOWNLOAD_TIMEOUT_SEC = 30.0
 BACKOFF_SECONDS = (1.0, 2.0, 5.0, 15.0)
@@ -76,6 +79,23 @@ def strip_ansi(text: str) -> str:
     """Remove ANSI CSI/OSC escape sequences and normalize line endings."""
     cleaned = ANSI_ESCAPE_RE.sub("", text or "")
     return cleaned.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _normalize_reply_text(text: str) -> str:
+    """Normalize whitespace for reply deduplication."""
+    return " ".join(str(text or "").split())
+
+
+def _env_float(name: str, default: float, *, minimum: float = 0.0) -> float:
+    """Parse a float environment variable with safe fallback."""
+    raw = os.environ.get(name)
+    if raw is None or not str(raw).strip():
+        return default
+    try:
+        value = float(raw)
+        return value if value >= minimum else default
+    except (TypeError, ValueError):
+        return default
 
 
 def sanitize_attachment_name(raw: str) -> str:
@@ -737,8 +757,18 @@ class HcRunner:
         return bool(entry) and str(entry.get("state") or "").strip().lower() == "live"
 
     @staticmethod
+    def terminal_state(entry: dict[str, Any] | None) -> str:
+        """Normalize a terminal's live state into `'running'`, `'waiting'`, or `'closed'`."""
+        if not HcRunner.is_live(entry):
+            return "closed"
+        status = str((entry or {}).get("status") or "").strip().lower()
+        if status in ("working", "running", "busy"):
+            return "running"
+        return "waiting"
+
+    @staticmethod
     def is_working(entry: dict[str, Any] | None) -> bool:
-        return HcRunner.is_live(entry) and str(entry.get("status") or "").strip().lower() == "working"
+        return HcRunner.terminal_state(entry) == "running"
 
     def read(self, terminal: str, timeout: float = 15.0) -> str:
         cmd = [self.hc_bin, "read", terminal]
@@ -861,6 +891,8 @@ class HerdrSessionWorker:
         timeout_sec: float = DEFAULT_TIMEOUT_SEC,
         heartbeat_sec: float = DEFAULT_HEARTBEAT_SEC,
         poll_sec: float = DEFAULT_POLL_SEC,
+        followup_poll_sec: float = DEFAULT_FOLLOWUP_POLL_SEC,
+        followup_window_sec: float | None = None,
         host_id: str = "",
         busy_policy: str = "queue",
     ) -> None:
@@ -873,6 +905,15 @@ class HerdrSessionWorker:
         self.timeout_sec = timeout_sec
         self.heartbeat_sec = heartbeat_sec
         self.poll_sec = poll_sec
+        self.followup_poll_sec = max(0.05, float(followup_poll_sec))
+        if followup_window_sec is None:
+            self.followup_window_sec = _env_float(
+                "HERDR_FOLLOWUP_WINDOW_SEC",
+                DEFAULT_FOLLOWUP_WINDOW_SEC,
+                minimum=0.0,
+            )
+        else:
+            self.followup_window_sec = max(0.0, float(followup_window_sec))
         self.host_id: str = host_id.strip()
         bp = str(busy_policy or "queue").strip().lower()
         self.busy_policy: str = bp if bp in ("queue", "reject") else "queue"
@@ -880,6 +921,14 @@ class HerdrSessionWorker:
         self.peer_id: str = ""
         self.revoked: bool = False
         self.sse_connected: bool = False
+
+        # Proactive follow-up watcher context (per session).
+        self.last_reply_target: dict[str, Any] | None = None
+        self.last_forwarded_snapshot: str = ""
+        self.last_forwarded_reply: str = ""
+        self.last_seen_state: str = ""
+        self.last_activity_ts: float = 0.0
+        self._last_followup_mono: float = 0.0
 
         self._state_lock = threading.RLock()
         self._dispatch_lock = threading.Lock()
@@ -1105,6 +1154,39 @@ class HerdrSessionWorker:
                 return
             raise
 
+    def _sync_activity_for_terminal(
+        self,
+        entry: dict[str, Any] | None,
+        terminals: list[dict[str, Any]],
+    ) -> None:
+        live = self.hc.is_live(entry)
+        working = self.hc.is_working(entry)
+        children = [
+            t for t in terminals
+            if str(t.get("parent") or "").strip().lower() == self.session.terminal.strip().lower()
+            and self.hc.is_live(t)
+        ]
+        child_names = [
+            str(c.get("name") or c.get("address") or "").strip()
+            for c in children
+            if str(c.get("name") or c.get("address") or "").strip()
+        ]
+        if live and working:
+            detail = f"터미널 {self.session.terminal} 작업 중"
+            if child_names:
+                preview = ", ".join(child_names[:2])
+                if len(child_names) > 2:
+                    preview += f" 외 {len(child_names) - 2}개"
+                detail = f"{detail} · 하위 워커 {len(child_names)}개 ({preview})"
+            self._safe_set_activity("working", detail)
+        elif live and child_names:
+            preview = ", ".join(child_names[:2])
+            if len(child_names) > 2:
+                preview += f" 외 {len(child_names) - 2}개"
+            self._safe_set_activity("working", f"하위 워커 {len(child_names)}개 실행 중 ({preview}) · 메인 입력 가능")
+        else:
+            self._safe_set_activity("idle", "")
+
     def sync_terminal_status(self, terminals: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
         """Inspect `hc ls` state and sync live activity & closed-terminal summary to the hub."""
         if terminals is None:
@@ -1116,13 +1198,15 @@ class HerdrSessionWorker:
 
         entry = self.hc.find_terminal(self.session.terminal, terminals)
         live = self.hc.is_live(entry)
-        working = self.hc.is_working(entry)
+        term_state = self.hc.terminal_state(entry)
 
         with self._state_lock:
             prev_live = self._last_live
             self._last_live = live
             dispatching = self._dispatching
             pid = self.peer_id
+            if not dispatching:
+                self.last_seen_state = term_state
 
         if not pid:
             return entry
@@ -1131,33 +1215,148 @@ class HerdrSessionWorker:
             self._safe_set_summary(self.effective_summary(live))
 
         if not dispatching:
-            children = [
-                t for t in terminals
-                if str(t.get("parent") or "").strip().lower() == self.session.terminal.strip().lower()
-                and self.hc.is_live(t)
-            ]
-            child_names = [
-                str(c.get("name") or c.get("address") or "").strip()
-                for c in children
-                if str(c.get("name") or c.get("address") or "").strip()
-            ]
-            if live and working:
-                detail = f"터미널 {self.session.terminal} 작업 중"
-                if child_names:
-                    preview = ", ".join(child_names[:2])
-                    if len(child_names) > 2:
-                        preview += f" 외 {len(child_names) - 2}개"
-                    detail = f"{detail} · 하위 워커 {len(child_names)}개 ({preview})"
-                self._safe_set_activity("working", detail)
-            elif live and child_names:
-                preview = ", ".join(child_names[:2])
-                if len(child_names) > 2:
-                    preview += f" 외 {len(child_names) - 2}개"
-                self._safe_set_activity("working", f"하위 워커 {len(child_names)}개 실행 중 ({preview}) · 메인 입력 가능")
-            else:
-                self._safe_set_activity("idle", "")
+            self._sync_activity_for_terminal(entry, terminals)
 
         return entry
+
+    def _record_forwarded_context(
+        self,
+        *,
+        message: dict[str, Any],
+        snapshot: str,
+        reply: str,
+        terminal_state: str = "waiting",
+        now: float | None = None,
+    ) -> None:
+        from_id = str(message.get("from_id") or "").strip()
+        if not from_id:
+            return
+        room_id = str(message.get("room_id") or "").strip()
+        msg_id = message.get("id")
+        reply_to = msg_id if isinstance(msg_id, int) and msg_id > 0 else None
+        ts = time.time() if now is None else now
+        with self._state_lock:
+            self.last_reply_target = {
+                "to_id": from_id,
+                "room_id": room_id,
+                "reply_to_id": reply_to,
+            }
+            self.last_forwarded_snapshot = snapshot
+            self.last_forwarded_reply = _normalize_reply_text(reply)
+            self.last_seen_state = terminal_state
+            self.last_activity_ts = ts
+            self._last_followup_mono = time.monotonic()
+
+    def _is_followup_watch_active(self, now: float | None = None) -> bool:
+        current_ts = time.time() if now is None else now
+        with self._state_lock:
+            if self.revoked or not self.peer_id:
+                return False
+            if self.followup_window_sec <= 0:
+                return False
+            if not self.last_reply_target or not self.last_forwarded_snapshot:
+                return False
+            if self.last_activity_ts <= 0:
+                return False
+            return (current_ts - self.last_activity_ts) <= self.followup_window_sec
+
+    def check_followup_once(
+        self,
+        *,
+        terminals: list[dict[str, Any]] | None = None,
+        now: float | None = None,
+    ) -> str | None:
+        """Check for asynchronous follow-up output on a live terminal after the last reply.
+
+        Runs only when no incoming message is actively being dispatched for this session
+        and within `followup_window_sec` of the last incoming message.
+        """
+        if not self._dispatch_lock.acquire(blocking=False):
+            return None
+        try:
+            current_ts = time.time() if now is None else now
+            with self._state_lock:
+                if self._dispatching or self._in_flight_ids or self.revoked or not self.peer_id:
+                    return None
+                if self.followup_window_sec <= 0:
+                    return None
+                if not self.last_reply_target or not self.last_forwarded_snapshot:
+                    return None
+                if self.last_activity_ts <= 0 or (current_ts - self.last_activity_ts) > self.followup_window_sec:
+                    return None
+                target = dict(self.last_reply_target)
+                prev_snapshot = self.last_forwarded_snapshot
+                prev_reply = self.last_forwarded_reply
+                pid = self.peer_id
+                self._last_followup_mono = time.monotonic()
+
+            if terminals is None:
+                try:
+                    terminals = self.hc.list_terminals()
+                except Exception as exc:
+                    print(
+                        f"[herdr-bridge:{self.session.alias}] followup hc ls error: {exc}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                    return None
+
+            entry = self.hc.find_terminal(self.session.terminal, terminals)
+            state = self.hc.terminal_state(entry)
+            with self._state_lock:
+                self.last_seen_state = state
+
+            self._sync_activity_for_terminal(entry, terminals)
+
+            if state != "waiting":
+                return None
+
+            try:
+                current_snapshot = self.hc.read(self.session.terminal)
+            except Exception as exc:
+                print(
+                    f"[herdr-bridge:{self.session.alias}] followup hc read error: {exc}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                return None
+
+            if not current_snapshot or current_snapshot == prev_snapshot:
+                return None
+            if strip_ansi(current_snapshot) == strip_ansi(prev_snapshot):
+                return None
+
+            reply = extract_hc_reply(prev_snapshot, current_snapshot)
+            if not reply or len(reply.strip()) < MIN_FOLLOWUP_REPLY_CHARS:
+                return None
+
+            norm_reply = _normalize_reply_text(reply)
+            if not norm_reply or norm_reply == prev_reply:
+                with self._state_lock:
+                    self.last_forwarded_snapshot = current_snapshot
+                return None
+
+            to_id = str(target.get("to_id") or "").strip()
+            room_id = str(target.get("room_id") or "").strip()
+            if not to_id:
+                return None
+
+            # Update snapshot & deduplication state BEFORE sending so it never double-posts.
+            with self._state_lock:
+                self.last_forwarded_snapshot = current_snapshot
+                self.last_forwarded_reply = norm_reply
+                self.last_seen_state = "waiting"
+
+            self.hub.send_message(
+                from_id=pid,
+                to_id=to_id,
+                text=reply,
+                room_id=room_id,
+                reply_to_id=None,
+            )
+            return reply
+        finally:
+            self._dispatch_lock.release()
 
     def _mark_delivered(self, msg_id: Any) -> None:
         if isinstance(msg_id, int) and msg_id > 0:
@@ -1258,7 +1457,7 @@ class HerdrSessionWorker:
         # queue right away so messages are never blocked or dropped.
         if live and self.busy_policy == "queue" and already_waiting_live:
             local_attachments = self.hub.download_attachments(message, self.attachments_dir)
-            prompt_text, _ = format_incoming_prompt(
+            prompt_text, _ = format_herdr_prompt(
                 message,
                 text_override=cleaned_text,
                 local_attachments=local_attachments,
@@ -1352,13 +1551,20 @@ class HerdrSessionWorker:
             self._reply_to_message(message, f"⚠️ [{alias}] 터미널({terminal}) 화면 읽기 실패: {exc}")
             return "dispatched_hc"
 
-        reply = extract_hc_reply(before_screen, after_screen, prompt_marker=marker, prompt_text=prompt)
+        extracted_reply = extract_hc_reply(before_screen, after_screen, prompt_marker=marker, prompt_text=prompt)
+        reply = extracted_reply
         if not reply:
             if not wait_ok:
                 reply = f"⚠️ [{alias}] 터미널({terminal}) 응답 대기 실패: {wait_err}"
             else:
                 reply = f"⚠️ [{alias}] 터미널({terminal})에서 새 응답을 감지하지 못했습니다."
 
+        self._record_forwarded_context(
+            message=message,
+            snapshot=after_screen,
+            reply=extracted_reply,
+            terminal_state="running" if not wait_ok else "waiting",
+        )
         self._reply_to_message(message, reply)
         return "dispatched_hc"
 
@@ -1384,6 +1590,9 @@ class HerdrSessionWorker:
             reply = f"⚠️ [{alias}] 자동 재개 실행 실패: {err}"
         elif not reply:
             reply = f"⚠️ [{alias}] 자동 재개 응답이 비어 있습니다."
+        with self._state_lock:
+            self.last_forwarded_snapshot = ""
+            self.last_seen_state = "closed"
         self._reply_to_message(message, reply)
         return "dispatched_agy"
 
@@ -1576,7 +1785,27 @@ class HerdrSessionWorker:
                     flush=True,
                 )
 
+            if self._is_followup_watch_active():
+                with self._state_lock:
+                    since_followup = time.monotonic() - self._last_followup_mono
+                if since_followup >= self.followup_poll_sec:
+                    try:
+                        self.check_followup_once()
+                    except Exception as exc:
+                        print(
+                            f"[herdr-bridge:{self.session.alias}] followup check error: {exc}",
+                            file=sys.stderr,
+                            flush=True,
+                        )
+                    finally:
+                        with self._state_lock:
+                            self._last_followup_mono = time.monotonic()
+
             wait_for = min(self.poll_sec, max(0.5, self.heartbeat_sec - (time.monotonic() - last_hb)))
+            if self._is_followup_watch_active():
+                with self._state_lock:
+                    rem_followup = self.followup_poll_sec - (time.monotonic() - self._last_followup_mono)
+                wait_for = min(wait_for, max(0.05, rem_followup))
             self._wake_event.wait(wait_for)
             self._wake_event.clear()
 
@@ -1620,6 +1849,8 @@ class HerdrBridgeDaemon:
         heartbeat_sec: float = DEFAULT_HEARTBEAT_SEC,
         poll_sec: float = DEFAULT_POLL_SEC,
         status_sync_sec: float = DEFAULT_STATUS_SYNC_SEC,
+        followup_poll_sec: float = DEFAULT_FOLLOWUP_POLL_SEC,
+        followup_window_sec: float | None = None,
         host_name: str = "",
         host_summary: str = "",
         busy_policy: str = "queue",
@@ -1648,6 +1879,8 @@ class HerdrBridgeDaemon:
                 timeout_sec=timeout_sec,
                 heartbeat_sec=heartbeat_sec,
                 poll_sec=poll_sec,
+                followup_poll_sec=followup_poll_sec,
+                followup_window_sec=followup_window_sec,
                 busy_policy=busy_policy,
             )
             for sess in sessions
@@ -1815,6 +2048,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--heartbeat-sec", type=float, default=DEFAULT_HEARTBEAT_SEC, help="Heartbeat interval in seconds")
     p.add_argument("--poll-sec", type=float, default=DEFAULT_POLL_SEC, help="Safety poll interval in seconds")
     p.add_argument("--status-sync-sec", type=float, default=DEFAULT_STATUS_SYNC_SEC, help="hc ls status sync interval in seconds")
+    p.add_argument("--followup-poll-sec", type=float, default=DEFAULT_FOLLOWUP_POLL_SEC, help="Proactive follow-up poll interval in seconds (default: 8)")
+    p.add_argument("--followup-window-sec", type=float, default=None, help="Follow-up watch window in seconds (or HERDR_FOLLOWUP_WINDOW_SEC, default: 3600)")
     return p
 
 
@@ -1846,6 +2081,8 @@ def main(argv: list[str] | None = None) -> int:
         heartbeat_sec=args.heartbeat_sec,
         poll_sec=args.poll_sec,
         status_sync_sec=args.status_sync_sec,
+        followup_poll_sec=args.followup_poll_sec,
+        followup_window_sec=args.followup_window_sec,
         host_name=(args.host_name or cfg_host_name).strip(),
         host_summary=(args.host_summary or cfg_host_summary).strip(),
         busy_policy=args.busy_policy,

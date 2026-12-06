@@ -152,6 +152,18 @@ class VoiceService {
     }
   }
 
+  Future<bool> playAudioFile(String path) async {
+    if (!isSupported || path.trim().isEmpty) return false;
+    try {
+      final ok = await _channel.invokeMethod<bool>('playAudioFile', {
+        'path': path,
+      });
+      return ok ?? true;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
   Future<void> stopSpeak() async {
     if (!isSupported) return;
     try {

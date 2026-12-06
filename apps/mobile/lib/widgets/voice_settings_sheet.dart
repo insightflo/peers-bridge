@@ -6,8 +6,8 @@ import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
 
 /// Opens a modal bottom sheet allowing the user to configure and test cloud STT
-/// directly from the mobile app — supporting worker-free Direct API providers
-/// (Deepgram Nova-3, Groq Whisper, OpenAI Whisper) as well as legacy LiveKit.
+/// (Deepgram Nova-3, Groq Whisper, OpenAI Whisper, or legacy LiveKit) and
+/// custom Cloud TTS (OpenAI TTS, ElevenLabs, Google Cloud TTS, Deepgram Aura).
 Future<void> showVoiceSettingsSheet(
   BuildContext context,
   HubController controller,
@@ -48,10 +48,18 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
   late final TextEditingController _modelCtrl;
   late String _language;
   late String _enginePref;
+
+  late String _ttsProvider;
+  late final TextEditingController _ttsKeyCtrl;
+  late final TextEditingController _ttsVoiceCtrl;
+  late final TextEditingController _ttsModelCtrl;
+
   bool _saving = false;
   bool _testing = false;
+  bool _testingTts = false;
   String? _errorMsg;
   VoiceTestResult? _testResult;
+  VoiceTestResult? _ttsTestResult;
 
   static String _defaultDirectModel(String provider) {
     switch (provider) {
@@ -61,6 +69,32 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
         return 'gpt-4o-mini-transcribe';
       default:
         return 'nova-3';
+    }
+  }
+
+  static String _defaultTtsModel(String provider) {
+    switch (provider) {
+      case 'elevenlabs':
+        return 'eleven_multilingual_v2';
+      case 'google':
+        return 'ko-KR-Neural2-A';
+      case 'deepgram':
+        return 'aura-2-thalia-en';
+      default:
+        return 'gpt-4o-mini-tts';
+    }
+  }
+
+  static String _defaultTtsVoice(String provider) {
+    switch (provider) {
+      case 'elevenlabs':
+        return '21m00Tcm4TlvDq8ikWAM';
+      case 'google':
+        return 'ko-KR-Neural2-A';
+      case 'deepgram':
+        return 'aura-2-thalia-en';
+      default:
+        return 'coral';
     }
   }
 
@@ -94,6 +128,22 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
     _enginePref = widget.controller.voiceEnginePref == 'device'
         ? 'device'
         : 'auto';
+
+    const validTts = ['device', 'openai', 'elevenlabs', 'google', 'deepgram'];
+    _ttsProvider = validTts.contains(cfg.ttsProvider)
+        ? cfg.ttsProvider
+        : 'device';
+    _ttsKeyCtrl = TextEditingController();
+    _ttsVoiceCtrl = TextEditingController(
+      text: cfg.ttsVoice.isNotEmpty
+          ? cfg.ttsVoice
+          : (_ttsProvider != 'device' ? _defaultTtsVoice(_ttsProvider) : ''),
+    );
+    _ttsModelCtrl = TextEditingController(
+      text: cfg.ttsModel.isNotEmpty
+          ? cfg.ttsModel
+          : (_ttsProvider != 'device' ? _defaultTtsModel(_ttsProvider) : ''),
+    );
   }
 
   @override
@@ -104,10 +154,13 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
     _keyCtrl.dispose();
     _secretCtrl.dispose();
     _modelCtrl.dispose();
+    _ttsKeyCtrl.dispose();
+    _ttsVoiceCtrl.dispose();
+    _ttsModelCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _runTest() async {
+  Future<void> _runSttTest() async {
     setState(() {
       _testing = true;
       _errorMsg = null;
@@ -143,12 +196,42 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
     }
   }
 
+  Future<void> _runTtsTest() async {
+    setState(() {
+      _testingTts = true;
+      _errorMsg = null;
+      _ttsTestResult = null;
+    });
+    try {
+      final res = await widget.controller.testTtsConfig(
+        ttsProvider: _ttsProvider,
+        ttsApiKey: _ttsKeyCtrl.text,
+        ttsModel: _ttsModelCtrl.text,
+        ttsVoice: _ttsVoiceCtrl.text,
+        sttProvider: _provider,
+        directApiKey: _directKeyCtrl.text,
+      );
+      if (!mounted) return;
+      setState(() {
+        _ttsTestResult = res;
+        _testingTts = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMsg = e.toString();
+        _testingTts = false;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context, widget.controller);
     final cur = widget.controller.voiceConfig;
-    final busy = _saving || _testing;
+    final busy = _saving || _testing || _testingTts;
     final isLiveKit = _provider == 'livekit';
+    final isCloudTts = _ttsProvider != 'device';
 
     final bool directReady = cur.directSttEnabled && cur.provider != 'livekit';
     final badgeColor = directReady
@@ -177,6 +260,26 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
     final sameDirectSaved =
         cur.directApiKeySet && cur.directProvider == _provider;
 
+    final ttsKeyLabel = switch (_ttsProvider) {
+      'elevenlabs' => 'ElevenLabs API Key',
+      'google' => 'Google Cloud TTS API Key',
+      'deepgram' => s.t(
+        'Deepgram API Key (비우면 STT 키 공유)',
+        'Deepgram API Key (optional if shared with STT)',
+      ),
+      _ => s.t(
+        'OpenAI API Key (비우면 STT 키 공유)',
+        'OpenAI API Key (optional if shared with STT)',
+      ),
+    };
+    final ttsKeyPlaceholder = switch (_ttsProvider) {
+      'elevenlabs' => 'sk_xxxxxxxx…',
+      'google' => 'AIzaSyxxxxxx…',
+      'deepgram' => 'dg_xxxxxxxx…',
+      _ => 'sk-xxxxxxxx…',
+    };
+    final sameTtsSaved = cur.ttsApiKeySet && cur.ttsProvider == _ttsProvider;
+
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.fromLTRB(
@@ -194,7 +297,7 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                 children: [
                   Expanded(
                     child: Text(
-                      s.t('🎙️ 음성 입력 (STT) 설정', '🎙️ Voice Input (STT)'),
+                      s.t('🎙️ 음성 입력(STT) · 읽기(TTS)', '🎙️ Voice STT & TTS'),
                       style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
@@ -224,8 +327,8 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
               const SizedBox(height: 6),
               Text(
                 s.t(
-                  'Deepgram · Groq · OpenAI API 키 1개만 입력하면 별도 워커 없이 앱과 웹에서 바로 고품질 음성 입력이 동작합니다.',
-                  'Enter just 1 API key (Deepgram, Groq, or OpenAI) for high-accuracy voice input on mobile and web — no separate worker required.',
+                  'API 키 1개만 입력하면 별도 워커 없이 고품질 음성 입력(STT)과 음성 읽기(TTS)를 앱·웹 모두에서 바로 사용할 수 있습니다.',
+                  'Enter a single API key for worker-free Cloud STT & custom Cloud TTS on both mobile and web.',
                 ),
                 style: const TextStyle(
                   fontSize: 12,
@@ -238,7 +341,7 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                 initialValue: _provider,
                 isExpanded: true,
                 decoration: InputDecoration(
-                  labelText: s.t('STT 방식 (제공자)', 'STT Provider'),
+                  labelText: s.t('음성 입력 (STT) 제공자', 'Voice Input (STT) Provider'),
                 ),
                 items: [
                   DropdownMenuItem(
@@ -454,12 +557,12 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                 onSelectionChanged: (sel) =>
                     setState(() => _enginePref = sel.first),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton.icon(
                   key: const ValueKey('voice-lk-test'),
-                  onPressed: busy ? null : _runTest,
+                  onPressed: busy ? null : _runSttTest,
                   icon: _testing
                       ? const SizedBox(
                           width: 14,
@@ -469,14 +572,160 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                       : const Icon(Icons.cable_rounded, size: 16),
                   label: Text(
                     _testing
-                        ? s.t('API 연결 테스트 중…', 'Testing STT connection…')
-                        : s.t('🔌 연결 테스트', '🔌 Test Connection'),
+                        ? s.t('STT 연결 테스트 중…', 'Testing STT connection…')
+                        : s.t('🔌 STT 연결 테스트', '🔌 Test STT Connection'),
                   ),
                 ),
               ),
               if (_testResult != null) ...[
+                const SizedBox(height: 8),
+                _VoiceTestResultCard(
+                  cardKey: const ValueKey('voice-lk-test-result'),
+                  result: _testResult!,
+                  strings: s,
+                ),
+              ],
+              const Divider(height: 24),
+              DropdownButtonFormField<String>(
+                key: const ValueKey('voice-tts-provider-select'),
+                initialValue: _ttsProvider,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: s.t('🔊 음성 읽기 (TTS) 제공자', '🔊 Voice Output (TTS)'),
+                ),
+                items: [
+                  DropdownMenuItem(
+                    value: 'device',
+                    child: Text(
+                      s.t('디바이스 기본 내장 TTS (무료)', 'Built-in Device TTS (Free)'),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  DropdownMenuItem(
+                    value: 'openai',
+                    child: Text(
+                      s.t(
+                        'OpenAI TTS (gpt-4o-mini-tts · 한국어 자연스러움)',
+                        'OpenAI TTS (gpt-4o-mini-tts · Natural Korean)',
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  DropdownMenuItem(
+                    value: 'elevenlabs',
+                    child: Text(
+                      s.t('ElevenLabs (다국어 고품질)', 'ElevenLabs (Multilingual)'),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  DropdownMenuItem(
+                    value: 'google',
+                    child: Text(
+                      s.t(
+                        'Google Cloud TTS (Neural2 · 한국어)',
+                        'Google Cloud TTS (Neural2)',
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  DropdownMenuItem(
+                    value: 'deepgram',
+                    child: Text(
+                      s.t(
+                        'Deepgram Aura (영어 중심 · STT 키 공유)',
+                        'Deepgram Aura (English · Shares STT key)',
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+                onChanged: (v) {
+                  if (v == null || v == _ttsProvider) return;
+                  setState(() {
+                    _ttsProvider = v;
+                    _ttsTestResult = null;
+                    if (v != 'device') {
+                      _ttsModelCtrl.text = _defaultTtsModel(v);
+                      _ttsVoiceCtrl.text = _defaultTtsVoice(v);
+                    }
+                  });
+                },
+              ),
+              if (isCloudTts) ...[
                 const SizedBox(height: 10),
-                _VoiceTestResultCard(result: _testResult!, strings: s),
+                TextField(
+                  key: const ValueKey('voice-tts-key'),
+                  controller: _ttsKeyCtrl,
+                  obscureText: true,
+                  decoration: InputDecoration(
+                    labelText: ttsKeyLabel,
+                    hintText: sameTtsSaved
+                        ? (cur.ttsReusingSttKey
+                              ? s.t(
+                                  'STT 키 자동 공유됨 (${cur.ttsApiKeyHint})',
+                                  'Reusing STT key (${cur.ttsApiKeyHint})',
+                                )
+                              : s.t(
+                                  '저장됨 (${cur.ttsApiKeyHint}) — 변경 시 입력',
+                                  'Saved (${cur.ttsApiKeyHint}) — enter to replace',
+                                ))
+                        : ttsKeyPlaceholder,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('voice-tts-voice'),
+                        controller: _ttsVoiceCtrl,
+                        decoration: InputDecoration(
+                          labelText: s.t('음성 (Voice/ID)', 'Voice / ID'),
+                          hintText: _defaultTtsVoice(_ttsProvider),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('voice-tts-model'),
+                        controller: _ttsModelCtrl,
+                        decoration: InputDecoration(
+                          labelText: s.t('TTS 모델', 'TTS Model'),
+                          hintText: _defaultTtsModel(_ttsProvider),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('voice-tts-test'),
+                    onPressed: busy ? null : _runTtsTest,
+                    icon: _testingTts
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.volume_up_rounded, size: 16),
+                    label: Text(
+                      _testingTts
+                          ? s.t('TTS 연결 테스트 중…', 'Testing TTS connection…')
+                          : s.t('🔊 TTS 연결 테스트', '🔊 Test TTS Connection'),
+                    ),
+                  ),
+                ),
+                if (_ttsTestResult != null) ...[
+                  const SizedBox(height: 8),
+                  _VoiceTestResultCard(
+                    cardKey: const ValueKey('voice-tts-test-result'),
+                    result: _ttsTestResult!,
+                    strings: s,
+                  ),
+                ],
               ],
               if (_errorMsg != null) ...[
                 const SizedBox(height: 10),
@@ -496,6 +745,7 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                               _saving = true;
                               _errorMsg = null;
                               _testResult = null;
+                              _ttsTestResult = null;
                             });
                             try {
                               await widget.controller.clearVoiceConfig();
@@ -503,12 +753,14 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                               _urlCtrl.clear();
                               _keyCtrl.clear();
                               _secretCtrl.clear();
+                              _ttsKeyCtrl.clear();
+                              setState(() => _ttsProvider = 'device');
                               widget.hostMessenger?.showSnackBar(
                                 SnackBar(
                                   content: Text(
                                     s.t(
-                                      '음성 STT 키 설정을 초기화했습니다.',
-                                      'Cleared STT credentials.',
+                                      '음성 STT·TTS 키 설정을 초기화했습니다.',
+                                      'Cleared STT & TTS credentials.',
                                     ),
                                   ),
                                 ),
@@ -552,22 +804,30 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                                       apiSecret: _secretCtrl.text,
                                       model: _modelCtrl.text,
                                       language: _language,
+                                      ttsProvider: _ttsProvider,
+                                      ttsApiKey: _ttsKeyCtrl.text,
+                                      ttsModel: _ttsModelCtrl.text,
+                                      ttsVoice: _ttsVoiceCtrl.text,
                                     )
                                   : await widget.controller.saveVoiceConfig(
                                       provider: _provider,
                                       directApiKey: _directKeyCtrl.text,
                                       directModel: _directModelCtrl.text,
                                       language: _language,
+                                      ttsProvider: _ttsProvider,
+                                      ttsApiKey: _ttsKeyCtrl.text,
+                                      ttsModel: _ttsModelCtrl.text,
+                                      ttsVoice: _ttsVoiceCtrl.text,
                                     );
                               if (!context.mounted) return;
                               Navigator.of(context).pop();
                               widget.hostMessenger?.showSnackBar(
                                 SnackBar(
                                   content: Text(
-                                    saved.hasCloudStt
+                                    saved.hasCloudStt || saved.ttsEnabled
                                         ? s.t(
-                                            '${saved.shortLabel} 음성 입력 설정이 저장되었습니다.',
-                                            'Saved ${saved.shortLabel} voice settings.',
+                                            '음성 설정이 저장되었습니다 (${saved.shortLabel} / ${saved.ttsShortLabel}).',
+                                            'Saved voice settings (${saved.shortLabel} / ${saved.ttsShortLabel}).',
                                           )
                                         : s.t(
                                             '음성 설정이 저장되었습니다.',
@@ -602,8 +862,13 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
 }
 
 class _VoiceTestResultCard extends StatelessWidget {
-  const _VoiceTestResultCard({required this.result, required this.strings});
+  const _VoiceTestResultCard({
+    required this.cardKey,
+    required this.result,
+    required this.strings,
+  });
 
+  final Key cardKey;
   final VoiceTestResult result;
   final AppStrings strings;
 
@@ -632,10 +897,10 @@ class _VoiceTestResultCard extends StatelessWidget {
                   '키 인증 성공 (${result.latencyMs}ms) · STT 워커 오프라인',
                   'Server auth OK (${result.latencyMs}ms) · STT worker offline',
                 )
-              : strings.t('STT 연결 실패', 'STT connection failed'));
+              : strings.t('연결 실패', 'Connection failed'));
 
     return Container(
-      key: const ValueKey('voice-lk-test-result'),
+      key: cardKey,
       width: double.infinity,
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(

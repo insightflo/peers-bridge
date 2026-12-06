@@ -52,6 +52,8 @@ const UPDATE_REPO = (process.env.CLAUDE_PEERS_UPDATE_REPO ?? "insightflo/peers-b
 // + optional legacy LiveKit Inference (persisted in hub_settings or env).
 type DirectSttProvider = "deepgram" | "openai" | "groq";
 type VoiceSttProvider = DirectSttProvider | "livekit" | "none";
+type CloudTtsProvider = "openai" | "elevenlabs" | "google" | "deepgram";
+type VoiceTtsProvider = CloudTtsProvider | "device";
 
 interface VoiceSttConfig {
   provider: VoiceSttProvider;
@@ -60,6 +62,13 @@ interface VoiceSttConfig {
   directApiKey: string;
   directModel: string;
   directBaseUrl: string;
+  ttsProvider: VoiceTtsProvider;
+  ttsEnabled: boolean;
+  ttsApiKey: string;
+  ttsReusingSttKey: boolean;
+  ttsModel: string;
+  ttsVoice: string;
+  ttsBaseUrl: string;
   livekitEnabled: boolean;
   url: string;
   apiKey: string;
@@ -75,6 +84,11 @@ interface StoredVoiceConfig {
   direct_api_key?: string;
   direct_model?: string;
   direct_base_url?: string;
+  tts_provider?: string;
+  tts_api_key?: string;
+  tts_model?: string;
+  tts_voice?: string;
+  tts_base_url?: string;
   url?: string;
   api_key?: string;
   api_secret?: string;
@@ -89,6 +103,51 @@ function normalizeDirectProvider(raw: unknown): DirectSttProvider | null {
   const s = typeof raw === "string" ? raw.trim().toLowerCase() : "";
   if (s === "deepgram" || s === "openai" || s === "groq") return s;
   return null;
+}
+
+function normalizeCloudTtsProvider(raw: unknown): CloudTtsProvider | null {
+  const s = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (s === "openai" || s === "elevenlabs" || s === "google" || s === "deepgram") return s;
+  return null;
+}
+
+function defaultTtsModel(provider: CloudTtsProvider): string {
+  switch (provider) {
+    case "openai":
+      return "gpt-4o-mini-tts";
+    case "elevenlabs":
+      return "eleven_multilingual_v2";
+    case "google":
+      return "ko-KR-Neural2-A";
+    case "deepgram":
+      return "aura-2-thalia-en";
+  }
+}
+
+function defaultTtsVoice(provider: CloudTtsProvider): string {
+  switch (provider) {
+    case "openai":
+      return "coral";
+    case "elevenlabs":
+      return "21m00Tcm4TlvDq8ikWAM";
+    case "google":
+      return "ko-KR-Neural2-A";
+    case "deepgram":
+      return "aura-2-thalia-en";
+  }
+}
+
+function defaultTtsBaseUrl(provider: CloudTtsProvider): string {
+  switch (provider) {
+    case "openai":
+      return "https://api.openai.com";
+    case "elevenlabs":
+      return "https://api.elevenlabs.io";
+    case "google":
+      return "https://texttospeech.googleapis.com";
+    case "deepgram":
+      return "https://api.deepgram.com";
+  }
 }
 
 function defaultDirectSttModel(provider: DirectSttProvider): string {
@@ -216,8 +275,49 @@ function getVoiceSttConfig(): VoiceSttConfig {
     provider = "livekit";
   }
 
-  const hasUiSecret = Boolean(uiDirectKey || uiUrl || uiKey || uiSecret);
-  const source: "ui" | "env" | "none" = provider === "none"
+  const storedTtsProviderRaw = (stored.tts_provider ?? "").trim().toLowerCase();
+  const envTtsProvider = normalizeCloudTtsProvider(process.env.PEERS_TTS_PROVIDER);
+  const storedTtsCloud = normalizeCloudTtsProvider(stored.tts_provider);
+  const resolvedTtsProvider: VoiceTtsProvider = storedTtsProviderRaw === "device"
+    ? "device"
+    : (storedTtsCloud ?? envTtsProvider ?? "device");
+
+  let ttsApiKey = "";
+  let ttsReusingSttKey = false;
+  let ttsModel = "";
+  let ttsVoice = "";
+  let ttsBaseUrl = "";
+
+  if (resolvedTtsProvider !== "device") {
+    const uiTtsKey = (stored.tts_api_key ?? "").trim();
+    const envTtsKey = resolvedTtsProvider === "openai"
+      ? ((process.env.OPENAI_TTS_API_KEY ?? "").trim() || (envTtsProvider === "openai" ? (process.env.OPENAI_API_KEY ?? "").trim() : ""))
+      : resolvedTtsProvider === "elevenlabs"
+        ? (process.env.ELEVENLABS_API_KEY ?? "").trim()
+        : resolvedTtsProvider === "google"
+          ? (process.env.GOOGLE_TTS_API_KEY ?? "").trim()
+          : (process.env.DEEPGRAM_API_KEY ?? "").trim();
+    if (uiTtsKey) {
+      ttsApiKey = uiTtsKey;
+    } else if (
+      (resolvedTtsProvider === "openai" && directProvider === "openai" && directApiKey)
+      || (resolvedTtsProvider === "deepgram" && directProvider === "deepgram" && directApiKey)
+    ) {
+      ttsApiKey = directApiKey;
+      ttsReusingSttKey = true;
+    } else {
+      ttsApiKey = envTtsKey;
+    }
+    ttsModel = (stored.tts_model ?? process.env.PEERS_TTS_MODEL ?? defaultTtsModel(resolvedTtsProvider)).trim()
+      || defaultTtsModel(resolvedTtsProvider);
+    ttsVoice = (stored.tts_voice ?? process.env.PEERS_TTS_VOICE ?? defaultTtsVoice(resolvedTtsProvider)).trim()
+      || defaultTtsVoice(resolvedTtsProvider);
+    ttsBaseUrl = (stored.tts_base_url ?? process.env.PEERS_TTS_BASE_URL ?? "").trim().replace(/\/+$/, "");
+  }
+  const ttsEnabled = resolvedTtsProvider !== "device" && Boolean(ttsApiKey);
+
+  const hasUiSecret = Boolean(uiDirectKey || (stored.tts_api_key ?? "").trim() || uiUrl || uiKey || uiSecret);
+  const source: "ui" | "env" | "none" = (provider === "none" && !ttsEnabled)
     ? "none"
     : hasUiSecret ? "ui" : "env";
 
@@ -228,6 +328,13 @@ function getVoiceSttConfig(): VoiceSttConfig {
     directApiKey,
     directModel,
     directBaseUrl,
+    ttsProvider: resolvedTtsProvider,
+    ttsEnabled,
+    ttsApiKey,
+    ttsReusingSttKey,
+    ttsModel,
+    ttsVoice,
+    ttsBaseUrl,
     livekitEnabled,
     url,
     apiKey,
@@ -250,6 +357,14 @@ function publicVoiceSttConfig() {
     direct_api_key_hint: maskKeyHint(cfg.directApiKey),
     direct_model: cfg.directModel,
     direct_base_url: cfg.directBaseUrl,
+    tts_provider: cfg.ttsProvider,
+    tts_enabled: cfg.ttsEnabled,
+    tts_api_key_set: Boolean(cfg.ttsApiKey),
+    tts_api_key_hint: maskKeyHint(cfg.ttsApiKey),
+    tts_reusing_stt_key: cfg.ttsReusingSttKey,
+    tts_model: cfg.ttsModel,
+    tts_voice: cfg.ttsVoice,
+    tts_base_url: cfg.ttsBaseUrl,
     livekit_enabled: cfg.livekitEnabled,
     url: cfg.url,
     model: cfg.model,
@@ -309,6 +424,29 @@ function saveVoiceSttConfig(body: Record<string, unknown>) {
       throw new RequestValidationError("STT Base URL은 https:// 또는 http:// 로 시작해야 합니다.");
     }
     next.direct_base_url = bu;
+  }
+  if (typeof body.tts_provider === "string") {
+    const tp = body.tts_provider.trim().toLowerCase();
+    if (tp && tp !== "device" && tp !== "openai" && tp !== "elevenlabs" && tp !== "google" && tp !== "deepgram") {
+      throw new RequestValidationError("지원하지 않는 TTS 제공자입니다 (device, openai, elevenlabs, google, deepgram).");
+    }
+    if (tp) next.tts_provider = tp;
+  }
+  if (typeof body.tts_api_key === "string" && body.tts_api_key.trim()) {
+    next.tts_api_key = body.tts_api_key.trim().slice(0, 512);
+  }
+  if (typeof body.tts_model === "string" && body.tts_model.trim()) {
+    next.tts_model = body.tts_model.trim().slice(0, 120);
+  }
+  if (typeof body.tts_voice === "string" && body.tts_voice.trim()) {
+    next.tts_voice = body.tts_voice.trim().slice(0, 120);
+  }
+  if (typeof body.tts_base_url === "string") {
+    const tbu = body.tts_base_url.trim().replace(/\/+$/, "");
+    if (tbu && !/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(tbu)) {
+      throw new RequestValidationError("TTS Base URL은 https:// 또는 http:// 로 시작해야 합니다.");
+    }
+    next.tts_base_url = tbu;
   }
 
   if (typeof body.url === "string") {
@@ -656,6 +794,312 @@ async function handleVoiceTranscribe(req: Request, url: URL) {
       { status: 502 },
     );
   }
+}
+
+async function handleVoiceTts(body: Record<string, unknown>) {
+  const cfg = getVoiceSttConfig();
+  if (!cfg.ttsEnabled || cfg.ttsProvider === "device") {
+    return Response.json(
+      {
+        ok: false,
+        error: "cloud_tts_not_configured",
+        message: "클라우드 TTS가 설정되지 않았습니다 (OpenAI / ElevenLabs / Google / Deepgram).",
+      },
+      { status: 503 },
+    );
+  }
+  const rawText = typeof body.text === "string" ? body.text : "";
+  const clean = rawText.replace(/```[\s\S]*?```/g, " ").replace(/\s+/g, " ").trim().slice(0, 1500);
+  if (!clean) {
+    throw new RequestValidationError("읽을 텍스트가 비어 있습니다.");
+  }
+
+  const provider = cfg.ttsProvider;
+  const base = (cfg.ttsBaseUrl || defaultTtsBaseUrl(provider)).replace(/\/+$/, "");
+  const model = cfg.ttsModel || defaultTtsModel(provider);
+  const voice = cfg.ttsVoice || defaultTtsVoice(provider);
+  const reqLang = typeof body.language === "string" && body.language.trim()
+    ? body.language.trim()
+    : (/[가-힣]/.test(clean) ? "ko-KR" : "en-US");
+
+  try {
+    if (provider === "openai") {
+      const res = await fetch(`${base}/v1/audio/speech`, {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${cfg.ttsApiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model,
+          voice,
+          input: clean,
+          response_format: "mp3",
+        }),
+        signal: AbortSignal.timeout(25_000),
+      });
+      if (!res.ok) {
+        const errTxt = (await res.text().catch(() => "")).trim().slice(0, 200);
+        return Response.json(
+          { ok: false, error: "tts_upstream_error", message: `OpenAI TTS 오류 (HTTP ${res.status}${errTxt ? `: ${errTxt}` : ""})` },
+          { status: 502 },
+        );
+      }
+      const audio = await res.arrayBuffer();
+      return new Response(audio, {
+        status: 200,
+        headers: {
+          "Content-Type": "audio/mpeg",
+          "Cache-Control": "no-store",
+          "X-TTS-Provider": provider,
+        },
+      });
+    }
+
+    if (provider === "elevenlabs") {
+      const res = await fetch(`${base}/v1/text-to-speech/${encodeURIComponent(voice)}`, {
+        method: "POST",
+        headers: {
+          "xi-api-key": cfg.ttsApiKey,
+          "Content-Type": "application/json",
+          "Accept": "audio/mpeg",
+        },
+        body: JSON.stringify({
+          text: clean,
+          model_id: model,
+        }),
+        signal: AbortSignal.timeout(25_000),
+      });
+      if (!res.ok) {
+        const errTxt = (await res.text().catch(() => "")).trim().slice(0, 200);
+        return Response.json(
+          { ok: false, error: "tts_upstream_error", message: `ElevenLabs TTS 오류 (HTTP ${res.status}${errTxt ? `: ${errTxt}` : ""})` },
+          { status: 502 },
+        );
+      }
+      const audio = await res.arrayBuffer();
+      return new Response(audio, {
+        status: 200,
+        headers: {
+          "Content-Type": "audio/mpeg",
+          "Cache-Control": "no-store",
+          "X-TTS-Provider": provider,
+        },
+      });
+    }
+
+    if (provider === "google") {
+      const langCode = /^[a-z]{2}-[A-Z]{2}$/.test(voice.slice(0, 5))
+        ? voice.slice(0, 5)
+        : (reqLang.includes("-") ? reqLang : (reqLang.startsWith("en") ? "en-US" : "ko-KR"));
+      const res = await fetch(`${base}/v1/text:synthesize?key=${encodeURIComponent(cfg.ttsApiKey)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          input: { text: clean },
+          voice: { languageCode: langCode, name: voice },
+          audioConfig: { audioEncoding: "MP3" },
+        }),
+        signal: AbortSignal.timeout(25_000),
+      });
+      if (!res.ok) {
+        const errTxt = (await res.text().catch(() => "")).trim().slice(0, 200);
+        return Response.json(
+          { ok: false, error: "tts_upstream_error", message: `Google Cloud TTS 오류 (HTTP ${res.status}${errTxt ? `: ${errTxt}` : ""})` },
+          { status: 502 },
+        );
+      }
+      const data = await res.json() as Record<string, unknown>;
+      const b64 = typeof data?.audioContent === "string" ? data.audioContent : "";
+      if (!b64) {
+        return Response.json({ ok: false, error: "tts_empty_audio", message: "Google TTS 응답에 오디오가 없습니다." }, { status: 502 });
+      }
+      const audio = Buffer.from(b64, "base64");
+      return new Response(audio, {
+        status: 200,
+        headers: {
+          "Content-Type": "audio/mpeg",
+          "Cache-Control": "no-store",
+          "X-TTS-Provider": provider,
+        },
+      });
+    }
+
+    // Deepgram Aura TTS
+    const dgVoice = (voice || model || "aura-2-thalia-en").trim();
+    const res = await fetch(`${base}/v1/speak?model=${encodeURIComponent(dgVoice)}`, {
+      method: "POST",
+      headers: {
+        "Authorization": `Token ${cfg.ttsApiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ text: clean }),
+      signal: AbortSignal.timeout(25_000),
+    });
+    if (!res.ok) {
+      const errTxt = (await res.text().catch(() => "")).trim().slice(0, 200);
+      return Response.json(
+        { ok: false, error: "tts_upstream_error", message: `Deepgram Aura TTS 오류 (HTTP ${res.status}${errTxt ? `: ${errTxt}` : ""})` },
+        { status: 502 },
+      );
+    }
+    const audio = await res.arrayBuffer();
+    return new Response(audio, {
+      status: 200,
+      headers: {
+        "Content-Type": "audio/mpeg",
+        "Cache-Control": "no-store",
+        "X-TTS-Provider": provider,
+      },
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return Response.json(
+      { ok: false, error: "tts_network_error", message: `TTS 서버 통신 실패: ${msg}` },
+      { status: 502 },
+    );
+  }
+}
+
+async function testVoiceTtsConfig(body: Record<string, unknown>) {
+  const saved = getVoiceSttConfig();
+  const rawProv = typeof body.tts_provider === "string" ? body.tts_provider.trim().toLowerCase() : "";
+  if (rawProv === "device") {
+    return Response.json({
+      ok: true,
+      server_auth_ok: true,
+      worker_online: true,
+      provider: "device",
+      latency_ms: 1,
+      model: "device",
+      voice: "system",
+      detail: "디바이스 기본 내장 TTS는 API 키 없이 바로 사용 가능합니다.",
+    });
+  }
+  const provider = normalizeCloudTtsProvider(rawProv)
+    ?? (saved.ttsProvider !== "device" ? saved.ttsProvider : null);
+  if (!provider) {
+    return Response.json({
+      ok: false,
+      server_auth_ok: false,
+      worker_online: true,
+      provider: "device",
+      latency_ms: 0,
+      model: "",
+      voice: "",
+      detail: "TTS 제공자(OpenAI / ElevenLabs / Google / Deepgram)를 선택해 주세요.",
+    });
+  }
+
+  const inputTtsKey = typeof body.tts_api_key === "string" ? body.tts_api_key.trim() : "";
+  const inputDirectKey = typeof body.direct_api_key === "string" ? body.direct_api_key.trim() : "";
+  const inputSttProv = normalizeDirectProvider(body.provider);
+  let apiKey = inputTtsKey;
+  if (!apiKey && saved.ttsProvider === provider && saved.ttsApiKey) {
+    apiKey = saved.ttsApiKey;
+  }
+  if (!apiKey && (provider === "openai" || provider === "deepgram")) {
+    if (inputDirectKey && (inputSttProv === provider || (!inputSttProv && saved.directProvider === provider))) {
+      apiKey = inputDirectKey;
+    } else if (saved.directProvider === provider && saved.directApiKey) {
+      apiKey = saved.directApiKey;
+    }
+  }
+
+  const label = provider === "openai"
+    ? "OpenAI TTS"
+    : provider === "elevenlabs"
+      ? "ElevenLabs"
+      : provider === "google"
+        ? "Google Cloud TTS"
+        : "Deepgram Aura";
+  const model = typeof body.tts_model === "string" && body.tts_model.trim()
+    ? body.tts_model.trim()
+    : (saved.ttsProvider === provider && saved.ttsModel ? saved.ttsModel : defaultTtsModel(provider));
+  const voice = typeof body.tts_voice === "string" && body.tts_voice.trim()
+    ? body.tts_voice.trim()
+    : (saved.ttsProvider === provider && saved.ttsVoice ? saved.ttsVoice : defaultTtsVoice(provider));
+
+  if (!apiKey) {
+    return Response.json({
+      ok: false,
+      server_auth_ok: false,
+      worker_online: true,
+      provider,
+      latency_ms: 0,
+      model,
+      voice,
+      detail: `${label} API Key를 입력해 주세요.`,
+    });
+  }
+
+  const base = (
+    (typeof body.tts_base_url === "string" && body.tts_base_url.trim())
+      ? body.tts_base_url.trim().replace(/\/+$/, "")
+      : (saved.ttsProvider === provider && saved.ttsBaseUrl ? saved.ttsBaseUrl : defaultTtsBaseUrl(provider))
+  ).replace(/\/+$/, "");
+
+  let probeUrl = "";
+  const headers: Record<string, string> = { "Accept": "application/json" };
+  if (provider === "openai") {
+    probeUrl = `${base}/v1/models`;
+    headers["Authorization"] = `Bearer ${apiKey}`;
+  } else if (provider === "elevenlabs") {
+    probeUrl = `${base}/v1/user`;
+    headers["xi-api-key"] = apiKey;
+  } else if (provider === "google") {
+    probeUrl = `${base}/v1/voices?key=${encodeURIComponent(apiKey)}`;
+  } else {
+    probeUrl = `${base}/v1/projects`;
+    headers["Authorization"] = `Token ${apiKey}`;
+  }
+
+  const startedAt = Date.now();
+  let ok = false;
+  let errorDetail = "";
+  try {
+    const res = await fetch(probeUrl, {
+      method: "GET",
+      headers,
+      signal: AbortSignal.timeout(6000),
+    });
+    if (res.ok) {
+      ok = true;
+    } else if (res.status === 401 || res.status === 403) {
+      errorDetail = `${label} API Key가 올바르지 않습니다 (HTTP ${res.status}).`;
+    } else {
+      const txt = (await res.text().catch(() => "")).trim().slice(0, 140);
+      errorDetail = `${label} 서버 응답 오류 (HTTP ${res.status}${txt ? `: ${txt}` : ""})`;
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    errorDetail = `${label} 서버에 연결할 수 없습니다: ${msg}`;
+  }
+  const latencyMs = Math.max(1, Date.now() - startedAt);
+
+  if (!ok) {
+    return Response.json({
+      ok: false,
+      server_auth_ok: false,
+      worker_online: true,
+      provider,
+      latency_ms: latencyMs,
+      model,
+      voice,
+      detail: errorDetail,
+    });
+  }
+
+  return Response.json({
+    ok: true,
+    server_auth_ok: true,
+    worker_online: true,
+    provider,
+    latency_ms: latencyMs,
+    model,
+    voice,
+    detail: `${label} API 키 인증 성공 (${latencyMs}ms) — 음성 읽기(${voice}) 바로 사용 가능합니다!`,
+  });
 }
 
 async function testLiveKitSttConfig(body: Record<string, unknown>) {
@@ -6404,6 +6848,10 @@ async function route(req: Request, url: URL): Promise<Response> {
           return mintLiveKitSttToken(body);
         case "/api/voice/test":
           return await testLiveKitSttConfig(body);
+        case "/api/voice/tts":
+          return await handleVoiceTts(body);
+        case "/api/voice/tts/test":
+          return await testVoiceTtsConfig(body);
         case "/api/voice/worker-heartbeat":
           return recordVoiceWorkerHeartbeat(body);
         case "/register":
