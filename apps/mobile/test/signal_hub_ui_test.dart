@@ -991,4 +991,132 @@ void main() {
       controller.dispose();
     },
   );
+
+  testWidgets(
+    'ChatRoomScreen collapses long messages with View All button opening full-screen viewer',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final longBody = List.generate(
+        18,
+        (i) => '라인 ${i + 1}: 아주 긴 분석 리포트 본문 내용입니다. 세부 항목을 확인하세요.',
+      ).join('\n');
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final messages = [
+        {
+          'id': 501,
+          'from_id': 'p-mac',
+          'from_alias': 'mac-ceo',
+          'from_display_name': '운영봇',
+          'to_id': 'op01',
+          'text': '짧은 인사 메시지입니다.',
+          'timestamp': now - 60000,
+          'delivered': true,
+        },
+        {
+          'id': 502,
+          'from_id': 'p-mac',
+          'from_alias': 'mac-ceo',
+          'from_display_name': '운영봇',
+          'to_id': 'op01',
+          'text': longBody,
+          'timestamp': now - 10000,
+          'delivered': true,
+        },
+      ];
+
+      http.StreamedResponse jsonResp(Object data) => http.StreamedResponse(
+        Stream.value(utf8.encode(jsonEncode(data))),
+        200,
+        headers: const {'content-type': 'application/json; charset=utf-8'},
+      );
+
+      final client = MockClient.streaming((req, body) async {
+        await body.toBytes();
+        if (req.url.path == '/api/snapshot') {
+          return jsonResp({
+            'peers': [
+              {
+                'id': 'op01',
+                'alias': 'CEO',
+                'role': 'human',
+                'status': 'online',
+              },
+              {
+                'id': 'p-mac',
+                'alias': 'mac-ceo',
+                'display_name': '운영봇',
+                'role': 'openbot',
+                'status': 'online',
+              },
+            ],
+            'rooms': const [],
+            'recent_messages': messages,
+            'tasks': const [],
+            'task_counts': const {
+              'queued': 0,
+              'in_progress': 0,
+              'review': 0,
+              'done': 0,
+            },
+            'auto_task_enabled': false,
+          });
+        }
+        if (req.url.path == '/api/messages') {
+          return jsonResp({
+            'messages': messages,
+            'has_more': false,
+            'next_before_id': null,
+          });
+        }
+        return jsonResp({'ok': true});
+      });
+
+      final controller = HubController(
+        enableNotifications: false,
+        clientFactory: (profile) => HubApiClient(
+          baseUrl: profile.url,
+          token: profile.token,
+          httpClient: client,
+        ),
+      );
+      await controller.init();
+      await controller.addAndActivateHub(
+        url: 'http://127.0.0.1:7899',
+        token: '',
+        name: 'Signal Hub',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildDarkTheme(),
+          home: ChatRoomScreen(controller: controller, roomId: 'direct:p-mac'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Short message has no View All row; long message has it.
+      expect(find.byKey(const ValueKey('msg-view-all-501')), findsNothing);
+      final viewAllFinder = find.byKey(const ValueKey('msg-view-all-502'));
+      expect(viewAllFinder, findsOneWidget);
+      expect(
+        find.descendant(of: viewAllFinder, matching: find.text('전체보기')),
+        findsOneWidget,
+      );
+
+      // Tapping View All opens full-screen viewer with complete text (line 18).
+      await tester.ensureVisible(viewAllFinder);
+      await tester.tap(viewAllFinder);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('full-message-viewer')), findsOneWidget);
+      expect(
+        find.textContaining('라인 18: 아주 긴 분석 리포트'),
+        findsOneWidget,
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      controller.dispose();
+    },
+  );
 }

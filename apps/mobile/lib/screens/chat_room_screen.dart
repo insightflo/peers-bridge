@@ -2964,21 +2964,90 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                         ],
                                       ),
                                     ),
-                                  if (displayText.trim().isNotEmpty)
-                                    Text.rich(
-                                      TextSpan(
-                                        children: _buildRichMessageSpans(
-                                          displayText,
-                                          TextStyle(
-                                            fontSize: 14,
-                                            height: 1.42,
-                                            color: bubbleFg,
+                                  if (displayText.trim().isNotEmpty) ...[
+                                    if (_shouldCollapseLongMessage(displayText)) ...[
+                                      Text.rich(
+                                        TextSpan(
+                                          children: _buildRichMessageSpans(
+                                            _buildLongMessagePreview(displayText),
+                                            TextStyle(
+                                              fontSize: 14,
+                                              height: 1.42,
+                                              color: bubbleFg,
+                                            ),
+                                            isDark,
+                                            isMine,
                                           ),
-                                          isDark,
-                                          isMine,
+                                        ),
+                                        maxLines: 12,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      const SizedBox(height: 8),
+                                      InkWell(
+                                        key: ValueKey('msg-view-all-${m.id}'),
+                                        borderRadius: BorderRadius.circular(8),
+                                        onTap: () => _openFullMessageViewer(
+                                          context,
+                                          sender: isMine
+                                              ? s.t('나', 'Me')
+                                              : widget.controller
+                                                    .senderLabelFor(m),
+                                          timeLabel: _formatClock(m.sentAt, s),
+                                          text: displayText,
+                                          isMine: isMine,
+                                        ),
+                                        child: Container(
+                                          padding: const EdgeInsets.only(top: 7),
+                                          decoration: BoxDecoration(
+                                            border: Border(
+                                              top: BorderSide(
+                                                color: bubbleFg.withValues(
+                                                  alpha: isMine ? 0.22 : 0.12,
+                                                ),
+                                                width: 0.7,
+                                              ),
+                                            ),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Text(
+                                                s.t('전체보기', 'View all'),
+                                                style: TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: bubbleFg.withValues(
+                                                    alpha: 0.9,
+                                                  ),
+                                                ),
+                                              ),
+                                              const Spacer(),
+                                              Icon(
+                                                Icons.chevron_right_rounded,
+                                                size: 17,
+                                                color: bubbleFg.withValues(
+                                                  alpha: 0.72,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
                                         ),
                                       ),
-                                    ),
+                                    ] else
+                                      Text.rich(
+                                        TextSpan(
+                                          children: _buildRichMessageSpans(
+                                            displayText,
+                                            TextStyle(
+                                              fontSize: 14,
+                                              height: 1.42,
+                                              color: bubbleFg,
+                                            ),
+                                            isDark,
+                                            isMine,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
                                   if (parsedChoices.choices.isNotEmpty)
                                     Padding(
                                       padding: const EdgeInsets.only(top: 8),
@@ -3456,6 +3525,141 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  static const int _kCollapseCharLimit = 420;
+  static const int _kCollapseLineLimit = 12;
+  static const int _kPreviewCharLimit = 360;
+  static const int _kPreviewLineLimit = 10;
+
+  bool _shouldCollapseLongMessage(String text) {
+    final trimmed = text.trim();
+    if (trimmed.length > _kCollapseCharLimit) return true;
+    var lines = 1;
+    for (var i = 0; i < trimmed.length; i++) {
+      if (trimmed.codeUnitAt(i) == 10) {
+        lines++;
+        if (lines >= _kCollapseLineLimit) return true;
+      }
+    }
+    return false;
+  }
+
+  String _buildLongMessagePreview(String text) {
+    final trimmed = text.trim();
+    final lines = trimmed.split('\n');
+    var clipped = lines.length > _kPreviewLineLimit
+        ? lines.take(_kPreviewLineLimit).join('\n')
+        : trimmed;
+    final runes = clipped.runes.toList();
+    if (runes.length > _kPreviewCharLimit) {
+      clipped = String.fromCharCodes(runes.take(_kPreviewCharLimit)).trimRight();
+    }
+    clipped = clipped.trimRight();
+    if (clipped.endsWith('…') || clipped.endsWith('...')) return clipped;
+    return '$clipped…';
+  }
+
+  void _openFullMessageViewer(
+    BuildContext context, {
+    required String sender,
+    required String timeLabel,
+    required String text,
+    required bool isMine,
+  }) {
+    final s = AppStrings.of(context, widget.controller);
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (ctx) {
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
+          final fg = isDark ? AppColors.darkText : AppColors.lightText;
+          final muted = isDark ? AppColors.darkMuted : AppColors.lightMuted;
+          return Scaffold(
+            key: const ValueKey('full-message-viewer'),
+            appBar: AppBar(
+              titleSpacing: 0,
+              title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    sender,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                  if (timeLabel.isNotEmpty)
+                    Text(
+                      timeLabel,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                        color: muted,
+                      ),
+                    ),
+                ],
+              ),
+              bottom: PreferredSize(
+                preferredSize: const Size.fromHeight(0.6),
+                child: Container(
+                  height: 0.6,
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.08)
+                      : const Color(0xFFE5ECF2),
+                ),
+              ),
+              actions: [
+                TextButton.icon(
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: text));
+                    ScaffoldMessenger.of(ctx).showSnackBar(
+                      SnackBar(content: Text(s.t('복사되었습니다.', 'Copied.'))),
+                    );
+                  },
+                  icon: const Icon(Icons.copy_rounded, size: 16),
+                  label: Text(
+                    s.t('복사', 'Copy'),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+              ],
+            ),
+            body: SafeArea(
+              child: SelectionArea(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(18, 16, 18, 36),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Text.rich(
+                      TextSpan(
+                        children: _buildRichMessageSpans(
+                          text,
+                          TextStyle(
+                            fontSize: 15,
+                            height: 1.6,
+                            color: fg,
+                          ),
+                          isDark,
+                          false,
+                        ),
+                      ),
+                      key: const ValueKey('full-message-text'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }
