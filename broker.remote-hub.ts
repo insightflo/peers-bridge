@@ -6586,16 +6586,11 @@ async function getVersionStatus(rawAppVersion: string | null, forceRefresh = fal
   const latest = cached.release;
 
   const serverUpdateAvailable = Boolean(latest && compareSemver(latest.version, HUB_VERSION) > 0);
-  let appUpdateAvailable = false;
-  if (appVersion) {
-    if (latest) {
-      appUpdateAvailable = compareSemver(latest.version, appVersion) > 0;
-    } else {
-      appUpdateAvailable = compareSemver(HUB_VERSION, appVersion) > 0;
-    }
-  }
-  const versionMismatch = Boolean(appVersion && compareSemver(appVersion, HUB_VERSION) !== 0);
-  const updateAvailable = serverUpdateAvailable || appUpdateAvailable || versionMismatch;
+  // Compare the mobile app strictly against the latest GitHub Release rather
+  // than the server version so app and server releases remain decoupled.
+  const appUpdateAvailable = Boolean(appVersion && latest && compareSemver(latest.version, appVersion) > 0);
+  const versionMismatch = false;
+  const updateAvailable = serverUpdateAvailable || appUpdateAvailable;
 
   return {
     server_version: HUB_VERSION,

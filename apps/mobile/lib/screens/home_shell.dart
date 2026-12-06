@@ -796,12 +796,13 @@ class _UpdateBanner extends StatelessWidget {
         ),
       );
     }
-    if (info.serverUpdateAvailable || info.versionMismatch) {
+    if (info.serverUpdateAvailable) {
       final from = info.serverVersion.isNotEmpty ? info.serverVersion : '?';
+      final target = info.latestRelease?.label ?? '';
       parts.add(
         s.t(
-          '서버 v$from${info.appVersion.isNotEmpty ? ' → v${info.appVersion}' : ''}',
-          'Server v$from${info.appVersion.isNotEmpty ? ' → v${info.appVersion}' : ''}',
+          '서버 v$from${target.isNotEmpty ? ' → v$target' : ''}',
+          'Server v$from${target.isNotEmpty ? ' → v$target' : ''}',
         ),
       );
     }

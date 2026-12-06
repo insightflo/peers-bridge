@@ -351,6 +351,17 @@ void main() {
         expect(controller.hasUpdateAlert, isFalse);
         expect(hub.get('/api/version').last.isRefresh, isTrue);
         expect(controller.checkingUpdates, isFalse);
+
+        // App up to date with GitHub Release while server is older -> NO app update alert!
+        payload = {
+          ..._versionPayload(outdated: false, serverVersion: '0.1.9'),
+          'server_update_available': true,
+          'app_update_available': false,
+          'version_mismatch': true,
+          'update_available': true,
+        };
+        await controller.checkForUpdates(refresh: true);
+        expect(controller.hasUpdateAlert, isFalse);
       },
     );
 
@@ -570,8 +581,8 @@ void main() {
       // App row + server row both read v0.1.9 (injected appVersion, server).
       expect(find.text('v0.1.9'), findsNWidgets(2));
       expect(find.text('v0.2.0'), findsOneWidget); // latest release row
-      expect(find.text('업데이트 필요'), findsNothing);
-      expect(find.text('앱·서버 버전 차이'), findsOneWidget);
+      expect(find.text('업데이트 필요'), findsOneWidget);
+      expect(find.text('앱·서버 버전 차이'), findsNothing);
       expect(find.text('다시 확인'), findsOneWidget);
       expect(find.text('최신 Android APK 다운로드 · 설치'), findsOneWidget);
       expect(find.text('서버 지금 업데이트'), findsOneWidget);

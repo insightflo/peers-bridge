@@ -1446,12 +1446,13 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
             self.assertTrue(v1["latest_release"]["apk_url"].endswith("peers-bridge-android.apk"))
             self.assertTrue(v1["server_update_available"])
             self.assertTrue(v1["app_update_available"])
-            self.assertTrue(v1["version_mismatch"])
+            self.assertFalse(v1["version_mismatch"])
             self.assertTrue(v1["update_available"])
             self.assertFalse(v1["self_update_enabled"])
             self.assertEqual(release_calls["count"], 1)
 
             # 2) Second call uses 6h cache (no extra GitHub hit); matching app_version=0.3.0 has app_update_available=False
+            #    and never reports a mismatch against server_version=0.2.0.
             req2 = urllib.request.Request(
                 f"{base2}/api/version?app_version=0.3.0",
                 headers={"Authorization": f"Bearer {self.token}"},
@@ -1459,16 +1460,17 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
             v2 = json.loads(urllib.request.urlopen(req2, timeout=5).read().decode())
             self.assertEqual(release_calls["count"], 1)
             self.assertFalse(v2["app_update_available"])
+            self.assertFalse(v2["version_mismatch"])
             self.assertTrue(v2["server_update_available"])
 
-            # 3) refresh=1 bypasses cache; same version 0.2.0 -> all update flags False (counterexample)
+            # 3) refresh=1 bypasses cache; app newer than server (0.5.0 vs 0.2.0) with latest=0.2.0 -> all update flags False
             release_state["payload"] = {
                 "tag_name": "v0.2.0",
                 "html_url": "https://github.com/insightflo/peers-bridge/releases/tag/v0.2.0",
                 "assets": [],
             }
             req3 = urllib.request.Request(
-                f"{base2}/api/version?app_version=0.2.0&refresh=1",
+                f"{base2}/api/version?app_version=0.5.0&refresh=1",
                 headers={"Authorization": f"Bearer {self.token}"},
             )
             v3 = json.loads(urllib.request.urlopen(req3, timeout=5).read().decode())

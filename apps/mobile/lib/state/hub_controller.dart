@@ -235,10 +235,11 @@ class HubController extends ChangeNotifier {
   String? _appUpdateStatus;
   String? get appUpdateStatus => _appUpdateStatus;
 
-  /// Whether the HomeShell update banner should be visible: only when the hub
-  /// reports an update AND the user has not dismissed it for this hub session.
+  /// Whether the HomeShell update banner should be visible: only when the
+  /// mobile app itself has a newer GitHub Release available (independent of
+  /// server version) and the user has not dismissed it.
   bool get hasUpdateAlert =>
-      (_versionInfo?.updateAvailable ?? false) && !_updateBannerDismissed;
+      (_versionInfo?.appUpdateAvailable ?? false) && !_updateBannerDismissed;
 
   String _githubStarState = '';
   int _githubStarSnoozeUntilMs = 0;
@@ -1337,6 +1338,33 @@ class HubController extends ChangeNotifier {
       }
       if (info == null && _standaloneUpdateFetcher != null) {
         info = await _standaloneUpdateFetcher(appVersion);
+      } else if (info != null &&
+          info.latestRelease == null &&
+          _standaloneUpdateFetcher != null) {
+        // Hub couldn't reach GitHub Releases; check GitHub directly for the app
+        // without comparing the app against the server version.
+        try {
+          final ghInfo = await _standaloneUpdateFetcher(appVersion);
+          if (ghInfo != null && ghInfo.latestRelease != null) {
+            info = VersionInfo(
+              serverVersion: info.serverVersion,
+              appVersion: appVersion,
+              repo: ghInfo.repo.isNotEmpty ? ghInfo.repo : info.repo,
+              latestRelease: ghInfo.latestRelease,
+              checkedAt: ghInfo.checkedAt ?? info.checkedAt,
+              checkError: null,
+              serverUpdateAvailable: info.serverUpdateAvailable,
+              appUpdateAvailable: ghInfo.appUpdateAvailable,
+              versionMismatch: false,
+              updateAvailable:
+                  info.serverUpdateAvailable || ghInfo.appUpdateAvailable,
+              deployMode: info.deployMode,
+              selfUpdateEnabled: info.selfUpdateEnabled,
+              updateCommand: info.updateCommand,
+              updating: info.updating,
+            );
+          }
+        } catch (_) {}
       }
       if (epoch != _connectionEpoch) return;
       if (info != null) {

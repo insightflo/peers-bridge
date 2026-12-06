@@ -688,10 +688,7 @@ class _VersionSyncCard extends StatelessWidget {
   (String, Color) get _status {
     final info = controller.versionInfo;
     if (info == null) return (s.t('확인 중', 'Checking'), AppColors.darkMuted);
-    if (info.versionMismatch) {
-      return (s.t('앱·서버 버전 차이', 'Version Mismatch'), AppColors.amber);
-    }
-    if (info.updateAvailable) {
+    if (info.appUpdateAvailable || info.serverUpdateAvailable) {
       return (s.t('업데이트 필요', 'Update Available'), AppColors.rose);
     }
     return (s.t('최신 상태', 'Up to Date'), AppColors.emerald);
@@ -712,7 +709,7 @@ class _VersionSyncCard extends StatelessWidget {
   bool get _serverNeedsUpdate {
     final info = controller.versionInfo;
     if (info == null) return false;
-    return info.serverUpdateAvailable || info.versionMismatch;
+    return info.serverUpdateAvailable;
   }
 
   // ---- Actions --------------------------------------------------------
