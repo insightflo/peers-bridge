@@ -332,8 +332,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final notificationTile = find.text('실시간 봇 답장 · 업무 알림');
-    final backgroundTile = find.text('백그라운드 상시 알림 유지 (Android)');
+    final notificationTile = find.text('봇 답장 · 업무 알림');
+    final backgroundTile = find.text('백그라운드 푸시 유지 (Android)');
     expect(notificationTile, findsOneWidget);
     expect(backgroundTile, findsOneWidget);
     expect(
@@ -341,8 +341,50 @@ void main() {
           tester.getTopLeft(notificationTile).dy,
       isTrue,
     );
-    expect(find.textContaining('Firebase 없이'), findsOneWidget);
+    expect(find.textContaining('SSE 연결'), findsOneWidget);
   });
+
+  test(
+    'HubController enables background push alerts by default when notifications are enabled',
+    () async {
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        if (call.method == 'getPermissionStatus') {
+          return {
+            'notificationsGranted': true,
+            'micGranted': true,
+            'batteryOptimizationIgnored': true,
+            'backgroundServiceRunning': true,
+          };
+        }
+        return true;
+      });
+      final service = BackgroundAlertService(
+        channel: channel,
+        isAndroidOverride: true,
+      );
+      _seedHubs([_hubJson('hub1', '허브 1', 'token-1')], 'hub1');
+      final controller = HubController(
+        enableNotifications: true,
+        backgroundAlertService: service,
+        clientFactory: (profile) => HubApiClient(
+          baseUrl: profile.url,
+          token: profile.token,
+          httpClient: _fakeHubClient(),
+        ),
+      );
+      addTearDown(() async {
+        controller.disconnect();
+        controller.dispose();
+        await _flushPlatformCalls();
+      });
+
+      await controller.init();
+      expect(controller.backgroundAlertsEnabled, isTrue);
+      expect(calls.any((c) => c.method == 'start'), isTrue);
+    },
+  );
 
   testWidgets(
       'HubsTab permission buttons open Notification, Battery, and App Permissions settings',

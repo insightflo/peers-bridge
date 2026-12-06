@@ -1538,12 +1538,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         subtitleText = s.t('⏸ 일시정지됨', '⏸ Paused');
         subtitleColor = AppColors.rose;
       } else if (directPeer.isWaiting) {
-        subtitleText =
-            '● ${s.t('승인대기', 'Waiting')}${directPeer.activityDetail.isNotEmpty ? ' · ${directPeer.activityDetail}' : ''}';
+        subtitleText = '● ${s.t('승인대기', 'Waiting')}';
         subtitleColor = AppColors.amber;
       } else if (directPeer.isWorking) {
-        subtitleText =
-            '● ${s.t('작업중', 'Working')}${directPeer.activityDetail.isNotEmpty ? ' · ${directPeer.activityDetail}' : ''}';
+        subtitleText = '● ${s.t('작업중', 'Working')}';
         subtitleColor = AppColors.cyan;
       } else if (directPeer.isOnline) {
         subtitleText = s.t('● 온라인', '● Online');
@@ -2570,6 +2568,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                               ? AppColors.myBubbleDark
                               : AppColors.lightTeal,
                           foregroundColor: Colors.white,
+                          disabledBackgroundColor: isDark
+                              ? AppColors.darkCard
+                              : const Color(0xFFE2E8F0),
+                          disabledForegroundColor: isDark
+                              ? AppColors.darkMuted
+                              : const Color(0xFF94A3B8),
                           shape: const CircleBorder(),
                           padding: const EdgeInsets.all(11),
                           minimumSize: const Size(42, 42),

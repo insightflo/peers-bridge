@@ -382,18 +382,26 @@ class PeersTab extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 90),
           children: [
-            Row(
-              children: [
-                _metricChip('ONLINE', '$onlineCount', AppColors.emerald),
-                const SizedBox(width: 8),
-                _metricChip('WORK', '$workingCount', AppColors.cyan),
-                const SizedBox(width: 8),
-                _metricChip('OFF', '$offlineCount', AppColors.darkMuted),
-                const SizedBox(width: 8),
-                _metricChip('QUEUE', '$queued', AppColors.amber),
-              ],
+            Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 4),
+                child: IntrinsicHeight(
+                  child: Row(
+                    children: [
+                      _metricCell('ONLINE', '$onlineCount', AppColors.emerald),
+                      _metricDivider(context),
+                      _metricCell('WORK', '$workingCount', AppColors.cyan),
+                      _metricDivider(context),
+                      _metricCell('OFF', '$offlineCount', AppColors.darkMuted),
+                      _metricDivider(context),
+                      _metricCell('QUEUE', '$queued', AppColors.amber),
+                    ],
+                  ),
+                ),
+              ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             Row(
               children: [
                 Text(
@@ -516,35 +524,42 @@ class PeersTab extends StatelessWidget {
     );
   }
 
-  Widget _metricChip(String label, String value, Color color) {
+  Widget _metricCell(String label, String value, Color color) {
     return Expanded(
-      child: Card(
-        margin: EdgeInsets.zero,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
-          child: Column(
-            children: [
-              Text(
-                value,
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  color: color,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                label,
-                style: const TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.darkMuted,
-                ),
-              ),
-            ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.3,
+              fontFeatures: const [FontFeature.tabularFigures()],
+              color: color,
+            ),
           ),
-        ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.3,
+              color: AppColors.darkMuted,
+            ),
+          ),
+        ],
       ),
+    );
+  }
+
+  Widget _metricDivider(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      width: 0.7,
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      color: isDark ? AppColors.darkBorderSubtle : AppColors.lightBorder,
     );
   }
 
@@ -714,15 +729,13 @@ class PeersTab extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 10),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
+            Row(
               children: [
                 FilledButton.tonalIcon(
                   style: FilledButton.styleFrom(
                     visualDensity: VisualDensity.compact,
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
+                      horizontal: 12,
                       vertical: 6,
                     ),
                     shape: RoundedRectangleBorder(
@@ -742,93 +755,80 @@ class PeersTab extends StatelessWidget {
                   icon: const Icon(Icons.chat_bubble_outline_rounded, size: 15),
                   label: Text(
                     s.t('대화', 'Chat'),
-                    style: const TextStyle(fontSize: 12),
+                    style: const TextStyle(fontSize: 12.5),
                   ),
                 ),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  onPressed: () => _showMcpConfigSheet(context, peer),
-                  icon: const Icon(Icons.electrical_services, size: 15),
-                  label: Text(
-                    s.t('MCP 연결', 'MCP Setup'),
-                    style: const TextStyle(fontSize: 12),
-                  ),
+                const Spacer(),
+                _peerIconAction(
+                  context: context,
+                  tooltip: s.t('MCP 연결', 'MCP Setup'),
+                  icon: Icons.electrical_services_rounded,
+                  onTap: () => _showMcpConfigSheet(context, peer),
                 ),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  onPressed: () => controller.togglePeerMute(peer),
-                  icon: Icon(
-                    peer.muted ? Icons.play_arrow : Icons.pause,
-                    size: 15,
-                  ),
-                  label: Text(
-                    peer.muted ? s.t('재개', 'Resume') : s.t('정지', 'Pause'),
-                    style: const TextStyle(fontSize: 12),
-                  ),
+                const SizedBox(width: 4),
+                _peerIconAction(
+                  context: context,
+                  tooltip: peer.muted
+                      ? s.t('재개', 'Resume')
+                      : s.t('정지', 'Pause'),
+                  icon: peer.muted
+                      ? Icons.play_arrow_rounded
+                      : Icons.pause_rounded,
+                  onTap: () => controller.togglePeerMute(peer),
                 ),
-                OutlinedButton.icon(
+                const SizedBox(width: 4),
+                _peerIconAction(
                   key: ValueKey('peer-edit-${peer.id}'),
-                  style: OutlinedButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  onPressed: () => _showEditPeerSheet(context, peer),
-                  icon: const Icon(Icons.edit_outlined, size: 15),
-                  label: Text(
-                    s.t('수정', 'Edit'),
-                    style: const TextStyle(fontSize: 12),
-                  ),
+                  context: context,
+                  tooltip: s.t('수정', 'Edit'),
+                  icon: Icons.edit_outlined,
+                  onTap: () => _showEditPeerSheet(context, peer),
                 ),
-                OutlinedButton.icon(
+                const SizedBox(width: 4),
+                _peerIconAction(
                   key: ValueKey('peer-delete-${peer.id}'),
-                  style: OutlinedButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    foregroundColor: AppColors.rose,
-                    side: BorderSide(
-                      color: AppColors.rose.withValues(alpha: 0.45),
-                    ),
-                  ),
-                  onPressed: () => _confirmDeletePeer(context, peer),
-                  icon: const Icon(Icons.delete_outline, size: 15),
-                  label: Text(
-                    s.t('삭제', 'Delete'),
-                    style: const TextStyle(fontSize: 12),
-                  ),
+                  context: context,
+                  tooltip: s.t('삭제', 'Delete'),
+                  icon: Icons.delete_outline_rounded,
+                  color: AppColors.rose,
+                  onTap: () => _confirmDeletePeer(context, peer),
                 ),
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _peerIconAction({
+    Key? key,
+    required BuildContext context,
+    required String tooltip,
+    required IconData icon,
+    required VoidCallback onTap,
+    Color? color,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cs = Theme.of(context).colorScheme;
+    final iconColor = color ?? cs.onSurface.withValues(alpha: 0.68);
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        key: key,
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(9),
+        child: Container(
+          width: 32,
+          height: 32,
+          decoration: BoxDecoration(
+            color: (color ?? cs.onSurface).withValues(
+              alpha: isDark ? 0.08 : 0.05,
+            ),
+            borderRadius: BorderRadius.circular(9),
+          ),
+          alignment: Alignment.center,
+          child: Icon(icon, size: 16, color: iconColor),
         ),
       ),
     );

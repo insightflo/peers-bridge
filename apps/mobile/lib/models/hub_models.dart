@@ -5,7 +5,7 @@ import 'dart:convert';
 /// Keep in sync with `version:` in `pubspec.yaml` (the `+N` build number is
 /// intentionally omitted here). This is what `GET /api/version` compares
 /// against the hub's expected `app_version` to decide `app_update_available`.
-const String kAppVersion = '0.3.30';
+const String kAppVersion = '0.3.31';
 
 enum AuthGateType { none, cloudflareAccess, basicAuth, customProxy }
 

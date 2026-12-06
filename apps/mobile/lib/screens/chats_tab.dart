@@ -660,20 +660,9 @@ class ChatsTab extends StatelessWidget {
               ),
       ),
       floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: isDark ? AppColors.primaryBg : AppColors.lightTeal,
-        foregroundColor: isDark ? AppColors.primaryText : Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(
-            color: isDark ? AppColors.primaryBorder : AppColors.lightTeal,
-          ),
-        ),
         onPressed: () => _showCreateGroupDialog(context),
         icon: const Icon(Icons.group_add_outlined, size: 20),
-        label: Text(
-          s.t('새 그룹방', 'New Group'),
-          style: const TextStyle(fontWeight: FontWeight.w700),
-        ),
+        label: Text(s.t('새 그룹방', 'New Group')),
       ),
     );
   }

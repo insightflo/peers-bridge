@@ -352,9 +352,10 @@ class _HomeShellState extends State<HomeShell> {
                       Text(
                         stateLabel,
                         style: TextStyle(
-                          fontSize: 10,
-                          fontFamily: 'monospace',
+                          fontSize: 10.5,
                           fontWeight: FontWeight.w700,
+                          letterSpacing: 0.2,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                           color:
                               c.connectionState == HubConnectionState.live &&
                                   isDark
@@ -468,6 +469,64 @@ class _HomeShellState extends State<HomeShell> {
                   : null,
               onRetry: c.connectActiveHub,
               onOpenHubSettings: () => setState(() => _tabIndex = 3),
+            ),
+          if (c.notificationsEnabled &&
+              c.permissionStatus != null &&
+              !c.permissionStatus!.notificationsGranted)
+            Container(
+              key: const ValueKey('notif-permission-banner'),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              color: AppColors.amber.withValues(alpha: isDark ? 0.14 : 0.12),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.notifications_off_outlined,
+                    size: 16,
+                    color: AppColors.amber,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      s.t(
+                        '기기 알림 권한이 꺼져 있어 푸시가 오지 않습니다.',
+                        'Notifications are blocked — allow permission for push alerts.',
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: isDark
+                            ? const Color(0xFFFDE68A)
+                            : const Color(0xFF92400E),
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: const Size(0, 28),
+                    ),
+                    onPressed: () async {
+                      final ok = await c.setNotificationsEnabled(true);
+                      if (!ok) {
+                        await c.openNotificationSettings();
+                      } else {
+                        await c.refreshPermissionStatus();
+                      }
+                    },
+                    child: Text(
+                      s.t('허용', 'Allow'),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           if (c.connectionState == HubConnectionState.live && c.mePeer == null)
             MaterialBanner(

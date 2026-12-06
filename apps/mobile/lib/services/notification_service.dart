@@ -56,6 +56,7 @@ class NotificationService {
     required String title,
     required String body,
     String? payload,
+    int? id,
   }) async {
     await init();
     if (!_initialized) return;
@@ -66,6 +67,8 @@ class NotificationService {
         channelDescription: 'AI 봇 답장 및 업무 검토 알림',
         importance: Importance.high,
         priority: Priority.high,
+        playSound: true,
+        enableVibration: true,
       );
       const iosDetails = DarwinNotificationDetails();
       const details = NotificationDetails(
@@ -73,7 +76,7 @@ class NotificationService {
         iOS: iosDetails,
       );
       await _plugin.show(
-        _nextId++,
+        id ?? _nextId++,
         title,
         body,
         details,

@@ -34,10 +34,11 @@ class HubAlertService : Service() {
         const val EXTRA_USER_AGENT = "userAgent"
 
         private const val PREFS_NAME = "peers_bridge_bg_service"
+        private const val PREF_LAST_SEEN_MSG_ID = "last_seen_msg_id"
         private const val STATUS_CHANNEL_ID = "peers_bridge_bg_status"
         private const val ALERT_CHANNEL_ID = "peers_bridge_messages"
         private const val STATUS_NOTIFICATION_ID = 4100
-        private val nextAlertNotificationId = AtomicInteger(4200)
+        private val nextAlertNotificationId = AtomicInteger(55000)
 
         @Volatile
         var isRunning = false
@@ -120,6 +121,7 @@ class HubAlertService : Service() {
                 cfClientSecret = prefs.getString(EXTRA_CF_CLIENT_SECRET, "").orEmpty(),
                 cookie = prefs.getString(EXTRA_COOKIE, "").orEmpty(),
                 userAgent = prefs.getString(EXTRA_USER_AGENT, "").orEmpty(),
+                restoreLastSeen = true,
             )
             return START_STICKY
         }
@@ -187,11 +189,17 @@ class HubAlertService : Service() {
         cfClientSecret: String,
         cookie: String,
         userAgent: String,
+        restoreLastSeen: Boolean = false,
     ) {
         stopWorker()
+        val persistedLastSeen = if (restoreLastSeen) {
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getLong(PREF_LAST_SEEN_MSG_ID, 0L)
+        } else {
+            0L
+        }
         synchronized(stateLock) {
-            highestSeenMsgId = 0L
-            baselineSeeded = false
+            highestSeenMsgId = persistedLastSeen
+            baselineSeeded = persistedLastSeen > 0L
             humanPeerId = myPeerId.trim()
             seenReviewTaskIds.clear()
         }
@@ -440,6 +448,9 @@ class HubAlertService : Service() {
                     val id = message.optLong("id")
                     if (id > highestSeenMsgId) highestSeenMsgId = id
                 }
+                if (highestSeenMsgId > 0L) {
+                    persistLastSeenMsgId(highestSeenMsgId)
+                }
                 for (task in reviewTasks) {
                     seenReviewTaskIds.add(task.optLong("id"))
                 }
@@ -464,11 +475,17 @@ class HubAlertService : Service() {
             val id = message.optLong("id")
             if (id <= 0L) continue
             val isNew = id > highestSeenMsgId
-            if (id > highestSeenMsgId) highestSeenMsgId = id
+            if (id > highestSeenMsgId) {
+                highestSeenMsgId = id
+                persistLastSeenMsgId(id)
+            }
             if (!isNew) continue
 
             val fromId = message.optString("from_id").trim()
             if (fromId.isEmpty() || fromId == humanPeerId || fromId == "dashboard") continue
+            // When the Flutter UI is open in the foreground, HubController handles
+            // in-app alerts while respecting the currently open chat room.
+            if (MainActivity.isForeground) continue
 
             val sender = nonBlankString(message, "from_display_name")
                 ?: nonBlankString(message, "from_alias")
@@ -480,7 +497,8 @@ class HubAlertService : Service() {
             } else {
                 "새 메시지"
             }
-            showAlertNotification(sender, body)
+            val notifId = 4200 + (id % 50000L).toInt()
+            showAlertNotification(sender, body, notificationId = notifId)
         }
     }
 
@@ -489,6 +507,7 @@ class HubAlertService : Service() {
             val id = task.optLong("id")
             if (id <= 0L || seenReviewTaskIds.contains(id)) continue
             seenReviewTaskIds.add(id)
+            if (MainActivity.isForeground) continue
             val title = nonBlankString(task, "title") ?: "새 검토 업무"
             showAlertNotification("📋 확인 필요 · #$id", title)
         }
@@ -544,7 +563,18 @@ class HubAlertService : Service() {
             .setPriority(Notification.PRIORITY_LOW)
             .build()
 
-    private fun showAlertNotification(title: String, body: String) {
+    private fun persistLastSeenMsgId(id: Long) {
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+            .putLong(PREF_LAST_SEEN_MSG_ID, id)
+            .apply()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun showAlertNotification(
+        title: String,
+        body: String,
+        notificationId: Int = nextAlertNotificationId.getAndIncrement(),
+    ) {
         createNotificationChannels()
         val notification = notificationBuilder(ALERT_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
@@ -553,12 +583,13 @@ class HubAlertService : Service() {
             .setStyle(Notification.BigTextStyle().bigText(body))
             .setContentIntent(openAppPendingIntent())
             .setAutoCancel(true)
+            .setDefaults(Notification.DEFAULT_ALL)
             .setPriority(Notification.PRIORITY_HIGH)
             .setCategory(Notification.CATEGORY_MESSAGE)
             .build()
         val manager =
             (getSystemService(NOTIFICATION_SERVICE) as? NotificationManager) ?: return
-        manager.notify(nextAlertNotificationId.getAndIncrement(), notification)
+        manager.notify(notificationId, notification)
     }
 
     private fun openAppPendingIntent(): PendingIntent {

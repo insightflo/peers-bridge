@@ -22,6 +22,20 @@ class MainActivity : FlutterActivity() {
         private const val VOICE_CHANNEL = "si.insightflo.peers_bridge/voice"
         private const val MEDIA_VIEWER_CHANNEL = "si.insightflo.peers_bridge/media_viewer"
         private const val REQ_WEB_LOGIN = 4201
+
+        @Volatile
+        var isForeground: Boolean = false
+            private set
+    }
+
+    override fun onResume() {
+        super.onResume()
+        isForeground = true
+    }
+
+    override fun onPause() {
+        isForeground = false
+        super.onPause()
     }
 
     private var pendingWebAuthResult: MethodChannel.Result? = null
@@ -48,12 +62,16 @@ class MainActivity : FlutterActivity() {
                         putExtra(HubAlertService.EXTRA_COOKIE, call.argument<String>("cookie") ?: "")
                         putExtra(HubAlertService.EXTRA_USER_AGENT, call.argument<String>("userAgent") ?: "")
                     }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        startForegroundService(intent)
-                    } else {
-                        startService(intent)
+                    try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            startForegroundService(intent)
+                        } else {
+                            startService(intent)
+                        }
+                        result.success(true)
+                    } catch (_: Throwable) {
+                        result.success(false)
                     }
-                    result.success(true)
                 }
                 "stop" -> {
                     val stopIntent = Intent(this, HubAlertService::class.java).apply {

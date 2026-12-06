@@ -549,16 +549,23 @@ class _BoardTabState extends State<BoardTab> {
                     ),
                 ],
               ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Wrap(
               spacing: 8,
               runSpacing: 6,
               children: [
                 if (task.status != 'done')
                   FilledButton.tonalIcon(
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                    ),
                     onPressed: () =>
                         widget.controller.updateTaskStatus(task.id, 'done'),
-                    icon: const Icon(Icons.check, size: 16),
+                    icon: const Icon(Icons.check_rounded, size: 15),
                     label: Text(
                       s.t('완료', 'Done'),
                       style: const TextStyle(fontSize: 12),
@@ -566,8 +573,15 @@ class _BoardTabState extends State<BoardTab> {
                   ),
                 if (task.assignees.isNotEmpty)
                   OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                    ),
                     onPressed: () => _showFollowupDialog(task),
-                    icon: const Icon(Icons.reply, size: 15),
+                    icon: const Icon(Icons.reply_rounded, size: 15),
                     label: Text(
                       s.t('이어서', 'Follow Up'),
                       style: const TextStyle(fontSize: 12),
@@ -575,6 +589,13 @@ class _BoardTabState extends State<BoardTab> {
                   ),
                 if (task.roomId != null && task.roomId!.isNotEmpty)
                   OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                    ),
                     onPressed: () {
                       Navigator.of(context).push(
                         MaterialPageRoute(
@@ -585,7 +606,10 @@ class _BoardTabState extends State<BoardTab> {
                         ),
                       );
                     },
-                    icon: const Icon(Icons.chat_bubble_outline, size: 15),
+                    icon: const Icon(
+                      Icons.chat_bubble_outline_rounded,
+                      size: 14,
+                    ),
                     label: Text(
                       s.t('대화방', 'Open Chat'),
                       style: const TextStyle(fontSize: 12),

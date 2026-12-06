@@ -43,10 +43,21 @@ class HubsTab extends StatelessWidget {
           children: [
             Text(
               s.t('저장된 허브', 'Saved Hubs'),
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.2,
+              ),
             ),
             const Spacer(),
             FilledButton.tonalIcon(
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 6,
+                ),
+              ),
               onPressed: () {
                 Navigator.of(context).push(
                   MaterialPageRoute(
@@ -57,8 +68,11 @@ class HubsTab extends StatelessWidget {
                   ),
                 );
               },
-              icon: const Icon(Icons.add, size: 18),
-              label: Text(s.t('허브 추가 / 1클릭 배포', 'Add Hub / 1-Click Deploy')),
+              icon: const Icon(Icons.add_rounded, size: 17),
+              label: Text(
+                s.t('허브 추가', 'Add Hub'),
+                style: const TextStyle(fontSize: 12.5),
+              ),
             ),
           ],
         ),
@@ -103,23 +117,31 @@ class HubsTab extends StatelessWidget {
             ),
           ),
         ],
-        const SizedBox(height: 20),
+        const SizedBox(height: 18),
         Text(
-          s.t('앱 설정', 'App Settings'),
-          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          s.t('알림 · 푸시', 'Notifications & Push'),
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.2,
+          ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         Card(
           child: Column(
             children: [
               SwitchListTile(
-                secondary: const Icon(Icons.notifications_active_outlined),
-                title: Text(s.t('실시간 봇 답장 · 업무 알림', 'Live Bot Reply & Task Alerts')),
+                secondary: const Icon(Icons.notifications_active_outlined, size: 21),
+                title: Text(
+                  s.t('봇 답장 · 업무 알림', 'Bot Reply & Task Alerts'),
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                ),
                 subtitle: Text(
                   s.t(
-                    '새 메시지나 확인 필요 업무가 생기면 기기 알림 표시',
-                    'Show device alerts for new messages and review tasks',
+                    '새 메시지·검토 업무 도착 시 알림 표시',
+                    'Alert on new bot replies and review tasks',
                   ),
+                  style: const TextStyle(fontSize: 12),
                 ),
                 value: controller.notificationsEnabled,
                 onChanged: (v) async {
@@ -143,19 +165,22 @@ class HubsTab extends StatelessWidget {
                   }
                 },
               ),
+              const Divider(height: 1, indent: 54),
               SwitchListTile(
-                secondary: const Icon(Icons.sync_lock_outlined),
+                secondary: const Icon(Icons.sync_lock_outlined, size: 21),
                 title: Text(
                   s.t(
-                    '백그라운드 상시 알림 유지 (Android)',
-                    'Keep Background Alerts Active (Android)',
+                    '백그라운드 푸시 유지 (Android)',
+                    'Background Push Service (Android)',
                   ),
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                 ),
                 subtitle: Text(
                   s.t(
-                    'Firebase 없이 포그라운드 SSE로 앱이 닫혀도 푸시 알림을 받습니다. 아래 알림 허용 · 배터리 제한 해제를 함께 켜주세요.',
-                    'Maintains a low-power foreground SSE connection without Firebase so push alerts work while closed.',
+                    '앱을 닫아도 SSE 연결을 유지해 푸시 수신',
+                    'Keep SSE connected so push arrives while closed',
                   ),
+                  style: const TextStyle(fontSize: 12),
                 ),
                 value: controller.backgroundAlertsEnabled,
                 onChanged: (v) async {
@@ -185,81 +210,89 @@ class HubsTab extends StatelessWidget {
                   }
                 },
               ),
+              const Divider(height: 1, indent: 54),
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 2, 16, 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
                   children: [
-                    Text(
-                      s.t(
-                        '앱이 닫혀있을 때 푸시가 안 오면 아래에서 권한을 허용해 주세요.',
-                        'If push alerts stop when closed, grant permissions below.',
+                    OutlinedButton.icon(
+                      key: const ValueKey('hubs-open-notif-settings-btn'),
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
                       ),
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: AppColors.darkMuted,
+                      onPressed: () => controller.openNotificationSettings(),
+                      icon: Icon(
+                        Icons.notifications_outlined,
+                        size: 15,
+                        color: controller.permissionStatus?.notificationsGranted ==
+                                false
+                            ? AppColors.amber
+                            : null,
+                      ),
+                      label: Text(
+                        s.t('알림 권한', 'Notifications'),
+                        style: const TextStyle(fontSize: 12),
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        OutlinedButton.icon(
-                          key: const ValueKey('hubs-open-notif-settings-btn'),
-                          style: OutlinedButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          onPressed: () =>
-                              controller.openNotificationSettings(),
-                          icon: const Icon(
-                            Icons.notifications_outlined,
-                            size: 16,
-                          ),
-                          label: Text(
-                            s.t('알림 권한', 'Notifications'),
-                            style: const TextStyle(fontSize: 12),
-                          ),
+                    OutlinedButton.icon(
+                      key: const ValueKey('hubs-open-battery-settings-btn'),
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
                         ),
-                        OutlinedButton.icon(
-                          key: const ValueKey('hubs-open-battery-settings-btn'),
-                          style: OutlinedButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          onPressed: () => controller.openBatterySettings(),
-                          icon: const Icon(
-                            Icons.battery_charging_full_outlined,
-                            size: 16,
-                          ),
-                          label: Text(
-                            s.t('배터리 제한 해제', 'Unrestricted Battery'),
-                            style: const TextStyle(fontSize: 12),
-                          ),
+                      ),
+                      onPressed: () => controller.openBatterySettings(),
+                      icon: const Icon(
+                        Icons.battery_charging_full_outlined,
+                        size: 15,
+                      ),
+                      label: Text(
+                        s.t('배터리 제한 해제', 'Unrestricted Battery'),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      key: const ValueKey('hubs-open-app-settings-btn'),
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
                         ),
-                        FilledButton.tonalIcon(
-                          key: const ValueKey('hubs-open-app-settings-btn'),
-                          style: FilledButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          onPressed: () => controller.openAppDetailsSettings(),
-                          icon: const Icon(
-                            Icons.admin_panel_settings_outlined,
-                            size: 16,
-                          ),
-                          label: Text(
-                            s.t('앱 권한 설정 열기', 'Open App Permissions'),
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                        ),
-                      ],
+                      ),
+                      onPressed: () => controller.openAppDetailsSettings(),
+                      icon: const Icon(
+                        Icons.admin_panel_settings_outlined,
+                        size: 15,
+                      ),
+                      label: Text(
+                        s.t('앱 권한 설정', 'App Permissions'),
+                        style: const TextStyle(fontSize: 12),
+                      ),
                     ),
                   ],
+                ),
                 ),
               ),
               const Divider(height: 1),
               ListTile(
-                leading: const Icon(Icons.notification_add_outlined),
-                title: Text(s.t('알림 테스트 보내기', 'Send Test Notification')),
+                dense: true,
+                leading: const Icon(Icons.notification_add_outlined, size: 20),
+                title: Text(
+                  s.t('알림 테스트 보내기', 'Send Test Notification'),
+                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded, size: 18),
                 onTap: () async {
                   await NotificationService.instance.showAlert(
                     title: 'peers-bridge',
@@ -270,7 +303,22 @@ class HubsTab extends StatelessWidget {
                   );
                 },
               ),
-              const Divider(height: 1),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+        Text(
+          s.t('앱 설정', 'App Settings'),
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.2,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Card(
+          child: Column(
+            children: [
               Padding(
                 padding: const EdgeInsets.all(14),
                 child: Column(

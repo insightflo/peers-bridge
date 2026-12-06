@@ -136,6 +136,7 @@ class HubController extends ChangeNotifier {
   bool _backgroundAlertsEnabled = false;
   bool get backgroundAlertsEnabled => _backgroundAlertsEnabled;
   String? _backgroundSyncKey;
+  bool _didRequestNotifPermission = false;
 
   VoiceSttConfig _voiceConfig = const VoiceSttConfig();
   VoiceSttConfig get voiceConfig => _voiceConfig;
@@ -612,7 +613,10 @@ class HubController extends ChangeNotifier {
       fallback: defaultLanguage,
     );
     _notificationsEnabled = prefs.getBool(_kNotifEnabledKey) ?? true;
-    _backgroundAlertsEnabled = prefs.getBool(_kBgAlertsEnabledKey) ?? false;
+    // Enable background push alerts by default on real devices (enableNotifications)
+    // so Android receives push notifications while closed just like Web Push.
+    _backgroundAlertsEnabled =
+        prefs.getBool(_kBgAlertsEnabledKey) ?? enableNotifications;
     _voiceEnginePref = prefs.getString(_kVoiceEnginePrefKey) ?? 'auto';
     _githubStarState = prefs.getString(_kGithubStarStateKey) ?? '';
     _githubStarSnoozeUntilMs = prefs.getInt(_kGithubStarSnoozeUntilKey) ?? 0;
@@ -1264,9 +1268,19 @@ class HubController extends ChangeNotifier {
     }
   }
 
+  Future<void> _ensureNotificationPermissionOnce() async {
+    if (!enableNotifications || !_notificationsEnabled || _didRequestNotifPermission) {
+      return;
+    }
+    _didRequestNotifPermission = true;
+    await NotificationService.instance.requestPermission();
+    await refreshPermissionStatus();
+  }
+
   Future<void> connectActiveHub() async {
     final hub = activeHub;
     if (hub == null) return;
+    unawaited(_ensureNotificationPermissionOnce());
     await _syncBackgroundAlerts();
     final epoch = ++_connectionEpoch;
     _reconnectTimer?.cancel();
@@ -1294,6 +1308,7 @@ class HubController extends ChangeNotifier {
       _connectionState = HubConnectionState.live;
       _reconnectAttempt = 0;
       notifyListeners();
+      unawaited(_syncBackgroundAlerts());
       _startSse(epoch);
       // Non-blocking: the update check runs in the background and must never
       // delay or break the SSE hookup above.
@@ -1509,6 +1524,7 @@ class HubController extends ChangeNotifier {
                       )
                     : strings.t('새 메시지', 'New message'));
           NotificationService.instance.showAlert(
+            id: 4200 + (msg.id % 50000),
             title: senderLabelFor(msg),
             body: body,
             payload: roomId,
