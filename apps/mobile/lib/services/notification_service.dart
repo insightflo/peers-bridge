@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
@@ -7,8 +9,34 @@ class NotificationService {
 
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
+  final StreamController<String> _tapController =
+      StreamController<String>.broadcast();
   bool _initialized = false;
   int _nextId = 1000;
+  String? _pendingLaunchPayload;
+
+  Stream<String> get onNotificationTap => _tapController.stream;
+
+  void _handlePayload(String? raw) {
+    final payload = raw?.trim();
+    if (payload == null || payload.isEmpty) return;
+    if (_tapController.hasListener) {
+      _tapController.add(payload);
+    } else {
+      _pendingLaunchPayload = payload;
+    }
+  }
+
+  /// Returns and clears any payload that launched the app from a notification.
+  String? consumePendingPayload() {
+    final payload = _pendingLaunchPayload;
+    _pendingLaunchPayload = null;
+    return payload;
+  }
+
+  /// Simulates a user tapping a notification with [payload] (used in tests).
+  @visibleForTesting
+  void dispatchTapForTest(String payload) => _handlePayload(payload);
 
   Future<void> init() async {
     if (_initialized || kIsWeb) return;
@@ -24,7 +52,19 @@ class NotificationService {
         android: androidSettings,
         iOS: iosSettings,
       );
-      await _plugin.initialize(settings);
+      await _plugin.initialize(
+        settings,
+        onDidReceiveNotificationResponse: (response) {
+          _handlePayload(response.payload);
+        },
+      );
+      final launchDetails = await _plugin.getNotificationAppLaunchDetails();
+      if (launchDetails?.didNotificationLaunchApp == true) {
+        final payload = launchDetails?.notificationResponse?.payload?.trim();
+        if (payload != null && payload.isNotEmpty) {
+          _pendingLaunchPayload = payload;
+        }
+      }
       _initialized = true;
     } catch (_) {
       // Gracefully ignore in widget tests or headless platforms.

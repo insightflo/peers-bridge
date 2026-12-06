@@ -61,6 +61,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   String _voiceBaseText = '';
   int? _speakingMsgId;
   bool _showScrollToBottom = false;
+  bool _initialScrollDone = false;
   int _pendingNewCount = 0;
   int _lastSeenLatestMsgId = 0;
   bool _allIncludeOffline = false;
@@ -77,13 +78,18 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     widget.controller.addListener(_onStateChanged);
     _scrollCtrl.addListener(_onScroll);
     _voiceSub = _voice.events.listen(_onVoiceEvent);
+    final cachedMsgs = widget.controller.messagesForRoom(widget.roomId);
+    if (cachedMsgs.isNotEmpty) {
+      _lastSeenLatestMsgId = cachedMsgs.last.id;
+      _scrollToBottom(animate: false, settlePasses: 4);
+    }
     widget.controller.loadRoomInitial(widget.roomId).then((_) {
       if (!mounted) return;
       final msgs = widget.controller.messagesForRoom(widget.roomId);
       if (msgs.isNotEmpty) {
         _lastSeenLatestMsgId = msgs.last.id;
       }
-      _scrollToBottom(animate: false);
+      _scrollToBottom(animate: false, settlePasses: 4, markInitialDone: true);
     });
   }
 
@@ -447,7 +453,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   void _onScroll() {
     if (!_scrollCtrl.hasClients) return;
     final pos = _scrollCtrl.position;
-    if (pos.pixels <= 80) {
+    if (_initialScrollDone && pos.pixels <= 80) {
       widget.controller.loadOlderRoomMessages(widget.roomId);
     }
     final distFromBottom = pos.maxScrollExtent - pos.pixels;
@@ -462,26 +468,46 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
-  void _scrollToBottom({bool animate = true}) {
+  void _scrollToBottom({
+    bool animate = true,
+    int settlePasses = 1,
+    bool markInitialDone = false,
+  }) {
     if (_showScrollToBottom || _pendingNewCount > 0) {
       setState(() {
         _showScrollToBottom = false;
         _pendingNewCount = 0;
       });
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_scrollCtrl.hasClients) return;
-      final target = _scrollCtrl.position.maxScrollExtent;
-      if (animate) {
-        _scrollCtrl.animateTo(
-          target,
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-        );
-      } else {
-        _scrollCtrl.jumpTo(target);
-      }
-    });
+    void runPass(int remaining) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_scrollCtrl.hasClients) {
+          if (markInitialDone) _initialScrollDone = true;
+          return;
+        }
+        final target = _scrollCtrl.position.maxScrollExtent;
+        if (animate && remaining <= 1) {
+          _scrollCtrl.animateTo(
+            target,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+          );
+          if (markInitialDone) _initialScrollDone = true;
+          return;
+        }
+        final needsJump = (_scrollCtrl.offset - target).abs() > 1.0;
+        if (needsJump) {
+          _scrollCtrl.jumpTo(target);
+        }
+        if (remaining > 1 && needsJump) {
+          runPass(remaining - 1);
+        } else if (markInitialDone) {
+          _initialScrollDone = true;
+        }
+      });
+    }
+
+    runPass(settlePasses < 1 ? 1 : settlePasses);
   }
 
   Future<List<PendingAttachment>> _defaultPickAttachments() async {
@@ -3484,9 +3510,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               onTap: () {
                 Clipboard.setData(ClipboardData(text: m.text));
                 Navigator.of(ctx).pop();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(s.t('복사되었습니다.', 'Copied.'))),
-                );
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(
+                      duration: const Duration(seconds: 2),
+                      content: Text(s.t('복사되었습니다.', 'Copied.')),
+                    ),
+                  );
               },
             ),
             if (m.text.trim().isNotEmpty)
@@ -3617,9 +3648,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 TextButton.icon(
                   onPressed: () {
                     Clipboard.setData(ClipboardData(text: text));
-                    ScaffoldMessenger.of(ctx).showSnackBar(
-                      SnackBar(content: Text(s.t('복사되었습니다.', 'Copied.'))),
-                    );
+                    ScaffoldMessenger.of(ctx)
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        SnackBar(
+                          duration: const Duration(seconds: 2),
+                          content: Text(s.t('복사되었습니다.', 'Copied.')),
+                        ),
+                      );
                   },
                   icon: const Icon(Icons.copy_rounded, size: 16),
                   label: Text(
@@ -3723,9 +3759,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         onPressed: () {
                           Clipboard.setData(ClipboardData(text: text));
                           Navigator.of(ctx).pop();
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(s.t('복사되었습니다.', 'Copied.'))),
-                          );
+                          ScaffoldMessenger.of(context)
+                            ..hideCurrentSnackBar()
+                            ..showSnackBar(
+                              SnackBar(
+                                duration: const Duration(seconds: 2),
+                                content: Text(s.t('복사되었습니다.', 'Copied.')),
+                              ),
+                            );
                         },
                         icon: const Icon(Icons.copy_rounded, size: 16),
                         label: Text(

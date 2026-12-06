@@ -8,9 +8,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:peers_bridge_mobile/models/hub_models.dart';
 import 'package:peers_bridge_mobile/screens/chat_room_screen.dart';
+import 'package:peers_bridge_mobile/screens/home_shell.dart';
 import 'package:peers_bridge_mobile/screens/chats_tab.dart';
 import 'package:peers_bridge_mobile/screens/peers_tab.dart';
 import 'package:peers_bridge_mobile/services/hub_api_client.dart';
+import 'package:peers_bridge_mobile/services/notification_service.dart';
 import 'package:peers_bridge_mobile/state/hub_controller.dart';
 import 'package:peers_bridge_mobile/theme/app_theme.dart';
 
@@ -1113,6 +1115,231 @@ void main() {
         find.textContaining('라인 18: 아주 긴 분석 리포트'),
         findsOneWidget,
       );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'HomeShell navigates to the target ChatRoomScreen or Board tab when a notification is tapped',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'peers_bridge.github_star_state.v1': 'starred',
+      });
+      final now = DateTime.now().millisecondsSinceEpoch;
+      http.StreamedResponse jsonResp(Object data) => http.StreamedResponse(
+        Stream.value(utf8.encode(jsonEncode(data))),
+        200,
+        headers: const {'content-type': 'application/json; charset=utf-8'},
+      );
+      final client = MockClient.streaming((req, body) async {
+        await body.toBytes();
+        if (req.url.path == '/api/snapshot') {
+          return jsonResp({
+            'peers': [
+              {
+                'id': 'op01',
+                'alias': 'CEO',
+                'role': 'human',
+                'status': 'online',
+              },
+              {
+                'id': 'p-mac',
+                'alias': 'mac-ceo',
+                'display_name': '운영봇',
+                'role': 'openbot',
+                'status': 'online',
+              },
+            ],
+            'rooms': const [],
+            'recent_messages': [
+              {
+                'id': 701,
+                'from_id': 'p-mac',
+                'from_alias': 'mac-ceo',
+                'from_display_name': '운영봇',
+                'to_id': 'op01',
+                'text': '알림 탭 이동 테스트 메시지입니다.',
+                'timestamp': now - 5000,
+                'delivered': false,
+              },
+            ],
+            'tasks': const [],
+            'task_counts': const {
+              'queued': 0,
+              'in_progress': 0,
+              'review': 0,
+              'done': 0,
+            },
+            'auto_task_enabled': false,
+          });
+        }
+        if (req.url.path == '/api/messages') {
+          return jsonResp({
+            'messages': [
+              {
+                'id': 701,
+                'from_id': 'p-mac',
+                'from_alias': 'mac-ceo',
+                'from_display_name': '운영봇',
+                'to_id': 'op01',
+                'text': '알림 탭 이동 테스트 메시지입니다.',
+                'timestamp': now - 5000,
+                'delivered': false,
+              },
+            ],
+            'has_more': false,
+            'next_before_id': null,
+          });
+        }
+        return jsonResp({'ok': true});
+      });
+
+      final controller = HubController(
+        enableNotifications: false,
+        clientFactory: (profile) => HubApiClient(
+          baseUrl: profile.url,
+          token: profile.token,
+          httpClient: client,
+        ),
+      );
+      await controller.init();
+      await controller.addAndActivateHub(
+        url: 'http://127.0.0.1:7899',
+        token: '',
+        name: 'Signal Hub',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildDarkTheme(),
+          home: HomeShell(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Simulate tapping a notification for direct:p-mac.
+      NotificationService.instance.dispatchTapForTest('direct:p-mac');
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ChatRoomScreen), findsOneWidget);
+      expect(find.text('알림 탭 이동 테스트 메시지입니다.'), findsOneWidget);
+      expect(controller.currentlyOpenRoomId, 'direct:p-mac');
+
+      // Simulate tapping a review-task notification (/board).
+      NotificationService.instance.dispatchTapForTest('/board');
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ChatRoomScreen), findsNothing);
+      expect(find.text('새 업무'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'ChatRoomScreen opens directly at the newest message and SnackBars support close icon + swipe dismiss',
+    (tester) async {
+      // Verify global themes enable close icon & horizontal swipe dismissal.
+      for (final theme in [buildDarkTheme(), buildLightTheme()]) {
+        expect(theme.snackBarTheme.showCloseIcon, isTrue);
+        expect(
+          theme.snackBarTheme.dismissDirection,
+          DismissDirection.horizontal,
+        );
+      }
+
+      SharedPreferences.setMockInitialValues({});
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final manyMessages = List.generate(
+        35,
+        (i) => {
+          'id': 800 + i,
+          'from_id': i.isEven ? 'p-mac' : 'op01',
+          'from_alias': i.isEven ? 'mac-ceo' : 'CEO',
+          'from_display_name': i.isEven ? '운영봇' : 'CEO',
+          'to_id': i.isEven ? 'op01' : 'p-mac',
+          'text': '메시지 #$i\n대화 본문 테스트 라인입니다.',
+          'timestamp': now - (35 - i) * 30000,
+          'delivered': true,
+        },
+      );
+
+      http.StreamedResponse jsonResp(Object data) => http.StreamedResponse(
+        Stream.value(utf8.encode(jsonEncode(data))),
+        200,
+        headers: const {'content-type': 'application/json; charset=utf-8'},
+      );
+      final client = MockClient.streaming((req, body) async {
+        await body.toBytes();
+        if (req.url.path == '/api/snapshot') {
+          return jsonResp({
+            'peers': [
+              {
+                'id': 'op01',
+                'alias': 'CEO',
+                'role': 'human',
+                'status': 'online',
+              },
+              {
+                'id': 'p-mac',
+                'alias': 'mac-ceo',
+                'display_name': '운영봇',
+                'role': 'openbot',
+                'status': 'online',
+              },
+            ],
+            'rooms': const [],
+            'recent_messages': manyMessages,
+            'tasks': const [],
+            'task_counts': const {
+              'queued': 0,
+              'in_progress': 0,
+              'review': 0,
+              'done': 0,
+            },
+            'auto_task_enabled': false,
+          });
+        }
+        if (req.url.path == '/api/messages') {
+          return jsonResp({
+            'messages': manyMessages,
+            'has_more': false,
+            'next_before_id': null,
+          });
+        }
+        return jsonResp({'ok': true});
+      });
+
+      final controller = HubController(
+        enableNotifications: false,
+        clientFactory: (profile) => HubApiClient(
+          baseUrl: profile.url,
+          token: profile.token,
+          httpClient: client,
+        ),
+      );
+      await controller.init();
+      await controller.addAndActivateHub(
+        url: 'http://127.0.0.1:7899',
+        token: '',
+        name: 'Signal Hub',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildDarkTheme(),
+          home: ChatRoomScreen(controller: controller, roomId: 'direct:p-mac'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // The newest message (#34) must be immediately visible without scrolling.
+      expect(find.textContaining('메시지 #34'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();

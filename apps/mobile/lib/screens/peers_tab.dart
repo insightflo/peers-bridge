@@ -463,6 +463,7 @@ class PeersTab extends StatelessWidget {
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'peers-new-bot-fab',
         onPressed: () => _showAddBotSheet(context),
         icon: const Icon(Icons.add),
         label: Text(s.t('새 봇 등록', 'Register Bot')),

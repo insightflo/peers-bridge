@@ -284,6 +284,24 @@ ThemeData buildDarkTheme() {
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
     ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      dismissDirection: DismissDirection.horizontal,
+      showCloseIcon: true,
+      backgroundColor: AppColors.darkCard,
+      closeIconColor: AppColors.darkSoft,
+      contentTextStyle: const TextStyle(
+        fontFamily: 'Pretendard',
+        fontSize: 13,
+        fontWeight: FontWeight.w500,
+        color: AppColors.darkText,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: AppColors.darkBorder, width: 0.9),
+      ),
+      elevation: 4,
+    ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: AppColors.darkChrome,
@@ -460,6 +478,23 @@ ThemeData buildLightTheme() {
       backgroundColor: AppColors.lightCard,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      dismissDirection: DismissDirection.horizontal,
+      showCloseIcon: true,
+      backgroundColor: const Color(0xFF1E293B),
+      closeIconColor: const Color(0xFFCBD5E1),
+      contentTextStyle: const TextStyle(
+        fontFamily: 'Pretendard',
+        fontSize: 13,
+        fontWeight: FontWeight.w500,
+        color: Colors.white,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+      ),
+      elevation: 4,
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,

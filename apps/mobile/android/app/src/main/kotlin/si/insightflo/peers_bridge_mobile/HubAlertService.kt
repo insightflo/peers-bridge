@@ -32,6 +32,7 @@ class HubAlertService : Service() {
         const val EXTRA_CF_CLIENT_SECRET = "cfClientSecret"
         const val EXTRA_COOKIE = "cookie"
         const val EXTRA_USER_AGENT = "userAgent"
+        const val EXTRA_NOTIFICATION_PAYLOAD = "notificationPayload"
 
         private const val PREFS_NAME = "peers_bridge_bg_service"
         private const val PREF_LAST_SEEN_MSG_ID = "last_seen_msg_id"
@@ -497,8 +498,24 @@ class HubAlertService : Service() {
             } else {
                 "새 메시지"
             }
+            val explicitRoomId = nonBlankString(message, "room_id")
+            val toId = message.optString("to_id").trim()
+            val targetPayload = when {
+                explicitRoomId != null -> explicitRoomId
+                humanPeerId.isNotEmpty() && (fromId == humanPeerId || toId == humanPeerId) -> {
+                    val other = if (fromId == humanPeerId) toId else fromId
+                    if (other.isNotEmpty()) "direct:$other" else "all"
+                }
+                fromId.isNotEmpty() -> "direct:$fromId"
+                else -> "all"
+            }
             val notifId = 4200 + (id % 50000L).toInt()
-            showAlertNotification(sender, body, notificationId = notifId)
+            showAlertNotification(
+                title = sender,
+                body = body,
+                notificationId = notifId,
+                payload = targetPayload,
+            )
         }
     }
 
@@ -509,7 +526,11 @@ class HubAlertService : Service() {
             seenReviewTaskIds.add(id)
             if (MainActivity.isForeground) continue
             val title = nonBlankString(task, "title") ?: "새 검토 업무"
-            showAlertNotification("📋 확인 필요 · #$id", title)
+            showAlertNotification(
+                title = "📋 확인 필요 · #$id",
+                body = title,
+                payload = "/board",
+            )
         }
     }
 
@@ -574,6 +595,7 @@ class HubAlertService : Service() {
         title: String,
         body: String,
         notificationId: Int = nextAlertNotificationId.getAndIncrement(),
+        payload: String? = null,
     ) {
         createNotificationChannels()
         val notification = notificationBuilder(ALERT_CHANNEL_ID)
@@ -581,7 +603,7 @@ class HubAlertService : Service() {
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(Notification.BigTextStyle().bigText(body))
-            .setContentIntent(openAppPendingIntent())
+            .setContentIntent(openAppPendingIntent(payload = payload, requestCode = notificationId))
             .setAutoCancel(true)
             .setDefaults(Notification.DEFAULT_ALL)
             .setPriority(Notification.PRIORITY_HIGH)
@@ -592,15 +614,21 @@ class HubAlertService : Service() {
         manager.notify(notificationId, notification)
     }
 
-    private fun openAppPendingIntent(): PendingIntent {
+    private fun openAppPendingIntent(
+        payload: String? = null,
+        requestCode: Int = 0,
+    ): PendingIntent {
         val intent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_CLEAR_TOP or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP
+            if (!payload.isNullOrBlank()) {
+                putExtra(EXTRA_NOTIFICATION_PAYLOAD, payload)
+            }
         }
         return PendingIntent.getActivity(
             this,
-            0,
+            requestCode,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )

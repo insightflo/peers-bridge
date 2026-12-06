@@ -660,6 +660,7 @@ class ChatsTab extends StatelessWidget {
               ),
       ),
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'chats-new-group-fab',
         onPressed: () => _showCreateGroupDialog(context),
         icon: const Icon(Icons.group_add_outlined, size: 20),
         label: Text(s.t('새 그룹방', 'New Group')),

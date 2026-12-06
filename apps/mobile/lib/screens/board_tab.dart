@@ -379,6 +379,7 @@ class _BoardTabState extends State<BoardTab> {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'board-new-task-fab',
         onPressed: _showCreateTaskSheet,
         icon: const Icon(Icons.add_task),
         label: Text(s.t('새 업무', 'New Task')),

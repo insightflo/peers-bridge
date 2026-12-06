@@ -240,6 +240,7 @@ class HubController extends ChangeNotifier {
   final Set<int> _notifiedReviewTaskIds = {};
   bool _hasSeededNotifBaseline = false;
   String? _currentlyOpenRoomId;
+  String? get currentlyOpenRoomId => _currentlyOpenRoomId;
 
   PeerInfo? get mePeer {
     for (final p in _peers) {
@@ -731,6 +732,12 @@ class HubController extends ChangeNotifier {
 
   Future<bool> openBatterySettings() =>
       _backgroundAlertService.openBatterySettings();
+
+  Stream<String> get onBackgroundNotificationTap =>
+      _backgroundAlertService.onNotificationTap;
+
+  Future<String?> consumePendingBackgroundNotificationPayload() =>
+      _backgroundAlertService.consumePendingNotificationPayload();
 
   Future<void> setBackgroundAlertsEnabled(bool enabled) async {
     if (enabled && enableNotifications) {

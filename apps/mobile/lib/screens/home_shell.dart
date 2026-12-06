@@ -1,12 +1,15 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/hub_models.dart';
+import '../services/notification_service.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
 import 'board_tab.dart';
+import 'chat_room_screen.dart';
 import 'chats_tab.dart';
 import 'hubs_tab.dart';
 import 'peers_tab.dart';
@@ -23,6 +26,70 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _tabIndex = 0;
+  StreamSubscription<String>? _localNotifSub;
+  StreamSubscription<String>? _bgNotifSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _localNotifSub = NotificationService.instance.onNotificationTap.listen(
+      _handleNotificationPayload,
+    );
+    _bgNotifSub = widget.controller.onBackgroundNotificationTap.listen(
+      _handleNotificationPayload,
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_consumePendingNotificationLaunches());
+    });
+  }
+
+  @override
+  void dispose() {
+    _localNotifSub?.cancel();
+    _bgNotifSub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _consumePendingNotificationLaunches() async {
+    final localPayload = NotificationService.instance.consumePendingPayload();
+    if (localPayload != null && localPayload.isNotEmpty) {
+      _handleNotificationPayload(localPayload);
+      return;
+    }
+    final bgPayload =
+        await widget.controller.consumePendingBackgroundNotificationPayload();
+    if (mounted && bgPayload != null && bgPayload.isNotEmpty) {
+      _handleNotificationPayload(bgPayload);
+    }
+  }
+
+  void _handleNotificationPayload(String rawPayload) {
+    if (!mounted) return;
+    final payload = rawPayload.trim();
+    if (payload.isEmpty) return;
+
+    if (payload == '/board') {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      setState(() => _tabIndex = 1);
+      return;
+    }
+
+    if (widget.controller.currentlyOpenRoomId == payload) {
+      return;
+    }
+
+    setState(() => _tabIndex = 0);
+    final nav = Navigator.of(context);
+    nav.popUntil((route) => route.isFirst);
+    nav.push(
+      MaterialPageRoute<void>(
+        builder: (_) => ChatRoomScreen(
+          controller: widget.controller,
+          roomId: payload,
+        ),
+      ),
+    );
+  }
 
   Future<bool> _launchExternal(Uri uri) {
     final custom = widget.launcher;

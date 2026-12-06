@@ -40,10 +40,37 @@ class MainActivity : FlutterActivity() {
 
     private var pendingWebAuthResult: MethodChannel.Result? = null
     private var voiceBridge: VoiceBridge? = null
+    private var bgAlertsChannel: MethodChannel? = null
+    private var pendingNotificationPayload: String? = null
+
+    private fun captureNotificationIntent(intent: Intent?, dispatchLive: Boolean) {
+        val payload = intent
+            ?.getStringExtra(HubAlertService.EXTRA_NOTIFICATION_PAYLOAD)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: return
+        intent.removeExtra(HubAlertService.EXTRA_NOTIFICATION_PAYLOAD)
+        if (dispatchLive && bgAlertsChannel != null) {
+            runOnUiThread {
+                bgAlertsChannel?.invokeMethod("onNotificationTap", payload)
+            }
+        } else {
+            pendingNotificationPayload = payload
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureNotificationIntent(intent, dispatchLive = true)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, BG_CHANNEL).setMethodCallHandler { call, result ->
+        captureNotificationIntent(intent, dispatchLive = false)
+        val bgChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, BG_CHANNEL)
+        bgAlertsChannel = bgChannel
+        bgChannel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "start" -> {
                     val url = call.argument<String>("url")?.trim().orEmpty()
@@ -114,6 +141,11 @@ class MainActivity : FlutterActivity() {
                 }
                 "openBatterySettings" -> {
                     result.success(openBatterySettings())
+                }
+                "consumePendingNotificationPayload" -> {
+                    val payload = pendingNotificationPayload
+                    pendingNotificationPayload = null
+                    result.success(payload)
                 }
                 else -> result.notImplemented()
             }
