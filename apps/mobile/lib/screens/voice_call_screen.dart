@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/hub_models.dart';
@@ -28,6 +29,8 @@ class VoiceCallScreen extends StatefulWidget {
     this.roomId,
     this.voiceService,
     this.callTokenLoader,
+    this.simulateLiveKitForTest = false,
+    this.onLiveKitControlForTest,
   });
 
   final HubController controller;
@@ -35,6 +38,8 @@ class VoiceCallScreen extends StatefulWidget {
   final String? roomId;
   final VoiceService? voiceService;
   final VoiceCallTokenLoader? callTokenLoader;
+  final bool simulateLiveKitForTest;
+  final void Function(Map<String, dynamic> payload)? onLiveKitControlForTest;
 
   @override
   State<VoiceCallScreen> createState() => _VoiceCallScreenState();
@@ -42,13 +47,18 @@ class VoiceCallScreen extends StatefulWidget {
 
 class _VoiceCallScreenState extends State<VoiceCallScreen>
     with SingleTickerProviderStateMixin {
+  static const _kCallTurnModePref = 'peers_bridge.call_turn_mode';
+
   late final AnimationController _pulseCtrl;
   Timer? _elapsedTimer;
+  Timer? _pttMuteTimer;
   Duration _elapsed = Duration.zero;
 
   _CallPhase _phase = _CallPhase.connecting;
   bool _isTurnMode = false;
   bool _liveKitConnected = false;
+  bool _pttMode = false;
+  bool _pttSpeaking = false;
   bool _muted = false;
   bool _speakerOn = true;
   bool _hangingUp = false;
@@ -104,13 +114,26 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
     widget.controller.addListener(_onHubChanged);
     _voiceSub = _voice.events.listen(_onVoiceEvent);
 
-    unawaited(_startCall());
+    unawaited(_initCallFlow());
+  }
+
+  Future<void> _initCallFlow() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(_kCallTurnModePref);
+      if (mounted && saved == 'ptt') {
+        setState(() => _pttMode = true);
+      }
+    } catch (_) {}
+    if (!mounted || _hangingUp) return;
+    await _startCall();
   }
 
   @override
   void dispose() {
     _hangingUp = true;
     _elapsedTimer?.cancel();
+    _pttMuteTimer?.cancel();
     _pulseCtrl.dispose();
     widget.controller.removeListener(_onHubChanged);
     _voiceSub?.cancel();
@@ -189,6 +212,21 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
       return;
     }
 
+    if (widget.simulateLiveKitForTest && token.isLiveKit) {
+      _startElapsedTimer();
+      setState(() {
+        _isTurnMode = false;
+        _liveKitConnected = true;
+        _phase = _CallPhase.listening;
+        _errorText = null;
+        _noticeText = '';
+      });
+      if (_pttMode) {
+        unawaited(_sendLiveKitControl('set_mode', extra: const {'mode': 'ptt'}));
+      }
+      return;
+    }
+
     await _connectLiveKit(token);
   }
 
@@ -241,13 +279,17 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
       }
 
       await _setSpeakerPreference(_speakerOn);
-      await room.localParticipant?.setMicrophoneEnabled(true);
+      await room.localParticipant?.setMicrophoneEnabled(!_pttMode);
+      if (_pttMode) {
+        await _sendLiveKitControl('set_mode', extra: const {'mode': 'ptt'});
+      }
 
       if (!mounted || _hangingUp) return;
       _startElapsedTimer();
       setState(() {
         _isTurnMode = false;
         _liveKitConnected = true;
+        _pttSpeaking = false;
         _phase = _CallPhase.listening;
         _errorText = null;
         _noticeText = '';
@@ -292,9 +334,36 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
       switch (type) {
         case 'ready':
           _startElapsedTimer();
+          if (_pttMode) {
+            unawaited(_sendLiveKitControl('set_mode', extra: const {'mode': 'ptt'}));
+          }
           setState(() {
             _phase = _CallPhase.listening;
             _errorText = null;
+          });
+          break;
+        case 'mode_changed':
+          final m = (decoded['mode'] ?? '').toString().trim().toLowerCase();
+          if (m == 'ptt' || m == 'auto') {
+            setState(() => _pttMode = m == 'ptt');
+          }
+          break;
+        case 'ptt_empty':
+          setState(() {
+            _pttSpeaking = false;
+            _userCaptionInterim = false;
+            _phase = _CallPhase.listening;
+            _noticeText = widget.controller.strings.t(
+              '인식된 음성이 없습니다. 다시 눌러 말씀하세요.',
+              'No speech detected. Tap to speak again.',
+            );
+          });
+          break;
+        case 'bot_filler':
+          setState(() {
+            if (_phase == _CallPhase.thinking) {
+              _noticeText = '';
+            }
           });
           break;
         case 'interim':
@@ -303,6 +372,8 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
             if (text.trim().isNotEmpty) {
               _userCaption = text.trim();
               _userCaptionInterim = true;
+            } else {
+              _userCaptionInterim = false;
             }
           });
           break;
@@ -351,15 +422,112 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
     }
   }
 
-  Future<void> _sendLiveKitControl(String type) async {
+  Future<void> _sendLiveKitControl(
+    String type, {
+    Map<String, dynamic>? extra,
+  }) async {
+    final payload = <String, dynamic>{'type': type, ...?extra};
+    widget.onLiveKitControlForTest?.call(payload);
     final lp = _room?.localParticipant;
     if (lp == null) return;
     try {
-      final bytes = utf8.encode(jsonEncode({'type': type}));
+      final bytes = utf8.encode(jsonEncode(payload));
       await lp.publishData(bytes, reliable: true, topic: 'call.control');
     } catch (_) {
       // Best-effort control signaling.
     }
+  }
+
+  Future<void> _setPttMode(bool enabled) async {
+    if (_isTurnMode) return;
+    _pttMuteTimer?.cancel();
+    setState(() {
+      _pttMode = enabled;
+      _pttSpeaking = false;
+      _noticeText = '';
+    });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kCallTurnModePref, enabled ? 'ptt' : 'auto');
+    } catch (_) {}
+    if (!_liveKitConnected) return;
+    await _sendLiveKitControl(
+      'set_mode',
+      extra: {'mode': enabled ? 'ptt' : 'auto'},
+    );
+    try {
+      if (enabled) {
+        await _room?.localParticipant?.setMicrophoneEnabled(false);
+      } else if (!_muted) {
+        await _room?.localParticipant?.setMicrophoneEnabled(true);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _toggleLiveKitPttSpeak() async {
+    if (_isTurnMode || !_liveKitConnected || !_pttMode) return;
+    _pttMuteTimer?.cancel();
+    if (!_pttSpeaking) {
+      setState(() {
+        _pttSpeaking = true;
+        _muted = false;
+        _phase = _CallPhase.listening;
+        _noticeText = '';
+        _errorText = null;
+      });
+      await _sendLiveKitControl('ptt_start');
+      try {
+        await _room?.localParticipant?.setMicrophoneEnabled(true);
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _pttSpeaking = false;
+            _errorText = widget.controller.strings.t(
+              '마이크 시작 실패: $e',
+              'Mic error: $e',
+            );
+          });
+        }
+      }
+      return;
+    }
+
+    setState(() {
+      _pttSpeaking = false;
+      _phase = _CallPhase.thinking;
+      _noticeText = '';
+    });
+    await _sendLiveKitControl('ptt_commit');
+    _pttMuteTimer = Timer(const Duration(milliseconds: 320), () {
+      if (!mounted || _hangingUp) return;
+      if (_liveKitConnected && _pttMode && !_pttSpeaking) {
+        unawaited(
+          Future<void>(() async {
+            try {
+              await _room?.localParticipant?.setMicrophoneEnabled(false);
+            } catch (_) {}
+          }),
+        );
+      }
+    });
+  }
+
+  Future<void> _cancelLiveKitPttSpeak() async {
+    if (_isTurnMode || !_liveKitConnected) return;
+    _pttMuteTimer?.cancel();
+    setState(() {
+      _pttSpeaking = false;
+      _userCaptionInterim = false;
+      _phase = _CallPhase.listening;
+      _noticeText = widget.controller.strings.t(
+        '취소되었습니다. 다시 눌러 말씀하세요.',
+        'Cancelled. Tap to speak again.',
+      );
+    });
+    await _sendLiveKitControl('ptt_cancel');
+    try {
+      await _room?.localParticipant?.setMicrophoneEnabled(false);
+    } catch (_) {}
   }
 
   Future<void> _cleanupLiveKit({required bool sendHangup}) async {
@@ -667,6 +835,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
     if (_hangingUp) return;
     _hangingUp = true;
     _elapsedTimer?.cancel();
+    _pttMuteTimer?.cancel();
     if (_turnRecordingDevice || _turnRecordingCloud) {
       unawaited(_voice.stopStt());
     }
@@ -695,6 +864,10 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
     _CallPhase.listening =>
       _muted
           ? s.t('음소거됨', 'Muted')
+          : (!_isTurnMode && _pttMode)
+          ? (_pttSpeaking
+                ? s.t('말하는 중… 끝난 뒤 전송을 누르세요', 'Speaking… tap Send when done')
+                : s.t('무전기 대기 · 눌러서 말씀하세요', 'PTT ready · tap to speak'))
           : s.t('듣는 중…', 'Listening…'),
     _CallPhase.thinking => s.t('생각 중…', 'Thinking…'),
     _CallPhase.speaking => s.t('말하는 중…', 'Speaking…'),
@@ -848,7 +1021,11 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
                         const SizedBox(height: 12),
                         // Pulsing ring + avatar
                         GestureDetector(
-                          onTap: _isTurnMode ? _toggleTurnSpeak : null,
+                          onTap: _isTurnMode
+                              ? _toggleTurnSpeak
+                              : (_liveKitConnected && _pttMode
+                                    ? _toggleLiveKitPttSpeak
+                                    : null),
                           child: AnimatedBuilder(
                             animation: _pulseCtrl,
                             builder: (context, child) {
@@ -1018,6 +1195,104 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
                             ),
                           ],
                         ),
+
+                        // LiveKit Auto / Push-to-Talk (무전기) mode switch + PTT button
+                        if (!_isTurnMode && _liveKitConnected) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            key: const ValueKey('voice-call-mode-toggle'),
+                            padding: const EdgeInsets.all(3),
+                            decoration: BoxDecoration(
+                              color: (isDark ? AppColors.darkCard : Colors.white)
+                                  .withValues(alpha: isDark ? 0.85 : 0.92),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: isDark
+                                    ? AppColors.darkBorder
+                                    : AppColors.lightBorder,
+                                width: 0.9,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _ModeSegmentButton(
+                                  key: const ValueKey('voice-call-mode-auto'),
+                                  label: s.t('🎙️ 자동 감지', '🎙️ Auto'),
+                                  selected: !_pttMode,
+                                  isDark: isDark,
+                                  onTap: () => _setPttMode(false),
+                                ),
+                                const SizedBox(width: 2),
+                                _ModeSegmentButton(
+                                  key: const ValueKey('voice-call-mode-ptt'),
+                                  label: s.t('📻 무전기', '📻 Push-to-Talk'),
+                                  selected: _pttMode,
+                                  isDark: isDark,
+                                  onTap: () => _setPttMode(true),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (_pttMode) ...[
+                            const SizedBox(height: 12),
+                            Wrap(
+                              key: const ValueKey('voice-call-ptt-bar'),
+                              spacing: 8,
+                              runSpacing: 8,
+                              alignment: WrapAlignment.center,
+                              children: [
+                                FilledButton.icon(
+                                  key: const ValueKey('voice-call-ptt-btn'),
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: _pttSpeaking
+                                        ? AppColors.rose
+                                        : (isDark
+                                              ? AppColors.actionTealDark
+                                              : AppColors.lightTeal),
+                                    foregroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 20,
+                                      vertical: 11,
+                                    ),
+                                    shape: const StadiumBorder(),
+                                  ),
+                                  onPressed: _toggleLiveKitPttSpeak,
+                                  icon: Icon(
+                                    _pttSpeaking
+                                        ? Icons.stop_rounded
+                                        : Icons.mic_rounded,
+                                    size: 18,
+                                  ),
+                                  label: Text(
+                                    _pttSpeaking
+                                        ? s.t('말 끝 · 전송', 'Done · Send')
+                                        : s.t('눌러서 말하기', 'Tap to Speak'),
+                                  ),
+                                ),
+                                if (_pttSpeaking)
+                                  OutlinedButton.icon(
+                                    key: const ValueKey(
+                                      'voice-call-ptt-cancel-btn',
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 11,
+                                      ),
+                                      shape: const StadiumBorder(),
+                                    ),
+                                    onPressed: _cancelLiveKitPttSpeak,
+                                    icon: const Icon(
+                                      Icons.close_rounded,
+                                      size: 16,
+                                    ),
+                                    label: Text(s.t('취소', 'Cancel')),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ],
 
                         // Turn-based talk toggle pill
                         if (_isTurnMode) ...[
@@ -1348,6 +1623,56 @@ class _CallActionButton extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ModeSegmentButton extends StatelessWidget {
+  const _ModeSegmentButton({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.isDark,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final bool isDark;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final accent = isDark ? AppColors.teal : AppColors.lightTeal;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: selected
+                ? accent.withValues(alpha: isDark ? 0.22 : 0.14)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(999),
+            border: selected
+                ? Border.all(color: accent.withValues(alpha: 0.52), width: 0.9)
+                : null,
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: selected
+                  ? (isDark ? accent : Color.lerp(accent, Colors.black, 0.22))
+                  : cs.onSurface.withValues(alpha: 0.62),
+            ),
+          ),
+        ),
       ),
     );
   }

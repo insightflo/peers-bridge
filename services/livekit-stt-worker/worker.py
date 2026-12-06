@@ -52,23 +52,53 @@ TTS_SAMPLE_RATE = 24000
 TTS_CHANNELS = 1
 TTS_FRAME_SAMPLES = 480  # 20 ms at 24 kHz
 TTS_FRAME_BYTES = TTS_FRAME_SAMPLES * 2  # int16 mono
-CALL_UTTERANCE_DEBOUNCE_SEC = float(os.environ.get("PEERS_CALL_DEBOUNCE_SEC", "0.35") or "0.35")
-CALL_FAST_TERMINAL_DEBOUNCE_SEC = float(os.environ.get("PEERS_CALL_FAST_DEBOUNCE_SEC", "0.22") or "0.22")
-CALL_FILLER_DELAY_SEC = float(os.environ.get("PEERS_CALL_FILLER_DELAY_SEC", "1.6") or "1.6")
-CALL_STT_ENDPOINTING_MS = int(os.environ.get("PEERS_CALL_ENDPOINTING_MS", "300") or "300")
+CALL_UTTERANCE_DEBOUNCE_SEC = float(os.environ.get("PEERS_CALL_DEBOUNCE_SEC", "1.35") or "1.35")
+CALL_FAST_TERMINAL_DEBOUNCE_SEC = float(os.environ.get("PEERS_CALL_FAST_DEBOUNCE_SEC", "0.85") or "0.85")
+CALL_INCOMPLETE_DEBOUNCE_SEC = float(os.environ.get("PEERS_CALL_INCOMPLETE_DEBOUNCE_SEC", "2.0") or "2.0")
+CALL_PTT_COMMIT_GRACE_SEC = float(os.environ.get("PEERS_CALL_PTT_COMMIT_GRACE_SEC", "0.28") or "0.28")
+CALL_FILLER_DELAY_SEC = float(os.environ.get("PEERS_CALL_FILLER_DELAY_SEC", "2.2") or "2.2")
+CALL_STT_ENDPOINTING_MS = int(os.environ.get("PEERS_CALL_ENDPOINTING_MS", "700") or "700")
 
 _KO_FILLERS = ("네, 잠시만요.", "확인해 볼게요.")
 _EN_FILLERS = ("Sure, one moment.", "Let me check.")
-_TERMINAL_UTTERANCE_RE = re.compile(
-    r"(?:[.!?。！？]|(?:습니까|을까|나요|요|다|죠|네|습니다|입니다|할게요|볼게요|주세요|해줘|알려줘))\s*$"
+_INCOMPLETE_UTTERANCE_RE = re.compile(
+    r"(?:,|…|\.\.\.|"
+    r"(?:는데|은데|ㄴ데|거든|거든요|니까|니까는|하고|해서|에서|이면|라면|되면|말야|말이야|있잖아|있잖아요|"
+    r"그리고|근데|그런데|그래서|그러면|그니까|그러니까|약간|일단|음|어|그|저|뭐랄까|아니|잠깐|잠시만)|"
+    r"\b(?:and|or|but|so|because|if|when|while|then|also|like|um|uh|well))\s*$",
+    re.IGNORECASE,
 )
+_TERMINAL_UTTERANCE_RE = re.compile(
+    r"(?:[.!?。！？]|"
+    r"(?:습니까|을까|을까요|나요|세요|주세요|해줘|해줘요|알려줘|알려줘요|보여줘|확인해줘|"
+    r"할게요|볼게요|습니다|입니다|겠어요|했어요|됐어요|맞아|맞아요|좋아|좋아요|"
+    r"고마워|고마워요|감사합니다|오케이|알았어|알겠어|알겠어요))\s*$"
+)
+
+
+def _looks_like_incomplete_utterance(text: str) -> bool:
+    s = (text or "").strip()
+    if not s:
+        return False
+    return bool(_INCOMPLETE_UTTERANCE_RE.search(s))
 
 
 def _looks_like_complete_utterance(text: str) -> bool:
     s = (text or "").strip()
     if len(s) < 2:
         return False
+    if _looks_like_incomplete_utterance(s):
+        return False
     return bool(_TERMINAL_UTTERANCE_RE.search(s))
+
+
+def compute_utterance_debounce_sec(text: str) -> float:
+    """Choose turn-end wait time so multi-clause speech is not cut off prematurely."""
+    if _looks_like_incomplete_utterance(text):
+        return CALL_INCOMPLETE_DEBOUNCE_SEC
+    if _looks_like_complete_utterance(text):
+        return CALL_FAST_TERMINAL_DEBOUNCE_SEC
+    return CALL_UTTERANCE_DEBOUNCE_SEC
 
 
 def split_sentences_for_speech(
@@ -615,10 +645,12 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
     filler_cancel = asyncio.Event()
     is_speaking = False
     is_playing_filler = False
+    ptt_mode = False
     turn_seq = 0
     filler_idx = 0
     filler_task: asyncio.Task[None] | None = None
     filler_cache: dict[str, tuple[bytes, int]] = {}
+    stt_controllers: dict[str, dict[str, Any]] = {}
 
     baseline_id = await asyncio.to_thread(_hub_get_latest_msg_id_sync, chat_room_id)
     sse_thread = threading.Thread(
@@ -788,35 +820,63 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
 
     active_stt_tasks: dict[str, asyncio.Task[None]] = {}
 
-    async def _run_call_stt(track: rtc.Track) -> None:
+    async def _run_call_stt(track: rtc.Track, sid: str) -> None:
         audio_stream = rtc.AudioStream(track, sample_rate=16000, num_channels=1)
         stt_stream = stt_engine.stream()
         pending_parts: list[str] = []
+        last_interim_text = ""
+        user_actively_speaking = False
         flush_handle: asyncio.TimerHandle | None = None
 
-        async def _flush_utterance() -> None:
-            nonlocal flush_handle
-            flush_handle = None
-            if not pending_parts:
-                return
-            utterance = " ".join(pending_parts).strip()
-            pending_parts.clear()
-            if utterance:
-                await _dispatch_user_text(utterance)
-
-        def _schedule_flush(preview_text: str = "") -> None:
+        def _cancel_flush() -> None:
             nonlocal flush_handle
             if flush_handle is not None:
                 flush_handle.cancel()
-            delay = (
-                CALL_FAST_TERMINAL_DEBOUNCE_SEC
-                if _looks_like_complete_utterance(preview_text)
-                else CALL_UTTERANCE_DEBOUNCE_SEC
-            )
+                flush_handle = None
+
+        async def _flush_utterance(*, force: bool = False) -> bool:
+            nonlocal last_interim_text
+            _cancel_flush()
+            if not force and (ptt_mode or user_actively_speaking):
+                return False
+            parts = list(pending_parts)
+            if force and last_interim_text:
+                tail = last_interim_text.strip()
+                if tail and (not parts or not parts[-1].endswith(tail)):
+                    parts.append(tail)
+            pending_parts.clear()
+            last_interim_text = ""
+            utterance = " ".join(parts).strip()
+            if utterance:
+                await _dispatch_user_text(utterance)
+                return True
+            return False
+
+        async def _clear_pending() -> None:
+            nonlocal last_interim_text, user_actively_speaking
+            _cancel_flush()
+            pending_parts.clear()
+            last_interim_text = ""
+            user_actively_speaking = False
+            await _publish_json(ctx.room, CALL_EVENT_TOPIC, {"type": "interim", "text": ""})
+
+        def _schedule_flush(preview_text: str = "") -> None:
+            nonlocal flush_handle
+            _cancel_flush()
+            if ptt_mode:
+                return
+            delay = compute_utterance_debounce_sec(preview_text)
             flush_handle = loop.call_later(
                 delay,
-                lambda: asyncio.create_task(_flush_utterance()),
+                lambda: asyncio.create_task(_flush_utterance(force=False)),
             )
+
+        stt_controllers[sid] = {
+            "cancel_flush": _cancel_flush,
+            "flush": _flush_utterance,
+            "clear": _clear_pending,
+            "schedule_if_pending": lambda: _schedule_flush(" ".join(pending_parts).strip()) if pending_parts else None,
+        }
 
         async def _feed() -> None:
             try:
@@ -830,16 +890,18 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
                 stt_stream.end_input()
 
         async def _consume() -> None:
+            nonlocal last_interim_text, user_actively_speaking
             async for event in stt_stream:
                 if event.type == stt.SpeechEventType.START_OF_SPEECH:
+                    user_actively_speaking = True
+                    _cancel_flush()
                     if is_speaking or is_playing_filler:
                         await _trigger_barge_in("start_of_speech")
                     continue
                 if event.type == stt.SpeechEventType.END_OF_SPEECH:
-                    if pending_parts:
-                        if flush_handle is not None:
-                            flush_handle.cancel()
-                        await _flush_utterance()
+                    user_actively_speaking = False
+                    if not ptt_mode and pending_parts and flush_handle is None:
+                        _schedule_flush(" ".join(pending_parts).strip())
                     continue
                 if not event.alternatives:
                     continue
@@ -847,28 +909,79 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
                 if not text:
                     continue
                 if event.type == stt.SpeechEventType.INTERIM_TRANSCRIPT:
+                    user_actively_speaking = True
+                    last_interim_text = text
+                    _cancel_flush()
                     if (is_speaking or is_playing_filler) and len(text) >= 2:
                         await _trigger_barge_in("interim_speech")
                     preview = " ".join([*pending_parts, text]).strip()
-                    await _publish_json(ctx.room, CALL_EVENT_TOPIC, {"type": "interim", "text": preview})
+                    await _publish_json(
+                        ctx.room,
+                        CALL_EVENT_TOPIC,
+                        {"type": "interim", "text": preview, "ptt": ptt_mode},
+                    )
                 elif event.type == stt.SpeechEventType.FINAL_TRANSCRIPT:
                     pending_parts.append(text)
+                    last_interim_text = ""
+                    user_actively_speaking = False
                     preview = " ".join(pending_parts).strip()
-                    await _publish_json(ctx.room, CALL_EVENT_TOPIC, {"type": "interim", "text": preview})
-                    _schedule_flush(preview)
+                    await _publish_json(
+                        ctx.room,
+                        CALL_EVENT_TOPIC,
+                        {"type": "interim", "text": preview, "ptt": ptt_mode},
+                    )
+                    if not ptt_mode:
+                        _schedule_flush(preview)
 
         feeder = asyncio.create_task(_feed())
         consumer = asyncio.create_task(_consume())
         try:
             await asyncio.gather(feeder, consumer)
         finally:
-            if flush_handle is not None:
-                flush_handle.cancel()
+            stt_controllers.pop(sid, None)
+            _cancel_flush()
             for t in (feeder, consumer):
                 if not t.done():
                     t.cancel()
             await stt_stream.aclose()
             await audio_stream.aclose()
+
+    async def _set_turn_mode(mode_name: str) -> None:
+        nonlocal ptt_mode
+        next_ptt = mode_name == "ptt"
+        ptt_mode = next_ptt
+        for ctrl in list(stt_controllers.values()):
+            if next_ptt:
+                ctrl["cancel_flush"]()
+            else:
+                ctrl["schedule_if_pending"]()
+        logger.info("Call turn mode set to %s in room=%s", "ptt" if next_ptt else "auto", ctx.room.name)
+        await _publish_json(
+            ctx.room,
+            CALL_EVENT_TOPIC,
+            {"type": "mode_changed", "mode": "ptt" if next_ptt else "auto"},
+        )
+
+    async def _handle_ptt_start() -> None:
+        nonlocal ptt_mode
+        ptt_mode = True
+        for ctrl in list(stt_controllers.values()):
+            ctrl["cancel_flush"]()
+        await _trigger_barge_in("ptt_start")
+
+    async def _handle_ptt_commit() -> None:
+        if CALL_PTT_COMMIT_GRACE_SEC > 0:
+            await asyncio.sleep(CALL_PTT_COMMIT_GRACE_SEC)
+        sent_any = False
+        for ctrl in list(stt_controllers.values()):
+            if await ctrl["flush"](force=True):
+                sent_any = True
+        if not sent_any:
+            await _publish_json(ctx.room, CALL_EVENT_TOPIC, {"type": "ptt_empty"})
+
+    async def _handle_ptt_cancel() -> None:
+        for ctrl in list(stt_controllers.values()):
+            await ctrl["clear"]()
 
     def _start_stt_for_track(track: rtc.Track) -> None:
         if track.kind != rtc.TrackKind.KIND_AUDIO:
@@ -876,7 +989,7 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
         sid = track.sid or f"track-{id(track)}"
         if sid in active_stt_tasks and not active_stt_tasks[sid].done():
             return
-        active_stt_tasks[sid] = asyncio.create_task(_run_call_stt(track))
+        active_stt_tasks[sid] = asyncio.create_task(_run_call_stt(track, sid))
 
     @ctx.room.on("track_subscribed")
     def _on_track_subscribed(
@@ -912,6 +1025,15 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
             asyncio.create_task(_trigger_barge_in("manual"))
         elif ctype == "hangup":
             done_event.set()
+        elif ctype == "set_mode":
+            mode_val = str(cmd.get("mode") or "auto").strip().lower()
+            asyncio.create_task(_set_turn_mode("ptt" if mode_val == "ptt" else "auto"))
+        elif ctype == "ptt_start":
+            asyncio.create_task(_handle_ptt_start())
+        elif ctype in ("ptt_commit", "flush"):
+            asyncio.create_task(_handle_ptt_commit())
+        elif ctype == "ptt_cancel":
+            asyncio.create_task(_handle_ptt_cancel())
         elif ctype == "send_text":
             txt = str(cmd.get("text") or "").strip()
             if txt:
@@ -942,6 +1064,8 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
             "voice_label": voice_label,
             "model": model,
             "language": language,
+            "turn_mode": "ptt" if ptt_mode else "auto",
+            "supports_ptt": True,
         },
     )
 

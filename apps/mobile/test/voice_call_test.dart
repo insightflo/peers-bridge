@@ -716,5 +716,145 @@ void main() {
         controller.dispose();
       },
     );
+
+    testWidgets(
+      'LiveKit call supports Auto / Push-to-Talk (무전기) toggle, PTT control signaling, and persists preference',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        tester.view.physicalSize = const Size(360, 640);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final sentControls = <Map<String, dynamic>>[];
+        final mockClient = MockClient((req) async {
+          if (req.url.path.endsWith('/api/snapshot')) {
+            return http.Response(
+              jsonEncode({
+                'peers': [
+                  {'id': 'me1', 'alias': 'CEO', 'role': 'human', 'status': 'online'},
+                  {
+                    'id': 'b1',
+                    'alias': '그록봇',
+                    'role': 'grok',
+                    'status': 'online',
+                    'effective_voice_id': '21m00Tcm4TlvDq8ikWAM',
+                    'effective_voice_label': 'Rachel · 차분한 여성',
+                    'effective_voice_provider': 'elevenlabs',
+                  },
+                ],
+                'rooms': [],
+                'recent_messages': [],
+                'tasks': [],
+                'task_counts': {},
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response('{}', 200);
+        });
+
+        final controller = HubController(
+          enableNotifications: false,
+          clientFactory: (profile) => HubApiClient(
+            baseUrl: profile.url,
+            token: profile.token,
+            httpClient: mockClient,
+          ),
+        );
+        await controller.init();
+        await controller.addAndActivateHub(
+          url: 'https://hub.example.com',
+          token: 'secret',
+          name: 'Call Hub',
+        );
+        final peer = controller.peerById('b1')!;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildDarkTheme(),
+            home: VoiceCallScreen(
+              controller: controller,
+              peer: peer,
+              roomId: 'direct:b1',
+              simulateLiveKitForTest: true,
+              onLiveKitControlForTest: sentControls.add,
+              callTokenLoader: (peerId, {roomId, language}) async =>
+                  const VoiceCallToken(
+                    mode: 'livekit',
+                    livekitEnabled: true,
+                    workerOnline: true,
+                    ttsEnabled: true,
+                    url: 'wss://demo.livekit.cloud',
+                    token: 'jwt.tok',
+                    room: 'call-b1-1',
+                    peerId: 'b1',
+                    peerLabel: '그록봇',
+                    voiceId: '21m00Tcm4TlvDq8ikWAM',
+                    voiceLabel: 'Rachel · 차분한 여성',
+                    voiceProvider: 'elevenlabs',
+                  ),
+            ),
+          ),
+        );
+
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pump(const Duration(milliseconds: 200));
+
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(const ValueKey('voice-call-mode-toggle')), findsOneWidget);
+        expect(find.byKey(const ValueKey('voice-call-ptt-btn')), findsNothing);
+
+        // Switch to Push-to-Talk (무전기)
+        await tester.tap(find.byKey(const ValueKey('voice-call-mode-ptt')));
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(find.byKey(const ValueKey('voice-call-ptt-btn')), findsOneWidget);
+        expect(find.text('눌러서 말하기'), findsOneWidget);
+        expect(
+          sentControls.any((c) => c['type'] == 'set_mode' && c['mode'] == 'ptt'),
+          isTrue,
+        );
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getString('peers_bridge.call_turn_mode'), 'ptt');
+
+        // Start speaking -> shows Done/Send & Cancel
+        await tester.tap(find.byKey(const ValueKey('voice-call-ptt-btn')));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.text('말 끝 · 전송'), findsOneWidget);
+        expect(find.byKey(const ValueKey('voice-call-ptt-cancel-btn')), findsOneWidget);
+        expect(sentControls.any((c) => c['type'] == 'ptt_start'), isTrue);
+
+        // Tap Cancel -> clears & emits ptt_cancel
+        await tester.tap(find.byKey(const ValueKey('voice-call-ptt-cancel-btn')));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.text('눌러서 말하기'), findsOneWidget);
+        expect(sentControls.any((c) => c['type'] == 'ptt_cancel'), isTrue);
+
+        // Start speaking again and commit -> emits ptt_commit
+        await tester.tap(find.byKey(const ValueKey('voice-call-ptt-btn')));
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.tap(find.byKey(const ValueKey('voice-call-ptt-btn')));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(sentControls.any((c) => c['type'] == 'ptt_commit'), isTrue);
+
+        // Switch back to Auto -> hides PTT bar & emits set_mode auto
+        await tester.tap(find.byKey(const ValueKey('voice-call-mode-auto')));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.byKey(const ValueKey('voice-call-ptt-btn')), findsNothing);
+        expect(
+          sentControls.any((c) => c['type'] == 'set_mode' && c['mode'] == 'auto'),
+          isTrue,
+        );
+        expect(prefs.getString('peers_bridge.call_turn_mode'), 'auto');
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        controller.dispose();
+      },
+    );
   });
 }

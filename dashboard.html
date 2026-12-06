@@ -593,6 +593,17 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
 .vc-voice-pill{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:600;background:var(--panel-card-head);border:1px solid var(--border);color:var(--soft);margin-bottom:8px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vc-state-line{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;color:var(--soft)}
 .vc-state-dot{width:8px;height:8px;border-radius:50%;background:var(--vc-ring);box-shadow:0 0 10px var(--vc-ring);flex-shrink:0}
+.vc-turn-toggle{display:inline-flex;align-items:center;gap:3px;margin-top:10px;padding:3px;border-radius:999px;background:var(--panel-card-head);border:1px solid var(--border)}
+.vc-turn-toggle[hidden]{display:none}
+.vc-turn-seg{border:0;background:transparent;color:var(--muted);font-size:11.5px;font-weight:700;padding:5px 11px;border-radius:999px;cursor:pointer;transition:background .15s ease,color .15s ease}
+.vc-turn-seg.active{background:var(--btn-active-bg);color:var(--teal);box-shadow:inset 0 0 0 1px var(--btn-active-border)}
+.vc-ptt-bar{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:10px;flex-wrap:wrap}
+.vc-ptt-bar[hidden]{display:none}
+.vc-ptt-btn{border:1px solid var(--ok-border);background:var(--success-bg);color:var(--teal);font-size:13px;font-weight:700;padding:9px 18px;border-radius:999px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:transform .14s ease,background .15s ease,border-color .15s ease,color .15s ease}
+.vc-ptt-btn:hover{transform:translateY(-1px)}
+.vc-ptt-btn.is-speaking{border-color:#e11d48;background:#e11d48;color:#fff;box-shadow:0 6px 18px rgba(225,29,72,.35)}
+.vc-ptt-cancel{border:1px solid var(--border);background:var(--btn-bg);color:var(--soft);font-size:12px;font-weight:600;padding:8px 13px;border-radius:999px;cursor:pointer}
+.vc-ptt-cancel[hidden]{display:none}
 .vc-notice{margin:0 16px 10px;padding:8px 11px;border-radius:10px;font-size:11.5px;line-height:1.45;border:1px solid var(--warn-border);background:var(--notice-bg);color:var(--notice-text);flex-shrink:0}
 .vc-notice.err{border-color:var(--danger-border);background:var(--error-bg);color:var(--error-text)}
 .vc-captions{flex:1;min-height:124px;max-height:220px;margin:0 16px;padding:11px 12px;border-radius:14px;border:1px solid var(--border-subtle);background:var(--panel-card-head);overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:8px}
@@ -1251,6 +1262,14 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
   <h2 id="vcBotName" class="vc-bot-name">Bot</h2>
   <div id="vcVoicePill" class="vc-voice-pill" hidden>🎙️ —</div>
   <div id="vcStateLine" class="vc-state-line"><i class="vc-state-dot" aria-hidden="true"></i><span id="vcStateText">연결 중…</span></div>
+  <div id="vcTurnToggle" class="vc-turn-toggle" role="group" aria-label="입력 모드" hidden>
+   <button type="button" id="vcTurnAutoBtn" class="vc-turn-seg active" aria-pressed="true">🎙️ 자동 감지</button>
+   <button type="button" id="vcTurnPttBtn" class="vc-turn-seg" aria-pressed="false">📻 무전기</button>
+  </div>
+  <div id="vcPttBar" class="vc-ptt-bar" hidden>
+   <button type="button" id="vcPttBtn" class="vc-ptt-btn">🎙️ 눌러서 말하기</button>
+   <button type="button" id="vcPttCancelBtn" class="vc-ptt-cancel" hidden>✕ 취소</button>
+  </div>
  </div>
  <div id="vcNotice" class="vc-notice" hidden></div>
  <div id="vcCaptions" class="vc-captions" aria-live="polite"></div>
@@ -8428,6 +8447,9 @@ const voiceCallState = {
  active: false,
  connecting: false,
  mode: 'turn', // 'livekit' | 'turn'
+ turnMode: (() => { try { return localStorage.getItem('peers_bridge.call_turn_mode') === 'ptt' ? 'ptt' : 'auto'; } catch { return 'auto'; } })(), // 'auto' | 'ptt'
+ pttSpeaking: false,
+ pttMuteTimer: null,
  state: 'connecting', // 'connecting' | 'listening' | 'thinking' | 'speaking' | 'muted' | 'error'
  peerId: '',
  peerLabel: '',
@@ -8497,6 +8519,31 @@ function syncVoiceCallControlsUi() {
    muteBtn.title = m ? t('마이크 음소거 해제', 'Unmute microphone') : t('마이크 음소거', 'Mute microphone');
   }
  }
+ const turnToggle = $('vcTurnToggle'), autoBtn = $('vcTurnAutoBtn'), pttModeBtn = $('vcTurnPttBtn');
+ const pttBar = $('vcPttBar'), pttBtn = $('vcPttBtn'), pttCancelBtn = $('vcPttCancelBtn');
+ const isLk = voiceCallState.mode === 'livekit';
+ const isPtt = isLk && voiceCallState.turnMode === 'ptt';
+ if (turnToggle) turnToggle.hidden = !isLk;
+ if (autoBtn) {
+  autoBtn.textContent = t('🎙️ 자동 감지', '🎙️ Auto');
+  autoBtn.classList.toggle('active', !isPtt);
+  autoBtn.setAttribute('aria-pressed', String(!isPtt));
+ }
+ if (pttModeBtn) {
+  pttModeBtn.textContent = t('📻 무전기', '📻 Push-to-Talk');
+  pttModeBtn.classList.toggle('active', isPtt);
+  pttModeBtn.setAttribute('aria-pressed', String(isPtt));
+ }
+ if (pttBar) pttBar.hidden = !isPtt;
+ if (pttBtn) {
+  const speaking = voiceCallState.pttSpeaking;
+  pttBtn.classList.toggle('is-speaking', speaking);
+  pttBtn.textContent = speaking ? t('⏹ 말 끝 · 전송', '⏹ Done · Send') : t('🎙️ 눌러서 말하기', '🎙️ Tap to Speak');
+ }
+ if (pttCancelBtn) {
+  pttCancelBtn.hidden = !voiceCallState.pttSpeaking;
+  pttCancelBtn.textContent = t('✕ 취소', '✕ Cancel');
+ }
 }
 function setVoiceCallVisualState(nextState, customText = '') {
  voiceCallState.state = nextState;
@@ -8507,11 +8554,14 @@ function setVoiceCallVisualState(nextState, customText = '') {
   if (customText) {
    stEl.textContent = customText;
   } else {
+   const isPtt = voiceCallState.mode === 'livekit' && voiceCallState.turnMode === 'ptt';
    const labels = {
     connecting: t('통화 연결 중…', 'Connecting call…'),
     listening: voiceCallState.mode === 'turn'
      ? (voiceCallState.turnRecording ? t('듣고 있어요… (완료 시 ⏹ 탭)', 'Listening… (tap ⏹ to send)') : t('대기 중 · 🎙️ 버튼을 눌러 말씀하세요', 'Ready · tap 🎙️ to talk'))
-     : t('듣고 있어요… 말씀하세요', 'Listening… speak anytime'),
+     : (isPtt
+      ? (voiceCallState.pttSpeaking ? t('말하는 중… 끝난 뒤 ⏹ 전송을 누르세요', 'Speaking… tap ⏹ Send when done') : t('무전기 대기 · 눌러서 말씀하세요', 'PTT ready · tap to speak'))
+      : t('듣고 있어요… 말씀하세요', 'Listening… speak anytime')),
     thinking: t('봇이 생각하는 중…', 'Bot is thinking…'),
     speaking: t('봇이 말하는 중…', 'Bot is speaking…'),
     muted: t('마이크 음소거됨', 'Microphone muted'),
@@ -8594,8 +8644,27 @@ function handleLiveKitCallEvent(ev) {
     }
    }
    setVoiceCallNotice('');
+   if (voiceCallState.turnMode === 'ptt') {
+    sendLiveKitCallControl({ type: 'set_mode', mode: 'ptt' });
+   }
    setVoiceCallVisualState(voiceCallState.muted ? 'muted' : 'listening');
    appendVoiceCallCaption('sys', t('실시간 음성 통화가 연결되었습니다', 'Real-time voice call connected'));
+   break;
+  }
+  case 'mode_changed': {
+   syncVoiceCallControlsUi();
+   break;
+  }
+  case 'ptt_empty': {
+   voiceCallState.pttSpeaking = false;
+   upsertVoiceCallInterimCaption('');
+   setVoiceCallVisualState(voiceCallState.muted ? 'muted' : 'listening', t('인식된 음성이 없습니다 · 다시 눌러 말씀하세요', 'No speech detected · tap to speak again'));
+   break;
+  }
+  case 'bot_filler': {
+   if (voiceCallState.state === 'thinking') {
+    setVoiceCallVisualState('thinking', t('봇이 확인하는 중…', 'Bot is checking…'));
+   }
    break;
   }
   case 'interim': {
@@ -8691,11 +8760,18 @@ async function connectLiveKitCall(tok) {
   try { await room.disconnect(); } catch {}
   return;
  }
- await room.localParticipant.setMicrophoneEnabled(true, {
-  echoCancellation: true,
-  noiseSuppression: true,
-  autoGainControl: true,
- });
+ const startInPtt = voiceCallState.turnMode === 'ptt';
+ voiceCallState.pttSpeaking = false;
+ if (startInPtt) {
+  try { await room.localParticipant.setMicrophoneEnabled(false); } catch {}
+  sendLiveKitCallControl({ type: 'set_mode', mode: 'ptt' });
+ } else {
+  await room.localParticipant.setMicrophoneEnabled(true, {
+   echoCancellation: true,
+   noiseSuppression: true,
+   autoGainControl: true,
+  });
+ }
  voiceCallState.mode = 'livekit';
  voiceCallState.muted = false;
  if ($('vcModeBadge')) {
@@ -8703,6 +8779,85 @@ async function connectLiveKitCall(tok) {
   $('vcModeBadge').classList.remove('turn');
  }
  setVoiceCallVisualState('listening');
+}
+async function setVoiceCallTurnMode(nextMode) {
+ const normalized = nextMode === 'ptt' ? 'ptt' : 'auto';
+ voiceCallState.turnMode = normalized;
+ try { localStorage.setItem('peers_bridge.call_turn_mode', normalized); } catch {}
+ if (voiceCallState.pttMuteTimer) {
+  clearTimeout(voiceCallState.pttMuteTimer);
+  voiceCallState.pttMuteTimer = null;
+ }
+ voiceCallState.pttSpeaking = false;
+ if (!voiceCallState.active || voiceCallState.mode !== 'livekit') {
+  syncVoiceCallControlsUi();
+  return;
+ }
+ const room = voiceCallState.room;
+ sendLiveKitCallControl({ type: 'set_mode', mode: normalized });
+ if (normalized === 'ptt') {
+  try { await room?.localParticipant?.setMicrophoneEnabled(false); } catch {}
+  setVoiceCallVisualState('listening', t('무전기 모드 · 눌러서 말씀하세요', 'PTT mode · tap to speak'));
+ } else {
+  if (!voiceCallState.muted) {
+   try {
+    await room?.localParticipant?.setMicrophoneEnabled(true, {
+     echoCancellation: true,
+     noiseSuppression: true,
+     autoGainControl: true,
+    });
+   } catch {}
+  }
+  setVoiceCallVisualState(voiceCallState.muted ? 'muted' : 'listening');
+ }
+}
+async function toggleLiveKitPttSpeak() {
+ if (!voiceCallState.active || voiceCallState.mode !== 'livekit' || voiceCallState.turnMode !== 'ptt') return;
+ const room = voiceCallState.room;
+ if (!room || !room.localParticipant) return;
+ if (voiceCallState.pttMuteTimer) {
+  clearTimeout(voiceCallState.pttMuteTimer);
+  voiceCallState.pttMuteTimer = null;
+ }
+ if (!voiceCallState.pttSpeaking) {
+  voiceCallState.pttSpeaking = true;
+  voiceCallState.muted = false;
+  sendLiveKitCallControl({ type: 'ptt_start' });
+  try {
+   await room.localParticipant.setMicrophoneEnabled(true, {
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+   });
+   setVoiceCallVisualState('listening', t('말하는 중… 끝난 뒤 ⏹ 전송을 누르세요', 'Speaking… tap ⏹ Send when done'));
+  } catch (err) {
+   voiceCallState.pttSpeaking = false;
+   setVoiceCallNotice(t('마이크 시작 실패: ', 'Mic error: ') + (err.message || String(err)), true);
+   syncVoiceCallControlsUi();
+  }
+  return;
+ }
+ voiceCallState.pttSpeaking = false;
+ sendLiveKitCallControl({ type: 'ptt_commit' });
+ setVoiceCallVisualState('thinking', t('말씀 정리 후 전송 중…', 'Sending your message…'));
+ voiceCallState.pttMuteTimer = setTimeout(() => {
+  voiceCallState.pttMuteTimer = null;
+  if (voiceCallState.active && voiceCallState.mode === 'livekit' && voiceCallState.turnMode === 'ptt' && !voiceCallState.pttSpeaking) {
+   try { void voiceCallState.room?.localParticipant?.setMicrophoneEnabled(false); } catch {}
+  }
+ }, 320);
+}
+async function cancelLiveKitPttSpeak() {
+ if (!voiceCallState.active || voiceCallState.mode !== 'livekit') return;
+ if (voiceCallState.pttMuteTimer) {
+  clearTimeout(voiceCallState.pttMuteTimer);
+  voiceCallState.pttMuteTimer = null;
+ }
+ voiceCallState.pttSpeaking = false;
+ sendLiveKitCallControl({ type: 'ptt_cancel' });
+ try { await voiceCallState.room?.localParticipant?.setMicrophoneEnabled(false); } catch {}
+ upsertVoiceCallInterimCaption('');
+ setVoiceCallVisualState('listening', t('취소됨 · 눌러서 다시 말씀하세요', 'Cancelled · tap to speak'));
 }
 function enterTurnModeCall(reasonMsg) {
  voiceCallState.mode = 'turn';
@@ -9096,6 +9251,11 @@ async function endVoiceCall({ silent = false } = {}) {
   clearInterval(voiceCallState.timerId);
   voiceCallState.timerId = null;
  }
+ if (voiceCallState.pttMuteTimer) {
+  clearTimeout(voiceCallState.pttMuteTimer);
+  voiceCallState.pttMuteTimer = null;
+ }
+ voiceCallState.pttSpeaking = false;
  await stopTurnCallMicOnly();
  stopActiveTts();
  const room = voiceCallState.room;
@@ -9132,6 +9292,10 @@ if ($('vcMuteBtn')) $('vcMuteBtn').addEventListener('click', () => { void toggle
 if ($('vcBargeBtn')) $('vcBargeBtn').addEventListener('click', () => { triggerVoiceCallBargeIn(); });
 if ($('vcHangupBtn')) $('vcHangupBtn').addEventListener('click', () => { void endVoiceCall(); });
 if ($('vcCloseX')) $('vcCloseX').addEventListener('click', () => { void endVoiceCall(); });
+if ($('vcTurnAutoBtn')) $('vcTurnAutoBtn').addEventListener('click', () => { void setVoiceCallTurnMode('auto'); });
+if ($('vcTurnPttBtn')) $('vcTurnPttBtn').addEventListener('click', () => { void setVoiceCallTurnMode('ptt'); });
+if ($('vcPttBtn')) $('vcPttBtn').addEventListener('click', () => { void toggleLiveKitPttSpeak(); });
+if ($('vcPttCancelBtn')) $('vcPttCancelBtn').addEventListener('click', () => { void cancelLiveKitPttSpeak(); });
 if ($('voiceCallOverlay')) {
  $('voiceCallOverlay').addEventListener('close', () => {
   if (voiceCallState.active || voiceCallState.room) void endVoiceCall({ silent: false });

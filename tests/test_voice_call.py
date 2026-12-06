@@ -261,24 +261,49 @@ class VoiceWorkerHelperTests(unittest.TestCase):
         self.assertNotIn("https://example.com", out)
         self.assertNotIn("옵션 1", out)
 
-    def test_worker_sentence_splitting_and_fast_vad_helpers(self) -> None:
+    def test_worker_sentence_splitting_and_turn_end_helpers(self) -> None:
         import re
 
         src = WORKER_PATH.read_text(encoding="utf-8")
-        ns: dict = {}
-        m_re = re.search(r"_TERMINAL_UTTERANCE_RE = re\.compile\(.*?\n\)", src, re.S)
+        ns: dict = {
+            "CALL_INCOMPLETE_DEBOUNCE_SEC": 2.0,
+            "CALL_FAST_TERMINAL_DEBOUNCE_SEC": 0.85,
+            "CALL_UTTERANCE_DEBOUNCE_SEC": 1.35,
+        }
+        m_inc_re = re.search(r"_INCOMPLETE_UTTERANCE_RE = re\.compile\(.*?\n\)", src, re.S)
+        m_term_re = re.search(r"_TERMINAL_UTTERANCE_RE = re\.compile\(.*?\n\)", src, re.S)
+        m_inc = re.search(r"def _looks_like_incomplete_utterance\(.*?\n    return bool\(.*?\)\n", src, re.S)
         m_term = re.search(r"def _looks_like_complete_utterance\(.*?\n    return bool\(.*?\)\n", src, re.S)
+        m_deb = re.search(r"def compute_utterance_debounce_sec\(.*?\n    return CALL_UTTERANCE_DEBOUNCE_SEC\n", src, re.S)
         m_split = re.search(r"def split_sentences_for_speech\(.*?\n    return chunks\n", src, re.S)
-        self.assertIsNotNone(m_re)
-        self.assertIsNotNone(m_term)
-        self.assertIsNotNone(m_split)
-        exec("import re\n" + m_re.group(0) + "\n" + m_term.group(0) + "\n" + m_split.group(0), ns)
+        for m in (m_inc_re, m_term_re, m_inc, m_term, m_deb, m_split):
+            self.assertIsNotNone(m)
+        exec(
+            "import re\n"
+            + "\n".join(m.group(0) for m in (m_inc_re, m_term_re, m_inc, m_term, m_deb, m_split)),
+            ns,
+        )
 
         complete = ns["_looks_like_complete_utterance"]
+        incomplete = ns["_looks_like_incomplete_utterance"]
+        debounce_for = ns["compute_utterance_debounce_sec"]
+
+        # Clear sentence-final utterances use fast terminal debounce (0.85s)
         self.assertTrue(complete("오늘 날씨 알려줘"))
         self.assertTrue(complete("확인했습니다."))
         self.assertTrue(complete("How are you?"))
-        self.assertFalse(complete("음 그러니까"))
+        self.assertEqual(debounce_for("오늘 날씨 알려줘"), 0.85)
+        self.assertEqual(debounce_for("확인했습니다."), 0.85)
+
+        # Mid-thought Korean/English continuation markers wait generously (2.0s)
+        for unfinished in ("음 그러니까", "통화를 하다보면 말야", "그렇게 했는데", "배포하고", "wait and"):
+            self.assertTrue(incomplete(unfinished), f"expected incomplete: {unfinished}")
+            self.assertFalse(complete(unfinished), f"should not be terminal: {unfinished}")
+            self.assertEqual(debounce_for(unfinished), 2.0)
+
+        # Neutral clauses wait standard debounce (1.35s), not premature 0.22s
+        self.assertFalse(complete("그게요"))
+        self.assertEqual(debounce_for("어제 배포한 버전"), 1.35)
 
         split_fn = ns["split_sentences_for_speech"]
         long_reply = (
@@ -291,9 +316,14 @@ class VoiceWorkerHelperTests(unittest.TestCase):
         self.assertGreaterEqual(len(chunks), 2)
         self.assertLessEqual(len(chunks[0]), 110)
         self.assertEqual(" ".join(chunks), long_reply)
-        self.assertIn('PEERS_CALL_DEBOUNCE_SEC", "0.35"', src)
-        self.assertIn('PEERS_CALL_FAST_DEBOUNCE_SEC", "0.22"', src)
-        self.assertIn('PEERS_CALL_FILLER_DELAY_SEC", "1.6"', src)
+        self.assertIn('PEERS_CALL_DEBOUNCE_SEC", "1.35"', src)
+        self.assertIn('PEERS_CALL_FAST_DEBOUNCE_SEC", "0.85"', src)
+        self.assertIn('PEERS_CALL_INCOMPLETE_DEBOUNCE_SEC", "2.0"', src)
+        self.assertIn('PEERS_CALL_ENDPOINTING_MS", "700"', src)
+        self.assertIn('ctype == "set_mode"', src)
+        self.assertIn('ctype == "ptt_start"', src)
+        self.assertIn('ctype in ("ptt_commit", "flush")', src)
+        self.assertIn('ctype == "ptt_cancel"', src)
         self.assertIn("clear_queue", src)
 
 
