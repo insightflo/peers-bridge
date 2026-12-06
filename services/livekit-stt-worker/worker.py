@@ -198,7 +198,11 @@ async def entrypoint(ctx: JobContext) -> None:
 
 def _start_broker_heartbeat() -> None:
     broker_url = (os.environ.get("CLAUDE_PEERS_BROKER_URL") or "").strip().rstrip("/")
-    broker_auth = (os.environ.get("CLAUDE_PEERS_BROKER_AUTH") or "").strip()
+    broker_auth = (
+        os.environ.get("CLAUDE_PEERS_BROKER_AUTH")
+        or os.environ.get("CLAUDE_PEERS_HUB_TOKEN")
+        or ""
+    ).strip()
     if not broker_url:
         return
 
