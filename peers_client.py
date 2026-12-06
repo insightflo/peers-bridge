@@ -332,6 +332,7 @@ class PeersClient:
         room_id: str = "",
         reply_to_id: int | None = None,
         files: list[str] | None = None,
+        proactive: bool = False,
     ) -> dict[str, Any]:
         pid = self.ensure_online()
         att_ids = [self.upload_file(Path(f).expanduser()) for f in (files or [])]
@@ -347,7 +348,25 @@ class PeersClient:
             body["reply_to_id"] = reply_to_id
         if att_ids:
             body["attachments"] = att_ids
+        if proactive:
+            body["proactive"] = True
         return self.request_json("POST", "/send-message", body)
+
+    def notify_human(
+        self,
+        text: str,
+        room_id: str = "",
+        files: list[str] | None = None,
+        to_id: str = "human",
+    ) -> dict[str, Any]:
+        """Proactively send an unprompted report/alert to the hub's human operator."""
+        return self.send_message(
+            to_id=to_id,
+            text=text,
+            room_id=room_id,
+            files=files,
+            proactive=True,
+        )
 
     def list_tasks(self, status: str = "", assignee: str = "", limit: int = 100) -> dict[str, Any]:
         body: dict[str, Any] = {"limit": limit}
@@ -532,11 +551,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_inbox.add_argument("--json", action="store_true", help="Output raw JSON")
 
     p_send = sub.add_parser("send", help="Send a message to a peer")
-    p_send.add_argument("to", help="Recipient alias or peer ID (e.g. CEO)")
+    p_send.add_argument("to", help="Recipient alias, peer ID, or 'human' for the human operator")
     p_send.add_argument("text", help="Message text (pass '-' to read stdin)")
     p_send.add_argument("--room", default="", help="Optional room_id")
     p_send.add_argument("--reply-to", type=int, default=None, help="Optional reply_to_id")
+    p_send.add_argument("--proactive", action="store_true", help="Route proactively to this bot's 1:1 room with human")
     p_send.add_argument("--file", action="append", default=[], help="Attach file path (repeatable)")
+
+    p_notify = sub.add_parser("notify", help="Proactively message the human operator (for routines/cron/alerts)")
+    p_notify.add_argument("text", help="Report/alert text (pass '-' to read stdin)")
+    p_notify.add_argument("--to", default="human", help="Optional target human alias/ID (default: 'human')")
+    p_notify.add_argument("--room", default="", help="Optional target room_id (default: this bot's 1:1 direct room)")
+    p_notify.add_argument("--file", action="append", default=[], help="Attach file path (repeatable)")
 
     p_reply = sub.add_parser("reply", help="Reply to an inbox message ID in its original room")
     p_reply.add_argument("msg_id", type=int, help="Message ID from `inbox`")
@@ -623,7 +649,19 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "send":
         text_val = sys.stdin.read() if args.text == "-" else args.text
-        res = client.send_message(args.to, text_val, room_id=args.room, reply_to_id=args.reply_to, files=args.file)
+        res = client.send_message(
+            args.to,
+            text_val,
+            room_id=args.room,
+            reply_to_id=args.reply_to,
+            files=args.file,
+            proactive=args.proactive,
+        )
+        print(json.dumps(res, ensure_ascii=False))
+        return 0
+    if args.cmd == "notify":
+        text_val = sys.stdin.read() if args.text == "-" else args.text
+        res = client.notify_human(text_val, room_id=args.room, files=args.file, to_id=args.to)
         print(json.dumps(res, ensure_ascii=False))
         return 0
     if args.cmd == "reply":

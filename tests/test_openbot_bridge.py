@@ -4,10 +4,13 @@ import io
 import json
 import os
 import pathlib
+import sqlite3
 import tempfile
 import unittest
 import urllib.error
 import urllib.parse
+from pathlib import Path
+from typing import Any
 from unittest import mock
 
 import openbot_bridge
@@ -1167,6 +1170,305 @@ class CliSendAttachmentTests(unittest.TestCase):
         for raw, expected in cases:
             with self.subTest(raw=raw):
                 self.assertEqual(expected, openbot_bridge._strip_force_queue_prefix(raw))
+
+
+class OpenBotRoutineReportingTests(unittest.TestCase):
+    def _create_openbot_db(self, db_path: Path) -> None:
+        con = sqlite3.connect(str(db_path))
+        try:
+            con.executescript(
+                """
+                CREATE TABLE projection_routine_runs (
+                    run_id TEXT PRIMARY KEY,
+                    routine_id TEXT,
+                    agent_id TEXT,
+                    routine_name TEXT,
+                    delivery_id TEXT,
+                    status TEXT,
+                    error TEXT,
+                    created_at TEXT,
+                    updated_at TEXT
+                );
+                CREATE TABLE routine_flow_steps (
+                    step_id TEXT PRIMARY KEY,
+                    run_id TEXT,
+                    agent_id TEXT,
+                    delivery_id TEXT,
+                    input TEXT,
+                    output TEXT,
+                    status TEXT,
+                    error TEXT,
+                    created_at TEXT,
+                    updated_at TEXT
+                );
+                CREATE TABLE projection_thread_messages (
+                    thread_id TEXT,
+                    message_id TEXT PRIMARY KEY,
+                    turn_id TEXT,
+                    author TEXT,
+                    status TEXT,
+                    item_type TEXT,
+                    created_at TEXT,
+                    ordinal INTEGER,
+                    message_json TEXT
+                );
+                """
+            )
+            con.commit()
+        finally:
+            con.close()
+
+    def test_read_completed_routine_runs_sqlite(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            auto_dir = root / "automation"
+            auto_dir.mkdir()
+            db_path = root / "openbot.db"
+            self._create_openbot_db(db_path)
+
+            con = sqlite3.connect(str(db_path))
+            try:
+                con.execute(
+                    "INSERT INTO projection_routine_runs VALUES (?,?,?,?,?,?,?,?,?)",
+                    ("run-1", "rt-1", "agent-main", "아침 브리핑", "del-1", "succeeded", None, "2026-12-06T08:00:00Z", "2026-12-06T08:01:00Z"),
+                )
+                con.execute(
+                    "INSERT INTO routine_flow_steps VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    ("st-1", "run-1", "agent-main", "del-1", "brief", "오늘 일정 3건입니다.", "succeeded", None, "2026-12-06T08:00:10Z", "2026-12-06T08:01:00Z"),
+                )
+                # Quiet no-op check (zero-width space + routine_quiet_answer)
+                con.execute(
+                    "INSERT INTO projection_routine_runs VALUES (?,?,?,?,?,?,?,?,?)",
+                    ("run-2", "rt-2", "agent-main", "이메일 감시", "del-2", "succeeded", None, "2026-12-06T08:05:00Z", "2026-12-06T08:05:10Z"),
+                )
+                con.execute(
+                    "INSERT INTO projection_thread_messages VALUES (?,?,?,?,?,?,?,?,?)",
+                    ("th-1", "m-2", "del-2", "assistant", "completed", "routine_quiet_answer", "2026-12-06T08:05:10Z", 1, json.dumps({"author": "assistant", "text": "\u200b", "itemType": "routine_quiet_answer"})),
+                )
+                # Fallback to thread assistant message when routine_flow_steps has no output
+                con.execute(
+                    "INSERT INTO projection_routine_runs VALUES (?,?,?,?,?,?,?,?,?)",
+                    ("run-3", "rt-3", "agent-sub", "주가 체크", "del-3", "succeeded", None, "2026-12-06T08:10:00Z", "2026-12-06T08:10:20Z"),
+                )
+                con.execute(
+                    "INSERT INTO projection_thread_messages VALUES (?,?,?,?,?,?,?,?,?)",
+                    ("th-2", "m-3", "del-3", "assistant", "completed", "message", "2026-12-06T08:10:20Z", 1, json.dumps({"author": "assistant", "text": "코스피 +1.2% 마감"})),
+                )
+                # Failed routine
+                con.execute(
+                    "INSERT INTO projection_routine_runs VALUES (?,?,?,?,?,?,?,?,?)",
+                    ("run-4", "rt-4", "agent-main", "서버 백업", "del-4", "failed", "disk full", "2026-12-06T08:15:00Z", "2026-12-06T08:15:05Z"),
+                )
+                # Running routine (must be excluded)
+                con.execute(
+                    "INSERT INTO projection_routine_runs VALUES (?,?,?,?,?,?,?,?,?)",
+                    ("run-5", "rt-5", "agent-main", "진행중", "del-5", "running", None, "2026-12-06T08:20:00Z", "2026-12-06T08:20:00Z"),
+                )
+                con.commit()
+            finally:
+                con.close()
+
+            client = openbot_bridge.OpenBotClient(automation_dir=auto_dir, transport="api")
+            runs = client.read_completed_routine_runs(limit=20)
+            self.assertEqual([r["run_id"] for r in runs], ["run-1", "run-2", "run-3", "run-4"])
+            self.assertEqual(runs[0]["output"], "오늘 일정 3건입니다.")
+            self.assertFalse(runs[0]["is_quiet"])
+            self.assertTrue(runs[1]["is_quiet"])
+            self.assertEqual(runs[2]["output"], "코스피 +1.2% 마감")
+            self.assertFalse(runs[2]["is_quiet"])
+            self.assertEqual(runs[3]["status"], "failed")
+            self.assertEqual(runs[3]["error"], "disk full")
+            self.assertFalse(runs[3]["is_quiet"])
+
+    def test_poll_routine_results_first_boot_seed_and_proactive_reporting(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            auto_dir = root / "automation"
+            auto_dir.mkdir()
+            db_path = root / "openbot.db"
+            state_path = root / "routine-state.json"
+            self._create_openbot_db(db_path)
+
+            # Seed one historical run already in DB before first bridge boot.
+            con = sqlite3.connect(str(db_path))
+            try:
+                con.execute(
+                    "INSERT INTO projection_routine_runs VALUES (?,?,?,?,?,?,?,?,?)",
+                    ("old-1", "rt-old", "agent-main", "어제 브리핑", "del-old", "succeeded", None, "2026-12-05T08:00:00Z", "2026-12-05T08:01:00Z"),
+                )
+                con.execute(
+                    "INSERT INTO routine_flow_steps VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    ("st-old", "old-1", "agent-main", "del-old", "in", "과거 내용", "succeeded", None, "2026-12-05T08:00:10Z", "2026-12-05T08:01:00Z"),
+                )
+                con.commit()
+            finally:
+                con.close()
+
+            client = openbot_bridge.OpenBotClient(automation_dir=auto_dir, transport="api")
+            daemon = openbot_bridge.OpenBotPeersDaemon(
+                broker_url="http://127.0.0.1:7899",
+                broker_auth=None,
+                alias="OpenBot-Test",
+                summary="OpenBot host",
+                agent=None,
+                client=client,
+                routine_state_path=state_path,
+            )
+            daemon.peer_id = "host-1"
+            daemon.served = {"child-main": "agent-main"}
+            daemon.served_alias = {"child-main": "대표봇"}
+            daemon.agents = [
+                {"id": "agent-main", "name": "대표봇"},
+                {"id": "agent-sub", "name": "리서치봇"},
+            ]
+
+            sent_payloads: list[dict[str, Any]] = []
+
+            def fake_post(path: str, body: dict[str, Any], timeout: float = 8.0) -> dict[str, Any]:
+                sent_payloads.append({"path": path, "body": body})
+                return {"ok": True, "to_id": "human-1"}
+
+            daemon._post_json = fake_post  # type: ignore[method-assign]
+
+            # 1) First boot must seed historical runs and send ZERO messages.
+            self.assertEqual(daemon.poll_routine_results(), 0)
+            self.assertEqual(len(sent_payloads), 0)
+            self.assertTrue(state_path.is_file())
+
+            # 2) Add a succeeded run, a quiet run, a sub-agent run, and a failed run.
+            con = sqlite3.connect(str(db_path))
+            try:
+                con.execute(
+                    "INSERT INTO projection_routine_runs VALUES (?,?,?,?,?,?,?,?,?)",
+                    ("new-ok", "rt-1", "agent-main", "아침 브리핑", "del-ok", "succeeded", None, "2026-12-06T09:00:00Z", "2026-12-06T09:01:00Z"),
+                )
+                con.execute(
+                    "INSERT INTO routine_flow_steps VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    ("st-ok", "new-ok", "agent-main", "del-ok", "in", "신규 메일 2건 있습니다.", "succeeded", None, "2026-12-06T09:00:10Z", "2026-12-06T09:01:00Z"),
+                )
+                con.execute(
+                    "INSERT INTO projection_routine_runs VALUES (?,?,?,?,?,?,?,?,?)",
+                    ("new-quiet", "rt-2", "agent-main", "무소식 체크", "del-q", "succeeded", None, "2026-12-06T09:02:00Z", "2026-12-06T09:02:10Z"),
+                )
+                con.execute(
+                    "INSERT INTO projection_thread_messages VALUES (?,?,?,?,?,?,?,?,?)",
+                    ("th-q", "mq-1", "del-q", "assistant", "completed", "routine_quiet_answer", "2026-12-06T09:02:10Z", 1, json.dumps({"author": "assistant", "text": "\u200b"})),
+                )
+                con.execute(
+                    "INSERT INTO projection_routine_runs VALUES (?,?,?,?,?,?,?,?,?)",
+                    ("new-sub", "rt-3", "agent-sub", "경쟁사 모니터", "del-sub", "succeeded", None, "2026-12-06T09:03:00Z", "2026-12-06T09:03:10Z"),
+                )
+                con.execute(
+                    "INSERT INTO routine_flow_steps VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    ("st-sub", "new-sub", "agent-sub", "del-sub", "in", "신규 출시 감지", "succeeded", None, "2026-12-06T09:03:05Z", "2026-12-06T09:03:10Z"),
+                )
+                con.execute(
+                    "INSERT INTO projection_routine_runs VALUES (?,?,?,?,?,?,?,?,?)",
+                    ("new-fail", "rt-4", "agent-main", "일간 백업", "del-f", "failed", "permission denied", "2026-12-06T09:04:00Z", "2026-12-06T09:04:05Z"),
+                )
+                con.commit()
+            finally:
+                con.close()
+
+            self.assertEqual(daemon.poll_routine_results(), 3)
+            self.assertEqual(len(sent_payloads), 3)
+
+            # Succeeded main-agent run
+            b0 = sent_payloads[0]["body"]
+            self.assertEqual(b0["from_id"], "child-main")
+            self.assertEqual(b0["to_id"], "human")
+            self.assertEqual(b0["room_id"], "direct:child-main")
+            self.assertTrue(b0["proactive"])
+            self.assertIn("⏰ [루틴 완료 · 아침 브리핑]", b0["text"])
+            self.assertIn("신규 메일 2건 있습니다.", b0["text"])
+
+            # Sub-agent fallback includes sub-agent label
+            b1 = sent_payloads[1]["body"]
+            self.assertEqual(b1["from_id"], "child-main")
+            self.assertIn("⏰ [루틴 완료 · 경쟁사 모니터 · 리서치봇]", b1["text"])
+            self.assertIn("신규 출시 감지", b1["text"])
+
+            # Failed run
+            b2 = sent_payloads[2]["body"]
+            self.assertIn("⚠️ [루틴 실패 · 일간 백업]", b2["text"])
+            self.assertIn("permission denied", b2["text"])
+
+            # 3) Second poll and fresh daemon restart must NOT duplicate anything.
+            self.assertEqual(daemon.poll_routine_results(), 0)
+            daemon2 = openbot_bridge.OpenBotPeersDaemon(
+                broker_url="http://127.0.0.1:7899",
+                broker_auth=None,
+                alias="OpenBot-Test",
+                summary="OpenBot host",
+                agent=None,
+                client=client,
+                routine_state_path=state_path,
+            )
+            daemon2.peer_id = "host-1"
+            daemon2.served = {"child-main": "agent-main"}
+            daemon2._post_json = fake_post  # type: ignore[method-assign]
+            self.assertEqual(daemon2.poll_routine_results(), 0)
+            self.assertEqual(len(sent_payloads), 3)
+
+    def test_poll_routine_results_quiet_opt_in_and_disabled(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            auto_dir = root / "automation"
+            auto_dir.mkdir()
+            db_path = root / "openbot.db"
+            state_path = root / "state.json"
+            state_path.write_text(json.dumps({"version": 1, "reported": []}), encoding="utf-8")
+            self._create_openbot_db(db_path)
+
+            con = sqlite3.connect(str(db_path))
+            try:
+                con.execute(
+                    "INSERT INTO projection_routine_runs VALUES (?,?,?,?,?,?,?,?,?)",
+                    ("q-1", "rt-q", "agent-main", "조용한 체크", "del-q1", "succeeded", None, "2026-12-06T10:00:00Z", "2026-12-06T10:00:05Z"),
+                )
+                con.execute(
+                    "INSERT INTO projection_thread_messages VALUES (?,?,?,?,?,?,?,?,?)",
+                    ("th-q1", "mq-1", "del-q1", "assistant", "completed", "routine_quiet_answer", "2026-12-06T10:00:05Z", 1, json.dumps({"author": "assistant", "text": "\u200b"})),
+                )
+                con.commit()
+            finally:
+                con.close()
+
+            client = openbot_bridge.OpenBotClient(automation_dir=auto_dir, transport="api")
+            # Disabled bridge sends nothing
+            disabled = openbot_bridge.OpenBotPeersDaemon(
+                broker_url="http://127.0.0.1:7899",
+                broker_auth=None,
+                alias="OpenBot-Test",
+                summary="OpenBot host",
+                agent=None,
+                client=client,
+                report_routines=False,
+                routine_state_path=state_path,
+            )
+            disabled.peer_id = "host-1"
+            disabled.served = {"child-main": "agent-main"}
+            self.assertEqual(disabled.poll_routine_results(), 0)
+
+            # Quiet opt-in sends quiet completion notice
+            quiet_daemon = openbot_bridge.OpenBotPeersDaemon(
+                broker_url="http://127.0.0.1:7899",
+                broker_auth=None,
+                alias="OpenBot-Test",
+                summary="OpenBot host",
+                agent=None,
+                client=client,
+                report_routines=True,
+                report_quiet_routines=True,
+                routine_state_path=state_path,
+            )
+            quiet_daemon.peer_id = "host-1"
+            quiet_daemon.served = {"child-main": "agent-main"}
+            sent: list[dict[str, Any]] = []
+            quiet_daemon._post_json = lambda path, body, timeout=8.0: (sent.append(body) or {"ok": True})  # type: ignore[method-assign]
+            self.assertEqual(quiet_daemon.poll_routine_results(), 1)
+            self.assertIn("⏰ [루틴 완료 · 조용한 체크]", sent[0]["text"])
+            self.assertIn("조용히 완료", sent[0]["text"])
 
 
 if __name__ == "__main__":

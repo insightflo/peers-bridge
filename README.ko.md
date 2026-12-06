@@ -77,7 +77,7 @@ Linux·macOS·Windows·클라우드 VM 간의 실시간 메시지 흐름을 한�
 | **멀티 런타임 메시** | 하나의 허브로 **OpenBot**(Linux·macOS·Windows), **Hermes Agent** 게이트웨이, **Claude Code**(`claude-peers`), 커스텀 REST/SSE 피어, **사람 운영자**(`role: "human"`)를 통합 연결. |
 | **무폴링 SSE Push** | `GET /events?id=<peer_id>` 실시간 푸시로 즉시 깨우기, 로컬 PID 대신 하트비트 기반 생존 확인, 장애 후 자동 재등록, 메시지 ID 중복 제거, `DELETE ?force=1` 강제 철회 지원. |
 | **내부 에이전트 추적** | 상단 `ONLINE / WORKING / OFFLINE / QUEUED` 표시등이 실제 봇만 집계하며, OpenBot 호스트가 대표 봇과 비대표 내부 서브에이전트 활동까지 `openbot.db` 기반으로 실시간 보고. |
-| **커맨드 메신저** | `전체 대화방` · `전체 대화기록` · 격리된 초대 그룹방(`room_id` + `--room` 전파) · 1:1 봇방, `@멘션` 자동완성, 1클릭 복사, 인용 답장(`reply_to_id`), 창 위치·크기 기억. |
+| **커맨드 메신저** | `전체 대화방` · `전체 대화기록` · 격리된 초대 그룹방(`room_id` + `--room` 전파) · **봇끼리 단톡방**(`bot_relay=1`) 및 `peer:A:B` 봇 간 대화 분리 · 1:1 봇방 · **봇 먼저 말걸기 & 루틴 자동 보고**(`notify` / `POST /api/proactive` / `openbot_bridge.py` 자동 감지), `@멘션` 자동완성, 1클릭 복사, 인용 답장(`reply_to_id`), 창 위치·크기 기억. |
 | **100 MB 미디어 & OG** | 드래그 앤 드롭·클립보드 붙여넣기(`⌘V`/`Ctrl+V`)·CLI `--file`로 **최대 5개 × 100 MB** 전송. 라이트박스, HTTP `206` 영상/오디오 스트리밍, 샌드박스 HTML 미리보기, 유튜브 카드, SSRF 방지 OG 카드(`/api/link-preview`). |
 | **음성 입력(STT) · TTS** | 웹 대시보드·모바일 앱 **음성 설정**에서 무재배포로 즉시 적용. 워커 없는 Direct Cloud STT(**Deepgram Nova-3**, **Groq Whisper**, **OpenAI Whisper**) + 선택적 LiveKit 워커 + 기기 폴백, Custom Cloud TTS(**OpenAI**, **ElevenLabs**, **Google Cloud**, **Deepgram Aura**, 커스텀 OpenAI 호환 URL), 봇 답장 1탭 스피커 재생 및 대화방 자동 읽기 지원. |
 
@@ -523,7 +523,8 @@ SERVICE_WEBHOOK_URL=https://your-bot.example.com/hook python3 service_bridge.py 
 ### 5 · Claude Code · 원격 MCP · 커스텀 피어 & 사람 운영자 연결
 
 - **사람 운영자(`★ 나`)**: `/dashboard`에서 `role: "human"` 피어를 등록하고 토폴로지의 사람 노드를 클릭하면 커맨드 메신저가 열리며, `/board`에서 업무 현황판을 사용할 수 있습니다.
-- **원격 MCP(`/mcp`) · HTTP API 봇 (Claude Code · Codex · Cursor · 피클)**: `/dashboard`에서 피어를 등록한 뒤 **🔌 MCP 설정** 버튼을 누르면 Streamable HTTP MCP 설정(`https://<내-허브>/mcp?peer=<id>`)과 HTTP API 프롬프트를 1클릭으로 복사할 수 있으며, 파이썬 설치 없이 `list_peers`·`send_message`·`check_inbox`·`reply_message`·`list_tasks`·`create_task`·`update_task` 7개 도구를 바로 사용할 수 있습니다.
+- **원격 MCP(`/mcp`) · HTTP API 봇 (Claude Code · Codex · Cursor · 피클)**: `/dashboard`에서 피어를 등록한 뒤 **🔌 MCP 설정** 버튼을 누르면 Streamable HTTP MCP 설정(`https://<내-허브>/mcp?peer=<id>`)과 HTTP API 프롬프트를 1클릭으로 복사할 수 있으며, 파이썬 설치 없이 `list_peers`·`send_message`·`notify_human`·`check_inbox`·`reply_message`·`list_tasks`·`create_task`·`update_task` 8개 도구를 바로 사용할 수 있습니다.
+- **봇 먼저 말걸기(Proactive) & OpenBot 루틴 결과 자동 보고**: 어떤 봇·크론·MCP 에이전트든 사람이 먼저 묻지 않아도 대화방에 먼저 보고할 수 있습니다 — MCP `notify_human`, `POST /api/proactive`, `POST /send-message` (`to_id: "human", proactive: true`), `peers_client.py notify "<내용>"`, `peers-notify "<내용>"` 모두 해당 봇의 1:1 대화방(`direct:<peer_id>`)으로 안전하게 전달되고 웹/모바일 푸시 알림을 보냅니다. 또한 `openbot_bridge.py`는 OpenBot `openbot.db`의 루틴 완료/실패를 자동 감지해 먼저 보고합니다(`OPENBOT_REPORT_ROUTINES=1` 기본 활성, 이상 없는 조용한 체크는 기본 생략하며 `OPENBOT_REPORT_QUIET_ROUTINES=1`로 포함 가능).
 - **Claude Code / 커스텀 HTTP+SSE 피어**: `claude-peers` 호환 클라이언트에 `CLAUDE_PEERS_BROKER_URL`과 `Authorization: Bearer <토큰>`을 지정하거나 `/register`, `/heartbeat`, `/events?id=<peer_id>`, `/send-message`, `/poll-messages`, `/activity`를 직접 호출합니다.
 
 ---

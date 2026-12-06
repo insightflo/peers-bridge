@@ -1292,6 +1292,11 @@ interface SendMessageRequest {
   from_id: PeerId;
   to_id: PeerId;
   text: string;
+  room_id?: string;
+  reply_to_id?: number;
+  attachments?: string[];
+  proactive?: boolean;
+  from_pid?: number;
 }
 
 interface PollMessagesRequest {
@@ -2916,6 +2921,38 @@ function representativeChild(hostId: string): { id: string; alias: string | null
       { id: string; alias: string | null } | null;
 }
 
+const HUMAN_RECIPIENT_ALIASES = new Set(["human", "operator", "owner", "dashboard", "me"]);
+
+// Resolve the hub's primary human operator peer (falling back to the virtual
+// "dashboard" target when no explicit human peer has registered yet).
+function resolvePrimaryHumanRecipient(): PeerWithAlias {
+  const row = db.query(
+    `SELECT * FROM peers
+     WHERE LOWER(role) = 'human'
+     ORDER BY (status = 'online') DESC, last_seen DESC, registered_at DESC
+     LIMIT 1`,
+  ).get() as PeerWithAlias | null;
+  if (row) return row;
+  const nowIso = new Date().toISOString();
+  return {
+    id: "dashboard",
+    pid: 0,
+    cwd: "/",
+    git_root: null,
+    tty: null,
+    summary: "Dashboard Operator",
+    registered_at: nowIso,
+    last_seen: nowIso,
+    alias: "Dashboard",
+    managed: 0,
+    role: "human",
+    status: "online",
+    kind: "peer",
+    host_id: null,
+    agent_id: null,
+  };
+}
+
 // Where a message to `address` must go: the peer itself, or the representative
 // agent when the address names an OpenBot host.
 function resolveRecipient(address: string): PeerWithAlias | null {
@@ -2929,9 +2966,14 @@ function resolveRecipient(address: string): PeerWithAlias | null {
     }
     return { ...peer, id: child.id, alias: child.alias, kind: "openbot" };
   }
-  // Fallback: resolve by human-readable host_agents.name (e.g. Korean/Unicode agent names like "리서처", "도우미").
   const trimmed = address.trim().normalize("NFKC");
   if (!trimmed) return null;
+  // Generic human-operator shortcuts so any bot, routine, cron job, or MCP agent
+  // can proactively message the human without hardcoding a specific alias/ID.
+  if (HUMAN_RECIPIENT_ALIASES.has(trimmed.toLowerCase())) {
+    return resolvePrimaryHumanRecipient();
+  }
+  // Fallback: resolve by human-readable host_agents.name (e.g. Korean/Unicode agent names like "리서처", "도우미").
   const matches = db.query(
     `SELECT p.* FROM peers p
      JOIN host_agents ha ON ha.host_id = p.host_id AND ha.agent_id = p.agent_id
@@ -3498,7 +3540,7 @@ function handleListPeers(body: ListPeersRequest): PeerWithAlias[] {
 
 function handleSendMessage(
   body: SendMessageRequest,
-): { ok: boolean; error?: string; to_id?: string; to_alias?: string | null } {
+): { ok: boolean; error?: string; message_id?: number; to_id?: string; to_alias?: string | null; room_id?: string | null } {
   const sender = db.query("SELECT id, alias, kind, role FROM peers WHERE id = ?").get(body.from_id) as {
     id: string;
     alias: string | null;
@@ -3518,7 +3560,7 @@ function handleSendMessage(
   if (!target) {
     return { ok: false, error: `Peer ${body.to_id} not found` };
   }
-  if (isPeerMuted(body.from_id) || isPeerMuted(target.id)) {
+  if (isPeerMuted(body.from_id) || (target.id !== "dashboard" && isPeerMuted(target.id))) {
     return { ok: false, error: "peer_muted: peer is currently paused (muted)" };
   }
 
@@ -3526,9 +3568,11 @@ function handleSendMessage(
   const rawBody = body as unknown as Record<string, unknown>;
   let roomId = normalizeRoomId(rawBody.room_id);
   const replyToId = normalizeReplyToId(rawBody.reply_to_id);
+  const proactive = rawBody.proactive === true || rawBody.proactive === 1 || rawBody.proactive === "true";
   // Bot-to-bot ping-pong loop circuit breaker (never blocks human operators).
   const senderRole = (sender?.role ?? "").toLowerCase();
   const targetRole = (target.role ?? "").toLowerCase();
+  const targetIsHuman = targetRole === "human" || target.id === "dashboard";
   if (
     sender &&
     sender.id !== target.id &&
@@ -3564,10 +3608,15 @@ function handleSendMessage(
       return { ok: false, error: "bot_loop_detected: rapid bot-to-bot ping-pong circuit breaker tripped" };
     }
   }
-  // If a bot (or OpenBot host) replies to a human peer without passing `--room`,
-  // inherit the room_id of the most recent message from that human within 15 minutes
-  // so group-room replies never vanish outside the group chat.
-  if (!roomId && sender && (target.role ?? "").toLowerCase() === "human" && (sender.role ?? "").toLowerCase() !== "human") {
+  // Proactive bot-initiated messages without an explicit room always open/post in
+  // the bot's 1:1 direct room with the human operator instead of inheriting a
+  // stale group room from an earlier reply.
+  if (proactive && !roomId && sender && targetIsHuman && senderRole !== "human") {
+    roomId = `direct:${sender.id}`;
+  } else if (!roomId && sender && targetIsHuman && senderRole !== "human") {
+    // If a bot (or OpenBot host) replies to a human peer without passing `--room`,
+    // inherit the room_id of the most recent message from that human within 15 minutes
+    // so group-room replies never vanish outside the group chat.
     const candidateTargets = [sender.id];
     if (sender.kind === "openbot-host") {
       for (const child of hostChildren(sender.id)) candidateTargets.push(child.id);
@@ -3587,7 +3636,7 @@ function handleSendMessage(
   }
   const id = insertMessageRow(body.from_id, target.id, body.text, sender?.alias ?? null,
     sender ? "peer" : "system", attachments, roomId, replyToId);
-  if (sender && (sender.role ?? "").toLowerCase() !== "human" && (target.role ?? "").toLowerCase() === "human") {
+  if (sender && senderRole !== "human" && targetIsHuman) {
     advanceTasksOnBotReply({ botId: sender.id, roomId, replyToId, msgId: id, text: body.text });
     const fullSender = getPeer(sender.id);
     const agentRow = fullSender?.host_id && fullSender?.agent_id
@@ -3667,6 +3716,9 @@ function handleSendMessage(
         }
       }
     }
+  }
+  if (proactive) {
+    return { ok: true, message_id: id, to_id: target.id, to_alias: target.alias, room_id: roomId };
   }
   return { ok: true, to_id: target.id, to_alias: target.alias };
 }
@@ -5260,17 +5312,32 @@ const MCP_TOOLS = [
   },
   {
     name: "send_message",
-    description: "Send a message to another bot or human on the peers-bridge hub. Accepts peer ID, alias, or localized agent display_name in `to`.",
+    description: "Send a message to another bot or human on the peers-bridge hub. Accepts peer ID, alias, display_name, or 'human' (resolves to the hub's primary human operator) in `to`.",
     inputSchema: {
       type: "object",
       properties: {
-        to: { type: "string", description: "Recipient peer ID, alias, or display_name (e.g. '운영봇', 'CEO', '70gey445')." },
+        to: { type: "string", description: "Recipient peer ID, alias, display_name, or 'human' for the human operator." },
         text: { type: "string", description: "Message text to deliver." },
         room_id: { type: "string", description: "Optional chat room ID (e.g. 'direct:<id>', 'grp:<id>', 'all')." },
         reply_to_id: { type: "integer", description: "Optional message ID being replied to." },
+        proactive: { type: "boolean", description: "Set true when initiating an unprompted update/routine report to a human so it always lands in this bot's 1:1 room." },
         from_id: { type: "string", description: "Optional sender peer ID (defaults to the peer bound to this MCP URL)." },
       },
       required: ["to", "text"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "notify_human",
+    description: "Proactively start a conversation or send a routine/cron/status report to the human operator without waiting to be asked. Delivers to this bot's 1:1 room (or a specified room_id) and triggers push notifications.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        text: { type: "string", description: "Report, briefing, or alert text to send to the human operator." },
+        room_id: { type: "string", description: "Optional target room ID (omit to post in this bot's 1:1 direct room)." },
+        from_id: { type: "string", description: "Optional sender peer ID (defaults to the peer bound to this MCP URL)." },
+      },
+      required: ["text"],
       additionalProperties: false,
     },
   },
@@ -5401,8 +5468,25 @@ function executeMcpTool(name: string, args: Record<string, unknown>, boundPeerId
         text,
         room_id: typeof args.room_id === "string" ? args.room_id : undefined,
         reply_to_id: Number.isInteger(args.reply_to_id) ? Number(args.reply_to_id) : undefined,
+        proactive: args.proactive === true,
       });
       return res;
+    }
+    case "notify_human": {
+      const fromId = resolveSender(args.from_id);
+      if (!fromId) {
+        throw new RequestValidationError("Sender peer not bound. Pass `from_id` or connect with `/mcp?peer=<your-peer-id>`.");
+      }
+      const text = typeof args.text === "string" ? args.text : "";
+      if (!text.trim()) throw new RequestValidationError("`text` is required.");
+      return handleSendMessage({
+        from_id: fromId,
+        from_pid: process.pid,
+        to_id: "human",
+        text,
+        room_id: typeof args.room_id === "string" ? args.room_id : undefined,
+        proactive: true,
+      });
     }
     case "check_inbox": {
       const pid = resolveSender(args.peer_id);
@@ -7027,6 +7111,26 @@ async function route(req: Request, url: URL): Promise<Response> {
           return Response.json(handleListPeers(body));
         case "/send-message":
           return Response.json(handleSendMessage(body));
+        case "/api/proactive": {
+          const rawFrom = typeof body.from_id === "string" ? body.from_id.trim() : "";
+          const rawText = typeof body.text === "string" ? body.text : "";
+          if (!rawFrom || !rawText.trim()) {
+            throw new RequestValidationError("Both `from_id` and non-empty `text` are required.");
+          }
+          const resolvedFrom = resolveRecipient(rawFrom) ?? resolvePeer(rawFrom);
+          const fromId = resolvedFrom ? resolvedFrom.id : rawFrom;
+          const toId = typeof body.to_id === "string" && body.to_id.trim() ? body.to_id.trim() : "human";
+          return Response.json(
+            handleSendMessage({
+              from_id: fromId,
+              to_id: toId,
+              text: rawText,
+              room_id: typeof body.room_id === "string" ? body.room_id : undefined,
+              attachments: Array.isArray(body.attachments) ? body.attachments : undefined,
+              proactive: true,
+            }),
+          );
+        }
         case "/poll-messages":
           return Response.json(handlePollMessages(body));
         case "/mark-message-delivered":

@@ -34,14 +34,21 @@ $PEERS peers
 ```
 Pick the target bot by its `display_name` / `agent_name` (localized names such as Korean bot names), `alias`, or `id` from the returned list (`--to` accepts any of them when unique). Prefer `online` and `muted: false` peers; messages to `offline` peers are queued on the hub until they return.
 
-### 2. Send a Message (and Optional Files) to Another Bot
+### 2. Send a Message (and Optional Files) to Another Bot or Proactively Notify the Human
 ```bash
-$PEERS send --to "<target-alias-or-id>" --text "<clear request>"
+$PEERS send "<target-alias-or-id>" "<clear request>"
 ```
 Attach up to 5 files (each up to hub limit, typically 100 MB):
 ```bash
-$PEERS send --to "<target-alias-or-id>" --text "리포트 전달합니다." --file /path/to/report.md
+$PEERS send "<target-alias-or-id>" "리포트 전달합니다." --file /path/to/report.md
 ```
+To **proactively start a conversation** with the human operator (e.g. routine/cron completion reports, alerts, background job results) without waiting to be asked, use `notify` (or `to: "human"` with `proactive: true` / MCP `notify_human`):
+```bash
+$PEERS notify "⏰ [루틴 완료] 아침 브리핑이 준비되었습니다."
+# Or with attachment / specific room:
+$PEERS notify "일간 리포트 전달합니다." --file /path/to/briefing.md
+```
+- `notify` resolves `"human"` automatically to the hub's primary human operator, posts cleanly into this bot's 1:1 room (`direct:<peer_id>`) without inheriting a stale group room, and triggers Web Push & Mobile notifications.
 - If you want the target bot to know who asked and what to return, state the expected output concisely.
 - When relaying a result back to the human operator, summarize clearly and include the source bot's name.
 

@@ -37,6 +37,28 @@ ACTIVITY_MAX_TRACK_SECONDS = 900.0
 ENDED_DELIVERY_STATES = frozenset({"completed", "failed", "interrupted", "cancelled"})
 MAX_HOST_AGENTS = 200
 MAX_AGENT_FIELD_LENGTH = 128
+DEFAULT_ROUTINE_STATE_DIR = Path.home() / ".config" / "peers-bridge"
+MAX_REPORTED_ROUTINE_IDS = 500
+DEFAULT_ROUTINE_MAX_CHARS = 4000
+ZERO_WIDTH_CHARS = "\u200b\u200c\u200d\ufeff"
+
+
+def _strip_zero_width(text: Any) -> str:
+    raw = str(text or "")
+    for ch in ZERO_WIDTH_CHARS:
+        raw = raw.replace(ch, "")
+    return raw.strip()
+
+
+def _parse_bool_env(name: str, default: bool) -> bool:
+    raw = os.environ.get(name, "").strip().lower()
+    if not raw:
+        return default
+    if raw in ("1", "true", "yes", "on"):
+        return True
+    if raw in ("0", "false", "no", "off"):
+        return False
+    return default
 
 
 def sanitize_attachment_name(raw: str) -> str:
@@ -616,6 +638,141 @@ class OpenBotClient:
                 active[aid] = ("waiting", "승인/입력 대기")
         return active
 
+    def read_completed_routine_runs(self, limit: int = 50) -> list[dict[str, Any]]:
+        """Read-only scan of completed/failed OpenBot routine runs in `openbot.db`.
+
+        Extracts the routine output from `routine_flow_steps.output` or the final
+        assistant message in `projection_thread_messages` (matching `turn_id = delivery_id`),
+        and tags quiet no-op checks (`item_type == 'routine_quiet_answer'` or zero-width/empty
+        text) with `is_quiet=True` so bridges can avoid spamming idle heartbeat checks.
+        """
+        db_path = self.automation_dir.parent / "openbot.db"
+        if not db_path.is_file():
+            return []
+        con: sqlite3.Connection | None = None
+        results: list[dict[str, Any]] = []
+        try:
+            con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=0.8)
+            tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if "projection_routine_runs" not in tables:
+                return []
+            rr_cols = {r[1] for r in con.execute("PRAGMA table_info(projection_routine_runs)")}
+            if not {"run_id", "agent_id", "status"}.issubset(rr_cols):
+                return []
+            sel_routine_id = "routine_id" if "routine_id" in rr_cols else "''"
+            sel_routine_name = "routine_name" if "routine_name" in rr_cols else "''"
+            sel_delivery_id = "delivery_id" if "delivery_id" in rr_cols else "NULL"
+            sel_error = "error" if "error" in rr_cols else "NULL"
+            sel_updated = "updated_at" if "updated_at" in rr_cols else ("created_at" if "created_at" in rr_cols else "''")
+            sel_created = "created_at" if "created_at" in rr_cols else "''"
+            order_expr = "COALESCE(updated_at, created_at)" if ("updated_at" in rr_cols and "created_at" in rr_cols) else sel_updated
+            rows = list(
+                con.execute(
+                    f"""
+                    SELECT run_id, {sel_routine_id}, {sel_routine_name}, agent_id,
+                           {sel_delivery_id}, status, {sel_error}, {sel_updated}, {sel_created}
+                    FROM projection_routine_runs
+                    WHERE status IN ('succeeded', 'failed', 'error')
+                    ORDER BY {order_expr} DESC, rowid DESC
+                    LIMIT ?
+                    """,
+                    (max(1, int(limit)),),
+                )
+            )
+            rows.reverse()  # chronological order (oldest -> newest)
+
+            has_steps = "routine_flow_steps" in tables
+            step_cols = {r[1] for r in con.execute("PRAGMA table_info(routine_flow_steps)")} if has_steps else set()
+            has_msgs = "projection_thread_messages" in tables
+            msg_cols = {r[1] for r in con.execute("PRAGMA table_info(projection_thread_messages)")} if has_msgs else set()
+
+            for run_id, routine_id, routine_name, agent_id, delivery_id, status, run_err, updated_at, created_at in rows:
+                if not run_id or not agent_id:
+                    continue
+                status_s = str(status or "").strip().lower()
+                output_text = ""
+                step_err = ""
+                saw_quiet_marker = False
+
+                if has_steps and {"run_id", "output"}.issubset(step_cols):
+                    step_order = "COALESCE(updated_at, created_at) DESC, rowid DESC" if {"updated_at", "created_at"}.issubset(step_cols) else "rowid DESC"
+                    step_err_col = "error" if "error" in step_cols else "NULL"
+                    try:
+                        for s_out, s_err in con.execute(
+                            f"SELECT output, {step_err_col} FROM routine_flow_steps WHERE run_id = ? ORDER BY {step_order}",
+                            (run_id,),
+                        ):
+                            cleaned_out = _strip_zero_width(s_out)
+                            if cleaned_out and not output_text:
+                                output_text = cleaned_out
+                            cleaned_err = _strip_zero_width(s_err)
+                            if cleaned_err and not step_err:
+                                step_err = cleaned_err
+                            if output_text and step_err:
+                                break
+                    except sqlite3.Error:
+                        pass
+
+                if not output_text and delivery_id and has_msgs and {"turn_id", "author", "message_json"}.issubset(msg_cols):
+                    item_col = "item_type" if "item_type" in msg_cols else "''"
+                    ord_col = "ordinal DESC, rowid DESC" if "ordinal" in msg_cols else "rowid DESC"
+                    try:
+                        for item_type, msg_json in con.execute(
+                            f"""
+                            SELECT {item_col}, message_json
+                            FROM projection_thread_messages
+                            WHERE turn_id = ? AND author = 'assistant'
+                            ORDER BY {ord_col}
+                            LIMIT 12
+                            """,
+                            (delivery_id,),
+                        ):
+                            it_s = str(item_type or "").strip()
+                            parsed: dict[str, Any] = {}
+                            if msg_json:
+                                try:
+                                    loaded = json.loads(msg_json)
+                                    if isinstance(loaded, dict):
+                                        parsed = loaded
+                                except Exception:
+                                    parsed = {}
+                            if it_s == "routine_quiet_answer" or str(parsed.get("itemType") or "").strip() == "routine_quiet_answer":
+                                saw_quiet_marker = True
+                                continue
+                            cand = _strip_zero_width(parsed.get("text") or "")
+                            if cand:
+                                output_text = cand
+                                break
+                    except sqlite3.Error:
+                        pass
+
+                error_text = _strip_zero_width(run_err) or step_err
+                is_failed = status_s in ("failed", "error")
+                is_quiet = (not is_failed) and (saw_quiet_marker or not output_text)
+                results.append(
+                    {
+                        "run_id": str(run_id),
+                        "routine_id": str(routine_id or ""),
+                        "routine_name": str(routine_name or "").strip() or "루틴",
+                        "agent_id": str(agent_id),
+                        "delivery_id": str(delivery_id or ""),
+                        "status": status_s,
+                        "output": output_text,
+                        "error": error_text,
+                        "is_quiet": is_quiet,
+                        "updated_at": str(updated_at or created_at or ""),
+                    }
+                )
+        except sqlite3.Error:
+            return []
+        finally:
+            if con is not None:
+                try:
+                    con.close()
+                except Exception:
+                    pass
+        return results
+
     # --- openbot-cli fallback (node start-up per call; kept for API drift) ---------------------
 
     def _cli_list(self, timeout: float) -> tuple[list[dict[str, str]], str | None]:
@@ -728,6 +885,10 @@ class OpenBotPeersDaemon:
         attachment_dir: Path | str | None = None,
         attachment_keep_hours: float | None = None,
         busy_policy: str = "reject",
+        report_routines: bool | None = None,
+        report_quiet_routines: bool | None = None,
+        routine_state_path: Path | str | None = None,
+        routine_max_chars: int = DEFAULT_ROUTINE_MAX_CHARS,
     ) -> None:
         """`agent` set → legacy single-agent daemon; `agent` None → host mode.
 
@@ -785,6 +946,22 @@ class OpenBotPeersDaemon:
         self._reported_failed_deliveries: set[str] = set()
         self._activity_state: dict[str, tuple[str, str]] = {}
         self._agent_activity: dict[str, tuple[str, str]] = {}
+        # Automatic proactive reporting of completed/failed OpenBot routine runs.
+        self.report_routines = _parse_bool_env("OPENBOT_REPORT_ROUTINES", True) if report_routines is None else bool(report_routines)
+        self.report_quiet_routines = (
+            _parse_bool_env("OPENBOT_REPORT_QUIET_ROUTINES", False)
+            if report_quiet_routines is None
+            else bool(report_quiet_routines)
+        )
+        self.routine_max_chars = max(200, int(routine_max_chars))
+        if routine_state_path is not None:
+            self.routine_state_path = Path(routine_state_path).expanduser()
+        else:
+            safe_alias = re.sub(r"[^a-zA-Z0-9._-]+", "_", self.alias or "openbot").strip("_") or "openbot"
+            self.routine_state_path = DEFAULT_ROUTINE_STATE_DIR / f"routine-reported-{safe_alias}.json"
+        self._routine_state_initialized = False
+        self._reported_routine_order: list[str] = []
+        self._reported_routine_set: set[str] = set()
 
     def _headers(self, *, json_body: bool = False, accept_sse: bool = False) -> dict[str, str]:
         headers = {"User-Agent": USER_AGENT}
@@ -1110,6 +1287,158 @@ class OpenBotPeersDaemon:
             print(f"[openbot-bridge] reported delivery failure for {alias}: {detail[:120]}", flush=True)
         except Exception as exc:
             print(f"[openbot-bridge] failed to report delivery error: {exc}", file=sys.stderr, flush=True)
+
+    def _load_or_seed_routine_state(self, runs: list[dict[str, Any]]) -> bool:
+        """Load persisted reported run IDs, or seed existing completed runs on first boot.
+
+        Returns True when first-boot seeding happened (so callers skip replaying history).
+        """
+        if self._routine_state_initialized:
+            return False
+        self._routine_state_initialized = True
+        if self.routine_state_path.is_file():
+            try:
+                raw = json.loads(self.routine_state_path.read_text(encoding="utf-8"))
+                ids = raw.get("reported") if isinstance(raw, dict) else None
+                if isinstance(ids, list):
+                    cleaned = [str(x).strip() for x in ids if str(x).strip()]
+                    self._reported_routine_order = cleaned[-MAX_REPORTED_ROUTINE_IDS:]
+                    self._reported_routine_set = set(self._reported_routine_order)
+                    return False
+            except Exception as exc:
+                print(f"[openbot-bridge] failed to read routine state: {exc}", file=sys.stderr, flush=True)
+        # First boot on this machine/alias: seed all already-finished runs so upgrading
+        # never replays historical routine outputs into the chat room.
+        for run in runs:
+            rid = str(run.get("run_id") or "").strip()
+            if rid and rid not in self._reported_routine_set:
+                self._reported_routine_order.append(rid)
+                self._reported_routine_set.add(rid)
+        self._reported_routine_order = self._reported_routine_order[-MAX_REPORTED_ROUTINE_IDS:]
+        self._reported_routine_set = set(self._reported_routine_order)
+        self._save_routine_state()
+        return True
+
+    def _save_routine_state(self) -> None:
+        try:
+            ensure_private_dir(self.routine_state_path.parent)
+            payload = {"version": 1, "reported": self._reported_routine_order[-MAX_REPORTED_ROUTINE_IDS:]}
+            tmp = self.routine_state_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(tmp, self.routine_state_path)
+        except Exception as exc:
+            print(f"[openbot-bridge] failed to save routine state: {exc}", file=sys.stderr, flush=True)
+
+    def _mark_routine_reported(self, run_id: str) -> None:
+        if run_id not in self._reported_routine_set:
+            self._reported_routine_order.append(run_id)
+            self._reported_routine_set.add(run_id)
+            if len(self._reported_routine_order) > MAX_REPORTED_ROUTINE_IDS:
+                overflow = len(self._reported_routine_order) - MAX_REPORTED_ROUTINE_IDS
+                for old in self._reported_routine_order[:overflow]:
+                    self._reported_routine_set.discard(old)
+                self._reported_routine_order = self._reported_routine_order[overflow:]
+        self._save_routine_state()
+
+    def _resolve_routine_sender(self, agent_id: str) -> tuple[str | None, str]:
+        """Map an OpenBot agent_id to `(from_peer_id, sub_agent_label)` for proactive posting."""
+        with self._lock:
+            peer_id = self.peer_id
+            served = dict(self.served)
+            agents = list(self.agents)
+        if not peer_id:
+            return None, ""
+        if self.host_mode:
+            for child_peer_id, child_agent_id in served.items():
+                if child_agent_id == agent_id:
+                    return child_peer_id, ""
+            if served:
+                fallback_peer = next(iter(served))
+                agent_name = ""
+                for entry in agents:
+                    if entry.get("id") == agent_id:
+                        agent_name = str(entry.get("name") or "").strip()
+                        break
+                return fallback_peer, agent_name or agent_id
+            return None, ""
+        # Legacy single-agent mode: only report routines belonging to this bridge's agent.
+        if self.agent and agent_id != self.agent:
+            matched_name = False
+            for entry in agents:
+                if entry.get("id") == agent_id and str(entry.get("name") or "").strip().lower() == self.agent.lower():
+                    matched_name = True
+                    break
+            if not matched_name:
+                return None, ""
+        return peer_id, ""
+
+    def poll_routine_results(self) -> int:
+        """Detect newly completed/failed OpenBot routines and proactively report them to the human operator."""
+        if not self.report_routines:
+            return 0
+        reader = getattr(self.client, "read_completed_routine_runs", None)
+        if not callable(reader):
+            return 0
+        try:
+            runs = reader(limit=200 if not self._routine_state_initialized else 50)
+        except Exception as exc:
+            print(f"[openbot-bridge] routine scan failed: {exc}", file=sys.stderr, flush=True)
+            return 0
+        if not isinstance(runs, list):
+            return 0
+        if self._load_or_seed_routine_state(runs):
+            return 0
+        sent_count = 0
+        for run in runs:
+            run_id = str(run.get("run_id") or "").strip()
+            if not run_id or run_id in self._reported_routine_set:
+                continue
+            status = str(run.get("status") or "").strip().lower()
+            is_failed = status in ("failed", "error")
+            is_quiet = bool(run.get("is_quiet"))
+            if not is_failed and is_quiet and not self.report_quiet_routines:
+                self._mark_routine_reported(run_id)
+                continue
+            agent_id = str(run.get("agent_id") or "").strip()
+            from_peer_id, sub_agent_label = self._resolve_routine_sender(agent_id)
+            if not from_peer_id:
+                continue
+            routine_name = str(run.get("routine_name") or "").strip() or "루틴"
+            suffix = f" · {sub_agent_label}" if sub_agent_label else ""
+            if is_failed:
+                detail = str(run.get("error") or run.get("output") or "").strip() or "실행 중 오류가 발생했습니다."
+                if len(detail) > self.routine_max_chars:
+                    detail = detail[: self.routine_max_chars].rstrip() + "\n\n… (이하 생략)"
+                text = f"⚠️ [루틴 실패 · {routine_name}{suffix}]\n{detail}"
+            else:
+                body_text = str(run.get("output") or "").strip()
+                if not body_text:
+                    body_text = "(이상 없음 · 조용히 완료)"
+                elif len(body_text) > self.routine_max_chars:
+                    body_text = body_text[: self.routine_max_chars].rstrip() + "\n\n… (이하 생략)"
+                text = f"⏰ [루틴 완료 · {routine_name}{suffix}]\n\n{body_text}"
+            try:
+                res = self._post_json(
+                    "/send-message",
+                    {
+                        "from_id": from_peer_id,
+                        "to_id": "human",
+                        "room_id": f"direct:{from_peer_id}",
+                        "text": text,
+                        "proactive": True,
+                    },
+                    timeout=5.0,
+                )
+                if res.get("ok"):
+                    self._mark_routine_reported(run_id)
+                    sent_count += 1
+                    print(
+                        f"[openbot-bridge] proactively reported routine={routine_name!r} run={run_id} via {from_peer_id}",
+                        flush=True,
+                    )
+            except Exception as exc:
+                print(f"[openbot-bridge] failed to report routine {run_id}: {exc}", file=sys.stderr, flush=True)
+        return sent_count
 
     def refresh_served(self) -> None:
         """Heartbeat without the agent-list refresh (no OpenBot call).
@@ -1546,8 +1875,11 @@ class OpenBotPeersDaemon:
                     with self._lock:
                         has_active = bool(self._active_deliveries or self._agent_activity)
                     act_gap = ACTIVITY_POLL_SECONDS if has_active else ACTIVITY_IDLE_SCAN_SECONDS
-                    if (has_active or self.host_mode) and time.monotonic() - last_activity_poll >= act_gap:
-                        self.poll_activity()
+                    if (has_active or self.host_mode or self.report_routines) and time.monotonic() - last_activity_poll >= act_gap:
+                        if has_active or self.host_mode:
+                            self.poll_activity()
+                        if self.report_routines:
+                            self.poll_routine_results()
                         last_activity_poll = time.monotonic()
                 except Exception as exc:
                     self.last_error = str(exc)
@@ -1562,7 +1894,7 @@ class OpenBotPeersDaemon:
                 wait_for = min(next_hb, next_poll)
                 with self._lock:
                     has_active = bool(self._active_deliveries or self._agent_activity)
-                if has_active or self.host_mode:
+                if has_active or self.host_mode or self.report_routines:
                     act_gap = ACTIVITY_POLL_SECONDS if has_active else ACTIVITY_IDLE_SCAN_SECONDS
                     next_act = max(0.2, act_gap - (time.monotonic() - last_activity_poll))
                     wait_for = min(wait_for, next_act)
@@ -1770,6 +2102,7 @@ def cli_send(
     files: list[str] | None = None,
     as_alias: str | None = None,
     room_id: str | None = None,
+    proactive: bool = False,
 ) -> int:
     """Send `message` to `to_id`, optionally uploading `files` as attachments.
 
@@ -1811,6 +2144,8 @@ def cli_send(
         body["attachments"] = attachment_ids
     if room_id and room_id.strip():
         body["room_id"] = room_id.strip()
+    if proactive:
+        body["proactive"] = True
     result = _api_request(broker_url, broker_auth, "POST", "/send-message", body)
     if not result.get("ok"):
         print(json.dumps(result, ensure_ascii=False), file=sys.stderr)
@@ -1839,20 +2174,26 @@ def main(argv: list[str] | None = None) -> int:
 
     if args and args[0] in ("list", "peers-list"):
         return cli_list(broker_url, broker_auth)
-    if args and args[0] in ("send", "peers-send"):
-        # Positionals: <to_alias_or_id> then the message words; `--file/-f <path>`
-        # (repeatable, also `--file=<path>`) is collected for upload and
-        # `--as <alias>` (also `--as=<alias>`) sets the sender identity.
+    if args and args[0] in ("send", "peers-send", "notify", "peers-notify"):
+        is_notify = args[0] in ("notify", "peers-notify")
+        # Positionals: <to_alias_or_id> then the message words (or just <message> for notify);
+        # `--file/-f <path>` (repeatable) is uploaded, `--as <alias>` sets sender identity,
+        # and `--proactive` routes to the bot's 1:1 direct room with the human operator.
         files: list[str] = []
         positional: list[str] = []
         as_alias: str | None = None
         room_id: str | None = None
+        proactive = is_notify
         idx = 1
         while idx < len(args):
             arg = args[idx]
+            if arg == "--proactive":
+                proactive = True
+                idx += 1
+                continue
             if arg == "--as":
                 if idx + 1 >= len(args):
-                    print(f"Usage: peers-send <to_alias_or_id> <message> [--file <path>]... [--as <alias>] [--room <room_id>] ({arg} needs an alias)", file=sys.stderr)
+                    print(f"Usage: peers-send <to_alias_or_id> <message> [--file <path>]... [--as <alias>] [--room <room_id>] [--proactive] ({arg} needs an alias)", file=sys.stderr)
                     return 2
                 as_alias = args[idx + 1]
                 idx += 2
@@ -1885,11 +2226,24 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             positional.append(arg)
             idx += 1
-        if len(positional) < 2:
-            print("Usage: peers-send <to_alias_or_id> <message> [--file <path>]... [--as <alias>] [--room <room_id>]", file=sys.stderr)
-            return 2
-        kwargs = {"room_id": room_id} if room_id else {}
-        return cli_send(broker_url, broker_auth, alias, positional[0], " ".join(positional[1:]), files or None, as_alias, **kwargs)
+        if is_notify:
+            if len(positional) < 1:
+                print("Usage: peers-notify <message> [--file <path>]... [--as <alias>] [--room <room_id>]", file=sys.stderr)
+                return 2
+            to_target = "human"
+            msg_text = " ".join(positional)
+        else:
+            if len(positional) < 2:
+                print("Usage: peers-send <to_alias_or_id> <message> [--file <path>]... [--as <alias>] [--room <room_id>] [--proactive]", file=sys.stderr)
+                return 2
+            to_target = positional[0]
+            msg_text = " ".join(positional[1:])
+        kwargs: dict[str, Any] = {}
+        if room_id:
+            kwargs["room_id"] = room_id
+        if proactive:
+            kwargs["proactive"] = True
+        return cli_send(broker_url, broker_auth, alias, to_target, msg_text, files or None, as_alias, **kwargs)
 
     if not alias:
         print(
