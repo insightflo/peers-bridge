@@ -1785,7 +1785,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           // Group / All-room live member status strip (tap chip to @mention)
           if (isMulti && members.isNotEmpty)
             Container(
-              height: 40,
+              height: 34,
               decoration: BoxDecoration(
                 color: isDark
                     ? AppColors.darkChrome.withValues(alpha: 0.85)
@@ -1795,6 +1795,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     color: isDark
                         ? AppColors.darkBorderSubtle
                         : AppColors.lightBorder,
+                    width: 0.6,
                   ),
                 ),
               ),
@@ -1802,7 +1803,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
-                  vertical: 6,
+                  vertical: 4,
                 ),
                 itemCount: members.length + (isAll ? 1 : 0),
                 separatorBuilder: (_, _) => const SizedBox(width: 6),
@@ -3982,10 +3983,7 @@ class _LiveWorkStatusBarState extends State<_LiveWorkStatusBar>
         ? primary.detail
         : (isWaiting
               ? s.t('승인/입력 대기 중…', 'Awaiting approval/input…')
-              : s.t('진행 중인 작업 처리 중…', 'Processing task…'));
-    final detailLine = isWaiting
-        ? s.t('대기: $detailBody', 'Waiting: $detailBody')
-        : s.t('진행 중: $detailBody', 'Working: $detailBody');
+              : s.t('처리 중…', 'Processing…'));
 
     return Material(
       key: const ValueKey('chat-work-status-bar'),
@@ -3994,9 +3992,9 @@ class _LiveWorkStatusBarState extends State<_LiveWorkStatusBar>
         onTap: () => _openDetailSheet(context),
         child: Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
           decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: borderColor)),
+            border: Border(bottom: BorderSide(color: borderColor, width: 0.6)),
           ),
           child: Row(
             children: [
@@ -4005,120 +4003,110 @@ class _LiveWorkStatusBarState extends State<_LiveWorkStatusBar>
                 builder: (_, _) {
                   final t = _pulseCtrl.value;
                   return Container(
-                    width: 8,
-                    height: 8,
+                    width: 6,
+                    height: 6,
                     decoration: BoxDecoration(
                       color: accent.withValues(alpha: 0.45 + 0.55 * t),
                       shape: BoxShape.circle,
                       boxShadow: [
                         BoxShadow(
-                          color: accent.withValues(alpha: 0.45 * t),
-                          blurRadius: 6,
-                          spreadRadius: 1,
+                          color: accent.withValues(alpha: 0.4 * t),
+                          blurRadius: 4,
+                          spreadRadius: 0.5,
                         ),
                       ],
                     ),
                   );
                 },
               ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            '${primary.name} ${isWaiting ? s.t('승인 대기', 'Waiting') : s.t('작업 중', 'Working')}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: isDark
-                                  ? (isWaiting
-                                        ? const Color(0xFFFDE68A)
-                                        : AppColors.primaryText)
-                                  : (isWaiting
-                                        ? const Color(0xFF92400E)
-                                        : const Color(0xFF0F766E)),
-                            ),
-                          ),
-                        ),
-                        if (elapsed.isNotEmpty) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 1,
-                            ),
-                            decoration: BoxDecoration(
-                              color: accent.withValues(
-                                alpha: isDark ? 0.16 : 0.12,
-                              ),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              elapsed,
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                                color: accent,
-                              ),
-                            ),
-                          ),
-                        ],
-                        if (items.length > 1) ...[
-                          const SizedBox(width: 5),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 1,
-                            ),
-                            decoration: BoxDecoration(
-                              color: accent.withValues(
-                                alpha: isDark ? 0.22 : 0.16,
-                              ),
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(
-                                color: accent.withValues(alpha: 0.45),
-                              ),
-                            ),
-                            child: Text(
-                              '+${items.length - 1}',
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                                color: accent,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      detailLine,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: cs.onSurface.withValues(alpha: 0.78),
-                      ),
-                    ),
-                  ],
+              const SizedBox(width: 7),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 136),
+                child: Text(
+                  '${primary.name} ${isWaiting ? s.t('승인 대기', 'Waiting') : s.t('작업 중', 'Working')}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    height: 1.2,
+                    color: isDark
+                        ? (isWaiting
+                              ? const Color(0xFFFDE68A)
+                              : AppColors.primaryText)
+                        : (isWaiting
+                              ? const Color(0xFF92400E)
+                              : const Color(0xFF0F766E)),
+                  ),
                 ),
               ),
-              const SizedBox(width: 4),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '· $detailBody',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    height: 1.2,
+                    color: cs.onSurface.withValues(alpha: 0.72),
+                  ),
+                ),
+              ),
+              if (elapsed.isNotEmpty) ...[
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 1,
+                  ),
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: isDark ? 0.16 : 0.12),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    elapsed,
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      height: 1.15,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      color: accent,
+                    ),
+                  ),
+                ),
+              ],
+              if (items.length > 1) ...[
+                const SizedBox(width: 4),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 1,
+                  ),
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: isDark ? 0.22 : 0.16),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: accent.withValues(alpha: 0.45),
+                      width: 0.8,
+                    ),
+                  ),
+                  child: Text(
+                    '+${items.length - 1}',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      height: 1.15,
+                      color: accent,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(width: 2),
               Icon(
                 Icons.chevron_right_rounded,
-                size: 18,
-                color: accent.withValues(alpha: 0.85),
+                size: 15,
+                color: accent.withValues(alpha: 0.8),
               ),
             ],
           ),

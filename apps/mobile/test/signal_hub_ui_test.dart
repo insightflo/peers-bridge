@@ -789,6 +789,8 @@ void main() {
 
       final barFinder = find.byKey(const ValueKey('chat-work-status-bar'));
       expect(barFinder, findsOneWidget);
+      // Must stay a compact single-line strip so it doesn't crowd the chat viewport.
+      expect(tester.getSize(barFinder).height, lessThanOrEqualTo(34));
       expect(
         find.descendant(
           of: barFinder,
