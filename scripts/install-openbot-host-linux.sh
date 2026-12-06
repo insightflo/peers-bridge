@@ -31,6 +31,8 @@ Options:
   --dest <dir>        OpenBot install directory
   --no-packages       Check required packages without installing them
   --vnc               Also install and enable x11vnc on display :99
+  --force-duplicate-openbot
+                      Allow installing peers-openbot.service even if openbot.service exists
   --dry-run           Print all actions without side effects
   -h, --help          Show this help
 EOF
@@ -44,6 +46,7 @@ VERSION=''
 DEST="$HOME/.local/opt/openbot"
 NO_PACKAGES=0
 VNC=0
+FORCE_DUPLICATE_OPENBOT=0
 DRY_RUN=0
 
 while [ $# -gt 0 ]; do
@@ -86,6 +89,7 @@ while [ $# -gt 0 ]; do
         --dest=*) DEST=${1#*=}; shift ;;
         --no-packages) NO_PACKAGES=1; shift ;;
         --vnc) VNC=1; shift ;;
+        --force-duplicate-openbot) FORCE_DUPLICATE_OPENBOT=1; shift ;;
         --dry-run) DRY_RUN=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) die "unknown option: $1" ;;
@@ -134,6 +138,27 @@ if [ $DRY_RUN -eq 0 ]; then
     command -v systemctl >/dev/null 2>&1 || die 'systemctl is required'
     systemctl --user show-environment >/dev/null 2>&1 || die 'systemctl --user is unavailable; start a user session or fix systemd user support first'
     [ -f "$REPO/openbot_bridge.py" ] || die "openbot_bridge.py not found in repo: $REPO"
+    if [ $FORCE_DUPLICATE_OPENBOT -eq 0 ]; then
+        CONFLICT_UNIT=''
+        for scope in '' '--user'; do
+            if [ -n "$scope" ]; then
+                st_act=$(systemctl --user is-active openbot.service 2>/dev/null || true)
+                st_ena=$(systemctl --user is-enabled openbot.service 2>/dev/null || true)
+            else
+                st_act=$(systemctl is-active openbot.service 2>/dev/null || true)
+                st_ena=$(systemctl is-enabled openbot.service 2>/dev/null || true)
+            fi
+            case "$st_act:$st_ena" in
+                active:*|activating:*|reloading:*|*:enabled|*:enabled-runtime)
+                    CONFLICT_UNIT="${scope:-system} openbot.service (active=$st_act, enabled=$st_ena)"
+                    break
+                    ;;
+            esac
+        done
+        if [ -n "$CONFLICT_UNIT" ]; then
+            die "conflict: $CONFLICT_UNIT is already active or enabled and shares ~/.config/OpenBot. Running both openbot.service and peers-openbot.service causes crash-loop CPU overheating. Disable openbot.service first, or pass --force-duplicate-openbot."
+        fi
+    fi
 else
     say 'dry-run: no packages, files, downloads, or systemd state will be changed'
 fi
@@ -507,10 +532,13 @@ write_unit_file() {
 XVFB_UNIT=$(cat <<'EOF'
 [Unit]
 Description=X virtual display for OpenBot
+StartLimitIntervalSec=120
+StartLimitBurst=5
 
 [Service]
 ExecStart=Xvfb :99 -screen 0 1280x900x24 -nolisten tcp
 Restart=always
+RestartSec=5
 
 [Install]
 WantedBy=default.target
@@ -524,11 +552,14 @@ OPENBOT_UNIT=$(cat <<EOF
 [Unit]
 Description=OpenBot desktop app
 After=peers-xvfb.service
+StartLimitIntervalSec=120
+StartLimitBurst=5
 
 [Service]
 Environment=DISPLAY=:99
 ExecStart=$OPENBOT_EXEC
 Restart=always
+RestartSec=10
 
 [Install]
 WantedBy=default.target
@@ -539,11 +570,14 @@ BRIDGE_UNIT=$(cat <<EOF
 [Unit]
 Description=peers-bridge OpenBot host daemon
 After=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=5
 
 [Service]
 Environment=PEERS_BRIDGE_ENV_FILE=$ENV_FILE
 ExecStart=/usr/bin/env python3 $REPO/openbot_bridge.py
 Restart=always
+RestartSec=5
 
 [Install]
 WantedBy=default.target
@@ -564,12 +598,15 @@ if [ $VNC -eq 1 ]; then
 [Unit]
 Description=x11vnc for the OpenBot virtual display
 After=peers-xvfb.service
+StartLimitIntervalSec=120
+StartLimitBurst=5
 
 [Service]
 Environment=DISPLAY=:99
 # -rfbauth reads the 8-byte file written by `x11vnc -storepasswd` (-passwdfile expects plaintext).
 ExecStart=x11vnc -display :99 -localhost -forever -shared -rfbauth $VNC_PASSWD
 Restart=always
+RestartSec=5
 
 [Install]
 WantedBy=default.target

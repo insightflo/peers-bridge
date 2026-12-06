@@ -171,13 +171,62 @@ JSON
             openbot_unit = (home / ".config/systemd/user/peers-openbot.service").read_text(encoding="utf-8")
             self.assertIn("squashfs-root/AppRun --no-sandbox", openbot_unit)
             self.assertNotIn("OpenBot.AppImage --no-sandbox", openbot_unit)
+            self.assertIn("RestartSec=10", openbot_unit)
+            self.assertIn("StartLimitBurst=5", openbot_unit)
+            self.assertIn("StartLimitIntervalSec=120", openbot_unit)
+            xvfb_unit = (home / ".config/systemd/user/peers-xvfb.service").read_text(encoding="utf-8")
+            self.assertIn("RestartSec=5", xvfb_unit)
             bridge_unit = (home / ".config/systemd/user/peers-openbot-bridge.service").read_text(encoding="utf-8")
+            self.assertIn("RestartSec=5", bridge_unit)
             self.assertIn(f"PEERS_BRIDGE_ENV_FILE={home}/.config/peers-bridge/openbot-Test-Host.env", bridge_unit)
             self.assertNotIn("~/.config", bridge_unit)
             env_file = home / ".config/peers-bridge/openbot-Test-Host.env"
             self.assertTrue(env_file.is_file())
             self.assertEqual(0o600, env_file.stat().st_mode & 0o777)
             self.assertNotIn("OPENBOT_AGENT=", env_file.read_text(encoding="utf-8"))
+
+    def test_aborts_when_duplicate_openbot_service_active(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            home = root / "home"
+            fakebin = root / "bin"
+            repo = root / "repo"
+            home.mkdir()
+            fakebin.mkdir()
+            repo.mkdir()
+            (repo / "openbot_bridge.py").write_text("# stub\n", encoding="utf-8")
+
+            self.write_executable(fakebin / "uname", "#!/bin/sh\n[ \"$1\" = \"-m\" ] && echo x86_64 || echo Linux\n")
+            self.write_executable(
+                fakebin / "systemctl",
+                """#!/bin/sh
+if [ "$1" = "--user" ] && [ "$2" = "show-environment" ]; then exit 0; fi
+if [ "$1" = "is-active" ] && [ "$2" = "openbot.service" ]; then echo active; exit 0; fi
+echo inactive
+exit 3
+""",
+            )
+            env = dict(os.environ)
+            env["PATH"] = str(fakebin) + os.pathsep + env.get("PATH", "")
+            env["HOME"] = str(home)
+            proc = subprocess.run(
+                [
+                    "bash",
+                    str(SCRIPT),
+                    "--no-packages",
+                    "--name",
+                    "DupHost",
+                    "--repo",
+                    str(repo),
+                ],
+                text=True,
+                capture_output=True,
+                check=False,
+                env=env,
+            )
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("openbot.service", proc.stderr)
+            self.assertIn("crash-loop", proc.stderr)
 
     def test_no_bash4_only_constructs(self) -> None:
         text = SCRIPT.read_text(encoding="utf-8")
