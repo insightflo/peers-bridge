@@ -111,6 +111,25 @@ class VoiceService {
     }
   }
 
+  Future<bool> startAudioRecording() async {
+    if (!isSupported) return false;
+    try {
+      final ok = await _channel.invokeMethod<bool>('startAudioRecording');
+      return ok ?? true;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  Future<String?> stopAudioRecording() async {
+    if (!isSupported) return null;
+    try {
+      return await _channel.invokeMethod<String?>('stopAudioRecording');
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
   Future<void> stopStt() async {
     if (!isSupported) return;
     try {

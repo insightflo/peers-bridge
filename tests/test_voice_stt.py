@@ -308,3 +308,141 @@ def test_voice_connection_test_and_worker_heartbeat(tmp_path: Path):
         proc.wait(timeout=5)
         srv.shutdown()
         srv.server_close()
+
+
+def test_direct_stt_deepgram_and_groq_zero_worker(tmp_path: Path):
+    import http.server
+    import threading
+
+    seen: list[tuple[str, str, str]] = []
+    auth_mode = {"status": 200}
+
+    class _MockDirectSttHandler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(("GET", self.path, self.headers.get("Authorization", "")))
+            code = auth_mode["status"]
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"projects":[]}' if code == 200 else b'{"err":"unauthorized"}')
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            _ = self.rfile.read(length)
+            seen.append(("POST", self.path, self.headers.get("Authorization", "")))
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            if self.path.startswith("/v1/listen"):
+                payload = {
+                    "results": {
+                        "channels": [
+                            {"alternatives": [{"transcript": "워커 없이 딥그램 변환 성공"}]}
+                        ]
+                    }
+                }
+                self.wfile.write(json.dumps(payload).encode())
+            elif self.path == "/v1/audio/transcriptions":
+                self.wfile.write(json.dumps({"text": "Groq Whisper 변환 성공"}).encode())
+            else:
+                self.wfile.write(b"{}")
+
+        def log_message(self, format, *args):
+            return
+
+    mock_port = _free_port()
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", mock_port), _MockDirectSttHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    proc, base, token = _start_broker(tmp_path)
+    try:
+        # 1) Save Deepgram direct key (no worker needed)
+        st, saved = _req(
+            base,
+            token,
+            "PUT",
+            "/api/voice/config",
+            {
+                "provider": "deepgram",
+                "direct_api_key": "dg_secret_key_999",
+                "direct_model": "nova-3",
+                "direct_base_url": f"http://127.0.0.1:{mock_port}",
+                "language": "ko",
+            },
+        )
+        assert st == 200
+        assert saved["provider"] == "deepgram"
+        assert saved["direct_stt_enabled"] is True
+        assert saved["direct_api_key_set"] is True
+        assert "dg_secret_key_999" not in json.dumps(saved)
+
+        # 2) Test connection succeeds with zero worker
+        st_t, r_t = _req(base, token, "POST", "/api/voice/test", {"provider": "deepgram"})
+        assert st_t == 200
+        assert r_t["ok"] is True
+        assert r_t["worker_online"] is True
+        assert seen[-1] == ("GET", "/v1/projects", "Token dg_secret_key_999")
+
+        # 3) Transcribe raw audio bytes directly through broker
+        req = urllib.request.Request(
+            f"{base}/api/voice/transcribe?language=ko",
+            data=b"\x00" * 256,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "audio/mp4",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            tr = json.loads(resp.read().decode())
+        assert tr["ok"] is True
+        assert tr["provider"] == "deepgram"
+        assert tr["text"] == "워커 없이 딥그램 변환 성공"
+        assert seen[-1][0] == "POST"
+        assert seen[-1][1].startswith("/v1/listen?")
+        assert "model=nova-3" in seen[-1][1]
+        assert seen[-1][2] == "Token dg_secret_key_999"
+
+        # 4) Switch to Groq Whisper and transcribe
+        st_g, saved_g = _req(
+            base,
+            token,
+            "PUT",
+            "/api/voice/config",
+            {
+                "provider": "groq",
+                "direct_api_key": "gsk_secret_key_777",
+                "direct_model": "whisper-large-v3-turbo",
+                "direct_base_url": f"http://127.0.0.1:{mock_port}",
+            },
+        )
+        assert st_g == 200
+        assert saved_g["provider"] == "groq"
+
+        req2 = urllib.request.Request(
+            f"{base}/api/voice/transcribe?language=ko",
+            data=b"\x01" * 256,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "audio/mp4",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req2, timeout=5) as resp2:
+            tr2 = json.loads(resp2.read().decode())
+        assert tr2["ok"] is True
+        assert tr2["provider"] == "groq"
+        assert tr2["text"] == "Groq Whisper 변환 성공"
+        assert seen[-1] == ("POST", "/v1/audio/transcriptions", "Bearer gsk_secret_key_777")
+
+        # 5) Invalid direct key reports 401 cleanly
+        auth_mode["status"] = 401
+        st_bad, r_bad = _req(base, token, "POST", "/api/voice/test", {"provider": "groq"})
+        assert st_bad == 200
+        assert r_bad["ok"] is False
+        assert "401" in r_bad["detail"]
+    finally:
+        proc.terminate()
+        proc.wait(timeout=5)
+        srv.shutdown()
+        srv.server_close()

@@ -177,6 +177,15 @@ class MainActivity : FlutterActivity() {
                     vb.startLiveKitStt(url, token)
                     result.success(true)
                 }
+                "startAudioRecording" -> {
+                    vb.startAudioRecording()
+                    result.success(true)
+                }
+                "stopAudioRecording" -> {
+                    vb.stopAudioRecording { path ->
+                        result.success(path)
+                    }
+                }
                 "stopStt" -> {
                     vb.stopStt()
                     result.success(true)

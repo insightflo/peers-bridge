@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -145,10 +146,12 @@ class HubController extends ChangeNotifier {
 
   String get effectiveVoiceEngine {
     if (_voiceEnginePref == 'device') return 'device';
-    if (_voiceEnginePref == 'livekit') {
-      return _voiceConfig.livekitEnabled ? 'livekit' : 'device';
+    if (_voiceConfig.provider == 'livekit' && _voiceConfig.livekitEnabled) {
+      return 'livekit';
     }
-    return _voiceConfig.livekitEnabled ? 'livekit' : 'device';
+    if (_voiceConfig.directSttEnabled) return 'cloud';
+    if (_voiceConfig.livekitEnabled) return 'livekit';
+    return 'device';
   }
 
   HubConnectionState _connectionState = HubConnectionState.disconnected;
@@ -972,7 +975,10 @@ class HubController extends ChangeNotifier {
   }
 
   Future<VoiceSttConfig> saveVoiceConfig({
-    required String url,
+    String provider = '',
+    String directApiKey = '',
+    String directModel = '',
+    String url = '',
     String apiKey = '',
     String apiSecret = '',
     String model = 'deepgram/nova-3',
@@ -983,6 +989,9 @@ class HubController extends ChangeNotifier {
       throw HubApiException('연결된 허브가 없습니다.');
     }
     final cfg = await c.saveVoiceConfig(
+      provider: provider,
+      directApiKey: directApiKey,
+      directModel: directModel,
       url: url,
       apiKey: apiKey,
       apiSecret: apiSecret,
@@ -1006,6 +1015,9 @@ class HubController extends ChangeNotifier {
   }
 
   Future<VoiceTestResult> testVoiceConfig({
+    String provider = '',
+    String directApiKey = '',
+    String directModel = '',
     String url = '',
     String apiKey = '',
     String apiSecret = '',
@@ -1017,6 +1029,9 @@ class HubController extends ChangeNotifier {
       throw HubApiException('연결된 허브가 없습니다.');
     }
     final res = await c.testVoiceConfig(
+      provider: provider,
+      directApiKey: directApiKey,
+      directModel: directModel,
       url: url,
       apiKey: apiKey,
       apiSecret: apiSecret,
@@ -1024,6 +1039,12 @@ class HubController extends ChangeNotifier {
       language: language,
     );
     _voiceConfig = VoiceSttConfig(
+      provider: _voiceConfig.provider,
+      directSttEnabled: _voiceConfig.directSttEnabled,
+      directProvider: _voiceConfig.directProvider,
+      directApiKeySet: _voiceConfig.directApiKeySet,
+      directApiKeyHint: _voiceConfig.directApiKeyHint,
+      directModel: _voiceConfig.directModel,
       livekitEnabled: _voiceConfig.livekitEnabled,
       workerOnline: res.workerOnline,
       url: _voiceConfig.url,
@@ -1039,6 +1060,22 @@ class HubController extends ChangeNotifier {
     );
     notifyListeners();
     return res;
+  }
+
+  Future<String> transcribeAudioBytes(
+    Uint8List bytes, {
+    String mimeType = 'audio/mp4',
+    String language = 'ko',
+  }) async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    return c.transcribeAudioBytes(
+      bytes,
+      mimeType: mimeType,
+      language: language,
+    );
   }
 
   Future<LiveKitVoiceToken> requestLiveKitVoiceToken({

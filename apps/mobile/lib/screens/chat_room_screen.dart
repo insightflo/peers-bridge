@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -54,6 +55,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final Set<int> _consumedChoiceMsgIds = {};
   StreamSubscription<VoiceEvent>? _voiceSub;
   bool _voiceActive = false;
+  bool _voiceTranscribing = false;
+  String _voiceActiveEngine = '';
   String _voiceStatus = '';
   String _voiceBaseText = '';
   int? _speakingMsgId;
@@ -151,6 +154,81 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   Future<void> _stopVoiceInput() async {
+    final activeEng = _voiceActiveEngine;
+    _voiceActiveEngine = '';
+    if (activeEng == 'cloud') {
+      final s = AppStrings.of(context, widget.controller);
+      setState(() {
+        _voiceActive = false;
+        _voiceTranscribing = true;
+        _voiceStatus = s.t(
+          '⏳ 음성 변환 중 (${widget.controller.voiceConfig.shortLabel})…',
+          '⏳ Transcribing (${widget.controller.voiceConfig.shortLabel})…',
+        );
+      });
+      try {
+        final path = await _voice.stopAudioRecording();
+        if (path != null && path.isNotEmpty) {
+          final file = File(path);
+          if (file.existsSync()) {
+            final bytes = file.readAsBytesSync();
+            try {
+              file.deleteSync();
+            } catch (_) {}
+            if (bytes.length >= 64) {
+              final transcript = await widget.controller.transcribeAudioBytes(
+                bytes,
+                mimeType: 'audio/mp4',
+                language: widget.controller.voiceConfig.language,
+              );
+              if (mounted) {
+                if (transcript.isNotEmpty) {
+                  final prefix = _voiceBaseText;
+                  final sep =
+                      prefix.isNotEmpty && !prefix.endsWith(' ') ? ' ' : '';
+                  final combined = '$prefix$sep$transcript';
+                  _voiceBaseText = combined;
+                  _textCtrl.value = TextEditingValue(
+                    text: combined,
+                    selection: TextSelection.collapsed(offset: combined.length),
+                  );
+                } else {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        s.t(
+                          '음성이 인식되지 않았습니다. 다시 말씀해 주세요.',
+                          'No speech detected. Please try again.',
+                        ),
+                      ),
+                    ),
+                  );
+                }
+              }
+            }
+          }
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                s.t('음성 변환 실패: $e', 'Transcription failed: $e'),
+              ),
+            ),
+          );
+        }
+      } finally {
+        if (mounted) {
+          setState(() {
+            _voiceTranscribing = false;
+            _voiceStatus = '';
+          });
+        }
+      }
+      return;
+    }
+
     setState(() {
       _voiceActive = false;
       _voiceStatus = '';
@@ -159,6 +237,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   Future<void> _toggleVoiceInput() async {
+    if (_voiceTranscribing) return;
     if (_voiceActive) {
       await _stopVoiceInput();
       return;
@@ -179,7 +258,27 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
     _voiceBaseText = _textCtrl.text.trimRight();
     final engine = widget.controller.effectiveVoiceEngine;
+    if (engine == 'cloud') {
+      _voiceActiveEngine = 'cloud';
+      setState(() {
+        _voiceActive = true;
+        _voiceStatus = s.t(
+          '녹음 중 · ${widget.controller.voiceConfig.shortLabel} (말한 뒤 완료 클릭)',
+          'Recording · ${widget.controller.voiceConfig.shortLabel} (tap Done)',
+        );
+      });
+      final ok = await _voice.startAudioRecording();
+      if (!ok && mounted) {
+        _voiceActiveEngine = '';
+        setState(() {
+          _voiceActive = false;
+          _voiceStatus = '';
+        });
+      }
+      return;
+    }
     if (engine == 'livekit') {
+      _voiceActiveEngine = 'livekit';
       setState(() {
         _voiceActive = true;
         _voiceStatus = s.t('LiveKit Nova-3 연결 중…', 'Connecting LiveKit Nova-3…');
@@ -193,6 +292,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         await _voice.startLiveKitStt(url: tok.url, token: tok.token);
       } catch (e) {
         if (!mounted) return;
+        _voiceActiveEngine = '';
         setState(() {
           _voiceActive = false;
           _voiceStatus = '';
@@ -207,12 +307,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       }
       return;
     }
+    _voiceActiveEngine = 'device';
     setState(() {
       _voiceActive = true;
       _voiceStatus = s.t('마이크 준비 중…', 'Preparing microphone…');
     });
     final ok = await _voice.startDeviceStt(language: s.languageCode);
     if (!ok && mounted) {
+      _voiceActiveEngine = '';
       setState(() {
         _voiceActive = false;
         _voiceStatus = '';
@@ -221,13 +323,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   Future<void> _switchVoiceEngine() async {
-    if (!widget.controller.voiceConfig.livekitEnabled) {
+    if (!widget.controller.voiceConfig.hasCloudStt) {
       await showVoiceSettingsSheet(context, widget.controller);
       return;
     }
-    final next = widget.controller.effectiveVoiceEngine == 'livekit'
-        ? 'device'
-        : 'livekit';
+    final next = widget.controller.effectiveVoiceEngine == 'device'
+        ? 'auto'
+        : 'device';
     final wasActive = _voiceActive;
     if (wasActive) await _stopVoiceInput();
     await widget.controller.setVoiceEnginePref(next);
@@ -1952,7 +2054,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     ],
                   ),
           ),
-          if (_voiceActive)
+          if (_voiceActive || _voiceTranscribing)
             Container(
               decoration: BoxDecoration(
                 color: isDark ? AppColors.darkCard : cs.surface,
@@ -2001,7 +2103,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       ),
                       decoration: BoxDecoration(
                         color:
-                            widget.controller.effectiveVoiceEngine == 'livekit'
+                            widget.controller.effectiveVoiceEngine != 'device'
                             ? AppColors.primaryBg
                             : (isDark
                                   ? AppColors.darkChrome
@@ -2009,22 +2111,20 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         borderRadius: BorderRadius.circular(999),
                         border: Border.all(
                           color:
-                              widget.controller.effectiveVoiceEngine ==
-                                  'livekit'
+                              widget.controller.effectiveVoiceEngine != 'device'
                               ? AppColors.primaryBorder
                               : AppColors.darkBorder,
                         ),
                       ),
                       child: Text(
-                        widget.controller.effectiveVoiceEngine == 'livekit'
-                            ? 'Nova-3'
+                        widget.controller.effectiveVoiceEngine != 'device'
+                            ? widget.controller.voiceConfig.shortLabel
                             : s.t('기본', 'Device'),
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
                           color:
-                              widget.controller.effectiveVoiceEngine ==
-                                  'livekit'
+                              widget.controller.effectiveVoiceEngine != 'device'
                               ? AppColors.primaryText
                               : cs.onSurface.withValues(alpha: 0.8),
                         ),

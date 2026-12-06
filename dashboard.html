@@ -824,19 +824,33 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
 <dialog id="tokenDialog" aria-labelledby="tokenTitle"><h2 id="tokenTitle">Connect to your hub</h2><p id="tokenDescription">Enter the hub token. It is saved in this browser and used for authenticated requests.</p><div id="savedTokenTools" class="svc-box" style="margin-bottom:12px" hidden><div class="svc-box-title"><span id="savedTokenTitle">📱 모바일 앱 연결용 복사</span><span class="badge ok" id="savedTokenState">저장됨</span></div><div class="group" style="margin-top:8px"><button type="button" id="copyHubOrigin">🌐 허브 주소 복사</button><button type="button" id="copySavedToken" class="primary">📋 현재 토큰 복사</button><button type="button" id="openVoiceSettingsFromToken">🎙️ 음성(LiveKit) 설정</button></div></div><form id="tokenForm" class="form"><label>Hub token<input id="tokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="HUB_TOKEN"></label><div class="inline-status error" id="tokenError" role="alert" hidden></div><button type="submit" class="primary">Save &amp; connect</button></form><div class="group"><button type="button" id="clearToken">Clear token</button><button type="button" id="closeToken">Cancel</button></div></dialog>
 <dialog id="voiceSettingsDialog" class="svc-guide-dialog" aria-labelledby="voiceSettingsTitle">
  <div class="svc-guide-head">
-  <div><h2 id="voiceSettingsTitle">🎙️ 음성 입력 (LiveKit Deepgram Nova-3) 설정</h2><p class="form-note">LiveKit 프로젝트 키를 저장하면 웹·모바일 앱 모두에서 Deepgram Nova-3 한국어 음성 입력이 활성화됩니다. (미설정 시 디바이스 기본 내장 STT 사용)</p></div>
+  <div><h2 id="voiceSettingsTitle">🎙️ 음성 입력 (STT) 설정</h2><p class="form-note" id="voiceSettingsDesc">Deepgram · Groq · OpenAI API 키 1개만 입력하면 별도 워커 없이 웹·모바일 앱 모두에서 고품질 음성 입력이 바로 동작합니다. (미설정 시 디바이스 기본 내장 STT 사용)</p></div>
   <button type="button" id="voiceSettingsCloseX" aria-label="Close">×</button>
  </div>
  <form id="voiceSettingsForm" class="form">
   <div id="voiceSettingsBadge" class="inline-status" role="status"></div>
-  <label>LiveKit URL<input id="voiceLkUrl" type="url" autocomplete="off" spellcheck="false" placeholder="wss://your-project.livekit.cloud"></label>
-  <label>LiveKit API Key<input id="voiceLkKey" type="text" autocomplete="off" spellcheck="false" placeholder="APIxxxxxxxxxxxx"></label>
-  <label>LiveKit API Secret<input id="voiceLkSecret" type="password" autocomplete="off" spellcheck="false" placeholder="API Secret"></label>
-  <div class="group">
-   <label style="flex:1">STT 모델<input id="voiceLkModel" type="text" value="deepgram/nova-3" placeholder="deepgram/nova-3"></label>
-   <label style="width:120px">언어<select id="voiceLkLang"><option value="ko">한국어 (ko)</option><option value="multi">다국어 (multi)</option><option value="en">영어 (en)</option></select></label>
+  <label><span id="voiceProviderLabel">STT 방식 (제공자)</span>
+   <select id="voiceProviderSelect">
+    <option value="deepgram">Deepgram Nova-3 (추천 · 키 1개 · 워커 불필요)</option>
+    <option value="groq">Groq Whisper Large v3 (초고속·무료 · 워커 불필요)</option>
+    <option value="openai">OpenAI Whisper (gpt-4o-mini · 워커 불필요)</option>
+    <option value="livekit">LiveKit Inference (고급 · 별도 서버 워커 필요)</option>
+   </select>
+  </label>
+  <div id="voiceDirectFields">
+   <label><span id="voiceDirectKeyLabel">API Key</span><input id="voiceDirectKey" type="password" autocomplete="off" spellcheck="false" placeholder="API Key"></label>
+   <div class="group">
+    <label style="flex:1">STT 모델<input id="voiceDirectModel" type="text" value="nova-3" placeholder="nova-3"></label>
+    <label style="width:120px">언어<select id="voiceLkLang"><option value="ko">한국어 (ko)</option><option value="multi">다국어 (multi)</option><option value="en">영어 (en)</option></select></label>
+   </div>
   </div>
-  <label>사용 엔진<select id="voiceEngineSelect"><option value="auto">자동 (LiveKit Nova-3 우선 · 미설정 시 기본)</option><option value="device">디바이스 기본 내장 STT만 사용</option></select></label>
+  <div id="voiceLiveKitFields" hidden>
+   <label>LiveKit URL<input id="voiceLkUrl" type="url" autocomplete="off" spellcheck="false" placeholder="wss://your-project.livekit.cloud"></label>
+   <label>LiveKit API Key<input id="voiceLkKey" type="text" autocomplete="off" spellcheck="false" placeholder="APIxxxxxxxxxxxx"></label>
+   <label>LiveKit API Secret<input id="voiceLkSecret" type="password" autocomplete="off" spellcheck="false" placeholder="API Secret"></label>
+   <label>LiveKit STT 모델<input id="voiceLkModel" type="text" value="deepgram/nova-3" placeholder="deepgram/nova-3"></label>
+  </div>
+  <label>사용 엔진<select id="voiceEngineSelect"><option value="auto">자동 (클라우드 STT 우선 · 미설정 시 기본)</option><option value="device">디바이스 기본 내장 STT만 사용</option></select></label>
   <div id="voiceSettingsStatus" class="inline-status" role="status" hidden></div>
   <div class="svc-guide-foot">
    <button type="button" id="voiceSettingsClearBtn">초기화</button>
@@ -6790,18 +6804,34 @@ function speakMessageText(rawText, btn) {
  window.speechSynthesis.speak(utter);
 }
 
-let voiceServerCfg = { livekit_enabled: false, model: 'deepgram/nova-3', language: 'ko', agent_name: 'peers-stt' };
+let voiceServerCfg = { provider: 'none', direct_stt_enabled: false, direct_provider: 'deepgram', direct_model: 'nova-3', livekit_enabled: false, model: 'deepgram/nova-3', language: 'ko', agent_name: 'peers-stt' };
 let voiceEnginePref = (() => { try { return localStorage.getItem('peers_bridge.voiceEngine') || 'auto'; } catch { return 'auto'; } })();
 let voiceActive = false;
 let voiceBaseText = '';
 let voiceLkRoom = null;
 let voiceSpeechRec = null;
 let voiceLkSdkPromise = null;
+let voiceMediaRecorder = null;
+let voiceMediaStream = null;
+let voiceMediaChunks = [];
 
+function hasCloudVoiceConfigured() {
+ return !!(voiceServerCfg.direct_stt_enabled || voiceServerCfg.livekit_enabled);
+}
+function voiceProviderShortLabel() {
+ const p = voiceServerCfg.provider || (voiceServerCfg.direct_stt_enabled ? voiceServerCfg.direct_provider : (voiceServerCfg.livekit_enabled ? 'livekit' : 'none'));
+ if (p === 'deepgram') return 'Nova-3';
+ if (p === 'groq') return 'Groq';
+ if (p === 'openai') return 'Whisper';
+ if (p === 'livekit') return 'Nova-3';
+ return t('기본', 'Device');
+}
 function effectiveVoiceEngine() {
  if (voiceEnginePref === 'device') return 'device';
- if (voiceEnginePref === 'livekit') return voiceServerCfg.livekit_enabled ? 'livekit' : 'device';
- return voiceServerCfg.livekit_enabled ? 'livekit' : 'device';
+ if (voiceServerCfg.provider === 'livekit' && voiceServerCfg.livekit_enabled) return 'livekit';
+ if (voiceServerCfg.direct_stt_enabled) return 'cloud';
+ if (voiceServerCfg.livekit_enabled) return 'livekit';
+ return 'device';
 }
 function updateVoiceUiState(statusLabel = '') {
  const btn = $('ktmVoiceBtn'), bar = $('ktmVoiceBar'), engBtn = $('ktmVoiceEngineToggle'), st = $('ktmVoiceStatusText');
@@ -6814,11 +6844,11 @@ function updateVoiceUiState(statusLabel = '') {
  if (bar) bar.hidden = !voiceActive;
  if (st && statusLabel) st.textContent = statusLabel;
  if (engBtn) {
-  engBtn.textContent = eng === 'livekit' ? 'Nova-3' : t('기본', 'Device');
-  engBtn.classList.toggle('lk', eng === 'livekit');
-  engBtn.title = voiceServerCfg.livekit_enabled
-   ? t('클릭하여 LiveKit Nova-3 ↔ 디바이스 기본 전환', 'Switch between LiveKit Nova-3 and Device STT')
-   : t('허브에 LIVEKIT_URL/KEY/SECRET 설정 시 Nova-3 활성화', 'Set LIVEKIT_URL/KEY/SECRET on hub to enable Nova-3');
+  engBtn.textContent = eng === 'device' ? t('기본', 'Device') : voiceProviderShortLabel();
+  engBtn.classList.toggle('lk', eng !== 'device');
+  engBtn.title = hasCloudVoiceConfigured()
+   ? t('클릭하여 클라우드 STT ↔ 디바이스 기본 전환', 'Switch between Cloud STT and Device STT')
+   : t('음성 설정에서 Deepgram/Groq/OpenAI 키를 입력하면 고품질 STT 활성화', 'Add a Deepgram/Groq/OpenAI API key in Voice Settings');
  }
 }
 function applyTranscriptToInput(committedPrefix, segmentText, commitFinal) {
@@ -6855,6 +6885,52 @@ function loadLiveKitClientSdk() {
 }
 async function stopVoiceInput() {
  voiceActive = false;
+ if (voiceMediaRecorder) {
+  const rec = voiceMediaRecorder;
+  voiceMediaRecorder = null;
+  const stream = voiceMediaStream;
+  voiceMediaStream = null;
+  const stoppedBlob = await new Promise(resolve => {
+   try {
+    rec.onstop = () => {
+     const mime = rec.mimeType || 'audio/webm';
+     resolve(new Blob(voiceMediaChunks, { type: mime }));
+     voiceMediaChunks = [];
+    };
+    if (rec.state !== 'inactive') rec.stop();
+    else resolve(null);
+   } catch {
+    resolve(null);
+   }
+  });
+  try { stream?.getTracks().forEach(tr => tr.stop()); } catch {}
+  if (stoppedBlob && stoppedBlob.size >= 64) {
+   const bar = $('ktmVoiceBar'), st = $('ktmVoiceStatusText');
+   if (bar) bar.hidden = false;
+   if (st) st.textContent = t('⏳ 음성 변환 중 (' + voiceProviderShortLabel() + ')…', '⏳ Transcribing (' + voiceProviderShortLabel() + ')…');
+   try {
+    const reqLang = voiceServerCfg.language || (lang === 'en' ? 'en' : 'ko');
+    const headers = { 'Content-Type': stoppedBlob.type || 'audio/webm' };
+    if (token) headers['Authorization'] = 'Bearer ' + token;
+    const resp = await fetch('/api/voice/transcribe?language=' + encodeURIComponent(reqLang), {
+     method: 'POST',
+     headers,
+     body: stoppedBlob,
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data.ok) {
+     throw new Error(data.message || ('HTTP ' + resp.status));
+    }
+    if (typeof data.text === 'string' && data.text.trim()) {
+     applyTranscriptToInput(voiceBaseText, data.text, true);
+    } else {
+     status('ktmStatus', t('음성이 인식되지 않았습니다. 다시 말씀해 주세요.', 'No speech detected. Please try again.'));
+    }
+   } catch (err) {
+    status('ktmStatus', t('음성 변환 실패: ', 'Transcription failed: ') + (err.message || String(err)));
+   }
+  }
+ }
  if (voiceSpeechRec) {
   try { voiceSpeechRec.onend = null; voiceSpeechRec.stop(); } catch {}
   voiceSpeechRec = null;
@@ -6867,6 +6943,31 @@ async function stopVoiceInput() {
  updateVoiceUiState();
  const inp = $('ktmInput');
  if (inp) { inp.focus(); }
+}
+async function startDirectCloudVoiceInput() {
+ if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+  status('ktmStatus', t('이 브라우저는 오디오 녹음을 지원하지 않습니다.', 'Audio recording is not supported in this browser.'));
+  return;
+ }
+ voiceActive = true;
+ voiceBaseText = ($('ktmInput')?.value || '').trimEnd();
+ voiceMediaChunks = [];
+ updateVoiceUiState(t('마이크 준비 중…', 'Preparing microphone…'));
+ try {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  if (!voiceActive) { stream.getTracks().forEach(tr => tr.stop()); return; }
+  voiceMediaStream = stream;
+  const preferredMime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg']
+   .find(m => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || '';
+  const rec = preferredMime ? new MediaRecorder(stream, { mimeType: preferredMime }) : new MediaRecorder(stream);
+  voiceMediaRecorder = rec;
+  rec.ondataavailable = ev => { if (ev.data && ev.data.size > 0) voiceMediaChunks.push(ev.data); };
+  rec.start(250);
+  updateVoiceUiState(t('녹음 중 · ' + voiceProviderShortLabel() + ' (말한 뒤 완료 클릭)', 'Recording · ' + voiceProviderShortLabel() + ' (tap Done to transcribe)'));
+ } catch (err) {
+  await stopVoiceInput();
+  status('ktmStatus', t('마이크 시작 실패: ', 'Failed to start mic: ') + (err.message || String(err)));
+ }
 }
 async function startLiveKitVoiceInput() {
  voiceActive = true;
@@ -6945,7 +7046,9 @@ function startDeviceVoiceInput() {
 async function toggleVoiceInput() {
  if (voiceActive) { await stopVoiceInput(); return; }
  status('ktmStatus', '');
- if (effectiveVoiceEngine() === 'livekit') await startLiveKitVoiceInput();
+ const eng = effectiveVoiceEngine();
+ if (eng === 'cloud') await startDirectCloudVoiceInput();
+ else if (eng === 'livekit') await startLiveKitVoiceInput();
  else startDeviceVoiceInput();
 }
 async function loadVoiceConfig() {
@@ -6957,9 +7060,44 @@ async function loadVoiceConfig() {
   }
  } catch {}
 }
+function defaultDirectModelForProvider(p) {
+ if (p === 'groq') return 'whisper-large-v3-turbo';
+ if (p === 'openai') return 'gpt-4o-mini-transcribe';
+ return 'nova-3';
+}
+function syncVoiceProviderFields(resetDefaultModel = false) {
+ const p = ($('voiceProviderSelect')?.value || 'deepgram').trim();
+ const isLk = p === 'livekit';
+ if ($('voiceDirectFields')) $('voiceDirectFields').hidden = isLk;
+ if ($('voiceLiveKitFields')) $('voiceLiveKitFields').hidden = !isLk;
+ if (!isLk) {
+  const labelMap = { deepgram: 'Deepgram API Key', groq: 'Groq API Key', openai: 'OpenAI API Key' };
+  const phMap = { deepgram: 'dg_xxxxxxxx…', groq: 'gsk_xxxxxxxx…', openai: 'sk-xxxxxxxx…' };
+  if ($('voiceDirectKeyLabel')) $('voiceDirectKeyLabel').textContent = labelMap[p] || 'API Key';
+  if ($('voiceDirectKey')) {
+   const isSameSaved = voiceServerCfg.direct_api_key_set && voiceServerCfg.direct_provider === p;
+   $('voiceDirectKey').placeholder = isSameSaved
+    ? t('저장됨 (' + (voiceServerCfg.direct_api_key_hint || '***') + ') — 변경 시 입력', 'Saved (' + (voiceServerCfg.direct_api_key_hint || '***') + ') — enter to replace')
+    : (phMap[p] || 'API Key');
+  }
+  if ($('voiceDirectModel')) {
+   const defModel = defaultDirectModelForProvider(p);
+   $('voiceDirectModel').placeholder = defModel;
+   if (resetDefaultModel || !$('voiceDirectModel').value.trim()) {
+    $('voiceDirectModel').value = defModel;
+   }
+  }
+ }
+}
 async function openVoiceSettingsDialog() {
  await loadVoiceConfig();
  const dlg = $('voiceSettingsDialog'); if (!dlg) return;
+ const initialProvider = (voiceServerCfg.provider && voiceServerCfg.provider !== 'none')
+  ? voiceServerCfg.provider
+  : (voiceServerCfg.direct_provider || 'deepgram');
+ if ($('voiceProviderSelect')) $('voiceProviderSelect').value = initialProvider;
+ if ($('voiceDirectKey')) $('voiceDirectKey').value = '';
+ if ($('voiceDirectModel')) $('voiceDirectModel').value = voiceServerCfg.direct_model || defaultDirectModelForProvider(initialProvider);
  if ($('voiceLkUrl')) $('voiceLkUrl').value = voiceServerCfg.url || '';
  if ($('voiceLkKey')) {
   $('voiceLkKey').value = '';
@@ -6976,18 +7114,22 @@ async function openVoiceSettingsDialog() {
  if ($('voiceLkModel')) $('voiceLkModel').value = voiceServerCfg.model || 'deepgram/nova-3';
  if ($('voiceLkLang')) $('voiceLkLang').value = voiceServerCfg.language || 'ko';
  if ($('voiceEngineSelect')) $('voiceEngineSelect').value = voiceEnginePref === 'device' ? 'device' : 'auto';
+ syncVoiceProviderFields(false);
  const badge = $('voiceSettingsBadge');
  if (badge) {
   badge.hidden = false;
-  if (voiceServerCfg.livekit_enabled && voiceServerCfg.worker_online) {
+  if (voiceServerCfg.direct_stt_enabled && voiceServerCfg.provider !== 'livekit') {
    badge.className = 'inline-status success';
-   badge.textContent = t('✅ LiveKit Deepgram Nova-3 준비됨 (워커 온라인 · ' + (voiceServerCfg.source === 'ui' ? 'UI 저장됨' : '서버 환경변수') + ')', '✅ LiveKit Deepgram Nova-3 ready (worker online · ' + voiceServerCfg.source + ')');
+   badge.textContent = t('✅ ' + voiceProviderShortLabel() + ' 직접 연동 활성화됨 (워커 불필요)', '✅ ' + voiceProviderShortLabel() + ' direct STT active (no worker needed)');
+  } else if (voiceServerCfg.livekit_enabled && voiceServerCfg.worker_online) {
+   badge.className = 'inline-status success';
+   badge.textContent = t('✅ LiveKit Deepgram Nova-3 준비됨 (워커 온라인)', '✅ LiveKit Deepgram Nova-3 ready (worker online)');
   } else if (voiceServerCfg.livekit_enabled) {
    badge.className = 'inline-status';
-   badge.textContent = t('⚠️ LiveKit 키 저장됨 — STT 워커 오프라인 (연결 테스트로 확인)', '⚠️ LiveKit keys saved — STT worker offline (click Test to verify)');
+   badge.textContent = t('⚠️ LiveKit 키 저장됨 — STT 워커 오프라인 (Deepgram/Groq 직접 연동 권장)', '⚠️ LiveKit keys saved — STT worker offline (Direct Deepgram/Groq recommended)');
   } else {
    badge.className = 'inline-status';
-   badge.textContent = t('⚪ LiveKit 미설정 — 현재 디바이스 기본 내장 STT 사용 중', '⚪ LiveKit not configured — using built-in device STT');
+   badge.textContent = t('⚪ 클라우드 STT 미설정 — 현재 디바이스 기본 내장 STT 사용 중', '⚪ Cloud STT not configured — using built-in device STT');
   }
  }
  status('voiceSettingsStatus', '');
@@ -7001,11 +7143,11 @@ if ($('openVoiceSettingsFromToken')) $('openVoiceSettingsFromToken').addEventLis
  void openVoiceSettingsDialog();
 });
 if ($('ktmVoiceEngineToggle')) $('ktmVoiceEngineToggle').addEventListener('click', async () => {
- if (!voiceServerCfg.livekit_enabled) {
+ if (!hasCloudVoiceConfigured()) {
   await openVoiceSettingsDialog();
   return;
  }
- const next = effectiveVoiceEngine() === 'livekit' ? 'device' : 'livekit';
+ const next = effectiveVoiceEngine() === 'device' ? 'auto' : 'device';
  voiceEnginePref = next;
  try { localStorage.setItem('peers_bridge.voiceEngine', next); } catch {}
  const wasActive = voiceActive;
@@ -7013,9 +7155,29 @@ if ($('ktmVoiceEngineToggle')) $('ktmVoiceEngineToggle').addEventListener('click
  updateVoiceUiState();
  if (wasActive) await toggleVoiceInput();
 });
+if ($('voiceProviderSelect')) $('voiceProviderSelect').addEventListener('change', () => syncVoiceProviderFields(true));
 if ($('voiceSettingsCloseX')) $('voiceSettingsCloseX').addEventListener('click', () => $('voiceSettingsDialog')?.close());
 if ($('voiceSettingsCloseBtn')) $('voiceSettingsCloseBtn').addEventListener('click', () => $('voiceSettingsDialog')?.close());
 if ($('voiceSettingsDialog')) $('voiceSettingsDialog').addEventListener('click', e => { if (e.target === $('voiceSettingsDialog')) $('voiceSettingsDialog').close(); });
+function buildVoiceSettingsPayload() {
+ const provider = ($('voiceProviderSelect')?.value || 'deepgram').trim();
+ if (provider === 'livekit') {
+  return {
+   provider: 'livekit',
+   url: ($('voiceLkUrl')?.value || '').trim(),
+   api_key: ($('voiceLkKey')?.value || '').trim(),
+   api_secret: ($('voiceLkSecret')?.value || '').trim(),
+   model: ($('voiceLkModel')?.value || 'deepgram/nova-3').trim(),
+   language: ($('voiceLkLang')?.value || 'ko').trim(),
+  };
+ }
+ return {
+  provider,
+  direct_api_key: ($('voiceDirectKey')?.value || '').trim(),
+  direct_model: ($('voiceDirectModel')?.value || defaultDirectModelForProvider(provider)).trim(),
+  language: ($('voiceLkLang')?.value || 'ko').trim(),
+ };
+}
 if ($('voiceSettingsForm')) $('voiceSettingsForm').addEventListener('submit', async e => {
  e.preventDefault();
  const saveBtn = $('voiceSettingsSaveBtn'); if (saveBtn) saveBtn.disabled = true;
@@ -7023,19 +7185,16 @@ if ($('voiceSettingsForm')) $('voiceSettingsForm').addEventListener('submit', as
   const pref = $('voiceEngineSelect')?.value === 'device' ? 'device' : 'auto';
   voiceEnginePref = pref;
   try { localStorage.setItem('peers_bridge.voiceEngine', pref); } catch {}
-  const payload = {
-   url: ($('voiceLkUrl')?.value || '').trim(),
-   api_key: ($('voiceLkKey')?.value || '').trim(),
-   api_secret: ($('voiceLkSecret')?.value || '').trim(),
-   model: ($('voiceLkModel')?.value || 'deepgram/nova-3').trim(),
-   language: ($('voiceLkLang')?.value || 'ko').trim(),
-  };
+  const payload = buildVoiceSettingsPayload();
   const res = await api('/api/voice/config', { method: 'PUT', body: JSON.stringify(payload) });
   voiceServerCfg = { ...voiceServerCfg, ...res };
   updateVoiceUiState();
-  status('voiceSettingsStatus', res.livekit_enabled ? t('✅ 저장 완료! LiveKit Nova-3가 활성화되었습니다.', '✅ Saved! LiveKit Nova-3 is now enabled.') : t('✅ 저장되었습니다. (URL·API Key·Secret 모두 입력 시 Nova-3 활성화)', '✅ Saved. Enter URL, API Key, and Secret to enable Nova-3.'), 'success');
+  const enabled = !!(res.direct_stt_enabled || res.livekit_enabled);
+  status('voiceSettingsStatus', enabled ? t('✅ 저장 완료! ' + voiceProviderShortLabel() + ' 음성 입력이 활성화되었습니다.', '✅ Saved! ' + voiceProviderShortLabel() + ' voice input is now enabled.') : t('✅ 저장되었습니다. API 키를 입력하면 클라우드 STT가 활성화됩니다.', '✅ Saved. Enter an API key to enable cloud STT.'), 'success');
+  if ($('voiceDirectKey')) $('voiceDirectKey').value = '';
   if ($('voiceLkKey')) $('voiceLkKey').value = '';
   if ($('voiceLkSecret')) $('voiceLkSecret').value = '';
+  syncVoiceProviderFields(false);
  } catch (err) {
   status('voiceSettingsStatus', err.message || String(err));
  } finally {
@@ -7045,26 +7204,13 @@ if ($('voiceSettingsForm')) $('voiceSettingsForm').addEventListener('submit', as
 if ($('voiceSettingsTestBtn')) $('voiceSettingsTestBtn').addEventListener('click', async () => {
  const testBtn = $('voiceSettingsTestBtn');
  if (testBtn) testBtn.disabled = true;
- status('voiceSettingsStatus', t('⏳ LiveKit 서버 인증 및 STT 워커 상태를 확인하는 중…', '⏳ Testing LiveKit server auth and STT worker…'), 'info');
+ status('voiceSettingsStatus', t('⏳ STT API 연결 상태를 확인하는 중…', '⏳ Testing STT connection…'), 'info');
  try {
-  const payload = {
-   url: ($('voiceLkUrl')?.value || '').trim(),
-   api_key: ($('voiceLkKey')?.value || '').trim(),
-   api_secret: ($('voiceLkSecret')?.value || '').trim(),
-   model: ($('voiceLkModel')?.value || 'deepgram/nova-3').trim(),
-   language: ($('voiceLkLang')?.value || 'ko').trim(),
-  };
+  const payload = buildVoiceSettingsPayload();
   const res = await api('/api/voice/test', { method: 'POST', body: JSON.stringify(payload) });
   voiceServerCfg = { ...voiceServerCfg, worker_online: !!res.worker_online };
-  const msg = res.detail || (res.ok ? t('✅ LiveKit 연결 테스트 성공!', '✅ LiveKit connection test succeeded!') : t('❌ LiveKit 연결 테스트 실패', '❌ LiveKit connection test failed'));
+  const msg = res.detail || (res.ok ? t('✅ 연결 테스트 성공!', '✅ Connection test succeeded!') : t('❌ 연결 테스트 실패', '❌ Connection test failed'));
   status('voiceSettingsStatus', res.ok ? '✅ ' + msg : (res.server_auth_ok ? '⚠️ ' + msg : '❌ ' + msg), res.ok ? 'success' : (res.server_auth_ok ? 'info' : 'error'));
-  const badge = $('voiceSettingsBadge');
-  if (badge && res.server_auth_ok) {
-   badge.className = 'inline-status ' + (res.worker_online ? 'success' : '');
-   badge.textContent = res.worker_online
-    ? t('✅ LiveKit Deepgram Nova-3 준비됨 (워커 온라인)', '✅ LiveKit Deepgram Nova-3 ready (worker online)')
-    : t('⚠️ LiveKit 키 인증 성공 — STT 워커 오프라인', '⚠️ LiveKit auth OK — STT worker offline');
-  }
  } catch (err) {
   status('voiceSettingsStatus', '❌ ' + (err.message || String(err)), 'error');
  } finally {

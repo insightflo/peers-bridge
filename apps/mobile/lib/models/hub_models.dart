@@ -5,7 +5,7 @@ import 'dart:convert';
 /// Keep in sync with `version:` in `pubspec.yaml` (the `+N` build number is
 /// intentionally omitted here). This is what `GET /api/version` compares
 /// against the hub's expected `app_version` to decide `app_update_available`.
-const String kAppVersion = '0.3.24';
+const String kAppVersion = '0.3.25';
 
 enum AuthGateType { none, cloudflareAccess, basicAuth, customProxy }
 
@@ -900,6 +900,12 @@ class ServerUpdateResult {
 /// Voice STT capability returned by `GET /api/voice/config`.
 class VoiceSttConfig {
   const VoiceSttConfig({
+    this.provider = 'none',
+    this.directSttEnabled = false,
+    this.directProvider = 'deepgram',
+    this.directApiKeySet = false,
+    this.directApiKeyHint = '',
+    this.directModel = 'nova-3',
     this.livekitEnabled = false,
     this.workerOnline = false,
     this.url = '',
@@ -912,6 +918,12 @@ class VoiceSttConfig {
     this.source = 'none',
   });
 
+  final String provider; // 'deepgram' | 'openai' | 'groq' | 'livekit' | 'none'
+  final bool directSttEnabled;
+  final String directProvider; // 'deepgram' | 'openai' | 'groq'
+  final bool directApiKeySet;
+  final String directApiKeyHint;
+  final String directModel;
   final bool livekitEnabled;
   final bool workerOnline;
   final String url;
@@ -923,18 +935,55 @@ class VoiceSttConfig {
   final String apiKeyHint;
   final String source;
 
-  factory VoiceSttConfig.fromJson(Map<String, dynamic> json) => VoiceSttConfig(
-    livekitEnabled: json['livekit_enabled'] == true,
-    workerOnline: json['worker_online'] == true,
-    url: _stringOrNull(json['url']) ?? '',
-    model: _stringOrNull(json['model']) ?? 'deepgram/nova-3',
-    language: _stringOrNull(json['language']) ?? 'ko',
-    agentName: _stringOrNull(json['agent_name']) ?? 'peers-stt',
-    apiKeySet: json['api_key_set'] == true,
-    apiSecretSet: json['api_secret_set'] == true,
-    apiKeyHint: _stringOrNull(json['api_key_hint']) ?? '',
-    source: _stringOrNull(json['source']) ?? 'none',
-  );
+  bool get hasCloudStt => directSttEnabled || livekitEnabled;
+
+  String get shortLabel {
+    final p = provider != 'none'
+        ? provider
+        : (directSttEnabled
+              ? directProvider
+              : (livekitEnabled ? 'livekit' : 'none'));
+    switch (p) {
+      case 'deepgram':
+        return 'Nova-3';
+      case 'groq':
+        return 'Groq';
+      case 'openai':
+        return 'Whisper';
+      case 'livekit':
+        return 'Nova-3';
+      default:
+        return '기본';
+    }
+  }
+
+  factory VoiceSttConfig.fromJson(Map<String, dynamic> json) {
+    final directEnabled = json['direct_stt_enabled'] == true;
+    final lkEnabled = json['livekit_enabled'] == true;
+    final directProv = _stringOrNull(json['direct_provider']) ?? 'deepgram';
+    final rawProv = _stringOrNull(json['provider']);
+    final resolvedProv =
+        rawProv ??
+        (directEnabled ? directProv : (lkEnabled ? 'livekit' : 'none'));
+    return VoiceSttConfig(
+      provider: resolvedProv,
+      directSttEnabled: directEnabled,
+      directProvider: directProv,
+      directApiKeySet: json['direct_api_key_set'] == true,
+      directApiKeyHint: _stringOrNull(json['direct_api_key_hint']) ?? '',
+      directModel: _stringOrNull(json['direct_model']) ?? 'nova-3',
+      livekitEnabled: lkEnabled,
+      workerOnline: json['worker_online'] == true,
+      url: _stringOrNull(json['url']) ?? '',
+      model: _stringOrNull(json['model']) ?? 'deepgram/nova-3',
+      language: _stringOrNull(json['language']) ?? 'ko',
+      agentName: _stringOrNull(json['agent_name']) ?? 'peers-stt',
+      apiKeySet: json['api_key_set'] == true,
+      apiSecretSet: json['api_secret_set'] == true,
+      apiKeyHint: _stringOrNull(json['api_key_hint']) ?? '',
+      source: _stringOrNull(json['source']) ?? 'none',
+    );
+  }
 }
 
 /// Diagnostic result returned by `POST /api/voice/test`.
@@ -943,6 +992,7 @@ class VoiceTestResult {
     required this.ok,
     this.serverAuthOk = false,
     this.workerOnline = false,
+    this.provider = '',
     this.latencyMs = 0,
     this.agentName = 'peers-stt',
     this.model = 'deepgram/nova-3',
@@ -952,6 +1002,7 @@ class VoiceTestResult {
   final bool ok;
   final bool serverAuthOk;
   final bool workerOnline;
+  final String provider;
   final int latencyMs;
   final String agentName;
   final String model;
@@ -962,6 +1013,7 @@ class VoiceTestResult {
         ok: json['ok'] == true,
         serverAuthOk: json['server_auth_ok'] == true,
         workerOnline: json['worker_online'] == true,
+        provider: _stringOrNull(json['provider']) ?? '',
         latencyMs: (json['latency_ms'] as num?)?.toInt() ?? 0,
         agentName: _stringOrNull(json['agent_name']) ?? 'peers-stt',
         model: _stringOrNull(json['model']) ?? 'deepgram/nova-3',

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -471,6 +472,12 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('hubs-voice-settings-btn')));
     await tester.pumpAndSettle();
 
+    // Switch provider dropdown to legacy LiveKit to verify backward compatibility.
+    await tester.tap(find.byKey(const ValueKey('voice-provider-select')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('LiveKit Inference').last);
+    await tester.pumpAndSettle();
+
     await tester.enterText(
       find.byKey(const ValueKey('voice-lk-url')),
       'wss://my-lk.livekit.cloud',
@@ -730,6 +737,147 @@ void main() {
     expect(find.byKey(const ValueKey('voice-lk-test-result')), findsOneWidget);
     expect(find.textContaining('42ms'), findsWidgets);
     expect(controller.voiceConfig.workerOnline, isTrue);
+
+    controller.dispose();
+  });
+
+  testWidgets(
+      'Worker-free Direct Deepgram STT saves 1 key, records audio, transcribes via /api/voice/transcribe, and populates composer',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+
+    final tempAudio = File(
+      '${Directory.systemTemp.path}/peers_test_voice_${DateTime.now().millisecondsSinceEpoch}.m4a',
+    );
+    tempAudio.writeAsBytesSync(List<int>.filled(256, 7));
+    addTearDown(() {
+      if (tempAudio.existsSync()) tempAudio.deleteSync();
+    });
+
+    const channel = MethodChannel('si.insightflo.peers_bridge/voice_direct');
+    final nativeCalls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      channel,
+      (call) async {
+        nativeCalls.add(call);
+        if (call.method == 'stopAudioRecording') {
+          return tempAudio.path;
+        }
+        return true;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      );
+    });
+
+    final voiceService = VoiceService(
+      channel: channel,
+      isAndroidOverride: true,
+    );
+
+    var transcribeCalls = 0;
+    final mockClient = MockClient((req) async {
+      final path = req.url.path;
+      if (path.endsWith('/api/voice/config') && req.method == 'GET') {
+        return http.Response(
+          jsonEncode({
+            'provider': 'deepgram',
+            'direct_stt_enabled': true,
+            'direct_provider': 'deepgram',
+            'direct_api_key_set': true,
+            'direct_api_key_hint': 'dg_1…99',
+            'direct_model': 'nova-3',
+            'language': 'ko',
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (path.endsWith('/api/voice/transcribe') && req.method == 'POST') {
+        transcribeCalls++;
+        expect(req.bodyBytes.length, 256);
+        return http.Response(
+          jsonEncode({
+            'ok': true,
+            'text': '워커 없이 바로 변환된 음성입니다',
+            'provider': 'deepgram',
+            'model': 'nova-3',
+            'latency_ms': 180,
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (path.endsWith('/api/snapshot')) {
+        return http.Response(
+          jsonEncode({
+            'peers': [
+              {'id': 'me1', 'alias': 'CEO', 'role': 'human', 'status': 'online'},
+              {'id': 'b1', 'alias': '운영봇', 'role': 'openbot', 'status': 'online'},
+            ],
+            'rooms': [],
+            'recent_messages': [],
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (path.endsWith('/api/messages')) {
+        return http.Response(
+          jsonEncode({'messages': [], 'has_more': false}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 200);
+    });
+
+    final controller = HubController(
+      enableNotifications: false,
+      clientFactory: (p) => HubApiClient(
+        baseUrl: p.url,
+        token: p.token,
+        httpClient: mockClient,
+      ),
+    );
+    await controller.init();
+    await controller.addAndActivateHub(
+      url: 'https://hub.example.test',
+      token: 'tok',
+      name: 'Direct STT Hub',
+    );
+    await controller.refreshVoiceConfig();
+    expect(controller.effectiveVoiceEngine, 'cloud');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildDarkTheme(),
+        home: ChatRoomScreen(
+          controller: controller,
+          roomId: 'direct:b1',
+          voiceService: voiceService,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1) Tap mic -> starts native MediaRecorder (zero worker!)
+    await tester.tap(find.byKey(const ValueKey('voice-mic-btn')));
+    await tester.pumpAndSettle();
+    expect(nativeCalls.last.method, 'startAudioRecording');
+    expect(find.text('Nova-3'), findsOneWidget);
+
+    // 2) Tap Done -> stops recorder, uploads audio to /api/voice/transcribe, fills composer!
+    await tester.tap(find.text('완료'));
+    await tester.pumpAndSettle();
+    expect(nativeCalls.last.method, 'stopAudioRecording');
+    expect(transcribeCalls, 1);
+
+    final textField = tester.widget<TextField>(find.byType(TextField));
+    expect(textField.controller?.text, '워커 없이 바로 변환된 음성입니다');
 
     controller.dispose();
   });

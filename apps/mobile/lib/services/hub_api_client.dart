@@ -695,7 +695,10 @@ class HubApiClient {
   }
 
   Future<VoiceSttConfig> saveVoiceConfig({
-    required String url,
+    String provider = '',
+    String directApiKey = '',
+    String directModel = '',
+    String url = '',
     String apiKey = '',
     String apiSecret = '',
     String model = 'deepgram/nova-3',
@@ -705,7 +708,11 @@ class HubApiClient {
       'PUT',
       '/api/voice/config',
       body: {
-        'url': url.trim(),
+        if (provider.trim().isNotEmpty) 'provider': provider.trim(),
+        if (directApiKey.trim().isNotEmpty)
+          'direct_api_key': directApiKey.trim(),
+        if (directModel.trim().isNotEmpty) 'direct_model': directModel.trim(),
+        if (url.trim().isNotEmpty) 'url': url.trim(),
         if (apiKey.trim().isNotEmpty) 'api_key': apiKey.trim(),
         if (apiSecret.trim().isNotEmpty) 'api_secret': apiSecret.trim(),
         if (model.trim().isNotEmpty) 'model': model.trim(),
@@ -725,10 +732,13 @@ class HubApiClient {
     return VoiceSttConfig.fromJson(data);
   }
 
-  /// Tests LiveKit server authentication and STT worker availability via
-  /// `POST /api/voice/test`. Any non-empty fields override the hub's saved
+  /// Tests STT provider authentication (Direct Deepgram/OpenAI/Groq or LiveKit
+  /// + worker) via `POST /api/voice/test`. Any non-empty fields override saved
   /// values so users can test credentials before saving.
   Future<VoiceTestResult> testVoiceConfig({
+    String provider = '',
+    String directApiKey = '',
+    String directModel = '',
     String url = '',
     String apiKey = '',
     String apiSecret = '',
@@ -739,6 +749,10 @@ class HubApiClient {
       'POST',
       '/api/voice/test',
       body: {
+        if (provider.trim().isNotEmpty) 'provider': provider.trim(),
+        if (directApiKey.trim().isNotEmpty)
+          'direct_api_key': directApiKey.trim(),
+        if (directModel.trim().isNotEmpty) 'direct_model': directModel.trim(),
         if (url.trim().isNotEmpty) 'url': url.trim(),
         if (apiKey.trim().isNotEmpty) 'api_key': apiKey.trim(),
         if (apiSecret.trim().isNotEmpty) 'api_secret': apiSecret.trim(),
@@ -748,6 +762,43 @@ class HubApiClient {
       timeout: const Duration(seconds: 12),
     );
     return VoiceTestResult.fromJson(data);
+  }
+
+  /// Sends recorded audio bytes directly to the hub's worker-free STT proxy
+  /// (`POST /api/voice/transcribe`) and returns the transcribed text.
+  Future<String> transcribeAudioBytes(
+    Uint8List bytes, {
+    String mimeType = 'audio/mp4',
+    String language = 'ko',
+  }) async {
+    final uri = _uri('/api/voice/transcribe', {
+      if (language.trim().isNotEmpty) 'language': language.trim(),
+    });
+    final streamed = await _sendPreservingAuthRedirects(
+      (target) {
+        final req = http.Request('POST', target);
+        req.headers.addAll(_headers(jsonBody: false));
+        req.headers['Content-Type'] = mimeType;
+        req.bodyBytes = bytes;
+        return req;
+      },
+      uri,
+      timeout: const Duration(seconds: 30),
+    );
+    final resp = await http.Response.fromStream(streamed);
+    final raw = utf8.decode(resp.bodyBytes, allowMalformed: true);
+    Map<String, dynamic> data = const {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) data = decoded;
+    } catch (_) {}
+    if (resp.statusCode >= 400 || data['ok'] != true) {
+      throw HubApiException(
+        (data['message'] ?? '음성 변환 실패 (HTTP ${resp.statusCode})').toString(),
+        statusCode: resp.statusCode,
+      );
+    }
+    return (data['text'] ?? '').toString().trim();
   }
 
   /// Requests a short-lived LiveKit room JWT for streaming mic audio to the

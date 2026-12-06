@@ -6,9 +6,12 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.MediaRecorder
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import java.io.File
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -56,6 +59,8 @@ class VoiceBridge(
     private var deviceFinishing: Boolean = false
     private var finishTimeoutRunnable: Runnable? = null
     private var liveKitCleanupRunnable: Runnable? = null
+    private var mediaRecorder: MediaRecorder? = null
+    private var recordedAudioFile: File? = null
 
     private fun extractRecognitionText(bundle: Bundle?): String {
         if (bundle == null) return ""
@@ -549,8 +554,105 @@ class VoiceBridge(
             }
         }
 
+        releaseMediaRecorder(deleteFile = forceCancel)
+
         if (emitIdle) {
             emit("onVoiceState", mapOf("state" to "idle", "engine" to prevEngine))
+        }
+    }
+
+    private fun releaseMediaRecorder(deleteFile: Boolean) {
+        val mr = mediaRecorder
+        mediaRecorder = null
+        if (mr != null) {
+            try {
+                mr.stop()
+            } catch (_: Throwable) {
+            }
+            try {
+                mr.reset()
+                mr.release()
+            } catch (_: Throwable) {
+            }
+        }
+        if (deleteFile) {
+            try {
+                recordedAudioFile?.delete()
+            } catch (_: Throwable) {
+            }
+            recordedAudioFile = null
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    fun startAudioRecording() {
+        mainHandler.post {
+            ensureRecordAudioPermission {
+                stopSttInternal(emitIdle = false, forceCancel = true)
+                val outFile = File(activity.cacheDir, "peers_voice_rec_${System.currentTimeMillis()}.m4a")
+                try {
+                    val mr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        MediaRecorder(activity)
+                    } else {
+                        MediaRecorder()
+                    }
+                    mr.setAudioSource(MediaRecorder.AudioSource.MIC)
+                    mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                    mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                    mr.setAudioSamplingRate(16000)
+                    mr.setAudioEncodingBitRate(64000)
+                    mr.setAudioChannels(1)
+                    mr.setOutputFile(outFile.absolutePath)
+                    mr.prepare()
+                    mr.start()
+                    mediaRecorder = mr
+                    recordedAudioFile = outFile
+                    activeEngine = "cloud"
+                    emit(
+                        "onVoiceState",
+                        mapOf(
+                            "state" to "listening",
+                            "engine" to "cloud",
+                            "message" to "녹음 중… 말한 뒤 완료를 누르세요",
+                        ),
+                    )
+                } catch (e: Throwable) {
+                    releaseMediaRecorder(deleteFile = true)
+                    activeEngine = null
+                    emit("onVoiceError", mapOf("message" to "마이크 녹음 시작 실패: ${e.message}"))
+                    emit("onVoiceState", mapOf("state" to "idle", "engine" to "cloud"))
+                }
+            }
+        }
+    }
+
+    fun stopAudioRecording(callback: (String?) -> Unit) {
+        mainHandler.post {
+            val file = recordedAudioFile
+            val mr = mediaRecorder
+            mediaRecorder = null
+            recordedAudioFile = null
+            if (activeEngine == "cloud") {
+                activeEngine = null
+            }
+            if (mr != null) {
+                try {
+                    mr.stop()
+                } catch (_: Throwable) {
+                }
+                try {
+                    mr.reset()
+                    mr.release()
+                } catch (_: Throwable) {
+                }
+            }
+            val validPath = if (file != null && file.exists() && file.length() >= 64L) {
+                file.absolutePath
+            } else {
+                try { file?.delete() } catch (_: Throwable) {}
+                null
+            }
+            callback(validPath)
         }
     }
 

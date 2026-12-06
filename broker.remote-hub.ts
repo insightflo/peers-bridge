@@ -48,8 +48,18 @@ function readHubVersion(): string {
 const HUB_VERSION = readHubVersion();
 const UPDATE_REPO = (process.env.CLAUDE_PEERS_UPDATE_REPO ?? "insightflo/peers-bridge").trim();
 
-// LiveKit Inference Deepgram Nova-3 STT configuration (persisted in hub_settings or env).
+// Voice STT configuration: Direct API (Deepgram Nova-3 / OpenAI / Groq, zero worker)
+// + optional legacy LiveKit Inference (persisted in hub_settings or env).
+type DirectSttProvider = "deepgram" | "openai" | "groq";
+type VoiceSttProvider = DirectSttProvider | "livekit" | "none";
+
 interface VoiceSttConfig {
+  provider: VoiceSttProvider;
+  directProvider: DirectSttProvider;
+  directSttEnabled: boolean;
+  directApiKey: string;
+  directModel: string;
+  directBaseUrl: string;
   livekitEnabled: boolean;
   url: string;
   apiKey: string;
@@ -61,12 +71,46 @@ interface VoiceSttConfig {
 }
 
 interface StoredVoiceConfig {
+  provider?: string;
+  direct_api_key?: string;
+  direct_model?: string;
+  direct_base_url?: string;
   url?: string;
   api_key?: string;
   api_secret?: string;
   agent_name?: string;
   model?: string;
   language?: string;
+}
+
+const MAX_VOICE_AUDIO_BYTES = 15 * 1024 * 1024; // 15 MB
+
+function normalizeDirectProvider(raw: unknown): DirectSttProvider | null {
+  const s = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (s === "deepgram" || s === "openai" || s === "groq") return s;
+  return null;
+}
+
+function defaultDirectSttModel(provider: DirectSttProvider): string {
+  switch (provider) {
+    case "deepgram":
+      return "nova-3";
+    case "openai":
+      return "gpt-4o-mini-transcribe";
+    case "groq":
+      return "whisper-large-v3-turbo";
+  }
+}
+
+function defaultDirectSttBaseUrl(provider: DirectSttProvider): string {
+  switch (provider) {
+    case "deepgram":
+      return "https://api.deepgram.com";
+    case "openai":
+      return "https://api.openai.com";
+    case "groq":
+      return "https://api.groq.com/openai";
+  }
 }
 
 const VOICE_SETTINGS_KEY = "voice_livekit_config";
@@ -126,12 +170,64 @@ function getVoiceSttConfig(): VoiceSttConfig {
   const apiSecret = uiSecret || envSecret;
   const agentName = (stored.agent_name ?? process.env.LIVEKIT_STT_AGENT_NAME ?? "peers-stt").trim() || "peers-stt";
   const model = (stored.model ?? process.env.LIVEKIT_STT_MODEL ?? "deepgram/nova-3").trim() || "deepgram/nova-3";
-  const language = (stored.language ?? process.env.LIVEKIT_STT_LANGUAGE ?? "ko").trim() || "ko";
+  const language = (stored.language ?? process.env.PEERS_STT_LANGUAGE ?? process.env.LIVEKIT_STT_LANGUAGE ?? "ko").trim() || "ko";
   const livekitEnabled = Boolean(url && apiKey && apiSecret);
-  const source: "ui" | "env" | "none" = !livekitEnabled
+
+  const envDeepgramKey = (process.env.DEEPGRAM_API_KEY ?? "").trim();
+  const envOpenAiKey = (process.env.OPENAI_STT_API_KEY ?? "").trim();
+  const envGroqKey = (process.env.GROQ_STT_API_KEY ?? "").trim();
+  const envDirectProvider = normalizeDirectProvider(process.env.PEERS_STT_PROVIDER);
+  const storedDirectProvider = normalizeDirectProvider(stored.provider);
+
+  const directProvider: DirectSttProvider =
+    storedDirectProvider
+    ?? envDirectProvider
+    ?? (envDeepgramKey ? "deepgram" : envGroqKey ? "groq" : envOpenAiKey ? "openai" : "deepgram");
+
+  const envKeyForProvider = directProvider === "deepgram"
+    ? envDeepgramKey
+    : directProvider === "groq"
+      ? (envGroqKey || (envDirectProvider === "groq" ? (process.env.GROQ_API_KEY ?? "").trim() : ""))
+      : (envOpenAiKey || (envDirectProvider === "openai" ? (process.env.OPENAI_API_KEY ?? "").trim() : ""));
+
+  const uiDirectKey = (stored.direct_api_key ?? "").trim();
+  const directApiKey = uiDirectKey || envKeyForProvider;
+  const directModel = (
+    stored.direct_model
+    ?? process.env.PEERS_STT_MODEL
+    ?? defaultDirectSttModel(directProvider)
+  ).trim() || defaultDirectSttModel(directProvider);
+  const directBaseUrl = (
+    stored.direct_base_url
+    ?? process.env.PEERS_STT_BASE_URL
+    ?? ""
+  ).trim().replace(/\/+$/, "");
+
+  const storedProviderRaw = (stored.provider ?? "").trim().toLowerCase();
+  const directSttEnabled = Boolean(directApiKey);
+  let provider: VoiceSttProvider = "none";
+  if (storedProviderRaw === "livekit" && livekitEnabled) {
+    provider = "livekit";
+  } else if (storedDirectProvider && directSttEnabled) {
+    provider = storedDirectProvider;
+  } else if (directSttEnabled) {
+    provider = directProvider;
+  } else if (livekitEnabled) {
+    provider = "livekit";
+  }
+
+  const hasUiSecret = Boolean(uiDirectKey || uiUrl || uiKey || uiSecret);
+  const source: "ui" | "env" | "none" = provider === "none"
     ? "none"
-    : (uiUrl || uiKey || uiSecret) ? "ui" : "env";
+    : hasUiSecret ? "ui" : "env";
+
   return {
+    provider,
+    directProvider,
+    directSttEnabled,
+    directApiKey,
+    directModel,
+    directBaseUrl,
     livekitEnabled,
     url,
     apiKey,
@@ -147,6 +243,13 @@ function publicVoiceSttConfig() {
   const cfg = getVoiceSttConfig();
   const workerOnline = isVoiceWorkerOnline(cfg.agentName);
   return {
+    provider: cfg.provider,
+    direct_stt_enabled: cfg.directSttEnabled,
+    direct_provider: cfg.directProvider,
+    direct_api_key_set: Boolean(cfg.directApiKey),
+    direct_api_key_hint: maskKeyHint(cfg.directApiKey),
+    direct_model: cfg.directModel,
+    direct_base_url: cfg.directBaseUrl,
     livekit_enabled: cfg.livekitEnabled,
     url: cfg.url,
     model: cfg.model,
@@ -186,6 +289,27 @@ function syncVoiceEnvFile(cfg: VoiceSttConfig): void {
 function saveVoiceSttConfig(body: Record<string, unknown>) {
   const prev = readStoredVoiceConfig();
   const next: StoredVoiceConfig = { ...prev };
+
+  if (typeof body.provider === "string") {
+    const p = body.provider.trim().toLowerCase();
+    if (p && p !== "deepgram" && p !== "openai" && p !== "groq" && p !== "livekit") {
+      throw new RequestValidationError("지원하지 않는 음성 STT 제공자입니다 (deepgram, openai, groq, livekit).");
+    }
+    if (p) next.provider = p;
+  }
+  if (typeof body.direct_api_key === "string" && body.direct_api_key.trim()) {
+    next.direct_api_key = body.direct_api_key.trim().slice(0, 512);
+  }
+  if (typeof body.direct_model === "string" && body.direct_model.trim()) {
+    next.direct_model = body.direct_model.trim().slice(0, 120);
+  }
+  if (typeof body.direct_base_url === "string") {
+    const bu = body.direct_base_url.trim().replace(/\/+$/, "");
+    if (bu && !/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(bu)) {
+      throw new RequestValidationError("STT Base URL은 https:// 또는 http:// 로 시작해야 합니다.");
+    }
+    next.direct_base_url = bu;
+  }
 
   if (typeof body.url === "string") {
     const u = body.url.trim().replace(/\/+$/, "");
@@ -305,8 +429,260 @@ function mintLiveKitSttToken(body: Record<string, unknown>) {
   });
 }
 
+async function testDirectSttConfig(
+  provider: DirectSttProvider,
+  apiKey: string,
+  model: string,
+  baseUrlOverride: string,
+) {
+  const label = provider === "deepgram"
+    ? "Deepgram"
+    : provider === "groq"
+      ? "Groq Whisper"
+      : "OpenAI Whisper";
+
+  if (!apiKey) {
+    return Response.json({
+      ok: false,
+      server_auth_ok: false,
+      worker_online: true,
+      provider,
+      latency_ms: 0,
+      agent_name: "direct",
+      model,
+      detail: `${label} API Key를 입력해 주세요.`,
+    });
+  }
+
+  const base = (baseUrlOverride || defaultDirectSttBaseUrl(provider)).replace(/\/+$/, "");
+  const probeUrl = provider === "deepgram"
+    ? `${base}/v1/projects`
+    : `${base}/v1/models`;
+  const authHeader = provider === "deepgram"
+    ? `Token ${apiKey}`
+    : `Bearer ${apiKey}`;
+
+  const startedAt = Date.now();
+  let ok = false;
+  let errorDetail = "";
+  try {
+    const res = await fetch(probeUrl, {
+      method: "GET",
+      headers: {
+        "Authorization": authHeader,
+        "Accept": "application/json",
+      },
+      signal: AbortSignal.timeout(6000),
+    });
+    if (res.ok) {
+      ok = true;
+    } else if (res.status === 401 || res.status === 403) {
+      errorDetail = `${label} API Key가 올바르지 않습니다 (HTTP ${res.status}).`;
+    } else {
+      const txt = (await res.text().catch(() => "")).trim().slice(0, 140);
+      errorDetail = `${label} 서버 응답 오류 (HTTP ${res.status}${txt ? `: ${txt}` : ""})`;
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    errorDetail = `${label} 서버에 연결할 수 없습니다: ${msg}`;
+  }
+  const latencyMs = Math.max(1, Date.now() - startedAt);
+
+  if (!ok) {
+    return Response.json({
+      ok: false,
+      server_auth_ok: false,
+      worker_online: true,
+      provider,
+      latency_ms: latencyMs,
+      agent_name: "direct",
+      model,
+      detail: errorDetail,
+    });
+  }
+
+  return Response.json({
+    ok: true,
+    server_auth_ok: true,
+    worker_online: true,
+    provider,
+    latency_ms: latencyMs,
+    agent_name: "direct",
+    model,
+    detail: `${label} API 키 인증 성공 (${latencyMs}ms) — 별도 워커 없이 바로 사용 가능합니다!`,
+  });
+}
+
+async function handleVoiceTranscribe(req: Request, url: URL) {
+  const cfg = getVoiceSttConfig();
+  if (!cfg.directSttEnabled) {
+    return Response.json(
+      {
+        ok: false,
+        error: "direct_stt_not_configured",
+        message: "클라우드 STT API 키(Deepgram / OpenAI / Groq)가 설정되지 않았습니다.",
+      },
+      { status: 503 },
+    );
+  }
+
+  let audioBytes: Uint8Array;
+  let mimeType = "audio/mp4";
+  let filename = "voice.m4a";
+  let reqLang = (url.searchParams.get("language") ?? "").trim().slice(0, 16);
+
+  const ct = (req.headers.get("content-type") ?? "").toLowerCase();
+  if (ct.includes("multipart/form-data")) {
+    const form = await req.formData();
+    const fileEntry = form.get("audio") ?? form.get("file");
+    if (!(fileEntry instanceof Blob)) {
+      throw new RequestValidationError("audio 파일이 필요합니다.");
+    }
+    const formLang = form.get("language");
+    if (typeof formLang === "string" && formLang.trim()) {
+      reqLang = formLang.trim().slice(0, 16);
+    }
+    if (fileEntry.size > MAX_VOICE_AUDIO_BYTES) {
+      return Response.json({ ok: false, error: "audio_too_large", message: "음성 파일은 최대 15MB까지 지원합니다." }, { status: 413 });
+    }
+    audioBytes = new Uint8Array(await fileEntry.arrayBuffer());
+    mimeType = (fileEntry.type || "audio/mp4").split(";")[0].trim() || "audio/mp4";
+    if ("name" in fileEntry && typeof (fileEntry as File).name === "string" && (fileEntry as File).name.trim()) {
+      filename = (fileEntry as File).name.trim();
+    }
+  } else {
+    const buf = new Uint8Array(await req.arrayBuffer());
+    if (buf.byteLength > MAX_VOICE_AUDIO_BYTES) {
+      return Response.json({ ok: false, error: "audio_too_large", message: "음성 파일은 최대 15MB까지 지원합니다." }, { status: 413 });
+    }
+    audioBytes = buf;
+    if (ct && !ct.includes("application/octet-stream")) {
+      mimeType = ct.split(";")[0].trim();
+    }
+    if (mimeType.includes("webm")) filename = "voice.webm";
+    else if (mimeType.includes("ogg")) filename = "voice.ogg";
+    else if (mimeType.includes("wav")) filename = "voice.wav";
+    else if (mimeType.includes("mpeg") || mimeType.includes("mp3")) filename = "voice.mp3";
+  }
+
+  if (audioBytes.byteLength < 64) {
+    return Response.json({ ok: false, error: "empty_audio", message: "녹음된 음성이 너무 짧습니다. 다시 말씀해 주세요." }, { status: 400 });
+  }
+
+  const provider = cfg.directProvider;
+  const language = reqLang || cfg.language || "ko";
+  const rawModel = cfg.directModel || defaultDirectSttModel(provider);
+  const base = (cfg.directBaseUrl || defaultDirectSttBaseUrl(provider)).replace(/\/+$/, "");
+  const startedAt = Date.now();
+
+  try {
+    if (provider === "deepgram") {
+      const dgModel = rawModel.replace(/^deepgram\//i, "").trim() || "nova-3";
+      const params = new URLSearchParams({
+        model: dgModel,
+        smart_format: "true",
+        punctuate: "true",
+      });
+      if (language && language !== "auto") {
+        params.set("language", language);
+      }
+      const res = await fetch(`${base}/v1/listen?${params.toString()}`, {
+        method: "POST",
+        headers: {
+          "Authorization": `Token ${cfg.directApiKey}`,
+          "Content-Type": mimeType,
+        },
+        body: audioBytes,
+        signal: AbortSignal.timeout(25_000),
+      });
+      if (!res.ok) {
+        const errTxt = (await res.text().catch(() => "")).trim().slice(0, 200);
+        return Response.json(
+          { ok: false, error: "stt_upstream_error", message: `Deepgram 전사 오류 (HTTP ${res.status}${errTxt ? `: ${errTxt}` : ""})` },
+          { status: 502 },
+        );
+      }
+      const data = await res.json() as Record<string, any>;
+      const transcript = String(
+        data?.results?.channels?.[0]?.alternatives?.[0]?.transcript ?? "",
+      ).trim();
+      return Response.json({
+        ok: true,
+        text: transcript,
+        provider,
+        model: dgModel,
+        language,
+        latency_ms: Math.max(1, Date.now() - startedAt),
+      });
+    }
+
+    // OpenAI & Groq share the standard OpenAI /v1/audio/transcriptions multipart contract
+    const upstreamForm = new FormData();
+    upstreamForm.append("file", new Blob([audioBytes], { type: mimeType }), filename);
+    upstreamForm.append("model", rawModel);
+    if (language && language !== "multi" && language !== "auto") {
+      upstreamForm.append("language", language);
+    }
+    const res = await fetch(`${base}/v1/audio/transcriptions`, {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${cfg.directApiKey}`,
+      },
+      body: upstreamForm,
+      signal: AbortSignal.timeout(25_000),
+    });
+    if (!res.ok) {
+      const errTxt = (await res.text().catch(() => "")).trim().slice(0, 200);
+      const label = provider === "groq" ? "Groq" : "OpenAI";
+      return Response.json(
+        { ok: false, error: "stt_upstream_error", message: `${label} 전사 오류 (HTTP ${res.status}${errTxt ? `: ${errTxt}` : ""})` },
+        { status: 502 },
+      );
+    }
+    const data = await res.json() as Record<string, unknown>;
+    const transcript = typeof data?.text === "string" ? data.text.trim() : "";
+    return Response.json({
+      ok: true,
+      text: transcript,
+      provider,
+      model: rawModel,
+      language,
+      latency_ms: Math.max(1, Date.now() - startedAt),
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return Response.json(
+      { ok: false, error: "stt_network_error", message: `음성 전사 서버 통신 실패: ${msg}` },
+      { status: 502 },
+    );
+  }
+}
+
 async function testLiveKitSttConfig(body: Record<string, unknown>) {
   const saved = getVoiceSttConfig();
+  const requestedDirect = normalizeDirectProvider(body.provider);
+  const rawProvider = typeof body.provider === "string" ? body.provider.trim().toLowerCase() : "";
+  const hasDirectKeyInput = typeof body.direct_api_key === "string" && body.direct_api_key.trim().length > 0;
+  const shouldTestDirect =
+    requestedDirect !== null
+    || (rawProvider !== "livekit" && (hasDirectKeyInput || saved.provider === "deepgram" || saved.provider === "openai" || saved.provider === "groq"));
+
+  if (shouldTestDirect) {
+    const provider: DirectSttProvider = requestedDirect ?? saved.directProvider;
+    const apiKey = hasDirectKeyInput
+      ? String(body.direct_api_key).trim()
+      : saved.directApiKey;
+    const model = typeof body.direct_model === "string" && body.direct_model.trim()
+      ? body.direct_model.trim()
+      : (requestedDirect && requestedDirect !== saved.directProvider
+        ? defaultDirectSttModel(requestedDirect)
+        : saved.directModel);
+    const baseUrl = typeof body.direct_base_url === "string" && body.direct_base_url.trim()
+      ? body.direct_base_url.trim().replace(/\/+$/, "")
+      : saved.directBaseUrl;
+    return await testDirectSttConfig(provider, apiKey, model, baseUrl);
+  }
+
   const rawUrl = typeof body.url === "string" && body.url.trim()
     ? body.url.trim().replace(/\/+$/, "")
     : saved.url;
@@ -5571,9 +5947,10 @@ async function route(req: Request, url: URL): Promise<Response> {
     } catch { /* Malformed and opaque origins are rejected. */ }
     if (!sameHost) return Response.json({ error: "origin_mismatch" }, { status: 403 });
   }
-  // Multipart upload is the one non-JSON POST.
+  // Attachment multipart uploads and direct STT audio uploads are non-JSON POSTs.
   const isUpload = method === "POST" && path === "/attachments";
-  if (api && !isUpload && (method === "POST" || method === "PATCH" || method === "PUT") &&
+  const isVoiceTranscribe = method === "POST" && path === "/api/voice/transcribe";
+  if (api && !isUpload && !isVoiceTranscribe && (method === "POST" || method === "PATCH" || method === "PUT") &&
       !req.headers.get("Content-Type")?.toLowerCase().startsWith("application/json")) {
     return Response.json({ error: "unsupported_media_type" }, { status: 415 });
   }
@@ -5862,6 +6239,9 @@ async function route(req: Request, url: URL): Promise<Response> {
     const taskFollowupRoute = /^\/api\/tasks\/(\d+)\/followup$/.exec(path);
     if (method === "DELETE" && taskRoute) {
       return Response.json(handleDeleteTask(Number(taskRoute[1])));
+    }
+    if (method === "POST" && path === "/api/voice/transcribe") {
+      return await handleVoiceTranscribe(req, url);
     }
     if (method === "POST" || method === "PATCH") {
       const body = await req.json();

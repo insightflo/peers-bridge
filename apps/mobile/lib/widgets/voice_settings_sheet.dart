@@ -5,10 +5,9 @@ import '../models/hub_models.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
 
-/// Opens a modal bottom sheet allowing the user to configure and test LiveKit
-/// Inference Deepgram Nova-3 STT credentials directly from the mobile app
-/// (persisted on the hub via `PUT /api/voice/config` and shared with the web
-/// dashboard).
+/// Opens a modal bottom sheet allowing the user to configure and test cloud STT
+/// directly from the mobile app — supporting worker-free Direct API providers
+/// (Deepgram Nova-3, Groq Whisper, OpenAI Whisper) as well as legacy LiveKit.
 Future<void> showVoiceSettingsSheet(
   BuildContext context,
   HubController controller,
@@ -40,6 +39,9 @@ class _VoiceSettingsSheetBody extends StatefulWidget {
 }
 
 class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
+  late String _provider;
+  late final TextEditingController _directKeyCtrl;
+  late final TextEditingController _directModelCtrl;
   late final TextEditingController _urlCtrl;
   late final TextEditingController _keyCtrl;
   late final TextEditingController _secretCtrl;
@@ -51,10 +53,35 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
   String? _errorMsg;
   VoiceTestResult? _testResult;
 
+  static String _defaultDirectModel(String provider) {
+    switch (provider) {
+      case 'groq':
+        return 'whisper-large-v3-turbo';
+      case 'openai':
+        return 'gpt-4o-mini-transcribe';
+      default:
+        return 'nova-3';
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     final cfg = widget.controller.voiceConfig;
+    const validProviders = ['deepgram', 'groq', 'openai', 'livekit'];
+    if (validProviders.contains(cfg.provider)) {
+      _provider = cfg.provider;
+    } else if (validProviders.contains(cfg.directProvider)) {
+      _provider = cfg.directProvider;
+    } else {
+      _provider = 'deepgram';
+    }
+    _directKeyCtrl = TextEditingController();
+    _directModelCtrl = TextEditingController(
+      text: cfg.directModel.isNotEmpty
+          ? cfg.directModel
+          : _defaultDirectModel(_provider),
+    );
     _urlCtrl = TextEditingController(text: cfg.url);
     _keyCtrl = TextEditingController();
     _secretCtrl = TextEditingController();
@@ -71,6 +98,8 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
 
   @override
   void dispose() {
+    _directKeyCtrl.dispose();
+    _directModelCtrl.dispose();
     _urlCtrl.dispose();
     _keyCtrl.dispose();
     _secretCtrl.dispose();
@@ -85,13 +114,21 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
       _testResult = null;
     });
     try {
-      final res = await widget.controller.testVoiceConfig(
-        url: _urlCtrl.text,
-        apiKey: _keyCtrl.text,
-        apiSecret: _secretCtrl.text,
-        model: _modelCtrl.text,
-        language: _language,
-      );
+      final res = _provider == 'livekit'
+          ? await widget.controller.testVoiceConfig(
+              provider: 'livekit',
+              url: _urlCtrl.text,
+              apiKey: _keyCtrl.text,
+              apiSecret: _secretCtrl.text,
+              model: _modelCtrl.text,
+              language: _language,
+            )
+          : await widget.controller.testVoiceConfig(
+              provider: _provider,
+              directApiKey: _directKeyCtrl.text,
+              directModel: _directModelCtrl.text,
+              language: _language,
+            );
       if (!mounted) return;
       setState(() {
         _testResult = res;
@@ -111,14 +148,34 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
     final s = AppStrings.of(context, widget.controller);
     final cur = widget.controller.voiceConfig;
     final busy = _saving || _testing;
-    final badgeColor = cur.livekitEnabled
-        ? (cur.workerOnline ? AppColors.emerald : AppColors.amber)
-        : AppColors.darkMuted;
-    final badgeLabel = cur.livekitEnabled
-        ? (cur.workerOnline
-              ? s.t('Nova-3 준비됨', 'Nova-3 Ready')
-              : s.t('워커 오프라인', 'Worker Offline'))
-        : s.t('기본 STT', 'Device STT');
+    final isLiveKit = _provider == 'livekit';
+
+    final bool directReady = cur.directSttEnabled && cur.provider != 'livekit';
+    final badgeColor = directReady
+        ? AppColors.emerald
+        : (cur.livekitEnabled
+              ? (cur.workerOnline ? AppColors.emerald : AppColors.amber)
+              : AppColors.darkMuted);
+    final badgeLabel = directReady
+        ? '${cur.shortLabel} ${s.t('준비됨', 'Ready')}'
+        : (cur.livekitEnabled
+              ? (cur.workerOnline
+                    ? s.t('LiveKit 준비됨', 'LiveKit Ready')
+                    : s.t('워커 오프라인', 'Worker Offline'))
+              : s.t('기본 STT', 'Device STT'));
+
+    final directKeyLabel = switch (_provider) {
+      'groq' => 'Groq API Key',
+      'openai' => 'OpenAI API Key',
+      _ => 'Deepgram API Key',
+    };
+    final directKeyPlaceholder = switch (_provider) {
+      'groq' => 'gsk_xxxxxxxx…',
+      'openai' => 'sk-xxxxxxxx…',
+      _ => 'dg_xxxxxxxx…',
+    };
+    final sameDirectSaved =
+        cur.directApiKeySet && cur.directProvider == _provider;
 
     return SafeArea(
       child: Padding(
@@ -137,10 +194,7 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                 children: [
                   Expanded(
                     child: Text(
-                      s.t(
-                        '🎙️ 음성 입력 (LiveKit Nova-3) 설정',
-                        '🎙️ Voice Input (LiveKit Nova-3)',
-                      ),
+                      s.t('🎙️ 음성 입력 (STT) 설정', '🎙️ Voice Input (STT)'),
                       style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
@@ -170,8 +224,8 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
               const SizedBox(height: 6),
               Text(
                 s.t(
-                  'LiveKit 프로젝트 키를 저장하면 앱과 웹 대시보드 모두에서 Deepgram Nova-3 음성 입력이 활성화됩니다. 저장 전 [연결 테스트]로 키 인증과 STT 워커 상태를 바로 확인할 수 있습니다.',
-                  'Save your LiveKit project keys to enable Deepgram Nova-3 voice input on both mobile and web. Tap Test to verify server auth and STT worker health before saving.',
+                  'Deepgram · Groq · OpenAI API 키 1개만 입력하면 별도 워커 없이 앱과 웹에서 바로 고품질 음성 입력이 동작합니다.',
+                  'Enter just 1 API key (Deepgram, Groq, or OpenAI) for high-accuracy voice input on mobile and web — no separate worker required.',
                 ),
                 style: const TextStyle(
                   fontSize: 12,
@@ -179,90 +233,212 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                 ),
               ),
               const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('voice-lk-url'),
-                controller: _urlCtrl,
-                keyboardType: TextInputType.url,
-                decoration: const InputDecoration(
-                  labelText: 'LiveKit URL',
-                  hintText: 'wss://your-project.livekit.cloud',
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const ValueKey('voice-lk-key'),
-                controller: _keyCtrl,
+              DropdownButtonFormField<String>(
+                key: const ValueKey('voice-provider-select'),
+                initialValue: _provider,
+                isExpanded: true,
                 decoration: InputDecoration(
-                  labelText: 'LiveKit API Key',
-                  hintText: cur.apiKeySet
-                      ? s.t(
-                          '저장됨 (${cur.apiKeyHint}) — 변경 시 입력',
-                          'Saved (${cur.apiKeyHint}) — enter to replace',
-                        )
-                      : 'APIxxxxxxxxxxxx',
+                  labelText: s.t('STT 방식 (제공자)', 'STT Provider'),
                 ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const ValueKey('voice-lk-secret'),
-                controller: _secretCtrl,
-                obscureText: true,
-                decoration: InputDecoration(
-                  labelText: 'LiveKit API Secret',
-                  hintText: cur.apiSecretSet
-                      ? s.t('저장됨 — 변경 시에만 입력', 'Saved — enter only to replace')
-                      : 'API Secret',
-                ),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: TextField(
-                      controller: _modelCtrl,
-                      decoration: InputDecoration(
-                        labelText: s.t('STT 모델', 'STT Model'),
-                        hintText: 'deepgram/nova-3',
+                items: [
+                  DropdownMenuItem(
+                    value: 'deepgram',
+                    child: Text(
+                      s.t(
+                        'Deepgram Nova-3 (추천 · 워커 불필요)',
+                        'Deepgram Nova-3 (Recommended · No worker)',
                       ),
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 2,
-                    child: DropdownButtonFormField<String>(
-                      initialValue: _language,
-                      decoration: InputDecoration(
-                        labelText: s.t('언어', 'Language'),
+                  DropdownMenuItem(
+                    value: 'groq',
+                    child: Text(
+                      s.t(
+                        'Groq Whisper Large v3 (무료·초고속)',
+                        'Groq Whisper Large v3 (Fast · Free tier)',
                       ),
-                      items: [
-                        DropdownMenuItem(
-                          value: 'ko',
-                          child: Text(s.t('한국어', 'Korean')),
-                        ),
-                        DropdownMenuItem(
-                          value: 'multi',
-                          child: Text(s.t('다국어', 'Multi')),
-                        ),
-                        DropdownMenuItem(
-                          value: 'en',
-                          child: Text(s.t('영어', 'English')),
-                        ),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _language = v);
-                      },
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  DropdownMenuItem(
+                    value: 'openai',
+                    child: Text(
+                      s.t(
+                        'OpenAI Whisper (워커 불필요)',
+                        'OpenAI Whisper (No worker)',
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  DropdownMenuItem(
+                    value: 'livekit',
+                    child: Text(
+                      s.t(
+                        'LiveKit Inference (고급 · 서버 워커 필요)',
+                        'LiveKit Inference (Advanced · Server worker)',
+                      ),
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ],
+                onChanged: (v) {
+                  if (v == null || v == _provider) return;
+                  setState(() {
+                    _provider = v;
+                    _testResult = null;
+                    _errorMsg = null;
+                    if (v != 'livekit') {
+                      _directModelCtrl.text = _defaultDirectModel(v);
+                    }
+                  });
+                },
               ),
+              const SizedBox(height: 10),
+              if (!isLiveKit) ...[
+                TextField(
+                  key: const ValueKey('voice-direct-key'),
+                  controller: _directKeyCtrl,
+                  obscureText: true,
+                  decoration: InputDecoration(
+                    labelText: directKeyLabel,
+                    hintText: sameDirectSaved
+                        ? s.t(
+                            '저장됨 (${cur.directApiKeyHint}) — 변경 시 입력',
+                            'Saved (${cur.directApiKeyHint}) — enter to replace',
+                          )
+                        : directKeyPlaceholder,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: TextField(
+                        key: const ValueKey('voice-direct-model'),
+                        controller: _directModelCtrl,
+                        decoration: InputDecoration(
+                          labelText: s.t('STT 모델', 'STT Model'),
+                          hintText: _defaultDirectModel(_provider),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: DropdownButtonFormField<String>(
+                        initialValue: _language,
+                        decoration: InputDecoration(
+                          labelText: s.t('언어', 'Language'),
+                        ),
+                        items: [
+                          DropdownMenuItem(
+                            value: 'ko',
+                            child: Text(s.t('한국어', 'Korean')),
+                          ),
+                          DropdownMenuItem(
+                            value: 'multi',
+                            child: Text(s.t('다국어', 'Multi')),
+                          ),
+                          DropdownMenuItem(
+                            value: 'en',
+                            child: Text(s.t('영어', 'English')),
+                          ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setState(() => _language = v);
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ] else ...[
+                TextField(
+                  key: const ValueKey('voice-lk-url'),
+                  controller: _urlCtrl,
+                  keyboardType: TextInputType.url,
+                  decoration: const InputDecoration(
+                    labelText: 'LiveKit URL',
+                    hintText: 'wss://your-project.livekit.cloud',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const ValueKey('voice-lk-key'),
+                  controller: _keyCtrl,
+                  decoration: InputDecoration(
+                    labelText: 'LiveKit API Key',
+                    hintText: cur.apiKeySet
+                        ? s.t(
+                            '저장됨 (${cur.apiKeyHint}) — 변경 시 입력',
+                            'Saved (${cur.apiKeyHint}) — enter to replace',
+                          )
+                        : 'APIxxxxxxxxxxxx',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const ValueKey('voice-lk-secret'),
+                  controller: _secretCtrl,
+                  obscureText: true,
+                  decoration: InputDecoration(
+                    labelText: 'LiveKit API Secret',
+                    hintText: cur.apiSecretSet
+                        ? s.t('저장됨 — 변경 시에만 입력', 'Saved — enter only to replace')
+                        : 'API Secret',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: TextField(
+                        controller: _modelCtrl,
+                        decoration: InputDecoration(
+                          labelText: s.t('STT 모델', 'STT Model'),
+                          hintText: 'deepgram/nova-3',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: DropdownButtonFormField<String>(
+                        initialValue: _language,
+                        decoration: InputDecoration(
+                          labelText: s.t('언어', 'Language'),
+                        ),
+                        items: [
+                          DropdownMenuItem(
+                            value: 'ko',
+                            child: Text(s.t('한국어', 'Korean')),
+                          ),
+                          DropdownMenuItem(
+                            value: 'multi',
+                            child: Text(s.t('다국어', 'Multi')),
+                          ),
+                          DropdownMenuItem(
+                            value: 'en',
+                            child: Text(s.t('영어', 'English')),
+                          ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setState(() => _language = v);
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 12),
               SegmentedButton<String>(
                 segments: [
                   ButtonSegment(
                     value: 'auto',
                     label: Text(
-                      s.t('자동 (Nova-3 우선)', 'Auto (Nova-3 first)'),
+                      s.t('자동 (클라우드 STT 우선)', 'Auto (Cloud STT first)'),
                       style: const TextStyle(fontSize: 12),
                     ),
                   ),
@@ -293,8 +469,8 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                       : const Icon(Icons.cable_rounded, size: 16),
                   label: Text(
                     _testing
-                        ? s.t('연결 및 STT 워커 테스트 중…', 'Testing LiveKit & worker…')
-                        : s.t('🔌 LiveKit 연결 테스트', '🔌 Test LiveKit Connection'),
+                        ? s.t('API 연결 테스트 중…', 'Testing STT connection…')
+                        : s.t('🔌 연결 테스트', '🔌 Test Connection'),
                   ),
                 ),
               ),
@@ -323,6 +499,7 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                             });
                             try {
                               await widget.controller.clearVoiceConfig();
+                              _directKeyCtrl.clear();
                               _urlCtrl.clear();
                               _keyCtrl.clear();
                               _secretCtrl.clear();
@@ -330,8 +507,8 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                                 SnackBar(
                                   content: Text(
                                     s.t(
-                                      'LiveKit 키 설정을 초기화했습니다.',
-                                      'Cleared LiveKit credentials.',
+                                      '음성 STT 키 설정을 초기화했습니다.',
+                                      'Cleared STT credentials.',
                                     ),
                                   ),
                                 ),
@@ -367,23 +544,30 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                               await widget.controller.setVoiceEnginePref(
                                 _enginePref,
                               );
-                              final saved = await widget.controller
-                                  .saveVoiceConfig(
-                                    url: _urlCtrl.text,
-                                    apiKey: _keyCtrl.text,
-                                    apiSecret: _secretCtrl.text,
-                                    model: _modelCtrl.text,
-                                    language: _language,
-                                  );
+                              final saved = isLiveKit
+                                  ? await widget.controller.saveVoiceConfig(
+                                      provider: 'livekit',
+                                      url: _urlCtrl.text,
+                                      apiKey: _keyCtrl.text,
+                                      apiSecret: _secretCtrl.text,
+                                      model: _modelCtrl.text,
+                                      language: _language,
+                                    )
+                                  : await widget.controller.saveVoiceConfig(
+                                      provider: _provider,
+                                      directApiKey: _directKeyCtrl.text,
+                                      directModel: _directModelCtrl.text,
+                                      language: _language,
+                                    );
                               if (!context.mounted) return;
                               Navigator.of(context).pop();
                               widget.hostMessenger?.showSnackBar(
                                 SnackBar(
                                   content: Text(
-                                    saved.livekitEnabled
+                                    saved.hasCloudStt
                                         ? s.t(
-                                            'LiveKit Nova-3 설정이 저장되었습니다.',
-                                            'Saved LiveKit Nova-3 settings.',
+                                            '${saved.shortLabel} 음성 입력 설정이 저장되었습니다.',
+                                            'Saved ${saved.shortLabel} voice settings.',
                                           )
                                         : s.t(
                                             '음성 설정이 저장되었습니다.',
@@ -440,15 +624,15 @@ class _VoiceTestResultCard extends StatelessWidget {
 
     final headline = result.ok
         ? strings.t(
-            '연결 성공 (${result.latencyMs}ms · 워커 온라인)',
-            'Connected (${result.latencyMs}ms · worker online)',
+            '연결 성공 (${result.latencyMs}ms)',
+            'Connected (${result.latencyMs}ms)',
           )
         : (result.serverAuthOk
               ? strings.t(
                   '키 인증 성공 (${result.latencyMs}ms) · STT 워커 오프라인',
                   'Server auth OK (${result.latencyMs}ms) · STT worker offline',
                 )
-              : strings.t('LiveKit 연결 실패', 'LiveKit connection failed'));
+              : strings.t('STT 연결 실패', 'STT connection failed'));
 
     return Container(
       key: const ValueKey('voice-lk-test-result'),

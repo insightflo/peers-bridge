@@ -356,30 +356,33 @@ class HubsTab extends StatelessWidget {
               ListTile(
                 leading: Icon(
                   Icons.mic_none_rounded,
-                  color: controller.voiceConfig.livekitEnabled
+                  color: controller.voiceConfig.hasCloudStt
                       ? AppColors.teal
                       : null,
                 ),
                 title: Text(
-                  s.t(
-                    '음성 입력 (LiveKit Nova-3) 설정',
-                    'Voice Input (LiveKit Nova-3) Settings',
-                  ),
+                  s.t('음성 입력 (STT) 설정', 'Voice Input (STT) Settings'),
                   style: const TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
                 subtitle: Text(
-                  controller.voiceConfig.livekitEnabled
+                  controller.voiceConfig.directSttEnabled &&
+                          controller.voiceConfig.provider != 'livekit'
                       ? s.t(
-                          'LiveKit Deepgram Nova-3 활성 (${controller.voiceConfig.language})',
-                          'LiveKit Deepgram Nova-3 active (${controller.voiceConfig.language})',
+                          '${controller.voiceConfig.shortLabel} 직접 연동 활성 (${controller.voiceConfig.language} · 워커 불필요)',
+                          '${controller.voiceConfig.shortLabel} direct STT active (${controller.voiceConfig.language} · no worker)',
                         )
-                      : s.t(
-                          '현재 디바이스 기본 STT · 탭해서 LiveKit 키 입력',
-                          'Using device STT · Tap to configure LiveKit keys',
-                        ),
+                      : (controller.voiceConfig.livekitEnabled
+                            ? s.t(
+                                'LiveKit Nova-3 활성 (${controller.voiceConfig.language})',
+                                'LiveKit Nova-3 active (${controller.voiceConfig.language})',
+                              )
+                            : s.t(
+                                '현재 디바이스 기본 STT · 키 1개로 Deepgram/Groq 활성화',
+                                'Using device STT · Add 1 API key for Deepgram/Groq',
+                              )),
                   style: const TextStyle(fontSize: 11.5),
                 ),
                 trailing: OutlinedButton(
