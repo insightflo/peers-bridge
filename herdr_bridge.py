@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 USER_AGENT = "herdr-bridge/1.0"
-BRIDGE_VERSION = "0.3.41"
+BRIDGE_VERSION = "0.4.0"
 BRIDGE_ADAPTER = "herdr_bridge.py"
 DEFAULT_BROKER_URL = "http://127.0.0.1:7899"
 

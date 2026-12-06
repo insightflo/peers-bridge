@@ -1,13 +1,19 @@
-# LiveKit Inference Deepgram Nova-3 STT Worker
+# LiveKit Real-Time Voice Worker (STT Dictation + Full-Duplex Bot Voice Calls)
 
-Real-time Korean/multilingual speech-to-text worker for **peers-bridge** (Web Dashboard + Android Mobile App) powered by **LiveKit Inference** (`deepgram/nova-3`).
+Real-time Korean/multilingual voice worker for **peers-bridge** (Web Dashboard + Native Android Mobile App) powered by **LiveKit WebRTC** (`deepgram/nova-3` via LiveKit Inference) and **per-bot ElevenLabs / Cloud TTS**.
 
-- **No separate Deepgram account or API key** — bills directly to your LiveKit Cloud credits using a single `LIVEKIT_URL` / `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET`.
-- **Confirm-before-send** — interim and final transcripts stream back over the LiveKit data channel (`topic="stt.transcript"`) straight into the chat input box so you can review/edit before sending.
+## Two Modes (Single Worker)
 
-## Quick Setup (Hub Server / A1)
+1. **Confirm-Before-Send Dictation (`mode="stt"`, `POST /api/voice/token`)**
+   - Streams microphone audio through LiveKit Inference (`deepgram/nova-3`) and sends interim/final captions back over `topic="stt.transcript"` straight into the chat composer.
+2. **Full-Duplex Bot Voice Calls (`mode="call"`, `POST /api/voice/call/token`)**
+   - Tap **📞 Call** inside any 1:1 bot chat room (`direct:<peer_id>`) on Web or Mobile.
+   - Speaks to **any** connected bot (OpenBot, Herdr CLI, Claude Code, Grok, Muse, Pickle, Hermes) — your spoken turns are posted directly into that bot's 1:1 chat so full conversation history & bot memory are preserved.
+   - Replies are synthesized via the hub's `POST /api/voice/tts` (`format="pcm"`, 24 kHz s16le mono — zero `ffmpeg` required) using **each bot's own ElevenLabs/Cloud voice**, streamed over a `bot-voice` WebRTC audio track with instant (~20 ms) **barge-in** interruption.
 
-1. Add LiveKit credentials to your hub environment file (e.g. `/var/lib/claude-peers/hub.env`):
+## Quick Setup
+
+1. Configure LiveKit + TTS (e.g. ElevenLabs) in the hub's **Voice Settings** UI (or environment file):
    ```env
    LIVEKIT_URL=wss://your-project.livekit.cloud
    LIVEKIT_API_KEY=APIxxxxxxxxxxxx
@@ -15,8 +21,10 @@ Real-time Korean/multilingual speech-to-text worker for **peers-bridge** (Web Da
    LIVEKIT_STT_AGENT_NAME=peers-stt
    LIVEKIT_STT_MODEL=deepgram/nova-3
    LIVEKIT_STT_LANGUAGE=ko
+   CLAUDE_PEERS_BROKER_URL=http://127.0.0.1:7899
+   CLAUDE_PEERS_BROKER_AUTH=<hub-token>
    ```
-   Restart `claude-peers-broker` so `GET /api/voice/config` returns `livekit_enabled: true`.
+   (Set ElevenLabs API Key in **Voice Settings → TTS** or `PEERS_TTS_PROVIDER=elevenlabs` + `ELEVENLABS_API_KEY=...`.)
 
 2. Install & run the worker:
    ```bash
@@ -26,4 +34,4 @@ Real-time Korean/multilingual speech-to-text worker for **peers-bridge** (Web Da
    ```
    Or install as a systemd service using `peers-stt-worker.service`.
 
-3. Open the peers-bridge Web Dashboard or Android app (`v0.3.8+`) and tap the **microphone button** next to the chat composer — `Nova-3` is automatically enabled when the hub has LiveKit configured, with instant fallback to built-in device STT.
+3. Open any 1:1 bot chat in the Web Dashboard or Android app and tap **📞 Call** (assign distinct voices per bot under **Edit Peer → Voice**).

@@ -173,6 +173,16 @@ class VoiceService {
     }
   }
 
+  Future<bool> requestMicPermission() async {
+    if (!isSupported) return true;
+    try {
+      final ok = await _channel.invokeMethod<bool>('requestMicPermission');
+      return ok ?? true;
+    } on MissingPluginException {
+      return true;
+    }
+  }
+
   /// Helper for unit/widget tests to emit simulated voice events cleanly.
   @visibleForTesting
   void emitForTest(VoiceEvent event) {

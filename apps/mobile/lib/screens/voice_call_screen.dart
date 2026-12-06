@@ -1,0 +1,1354 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:livekit_client/livekit_client.dart' as lk;
+
+import '../l10n/app_strings.dart';
+import '../models/hub_models.dart';
+import '../services/voice_service.dart';
+import '../state/hub_controller.dart';
+import '../theme/app_theme.dart';
+
+typedef VoiceCallTokenLoader =
+    Future<VoiceCallToken> Function(
+      String peerId, {
+      String? roomId,
+      String? language,
+    });
+
+enum _CallPhase { connecting, idle, listening, thinking, speaking, error }
+
+class VoiceCallScreen extends StatefulWidget {
+  const VoiceCallScreen({
+    super.key,
+    required this.controller,
+    required this.peer,
+    this.roomId,
+    this.voiceService,
+    this.callTokenLoader,
+  });
+
+  final HubController controller;
+  final PeerInfo peer;
+  final String? roomId;
+  final VoiceService? voiceService;
+  final VoiceCallTokenLoader? callTokenLoader;
+
+  @override
+  State<VoiceCallScreen> createState() => _VoiceCallScreenState();
+}
+
+class _VoiceCallScreenState extends State<VoiceCallScreen>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulseCtrl;
+  Timer? _elapsedTimer;
+  Duration _elapsed = Duration.zero;
+
+  _CallPhase _phase = _CallPhase.connecting;
+  bool _isTurnMode = false;
+  bool _liveKitConnected = false;
+  bool _muted = false;
+  bool _speakerOn = true;
+  bool _hangingUp = false;
+
+  String _voiceLabel = '';
+  String _voiceId = '';
+  String _userCaption = '';
+  bool _userCaptionInterim = false;
+  String _botCaption = '';
+  String _noticeText = '';
+  String? _errorText;
+
+  // LiveKit state
+  lk.Room? _room;
+  lk.EventsListener<lk.RoomEvent>? _roomListener;
+
+  // Turn-based fallback state
+  StreamSubscription<VoiceEvent>? _voiceSub;
+  bool _turnRecordingCloud = false;
+  bool _turnRecordingDevice = false;
+  bool _turnTranscribing = false;
+  bool _awaitingBotReply = false;
+  int _lastSeenBotMsgId = 0;
+
+  VoiceService get _voice => widget.voiceService ?? VoiceService.instance;
+  String get _effectiveRoomId =>
+      (widget.roomId != null && widget.roomId!.trim().isNotEmpty)
+      ? widget.roomId!.trim()
+      : 'direct:${widget.peer.id}';
+
+  @override
+  void initState() {
+    super.initState();
+    _voiceLabel =
+        widget.peer.effectiveVoiceLabel ??
+        widget.peer.voiceLabel ??
+        widget.peer.effectiveVoiceId ??
+        '';
+    _voiceId =
+        widget.peer.effectiveVoiceId ?? widget.peer.voiceId ?? '';
+
+    _pulseCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1600),
+    )..repeat(reverse: true);
+
+    final existingMsgs = widget.controller.messagesForRoom(_effectiveRoomId);
+    for (final m in existingMsgs) {
+      if (m.fromId == widget.peer.id && m.id > _lastSeenBotMsgId) {
+        _lastSeenBotMsgId = m.id;
+      }
+    }
+    widget.controller.addListener(_onHubChanged);
+    _voiceSub = _voice.events.listen(_onVoiceEvent);
+
+    unawaited(_startCall());
+  }
+
+  @override
+  void dispose() {
+    _hangingUp = true;
+    _elapsedTimer?.cancel();
+    _pulseCtrl.dispose();
+    widget.controller.removeListener(_onHubChanged);
+    _voiceSub?.cancel();
+    if (_turnRecordingDevice || _turnRecordingCloud) {
+      unawaited(_voice.stopStt());
+    }
+    unawaited(_voice.stopSpeak());
+    unawaited(_cleanupLiveKit(sendHangup: false));
+    super.dispose();
+  }
+
+  void _startElapsedTimer() {
+    if (_elapsedTimer != null) return;
+    _elapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() {
+        _elapsed += const Duration(seconds: 1);
+      });
+    });
+  }
+
+  Future<void> _setSpeakerPreference(bool enabled) async {
+    try {
+      await lk.AudioManager.instance.setSpeakerOutputPreferred(enabled);
+    } catch (_) {
+      // Ignore on unsupported platforms / test VMs without native audio plugin.
+    }
+  }
+
+  Future<void> _startCall() async {
+    final s = widget.controller.strings;
+    final loader =
+        widget.callTokenLoader ?? widget.controller.requestVoiceCallToken;
+    VoiceCallToken token;
+    try {
+      token = await loader(
+        widget.peer.id,
+        roomId: _effectiveRoomId,
+        language: widget.controller.voiceConfig.language.isNotEmpty
+            ? widget.controller.voiceConfig.language
+            : s.languageCode,
+      );
+    } catch (e) {
+      if (!mounted || _hangingUp) return;
+      _enterTurnMode(
+        notice: s.t(
+          '허브 통화 토큰을 받지 못해 턴제 통화로 전환했습니다.',
+          'Switched to turn-based call (call token unavailable).',
+        ),
+        errorDetail: e.toString(),
+      );
+      return;
+    }
+    if (!mounted || _hangingUp) return;
+
+    setState(() {
+      if (token.voiceLabel.trim().isNotEmpty) {
+        _voiceLabel = token.voiceLabel.trim();
+      }
+      if (token.voiceId.trim().isNotEmpty) {
+        _voiceId = token.voiceId.trim();
+      }
+    });
+
+    if (!token.isLiveKit || !token.workerOnline) {
+      final notice = token.livekitEnabled && !token.workerOnline
+          ? s.t(
+              '음성 워커가 오프라인이라 턴제 통화로 연결되었습니다.',
+              'Voice worker offline — connected in turn-based mode.',
+            )
+          : s.t(
+              '턴제 음성 통화 모드입니다. 아래 마이크를 눌러 말씀하세요.',
+              'Turn-based voice mode. Tap Speak below to talk.',
+            );
+      _enterTurnMode(notice: notice);
+      return;
+    }
+
+    await _connectLiveKit(token);
+  }
+
+  Future<void> _connectLiveKit(VoiceCallToken token) async {
+    final s = widget.controller.strings;
+    final micGranted = await _voice.requestMicPermission();
+    if (!mounted || _hangingUp) return;
+    if (!micGranted) {
+      setState(() {
+        _phase = _CallPhase.error;
+        _errorText = s.t(
+          '마이크 권한이 필요합니다. 앱 권한 설정에서 마이크를 허용해 주세요.',
+          'Microphone permission is required. Please allow mic access in settings.',
+        );
+      });
+      return;
+    }
+
+    try {
+      final room = lk.Room(
+        roomOptions: const lk.RoomOptions(
+          defaultAudioCaptureOptions: lk.AudioCaptureOptions(
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          ),
+        ),
+      );
+      final listener = room.createListener();
+      _room = room;
+      _roomListener = listener;
+
+      listener.on<lk.DataReceivedEvent>(_onLiveKitData);
+      listener.on<lk.RoomDisconnectedEvent>((_) {
+        if (!mounted || _hangingUp) return;
+        setState(() {
+          _liveKitConnected = false;
+          _phase = _CallPhase.error;
+          _errorText = s.t(
+            '실시간 음성 연결이 종료되었습니다.',
+            'Real-time voice connection ended.',
+          );
+        });
+      });
+
+      await room.connect(token.url, token.token);
+      if (!mounted || _hangingUp) {
+        await _cleanupLiveKit(sendHangup: false);
+        return;
+      }
+
+      await _setSpeakerPreference(_speakerOn);
+      await room.localParticipant?.setMicrophoneEnabled(true);
+
+      if (!mounted || _hangingUp) return;
+      _startElapsedTimer();
+      setState(() {
+        _isTurnMode = false;
+        _liveKitConnected = true;
+        _phase = _CallPhase.listening;
+        _errorText = null;
+        _noticeText = '';
+      });
+    } catch (e) {
+      await _cleanupLiveKit(sendHangup: false);
+      if (!mounted || _hangingUp) return;
+      _enterTurnMode(
+        notice: s.t(
+          '실시간 WebRTC 연결에 실패해 턴제 통화로 전환했습니다.',
+          'WebRTC unavailable — switched to turn-based call.',
+        ),
+        errorDetail: e.toString(),
+      );
+    }
+  }
+
+  void _enterTurnMode({String notice = '', String? errorDetail}) {
+    _startElapsedTimer();
+    setState(() {
+      _isTurnMode = true;
+      _liveKitConnected = false;
+      _phase = _CallPhase.idle;
+      _noticeText = notice;
+      _errorText = null;
+    });
+    if (errorDetail != null && errorDetail.trim().isNotEmpty) {
+      debugPrint('VoiceCallScreen fallback detail: $errorDetail');
+    }
+  }
+
+  void _onLiveKitData(lk.DataReceivedEvent event) {
+    if (!mounted || _hangingUp) return;
+    if (event.topic != 'call.event') return;
+    try {
+      final decoded = jsonDecode(utf8.decode(event.data, allowMalformed: true));
+      if (decoded is! Map<String, dynamic>) return;
+      final type = (decoded['type'] ?? '').toString().trim();
+      final text = (decoded['text'] ?? '').toString();
+      final message = (decoded['message'] ?? '').toString();
+
+      switch (type) {
+        case 'ready':
+          _startElapsedTimer();
+          setState(() {
+            _phase = _CallPhase.listening;
+            _errorText = null;
+          });
+          break;
+        case 'interim':
+          setState(() {
+            _phase = _CallPhase.listening;
+            if (text.trim().isNotEmpty) {
+              _userCaption = text.trim();
+              _userCaptionInterim = true;
+            }
+          });
+          break;
+        case 'user_sent':
+          setState(() {
+            _phase = _CallPhase.thinking;
+            if (text.trim().isNotEmpty) {
+              _userCaption = text.trim();
+              _userCaptionInterim = false;
+            }
+          });
+          break;
+        case 'bot_thinking':
+          setState(() {
+            _phase = _CallPhase.thinking;
+          });
+          break;
+        case 'bot_speaking':
+          setState(() {
+            _phase = _CallPhase.speaking;
+            if (text.trim().isNotEmpty) {
+              _botCaption = text.trim();
+            }
+          });
+          break;
+        case 'bot_done':
+          setState(() {
+            _phase = _CallPhase.listening;
+          });
+          break;
+        case 'barge_in':
+          setState(() {
+            _phase = _CallPhase.listening;
+          });
+          break;
+        case 'error':
+          setState(() {
+            if (message.trim().isNotEmpty) {
+              _errorText = message.trim();
+            }
+          });
+          break;
+      }
+    } catch (_) {
+      // Ignore malformed data packets.
+    }
+  }
+
+  Future<void> _sendLiveKitControl(String type) async {
+    final lp = _room?.localParticipant;
+    if (lp == null) return;
+    try {
+      final bytes = utf8.encode(jsonEncode({'type': type}));
+      await lp.publishData(bytes, reliable: true, topic: 'call.control');
+    } catch (_) {
+      // Best-effort control signaling.
+    }
+  }
+
+  Future<void> _cleanupLiveKit({required bool sendHangup}) async {
+    final room = _room;
+    final listener = _roomListener;
+    _room = null;
+    _roomListener = null;
+    if (sendHangup && room != null) {
+      try {
+        final bytes = utf8.encode(jsonEncode({'type': 'hangup'}));
+        await room.localParticipant?.publishData(
+          bytes,
+          reliable: true,
+          topic: 'call.control',
+        );
+      } catch (_) {}
+    }
+    try {
+      await listener?.dispose();
+    } catch (_) {}
+    try {
+      await room?.disconnect();
+    } catch (_) {}
+    try {
+      await room?.dispose();
+    } catch (_) {}
+  }
+
+  void _onHubChanged() {
+    if (!mounted || _hangingUp || !_isTurnMode) return;
+    final msgs = widget.controller.messagesForRoom(_effectiveRoomId);
+    ChatMessage? latestBot;
+    for (final m in msgs) {
+      if (m.fromId == widget.peer.id && m.id > _lastSeenBotMsgId) {
+        latestBot = m;
+      }
+    }
+    if (latestBot == null) return;
+    _lastSeenBotMsgId = latestBot.id;
+    final replyText = latestBot.text.trim();
+    if (replyText.isEmpty) return;
+
+    setState(() {
+      _awaitingBotReply = false;
+      _botCaption = replyText;
+      _phase = _CallPhase.speaking;
+      _errorText = null;
+    });
+    unawaited(_speakTurnReply(replyText));
+  }
+
+  Future<void> _speakTurnReply(String text) async {
+    if (!mounted || _hangingUp) return;
+    if (widget.controller.voiceConfig.ttsEnabled &&
+        widget.controller.voiceConfig.ttsProvider != 'device') {
+      try {
+        final hasKorean = RegExp(r'[가-힣]').hasMatch(text);
+        final bytes = await widget.controller.synthesizeSpeechBytes(
+          text,
+          language: hasKorean ? 'ko-KR' : 'en-US',
+          peerId: widget.peer.id,
+          voice: _voiceId.isNotEmpty ? _voiceId : null,
+        );
+        if (!mounted || _hangingUp || _phase != _CallPhase.speaking) return;
+        final tmpFile = File(
+          '${Directory.systemTemp.path}/peers_call_tts_${DateTime.now().millisecondsSinceEpoch}.mp3',
+        );
+        tmpFile.writeAsBytesSync(bytes);
+        final played = await _voice.playAudioFile(tmpFile.path);
+        if (played) return;
+      } catch (_) {
+        // Fall through to device TTS below.
+      }
+      if (!mounted || _hangingUp || _phase != _CallPhase.speaking) return;
+    }
+
+    final ok = await _voice.speak(text);
+    if (!ok && mounted && !_hangingUp && _phase == _CallPhase.speaking) {
+      setState(() => _phase = _CallPhase.idle);
+    }
+  }
+
+  void _onVoiceEvent(VoiceEvent ev) {
+    if (!mounted || _hangingUp || !_isTurnMode) return;
+    switch (ev.kind) {
+      case VoiceEventKind.state:
+        if (ev.state == 'tts_done') {
+          if (_phase == _CallPhase.speaking) {
+            setState(() => _phase = _CallPhase.idle);
+          }
+        } else if (ev.state == 'idle' && _turnRecordingDevice) {
+          setState(() {
+            _turnRecordingDevice = false;
+            if (!_awaitingBotReply && _phase == _CallPhase.listening) {
+              _phase = _CallPhase.idle;
+            }
+          });
+        } else if (ev.state == 'listening') {
+          setState(() => _phase = _CallPhase.listening);
+        }
+        break;
+      case VoiceEventKind.transcript:
+        final seg = ev.text.trim();
+        if (seg.isEmpty) return;
+        setState(() {
+          _userCaption = seg;
+          _userCaptionInterim = !ev.isFinal;
+        });
+        if (ev.isFinal) {
+          _turnRecordingDevice = false;
+          unawaited(_sendTurnUtterance(seg));
+        }
+        break;
+      case VoiceEventKind.error:
+        setState(() {
+          _turnRecordingDevice = false;
+          _turnRecordingCloud = false;
+          _errorText = ev.message.trim().isNotEmpty ? ev.message.trim() : null;
+          if (_phase == _CallPhase.listening) {
+            _phase = _CallPhase.idle;
+          }
+        });
+        break;
+    }
+  }
+
+  Future<void> _sendTurnUtterance(String text) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty || !mounted || _hangingUp) return;
+    final s = widget.controller.strings;
+    setState(() {
+      _userCaption = trimmed;
+      _userCaptionInterim = false;
+      _awaitingBotReply = true;
+      _phase = _CallPhase.thinking;
+      _errorText = null;
+    });
+    try {
+      await widget.controller.sendRoomMessage(
+        roomId: _effectiveRoomId,
+        text: trimmed,
+      );
+    } catch (e) {
+      if (!mounted || _hangingUp) return;
+      setState(() {
+        _awaitingBotReply = false;
+        _phase = _CallPhase.idle;
+        _errorText = s.t('메시지 전송 실패: $e', 'Failed to send: $e');
+      });
+    }
+  }
+
+  Future<void> _toggleTurnSpeak() async {
+    if (!_isTurnMode || _muted || _turnTranscribing) return;
+    final s = widget.controller.strings;
+
+    if (_phase == _CallPhase.speaking) {
+      await _voice.stopSpeak();
+      if (mounted) setState(() => _phase = _CallPhase.idle);
+    }
+
+    if (_turnRecordingCloud) {
+      setState(() {
+        _turnRecordingCloud = false;
+        _turnTranscribing = true;
+        _phase = _CallPhase.thinking;
+      });
+      try {
+        final path = await _voice.stopAudioRecording();
+        if (path != null && path.isNotEmpty) {
+          final file = File(path);
+          if (file.existsSync()) {
+            final bytes = file.readAsBytesSync();
+            try {
+              file.deleteSync();
+            } catch (_) {}
+            if (bytes.length >= 64) {
+              final transcript = await widget.controller.transcribeAudioBytes(
+                bytes,
+                mimeType: 'audio/mp4',
+                language: widget.controller.voiceConfig.language,
+              );
+              if (mounted && !_hangingUp) {
+                setState(() => _turnTranscribing = false);
+                if (transcript.trim().isNotEmpty) {
+                  await _sendTurnUtterance(transcript.trim());
+                  return;
+                }
+                setState(() {
+                  _phase = _CallPhase.idle;
+                  _errorText = s.t(
+                    '음성이 인식되지 않았습니다. 다시 말씀해 주세요.',
+                    'No speech detected. Please try again.',
+                  );
+                });
+                return;
+              }
+            }
+          }
+        }
+      } catch (e) {
+        if (mounted && !_hangingUp) {
+          setState(() {
+            _errorText = s.t('음성 변환 실패: $e', 'Transcription failed: $e');
+          });
+        }
+      } finally {
+        if (mounted && !_hangingUp) {
+          setState(() {
+            _turnTranscribing = false;
+            if (!_awaitingBotReply) _phase = _CallPhase.idle;
+          });
+        }
+      }
+      return;
+    }
+
+    if (_turnRecordingDevice) {
+      setState(() {
+        _turnRecordingDevice = false;
+        _phase = _CallPhase.idle;
+      });
+      await _voice.stopStt();
+      return;
+    }
+
+    if (!_voice.isSupported) {
+      setState(() {
+        _errorText = s.t(
+          '현재 기기에서는 음성 입력을 지원하지 않습니다.',
+          'Voice input is not supported on this device.',
+        );
+      });
+      return;
+    }
+
+    if (widget.controller.voiceConfig.directSttEnabled &&
+        widget.controller.effectiveVoiceEngine == 'cloud') {
+      setState(() {
+        _turnRecordingCloud = true;
+        _phase = _CallPhase.listening;
+        _errorText = null;
+      });
+      final ok = await _voice.startAudioRecording();
+      if (!ok && mounted) {
+        setState(() {
+          _turnRecordingCloud = false;
+          _phase = _CallPhase.idle;
+        });
+      }
+      return;
+    }
+
+    setState(() {
+      _turnRecordingDevice = true;
+      _phase = _CallPhase.listening;
+      _errorText = null;
+    });
+    final ok = await _voice.startDeviceStt(language: s.languageCode);
+    if (!ok && mounted) {
+      setState(() {
+        _turnRecordingDevice = false;
+        _phase = _CallPhase.idle;
+      });
+    }
+  }
+
+  Future<void> _toggleMute() async {
+    final nextMuted = !_muted;
+    setState(() => _muted = nextMuted);
+    if (_liveKitConnected && _room != null) {
+      try {
+        await _room?.localParticipant?.setMicrophoneEnabled(!nextMuted);
+      } catch (_) {}
+    } else if (_isTurnMode && nextMuted) {
+      if (_turnRecordingDevice || _turnRecordingCloud) {
+        _turnRecordingDevice = false;
+        _turnRecordingCloud = false;
+        await _voice.stopStt();
+        if (mounted && _phase == _CallPhase.listening) {
+          setState(() => _phase = _CallPhase.idle);
+        }
+      }
+    }
+  }
+
+  Future<void> _toggleSpeaker() async {
+    final nextSpeaker = !_speakerOn;
+    setState(() => _speakerOn = nextSpeaker);
+    await _setSpeakerPreference(nextSpeaker);
+  }
+
+  Future<void> _handleBargeIn() async {
+    if (_phase != _CallPhase.speaking) return;
+    if (_liveKitConnected) {
+      await _sendLiveKitControl('interrupt');
+      if (mounted) setState(() => _phase = _CallPhase.listening);
+    } else {
+      await _voice.stopSpeak();
+      if (mounted) setState(() => _phase = _CallPhase.idle);
+    }
+  }
+
+  Future<void> _hangUp() async {
+    if (_hangingUp) return;
+    _hangingUp = true;
+    _elapsedTimer?.cancel();
+    if (_turnRecordingDevice || _turnRecordingCloud) {
+      unawaited(_voice.stopStt());
+    }
+    unawaited(_voice.stopSpeak());
+    await _cleanupLiveKit(sendHangup: true);
+    if (mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  Color _ringColorForPhase() => switch (_phase) {
+    _CallPhase.connecting => AppColors.teal,
+    _CallPhase.idle => AppColors.teal,
+    _CallPhase.listening => AppColors.emerald,
+    _CallPhase.thinking => AppColors.cyan,
+    _CallPhase.speaking => AppColors.violet,
+    _CallPhase.error => AppColors.rose,
+  };
+
+  String _phaseLabel(AppStrings s) => switch (_phase) {
+    _CallPhase.connecting => s.t('연결 중…', 'Connecting…'),
+    _CallPhase.idle =>
+      _muted
+          ? s.t('음소거됨', 'Muted')
+          : s.t('말할 준비 완료', 'Ready to speak'),
+    _CallPhase.listening =>
+      _muted
+          ? s.t('음소거됨', 'Muted')
+          : s.t('듣는 중…', 'Listening…'),
+    _CallPhase.thinking => s.t('생각 중…', 'Thinking…'),
+    _CallPhase.speaking => s.t('말하는 중…', 'Speaking…'),
+    _CallPhase.error => s.t('연결 오류', 'Connection error'),
+  };
+
+  String _formatElapsed(Duration d) {
+    final mins = d.inMinutes.toString().padLeft(2, '0');
+    final secs = (d.inSeconds % 60).toString().padLeft(2, '0');
+    return '$mins:$secs';
+  }
+
+  String _monogram(String label) {
+    final clean = label.trim();
+    if (clean.isEmpty) return '?';
+    final runes = clean.runes.toList();
+    if (runes.length == 1) return String.fromCharCode(runes.first);
+    if (runes.first >= 0xAC00 && runes.first <= 0xD7A3) {
+      return String.fromCharCodes(runes.take(2));
+    }
+    return String.fromCharCode(runes.first).toUpperCase();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context, widget.controller);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cs = Theme.of(context).colorScheme;
+    final ringColor = _ringColorForPhase();
+    final avatarAccent = AppColors.avatarColorFor(widget.peer.id);
+    final bargeInEnabled = _phase == _CallPhase.speaking;
+
+    final bgGradient = isDark
+        ? const [Color(0xFF0A0E15), Color(0xFF0E1726), Color(0xFF0A111C)]
+        : const [Color(0xFFF3F7F6), Color(0xFFE6F2EF), Color(0xFFF1F5F9)];
+
+    final transportLabel = _isTurnMode
+        ? s.t('턴제 통화', 'Turn-based Call')
+        : 'LiveKit WebRTC';
+    final transportColor = _isTurnMode ? AppColors.cyan : AppColors.emerald;
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_hangUp());
+      },
+      child: Scaffold(
+        body: Container(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: bgGradient,
+            ),
+          ),
+          child: SafeArea(
+            child: Column(
+              children: [
+                // Top transport & timer bar
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+                  child: Row(
+                    children: [
+                      Container(
+                        key: const ValueKey('voice-call-transport-pill'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: transportColor.withValues(
+                            alpha: isDark ? 0.16 : 0.12,
+                          ),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: transportColor.withValues(alpha: 0.40),
+                            width: 0.9,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 7,
+                              height: 7,
+                              decoration: BoxDecoration(
+                                color: transportColor,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              transportLabel,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: isDark
+                                    ? transportColor
+                                    : Color.lerp(
+                                        transportColor,
+                                        Colors.black,
+                                        0.32,
+                                      ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Spacer(),
+                      Container(
+                        key: const ValueKey('voice-call-timer'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: (isDark ? AppColors.darkCard : Colors.white)
+                              .withValues(alpha: isDark ? 0.72 : 0.85),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: isDark
+                                ? AppColors.darkBorder
+                                : AppColors.lightBorder,
+                            width: 0.8,
+                          ),
+                        ),
+                        child: Text(
+                          _formatElapsed(_elapsed),
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                            color: cs.onSurface.withValues(alpha: 0.85),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Main avatar, status, and live captions
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 8,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const SizedBox(height: 12),
+                        // Pulsing ring + avatar
+                        GestureDetector(
+                          onTap: _isTurnMode ? _toggleTurnSpeak : null,
+                          child: AnimatedBuilder(
+                            animation: _pulseCtrl,
+                            builder: (context, child) {
+                              final t = _pulseCtrl.value;
+                              final isActivePulse =
+                                  _phase == _CallPhase.listening ||
+                                  _phase == _CallPhase.speaking ||
+                                  _phase == _CallPhase.thinking ||
+                                  _phase == _CallPhase.connecting;
+                              final outerScale = isActivePulse
+                                  ? 1.0 + (0.14 * t)
+                                  : 1.02;
+                              final midScale = isActivePulse
+                                  ? 1.0 + (0.07 * t)
+                                  : 1.0;
+                              return SizedBox(
+                                width: 152,
+                                height: 152,
+                                child: Stack(
+                                  alignment: Alignment.center,
+                                  children: [
+                                    Transform.scale(
+                                      scale: outerScale,
+                                      child: Container(
+                                        width: 132,
+                                        height: 132,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: ringColor.withValues(
+                                            alpha: isActivePulse
+                                                ? (0.14 * (1.0 - t * 0.45))
+                                                : 0.08,
+                                          ),
+                                          border: Border.all(
+                                            color: ringColor.withValues(
+                                              alpha: isActivePulse ? 0.35 : 0.2,
+                                            ),
+                                            width: 1.2,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    Transform.scale(
+                                      scale: midScale,
+                                      child: Container(
+                                        width: 112,
+                                        height: 112,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: ringColor.withValues(
+                                            alpha: 0.18,
+                                          ),
+                                          border: Border.all(
+                                            color: ringColor.withValues(
+                                              alpha: 0.72,
+                                            ),
+                                            width: 2.2,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    child!,
+                                  ],
+                                ),
+                              );
+                            },
+                            child: Container(
+                              width: 92,
+                              height: 92,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: [
+                                    avatarAccent,
+                                    Color.lerp(avatarAccent, Colors.black, 0.22)!,
+                                  ],
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: ringColor.withValues(alpha: 0.35),
+                                    blurRadius: 18,
+                                    spreadRadius: 1,
+                                  ),
+                                ],
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                _monogram(widget.peer.label),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Text(
+                          widget.peer.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.4,
+                            color: cs.onSurface,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        if (_voiceLabel.isNotEmpty)
+                          Container(
+                            key: const ValueKey('voice-call-voice-badge'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: (isDark ? AppColors.darkCard : Colors.white)
+                                  .withValues(alpha: isDark ? 0.8 : 0.9),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: isDark
+                                    ? AppColors.darkBorder
+                                    : AppColors.lightBorder,
+                                width: 0.8,
+                              ),
+                            ),
+                            child: Text(
+                              '🎙️ $_voiceLabel',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: cs.onSurface.withValues(alpha: 0.82),
+                              ),
+                            ),
+                          ),
+                        const SizedBox(height: 10),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 8,
+                              height: 8,
+                              decoration: BoxDecoration(
+                                color: ringColor,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 7),
+                            Text(
+                              _phaseLabel(s),
+                              key: const ValueKey('voice-call-phase-label'),
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: isDark
+                                    ? ringColor
+                                    : Color.lerp(ringColor, Colors.black, 0.25),
+                              ),
+                            ),
+                          ],
+                        ),
+
+                        // Turn-based talk toggle pill
+                        if (_isTurnMode) ...[
+                          const SizedBox(height: 14),
+                          FilledButton.icon(
+                            key: const ValueKey('voice-call-turn-speak-btn'),
+                            style: FilledButton.styleFrom(
+                              backgroundColor:
+                                  (_turnRecordingCloud || _turnRecordingDevice)
+                                  ? AppColors.rose
+                                  : (isDark
+                                        ? AppColors.actionTealDark
+                                        : AppColors.lightTeal),
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                                vertical: 10,
+                              ),
+                              shape: const StadiumBorder(),
+                            ),
+                            onPressed: (_muted || _turnTranscribing)
+                                ? null
+                                : _toggleTurnSpeak,
+                            icon: Icon(
+                              (_turnRecordingCloud || _turnRecordingDevice)
+                                  ? Icons.stop_rounded
+                                  : Icons.mic_rounded,
+                              size: 18,
+                            ),
+                            label: Text(
+                              _turnTranscribing
+                                  ? s.t('변환 중…', 'Transcribing…')
+                                  : (_turnRecordingCloud ||
+                                        _turnRecordingDevice)
+                                  ? s.t('말하기 완료', 'Finish Speaking')
+                                  : s.t('눌러서 말하기', 'Tap to Speak'),
+                            ),
+                          ),
+                        ],
+
+                        if (_noticeText.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          Text(
+                            _noticeText,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: cs.onSurface.withValues(alpha: 0.62),
+                            ),
+                          ),
+                        ],
+
+                        if (_errorText != null && _errorText!.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.rose.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: AppColors.rose.withValues(alpha: 0.42),
+                              ),
+                            ),
+                            child: Text(
+                              _errorText!,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.rose,
+                              ),
+                            ),
+                          ),
+                        ],
+
+                        const SizedBox(height: 18),
+
+                        // Live caption panel
+                        Container(
+                          key: const ValueKey('voice-call-caption-panel'),
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: (isDark ? AppColors.darkCard : Colors.white)
+                                .withValues(alpha: isDark ? 0.84 : 0.92),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: isDark
+                                  ? AppColors.darkBorder
+                                  : AppColors.lightBorder,
+                              width: 0.9,
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (_userCaption.isEmpty && _botCaption.isEmpty)
+                                Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 10,
+                                    ),
+                                    child: Text(
+                                      s.t(
+                                        '말씀하시면 실시간 자막이 여기에 표시됩니다.',
+                                        'Live captions will appear here as you speak.',
+                                      ),
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        color: cs.onSurface.withValues(
+                                          alpha: 0.54,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              else ...[
+                                if (_userCaption.isNotEmpty) ...[
+                                  Text(
+                                    s.t('나', 'You'),
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: isDark
+                                          ? AppColors.teal
+                                          : AppColors.lightTeal,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    _userCaption,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      height: 1.4,
+                                      fontStyle: _userCaptionInterim
+                                          ? FontStyle.italic
+                                          : FontStyle.normal,
+                                      color: cs.onSurface.withValues(
+                                        alpha: _userCaptionInterim ? 0.72 : 0.94,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                if (_userCaption.isNotEmpty &&
+                                    _botCaption.isNotEmpty)
+                                  const Padding(
+                                    padding: EdgeInsets.symmetric(vertical: 10),
+                                    child: Divider(height: 1),
+                                  ),
+                                if (_botCaption.isNotEmpty) ...[
+                                  Text(
+                                    widget.peer.label,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.violet,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    _botCaption,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      height: 1.42,
+                                      color: cs.onSurface.withValues(
+                                        alpha: 0.94,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                // Bottom action bar
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      _CallActionButton(
+                        key: const ValueKey('voice-call-mute-btn'),
+                        icon: _muted
+                            ? Icons.mic_off_rounded
+                            : Icons.mic_rounded,
+                        label: _muted
+                            ? s.t('음소거 해제', 'Unmute')
+                            : s.t('음소거', 'Mute'),
+                        active: _muted,
+                        activeColor: AppColors.amber,
+                        onTap: _toggleMute,
+                      ),
+                      _CallActionButton(
+                        key: const ValueKey('voice-call-speaker-btn'),
+                        icon: _speakerOn
+                            ? Icons.volume_up_rounded
+                            : Icons.hearing_rounded,
+                        label: s.t('스피커폰', 'Speaker'),
+                        active: _speakerOn,
+                        activeColor: isDark
+                            ? AppColors.teal
+                            : AppColors.lightTeal,
+                        onTap: _toggleSpeaker,
+                      ),
+                      _CallActionButton(
+                        key: const ValueKey('voice-call-bargein-btn'),
+                        icon: Icons.front_hand_rounded,
+                        label: s.t('말 끊기', 'Interrupt'),
+                        active: bargeInEnabled,
+                        activeColor: AppColors.violet,
+                        enabled: bargeInEnabled,
+                        onTap: bargeInEnabled ? _handleBargeIn : null,
+                      ),
+                      _CallActionButton(
+                        key: const ValueKey('voice-call-hangup-btn'),
+                        icon: Icons.call_end_rounded,
+                        label: s.t('통화 종료', 'Hang Up'),
+                        isDestructive: true,
+                        onTap: _hangUp,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CallActionButton extends StatelessWidget {
+  const _CallActionButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.active = false,
+    this.activeColor = AppColors.teal,
+    this.enabled = true,
+    this.isDestructive = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final bool active;
+  final Color activeColor;
+  final bool enabled;
+  final bool isDestructive;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cs = Theme.of(context).colorScheme;
+
+    final Color bg;
+    final Color fg;
+    final Color border;
+    if (isDestructive) {
+      bg = const Color(0xFFE11D48);
+      fg = Colors.white;
+      border = const Color(0xFFFB7185);
+    } else if (!enabled) {
+      bg = (isDark ? AppColors.darkCard : Colors.white).withValues(alpha: 0.45);
+      fg = cs.onSurface.withValues(alpha: 0.30);
+      border = (isDark ? AppColors.darkBorder : AppColors.lightBorder)
+          .withValues(alpha: 0.45);
+    } else if (active) {
+      bg = activeColor.withValues(alpha: isDark ? 0.24 : 0.16);
+      fg = isDark
+          ? activeColor
+          : Color.lerp(activeColor, Colors.black, 0.24)!;
+      border = activeColor.withValues(alpha: 0.55);
+    } else {
+      bg = (isDark ? AppColors.darkCard : Colors.white).withValues(
+        alpha: isDark ? 0.90 : 0.96,
+      );
+      fg = cs.onSurface.withValues(alpha: 0.84);
+      border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    }
+
+    return Expanded(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: enabled ? onTap : null,
+              customBorder: const CircleBorder(),
+              child: Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: bg,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: border, width: 1.1),
+                ),
+                alignment: Alignment.center,
+                child: Icon(icon, size: 24, color: fg),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: enabled
+                  ? cs.onSurface.withValues(alpha: 0.80)
+                  : cs.onSurface.withValues(alpha: 0.36),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

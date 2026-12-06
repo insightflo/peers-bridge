@@ -548,6 +548,8 @@ SERVICE_WEBHOOK_URL=https://your-bot.example.com/hook python3 service_bridge.py 
   - 지원 제공자: **OpenAI**(`gpt-4o-mini-tts`, 기본 보이스 `coral`), **ElevenLabs**(`eleven_multilingual_v2`, 기본 보이스 `21m00Tcm4TlvDq8ikWAM`), **Google Cloud TTS**(`ko-KR-Neural2-A`), **Deepgram Aura**(`aura-2-thalia-en`), 그리고 **커스텀 OpenAI 호환 Base URL**(`PEERS_TTS_BASE_URL`).
   - **OpenAI / Deepgram STT 키 자동 재사용**: STT와 TTS를 같은 제공자(**OpenAI** 또는 **Deepgram**)로 쓰면 별도 TTS 키를 입력하지 않아도 기존 STT API 키를 자동으로 재사용합니다.
   - **무설정 기기 TTS 폴백**: 기본값은 `device`(브라우저 Web Speech / OS 내장 TTS)로, API 키 없이 바로 사용할 수 있습니다.
+  - **봇별 고유 목소리 & ElevenLabs 라이브러리 연동**: 별도 설정이 없어도 봇마다 8종의 서로 다른 ElevenLabs 다국어 프리셋이 자동 배정되며, 피어 편집 화면에서 기본 프리셋이나 본인 계정의 **ElevenLabs 커스텀·클론 보이스**(`GET /api/voice/voices`)를 봇별로 선택·미리듣기할 수 있습니다. 일반 채팅 `🔊` 듣기·자동 읽기·음성 통화에 모두 동일하게 적용됩니다.
+  - **LiveKit 실시간 양방향 음성 통화 (`📞 통화`)**: 웹 대시보드 및 네이티브 Android 앱(`livekit_client` WebRTC · 하드웨어 에코 캔슬링 · 스피커폰)의 1:1 봇 대화방에서 **`📞 통화`**를 누르면 어떤 봇(OpenBot · CLI · Grok · Muse · MCP)과도 전화처럼 양방향 통화가 가능합니다. 내 발화가 실제 1:1 대화 기록에 저장되고, 봇 답장이 그 봇의 ElevenLabs 목소리(`format=pcm` 24 kHz, `ffmpeg` 불필요)로 실시간 스트리밍되며, 말하는 도중 끼어들기(**말 끊기 / Barge-in**)를 지원합니다. LiveKit 미설정 허브에서는 턴제 통화로 자동 폴백합니다.
   - **대화방 재생 UI**: 모든 봇 답장 말풍선의 **1탭 스피커 버튼**으로 즉시 읽어 주기, 대화방별 **자동 읽기(Auto-Read) 토글**로 새 답장 핸즈프리 재생을 지원합니다.
 
 <details>

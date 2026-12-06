@@ -40,7 +40,7 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_BROKER_URL = "http://127.0.0.1:7899"
-CLIENT_VERSION = "0.3.41"
+CLIENT_VERSION = "0.4.0"
 CLIENT_ADAPTER = "peers_client.py"
 
 

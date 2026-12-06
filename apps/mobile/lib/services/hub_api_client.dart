@@ -842,12 +842,20 @@ class HubApiClient {
   Future<Uint8List> synthesizeSpeechBytes(
     String text, {
     String language = 'ko-KR',
+    String? peerId,
+    String? voice,
   }) async {
+    final payload = <String, dynamic>{
+      'text': text,
+      'language': language,
+      if (peerId != null && peerId.trim().isNotEmpty) 'peer_id': peerId.trim(),
+      if (voice != null && voice.trim().isNotEmpty) 'voice': voice.trim(),
+    };
     final streamed = await _sendPreservingAuthRedirects(
       (target) {
         final req = http.Request('POST', target);
         req.headers.addAll(_headers(jsonBody: true));
-        req.body = jsonEncode({'text': text, 'language': language});
+        req.body = jsonEncode(payload);
         return req;
       },
       _uri('/api/voice/tts'),
@@ -866,6 +874,43 @@ class HubApiClient {
       throw HubApiException(msg, statusCode: resp.statusCode);
     }
     return resp.bodyBytes;
+  }
+
+  /// Lists available TTS / voice-call presets and custom ElevenLabs voices
+  /// (`GET /api/voice/voices`). Tolerates older hubs cleanly.
+  Future<VoiceCatalog> fetchVoiceCatalog() async {
+    try {
+      final data = await _requestJson(
+        'GET',
+        '/api/voice/voices',
+        timeout: const Duration(seconds: 10),
+      );
+      return VoiceCatalog.fromJson(data);
+    } catch (_) {
+      return const VoiceCatalog();
+    }
+  }
+
+  /// Requests a full-duplex LiveKit call token or turn-based fallback session
+  /// for a 1:1 bot call (`POST /api/voice/call/token`).
+  Future<VoiceCallToken> requestVoiceCallToken(
+    String peerId, {
+    String? roomId,
+    String? language,
+  }) async {
+    final data = await _requestJson(
+      'POST',
+      '/api/voice/call/token',
+      body: {
+        'peer_id': peerId.trim(),
+        if (roomId != null && roomId.trim().isNotEmpty)
+          'room_id': roomId.trim(),
+        if (language != null && language.trim().isNotEmpty)
+          'language': language.trim(),
+      },
+      timeout: const Duration(seconds: 10),
+    );
+    return VoiceCallToken.fromJson(data);
   }
 
   /// Sends recorded audio bytes directly to the hub's worker-free STT proxy
@@ -1077,11 +1122,20 @@ class HubApiClient {
     String? alias,
     String? summary,
     String? role,
+    String? voiceId,
+    String? voiceLabel,
+    String? voiceProvider,
+    bool updateVoice = false,
   }) async {
     final body = <String, dynamic>{
       if (alias != null) 'alias': alias.trim(),
       if (summary != null) 'summary': summary.trim(),
       if (role != null && role.trim().isNotEmpty) 'role': role.trim(),
+      if (updateVoice || voiceId != null) 'voice_id': (voiceId ?? '').trim(),
+      if (updateVoice || voiceLabel != null)
+        'voice_label': (voiceLabel ?? '').trim(),
+      if (updateVoice || voiceProvider != null)
+        'voice_provider': (voiceProvider ?? '').trim(),
     };
     final data = await _requestJson(
       'PATCH',

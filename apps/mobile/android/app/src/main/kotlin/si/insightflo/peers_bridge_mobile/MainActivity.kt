@@ -213,6 +213,11 @@ class MainActivity : FlutterActivity() {
                     vb.stopSpeak()
                     result.success(true)
                 }
+                "requestMicPermission" -> {
+                    vb.requestMicPermission { granted ->
+                        result.success(granted)
+                    }
+                }
                 else -> result.notImplemented()
             }
         }

@@ -225,6 +225,10 @@ dialog.kt-messenger.dragging .ktm-side-head,dialog.kt-messenger.dragging .ktm-he
 .ktm-head-acts .ktm-auto-read-btn{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;border:1px solid transparent}
 .ktm-head-acts .ktm-auto-read-btn[aria-pressed="true"],.ktm-head-acts .ktm-auto-read-btn.auto-read-on{border-color:var(--teal);background:var(--success-bg);color:var(--teal);font-weight:700}
 .ktm-head-acts .ktm-auto-read-btn[aria-pressed="true"]:hover,.ktm-head-acts .ktm-auto-read-btn.auto-read-on:hover{border-color:var(--teal);background:var(--success-bg);color:var(--teal);filter:brightness(1.06)}
+.ktm-head-acts .ktm-call-btn{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;border:1px solid color-mix(in srgb,var(--live-dot) 45%,transparent);background:color-mix(in srgb,var(--live-dot) 15%,var(--kt-head-btn-bg));color:var(--kt-head-text);font-weight:600}
+.ktm-head-acts .ktm-call-btn:hover{border-color:var(--live-dot);background:color-mix(in srgb,var(--live-dot) 26%,var(--kt-head-btn-bg));color:var(--kt-head-text)}
+.ktm-head-acts .ktm-call-btn.calling{border-color:var(--live-dot);background:var(--live-pill-bg);color:var(--live-pill-text);animation:vcBtnPulse 1.8s ease-in-out infinite}
+@keyframes vcBtnPulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--live-dot) 45%,transparent)}50%{box-shadow:0 0 0 5px transparent}}
 .ktm-work-bar{flex-shrink:0;border-bottom:1px solid rgba(45,212,191,.3);background:linear-gradient(90deg,rgba(45,212,191,.11),rgba(56,189,248,.06));color:var(--text);font-size:11.5px;transition:background .18s ease,border-color .18s ease}
 .ktm-work-bar.waiting{border-bottom-color:rgba(245,158,11,.38);background:linear-gradient(90deg,rgba(245,158,11,.15),rgba(245,158,11,.05))}
 :root[data-theme="light"] .ktm-work-bar{border-bottom-color:rgba(13,148,136,.28);background:linear-gradient(90deg,rgba(13,148,136,.10),rgba(2,132,199,.05));color:#0f172a}
@@ -520,6 +524,79 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
  .board-col-body{overflow:visible}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.form-field-voice{display:grid;grid-template-columns:minmax(0,1fr);gap:5px}
+.form-field-voice>label{display:block;font-size:11px;color:var(--soft)}
+.edit-voice-row{display:flex;align-items:stretch;gap:7px;min-width:0}
+.edit-voice-row select{flex:1;min-width:0}
+.edit-voice-preview-btn{flex-shrink:0;white-space:nowrap;padding:7px 11px;font-size:11.5px;font-weight:600;border-radius:7px;display:inline-flex;align-items:center;gap:4px}
+.edit-voice-preview-btn.playing{border-color:var(--teal);background:var(--success-bg);color:var(--teal)}
+.voice-call-dialog{width:min(440px,calc(100% - 24px));max-height:min(700px,calc(100dvh - 28px));padding:0;border-radius:22px;border:1px solid var(--dialog-border);background:radial-gradient(ellipse at 50% 0%,color-mix(in srgb,var(--teal) 12%,transparent),transparent 58%),var(--dialog-bg);color:var(--text);box-shadow:0 28px 90px rgba(0,0,0,.62),0 2px 12px rgba(0,0,0,.3);overflow:hidden;display:flex;flex-direction:column}
+.voice-call-dialog:not([open]){display:none}
+:root[data-theme="light"] .voice-call-dialog{background:radial-gradient(ellipse at 50% 0%,rgba(13,148,136,.09),transparent 56%),#ffffff;box-shadow:0 24px 64px rgba(15,23,42,.24),0 2px 10px rgba(15,23,42,.08)}
+.voice-call-dialog::backdrop{background:rgba(5,9,16,.76);backdrop-filter:blur(10px)}
+:root[data-theme="light"] .voice-call-dialog::backdrop{background:rgba(15,23,42,.46);backdrop-filter:blur(8px)}
+.voice-call-dialog{--vc-ring:#f59e0b;--vc-ring-alt:#fbbf24}
+.voice-call-dialog[data-state="connecting"]{--vc-ring:#f59e0b;--vc-ring-alt:#fbbf24}
+.voice-call-dialog[data-state="listening"]{--vc-ring:#10b981;--vc-ring-alt:#34d399}
+.voice-call-dialog[data-state="thinking"]{--vc-ring:#38bdf8;--vc-ring-alt:#7dd3fc}
+.voice-call-dialog[data-state="speaking"]{--vc-ring:#2dd4bf;--vc-ring-alt:#a78bfa}
+.voice-call-dialog[data-state="muted"]{--vc-ring:var(--muted);--vc-ring-alt:var(--muted)}
+.voice-call-dialog[data-state="error"]{--vc-ring:var(--rose);--vc-ring-alt:var(--rose)}
+.vc-top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px 10px;border-bottom:1px solid var(--border-subtle);flex-shrink:0}
+.vc-mode-badge{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font:600 10.5px ui-monospace,SFMono-Regular,monospace;letter-spacing:.3px;border:1px solid var(--ok-border);background:var(--success-bg);color:var(--teal)}
+.vc-mode-badge.turn{border-color:var(--warn-border);background:var(--notice-bg);color:var(--amber)}
+.vc-timer{font:600 12.5px ui-monospace,SFMono-Regular,monospace;font-variant-numeric:tabular-nums;color:var(--soft);letter-spacing:.6px}
+.vc-close-x{width:30px;height:30px;padding:0;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font-size:17px;line-height:1;background:transparent;border-color:transparent;color:var(--muted)}
+.vc-close-x:hover{background:var(--panel-card-head);color:var(--text);border-color:var(--border)}
+.vc-stage{display:flex;flex-direction:column;align-items:center;padding:22px 20px 14px;text-align:center;flex-shrink:0}
+.vc-avatar-wrap{position:relative;width:116px;height:116px;display:grid;place-items:center;margin-bottom:12px}
+.vc-ring{position:absolute;inset:8px;border-radius:50%;border:2.5px solid var(--vc-ring);opacity:.55;pointer-events:none;transition:border-color .25s ease}
+.vc-ring-2{inset:0;border-color:var(--vc-ring-alt);border-width:1.5px;opacity:.3}
+.voice-call-dialog[data-state="connecting"] .vc-ring{animation:vcRingPulse 1.8s ease-out infinite}
+.voice-call-dialog[data-state="listening"] .vc-ring{animation:vcRingPulse 2.4s ease-out infinite}
+.voice-call-dialog[data-state="listening"] .vc-ring-2{animation:vcRingPulse 2.4s ease-out .9s infinite}
+.voice-call-dialog[data-state="thinking"] .vc-ring{border-style:dashed;animation:vcRingSpin 2.6s linear infinite}
+.voice-call-dialog[data-state="thinking"] .vc-ring-2{animation:vcRingPulse 1.6s ease-out infinite}
+.voice-call-dialog[data-state="speaking"] .vc-ring{animation:vcRingSpeak 1.15s ease-out infinite}
+.voice-call-dialog[data-state="speaking"] .vc-ring-2{animation:vcRingSpeak 1.15s ease-out .45s infinite}
+.voice-call-dialog[data-state="muted"] .vc-ring,.voice-call-dialog[data-state="muted"] .vc-ring-2{opacity:.25;animation:none}
+@keyframes vcRingPulse{0%{transform:scale(.88);opacity:.72}100%{transform:scale(1.22);opacity:0}}
+@keyframes vcRingSpeak{0%{transform:scale(.9);opacity:.85}100%{transform:scale(1.32);opacity:0}}
+@keyframes vcRingSpin{to{transform:rotate(360deg)}}
+.vc-avatar{position:relative;z-index:1;width:82px;height:82px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:800;letter-spacing:-.5px;box-shadow:0 8px 26px rgba(0,0,0,.32),inset 0 0 0 2px rgba(255,255,255,.22);transition:transform .22s ease,box-shadow .25s ease;user-select:none}
+.voice-call-dialog[data-state="speaking"] .vc-avatar{transform:scale(1.05);box-shadow:0 0 0 4px color-mix(in srgb,var(--vc-ring) 32%,transparent),0 10px 30px rgba(0,0,0,.36)}
+.vc-bot-name{margin:0 0 6px;font-size:19px;font-weight:700;letter-spacing:-.3px;color:var(--text)}
+.vc-voice-pill{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:600;background:var(--panel-card-head);border:1px solid var(--border);color:var(--soft);margin-bottom:8px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vc-state-line{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;color:var(--soft)}
+.vc-state-dot{width:8px;height:8px;border-radius:50%;background:var(--vc-ring);box-shadow:0 0 10px var(--vc-ring);flex-shrink:0}
+.vc-notice{margin:0 16px 10px;padding:8px 11px;border-radius:10px;font-size:11.5px;line-height:1.45;border:1px solid var(--warn-border);background:var(--notice-bg);color:var(--notice-text);flex-shrink:0}
+.vc-notice.err{border-color:var(--danger-border);background:var(--error-bg);color:var(--error-text)}
+.vc-captions{flex:1;min-height:124px;max-height:220px;margin:0 16px;padding:11px 12px;border-radius:14px;border:1px solid var(--border-subtle);background:var(--panel-card-head);overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:8px}
+.vc-cap-empty{margin:auto;text-align:center;color:var(--muted);font-size:11.5px;line-height:1.5;padding:12px 8px}
+.vc-cap{max-width:88%;padding:7px 11px;border-radius:12px;font-size:12.5px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+.vc-cap.user{align-self:flex-end;background:var(--btn-active-bg);border:1px solid var(--btn-active-border);color:var(--text);border-bottom-right-radius:4px}
+.vc-cap.user.interim{opacity:.76;font-style:italic;border-style:dashed}
+.vc-cap.bot{align-self:flex-start;background:var(--card);border:1px solid var(--card-border);color:var(--text);border-bottom-left-radius:4px}
+.vc-cap.sys{align-self:center;padding:3px 9px;border-radius:999px;font-size:10.5px;background:var(--pills-bg);border:1px solid var(--border-subtle);color:var(--muted)}
+.vc-controls{display:flex;align-items:flex-start;justify-content:center;gap:24px;padding:16px 18px 20px;flex-shrink:0}
+.vc-ctrl-item{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:68px}
+.vc-circle-btn{width:56px;height:56px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:21px;line-height:1;border:1px solid var(--border);background:var(--btn-bg);color:var(--text);box-shadow:0 6px 18px rgba(0,0,0,.22);transition:transform .14s ease,border-color .16s ease,background .16s ease,box-shadow .16s ease}
+:root[data-theme="light"] .vc-circle-btn{box-shadow:0 4px 14px rgba(15,23,42,.12)}
+.vc-circle-btn:hover{border-color:var(--cyan);transform:translateY(-1px)}
+.vc-circle-btn.is-muted{border-color:var(--danger-border);background:var(--error-bg);color:var(--rose)}
+.vc-circle-btn.is-recording{border-color:var(--live-dot);background:var(--live-pill-bg);color:var(--live-pill-text);animation:vcBtnPulse 1.3s ease-in-out infinite}
+.vc-circle-btn.barge.can-barge{border-color:var(--amber);background:var(--wait-bg);color:var(--wait-text)}
+.vc-circle-btn.hangup{border-color:#e11d48;background:#e11d48;color:#ffffff;box-shadow:0 8px 22px rgba(225,29,72,.38)}
+.vc-circle-btn.hangup:hover{background:#be123c;border-color:#be123c;color:#ffffff}
+.vc-ctrl-label{font-size:11px;font-weight:600;color:var(--soft);white-space:nowrap}
+@media(max-width:520px){
+ .voice-call-dialog{width:calc(100% - 16px);border-radius:18px}
+ .vc-stage{padding:16px 14px 10px}
+ .vc-avatar-wrap{width:100px;height:100px}
+ .vc-avatar{width:72px;height:72px;font-size:23px}
+ .vc-controls{gap:16px;padding:14px 12px 18px}
+ .vc-circle-btn{width:52px;height:52px;font-size:19px}
+}
 </style>
 </head>
 <body>
@@ -673,6 +750,16 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
       <label><span id="editRoleLabel">태그 (Tag)</span><input name="role" maxlength="64" autocomplete="off" placeholder="e.g. muse, grokbot, openbot"></label>
       <label><span id="editSummaryLabel">설명 (Summary)</span><textarea name="summary"></textarea></label>
       <label id="editCwdField"><span id="editCwdLabel">작업 디렉터리</span><input name="cwd"></label>
+      <div id="editVoiceField" class="form-field-voice">
+       <label for="editPeerVoice"><span id="editVoiceLabel">🎙️ 봇 목소리 (TTS / 통화)</span></label>
+       <div class="edit-voice-row">
+        <select name="voice_id" id="editPeerVoice">
+         <option value="">자동 배정 (봇별 고유 목소리)</option>
+        </select>
+        <button type="button" id="previewPeerVoiceBtn" class="edit-voice-preview-btn" title="선택한 목소리 미리듣기">▶ 미리듣기</button>
+       </div>
+       <p class="form-note" id="editPeerVoiceHint" hidden></p>
+      </div>
       <div id="editServiceFields" hidden>
        <label><span id="editSvcEndpointLabel">엔드포인트 URL</span><input name="service_endpoint" id="editSvcEndpoint" type="url" autocomplete="off"></label>
        <label id="editSvcModelField"><span id="editSvcModelLabel">모델명</span><input name="service_model" id="editSvcModel" maxlength="128" autocomplete="off"></label>
@@ -996,6 +1083,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    <div class="ktm-head-acts">
     <div id="ktmScopeWrap" class="ktm-scope-pill" hidden><button type="button" data-scope="online" aria-pressed="true">온라인만</button><button type="button" data-scope="all" aria-pressed="false">전체</button></div>
     <button type="button" id="ktmAutoReadBtn" class="ktm-auto-read-btn" aria-pressed="false" title="새 봇 메시지 자동 읽기 켜기">🔊 자동읽기</button>
+    <button type="button" id="ktmCallBtn" class="ktm-call-btn" hidden title="이 봇과 실시간 음성 통화 시작">📞 통화</button>
     <button type="button" id="ktmMcpBtn" hidden title="이 봇용 원격 MCP 연결 설정 복사">🔌 MCP</button>
     <button type="button" id="ktmCloudBootstrapBtn" hidden title="이 봇에게 peers_client.py + peers 스킬(SKILL.md) 1회용 설치 지시 전송">📦 peers 스킬</button>
     <button type="button" id="ktmMuteBtn" hidden title="이 봇의 송수신을 즉시 일시정지/재개 (대기열 즉시 비움)">⏸ 일시정지</button>
@@ -1112,6 +1200,40 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
   <button type="button" id="peerHistoryChatBtn" class="chat-launch">💬 대화방 열기</button>
   <button type="button" id="peerHistoryCloseBtn">닫기</button>
  </div>
+</dialog>
+<dialog id="voiceCallOverlay" class="voice-call-dialog" aria-labelledby="vcBotName" data-state="connecting">
+ <header class="vc-top">
+  <span id="vcModeBadge" class="vc-mode-badge">LiveKit WebRTC</span>
+  <span id="vcTimer" class="vc-timer">00:00</span>
+  <button type="button" id="vcCloseX" class="vc-close-x" aria-label="Close">×</button>
+ </header>
+ <div class="vc-stage">
+  <div id="vcAvatarWrap" class="vc-avatar-wrap">
+   <span class="vc-ring" aria-hidden="true"></span>
+   <span class="vc-ring vc-ring-2" aria-hidden="true"></span>
+   <div id="vcAvatar" class="vc-avatar">AI</div>
+  </div>
+  <h2 id="vcBotName" class="vc-bot-name">Bot</h2>
+  <div id="vcVoicePill" class="vc-voice-pill" hidden>🎙️ —</div>
+  <div id="vcStateLine" class="vc-state-line"><i class="vc-state-dot" aria-hidden="true"></i><span id="vcStateText">연결 중…</span></div>
+ </div>
+ <div id="vcNotice" class="vc-notice" hidden></div>
+ <div id="vcCaptions" class="vc-captions" aria-live="polite"></div>
+ <div class="vc-controls">
+  <div class="vc-ctrl-item">
+   <button type="button" id="vcMuteBtn" class="vc-circle-btn" aria-pressed="false" title="음소거/해제">🎙️</button>
+   <span id="vcMuteLabel" class="vc-ctrl-label">음소거</span>
+  </div>
+  <div class="vc-ctrl-item">
+   <button type="button" id="vcBargeBtn" class="vc-circle-btn barge" title="봇 말 끊기 (Barge-in)">✋</button>
+   <span id="vcBargeLabel" class="vc-ctrl-label">말 끊기</span>
+  </div>
+  <div class="vc-ctrl-item">
+   <button type="button" id="vcHangupBtn" class="vc-circle-btn hangup" title="통화 종료">📞</button>
+   <span id="vcHangupLabel" class="vc-ctrl-label">통화 종료</span>
+  </div>
+ </div>
+ <div id="voiceCallAudioMount" hidden aria-hidden="true"></div>
 </dialog>
 <script>
 (() => {
@@ -2033,7 +2155,7 @@ function connect(epoch) {
    const message = JSON.parse(event.data); if (!message || typeof message !== 'object') return;
    flowBetween(message); recordBubble(message);
    if (paused) deferredPulses = [...deferredPulses.slice(-49), message];
-   else { pulse(message); recordLiveMessageInRoomCache(message); if (displayed) { const messages = displayed.recent_messages; if (message.id == null || !messages.some(m => m.id === message.id)) displayed = {...displayed, recent_messages: [message, ...messages].slice(0,100)}; renderFlow(); renderSelectedMessages(); refreshOpenPairPopover(); renderMessengerIfOpen(); updateUnreadBadge(); } }
+   else { pulse(message); recordLiveMessageInRoomCache(message); if (displayed) { const messages = displayed.recent_messages; if (message.id == null || !messages.some(m => m.id === message.id)) displayed = {...displayed, recent_messages: [message, ...messages].slice(0,100)}; renderFlow(); renderSelectedMessages(); refreshOpenPairPopover(); renderMessengerIfOpen(); updateUnreadBadge(); } handleVoiceCallIncomingMessage(message); }
   } catch { status('globalError', 'Could not read a live message event.'); }
  });
  stream.onerror = async () => { if (epoch !== generation || source !== stream) return; setConnection(false); if (probing) return; probing = true; try { await refresh(epoch); } catch (error) { if (epoch === generation) status('globalError', error.message); } finally { probing = false; } };
@@ -2336,6 +2458,12 @@ function fillEditor() { const peer = peers().find(p => p.id === selected); $('ed
  else if (isHost(peer)) { kindLine = (svc ? t('멀티 에이전트 호스트 · ','Multi-agent Host · ') + text(svc.provider || 'grokbot') + ' · ' : 'Host · ') + agentCount(peer) + t('개 하위 에이전트',' agents reported'); const count = peers().filter(p => isAgent(p) && p.host_id === peer.id).length; if (count) hostNote = 'Deleting this host also deletes its ' + count + ' agent peer' + (count === 1 ? '' : 's') + ' registered from it.'; }
  else if (svc) { kindLine = t('서비스 봇 · ','Service Bot · ') + text(svc.provider || svc.adapter) + (svc.adapter === 'web' ? ' (' + (svc.driver === 'playwright' ? 'Playwright' : t('기본 브라우저','Default browser')) + ')' : ' (hub-hosted)'); }
  $('editKind').textContent = kindLine; $('editKind').hidden = !kindLine; $('hostDeleteNote').textContent = hostNote; $('hostDeleteNote').hidden = !hostNote;
+ const editVoiceField = $('editVoiceField');
+ if (editVoiceField) {
+  const showVoice = !isHuman(peer);
+  editVoiceField.hidden = !showVoice;
+  if (showVoice) populatePeerVoiceSelect(peer);
+ }
  $('editServiceBanner').hidden = !svc; $('editServiceFields').hidden = !svc; $('editCwdField').hidden = !!svc;
  if (svc) {
   const isApi = svc.adapter === 'api', isWeb = svc.adapter === 'web';
@@ -2629,7 +2757,7 @@ function render() {
  $('clients').textContent = 'SSE · ' + (num(hub.sse_peer_clients) + num(hub.sse_dashboard_clients)) + ' clients';
  $('peerTotal').textContent = t(peers().length + ' 세션', peers().length + ' sessions'); updateCanvasSubtitle();
  $('updated').textContent = t('갱신 ', 'Updated ') + relative(data.ts);
- renderOptions(); if (registerKind === 'openbot') renderOpenbotRegister(); renderPeers(); renderFlow(); renderSelectedMessages(); renderTopology(); refreshOpenPairPopover(); refreshOpenHostPopover(); updateUnreadBadge(); updateBoardBadge(); renderBoardIfOpen(); renderMessengerIfOpen(); renderServiceGuideIfOpen();
+ renderOptions(); if (registerKind === 'openbot') renderOpenbotRegister(); renderPeers(); renderFlow(); renderSelectedMessages(); renderTopology(); refreshOpenPairPopover(); refreshOpenHostPopover(); updateUnreadBadge(); updateBoardBadge(); renderBoardIfOpen(); renderMessengerIfOpen(); renderServiceGuideIfOpen(); checkVoiceCallSnapshotReplies();
 }
 function renderOptions() {
  const select = $('flowPeer');
@@ -3449,6 +3577,14 @@ $('editForm').addEventListener('submit',event => {
  submit(form,'editStatus',async () => {
   const raw = formBody(form);
   const payload = { alias: raw.alias, role: raw.role, summary: raw.summary, cwd: raw.cwd };
+  const voiceSel = $('editPeerVoice');
+  if (voiceSel && peer && !isHuman(peer)) {
+   const vId = voiceSel.value.trim();
+   const selOpt = voiceSel.selectedOptions && voiceSel.selectedOptions[0];
+   payload.voice_id = vId;
+   payload.voice_label = vId ? text(selOpt?.dataset?.voiceLabel || selOpt?.textContent || '') : '';
+   payload.voice_provider = vId ? text(selOpt?.dataset?.voiceProvider || (voiceCatalogCache && voiceCatalogCache.provider) || '') : '';
+  }
   if (peer && peer.service_config) {
    const sc = peer.service_config;
    const nextSvc = {
@@ -3797,6 +3933,11 @@ function applyStaticLang() {
  setTxt('#editRoleLabel', '태그 (Tag)', 'Tag');
  setTxt('#editSummaryLabel', '설명 (Summary)', 'Summary');
  setTxt('#editCwdLabel', '작업 디렉터리', 'Working directory');
+ setTxt('#editVoiceLabel', '🎙️ 봇 목소리 (TTS / 통화)', '🎙️ Bot Voice (TTS / Call)');
+ if ($('previewPeerVoiceBtn') && !$('previewPeerVoiceBtn').classList.contains('playing')) {
+  setTxt('#previewPeerVoiceBtn', '▶ 미리듣기', '▶ Preview');
+ }
+ setTitle('previewPeerVoiceBtn', '선택한 목소리 미리듣기', 'Preview selected voice');
  setTxt('#savePeerBtn', '변경사항 저장', 'Save changes');
  setTxt('#deletePeer', '봇 삭제', 'Delete bot');
  setTxt('#peerHistorySub', '선택된 봇의 최근 메시지 송수신 내역 (최대 20건)', 'Recent sent and received messages for this bot (last 20)');
@@ -3830,6 +3971,10 @@ function applyStaticLang() {
  if (scopeBtns[1]) scopeBtns[1].textContent = t('전체', 'All');
  setTxt('#ktmDeleteRoomBtn', '방 삭제', 'Delete room');
  setTxt('#ktmSummarizeBtn', '📋 의견 정리', '📋 Summarize');
+ setTxt('#ktmCallBtn', '📞 통화', '📞 Call');
+ setTitle('ktmCallBtn', '이 봇과 실시간 음성 통화 시작', 'Start real-time voice call with this bot');
+ setTxt('#vcBargeLabel', '말 끊기', 'Interrupt');
+ setTxt('#vcHangupLabel', '통화 종료', 'End Call');
  syncAutoReadBtnUi();
  setTxt('#ktmSumTitle', '📋 그룹 의견 한 번에 정리 시키기', '📋 Summarize Group Opinions');
  setTxt('#ktmSumSend', '✨ 정리 요청', '✨ Send Summary Request');
@@ -4712,10 +4857,24 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
  const cloudChatBtn = $('ktmCloudBootstrapBtn');
  const ktmMcpBtn = $('ktmMcpBtn');
  const ktmMuteBtn = $('ktmMuteBtn');
+ const ktmCallBtn = $('ktmCallBtn');
  const mutedBanner = $('ktmMutedBanner');
  const directPeer = cfg.type === 'direct' && cfg.members.length === 1 ? peers().find(p => p.id === cfg.members[0]) : null;
  const isDirectWebSvc = !!(directPeer && directPeer.service_config && directPeer.service_config.adapter === 'web');
  const isCloudDone = !!(isDirectWebSvc && directPeer.service_config.cloud_connected);
+ if (ktmCallBtn) {
+  const showCall = !!(cfg.type === 'direct' && directPeer && !isHuman(directPeer));
+  ktmCallBtn.hidden = !showCall;
+  if (showCall) {
+   const isCallingThis = Boolean(voiceCallState.active && voiceCallState.peerId === directPeer.id);
+   ktmCallBtn.textContent = isCallingThis ? t('📞 통화중', '📞 In Call') : t('📞 통화', '📞 Call');
+   ktmCallBtn.classList.toggle('calling', isCallingThis);
+   ktmCallBtn.title = t(
+    peerLabel(directPeer) + ' 봇과 실시간 음성 통화' + (directPeer.effective_voice_label ? ' · ' + directPeer.effective_voice_label : ''),
+    'Start voice call with ' + peerLabel(directPeer) + (directPeer.effective_voice_label ? ' · ' + directPeer.effective_voice_label : '')
+   );
+  }
+ }
  if (cloudChatBtn) cloudChatBtn.hidden = !(directPeer && online(directPeer) && !isHuman(directPeer));
  if (ktmMcpBtn) ktmMcpBtn.hidden = !(directPeer && !isHuman(directPeer));
  if (ktmMuteBtn) {
@@ -4938,7 +5097,7 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
     quickSpeakBtn.type = 'button';
     quickSpeakBtn.dataset.ttsKey = ttsKey;
     applyTtsBtnState(quickSpeakBtn, activeTtsKey === ttsKey ? activeTtsState : 'idle');
-    quickSpeakBtn.addEventListener('click',event => { event.stopPropagation(); speakMessageText(item.text, quickSpeakBtn, ttsKey); });
+    quickSpeakBtn.addEventListener('click',event => { event.stopPropagation(); speakMessageText(item.text, quickSpeakBtn, ttsKey, { peerId: item.fromId || '' }); });
     meta.append(quickSpeakBtn);
    }
    if (item.undelivered > 0) {
@@ -4970,7 +5129,7 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
     speakBtn.type = 'button';
     speakBtn.dataset.ttsKey = ttsKey;
     applyTtsBtnState(speakBtn, activeTtsKey === ttsKey ? activeTtsState : 'idle');
-    speakBtn.addEventListener('click',event => { event.stopPropagation(); speakMessageText(item.text, speakBtn, ttsKey); });
+    speakBtn.addEventListener('click',event => { event.stopPropagation(); speakMessageText(item.text, speakBtn, ttsKey, { peerId: (!item.fromMe && item.fromId) ? item.fromId : '' }); });
     acts.append(speakBtn);
    }
    if (item.id != null && text(item.text).trim()) {
@@ -5293,7 +5452,7 @@ $('ktmRenameInput').addEventListener('keydown',event => {
  if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelInlineRename(); }
 });
 $('messengerDialog').addEventListener('click',event => { if (Date.now() < suppressDialogBackdropUntil) return; if (event.target === $('messengerDialog')) $('messengerDialog').close(); });
-$('messengerDialog').addEventListener('close',() => { resetAutoReadBaseline(); });
+$('messengerDialog').addEventListener('close',() => { resetAutoReadBaseline(); if (voiceCallState.active) void endVoiceCall({ silent: true }); });
 $('ktmNewGroup').addEventListener('click',() => showGroupEditor(null,[]));
 $('ktmGroupCancel').addEventListener('click',hideGroupEditor);
 $('ktmPickOnline').addEventListener('click',() => {
@@ -7042,6 +7201,7 @@ let activeTtsState = 'idle'; // 'idle' | 'loading' | 'playing'
 let activeTtsSeq = 0;
 let activeTtsAudio = null;
 let activeTtsBlobUrl = '';
+let activeTtsOnDone = null;
 
 function canUseTts() {
  return ('speechSynthesis' in window) || Boolean(voiceServerCfg && voiceServerCfg.tts_enabled && voiceServerCfg.tts_provider && voiceServerCfg.tts_provider !== 'device');
@@ -7154,6 +7314,7 @@ function handleAutoReadNewMessages(cfg, timeline, log, { skipSpeak = false } = {
  }
  if (latestInTimeline > autoReadBaselineMaxId) autoReadBaselineMaxId = latestInTimeline;
  if (!autoReadTtsEnabled || !newBotItems.length || !canUseTts()) return;
+ if (voiceCallState && voiceCallState.active) return;
  const dlg = $('messengerDialog');
  if (!dlg || !dlg.open) return;
  for (const item of newBotItems) autoReadSpokenIds.add(num(item.id));
@@ -7166,7 +7327,7 @@ function handleAutoReadNewMessages(cfg, timeline, log, { skipSpeak = false } = {
  const target = newBotItems[newBotItems.length - 1];
  const key = makeTtsMessageKey(target);
  const targetBtn = log ? [...log.querySelectorAll('[data-tts-key]')].find(b => b.dataset.ttsKey === key) || null : null;
- void speakMessageText(target.text, targetBtn, key, { isAutoRead: true });
+ void speakMessageText(target.text, targetBtn, key, { isAutoRead: true, peerId: target.fromId || '' });
 }
 function stopActiveTts() {
  activeTtsSeq += 1;
@@ -7182,15 +7343,23 @@ function stopActiveTts() {
   try { window.speechSynthesis.cancel(); } catch {}
  }
  const prevBtn = activeTtsBtn;
+ const onDone = activeTtsOnDone;
  activeTtsBtn = null;
  activeTtsKey = '';
  activeTtsState = 'idle';
+ activeTtsOnDone = null;
  if (prevBtn) applyTtsBtnState(prevBtn, 'idle');
  refreshVisibleTtsButtons();
+ if (typeof onDone === 'function') {
+  try { onDone(); } catch {}
+ }
 }
 async function speakMessageText(rawText, btn = null, ttsKey = '', opts = {}) {
  const clean = text(rawText).replace(/```[\s\S]*?```/g, ' ').replace(/\s+/g, ' ').trim();
- if (!clean) return;
+ if (!clean) {
+  if (opts && typeof opts.onDone === 'function') { try { opts.onDone(); } catch {} }
+  return;
+ }
  const key = ttsKey || (btn && btn.dataset && btn.dataset.ttsKey) || '';
  if ((key && activeTtsKey === key) || (btn && activeTtsBtn === btn)) {
   stopActiveTts();
@@ -7201,20 +7370,29 @@ async function speakMessageText(rawText, btn = null, ttsKey = '', opts = {}) {
  activeTtsBtn = btn || null;
  activeTtsKey = key;
  activeTtsState = 'loading';
+ activeTtsOnDone = (opts && typeof opts.onDone === 'function') ? opts.onDone : null;
  if (activeTtsBtn) applyTtsBtnState(activeTtsBtn, 'loading');
  refreshVisibleTtsButtons();
 
- if (voiceServerCfg.tts_enabled && voiceServerCfg.tts_provider && voiceServerCfg.tts_provider !== 'device') {
+ const statusTarget = (opts && 'statusTarget' in opts) ? opts.statusTarget : 'ktmStatus';
+ const useCloudTts = Boolean(
+  (voiceServerCfg.tts_enabled && voiceServerCfg.tts_provider && voiceServerCfg.tts_provider !== 'device')
+  || (opts && opts.tryCloudFirst && voiceCatalogCache && voiceCatalogCache.tts_enabled)
+ );
+ if (useCloudTts) {
   try {
    const headers = { 'Content-Type': 'application/json' };
    if (token) headers['Authorization'] = 'Bearer ' + token;
+   const ttsBody = {
+    text: clean.slice(0, 1500),
+    language: /[가-힣]/.test(clean) ? 'ko-KR' : (lang === 'en' ? 'en-US' : 'ko-KR'),
+   };
+   if (opts && opts.peerId) ttsBody.peer_id = opts.peerId;
+   if (opts && opts.voice) ttsBody.voice = opts.voice;
    const resp = await fetch('/api/voice/tts', {
     method: 'POST',
     headers,
-    body: JSON.stringify({
-     text: clean.slice(0, 1500),
-     language: /[가-힣]/.test(clean) ? 'ko-KR' : (lang === 'en' ? 'en-US' : 'ko-KR'),
-    }),
+    body: JSON.stringify(ttsBody),
    });
    if (!resp.ok) {
     const errObj = await resp.json().catch(() => ({}));
@@ -7246,12 +7424,14 @@ async function speakMessageText(rawText, btn = null, ttsKey = '', opts = {}) {
    }
    if (err && err.name === 'NotAllowedError') {
     stopActiveTts();
-    if (opts && opts.isAutoRead) {
-     status('ktmStatus', t('브라우저 자동재생 정책으로 자동 읽기가 차단되었습니다. 말풍선 🔊 버튼을 한 번 눌러 활성화하세요.', 'Browser autoplay blocked Auto-Read. Click any 🔊 button once to enable audio.'));
+    if (opts && opts.isAutoRead && statusTarget) {
+     status(statusTarget, t('브라우저 자동재생 정책으로 자동 읽기가 차단되었습니다. 말풍선 🔊 버튼을 한 번 눌러 활성화하세요.', 'Browser autoplay blocked Auto-Read. Click any 🔊 button once to enable audio.'));
     }
     return;
    }
-   status('ktmStatus', t('클라우드 TTS 실패 (기본 TTS로 전환): ', 'Cloud TTS failed (fallback to device): ') + (err.message || String(err)));
+   if (statusTarget) {
+    status(statusTarget, t('클라우드 TTS 실패 (기본 TTS로 전환): ', 'Cloud TTS failed (fallback to device): ') + (err.message || String(err)));
+   }
    if (seq !== activeTtsSeq) return;
   }
  }
@@ -7716,6 +7896,9 @@ if ($('voiceSettingsForm')) $('voiceSettingsForm').addEventListener('submit', as
   const payload = buildVoiceSettingsPayload();
   const res = await api('/api/voice/config', { method: 'PUT', body: JSON.stringify(payload) });
   voiceServerCfg = { ...voiceServerCfg, ...res };
+  voiceCatalogCache = null;
+  voiceCatalogPromise = null;
+  void loadVoiceCatalog(true);
   updateVoiceUiState();
   const enabled = !!(res.direct_stt_enabled || res.livekit_enabled);
   status('voiceSettingsStatus', enabled ? t('✅ 저장 완료! ' + voiceProviderShortLabel() + ' 음성 입력이 활성화되었습니다.', '✅ Saved! ' + voiceProviderShortLabel() + ' voice input is now enabled.') : t('✅ 저장되었습니다. API 키를 입력하면 클라우드 STT가 활성화됩니다.', '✅ Saved. Enter an API key to enable cloud STT.'), 'success');
@@ -7764,6 +7947,8 @@ if ($('voiceSettingsClearBtn')) $('voiceSettingsClearBtn').addEventListener('cli
  try {
   const res = await api('/api/voice/config', { method: 'DELETE' });
   voiceServerCfg = { ...voiceServerCfg, ...res };
+  voiceCatalogCache = null;
+  voiceCatalogPromise = null;
   updateVoiceUiState();
   if ($('voiceLkUrl')) $('voiceLkUrl').value = voiceServerCfg.url || '';
   if ($('voiceLkKey')) $('voiceLkKey').value = '';
@@ -7773,6 +7958,872 @@ if ($('voiceSettingsClearBtn')) $('voiceSettingsClearBtn').addEventListener('cli
   status('voiceSettingsStatus', err.message || String(err));
  }
 });
+
+// --- Per-Bot Voice Picker (Catalog + Preview) ---
+let voiceCatalogCache = null;
+let voiceCatalogPromise = null;
+let peerVoicePreviewPlaying = false;
+
+function formatVoiceCatalogLabel(v) {
+ if (!v || typeof v !== 'object') return '';
+ const primary = lang === 'en' ? (v.label_en || v.label_ko || v.name || v.id) : (v.label_ko || v.label_en || v.name || v.id);
+ return text(primary || v.id);
+}
+async function loadVoiceCatalog(force = false) {
+ if (!force && voiceCatalogCache) return voiceCatalogCache;
+ if (!force && voiceCatalogPromise) return voiceCatalogPromise;
+ voiceCatalogPromise = api('/api/voice/voices').then(res => {
+  if (res && typeof res === 'object') {
+   voiceCatalogCache = {
+    provider: text(res.provider || ''),
+    tts_enabled: Boolean(res.tts_enabled),
+    presets: Array.isArray(res.presets) ? res.presets : [],
+    custom_voices: Array.isArray(res.custom_voices) ? res.custom_voices : [],
+   };
+   const peer = selected ? peers().find(p => p.id === selected) : null;
+   if (peer && !isHuman(peer) && $('editPeerVoice')) {
+    populatePeerVoiceSelect(peer, { skipFetch: true });
+   }
+  }
+  return voiceCatalogCache;
+ }).catch(() => voiceCatalogCache).finally(() => {
+  voiceCatalogPromise = null;
+ });
+ return voiceCatalogPromise;
+}
+function updatePeerVoiceHint(peer) {
+ const hint = $('editPeerVoiceHint');
+ const sel = $('editPeerVoice');
+ if (!hint || !sel || !peer) return;
+ const picked = sel.value.trim();
+ if (!picked) {
+  const effLabel = text(peer.effective_voice_label || peer.effective_voice_id || '');
+  const effProv = text(peer.effective_voice_provider || '');
+  if (effLabel) {
+   hint.textContent = t('현재 자동 배정 목소리: ', 'Current auto-assigned voice: ') + effLabel + (effProv ? ' (' + effProv + ')' : '');
+   hint.hidden = false;
+  } else {
+   hint.hidden = true;
+  }
+ } else {
+  const opt = sel.selectedOptions && sel.selectedOptions[0];
+  const lbl = text(opt?.dataset?.voiceLabel || opt?.textContent || picked);
+  hint.textContent = t('저장 시 이 봇에 고정 적용됩니다: ', 'Pinned for this bot on save: ') + lbl;
+  hint.hidden = false;
+ }
+}
+function populatePeerVoiceSelect(peer, { skipFetch = false } = {}) {
+ const sel = $('editPeerVoice');
+ if (!sel || !peer) return;
+ const currentOverride = text(peer.voice_id || '').trim();
+ const cat = voiceCatalogCache;
+ sel.replaceChildren();
+ const autoOpt = document.createElement('option');
+ autoOpt.value = '';
+ autoOpt.textContent = t('자동 배정 (봇별 고유 목소리)', 'Auto-assigned (distinct per bot)');
+ sel.append(autoOpt);
+ const seen = new Set();
+ if (cat && Array.isArray(cat.presets) && cat.presets.length) {
+  const grp = document.createElement('optgroup');
+  grp.label = t('프리셋 목소리', 'Preset Voices') + (cat.provider ? ' (' + cat.provider + ')' : '');
+  for (const v of cat.presets) {
+   const id = text(v && v.id).trim();
+   if (!id || seen.has(id)) continue;
+   seen.add(id);
+   const opt = document.createElement('option');
+   opt.value = id;
+   const lbl = formatVoiceCatalogLabel(v);
+   opt.textContent = lbl;
+   opt.dataset.voiceLabel = text(v.label_ko || v.label_en || v.name || id);
+   opt.dataset.voiceProvider = text(cat.provider || '');
+   grp.append(opt);
+  }
+  if (grp.children.length) sel.append(grp);
+ }
+ if (cat && Array.isArray(cat.custom_voices) && cat.custom_voices.length) {
+  const grp = document.createElement('optgroup');
+  grp.label = t('ElevenLabs 커스텀 · 클론 목소리', 'ElevenLabs Custom / Cloned Voices');
+  for (const v of cat.custom_voices) {
+   const id = text(v && v.id).trim();
+   if (!id || seen.has(id)) continue;
+   seen.add(id);
+   const opt = document.createElement('option');
+   opt.value = id;
+   const lbl = formatVoiceCatalogLabel(v);
+   opt.textContent = lbl;
+   opt.dataset.voiceLabel = text(v.label_ko || v.label_en || v.name || id);
+   opt.dataset.voiceProvider = text(cat.provider || 'elevenlabs');
+   grp.append(opt);
+  }
+  if (grp.children.length) sel.append(grp);
+ }
+ if (currentOverride && !seen.has(currentOverride)) {
+  const opt = document.createElement('option');
+  opt.value = currentOverride;
+  opt.textContent = text(peer.voice_label || currentOverride);
+  opt.dataset.voiceLabel = text(peer.voice_label || currentOverride);
+  opt.dataset.voiceProvider = text(peer.voice_provider || '');
+  sel.append(opt);
+ }
+ sel.value = currentOverride;
+ updatePeerVoiceHint(peer);
+ if (!cat && !skipFetch) void loadVoiceCatalog(false);
+}
+function syncPeerVoicePreviewBtn(playing) {
+ peerVoicePreviewPlaying = Boolean(playing);
+ const btn = $('previewPeerVoiceBtn');
+ if (!btn) return;
+ btn.classList.toggle('playing', peerVoicePreviewPlaying);
+ btn.textContent = peerVoicePreviewPlaying ? t('⏹ 중지', '⏹ Stop') : t('▶ 미리듣기', '▶ Preview');
+}
+if ($('editPeerVoice')) {
+ $('editPeerVoice').addEventListener('change', () => {
+  const peer = selected ? peers().find(p => p.id === selected) : null;
+  if (peer) updatePeerVoiceHint(peer);
+ });
+}
+if ($('previewPeerVoiceBtn')) {
+ $('previewPeerVoiceBtn').addEventListener('click', async () => {
+  if (peerVoicePreviewPlaying || activeTtsKey === 'peer-voice-preview') {
+   stopActiveTts();
+   syncPeerVoicePreviewBtn(false);
+   return;
+  }
+  const peer = selected ? peers().find(p => p.id === selected) : null;
+  if (!peer) return;
+  if (!voiceCatalogCache) await loadVoiceCatalog(false);
+  const selectedVoiceId = ($('editPeerVoice')?.value || '').trim();
+  const targetVoice = selectedVoiceId || text(peer.effective_voice_id || '');
+  const previewText = t('안녕하세요, 목소리 테스트입니다.', 'Hello, this is a voice preview.');
+  syncPeerVoicePreviewBtn(true);
+  status('editStatus', '');
+  await speakMessageText(previewText, null, 'peer-voice-preview', {
+   peerId: peer.id,
+   voice: targetVoice || undefined,
+   tryCloudFirst: true,
+   statusTarget: 'editStatus',
+   onDone: () => syncPeerVoicePreviewBtn(false),
+  });
+ });
+}
+
+// --- Full-Duplex LiveKit & Turn-Mode Voice Call Overlay ---
+const voiceCallState = {
+ active: false,
+ connecting: false,
+ mode: 'turn', // 'livekit' | 'turn'
+ state: 'connecting', // 'connecting' | 'listening' | 'thinking' | 'speaking' | 'muted' | 'error'
+ peerId: '',
+ peerLabel: '',
+ chatRoomId: '',
+ voiceId: '',
+ voiceLabel: '',
+ voiceProvider: '',
+ muted: false,
+ startedAt: 0,
+ timerId: null,
+ room: null,
+ turnRecording: false,
+ turnSpeechRec: null,
+ turnMediaRecorder: null,
+ turnMediaStream: null,
+ turnMediaChunks: [],
+ turnDraftText: '',
+ lastSeenMsgId: 0,
+ spokenMsgIds: new Set(),
+ renderedBotMsgIds: new Set(),
+};
+
+function formatCallDuration(ms) {
+ const totalSec = Math.max(0, Math.floor(ms / 1000));
+ const m = Math.floor(totalSec / 60);
+ const s = totalSec % 60;
+ return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+}
+function setVoiceCallNotice(msg, isErr = false) {
+ const box = $('vcNotice');
+ if (!box) return;
+ if (!msg) {
+  box.hidden = true;
+  box.textContent = '';
+  box.classList.remove('err');
+  return;
+ }
+ box.hidden = false;
+ box.textContent = msg;
+ box.classList.toggle('err', Boolean(isErr));
+}
+function syncVoiceCallControlsUi() {
+ const muteBtn = $('vcMuteBtn'), muteLbl = $('vcMuteLabel'), bargeBtn = $('vcBargeBtn'), bargeLbl = $('vcBargeLabel'), hangLbl = $('vcHangupLabel');
+ if (bargeLbl) bargeLbl.textContent = t('말 끊기', 'Interrupt');
+ if (hangLbl) hangLbl.textContent = t('통화 종료', 'End Call');
+ if (bargeBtn) {
+  const canBarge = voiceCallState.state === 'speaking' || voiceCallState.state === 'thinking';
+  bargeBtn.classList.toggle('can-barge', canBarge);
+  bargeBtn.title = t('봇 말 끊기 (Barge-in)', 'Interrupt bot (Barge-in)');
+ }
+ if (muteBtn && muteLbl) {
+  if (voiceCallState.mode === 'turn') {
+   const rec = voiceCallState.turnRecording;
+   muteBtn.textContent = rec ? '⏹' : '🎙️';
+   muteBtn.classList.toggle('is-recording', rec);
+   muteBtn.classList.remove('is-muted');
+   muteBtn.setAttribute('aria-pressed', String(rec));
+   muteLbl.textContent = rec ? t('말 끝 · 전송', 'Done · Send') : t('눌러서 말하기', 'Tap to Talk');
+   muteBtn.title = rec ? t('녹음 종료 후 전송', 'Stop recording and send') : t('마이크를 켜고 말씀하세요', 'Tap to start speaking');
+  } else {
+   const m = voiceCallState.muted;
+   muteBtn.textContent = m ? '🔇' : '🎙️';
+   muteBtn.classList.toggle('is-muted', m);
+   muteBtn.classList.remove('is-recording');
+   muteBtn.setAttribute('aria-pressed', String(m));
+   muteLbl.textContent = m ? t('음소거 해제', 'Unmute') : t('음소거', 'Mute');
+   muteBtn.title = m ? t('마이크 음소거 해제', 'Unmute microphone') : t('마이크 음소거', 'Mute microphone');
+  }
+ }
+}
+function setVoiceCallVisualState(nextState, customText = '') {
+ voiceCallState.state = nextState;
+ const dlg = $('voiceCallOverlay');
+ if (dlg) dlg.dataset.state = nextState;
+ const stEl = $('vcStateText');
+ if (stEl) {
+  if (customText) {
+   stEl.textContent = customText;
+  } else {
+   const labels = {
+    connecting: t('통화 연결 중…', 'Connecting call…'),
+    listening: voiceCallState.mode === 'turn'
+     ? (voiceCallState.turnRecording ? t('듣고 있어요… (완료 시 ⏹ 탭)', 'Listening… (tap ⏹ to send)') : t('대기 중 · 🎙️ 버튼을 눌러 말씀하세요', 'Ready · tap 🎙️ to talk'))
+     : t('듣고 있어요… 말씀하세요', 'Listening… speak anytime'),
+    thinking: t('봇이 생각하는 중…', 'Bot is thinking…'),
+    speaking: t('봇이 말하는 중…', 'Bot is speaking…'),
+    muted: t('마이크 음소거됨', 'Microphone muted'),
+    error: t('연결 오류', 'Connection error'),
+   };
+   stEl.textContent = labels[nextState] || '';
+  }
+ }
+ syncVoiceCallControlsUi();
+}
+function clearVoiceCallCaptions() {
+ const log = $('vcCaptions');
+ if (!log) return;
+ log.replaceChildren(el('div', 'vc-cap-empty', t('실시간 자막이 여기에 표시됩니다.', 'Live captions will appear here.')));
+}
+function upsertVoiceCallInterimCaption(txt) {
+ const log = $('vcCaptions');
+ if (!log) return;
+ const clean = text(txt).trim();
+ const existing = log.querySelector('.vc-cap.interim');
+ if (!clean) {
+  if (existing) existing.remove();
+  return;
+ }
+ const empty = log.querySelector('.vc-cap-empty');
+ if (empty) empty.remove();
+ if (existing) {
+  existing.textContent = clean;
+ } else {
+  const node = el('div', 'vc-cap user interim', clean);
+  log.append(node);
+ }
+ log.scrollTop = log.scrollHeight;
+}
+function appendVoiceCallCaption(role, txt) {
+ const log = $('vcCaptions');
+ if (!log) return;
+ const clean = text(txt).trim();
+ if (!clean) return;
+ const empty = log.querySelector('.vc-cap-empty');
+ if (empty) empty.remove();
+ if (role === 'user') {
+  const existingInterim = log.querySelector('.vc-cap.interim');
+  if (existingInterim) existingInterim.remove();
+ }
+ const cls = role === 'user' ? 'vc-cap user' : (role === 'bot' ? 'vc-cap bot' : 'vc-cap sys');
+ log.append(el('div', cls, clean));
+ while (log.children.length > 60) log.firstElementChild.remove();
+ log.scrollTop = log.scrollHeight;
+}
+function clearVoiceCallAudioElements() {
+ const mount = $('voiceCallAudioMount');
+ if (!mount) return;
+ for (const a of [...mount.querySelectorAll('audio')]) {
+  try { a.pause(); a.srcObject = null; a.src = ''; } catch {}
+  a.remove();
+ }
+}
+function sendLiveKitCallControl(cmdObj) {
+ const room = voiceCallState.room;
+ if (!room || !room.localParticipant) return;
+ try {
+  const encoded = new TextEncoder().encode(JSON.stringify(cmdObj));
+  void room.localParticipant.publishData(encoded, { reliable: true, topic: 'call.control' });
+ } catch {}
+}
+function handleLiveKitCallEvent(ev) {
+ if (!ev || typeof ev !== 'object' || !voiceCallState.active) return;
+ switch (ev.type) {
+  case 'ready': {
+   if (ev.peer_label) {
+    voiceCallState.peerLabel = text(ev.peer_label);
+    if ($('vcBotName')) $('vcBotName').textContent = voiceCallState.peerLabel;
+   }
+   if (ev.voice_label) {
+    voiceCallState.voiceLabel = text(ev.voice_label);
+    if ($('vcVoicePill')) {
+     $('vcVoicePill').textContent = '🎙️ ' + voiceCallState.voiceLabel;
+     $('vcVoicePill').hidden = false;
+    }
+   }
+   setVoiceCallNotice('');
+   setVoiceCallVisualState(voiceCallState.muted ? 'muted' : 'listening');
+   appendVoiceCallCaption('sys', t('실시간 음성 통화가 연결되었습니다', 'Real-time voice call connected'));
+   break;
+  }
+  case 'interim': {
+   upsertVoiceCallInterimCaption(ev.text || '');
+   break;
+  }
+  case 'user_sent': {
+   upsertVoiceCallInterimCaption('');
+   if (ev.text) appendVoiceCallCaption('user', ev.text);
+   setVoiceCallVisualState('thinking');
+   void refresh();
+   break;
+  }
+  case 'bot_thinking': {
+   setVoiceCallVisualState('thinking');
+   break;
+  }
+  case 'bot_speaking': {
+   setVoiceCallVisualState('speaking');
+   const msgId = ev.message_id != null ? String(ev.message_id) : '';
+   if (ev.text && (!msgId || !voiceCallState.renderedBotMsgIds.has(msgId))) {
+    if (msgId) voiceCallState.renderedBotMsgIds.add(msgId);
+    appendVoiceCallCaption('bot', ev.text);
+   }
+   void refresh();
+   break;
+  }
+  case 'bot_done': {
+   setVoiceCallVisualState(voiceCallState.muted ? 'muted' : 'listening');
+   break;
+  }
+  case 'barge_in': {
+   setVoiceCallVisualState(voiceCallState.muted ? 'muted' : 'listening', t('말 끊기 감지 · 듣고 있어요…', 'Interrupted · listening…'));
+   appendVoiceCallCaption('sys', t('✋ 말 끊기', '✋ Interrupted'));
+   break;
+  }
+  case 'error': {
+   setVoiceCallNotice(text(ev.message || t('통화 워커 오류가 발생했습니다.', 'Call worker error.')), true);
+   break;
+  }
+ }
+}
+async function connectLiveKitCall(tok) {
+ const LK = await loadLiveKitClientSdk();
+ if (!voiceCallState.active) return;
+ const room = new LK.Room({ adaptiveStream: false, dynacast: false });
+ voiceCallState.room = room;
+ const decoder = new TextDecoder();
+ room.on(LK.RoomEvent.TrackSubscribed, (track, publication) => {
+  const audioKind = (LK.Track && LK.Track.Kind && LK.Track.Kind.Audio) || 'audio';
+  if (!track || track.kind !== audioKind) return;
+  const mount = $('voiceCallAudioMount');
+  const audioEl = document.createElement('audio');
+  audioEl.autoplay = true;
+  audioEl.playsInline = true;
+  audioEl.setAttribute('autoplay', '');
+  audioEl.setAttribute('playsinline', '');
+  if (publication && publication.trackSid) audioEl.dataset.trackSid = publication.trackSid;
+  if (publication && publication.trackName) audioEl.dataset.trackName = publication.trackName;
+  track.attach(audioEl);
+  if (mount) mount.appendChild(audioEl);
+  audioEl.play().catch(() => {});
+ });
+ room.on(LK.RoomEvent.TrackUnsubscribed, track => {
+  try {
+   const detached = track.detach();
+   for (const node of detached) {
+    try { node.pause(); node.srcObject = null; } catch {}
+    node.remove();
+   }
+  } catch {}
+ });
+ room.on(LK.RoomEvent.DataReceived, (payload, _participant, _kind, topic) => {
+  if (!voiceCallState.active || voiceCallState.room !== room) return;
+  if (topic && topic !== 'call.event') return;
+  try {
+   const ev = JSON.parse(decoder.decode(payload));
+   handleLiveKitCallEvent(ev);
+  } catch {}
+ });
+ room.on(LK.RoomEvent.Disconnected, () => {
+  if (voiceCallState.room === room) {
+   voiceCallState.room = null;
+   clearVoiceCallAudioElements();
+   if (voiceCallState.active) {
+    setVoiceCallVisualState('error', t('통화 연결이 종료되었습니다.', 'Call disconnected.'));
+    setVoiceCallNotice(t('LiveKit 통화 연결이 끊어졌습니다.', 'LiveKit call disconnected.'), true);
+   }
+  }
+ });
+ await room.connect(tok.url, tok.token);
+ if (!voiceCallState.active) {
+  try { await room.disconnect(); } catch {}
+  return;
+ }
+ await room.localParticipant.setMicrophoneEnabled(true, {
+  echoCancellation: true,
+  noiseSuppression: true,
+  autoGainControl: true,
+ });
+ voiceCallState.mode = 'livekit';
+ voiceCallState.muted = false;
+ if ($('vcModeBadge')) {
+  $('vcModeBadge').textContent = 'LiveKit WebRTC';
+  $('vcModeBadge').classList.remove('turn');
+ }
+ setVoiceCallVisualState('listening');
+}
+function enterTurnModeCall(reasonMsg) {
+ voiceCallState.mode = 'turn';
+ voiceCallState.muted = false;
+ voiceCallState.turnRecording = false;
+ voiceCallState.lastSeenMsgId = globalMaxMessageId();
+ if ($('vcModeBadge')) {
+  $('vcModeBadge').textContent = t('턴제 통화', 'Turn Call');
+  $('vcModeBadge').classList.add('turn');
+ }
+ setVoiceCallNotice(reasonMsg || t('LiveKit 미설정 상태입니다. 턴제 통화 모드로 전환되었습니다 — 아래 🎙️ 버튼을 눌러 말씀하시면 봇이 음성으로 답장합니다.', 'LiveKit is not configured. Running in Turn Call mode — tap 🎙️ below to speak and hear the bot reply.'));
+ setVoiceCallVisualState('listening');
+}
+async function stopTurnCallMicOnly() {
+ voiceCallState.turnRecording = false;
+ if (voiceCallState.turnSpeechRec) {
+  const r = voiceCallState.turnSpeechRec;
+  voiceCallState.turnSpeechRec = null;
+  try { r.onend = null; r.onerror = null; r.stop(); } catch {}
+ }
+ if (voiceCallState.turnMediaRecorder) {
+  const rec = voiceCallState.turnMediaRecorder;
+  voiceCallState.turnMediaRecorder = null;
+  try { rec.onstop = null; if (rec.state !== 'inactive') rec.stop(); } catch {}
+ }
+ if (voiceCallState.turnMediaStream) {
+  const st = voiceCallState.turnMediaStream;
+  voiceCallState.turnMediaStream = null;
+  try { st.getTracks().forEach(tr => tr.stop()); } catch {}
+ }
+ voiceCallState.turnMediaChunks = [];
+ voiceCallState.turnDraftText = '';
+ upsertVoiceCallInterimCaption('');
+}
+async function sendTurnCallMessage(rawUtterance) {
+ const txt = text(rawUtterance).trim();
+ if (!txt || !voiceCallState.active || !voiceCallState.peerId) {
+  if (voiceCallState.active) setVoiceCallVisualState('listening');
+  return;
+ }
+ appendVoiceCallCaption('user', txt);
+ setVoiceCallVisualState('thinking');
+ try {
+  const me = mePeer();
+  const body = {
+   text: txt,
+   room_id: voiceCallState.chatRoomId || ('direct:' + voiceCallState.peerId),
+   to_id: voiceCallState.peerId,
+  };
+  if (me) body.from_id = me.id;
+  await api('/api/messages', { method: 'POST', body: JSON.stringify(body) });
+  void refresh();
+ } catch (err) {
+  setVoiceCallNotice(t('메시지 전송 실패: ', 'Failed to send: ') + (err.message || String(err)), true);
+  setVoiceCallVisualState('listening');
+ }
+}
+async function toggleTurnCallMic() {
+ if (!voiceCallState.active || voiceCallState.mode !== 'turn') return;
+ if (voiceCallState.state === 'speaking') stopActiveTts();
+
+ if (voiceCallState.turnRecording) {
+  voiceCallState.turnRecording = false;
+  if (voiceCallState.turnMediaRecorder) {
+   const rec = voiceCallState.turnMediaRecorder;
+   voiceCallState.turnMediaRecorder = null;
+   const stream = voiceCallState.turnMediaStream;
+   voiceCallState.turnMediaStream = null;
+   const blob = await new Promise(resolve => {
+    try {
+     rec.onstop = () => {
+      const mime = rec.mimeType || 'audio/webm';
+      resolve(new Blob(voiceCallState.turnMediaChunks, { type: mime }));
+      voiceCallState.turnMediaChunks = [];
+     };
+     if (rec.state !== 'inactive') rec.stop();
+     else resolve(null);
+    } catch { resolve(null); }
+   });
+   try { stream?.getTracks().forEach(tr => tr.stop()); } catch {}
+   if (!voiceCallState.active) return;
+   if (blob && blob.size >= 64) {
+    setVoiceCallVisualState('thinking', t('음성 변환 중…', 'Transcribing…'));
+    try {
+     const reqLang = voiceServerCfg.language || (lang === 'en' ? 'en' : 'ko');
+     const headers = { 'Content-Type': blob.type || 'audio/webm' };
+     if (token) headers['Authorization'] = 'Bearer ' + token;
+     const resp = await fetch('/api/voice/transcribe?language=' + encodeURIComponent(reqLang), { method: 'POST', headers, body: blob });
+     const data = await resp.json().catch(() => ({}));
+     if (!resp.ok || !data.ok) throw new Error(data.message || ('HTTP ' + resp.status));
+     const transcript = text(data.text || '').trim();
+     if (transcript) {
+      await sendTurnCallMessage(transcript);
+     } else {
+      appendVoiceCallCaption('sys', t('음성이 인식되지 않았습니다. 다시 말씀해 주세요.', 'No speech detected. Try again.'));
+      setVoiceCallVisualState('listening');
+     }
+    } catch (err) {
+     setVoiceCallNotice(t('음성 변환 실패: ', 'Transcription failed: ') + (err.message || String(err)), true);
+     setVoiceCallVisualState('listening');
+    }
+   } else {
+    setVoiceCallVisualState('listening');
+   }
+   return;
+  }
+  if (voiceCallState.turnSpeechRec) {
+   const r = voiceCallState.turnSpeechRec;
+   voiceCallState.turnSpeechRec = null;
+   const draft = voiceCallState.turnDraftText.trim();
+   voiceCallState.turnDraftText = '';
+   try { r.onend = null; r.stop(); } catch {}
+   upsertVoiceCallInterimCaption('');
+   if (draft) await sendTurnCallMessage(draft);
+   else setVoiceCallVisualState('listening');
+   return;
+  }
+  setVoiceCallVisualState('listening');
+  return;
+ }
+
+ const useCloudStt = Boolean(voiceServerCfg.direct_stt_enabled && navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined');
+ if (useCloudStt) {
+  try {
+   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+   if (!voiceCallState.active) { stream.getTracks().forEach(tr => tr.stop()); return; }
+   voiceCallState.turnMediaStream = stream;
+   voiceCallState.turnMediaChunks = [];
+   const preferredMime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg']
+    .find(m => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || '';
+   const rec = preferredMime ? new MediaRecorder(stream, { mimeType: preferredMime }) : new MediaRecorder(stream);
+   voiceCallState.turnMediaRecorder = rec;
+   rec.ondataavailable = ev => { if (ev.data && ev.data.size > 0) voiceCallState.turnMediaChunks.push(ev.data); };
+   rec.start(250);
+   voiceCallState.turnRecording = true;
+   setVoiceCallVisualState('listening', t('녹음 중… 말씀을 마친 뒤 ⏹ 탭', 'Recording… tap ⏹ when done'));
+  } catch (err) {
+   setVoiceCallNotice(t('마이크 권한/시작 실패: ', 'Mic error: ') + (err.message || String(err)), true);
+   setVoiceCallVisualState('listening');
+  }
+  return;
+ }
+
+ const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+ if (!SR) {
+  setVoiceCallNotice(t('이 브라우저는 음성 인식을 지원하지 않습니다. Chrome을 사용하거나 음성 설정에서 클라우드 STT를 설정해 주세요.', 'Speech recognition is not supported here. Use Chrome or configure Cloud STT in Voice Settings.'), true);
+  return;
+ }
+ voiceCallState.turnDraftText = '';
+ const rec = new SR();
+ voiceCallState.turnSpeechRec = rec;
+ rec.lang = lang === 'en' ? 'en-US' : 'ko-KR';
+ rec.interimResults = true;
+ rec.continuous = true;
+ rec.onresult = event => {
+  if (!voiceCallState.active) return;
+  let finalPart = '', interimPart = '';
+  for (let i = event.resultIndex; i < event.results.length; i++) {
+   const tr = event.results[i][0]?.transcript || '';
+   if (event.results[i].isFinal) finalPart += tr;
+   else interimPart += tr;
+  }
+  if (finalPart.trim()) {
+   voiceCallState.turnDraftText = (voiceCallState.turnDraftText ? voiceCallState.turnDraftText + ' ' : '') + finalPart.trim();
+  }
+  const preview = (voiceCallState.turnDraftText + (interimPart.trim() ? ' ' + interimPart.trim() : '')).trim();
+  upsertVoiceCallInterimCaption(preview);
+ };
+ rec.onerror = event => {
+  if (event.error !== 'no-speech' && event.error !== 'aborted') {
+   setVoiceCallNotice(t('음성 인식 오류: ', 'Speech error: ') + event.error, true);
+  }
+  voiceCallState.turnRecording = false;
+  voiceCallState.turnSpeechRec = null;
+  if (voiceCallState.active) setVoiceCallVisualState('listening');
+ };
+ rec.onend = () => {
+  if (!voiceCallState.active) return;
+  if (voiceCallState.turnRecording) {
+   voiceCallState.turnRecording = false;
+   voiceCallState.turnSpeechRec = null;
+   const draft = voiceCallState.turnDraftText.trim();
+   voiceCallState.turnDraftText = '';
+   upsertVoiceCallInterimCaption('');
+   if (draft) void sendTurnCallMessage(draft);
+   else setVoiceCallVisualState('listening');
+  }
+ };
+ try {
+  rec.start();
+  voiceCallState.turnRecording = true;
+  setVoiceCallVisualState('listening');
+ } catch (err) {
+  voiceCallState.turnSpeechRec = null;
+  voiceCallState.turnRecording = false;
+  setVoiceCallNotice(t('마이크 시작 실패: ', 'Mic error: ') + err.message, true);
+ }
+}
+function handleVoiceCallIncomingMessage(msg) {
+ if (!voiceCallState.active || voiceCallState.mode !== 'turn') return;
+ if (!msg || typeof msg !== 'object') return;
+ if (msg.from_id !== voiceCallState.peerId) return;
+ const msgRoom = text(msg.room_id || '');
+ if (msgRoom && msgRoom !== voiceCallState.chatRoomId && msgRoom !== ('direct:' + voiceCallState.peerId)) return;
+ const bodyText = text(msg.text || '').trim();
+ if (!bodyText) return;
+ const msgId = num(msg.id);
+ if (msgId > 0) {
+  if (msgId <= voiceCallState.lastSeenMsgId) return;
+  if (voiceCallState.spokenMsgIds.has(msgId)) return;
+  voiceCallState.lastSeenMsgId = msgId;
+  voiceCallState.spokenMsgIds.add(msgId);
+ }
+ appendVoiceCallCaption('bot', bodyText);
+ setVoiceCallVisualState('speaking');
+ void speakMessageText(bodyText, null, 'call:' + (msgId || Date.now()), {
+  peerId: voiceCallState.peerId,
+  voice: voiceCallState.voiceId || undefined,
+  tryCloudFirst: true,
+  statusTarget: null,
+  onDone: () => {
+   if (voiceCallState.active && voiceCallState.mode === 'turn' && !voiceCallState.turnRecording) {
+    setVoiceCallVisualState('listening');
+   }
+  },
+ });
+}
+function checkVoiceCallSnapshotReplies() {
+ if (!voiceCallState.active || voiceCallState.mode !== 'turn' || !displayed) return;
+ const recent = Array.isArray(displayed.recent_messages) ? displayed.recent_messages : [];
+ const fresh = recent
+  .filter(m => {
+   if (!m || m.from_id !== voiceCallState.peerId || num(m.id) <= voiceCallState.lastSeenMsgId || !text(m.text).trim()) return false;
+   const r = text(m.room_id || '');
+   return !r || r === voiceCallState.chatRoomId || r === ('direct:' + voiceCallState.peerId);
+  })
+  .sort((a, b) => num(a.id) - num(b.id));
+ if (fresh.length) {
+  handleVoiceCallIncomingMessage(fresh[fresh.length - 1]);
+ }
+}
+async function startVoiceCall(peer) {
+ if (!peer || isHuman(peer)) return;
+ if (voiceCallState.active && voiceCallState.peerId === peer.id) {
+  const dlg = $('voiceCallOverlay');
+  if (dlg && !dlg.open) dlg.showModal();
+  return;
+ }
+ if (voiceCallState.active) await endVoiceCall({ silent: true });
+ if (voiceActive) await stopVoiceInput();
+ stopActiveTts();
+
+ voiceCallState.active = true;
+ voiceCallState.connecting = true;
+ voiceCallState.mode = 'livekit';
+ voiceCallState.peerId = peer.id;
+ voiceCallState.peerLabel = peerLabel(peer);
+ voiceCallState.chatRoomId = 'direct:' + peer.id;
+ voiceCallState.voiceId = text(peer.effective_voice_id || peer.voice_id || '');
+ voiceCallState.voiceLabel = text(peer.effective_voice_label || peer.voice_label || '');
+ voiceCallState.voiceProvider = text(peer.effective_voice_provider || peer.voice_provider || '');
+ voiceCallState.muted = false;
+ voiceCallState.startedAt = Date.now();
+ voiceCallState.lastSeenMsgId = globalMaxMessageId();
+ voiceCallState.spokenMsgIds.clear();
+ voiceCallState.renderedBotMsgIds.clear();
+
+ const av = $('vcAvatar');
+ if (av) {
+  const c = paintColor(peer);
+  av.textContent = peerInitials(voiceCallState.peerLabel);
+  av.style.background = c;
+  av.style.color = contrastTextForHex(c);
+ }
+ if ($('vcBotName')) $('vcBotName').textContent = voiceCallState.peerLabel;
+ if ($('vcVoicePill')) {
+  $('vcVoicePill').textContent = '🎙️ ' + (voiceCallState.voiceLabel || t('기본 목소리', 'Default voice'));
+  $('vcVoicePill').hidden = !voiceCallState.voiceLabel;
+ }
+ if ($('vcModeBadge')) {
+  $('vcModeBadge').textContent = 'LiveKit WebRTC';
+  $('vcModeBadge').classList.remove('turn');
+ }
+ if ($('vcTimer')) $('vcTimer').textContent = '00:00';
+ setVoiceCallNotice('');
+ clearVoiceCallCaptions();
+ clearVoiceCallAudioElements();
+ setVoiceCallVisualState('connecting');
+
+ const dlg = $('voiceCallOverlay');
+ if (dlg && !dlg.open) dlg.showModal();
+ renderMessengerIfOpen();
+
+ if (voiceCallState.timerId) clearInterval(voiceCallState.timerId);
+ voiceCallState.timerId = setInterval(() => {
+  if (!voiceCallState.active) return;
+  if ($('vcTimer')) $('vcTimer').textContent = formatCallDuration(Date.now() - voiceCallState.startedAt);
+ }, 1000);
+
+ try {
+  const reqLang = voiceServerCfg.language || (lang === 'en' ? 'en' : 'ko');
+  const tok = await api('/api/voice/call/token', {
+   method: 'POST',
+   body: JSON.stringify({
+    peer_id: peer.id,
+    room_id: 'direct:' + peer.id,
+    language: reqLang,
+   }),
+  });
+  if (!voiceCallState.active) return;
+  voiceCallState.connecting = false;
+  if (tok.peer_label) {
+   voiceCallState.peerLabel = text(tok.peer_label);
+   if ($('vcBotName')) $('vcBotName').textContent = voiceCallState.peerLabel;
+  }
+  if (tok.chat_room_id) voiceCallState.chatRoomId = text(tok.chat_room_id);
+  if (tok.voice_id) voiceCallState.voiceId = text(tok.voice_id);
+  if (tok.voice_label) {
+   voiceCallState.voiceLabel = text(tok.voice_label);
+   if ($('vcVoicePill')) {
+    $('vcVoicePill').textContent = '🎙️ ' + voiceCallState.voiceLabel;
+    $('vcVoicePill').hidden = false;
+   }
+  }
+  if (tok.voice_provider) voiceCallState.voiceProvider = text(tok.voice_provider);
+
+  if (tok.mode === 'livekit' && tok.worker_online !== false && tok.url && tok.token) {
+   try {
+    await connectLiveKitCall(tok);
+   } catch (lkErr) {
+    if (!voiceCallState.active) return;
+    enterTurnModeCall(
+     t('LiveKit WebRTC 연결 실패로 턴제 통화 모드로 전환되었습니다 (', 'LiveKit WebRTC failed; switched to Turn Call mode (')
+     + (lkErr.message || String(lkErr)) + ').'
+    );
+   }
+  } else if (tok.mode === 'livekit' && tok.worker_online === false) {
+   enterTurnModeCall(t('LiveKit 통화 워커가 현재 오프라인입니다. 턴제 통화 모드로 연결되었습니다 — 아래 🎙️ 버튼을 눌러 말씀하세요.', 'LiveKit call worker is currently offline. Connected in Turn Call mode — tap 🎙️ below to talk.'));
+  } else {
+   enterTurnModeCall(t('LiveKit 미설정 상태입니다. 턴제 음성 통화 모드로 연결되었습니다 — 아래 🎙️ 버튼을 눌러 말씀하시면 봇이 음성으로 답장합니다.', 'LiveKit is not configured. Connected in Turn Call mode — tap 🎙️ below to speak and hear bot replies.'));
+  }
+ } catch (err) {
+  if (!voiceCallState.active) return;
+  voiceCallState.connecting = false;
+  enterTurnModeCall(
+   t('통화 토큰 발급 실패로 턴제 모드로 전환되었습니다 (', 'Call token failed; using Turn mode (')
+   + (err.message || String(err)) + ').'
+  );
+ }
+}
+async function toggleVoiceCallMute() {
+ if (!voiceCallState.active) return;
+ if (voiceCallState.mode === 'turn') {
+  await toggleTurnCallMic();
+  return;
+ }
+ const room = voiceCallState.room;
+ if (!room || !room.localParticipant) return;
+ const nextMuted = !voiceCallState.muted;
+ try {
+  await room.localParticipant.setMicrophoneEnabled(!nextMuted, !nextMuted ? {
+   echoCancellation: true,
+   noiseSuppression: true,
+   autoGainControl: true,
+  } : undefined);
+  voiceCallState.muted = nextMuted;
+  if (nextMuted) setVoiceCallVisualState('muted');
+  else if (voiceCallState.state === 'muted') setVoiceCallVisualState('listening');
+  else syncVoiceCallControlsUi();
+ } catch (err) {
+  setVoiceCallNotice(t('마이크 전환 실패: ', 'Mic toggle failed: ') + (err.message || String(err)), true);
+ }
+}
+function triggerVoiceCallBargeIn() {
+ if (!voiceCallState.active) return;
+ if (voiceCallState.mode === 'livekit') {
+  sendLiveKitCallControl({ type: 'interrupt' });
+  setVoiceCallVisualState(voiceCallState.muted ? 'muted' : 'listening', t('말 끊기 요청됨 · 듣고 있어요…', 'Interrupt sent · listening…'));
+  appendVoiceCallCaption('sys', t('✋ 말 끊기 요청', '✋ Interrupt sent'));
+  return;
+ }
+ stopActiveTts();
+ setVoiceCallVisualState('listening', t('말 끊기 완료 · 🎙️ 버튼을 눌러 말씀하세요', 'Interrupted · tap 🎙️ to speak'));
+ appendVoiceCallCaption('sys', t('✋ 말 끊기', '✋ Interrupted'));
+}
+async function endVoiceCall({ silent = false } = {}) {
+ const wasActive = voiceCallState.active;
+ voiceCallState.active = false;
+ voiceCallState.connecting = false;
+ if (voiceCallState.timerId) {
+  clearInterval(voiceCallState.timerId);
+  voiceCallState.timerId = null;
+ }
+ await stopTurnCallMicOnly();
+ stopActiveTts();
+ const room = voiceCallState.room;
+ voiceCallState.room = null;
+ if (room) {
+  try {
+   if (!silent && room.localParticipant) {
+    const encoded = new TextEncoder().encode(JSON.stringify({ type: 'hangup' }));
+    await room.localParticipant.publishData(encoded, { reliable: true, topic: 'call.control' });
+   }
+  } catch {}
+  try { await room.localParticipant?.setMicrophoneEnabled(false); } catch {}
+  try { await room.disconnect(); } catch {}
+ }
+ clearVoiceCallAudioElements();
+ voiceCallState.peerId = '';
+ voiceCallState.muted = false;
+ const dlg = $('voiceCallOverlay');
+ if (dlg && dlg.open) {
+  try { dlg.close(); } catch {}
+ }
+ if (wasActive) renderMessengerIfOpen();
+}
+
+if ($('ktmCallBtn')) {
+ $('ktmCallBtn').addEventListener('click', () => {
+  const cfg = roomConfig(activeRoomId);
+  if (!cfg || cfg.type !== 'direct' || !cfg.members.length) return;
+  const peer = peers().find(p => p.id === cfg.members[0]);
+  if (peer && !isHuman(peer)) void startVoiceCall(peer);
+ });
+}
+if ($('vcMuteBtn')) $('vcMuteBtn').addEventListener('click', () => { void toggleVoiceCallMute(); });
+if ($('vcBargeBtn')) $('vcBargeBtn').addEventListener('click', () => { triggerVoiceCallBargeIn(); });
+if ($('vcHangupBtn')) $('vcHangupBtn').addEventListener('click', () => { void endVoiceCall(); });
+if ($('vcCloseX')) $('vcCloseX').addEventListener('click', () => { void endVoiceCall(); });
+if ($('voiceCallOverlay')) {
+ $('voiceCallOverlay').addEventListener('close', () => {
+  if (voiceCallState.active || voiceCallState.room) void endVoiceCall({ silent: false });
+ });
+ $('voiceCallOverlay').addEventListener('click', ev => {
+  if (ev.target === $('voiceCallOverlay')) void endVoiceCall();
+ });
+}
 
 setBoardMode(boardOpen, false);
 applyStaticLang();

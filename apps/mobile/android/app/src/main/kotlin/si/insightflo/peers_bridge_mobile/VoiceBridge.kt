@@ -45,6 +45,7 @@ class VoiceBridge(
     private var pendingSpeakText: String? = null
     private var pendingSpeakLang: String = "ko"
     private var pendingPermissionAction: (() -> Unit)? = null
+    private var pendingPermissionCallback: ((Boolean) -> Unit)? = null
     private var activeEngine: String? = null
     private var deviceLastPartial: String = ""
     private var deviceEmittedFinal: Boolean = false
@@ -103,14 +104,37 @@ class VoiceBridge(
         )
     }
 
+    fun requestMicPermission(onResult: (Boolean) -> Unit) {
+        mainHandler.post {
+            val granted = ContextCompat.checkSelfPermission(
+                activity,
+                Manifest.permission.RECORD_AUDIO,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                onResult(true)
+                return@post
+            }
+            pendingPermissionCallback?.invoke(false)
+            pendingPermissionCallback = onResult
+            ActivityCompat.requestPermissions(
+                activity,
+                arrayOf(Manifest.permission.RECORD_AUDIO),
+                REQ_RECORD_AUDIO,
+            )
+        }
+    }
+
     fun onRequestPermissionsResult(requestCode: Int, grantResults: IntArray): Boolean {
         if (requestCode != REQ_RECORD_AUDIO) return false
         val action = pendingPermissionAction
         pendingPermissionAction = null
+        val cb = pendingPermissionCallback
+        pendingPermissionCallback = null
         val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+        cb?.invoke(granted)
         if (granted) {
             action?.invoke()
-        } else {
+        } else if (action != null) {
             emit("onVoiceError", mapOf("message" to "마이크 권한이 필요합니다. 설정에서 마이크 권한을 허용해 주세요."))
             emit("onVoiceState", mapOf("state" to "idle", "engine" to (activeEngine ?: "device")))
         }

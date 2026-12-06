@@ -492,6 +492,269 @@ function base64UrlEncode(input: string | Buffer): string {
   return Buffer.from(input).toString("base64url");
 }
 
+interface VoicePresetItem {
+  id: string;
+  name: string;
+  label_ko: string;
+  label_en: string;
+  gender?: "female" | "male" | "neutral";
+  category?: string;
+  preview_url?: string;
+}
+
+const VOICE_PRESETS_BY_PROVIDER: Record<CloudTtsProvider, VoicePresetItem[]> = {
+  elevenlabs: [
+    { id: "21m00Tcm4TlvDq8ikWAM", name: "Rachel", label_ko: "Rachel · 차분한 여성", label_en: "Rachel · Calm Female", gender: "female", category: "preset" },
+    { id: "pNInz6obpgDQGcFmaJgB", name: "Adam", label_ko: "Adam · 묵직한 남성", label_en: "Adam · Deep Male", gender: "male", category: "preset" },
+    { id: "EXAVITQu4vr4xnSDxMaL", name: "Sarah", label_ko: "Sarah · 부드러운 여성", label_en: "Sarah · Soft Female", gender: "female", category: "preset" },
+    { id: "ErXwobaYiN019PkySvjV", name: "Antoni", label_ko: "Antoni · 또렷한 남성", label_en: "Antoni · Crisp Male", gender: "male", category: "preset" },
+    { id: "MF3mGyEYCl7XYWbV9V6O", name: "Elli", label_ko: "Elli · 밝은 여성", label_en: "Elli · Bright Female", gender: "female", category: "preset" },
+    { id: "TxGEqnHWrfWFTfGW9XjX", name: "Josh", label_ko: "Josh · 젊은 남성", label_en: "Josh · Energetic Male", gender: "male", category: "preset" },
+    { id: "AZnzlk1XvdvUeBnXmlld", name: "Domi", label_ko: "Domi · 강단 있는 여성", label_en: "Domi · Confident Female", gender: "female", category: "preset" },
+    { id: "VR6AewLTigWG4xSOukaG", name: "Arnold", label_ko: "Arnold · 신뢰감 남성", label_en: "Arnold · Authoritative Male", gender: "male", category: "preset" },
+  ],
+  openai: [
+    { id: "coral", name: "Coral", label_ko: "Coral · 따뜻한 톤", label_en: "Coral · Warm", gender: "female", category: "preset" },
+    { id: "onyx", name: "Onyx", label_ko: "Onyx · 묵직한 남성", label_en: "Onyx · Deep Male", gender: "male", category: "preset" },
+    { id: "nova", name: "Nova", label_ko: "Nova · 밝은 여성", label_en: "Nova · Bright Female", gender: "female", category: "preset" },
+    { id: "echo", name: "Echo", label_ko: "Echo · 차분한 남성", label_en: "Echo · Calm Male", gender: "male", category: "preset" },
+    { id: "shimmer", name: "Shimmer", label_ko: "Shimmer · 부드러운 여성", label_en: "Shimmer · Soft Female", gender: "female", category: "preset" },
+    { id: "ash", name: "Ash", label_ko: "Ash · 또렷한 중성", label_en: "Ash · Crisp Neutral", gender: "neutral", category: "preset" },
+  ],
+  google: [
+    { id: "ko-KR-Neural2-A", name: "Neural2-A", label_ko: "Neural2-A · 차분한 여성", label_en: "Neural2-A · Calm Female", gender: "female", category: "preset" },
+    { id: "ko-KR-Neural2-C", name: "Neural2-C", label_ko: "Neural2-C · 신뢰감 남성", label_en: "Neural2-C · Deep Male", gender: "male", category: "preset" },
+    { id: "ko-KR-Neural2-B", name: "Neural2-B", label_ko: "Neural2-B · 밝은 여성", label_en: "Neural2-B · Bright Female", gender: "female", category: "preset" },
+    { id: "ko-KR-Wavenet-D", name: "Wavenet-D", label_ko: "Wavenet-D · 또렷한 남성", label_en: "Wavenet-D · Crisp Male", gender: "male", category: "preset" },
+  ],
+  deepgram: [
+    { id: "aura-2-thalia-en", name: "Thalia", label_ko: "Thalia · 밝은 여성", label_en: "Thalia · Bright Female", gender: "female", category: "preset" },
+    { id: "aura-2-apollo-en", name: "Apollo", label_ko: "Apollo · 차분한 남성", label_en: "Apollo · Calm Male", gender: "male", category: "preset" },
+    { id: "aura-2-luna-en", name: "Luna", label_ko: "Luna · 부드러운 여성", label_en: "Luna · Soft Female", gender: "female", category: "preset" },
+    { id: "aura-2-orion-en", name: "Orion", label_ko: "Orion · 묵직한 남성", label_en: "Orion · Deep Male", gender: "male", category: "preset" },
+  ],
+};
+
+function stablePeerHash(peerId: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < peerId.length; i++) {
+    h ^= peerId.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h >>> 0);
+}
+
+function pickDefaultVoiceForPeer(peerId: string, provider: VoiceTtsProvider): VoicePresetItem {
+  const effectiveProv: CloudTtsProvider = provider === "device" ? "elevenlabs" : provider;
+  const list = VOICE_PRESETS_BY_PROVIDER[effectiveProv] ?? VOICE_PRESETS_BY_PROVIDER.elevenlabs;
+  return list[stablePeerHash(peerId || "default") % list.length];
+}
+
+function resolvePeerVoice(
+  peer: { id: string; voice_id?: string | null; voice_label?: string | null; voice_provider?: string | null },
+  cfg: VoiceSttConfig,
+): { voice_id: string; voice_label: string; voice_provider: VoiceTtsProvider } {
+  const customProv = normalizeCloudTtsProvider(peer.voice_provider);
+  const provider: VoiceTtsProvider = customProv ?? cfg.ttsProvider;
+  const customId = (peer.voice_id ?? "").trim();
+  if (customId) {
+    const known = (VOICE_PRESETS_BY_PROVIDER[provider === "device" ? "elevenlabs" : provider] ?? [])
+      .find((v) => v.id === customId);
+    const label = (peer.voice_label ?? "").trim() || known?.label_ko || customId;
+    return { voice_id: customId, voice_label: label, voice_provider: provider };
+  }
+  const preset = pickDefaultVoiceForPeer(peer.id, provider);
+  return {
+    voice_id: preset.id,
+    voice_label: preset.label_ko,
+    voice_provider: provider,
+  };
+}
+
+let cachedElevenLabsVoices: { keyHash: string; fetchedAt: number; voices: VoicePresetItem[] } | null = null;
+
+async function handleListVoiceCatalog() {
+  const cfg = getVoiceSttConfig();
+  const activeProvider: CloudTtsProvider = cfg.ttsProvider === "device" ? "elevenlabs" : cfg.ttsProvider;
+  const presets = VOICE_PRESETS_BY_PROVIDER[activeProvider] ?? VOICE_PRESETS_BY_PROVIDER.elevenlabs;
+  let customVoices: VoicePresetItem[] = [];
+  let libraryError = "";
+
+  if (cfg.ttsProvider === "elevenlabs" && cfg.ttsApiKey) {
+    const keyHash = createHash("sha256").update(cfg.ttsApiKey).digest("hex").slice(0, 16);
+    const now = Date.now();
+    if (cachedElevenLabsVoices && cachedElevenLabsVoices.keyHash === keyHash && now - cachedElevenLabsVoices.fetchedAt < 5 * 60_000) {
+      customVoices = cachedElevenLabsVoices.voices;
+    } else {
+      const base = (cfg.ttsBaseUrl || defaultTtsBaseUrl("elevenlabs")).replace(/\/+$/, "");
+      try {
+        const res = await fetch(`${base}/v1/voices`, {
+          method: "GET",
+          headers: { "xi-api-key": cfg.ttsApiKey, "Accept": "application/json" },
+          signal: AbortSignal.timeout(7000),
+        });
+        if (res.ok) {
+          const data = await res.json() as { voices?: Array<Record<string, unknown>> };
+          const items = Array.isArray(data?.voices) ? data.voices : [];
+          customVoices = items
+            .map((v) => {
+              const id = typeof v.voice_id === "string" ? v.voice_id.trim() : "";
+              const name = typeof v.name === "string" ? v.name.trim() : "";
+              if (!id || !name) return null;
+              const category = typeof v.category === "string" ? v.category.trim() : "library";
+              const labels = (v.labels && typeof v.labels === "object") ? (v.labels as Record<string, unknown>) : {};
+              const desc = [labels.gender, labels.accent, labels.description].filter((x) => typeof x === "string" && x.trim()).slice(0, 2).join(" · ");
+              return {
+                id,
+                name,
+                label_ko: desc ? `${name} · ${desc}` : name,
+                label_en: desc ? `${name} · ${desc}` : name,
+                category,
+                preview_url: typeof v.preview_url === "string" ? v.preview_url : undefined,
+              } as VoicePresetItem;
+            })
+            .filter((x): x is VoicePresetItem => x !== null)
+            .slice(0, 80);
+          cachedElevenLabsVoices = { keyHash, fetchedAt: now, voices: customVoices };
+        } else {
+          libraryError = `ElevenLabs voices HTTP ${res.status}`;
+        }
+      } catch (err) {
+        libraryError = err instanceof Error ? err.message : String(err);
+      }
+    }
+  }
+
+  return Response.json({
+    ok: true,
+    provider: cfg.ttsProvider,
+    tts_enabled: cfg.ttsEnabled,
+    presets,
+    custom_voices: customVoices,
+    ...(libraryError ? { library_error: libraryError } : {}),
+  });
+}
+
+function mintLiveKitCallToken(body: Record<string, unknown>) {
+  const cfg = getVoiceSttConfig();
+  const rawPeerId = typeof body.peer_id === "string" ? body.peer_id.trim() : "";
+  if (!rawPeerId) {
+    throw new RequestValidationError("peer_id is required to start a voice call");
+  }
+  const target = resolveRecipient(rawPeerId) ?? getPeer(rawPeerId);
+  if (!target) {
+    throw new PeerNotFoundError(`Peer ${rawPeerId} not found`);
+  }
+  const human = resolvePrimaryHumanRecipient();
+  const chatRoomId = typeof body.room_id === "string" && body.room_id.trim()
+    ? body.room_id.trim().slice(0, 80)
+    : `direct:${target.id}`;
+
+  const agentRow = target.host_id && target.agent_id
+    ? (db.query("SELECT name FROM host_agents WHERE host_id = ? AND agent_id = ?").get(target.host_id, target.agent_id) as { name: string } | null)
+    : null;
+  const peerLabel = (target.alias_custom && target.alias?.trim())
+    ? target.alias.trim()
+    : (agentRow?.name || target.alias || target.id);
+
+  const peerVoiceRow = db.query("SELECT id, voice_id, voice_label, voice_provider FROM peers WHERE id = ?").get(target.id) as {
+    id: string; voice_id?: string | null; voice_label?: string | null; voice_provider?: string | null;
+  } | null;
+  const resolvedVoice = resolvePeerVoice(peerVoiceRow ?? { id: target.id }, cfg);
+  const voiceId = typeof body.voice_id === "string" && body.voice_id.trim()
+    ? body.voice_id.trim().slice(0, 128)
+    : resolvedVoice.voice_id;
+  const voiceLabel = typeof body.voice_label === "string" && body.voice_label.trim()
+    ? body.voice_label.trim().slice(0, 96)
+    : resolvedVoice.voice_label;
+  const reqLang = typeof body.language === "string" && body.language.trim()
+    ? body.language.trim().slice(0, 16)
+    : cfg.language;
+  const workerOnline = isVoiceWorkerOnline(cfg.agentName);
+
+  if (!cfg.livekitEnabled) {
+    return Response.json({
+      ok: true,
+      mode: "turn",
+      livekit_enabled: false,
+      worker_online: false,
+      tts_enabled: cfg.ttsEnabled,
+      peer_id: target.id,
+      peer_label: peerLabel,
+      human_id: human.id,
+      chat_room_id: chatRoomId,
+      voice_id: voiceId,
+      voice_label: voiceLabel,
+      voice_provider: resolvedVoice.voice_provider,
+      language: reqLang,
+    });
+  }
+
+  const reqIdentity = typeof body.identity === "string" && body.identity.trim()
+    ? body.identity.trim().replace(/[^A-Za-z0-9_.:-]/g, "").slice(0, 48)
+    : `caller-${randomBytes(4).toString("hex")}`;
+  const room = `call-${target.id.replace(/[^A-Za-z0-9_-]/g, "")}-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const expSec = nowSec + 1800; // 30 minutes
+  const meta: Record<string, string> = {
+    mode: "call",
+    peer_id: target.id,
+    peer_label: peerLabel,
+    human_id: human.id,
+    chat_room_id: chatRoomId,
+    model: cfg.model,
+    language: reqLang,
+    voice_id: voiceId,
+    voice_label: voiceLabel,
+    voice_provider: resolvedVoice.voice_provider,
+    tts_model: cfg.ttsModel || (resolvedVoice.voice_provider !== "device" ? defaultTtsModel(resolvedVoice.voice_provider) : ""),
+  };
+  const token = signLiveKitJwt(cfg.apiKey, cfg.apiSecret, {
+    sub: reqIdentity,
+    name: human.alias || reqIdentity,
+    jti: reqIdentity,
+    nbf: nowSec - 5,
+    exp: expSec,
+    video: {
+      roomJoin: true,
+      room,
+      canPublish: true,
+      canSubscribe: true,
+      canPublishData: true,
+    },
+    roomConfig: {
+      agents: [
+        {
+          agentName: cfg.agentName,
+          metadata: JSON.stringify(meta),
+        },
+      ],
+    },
+  });
+  return Response.json({
+    ok: true,
+    mode: "livekit",
+    livekit_enabled: true,
+    worker_online: workerOnline,
+    tts_enabled: cfg.ttsEnabled,
+    url: cfg.url,
+    token,
+    room,
+    identity: reqIdentity,
+    model: cfg.model,
+    language: reqLang,
+    agent_name: cfg.agentName,
+    peer_id: target.id,
+    peer_label: peerLabel,
+    human_id: human.id,
+    chat_room_id: chatRoomId,
+    voice_id: voiceId,
+    voice_label: voiceLabel,
+    voice_provider: resolvedVoice.voice_provider,
+    expires_at: new Date(expSec * 1000).toISOString(),
+  });
+}
+
 function signLiveKitJwt(
   apiKey: string,
   apiSecret: string,
@@ -814,10 +1077,20 @@ async function handleVoiceTts(body: Record<string, unknown>) {
     throw new RequestValidationError("읽을 텍스트가 비어 있습니다.");
   }
 
+  const reqPeerId = typeof body.peer_id === "string" ? body.peer_id.trim() : "";
+  const peerRow = reqPeerId
+    ? (db.query("SELECT id, voice_id, voice_label, voice_provider FROM peers WHERE id = ?").get(reqPeerId) as {
+        id: string; voice_id?: string | null; voice_label?: string | null; voice_provider?: string | null;
+      } | null)
+    : null;
+  const resolvedPeerVoice = peerRow ? resolvePeerVoice(peerRow, cfg) : null;
+
   const provider = cfg.ttsProvider;
   const base = (cfg.ttsBaseUrl || defaultTtsBaseUrl(provider)).replace(/\/+$/, "");
   const model = cfg.ttsModel || defaultTtsModel(provider);
-  const voice = cfg.ttsVoice || defaultTtsVoice(provider);
+  const explicitVoice = typeof body.voice === "string" && body.voice.trim() ? body.voice.trim().slice(0, 128) : "";
+  const voice = explicitVoice || resolvedPeerVoice?.voice_id || cfg.ttsVoice || defaultTtsVoice(provider);
+  const wantPcm = typeof body.format === "string" && body.format.trim().toLowerCase() === "pcm";
   const reqLang = typeof body.language === "string" && body.language.trim()
     ? body.language.trim()
     : (/[가-힣]/.test(clean) ? "ko-KR" : "en-US");
@@ -834,7 +1107,7 @@ async function handleVoiceTts(body: Record<string, unknown>) {
           model,
           voice,
           input: clean,
-          response_format: "mp3",
+          response_format: wantPcm ? "pcm" : "mp3",
         }),
         signal: AbortSignal.timeout(25_000),
       });
@@ -849,20 +1122,25 @@ async function handleVoiceTts(body: Record<string, unknown>) {
       return new Response(audio, {
         status: 200,
         headers: {
-          "Content-Type": "audio/mpeg",
+          "Content-Type": wantPcm ? "audio/pcm; rate=24000; channels=1" : "audio/mpeg",
           "Cache-Control": "no-store",
           "X-TTS-Provider": provider,
+          "X-TTS-Voice": voice,
+          ...(wantPcm ? { "X-PCM-Sample-Rate": "24000", "X-PCM-Channels": "1" } : {}),
         },
       });
     }
 
     if (provider === "elevenlabs") {
-      const res = await fetch(`${base}/v1/text-to-speech/${encodeURIComponent(voice)}`, {
+      const elUrl = wantPcm
+        ? `${base}/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=pcm_24000`
+        : `${base}/v1/text-to-speech/${encodeURIComponent(voice)}`;
+      const res = await fetch(elUrl, {
         method: "POST",
         headers: {
           "xi-api-key": cfg.ttsApiKey,
           "Content-Type": "application/json",
-          "Accept": "audio/mpeg",
+          "Accept": wantPcm ? "application/octet-stream" : "audio/mpeg",
         },
         body: JSON.stringify({
           text: clean,
@@ -881,9 +1159,11 @@ async function handleVoiceTts(body: Record<string, unknown>) {
       return new Response(audio, {
         status: 200,
         headers: {
-          "Content-Type": "audio/mpeg",
+          "Content-Type": wantPcm ? "audio/pcm; rate=24000; channels=1" : "audio/mpeg",
           "Cache-Control": "no-store",
           "X-TTS-Provider": provider,
+          "X-TTS-Voice": voice,
+          ...(wantPcm ? { "X-PCM-Sample-Rate": "24000", "X-PCM-Channels": "1" } : {}),
         },
       });
     }
@@ -898,7 +1178,9 @@ async function handleVoiceTts(body: Record<string, unknown>) {
         body: JSON.stringify({
           input: { text: clean },
           voice: { languageCode: langCode, name: voice },
-          audioConfig: { audioEncoding: "MP3" },
+          audioConfig: wantPcm
+            ? { audioEncoding: "LINEAR16", sampleRateHertz: 24000 }
+            : { audioEncoding: "MP3" },
         }),
         signal: AbortSignal.timeout(25_000),
       });
@@ -914,20 +1196,28 @@ async function handleVoiceTts(body: Record<string, unknown>) {
       if (!b64) {
         return Response.json({ ok: false, error: "tts_empty_audio", message: "Google TTS 응답에 오디오가 없습니다." }, { status: 502 });
       }
-      const audio = Buffer.from(b64, "base64");
+      let audio = Buffer.from(b64, "base64");
+      if (wantPcm && audio.length > 44 && audio.subarray(0, 4).toString("ascii") === "RIFF") {
+        audio = audio.subarray(44);
+      }
       return new Response(audio, {
         status: 200,
         headers: {
-          "Content-Type": "audio/mpeg",
+          "Content-Type": wantPcm ? "audio/pcm; rate=24000; channels=1" : "audio/mpeg",
           "Cache-Control": "no-store",
           "X-TTS-Provider": provider,
+          "X-TTS-Voice": voice,
+          ...(wantPcm ? { "X-PCM-Sample-Rate": "24000", "X-PCM-Channels": "1" } : {}),
         },
       });
     }
 
     // Deepgram Aura TTS
     const dgVoice = (voice || model || "aura-2-thalia-en").trim();
-    const res = await fetch(`${base}/v1/speak?model=${encodeURIComponent(dgVoice)}`, {
+    const dgUrl = wantPcm
+      ? `${base}/v1/speak?model=${encodeURIComponent(dgVoice)}&encoding=linear16&sample_rate=24000&container=none`
+      : `${base}/v1/speak?model=${encodeURIComponent(dgVoice)}`;
+    const res = await fetch(dgUrl, {
       method: "POST",
       headers: {
         "Authorization": `Token ${cfg.ttsApiKey}`,
@@ -947,9 +1237,11 @@ async function handleVoiceTts(body: Record<string, unknown>) {
     return new Response(audio, {
       status: 200,
       headers: {
-        "Content-Type": "audio/mpeg",
+        "Content-Type": wantPcm ? "audio/pcm; rate=24000; channels=1" : "audio/mpeg",
         "Cache-Control": "no-store",
         "X-TTS-Provider": provider,
+        "X-TTS-Voice": dgVoice,
+        ...(wantPcm ? { "X-PCM-Sample-Rate": "24000", "X-PCM-Channels": "1" } : {}),
       },
     });
   } catch (err) {
@@ -1424,6 +1716,9 @@ for (const [column, definition] of [
   ["client_version", "TEXT"],
   ["client_adapter", "TEXT"],
   ["client_sha256", "TEXT"],
+  ["voice_id", "TEXT"],
+  ["voice_label", "TEXT"],
+  ["voice_provider", "TEXT"],
 ]) {
   if (!hasColumn("peers", column)) {
     db.run(`ALTER TABLE peers ADD COLUMN ${column} ${definition}`);
@@ -2730,6 +3025,12 @@ type HostAgent = {
   client_adapter?: string | null;
   client_sha256?: string | null;
   update_available?: boolean;
+  voice_id?: string | null;
+  voice_label?: string | null;
+  voice_provider?: string | null;
+  effective_voice_id?: string;
+  effective_voice_label?: string;
+  effective_voice_provider?: string;
 };
 type ActivityState = "idle" | "working" | "waiting";
 const ACTIVITY_STATES = new Set<string>(["idle", "working", "waiting"]);
@@ -2866,6 +3167,12 @@ type PeerWithAlias = Peer & {
   client_adapter?: string | null;
   client_sha256?: string | null;
   update_available?: boolean;
+  voice_id?: string | null;
+  voice_label?: string | null;
+  voice_provider?: string | null;
+  effective_voice_id?: string;
+  effective_voice_label?: string;
+  effective_voice_provider?: string;
 };
 type SetAliasRequest = { id: string; alias: string };
 type AttachmentRow = {
@@ -3885,6 +4192,7 @@ function dashboardPeers() {
     p.role, p.managed, p.status, p.registered_at, p.last_seen, p.kind, p.host_id, p.agent_id,
     p.activity, p.activity_detail, p.activity_updated_at, p.muted,
     p.client_version, p.client_adapter, p.client_sha256,
+    p.voice_id, p.voice_label, p.voice_provider,
     (SELECT COUNT(*) FROM messages m WHERE m.to_id = p.id AND m.delivered = 0)
       AS undelivered_count FROM peers p ORDER BY p.registered_at, p.id`).all() as
         (PeerWithAlias & { undelivered_count: number; agents: HostAgent[]; muted?: number | boolean; display_name?: string; agent_name?: string | null })[];
@@ -3897,6 +4205,7 @@ function dashboardPeers() {
   }
   const mutedHosts = new Set(peers.filter((p) => p.kind === "openbot-host" && Boolean(p.muted)).map((p) => p.id));
   const peerById = new Map(peers.map((p) => [p.id, p]));
+  const voiceCfg = getVoiceSttConfig();
   const now = Date.now();
   for (const peer of peers) {
     peer.alias_custom = Boolean(peer.alias_custom);
@@ -3914,6 +4223,10 @@ function dashboardPeers() {
     peer.update_available = Boolean(
       (effectiveVer && compareSemver(HUB_VERSION, effectiveVer) > 0) || isLegacyOpenBot,
     );
+    const resolvedVoice = resolvePeerVoice(peer, voiceCfg);
+    peer.effective_voice_id = resolvedVoice.voice_id;
+    peer.effective_voice_label = resolvedVoice.voice_label;
+    peer.effective_voice_provider = resolvedVoice.voice_provider;
     const svcRow = serviceRows.get(peer.id);
     if (svcRow) {
       (peer as PeerWithAlias & { service_config?: ServiceConfigPublic }).service_config =
@@ -4674,6 +4987,21 @@ function patchPeer(id: string, body: Record<string, unknown>) {
     body.cwd as string ?? peer.cwd, "managed" in body ? Number(body.managed) : peer.managed, id]);
   if (nextAliasCustom && alias && peer.host_id && peer.agent_id) {
     db.run("UPDATE host_agents SET name = ? WHERE host_id = ? AND agent_id = ?", [alias, peer.host_id, peer.agent_id]);
+  }
+  if ("voice_id" in body || "voice_label" in body || "voice_provider" in body) {
+    const nextVoiceId = "voice_id" in body
+      ? (typeof body.voice_id === "string" && body.voice_id.trim() ? body.voice_id.trim().slice(0, 128) : null)
+      : (peer.voice_id ?? null);
+    const nextVoiceLabel = "voice_label" in body
+      ? (typeof body.voice_label === "string" && body.voice_label.trim() ? body.voice_label.trim().slice(0, 96) : null)
+      : (nextVoiceId ? (peer.voice_label ?? null) : null);
+    const nextVoiceProv = "voice_provider" in body
+      ? (normalizeCloudTtsProvider(body.voice_provider) ?? null)
+      : (peer.voice_provider ?? null);
+    db.run(
+      "UPDATE peers SET voice_id = ?, voice_label = ?, voice_provider = ? WHERE id = ?",
+      [nextVoiceId, nextVoiceLabel, nextVoiceProv, id],
+    );
   }
   if ("muted" in body) {
     if (typeof body.muted !== "boolean" && body.muted !== 0 && body.muted !== 1) {
@@ -6941,6 +7269,9 @@ async function route(req: Request, url: URL): Promise<Response> {
         case "/api/voice/config": {
           return Response.json(publicVoiceSttConfig());
         }
+        case "/api/voice/voices": {
+          return await handleListVoiceCatalog();
+        }
         case "/api/link-preview": {
           const targetUrl = (url.searchParams.get("url") ?? "").trim();
           if (!targetUrl || targetUrl.length > 2048) {
@@ -7204,6 +7535,8 @@ async function route(req: Request, url: URL): Promise<Response> {
         }
         case "/api/voice/token":
           return mintLiveKitSttToken(body);
+        case "/api/voice/call/token":
+          return mintLiveKitCallToken(body);
         case "/api/voice/test":
           return await testLiveKitSttConfig(body);
         case "/api/voice/tts":

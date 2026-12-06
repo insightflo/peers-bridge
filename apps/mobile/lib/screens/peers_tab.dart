@@ -1,8 +1,12 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/hub_models.dart';
+import '../services/voice_service.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
 import 'chat_room_screen.dart';
@@ -444,17 +448,26 @@ class PeersTab extends StatelessWidget {
       isScrollControlled: true,
       builder: (ctx) => _EditPeerSheet(
         s: s,
+        controller: controller,
         peer: peer,
         onSave: ({
           required String alias,
           required String summary,
           required String role,
+          String? voiceId,
+          String? voiceLabel,
+          String? voiceProvider,
+          bool updateVoice = false,
         }) async {
           await controller.updatePeer(
             peer.id,
             alias: alias,
             summary: summary,
             role: role,
+            voiceId: voiceId,
+            voiceLabel: voiceLabel,
+            voiceProvider: voiceProvider,
+            updateVoice: updateVoice,
           );
         },
       ),
@@ -1140,16 +1153,22 @@ class PeersTab extends StatelessWidget {
 class _EditPeerSheet extends StatefulWidget {
   const _EditPeerSheet({
     required this.s,
+    required this.controller,
     required this.peer,
     required this.onSave,
   });
 
   final AppStrings s;
+  final HubController controller;
   final PeerInfo peer;
   final Future<void> Function({
     required String alias,
     required String summary,
     required String role,
+    String? voiceId,
+    String? voiceLabel,
+    String? voiceProvider,
+    bool updateVoice,
   })
   onSave;
 
@@ -1163,6 +1182,11 @@ class _EditPeerSheetState extends State<_EditPeerSheet> {
   late final TextEditingController _roleCtrl;
   bool _saving = false;
   String? _error;
+
+  VoiceCatalog? _voiceCatalog;
+  bool _loadingVoices = false;
+  late String _selectedVoiceId;
+  bool _previewingVoice = false;
 
   @override
   void initState() {
@@ -1178,14 +1202,102 @@ class _EditPeerSheetState extends State<_EditPeerSheet> {
     );
     _summaryCtrl = TextEditingController(text: widget.peer.summary);
     _roleCtrl = TextEditingController(text: widget.peer.role ?? '');
+    _selectedVoiceId = (widget.peer.voiceId ?? '').trim();
+    if (!widget.peer.isHost) {
+      _loadVoiceCatalog();
+    }
+  }
+
+  Future<void> _loadVoiceCatalog() async {
+    setState(() => _loadingVoices = true);
+    try {
+      final catalog = await widget.controller.fetchVoiceCatalog();
+      if (!mounted) return;
+      setState(() {
+        _voiceCatalog = catalog;
+        _loadingVoices = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loadingVoices = false);
+    }
   }
 
   @override
   void dispose() {
+    if (_previewingVoice) {
+      unawaited(VoiceService.instance.stopSpeak());
+    }
     _aliasCtrl.dispose();
     _summaryCtrl.dispose();
     _roleCtrl.dispose();
     super.dispose();
+  }
+
+  VoiceOption? _findSelectedVoiceOption() {
+    if (_selectedVoiceId.isEmpty) return null;
+    final catalog = _voiceCatalog;
+    if (catalog == null) return null;
+    for (final v in catalog.allVoices) {
+      if (v.id == _selectedVoiceId) return v;
+    }
+    return null;
+  }
+
+  Future<void> _previewVoice() async {
+    final s = widget.s;
+    if (_previewingVoice) {
+      await VoiceService.instance.stopSpeak();
+      if (mounted) setState(() => _previewingVoice = false);
+      return;
+    }
+    final name = _aliasCtrl.text.trim().isNotEmpty
+        ? _aliasCtrl.text.trim()
+        : widget.peer.label;
+    final sample = s.isEnglish
+        ? 'Hello, this is $name. Voice preview.'
+        : '안녕하세요, $name입니다. 목소리 미리듣기입니다.';
+
+    setState(() => _previewingVoice = true);
+    try {
+      final ttsAvailable =
+          (_voiceCatalog?.ttsEnabled ?? widget.controller.voiceConfig.ttsEnabled) &&
+          widget.controller.voiceConfig.ttsProvider != 'device';
+      if (ttsAvailable) {
+        final bytes = await widget.controller.synthesizeSpeechBytes(
+          sample,
+          language: s.isEnglish ? 'en-US' : 'ko-KR',
+          peerId: widget.peer.id,
+          voice: _selectedVoiceId.isNotEmpty ? _selectedVoiceId : null,
+        );
+        if (!mounted || !_previewingVoice) return;
+        final tmpFile = File(
+          '${Directory.systemTemp.path}/peers_voice_preview_${DateTime.now().millisecondsSinceEpoch}.mp3',
+        );
+        tmpFile.writeAsBytesSync(bytes);
+        final played = await VoiceService.instance.playAudioFile(tmpFile.path);
+        if (played) {
+          if (mounted) setState(() => _previewingVoice = false);
+          return;
+        }
+      }
+      await VoiceService.instance.speak(
+        sample,
+        language: s.languageCode,
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(
+              s.t('미리듣기 실패: $e', 'Voice preview failed: $e'),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _previewingVoice = false);
+    }
   }
 
   Future<void> _submit() async {
@@ -1200,10 +1312,28 @@ class _EditPeerSheetState extends State<_EditPeerSheet> {
       _error = null;
     });
     try {
+      final voiceOpt = _findSelectedVoiceOption();
+      final nextVoiceId = _selectedVoiceId.trim();
+      final nextVoiceLabel = nextVoiceId.isEmpty
+          ? ''
+          : (voiceOpt?.displayLabel(isEnglish: s.isEnglish) ??
+                widget.peer.voiceLabel ??
+                nextVoiceId);
+      final nextVoiceProvider = nextVoiceId.isEmpty
+          ? ''
+          : ((_voiceCatalog?.provider ?? '').isNotEmpty &&
+                    _voiceCatalog?.provider != 'device'
+                ? _voiceCatalog!.provider
+                : (widget.peer.voiceProvider ?? ''));
+
       await widget.onSave(
         alias: alias,
         summary: _summaryCtrl.text.trim(),
         role: _roleCtrl.text.trim(),
+        voiceId: widget.peer.isHost ? null : nextVoiceId,
+        voiceLabel: widget.peer.isHost ? null : nextVoiceLabel,
+        voiceProvider: widget.peer.isHost ? null : nextVoiceProvider,
+        updateVoice: !widget.peer.isHost,
       );
       if (!mounted) return;
       final messenger = ScaffoldMessenger.maybeOf(context);
@@ -1222,6 +1352,144 @@ class _EditPeerSheetState extends State<_EditPeerSheet> {
         _error = s.t('수정 실패: $e', 'Update failed: $e');
       });
     }
+  }
+
+  Widget _buildVoicePicker(BuildContext context, AppStrings s) {
+    final catalog = _voiceCatalog;
+    final presets = catalog?.presets ?? const <VoiceOption>[];
+    final customVoices = catalog?.customVoices ?? const <VoiceOption>[];
+    final seenIds = <String>{''};
+    final autoSuffix =
+        (widget.peer.effectiveVoiceLabel != null &&
+            widget.peer.effectiveVoiceLabel!.trim().isNotEmpty)
+        ? ' (${widget.peer.effectiveVoiceLabel!.trim()})'
+        : '';
+
+    final items = <DropdownMenuItem<String>>[
+      DropdownMenuItem<String>(
+        value: '',
+        child: Text(
+          s.t('자동 배정$autoSuffix', 'Auto-assign$autoSuffix'),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+    ];
+
+    for (final v in presets) {
+      if (v.id.isEmpty || !seenIds.add(v.id)) continue;
+      items.add(
+        DropdownMenuItem<String>(
+          value: v.id,
+          child: Text(
+            v.displayLabel(isEnglish: s.isEnglish),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      );
+    }
+    for (final v in customVoices) {
+      if (v.id.isEmpty || !seenIds.add(v.id)) continue;
+      items.add(
+        DropdownMenuItem<String>(
+          value: v.id,
+          child: Text(
+            '★ ${v.displayLabel(isEnglish: s.isEnglish)}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      );
+    }
+    if (_selectedVoiceId.isNotEmpty && !seenIds.contains(_selectedVoiceId)) {
+      items.add(
+        DropdownMenuItem<String>(
+          value: _selectedVoiceId,
+          child: Text(
+            widget.peer.voiceLabel?.trim().isNotEmpty == true
+                ? widget.peer.voiceLabel!.trim()
+                : _selectedVoiceId,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                s.t('🎙️ 봇 목소리 (TTS / 통화)', '🎙️ Bot Voice (TTS / Call)'),
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            if (_loadingVoices)
+              const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                key: const ValueKey('edit-peer-voice-dropdown'),
+                initialValue: _selectedVoiceId,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  hintText: s.t('목소리 선택', 'Select voice'),
+                ),
+                items: items,
+                onChanged: _saving
+                    ? null
+                    : (val) {
+                        setState(() => _selectedVoiceId = val ?? '');
+                      },
+              ),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton.icon(
+              key: const ValueKey('edit-peer-voice-preview-btn'),
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 10,
+                ),
+              ),
+              onPressed: _saving ? null : _previewVoice,
+              icon: Icon(
+                _previewingVoice ? Icons.stop_rounded : Icons.play_arrow_rounded,
+                size: 16,
+              ),
+              label: Text(
+                _previewingVoice
+                    ? s.t('정지', 'Stop')
+                    : s.t('미리듣기', 'Preview'),
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
   }
 
   @override
@@ -1280,6 +1548,7 @@ class _EditPeerSheetState extends State<_EditPeerSheet> {
                   hintText: s.t('예: openbot, mcp, claude', 'e.g. openbot, mcp, claude'),
                 ),
               ),
+              if (!widget.peer.isHost) _buildVoicePicker(context, s),
               if (_error != null) ...[
                 const SizedBox(height: 10),
                 Text(

@@ -1146,12 +1146,37 @@ class HubController extends ChangeNotifier {
   Future<Uint8List> synthesizeSpeechBytes(
     String text, {
     String language = 'ko-KR',
+    String? peerId,
+    String? voice,
   }) async {
     final c = _client;
     if (c == null) {
       throw HubApiException('연결된 허브가 없습니다.');
     }
-    return c.synthesizeSpeechBytes(text, language: language);
+    return c.synthesizeSpeechBytes(
+      text,
+      language: language,
+      peerId: peerId,
+      voice: voice,
+    );
+  }
+
+  Future<VoiceCatalog> fetchVoiceCatalog() async {
+    final c = _client;
+    if (c == null) return const VoiceCatalog();
+    return c.fetchVoiceCatalog();
+  }
+
+  Future<VoiceCallToken> requestVoiceCallToken(
+    String peerId, {
+    String? roomId,
+    String? language,
+  }) async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    return c.requestVoiceCallToken(peerId, roomId: roomId, language: language);
   }
 
   Future<VoiceSttConfig> clearVoiceConfig() async {
@@ -2116,6 +2141,10 @@ class HubController extends ChangeNotifier {
     String? alias,
     String? summary,
     String? role,
+    String? voiceId,
+    String? voiceLabel,
+    String? voiceProvider,
+    bool updateVoice = false,
   }) async {
     final c = _client;
     if (c == null) return;
@@ -2124,6 +2153,10 @@ class HubController extends ChangeNotifier {
       alias: alias,
       summary: summary,
       role: role,
+      voiceId: voiceId,
+      voiceLabel: voiceLabel,
+      voiceProvider: voiceProvider,
+      updateVoice: updateVoice,
     );
     await refresh();
   }

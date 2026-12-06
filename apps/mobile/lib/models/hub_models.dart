@@ -5,7 +5,7 @@ import 'dart:convert';
 /// Keep in sync with `version:` in `pubspec.yaml` (the `+N` build number is
 /// intentionally omitted here). This is what `GET /api/version` compares
 /// against the hub's expected `app_version` to decide `app_update_available`.
-const String kAppVersion = '0.3.41';
+const String kAppVersion = '0.4.0';
 
 enum AuthGateType { none, cloudflareAccess, basicAuth, customProxy }
 
@@ -146,6 +146,12 @@ class PeerInfo {
     this.clientVersion,
     this.clientAdapter,
     this.updateAvailable = false,
+    this.voiceId,
+    this.voiceLabel,
+    this.voiceProvider,
+    this.effectiveVoiceId,
+    this.effectiveVoiceLabel,
+    this.effectiveVoiceProvider,
   });
 
   final String id;
@@ -171,6 +177,12 @@ class PeerInfo {
   final String? clientVersion;
   final String? clientAdapter;
   final bool updateAvailable;
+  final String? voiceId;
+  final String? voiceLabel;
+  final String? voiceProvider;
+  final String? effectiveVoiceId;
+  final String? effectiveVoiceLabel;
+  final String? effectiveVoiceProvider;
 
   bool get isOnline => status.toLowerCase() == 'online';
   bool get isHuman => (role ?? '').toLowerCase() == 'human';
@@ -242,6 +254,12 @@ class PeerInfo {
       clientVersion: clientVersion,
       clientAdapter: clientAdapter,
       updateAvailable: updateAvailable,
+      voiceId: voiceId,
+      voiceLabel: voiceLabel,
+      voiceProvider: voiceProvider,
+      effectiveVoiceId: effectiveVoiceId,
+      effectiveVoiceLabel: effectiveVoiceLabel,
+      effectiveVoiceProvider: effectiveVoiceProvider,
     );
   }
 
@@ -289,6 +307,12 @@ class PeerInfo {
       clientAdapter: _stringOrNull(json['client_adapter']),
       updateAvailable:
           json['update_available'] == true || json['update_available'] == 1,
+      voiceId: _stringOrNull(json['voice_id']),
+      voiceLabel: _stringOrNull(json['voice_label']),
+      voiceProvider: _stringOrNull(json['voice_provider']),
+      effectiveVoiceId: _stringOrNull(json['effective_voice_id']),
+      effectiveVoiceLabel: _stringOrNull(json['effective_voice_label']),
+      effectiveVoiceProvider: _stringOrNull(json['effective_voice_provider']),
     );
   }
 }
@@ -1145,6 +1169,159 @@ class LiveKitVoiceToken {
         model: _stringOrNull(json['model']) ?? 'deepgram/nova-3',
         language: _stringOrNull(json['language']) ?? 'ko',
       );
+}
+
+/// A selectable TTS / call voice entry from `GET /api/voice/voices`.
+class VoiceOption {
+  const VoiceOption({
+    required this.id,
+    required this.name,
+    this.labelKo = '',
+    this.labelEn = '',
+    this.category = 'preset',
+    this.gender,
+    this.previewUrl,
+  });
+
+  final String id;
+  final String name;
+  final String labelKo;
+  final String labelEn;
+  final String category;
+  final String? gender;
+  final String? previewUrl;
+
+  String displayLabel({bool isEnglish = false}) {
+    final primary = isEnglish ? labelEn.trim() : labelKo.trim();
+    if (primary.isNotEmpty) return primary;
+    final secondary = isEnglish ? labelKo.trim() : labelEn.trim();
+    if (secondary.isNotEmpty) return secondary;
+    return name.trim().isNotEmpty ? name.trim() : id;
+  }
+
+  factory VoiceOption.fromJson(Map<String, dynamic> json) => VoiceOption(
+    id: _stringOrNull(json['id']) ?? '',
+    name: _stringOrNull(json['name']) ?? '',
+    labelKo: _stringOrNull(json['label_ko']) ?? '',
+    labelEn: _stringOrNull(json['label_en']) ?? '',
+    category: _stringOrNull(json['category']) ?? 'preset',
+    gender: _stringOrNull(json['gender']),
+    previewUrl: _stringOrNull(json['preview_url']),
+  );
+}
+
+/// Catalog of preset and custom TTS voices returned by `GET /api/voice/voices`.
+class VoiceCatalog {
+  const VoiceCatalog({
+    this.provider = 'device',
+    this.ttsEnabled = false,
+    this.presets = const [],
+    this.customVoices = const [],
+    this.libraryError,
+  });
+
+  final String provider;
+  final bool ttsEnabled;
+  final List<VoiceOption> presets;
+  final List<VoiceOption> customVoices;
+  final String? libraryError;
+
+  List<VoiceOption> get allVoices {
+    final seen = <String>{};
+    final out = <VoiceOption>[];
+    for (final v in [...presets, ...customVoices]) {
+      if (v.id.isNotEmpty && seen.add(v.id)) {
+        out.add(v);
+      }
+    }
+    return out;
+  }
+
+  factory VoiceCatalog.fromJson(Map<String, dynamic> json) {
+    List<VoiceOption> parseList(dynamic raw) {
+      if (raw is! List) return const [];
+      return raw
+          .whereType<Map<String, dynamic>>()
+          .map(VoiceOption.fromJson)
+          .where((v) => v.id.isNotEmpty)
+          .toList();
+    }
+
+    return VoiceCatalog(
+      provider: _stringOrNull(json['provider']) ?? 'device',
+      ttsEnabled: json['tts_enabled'] == true,
+      presets: parseList(json['presets']),
+      customVoices: parseList(json['custom_voices']),
+      libraryError: _stringOrNull(json['library_error']),
+    );
+  }
+}
+
+/// Voice call session token returned by `POST /api/voice/call/token`.
+class VoiceCallToken {
+  const VoiceCallToken({
+    this.mode = 'turn',
+    this.livekitEnabled = false,
+    this.workerOnline = false,
+    this.ttsEnabled = false,
+    this.url = '',
+    this.token = '',
+    this.room = '',
+    this.identity = '',
+    this.peerId = '',
+    this.peerLabel = '',
+    this.humanId = '',
+    this.chatRoomId = '',
+    this.voiceId = '',
+    this.voiceLabel = '',
+    this.voiceProvider = 'device',
+    this.language = 'ko',
+    this.expiresAt,
+  });
+
+  final String mode; // 'livekit' | 'turn'
+  final bool livekitEnabled;
+  final bool workerOnline;
+  final bool ttsEnabled;
+  final String url;
+  final String token;
+  final String room;
+  final String identity;
+  final String peerId;
+  final String peerLabel;
+  final String humanId;
+  final String chatRoomId;
+  final String voiceId;
+  final String voiceLabel;
+  final String voiceProvider;
+  final String language;
+  final String? expiresAt;
+
+  bool get isLiveKit =>
+      mode == 'livekit' &&
+      livekitEnabled &&
+      url.trim().isNotEmpty &&
+      token.trim().isNotEmpty;
+
+  factory VoiceCallToken.fromJson(Map<String, dynamic> json) => VoiceCallToken(
+    mode: _stringOrNull(json['mode']) ?? 'turn',
+    livekitEnabled: json['livekit_enabled'] == true,
+    workerOnline: json['worker_online'] == true,
+    ttsEnabled: json['tts_enabled'] == true,
+    url: _stringOrNull(json['url']) ?? '',
+    token: _stringOrNull(json['token']) ?? '',
+    room: _stringOrNull(json['room']) ?? '',
+    identity: _stringOrNull(json['identity']) ?? '',
+    peerId: _stringOrNull(json['peer_id']) ?? '',
+    peerLabel: _stringOrNull(json['peer_label']) ?? '',
+    humanId: _stringOrNull(json['human_id']) ?? '',
+    chatRoomId: _stringOrNull(json['chat_room_id']) ?? '',
+    voiceId: _stringOrNull(json['voice_id']) ?? '',
+    voiceLabel: _stringOrNull(json['voice_label']) ?? '',
+    voiceProvider: _stringOrNull(json['voice_provider']) ?? 'device',
+    language: _stringOrNull(json['language']) ?? 'ko',
+    expiresAt: _stringOrNull(json['expires_at']),
+  );
 }
 
 /// Reads `value` as a non-empty string, or `null` when it is absent/blank.

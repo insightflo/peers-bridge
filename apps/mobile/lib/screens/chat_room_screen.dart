@@ -15,6 +15,7 @@ import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/typing_dots.dart';
 import '../widgets/voice_settings_sheet.dart';
+import 'voice_call_screen.dart';
 
 typedef PendingAttachmentPicker = Future<List<PendingAttachment>> Function();
 typedef AttachmentLauncher = Future<bool> Function(Uri uri);
@@ -389,6 +390,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         final bytes = await widget.controller.synthesizeSpeechBytes(
           m.text,
           language: hasKorean ? 'ko-KR' : 'en-US',
+          peerId: m.fromId,
         );
         if (!mounted || _speakingMsgId != m.id) return;
         final tmpFile = File(
@@ -1763,6 +1765,24 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           ],
         ),
         actions: [
+          if (directPeer != null)
+            IconButton(
+              key: const ValueKey('chat-voice-call-btn'),
+              tooltip: s.t('음성 통화', 'Voice Call'),
+              icon: const Icon(Icons.call_rounded, size: 20),
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => VoiceCallScreen(
+                      controller: widget.controller,
+                      peer: directPeer,
+                      roomId: widget.roomId,
+                      voiceService: widget.voiceService,
+                    ),
+                  ),
+                );
+              },
+            ),
           if (!isHistory)
             IconButton(
               key: const ValueKey('chat-auto-read-tts-btn'),
