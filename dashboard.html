@@ -911,6 +911,11 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
    <a id="installApkDownloadBtn" class="attachment" style="border-color:var(--primary-border);background:var(--primary-bg);color:var(--primary-text);font-weight:700;padding:7px 12px" href="https://github.com/insightflo/peers-bridge/releases/latest/download/peers-bridge-android.apk" target="_blank" rel="noopener noreferrer">📥 최신 Android 앱 (APK) 다운로드</a>
    <a id="installApkReleasesLink" class="attachment" href="https://github.com/insightflo/peers-bridge/releases" target="_blank" rel="noopener noreferrer">🏷️ 전체 릴리스 보기</a>
   </div>
+  <div id="installMobileCreds" style="margin-top:10px;padding-top:9px;border-top:1px solid var(--ok-border);display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+   <span class="form-note" id="installMobileCredsNote" style="margin-right:auto">📱 앱 설치 후 바로 붙여넣기:</span>
+   <button type="button" id="installCopyHubOrigin">🌐 허브 주소 복사</button>
+   <button type="button" id="installCopyHubToken" class="primary">📋 현재 토큰 복사</button>
+  </div>
  </div>
  <div id="installIosPushHint" class="svc-step" style="border-color:var(--warn-border);background:var(--notice-bg)" hidden>
   <div class="svc-step-head"><span style="color:var(--notice-text)">🔔 아이폰 푸시 알림을 켜려면 먼저 홈 화면에 추가해 주세요</span></div>
@@ -2263,7 +2268,21 @@ const peers = () => displayed ? displayed.peers : [];
 function filtered() { return orderedPeers().filter(peer => filter === 'all' || (filter === 'online' && online(peer)) || (filter === 'offline' && !online(peer)) || (filter === 'managed' && managed(peer))); }
 function normalize(data) { if (!data || typeof data !== 'object' || !Array.isArray(data.peers)) throw new Error('Invalid broker snapshot'); return {...data, peers: data.peers.filter(p => p && typeof p.id === 'string'), deleted_peers: Array.isArray(data.deleted_peers) ? data.deleted_peers.filter(p => p && typeof p.id === 'string') : [], rooms: Array.isArray(data.rooms) ? data.rooms.filter(r => r && typeof r.id === 'string' && Array.isArray(r.members)).map(r => ({id:text(r.id),name:text(r.name),members:r.members.map(text).filter(Boolean),bot_relay:Boolean(r.bot_relay)})) : null, tasks: Array.isArray(data.tasks) ? data.tasks.filter(x => x && typeof x === 'object') : [], task_counts: data.task_counts && typeof data.task_counts === 'object' ? data.task_counts : null, auto_task_enabled: data.auto_task_enabled === true, recent_messages: Array.isArray(data.recent_messages) ? data.recent_messages.filter(m => m && typeof m === 'object') : [], topology_edges: Array.isArray(data.topology_edges) ? data.topology_edges.filter(e => e && typeof e === 'object') : []}; }
 function setConnection(connected, label) { live = connected; $('sseDot').classList.toggle('off', !connected); $('sseDot').setAttribute('aria-label', connected ? 'Stream connected' : 'Stream disconnected'); $('connection').textContent = label || (connected ? 'LIVE STREAM' : 'RECONNECTING'); const ring = document.getElementById('hubRing'); if (ring) ring.classList.toggle('live', live); }
-function openToken(required = false) { $('tokenInput').value = ''; status('tokenError', ''); if ($('savedTokenTools')) $('savedTokenTools').hidden = !token; $('tokenDescription').textContent = required ? 'This hub requires a valid token. Enter it to reconnect.' : 'Update your hub token, or clear it to use an unauthenticated local hub.'; if (!$('tokenDialog').open) $('tokenDialog').showModal(); $('tokenInput').focus(); }
+function syncSavedTokenTools() {
+ const curTok = effectiveMcpToken();
+ if ($('savedTokenTools')) $('savedTokenTools').hidden = !curTok;
+ if ($('savedTokenState')) $('savedTokenState').textContent = token ? t('저장됨', 'Saved') : t('허브 인증됨', 'Hub Ready');
+ if ($('installCopyHubToken')) $('installCopyHubToken').hidden = !curTok && !live;
+}
+function openToken(required = false) {
+ $('tokenInput').value = '';
+ status('tokenError', '');
+ syncSavedTokenTools();
+ if (!required) ensureMcpTokenLoaded();
+ $('tokenDescription').textContent = required ? t('이 허브는 유효한 토큰이 필요합니다. 입력 후 다시 연결하세요.', 'This hub requires a valid token. Enter it to reconnect.') : t('허브 토큰을 복사해 모바일 앱에 붙여넣거나, 새 토큰으로 변경할 수 있습니다.', 'Copy the hub token for the mobile app, update it, or clear it for an unauthenticated local hub.');
+ if (!$('tokenDialog').open) $('tokenDialog').showModal();
+ $('tokenInput').focus();
+}
 class ApiError extends Error { constructor(code, body) { const detail = body.message || (body.error === 'alias_conflict' && body.alias ? 'Alias already in use: ' + text(body.alias) : body.error) || 'Request failed'; super('HTTP ' + code + ' · ' + text(detail)); this.status = code; this.code = body.error; } }
 const API_BASE = location.pathname.startsWith('/dashboard') ? '/dashboard/api' : (location.pathname.startsWith('/board') ? '/board/api' : '/api');
 async function api(path, options = {}, epoch = generation) {
@@ -4089,6 +4108,7 @@ async function ensureMcpTokenLoaded() {
   const res = await api('/api/auth-token');
   if (res && typeof res.token === 'string' && res.token.trim()) {
    resolvedHubToken = res.token.trim();
+   syncSavedTokenTools();
    const dlg = $('mcpDialog');
    if (dlg && dlg.open) renderMcpDialog();
    renderServiceGuideIfOpen();
@@ -4289,7 +4309,19 @@ syncPills('pairLinks',pairLinks); syncPills('messageBubbles',messageBubbles);
 $('flowPeer').addEventListener('change',() => selectPeer($('flowPeer').value,{switchTab:false})); $('undeliveredOnly').addEventListener('change',renderFlow);
 $('tokenButton').addEventListener('click',() => openToken()); $('closeToken').addEventListener('click',() => $('tokenDialog').close());
 if ($('copyHubOrigin')) $('copyHubOrigin').addEventListener('click',() => copyPlainText(location.origin, $('copyHubOrigin')));
-if ($('copySavedToken')) $('copySavedToken').addEventListener('click',() => { if (token) copyPlainText(token, $('copySavedToken')); });
+if ($('copySavedToken')) $('copySavedToken').addEventListener('click',async () => {
+ if (!effectiveMcpToken()) await ensureMcpTokenLoaded();
+ const cur = effectiveMcpToken();
+ if (cur) copyPlainText(cur, $('copySavedToken'));
+ else showToast(t('설정된 허브 토큰이 없습니다 (로컬 무인증 모드)', 'No hub token configured (unauthenticated local hub)'));
+});
+if ($('installCopyHubOrigin')) $('installCopyHubOrigin').addEventListener('click',() => copyPlainText(location.origin, $('installCopyHubOrigin')));
+if ($('installCopyHubToken')) $('installCopyHubToken').addEventListener('click',async () => {
+ if (!effectiveMcpToken()) await ensureMcpTokenLoaded();
+ const cur = effectiveMcpToken();
+ if (cur) copyPlainText(cur, $('installCopyHubToken'));
+ else showToast(t('설정된 허브 토큰이 없습니다 (로컬 무인증 모드)', 'No hub token configured (unauthenticated local hub)'));
+});
 function saveToken(value) { token = value; try { if (value) localStorage.setItem('peers_bridge.token',value); else localStorage.removeItem('peers_bridge.token'); } catch { status('globalError','Browser storage is unavailable. This token will last only for this page session.'); } $('tokenInput').value = ''; $('tokenDialog').close(); bootstrap(); }
 $('tokenForm').addEventListener('submit',event => { event.preventDefault(); saveToken($('tokenInput').value.trim()); }); $('clearToken').addEventListener('click',() => saveToken(''));
 function syncOnlineState() {
@@ -5066,6 +5098,9 @@ function applyStaticLang() {
  setTxt('#installApkDesc', '초절전 백그라운드 알림, 마크다운 표, 실시간 음성 통화를 지원하는 Android 전용 네이티브 앱입니다. 내려받은 APK 파일을 열어 바로 설치하세요.', 'Native Android app with ultra-low-power background alerts, Markdown tables, and live voice calls. Download and open the APK to install.');
  setTxt('#installApkDownloadBtn', '📥 최신 Android 앱 (APK) 다운로드', '📥 Download Latest Android App (APK)');
  setTxt('#installApkReleasesLink', '🏷️ 전체 릴리스 보기', '🏷️ View All Releases');
+ setTxt('#installMobileCredsNote', '📱 앱 설치 후 바로 붙여넣기:', '📱 Paste into the app after install:');
+ setTxt('#installCopyHubOrigin', '🌐 허브 주소 복사', '🌐 Copy Hub URL');
+ setTxt('#installCopyHubToken', '📋 현재 토큰 복사', '📋 Copy Hub Token');
  setTxt('#installAppNativeTitle', '🌐 브라우저 웹앱 (PWA) 1클릭 추가', '🌐 1-Click Browser Web App (PWA)');
  setTxt('#installAppNativeNote', 'APK를 설치하지 않고 지금 브라우저에서 바로 홈 화면 웹앱(PWA)으로 추가할 수도 있습니다.', 'Prefer no APK install? Add this dashboard to your home screen as a browser web app (PWA).');
  setTxt('#installAppTriggerBtn', '🌐 홈 화면에 웹앱(PWA) 추가', '🌐 Add Web App (PWA) to Home Screen');
@@ -8597,7 +8632,7 @@ async function openInstallAppGuide(opts) {
  const dlg = $('installAppDialog');
  if (dlg && !dlg.open) dlg.showModal();
 }
-if ($('installAppBtn')) $('installAppBtn').addEventListener('click', () => openInstallAppGuide());
+if ($('installAppBtn')) $('installAppBtn').addEventListener('click', () => { ensureMcpTokenLoaded(); openInstallAppGuide(); });
 if ($('installAppCloseX')) $('installAppCloseX').addEventListener('click', () => $('installAppDialog').close());
 if ($('installAppCloseBtn')) $('installAppCloseBtn').addEventListener('click', () => $('installAppDialog').close());
 if ($('installAppTriggerBtn')) $('installAppTriggerBtn').addEventListener('click', async () => {
