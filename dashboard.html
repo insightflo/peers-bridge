@@ -765,6 +765,25 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
 .token-flow-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:4px}
 .token-flow-actions button{flex:1 1 auto}
 .token-flow-actions .primary{font-weight:700}
+#telephonySettingsDialog{width:min(620px,calc(100vw - 24px));max-height:min(92dvh,820px);overflow-y:auto;overscroll-behavior:contain}
+#telephonySettingsDialog::backdrop{overflow:hidden;overscroll-behavior:contain}
+#telephonySettingsDialog .svc-step{margin:8px 0}
+.telephony-toggle-row{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.telephony-toggle-row .svc-inline-note{flex:1}
+.telephony-switch{position:relative;display:inline-flex;width:54px;height:32px;flex:0 0 auto;border-radius:999px}
+.telephony-switch input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:1}
+.telephony-switch-track{position:absolute;inset:0;border-radius:999px;border:1px solid var(--border);background:var(--input-bg);transition:background .18s,border-color .18s}
+.telephony-switch-track::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:var(--soft);transition:transform .18s,background .18s}
+.telephony-switch input:checked + .telephony-switch-track{border-color:var(--ok-border);background:var(--primary-bg)}
+.telephony-switch input:checked + .telephony-switch-track::after{transform:translateX(22px);background:var(--teal)}
+.telephony-switch input:focus-visible + .telephony-switch-track{outline:2px solid var(--cyan);outline-offset:3px}
+.telephony-field-row{display:grid;gap:5px;margin-top:8px}
+.telephony-field-label{font-size:11px;font-weight:700;color:var(--soft)}
+.telephony-value-row{display:flex;align-items:flex-start;gap:7px;min-width:0}
+.telephony-value{flex:1;min-width:0;padding:9px 10px;border:1px solid var(--border);border-radius:8px;background:var(--input-bg);font:11.5px/1.45 ui-monospace,SFMono-Regular,monospace;color:var(--text);overflow-wrap:anywhere;user-select:all}
+.telephony-key-actions{display:flex;gap:6px;flex-wrap:wrap;flex:0 0 auto}
+.telephony-key-actions button,.telephony-value-row>button{white-space:nowrap;padding:7px 9px;font-size:11px}
+@media(max-width:560px){#telephonySettingsDialog{width:calc(100vw - 18px);padding:16px 14px}.telephony-value-row{flex-direction:column}.telephony-key-actions,.telephony-value-row>button{width:100%}.telephony-key-actions button,.telephony-value-row>button{flex:1;min-height:40px}.telephony-toggle-row{align-items:flex-start}.telephony-switch{width:58px;height:34px}.telephony-switch-track::after{width:26px;height:26px}.telephony-switch input:checked + .telephony-switch-track::after{transform:translateX(24px)}}
 </style>
 </head>
 <body>
@@ -773,7 +792,7 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
  <div class="topline">
   <div class="brand"><svg class="brandmark" viewBox="0 0 32 32" aria-hidden="true"><path d="M6 9 16 16 26 9M6 23 16 16 26 23M16 3V29" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="16" cy="16" r="4" fill="var(--bg)" stroke="currentColor"/><circle cx="6" cy="9" r="2" fill="currentColor"/><circle cx="26" cy="23" r="2" fill="currentColor"/></svg><div><b>peers-bridge</b><small>Live Signal Hub</small></div><span class="dot off" id="sseDot" role="status" aria-label="Stream disconnected"></span></div>
   <nav class="pills group" aria-label="Peer visibility" id="viewFilters"><button type="button" data-filter="all" aria-pressed="true">All</button><button type="button" data-filter="online" aria-pressed="false">Online</button><button type="button" data-filter="offline" aria-pressed="false">Offline</button><button type="button" data-filter="managed" aria-pressed="false">Managed</button></nav>
-  <div class="group top-actions"><button type="button" id="openMessenger" class="chat-launch mob-primary" data-tip-ko="💬 대화방" data-tip-en="💬 Chat"><span class="btn-ico" aria-hidden="true">💬</span><span id="openMessengerLabel" class="btn-lbl">대화방</span><span id="messengerUnread" class="unread-dot" hidden>0</span></button><button type="button" id="toggleBoard" class="board-launch mob-primary" aria-pressed="false" title="업무 현황판 열기" data-tip-ko="📋 업무 현황판" data-tip-en="📋 Task Board"><span class="btn-ico" aria-hidden="true">📋</span><span id="toggleBoardLabel" class="btn-lbl">현황판</span><span id="boardReviewBadge" class="unread-dot" hidden>0</span></button><button type="button" id="newPeer" class="primary mob-primary" data-tip-ko="＋ 새 봇 추가" data-tip-en="+ Add Bot"><span class="btn-ico" aria-hidden="true">＋</span><span id="newPeerLabel" class="btn-lbl">새 봇</span></button><button type="button" id="openOnboardingBtn" class="mob-secondary" title="처음 설치자 빠른 시작 가이드" data-tip-ko="🧭 시작 가이드" data-tip-en="🧭 Quick Start">🧭 시작</button><button type="button" id="toggleInstruments" class="mob-secondary" aria-pressed="true" aria-expanded="true" aria-controls="instrumentsBar" title="상단 지표 바 접기">지표 ▴</button><button type="button" id="toggleInspector" class="mob-secondary" aria-pressed="false" title="우측 봇 관리 패널 열기">봇 관리</button><button type="button" id="pause" class="mob-secondary" aria-pressed="false">Pause</button><button type="button" id="installAppBtn" class="mob-secondary" title="스마트폰·PC에 앱처럼 설치하기">📲 앱 설치</button><button type="button" id="updateAppBtn" class="mob-secondary" title="서버·모바일 앱 버전 확인 및 업데이트"><span id="updateAppBtnLabel">⬆️ 버전</span><span id="updateAppBadge" class="unread-dot" hidden>!</span></button><button type="button" id="pushToggle" class="mob-primary" aria-pressed="false" title="모바일·브라우저 푸시 알림 켜기" data-tip-ko="🔔 푸시 알림" data-tip-en="🔔 Push Alerts"><span class="btn-ico" aria-hidden="true">🔔</span><span id="pushToggleLabel" class="btn-lbl">알림</span></button><button type="button" id="tokenButton" class="mob-secondary">Token</button><button type="button" id="langToggle" class="lang-btn mob-secondary" data-lang-toggle aria-label="Switch language">🌐 <span id="langLabel">EN</span></button><button type="button" id="themeToggle" class="theme-btn mob-secondary" data-theme-toggle aria-label="Switch to light theme"><svg class="theme-icon theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg><svg class="theme-icon theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span id="themeLabel">Light</span></button><button type="button" id="mobileMenuBtn" class="mob-only mob-primary" aria-label="전체 메뉴 열기" data-tip-ko="☰ 전체 메뉴" data-tip-en="☰ All Menu"><span class="btn-ico" aria-hidden="true">☰</span></button></div>
+  <div class="group top-actions"><button type="button" id="openMessenger" class="chat-launch mob-primary" data-tip-ko="💬 대화방" data-tip-en="💬 Chat"><span class="btn-ico" aria-hidden="true">💬</span><span id="openMessengerLabel" class="btn-lbl">대화방</span><span id="messengerUnread" class="unread-dot" hidden>0</span></button><button type="button" id="toggleBoard" class="board-launch mob-primary" aria-pressed="false" title="업무 현황판 열기" data-tip-ko="📋 업무 현황판" data-tip-en="📋 Task Board"><span class="btn-ico" aria-hidden="true">📋</span><span id="toggleBoardLabel" class="btn-lbl">현황판</span><span id="boardReviewBadge" class="unread-dot" hidden>0</span></button><button type="button" id="newPeer" class="primary mob-primary" data-tip-ko="＋ 새 봇 추가" data-tip-en="+ Add Bot"><span class="btn-ico" aria-hidden="true">＋</span><span id="newPeerLabel" class="btn-lbl">새 봇</span></button><button type="button" id="openOnboardingBtn" class="mob-secondary" title="처음 설치자 빠른 시작 가이드" data-tip-ko="🧭 시작 가이드" data-tip-en="🧭 Quick Start">🧭 시작</button><button type="button" id="toggleInstruments" class="mob-secondary" aria-pressed="true" aria-expanded="true" aria-controls="instrumentsBar" title="상단 지표 바 접기">지표 ▴</button><button type="button" id="toggleInspector" class="mob-secondary" aria-pressed="false" title="우측 봇 관리 패널 열기">봇 관리</button><button type="button" id="pause" class="mob-secondary" aria-pressed="false">Pause</button><button type="button" id="telephonyAppBtn" class="mob-secondary" title="전화·문자(010) 연동 설정" data-tip-ko="📞 전화·문자" data-tip-en="📞 Phone · SMS"><span id="telephonyAppBtnLabel">📞 전화·문자</span><span id="telephonyActiveDot" class="unread-dot" hidden></span></button><button type="button" id="installAppBtn" class="mob-secondary" title="스마트폰·PC에 앱처럼 설치하기">📲 앱 설치</button><button type="button" id="updateAppBtn" class="mob-secondary" title="서버·모바일 앱 버전 확인 및 업데이트"><span id="updateAppBtnLabel">⬆️ 버전</span><span id="updateAppBadge" class="unread-dot" hidden>!</span></button><button type="button" id="pushToggle" class="mob-primary" aria-pressed="false" title="모바일·브라우저 푸시 알림 켜기" data-tip-ko="🔔 푸시 알림" data-tip-en="🔔 Push Alerts"><span class="btn-ico" aria-hidden="true">🔔</span><span id="pushToggleLabel" class="btn-lbl">알림</span></button><button type="button" id="tokenButton" class="mob-secondary">Token</button><button type="button" id="langToggle" class="lang-btn mob-secondary" data-lang-toggle aria-label="Switch language">🌐 <span id="langLabel">EN</span></button><button type="button" id="themeToggle" class="theme-btn mob-secondary" data-theme-toggle aria-label="Switch to light theme"><svg class="theme-icon theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg><svg class="theme-icon theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span id="themeLabel">Light</span></button><button type="button" id="mobileMenuBtn" class="mob-only mob-primary" aria-label="전체 메뉴 열기" data-tip-ko="☰ 전체 메뉴" data-tip-en="☰ All Menu"><span class="btn-ico" aria-hidden="true">☰</span></button></div>
  </div>
  <div class="instruments" id="instrumentsBar">
   <div class="instruments-mob-head"><strong id="instrumentsMobTitle">📊 실시간 지표 · 표시 설정</strong><button type="button" id="mobileInstrumentsClose" class="inspector-close" aria-label="Close metrics">×</button></div>
@@ -1127,7 +1146,7 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
  <p id="tokenDescription">Enter the hub token. It is saved in this browser and used for authenticated requests.</p>
  <div id="savedTokenTools" class="svc-box" style="margin-bottom:12px" hidden>
   <div class="svc-box-title"><span id="savedTokenTitle">📱 모바일 앱 연결용 복사</span><span class="badge ok" id="savedTokenState">저장됨</span></div>
-  <div class="group" style="margin-top:8px;flex-wrap:wrap"><button type="button" id="copyHubOrigin">🌐 허브 주소 복사</button><button type="button" id="copySavedToken" class="primary">📋 현재 토큰 복사</button><button type="button" id="openVoiceSettingsFromToken">🎙️ 음성 (STT·TTS·통화) 설정</button></div>
+  <div class="group" style="margin-top:8px;flex-wrap:wrap"><button type="button" id="copyHubOrigin">🌐 허브 주소 복사</button><button type="button" id="copySavedToken" class="primary">📋 현재 토큰 복사</button><button type="button" id="openVoiceSettingsFromToken">🎙️ 음성 (STT·TTS·통화) 설정</button><button type="button" id="openTelephonySettingsFromToken">📞 전화·문자(010) 연동</button></div>
  </div>
  <form id="tokenForm" class="form">
   <label><span id="tokenInputLabel">Hub token</span><input id="tokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="허브 접속 토큰 입력"></label>
@@ -1258,6 +1277,49 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
    <button type="button" id="voiceLkTestBtn">📞 LiveKit 테스트</button>
    <button type="button" id="voiceSettingsCloseBtn">닫기</button>
    <button type="submit" id="voiceSettingsSaveBtn" class="primary">저장</button>
+  </div>
+ </form>
+</dialog>
+<dialog id="telephonySettingsDialog" class="svc-guide-dialog" aria-labelledby="telephonySettingsTitle">
+ <div class="svc-guide-head">
+  <div><h2 id="telephonySettingsTitle">📞 전화·문자(010) 연동 설정</h2><p class="form-note" id="telephonySettingsDesc">010 전화·문자 요약이 다른 봇을 깨우지 않고 조용한 운영 알림으로 도착합니다.</p></div>
+  <button type="button" id="telephonySettingsCloseX" aria-label="Close">×</button>
+ </div>
+ <form id="telephonySettingsForm" class="form">
+  <div id="telephonySettingsBadge" class="inline-status" role="status">⚪ 꺼짐 · 아래 스위치로 바로 켤 수 있습니다</div>
+  <div class="svc-step">
+   <div class="svc-step-head"><span id="telephonyEnableTitle">전화·문자 연동</span><span class="badge" id="telephonyConfigStateBadge">확인 중</span></div>
+   <div class="telephony-toggle-row">
+    <p class="svc-inline-note" id="telephonyEnableDesc">켜면 알림 주소와 연결 키가 준비되고, 끄면 새 전화·문자 알림을 받지 않습니다.</p>
+    <label class="telephony-switch"><input type="checkbox" id="telephonyEnabledToggle" aria-label="전화·문자 연동 켜기"><span class="telephony-switch-track" aria-hidden="true"></span></label>
+   </div>
+  </div>
+  <div class="svc-step">
+   <div class="svc-step-head"><span id="telephonyConnTitle">연결 정보</span><span class="badge" id="telephonySecretStateBadge">키 숨김</span></div>
+   <p class="svc-inline-note" id="telephonySetupGuide1">안드로이드 전화 에이전트 설정의 알림 주소와 연결 키 칸에 위 값을 붙여넣으면 완료됩니다.</p>
+   <p class="svc-inline-note" id="telephonySetupGuide2">저장 후 테스트 알림으로 연결을 바로 확인할 수 있습니다.</p>
+   <div class="telephony-field-row">
+    <span class="telephony-field-label" id="telephonyWebhookLabel">알림 주소</span>
+    <div class="telephony-value-row"><div id="telephonyWebhookUrl" class="telephony-value">확인 중…</div><button type="button" id="telephonyCopyUrlBtn">📋 주소 복사</button></div>
+   </div>
+   <div class="telephony-field-row">
+    <span class="telephony-field-label" id="telephonySecretLabel">연결 키</span>
+    <div class="telephony-value-row"><div id="telephonySecretDisplay" class="telephony-value">••••••••</div><div class="telephony-key-actions"><button type="button" id="telephonyRevealSecretBtn">👁 보기</button><button type="button" id="telephonyCopySecretBtn">📋 키 복사</button><button type="button" id="telephonyRotateSecretBtn">🔄 새 키 발급</button></div></div>
+   </div>
+  </div>
+  <div class="svc-step">
+   <div class="svc-step-head"><span id="telephonySafetyTitle">알림 받을 봇 · 안전 설정</span></div>
+   <label><span id="telephonyDefaultPeerLabel">알림 받을 봇</span><select id="telephonyDefaultPeer"><option value="">시스템 전체 알림 (기본)</option></select></label>
+   <label><span id="telephonyMaxPerHourLabel">시간당 최대 알림</span><input id="telephonyMaxPerHour" type="number" min="1" max="1000" value="60" inputmode="numeric"></label>
+   <label><span id="telephonyAllowedNumbersLabel">허용 번호</span><textarea id="telephonyAllowedNumbers" rows="3" placeholder="010-1234-5678 (한 줄에 하나씩)" aria-describedby="telephonyAllowedNumbersHint"></textarea></label>
+   <p class="form-note" id="telephonyAllowedNumbersHint">허용 번호를 입력하면 등록된 번호의 알림만 수신하며, 비워두면 모든 수신 요약을 받습니다.</p>
+  </div>
+  <div id="telephonySettingsStatus" class="inline-status" role="status" hidden></div>
+  <div class="svc-guide-foot">
+   <button type="button" id="telephonyTestBtn">📨 테스트 알림 보내기</button>
+   <button type="button" id="telephonyClearBtn">초기화</button>
+   <button type="button" id="telephonyCloseBtn">닫기</button>
+   <button type="submit" id="telephonySaveBtn" class="primary">저장</button>
   </div>
  </form>
 </dialog>
@@ -3519,7 +3581,7 @@ function render() {
  $('clients').textContent = 'SSE · ' + (num(hub.sse_peer_clients) + num(hub.sse_dashboard_clients)) + ' clients';
  $('peerTotal').textContent = t(peers().length + ' 세션', peers().length + ' sessions'); updateCanvasSubtitle();
  $('updated').textContent = t('갱신 ', 'Updated ') + relative(data.ts);
- renderOptions(); if (registerKind === 'openbot') renderOpenbotRegister(); renderPeers(); renderFlow(); renderSelectedMessages(); renderTopology(); refreshOpenPairPopover(); refreshOpenHostPopover(); updateUnreadBadge(); updateBoardBadge(); renderBoardIfOpen(); renderMessengerIfOpen(); renderServiceGuideIfOpen(); renderOnboardingIfOpen(); renderInstallWizardIfOpen(); if (selected) refreshEditorLiveStatus(); renderMcpDialogIfOpen(); renderPeerUpdateIfOpen(); checkVoiceCallSnapshotReplies();
+ renderOptions(); if (registerKind === 'openbot') renderOpenbotRegister(); renderPeers(); renderFlow(); renderSelectedMessages(); renderTopology(); refreshOpenPairPopover(); refreshOpenHostPopover(); updateUnreadBadge(); updateBoardBadge(); renderBoardIfOpen(); renderMessengerIfOpen(); renderServiceGuideIfOpen(); renderOnboardingIfOpen(); renderInstallWizardIfOpen(); if (selected) refreshEditorLiveStatus(); renderMcpDialogIfOpen(); renderPeerUpdateIfOpen(); renderTelephonyIfOpen(); checkVoiceCallSnapshotReplies();
 }
 function renderOptions() {
  const select = $('flowPeer');
@@ -5623,6 +5685,35 @@ function applyStaticLang() {
  setTxt('#voiceSettingsClearBtn', '초기화', 'Reset');
  setTxt('#voiceSettingsCloseBtn', '닫기', 'Close');
  setTxt('#voiceSettingsSaveBtn', '저장', 'Save');
+ setTxt('#telephonyAppBtnLabel', '📞 전화·문자', '📞 Phone · SMS');
+ setTitle('telephonyAppBtn', '전화·문자(010) 연동 설정', 'Phone & SMS (010) bridge settings');
+ setTxt('#openTelephonySettingsFromToken', '📞 전화·문자(010) 연동', '📞 Phone · SMS (010) Bridge');
+ setTxt('#telephonySettingsTitle', '📞 전화·문자(010) 연동 설정', '📞 Phone & SMS (010) Bridge');
+ setTxt('#telephonySettingsDesc', '010 전화·문자 요약이 다른 봇을 깨우지 않고 조용한 운영 알림으로 도착합니다.', '010 call and text summaries arrive as quiet operator alerts without waking other bots.');
+ setTxt('#telephonyEnableTitle', '전화·문자 연동', 'Phone · SMS Bridge');
+ setTxt('#telephonyEnableDesc', '켜면 알림 주소와 연결 키가 준비되고, 끄면 새 전화·문자 알림을 받지 않습니다.', 'Turn it on to prepare the alert address and connection key. Turn it off to stop new call and text alerts.');
+ if ($('telephonyEnabledToggle')) $('telephonyEnabledToggle').setAttribute('aria-label', t('전화·문자 연동 켜기', 'Turn phone and SMS bridge on'));
+ setTxt('#telephonyConnTitle', '연결 정보', 'Connection Info');
+ setTxt('#telephonySetupGuide1', '안드로이드 전화 에이전트 설정의 알림 주소와 연결 키 칸에 위 값을 붙여넣으면 완료됩니다.', 'Paste the values below into the alert address and connection key fields in your Android phone agent settings.');
+ setTxt('#telephonySetupGuide2', '저장 후 테스트 알림으로 연결을 바로 확인할 수 있습니다.', 'After saving, send a test alert to confirm the connection right away.');
+ setTxt('#telephonyWebhookLabel', '알림 주소', 'Alert address');
+ setTxt('#telephonyCopyUrlBtn', '📋 주소 복사', '📋 Copy address');
+ setTxt('#telephonySecretLabel', '연결 키', 'Connection key');
+ setTxt('#telephonyRevealSecretBtn', '👁 보기', '👁 Show');
+ setTxt('#telephonyCopySecretBtn', '📋 키 복사', '📋 Copy key');
+ setTxt('#telephonyRotateSecretBtn', '🔄 새 키 발급', '🔄 Rotate key');
+ setTxt('#telephonySafetyTitle', '알림 받을 봇 · 안전 설정', 'Alert Bot · Safety Settings');
+ setTxt('#telephonyDefaultPeerLabel', '알림 받을 봇', 'Alert bot');
+ setTxt('#telephonyMaxPerHourLabel', '시간당 최대 알림', 'Hourly alert limit');
+ setTxt('#telephonyAllowedNumbersLabel', '허용 번호', 'Allowed numbers');
+ setPh('telephonyAllowedNumbers', '010-1234-5678 (한 줄에 하나씩)', '010-1234-5678 (one per line)');
+ setTxt('#telephonyAllowedNumbersHint', '허용 번호를 입력하면 등록된 번호의 알림만 수신하며, 비워두면 모든 수신 요약을 받습니다.', 'Add allowed numbers to receive alerts only from those numbers. Leave empty to receive all call and text summaries.');
+ setTxt('#telephonyTestBtn', '📨 테스트 알림 보내기', '📨 Send test alert');
+ setTxt('#telephonyClearBtn', '초기화', 'Reset');
+ setTxt('#telephonyCloseBtn', '닫기', 'Close');
+ setTxt('#telephonySaveBtn', '저장', 'Save');
+ renderTelephonyPeerOptions();
+ renderTelephonyIfOpen();
  if (typeof syncInstrumentsToggle === 'function') syncInstrumentsToggle();
  syncThemeButton();
  renderInstallWizard();
@@ -9110,6 +9201,7 @@ function renderMobileMenuSheet() {
   { ico: '📊', label: t('상단 지표 바', 'Top Metrics Bar'), meta: instOpen ? t('열림', 'Shown') : t('접힘', 'Hidden'), target: 'toggleInstruments' },
   { ico: '🤖', label: t('봇 관리', 'Bot Manager'), meta: inspOpen ? t('열림', 'Open') : t('닫힘', 'Closed'), target: 'toggleInspector' },
   { ico: '🎙️', label: t('음성 · 목소리 · 통화 설정', 'Voice & Call Settings'), meta: '', action: () => { void openVoiceSettingsDialog(); } },
+  { ico: '📞', label: t('전화·문자(010) 연동', 'Phone · SMS (010) Bridge'), meta: telephonyConfigCache?.enabled ? t('켜짐', 'ON') : t('꺼짐', 'OFF'), action: () => { void openTelephonySettingsDialog(); } },
   ...(isStandalonePwa() ? [] : [{ ico: '📲', label: t('스마트폰·PC 앱 설치', 'Install App'), meta: deferredInstallPrompt ? t('1클릭 가능', '1-tap ready') : t('안내 보기', 'Guide'), target: 'installAppBtn' }]),
   { ico: '⬆️', label: t('앱 · 허브 업데이트', 'App & Hub Updates'), meta: hubVersionInfo && hubVersionInfo.server_update_available ? t('새 버전 있음!', 'Update!') : (hubVersionInfo ? 'v' + hubVersionInfo.server_version : t('확인', 'Check')), target: 'updateAppBtn' },
   { ico: '🔔', label: t('푸시 알림 설정', 'Push Notifications'), meta: pushOn ? t('켜짐', 'On') : t('꺼짐', 'Off'), target: 'pushToggle' },
@@ -10245,6 +10337,292 @@ if ($('voiceSettingsClearBtn')) $('voiceSettingsClearBtn').addEventListener('cli
  }
 });
 
+// --- Telephony Phone & SMS Bridge Settings ---
+let telephonyConfigCache = null;
+let telephonyRevealedSecret = '';
+let telephonySecretVisible = false;
+let telephonyConfigPromise = null;
+
+function telephonyConfig() {
+ return telephonyConfigCache && typeof telephonyConfigCache === 'object' ? telephonyConfigCache : {};
+}
+function telephonyDeliveryCount() {
+ const value = Number(telephonyConfig().deliveries_last_hour);
+ return Number.isFinite(value) ? Math.max(0, value) : 0;
+}
+function syncTelephonyTopbar() {
+ const dot = $('telephonyActiveDot');
+ if (dot) dot.hidden = !(telephonyConfigCache && telephonyConfigCache.enabled);
+}
+function setTelephonyStatus(message, kind = 'error') {
+ status('telephonySettingsStatus', message, kind);
+}
+function syncTelephonyBadge() {
+ const cfg = telephonyConfig(), enabled = cfg.enabled === true, count = telephonyDeliveryCount();
+ const badge = $('telephonySettingsBadge');
+ if (badge) {
+  badge.hidden = false;
+  badge.className = 'inline-status' + (enabled ? ' success' : '');
+  badge.textContent = enabled
+   ? t('🟢 연동 켜짐 · 최근 1시간 ' + count + '건', '🟢 Bridge ON · ' + count + ' alerts in the last hour')
+   : t('⚪ 꺼짐 · 아래 스위치로 바로 켤 수 있습니다', '⚪ Off · use the switch below to turn it on');
+ }
+ const state = $('telephonyConfigStateBadge');
+ if (state) {
+  state.textContent = enabled ? t('켜짐', 'ON') : t('꺼짐', 'OFF');
+  state.className = 'badge' + (enabled ? ' ok' : ' off');
+ }
+ syncTelephonyTopbar();
+}
+function syncTelephonySecretDisplay() {
+ const cfg = telephonyConfig();
+ const node = $('telephonySecretDisplay');
+ if (node) {
+  if (telephonySecretVisible && telephonyRevealedSecret) node.textContent = telephonyRevealedSecret;
+  else if (cfg.has_secret) node.textContent = text(cfg.secret_masked || '••••••••');
+  else node.textContent = t('아직 키가 없습니다 — 켜면 자동으로 발급됩니다', 'No key yet — one is created when you turn the bridge on');
+ }
+ const state = $('telephonySecretStateBadge');
+ if (state) state.textContent = telephonySecretVisible && telephonyRevealedSecret
+  ? t('키 표시 중', 'Key visible')
+  : (cfg.has_secret ? t('키 숨김', 'Key hidden') : t('키 없음', 'No key'));
+}
+function renderTelephonyPeerOptions(selectedValue) {
+ const sel = $('telephonyDefaultPeer');
+ if (!sel) return;
+ const wanted = text(selectedValue != null ? selectedValue : sel.value);
+ sel.textContent = '';
+ const systemOpt = document.createElement('option');
+ systemOpt.value = '';
+ systemOpt.textContent = t('시스템 전체 알림 (기본)', 'System-wide alerts (default)');
+ sel.appendChild(systemOpt);
+ for (const peer of peers().filter(peer => peer && !isHuman(peer))) {
+  const id = text(peer.id).trim();
+  if (!id) continue;
+  const opt = document.createElement('option');
+  opt.value = id;
+  opt.textContent = peerLabel(peer) + ' · ' + (online(peer) ? t('온라인', 'online') : t('오프라인', 'offline'));
+  sel.appendChild(opt);
+ }
+ sel.value = wanted;
+ if (sel.value !== wanted) sel.value = '';
+}
+function syncTelephonyDialog(cfg = telephonyConfigCache, { fillForm = true } = {}) {
+ const conf = cfg && typeof cfg === 'object' ? cfg : {};
+ if ($('telephonyEnabledToggle')) $('telephonyEnabledToggle').checked = conf.enabled === true;
+ if (fillForm) {
+  if ($('telephonyMaxPerHour')) {
+   const limit = Number(conf.max_per_hour);
+   $('telephonyMaxPerHour').value = Number.isFinite(limit) && limit > 0 ? String(Math.min(1000, Math.max(1, Math.round(limit)))) : '60';
+  }
+  if ($('telephonyAllowedNumbers')) {
+   $('telephonyAllowedNumbers').value = Array.isArray(conf.allowed_numbers)
+    ? conf.allowed_numbers.map(text).filter(Boolean).join('\n')
+    : text(conf.allowed_numbers || '');
+  }
+ }
+ renderTelephonyPeerOptions(fillForm ? text(conf.default_peer_id || '') : undefined);
+ if ($('telephonyWebhookUrl')) $('telephonyWebhookUrl').textContent = text(conf.webhook_url) || t('연동을 켜면 표시됩니다', 'Shown after the bridge is turned on');
+ syncTelephonyBadge();
+ syncTelephonySecretDisplay();
+}
+async function loadTelephonyConfig({ force = false, silent = false } = {}) {
+ if (!force && telephonyConfigCache) {
+  syncTelephonyDialog(telephonyConfigCache);
+  return telephonyConfigCache;
+ }
+ if (!force && telephonyConfigPromise) return telephonyConfigPromise;
+ telephonyConfigPromise = api('/api/telephony/config').then(cfg => {
+  telephonyConfigCache = cfg && typeof cfg === 'object' ? cfg : {};
+  syncTelephonyDialog(telephonyConfigCache);
+  return telephonyConfigCache;
+ }).catch(err => {
+  if (!silent) setTelephonyStatus(err && err.message ? err.message : String(err));
+  return telephonyConfigCache;
+ }).finally(() => {
+  telephonyConfigPromise = null;
+ });
+ return telephonyConfigPromise;
+}
+async function updateTelephonyConfig(payload) {
+ const res = await api('/api/telephony/config', { method: 'PUT', body: JSON.stringify(payload) });
+ telephonyConfigCache = { ...telephonyConfig(), ...(res && typeof res === 'object' ? res : {}) };
+ if (res && res.webhook_secret) {
+  telephonyRevealedSecret = text(res.webhook_secret);
+  telephonySecretVisible = !!telephonyRevealedSecret;
+ }
+ syncTelephonyDialog(telephonyConfigCache);
+ return res;
+}
+async function revealTelephonySecret() {
+ const res = await api('/api/telephony/config/reveal', { method: 'POST', body: '{}' });
+ telephonyRevealedSecret = text(res && res.webhook_secret);
+ telephonySecretVisible = !!telephonyRevealedSecret;
+ syncTelephonySecretDisplay();
+ return telephonyRevealedSecret;
+}
+function buildTelephonySettingsPayload() {
+ const rawLimit = Number($('telephonyMaxPerHour')?.value || 60);
+ const maxPerHour = Number.isFinite(rawLimit) ? Math.min(1000, Math.max(1, Math.round(rawLimit))) : 60;
+ const allowedNumbers = text($('telephonyAllowedNumbers')?.value || '')
+  .split(/\r?\n/)
+  .map(line => line.trim())
+  .filter(Boolean);
+ return {
+  enabled: Boolean($('telephonyEnabledToggle')?.checked),
+  default_peer_id: text($('telephonyDefaultPeer')?.value || ''),
+  max_per_hour: maxPerHour,
+  allowed_numbers: allowedNumbers,
+ };
+}
+async function openTelephonySettingsDialog() {
+ const dlg = $('telephonySettingsDialog');
+ if (!dlg) return;
+ setTelephonyStatus('', 'success');
+ syncTelephonyDialog(telephonyConfig(), { fillForm: true });
+ if (!dlg.open) dlg.showModal();
+ await loadTelephonyConfig({ force: true });
+}
+function renderTelephonyIfOpen() {
+ const dlg = $('telephonySettingsDialog');
+ if (!dlg || !dlg.open) return;
+ syncTelephonyDialog(telephonyConfig(), { fillForm: false });
+}
+if ($('telephonyAppBtn')) $('telephonyAppBtn').addEventListener('click', () => { void openTelephonySettingsDialog(); });
+if ($('openTelephonySettingsFromToken')) $('openTelephonySettingsFromToken').addEventListener('click', () => {
+ if ($('tokenDialog')?.open) $('tokenDialog').close();
+ void openTelephonySettingsDialog();
+});
+if ($('telephonySettingsCloseX')) $('telephonySettingsCloseX').addEventListener('click', () => $('telephonySettingsDialog')?.close());
+if ($('telephonyCloseBtn')) $('telephonyCloseBtn').addEventListener('click', () => $('telephonySettingsDialog')?.close());
+if ($('telephonySettingsDialog')) {
+ $('telephonySettingsDialog').addEventListener('click', e => { if (e.target === $('telephonySettingsDialog')) $('telephonySettingsDialog').close(); });
+ $('telephonySettingsDialog').addEventListener('close', () => {
+  telephonySecretVisible = false;
+  telephonyRevealedSecret = '';
+  syncTelephonySecretDisplay();
+ });
+}
+if ($('telephonyEnabledToggle')) $('telephonyEnabledToggle').addEventListener('change', async event => {
+ const input = event.currentTarget;
+ const next = input.checked;
+ const hadSecret = !!(telephonyConfigCache && telephonyConfigCache.has_secret);
+ input.disabled = true;
+ setTelephonyStatus(next ? t('⏳ 연동을 켜는 중…', '⏳ Turning the bridge on…') : t('⏳ 연동을 끄는 중…', '⏳ Turning the bridge off…'), 'success');
+ try {
+  const res = await updateTelephonyConfig({ enabled: next });
+  if (next && !text(res && res.webhook_secret) && !hadSecret) {
+   try { await revealTelephonySecret(); } catch {}
+  }
+  const keyReady = next && !!(telephonySecretVisible && telephonyRevealedSecret);
+  setTelephonyStatus(next
+   ? (keyReady
+    ? t('✅ 연동이 켜졌습니다. 연결 키가 아래에 표시됩니다.', '✅ Bridge is on. Your connection key is shown below.')
+    : t('✅ 연동이 켜졌습니다.', '✅ Bridge is on.'))
+   : t('✅ 연동이 꺼졌습니다.', '✅ Bridge is off.'), 'success');
+ } catch (err) {
+  input.checked = !next;
+  setTelephonyStatus(err && err.message ? err.message : String(err));
+ } finally {
+  input.disabled = false;
+ }
+});
+if ($('telephonyCopyUrlBtn')) $('telephonyCopyUrlBtn').addEventListener('click', async () => {
+ const url = text(telephonyConfig().webhook_url);
+ if (!url) {
+  setTelephonyStatus(t('아직 알림 주소가 준비되지 않았습니다. 연동을 켜면 표시됩니다.', 'No alert address yet. Turn the bridge on first.'));
+  return;
+ }
+ await copyPlainText(url, $('telephonyCopyUrlBtn'));
+});
+if ($('telephonyRevealSecretBtn')) $('telephonyRevealSecretBtn').addEventListener('click', async () => {
+ const btn = $('telephonyRevealSecretBtn');
+ btn.disabled = true;
+ try {
+  const secret = await revealTelephonySecret();
+  setTelephonyStatus(secret ? t('연결 키를 표시했습니다.', 'Connection key is visible.') : t('표시할 연결 키가 없습니다.', 'No connection key to show.'), secret ? 'success' : 'error');
+ } catch (err) {
+  setTelephonyStatus(err && err.message ? err.message : String(err));
+ } finally {
+  btn.disabled = false;
+ }
+});
+if ($('telephonyCopySecretBtn')) $('telephonyCopySecretBtn').addEventListener('click', async () => {
+ const btn = $('telephonyCopySecretBtn');
+ btn.disabled = true;
+ try {
+  let secret = telephonyRevealedSecret;
+  if (!secret) secret = await revealTelephonySecret();
+  if (!secret) throw new Error(t('아직 연결 키가 없습니다. 연동을 켜면 자동으로 발급됩니다.', 'No connection key yet. Turn the bridge on to create one.'));
+  await copyPlainText(secret, btn);
+ } catch (err) {
+  setTelephonyStatus(err && err.message ? err.message : String(err));
+ } finally {
+  btn.disabled = false;
+ }
+});
+if ($('telephonyRotateSecretBtn')) $('telephonyRotateSecretBtn').addEventListener('click', async () => {
+ if (!window.confirm(t('새 연결 키를 발급하면 기존 키는 바로 사용할 수 없습니다. 계속할까요?', 'A new connection key replaces the current one right away. Continue?'))) return;
+ const btn = $('telephonyRotateSecretBtn');
+ btn.disabled = true;
+ try {
+  const res = await updateTelephonyConfig({ rotate_secret: true });
+  if (!text(res && res.webhook_secret)) {
+   try { await revealTelephonySecret(); } catch {}
+  }
+  setTelephonyStatus(t('✅ 새 연결 키를 발급했습니다. 아래 키를 다시 붙여넣어 주세요.', '✅ New connection key issued. Paste the key below again.'), 'success');
+ } catch (err) {
+  setTelephonyStatus(err && err.message ? err.message : String(err));
+ } finally {
+  btn.disabled = false;
+ }
+});
+if ($('telephonyTestBtn')) $('telephonyTestBtn').addEventListener('click', async () => {
+ const btn = $('telephonyTestBtn');
+ btn.disabled = true;
+ setTelephonyStatus(t('⏳ 테스트 알림을 보내는 중…', '⏳ Sending test alert…'), 'success');
+ try {
+  const res = await api('/api/telephony/test', { method: 'POST', body: '{}' });
+  const room = text(res && res.room_id), target = text(res && res.target_id);
+  const where = room ? t('방: ', 'Room: ') + room : (target ? t('대상: ', 'Target: ') + target : '');
+  setTelephonyStatus('✅ ' + t('테스트 알림을 보냈습니다.', 'Test alert sent.') + (where ? ' · ' + where : ''), 'success');
+ } catch (err) {
+  setTelephonyStatus(err && err.message ? err.message : String(err));
+ } finally {
+  btn.disabled = false;
+ }
+});
+if ($('telephonyClearBtn')) $('telephonyClearBtn').addEventListener('click', async () => {
+ if (!window.confirm(t('전화·문자 연동 설정을 초기화할까요? 저장된 연결 키와 번호 설정이 지워집니다.', 'Reset phone and SMS bridge settings? This clears the saved connection key and number settings.'))) return;
+ const btn = $('telephonyClearBtn');
+ btn.disabled = true;
+ try {
+  const res = await api('/api/telephony/config', { method: 'DELETE' });
+  telephonyConfigCache = { ...telephonyConfig(), ...(res && typeof res === 'object' ? res : {}) };
+  telephonyRevealedSecret = '';
+  telephonySecretVisible = false;
+  syncTelephonyDialog(telephonyConfigCache);
+  setTelephonyStatus(t('✅ 연동 설정을 초기화했습니다.', '✅ Bridge settings reset.'), 'success');
+ } catch (err) {
+  setTelephonyStatus(err && err.message ? err.message : String(err));
+ } finally {
+  btn.disabled = false;
+ }
+});
+if ($('telephonySettingsForm')) $('telephonySettingsForm').addEventListener('submit', async event => {
+ event.preventDefault();
+ const saveBtn = $('telephonySaveBtn');
+ if (saveBtn) saveBtn.disabled = true;
+ try {
+  await updateTelephonyConfig(buildTelephonySettingsPayload());
+  setTelephonyStatus(t('✅ 저장했습니다.', '✅ Saved.'), 'success');
+ } catch (err) {
+  setTelephonyStatus(err && err.message ? err.message : String(err));
+ } finally {
+  if (saveBtn) saveBtn.disabled = false;
+ }
+});
+
 // --- Per-Bot Voice Picker (Catalog + Preview) ---
 let voiceCatalogCache = null;
 let voiceCatalogPromise = null;
@@ -11284,7 +11662,7 @@ setBoardMode(boardOpen, false);
 applyStaticLang();
 renderTopology(); bootstrap();
 initPwaAndPush();
-setTimeout(() => { void checkHubUpdates(false); void loadVoiceConfig(); }, 1200);
+setTimeout(() => { void checkHubUpdates(false); void loadVoiceConfig(); void loadTelephonyConfig({ silent: true }); }, 1200);
 if (/^#room=.+/.test(location.hash || '')) {
  setTimeout(() => openUrlTargetFromPush(location.href), 600);
 } else if (isStandalonePwa() && !boardOpen && window.innerWidth <= 760) {
