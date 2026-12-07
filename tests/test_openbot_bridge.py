@@ -1178,6 +1178,59 @@ class CliSendAttachmentTests(unittest.TestCase):
             with self.subTest(raw=raw):
                 self.assertEqual(expected, openbot_bridge._strip_force_queue_prefix(raw))
 
+    def test_default_busy_policy_force_queues_human_message_without_rejection(self) -> None:
+        root = tmp_dir(self)
+        auto = root / "automation"
+        fake = FakeOpenBot([{"id": "ag-hunter", "name": "리서처"}])
+        fake.write_connection(auto)
+        db_path = root / "openbot.db"
+        con = sqlite3.connect(db_path)
+        con.execute("CREATE TABLE projection_agents (agent_id TEXT, thread_id TEXT)")
+        con.execute("CREATE TABLE projection_agent_threads (thread_id TEXT, agent_id TEXT, title TEXT)")
+        con.execute("CREATE TABLE projection_turns (turn_id TEXT, thread_id TEXT, status TEXT)")
+        con.execute("CREATE TABLE projection_deliveries (delivery_id TEXT, recipient_agent_id TEXT, status TEXT)")
+        con.execute("CREATE TABLE projection_routine_runs (run_id TEXT, agent_id TEXT, routine_name TEXT, status TEXT)")
+        con.execute("INSERT INTO projection_agents VALUES ('ag-hunter', 'th-h')")
+        con.execute("INSERT INTO projection_turns VALUES ('turn-h', 'th-h', 'running')")
+        con.commit()
+        con.close()
+
+        client = openbot_bridge.OpenBotClient(automation_dir=auto, transport="api", opener=fake)
+        sent_to_broker: list[tuple[str, dict[str, Any]]] = []
+        daemon = openbot_bridge.OpenBotPeersDaemon(
+            broker_url="http://broker.test",
+            broker_auth=None,
+            alias="OpenBot-Cloud",
+            summary="host",
+            agent=None,
+            client=client,
+        )
+        self.assertEqual("queue-notify", daemon.busy_policy)
+        daemon.peer_id = "host-a1"
+        daemon.served = {"child-h": "ag-hunter"}
+        daemon.served_alias = {"child-h": "리서처"}
+        daemon.agents = [{"id": "ag-hunter", "name": "리서처"}]
+        daemon._post_json = lambda path, body, timeout=8.0: (sent_to_broker.append((path, body)) or {"ok": True})  # type: ignore[method-assign]
+
+        daemon._active_busy_detail = lambda _target_id, _agent: "Step 2 is active"  # type: ignore[method-assign]
+        ok = daemon.dispatch_to_openbot(
+            {
+                "id": 999,
+                "from_id": "human-1",
+                "from_alias": "CEO",
+                "to_id": "child-h",
+                "room_id": "direct:child-h",
+                "text": "https://an.mock.co.kr/ 이거 확인해볼래?",
+            }
+        )
+        self.assertTrue(ok)
+        posts = [r for r in fake.requests if r.method == "POST"]
+        self.assertEqual(1, len(posts), "Default busy_policy must deliver immediately without requiring !!")
+        notices = [body for path, body in sent_to_broker if path == "/send-message"]
+        self.assertEqual(1, len(notices))
+        self.assertIn("입력 대기열에 전달했습니다", str(notices[0]["text"]))
+        self.assertNotIn("prefix with !!", str(notices[0]["text"]))
+
 
 class OpenBotRoutineReportingTests(unittest.TestCase):
     def _create_openbot_db(self, db_path: Path) -> None:

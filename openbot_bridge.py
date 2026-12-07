@@ -1045,7 +1045,7 @@ class OpenBotPeersDaemon:
         agents_refresh_seconds: float = DEFAULT_AGENTS_REFRESH_SECONDS,
         attachment_dir: Path | str | None = None,
         attachment_keep_hours: float | None = None,
-        busy_policy: str = "reject",
+        busy_policy: str = "queue-notify",
         report_routines: bool | None = None,
         report_quiet_routines: bool | None = None,
         routine_state_path: Path | str | None = None,
@@ -1067,8 +1067,8 @@ class OpenBotPeersDaemon:
         self.safety_poll_interval = safety_poll_interval
         self.run_timeout = run_timeout
         self.agents_refresh_seconds = agents_refresh_seconds
-        normalized_policy = str(busy_policy or "reject").strip().lower()
-        self.busy_policy = normalized_policy if normalized_policy in ("reject", "queue-notify", "queue") else "reject"
+        normalized_policy = str(busy_policy or "queue-notify").strip().lower()
+        self.busy_policy = normalized_policy if normalized_policy in ("reject", "queue-notify", "queue") else "queue-notify"
         # Local cache of received attachments, one directory per message id.
         self.attachment_dir = Path(
             attachment_dir or os.environ.get("PEERS_BRIDGE_ATTACHMENT_DIR", "").strip() or DEFAULT_ATTACHMENT_DIR
@@ -1858,7 +1858,7 @@ class OpenBotPeersDaemon:
             return
         if queued:
             text = (
-                f"⏳ [{display_name}] 현재 다른 작업 진행 중({busy_detail})이라 대기열에 예약했습니다. "
+                f"📨 [{display_name}] 현재 다른 작업 진행 중({busy_detail})이라 입력 대기열에 전달했습니다. "
                 "진행 중인 작업이 끝나면 바로 처리할게요."
             )
         else:
@@ -2465,7 +2465,7 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError:
         agents_refresh_seconds = DEFAULT_AGENTS_REFRESH_SECONDS
     agents_refresh_seconds = max(0.0, agents_refresh_seconds)
-    busy_policy = os.environ.get("OPENBOT_BUSY_POLICY", "reject").strip().lower() or "reject"
+    busy_policy = os.environ.get("OPENBOT_BUSY_POLICY", "queue-notify").strip().lower() or "queue-notify"
     daemon = OpenBotPeersDaemon(
         broker_url=broker_url,
         broker_auth=broker_auth,

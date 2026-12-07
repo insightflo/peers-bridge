@@ -652,6 +652,63 @@ def test_default_queue_policy_queues_into_busy_coding_agent_and_accepts_when_onl
     assert fake_broker.sent_messages[-1]["text"] == "답변 완료"
 
 
+def test_async_poll_once_default_queue_policy_injects_without_force_prefix(
+    fake_broker: FakeBrokerServer,
+    tmp_path: Path,
+) -> None:
+    """Regression: async poll_once() must NOT reject with `!!` notice under default busy_policy='queue'."""
+    hc_sent: list[str] = []
+
+    def fake_hc(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        sub = cmd[1]
+        if sub == "ls":
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                stdout=json.dumps({"terminals": [{"address": "t4kw", "state": "live", "status": "working"}]}),
+                stderr="",
+            )
+        if sub == "send":
+            hc_sent.append(cmd[-1])
+            return subprocess.CompletedProcess(cmd, 0, stdout="sent", stderr="")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    worker = _make_worker(
+        fake_broker,
+        tmp_path,
+        session=hb.SessionConfig(alias="Lead", terminal="t4kw", cwd=str(tmp_path)),
+        hc_runner_fn=fake_hc,
+    )
+    assert worker.busy_policy == "queue"
+    # Simulate an active in-flight turn waiting on hc wait.
+    with worker._state_lock:
+        worker._dispatching = True
+        worker._dispatching_live = True
+
+    fake_broker.inbox[worker.peer_id] = [
+        {
+            "id": 209,
+            "from_id": "ceo-peer",
+            "from_alias": "CEO",
+            "from_role": "human",
+            "room_id": "direct:lead",
+            "text": "앱별이 아니고 봇별",
+        }
+    ]
+
+    handled = worker.poll_once(async_dispatch=True)
+    assert handled == 1
+
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline and (not hc_sent or not fake_broker.sent_messages):
+        time.sleep(0.02)
+
+    assert len(hc_sent) == 1
+    assert "앱별이 아니고 봇별" in hc_sent[0]
+    assert not any("prefix with !!" in m["text"] for m in fake_broker.sent_messages)
+    assert any("입력 대기열에 전달했습니다" in m["text"] for m in fake_broker.sent_messages)
+
+
 # ---------------------------------------------------------------------------
 # 3. Live hc dispatch end-to-end (attachments + hc send -> hc wait -> hc read -> reply)
 # ---------------------------------------------------------------------------

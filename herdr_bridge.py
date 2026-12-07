@@ -1995,13 +1995,15 @@ class HerdrSessionWorker:
                             self._in_flight_ids.discard(msg_id)
                 continue
 
-            # Async daemon mode: fast busy-guard on poll thread so human gets instant `⏳` reply
-            # even while an earlier `hc wait` is still blocking this session's dispatch thread.
+            # Async daemon mode: fast busy-guard on poll thread (ONLY when busy_policy == "reject")
+            # so human gets instant `⏳` reply even while an earlier `hc wait` blocks the dispatch thread.
+            # Under default busy_policy == "queue", fall through so handle_message() force-injects
+            # directly into the live coding agent's input queue without requiring `!!`.
             raw_text = str(msg.get("text") or "")
             force, _ = strip_force_prefix(raw_text)
             with self._state_lock:
                 busy_live = self._dispatching and self._dispatching_live
-            if busy_live and not force:
+            if self.busy_policy == "reject" and busy_live and not force:
                 if is_human_message(msg):
                     self._mark_delivered(msg_id)
                     self._reply_to_message(msg, format_busy_reply(self.session.alias, self.session.terminal))
