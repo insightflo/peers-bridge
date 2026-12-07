@@ -213,11 +213,29 @@ THOUGHT_CHROME_RE = re.compile(
     re.IGNORECASE,
 )
 TOOL_CHROME_RE = re.compile(
-    r"^[●○◯▸▾▶▼✓✔✗✘⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s*"
-    r"(?:Ran|Read|Edited|Wrote|Created|Deleted|Updated|Searched|Listed|Checked|"
-    r"Fetched|Called|Viewed|Moved|Copied|Patched|Applied|Bash|Shell|Grep|Glob|Tool)\b.*$"
+    r"^\s*(?:[●○◯◉◎▸▾▶▼✓✔✗✘◆◇]|[\u2800-\u28ff])\s*"
+    r"(?:Ran|Read|Reading|Edited|Editing|Wrote|Writing|Created|Deleted|Updated|"
+    r"Searched|Searching|Listed|Listing|Checked|Checking|Fetched|Fetching|"
+    r"Called|Viewed|Moved|Copied|Patched|Applied|Explored|Exploring|Found|"
+    r"Analyzed|Inspected|Started|Finished|Completed|Invoked|Executed|Running|"
+    r"Waiting|Launched|Spawned|Watched|Bash|Shell|Grep|Glob|Tool|Subagent|"
+    r"Agent|MCP|Task|Skill)\b.*$"
 )
-SPINNER_CHROME_RE = re.compile(r"^\s*[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s+(?:Working|Thinking|Running|Loading).*$", re.IGNORECASE)
+ACTIONS_SUMMARY_CHROME_RE = re.compile(
+    r"^\s*(?:…|\.{3})\s*\d+\s+more\s+(?:actions?|steps?|tools?|calls?|events?|lines?)\b.*$",
+    re.IGNORECASE,
+)
+STEP_CHECKLIST_HEADER_RE = re.compile(
+    r"^\s*(?:[\u2800-\u28ff]|[●○◯◉◎✓✔✗✘▸▾▶▼])\s*\d+/\d+\s+steps?\b.*$",
+    re.IGNORECASE,
+)
+STEP_CHECKLIST_ITEM_RE = re.compile(
+    r"^\s+(?:[○◯●◉◎✓✔✗✘⊘▸▾▶▼]|[\u2800-\u28ff])\s+\S.*$"
+)
+SPINNER_CHROME_RE = re.compile(
+    r"^\s*[\u2800-\u28ff]\s+(?:Working|Thinking|Running|Loading|Reading|Editing|Writing|Searching|Planning|Checking|Executing|Waiting|Connecting|\d+/\d+\s+steps?).*$",
+    re.IGNORECASE,
+)
 EXPAND_CHROME_RE = re.compile(r"\(ctrl\+[or]\s+to\s+expand\)\s*$", re.IGNORECASE)
 TOOL_RESULT_PREVIEW_RE = re.compile(r"^\s*⎿.*$")
 
@@ -650,6 +668,8 @@ def _is_chrome_line(line: str) -> bool:
         return True
     if TOOL_CHROME_RE.match(line) or EXPAND_CHROME_RE.search(line):
         return True
+    if ACTIONS_SUMMARY_CHROME_RE.match(line) or STEP_CHECKLIST_HEADER_RE.match(line):
+        return True
     if SPINNER_CHROME_RE.match(line):
         return True
     if TOOL_RESULT_PREVIEW_RE.match(line):
@@ -709,24 +729,82 @@ def extract_hc_reply(
         else:
             candidate = _strip_leading_prompt_block(candidate)
 
-    # 3) Strip TUI chrome lines (including wrapped `● Ran (...)` & `○ Thought for (...)` continuations).
+    # 3) Strip TUI chrome lines (wrapped tool calls, collapsed action summaries,
+    #    live step checklists, spinners, thought headers) and isolate the final
+    #    assistant output block that follows the last tool/step execution chrome.
     cleaned: list[str] = []
     in_wrapped_tool = False
     paren_balance = 0
+    in_step_checklist = False
+    checklist_indent = 0
+    just_saw_chrome = False
+    last_chrome_split = 0
     for line in candidate:
         if in_wrapped_tool:
             paren_balance += line.count("(") - line.count(")")
             if paren_balance <= 0 or EXPAND_CHROME_RE.search(line) or not line.strip():
                 in_wrapped_tool = False
+            just_saw_chrome = True
+            last_chrome_split = len(cleaned)
             continue
+
+        if STEP_CHECKLIST_HEADER_RE.match(line):
+            in_step_checklist = True
+            checklist_indent = 0
+            just_saw_chrome = True
+            last_chrome_split = len(cleaned)
+            continue
+
+        if in_step_checklist:
+            if not line.strip():
+                in_step_checklist = False
+                checklist_indent = 0
+                last_chrome_split = len(cleaned)
+                continue
+            if STEP_CHECKLIST_ITEM_RE.match(line):
+                checklist_indent = len(line) - len(line.lstrip())
+                just_saw_chrome = True
+                last_chrome_split = len(cleaned)
+                continue
+            leading_ws = len(line) - len(line.lstrip())
+            if checklist_indent > 0 and leading_ws > checklist_indent:
+                last_chrome_split = len(cleaned)
+                continue
+            in_step_checklist = False
+            checklist_indent = 0
+
+        if just_saw_chrome and STEP_CHECKLIST_ITEM_RE.match(line):
+            in_step_checklist = True
+            checklist_indent = len(line) - len(line.lstrip())
+            last_chrome_split = len(cleaned)
+            continue
+
         if _is_chrome_line(line):
             if (TOOL_CHROME_RE.match(line) or THOUGHT_CHROME_RE.match(line)) and not EXPAND_CHROME_RE.search(line):
                 bal = line.count("(") - line.count(")")
                 if bal > 0:
                     in_wrapped_tool = True
                     paren_balance = bal
+            just_saw_chrome = True
+            if (
+                TOOL_CHROME_RE.match(line)
+                or THOUGHT_CHROME_RE.match(line)
+                or ACTIONS_SUMMARY_CHROME_RE.match(line)
+                or STEP_CHECKLIST_HEADER_RE.match(line)
+                or SPINNER_CHROME_RE.match(line)
+                or TOOL_RESULT_PREVIEW_RE.match(line)
+            ):
+                last_chrome_split = len(cleaned)
             continue
+
+        if line.strip():
+            just_saw_chrome = False
         cleaned.append(line.rstrip())
+
+    # If intermediate progress prose appeared before tool/step chrome and there is
+    # a real final answer after the last chrome block, keep ONLY the final output.
+    if last_chrome_split > 0 and any(l.strip() for l in cleaned[last_chrome_split:]):
+        cleaned = cleaned[last_chrome_split:]
 
     # Trim leading/trailing empty lines before dedent.
     while cleaned and not cleaned[0].strip():

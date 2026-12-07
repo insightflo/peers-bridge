@@ -349,6 +349,79 @@ def test_extract_hc_reply_multiline_prompt_with_attachments_and_unchanged_screen
     assert hb.extract_hc_reply(before, before) == ""
 
 
+def test_extract_hc_reply_strips_explored_more_actions_and_steps_checklist_keeping_final_output_only() -> None:
+    before = "  이전 응답\n────────────────────────────\n>\n? for shortcuts\n"
+    after = """\
+  이전 응답
+────────────────────────────
+> [peers-bridge · CEO] 앱에서 봇끼리 대화도 푸시 알림으로 오는거 제외
+
+  먼저 알림 필터 코드를 확인해 보겠습니다.
+
+● Explored 1 file (HubAlertService.kt)
+… 31 more actions (15 reads, 16 commands: 1 failed) …
+⡿  0/4 steps · Reading file...
+     ○ Exclude bot-to-bot messages from app push alerts
+     ○ Add unit tests and verify all suites
+     ○ Release v0.4.9 and deploy hub if needed
+
+  봇끼리 주고받는 대화(peer: 방 · 봇→봇 직접 메시지 · 그룹 내 봇 릴레이)를 앱 푸시 알림과 미읽음 배지 모두에서 완전히 제외해 v0.4.9로 반영했습니다.
+
+  핵심 변경 및 검증
+
+  • 모바일 포그라운드 알림 · 미읽음 배지 (hub_controller.dart): isBotToBotMessage() 가드 추가
+  • Android 백그라운드 푸시 서비스 (HubAlertService.kt): peer: 방 및 봇 수신 차단
+
+  진행 중
+
+  • v0.4.9 Android APK + Play Store AAB 빌드(47726917982) 진행 중
+
+────────────────────────────
+>
+────────────────────────────
+? for shortcuts
+"""
+    reply = hb.extract_hc_reply(
+        before,
+        after,
+        prompt_marker="[peers-bridge · CEO]",
+        prompt_text="[peers-bridge · CEO] 앱에서 봇끼리 대화도 푸시 알림으로 오는거 제외",
+    )
+    assert "Explored 1 file" not in reply
+    assert "more actions" not in reply
+    assert "0/4 steps" not in reply
+    assert "Exclude bot-to-bot messages" not in reply
+    assert "먼저 알림 필터 코드를 확인해 보겠습니다" not in reply
+    assert reply.startswith("봇끼리 주고받는 대화(peer: 방")
+    assert "• 모바일 포그라운드 알림" in reply
+    assert "• v0.4.9 Android APK + Play Store AAB 빌드(47726917982) 진행 중" in reply
+
+
+def test_extract_hc_reply_preserves_answer_if_trailing_steps_appear_after_final_prose() -> None:
+    before = "────────────────────────────\n>\n? for shortcuts\n"
+    after = """\
+────────────────────────────
+> [peers-bridge · CEO] 확인해줘
+
+  확인 완료했습니다. 모든 테스트가 통과했습니다.
+
+✓  4/4 steps
+     ✓ Inspect code
+     ✓ Run tests
+
+────────────────────────────
+>
+? for shortcuts
+"""
+    reply = hb.extract_hc_reply(
+        before,
+        after,
+        prompt_marker="[peers-bridge · CEO]",
+        prompt_text="[peers-bridge · CEO] 확인해줘",
+    )
+    assert reply == "확인 완료했습니다. 모든 테스트가 통과했습니다."
+
+
 # ---------------------------------------------------------------------------
 # 2. Busy-guard tests
 # ---------------------------------------------------------------------------
