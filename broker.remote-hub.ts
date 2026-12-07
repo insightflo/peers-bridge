@@ -1818,6 +1818,7 @@ for (const [column, definition] of [
   ["activity_detail", "TEXT NOT NULL DEFAULT ''"],
   ["activity_updated_at", "TEXT"],
   ["muted", "INTEGER NOT NULL DEFAULT 0"],
+  ["notify_muted", "INTEGER NOT NULL DEFAULT 0"],
   ["alias_custom", "INTEGER NOT NULL DEFAULT 0"],
   ["client_version", "TEXT"],
   ["client_adapter", "TEXT"],
@@ -2605,13 +2606,18 @@ function handlePatchTask(rawId: string | number, body: Record<string, unknown>):
   broadcastSnapshot();
   const updated = toTaskPublic(getTaskById(id)!);
   if (existing.status !== "review" && status === "review" && actor !== "dashboard") {
-    void sendWebPushToAll({
-      title: `📋 검토 대기 · #${id}`,
-      body: title,
-      url: "/board",
-      tag: `task-${id}`,
-      kind: "task",
-    });
+    const actorPeer = resolvePeer(actor);
+    const actorNotifyMuted = actorPeer ? isPeerNotifyMuted(actorPeer.id) : false;
+    const allAssigneesNotifyMuted = assignees.length > 0 && assignees.every((aid) => isPeerNotifyMuted(aid));
+    if (!actorNotifyMuted && !allAssigneesNotifyMuted) {
+      void sendWebPushToAll({
+        title: `📋 검토 대기 · #${id}`,
+        body: title,
+        url: "/board",
+        tag: `task-${id}`,
+        kind: "task",
+      });
+    }
   }
   return updated;
 }
@@ -2977,6 +2983,14 @@ function isPeerMuted(peerId: string): boolean {
   return false;
 }
 
+function isPeerNotifyMuted(peerId: string): boolean {
+  if (!peerId || peerId === "dashboard") return false;
+  const row = db.query("SELECT notify_muted FROM peers WHERE id = ?").get(peerId) as {
+    notify_muted: number;
+  } | null;
+  return Boolean(row?.notify_muted);
+}
+
 // OpenBot hosts poll on behalf of their children; the IN list varies per host,
 // so the statement is built from the resolved child IDs (never from input).
 function selectUndeliveredForHost(hostId: string): MessageWithAttachments[] {
@@ -3295,6 +3309,8 @@ type PeerWithAlias = Peer & {
   activity?: ActivityState;
   activity_detail?: string;
   activity_updated_at?: string | null;
+  muted?: number | boolean;
+  notify_muted?: number | boolean;
   alias_custom?: number | boolean;
   client_version?: string | null;
   client_adapter?: string | null;
@@ -4072,6 +4088,7 @@ function handleListPeers(body: ListPeersRequest): PeerWithAlias[] {
       agent_name: agentName,
       host_alias: hostAlias,
       muted: isPeerMuted(p.id),
+      notify_muted: Boolean(p.notify_muted),
     };
   });
 }
@@ -4200,7 +4217,7 @@ function handleSendMessage(
       : (agentRow?.name || sender.alias || sender.id);
     const preview = body.text.trim().slice(0, 140) || (attachments.length ? `📎 첨부파일 ${attachments.length}개` : "새 메시지");
     const targetRoom = roomId || `direct:${sender.id}`;
-    if (!targetRoom.startsWith("peer:")) {
+    if (!targetRoom.startsWith("peer:") && !isPeerNotifyMuted(sender.id)) {
       void sendWebPushToAll({
         title: senderLabel,
         body: preview,
@@ -4440,12 +4457,12 @@ const encoder = new TextEncoder();
 function dashboardPeers() {
   const peers = db.query(`SELECT p.id, p.alias, p.alias_custom, p.pid, p.cwd, p.git_root, p.tty, p.summary,
     p.role, p.managed, p.status, p.registered_at, p.last_seen, p.kind, p.host_id, p.agent_id,
-    p.activity, p.activity_detail, p.activity_updated_at, p.muted,
+    p.activity, p.activity_detail, p.activity_updated_at, p.muted, p.notify_muted,
     p.client_version, p.client_adapter, p.client_sha256,
     p.voice_id, p.voice_label, p.voice_provider,
     (SELECT COUNT(*) FROM messages m WHERE m.to_id = p.id AND m.delivered = 0)
       AS undelivered_count FROM peers p ORDER BY p.registered_at, p.id`).all() as
-        (PeerWithAlias & { undelivered_count: number; agents: HostAgent[]; muted?: number | boolean; display_name?: string; agent_name?: string | null })[];
+        (PeerWithAlias & { undelivered_count: number; agents: HostAgent[]; muted?: number | boolean; notify_muted?: number | boolean; display_name?: string; agent_name?: string | null })[];
   const serviceRows = new Map(
     (db.query("SELECT * FROM service_bots").all() as ServiceBotRow[]).map((r) => [r.peer_id, r]),
   );
@@ -4463,6 +4480,7 @@ function dashboardPeers() {
     peer.agent_name = agentName;
     peer.display_name = (peer.alias_custom && peer.alias?.trim()) ? peer.alias.trim() : (agentName || peer.alias || peer.id);
     peer.muted = Boolean(peer.muted) || Boolean(peer.host_id && mutedHosts.has(peer.host_id));
+    peer.notify_muted = Boolean(peer.notify_muted);
     peer.agents = peer.kind === "openbot-host" ? hostAgents(peer.id, peer.status === "online") : [];
     const parentHost = peer.host_id ? peerById.get(peer.host_id) : undefined;
     if (!peer.client_version && parentHost?.client_version) peer.client_version = parentHost.client_version;
@@ -5222,6 +5240,11 @@ function patchPeer(id: string, body: Record<string, unknown>) {
   const peer = getPeer(id);
   if (!peer) throw new PeerNotFoundError(`Peer ${id} not found`);
   validatePeerFields(body);
+  if ("notify_muted" in body) {
+    if (typeof body.notify_muted !== "boolean" && body.notify_muted !== 0 && body.notify_muted !== 1) {
+      throw new RequestValidationError("notify_muted must be a boolean");
+    }
+  }
   const alias = "alias" in body ? requiredAlias(body.alias) : peer.alias;
   if (alias && findAliasConflict(alias, id)) throw new AliasConflictError(alias);
   const role = "role" in body ? normalizeTag(body.role, "peer") : peer.role;
@@ -5274,6 +5297,10 @@ function patchPeer(id: string, body: Record<string, unknown>) {
         [...affectedIds],
       );
     }
+  }
+  if ("notify_muted" in body) {
+    const nextNotifyMuted = body.notify_muted ? 1 : 0;
+    db.run("UPDATE peers SET notify_muted = ? WHERE id = ?", [nextNotifyMuted, id]);
   }
   if ("service_config" in body && body.service_config !== null && body.service_config !== undefined) {
     const updatedCfg = normalizeServiceConfig(body.service_config, getServiceBot(id));
@@ -6165,6 +6192,7 @@ function executeMcpTool(name: string, args: Record<string, unknown>, boundPeerId
           kind: p.kind,
           status: p.status,
           muted: Boolean(p.muted),
+          notify_muted: Boolean(p.notify_muted),
           activity: p.activity,
           summary: p.summary,
         })),

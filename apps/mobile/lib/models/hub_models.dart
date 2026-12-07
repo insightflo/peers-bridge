@@ -158,6 +158,7 @@ class PeerInfo {
     this.hostId,
     this.agentId,
     this.muted = false,
+    this.notifyMuted = false,
     this.undeliveredCount = 0,
     this.lastSeen,
     this.agentNames = const {},
@@ -190,6 +191,7 @@ class PeerInfo {
   final String? hostId;
   final String? agentId;
   final bool muted;
+  final bool notifyMuted;
   final int undeliveredCount;
   final String? lastSeen;
   final Map<String, String> agentNames;
@@ -268,6 +270,7 @@ class PeerInfo {
       hostId: hostId,
       agentId: agentId,
       muted: muted,
+      notifyMuted: notifyMuted,
       undeliveredCount: undeliveredCount,
       lastSeen: lastSeen,
       agentNames: agentNames,
@@ -282,6 +285,75 @@ class PeerInfo {
       effectiveVoiceLabel: effectiveVoiceLabel,
       effectiveVoiceProvider: effectiveVoiceProvider,
       hasWakeHook: hasWakeHook,
+    );
+  }
+
+  PeerInfo copyWith({
+    String? id,
+    String? alias,
+    bool? aliasCustom,
+    String? displayName,
+    String? agentName,
+    String? hostAlias,
+    String? role,
+    String? kind,
+    String? status,
+    String? activity,
+    String? activityDetail,
+    String? activityUpdatedAt,
+    String? summary,
+    String? hostId,
+    String? agentId,
+    bool? muted,
+    bool? notifyMuted,
+    int? undeliveredCount,
+    String? lastSeen,
+    Map<String, String>? agentNames,
+    Map<String, HostAgentMeta>? hostAgents,
+    String? clientVersion,
+    String? clientAdapter,
+    bool? updateAvailable,
+    String? voiceId,
+    String? voiceLabel,
+    String? voiceProvider,
+    String? effectiveVoiceId,
+    String? effectiveVoiceLabel,
+    String? effectiveVoiceProvider,
+    bool? hasWakeHook,
+  }) {
+    return PeerInfo(
+      id: id ?? this.id,
+      alias: alias ?? this.alias,
+      aliasCustom: aliasCustom ?? this.aliasCustom,
+      displayName: displayName ?? this.displayName,
+      agentName: agentName ?? this.agentName,
+      hostAlias: hostAlias ?? this.hostAlias,
+      role: role ?? this.role,
+      kind: kind ?? this.kind,
+      status: status ?? this.status,
+      activity: activity ?? this.activity,
+      activityDetail: activityDetail ?? this.activityDetail,
+      activityUpdatedAt: activityUpdatedAt ?? this.activityUpdatedAt,
+      summary: summary ?? this.summary,
+      hostId: hostId ?? this.hostId,
+      agentId: agentId ?? this.agentId,
+      muted: muted ?? this.muted,
+      notifyMuted: notifyMuted ?? this.notifyMuted,
+      undeliveredCount: undeliveredCount ?? this.undeliveredCount,
+      lastSeen: lastSeen ?? this.lastSeen,
+      agentNames: agentNames ?? this.agentNames,
+      hostAgents: hostAgents ?? this.hostAgents,
+      clientVersion: clientVersion ?? this.clientVersion,
+      clientAdapter: clientAdapter ?? this.clientAdapter,
+      updateAvailable: updateAvailable ?? this.updateAvailable,
+      voiceId: voiceId ?? this.voiceId,
+      voiceLabel: voiceLabel ?? this.voiceLabel,
+      voiceProvider: voiceProvider ?? this.voiceProvider,
+      effectiveVoiceId: effectiveVoiceId ?? this.effectiveVoiceId,
+      effectiveVoiceLabel: effectiveVoiceLabel ?? this.effectiveVoiceLabel,
+      effectiveVoiceProvider:
+          effectiveVoiceProvider ?? this.effectiveVoiceProvider,
+      hasWakeHook: hasWakeHook ?? this.hasWakeHook,
     );
   }
 
@@ -321,6 +393,7 @@ class PeerInfo {
       hostId: json['host_id']?.toString(),
       agentId: json['agent_id']?.toString(),
       muted: json['muted'] == true || json['muted'] == 1,
+      notifyMuted: json['notify_muted'] == true || json['notify_muted'] == 1,
       undeliveredCount: (json['undelivered_count'] as num?)?.toInt() ?? 0,
       lastSeen: json['last_seen']?.toString(),
       agentNames: agentNames,

@@ -50,6 +50,7 @@ class HubAlertService : Service() {
     private val seenReviewTaskIds = mutableSetOf<Long>()
     private val humanPeerIds = mutableSetOf<String>()
     private val botPeerIds = mutableSetOf<String>()
+    private val notifyMutedPeerIds = mutableSetOf<String>()
 
     @Volatile
     private var workerThread: Thread? = null
@@ -214,6 +215,7 @@ class HubAlertService : Service() {
             humanPeerId = myPeerId.trim()
             humanPeerIds.clear()
             botPeerIds.clear()
+            notifyMutedPeerIds.clear()
             if (humanPeerId.isNotEmpty()) humanPeerIds.add(humanPeerId)
             seenReviewTaskIds.clear()
         }
@@ -429,11 +431,15 @@ class HubAlertService : Service() {
             if (peers != null && peers.length() > 0) {
                 val nextHumans = mutableSetOf<String>()
                 val nextBots = mutableSetOf<String>()
+                val nextNotifyMuted = mutableSetOf<String>()
                 var firstHuman = ""
                 for (index in 0 until peers.length()) {
                     val peer = peers.optJSONObject(index) ?: continue
                     val id = peer.optString("id").trim()
                     if (id.isEmpty()) continue
+                    if (peer.optBoolean("notify_muted", false) || peer.optInt("notify_muted", 0) == 1) {
+                        nextNotifyMuted.add(id)
+                    }
                     if (peer.optString("role").equals("human", ignoreCase = true)) {
                         nextHumans.add(id)
                         if (firstHuman.isEmpty()) firstHuman = id
@@ -448,6 +454,8 @@ class HubAlertService : Service() {
                 }
                 botPeerIds.clear()
                 botPeerIds.addAll(nextBots)
+                notifyMutedPeerIds.clear()
+                notifyMutedPeerIds.addAll(nextNotifyMuted)
             }
 
             val messages = mutableListOf<JSONObject>()
@@ -511,6 +519,7 @@ class HubAlertService : Service() {
 
             val fromId = message.optString("from_id").trim()
             if (fromId.isEmpty() || fromId == humanPeerId || humanPeerIds.contains(fromId) || fromId == "dashboard") continue
+            if (notifyMutedPeerIds.contains(fromId)) continue
             // Only notify messages addressed to the human user (strictly ignore bot-to-bot chatter).
             val toId = message.optString("to_id").trim()
             if (toId.isEmpty() || botPeerIds.contains(toId)) continue
@@ -553,6 +562,17 @@ class HubAlertService : Service() {
             if (id <= 0L || seenReviewTaskIds.contains(id)) continue
             seenReviewTaskIds.add(id)
             if (MainActivity.isForeground) continue
+            val assignees = task.optJSONArray("assignees")
+            if (assignees != null && assignees.length() > 0) {
+                val assigneeIds = mutableListOf<String>()
+                for (index in 0 until assignees.length()) {
+                    val assigneeId = assignees.optString(index).trim()
+                    if (assigneeId.isNotEmpty()) assigneeIds.add(assigneeId)
+                }
+                if (assigneeIds.isNotEmpty() && assigneeIds.all { notifyMutedPeerIds.contains(it) }) {
+                    continue
+                }
+            }
             val title = nonBlankString(task, "title") ?: "새 검토 업무"
             showAlertNotification(
                 title = "📋 확인 필요 · #$id",

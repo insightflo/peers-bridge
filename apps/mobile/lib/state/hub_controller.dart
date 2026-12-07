@@ -439,8 +439,16 @@ class HubController extends ChangeNotifier {
     return !isMySender(msg.fromId) && !isMySender(toId);
   }
 
+  /// True when alert notifications from [peerId] are muted.
+  bool isPeerNotifyMuted(String peerId) {
+    final trimmed = peerId.trim();
+    if (trimmed.isEmpty) return false;
+    return peerById(trimmed)?.notifyMuted == true;
+  }
+
   /// True when [msg] should trigger a user-facing push notification.
   bool shouldNotifyForMessage(ChatMessage msg, {required String roomId}) {
+    if (isPeerNotifyMuted(msg.fromId)) return false;
     if (roomId == 'history' || roomId.startsWith('peer:')) return false;
     if (isBotToBotMessage(msg, classifiedRoomId: roomId)) return false;
     if (isMySender(msg.fromId)) return false;
@@ -1817,9 +1825,18 @@ class HubController extends ChangeNotifier {
       for (final t in snap.tasks) {
         if (t.status == 'review' && !_notifiedReviewTaskIds.contains(t.id)) {
           _notifiedReviewTaskIds.add(t.id);
-          if (_notificationsEnabled && enableNotifications) {
-            NotificationService.instance.showAlert(
-              title: strings.t('📋 확인 필요 · #${t.id}', '📋 Review Needed · #${t.id}'),
+          final allAssigneesMuted =
+              t.assignees.isNotEmpty && t.assignees.every(isPeerNotifyMuted);
+          if (!allAssigneesMuted &&
+              _notificationsEnabled &&
+              enableNotifications) {
+            final dispatch =
+                _alertDispatcher ?? NotificationService.instance.showAlert;
+            dispatch(
+              title: strings.t(
+                '📋 확인 필요 · #${t.id}',
+                '📋 Review Needed · #${t.id}',
+              ),
               body: t.title,
               payload: '/board',
             );
@@ -2432,6 +2449,58 @@ class HubController extends ChangeNotifier {
     if (c == null) return;
     await c.setPeerMuted(peer.id, !peer.muted);
     await refresh();
+  }
+
+  /// Toggles notification-only muting (`notify_muted`) for [peerId].
+  ///
+  /// Unlike [togglePeerMute], this does NOT block send/receive — only local and
+  /// background alert notifications from this peer are silenced.
+  Future<bool> setPeerNotifyMuted(String peerId, bool muted) async {
+    final idx = _peers.indexWhere((p) => p.id == peerId);
+    if (idx < 0) return false;
+    final previous = _peers[idx];
+    final optimistic = List<PeerInfo>.from(_peers);
+    optimistic[idx] = previous.copyWith(notifyMuted: muted);
+    _peers = optimistic;
+    notifyListeners();
+
+    final c = _client;
+    if (c == null) {
+      if (isDemoMode) return true;
+      final rollback = List<PeerInfo>.from(_peers);
+      final curIdx = rollback.indexWhere((p) => p.id == peerId);
+      if (curIdx >= 0) {
+        rollback[curIdx] = previous;
+        _peers = rollback;
+        notifyListeners();
+      }
+      return false;
+    }
+
+    try {
+      final updated = await c.setPeerNotifyMuted(peerId, muted);
+      if (updated != null) {
+        final synced = List<PeerInfo>.from(_peers);
+        final curIdx = synced.indexWhere((p) => p.id == peerId);
+        if (curIdx >= 0) {
+          synced[curIdx] = synced[curIdx].copyWith(
+            notifyMuted: updated.notifyMuted,
+          );
+          _peers = synced;
+          notifyListeners();
+        }
+      }
+      return true;
+    } catch (_) {
+      final rollback = List<PeerInfo>.from(_peers);
+      final curIdx = rollback.indexWhere((p) => p.id == peerId);
+      if (curIdx >= 0) {
+        rollback[curIdx] = previous;
+        _peers = rollback;
+        notifyListeners();
+      }
+      return false;
+    }
   }
 
   Future<void> updatePeer(

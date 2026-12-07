@@ -1125,6 +1125,18 @@ class HubApiClient {
     );
   }
 
+  Future<PeerInfo?> setPeerNotifyMuted(String peerId, bool notifyMuted) async {
+    final data = await _requestJson(
+      'PATCH',
+      '/api/peers/${Uri.encodeComponent(peerId)}',
+      body: {'notify_muted': notifyMuted},
+    );
+    final rawPeer = data['peer'] is Map<String, dynamic>
+        ? data['peer'] as Map<String, dynamic>
+        : (data['id'] != null ? data : null);
+    return rawPeer != null ? PeerInfo.fromJson(rawPeer) : null;
+  }
+
   Future<Map<String, dynamic>> wakePeer(String peerId) async {
     return _requestJson(
       'POST',
