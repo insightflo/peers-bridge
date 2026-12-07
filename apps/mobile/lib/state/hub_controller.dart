@@ -321,6 +321,8 @@ class HubController extends ChangeNotifier {
   int _reconnectAttempt = 0;
   int get reconnectAttempt => _reconnectAttempt;
   int _connectionEpoch = 0;
+  bool _foregroundPaused = false;
+  bool get isForegroundPaused => _foregroundPaused;
   int _highestNotifiedMsgId = 0;
   final Set<int> _notifiedReviewTaskIds = {};
   bool _hasSeededNotifBaseline = false;
@@ -382,11 +384,35 @@ class HubController extends ChangeNotifier {
     for (final r in _rooms) {
       if (!ids.contains(r.id)) ids.add(r.id);
     }
+    for (final rid in _roomMessages.keys) {
+      if (rid.startsWith('task:') && !ids.contains(rid)) {
+        ids.add(rid);
+      }
+    }
     for (final bot in sortedDirectBots) {
       final did = 'direct:${bot.id}';
       if (!ids.contains(did)) ids.add(did);
     }
     return ids;
+  }
+
+  static int? parseTaskRoomId(String roomId) {
+    final trimmed = roomId.trim();
+    if (!trimmed.startsWith('task:')) return null;
+    return int.tryParse(trimmed.substring(5).trim());
+  }
+
+  TaskItem? taskById(int taskId) {
+    for (final t in _tasks) {
+      if (t.id == taskId) return t;
+    }
+    return null;
+  }
+
+  TaskItem? taskForRoom(String roomId) {
+    final tid = parseTaskRoomId(roomId);
+    if (tid == null) return null;
+    return taskById(tid);
   }
 
   PeerInfo? peerById(String id) {
@@ -530,6 +556,16 @@ class HubController extends ChangeNotifier {
             .toList();
       }
     }
+    if (normalized.startsWith('task:')) {
+      final task = taskForRoom(normalized);
+      if (task != null) {
+        return task.assignees
+            .map(peerById)
+            .whereType<PeerInfo>()
+            .where((p) => !p.isHuman)
+            .toList();
+      }
+    }
     return const [];
   }
 
@@ -545,6 +581,15 @@ class HubController extends ChangeNotifier {
       if (r.id == normalized) {
         final valid = r.members.where((id) => peerById(id) != null).toList();
         return valid.isNotEmpty ? valid.length : r.members.length;
+      }
+    }
+    if (normalized.startsWith('task:')) {
+      final task = taskForRoom(normalized);
+      if (task != null) {
+        final valid = task.assignees
+            .where((id) => peerById(id) != null)
+            .toList();
+        return valid.isNotEmpty ? valid.length : task.assignees.length;
       }
     }
     return 0;
@@ -563,6 +608,14 @@ class HubController extends ChangeNotifier {
     for (final r in _rooms) {
       if (r.id == normalized) {
         if (r.name.trim().isNotEmpty) return r.name.trim();
+        if (normalized.startsWith('task:')) {
+          final task = taskForRoom(normalized);
+          if (task != null && task.title.trim().isNotEmpty) {
+            return task.title.trim();
+          }
+          final tid = parseTaskRoomId(normalized);
+          if (tid != null) return strings.t('업무 #$tid', 'Task #$tid');
+        }
         final valid = r.members.where((id) => peerById(id) != null).toList();
         final source = valid.isNotEmpty ? valid : r.members;
         final names = source
@@ -575,6 +628,14 @@ class HubController extends ChangeNotifier {
             ? '${names.take(3).join(', ')} +${names.length - 3}'
             : '${names.take(3).join(', ')} 외 ${names.length - 3}명';
       }
+    }
+    if (normalized.startsWith('task:')) {
+      final task = taskForRoom(normalized);
+      if (task != null && task.title.trim().isNotEmpty) {
+        return task.title.trim();
+      }
+      final tid = parseTaskRoomId(normalized);
+      if (tid != null) return strings.t('업무 #$tid', 'Task #$tid');
     }
     if (normalized.startsWith('direct:')) {
       final pid = normalized.substring(7);
@@ -1719,9 +1780,35 @@ class HubController extends ChangeNotifier {
     }
   }
 
+  /// Pauses the foreground SSE stream and cancels any pending reconnect timer
+  /// while the app is backgrounded so Android's background service owns the
+  /// single low-power alert connection.
+  void pauseForegroundStream() {
+    if (_foregroundPaused) return;
+    _foregroundPaused = true;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    if (!isDemoMode) {
+      _sseSub?.cancel();
+      _sseSub = null;
+    }
+  }
+
+  /// Resumes the foreground SSE stream and triggers an immediate catch-up
+  /// snapshot refresh when the app returns to the foreground.
+  void resumeForegroundStream() {
+    if (!_foregroundPaused) return;
+    _foregroundPaused = false;
+    if (_client != null && !isDemoMode && activeHub != null) {
+      _reconnectAttempt = 0;
+      _startSse(_connectionEpoch);
+      unawaited(refresh());
+    }
+  }
+
   void _startSse(int epoch) {
     final c = _client;
-    if (c == null || epoch != _connectionEpoch) return;
+    if (c == null || epoch != _connectionEpoch || _foregroundPaused) return;
     _sseSub?.cancel();
     _sseSub = c.connectSse().listen(
       (event) {
@@ -1764,6 +1851,7 @@ class HubController extends ChangeNotifier {
   }
 
   void _scheduleReconnect(int epoch) {
+    if (_foregroundPaused) return;
     _reconnectTimer?.cancel();
     if (_reconnectAttempt >= maxReconnectAttempts) {
       _connectionState = HubConnectionState.error;
@@ -1781,10 +1869,12 @@ class HubController extends ChangeNotifier {
     notifyListeners();
 
     _reconnectTimer = Timer(delay, () async {
-      if (epoch != _connectionEpoch || _client == null) return;
+      if (epoch != _connectionEpoch || _client == null || _foregroundPaused) {
+        return;
+      }
       try {
         final snap = await _client!.fetchSnapshot();
-        if (epoch != _connectionEpoch) return;
+        if (epoch != _connectionEpoch || _foregroundPaused) return;
         _applySnapshot(snap);
         _lastError = null;
         // Keep state in `reconnecting` until SSE actually delivers a valid
@@ -1846,10 +1936,16 @@ class HubController extends ChangeNotifier {
     }
   }
 
+  @visibleForTesting
+  String classifyRoomForMessage(ChatMessage m) => _classifyRoomForMessage(m);
+
   String _classifyRoomForMessage(ChatMessage m) {
     final rid = m.roomId?.trim() ?? '';
     final involvesMe = isMySender(m.fromId) || isMySender(m.toId);
     if (rid.isNotEmpty) {
+      if (rid.startsWith('task:')) {
+        return rid;
+      }
       if (rid.startsWith('peer:')) {
         return normalizeRoomId(rid);
       }
@@ -1882,11 +1978,13 @@ class HubController extends ChangeNotifier {
         : null;
     for (final msg in incoming) {
       final involvesMe = isMySender(msg.fromId) || isMySender(msg.toId);
+      final rawMsgRoom = msg.roomId?.trim() ?? '';
       String roomId;
-      if (normalizedExplicit != null) {
+      if (rawMsgRoom.startsWith('task:') && normalizedExplicit != 'history') {
+        roomId = rawMsgRoom;
+      } else if (normalizedExplicit != null) {
         if (normalizedExplicit.startsWith('direct:') && !involvesMe) {
-          final rid = msg.roomId?.trim() ?? '';
-          if (rid.isNotEmpty && !rid.startsWith('direct:')) {
+          if (rawMsgRoom.isNotEmpty && !rawMsgRoom.startsWith('direct:')) {
             roomId = _classifyRoomForMessage(msg);
           } else if (msg.fromId.trim().isNotEmpty &&
               msg.toId.trim().isNotEmpty) {
@@ -1896,7 +1994,7 @@ class HubController extends ChangeNotifier {
           }
         } else if (normalizedExplicit == 'all' &&
             !involvesMe &&
-            (msg.roomId?.trim() ?? '') != 'all') {
+            rawMsgRoom != 'all') {
           roomId = _classifyRoomForMessage(msg);
         } else {
           roomId = normalizedExplicit;
@@ -2219,9 +2317,31 @@ class HubController extends ChangeNotifier {
           ];
         }
       }
+      if (targets.isEmpty && roomId.startsWith('task:')) {
+        final room = roomById(roomId);
+        if (room != null && room.members.isNotEmpty) {
+          targets = room.members
+              .map((id) => id.trim())
+              .where((id) => id.isNotEmpty)
+              .toList();
+        } else {
+          final task = taskForRoom(roomId);
+          if (task != null && task.assignees.isNotEmpty) {
+            targets = task.assignees
+                .map((id) => id.trim())
+                .where((id) => id.isNotEmpty)
+                .toList();
+          }
+        }
+      }
       if (targets.isEmpty) {
         throw HubApiException(
-          strings.t('이 그룹방에 참여 중인 봇이 없습니다.', 'No bots in this group room.'),
+          roomId.startsWith('task:')
+              ? strings.t(
+                  '이 업무 주제방에 배정된 봇이 없습니다.',
+                  'No bots assigned to this task topic room.',
+                )
+              : strings.t('이 그룹방에 참여 중인 봇이 없습니다.', 'No bots in this group room.'),
         );
       }
       await c.sendMessage(
@@ -2426,6 +2546,47 @@ class HubController extends ChangeNotifier {
     await refresh();
   }
 
+  /// Ensures and resolves the dedicated topic room (`task:<id>`) for [task].
+  ///
+  /// If [task.roomId] already starts with `'task:'`, returns it immediately.
+  /// Otherwise requests `POST /api/tasks/<id>/room`, refreshes rooms/tasks, and
+  /// returns `'task:<id>'`. Falls back gracefully to the existing [task.roomId]
+  /// if talking to an older hub that returns 404/405.
+  Future<String?> openTaskTopicRoom(TaskItem task) async {
+    final existingRoomId = task.roomId?.trim() ?? '';
+    if (existingRoomId.startsWith('task:')) {
+      return existingRoomId;
+    }
+    final c = _client;
+    if (c == null) {
+      return existingRoomId.isNotEmpty ? existingRoomId : null;
+    }
+    try {
+      final room = await c.ensureTaskTopicRoom(task.id);
+      if (room != null) {
+        final resolvedId = room.id.trim().isNotEmpty
+            ? room.id.trim()
+            : 'task:${task.id}';
+        final updatedRooms = List<ChatRoomInfo>.from(_rooms);
+        final rIdx = updatedRooms.indexWhere((r) => r.id == resolvedId);
+        if (rIdx >= 0) {
+          updatedRooms[rIdx] = room;
+        } else {
+          updatedRooms.add(room);
+        }
+        _rooms = updatedRooms;
+        notifyListeners();
+        await refresh();
+        return resolvedId;
+      }
+    } on HubApiException catch (e) {
+      if (e.statusCode != 404 && e.statusCode != 405) {
+        rethrow;
+      }
+    }
+    return existingRoomId.isNotEmpty ? existingRoomId : null;
+  }
+
   Future<PeerInfo> createMcpBot({
     required String alias,
     String role = 'mcp',
@@ -2612,6 +2773,7 @@ $headerLine
 
   @override
   void dispose() {
+    _connectionEpoch++;
     _playUpdateDownloadedSub?.cancel();
     if (_ownsPlayStoreUpdateService) {
       _playStoreUpdateService.dispose();

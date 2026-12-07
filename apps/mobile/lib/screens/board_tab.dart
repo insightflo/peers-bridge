@@ -232,6 +232,85 @@ class _BoardTabState extends State<BoardTab> {
     }
   }
 
+  Future<void> _confirmDeleteTask(TaskItem task) async {
+    final s = AppStrings.of(context, widget.controller);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(s.t('업무 삭제', 'Delete Task')),
+        content: Text(
+          s.t(
+            '#${task.id} "${task.title}" 업무를 삭제하시겠습니까?',
+            'Delete task #${task.id} "${task.title}"?',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(s.t('취소', 'Cancel')),
+          ),
+          FilledButton(
+            key: const ValueKey('confirm-delete-task-btn'),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.rose),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(s.t('삭제', 'Delete')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await widget.controller.deleteTask(task.id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(s.t('업무를 삭제했습니다.', 'Task deleted.'))),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(s.t('삭제 실패: $e', 'Delete failed: $e'))),
+      );
+    }
+  }
+
+  Future<void> _openTaskTopicChat(TaskItem task) async {
+    final s = AppStrings.of(context, widget.controller);
+    try {
+      final targetRoomId = await widget.controller.openTaskTopicRoom(task);
+      if (!mounted) return;
+      if (targetRoomId == null || targetRoomId.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              s.t(
+                '주제 대화방을 열 수 없습니다.',
+                'Could not open the topic chat room.',
+              ),
+            ),
+          ),
+        );
+        return;
+      }
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => ChatRoomScreen(
+            controller: widget.controller,
+            roomId: targetRoomId,
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t('주제 대화방 열기 실패: $e', 'Failed to open topic chat: $e'),
+          ),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -442,7 +521,7 @@ class _BoardTabState extends State<BoardTab> {
                   iconSize: 18,
                   onSelected: (value) async {
                     if (value == 'delete') {
-                      await widget.controller.deleteTask(task.id);
+                      await _confirmDeleteTask(task);
                     } else {
                       await widget.controller.updateTaskStatus(task.id, value);
                     }
@@ -588,34 +667,21 @@ class _BoardTabState extends State<BoardTab> {
                       style: const TextStyle(fontSize: 12),
                     ),
                   ),
-                if (task.roomId != null && task.roomId!.isNotEmpty)
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                    ),
-                    onPressed: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => ChatRoomScreen(
-                            controller: widget.controller,
-                            roomId: task.roomId!,
-                          ),
-                        ),
-                      );
-                    },
-                    icon: const Icon(
-                      Icons.chat_bubble_outline_rounded,
-                      size: 14,
-                    ),
-                    label: Text(
-                      s.t('대화방', 'Open Chat'),
-                      style: const TextStyle(fontSize: 12),
+                OutlinedButton(
+                  key: ValueKey('task-topic-chat-btn-${task.id}'),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
                     ),
                   ),
+                  onPressed: () => _openTaskTopicChat(task),
+                  child: Text(
+                    s.t('💬 주제 대화방', '💬 Topic Chat'),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
               ],
             ),
           ],

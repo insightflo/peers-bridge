@@ -15,13 +15,46 @@ Future<void> main() async {
   runApp(PeersBridgeApp(controller: controller));
 }
 
-class PeersBridgeApp extends StatelessWidget {
+class PeersBridgeApp extends StatefulWidget {
   const PeersBridgeApp({super.key, required this.controller});
 
   final HubController controller;
 
   @override
+  State<PeersBridgeApp> createState() => _PeersBridgeAppState();
+}
+
+class _PeersBridgeAppState extends State<PeersBridgeApp>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.detached:
+        widget.controller.pauseForegroundStream();
+      case AppLifecycleState.resumed:
+        widget.controller.resumeForegroundStream();
+      case AppLifecycleState.inactive:
+        break;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final controller = widget.controller;
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {

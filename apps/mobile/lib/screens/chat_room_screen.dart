@@ -1505,6 +1505,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final isMulti =
         widget.roomId == 'all' ||
         widget.roomId.startsWith('grp:') ||
+        widget.roomId.startsWith('task:') ||
         widget.roomId.startsWith('peer:');
     if (!isMulti) {
       setState(() {
@@ -2512,8 +2513,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final isHistory = widget.roomId == 'history';
     final isAll = widget.roomId == 'all';
     final isGroup = widget.roomId.startsWith('grp:');
-    final isMulti = isGroup || isAll;
-    final roomInfo = isGroup ? widget.controller.roomById(widget.roomId) : null;
+    final isTaskTopic = widget.roomId.startsWith('task:');
+    final isMulti = isGroup || isTaskTopic || isAll;
+    final roomInfo = (isGroup || isTaskTopic)
+        ? widget.controller.roomById(widget.roomId)
+        : null;
     final isBotRelayGroup = roomInfo?.botRelay == true;
     final directPeer = isDirect
         ? widget.controller.peerById(widget.roomId.substring(7))
@@ -2531,6 +2535,24 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     } else if (isBotPair) {
       subtitleText = s.t('🤖 봇끼리 대화', '🤖 Bot-to-Bot Chat');
       subtitleColor = AppColors.violet;
+    } else if (isTaskTopic) {
+      final onlineMembers = members.where((p) => p.isOnline && !p.muted).length;
+      final busyMembers = members
+          .where((p) => p.isOnline && (p.isWorking || p.isWaiting))
+          .length;
+      final taskIdNum = HubController.parseTaskRoomId(widget.roomId);
+      final topicTag = taskIdNum != null
+          ? s.t('업무 주제방 #$taskIdNum', 'Task topic #$taskIdNum')
+          : s.t('업무 주제방', 'Task topic');
+      final statusPart = members.isEmpty
+          ? ''
+          : busyMembers > 0
+          ? ' · ${s.t('온라인 $onlineMembers명 · 활동중 $busyMembers명', '$onlineMembers online · $busyMembers active')}'
+          : ' · ${s.t('담당 봇 ${members.length}명 (온라인 $onlineMembers)', '${members.length} assigned ($onlineMembers online)')}';
+      subtitleText = '$topicTag$statusPart';
+      subtitleColor = busyMembers > 0
+          ? AppColors.cyan
+          : (isDark ? AppColors.amber : const Color(0xFFB45309));
     } else if (isAll) {
       final activeCount = widget.controller.workingBots.length;
       subtitleText = activeCount > 0
@@ -2654,6 +2676,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           : const [],
                     ),
                   ),
+                ],
+                if (isTaskTopic) ...[
+                  Icon(
+                    Icons.assignment_outlined,
+                    size: 17,
+                    color: isDark ? AppColors.amber : const Color(0xFFB45309),
+                  ),
+                  const SizedBox(width: 6),
                 ],
                 Flexible(
                   child: Text(
@@ -3206,7 +3236,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                               index: cursor,
                               msgById: msgById,
                               isDark: isDark,
-                              isGroup: isGroup,
+                              isGroup: isGroup || isTaskTopic,
                             );
                           }
                           cursor -= timeline.length;
@@ -3749,6 +3779,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                 ? s.t(
                                     '${_mentionIds.map(widget.controller.peerLabelById).join(', ')}에게 전송…',
                                     'Send to ${_mentionIds.map(widget.controller.peerLabelById).join(', ')}…',
+                                  )
+                                : isTaskTopic
+                                ? s.t(
+                                    '주제 대화방에 메시지 입력…',
+                                    'Message task topic…',
                                   )
                                 : isBotPair
                                 ? s.t(

@@ -1096,6 +1096,32 @@ class HubApiClient {
     await _requestJson('DELETE', '/api/tasks/$taskId');
   }
 
+  /// Ensures a dedicated task topic room (`task:<id>`) exists for [taskId]
+  /// via `POST /api/tasks/<id>/room`. Returns `null` on 404/405 when talking
+  /// to older hubs that do not yet expose this endpoint.
+  Future<ChatRoomInfo?> ensureTaskTopicRoom(int taskId) async {
+    try {
+      final data = await _requestJson(
+        'POST',
+        '/api/tasks/$taskId/room',
+        body: const {},
+      );
+      final rawRoom = data['room'];
+      if (rawRoom is Map<String, dynamic>) {
+        return ChatRoomInfo.fromJson(rawRoom);
+      }
+      if (data['id'] != null && data['id'].toString().trim().isNotEmpty) {
+        return ChatRoomInfo.fromJson(data);
+      }
+      return null;
+    } on HubApiException catch (e) {
+      if (e.statusCode == 404 || e.statusCode == 405) {
+        return null;
+      }
+      rethrow;
+    }
+  }
+
   Future<PeerInfo> createPeer({
     required String alias,
     String role = 'mcp',

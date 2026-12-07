@@ -1614,6 +1614,48 @@ class DemoHubApiClient extends HubApiClient {
   }
 
   @override
+  Future<ChatRoomInfo?> ensureTaskTopicRoom(int taskId) async {
+    final idx = _tasks.indexWhere((t) => t.id == taskId);
+    if (idx < 0) return null;
+    final task = _tasks[idx];
+    final topicRoomId = 'task:$taskId';
+    final existingIdx = _rooms.indexWhere((r) => r.id == topicRoomId);
+    final members = task.assignees.isNotEmpty
+        ? List<String>.unmodifiable(task.assignees)
+        : List<String>.unmodifiable(
+            _peers.where((p) => !p.isHuman && p.isOnline).map((p) => p.id),
+          );
+    final roomName = task.title.trim().isNotEmpty
+        ? task.title.trim()
+        : _t('업무 #$taskId', 'Task #$taskId');
+    final now = _nowIso();
+    final ChatRoomInfo room;
+    if (existingIdx >= 0) {
+      final cur = _rooms[existingIdx];
+      room = cur.copyWith(
+        name: cur.name.trim().isNotEmpty ? cur.name : roomName,
+        members: cur.members.isNotEmpty ? cur.members : members,
+        updatedAt: now,
+      );
+      _rooms[existingIdx] = room;
+    } else {
+      room = ChatRoomInfo(
+        id: topicRoomId,
+        name: roomName,
+        members: members,
+        updatedAt: now,
+        botRelay: members.length > 1,
+      );
+      _rooms.add(room);
+    }
+    if (task.roomId != topicRoomId) {
+      _tasks[idx] = _copyTask(task, roomId: topicRoomId, updatedAt: now);
+    }
+    _emitSnapshot();
+    return room;
+  }
+
+  @override
   Future<PeerInfo> createPeer({
     required String alias,
     String role = 'mcp',

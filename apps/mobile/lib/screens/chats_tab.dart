@@ -618,6 +618,7 @@ class ChatsTab extends StatelessWidget {
                   final isAll = roomId == 'all';
                   final isHistory = roomId == 'history';
                   final isDirect = roomId.startsWith('direct:');
+                  final isTaskTopic = roomId.startsWith('task:');
                   final peer = isDirect
                       ? controller.peerById(roomId.substring(7))
                       : null;
@@ -630,6 +631,8 @@ class ChatsTab extends StatelessWidget {
                       ? AppColors.teal
                       : isHistory
                       ? AppColors.amber
+                      : isTaskTopic
+                      ? const Color(0xFF4F46E5)
                       : isDirect
                       ? AppColors.avatarColorFor(peer?.id ?? roomId)
                       : AppColors.cyan;
@@ -664,6 +667,8 @@ class ChatsTab extends StatelessWidget {
                                   : peer?.isOnline == true
                                   ? s.t('온라인 · 1:1 대화 가능', 'Online · Ready for 1:1 chat')
                                   : s.t('오프라인 · 메시지 큐 대기', 'Offline · Queued for delivery'))
+                            : isTaskTopic
+                            ? s.t('업무 주제방 · 대화를 시작해 보세요', 'Task topic · Start a conversation')
                             : s.t('초대된 그룹 대화방', 'Group chat room'));
 
                   Widget? typingPreview;
@@ -718,7 +723,11 @@ class ChatsTab extends StatelessWidget {
                             : peer.isWorking
                             ? s.t('작업중', 'WORKING')
                             : null)
-                      : (isBotRelayGroup ? s.t('봇 단톡', 'Bot Group') : null);
+                      : (isTaskTopic
+                            ? s.t('업무 주제방', 'Task topic')
+                            : isBotRelayGroup
+                            ? s.t('봇 단톡', 'Bot Group')
+                            : null);
                   final Color badgeColor = peer != null
                       ? (peer.muted
                             ? AppColors.rose
@@ -727,7 +736,7 @@ class ChatsTab extends StatelessWidget {
                             : peer.isWaiting
                             ? AppColors.amber
                             : AppColors.cyan)
-                      : AppColors.violet;
+                      : (isTaskTopic ? AppColors.amber : AppColors.violet);
                   final List<Color> avatarGrad = isOfflinePeer
                       ? (isDark
                             ? const [Color(0xFF475569), Color(0xFF334155)]
@@ -735,6 +744,7 @@ class ChatsTab extends StatelessWidget {
                       : [accent, Color.lerp(accent, Colors.black, 0.16)!];
 
                   return InkWell(
+                    key: isTaskTopic ? ValueKey('task-topic-row-$roomId') : null,
                     onTap: () {
                       Navigator.of(context).push(
                         MaterialPageRoute(
@@ -757,7 +767,10 @@ class ChatsTab extends StatelessWidget {
                             child: Stack(
                               clipBehavior: Clip.none,
                               children: [
-                                if (!isDirect && !isAll && !isHistory)
+                                if (!isDirect &&
+                                    !isAll &&
+                                    !isHistory &&
+                                    !isTaskTopic)
                                   _buildGroupMosaicAvatar(roomId, isDark, accent)
                                 else
                                   Container(
@@ -792,6 +805,12 @@ class ChatsTab extends StatelessWidget {
                                         : isHistory
                                         ? const Icon(
                                             Icons.history_rounded,
+                                            color: Colors.white,
+                                            size: 24,
+                                          )
+                                        : isTaskTopic
+                                        ? const Icon(
+                                            Icons.assignment_outlined,
                                             color: Colors.white,
                                             size: 24,
                                           )
@@ -907,6 +926,11 @@ class ChatsTab extends StatelessWidget {
                                       if (badgeLabel != null) ...[
                                         const SizedBox(width: 6),
                                         Container(
+                                          key: isTaskTopic
+                                              ? ValueKey(
+                                                  'task-topic-badge-$roomId',
+                                                )
+                                              : null,
                                           padding: const EdgeInsets.symmetric(
                                             horizontal: 5,
                                             vertical: 1,
@@ -924,13 +948,26 @@ class ChatsTab extends StatelessWidget {
                                               ),
                                             ),
                                           ),
-                                          child: Text(
-                                            badgeLabel,
-                                            style: TextStyle(
-                                              fontSize: 9.5,
-                                              fontWeight: FontWeight.w700,
-                                              color: badgeColor,
-                                            ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              if (isTaskTopic) ...[
+                                                Icon(
+                                                  Icons.assignment_outlined,
+                                                  size: 10.5,
+                                                  color: badgeColor,
+                                                ),
+                                                const SizedBox(width: 3),
+                                              ],
+                                              Text(
+                                                badgeLabel,
+                                                style: TextStyle(
+                                                  fontSize: 9.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: badgeColor,
+                                                ),
+                                              ),
+                                            ],
                                           ),
                                         ),
                                       ],

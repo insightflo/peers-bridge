@@ -32,11 +32,13 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         isForeground = true
+        HubAlertService.notifyForegroundChanged(true)
         playUpdateBridge?.checkDownloadedOnResume()
     }
 
     override fun onPause() {
         isForeground = false
+        HubAlertService.notifyForegroundChanged(false)
         super.onPause()
     }
 
@@ -327,6 +329,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        isForeground = false
+        HubAlertService.notifyForegroundChanged(false)
         voiceBridge?.dispose()
         voiceBridge = null
         playUpdateBridge?.dispose()

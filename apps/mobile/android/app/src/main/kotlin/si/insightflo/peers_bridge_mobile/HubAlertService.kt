@@ -17,6 +17,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.AtomicInteger
+import org.json.JSONArray
 import org.json.JSONObject
 
 class HubAlertService : Service() {
@@ -40,10 +41,46 @@ class HubAlertService : Service() {
         private const val ALERT_CHANNEL_ID = "peers_bridge_messages"
         private const val STATUS_NOTIFICATION_ID = 4100
         private val nextAlertNotificationId = AtomicInteger(55000)
+        @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
+        private val foregroundLock = Object()
+
+        @Volatile
+        private var activeInstance: HubAlertService? = null
 
         @Volatile
         var isRunning = false
             private set
+
+        fun notifyForegroundChanged(isForeground: Boolean) {
+            var connToClose: HttpURLConnection? = null
+            var inputToClose: InputStream? = null
+            synchronized(foregroundLock) {
+                if (isForeground) {
+                    val inst = activeInstance
+                    connToClose = inst?.activeConnection
+                    inputToClose = inst?.activeInput
+                }
+                foregroundLock.notifyAll()
+            }
+            val conn = connToClose
+            val stream = inputToClose
+            if (conn != null || stream != null) {
+                Thread {
+                    try {
+                        stream?.close()
+                    } catch (_: Exception) {
+                    }
+                    try {
+                        conn?.disconnect()
+                    } catch (_: Exception) {
+                    }
+                }.apply {
+                    name = "peers-bridge-bg-disconnect"
+                    isDaemon = true
+                    start()
+                }
+            }
+        }
     }
 
     private val stateLock = Any()
@@ -186,8 +223,14 @@ class HubAlertService : Service() {
         stopSelf(startId)
     }
 
+    override fun onCreate() {
+        super.onCreate()
+        activeInstance = this
+    }
+
     override fun onDestroy() {
         stopWorker()
+        if (activeInstance === this) activeInstance = null
         isRunning = false
         removeForegroundNotification()
         super.onDestroy()
@@ -221,6 +264,7 @@ class HubAlertService : Service() {
         }
 
         stopped = false
+        activeInstance = this
         val workerGeneration = generation
         val thread = Thread {
             runSseLoop(
@@ -242,6 +286,10 @@ class HubAlertService : Service() {
     private fun stopWorker() {
         generation += 1
         stopped = true
+
+        synchronized(foregroundLock) {
+            foregroundLock.notifyAll()
+        }
 
         activeConnection?.disconnect()
         try {
@@ -276,27 +324,50 @@ class HubAlertService : Service() {
         cookie: String,
         userAgent: String,
     ) {
-        val initialEndpoint = "$hubUrl/api/stream"
+        val initialEndpoint = "$hubUrl/api/stream?mode=alerts"
         val initialHost = runCatching { URL(initialEndpoint).host.lowercase() }.getOrDefault("")
-        val backoffMs = longArrayOf(3_000L, 6_000L, 15_000L, 30_000L)
+        val backoffMs = longArrayOf(5_000L, 15_000L, 30_000L, 60_000L, 120_000L)
         var failureCount = 0
 
         while (isCurrentWorker(workerGeneration)) {
+            synchronized(foregroundLock) {
+                while (isCurrentWorker(workerGeneration) && MainActivity.isForeground) {
+                    try {
+                        foregroundLock.wait()
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        return
+                    }
+                }
+            }
+            if (!isCurrentWorker(workerGeneration)) break
+
             var connection: HttpURLConnection? = null
             var input: InputStream? = null
             try {
                 var currentUrl = initialEndpoint
                 var status = 0
                 var hop = 0
-                while (hop < 5 && isCurrentWorker(workerGeneration)) {
+                while (hop < 5 && isCurrentWorker(workerGeneration) && !MainActivity.isForeground) {
                     val target = URL(currentUrl)
                     val created = target.openConnection() as HttpURLConnection
-                    connection = created
-                    activeConnection = created
+                    val keepConnection = synchronized(foregroundLock) {
+                        if (!isCurrentWorker(workerGeneration) || MainActivity.isForeground) {
+                            false
+                        } else {
+                            connection = created
+                            activeConnection = created
+                            true
+                        }
+                    }
+                    if (!keepConnection) {
+                        created.disconnect()
+                        break
+                    }
                     created.requestMethod = "GET"
                     created.instanceFollowRedirects = false
                     created.connectTimeout = 10_000
-                    created.readTimeout = 45_000
+                    created.readTimeout = 90_000
                     created.doInput = true
                     created.setRequestProperty("Accept", "text/event-stream")
                     created.setRequestProperty("Cache-Control", "no-cache")
@@ -341,18 +412,30 @@ class HubAlertService : Service() {
                 }
 
                 val active = connection
-                if (active == null || status !in 200..299) {
+                if (active == null || MainActivity.isForeground) {
+                    // Parked for foreground; skip error logging and backoff below.
+                } else if (status !in 200..299) {
                     if (isCurrentWorker(workerGeneration)) {
                         Log.w(TAG, "SSE connection rejected with HTTP $status")
                     }
                 } else {
-                    input = active.inputStream
-                    activeInput = input
-                    failureCount = 0
-                    parseSseStream(workerGeneration, input)
+                    val stream = active.inputStream
+                    input = stream
+                    val shouldParse = synchronized(foregroundLock) {
+                        if (!isCurrentWorker(workerGeneration) || MainActivity.isForeground) {
+                            false
+                        } else {
+                            activeInput = stream
+                            true
+                        }
+                    }
+                    if (shouldParse) {
+                        failureCount = 0
+                        parseSseStream(workerGeneration, stream)
+                    }
                 }
             } catch (e: Exception) {
-                if (isCurrentWorker(workerGeneration)) {
+                if (isCurrentWorker(workerGeneration) && !MainActivity.isForeground) {
                     Log.w(TAG, "SSE stream ended (${e.javaClass.simpleName})")
                 }
             } finally {
@@ -361,11 +444,17 @@ class HubAlertService : Service() {
                 } catch (_: Exception) {
                 }
                 connection?.disconnect()
-                if (activeConnection === connection) activeConnection = null
-                if (activeInput === input) activeInput = null
+                synchronized(foregroundLock) {
+                    if (activeConnection === connection) activeConnection = null
+                    if (activeInput === input) activeInput = null
+                }
             }
 
             if (!isCurrentWorker(workerGeneration)) break
+            if (MainActivity.isForeground) {
+                failureCount = 0
+                continue
+            }
             val delayIndex = failureCount.coerceAtMost(backoffMs.lastIndex)
             sleepInterruptibly(backoffMs[delayIndex], workerGeneration)
             failureCount = (failureCount + 1).coerceAtMost(backoffMs.lastIndex)
@@ -373,17 +462,11 @@ class HubAlertService : Service() {
     }
 
     private fun sleepInterruptibly(delayMs: Long, workerGeneration: Int) {
-        val startedAt = System.currentTimeMillis()
-        while (isCurrentWorker(workerGeneration)) {
-            val elapsed = System.currentTimeMillis() - startedAt
-            val remaining = delayMs - elapsed
-            if (remaining <= 0) return
-            try {
-                Thread.sleep(remaining.coerceAtMost(250L))
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-                return
-            }
+        if (delayMs <= 0L || !isCurrentWorker(workerGeneration) || MainActivity.isForeground) return
+        try {
+            Thread.sleep(delayMs)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
         }
     }
 
@@ -392,7 +475,7 @@ class HubAlertService : Service() {
         var eventName = "message"
         val dataLines = mutableListOf<String>()
 
-        while (isCurrentWorker(workerGeneration)) {
+        while (isCurrentWorker(workerGeneration) && !MainActivity.isForeground) {
             val line = reader.readLine() ?: break
             if (line.isEmpty()) {
                 if (dataLines.isNotEmpty()) {
@@ -422,41 +505,80 @@ class HubAlertService : Service() {
         when (eventName) {
             "snapshot" -> handleSnapshot(json)
             "message" -> handleMessageEvent(json)
+            "alert_init" -> handleAlertInit(json)
+            "alert_peers" -> handleAlertPeers(json)
+            "task_review" -> handleTaskReviewEvent(json)
+        }
+    }
+
+    private fun updatePeersLocked(peers: JSONArray?) {
+        if (peers == null || peers.length() == 0) return
+        val nextHumans = mutableSetOf<String>()
+        val nextBots = mutableSetOf<String>()
+        val nextNotifyMuted = mutableSetOf<String>()
+        var firstHuman = ""
+        for (index in 0 until peers.length()) {
+            val peer = peers.optJSONObject(index) ?: continue
+            val id = peer.optString("id").trim()
+            if (id.isEmpty()) continue
+            if (peer.optBoolean("notify_muted", false) || peer.optInt("notify_muted", 0) == 1) {
+                nextNotifyMuted.add(id)
+            }
+            if (peer.optString("role").equals("human", ignoreCase = true)) {
+                nextHumans.add(id)
+                if (firstHuman.isEmpty()) firstHuman = id
+            } else {
+                nextBots.add(id)
+            }
+        }
+        if (nextHumans.isNotEmpty()) {
+            humanPeerIds.clear()
+            humanPeerIds.addAll(nextHumans)
+            humanPeerId = firstHuman
+        }
+        botPeerIds.clear()
+        botPeerIds.addAll(nextBots)
+        notifyMutedPeerIds.clear()
+        notifyMutedPeerIds.addAll(nextNotifyMuted)
+    }
+
+    private fun handleAlertInit(init: JSONObject) {
+        synchronized(stateLock) {
+            updatePeersLocked(init.optJSONArray("peers"))
+            if (!baselineSeeded) {
+                val latestMsgId = init.optLong("latest_message_id", 0L)
+                if (latestMsgId > highestSeenMsgId) {
+                    highestSeenMsgId = latestMsgId
+                    persistLastSeenMsgId(highestSeenMsgId)
+                }
+            }
+            val reviewTaskIds = init.optJSONArray("review_task_ids")
+            if (reviewTaskIds != null) {
+                for (index in 0 until reviewTaskIds.length()) {
+                    val taskId = reviewTaskIds.optLong(index, 0L)
+                    if (taskId > 0L) seenReviewTaskIds.add(taskId)
+                }
+            }
+            baselineSeeded = true
+        }
+    }
+
+    private fun handleAlertPeers(payload: JSONObject) {
+        synchronized(stateLock) {
+            updatePeersLocked(payload.optJSONArray("peers"))
+        }
+    }
+
+    private fun handleTaskReviewEvent(task: JSONObject) {
+        synchronized(stateLock) {
+            if (!baselineSeeded) baselineSeeded = true
+            processReviewTasksLocked(listOf(task))
         }
     }
 
     private fun handleSnapshot(snapshot: JSONObject) {
         synchronized(stateLock) {
-            val peers = snapshot.optJSONArray("peers")
-            if (peers != null && peers.length() > 0) {
-                val nextHumans = mutableSetOf<String>()
-                val nextBots = mutableSetOf<String>()
-                val nextNotifyMuted = mutableSetOf<String>()
-                var firstHuman = ""
-                for (index in 0 until peers.length()) {
-                    val peer = peers.optJSONObject(index) ?: continue
-                    val id = peer.optString("id").trim()
-                    if (id.isEmpty()) continue
-                    if (peer.optBoolean("notify_muted", false) || peer.optInt("notify_muted", 0) == 1) {
-                        nextNotifyMuted.add(id)
-                    }
-                    if (peer.optString("role").equals("human", ignoreCase = true)) {
-                        nextHumans.add(id)
-                        if (firstHuman.isEmpty()) firstHuman = id
-                    } else {
-                        nextBots.add(id)
-                    }
-                }
-                if (nextHumans.isNotEmpty()) {
-                    humanPeerIds.clear()
-                    humanPeerIds.addAll(nextHumans)
-                    humanPeerId = firstHuman
-                }
-                botPeerIds.clear()
-                botPeerIds.addAll(nextBots)
-                notifyMutedPeerIds.clear()
-                notifyMutedPeerIds.addAll(nextNotifyMuted)
-            }
+            updatePeersLocked(snapshot.optJSONArray("peers"))
 
             val messages = mutableListOf<JSONObject>()
             val recentMessages = snapshot.optJSONArray("recent_messages")

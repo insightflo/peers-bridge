@@ -2006,6 +2006,24 @@ function listChatRooms(): ChatRoomPublic[] {
   return rows.map(toChatRoomPublic);
 }
 
+function parseTaskRoomId(roomId: string | null | undefined): number | null {
+  if (!roomId || typeof roomId !== "string") return null;
+  const m = /^task:([1-9]\d{0,15})$/.exec(roomId.trim());
+  if (!m) return null;
+  const n = Number(m[1]);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+function formatTaskTopicRoomName(taskId: number, title: string): string {
+  const cleanTitle = title.replace(/\s+/g, " ").trim();
+  const full = cleanTitle ? `📋 #${taskId} ${cleanTitle}` : `📋 #${taskId}`;
+  if (full.length <= 64) return full;
+  let clipped = full.slice(0, 63);
+  const lastCode = clipped.charCodeAt(clipped.length - 1);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) clipped = clipped.slice(0, -1);
+  return clipped.trimEnd() + "…";
+}
+
 function normalizeChatRoomId(raw: unknown, allowEmpty = false): string {
   if (raw === undefined || raw === null || raw === "") {
     if (allowEmpty) return `grp:${Date.now().toString(36)}${randomBytes(2).toString("hex")}`;
@@ -2013,8 +2031,8 @@ function normalizeChatRoomId(raw: unknown, allowEmpty = false): string {
   }
   if (typeof raw !== "string") throw new RequestValidationError("Room id must be a string");
   const trimmed = raw.trim();
-  if (!/^grp:[A-Za-z0-9._-]{1,64}$/.test(trimmed)) {
-    throw new RequestValidationError("Room id must match grp:<alphanumeric>");
+  if (!/^(?:grp:[A-Za-z0-9._-]{1,64}|task:[1-9]\d{0,15})$/.test(trimmed)) {
+    throw new RequestValidationError("Room id must match grp:<alphanumeric> or task:<positive_int>");
   }
   return trimmed;
 }
@@ -2512,6 +2530,46 @@ function createTaskRecord(input: {
   return toTaskPublic(row);
 }
 
+function ensureTaskTopicRoom(task: TaskRow): ChatRoomPublic | null {
+  const assignees = parseRoomMembersJson(task.assignees_json);
+  if (assignees.length === 0) return null;
+  const roomId = `task:${task.id}`;
+  const name = formatTaskTopicRoomName(task.id, task.title);
+  const now = new Date().toISOString();
+  const existing = db.query("SELECT id FROM chat_rooms WHERE id = ?").get(roomId) as { id: string } | null;
+  if (existing) {
+    db.run(
+      "UPDATE chat_rooms SET name = ?, members_json = ?, bot_relay = 0, deleted = 0, updated_at = ? WHERE id = ?",
+      [name, JSON.stringify(assignees), now, roomId],
+    );
+  } else {
+    db.run(
+      "INSERT INTO chat_rooms (id, name, members_json, bot_relay, deleted, created_at, updated_at) VALUES (?, ?, ?, 0, 0, ?, ?)",
+      [roomId, name, JSON.stringify(assignees), now, now],
+    );
+  }
+  if (task.room_id !== roomId) {
+    db.run("UPDATE tasks SET room_id = ?, updated_at = ? WHERE id = ?", [roomId, now, task.id]);
+  }
+  const row = db.query(
+    "SELECT id, name, members_json, bot_relay, deleted, created_at, updated_at FROM chat_rooms WHERE id = ?",
+  ).get(roomId) as ChatRoomRow;
+  return toChatRoomPublic(row);
+}
+
+function handleEnsureTaskRoom(rawId: string | number): { ok: true; room: ChatRoomPublic; task: TaskPublic } {
+  const id = typeof rawId === "number" ? rawId : Number(rawId);
+  if (!Number.isInteger(id) || id <= 0) throw new RequestValidationError("Invalid task id");
+  const existing = getTaskById(id);
+  if (!existing) throw new PeerNotFoundError(`Task ${id} not found`);
+  const room = ensureTaskTopicRoom(existing);
+  if (!room) {
+    throw new RequestValidationError("Assign at least one bot before opening a topic room");
+  }
+  broadcastSnapshot();
+  return { ok: true, room, task: toTaskPublic(getTaskById(id)!) };
+}
+
 function handleCreateTask(body: Record<string, unknown>, defaultCreator = "dashboard"): { task: TaskPublic; dispatched?: number[] } {
   const rawTitle = typeof body.title === "string" ? body.title.trim() : "";
   const rawDesc = typeof body.description === "string" ? body.description.trim() : "";
@@ -2520,45 +2578,65 @@ function handleCreateTask(body: Record<string, unknown>, defaultCreator = "dashb
   const status = normalizeTaskStatus(body.status, "queued");
   const priority = normalizeTaskPriority(body.priority, "normal");
   const assignees = normalizeTaskAssignees(body.assignees ?? body.assignee ?? body.to_ids ?? body.to_id);
-  const roomId = normalizeRoomId(body.room_id);
+  const explicitRoomId = normalizeRoomId(body.room_id);
   const sourceMessageId = normalizeReplyToId(body.source_message_id);
   const latestUpdate = typeof body.latest_update === "string" ? body.latest_update : "";
   const createdBy = typeof body.created_by === "string" && body.created_by.trim() ? body.created_by.trim() : defaultCreator;
-  let effectiveRoomId = roomId;
-  if (!effectiveRoomId && assignees.length === 1) effectiveRoomId = `direct:${assignees[0]}`;
+
+  // Insert the task record first so we have the numeric task.id for its dedicated topic room.
+  const created = createTaskRecord({
+    title,
+    description: rawDesc,
+    status,
+    assignees,
+    room_id: explicitRoomId,
+    source_message_id: sourceMessageId,
+    latest_message_id: sourceMessageId,
+    latest_update: latestUpdate,
+    created_by: createdBy,
+    auto_created: false,
+    priority,
+  });
+
+  let effectiveRoomId = explicitRoomId;
+  if (!effectiveRoomId && assignees.length > 0) {
+    const row = getTaskById(created.id);
+    if (row) {
+      const room = ensureTaskTopicRoom(row);
+      if (room) effectiveRoomId = room.id;
+    }
+  }
 
   const dispatched: number[] = [];
-  let firstMsgId = sourceMessageId;
   if (body.dispatch === true && assignees.length > 0) {
     const human = db.query("SELECT id, alias FROM peers WHERE LOWER(role) = 'human' ORDER BY last_seen DESC LIMIT 1").get() as { id: string; alias: string | null } | null;
     const fromId = typeof body.from_id === "string" && body.from_id.trim() ? body.from_id.trim() : (human?.id ?? "dashboard");
     const fromAlias = human && human.id === fromId ? (human.alias ?? human.id) : "Dashboard";
     const fromKind = human && human.id === fromId ? "peer" : "system";
     const dispatchText = rawDesc && rawDesc !== rawTitle ? `${title}\n\n${rawDesc}` : (rawDesc || title);
-    const dispatchRoom = effectiveRoomId ?? (assignees.length === 1 ? `direct:${assignees[0]}` : "all");
+    const dispatchRoom = effectiveRoomId ?? `task:${created.id}`;
     effectiveRoomId = dispatchRoom;
+    const pendingNotify: { targetId: string; mid: number }[] = [];
     for (const targetId of assignees) {
       if (isPeerMuted(targetId)) continue;
       const mid = insertMessageRow(fromId, targetId, dispatchText, fromAlias, fromKind, [], dispatchRoom, null);
-      notifyMessage(targetId, mid);
       dispatched.push(mid);
-      if (firstMsgId === null) firstMsgId = mid;
+      pendingNotify.push({ targetId, mid });
+    }
+    if (dispatched.length > 0) {
+      const now = new Date().toISOString();
+      const finalSourceMsgId = sourceMessageId ?? dispatched[0];
+      db.run(
+        "UPDATE tasks SET room_id = ?, source_message_id = ?, latest_message_id = ?, updated_at = ? WHERE id = ?",
+        [effectiveRoomId, finalSourceMsgId, dispatched[0], now, created.id],
+      );
+      for (const item of pendingNotify) {
+        notifyMessage(item.targetId, item.mid);
+      }
     }
   }
 
-  const task = createTaskRecord({
-    title,
-    description: rawDesc,
-    status,
-    assignees,
-    room_id: effectiveRoomId,
-    source_message_id: firstMsgId,
-    latest_message_id: firstMsgId,
-    latest_update: latestUpdate,
-    created_by: createdBy,
-    auto_created: false,
-    priority,
-  });
+  const task = toTaskPublic(getTaskById(created.id)!);
   broadcastSnapshot();
   return dispatched.length ? { task, dispatched } : { task };
 }
@@ -2573,9 +2651,10 @@ function handlePatchTask(rawId: string | number, body: Record<string, unknown>):
   const description = typeof body.description === "string" ? body.description.trim().slice(0, 4000) : existing.description;
   const status = "status" in body ? normalizeTaskStatus(body.status) : (existing.status as TaskStatus);
   const priority = "priority" in body ? normalizeTaskPriority(body.priority) : (existing.priority as TaskPriority);
+  const prevAssignees = parseRoomMembersJson(existing.assignees_json);
   const assignees = ("assignees" in body || "assignee" in body)
     ? normalizeTaskAssignees(body.assignees ?? body.assignee)
-    : parseRoomMembersJson(existing.assignees_json);
+    : prevAssignees;
   const latestUpdate = typeof body.latest_update === "string" ? body.latest_update.trim().slice(0, 500) : existing.latest_update;
   const roomId = "room_id" in body ? normalizeRoomId(body.room_id) : existing.room_id;
   const now = new Date().toISOString();
@@ -2603,6 +2682,17 @@ function handlePatchTask(rawId: string | number, body: Record<string, unknown>):
      WHERE id = ?`,
     [title, description, status, priority, JSON.stringify(assignees), respondedJson, updatesJson, finalLatest, roomId, now, completedAt, id],
   );
+  const assigneesChanged = prevAssignees.length !== assignees.length || prevAssignees.some((v, idx) => v !== assignees[idx]);
+  if (title !== existing.title || assigneesChanged) {
+    const topicRoomId = `task:${id}`;
+    const existingTopicRoom = db.query("SELECT id FROM chat_rooms WHERE id = ? AND deleted = 0").get(topicRoomId) as { id: string } | null;
+    if (existingTopicRoom) {
+      db.run(
+        "UPDATE chat_rooms SET name = ?, members_json = ?, updated_at = ? WHERE id = ?",
+        [formatTaskTopicRoomName(id, title), JSON.stringify(assignees), now, topicRoomId],
+      );
+    }
+  }
   broadcastSnapshot();
   const updated = toTaskPublic(getTaskById(id)!);
   if (existing.status !== "review" && status === "review" && actor !== "dashboard") {
@@ -2617,6 +2707,10 @@ function handlePatchTask(rawId: string | number, body: Record<string, unknown>):
         tag: `task-${id}`,
         kind: "task",
       });
+      if (alertSubscribers.size) {
+        const alertTask = event("task_review", { id, title, assignees });
+        for (const controller of alertSubscribers) push(controller, alertTask);
+      }
     }
   }
   return updated;
@@ -2635,31 +2729,41 @@ function handleTaskFollowup(rawId: string | number, body: Record<string, unknown
     ? normalizeTaskAssignees(body.assignees)
     : assignees;
   if (!targetIds.length) throw new RequestValidationError("This task has no assigned bot to send a follow-up to");
+  const activeTargets = targetIds.filter((tid) => !isPeerMuted(tid));
+  if (!activeTargets.length) {
+    throw new RequestValidationError("All assigned bots are paused (muted)");
+  }
+
+  const mergedMembers = Array.from(new Set([...assignees, ...targetIds]));
+  const taskForRoom: TaskRow = mergedMembers.length !== assignees.length
+    ? { ...existing, assignees_json: JSON.stringify(mergedMembers) }
+    : existing;
+  const topicRoom = ensureTaskTopicRoom(taskForRoom);
+  const roomId = topicRoom ? topicRoom.id : `task:${id}`;
 
   const human = db.query("SELECT id, alias FROM peers WHERE LOWER(role) = 'human' ORDER BY last_seen DESC LIMIT 1").get() as { id: string; alias: string | null } | null;
   const fromId = typeof body.from_id === "string" && body.from_id.trim() ? body.from_id.trim() : (human?.id ?? "dashboard");
   const fromAlias = human && human.id === fromId ? (human.alias ?? human.id) : "Dashboard";
   const fromKind = human && human.id === fromId ? "peer" : "system";
-  const roomId = existing.room_id || (targetIds.length === 1 ? `direct:${targetIds[0]}` : "all");
+  const isMigratingToTopicRoom = existing.room_id !== roomId;
+  const dispatchedText = isMigratingToTopicRoom
+    ? `[업무 #${id} · ${existing.title}]\n${text}`
+    : text;
   const replyToId = existing.latest_message_id ?? existing.source_message_id ?? null;
 
   const sent: number[] = [];
-  for (const tid of targetIds) {
-    if (isPeerMuted(tid)) continue;
-    const mid = insertMessageRow(fromId, tid, text, fromAlias, fromKind, [], roomId, replyToId);
+  for (const tid of activeTargets) {
+    const mid = insertMessageRow(fromId, tid, dispatchedText, fromAlias, fromKind, [], roomId, replyToId);
     notifyMessage(tid, mid);
     sent.push(mid);
-  }
-  if (!sent.length) {
-    throw new RequestValidationError("All assigned bots are paused (muted)");
   }
   const now = new Date().toISOString();
   const snippet = clipTaskSnippet(text, 180);
   const updatesJson = appendTaskUpdate(existing.updates_json, { at: now, by: fromId, kind: "followup", text: snippet });
   const remainingResponded = parseRoomMembersJson(existing.responded_json).filter((rid) => !targetIds.includes(rid));
   db.run(
-    `UPDATE tasks SET status = 'in_progress', responded_json = ?, updates_json = ?, latest_message_id = ?, latest_update = ?, updated_at = ?, completed_at = NULL WHERE id = ?`,
-    [JSON.stringify(remainingResponded), updatesJson, sent[0], `후속 지시: ${snippet}`, now, id],
+    `UPDATE tasks SET status = 'in_progress', room_id = ?, responded_json = ?, updates_json = ?, latest_message_id = ?, latest_update = ?, updated_at = ?, completed_at = NULL WHERE id = ?`,
+    [roomId, JSON.stringify(remainingResponded), updatesJson, sent[0], `후속 지시: ${snippet}`, now, id],
   );
   broadcastSnapshot();
   return { ok: true, task: toTaskPublic(getTaskById(id)!), sent };
@@ -2670,6 +2774,8 @@ function handleDeleteTask(rawId: string | number): { ok: true; id: number } {
   if (!Number.isInteger(id) || id <= 0) throw new RequestValidationError("Invalid task id");
   const res = db.run("DELETE FROM tasks WHERE id = ?", [id]);
   if (res.changes === 0) throw new PeerNotFoundError(`Task ${id} not found`);
+  const now = new Date().toISOString();
+  db.run("UPDATE chat_rooms SET deleted = 1, updated_at = ? WHERE id = ?", [now, `task:${id}`]);
   broadcastSnapshot();
   return { ok: true, id };
 }
@@ -2686,6 +2792,23 @@ function recordAutoTaskForHumanMessage(params: {
   const botTargets = params.targets.filter((t) => (t.role ?? "").toLowerCase() !== "human");
   if (!botTargets.length) return;
   const now = new Date().toISOString();
+  const topicTaskId = parseTaskRoomId(params.roomId);
+  if (topicTaskId !== null) {
+    const topicTask = getTaskById(topicTaskId);
+    if (topicTask) {
+      const targetIdSet = new Set(botTargets.map((t) => t.id));
+      const remainingResponded = parseRoomMembersJson(topicTask.responded_json).filter((id) => !targetIdSet.has(id));
+      const snippet = clipTaskSnippet(params.text, 160);
+      const updatesJson = appendTaskUpdate(topicTask.updates_json, { at: now, by: params.fromId, kind: "followup", text: snippet });
+      db.run(
+        `UPDATE tasks SET status = 'in_progress', responded_json = ?, updates_json = ?, latest_message_id = ?, latest_update = ?, updated_at = ?, completed_at = NULL WHERE id = ?`,
+        [JSON.stringify(remainingResponded), updatesJson, params.firstMessageId, `후속 지시: ${snippet}`, now, topicTask.id],
+      );
+      broadcastSnapshot();
+    }
+    return;
+  }
+
   const explicit = Boolean(params.explicitTrigger) || hasExplicitTaskTrigger(params.text);
 
   // If replying to an existing non-done task (via replyToId OR continuing in the same room within 4h)
@@ -2742,6 +2865,11 @@ function advanceTasksOnMessageDelivered(msgId: number): void {
   const msg = db.query("SELECT id, to_id, room_id FROM messages WHERE id = ?").get(msgId) as { id: number; to_id: string; room_id: string | null } | null;
   if (!msg) return;
   const now = new Date().toISOString();
+  const topicTaskId = parseTaskRoomId(msg.room_id);
+  if (topicTaskId !== null) {
+    db.run("UPDATE tasks SET status = 'in_progress', updated_at = ? WHERE id = ? AND status = 'queued'", [now, topicTaskId]);
+    return;
+  }
   // Match exact source/latest message OR most recent queued task assigned to this bot
   const exact = db.query(
     `SELECT id FROM tasks WHERE status = 'queued' AND (source_message_id = ? OR latest_message_id = ?)`,
@@ -2805,18 +2933,25 @@ function advanceTasksOnBotReply(params: {
   msgId: number;
   text: string;
 }): void {
-  const candidates = db.query(
-    "SELECT * FROM tasks WHERE status IN ('queued', 'in_progress', 'review') ORDER BY updated_at DESC LIMIT 40",
-  ).all() as TaskRow[];
   let match: TaskRow | null = null;
-  if (params.replyToId) {
-    match = candidates.find((c) => c.source_message_id === params.replyToId || c.latest_message_id === params.replyToId) ?? null;
-  }
-  if (!match && params.roomId) {
-    match = candidates.find((c) => c.room_id === params.roomId && parseRoomMembersJson(c.assignees_json).includes(params.botId)) ?? null;
-  }
-  if (!match) {
-    match = candidates.find((c) => parseRoomMembersJson(c.assignees_json).includes(params.botId)) ?? null;
+  const topicTaskId = parseTaskRoomId(params.roomId);
+  if (topicTaskId !== null) {
+    const exactTask = getTaskById(topicTaskId);
+    if (!exactTask || exactTask.status === "done") return;
+    match = exactTask;
+  } else {
+    const candidates = db.query(
+      "SELECT * FROM tasks WHERE status IN ('queued', 'in_progress', 'review') ORDER BY updated_at DESC LIMIT 40",
+    ).all() as TaskRow[];
+    if (params.replyToId) {
+      match = candidates.find((c) => c.source_message_id === params.replyToId || c.latest_message_id === params.replyToId) ?? null;
+    }
+    if (!match && params.roomId) {
+      match = candidates.find((c) => c.room_id === params.roomId && parseRoomMembersJson(c.assignees_json).includes(params.botId)) ?? null;
+    }
+    if (!match) {
+      match = candidates.find((c) => parseRoomMembersJson(c.assignees_json).includes(params.botId)) ?? null;
+    }
   }
   if (!match) return;
 
@@ -2843,6 +2978,7 @@ function cleanStalePeers() {
       .map((r) => r.peer_id),
   );
   let changed = false;
+  let deletedAny = false;
   const nowMs = Date.now();
   for (const peer of peers) {
     if (peer.status !== "offline" && isActivityStale(peer.activity, peer.activity_updated_at, nowMs)) {
@@ -2870,10 +3006,12 @@ function cleanStalePeers() {
       if (peer.kind === "openbot-host") setHostChildrenStatus(peer.id, "offline");
     } else {
       deletePeerCascade(peer.id);
+      deletedAny = true;
     }
     changed = true;
   }
   if (changed) broadcastSnapshot();
+  if (deletedAny) broadcastAlertPeers();
 }
 
 function restoreRecentCloudPeers() {
@@ -3561,8 +3699,8 @@ function syncMultiAgentChildren(
   role: string,
   hostStatus: "online" | "offline",
   subAgents: string[],
-) {
-  if (!subAgents.length) return;
+): boolean {
+  if (!subAgents.length) return false;
   const reported: HostAgent[] = subAgents.map((name, i) => ({
     id: slugSubAgentId(name, i),
     name,
@@ -3570,6 +3708,7 @@ function syncMultiAgentChildren(
   replaceHostAgents(hostId, reported);
   const existingChildren = new Set(hostChildren(hostId).map((c) => c.agent_id ?? ""));
   const now = new Date().toISOString();
+  let createdAny = false;
   for (const agent of reported) {
     if (existingChildren.has(agent.id)) continue;
     const suffix = /^[A-Za-z0-9 .@_-]+$/.test(agent.name) ? agent.name : agent.id;
@@ -3584,7 +3723,9 @@ function syncMultiAgentChildren(
       VALUES (?, ?, ?, 0, '', ?, ?, 1, ?, ?, ?, 'openbot', ?, ?)`,
       [childId, candidate, aliasKey(candidate), `${hostAlias} sub-agent: ${agent.name}`,
         role, hostStatus, now, now, hostId, agent.id]);
+    createdAny = true;
   }
+  return createdAny;
 }
 
 function normalizeServiceConfig(
@@ -3952,6 +4093,7 @@ function handleRegister(body: RegisterWithAliasRequest): RegisterResponse & { al
   if (kind === "openbot-host" && agents) replaceHostAgents(id, agents);
   applyClientMeta(id, body as unknown as Record<string, unknown>);
   broadcastSnapshot();
+  broadcastAlertPeers();
   return { id, alias };
 }
 
@@ -4163,6 +4305,10 @@ function handleSendMessage(
       return { ok: false, error: "bot_loop_detected: rapid bot-to-bot ping-pong circuit breaker tripped" };
     }
   }
+  if (!roomId && replyToId && !proactive) {
+    const orig = db.query("SELECT room_id FROM messages WHERE id = ?").get(replyToId) as { room_id: string | null } | null;
+    if (orig?.room_id) roomId = normalizeRoomId(orig.room_id);
+  }
   // Proactive bot-initiated messages without an explicit room always open/post in
   // the bot's 1:1 direct room with the human operator instead of inheriting a
   // stale group room from an earlier reply.
@@ -4206,7 +4352,16 @@ function handleSendMessage(
   }
   const id = insertMessageRow(body.from_id, target.id, body.text, sender?.alias ?? null,
     sender ? "peer" : "system", attachments, roomId, replyToId);
-  if (sender && senderRole !== "human" && targetIsHuman) {
+  if ((senderRole === "human" || body.from_id === "dashboard") && !targetIsHuman && parseTaskRoomId(roomId) !== null) {
+    recordAutoTaskForHumanMessage({
+      fromId: body.from_id,
+      targets: [target],
+      text: body.text,
+      roomId,
+      replyToId,
+      firstMessageId: id,
+    });
+  } else if (sender && senderRole !== "human" && targetIsHuman) {
     advanceTasksOnBotReply({ botId: sender.id, roomId, replyToId, msgId: id, text: body.text });
     const fullSender = getPeer(sender.id);
     const agentRow = fullSender?.host_id && fullSender?.agent_id
@@ -4225,6 +4380,13 @@ function handleSendMessage(
         tag: `room-${targetRoom}`,
         kind: "message",
       });
+      if (alertSubscribers.size) {
+        const row = selectMessageById.get(id) as MessageRow | null;
+        if (row) {
+          const alertMsg = event("message", toMessage(row));
+          for (const controller of alertSubscribers) push(controller, alertMsg);
+        }
+      }
     }
   }
   notifyMessage(target.id, id);
@@ -4437,13 +4599,16 @@ function handleUnregister(body: { id: string; bridge_mode?: string }): void {
       }
     }
   }
+  let deleted = false;
   if (peer?.managed || peer?.kind === "openbot-host") {
     db.run("UPDATE peers SET status = 'offline', pid = 0, activity = 'idle', activity_detail = '' WHERE id = ?", [body.id]);
     if (peer?.kind === "openbot-host") setHostChildrenStatus(body.id, "offline");
-  } else {
+  } else if (peer) {
     deletePeerCascade(body.id);
+    deleted = true;
   }
   broadcastSnapshot();
+  if (deleted) broadcastAlertPeers();
 }
 
 // --- Dashboard data and server-sent events ---
@@ -4451,6 +4616,7 @@ function handleUnregister(body: { id: string; bridge_mode?: string }): void {
 type Controller = ReadableStreamDefaultController<Uint8Array>;
 const peerSubscribers = new Map<string, Set<Controller>>();
 const dashboardSubscribers = new Set<Controller>();
+const alertSubscribers = new Set<Controller>();
 const subscriberCleanup = new Map<Controller, () => void>();
 const encoder = new TextEncoder();
 
@@ -4616,6 +4782,35 @@ function broadcastSnapshot() {
   if (!dashboardSubscribers.size) return;
   const data = event("snapshot", snapshot());
   for (const controller of dashboardSubscribers) push(controller, data);
+}
+
+function buildAlertPeersList(): { id: string; role: string; notify_muted: boolean }[] {
+  const rows = db.query(
+    "SELECT id, role, notify_muted FROM peers ORDER BY registered_at, id",
+  ).all() as { id: string; role: string | null; notify_muted: number | null }[];
+  return rows.map((r) => ({
+    id: r.id,
+    role: r.role ?? "peer",
+    notify_muted: Boolean(r.notify_muted),
+  }));
+}
+
+function buildAlertInitPayload() {
+  return {
+    peers: buildAlertPeersList(),
+    latest_message_id: Number(
+      (db.query("SELECT COALESCE(MAX(id), 0) AS m FROM messages").get() as { m: number } | null)?.m ?? 0,
+    ),
+    review_task_ids: (
+      db.query("SELECT id FROM tasks WHERE status = 'review'").all() as { id: number }[]
+    ).map((r) => r.id),
+  };
+}
+
+function broadcastAlertPeers() {
+  if (!alertSubscribers.size) return;
+  const data = event("alert_peers", { peers: buildAlertPeersList() });
+  for (const controller of alertSubscribers) push(controller, data);
 }
 
 const serviceDispatchQueues = new Map<string, Promise<void>>();
@@ -5233,6 +5428,7 @@ function createManagedPeer(body: Record<string, unknown>) {
     }
   }
   broadcastSnapshot();
+  broadcastAlertPeers();
   return dashboardPeers().find((peer) => peer.id === id);
 }
 
@@ -5248,6 +5444,9 @@ function patchPeer(id: string, body: Record<string, unknown>) {
   const alias = "alias" in body ? requiredAlias(body.alias) : peer.alias;
   if (alias && findAliasConflict(alias, id)) throw new AliasConflictError(alias);
   const role = "role" in body ? normalizeTag(body.role, "peer") : peer.role;
+  const prevNotifyMuted = Boolean(peer.notify_muted);
+  const nextNotifyMutedBool = "notify_muted" in body ? Boolean(body.notify_muted) : prevNotifyMuted;
+  let alertPeerMetaChanged = (role !== peer.role) || (nextNotifyMutedBool !== prevNotifyMuted);
   const currentAgentRow = peer.host_id && peer.agent_id
     ? (db.query("SELECT name FROM host_agents WHERE host_id = ? AND agent_id = ?").get(peer.host_id, peer.agent_id) as { name: string } | null)
     : null;
@@ -5309,10 +5508,13 @@ function patchPeer(id: string, body: Record<string, unknown>) {
       setPeerActivity(id, "idle", "");
     } else if (peer.kind === "openbot-host") {
       const subs = parseSubAgentsList(JSON.parse(updatedCfg.sub_agents || "[]"));
-      if (subs.length) syncMultiAgentChildren(id, alias ?? id, role, peer.status, subs);
+      if (subs.length && syncMultiAgentChildren(id, alias ?? id, role, peer.status, subs)) {
+        alertPeerMetaChanged = true;
+      }
     }
   }
   broadcastSnapshot();
+  if (alertPeerMetaChanged) broadcastAlertPeers();
   return dashboardPeers().find((candidate) => candidate.id === id);
 }
 
@@ -5434,6 +5636,7 @@ function restoreDeletedPeer(id: string, overrideAlias?: unknown) {
   }
   db.run("DELETE FROM deleted_peers WHERE id = ?", [archived.id]);
   broadcastSnapshot();
+  broadcastAlertPeers();
   return dashboardPeers().find((p) => p.id === restoredId);
 }
 
@@ -5464,6 +5667,7 @@ function removePeer(id: string, force: boolean): Response {
   }
   deletePeerCascade(id);
   broadcastSnapshot();
+  broadcastAlertPeers();
   return Response.json({ ok: true, id });
 }
 
@@ -7398,8 +7602,11 @@ async function route(req: Request, url: URL): Promise<Response> {
   // Attachment multipart uploads and direct STT audio uploads are non-JSON POSTs.
   const isUpload = method === "POST" && path === "/attachments";
   const isVoiceTranscribe = method === "POST" && path === "/api/voice/transcribe";
+  const isTaskRoomOpen = method === "POST" && /^\/api\/tasks\/(\d+)\/room$/.test(path);
+  const contentType = req.headers.get("Content-Type")?.toLowerCase() ?? "";
   if (api && !isUpload && !isVoiceTranscribe && (method === "POST" || method === "PATCH" || method === "PUT") &&
-      !req.headers.get("Content-Type")?.toLowerCase().startsWith("application/json")) {
+      !(isTaskRoomOpen && !contentType) &&
+      !contentType.startsWith("application/json")) {
     return Response.json({ error: "unsupported_media_type" }, { status: 415 });
   }
   try {
@@ -7518,6 +7725,97 @@ async function route(req: Request, url: URL): Promise<Response> {
       }
     }
     if (method === "GET") {
+      const queryRoomMessagesResponse = (rawRoom: string, limit: number, beforeId: number | null) => {
+        const pageResult = (rows: MessageRow[]) => {
+          const hasMore = rows.length > limit;
+          const page = hasMore ? rows.slice(0, limit) : rows;
+          const messages = page.map(toMessage);
+          const nextBeforeId = messages.length ? messages[messages.length - 1].id : null;
+          return Response.json({ messages, has_more: hasMore, next_before_id: nextBeforeId });
+        };
+        if (rawRoom.startsWith("direct:")) {
+          const targetId = rawRoom.slice(7).trim();
+          if (!targetId) return Response.json({ messages: [], has_more: false, next_before_id: null });
+          const targetPeer = getPeer(targetId);
+          const matchIds = targetPeer?.host_id ? [targetId, targetPeer.host_id] : [targetId];
+          const ph = matchIds.map(() => "?").join(", ");
+          // Only include legacy (room_id IS NULL) messages exchanged with human/dashboard,
+          // never leaking bot-to-bot chatter into a 1:1 human↔bot chat room.
+          const humanIds = [
+            "dashboard",
+            ...(db.query("SELECT id FROM peers WHERE LOWER(role) = 'human'").all() as { id: string }[]).map((r) => r.id),
+          ];
+          const hPh = humanIds.map(() => "?").join(", ");
+          const beforeClause = beforeId !== null ? " AND m.id < ?" : "";
+          const params = [
+            rawRoom,
+            ...matchIds, ...humanIds,
+            ...humanIds, ...matchIds,
+            ...(beforeId !== null ? [beforeId] : []),
+            limit + 1,
+          ];
+          const rows = db.query(
+            `${messageProjection}
+             WHERE (m.room_id = ?
+                OR ((m.room_id IS NULL OR m.room_id = '')
+                    AND ((m.from_id IN (${ph}) AND m.to_id IN (${hPh}))
+                      OR (m.from_id IN (${hPh}) AND m.to_id IN (${ph})))))
+             ${beforeClause}
+             ORDER BY m.id DESC LIMIT ?`,
+          ).all(...params) as MessageRow[];
+          return pageResult(rows);
+        }
+        if (rawRoom.startsWith("peer:")) {
+          const parts = rawRoom.slice(5).split(":").map((s) => s.trim()).filter(Boolean);
+          if (parts.length !== 2) {
+            return Response.json({ messages: [], has_more: false, next_before_id: null });
+          }
+          const [idA, idB] = parts;
+          const pA = getPeer(idA);
+          const pB = getPeer(idB);
+          const idsA = pA?.host_id ? [idA, pA.host_id] : [idA];
+          const idsB = pB?.host_id ? [idB, pB.host_id] : [idB];
+          const phA = idsA.map(() => "?").join(", ");
+          const phB = idsB.map(() => "?").join(", ");
+          const revRoom = `peer:${idB}:${idA}`;
+          const beforeClause = beforeId !== null ? " AND m.id < ?" : "";
+          const params = [
+            ...idsA, ...idsB,
+            ...idsB, ...idsA,
+            rawRoom, revRoom,
+            ...(beforeId !== null ? [beforeId] : []),
+            limit + 1,
+          ];
+          const rows = db.query(
+            `${messageProjection}
+             WHERE ((m.from_id IN (${phA}) AND m.to_id IN (${phB}))
+                 OR (m.from_id IN (${phB}) AND m.to_id IN (${phA})))
+               AND (m.room_id IS NULL OR m.room_id = '' OR m.room_id = ? OR m.room_id = ?)
+             ${beforeClause}
+             ORDER BY m.id DESC LIMIT ?`,
+          ).all(...params) as MessageRow[];
+          return pageResult(rows);
+        }
+        const beforeClause = beforeId !== null ? " AND m.id < ?" : "";
+        const params = [rawRoom, ...(beforeId !== null ? [beforeId] : []), limit + 1];
+        const rows = db.query(
+          `${messageProjection}
+           WHERE m.room_id = ?${beforeClause}
+           ORDER BY m.id DESC LIMIT ?`,
+        ).all(...params) as MessageRow[];
+        return pageResult(rows);
+      };
+      const roomMessagesRoute = /^\/api\/rooms\/([^/]+)\/messages$/.exec(path);
+      if (roomMessagesRoute) {
+        const decodedRoom = normalizeRoomId(decodeURIComponent(roomMessagesRoute[1]));
+        if (!decodedRoom) throw new RequestValidationError("Room id is required");
+        const requested = Number(url.searchParams.get("limit") ?? "200");
+        const limit = Number.isInteger(requested) && requested > 0 ? Math.min(requested, 1000) : 200;
+        const rawBefore = url.searchParams.get("before_id");
+        const parsedBefore = rawBefore !== null && rawBefore.trim() !== "" ? Number(rawBefore) : null;
+        const beforeId = parsedBefore !== null && Number.isInteger(parsedBefore) && parsedBefore > 0 ? parsedBefore : null;
+        return queryRoomMessagesResponse(decodedRoom, limit, beforeId);
+      }
       switch (path) {
         case "/api/peers":
           cleanStalePeers();
@@ -7551,6 +7849,9 @@ async function route(req: Request, url: URL): Promise<Response> {
           return Response.json(snapshot());
         case "/api/stream":
           cleanStalePeers();
+          if ((url.searchParams.get("mode") ?? "").trim().toLowerCase() === "alerts") {
+            return openStream(req, alertSubscribers, () => event("alert_init", buildAlertInitPayload()), 55_000);
+          }
           return openStream(req, dashboardSubscribers, () => event("snapshot", snapshot()), 20_000);
         case "/api/messages": {
           // Dashboard history (same projection as snapshot.recent_messages),
@@ -7588,77 +7889,7 @@ async function route(req: Request, url: URL): Promise<Response> {
           }
           const rawRoom = (url.searchParams.get("room_id") ?? "").trim();
           if (rawRoom) {
-            if (rawRoom.startsWith("direct:")) {
-              const targetId = rawRoom.slice(7).trim();
-              if (!targetId) return Response.json({ messages: [], has_more: false, next_before_id: null });
-              const targetPeer = getPeer(targetId);
-              const matchIds = targetPeer?.host_id ? [targetId, targetPeer.host_id] : [targetId];
-              const ph = matchIds.map(() => "?").join(", ");
-              // Only include legacy (room_id IS NULL) messages exchanged with human/dashboard,
-              // never leaking bot-to-bot chatter into a 1:1 human↔bot chat room.
-              const humanIds = [
-                "dashboard",
-                ...(db.query("SELECT id FROM peers WHERE LOWER(role) = 'human'").all() as { id: string }[]).map((r) => r.id),
-              ];
-              const hPh = humanIds.map(() => "?").join(", ");
-              const beforeClause = beforeId !== null ? " AND m.id < ?" : "";
-              const params = [
-                rawRoom,
-                ...matchIds, ...humanIds,
-                ...humanIds, ...matchIds,
-                ...(beforeId !== null ? [beforeId] : []),
-                limit + 1,
-              ];
-              const rows = db.query(
-                `${messageProjection}
-                 WHERE (m.room_id = ?
-                    OR ((m.room_id IS NULL OR m.room_id = '')
-                        AND ((m.from_id IN (${ph}) AND m.to_id IN (${hPh}))
-                          OR (m.from_id IN (${hPh}) AND m.to_id IN (${ph})))))
-                 ${beforeClause}
-                 ORDER BY m.id DESC LIMIT ?`,
-              ).all(...params) as MessageRow[];
-              return pageResult(rows);
-            }
-            if (rawRoom.startsWith("peer:")) {
-              const parts = rawRoom.slice(5).split(":").map((s) => s.trim()).filter(Boolean);
-              if (parts.length !== 2) {
-                return Response.json({ messages: [], has_more: false, next_before_id: null });
-              }
-              const [idA, idB] = parts;
-              const pA = getPeer(idA);
-              const pB = getPeer(idB);
-              const idsA = pA?.host_id ? [idA, pA.host_id] : [idA];
-              const idsB = pB?.host_id ? [idB, pB.host_id] : [idB];
-              const phA = idsA.map(() => "?").join(", ");
-              const phB = idsB.map(() => "?").join(", ");
-              const revRoom = `peer:${idB}:${idA}`;
-              const beforeClause = beforeId !== null ? " AND m.id < ?" : "";
-              const params = [
-                ...idsA, ...idsB,
-                ...idsB, ...idsA,
-                rawRoom, revRoom,
-                ...(beforeId !== null ? [beforeId] : []),
-                limit + 1,
-              ];
-              const rows = db.query(
-                `${messageProjection}
-                 WHERE ((m.from_id IN (${phA}) AND m.to_id IN (${phB}))
-                     OR (m.from_id IN (${phB}) AND m.to_id IN (${phA})))
-                   AND (m.room_id IS NULL OR m.room_id = '' OR m.room_id = ? OR m.room_id = ?)
-                 ${beforeClause}
-                 ORDER BY m.id DESC LIMIT ?`,
-              ).all(...params) as MessageRow[];
-              return pageResult(rows);
-            }
-            const beforeClause = beforeId !== null ? " AND m.id < ?" : "";
-            const params = [rawRoom, ...(beforeId !== null ? [beforeId] : []), limit + 1];
-            const rows = db.query(
-              `${messageProjection}
-               WHERE m.room_id = ?${beforeClause}
-               ORDER BY m.id DESC LIMIT ?`,
-            ).all(...params) as MessageRow[];
-            return pageResult(rows);
+            return queryRoomMessagesResponse(rawRoom, limit, beforeId);
           }
           const rows = (beforeId !== null
             ? db.query(`${messageProjection} WHERE m.id < ? ORDER BY m.id DESC LIMIT ?`).all(beforeId, limit + 1)
@@ -7812,8 +8043,12 @@ async function route(req: Request, url: URL): Promise<Response> {
     }
     const taskRoute = /^\/api\/tasks\/(\d+)$/.exec(path);
     const taskFollowupRoute = /^\/api\/tasks\/(\d+)\/followup$/.exec(path);
+    const taskRoomRoute = /^\/api\/tasks\/(\d+)\/room$/.exec(path);
     if (method === "DELETE" && taskRoute) {
       return Response.json(handleDeleteTask(Number(taskRoute[1])));
+    }
+    if (method === "POST" && taskRoomRoute) {
+      return Response.json(handleEnsureTaskRoom(Number(taskRoomRoute[1])));
     }
     if (method === "POST" && path === "/api/voice/transcribe") {
       return await handleVoiceTranscribe(req, url);
@@ -7954,7 +8189,7 @@ async function route(req: Request, url: URL): Promise<Response> {
               firstMessageId: id,
               explicitTrigger: body.create_task === true,
             });
-          } else if (singleSenderPeer && (singleSenderPeer.role ?? "").toLowerCase() !== "human" && (target.role ?? "").toLowerCase() === "human") {
+          } else if (singleSenderPeer && (singleSenderPeer.role ?? "").toLowerCase() !== "human" && ((target.role ?? "").toLowerCase() === "human" || target.id === "dashboard")) {
             advanceTasksOnBotReply({ botId: singleSenderPeer.id, roomId, replyToId, msgId: id, text: body.text });
           }
           notifyMessage(target.id, id);
