@@ -901,29 +901,37 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
 </dialog>
 <dialog id="installAppDialog" class="svc-guide-dialog" aria-labelledby="installAppTitle">
  <div class="svc-guide-head">
-  <div><h2 id="installAppTitle">📲 스마트폰 · PC에 앱처럼 설치하기</h2><p class="form-note" id="installAppDesc">별도 앱스토어 없이 지금 보고 있는 브라우저에서 홈 화면에 추가하면 독립 앱처럼 실행되고 푸시 알림을 받을 수 있습니다.</p></div>
+  <div><h2 id="installAppTitle">📲 스마트폰 · PC 앱 설치</h2><p class="form-note" id="installAppDesc">안드로이드는 네이티브 앱(APK) 설치를 권장하며, iOS·PC에서는 설치 없는 브라우저 웹앱(PWA)을 바로 추가할 수 있습니다.</p></div>
   <button type="button" id="installAppCloseX" aria-label="Close">×</button>
+ </div>
+ <div id="installApkBox" class="svc-step" style="border-color:var(--ok-border);background:var(--success-bg)">
+  <div class="svc-step-head"><span id="installApkTitle">🤖 안드로이드 네이티브 앱 (APK · 권장)</span><span class="badge ok" id="installApkBadge">Native App</span></div>
+  <p class="svc-inline-note" id="installApkDesc">초절전 백그라운드 알림, 마크다운 표, 실시간 음성 통화를 지원하는 Android 전용 네이티브 앱입니다. 내려받은 APK 파일을 열어 바로 설치하세요.</p>
+  <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+   <a id="installApkDownloadBtn" class="attachment" style="border-color:var(--primary-border);background:var(--primary-bg);color:var(--primary-text);font-weight:700;padding:7px 12px" href="https://github.com/insightflo/peers-bridge/releases/latest/download/peers-bridge-android.apk" target="_blank" rel="noopener noreferrer">📥 최신 Android 앱 (APK) 다운로드</a>
+   <a id="installApkReleasesLink" class="attachment" href="https://github.com/insightflo/peers-bridge/releases" target="_blank" rel="noopener noreferrer">🏷️ 전체 릴리스 보기</a>
+  </div>
  </div>
  <div id="installIosPushHint" class="svc-step" style="border-color:var(--warn-border);background:var(--notice-bg)" hidden>
   <div class="svc-step-head"><span style="color:var(--notice-text)">🔔 아이폰 푸시 알림을 켜려면 먼저 홈 화면에 추가해 주세요</span></div>
   <p class="svc-inline-note" style="color:var(--notice-text)">iOS 보안 정책상 Safari 탭에서는 푸시 알림이 비활성화됩니다. 아래 순서대로 <strong>홈 화면에 추가</strong>한 뒤, 생성된 아이콘으로 열어 <strong>🔔 알림</strong>을 켜면 봇 답장을 아이폰 잠금화면·배지 알림으로 받을 수 있습니다.</p>
  </div>
  <div id="installAppNativeWrap" class="svc-step" hidden>
-  <div class="svc-step-head"><span id="installAppNativeTitle">⚡ 1클릭 바로 설치 지원됨</span></div>
-  <p class="svc-inline-note" id="installAppNativeNote">현재 브라우저가 원클릭 설치를 지원합니다. 아래 버튼을 누르면 바로 홈 화면·앱 목록에 추가됩니다.</p>
-  <div style="margin-top:8px"><button type="button" id="installAppTriggerBtn" class="primary">📲 지금 앱으로 설치하기</button></div>
+  <div class="svc-step-head"><span id="installAppNativeTitle">🌐 브라우저 웹앱 (PWA) 1클릭 추가</span></div>
+  <p class="svc-inline-note" id="installAppNativeNote">APK를 설치하지 않고 지금 브라우저에서 바로 홈 화면 웹앱(PWA)으로 추가할 수도 있습니다.</p>
+  <div style="margin-top:8px"><button type="button" id="installAppTriggerBtn">🌐 홈 화면에 웹앱(PWA) 추가</button></div>
  </div>
  <div class="svc-step">
-  <div class="svc-step-head"><span>🤖 안드로이드 (Chrome 브라우저)</span></div>
-  <p class="svc-inline-note">1. <strong>크롬 주소창 오른쪽 위 <code>⋮</code> (점 3개) 버튼</strong>을 누르세요. <em>(대시보드 안이 아니라 크롬 브라우저 메뉴입니다)</em><br>2. <strong>홈 화면에 추가</strong> 또는 <strong>앱 설치</strong>를 누르면 바탕화면에 아이콘이 생깁니다.<br>3. 설치된 앱에서 상단 <strong>🔔 알림</strong>을 켜면 봇 답장을 실시간 푸시로 받을 수 있습니다.</p>
+  <div class="svc-step-head"><span id="installAndroidPwaTitle">🌐 안드로이드 웹앱 대안 (Chrome PWA · 설치 없이 쓰기)</span></div>
+  <p class="svc-inline-note" id="installAndroidPwaDesc">APK 대신 브라우저 웹앱(PWA)으로 쓰려면: 1. <strong>크롬 주소창 오른쪽 위 <code>⋮</code> 버튼</strong> → 2. <strong>홈 화면에 추가 / 앱 설치</strong> → 3. 상단 <strong>🔔 알림</strong> 켜기.</p>
  </div>
  <div class="svc-step">
-  <div class="svc-step-head"><span>🍎 아이폰 / 아이패드 (Safari 브라우저)</span></div>
-  <p class="svc-inline-note">1. <strong>사파리 화면 아래 공유(⬆️) 버튼</strong>을 누르세요.<br>2. 아래로 내려 <strong>홈 화면에 추가</strong>를 누릅니다.<br>3. 홈 화면에 생긴 <strong>peers-bridge</strong> 앱을 연 뒤 상단 <strong>🔔 알림</strong>을 켜세요.</p>
+  <div class="svc-step-head"><span id="installIosPwaTitle">🍎 아이폰 / 아이패드 (Safari 웹앱 · PWA)</span></div>
+  <p class="svc-inline-note" id="installIosPwaDesc">1. <strong>사파리 화면 아래 공유(⬆️) 버튼</strong>을 누르세요.<br>2. 아래로 내려 <strong>홈 화면에 추가</strong>를 누릅니다.<br>3. 홈 화면에 생긴 <strong>peers-bridge</strong> 아이콘으로 연 뒤 상단 <strong>🔔 알림</strong>을 켜세요.</p>
  </div>
  <div class="svc-step">
-  <div class="svc-step-head"><span>💻 PC (Chrome / Edge)</span></div>
-  <p class="svc-inline-note">주소창 오른쪽 끝의 <strong>설치 아이콘(🖥️↓)</strong> 또는 브라우저 메뉴(<code>⋮</code>) → <strong>전송, 저장 및 공유 → 페이지 앱으로 설치</strong>를 누르세요.</p>
+  <div class="svc-step-head"><span id="installPcPwaTitle">💻 PC (Chrome / Edge 웹앱 · PWA)</span></div>
+  <p class="svc-inline-note" id="installPcPwaDesc">주소창 오른쪽 끝의 <strong>설치 아이콘(🖥️↓)</strong> 또는 브라우저 메뉴(<code>⋮</code>) → <strong>전송, 저장 및 공유 → 페이지 앱으로 설치</strong>를 누르세요.</p>
  </div>
  <div id="installStarBox" class="svc-step" hidden>
   <div class="svc-step-head"><span id="installStarTitle">⭐ GitHub Star로 응원해 주세요</span></div>
@@ -5052,6 +5060,18 @@ function applyStaticLang() {
  setTxt('#toggleInspector', '봇 관리', 'Bot Manager');
  setTxt('#pause', paused ? '재개' : '일시정지', paused ? 'Resume' : 'Pause');
  setTxt('#installAppBtn', '📲 앱 설치', '📲 Install App');
+ setTxt('#installAppTitle', '📲 스마트폰 · PC 앱 설치', '📲 Install Mobile & Desktop App');
+ setTxt('#installAppDesc', '안드로이드는 네이티브 앱(APK) 설치를 권장하며, iOS·PC에서는 설치 없는 브라우저 웹앱(PWA)을 바로 추가할 수 있습니다.', 'On Android we recommend the native APK app. On iOS and desktop you can add the install-free browser web app (PWA).');
+ setTxt('#installApkTitle', '🤖 안드로이드 네이티브 앱 (APK · 권장)', '🤖 Android Native App (APK · Recommended)');
+ setTxt('#installApkDesc', '초절전 백그라운드 알림, 마크다운 표, 실시간 음성 통화를 지원하는 Android 전용 네이티브 앱입니다. 내려받은 APK 파일을 열어 바로 설치하세요.', 'Native Android app with ultra-low-power background alerts, Markdown tables, and live voice calls. Download and open the APK to install.');
+ setTxt('#installApkDownloadBtn', '📥 최신 Android 앱 (APK) 다운로드', '📥 Download Latest Android App (APK)');
+ setTxt('#installApkReleasesLink', '🏷️ 전체 릴리스 보기', '🏷️ View All Releases');
+ setTxt('#installAppNativeTitle', '🌐 브라우저 웹앱 (PWA) 1클릭 추가', '🌐 1-Click Browser Web App (PWA)');
+ setTxt('#installAppNativeNote', 'APK를 설치하지 않고 지금 브라우저에서 바로 홈 화면 웹앱(PWA)으로 추가할 수도 있습니다.', 'Prefer no APK install? Add this dashboard to your home screen as a browser web app (PWA).');
+ setTxt('#installAppTriggerBtn', '🌐 홈 화면에 웹앱(PWA) 추가', '🌐 Add Web App (PWA) to Home Screen');
+ setTxt('#installAndroidPwaTitle', '🌐 안드로이드 웹앱 대안 (Chrome PWA · 설치 없이 쓰기)', '🌐 Android Web App Alternative (Chrome PWA)');
+ setTxt('#installIosPwaTitle', '🍎 아이폰 / 아이패드 (Safari 웹앱 · PWA)', '🍎 iPhone / iPad (Safari Web App · PWA)');
+ setTxt('#installPcPwaTitle', '💻 PC (Chrome / Edge 웹앱 · PWA)', '💻 Desktop (Chrome / Edge Web App · PWA)');
  syncGithubStarUi();
  const pushOn = $('pushToggle') && $('pushToggle').getAttribute('aria-pressed') === 'true';
  setTxt('#pushToggleLabel', pushOn ? '알림 켜짐' : '알림', pushOn ? 'Alerts On' : 'Alerts');
