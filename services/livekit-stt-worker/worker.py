@@ -155,8 +155,86 @@ def split_sentences_for_speech(
     return chunks
 
 
-def _create_stt_engine(model: str, language: str) -> inference.STT:
-    """Create LiveKit Inference STT with fast Deepgram endpointing when supported."""
+def _resolve_elevenlabs_api_key() -> str:
+    """Resolve ElevenLabs API key from process env or live-synced voice.env file."""
+    for env_name in ("ELEVEN_API_KEY", "ELEVENLABS_API_KEY"):
+        val = (os.environ.get(env_name) or "").strip()
+        if val:
+            return val
+    env_file = (
+        os.environ.get("CLAUDE_PEERS_VOICE_ENV_FILE")
+        or "/var/lib/claude-peers/voice.env"
+    ).strip()
+    if env_file and os.path.isfile(env_file):
+        try:
+            with open(env_file, "r", encoding="utf-8") as fh:
+                for raw_line in fh:
+                    line = raw_line.strip()
+                    if not line or line.startswith("#") or "=" not in line:
+                        continue
+                    k, v = line.split("=", 1)
+                    k = k.strip()
+                    v = v.strip().strip('"').strip("'")
+                    if k in ("ELEVEN_API_KEY", "ELEVENLABS_API_KEY") and v:
+                        return v
+        except Exception as exc:
+            logger.debug("Could not read voice env file %s: %s", env_file, exc)
+    return ""
+
+
+def _is_elevenlabs_stt_model(model: str) -> bool:
+    m = (model or "").strip().lower()
+    return m == "elevenlabs" or m.startswith("elevenlabs/") or m.startswith("scribe_")
+
+
+def _normalize_elevenlabs_realtime_model(model: str) -> str:
+    raw = (model or "").strip()
+    if "/" in raw:
+        raw = raw.split("/", 1)[1].strip()
+    low = raw.lower()
+    if low in ("", "elevenlabs", "scribe", "scribe_v1", "scribe_v2"):
+        return "scribe_v2_realtime"
+    return raw
+
+
+def _create_stt_engine(model: str, language: str) -> stt.STT:
+    """Create STT engine: ElevenLabs Scribe Realtime plugin or LiveKit Inference."""
+    if _is_elevenlabs_stt_model(model):
+        api_key = _resolve_elevenlabs_api_key()
+        if not api_key:
+            raise RuntimeError(
+                "ElevenLabs STT requires ELEVEN_API_KEY (configure ElevenLabs API Key in Voice Settings)."
+            )
+        try:
+            from livekit.plugins import elevenlabs as lk_elevenlabs
+        except ImportError as exc:
+            raise RuntimeError(
+                "livekit-plugins-elevenlabs is not installed in the voice worker environment."
+            ) from exc
+
+        el_model = _normalize_elevenlabs_realtime_model(model)
+        lang_clean = (language or "").strip()
+        kwargs: dict[str, Any] = {
+            "api_key": api_key,
+            "model": el_model,
+            "commit_strategy": "vad",
+            "server_vad": {
+                "vad_silence_threshold_secs": max(0.5, CALL_STT_ENDPOINTING_MS / 1000.0),
+                "min_speech_duration_ms": 200,
+            },
+            "tag_audio_events": False,
+        }
+        if lang_clean and lang_clean.lower() not in ("multi", "auto"):
+            kwargs["language_code"] = lang_clean
+        else:
+            kwargs["include_language_detection"] = True
+        logger.info(
+            "Using ElevenLabs Realtime STT (model=%s language=%s)",
+            el_model,
+            kwargs.get("language_code", "auto"),
+        )
+        return lk_elevenlabs.STT(**kwargs)
+
     if CALL_STT_ENDPOINTING_MS > 0 and "deepgram" in model.lower():
         try:
             return inference.STT(

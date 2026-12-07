@@ -1027,9 +1027,10 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
   <label><span id="voiceProviderLabel">STT 방식 (제공자)</span>
    <select id="voiceProviderSelect">
     <option value="deepgram">Deepgram Nova-3 (추천 · 키 1개 · 워커 불필요)</option>
+    <option value="elevenlabs">ElevenLabs Scribe v2 (한국어 고정밀 · TTS 키 공유 가능)</option>
     <option value="groq">Groq Whisper Large v3 (초고속·무료 · 워커 불필요)</option>
     <option value="openai">OpenAI Whisper (gpt-4o-mini · 워커 불필요)</option>
-    <option value="livekit">LiveKit Inference (아래 LiveKit 설정 사용)</option>
+    <option value="livekit">LiveKit Inference / Realtime (아래 LiveKit 설정 사용)</option>
    </select>
   </label>
   <div id="voiceDirectFields">
@@ -1065,7 +1066,16 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    <label>LiveKit URL<input id="voiceLkUrl" type="url" autocomplete="off" spellcheck="false" placeholder="wss://your-project.livekit.cloud"></label>
    <label>LiveKit API Key<input id="voiceLkKey" type="text" autocomplete="off" spellcheck="false" placeholder="APIxxxxxxxxxxxx"></label>
    <label>LiveKit API Secret<input id="voiceLkSecret" type="password" autocomplete="off" spellcheck="false" placeholder="API Secret"></label>
-   <label>LiveKit 통화 STT 모델<input id="voiceLkModel" type="text" value="deepgram/nova-3" placeholder="deepgram/nova-3"></label>
+   <label>LiveKit 통화 STT 모델<input id="voiceLkModel" type="text" list="voiceLkModelPresets" value="deepgram/nova-3" placeholder="deepgram/nova-3 또는 elevenlabs/scribe_v2_realtime"></label>
+   <datalist id="voiceLkModelPresets">
+    <option value="deepgram/nova-3">Deepgram Nova-3 (LiveKit Inference)</option>
+    <option value="elevenlabs/scribe_v2_realtime">ElevenLabs Scribe v2 Realtime (한국어 고정밀 · ElevenLabs 키 사용)</option>
+    <option value="elevenlabs/scribe_v3_live">ElevenLabs Scribe v3 Live (최신 실시간 · ElevenLabs 키 사용)</option>
+   </datalist>
+   <div class="group" style="margin-top:4px;gap:6px;flex-wrap:wrap">
+    <button type="button" class="voice-lk-preset" data-model="deepgram/nova-3">Deepgram Nova-3</button>
+    <button type="button" class="voice-lk-preset" data-model="elevenlabs/scribe_v2_realtime">ElevenLabs Scribe v2 Realtime</button>
+   </div>
   </div>
   <div id="voiceSettingsStatus" class="inline-status" role="status" hidden></div>
   <div class="svc-guide-foot">
@@ -7961,9 +7971,14 @@ function hasCloudVoiceConfigured() {
 function voiceProviderShortLabel() {
  const p = voiceServerCfg.provider || (voiceServerCfg.direct_stt_enabled ? voiceServerCfg.direct_provider : (voiceServerCfg.livekit_enabled ? 'livekit' : 'none'));
  if (p === 'deepgram') return 'Nova-3';
+ if (p === 'elevenlabs') return 'Scribe';
  if (p === 'groq') return 'Groq';
  if (p === 'openai') return 'Whisper';
- if (p === 'livekit') return 'Nova-3';
+ if (p === 'livekit') {
+  const m = String(voiceServerCfg.model || '').toLowerCase();
+  if (m.startsWith('elevenlabs/') || m.startsWith('scribe_')) return 'Scribe';
+  return 'Nova-3';
+ }
  return t('기본', 'Device');
 }
 function effectiveVoiceEngine() {
@@ -8202,6 +8217,7 @@ async function loadVoiceConfig() {
  } catch {}
 }
 function defaultDirectModelForProvider(p) {
+ if (p === 'elevenlabs') return 'scribe_v2';
  if (p === 'groq') return 'whisper-large-v3-turbo';
  if (p === 'openai') return 'gpt-4o-mini-transcribe';
  return 'nova-3';
@@ -8225,14 +8241,22 @@ function syncVoiceProviderFields(resetDefaultModel = false) {
   }
  }
  if (!isLk) {
-  const labelMap = { deepgram: 'Deepgram API Key', groq: 'Groq API Key', openai: 'OpenAI API Key' };
-  const phMap = { deepgram: 'dg_xxxxxxxx…', groq: 'gsk_xxxxxxxx…', openai: 'sk-xxxxxxxx…' };
+  const labelMap = {
+   deepgram: 'Deepgram API Key',
+   elevenlabs: t('ElevenLabs API Key (비우면 TTS 키 자동 공유)', 'ElevenLabs API Key (optional if shared with TTS)'),
+   groq: 'Groq API Key',
+   openai: 'OpenAI API Key',
+  };
+  const phMap = { deepgram: 'dg_xxxxxxxx…', elevenlabs: 'sk_xxxxxxxx…', groq: 'gsk_xxxxxxxx…', openai: 'sk-xxxxxxxx…' };
   if ($('voiceDirectKeyLabel')) $('voiceDirectKeyLabel').textContent = labelMap[p] || 'API Key';
   if ($('voiceDirectKey')) {
    const isSameSaved = voiceServerCfg.direct_api_key_set && voiceServerCfg.direct_provider === p;
+   const canShareTts = p === 'elevenlabs' && voiceServerCfg.tts_api_key_set && voiceServerCfg.tts_provider === 'elevenlabs';
    $('voiceDirectKey').placeholder = isSameSaved
     ? t('저장됨 (' + (voiceServerCfg.direct_api_key_hint || '***') + ') — 변경 시 입력', 'Saved (' + (voiceServerCfg.direct_api_key_hint || '***') + ') — enter to replace')
-    : (phMap[p] || 'API Key');
+    : (canShareTts
+      ? t('TTS ElevenLabs 키 자동 공유됨 (' + (voiceServerCfg.tts_api_key_hint || '***') + ')', 'Reusing ElevenLabs TTS key (' + (voiceServerCfg.tts_api_key_hint || '***') + ')')
+      : (phMap[p] || 'API Key'));
   }
   if ($('voiceDirectModel')) {
    const defModel = defaultDirectModelForProvider(p);
@@ -8348,6 +8372,12 @@ if ($('ktmVoiceEngineToggle')) $('ktmVoiceEngineToggle').addEventListener('click
 });
 if ($('voiceProviderSelect')) $('voiceProviderSelect').addEventListener('change', () => syncVoiceProviderFields(true));
 if ($('voiceTtsProviderSelect')) $('voiceTtsProviderSelect').addEventListener('change', () => syncVoiceTtsFields(true));
+document.querySelectorAll('.voice-lk-preset').forEach(btn => {
+ btn.addEventListener('click', () => {
+  const m = btn.getAttribute('data-model') || '';
+  if (m && $('voiceLkModel')) $('voiceLkModel').value = m;
+ });
+});
 if ($('voiceSettingsCloseX')) $('voiceSettingsCloseX').addEventListener('click', () => $('voiceSettingsDialog')?.close());
 if ($('voiceSettingsCloseBtn')) $('voiceSettingsCloseBtn').addEventListener('click', () => $('voiceSettingsDialog')?.close());
 if ($('voiceSettingsDialog')) $('voiceSettingsDialog').addEventListener('click', e => { if (e.target === $('voiceSettingsDialog')) $('voiceSettingsDialog').close(); });

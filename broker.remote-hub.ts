@@ -48,9 +48,9 @@ function readHubVersion(): string {
 const HUB_VERSION = readHubVersion();
 const UPDATE_REPO = (process.env.CLAUDE_PEERS_UPDATE_REPO ?? "insightflo/peers-bridge").trim();
 
-// Voice STT configuration: Direct API (Deepgram Nova-3 / OpenAI / Groq, zero worker)
-// + optional legacy LiveKit Inference (persisted in hub_settings or env).
-type DirectSttProvider = "deepgram" | "openai" | "groq";
+// Voice STT configuration: Direct API (Deepgram Nova-3 / ElevenLabs Scribe / OpenAI / Groq, zero worker)
+// + optional LiveKit WebRTC real-time calls (persisted in hub_settings or env).
+type DirectSttProvider = "deepgram" | "elevenlabs" | "openai" | "groq";
 type VoiceSttProvider = DirectSttProvider | "livekit" | "none";
 type CloudTtsProvider = "openai" | "elevenlabs" | "google" | "deepgram";
 type VoiceTtsProvider = CloudTtsProvider | "device";
@@ -101,7 +101,7 @@ const MAX_VOICE_AUDIO_BYTES = 15 * 1024 * 1024; // 15 MB
 
 function normalizeDirectProvider(raw: unknown): DirectSttProvider | null {
   const s = typeof raw === "string" ? raw.trim().toLowerCase() : "";
-  if (s === "deepgram" || s === "openai" || s === "groq") return s;
+  if (s === "deepgram" || s === "elevenlabs" || s === "openai" || s === "groq") return s;
   return null;
 }
 
@@ -154,6 +154,8 @@ function defaultDirectSttModel(provider: DirectSttProvider): string {
   switch (provider) {
     case "deepgram":
       return "nova-3";
+    case "elevenlabs":
+      return "scribe_v2";
     case "openai":
       return "gpt-4o-mini-transcribe";
     case "groq":
@@ -165,6 +167,8 @@ function defaultDirectSttBaseUrl(provider: DirectSttProvider): string {
   switch (provider) {
     case "deepgram":
       return "https://api.deepgram.com";
+    case "elevenlabs":
+      return "https://api.elevenlabs.io";
     case "openai":
       return "https://api.openai.com";
     case "groq":
@@ -233,6 +237,7 @@ function getVoiceSttConfig(): VoiceSttConfig {
   const livekitEnabled = Boolean(url && apiKey && apiSecret);
 
   const envDeepgramKey = (process.env.DEEPGRAM_API_KEY ?? "").trim();
+  const envElevenLabsKey = (process.env.ELEVENLABS_API_KEY ?? process.env.ELEVEN_API_KEY ?? "").trim();
   const envOpenAiKey = (process.env.OPENAI_STT_API_KEY ?? "").trim();
   const envGroqKey = (process.env.GROQ_STT_API_KEY ?? "").trim();
   const envDirectProvider = normalizeDirectProvider(process.env.PEERS_STT_PROVIDER);
@@ -241,16 +246,29 @@ function getVoiceSttConfig(): VoiceSttConfig {
   const directProvider: DirectSttProvider =
     storedDirectProvider
     ?? envDirectProvider
-    ?? (envDeepgramKey ? "deepgram" : envGroqKey ? "groq" : envOpenAiKey ? "openai" : "deepgram");
+    ?? (envDeepgramKey ? "deepgram" : envElevenLabsKey ? "elevenlabs" : envGroqKey ? "groq" : envOpenAiKey ? "openai" : "deepgram");
 
   const envKeyForProvider = directProvider === "deepgram"
     ? envDeepgramKey
-    : directProvider === "groq"
-      ? (envGroqKey || (envDirectProvider === "groq" ? (process.env.GROQ_API_KEY ?? "").trim() : ""))
-      : (envOpenAiKey || (envDirectProvider === "openai" ? (process.env.OPENAI_API_KEY ?? "").trim() : ""));
+    : directProvider === "elevenlabs"
+      ? envElevenLabsKey
+      : directProvider === "groq"
+        ? (envGroqKey || (envDirectProvider === "groq" ? (process.env.GROQ_API_KEY ?? "").trim() : ""))
+        : (envOpenAiKey || (envDirectProvider === "openai" ? (process.env.OPENAI_API_KEY ?? "").trim() : ""));
 
   const uiDirectKey = (stored.direct_api_key ?? "").trim();
-  const directApiKey = uiDirectKey || envKeyForProvider;
+  const uiTtsKeyShared = (stored.tts_api_key ?? "").trim();
+  const storedTtsProviderNorm = normalizeCloudTtsProvider(stored.tts_provider);
+  const sharedTtsKeyForDirect = (
+    !uiDirectKey
+    && uiTtsKeyShared
+    && (
+      (directProvider === "elevenlabs" && storedTtsProviderNorm === "elevenlabs")
+      || (directProvider === "openai" && storedTtsProviderNorm === "openai")
+      || (directProvider === "deepgram" && storedTtsProviderNorm === "deepgram")
+    )
+  ) ? uiTtsKeyShared : "";
+  const directApiKey = uiDirectKey || sharedTtsKeyForDirect || envKeyForProvider;
   const directModel = (
     stored.direct_model
     ?? process.env.PEERS_STT_MODEL
@@ -293,7 +311,7 @@ function getVoiceSttConfig(): VoiceSttConfig {
     const envTtsKey = resolvedTtsProvider === "openai"
       ? ((process.env.OPENAI_TTS_API_KEY ?? "").trim() || (envTtsProvider === "openai" ? (process.env.OPENAI_API_KEY ?? "").trim() : ""))
       : resolvedTtsProvider === "elevenlabs"
-        ? (process.env.ELEVENLABS_API_KEY ?? "").trim()
+        ? (process.env.ELEVENLABS_API_KEY ?? process.env.ELEVEN_API_KEY ?? "").trim()
         : resolvedTtsProvider === "google"
           ? (process.env.GOOGLE_TTS_API_KEY ?? "").trim()
           : (process.env.DEEPGRAM_API_KEY ?? "").trim();
@@ -301,6 +319,7 @@ function getVoiceSttConfig(): VoiceSttConfig {
       ttsApiKey = uiTtsKey;
     } else if (
       (resolvedTtsProvider === "openai" && directProvider === "openai" && directApiKey)
+      || (resolvedTtsProvider === "elevenlabs" && directProvider === "elevenlabs" && directApiKey)
       || (resolvedTtsProvider === "deepgram" && directProvider === "deepgram" && directApiKey)
     ) {
       ttsApiKey = directApiKey;
@@ -379,12 +398,24 @@ function publicVoiceSttConfig() {
   };
 }
 
+function resolveElevenLabsApiKey(cfg?: VoiceSttConfig): string {
+  const c = cfg ?? getVoiceSttConfig();
+  if (c.directProvider === "elevenlabs" && c.directApiKey) return c.directApiKey;
+  if (c.ttsProvider === "elevenlabs" && c.ttsApiKey) return c.ttsApiKey;
+  const stored = readStoredVoiceConfig();
+  if ((stored.tts_provider ?? "").trim().toLowerCase() === "elevenlabs" && (stored.tts_api_key ?? "").trim()) {
+    return (stored.tts_api_key ?? "").trim();
+  }
+  return (process.env.ELEVEN_API_KEY ?? process.env.ELEVENLABS_API_KEY ?? "").trim();
+}
+
 function syncVoiceEnvFile(cfg: VoiceSttConfig): void {
   const envFile = (process.env.CLAUDE_PEERS_VOICE_ENV_FILE ?? "").trim();
   if (!envFile) return;
   try {
     mkdirSync(dirname(envFile), { recursive: true });
     const safe = (v: string) => v.replace(/[\r\n]+/g, "").trim();
+    const elevenKey = resolveElevenLabsApiKey(cfg);
     const lines = [
       `LIVEKIT_URL=${safe(cfg.url)}`,
       `LIVEKIT_API_KEY=${safe(cfg.apiKey)}`,
@@ -392,6 +423,7 @@ function syncVoiceEnvFile(cfg: VoiceSttConfig): void {
       `LIVEKIT_STT_AGENT_NAME=${safe(cfg.agentName)}`,
       `LIVEKIT_STT_MODEL=${safe(cfg.model)}`,
       `LIVEKIT_STT_LANGUAGE=${safe(cfg.language)}`,
+      ...(elevenKey ? [`ELEVEN_API_KEY=${safe(elevenKey)}`, `ELEVENLABS_API_KEY=${safe(elevenKey)}`] : []),
       "",
     ].join("\n");
     writeFileSync(envFile, lines, { encoding: "utf-8", mode: 0o600 });
@@ -407,8 +439,8 @@ function saveVoiceSttConfig(body: Record<string, unknown>) {
 
   if (typeof body.provider === "string") {
     const p = body.provider.trim().toLowerCase();
-    if (p && p !== "deepgram" && p !== "openai" && p !== "groq" && p !== "livekit") {
-      throw new RequestValidationError("지원하지 않는 음성 STT 제공자입니다 (deepgram, openai, groq, livekit).");
+    if (p && p !== "deepgram" && p !== "elevenlabs" && p !== "openai" && p !== "groq" && p !== "livekit") {
+      throw new RequestValidationError("지원하지 않는 음성 STT 제공자입니다 (deepgram, elevenlabs, openai, groq, livekit).");
     }
     if (p) next.provider = p;
   }
@@ -838,9 +870,11 @@ async function testDirectSttConfig(
 ) {
   const label = provider === "deepgram"
     ? "Deepgram"
-    : provider === "groq"
-      ? "Groq Whisper"
-      : "OpenAI Whisper";
+    : provider === "elevenlabs"
+      ? "ElevenLabs Scribe"
+      : provider === "groq"
+        ? "Groq Whisper"
+        : "OpenAI Whisper";
 
   if (!apiKey) {
     return Response.json({
@@ -858,10 +892,17 @@ async function testDirectSttConfig(
   const base = (baseUrlOverride || defaultDirectSttBaseUrl(provider)).replace(/\/+$/, "");
   const probeUrl = provider === "deepgram"
     ? `${base}/v1/projects`
-    : `${base}/v1/models`;
-  const authHeader = provider === "deepgram"
-    ? `Token ${apiKey}`
-    : `Bearer ${apiKey}`;
+    : provider === "elevenlabs"
+      ? `${base}/v1/user`
+      : `${base}/v1/models`;
+  const headers: Record<string, string> = { "Accept": "application/json" };
+  if (provider === "deepgram") {
+    headers["Authorization"] = `Token ${apiKey}`;
+  } else if (provider === "elevenlabs") {
+    headers["xi-api-key"] = apiKey;
+  } else {
+    headers["Authorization"] = `Bearer ${apiKey}`;
+  }
 
   const startedAt = Date.now();
   let ok = false;
@@ -869,10 +910,7 @@ async function testDirectSttConfig(
   try {
     const res = await fetch(probeUrl, {
       method: "GET",
-      headers: {
-        "Authorization": authHeader,
-        "Accept": "application/json",
-      },
+      headers,
       signal: AbortSignal.timeout(6000),
     });
     if (res.ok) {
@@ -921,7 +959,7 @@ async function handleVoiceTranscribe(req: Request, url: URL) {
       {
         ok: false,
         error: "direct_stt_not_configured",
-        message: "클라우드 STT API 키(Deepgram / OpenAI / Groq)가 설정되지 않았습니다.",
+        message: "클라우드 STT API 키(Deepgram / ElevenLabs / OpenAI / Groq)가 설정되지 않았습니다.",
       },
       { status: 503 },
     );
@@ -1012,6 +1050,43 @@ async function handleVoiceTranscribe(req: Request, url: URL) {
         text: transcript,
         provider,
         model: dgModel,
+        language,
+        latency_ms: Math.max(1, Date.now() - startedAt),
+      });
+    }
+
+    if (provider === "elevenlabs") {
+      let elModel = rawModel.replace(/^elevenlabs\//i, "").trim() || "scribe_v2";
+      // Direct REST /v1/speech-to-text uses scribe_v2 / scribe_v1 (scribe_v2_realtime is WS-only).
+      if (elModel === "scribe_v2_realtime") elModel = "scribe_v2";
+      const upstreamForm = new FormData();
+      upstreamForm.append("file", new Blob([audioBytes], { type: mimeType }), filename);
+      upstreamForm.append("model_id", elModel);
+      if (language && language !== "multi" && language !== "auto") {
+        upstreamForm.append("language_code", language);
+      }
+      const res = await fetch(`${base}/v1/speech-to-text`, {
+        method: "POST",
+        headers: {
+          "xi-api-key": cfg.directApiKey,
+        },
+        body: upstreamForm,
+        signal: AbortSignal.timeout(25_000),
+      });
+      if (!res.ok) {
+        const errTxt = (await res.text().catch(() => "")).trim().slice(0, 200);
+        return Response.json(
+          { ok: false, error: "stt_upstream_error", message: `ElevenLabs 전사 오류 (HTTP ${res.status}${errTxt ? `: ${errTxt}` : ""})` },
+          { status: 502 },
+        );
+      }
+      const data = await res.json() as Record<string, unknown>;
+      const transcript = typeof data?.text === "string" ? data.text.trim() : "";
+      return Response.json({
+        ok: true,
+        text: transcript,
+        provider,
+        model: elModel,
         language,
         latency_ms: Math.max(1, Date.now() - startedAt),
       });
@@ -1295,7 +1370,7 @@ async function testVoiceTtsConfig(body: Record<string, unknown>) {
   if (!apiKey && saved.ttsProvider === provider && saved.ttsApiKey) {
     apiKey = saved.ttsApiKey;
   }
-  if (!apiKey && (provider === "openai" || provider === "deepgram")) {
+  if (!apiKey && (provider === "openai" || provider === "elevenlabs" || provider === "deepgram")) {
     if (inputDirectKey && (inputSttProv === provider || (!inputSttProv && saved.directProvider === provider))) {
       apiKey = inputDirectKey;
     } else if (saved.directProvider === provider && saved.directApiKey) {
@@ -1406,13 +1481,20 @@ async function testLiveKitSttConfig(body: Record<string, unknown>) {
   const hasDirectKeyInput = typeof body.direct_api_key === "string" && body.direct_api_key.trim().length > 0;
   const shouldTestDirect =
     requestedDirect !== null
-    || (rawProvider !== "livekit" && (hasDirectKeyInput || saved.provider === "deepgram" || saved.provider === "openai" || saved.provider === "groq"));
+    || (rawProvider !== "livekit" && (hasDirectKeyInput || saved.provider === "deepgram" || saved.provider === "elevenlabs" || saved.provider === "openai" || saved.provider === "groq"));
 
   if (shouldTestDirect) {
     const provider: DirectSttProvider = requestedDirect ?? saved.directProvider;
-    const apiKey = hasDirectKeyInput
+    const inputTtsKey = typeof body.tts_api_key === "string" ? body.tts_api_key.trim() : "";
+    let apiKey = hasDirectKeyInput
       ? String(body.direct_api_key).trim()
-      : saved.directApiKey;
+      : (provider === saved.directProvider ? saved.directApiKey : "");
+    if (!apiKey && provider === "elevenlabs") {
+      apiKey = inputTtsKey || resolveElevenLabsApiKey(saved);
+    } else if (!apiKey && (provider === "openai" || provider === "deepgram")) {
+      if (inputTtsKey) apiKey = inputTtsKey;
+      else if (saved.ttsProvider === provider && saved.ttsApiKey) apiKey = saved.ttsApiKey;
+    }
     const model = typeof body.direct_model === "string" && body.direct_model.trim()
       ? body.direct_model.trim()
       : (requestedDirect && requestedDirect !== saved.directProvider
@@ -1523,6 +1605,25 @@ async function testLiveKitSttConfig(body: Record<string, unknown>) {
     });
   }
 
+  const needsElevenKey = /^(?:elevenlabs\/|scribe_)/i.test(model);
+  if (needsElevenKey) {
+    const inputElKey =
+      (typeof body.tts_api_key === "string" ? body.tts_api_key.trim() : "")
+      || (typeof body.direct_api_key === "string" ? body.direct_api_key.trim() : "")
+      || resolveElevenLabsApiKey(saved);
+    if (!inputElKey) {
+      return Response.json({
+        ok: false,
+        server_auth_ok: true,
+        worker_online: true,
+        latency_ms: latencyMs,
+        agent_name: agentName,
+        model,
+        detail: `LiveKit 연결은 정상(${latencyMs}ms)이지만, ${model} 모델은 ElevenLabs API Key가 필요합니다. 위 TTS 또는 STT 설정에 ElevenLabs API Key를 입력해 주세요.`,
+      });
+    }
+  }
+
   return Response.json({
     ok: true,
     server_auth_ok: true,
@@ -1530,7 +1631,7 @@ async function testLiveKitSttConfig(body: Record<string, unknown>) {
     latency_ms: latencyMs,
     agent_name: agentName,
     model,
-    detail: `LiveKit 서버 인증 성공 (${latencyMs}ms) · STT 워커(${agentName}) 온라인 — 바로 사용 가능합니다!`,
+    detail: `LiveKit 서버 인증 성공 (${latencyMs}ms) · STT 워커(${agentName}) 온라인 (${model}) — 바로 사용 가능합니다!`,
   });
 }
 

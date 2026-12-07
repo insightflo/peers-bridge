@@ -66,6 +66,8 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
 
   static String _defaultDirectModel(String provider) {
     switch (provider) {
+      case 'elevenlabs':
+        return 'scribe_v2';
       case 'groq':
         return 'whisper-large-v3-turbo';
       case 'openai':
@@ -105,7 +107,13 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
   void initState() {
     super.initState();
     final cfg = widget.controller.voiceConfig;
-    const validProviders = ['deepgram', 'groq', 'openai', 'livekit'];
+    const validProviders = [
+      'deepgram',
+      'elevenlabs',
+      'groq',
+      'openai',
+      'livekit',
+    ];
     if (validProviders.contains(cfg.provider)) {
       _provider = cfg.provider;
     } else if (validProviders.contains(cfg.directProvider)) {
@@ -317,17 +325,26 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
               : s.t('기본 STT', 'Device STT'));
 
     final directKeyLabel = switch (_provider) {
+      'elevenlabs' => s.t(
+        'ElevenLabs API Key (비우면 TTS 키 공유)',
+        'ElevenLabs API Key (optional if shared with TTS)',
+      ),
       'groq' => 'Groq API Key',
       'openai' => 'OpenAI API Key',
       _ => 'Deepgram API Key',
     };
     final directKeyPlaceholder = switch (_provider) {
+      'elevenlabs' => 'sk_xxxxxxxx…',
       'groq' => 'gsk_xxxxxxxx…',
       'openai' => 'sk-xxxxxxxx…',
       _ => 'dg_xxxxxxxx…',
     };
     final sameDirectSaved =
         cur.directApiKeySet && cur.directProvider == _provider;
+    final canShareElevenLabsTtsKey =
+        _provider == 'elevenlabs' &&
+        cur.ttsApiKeySet &&
+        cur.ttsProvider == 'elevenlabs';
 
     final ttsKeyLabel = switch (_ttsProvider) {
       'elevenlabs' => 'ElevenLabs API Key',
@@ -430,6 +447,16 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                     ),
                   ),
                   DropdownMenuItem(
+                    value: 'elevenlabs',
+                    child: Text(
+                      s.t(
+                        'ElevenLabs Scribe v2 (한국어 고정밀 · TTS 키 공유)',
+                        'ElevenLabs Scribe v2 (High accuracy · Shares TTS key)',
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  DropdownMenuItem(
                     value: 'groq',
                     child: Text(
                       s.t(
@@ -485,7 +512,12 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                             '저장됨 (${cur.directApiKeyHint}) — 변경 시 입력',
                             'Saved (${cur.directApiKeyHint}) — enter to replace',
                           )
-                        : directKeyPlaceholder,
+                        : (canShareElevenLabsTtsKey
+                              ? s.t(
+                                  'TTS ElevenLabs 키 자동 공유됨 (${cur.ttsApiKeyHint})',
+                                  'Reusing ElevenLabs TTS key (${cur.ttsApiKeyHint})',
+                                )
+                              : directKeyPlaceholder),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -947,8 +979,41 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                 controller: _modelCtrl,
                 decoration: InputDecoration(
                   labelText: s.t('LiveKit 통화 STT 모델', 'LiveKit Call STT Model'),
-                  hintText: 'deepgram/nova-3',
+                  hintText: 'deepgram/nova-3 또는 elevenlabs/scribe_v2_realtime',
                 ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  ActionChip(
+                    key: const ValueKey('voice-lk-preset-deepgram'),
+                    label: const Text(
+                      'deepgram/nova-3',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: busy
+                        ? null
+                        : () => setState(() {
+                              _modelCtrl.text = 'deepgram/nova-3';
+                            }),
+                  ),
+                  ActionChip(
+                    key: const ValueKey('voice-lk-preset-elevenlabs'),
+                    label: const Text(
+                      'elevenlabs/scribe_v2_realtime',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: busy
+                        ? null
+                        : () => setState(() {
+                              _modelCtrl.text = 'elevenlabs/scribe_v2_realtime';
+                            }),
+                  ),
+                ],
               ),
               const SizedBox(height: 10),
               SizedBox(

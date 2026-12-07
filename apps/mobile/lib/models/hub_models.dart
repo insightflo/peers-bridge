@@ -5,7 +5,7 @@ import 'dart:convert';
 /// Keep in sync with `version:` in `pubspec.yaml` (the `+N` build number is
 /// intentionally omitted here). This is what `GET /api/version` compares
 /// against the hub's expected `app_version` to decide `app_update_available`.
-const String kAppVersion = '0.5.1';
+const String kAppVersion = '0.5.2';
 
 /// Distribution channel injected at build time via `--dart-define=DISTRIBUTION=play`.
 /// Defaults to `'direct'` (GitHub Release APK).
@@ -1039,9 +1039,9 @@ class VoiceSttConfig {
     this.source = 'none',
   });
 
-  final String provider; // 'deepgram' | 'openai' | 'groq' | 'livekit' | 'none'
+  final String provider; // 'deepgram' | 'elevenlabs' | 'openai' | 'groq' | 'livekit' | 'none'
   final bool directSttEnabled;
-  final String directProvider; // 'deepgram' | 'openai' | 'groq'
+  final String directProvider; // 'deepgram' | 'elevenlabs' | 'openai' | 'groq'
   final bool directApiKeySet;
   final String directApiKeyHint;
   final String directModel;
@@ -1074,11 +1074,17 @@ class VoiceSttConfig {
     switch (p) {
       case 'deepgram':
         return 'Nova-3';
+      case 'elevenlabs':
+        return 'Scribe';
       case 'groq':
         return 'Groq';
       case 'openai':
         return 'Whisper';
       case 'livekit':
+        final m = model.toLowerCase();
+        if (m.startsWith('elevenlabs/') || m.startsWith('scribe_')) {
+          return 'Scribe';
+        }
         return 'Nova-3';
       default:
         return '기본';

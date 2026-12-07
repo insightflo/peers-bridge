@@ -1,1 +1,2 @@
 livekit-agents>=1.2.0
+livekit-plugins-elevenlabs>=1.0.0

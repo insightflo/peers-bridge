@@ -7,10 +7,13 @@ import os
 import socket
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 import urllib.request
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BROKER_PATH = REPO_ROOT / "broker.remote-hub.ts"
@@ -240,6 +243,105 @@ class BrokerVoiceCallAndPerBotVoiceTests(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_elevenlabs_direct_stt_key_sharing_transcribe_and_voice_env_sync(self) -> None:
+        seen: dict[str, Any] = {"body": b""}
+
+        class MockElevenHandler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                if self.path == "/v1/user":
+                    seen["user_key"] = self.headers.get("xi-api-key")
+                    payload = b'{"subscription":{"tier":"starter"}}'
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+                    return
+                self.send_response(404)
+                self.end_headers()
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length") or "0")
+                raw = self.rfile.read(length)
+                if self.path == "/v1/speech-to-text":
+                    seen["stt_key"] = self.headers.get("xi-api-key")
+                    seen["body"] = raw
+                    payload = json.dumps({"text": "일레븐랩스 음성인식 테스트 성공"}).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+                    return
+                self.send_response(404)
+                self.end_headers()
+
+            def log_message(self, fmt: str, *args: object) -> None:
+                return
+
+        srv = HTTPServer(("127.0.0.1", 0), MockElevenHandler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        mock_base = f"http://127.0.0.1:{srv.server_port}"
+        voice_env_dir = tempfile.TemporaryDirectory()
+        voice_env_path = Path(voice_env_dir.name) / "voice.env"
+        proc, base, tmp = self._start_broker({"CLAUDE_PEERS_VOICE_ENV_FILE": str(voice_env_path)})
+        try:
+            cfg = self._req(
+                base,
+                "PUT",
+                "/api/voice/config",
+                {
+                    "provider": "elevenlabs",
+                    "direct_model": "scribe_v2_realtime",
+                    "direct_base_url": mock_base,
+                    "tts_provider": "elevenlabs",
+                    "tts_api_key": "sk_test_shared_eleven",
+                    "tts_base_url": mock_base,
+                    "language": "ko",
+                    "model": "elevenlabs/scribe_v2_realtime",
+                },
+            )
+            self.assertEqual(cfg["provider"], "elevenlabs")
+            self.assertEqual(cfg["direct_provider"], "elevenlabs")
+            self.assertTrue(cfg["direct_stt_enabled"])
+            self.assertTrue(cfg["direct_api_key_set"])
+            self.assertEqual(cfg["model"], "elevenlabs/scribe_v2_realtime")
+
+            # voice.env has ELEVEN_API_KEY synced for livekit-stt-worker
+            env_txt = voice_env_path.read_text(encoding="utf-8")
+            self.assertIn("ELEVEN_API_KEY=sk_test_shared_eleven", env_txt)
+            self.assertIn("LIVEKIT_STT_MODEL=elevenlabs/scribe_v2_realtime", env_txt)
+
+            # Test Direct ElevenLabs STT connection (reuses ElevenLabs key)
+            tres = self._req(base, "POST", "/api/voice/test", {"provider": "elevenlabs", "direct_base_url": mock_base})
+            self.assertTrue(tres["ok"])
+            self.assertEqual(seen.get("user_key"), "sk_test_shared_eleven")
+
+            # Transcribe audio via POST /api/voice/transcribe -> routes to /v1/speech-to-text with model_id=scribe_v2
+            req = urllib.request.Request(
+                f"{base}/api/voice/transcribe?language=ko",
+                data=b"\x00" * 256,
+                method="POST",
+                headers={
+                    "Authorization": f"Bearer {TOKEN}",
+                    "Content-Type": "audio/wav",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                tx = json.loads(resp.read().decode("utf-8"))
+            self.assertTrue(tx["ok"])
+            self.assertEqual(tx["provider"], "elevenlabs")
+            self.assertEqual(tx["model"], "scribe_v2")
+            self.assertEqual(tx["text"], "일레븐랩스 음성인식 테스트 성공")
+            self.assertEqual(seen.get("stt_key"), "sk_test_shared_eleven")
+            self.assertIn(b"scribe_v2", seen["body"])
+            self.assertIn(b"language_code", seen["body"])
+        finally:
+            self._stop_broker(proc, tmp)
+            voice_env_dir.cleanup()
+            srv.shutdown()
+            srv.server_close()
+
 
 class VoiceWorkerHelperTests(unittest.TestCase):
     def test_worker_syntax_and_speech_cleaning(self) -> None:
@@ -325,6 +427,25 @@ class VoiceWorkerHelperTests(unittest.TestCase):
         self.assertIn('ctype in ("ptt_commit", "flush")', src)
         self.assertIn('ctype == "ptt_cancel"', src)
         self.assertIn("clear_queue", src)
+
+    def test_worker_elevenlabs_realtime_stt_helpers(self) -> None:
+        import re
+
+        src = WORKER_PATH.read_text(encoding="utf-8")
+        ns: dict[str, Any] = {}
+        m_is = re.search(r"def _is_elevenlabs_stt_model\(.*?\n    return .*?\n", src, re.S)
+        m_norm = re.search(r"def _normalize_elevenlabs_realtime_model\(.*?\n    return raw\n", src, re.S)
+        self.assertIsNotNone(m_is)
+        self.assertIsNotNone(m_norm)
+        exec(m_is.group(0) + "\n" + m_norm.group(0), ns)
+        self.assertTrue(ns["_is_elevenlabs_stt_model"]("elevenlabs/scribe_v2_realtime"))
+        self.assertTrue(ns["_is_elevenlabs_stt_model"]("scribe_v2"))
+        self.assertFalse(ns["_is_elevenlabs_stt_model"]("deepgram/nova-3"))
+        self.assertEqual(ns["_normalize_elevenlabs_realtime_model"]("elevenlabs/scribe_v2"), "scribe_v2_realtime")
+        self.assertEqual(ns["_normalize_elevenlabs_realtime_model"]("elevenlabs/scribe_v2_realtime"), "scribe_v2_realtime")
+        self.assertEqual(ns["_normalize_elevenlabs_realtime_model"]("elevenlabs/scribe_v3_live"), "scribe_v3_live")
+        self.assertIn('"commit_strategy": "vad"', src)
+        self.assertIn("ELEVEN_API_KEY", src)
 
 
 if __name__ == "__main__":

@@ -203,7 +203,11 @@ class HubController extends ChangeNotifier {
     if (_voiceEnginePref == 'device') return 'device';
     final p = _voiceConfig.provider.toLowerCase();
     final isDirectProvider =
-        p == 'deepgram' || p == 'groq' || p == 'openai' || p == 'custom';
+        p == 'deepgram' ||
+        p == 'elevenlabs' ||
+        p == 'groq' ||
+        p == 'openai' ||
+        p == 'custom';
     if (isDirectProvider && _voiceConfig.directSttEnabled) return 'cloud';
     if (p == 'livekit' && _voiceConfig.livekitEnabled) return 'livekit';
     if (_voiceConfig.directSttEnabled) return 'cloud';

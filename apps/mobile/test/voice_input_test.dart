@@ -16,6 +16,7 @@ import 'package:peers_bridge_mobile/services/media_viewer_service.dart';
 import 'package:peers_bridge_mobile/services/voice_service.dart';
 import 'package:peers_bridge_mobile/state/hub_controller.dart';
 import 'package:peers_bridge_mobile/theme/app_theme.dart';
+import 'package:peers_bridge_mobile/widgets/voice_settings_sheet.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -1152,6 +1153,132 @@ void main() {
       expect(
         (nativeCalls.last.arguments as Map)['text'],
         '새 답장이 도착해서 자동으로 읽습니다.',
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'VoiceSettingsSheet supports ElevenLabs Scribe STT and LiveKit ElevenLabs preset chip',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      Map<String, dynamic>? savedBody;
+
+      final mockClient = MockClient((req) async {
+        final path = req.url.path;
+        if (path.endsWith('/api/voice/config') && req.method == 'GET') {
+          return http.Response(
+            jsonEncode({
+              'provider': savedBody?['provider'] ?? 'deepgram',
+              'direct_stt_enabled': true,
+              'direct_provider': savedBody?['provider'] ?? 'deepgram',
+              'direct_api_key_set': true,
+              'direct_api_key_hint': 'dg_1…234',
+              'direct_model': savedBody?['direct_model'] ?? 'nova-3',
+              'tts_provider': 'elevenlabs',
+              'tts_enabled': true,
+              'tts_api_key_set': true,
+              'tts_api_key_hint': 'sk_e…999',
+              'tts_model': 'eleven_multilingual_v2',
+              'tts_voice': '21m00Tcm4TlvDq8ikWAM',
+              'livekit_enabled': true,
+              'url': 'wss://livekit.example.com',
+              'model': savedBody?['model'] ?? 'deepgram/nova-3',
+              'language': 'ko',
+              'api_key_set': true,
+              'api_secret_set': true,
+              'worker_online': true,
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        if (path.endsWith('/api/voice/config') && req.method == 'PUT') {
+          savedBody = jsonDecode(req.body) as Map<String, dynamic>;
+          return http.Response(
+            jsonEncode({'ok': true, 'provider': savedBody?['provider'] ?? 'elevenlabs'}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        if (path.endsWith('/api/snapshot')) {
+          return http.Response(
+            jsonEncode({'peers': [], 'rooms': [], 'recent_messages': [], 'tasks': []}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response('{}', 200);
+      });
+
+      final controller = HubController(
+        enableNotifications: false,
+        clientFactory: (profile) => HubApiClient(
+          baseUrl: profile.url,
+          token: profile.token,
+          httpClient: mockClient,
+        ),
+      );
+      await controller.init();
+      await controller.addAndActivateHub(
+        url: 'https://hub.example.com',
+        token: 'tok',
+        name: 'ElevenLabs STT Hub',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildDarkTheme(),
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => ElevatedButton(
+                onPressed: () => showVoiceSettingsSheet(ctx, controller),
+                child: const Text('Open Voice Settings'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open Voice Settings'));
+      await tester.pumpAndSettle();
+
+      // Switch STT provider to ElevenLabs Scribe v2
+      await tester.tap(find.byKey(const ValueKey('voice-provider-select')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('ElevenLabs Scribe v2').last);
+      await tester.pumpAndSettle();
+
+      final directModelField = tester.widget<TextField>(
+        find.byKey(const ValueKey('voice-direct-model')),
+      );
+      expect(directModelField.controller?.text, 'scribe_v2');
+
+      // Tap ElevenLabs LiveKit preset chip
+      final elChip = find.byKey(const ValueKey('voice-lk-preset-elevenlabs'));
+      await tester.ensureVisible(elChip);
+      await tester.tap(elChip);
+      await tester.pumpAndSettle();
+
+      final lkModelField = tester.widget<TextField>(
+        find.byKey(const ValueKey('voice-lk-model')),
+      );
+      expect(lkModelField.controller?.text, 'elevenlabs/scribe_v2_realtime');
+
+      // Verify VoiceSttConfig shortLabel shows Scribe for elevenlabs and livekit/elevenlabs
+      expect(
+        const VoiceSttConfig(provider: 'elevenlabs', directSttEnabled: true).shortLabel,
+        'Scribe',
+      );
+      expect(
+        const VoiceSttConfig(
+          provider: 'livekit',
+          livekitEnabled: true,
+          model: 'elevenlabs/scribe_v2_realtime',
+        ).shortLabel,
+        'Scribe',
       );
 
       await tester.pumpWidget(const SizedBox.shrink());
