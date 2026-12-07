@@ -170,6 +170,9 @@ class PeerInfo {
     this.hostAgents = const {},
     this.clientVersion,
     this.clientAdapter,
+    this.serviceAdapter,
+    this.serviceProvider,
+    this.cloudConnected = false,
     this.updateAvailable = false,
     this.voiceId,
     this.voiceLabel,
@@ -203,6 +206,9 @@ class PeerInfo {
   final Map<String, HostAgentMeta> hostAgents;
   final String? clientVersion;
   final String? clientAdapter;
+  final String? serviceAdapter;
+  final String? serviceProvider;
+  final bool cloudConnected;
   final bool updateAvailable;
   final String? voiceId;
   final String? voiceLabel;
@@ -215,6 +221,16 @@ class PeerInfo {
   bool get isOnline => status.toLowerCase() == 'online';
   bool get isHuman => (role ?? '').toLowerCase() == 'human';
   bool get isHost => (kind ?? '').toLowerCase() == 'openbot-host';
+  bool get needsMcpSetup {
+    if (isHuman || isHost || (kind ?? '').toLowerCase() == 'openbot') {
+      return false;
+    }
+    const hiddenServiceAdapters = {'web', 'api', 'webhook'};
+    return !hiddenServiceAdapters.contains(
+      (serviceAdapter ?? '').toLowerCase(),
+    );
+  }
+
   bool get isWorking => activity.toLowerCase() == 'working';
   bool get isWaiting => activity.toLowerCase() == 'waiting';
 
@@ -282,6 +298,9 @@ class PeerInfo {
       hostAgents: hostAgents,
       clientVersion: clientVersion,
       clientAdapter: clientAdapter,
+      serviceAdapter: serviceAdapter,
+      serviceProvider: serviceProvider,
+      cloudConnected: cloudConnected,
       updateAvailable: updateAvailable,
       voiceId: voiceId,
       voiceLabel: voiceLabel,
@@ -317,6 +336,9 @@ class PeerInfo {
     Map<String, HostAgentMeta>? hostAgents,
     String? clientVersion,
     String? clientAdapter,
+    String? serviceAdapter,
+    String? serviceProvider,
+    bool? cloudConnected,
     bool? updateAvailable,
     String? voiceId,
     String? voiceLabel,
@@ -350,6 +372,9 @@ class PeerInfo {
       hostAgents: hostAgents ?? this.hostAgents,
       clientVersion: clientVersion ?? this.clientVersion,
       clientAdapter: clientAdapter ?? this.clientAdapter,
+      serviceAdapter: serviceAdapter ?? this.serviceAdapter,
+      serviceProvider: serviceProvider ?? this.serviceProvider,
+      cloudConnected: cloudConnected ?? this.cloudConnected,
       updateAvailable: updateAvailable ?? this.updateAvailable,
       voiceId: voiceId ?? this.voiceId,
       voiceLabel: voiceLabel ?? this.voiceLabel,
@@ -364,6 +389,8 @@ class PeerInfo {
 
   factory PeerInfo.fromJson(Map<String, dynamic> json) {
     final rawAgents = json['agents'];
+    final rawServiceConfig = json['service_config'];
+    final serviceConfig = rawServiceConfig is Map ? rawServiceConfig : null;
     final agentNames = <String, String>{};
     final hostAgents = <String, HostAgentMeta>{};
     if (rawAgents is List) {
@@ -405,6 +432,16 @@ class PeerInfo {
       hostAgents: hostAgents,
       clientVersion: _stringOrNull(json['client_version']),
       clientAdapter: _stringOrNull(json['client_adapter']),
+      serviceAdapter: serviceConfig == null
+          ? null
+          : _stringOrNull(serviceConfig['adapter']),
+      serviceProvider: serviceConfig == null
+          ? null
+          : _stringOrNull(serviceConfig['provider']),
+      cloudConnected:
+          serviceConfig != null &&
+          (serviceConfig['cloud_connected'] == true ||
+              serviceConfig['cloud_connected'] == 1),
       updateAvailable:
           json['update_available'] == true || json['update_available'] == 1,
       voiceId: _stringOrNull(json['voice_id']),
@@ -1117,13 +1154,15 @@ class VoiceSttConfig {
     this.source = 'none',
   });
 
-  final String provider; // 'deepgram' | 'elevenlabs' | 'openai' | 'groq' | 'livekit' | 'none'
+  final String
+  provider; // 'deepgram' | 'elevenlabs' | 'openai' | 'groq' | 'livekit' | 'none'
   final bool directSttEnabled;
   final String directProvider; // 'deepgram' | 'elevenlabs' | 'openai' | 'groq'
   final bool directApiKeySet;
   final String directApiKeyHint;
   final String directModel;
-  final String ttsProvider; // 'device' | 'openai' | 'elevenlabs' | 'google' | 'deepgram'
+  final String
+  ttsProvider; // 'device' | 'openai' | 'elevenlabs' | 'google' | 'deepgram'
   final bool ttsEnabled;
   final bool ttsApiKeySet;
   final String ttsApiKeyHint;

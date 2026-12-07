@@ -62,6 +62,26 @@ class _FakeManualHub {
               'client_adapter': 'service_bridge.py',
               'update_available': true,
             },
+            {
+              'id': 'scout',
+              'alias': 'Scout',
+              'role': 'claude',
+              'kind': 'mcp',
+              'status': 'online',
+            },
+            {
+              'id': 'muse',
+              'alias': 'Muse',
+              'role': 'muse',
+              'kind': 'service',
+              'status': 'online',
+              'service_config': {
+                'adapter': 'web',
+                'provider': 'muse',
+                'endpoint': 'https://muse.example.test/',
+                'cloud_connected': true,
+              },
+            },
           ],
           'rooms': [],
           'recent_messages': [],
@@ -102,67 +122,89 @@ void main() {
   });
 
   group('DeployProvider bilingual catalog', () {
-    test('all 5 providers have clean KO and EN copy and Zeabur step 3 matches tab wording', () {
-      expect(kDeployProviders.length, 5);
-      for (final p in kDeployProviders) {
-        expect(p.badgeFor(false), isNotEmpty);
-        expect(p.badgeFor(true), isNotEmpty);
-        expect(p.costTagFor(false), isNotEmpty);
-        expect(p.costTagFor(true), isNotEmpty);
-        expect(p.summaryFor(false), isNotEmpty);
-        expect(p.summaryFor(true), isNotEmpty);
-        expect(p.stepsFor(false).length, 3);
-        expect(p.stepsFor(true).length, 3);
-        // Ensure English fields contain no leftover Hangul syllables.
-        final hangul = RegExp(r'[\uAC00-\uD7A3]');
-        expect(hangul.hasMatch(p.badgeFor(true)), isFalse, reason: '${p.id} badgeEn');
-        expect(hangul.hasMatch(p.costTagFor(true)), isFalse, reason: '${p.id} costTagEn');
-        expect(hangul.hasMatch(p.summaryFor(true)), isFalse, reason: '${p.id} summaryEn');
-        for (final step in p.stepsFor(true)) {
-          expect(hangul.hasMatch(step), isFalse, reason: '${p.id} stepsEn: $step');
+    test(
+      'all 5 providers have clean KO and EN copy and Zeabur step 3 matches tab wording',
+      () {
+        expect(kDeployProviders.length, 5);
+        for (final p in kDeployProviders) {
+          expect(p.badgeFor(false), isNotEmpty);
+          expect(p.badgeFor(true), isNotEmpty);
+          expect(p.costTagFor(false), isNotEmpty);
+          expect(p.costTagFor(true), isNotEmpty);
+          expect(p.summaryFor(false), isNotEmpty);
+          expect(p.summaryFor(true), isNotEmpty);
+          expect(p.stepsFor(false).length, 3);
+          expect(p.stepsFor(true).length, 3);
+          // Ensure English fields contain no leftover Hangul syllables.
+          final hangul = RegExp(r'[\uAC00-\uD7A3]');
+          expect(
+            hangul.hasMatch(p.badgeFor(true)),
+            isFalse,
+            reason: '${p.id} badgeEn',
+          );
+          expect(
+            hangul.hasMatch(p.costTagFor(true)),
+            isFalse,
+            reason: '${p.id} costTagEn',
+          );
+          expect(
+            hangul.hasMatch(p.summaryFor(true)),
+            isFalse,
+            reason: '${p.id} summaryEn',
+          );
+          for (final step in p.stepsFor(true)) {
+            expect(
+              hangul.hasMatch(step),
+              isFalse,
+              reason: '${p.id} stepsEn: $step',
+            );
+          }
         }
-      }
 
-      final zeabur = kDeployProviders.firstWhere((p) => p.id == 'zeabur');
-      expect(zeabur.stepsFor(false)[2], contains('허브 연결'));
-      expect(zeabur.stepsFor(false)[2], isNot(contains('기존 허브 연결')));
-      expect(zeabur.stepsFor(true)[2], contains('Connect Hub'));
-    });
+        final zeabur = kDeployProviders.firstWhere((p) => p.id == 'zeabur');
+        expect(zeabur.stepsFor(false)[2], contains('허브 연결'));
+        expect(zeabur.stepsFor(false)[2], isNot(contains('기존 허브 연결')));
+        expect(zeabur.stepsFor(true)[2], contains('Connect Hub'));
+      },
+    );
   });
 
   group('OnboardingScreen deploy & local tabs', () {
-    testWidgets('1-Click Deploy tab translates all provider cards when toggled to EN', (
-      tester,
-    ) async {
-      // Narrow screen check for zero overflow.
-      tester.view.physicalSize = const Size(360, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+    testWidgets(
+      '1-Click Deploy tab translates all provider cards when toggled to EN',
+      (tester) async {
+        // Narrow screen check for zero overflow.
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
 
-      final controller = HubController(
-        enableNotifications: false,
-        standaloneUpdateFetcher: (_) async => null,
-      );
-      addTearDown(controller.dispose);
-      await controller.init();
+        final controller = HubController(
+          enableNotifications: false,
+          standaloneUpdateFetcher: (_) async => null,
+        );
+        addTearDown(controller.dispose);
+        await controller.init();
 
-      await tester.pumpWidget(PeersBridgeApp(controller: controller));
-      await tester.pumpAndSettle();
+        await tester.pumpWidget(PeersBridgeApp(controller: controller));
+        await tester.pumpAndSettle();
 
-      await tester.tap(find.text('1클릭 배포'));
-      await tester.pumpAndSettle();
+        await tester.tap(find.text('1클릭 배포'));
+        await tester.pumpAndSettle();
 
-      expect(find.text('가성비 추천'), findsOneWidget);
-      expect(find.text('아시아 리전 · 완전 자동'), findsOneWidget);
+        expect(find.text('가성비 추천'), findsOneWidget);
+        expect(find.text('아시아 리전 · 완전 자동'), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('onboarding-language-toggle')));
-      await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('onboarding-language-toggle')),
+        );
+        await tester.pumpAndSettle();
 
-      expect(find.text('Best Value'), findsOneWidget);
-      expect(find.text('Asia Regions · Fully Auto'), findsOneWidget);
-      expect(find.text('가성비 추천'), findsNothing);
-      expect(find.textContaining('Connect Hub'), findsAtLeastNWidgets(1));
-    });
+        expect(find.text('Best Value'), findsOneWidget);
+        expect(find.text('Asia Regions · Fully Auto'), findsOneWidget);
+        expect(find.text('가성비 추천'), findsNothing);
+        expect(find.textContaining('Connect Hub'), findsAtLeastNWidgets(1));
+      },
+    );
 
     testWidgets(
       'Local Server tab provides 1-tap copy, strong token guidance, and Windows PowerShell toggle',
@@ -203,7 +245,9 @@ void main() {
         expect(find.textContaining('openssl rand -hex 24'), findsOneWidget);
 
         // 1-tap copy on macOS / Linux command.
-        await tester.tap(find.byKey(const ValueKey('local-quickstart-copy-btn')));
+        await tester.tap(
+          find.byKey(const ValueKey('local-quickstart-copy-btn')),
+        );
         await tester.pumpAndSettle();
         expect(copiedText, contains('openssl rand -hex 24'));
         expect(copiedText, isNot(contains('my-secret')));
@@ -212,11 +256,19 @@ void main() {
         // Switch to Windows PowerShell and copy again.
         await tester.tap(find.byKey(const ValueKey('local-shell-windows')));
         await tester.pumpAndSettle();
-        expect(find.textContaining(r'$env:CLAUDE_PEERS_HUB_TOKEN'), findsAtLeastNWidgets(1));
+        expect(
+          find.textContaining(r'$env:CLAUDE_PEERS_HUB_TOKEN'),
+          findsAtLeastNWidgets(1),
+        );
 
-        await tester.tap(find.byKey(const ValueKey('local-quickstart-copy-btn')));
+        await tester.tap(
+          find.byKey(const ValueKey('local-quickstart-copy-btn')),
+        );
         await tester.pumpAndSettle();
-        expect(copiedText, contains(r'$env:CLAUDE_PEERS_HUB_TOKEN = "<YOUR_STRONG_TOKEN>"'));
+        expect(
+          copiedText,
+          contains(r'$env:CLAUDE_PEERS_HUB_TOKEN = "<YOUR_STRONG_TOKEN>"'),
+        );
         expect(copiedText, contains(r'$env:CLAUDE_PEERS_HOST = "0.0.0.0"'));
       },
     );
@@ -230,74 +282,80 @@ void main() {
       status: 'online',
     );
 
-    test('uses <HUB_TOKEN> placeholder when no active hub is configured', () async {
-      final controller = HubController(
-        enableNotifications: false,
-        standaloneUpdateFetcher: (_) async => null,
-      );
-      addTearDown(controller.dispose);
-      await controller.init();
+    test(
+      'uses <HUB_TOKEN> placeholder when no active hub is configured',
+      () async {
+        final controller = HubController(
+          enableNotifications: false,
+          standaloneUpdateFetcher: (_) async => null,
+        );
+        addTearDown(controller.dispose);
+        await controller.init();
 
-      final mcpMap =
-          jsonDecode(controller.buildMcpConfigJson(samplePeer.id))
-              as Map<String, dynamic>;
-      final srv =
-          (mcpMap['mcpServers'] as Map<String, dynamic>)['peers-bridge']
-              as Map<String, dynamic>;
-      expect(
-        (srv['headers'] as Map<String, dynamic>)['Authorization'],
-        'Bearer <HUB_TOKEN>',
-      );
+        final mcpMap =
+            jsonDecode(controller.buildMcpConfigJson(samplePeer.id))
+                as Map<String, dynamic>;
+        final srv =
+            (mcpMap['mcpServers'] as Map<String, dynamic>)['peers-bridge']
+                as Map<String, dynamic>;
+        expect(
+          (srv['headers'] as Map<String, dynamic>)['Authorization'],
+          'Bearer <HUB_TOKEN>',
+        );
 
-      final promptKo = controller.buildHttpPrompt(samplePeer);
-      expect(promptKo, contains('Authorization: Bearer <HUB_TOKEN>'));
-      expect(promptKo, contains('/create-task'));
-      expect(promptKo, contains('/update-task'));
+        final promptKo = controller.buildHttpPrompt(samplePeer);
+        expect(promptKo, contains('Authorization: Bearer <HUB_TOKEN>'));
+        expect(promptKo, contains('/create-task'));
+        expect(promptKo, contains('/update-task'));
 
-      await controller.setAppLanguage(AppLanguage.en);
-      final promptEn = controller.buildHttpPrompt(samplePeer);
-      expect(promptEn, contains('Authorization: Bearer <HUB_TOKEN>'));
-      expect(promptEn, contains('/create-task'));
-      expect(promptEn, contains('/update-task'));
-    });
+        await controller.setAppLanguage(AppLanguage.en);
+        final promptEn = controller.buildHttpPrompt(samplePeer);
+        expect(promptEn, contains('Authorization: Bearer <HUB_TOKEN>'));
+        expect(promptEn, contains('/create-task'));
+        expect(promptEn, contains('/update-task'));
+      },
+    );
 
-    test('omits Authorization header cleanly when active hub has empty token', () async {
-      final fake = _FakeManualHub();
-      addTearDown(fake.dispose);
-      final controller = HubController(
-        enableNotifications: false,
-        clientFactory: fake.buildClient,
-        standaloneUpdateFetcher: (_) async => null,
-      );
-      await controller.init();
-      await controller.addAndActivateHub(
-        url: 'http://127.0.0.1:7899',
-        token: '',
-        name: 'Local No-Auth Hub',
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+    test(
+      'omits Authorization header cleanly when active hub has empty token',
+      () async {
+        final fake = _FakeManualHub();
+        addTearDown(fake.dispose);
+        final controller = HubController(
+          enableNotifications: false,
+          clientFactory: fake.buildClient,
+          standaloneUpdateFetcher: (_) async => null,
+        );
+        await controller.init();
+        await controller.addAndActivateHub(
+          url: 'http://127.0.0.1:7899',
+          token: '',
+          name: 'Local No-Auth Hub',
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 20));
 
-      final mcpRaw = controller.buildMcpConfigJson(samplePeer.id);
-      expect(mcpRaw, isNot(contains('Bearer ')));
-      final mcpMap = jsonDecode(mcpRaw) as Map<String, dynamic>;
-      final srv =
-          (mcpMap['mcpServers'] as Map<String, dynamic>)['peers-bridge']
-              as Map<String, dynamic>;
-      expect(srv.containsKey('headers'), isFalse);
+        final mcpRaw = controller.buildMcpConfigJson(samplePeer.id);
+        expect(mcpRaw, isNot(contains('Bearer ')));
+        final mcpMap = jsonDecode(mcpRaw) as Map<String, dynamic>;
+        final srv =
+            (mcpMap['mcpServers'] as Map<String, dynamic>)['peers-bridge']
+                as Map<String, dynamic>;
+        expect(srv.containsKey('headers'), isFalse);
 
-      final promptKo = controller.buildHttpPrompt(samplePeer);
-      expect(promptKo, isNot(contains('Bearer ')));
-      expect(promptKo, contains('/create-task'));
-      expect(promptKo, contains('/update-task'));
+        final promptKo = controller.buildHttpPrompt(samplePeer);
+        expect(promptKo, isNot(contains('Bearer ')));
+        expect(promptKo, contains('/create-task'));
+        expect(promptKo, contains('/update-task'));
 
-      await controller.setAppLanguage(AppLanguage.en);
-      final promptEn = controller.buildHttpPrompt(samplePeer);
-      expect(promptEn, isNot(contains('Bearer ')));
-      expect(promptEn, contains('/create-task'));
-      expect(promptEn, contains('/update-task'));
+        await controller.setAppLanguage(AppLanguage.en);
+        final promptEn = controller.buildHttpPrompt(samplePeer);
+        expect(promptEn, isNot(contains('Bearer ')));
+        expect(promptEn, contains('/create-task'));
+        expect(promptEn, contains('/update-task'));
 
-      controller.dispose();
-    });
+        controller.dispose();
+      },
+    );
 
     test('includes Bearer token when active hub has non-empty token', () async {
       final fake = _FakeManualHub();
@@ -332,65 +390,111 @@ void main() {
       controller.dispose();
     });
 
-    testWidgets('PeersTab adapter update sheet clarifies PEERS_AUTO_UPDATE=1 scope in KO and EN', (
-      tester,
-    ) async {
-      final fake = _FakeManualHub();
-      addTearDown(fake.dispose);
-      final controller = HubController(
-        enableNotifications: false,
-        clientFactory: fake.buildClient,
-        standaloneUpdateFetcher: (_) async => null,
-      );
-      await controller.init();
-      await controller.addAndActivateHub(
-        url: 'https://hub.example.test',
-        token: '',
-        name: 'Hub',
-      );
+    testWidgets(
+      'PeersTab adapter update sheet clarifies PEERS_AUTO_UPDATE=1 scope in KO and EN',
+      (tester) async {
+        final fake = _FakeManualHub();
+        addTearDown(fake.dispose);
+        final controller = HubController(
+          enableNotifications: false,
+          clientFactory: fake.buildClient,
+          standaloneUpdateFetcher: (_) async => null,
+        );
+        await controller.init();
+        await controller.addAndActivateHub(
+          url: 'https://hub.example.test',
+          token: '',
+          name: 'Hub',
+        );
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: buildDarkTheme(),
-          home: AnimatedBuilder(
-            animation: controller,
-            builder: (_, _) => PeersTab(controller: controller),
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildDarkTheme(),
+            home: AnimatedBuilder(
+              animation: controller,
+              builder: (_, _) => PeersTab(controller: controller),
+            ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('peer-update-bot-1')));
-      await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('peer-update-bot-1')));
+        await tester.pumpAndSettle();
 
-      expect(find.textContaining('PEERS_AUTO_UPDATE=1'), findsOneWidget);
-      expect(find.textContaining('openbot_bridge.py'), findsOneWidget);
-      expect(find.textContaining('git pull'), findsOneWidget);
+        expect(find.textContaining('PEERS_AUTO_UPDATE=1'), findsOneWidget);
+        expect(find.textContaining('openbot_bridge.py'), findsOneWidget);
+        expect(find.textContaining('git pull'), findsOneWidget);
 
-      Navigator.of(tester.element(find.textContaining('PEERS_AUTO_UPDATE=1'))).pop();
-      await tester.pumpAndSettle();
+        Navigator.of(
+          tester.element(find.textContaining('PEERS_AUTO_UPDATE=1')),
+        ).pop();
+        await tester.pumpAndSettle();
 
-      await controller.setAppLanguage(AppLanguage.en);
-      await tester.pumpAndSettle();
+        await controller.setAppLanguage(AppLanguage.en);
+        await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('peer-update-bot-1')));
-      await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('peer-update-bot-1')));
+        await tester.pumpAndSettle();
 
-      expect(find.textContaining('PEERS_AUTO_UPDATE=1'), findsOneWidget);
-      expect(find.textContaining('openbot_bridge.py only'), findsOneWidget);
-      expect(find.textContaining('git pull'), findsOneWidget);
+        expect(find.textContaining('PEERS_AUTO_UPDATE=1'), findsOneWidget);
+        expect(find.textContaining('openbot_bridge.py only'), findsOneWidget);
+        expect(find.textContaining('git pull'), findsOneWidget);
 
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump();
-      controller.dispose();
-    });
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        controller.dispose();
+      },
+    );
+
+    test(
+      'PeerInfo preserves service adapter metadata through copyWith and host resolution',
+      () {
+        final muse = PeerInfo.fromJson({
+          'id': 'muse',
+          'alias': 'Muse',
+          'kind': 'service',
+          'status': 'online',
+          'service_config': {
+            'adapter': 'web',
+            'provider': 'muse',
+            'cloud_connected': true,
+          },
+        });
+        expect(muse.needsMcpSetup, isFalse);
+        expect(muse.copyWith(notifyMuted: true).needsMcpSetup, isFalse);
+        expect(
+          muse
+              .withResolvedHostAgent(const HostAgentMeta(id: 'agent'))
+              .needsMcpSetup,
+          isFalse,
+        );
+
+        final scout = PeerInfo.fromJson({
+          'id': 'scout',
+          'alias': 'Scout',
+          'kind': 'mcp',
+          'status': 'online',
+        });
+        expect(scout.needsMcpSetup, isTrue);
+        expect(scout.copyWith(notifyMuted: true).needsMcpSetup, isTrue);
+      },
+    );
 
     testWidgets(
-      'ChatRoomScreen overflow menu omits MCP setup while PeersTab shows purpose-named Bot Tools (MCP) in KO and EN',
+      'ChatRoomScreen omits MCP setup while PeersTab shows friendly Connect App flow only for eligible bots in KO and EN',
       (tester) async {
-        final controller = HubController(enableNotifications: false);
-        addTearDown(controller.dispose);
-        await controller.enterDemoMode();
+        final fake = _FakeManualHub();
+        addTearDown(fake.dispose);
+        final controller = HubController(
+          enableNotifications: false,
+          clientFactory: fake.buildClient,
+        );
+        await controller.init();
+        await controller.addAndActivateHub(
+          url: 'https://hub.example.test',
+          token: '',
+          name: 'Hub',
+        );
 
         // 1) ChatRoomScreen 1:1 menu must NOT contain MCP URL copy item.
         await tester.pumpWidget(
@@ -407,13 +511,16 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('chat-room-menu-btn')));
         await tester.pumpAndSettle();
         expect(find.textContaining('MCP'), findsNothing);
-        expect(find.byKey(const ValueKey('chat-room-bot-voice-item')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('chat-room-bot-voice-item')),
+          findsOneWidget,
+        );
 
         // Dismiss popup menu.
         await tester.tapAt(const Offset(10, 10));
         await tester.pumpAndSettle();
 
-        // 2) PeersTab shows purpose-named Bot Tools (MCP) button & sheet in KO and EN.
+        // 2) PeersTab keeps the connect action for standalone/MCP bots and hides it for direct web-service bots.
         await tester.pumpWidget(
           MaterialApp(
             theme: buildDarkTheme(),
@@ -427,41 +534,54 @@ void main() {
 
         final mcpBtn = find.byKey(const ValueKey('peer-mcp-scout'));
         expect(mcpBtn, findsOneWidget);
-        expect(find.byTooltip('협업 도구 연결 (MCP)'), findsWidgets);
+        expect(find.byKey(const ValueKey('peer-mcp-muse')), findsNothing);
+        expect(find.byTooltip('앱 연결 방법'), findsWidgets);
 
         await tester.tap(mcpBtn);
         await tester.pumpAndSettle();
 
-        expect(find.textContaining('협업 도구 연결 (MCP)'), findsOneWidget);
+        expect(find.textContaining('Scout 연결하기'), findsOneWidget);
         expect(
-          find.text(
-            '다른 봇 호출과 업무 현황판 연동을 URL 한 줄로 연결합니다 (별도 스킬 설치 불필요)',
-          ),
+          find.text('사용 중인 AI 앱에 아래 내용을 복사해 붙여넣기만 하면 바로 연결됩니다.'),
           findsOneWidget,
         );
+        expect(find.text('1 · 대화창에 붙여넣기 (피클 등)'), findsOneWidget);
+        expect(
+          find.text('2 · 앱 설정에 주소 입력하기 (Claude · Cursor · GUI 앱)'),
+          findsOneWidget,
+        );
+        expect(find.text('3 · 연결 확인하기'), findsOneWidget);
 
-        Navigator.of(
-          tester.element(find.textContaining('협업 도구 연결 (MCP)')),
-        ).pop();
+        Navigator.of(tester.element(find.textContaining('Scout 연결하기'))).pop();
         await tester.pumpAndSettle();
 
         await controller.setAppLanguage(AppLanguage.en);
         await tester.pumpAndSettle();
 
-        expect(find.byTooltip('Bot Tools (MCP)'), findsWidgets);
+        expect(find.byTooltip('Connect App'), findsWidgets);
         await tester.tap(mcpBtn);
         await tester.pumpAndSettle();
 
-        expect(find.textContaining('Bot Tools (MCP)'), findsOneWidget);
+        expect(find.textContaining('Connect Scout'), findsOneWidget);
+        expect(
+          find.text('Paste the snippet below into your AI app to connect.'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('1 · Paste in chat (Pickle and similar apps)'),
+          findsOneWidget,
+        );
         expect(
           find.text(
-            'Enable cross-bot messaging and task board with one URL — no skill install needed',
+            '2 · Enter the address in app settings (Claude · Cursor · GUI apps)',
           ),
           findsOneWidget,
         );
+        expect(find.text('3 · Check the connection'), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();
+        controller.dispose();
       },
     );
   });
