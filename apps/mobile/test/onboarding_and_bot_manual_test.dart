@@ -237,8 +237,21 @@ void main() {
         await tester.pumpWidget(PeersBridgeApp(controller: controller));
         await tester.pumpAndSettle();
 
+        expect(find.text('허브 접속 토큰'), findsOneWidget);
+        expect(
+          find.textContaining('허브 토큰 (CLAUDE_PEERS_HUB_TOKEN)'),
+          findsNothing,
+        );
+
         await tester.tap(find.text('로컬 서버'));
         await tester.pumpAndSettle();
+
+        expect(
+          find.text(
+            '클라우드 1클릭 배포를 쓰면 터미널 작업이 필요 없습니다. 내 PC에서 직접 허브를 띄울 때만 사용하세요.',
+          ),
+          findsOneWidget,
+        );
 
         // Must never show weak 'my-secret' token placeholder.
         expect(find.textContaining('my-secret'), findsNothing);
@@ -391,7 +404,7 @@ void main() {
     });
 
     testWidgets(
-      'PeersTab adapter update sheet clarifies PEERS_AUTO_UPDATE=1 scope in KO and EN',
+      'PeersTab adapter update sheet keeps PEERS_AUTO_UPDATE=1 inside collapsed Advanced in KO and EN',
       (tester) async {
         final fake = _FakeManualHub();
         addTearDown(fake.dispose);
@@ -421,13 +434,22 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('peer-update-bot-1')));
         await tester.pumpAndSettle();
 
+        expect(find.text('⬆️ PickleBot 업데이트'), findsOneWidget);
+        expect(find.textContaining('PEERS_AUTO_UPDATE=1'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('peer-update-run-btn')),
+          findsOneWidget,
+        );
+
+        await tester.tap(
+          find.byKey(const ValueKey('peer-update-advanced-toggle')),
+        );
+        await tester.pumpAndSettle();
         expect(find.textContaining('PEERS_AUTO_UPDATE=1'), findsOneWidget);
         expect(find.textContaining('openbot_bridge.py'), findsOneWidget);
         expect(find.textContaining('git pull'), findsOneWidget);
 
-        Navigator.of(
-          tester.element(find.textContaining('PEERS_AUTO_UPDATE=1')),
-        ).pop();
+        Navigator.of(tester.element(find.text('⬆️ PickleBot 업데이트'))).pop();
         await tester.pumpAndSettle();
 
         await controller.setAppLanguage(AppLanguage.en);
@@ -436,6 +458,13 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('peer-update-bot-1')));
         await tester.pumpAndSettle();
 
+        expect(find.text('⬆️ Update PickleBot'), findsOneWidget);
+        expect(find.textContaining('PEERS_AUTO_UPDATE=1'), findsNothing);
+
+        await tester.tap(
+          find.byKey(const ValueKey('peer-update-advanced-toggle')),
+        );
+        await tester.pumpAndSettle();
         expect(find.textContaining('PEERS_AUTO_UPDATE=1'), findsOneWidget);
         expect(find.textContaining('openbot_bridge.py only'), findsOneWidget);
         expect(find.textContaining('git pull'), findsOneWidget);

@@ -263,6 +263,9 @@ class HubController extends ChangeNotifier {
   bool _triggeringServerUpdate = false;
   bool get triggeringServerUpdate => _triggeringServerUpdate;
 
+  final Set<String> _updatingPeerIds = <String>{};
+  Set<String> get updatingPeerIds => Set<String>.unmodifiable(_updatingPeerIds);
+
   bool _updateBannerDismissed = false;
   bool get updateBannerDismissed => _updateBannerDismissed;
 
@@ -1254,6 +1257,7 @@ class HubController extends ChangeNotifier {
     _versionInfo = null;
     _checkingUpdates = false;
     _triggeringServerUpdate = false;
+    _updatingPeerIds.clear();
     _updateBannerDismissed = false;
   }
 
@@ -1634,6 +1638,62 @@ class HubController extends ChangeNotifier {
     return result;
   }
 
+  /// Starts the hub-mediated one-tap update flow for [peerId].
+  ///
+  /// The peer is exposed in [updatingPeerIds] while the request is in flight,
+  /// then peers are refreshed immediately so queued/updating/failed remote
+  /// status coming from the hub is reflected without a manual pull-to-refresh.
+  /// Like [triggerServerUpdate], transport and business failures resolve to a
+  /// result instead of throwing so sheets can render a SnackBar.
+  Future<PeerUpdateResult> triggerPeerUpdate(String peerId) async {
+    final cleanId = peerId.trim();
+    final peerMode = peerById(cleanId)?.updateMode ?? '';
+    final c = _client;
+    if (c == null || cleanId.isEmpty) {
+      return PeerUpdateResult(
+        ok: false,
+        mode: peerMode,
+        status: 'failed',
+        detail: strings.t('허브에 연결되지 않았습니다.', 'Not connected to a hub.'),
+        targetId: cleanId,
+      );
+    }
+    if (_updatingPeerIds.contains(cleanId)) {
+      return PeerUpdateResult(
+        ok: false,
+        mode: peerMode,
+        status: 'already_updating',
+        detail: strings.t(
+          '이미 업데이트를 진행 중입니다.',
+          'An update is already in progress.',
+        ),
+        targetId: cleanId,
+      );
+    }
+
+    final epoch = _connectionEpoch;
+    _updatingPeerIds.add(cleanId);
+    notifyListeners();
+    PeerUpdateResult result;
+    try {
+      result = await c.triggerPeerUpdate(cleanId);
+    } catch (e) {
+      result = PeerUpdateResult(
+        ok: false,
+        mode: peerMode,
+        status: 'failed',
+        detail: e.toString(),
+        targetId: cleanId,
+      );
+    }
+    if (epoch == _connectionEpoch) {
+      await refresh();
+      _updatingPeerIds.remove(cleanId);
+      notifyListeners();
+    }
+    return result;
+  }
+
   /// Downloads the latest release APK inside the Android app (reporting live
   /// progress via [appUpdateProgress] / [appUpdateStatus]) and immediately
   /// opens Android's native installer sheet. On non-Android platforms returns
@@ -1643,18 +1703,27 @@ class HubController extends ChangeNotifier {
     if (apkUrl == null || apkUrl.isEmpty) {
       return AppUpdateInstallResult(
         ok: false,
-        message: strings.t('다운로드할 APK 주소가 없습니다.', 'No APK download URL available.'),
+        message: strings.t(
+          '다운로드할 APK 주소가 없습니다.',
+          'No APK download URL available.',
+        ),
       );
     }
     if (_appUpdating) {
       return AppUpdateInstallResult(
         ok: false,
-        message: strings.t('이미 업데이트를 다운로드 중입니다.', 'Update is already downloading.'),
+        message: strings.t(
+          '이미 업데이트를 다운로드 중입니다.',
+          'Update is already downloading.',
+        ),
       );
     }
     _appUpdating = true;
     _appUpdateProgress = null;
-    _appUpdateStatus = strings.t('업데이트 다운로드 준비 중…', 'Preparing update download…');
+    _appUpdateStatus = strings.t(
+      '업데이트 다운로드 준비 중…',
+      'Preparing update download…',
+    );
     notifyListeners();
     try {
       final res = await _appUpdateService.downloadAndInstall(
@@ -1669,10 +1738,7 @@ class HubController extends ChangeNotifier {
                     'APK 다운로드 중… $pct% (${mb}MB)',
                     'Downloading APK… $pct% (${mb}MB)',
                   )
-                : strings.t(
-                    'APK 다운로드 중… ${mb}MB',
-                    'Downloading APK… ${mb}MB',
-                  );
+                : strings.t('APK 다운로드 중… ${mb}MB', 'Downloading APK… ${mb}MB');
           } else {
             final mb = (recv / (1024 * 1024)).toStringAsFixed(1);
             _appUpdateStatus = strings.t(
@@ -1692,7 +1758,9 @@ class HubController extends ChangeNotifier {
   }
 
   Future<void> _ensureNotificationPermissionOnce() async {
-    if (!enableNotifications || !_notificationsEnabled || _didRequestNotifPermission) {
+    if (!enableNotifications ||
+        !_notificationsEnabled ||
+        _didRequestNotifPermission) {
       return;
     }
     _didRequestNotifPermission = true;
@@ -1751,7 +1819,7 @@ class HubController extends ChangeNotifier {
         _connectionState = HubConnectionState.error;
         notifyListeners();
         unawaited(checkForUpdates());
-      unawaited(refreshVoiceConfig());
+        unawaited(refreshVoiceConfig());
         return;
       }
       unawaited(checkForUpdates());
@@ -2311,10 +2379,7 @@ class HubController extends ChangeNotifier {
       if (targets.isEmpty && roomId.startsWith('peer:')) {
         final parsed = parseBotPairRoomId(roomId);
         if (parsed != null) {
-          targets = [
-            parsed.$1,
-            if (parsed.$2 != parsed.$1) parsed.$2,
-          ];
+          targets = [parsed.$1, if (parsed.$2 != parsed.$1) parsed.$2];
         }
       }
       if (targets.isEmpty && roomId.startsWith('task:')) {
@@ -2341,7 +2406,10 @@ class HubController extends ChangeNotifier {
                   '이 업무 주제방에 배정된 봇이 없습니다.',
                   'No bots assigned to this task topic room.',
                 )
-              : strings.t('이 그룹방에 참여 중인 봇이 없습니다.', 'No bots in this group room.'),
+              : strings.t(
+                  '이 그룹방에 참여 중인 봇이 없습니다.',
+                  'No bots in this group room.',
+                ),
         );
       }
       await c.sendMessage(

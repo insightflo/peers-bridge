@@ -543,10 +543,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       children: [
         Text(
           s.t('내 AI 봇 허브에 연결하세요', 'Connect to your AI Bot Hub'),
-          style: Theme.of(context)
-              .textTheme
-              .titleLarge
-              ?.copyWith(fontWeight: FontWeight.w700),
+          style: Theme.of(
+            context,
+          ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 6),
         Text(
@@ -573,10 +572,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           obscureText: _obscureToken,
           autocorrect: false,
           decoration: InputDecoration(
-            labelText: s.t(
-              '허브 토큰 (CLAUDE_PEERS_HUB_TOKEN)',
-              'Hub Token (CLAUDE_PEERS_HUB_TOKEN)',
-            ),
+            labelText: s.t('허브 접속 토큰', 'Hub Access Token'),
             hintText: s.t(
               '로컬 무인증 테스트 시 비워 두기 가능',
               'Optional for unauthenticated local hubs',
@@ -821,8 +817,14 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                 label: Text(
                   _detectedAuthGate == AuthGateType.cloudflareAccess
                       ? (_capturedCookie.isNotEmpty
-                            ? s.t('Cloudflare 다시 로그인', 'Sign in to Cloudflare again')
-                            : s.t('Cloudflare 로그인 화면 열기', 'Open Cloudflare Login'))
+                            ? s.t(
+                                'Cloudflare 다시 로그인',
+                                'Sign in to Cloudflare again',
+                              )
+                            : s.t(
+                                'Cloudflare 로그인 화면 열기',
+                                'Open Cloudflare Login',
+                              ))
                       : s.t('서비스 로그인 화면 열기', 'Open Service Login'),
                 ),
               ),
@@ -903,7 +905,10 @@ class _OnboardingScreenState extends State<OnboardingScreen>
               autocorrect: false,
               decoration: InputDecoration(
                 labelText: s.t('인증 헤더 이름', 'Auth Header Name'),
-                hintText: s.t('예: X-Auth-Token 또는 Cookie', 'e.g. X-Auth-Token or Cookie'),
+                hintText: s.t(
+                  '예: X-Auth-Token 또는 Cookie',
+                  'e.g. X-Auth-Token or Cookie',
+                ),
                 prefixIcon: const Icon(Icons.http),
               ),
             ),
@@ -1073,6 +1078,27 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: AppColors.teal.withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.teal.withValues(alpha: 0.28)),
+          ),
+          child: Text(
+            s.t(
+              '클라우드 1클릭 배포를 쓰면 터미널 작업이 필요 없습니다. 내 PC에서 직접 허브를 띄울 때만 사용하세요.',
+              'Cloud 1-click deploy requires no terminal setup. Use this tab only when self-hosting on your PC.',
+            ),
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.4,
+              color: cs.onSurface.withValues(alpha: 0.78),
+            ),
+          ),
+        ),
         _buildStepStrip(cs, [
           s.t('PC에서 실행', 'Run on PC'),
           s.t('주소 프리셋 선택', 'Pick URL Preset'),
@@ -1085,7 +1111,10 @@ class _OnboardingScreenState extends State<OnboardingScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  s.t('1. 내 PC에서 30초 로컬 서버 실행', '1. Run Local Server on Your PC (30s)'),
+                  s.t(
+                    '1. 내 PC에서 30초 로컬 서버 실행',
+                    '1. Run Local Server on Your PC (30s)',
+                  ),
                   style: const TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
@@ -1187,7 +1216,10 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
           child: Text(
-            s.t('2. 빠른 주소 프리셋 (탭하면 연결 화면으로 이동)', '2. Quick URL Presets (tap to prefill)'),
+            s.t(
+              '2. 빠른 주소 프리셋 (탭하면 연결 화면으로 이동)',
+              '2. Quick URL Presets (tap to prefill)',
+            ),
             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
           ),
         ),
@@ -1230,7 +1262,10 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           child: ListTile(
             leading: const Icon(Icons.shield_outlined),
             title: Text(
-              s.t('Tailscale Serve (개인 HTTPS)', 'Tailscale Serve (Private HTTPS)'),
+              s.t(
+                'Tailscale Serve (개인 HTTPS)',
+                'Tailscale Serve (Private HTTPS)',
+              ),
             ),
             subtitle: Text(
               s.t(
