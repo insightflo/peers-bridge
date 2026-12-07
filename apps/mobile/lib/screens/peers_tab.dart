@@ -114,17 +114,7 @@ class PeersTab extends StatelessWidget {
     final s = AppStrings.of(context, controller);
     final mcpUrl = controller.buildMcpUrl(peer.id);
     final httpPrompt = controller.buildHttpPrompt(peer);
-    final tok = controller.activeHub?.token ?? '<HUB_TOKEN>';
-    final mcpJson = '''{
-  "mcpServers": {
-    "peers-bridge": {
-      "url": "$mcpUrl",
-      "headers": {
-        "Authorization": "Bearer $tok"
-      }
-    }
-  }
-}''';
+    final mcpJson = controller.buildMcpConfigJson(peer.id);
 
     void copy(String label, String text) {
       Clipboard.setData(ClipboardData(text: text));
@@ -335,8 +325,8 @@ class PeersTab extends StatelessWidget {
                 const SizedBox(height: 12),
                 Text(
                   s.t(
-                    '팁: 환경변수 PEERS_AUTO_UPDATE=1 을 설정하면 허브 업데이트 시 자동으로 최신 어댑터를 유지합니다.',
-                    'Tip: Set PEERS_AUTO_UPDATE=1 to opt in to automatic adapter updates.',
+                    '팁: 환경변수 PEERS_AUTO_UPDATE=1 은 openbot_bridge.py 자동 업데이트 전용입니다. 그 외 어댑터는 위 --self-update 명령 또는 git pull로 업데이트하세요.',
+                    'Tip: PEERS_AUTO_UPDATE=1 enables automatic updates for openbot_bridge.py only. Update other bridges with the --self-update command above or git pull.',
                   ),
                   style: TextStyle(
                     fontSize: 12,

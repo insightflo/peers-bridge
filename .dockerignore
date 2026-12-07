@@ -10,8 +10,10 @@ __pycache__
 .herdr
 node_modules
 tests
-assets
+assets/*
+!assets/pwa
 scripts
-docs
+docs/*
+!docs/privacy.html
 *.log
 *.env

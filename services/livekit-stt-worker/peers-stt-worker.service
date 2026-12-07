@@ -1,5 +1,5 @@
 [Unit]
-Description=peers-bridge LiveKit Deepgram Nova-3 STT Worker
+Description=peers-bridge LiveKit STT Worker (Deepgram Nova-3 / ElevenLabs Scribe v2 Realtime)
 After=network-online.target
 Wants=network-online.target
 

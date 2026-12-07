@@ -120,7 +120,7 @@ No account, server, or login credentials are required to review this app.
 peers-bridge is a Bring-Your-Own (BYO) self-hosted multi-agent hub client. For immediate review without deploying a server:
 
 1. Launch the app.
-2. On the onboarding / hub setup screen, tap "Try Interactive Demo" (labeled "데모 허브 체험" on Korean devices).
+2. On the onboarding / hub setup screen, tap "Try Interactive Demo" (labeled "데모 허브 체험하기" on Korean devices).
 3. The app immediately opens a fully functional local Interactive Demo Hub with simulated AI agents, group & 1:1 chat rooms, @mentions, attachment previews, task board, and settings—no login or external server required.
 
 Optional real-hub connection:
@@ -135,7 +135,7 @@ Users who self-host a peers-bridge broker can tap "Add Hub" to enter their own H
 peers-bridge는 사용자가 직접 구축한 셀프 호스팅 허브에 연결하는 멀티 에이전트 클라이언트입니다. 서버 없이 즉시 전체 기능을 확인하시려면:
 
 1. 앱을 실행합니다.
-2. 첫 연결(온보딩) 화면에서 "데모 허브 체험" (영문 기기: "Try Interactive Demo") 버튼을 한 번 탭합니다.
+2. 첫 연결(온보딩) 화면에서 "데모 허브 체험하기" (영문 기기: "Try Interactive Demo") 버튼을 한 번 탭합니다.
 3. 로그인이나 외부 서버 연결 없이 즉시 로컬 인터랙티브 데모 허브로 진입하여 AI 에이전트 목록, 1:1 및 그룹 대화방, @멘션, 첨부파일 미리보기, 태스크 보드, 설정 화면 등 모든 핵심 기능을 테스트하실 수 있습니다.
 
 (선택) 실제 허브 연결:
@@ -267,7 +267,7 @@ Go to **App content → Foreground service permissions**.
   • 실시간 에이전트 상태 모니터링: 온라인·작업 중·대기 중·오프라인 상태를 한눈에 확인하고 SSE 기반 실시간 알림으로 즉시 응답을 받아볼 수 있습니다.
   • 공유 태스크 보드 및 미디어 첨부: 진행 중인 작업을 추적하고 스마트폰에서 문서·사진·음성·동영상을 바로 첨부해 에이전트에게 전달할 수 있습니다.
   • 선택적 음성 입력(STT)·음성 재생(TTS)·음성 통화: 본인의 허브에 설정한 음성 엔진(Deepgram, Groq, OpenAI, ElevenLabs, Google Cloud TTS, LiveKit 또는 기기 내장 음성)을 통해 핸즈프리 음성 지시와 실시간 음성 대화를 지원합니다.
-  • 원탭 데모 허브 체험: 서버나 로그인 없이 첫 화면에서 "데모 허브 체험" 버튼을 눌러 모든 UI와 기능을 즉시 체험할 수 있습니다.
+  • 원탭 데모 허브 체험: 서버나 로그인 없이 첫 화면에서 "데모 허브 체험하기" 버튼을 눌러 모든 UI와 기능을 즉시 체험할 수 있습니다.
 
   프라이버시 중심의 BYO 셀프 호스팅 아키텍처
   • 개발자 중앙 서버, 분석(Analytics) SDK, 광고가 전혀 없습니다.
@@ -295,7 +295,7 @@ Go to **App content → Foreground service permissions**.
 - [ ] `flutter build appbundle --release --dart-define=DISTRIBUTION=play` builds cleanly with an incremented `versionCode`.
 - [ ] Play App Signing enrolled and Upload Keystore securely backed up offline.
 - [ ] Privacy Policy URL live at `https://insightflo.github.io/peers-bridge/privacy.html` (and verified `200 OK` without auth; self-hosted `/privacy` verified as well).
-- [ ] **App access** instructions pasted referencing **"Try Interactive Demo" / "데모 허브 체험"**.
+- [ ] **App access** instructions pasted referencing **"Try Interactive Demo" / "데모 허브 체험하기"**.
 - [ ] **Data safety** form completed and consistent with `docs/PRIVACY_POLICY.md`.
 - [ ] **Foreground service declaration** submitted for `FOREGROUND_SERVICE_DATA_SYNC` with the 15–30s opt-in toggle demo video.
 - [ ] **Store listing** (EN + KO), `512×512` icon, `1024×500` feature graphic, and ≥ 2 phone screenshots uploaded.

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../data/deploy_providers.dart';
@@ -43,6 +44,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   bool _testing = false;
   bool _connecting = false;
   bool _webLoggingIn = false;
+  bool _localShellWindows = false;
+  bool _copiedLocalCmd = false;
   String _capturedCookie = '';
   String _capturedUserAgent = '';
   AuthGateType _detectedAuthGate = AuthGateType.none;
@@ -209,11 +212,107 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
-  void _applyLocalPreset(String url, String name) {
+  String _localQuickstartCommand() {
+    if (_localShellWindows) {
+      return 'git clone https://github.com/insightflo/peers-bridge.git\n'
+          'cd peers-bridge\n'
+          '\$env:CLAUDE_PEERS_HOST = "0.0.0.0"\n'
+          '\$env:CLAUDE_PEERS_HUB_TOKEN = "<YOUR_STRONG_TOKEN>"\n'
+          'bun broker.remote-hub.ts';
+    }
+    return 'git clone https://github.com/insightflo/peers-bridge.git\n'
+        'cd peers-bridge\n'
+        'export CLAUDE_PEERS_HUB_TOKEN="\$(openssl rand -hex 24)"\n'
+        'echo "Hub Token: \$CLAUDE_PEERS_HUB_TOKEN"\n'
+        'CLAUDE_PEERS_HOST=0.0.0.0 bun broker.remote-hub.ts';
+  }
+
+  Future<void> _copyLocalCommand(AppStrings s) async {
+    await Clipboard.setData(ClipboardData(text: _localQuickstartCommand()));
+    if (!mounted) return;
+    setState(() => _copiedLocalCmd = true);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          s.t('로컬 서버 실행 명령을 복사했습니다.', 'Copied local server command.'),
+        ),
+      ),
+    );
+  }
+
+  void _applyLocalPreset(String url, String name, AppStrings s) {
     _urlCtrl.text = url;
     _nameCtrl.text = name;
     _tabController.animateTo(0);
     setState(() => _testResult = null);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          s.t(
+            '프리셋 주소를 입력했습니다. 토큰을 입력하고 연결해 주세요.',
+            'Preset URL filled in. Paste your token and tap Connect Hub.',
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStepStrip(ColorScheme cs, List<String> steps) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: cs.primary.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: cs.primary.withValues(alpha: 0.25)),
+      ),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          for (var i = 0; i < steps.length; i++) ...[
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 18,
+                  height: 18,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: cs.primary.withValues(alpha: 0.18),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Text(
+                    '${i + 1}',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      color: cs.primary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  steps[i],
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: cs.onSurface.withValues(alpha: 0.86),
+                  ),
+                ),
+              ],
+            ),
+            if (i < steps.length - 1)
+              Icon(
+                Icons.arrow_forward_ios,
+                size: 10,
+                color: cs.onSurface.withValues(alpha: 0.42),
+              ),
+          ],
+        ],
+      ),
+    );
   }
 
   @override
@@ -754,11 +853,17 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   }
 
   Widget _buildDeployTab(ColorScheme cs, AppStrings s) {
+    final isEn = s.isEnglish;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        _buildStepStrip(cs, [
+          s.t('클라우드 배포', 'Deploy Cloud'),
+          s.t('URL·토큰 복사', 'Copy URL & Token'),
+          s.t('앱에 입력', 'Paste in App'),
+        ]),
         Padding(
-          padding: const EdgeInsets.fromLTRB(4, 4, 4, 12),
+          padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
           child: Text(
             s.t(
               '원하는 클라우드를 고르면 브라우저에서 바로 1클릭 배포가 열립니다. 배포 후 생성된 주소와 토큰을 "허브 연결" 탭에 붙여넣으세요.',
@@ -778,7 +883,10 @@ class _OnboardingScreenState extends State<OnboardingScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
                         p.name,
@@ -787,7 +895,6 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 8,
@@ -798,7 +905,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: Text(
-                          p.badge,
+                          p.badgeFor(isEn),
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
@@ -810,7 +917,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    p.costTag,
+                    p.costTagFor(isEn),
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -819,22 +926,48 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    p.summary,
+                    p.summaryFor(isEn),
                     style: TextStyle(
                       fontSize: 13,
                       color: cs.onSurface.withValues(alpha: 0.8),
                     ),
                   ),
                   const SizedBox(height: 10),
-                  for (var i = 0; i < p.steps.length; i++)
+                  for (var i = 0; i < p.stepsFor(isEn).length; i++)
                     Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Text(
-                        '${i + 1}. ${p.steps[i]}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: cs.onSurface.withValues(alpha: 0.7),
-                        ),
+                      padding: const EdgeInsets.only(bottom: 5),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 18,
+                            height: 18,
+                            margin: const EdgeInsets.only(top: 1, right: 7),
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: cs.onSurface.withValues(alpha: 0.09),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Text(
+                              '${i + 1}',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: cs.onSurface.withValues(alpha: 0.78),
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Text(
+                              p.stepsFor(isEn)[i],
+                              style: TextStyle(
+                                fontSize: 12,
+                                height: 1.35,
+                                color: cs.onSurface.withValues(alpha: 0.75),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   const SizedBox(height: 10),
@@ -865,9 +998,15 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   }
 
   Widget _buildLocalTab(ColorScheme cs, AppStrings s) {
+    final quickstartCmd = _localQuickstartCommand();
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        _buildStepStrip(cs, [
+          s.t('PC에서 실행', 'Run on PC'),
+          s.t('주소 프리셋 선택', 'Pick URL Preset'),
+          s.t('토큰 입력·연결', 'Paste Token'),
+        ]),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(14),
@@ -875,11 +1014,38 @@ class _OnboardingScreenState extends State<OnboardingScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  s.t('내 PC에서 30초 로컬 서버 실행', 'Run Local Server on Your PC (30s)'),
+                  s.t('1. 내 PC에서 30초 로컬 서버 실행', '1. Run Local Server on Your PC (30s)'),
                   style: const TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
                   ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    ChoiceChip(
+                      key: const ValueKey('local-shell-unix'),
+                      label: const Text('macOS / Linux'),
+                      selected: !_localShellWindows,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) => setState(() {
+                        _localShellWindows = false;
+                        _copiedLocalCmd = false;
+                      }),
+                    ),
+                    ChoiceChip(
+                      key: const ValueKey('local-shell-windows'),
+                      label: const Text('Windows PowerShell'),
+                      selected: _localShellWindows,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) => setState(() {
+                        _localShellWindows = true;
+                        _copiedLocalCmd = false;
+                      }),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 8),
                 Container(
@@ -890,26 +1056,56 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: AppColors.darkBorder),
                   ),
-                  child: const SelectableText(
-                    'git clone https://github.com/insightflo/peers-bridge.git\n'
-                    'cd peers-bridge\n'
-                    'CLAUDE_PEERS_HOST=0.0.0.0 CLAUDE_PEERS_HUB_TOKEN=my-secret bun broker.remote-hub.ts',
-                    style: TextStyle(
+                  child: SelectableText(
+                    quickstartCmd,
+                    key: const ValueKey('local-quickstart-cmd'),
+                    style: const TextStyle(
                       fontFamily: 'monospace',
                       fontSize: 11.5,
+                      height: 1.45,
                       color: AppColors.teal,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.tonalIcon(
+                    key: const ValueKey('local-quickstart-copy-btn'),
+                    onPressed: () => _copyLocalCommand(s),
+                    icon: Icon(
+                      _copiedLocalCmd ? Icons.check : Icons.copy,
+                      size: 16,
+                    ),
+                    label: Text(
+                      _copiedLocalCmd
+                          ? s.t('명령 복사 완료', 'Command Copied')
+                          : s.t('실행 명령 복사', 'Copy Command'),
                     ),
                   ),
                 ),
                 const SizedBox(height: 10),
                 Text(
                   s.t(
+                    'macOS/Linux는 openssl로 강한 랜덤 토큰을 자동 생성합니다. Windows PowerShell에서는 위 탭을 전환해 \$env:CLAUDE_PEERS_HUB_TOKEN="<YOUR_STRONG_TOKEN>" 형식으로 실행하세요.',
+                    'macOS/Linux auto-generates a strong random token with openssl. On Windows PowerShell, switch the shell tab above to use \$env:CLAUDE_PEERS_HUB_TOKEN="<YOUR_STRONG_TOKEN>".',
+                  ),
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.4,
+                    color: cs.onSurface.withValues(alpha: 0.72),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  s.t(
                     '외출 중에도 안전하게 붙으려면 PC에서 tailscale serve --bg 7899 또는 cloudflared tunnel --url http://127.0.0.1:7899 을 실행하세요.',
                     'For secure remote access, run tailscale serve --bg 7899 or cloudflared tunnel --url http://127.0.0.1:7899 on your PC.',
                   ),
                   style: TextStyle(
-                    fontSize: 12.5,
-                    color: cs.onSurface.withValues(alpha: 0.75),
+                    fontSize: 12,
+                    height: 1.4,
+                    color: cs.onSurface.withValues(alpha: 0.72),
                   ),
                 ),
               ],
@@ -920,7 +1116,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
           child: Text(
-            s.t('빠른 주소 프리셋', 'Quick URL Presets'),
+            s.t('2. 빠른 주소 프리셋 (탭하면 연결 화면으로 이동)', '2. Quick URL Presets (tap to prefill)'),
             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
           ),
         ),
@@ -932,8 +1128,11 @@ class _OnboardingScreenState extends State<OnboardingScreen>
             ),
             subtitle: const Text('http://10.0.2.2:7899'),
             trailing: const Icon(Icons.arrow_forward),
-            onTap: () =>
-                _applyLocalPreset('http://10.0.2.2:7899', 'Local Emulator Hub'),
+            onTap: () => _applyLocalPreset(
+              'http://10.0.2.2:7899',
+              'Local Emulator Hub',
+              s,
+            ),
           ),
         ),
         const SizedBox(height: 8),
@@ -948,8 +1147,11 @@ class _OnboardingScreenState extends State<OnboardingScreen>
               ),
             ),
             trailing: const Icon(Icons.arrow_forward),
-            onTap: () =>
-                _applyLocalPreset('http://192.168.0.10:7899', 'Home LAN Hub'),
+            onTap: () => _applyLocalPreset(
+              'http://192.168.0.10:7899',
+              'Home LAN Hub',
+              s,
+            ),
           ),
         ),
         const SizedBox(height: 8),
@@ -966,7 +1168,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
               ),
             ),
             trailing: const Icon(Icons.arrow_forward),
-            onTap: () => _applyLocalPreset('https://', 'Tailscale Hub'),
+            onTap: () => _applyLocalPreset('https://', 'Tailscale Hub', s),
           ),
         ),
       ],

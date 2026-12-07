@@ -52,13 +52,61 @@ dialog.svc-guide-dialog{width:min(560px,calc(100vw - 28px));max-height:min(88dvh
 #svcWebBox .code .copy,#editSvcWebCmds .code .copy{position:static;margin-top:6px;display:inline-flex}
 .svc-step-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:12.5px;font-weight:700;color:var(--text)}
 .svc-step-num{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:999px;background:var(--primary-bg);border:1px solid var(--primary-border);color:var(--primary-text);font-size:11px;font-weight:700;margin-right:6px}
-.svc-guide-foot{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}
+.svc-guide-foot{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}dialog.svc-guide-dialog .svc-guide-foot .group{margin-top:0;flex:0 0 auto;flex-wrap:wrap}dialog.svc-guide-dialog .svc-guide-foot button,dialog.svc-guide-dialog .svc-guide-foot a{flex:0 0 auto!important;white-space:nowrap}.topline button{white-space:nowrap}
 .ktm-svc-banner{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:9px 14px;border-bottom:1px solid var(--warn-border);background:var(--notice-bg);color:var(--notice-text);font-size:11.5px;flex-shrink:0}
 .ktm-svc-banner.cloud-ok{border-bottom-color:var(--ok-border);background:var(--success-bg);color:var(--success-text)}
 .ktm-svc-banner .group{gap:6px}
 .ktm-svc-banner button,.ktm-svc-banner a{padding:4px 9px;font-size:11px}.form .check{display:flex}.form-note button{font-size:10px;padding:3px 8px;margin-left:6px}.field-label{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--soft)}.field-label button{font-size:10px;padding:3px 8px}.agent-list{display:grid;gap:2px;max-height:190px;overflow:auto;overscroll-behavior:contain;border:1px solid var(--border);border-radius:7px;padding:6px}.agent-list .check{margin:2px 0}.agent-list .empty{padding:12px 6px}.agent-name{flex:1}
 .attachments{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0}.attachment{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:7px;padding:4px 8px;font-size:11px;color:var(--cyan);text-decoration:none;overflow-wrap:anywhere}.attachment:hover{border-color:var(--cyan)}.attachment img{width:38px;height:38px;object-fit:cover;border-radius:5px;display:block;flex-shrink:0;outline:1px solid var(--img-outline);outline-offset:-1px}
 .install h3{font-size:12px;margin:8px 0 4px}.install-option{border:1px solid var(--install-opt-border);border-radius:8px;padding:10px;margin:8px 0 12px;background:var(--install-opt-bg)}.install-option.recommended{border-color:var(--teal);box-shadow:0 0 0 1px var(--install-rec-ring)}.install-option h3{display:flex;align-items:center;gap:7px;margin-top:2px}.install code{font:11px ui-monospace,monospace;color:var(--cyan)}.steps{margin:8px 0 0;padding-left:20px;display:grid;gap:12px}.steps li strong{display:block;margin-bottom:4px}.steps li .form-note{margin:6px 0}.code{position:relative;margin:6px 0;min-width:0;max-width:100%}.code pre{margin:0;padding:10px 72px 10px 10px;background:var(--input-bg);border:1px solid var(--border);border-radius:7px;overflow-x:auto;max-width:100%;font:11px/1.45 ui-monospace,SFMono-Regular,monospace;white-space:pre;color:var(--text)}.code .copy{position:absolute;top:5px;right:5px;font-size:10px;padding:3px 8px}.code .copy.done{color:var(--teal);border-color:var(--ok-border)}.install details.sub{margin:10px 0 0}
+.wiz-stepper{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0 0 12px}
+.wiz-step-tab{display:flex;align-items:center;gap:7px;padding:7px 10px;border-radius:9px;border:1px solid var(--border);background:var(--panel-card-head);color:var(--soft);font-size:11.5px;font-weight:600;text-align:left;cursor:pointer;transition:border-color .15s,background .15s,color .15s;min-width:0}
+.wiz-step-tab:hover{border-color:var(--cyan);color:var(--text)}
+.wiz-step-tab.active{border-color:var(--cyan);background:var(--btn-active-bg);color:var(--text);box-shadow:0 0 0 1px color-mix(in srgb,var(--cyan) 35%,transparent)}
+.wiz-step-tab.done{border-color:var(--ok-border);background:var(--success-bg);color:var(--success-text)}
+.wiz-step-badge{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:999px;font-size:11px;font-weight:700;flex-shrink:0;border:1px solid var(--border);background:var(--input-bg);color:var(--soft)}
+.wiz-step-tab.active .wiz-step-badge{border-color:var(--cyan);background:var(--primary-bg);color:var(--primary-text)}
+.wiz-step-tab.done .wiz-step-badge{border-color:var(--ok-border);background:var(--teal);color:#06231d}
+.wiz-step-lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wiz-opt-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:7px 10px;border-radius:8px;border:1px solid var(--border-subtle);background:var(--input-bg);margin:6px 0 8px;font-size:11.5px}
+.wiz-opt-bar .check{margin:0;font-size:11.5px}
+.wiz-subcmd-list{display:grid;gap:8px;margin-top:4px}
+.wiz-subcmd{border:1px solid var(--border-subtle);border-radius:8px;padding:9px 10px;background:var(--panel-card-bg);display:grid;gap:6px;min-width:0}
+.wiz-subcmd-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:11.5px;font-weight:700;color:var(--text)}
+.wiz-subcmd-head button{padding:3px 9px;font-size:11px}
+.wiz-subcmd pre.svc-cmd-box{margin:0;padding:8px 10px;font-size:11px}
+.wiz-celebrate{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 12px;border-radius:10px;border:1px solid var(--ok-border);background:var(--success-bg);color:var(--success-text);font-size:12px;font-weight:600;margin:0 0 10px}
+.wiz-celebrate .group{gap:6px}
+.wiz-nav{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--border-subtle)}
+.wiz-dots{display:inline-flex;align-items:center;gap:5px}
+.wiz-dot{width:22px;height:22px;padding:0;border-radius:999px;border:1px solid var(--border);background:var(--panel-card-head);color:var(--muted);font-size:10.5px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.wiz-dot.active{border-color:var(--cyan);background:var(--primary-bg);color:var(--primary-text)}
+.wiz-dot.done{border-color:var(--ok-border);background:var(--success-bg);color:var(--success-text)}
+.wiz-target-pills{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0 8px}
+.wiz-target-pills button{padding:4px 9px;font-size:11px;border-radius:999px}
+.wiz-target-pills button[aria-pressed="true"]{border-color:var(--cyan);background:var(--btn-active-bg);color:var(--text);font-weight:700}
+.wiz-live-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--panel-card-head);font-size:11.5px;margin-top:6px}
+.wiz-live-row.ok{border-color:var(--ok-border);background:var(--success-bg);color:var(--success-text)}
+dialog.ob-dialog{width:min(600px,calc(100vw - 24px))}dialog.ob-dialog .ob-foot .group{margin-top:0;flex:0 0 auto;flex-wrap:wrap}dialog.ob-dialog .ob-foot button,dialog.ob-dialog .ob-foot a{flex:0 0 auto!important;white-space:nowrap}
+.ob-status-list{display:grid;gap:7px;margin:6px 0}
+.ob-status-item{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:9px 11px;border-radius:9px;border:1px solid var(--border);background:var(--panel-card-bg);font-size:12px}
+.ob-status-item.ok{border-color:var(--ok-border);background:var(--success-bg)}
+.ob-status-item.warn{border-color:var(--warn-border);background:var(--notice-bg)}
+.ob-status-main{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
+.ob-status-main strong{font-size:12px;color:var(--text)}
+.ob-status-main small{display:block;font-size:11px;color:var(--soft);overflow-wrap:anywhere}
+.ob-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:6px}
+.ob-card{display:flex;align-items:flex-start;gap:10px;padding:12px;border-radius:11px;border:1px solid var(--border);background:var(--panel-card-bg);color:var(--text);text-align:left;cursor:pointer;transition:border-color .15s,background .15s,transform .12s}
+.ob-card:hover{border-color:var(--cyan);background:var(--btn-active-bg);transform:translateY(-1px)}
+.ob-card.selected{border-color:var(--cyan);background:var(--btn-active-bg);box-shadow:0 0 0 1px color-mix(in srgb,var(--cyan) 40%,transparent)}
+.ob-card-ico{font-size:20px;line-height:1;flex-shrink:0;margin-top:1px}
+.ob-card-body{display:grid;gap:3px;min-width:0}
+.ob-card-title{display:flex;align-items:center;flex-wrap:wrap;gap:5px;font-size:12.5px;font-weight:700;color:var(--text)}
+.ob-card-desc{font-size:11px;line-height:1.4;color:var(--soft)}
+.ob-live-banner{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 12px;border-radius:10px;border:1px dashed var(--border);background:var(--panel-card-head);margin-top:10px;font-size:12px;color:var(--soft)}
+.ob-live-banner.detected{border-style:solid;border-color:var(--ok-border);background:var(--success-bg);color:var(--success-text);font-weight:600}
+.ob-foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}
+@media(max-width:560px){.wiz-stepper{grid-template-columns:1fr}.ob-cards{grid-template-columns:1fr}}
 
 .splitter{width:6px;cursor:col-resize;position:relative;background:transparent;border:0;padding:0}.splitter::before{content:"";position:absolute;left:2px;top:0;bottom:0;width:2px;background:var(--border);opacity:.75;transition:background .15s,opacity .15s}.splitter:hover::before,.splitter:focus-visible::before,.workspace.resizing .splitter::before{background:var(--cyan);opacity:1}.workspace.resizing{user-select:none}body:has(.workspace.resizing){cursor:col-resize;user-select:none}.panel-card{border:1px solid var(--border);border-radius:10px;background:var(--panel-card-bg);margin-bottom:14px;overflow:hidden}.panel-card>header{padding:8px 10px;border-bottom:1px solid var(--border);background:var(--panel-card-head)}.panel-card>header h2{margin:0;font-size:12px;letter-spacing:1.1px;text-transform:uppercase;color:var(--muted)}.panel-card-body{padding:12px;min-width:0}.panel-card details{margin-bottom:0}.panel-card details.sub{margin-top:10px}.panel-card .editor{border-bottom:0;padding-bottom:0;margin-bottom:16px}
 .popover{position:absolute;width:min(390px,calc(100% - 24px));max-height:min(540px,76%);display:flex;flex-direction:column;background:var(--kt-bg);border:1px solid var(--kt-border);border-radius:16px;box-shadow:var(--kt-shadow);z-index:5;overflow:hidden}.popover[hidden]{display:none!important}
@@ -663,7 +711,7 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
  <div class="topline">
   <div class="brand"><svg class="brandmark" viewBox="0 0 32 32" aria-hidden="true"><path d="M6 9 16 16 26 9M6 23 16 16 26 23M16 3V29" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="16" cy="16" r="4" fill="var(--bg)" stroke="currentColor"/><circle cx="6" cy="9" r="2" fill="currentColor"/><circle cx="26" cy="23" r="2" fill="currentColor"/></svg><div><b>peers-bridge</b><small>Live Signal Hub</small></div><span class="dot off" id="sseDot" role="status" aria-label="Stream disconnected"></span></div>
   <nav class="pills group" aria-label="Peer visibility" id="viewFilters"><button type="button" data-filter="all" aria-pressed="true">All</button><button type="button" data-filter="online" aria-pressed="false">Online</button><button type="button" data-filter="offline" aria-pressed="false">Offline</button><button type="button" data-filter="managed" aria-pressed="false">Managed</button></nav>
-  <div class="group top-actions"><button type="button" id="openMessenger" class="chat-launch mob-primary" data-tip-ko="💬 대화방" data-tip-en="💬 Chat"><span class="btn-ico" aria-hidden="true">💬</span><span id="openMessengerLabel" class="btn-lbl">대화방</span><span id="messengerUnread" class="unread-dot" hidden>0</span></button><button type="button" id="toggleBoard" class="board-launch mob-primary" aria-pressed="false" title="업무 현황판 열기" data-tip-ko="📋 업무 현황판" data-tip-en="📋 Task Board"><span class="btn-ico" aria-hidden="true">📋</span><span id="toggleBoardLabel" class="btn-lbl">현황판</span><span id="boardReviewBadge" class="unread-dot" hidden>0</span></button><button type="button" id="newPeer" class="primary mob-primary" data-tip-ko="＋ 새 피어 등록" data-tip-en="+ New Peer"><span class="btn-ico" aria-hidden="true">＋</span><span id="newPeerLabel" class="btn-lbl">새 피어</span></button><button type="button" id="toggleInstruments" class="mob-secondary" aria-pressed="true" aria-expanded="true" aria-controls="instrumentsBar" title="상단 지표 바 접기">지표 ▴</button><button type="button" id="toggleInspector" class="mob-secondary" aria-pressed="false" title="우측 봇 관리 패널 열기">봇 관리</button><button type="button" id="pause" class="mob-secondary" aria-pressed="false">Pause</button><button type="button" id="installAppBtn" class="mob-secondary" title="스마트폰·PC에 앱처럼 설치하기">📲 앱 설치</button><button type="button" id="updateAppBtn" class="mob-secondary" title="서버·모바일 앱 버전 확인 및 업데이트"><span id="updateAppBtnLabel">⬆️ 버전</span><span id="updateAppBadge" class="unread-dot" hidden>!</span></button><button type="button" id="pushToggle" class="mob-primary" aria-pressed="false" title="모바일·브라우저 푸시 알림 켜기" data-tip-ko="🔔 푸시 알림" data-tip-en="🔔 Push Alerts"><span class="btn-ico" aria-hidden="true">🔔</span><span id="pushToggleLabel" class="btn-lbl">알림</span></button><button type="button" id="tokenButton" class="mob-secondary">Token</button><button type="button" id="langToggle" class="lang-btn mob-secondary" data-lang-toggle aria-label="Switch language">🌐 <span id="langLabel">EN</span></button><button type="button" id="themeToggle" class="theme-btn mob-secondary" data-theme-toggle aria-label="Switch to light theme"><svg class="theme-icon theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg><svg class="theme-icon theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span id="themeLabel">Light</span></button><button type="button" id="mobileMenuBtn" class="mob-only mob-primary" aria-label="전체 메뉴 열기" data-tip-ko="☰ 전체 메뉴" data-tip-en="☰ All Menu"><span class="btn-ico" aria-hidden="true">☰</span></button></div>
+  <div class="group top-actions"><button type="button" id="openMessenger" class="chat-launch mob-primary" data-tip-ko="💬 대화방" data-tip-en="💬 Chat"><span class="btn-ico" aria-hidden="true">💬</span><span id="openMessengerLabel" class="btn-lbl">대화방</span><span id="messengerUnread" class="unread-dot" hidden>0</span></button><button type="button" id="toggleBoard" class="board-launch mob-primary" aria-pressed="false" title="업무 현황판 열기" data-tip-ko="📋 업무 현황판" data-tip-en="📋 Task Board"><span class="btn-ico" aria-hidden="true">📋</span><span id="toggleBoardLabel" class="btn-lbl">현황판</span><span id="boardReviewBadge" class="unread-dot" hidden>0</span></button><button type="button" id="newPeer" class="primary mob-primary" data-tip-ko="＋ 새 피어 등록" data-tip-en="+ New Peer"><span class="btn-ico" aria-hidden="true">＋</span><span id="newPeerLabel" class="btn-lbl">새 피어</span></button><button type="button" id="openOnboardingBtn" class="mob-secondary" title="처음 설치자 빠른 시작 가이드" data-tip-ko="🧭 시작 가이드" data-tip-en="🧭 Quick Start">🧭 시작</button><button type="button" id="toggleInstruments" class="mob-secondary" aria-pressed="true" aria-expanded="true" aria-controls="instrumentsBar" title="상단 지표 바 접기">지표 ▴</button><button type="button" id="toggleInspector" class="mob-secondary" aria-pressed="false" title="우측 봇 관리 패널 열기">봇 관리</button><button type="button" id="pause" class="mob-secondary" aria-pressed="false">Pause</button><button type="button" id="installAppBtn" class="mob-secondary" title="스마트폰·PC에 앱처럼 설치하기">📲 앱 설치</button><button type="button" id="updateAppBtn" class="mob-secondary" title="서버·모바일 앱 버전 확인 및 업데이트"><span id="updateAppBtnLabel">⬆️ 버전</span><span id="updateAppBadge" class="unread-dot" hidden>!</span></button><button type="button" id="pushToggle" class="mob-primary" aria-pressed="false" title="모바일·브라우저 푸시 알림 켜기" data-tip-ko="🔔 푸시 알림" data-tip-en="🔔 Push Alerts"><span class="btn-ico" aria-hidden="true">🔔</span><span id="pushToggleLabel" class="btn-lbl">알림</span></button><button type="button" id="tokenButton" class="mob-secondary">Token</button><button type="button" id="langToggle" class="lang-btn mob-secondary" data-lang-toggle aria-label="Switch language">🌐 <span id="langLabel">EN</span></button><button type="button" id="themeToggle" class="theme-btn mob-secondary" data-theme-toggle aria-label="Switch to light theme"><svg class="theme-icon theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg><svg class="theme-icon theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span id="themeLabel">Light</span></button><button type="button" id="mobileMenuBtn" class="mob-only mob-primary" aria-label="전체 메뉴 열기" data-tip-ko="☰ 전체 메뉴" data-tip-en="☰ All Menu"><span class="btn-ico" aria-hidden="true">☰</span></button></div>
  </div>
  <div class="instruments" id="instrumentsBar">
   <div class="instruments-mob-head"><strong id="instrumentsMobTitle">📊 실시간 지표 · 표시 설정</strong><button type="button" id="mobileInstrumentsClose" class="inspector-close" aria-label="Close metrics">×</button></div>
@@ -709,75 +757,23 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
      <details id="deletedPeersDetails"><summary id="deletedPeersSummary">삭제 목록 보기 · 1클릭 복구</summary><div id="deletedPeerList" style="margin-top:8px"></div></details>
     </div></section>
     <section class="panel-card"><header><h2 id="connectMachineTitle">새 봇 · 머신 연결 가이드</h2></header><div class="panel-card-body">
-   <details id="installDetails"><summary id="installSummary">연결 방법 보기 (MCP · OpenBot 브릿지)</summary><div class="install">
-    <section class="install-option recommended">
-    <h3>방법 1 · 🔌 원격 MCP 연결 <span class="badge ok">피클 · Claude · Codex · Cursor</span></h3>
-    <p class="form-note">서버 로그인이나 파이썬 설치 없이 <strong>URL 한 줄</strong>만 앱에 붙여넣으면 연결됩니다. (MCP 연결 시 <code>peers</code> 스킬 주입 불필요 · 피어 이름 한글 가능)</p>
-    <div style="margin-top:8px"><button type="button" id="installOpenMcpBtn" class="primary">🔌 MCP 설정 복사하기</button></div>
-    </section>
-    <section class="install-option">
-    <h3>방법 2 · 🖥️ OpenBot 수신 브릿지 (24시간 상시 즉답 · Linux 서버)</h3>
-    <p class="form-note">대시보드에서 말을 걸면 잠든 봇을 즉시 깨워 답장시키려면 봇이 있는 머신에서 아래 명령을 실행하세요.</p>
-    <ol class="steps">
-     <li><strong>1 · 저장소 받기</strong><div class="code"><pre><code>git clone https://github.com/insightflo/peers-bridge.git</code></pre><button type="button" class="copy">복사</button></div></li>
-     <li><strong>2 · 설치 실행</strong> <span class="form-note">(<code>cd peers-bridge</code> 후 실행)</span><div class="code"><pre><code>bash scripts/install-openbot-host-linux.sh --repo "$PWD" --name &lt;별칭&gt; --broker-url <span data-broker></span> --broker-auth &lt;토큰&gt; --vnc</code></pre><button type="button" class="copy">복사</button></div></li>
-     <li><strong>3 · 상태 확인</strong><div class="code"><pre><code>systemctl --user is-active peers-xvfb peers-openbot peers-openbot-bridge</code></pre><button type="button" class="copy">복사</button></div></li>
-    </ol>
-    </section>
-    <h3>Option B — macOS desktop / laptop</h3>
-    <p class="form-note">One daemon per machine. It reports that machine's OpenBot agents to this hub and runs tasks for the agent peers registered under + New Peer → Kind: OpenBot agent. <code>openbot_bridge.py</code> has no Python dependencies: python3 and node (for <code>openbot-cli</code>) are enough.</p>
-    <ol class="steps">
-     <li><strong>1 · Clone the repository</strong><div class="code"><pre><code>git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"</code></pre><button type="button" class="copy">Copy</button></div></li>
-     <li><strong>2 · Create env file</strong> <span class="form-note">the daemon reads <code>~/.config/peers-bridge/hub.env</code> by default</span><div class="code"><pre><code>mkdir -p ~/.config/peers-bridge
-cat &gt; ~/.config/peers-bridge/hub.env &lt;&lt;EOF
-CLAUDE_PEERS_BROKER_URL=<span data-broker></span>
-CLAUDE_PEERS_BROKER_AUTH=&lt;YOUR_HUB_TOKEN&gt;
-CLAUDE_PEERS_NAME=&lt;your-machine-alias&gt;
-OPENBOT_NODE_BIN=$(command -v node)
-EOF
-chmod 600 ~/.config/peers-bridge/hub.env</code></pre><button type="button" class="copy">Copy</button></div><p class="form-note"><code>CLAUDE_PEERS_BROKER_AUTH</code> is your hub token (the value behind the Token button). <code>CLAUDE_PEERS_NAME</code> is the alias shown on the topology (e.g. <code>OpenBot-Desktop</code>). <code>OPENBOT_NODE_BIN</code> is written as an absolute path because launchd has no shell PATH.</p></li>
-     <li><strong>3 · launchd agent</strong><div class="code"><pre><code>mkdir -p ~/Library/LaunchAgents ~/Library/Logs
-cat &gt; ~/Library/LaunchAgents/com.peers-bridge.openbot-bridge.plist &lt;&lt;EOF
-&lt;?xml version="1.0" encoding="UTF-8"?&gt;
-&lt;!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"&gt;
-&lt;plist version="1.0"&gt;
-&lt;dict&gt;
-&lt;key&gt;Label&lt;/key&gt;&lt;string&gt;com.peers-bridge.openbot-bridge&lt;/string&gt;
-&lt;key&gt;ProgramArguments&lt;/key&gt;
-&lt;array&gt;
-&lt;string&gt;/usr/bin/env&lt;/string&gt;
-&lt;string&gt;python3&lt;/string&gt;
-&lt;string&gt;$HOME/peers-bridge/openbot_bridge.py&lt;/string&gt;
-&lt;/array&gt;
-&lt;key&gt;RunAtLoad&lt;/key&gt;&lt;true/&gt;
-&lt;key&gt;KeepAlive&lt;/key&gt;&lt;true/&gt;
-&lt;key&gt;StandardOutPath&lt;/key&gt;&lt;string&gt;$HOME/Library/Logs/openbot-peers-bridge.out.log&lt;/string&gt;
-&lt;key&gt;StandardErrorPath&lt;/key&gt;&lt;string&gt;$HOME/Library/Logs/openbot-peers-bridge.err.log&lt;/string&gt;
-&lt;/dict&gt;
-&lt;/plist&gt;
-EOF</code></pre><button type="button" class="copy">Copy</button></div></li>
-     <li><strong>4 · Load and verify</strong><div class="code"><pre><code>launchctl load ~/Library/LaunchAgents/com.peers-bridge.openbot-bridge.plist
-tail -n 50 -f ~/Library/Logs/openbot-peers-bridge.err.log</code></pre><button type="button" class="copy">Copy</button></div><p class="form-note">Within about 15 s the machine appears as online with its agents. Only then can its agents be registered under + New Peer → Kind: OpenBot agent. After editing the env file reload the agent: <code>launchctl unload &lt;plist&gt; &amp;&amp; launchctl load &lt;plist&gt;</code>.</p></li>
-    </ol>
-    <details class="sub"><summary>Manual Linux systemd user unit (without the installer)</summary><p class="form-note">Uses the same <code>~/.config/peers-bridge/hub.env</code> (or set <code>PEERS_BRIDGE_ENV_FILE</code> in the unit).</p><div class="code"><pre><code>mkdir -p ~/.config/systemd/user
-cat &gt; ~/.config/systemd/user/peers-openbot-bridge.service &lt;&lt;EOF
-[Unit]
-Description=peers-bridge OpenBot host
-After=network-online.target
-
-[Service]
-ExecStart=/usr/bin/env python3 $HOME/Projects/peers-bridge/openbot_bridge.py
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=default.target
-EOF
-systemctl --user daemon-reload
-systemctl --user enable --now peers-openbot-bridge
-journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="button" class="copy">Copy</button></div></details>
-    <h3>Hermes machines</h3>
-    <p class="form-note">Hermes machines run the plugin (<code>bridge.py</code>) instead and register as ordinary peers. Follow the README: §2 Install the plugin, §3 Wire up message reception, §4 Restart and verify. Attachments they receive are downloaded to <code>~/.peers-bridge/attachments</code> and handed to the agent as file paths.</p>
+   <details id="installDetails"><summary id="installSummary">연결 마법사 열기 (단계별 안내)</summary><div class="install" id="installWizardRoot">
+    <div class="wiz-target-pills" id="installTargetTabs" role="group" aria-label="Setup target">
+     <button type="button" data-target="mcp" aria-pressed="true">🔌 원격 MCP</button>
+     <button type="button" data-target="herdr" aria-pressed="false">💻 코딩 CLI (Herdr)</button>
+     <button type="button" data-target="openbot-linux" aria-pressed="false">🤖 OpenBot (Linux)</button>
+     <button type="button" data-target="openbot-mac" aria-pressed="false">🍎 OpenBot (macOS)</button>
+     <button type="button" data-target="hermes" aria-pressed="false">🪽 Hermes</button>
+    </div>
+    <div class="wiz-opt-bar">
+     <label class="check"><input type="checkbox" id="installIncludeToken" checked><span id="installIncludeTokenLabel">토큰 자동 포함</span></label>
+     <div class="wiz-dots" id="installStepDots" aria-label="Setup steps"></div>
+    </div>
+    <div id="installWizardBody"></div>
+    <div class="wiz-nav" id="installWizardNav">
+     <button type="button" id="installPrevBtn">← 이전</button>
+     <button type="button" id="installNextBtn" class="primary">완료 · 다음 단계 →</button>
+    </div>
    </div></details>
    </div></section>
    </div>
@@ -1001,10 +997,11 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
   <pre id="mcpSnippetBox" class="svc-cmd-box" style="margin:0;white-space:pre-wrap"></pre>
  </div>
  <div class="svc-step">
-  <div class="svc-step-head"><span id="mcpToolsLabel">연결 후 자동 활성화되는 MCP 툴 (7종)</span></div>
+  <div class="svc-step-head"><span id="mcpToolsLabel">연결 후 자동 활성화되는 MCP 툴 (8종)</span></div>
   <div class="task-assignees">
    <span class="task-bot-pill">list_peers</span>
    <span class="task-bot-pill">send_message</span>
+   <span class="task-bot-pill">notify_human</span>
    <span class="task-bot-pill">check_inbox</span>
    <span class="task-bot-pill">reply_message</span>
    <span class="task-bot-pill">list_tasks</span>
@@ -1017,7 +1014,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
   <button type="button" id="mcpDialogCloseBtn">닫기</button>
  </div>
 </dialog>
-<dialog id="tokenDialog" aria-labelledby="tokenTitle"><h2 id="tokenTitle">Connect to your hub</h2><p id="tokenDescription">Enter the hub token. It is saved in this browser and used for authenticated requests.</p><div id="savedTokenTools" class="svc-box" style="margin-bottom:12px" hidden><div class="svc-box-title"><span id="savedTokenTitle">📱 모바일 앱 연결용 복사</span><span class="badge ok" id="savedTokenState">저장됨</span></div><div class="group" style="margin-top:8px"><button type="button" id="copyHubOrigin">🌐 허브 주소 복사</button><button type="button" id="copySavedToken" class="primary">📋 현재 토큰 복사</button><button type="button" id="openVoiceSettingsFromToken">🎙️ 음성(LiveKit) 설정</button></div></div><form id="tokenForm" class="form"><label>Hub token<input id="tokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="HUB_TOKEN"></label><div class="inline-status error" id="tokenError" role="alert" hidden></div><button type="submit" class="primary">Save &amp; connect</button></form><div class="group"><button type="button" id="clearToken">Clear token</button><button type="button" id="closeToken">Cancel</button></div></dialog>
+<dialog id="tokenDialog" aria-labelledby="tokenTitle"><h2 id="tokenTitle">Connect to your hub</h2><p id="tokenDescription">Enter the hub token. It is saved in this browser and used for authenticated requests.</p><div id="savedTokenTools" class="svc-box" style="margin-bottom:12px" hidden><div class="svc-box-title"><span id="savedTokenTitle">📱 모바일 앱 연결용 복사</span><span class="badge ok" id="savedTokenState">저장됨</span></div><div class="group" style="margin-top:8px"><button type="button" id="copyHubOrigin">🌐 허브 주소 복사</button><button type="button" id="copySavedToken" class="primary">📋 현재 토큰 복사</button><button type="button" id="openVoiceSettingsFromToken">🎙️ 음성 (STT·TTS·통화) 설정</button></div></div><form id="tokenForm" class="form"><label>Hub token<input id="tokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="HUB_TOKEN"></label><div class="inline-status error" id="tokenError" role="alert" hidden></div><button type="submit" class="primary">Save &amp; connect</button></form><div class="group"><button type="button" id="clearToken">Clear token</button><button type="button" id="closeToken">Cancel</button></div></dialog>
 <dialog id="voiceSettingsDialog" class="svc-guide-dialog" aria-labelledby="voiceSettingsTitle">
  <div class="svc-guide-head">
   <div><h2 id="voiceSettingsTitle">🎙️ 음성(STT) · 읽기(TTS) · 통화(LiveKit) 설정</h2><p class="form-note" id="voiceSettingsDesc">STT(음성 입력), TTS(ElevenLabs 등 봇별 목소리), LiveKit(양방향 실시간 통화)을 한 곳에서 독립적으로 설정하고 바로 테스트할 수 있습니다.</p></div>
@@ -1222,8 +1219,8 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    <div id="ktmVoiceBar" class="ktm-voice-bar" hidden>
     <div class="v-left"><span class="v-dot"></span><span id="ktmVoiceStatusText">듣는 중… (입력창 확인 후 전송)</span></div>
     <div class="v-right">
-     <button type="button" id="ktmVoiceEngineToggle" class="ktm-voice-eng" title="음성 인식 엔진 전환 (LiveKit Nova-3 / 디바이스 기본)">기본</button>
-     <button type="button" id="ktmVoiceCfgBtn" class="ktm-voice-eng" title="LiveKit API 키 설정">⚙️</button>
+     <button type="button" id="ktmVoiceEngineToggle" class="ktm-voice-eng" title="음성 인식 엔진 전환 (클라우드 STT · 디바이스 기본)">기본</button>
+     <button type="button" id="ktmVoiceCfgBtn" class="ktm-voice-eng" title="음성 (STT · TTS · 통화) 설정">⚙️</button>
      <button type="button" id="ktmVoiceStopBtn" class="ktm-voice-eng">완료</button>
     </div>
    </div>
@@ -1231,7 +1228,7 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
     <input type="file" id="ktmFileInput" multiple hidden>
     <button type="button" id="ktmAttachBtn" class="ktm-attach-btn" title="파일·이미지·영상 첨부 (최대 5개 · 각 100MB · 드래그앤드롭 / ⌘V 지원)" aria-label="Attach files">📎</button>
     <button type="button" id="ktmTaskToggle" class="ktm-attach-btn" aria-pressed="false" title="켜고 보내면 업무 현황판에 함께 등록 (/일, 📌 접두사로도 가능)" aria-label="Register as task">📌</button>
-    <button type="button" id="ktmVoiceBtn" class="ktm-attach-btn ktm-voice-btn" aria-pressed="false" title="음성 입력 (디바이스 기본 / LiveKit Nova-3 · 입력창 확인 후 전송)" aria-label="Voice input">🎙️</button>
+    <button type="button" id="ktmVoiceBtn" class="ktm-attach-btn ktm-voice-btn" aria-pressed="false" title="음성 입력 (클라우드 STT · 디바이스 기본 · 입력창 확인 후 전송)" aria-label="Voice input">🎙️</button>
     <textarea id="ktmInput" rows="2" placeholder="메시지 입력… (Enter 전송 · Shift+Enter 줄바꿈)"></textarea>
     <button type="submit" id="ktmSend" class="ktm-send-btn">전송</button>
    </div>
@@ -1254,26 +1251,106 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
   </div>
   <button type="button" id="svcGuideCloseX" aria-label="Close">×</button>
  </div>
+ <nav class="wiz-stepper" id="svcGuideStepper" aria-label="Setup steps">
+  <button type="button" class="wiz-step-tab active" data-step="1"><span class="wiz-step-badge">1</span><span class="wiz-step-lbl" id="svcStepTab1Lbl">1단계 · 준비</span></button>
+  <button type="button" class="wiz-step-tab" data-step="2"><span class="wiz-step-badge">2</span><span class="wiz-step-lbl" id="svcStepTab2Lbl">2단계 · 실행</span></button>
+  <button type="button" class="wiz-step-tab" data-step="3"><span class="wiz-step-badge">3</span><span class="wiz-step-lbl" id="svcStepTab3Lbl">3단계 · 확인 &amp; 협업</span></button>
+ </nav>
+ <div id="svcGuideOnlineBanner" class="wiz-celebrate" hidden>
+  <span id="svcGuideOnlineBannerText">🎉 봇이 연결되었습니다!</span>
+  <div class="group">
+   <button type="button" id="svcGuideBannerStep3Btn">3단계 협업 설정 →</button>
+   <button type="button" id="svcGuideBannerChatBtn" class="chat-launch">💬 바로 대화</button>
+  </div>
+ </div>
  <section class="svc-step" id="svcGuideStep1">
-  <div class="svc-step-head"><span><i class="svc-step-num">1</i><span id="svcGuideStep1Title">실행 머신에서 1회 로그인 (서버 우선 권장)</span></span><a id="svcGuideOpenLink" class="attachment" href="#" target="_blank" rel="noopener noreferrer">🌐 사이트 열기</a></div>
-  <p class="svc-inline-note" id="svcGuideStep1Desc">로그인은 브릿지를 상시 실행할 머신에서 1회 진행해야 합니다. 화면이 있는 Mac · Windows · Ubuntu 데스크톱은 화면공유 없이 브라우저를 바로 띄워 로그인하고, 터미널 전용 Linux 서버(24시간 권장)는 아래 2단계의 '터미널 서버 (VNC)' 탭 안내대로 1회 화면공유 로그인 후 창 없이 백그라운드로 실행합니다.</p>
+  <div class="svc-step-head"><span><i class="svc-step-num">1</i><span id="svcGuideStep1Title">실행 환경 선택 &amp; 준비</span></span><a id="svcGuideOpenLink" class="attachment" href="#" target="_blank" rel="noopener noreferrer">🌐 사이트 열기</a></div>
+  <p class="svc-inline-note" id="svcGuideStep1Desc">브릿지를 상시 실행할 환경을 선택하세요. 내 PC(Mac·Win·Ubuntu)는 브라우저를 바로 띄워 1회 로그인하고, Linux 서버(24시간 권장)는 임시 VNC로 1회 로그인 후 창 없이 백그라운드로 실행합니다.</p>
+  <div class="pills group" id="svcGuideMode" style="flex-wrap:wrap">
+   <button type="button" data-mode="desktop" aria-pressed="true">🖥️ 내 PC (Mac·Win·Ubuntu)</button>
+   <button type="button" data-mode="vps" aria-pressed="false">☁️ Linux 서버 (24시간·VNC)</button>
+  </div>
+  <div class="wiz-opt-bar">
+   <label class="check"><input type="checkbox" id="svcGuideIncludeToken" checked><span id="svcGuideIncludeTokenLabel">저장된 토큰 자동 채우기</span></label>
+   <span class="form-note" id="svcGuideTokenHint" style="margin:0"></span>
+  </div>
  </section>
- <section class="svc-step" id="svcGuideStep2">
-  <div class="svc-step-head"><span><i class="svc-step-num">2</i><span id="svcGuideStep2Title">수신 브릿지 실행 (실시간 즉답용 · 아래 명령 복사)</span></span><div class="pills group" id="svcGuideMode"><button type="button" data-mode="desktop" aria-pressed="true">🖥️ 내 PC (Mac·Win)</button><button type="button" data-mode="vps" aria-pressed="false">☁️ Linux 서버</button></div></div>
-  <p class="svc-inline-note" id="svcGuideStep2Desc">내 PC 터미널에 아래 명령을 복사해 실행하면 실시간 즉답이 켜집니다(&lt;YOUR_HUB_TOKEN&gt;만 본인 토큰으로 교체).</p>
-  <pre class="svc-cmd-box"><code id="svcGuideRunCmd"></code></pre>
-  <div class="svc-cmd-actions"><span class="form-note" id="svcGuideDirHint">실행 위치: 내 PC 터미널</span><button type="button" class="primary" id="svcGuideRunCopy">📋 명령어 복사</button></div>
+ <section class="svc-step" id="svcGuideStep2" hidden>
+  <div class="svc-step-head"><span><i class="svc-step-num">2</i><span id="svcGuideStep2Title">수신 브릿지 설치 &amp; 실행</span></span><span class="badge" id="svcGuideModeBadge">내 PC</span></div>
+  <p class="svc-inline-note" id="svcGuideStep2Desc">아래 순서대로 하나씩 복사해 터미널에서 실행하세요.</p>
+  <div id="svcGuideSubCmds" class="wiz-subcmd-list"></div>
+  <div class="svc-cmd-actions" style="margin-top:4px"><span class="form-note" id="svcGuideDirHint">실행 위치: 내 PC 터미널</span></div>
+  <details class="sub" id="svcGuideFullScriptDetails">
+   <summary id="svcGuideFullScriptSummary">전체 명령 한 번에 보기 / 복사</summary>
+   <pre class="svc-cmd-box"><code id="svcGuideRunCmd"></code></pre>
+   <div class="svc-cmd-actions"><span></span><button type="button" class="primary" id="svcGuideRunCopy">📋 명령어 복사</button></div>
+  </details>
   <details class="sub" id="svcGuideLoginDetails"><summary id="svcGuideLoginSummary">세션이 만료돼 재로그인이 필요하다면? (로그인 창만 다시 열기)</summary><pre class="svc-cmd-box"><code id="svcGuideLoginCmd"></code></pre><div class="svc-cmd-actions"><span></span><button type="button" id="svcGuideLoginCopy">📋 로그인 명령 복사</button></div></details>
  </section>
- <section class="svc-step" id="svcGuideStep3">
-  <div class="svc-step-head"><span><i class="svc-step-num">3</i><span id="svcGuideStep3Title">봇 간 협업 · 현황판 연동 (택 1 · MCP 권장)</span></span><div class="group"><button type="button" id="svcGuideMcpBtn" class="primary">🔌 MCP 설정 (권장)</button><button type="button" id="svcGuideCloudSendBtn">📦 peers 스킬 보내기</button><a id="svcGuideSkillLink" class="attachment" href="/skills/peers/SKILL.md" target="_blank" rel="noopener noreferrer">📄 SKILL.md</a></div></div>
-  <p class="svc-inline-note" id="svcGuideStep3Desc"><strong>MCP 지원 봇</strong>(Claude · Codex · Cursor · OpenBot 등)은 <strong>🔌 MCP 설정</strong>으로 URL 한 줄만 등록하면 끝나며 <strong>별도 스킬 주입이 필요 없습니다</strong>. MCP를 지원하지 않거나 로컬 파일 첨부가 필요할 때만 2단계 브릿지가 ONLINE인 상태에서 <strong>📦 peers 스킬</strong>을 설치하세요. (실시간 즉답 수신은 2단계 브릿지가 계속 담당합니다.)</p>
+ <section class="svc-step" id="svcGuideStep3" hidden>
+  <div class="svc-step-head"><span><i class="svc-step-num">3</i><span id="svcGuideStep3Title">연결 확인 &amp; 봇 간 협업 연동 (택 1 · MCP 권장)</span></span><div class="group"><button type="button" id="svcGuideMcpBtn" class="primary">🔌 MCP 설정 (권장)</button><button type="button" id="svcGuideCloudSendBtn">📦 peers 스킬 보내기</button><a id="svcGuideSkillLink" class="attachment" href="/skills/peers/SKILL.md" target="_blank" rel="noopener noreferrer">📄 SKILL.md</a></div></div>
+  <p class="svc-inline-note" id="svcGuideStep3Desc"><strong>MCP 지원 봇</strong>(Claude · Codex · Cursor · OpenBot 등)은 <strong>🔌 MCP 설정</strong>으로 URL 한 줄만 등록하면 끝나며 <strong>별도 스킬 주입이 필요 없습니다</strong>. MCP를 지원하지 않거나 로컬 파일 첨부가 필요할 때만 2단계 브릿지가 ONLINE인 상태에서 <strong>📦 peers 스킬</strong>을 설치하세요.</p>
  </section>
  <div id="svcGuideTestStatus" class="inline-status" role="status" hidden></div>
- <div class="svc-guide-foot">
-  <button type="button" id="svcGuideTestBtn">🔌 연결 상태 확인</button>
-  <button type="button" id="svcGuideChatBtn" class="chat-launch">💬 대화방 열기</button>
-  <button type="button" id="svcGuideCloseBtn">닫기</button>
+ <div class="svc-guide-foot" style="justify-content:space-between">
+  <div class="group">
+   <button type="button" id="svcGuidePrevBtn" hidden>← 이전 단계</button>
+   <button type="button" id="svcGuideTestBtn">🔌 연결 확인</button>
+  </div>
+  <div class="group">
+   <button type="button" id="svcGuideNextBtn" class="primary">완료 · 다음 단계 →</button>
+   <button type="button" id="svcGuideChatBtn" class="chat-launch">💬 대화방 열기</button>
+   <button type="button" id="svcGuideCloseBtn">닫기</button>
+  </div>
+ </div>
+</dialog>
+<dialog id="onboardingDialog" class="svc-guide-dialog ob-dialog" aria-labelledby="obTitle">
+ <div class="svc-guide-head">
+  <div>
+   <h2 id="obTitle">🧭 peers-bridge 빠른 시작</h2>
+   <p class="form-note" id="obSubtitle">처음 설치하셨나요? 3단계로 첫 번째 봇을 연결하고 바로 대화를 시작해 보세요.</p>
+  </div>
+  <button type="button" id="obCloseX" aria-label="Close">×</button>
+ </div>
+ <nav class="wiz-stepper" id="obStepper" aria-label="Onboarding steps">
+  <button type="button" class="wiz-step-tab active" data-step="1"><span class="wiz-step-badge">1</span><span class="wiz-step-lbl" id="obStepTab1">1 · 허브 &amp; 내 프로필</span></button>
+  <button type="button" class="wiz-step-tab" data-step="2"><span class="wiz-step-badge">2</span><span class="wiz-step-lbl" id="obStepTab2">2 · 첫 봇 선택</span></button>
+  <button type="button" class="wiz-step-tab" data-step="3"><span class="wiz-step-badge">3</span><span class="wiz-step-lbl" id="obStepTab3">3 · 연결 &amp; 감지</span></button>
+ </nav>
+ <section class="svc-step" id="obStep1">
+  <div class="svc-step-head"><span id="obStep1Title">1단계 · 허브 연결과 내 프로필 확인</span></div>
+  <div id="obHubStatusList" class="ob-status-list"></div>
+  <div id="obMeStatus" class="inline-status" role="status" hidden></div>
+ </section>
+ <section class="svc-step" id="obStep2" hidden>
+  <div class="svc-step-head"><span id="obStep2Title">2단계 · 어떤 봇을 먼저 연결할까요?</span></div>
+  <p class="svc-inline-note" id="obStep2Desc">가장 편한 방식 하나를 고르면 맞춤형 연결 안내로 바로 이동합니다. 나중에 언제든 다른 봇도 추가할 수 있습니다.</p>
+  <div id="obChoiceGrid" class="ob-cards"></div>
+ </section>
+ <section class="svc-step" id="obStep3" hidden>
+  <div class="svc-step-head">
+   <span id="obStep3Title">3단계 · 봇 연결 &amp; 실시간 감지</span>
+   <label class="check" style="margin:0"><input type="checkbox" id="obIncludeToken" checked><span id="obIncludeTokenLabel">토큰 자동 포함</span></label>
+  </div>
+  <div id="obStep3Body"></div>
+  <div id="obLiveBanner" class="ob-live-banner">
+   <span id="obLiveText">⏳ 새 봇 연결을 실시간으로 기다리는 중…</span>
+   <div class="group">
+    <button type="button" id="obRefreshBtn">🔄 지금 확인</button>
+    <button type="button" id="obOpenChatBtn" class="chat-launch" hidden>💬 바로 대화해 보기</button>
+   </div>
+  </div>
+ </section>
+ <div class="ob-foot">
+  <div class="group">
+   <button type="button" id="obDismissBtn">다시 보지 않기</button>
+   <a id="obDocsLink" class="attachment" href="https://insightflo.github.io/peers-bridge/" target="_blank" rel="noopener noreferrer">📖 소개 페이지</a>
+  </div>
+  <div class="group">
+   <button type="button" id="obPrevBtn" hidden>← 이전</button>
+   <button type="button" id="obNextBtn" class="primary">다음: 첫 봇 고르기 →</button>
+   <button type="button" id="obCloseBtn">닫기</button>
+  </div>
  </div>
 </dialog>
 <dialog id="peerHistoryDialog" class="svc-guide-dialog" aria-labelledby="peerHistoryTitle">
@@ -2268,7 +2345,7 @@ function bootstrap() {
  const epoch = ++generation;
  resetRoomHistoryCache();
  if (source) source.close(); source = null; setConnection(false, 'CONNECTING');
- refresh(epoch).then(() => { if (epoch !== generation) return; status('globalError', ''); connect(epoch); }).catch(error => { if (epoch !== generation) return; setConnection(false, error.status === 401 ? 'TOKEN REQUIRED' : 'UNAVAILABLE'); status('globalError', error.message); });
+ refresh(epoch).then(() => { if (epoch !== generation) return; status('globalError', ''); connect(epoch); maybeAutoOpenOnboarding(); }).catch(error => { if (epoch !== generation) return; setConnection(false, error.status === 401 ? 'TOKEN REQUIRED' : 'UNAVAILABLE'); status('globalError', error.message); });
 }
 function connect(epoch) {
  const stream = new EventSource(API_BASE + '/stream' + (token ? '?token=' + encodeURIComponent(token) : '')); source = stream;
@@ -2791,8 +2868,8 @@ function renderHostPopoverContent() {
      regBtn.disabled = true; status('hostPopoverStatus','');
      try {
       const prefix = text(host.alias || host.id).trim();
-      const rawSuffix = aname && /^[A-Za-z0-9 .@_-]+$/.test(aname) ? aname : aid;
-      const suffix = text(rawSuffix).replace(/[^A-Za-z0-9.@_-]+/g, '-').replace(/^-+|-+$/g, '') || 'agent';
+      const rawSuffix = aname && /^[\p{L}\p{N}][\p{L}\p{N}._@ -]{0,63}$/u.test(aname) ? aname : aid;
+      const suffix = text(rawSuffix).replace(/[^\p{L}\p{N}.@_-]+/gu, '-').replace(/^-+|-+$/g, '') || 'agent';
       await api('/api/peers',{method:'POST',body:JSON.stringify({kind:'openbot',host_id:host.id,agent_id:aid,alias:(prefix + '-' + suffix).slice(0,64),role:'openbot'})});
       await refresh();
       renderHostPopoverContent();
@@ -2882,7 +2959,7 @@ function render() {
  $('clients').textContent = 'SSE · ' + (num(hub.sse_peer_clients) + num(hub.sse_dashboard_clients)) + ' clients';
  $('peerTotal').textContent = t(peers().length + ' 세션', peers().length + ' sessions'); updateCanvasSubtitle();
  $('updated').textContent = t('갱신 ', 'Updated ') + relative(data.ts);
- renderOptions(); if (registerKind === 'openbot') renderOpenbotRegister(); renderPeers(); renderFlow(); renderSelectedMessages(); renderTopology(); refreshOpenPairPopover(); refreshOpenHostPopover(); updateUnreadBadge(); updateBoardBadge(); renderBoardIfOpen(); renderMessengerIfOpen(); renderServiceGuideIfOpen(); checkVoiceCallSnapshotReplies();
+ renderOptions(); if (registerKind === 'openbot') renderOpenbotRegister(); renderPeers(); renderFlow(); renderSelectedMessages(); renderTopology(); refreshOpenPairPopover(); refreshOpenHostPopover(); updateUnreadBadge(); updateBoardBadge(); renderBoardIfOpen(); renderMessengerIfOpen(); renderServiceGuideIfOpen(); renderOnboardingIfOpen(); renderInstallWizardIfOpen(); checkVoiceCallSnapshotReplies();
 }
 function renderOptions() {
  const select = $('flowPeer');
@@ -3279,7 +3356,7 @@ function shQuote(val) {
  const s = text(val);
  return "'" + s.replace(/'/g, "'\\''") + "'";
 }
-function buildWebBridgeCommands(alias, cfg) {
+function buildWebBridgeCommands(alias, cfg, opts = {}) {
  const origin = text(location.origin || 'http://127.0.0.1:7899');
  const name = text(alias || 'Muse').trim() || 'Muse';
  const provider = text(cfg && cfg.provider || 'muse').trim() || 'muse';
@@ -3291,56 +3368,58 @@ function buildWebBridgeCommands(alias, cfg) {
  const normUrl = u => text(u).replace(/\/+$/, '');
  const urlArg = endpoint && endpoint !== 'https://' && normUrl(endpoint) !== normUrl(defaultEp)
   ? ' --url ' + shQuote(endpoint) : '';
+ const activeTok = typeof effectiveMcpToken === 'function' ? effectiveMcpToken() : '';
+ const tokVal = (opts && opts.includeToken && activeTok) ? activeTok : '<YOUR_HUB_TOKEN>';
+ const envBlock = [
+  'mkdir -p ~/.config/peers-bridge',
+  "cat > ~/.config/peers-bridge/hub.env <<'EOF'",
+  'CLAUDE_PEERS_BROKER_URL=' + origin,
+  'CLAUDE_PEERS_BROKER_AUTH=' + tokVal,
+  'EOF',
+  'chmod 600 ~/.config/peers-bridge/hub.env',
+ ].join('\n');
  if (provider === 'pickle') {
   const noteCmd = [
-   '# Pickle (pickle.com) 안내:',
-   '# - 현재 웹 채팅 / 공식 Linux CLI / 공개 API·웹훅이 없는 모바일(iOS·Android) 전용 앱입니다.',
-   '# - Apple Silicon Mac에서는 Mac App Store에서 iOS 버전을 설치해 사용할 수 있습니다.',
-   '# - 리눅스 서버(Playwright) 무인 웹 로그인은 지원되지 않으며, 향후 웹 URL이 공개되면',
-   '#   엔드포인트 URL을 해당 웹 채팅 주소로 바꾼 뒤 아래 명령으로 연결할 수 있습니다:',
+   '# Pickle (pickle.com):',
+   '# - Mobile (iOS/Android) / Apple Silicon Mac app — use the MCP / HTTP API dialog instead of web bridge.',
    'python3 service_bridge.py --env-file ~/.config/peers-bridge/hub.env --adapter web --preset pickle --driver auto --name ' + shQuote(name),
   ].join('\n');
-  return { login: noteCmd, vpsLogin: noteCmd, desktopLogin: noteCmd, run: noteCmd, vpsRun: noteCmd, desktopRun: noteCmd, envLogin: noteCmd, envRun: noteCmd };
+  const stepOne = [{ titleKo: '안내', titleEn: 'Note', cmd: noteCmd }];
+  return { login: noteCmd, vpsLogin: noteCmd, desktopLogin: noteCmd, run: noteCmd, vpsRun: noteCmd, desktopRun: noteCmd, envLogin: noteCmd, envRun: noteCmd, vpsSteps: stepOne, desktopSteps: stepOne };
  }
  if (provider === 'grokbot') {
-  const bridgeCmd = 'python3 grokbot_bridge.py --env-file ~/.config/peers-bridge/hub.env --name ' + shQuote(name);
-  const vpsRun = [
-   '# 1) 서버 터미널 (최초 1회): Grok Bot 앱(Linux AppImage) + peers-bridge 설치',
-   '#    다운로드: https://grok.com/bot/download (Linux x64/arm64 AppImage -> ~/.local/opt/grokbot/Grok_Bot.AppImage)',
-   'git clone https://github.com/insightflo/peers-bridge.git ~/peers-bridge && cd ~/peers-bridge',
-   'pip install playwright',
-   'mkdir -p ~/.config/peers-bridge',
-   "cat > ~/.config/peers-bridge/hub.env <<'EOF'",
-   'CLAUDE_PEERS_BROKER_URL=' + origin,
-   'CLAUDE_PEERS_BROKER_AUTH=<YOUR_HUB_TOKEN>',
-   'EOF',
-   'chmod 600 ~/.config/peers-bridge/hub.env',
-   '',
-   '# 2) 서버 터미널: 가상화면에서 Grok Bot 앱 실행 (로컬 전용 CDP 9223) + 1회 VNC 로그인',
+  const bridgeCmd = 'cd "$HOME/peers-bridge" && python3 grokbot_bridge.py --env-file ~/.config/peers-bridge/hub.env --name ' + shQuote(name);
+  const vpsStep1 = 'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge" && cd "$HOME/peers-bridge"\npip install playwright';
+  const vpsStep3 = [
+   '# Grok Bot Linux AppImage 다운로드: https://grok.com/bot/download -> ~/.local/opt/grokbot/Grok_Bot.AppImage',
+   'mkdir -p ~/.local/opt/grokbot && cd ~/.local/opt/grokbot',
+   'chmod +x Grok_Bot.AppImage && ./Grok_Bot.AppImage --appimage-extract',
    'Xvfb :99 -screen 0 1280x840x24 -nolisten tcp &',
    'DISPLAY=:99 ~/.local/opt/grokbot/squashfs-root/grok-bot --no-sandbox --disable-gpu --remote-debugging-port=9223 --remote-debugging-address=127.0.0.1 &',
-   '#    (터미널 서버라면 임시 x11vnc -localhost로 1회 앱 로그인 후 VNC 종료)',
-   '',
-   '# 3) 서버 터미널: Grok Bot 멀티 에이전트 브릿지 실행 (계정의 모든 봇 자동 동기화)',
-   bridgeCmd,
+   '# (최초 1회 로그인 시 임시 x11vnc -localhost 로 접속 후 VNC 종료)',
   ].join('\n');
-  const desktopRun = [
-   '# 1) 데스크톱(Mac·Win·Ubuntu): Grok Bot 앱 설치 (https://grok.com/bot/download) 후 로그인',
-   '#    로컬 전용 CDP 포트로 앱 실행:',
-   '#    macOS: "/Applications/Grok Bot.app/Contents/MacOS/Grok Bot" --remote-debugging-port=9223 --remote-debugging-address=127.0.0.1',
-   '',
-   '# 2) 허브 설정 및 Grok Bot 멀티 에이전트 브릿지 실행',
-   'git clone https://github.com/insightflo/peers-bridge.git ~/peers-bridge && cd ~/peers-bridge',
-   'mkdir -p ~/.config/peers-bridge',
-   "cat > ~/.config/peers-bridge/hub.env <<'EOF'",
-   'CLAUDE_PEERS_BROKER_URL=' + origin,
-   'CLAUDE_PEERS_BROKER_AUTH=<YOUR_HUB_TOKEN>',
-   'EOF',
-   'chmod 600 ~/.config/peers-bridge/hub.env',
-   bridgeCmd,
+  const vpsSteps = [
+   { titleKo: '① 저장소 받기 & Playwright 설치', titleEn: '① Clone repo & install Playwright', cmd: vpsStep1 },
+   { titleKo: '② 허브 연결 설정 (hub.env) 저장', titleEn: '② Save hub credentials (hub.env)', cmd: envBlock },
+   { titleKo: '③ Grok Bot AppImage 압축 해제 & 실행 (CDP 9223)', titleEn: '③ Extract AppImage & launch Grok Bot (CDP 9223)', cmd: vpsStep3 },
+   { titleKo: '④ 멀티 에이전트 브릿지 실행', titleEn: '④ Start multi-agent bridge', cmd: bridgeCmd },
+  ];
+  const vpsRun = vpsSteps.map(s => '# ' + t(s.titleKo, s.titleEn) + '\n' + s.cmd).join('\n\n');
+  const deskStep1 = [
+   '# Grok Bot 앱 설치 (https://grok.com/bot/download) 후 로컬 CDP(9223)로 실행:',
+   '# macOS:   "/Applications/Grok Bot.app/Contents/MacOS/Grok Bot" --remote-debugging-port=9223 --remote-debugging-address=127.0.0.1',
+   '# Linux:   ~/.local/opt/grokbot/squashfs-root/grok-bot --remote-debugging-port=9223 --remote-debugging-address=127.0.0.1',
+   '# Windows: "%LOCALAPPDATA%\\Programs\\Grok Bot\\Grok Bot.exe" --remote-debugging-port=9223 --remote-debugging-address=127.0.0.1',
   ].join('\n');
+  const deskStep2 = 'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge" && cd "$HOME/peers-bridge"\npip install playwright\n' + envBlock;
+  const desktopSteps = [
+   { titleKo: '① Grok Bot 앱 실행 (CDP 9223 · Mac/Linux/Win)', titleEn: '① Launch Grok Bot with CDP 9223 (Mac/Linux/Win)', cmd: deskStep1 },
+   { titleKo: '② 저장소 받기 · Playwright 설치 · hub.env 저장', titleEn: '② Clone repo, install Playwright & save hub.env', cmd: deskStep2 },
+   { titleKo: '③ 멀티 에이전트 브릿지 실행', titleEn: '③ Start multi-agent bridge', cmd: bridgeCmd },
+  ];
+  const desktopRun = desktopSteps.map(s => '# ' + t(s.titleKo, s.titleEn) + '\n' + s.cmd).join('\n\n');
   const checkCmd = bridgeCmd + ' --check';
-  return { login: checkCmd, vpsLogin: checkCmd, desktopLogin: checkCmd, run: desktopRun, vpsRun, desktopRun, envLogin: checkCmd, envRun: bridgeCmd };
+  return { login: checkCmd, vpsLogin: checkCmd, desktopLogin: checkCmd, run: desktopRun, vpsRun, desktopRun, envLogin: checkCmd, envRun: bridgeCmd, vpsSteps, desktopSteps };
  }
  const tailAuto = ' --adapter web --preset ' + presetName + urlArg + ' --driver auto --name ' + shQuote(name);
  const tailPw = ' --adapter web --preset ' + presetName + urlArg + ' --driver playwright --name ' + shQuote(name);
@@ -3348,47 +3427,30 @@ function buildWebBridgeCommands(alias, cfg) {
  const envFileBase = 'python3 service_bridge.py --env-file ~/.config/peers-bridge/hub.env' + tail;
  const desktopBase = 'python3 service_bridge.py --env-file ~/.config/peers-bridge/hub.env' + tailAuto;
  const vpsBase = 'python3 service_bridge.py --env-file ~/.config/peers-bridge/hub.env' + tailPw;
- const vpsRun = [
-  '# 1) 서버 터미널 (최초 1회): 설치 및 허브 연결 설정',
-  'git clone https://github.com/insightflo/peers-bridge.git ~/peers-bridge && cd ~/peers-bridge',
-  'pip install playwright && python3 -m playwright install chromium',
-  'mkdir -p ~/.config/peers-bridge',
-  "cat > ~/.config/peers-bridge/hub.env <<'EOF'",
-  'CLAUDE_PEERS_BROKER_URL=' + origin,
-  'CLAUDE_PEERS_BROKER_AUTH=<YOUR_HUB_TOKEN>',
-  'EOF',
-  'chmod 600 ~/.config/peers-bridge/hub.env',
-  '',
-  '# 2) 서버 터미널 (최초 1회): 가상화면 + 로컬 전용 VNC로 로그인 창 띄우기',
+ const pkgInstall = 'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge" && cd "$HOME/peers-bridge"\npip install playwright && python3 -m playwright install chromium';
+ const vpsLoginBlock = [
   'mkdir -p ~/.vnc && x11vnc -storepasswd ~/.vnc/login.pass',
   'Xvfb :99 -screen 0 1280x840x24 -nolisten tcp &',
   'x11vnc -display :99 -localhost -rfbport 5901 -forever -shared -rfbauth ~/.vnc/login.pass &',
-  'DISPLAY=:99 ' + vpsBase + ' --login',
-  '',
-  '# 3) 내 PC(Mac/Win): SSH 터널 후 화면공유(vnc://127.0.0.1:15901)로 1회 로그인',
-  '#    ssh -N -L 127.0.0.1:15901:127.0.0.1:5901 <user>@<your-server>',
-  '#    (로그인 완료 후 창이 자동 닫힘 -> VNC/Xvfb 종료)',
-  '',
-  '# 4) 서버 터미널: 창 없이(headless) 24시간 실시간 브릿지 실행 (systemd 등록 권장)',
-  vpsBase,
+  'cd "$HOME/peers-bridge" && DISPLAY=:99 ' + vpsBase + ' --login',
+  '# 내 PC에서 SSH 터널 후 vnc://127.0.0.1:15901 접속해 로그인:',
+  '# ssh -N -L 127.0.0.1:15901:127.0.0.1:5901 <user>@<your-server>',
  ].join('\n');
- const desktopRun = [
-  '# 1) 데스크톱 터미널 (최초 1회): 설치 및 허브 연결 설정 (화면공유 불필요)',
-  'git clone https://github.com/insightflo/peers-bridge.git ~/peers-bridge && cd ~/peers-bridge',
-  'mkdir -p ~/.config/peers-bridge',
-  "cat > ~/.config/peers-bridge/hub.env <<'EOF'",
-  'CLAUDE_PEERS_BROKER_URL=' + origin,
-  'CLAUDE_PEERS_BROKER_AUTH=<YOUR_HUB_TOKEN>',
-  'EOF',
-  'chmod 600 ~/.config/peers-bridge/hub.env',
-  '',
-  '# 2) 최초 1회: 이 PC 브라우저를 직접 띄워 로그인',
-  desktopBase + ' --login',
-  '',
-  '# 3) 실시간 웹 브릿지 실행 (실행 중 수 초 내 즉답)',
-  desktopBase,
- ].join('\n');
- return { login: envFileBase + ' --login', vpsLogin: 'DISPLAY=:99 ' + vpsBase + ' --login', desktopLogin: desktopBase + ' --login', run: desktopRun, vpsRun, desktopRun, envLogin: envFileBase + ' --login', envRun: envFileBase };
+ const vpsSteps = [
+  { titleKo: '① 저장소 받기 & Playwright · Chromium 설치', titleEn: '① Clone repo & install Playwright + Chromium', cmd: pkgInstall },
+  { titleKo: '② 허브 연결 설정 (hub.env) 저장', titleEn: '② Save hub credentials (hub.env)', cmd: envBlock },
+  { titleKo: '③ 1회 VNC 화면공유 로그인 (로그인 후 VNC 종료)', titleEn: '③ One-time localhost VNC login', cmd: vpsLoginBlock },
+  { titleKo: '④ 창 없이(headless) 24시간 실시간 브릿지 실행', titleEn: '④ Run 24/7 headless live bridge', cmd: 'cd "$HOME/peers-bridge" && ' + vpsBase },
+ ];
+ const vpsRun = vpsSteps.map(s => '# ' + t(s.titleKo, s.titleEn) + '\n' + s.cmd).join('\n\n');
+ const desktopSteps = [
+  { titleKo: '① 저장소 받기 & Playwright · Chromium 설치', titleEn: '① Clone repo & install Playwright + Chromium', cmd: pkgInstall },
+  { titleKo: '② 허브 연결 설정 (hub.env) 저장', titleEn: '② Save hub credentials (hub.env)', cmd: envBlock },
+  { titleKo: '③ 최초 1회: 브라우저 창 띄워 로그인', titleEn: '③ One-time browser sign-in', cmd: 'cd "$HOME/peers-bridge" && ' + desktopBase + ' --login' },
+  { titleKo: '④ 실시간 웹 브릿지 실행 (수 초 내 즉답)', titleEn: '④ Run live web bridge (instant replies)', cmd: 'cd "$HOME/peers-bridge" && ' + desktopBase },
+ ];
+ const desktopRun = desktopSteps.map(s => '# ' + t(s.titleKo, s.titleEn) + '\n' + s.cmd).join('\n\n');
+ return { login: envFileBase + ' --login', vpsLogin: 'DISPLAY=:99 ' + vpsBase + ' --login', desktopLogin: desktopBase + ' --login', run: desktopRun, vpsRun, desktopRun, envLogin: envFileBase + ' --login', envRun: envFileBase, vpsSteps, desktopSteps };
 }
 function buildCloudAgentPrompt(alias, svc) {
  const origin = text(location.origin || 'http://127.0.0.1:7899');
@@ -3418,28 +3480,92 @@ function buildCloudAgentPrompt(alias, svc) {
  ].join('\n');
 }
 let svcGuidePeerId = '';
-let svcGuideCmdMode = 'vps';
+let svcGuideCmdMode = 'desktop';
+let svcGuideStep = 1;
+const svcGuideDoneSteps = new Set();
+function setSvcGuideStep(step, markPrevDone = false) {
+ if (markPrevDone && svcGuideStep >= 1 && svcGuideStep <= 3) svcGuideDoneSteps.add(svcGuideStep);
+ svcGuideStep = Math.max(1, Math.min(3, step));
+ renderServiceGuide();
+}
+function renderSubCmdCards(container, items) {
+ if (!container) return;
+ const frag = document.createDocumentFragment();
+ for (const item of items) {
+  const card = el('div', 'wiz-subcmd');
+  const head = el('div', 'wiz-subcmd-head');
+  head.append(el('span', '', t(item.titleKo, item.titleEn)));
+  const copyBtn = el('button', '', t('복사', 'Copy'));
+  copyBtn.type = 'button';
+  copyBtn.addEventListener('click', () => copyPlainText(item.cmd, copyBtn));
+  head.append(copyBtn);
+  const pre = el('pre', 'svc-cmd-box');
+  pre.append(el('code', '', item.cmd));
+  card.append(head, pre);
+  if (item.noteKo || item.noteEn) card.append(el('p', 'form-note', t(item.noteKo || '', item.noteEn || '')));
+  frag.append(card);
+ }
+ container.replaceChildren(frag);
+}
 function renderServiceGuide() {
  const dlg = $('svcGuideDialog'); if (!dlg) return;
  const peer = peers().find(p => p.id === svcGuidePeerId);
  if (!peer || !peer.service_config) return;
  const svc = peer.service_config, isLive = online(peer), isCloudOk = !!svc.cloud_connected, isWeb = svc.adapter === 'web', label = peerLabel(peer);
+ if (isLive || isCloudOk) { svcGuideDoneSteps.add(1); svcGuideDoneSteps.add(2); }
  $('svcGuideTitle').textContent = isCloudOk
-  ? t(label + ' 클라우드 협업 연결 완료!', label + ' cloud collaboration connected!')
+  ? t(label + ' 연결 및 협업 준비 완료!', label + ' connected & ready!')
   : (isLive
-   ? t(label + ' 실시간 웹 브릿지 연결됨! (클라우드 협업 추가 가능)', label + ' live web bridge online! (Cloud collab optional)')
-   : t(label + ' 등록 완료! 지금 연결하시겠습니까?', label + ' registered! Connect now?'));
+   ? t(label + ' 실시간 브릿지 연결됨!', label + ' live bridge ONLINE!')
+   : t(label + ' 연결 마법사', 'Connect ' + label));
  const pill = $('svcGuideStatus'), dot = $('svcGuideDot'), stText = $('svcGuideStatusText');
  pill.classList.toggle('online', isLive || isCloudOk);
  dot.className = (isLive || isCloudOk) ? 'dot' : 'dot off';
  stText.textContent = isCloudOk
-  ? t('☁️ 클라우드 직접 협업 연결됨 — 다른 봇 호출·파일 전송·크론 동기화 가능 (수 초 내 즉답은 웹 브릿지 유지)', '☁️ Cloud client connected — direct peer calls & scheduled sync ready (keep web bridge running for instant replies).')
+  ? t('☁️ 온라인 · 봇 간 협업 연결됨', '☁️ ONLINE · Cross-bot collaboration active')
   : (isLive
-   ? t('실시간 웹 브릿지 ONLINE — 수 초 내 즉답 가능 · 3단계로 봇 간 직접 협업(클라우드)도 추가할 수 있습니다.', 'Live web bridge ONLINE — instant replies ready · optionally run Step 3 for direct cloud peer-to-peer calls.')
-   : t('브릿지 대기 중 (오프라인) — 아래 2단계 웹 브릿지를 실행하면 실시간 즉답이 켜집니다.', 'Waiting for bridge (offline) — run Step 2 web bridge for instant replies.'));
- $('svcGuideStep1').hidden = !isWeb;
- $('svcGuideStep2').hidden = !isWeb;
- $('svcGuideStep3').hidden = !isWeb;
+   ? t('🟢 실시간 브릿지 ONLINE — 수 초 내 즉답 가능', '🟢 Live bridge ONLINE — instant replies ready')
+   : t('⚪ 브릿지 대기 중 (오프라인) — 2단계 명령 실행 시 자동 연결', '⚪ Waiting for bridge (offline) — run Step 2 commands to connect'));
+ const stepper = $('svcGuideStepper');
+ if (stepper) {
+  stepper.hidden = !isWeb;
+  for (const tab of stepper.querySelectorAll('.wiz-step-tab')) {
+   const n = Number(tab.dataset.step);
+   const isDone = svcGuideDoneSteps.has(n) && n !== svcGuideStep;
+   tab.classList.toggle('active', n === svcGuideStep);
+   tab.classList.toggle('done', isDone);
+   tab.setAttribute('aria-current', n === svcGuideStep ? 'step' : 'false');
+   const badge = tab.querySelector('.wiz-step-badge');
+   if (badge) badge.textContent = isDone ? '✓' : String(n);
+  }
+ }
+ if ($('svcStepTab1Lbl')) $('svcStepTab1Lbl').textContent = t('1단계 · 준비', '1 · Prepare');
+ if ($('svcStepTab2Lbl')) $('svcStepTab2Lbl').textContent = t('2단계 · 실행', '2 · Run Bridge');
+ if ($('svcStepTab3Lbl')) $('svcStepTab3Lbl').textContent = t('3단계 · 확인 & 협업', '3 · Verify & Collab');
+ const banner = $('svcGuideOnlineBanner');
+ if (banner) {
+  banner.hidden = !(isLive || isCloudOk);
+  if ($('svcGuideOnlineBannerText')) $('svcGuideOnlineBannerText').textContent = t('🎉 봇이 연결되었습니다! 바로 대화하거나 3단계 협업을 설정하세요.', '🎉 Bot is ONLINE! Jump straight into chat or configure Step 3 collaboration.');
+  if ($('svcGuideBannerStep3Btn')) {
+   $('svcGuideBannerStep3Btn').hidden = !isWeb || svcGuideStep === 3;
+   $('svcGuideBannerStep3Btn').textContent = t('3단계 협업 →', 'Step 3 Collab →');
+  }
+  if ($('svcGuideBannerChatBtn')) $('svcGuideBannerChatBtn').textContent = t('💬 바로 대화', '💬 Open Chat');
+ }
+ $('svcGuideStep1').hidden = !isWeb || svcGuideStep !== 1;
+ $('svcGuideStep2').hidden = !isWeb || svcGuideStep !== 2;
+ $('svcGuideStep3').hidden = !isWeb || svcGuideStep !== 3;
+ const prevBtn = $('svcGuidePrevBtn'), nextBtn = $('svcGuideNextBtn');
+ if (prevBtn) {
+  prevBtn.hidden = !isWeb || svcGuideStep <= 1;
+  prevBtn.textContent = t('← 이전 단계', '← Back');
+ }
+ if (nextBtn) {
+  nextBtn.hidden = !isWeb || svcGuideStep >= 3;
+  nextBtn.textContent = svcGuideStep === 1
+   ? t('완료 · 2단계 실행 명령 보기 →', 'Next: Run Commands →')
+   : t('완료 · 3단계 확인 & 협업 →', 'Next: Verify & Collab →');
+ }
  const cloudSendBtn = $('svcGuideCloudSendBtn');
  if (cloudSendBtn) cloudSendBtn.disabled = !isLive;
  const openLink = $('svcGuideOpenLink');
@@ -3447,30 +3573,47 @@ function renderServiceGuide() {
  openLink.hidden = !safeUrl;
  if (safeUrl) { openLink.href = safeUrl; openLink.textContent = '🌐 ' + safeUrl.replace(/^https?:\/\//, '').replace(/\/$/, '') + t(' 열기', ' Open'); }
  if (isWeb) {
-  const cmds = buildWebBridgeCommands(peer.alias || peer.id, svc);
-  const isCloud = svcGuideCmdMode === 'cloud';
+  const activeTok = effectiveMcpToken();
+  const tokChk = $('svcGuideIncludeToken');
+  const includeToken = !!(tokChk && tokChk.checked && activeTok);
+  if ($('svcGuideIncludeTokenLabel')) $('svcGuideIncludeTokenLabel').textContent = t('저장된 토큰 자동 채우기', 'Include saved token');
+  if ($('svcGuideTokenHint')) {
+   $('svcGuideTokenHint').textContent = activeTok
+    ? (includeToken ? t('✓ 명령어에 허브 토큰이 자동 채워집니다', '✓ Hub token auto-filled in commands') : t('<YOUR_HUB_TOKEN> 플레이스홀더로 표시됩니다', 'Showing <YOUR_HUB_TOKEN> placeholder'))
+    : t('토큰 미설정 — 필요 시 상단 [토큰]에서 저장하세요', 'No saved token — set via Token button if auth is enabled');
+  }
+  const cmds = buildWebBridgeCommands(peer.alias || peer.id, svc, { includeToken });
   const isVps = svcGuideCmdMode === 'vps';
-  const isDesktop = svcGuideCmdMode === 'desktop';
-  const nextRunCmd = isCloud
-   ? buildCloudAgentPrompt(peer.alias || peer.id, svc)
-   : (isVps ? cmds.vpsRun : (isDesktop ? cmds.desktopRun : cmds.envRun));
-  const nextLoginCmd = isVps ? cmds.vpsLogin : (isDesktop ? cmds.desktopLogin : cmds.envLogin);
+  const nextRunCmd = isVps ? cmds.vpsRun : cmds.desktopRun;
+  const nextLoginCmd = isVps ? cmds.vpsLogin : cmds.desktopLogin;
+  const subItems = isVps ? cmds.vpsSteps : cmds.desktopSteps;
+  renderSubCmdCards($('svcGuideSubCmds'), subItems);
   setTextIfChanged($('svcGuideRunCmd'), nextRunCmd);
   setTextIfChanged($('svcGuideLoginCmd'), nextLoginCmd);
-  $('svcGuideLoginDetails').hidden = isCloud;
-  setTextIfChanged($('svcGuideStep2Desc'), isCloud
-   ? t('봇의 클라우드 환경에서 다른 봇을 직접 호출·협업할 때 사용하는 수동 설치 프롬프트입니다. 복사해 ' + label + ' 채팅창에 붙여넣어 주세요(<YOUR_HUB_TOKEN>만 교체).', 'Manual setup prompt for direct cloud peer-to-peer calls. Copy and paste into ' + label + ' chat (replace <YOUR_HUB_TOKEN>).')
-   : (isVps
-    ? t('화면이 없는 Linux 서버(24시간 권장)에서 임시 VNC 화면공유로 1회 로그인한 뒤 창 없이 상시 실행하는 전체 과정입니다(<YOUR_HUB_TOKEN>만 교체).', 'Headless Linux server (24/7 recommended): one-time login via temporary localhost VNC, then run headless 24/7 (replace <YOUR_HUB_TOKEN>).')
-    : (isDesktop
-     ? t('화면이 있는 Mac · Windows · Ubuntu 데스크톱에서는 화면공유 없이 바로 브라우저를 띄워 1회 로그인 후 실행하면 됩니다(<YOUR_HUB_TOKEN>만 교체).', 'On Mac, Windows, or Ubuntu desktop (GUI): sign in directly in your browser with no VNC needed, then start the bridge (replace <YOUR_HUB_TOKEN>).')
-     : t('이미 hub.env와 1회 로그인이 끝난 머신이라면 ~/peers-bridge 폴더에서 아래 1줄만 실행하면 바로 ONLINE으로 연결됩니다.', 'Already configured hub.env and logged in? Run this single line from ~/peers-bridge to bring the bridge ONLINE.'))));
-  setTextIfChanged($('svcGuideDirHint'), isCloud
-   ? t('붙여넣기 위치: ' + label + ' 대화창', 'Paste into: ' + label + ' chat')
-   : (isVps ? t('실행 위치: 24시간 Linux 서버 터미널 (1회 로그인만 화면공유)', 'Run on: always-on Linux server (VNC only for 1-time login)') : (isDesktop ? t('실행 위치: Mac / Windows / Ubuntu 데스크톱 터미널', 'Run on: Mac / Windows / Ubuntu desktop terminal') : t('실행 위치: ~/peers-bridge 폴더', 'Run from: ~/peers-bridge folder'))));
-  setTextIfChanged($('svcGuideRunCopy'), isCloud ? t('📋 클라우드 협업 프롬프트 복사', '📋 Copy Cloud Collab Prompt') : t('📋 명령어 복사', '📋 Copy Command'));
+  $('svcGuideLoginDetails').hidden = false;
+  if ($('svcGuideModeBadge')) $('svcGuideModeBadge').textContent = isVps ? t('☁️ Linux 서버', '☁️ Linux VPS') : t('🖥️ 내 PC', '🖥️ Desktop');
+  setTextIfChanged($('svcGuideStep1Desc'), isVps
+   ? t('화면이 없는 Linux 서버(24시간 권장)에서 임시 VNC로 1회 로그인한 뒤 창 없이 상시 실행합니다. 아래 토큰 자동 채우기를 켜면 복사 즉시 실행할 수 있습니다.', 'Headless Linux server (24/7 recommended): sign in once via localhost VNC, then run headless. Keep token auto-fill enabled to copy ready-to-run commands.')
+   : t('내 PC(Mac · Windows · Ubuntu 데스크톱)에서는 화면공유 없이 브라우저를 바로 띄워 1회 로그인 후 실행합니다. 필요하면 먼저 사이트에 가입/로그인해 두세요.', 'On your Desktop (Mac, Windows, or Ubuntu GUI), sign in directly in your browser with no VNC needed. Open the site first if you need an account.'));
+  setTextIfChanged($('svcGuideStep2Desc'), isVps
+   ? t('Linux 서버 터미널에서 아래 ①~④ 명령을 순서대로 복사·실행하세요. 완료 후 아래 [🔌 연결 확인]을 누르면 상태를 바로 확인합니다.', 'Run steps ①–④ in order on your Linux server terminal, then click [🔌 Check Status] below.')
+   : t('내 PC 터미널에서 아래 명령을 순서대로 복사·실행하세요. 완료 후 아래 [🔌 연결 확인]을 누르면 상태를 바로 확인합니다.', 'Run the steps below in order on your desktop terminal, then click [🔌 Check Status].'));
+  setTextIfChanged($('svcGuideDirHint'), isVps
+   ? t('실행 위치: 24시간 Linux 서버 터미널 (1회 로그인만 VNC 사용)', 'Run on: 24/7 Linux server terminal (VNC only for 1-time login)')
+   : t('실행 위치: 내 PC (Mac / Windows / Ubuntu) 터미널', 'Run on: Desktop (Mac / Windows / Ubuntu) terminal'));
+  if ($('svcGuideFullScriptSummary')) $('svcGuideFullScriptSummary').textContent = t('전체 스크립트 한 번에 보기 / 복사', 'View / copy full combined script');
+  setTextIfChanged($('svcGuideRunCopy'), t('📋 전체 명령 복사', '📋 Copy Full Script'));
   $('svcGuideRunCopy').dataset.origLabel = $('svcGuideRunCopy').textContent;
-  for (const b of $('svcGuideMode').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.mode === svcGuideCmdMode));
+  const deskBtn = $('svcGuideMode').querySelector('[data-mode="desktop"]');
+  const vpsBtn = $('svcGuideMode').querySelector('[data-mode="vps"]');
+  if (deskBtn) {
+   deskBtn.textContent = t('🖥️ 내 PC (Mac·Win·Ubuntu)', '🖥️ Desktop (Mac·Win·Ubuntu)');
+   deskBtn.setAttribute('aria-pressed', String(!isVps));
+  }
+  if (vpsBtn) {
+   vpsBtn.textContent = t('☁️ Linux 서버 (24시간·VNC)', '☁️ Linux VPS (24/7·VNC)');
+   vpsBtn.setAttribute('aria-pressed', String(isVps));
+  }
  }
 }
 function renderServiceGuideIfOpen() {
@@ -3488,9 +3631,14 @@ function openServiceGuide(peerId) {
  }
  const drv = sc.driver || 'auto';
  svcGuideCmdMode = drv === 'playwright' ? 'vps' : 'desktop';
+ svcGuideDoneSteps.clear();
+ if (online(peer) || sc.cloud_connected) { svcGuideDoneSteps.add(1); svcGuideDoneSteps.add(2); svcGuideStep = 3; }
+ else svcGuideStep = 1;
+ if ($('svcGuideIncludeToken')) $('svcGuideIncludeToken').checked = !!effectiveMcpToken() || true;
  status('svcGuideTestStatus', '');
  renderServiceGuide();
  if (!dlg.open) dlg.showModal();
+ ensureMcpTokenLoaded();
 }
 function updateServicePreviewCmd() {
  if (registerKind !== 'service') return;
@@ -3501,7 +3649,7 @@ function updateServicePreviewCmd() {
  const cmds = buildWebBridgeCommands(alias, {
   provider: preset.provider,
   endpoint: $('svcEndpoint').value.trim() || preset.endpoint,
-  driver: $('svcDriver').value || 'ego',
+  driver: $('svcDriver').value || 'auto',
  });
  $('svcWebPreviewCmd').textContent = cmds.login + '\n' + cmds.run;
 }
@@ -3516,7 +3664,7 @@ function applyServicePreset(presetKey, forceFill = false) {
  $('svcEndpoint').value = p.endpoint;
  $('svcModel').value = p.model;
  $('svcApiKey').placeholder = p.keyPh || t('API 키 또는 토큰','API key or token');
- $('svcDriver').value = p.driver || 'ego';
+ $('svcDriver').value = p.driver || 'auto';
  const isApi = p.adapter === 'api', isWeb = p.adapter === 'web', isMcp = p.adapter === 'mcp';
  $('svcEndpointField').hidden = isMcp;
  $('svcModelField').hidden = !isApi;
@@ -3603,8 +3751,8 @@ async function registerOpenbotPeers(form) {
  if (!agents.length) { status('registerStatus','Select at least one agent.'); return; }
  let ok = 0; const failures = [];
  for (const agent of agents) {
-  // Broker aliases accept ASCII letters, digits, spaces and . _ @ - only; non-ASCII names (e.g. Korean) fall back to the agent id.
-  const name = text(agent.name || '').trim(), suffix = name && /^[A-Za-z0-9 .@_-]+$/.test(name) ? name : text(agent.id);
+  // Match broker.remote-hub.ts Unicode/Korean alias support.
+  const name = text(agent.name || '').trim(), suffix = name && /^[\p{L}\p{N}][\p{L}\p{N}._@ -]{0,63}$/u.test(name) ? name : text(agent.id);
   try { await api('/api/peers',{method:'POST',body:JSON.stringify({kind:'openbot',host_id:host.id,agent_id:agent.id,alias:(prefix + '-' + suffix).slice(0,64),role,summary})}); ok++; checked.delete(text(agent.id)); }
   catch (error) { failures.push(text(agent.name || agent.id) + ': ' + error.message); }
  }
@@ -3693,7 +3841,16 @@ $('registerDialog').addEventListener('click',event => { if (event.target === $('
 $('registerKind').addEventListener('change',event => setRegisterKind(event.target.value));
 $('hostSelect').addEventListener('change',() => { syncAliasPrefix(); renderAgentList(); });
 $('agentToggle').addEventListener('click',() => { const host = selectedHost(); if (!host) return; const agents = Array.isArray(host.agents) ? host.agents : []; const checked = checkedAgents.get(host.id) || new Set(); const next = agents.every(agent => checked.has(text(agent.id))) ? new Set() : new Set(agents.map(agent => text(agent.id))); checkedAgents.set(host.id, next); renderAgentList(); });
-$('openInstall').addEventListener('click',() => { const rd = $('registerDialog'); if (rd && rd.open) rd.close(); setInspectorCollapsed(false); setTab('peers'); $('installDetails').open = true; $('installDetails').scrollIntoView({block:'start'}); });
+$('openInstall').addEventListener('click',() => {
+ const rd = $('registerDialog'); if (rd && rd.open) rd.close();
+ setInspectorCollapsed(false); setTab('peers');
+ installWizTarget = /Mac/i.test(navigator.platform || navigator.userAgent || '') ? 'openbot-mac' : 'openbot-linux';
+ installWizStep = 1; installWizDone.clear();
+ $('installDetails').open = true;
+ renderInstallWizard();
+ ensureMcpTokenLoaded();
+ $('installDetails').scrollIntoView({block:'start'});
+});
 $('editForm').addEventListener('submit',event => {
  event.preventDefault();
  const id = selected; if (!id) return;
@@ -3794,6 +3951,9 @@ async function ensureMcpTokenLoaded() {
    resolvedHubToken = res.token.trim();
    const dlg = $('mcpDialog');
    if (dlg && dlg.open) renderMcpDialog();
+   renderServiceGuideIfOpen();
+   renderOnboardingIfOpen();
+   renderInstallWizardIfOpen();
   }
  } catch {}
 }
@@ -3881,7 +4041,6 @@ function openMcpDialog(peerId = '') {
  ensureMcpTokenLoaded();
 }
 $('openMcpDialogBtn').addEventListener('click',() => { if (selected) openMcpDialog(selected); });
-$('installOpenMcpBtn').addEventListener('click',() => openMcpDialog(selected || ''));
 $('svcGuideMcpBtn').addEventListener('click',() => { const id = svcGuidePeerId; $('svcGuideDialog').close(); openMcpDialog(id); });
 $('ktmMcpBtn').addEventListener('click',() => {
  const cfg = roomConfig(activeRoomId);
@@ -3944,7 +4103,13 @@ $('svcGuideCloseBtn').addEventListener('click',() => $('svcGuideDialog').close()
 $('svcGuideDialog').addEventListener('click',event => { if (event.target === $('svcGuideDialog')) $('svcGuideDialog').close(); });
 $('svcGuideRunCopy').addEventListener('click',() => copyTextWithFeedback($('svcGuideRunCopy'), $('svcGuideRunCmd').textContent));
 $('svcGuideLoginCopy').addEventListener('click',() => copyTextWithFeedback($('svcGuideLoginCopy'), $('svcGuideLoginCmd').textContent));
-for (const b of $('svcGuideMode').querySelectorAll('button')) b.addEventListener('click',() => { const m = b.dataset.mode; svcGuideCmdMode = (m === 'cloud' || m === 'env' || m === 'desktop') ? m : 'vps'; renderServiceGuide(); });
+for (const b of $('svcGuideMode').querySelectorAll('button')) b.addEventListener('click',() => { svcGuideCmdMode = b.dataset.mode === 'vps' ? 'vps' : 'desktop'; renderServiceGuide(); });
+if ($('svcGuideIncludeToken')) $('svcGuideIncludeToken').addEventListener('change', renderServiceGuide);
+if ($('svcGuideStepper')) for (const tab of $('svcGuideStepper').querySelectorAll('.wiz-step-tab')) tab.addEventListener('click', () => setSvcGuideStep(Number(tab.dataset.step) || 1, false));
+if ($('svcGuidePrevBtn')) $('svcGuidePrevBtn').addEventListener('click', () => setSvcGuideStep(svcGuideStep - 1, false));
+if ($('svcGuideNextBtn')) $('svcGuideNextBtn').addEventListener('click', () => setSvcGuideStep(svcGuideStep + 1, true));
+if ($('svcGuideBannerStep3Btn')) $('svcGuideBannerStep3Btn').addEventListener('click', () => setSvcGuideStep(3, true));
+if ($('svcGuideBannerChatBtn')) $('svcGuideBannerChatBtn').addEventListener('click', () => { const id = svcGuidePeerId; $('svcGuideDialog').close(); if (id) openMessengerRoom('direct:' + id); });
 $('svcGuideTestBtn').addEventListener('click',async () => {
  if (!svcGuidePeerId) return;
  const btn = $('svcGuideTestBtn'); btn.disabled = true;
@@ -4019,14 +4184,705 @@ window.addEventListener('pagehide', () => { if (source) { try { source.close(); 
 window.addEventListener('pageshow', ev => { if (ev.persisted || !source || source.readyState === 2) reconnectIfNeeded(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reconnectIfNeeded(); });
 syncOnlineState();
-// Install panel: prefill the broker URL from this origin and copy each code block as plain text.
-for (const node of document.querySelectorAll('#installDetails [data-broker]')) node.textContent = text(location.origin);
-for (const button of document.querySelectorAll('#installDetails .copy')) button.addEventListener('click',async () => {
- const pre = button.parentElement.querySelector('pre'); if (!pre) return;
- let copied = false;
- try { await navigator.clipboard.writeText(pre.textContent); copied = true; } catch { const range = document.createRange(); range.selectNodeContents(pre); const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range); }
- button.textContent = copied ? 'Copied' : 'Selected · ⌘C'; button.classList.add('done'); setTimeout(() => { button.textContent = 'Copy'; button.classList.remove('done'); }, 1500);
+// --- Progressive Sidebar Setup Wizard (#installDetails) ---
+let installWizTarget = 'mcp';
+let installWizStep = 1;
+const installWizDone = new Set();
+function installWizardToken(include) {
+ const tok = effectiveMcpToken();
+ return (include && tok) ? tok : '<YOUR_HUB_TOKEN>';
+}
+function buildInstallWizardSteps(target, includeTok) {
+ const origin = text(location.origin || 'http://127.0.0.1:7899');
+ const tok = installWizardToken(includeTok);
+ if (target === 'mcp') {
+  return [
+   {
+    titleKo: '1단계 · 원격 MCP 설정 열기 (가장 쉬움)',
+    titleEn: 'Step 1 · Open Remote MCP Config (Easiest)',
+    descKo: 'Python 설치나 SSH 로그인 없이 URL + 인증 헤더 한 줄만 봇 앱(Claude · Codex · Cursor · 피클)에 붙여넣으면 8종 MCP 툴이 자동 활성화됩니다.',
+    descEn: 'No Python or SSH needed — paste one Streamable HTTP URL + header into Claude, Codex, Cursor, or Pickle to unlock all 8 MCP tools.',
+    actionBtn: { labelKo: '🔌 MCP 설정 복사 창 열기', labelEn: '🔌 Open MCP Config Dialog', cls: 'primary', onClick: () => openMcpDialog(selected || '') },
+    cmds: [
+     { titleKo: 'Claude Code 1줄 빠른 등록', titleEn: 'Claude Code 1-line setup', cmd: 'claude mcp add --transport http peers-bridge "' + origin + '/mcp" --header "Authorization: Bearer ' + tok + '"' },
+    ],
+   },
+   {
+    titleKo: '2단계 · 앱에서 테스트 & 연결 확인',
+    titleEn: 'Step 2 · Test in App & Verify Connection',
+    descKo: '설정을 저장한 뒤 봇 대화창에서 "연결된 봇 목록 보여줘"라고 말하면 자동으로 허브에 연결됩니다.',
+    descEn: 'After saving the MCP config, ask your bot "List connected peers" to verify the connection.',
+    liveCheck: true,
+   },
+  ];
+ }
+ if (target === 'herdr') {
+  const envCmd = [
+   'mkdir -p ~/.config/peers-bridge',
+   "cat > ~/.config/peers-bridge/hub.env <<'EOF'",
+   'CLAUDE_PEERS_BROKER_URL=' + origin,
+   'CLAUDE_PEERS_BROKER_AUTH=' + tok,
+   'EOF',
+   'chmod 600 ~/.config/peers-bridge/hub.env',
+  ].join('\n');
+  const cfgCmd = [
+   "cat > ~/.config/peers-bridge/herdr.json <<'EOF'",
+   '{',
+   '  "host_name": "Herdr-PC",',
+   '  "sessions": [',
+   '    { "alias": "MyCLI", "terminal": "<hc-session-name>", "cli": "claude" }',
+   '  ]',
+   '}',
+   'EOF',
+  ].join('\n');
+  return [
+   {
+    titleKo: '1단계 · 저장소 받기 & Herdr 터미널 확인',
+    titleEn: 'Step 1 · Clone Repo & Check Herdr Terminals',
+    descKo: 'herdr_bridge.py는 Python 3 표준 라이브러리만 사용합니다(추가 pip 설치 불필요). 먼저 hc ls로 연결할 코딩 CLI 세션(Claude Code · Codex · agy · Pi · Gemini CLI · OpenCode) 이름을 확인하세요.',
+    descEn: 'herdr_bridge.py uses pure Python 3 stdlib (zero pip dependencies). Run hc ls to find your coding CLI session names (Claude Code, Codex, agy, Pi, Gemini CLI, OpenCode).',
+    cmds: [
+     { titleKo: '저장소 받기 & 터미널 목록 확인', titleEn: 'Clone repo & list hc sessions', cmd: 'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"\nhc ls' },
+    ],
+   },
+   {
+    titleKo: '2단계 · hub.env 및 herdr.json 생성',
+    titleEn: 'Step 2 · Create hub.env & herdr.json',
+    descKo: '허브 인증 파일과 연결할 터미널 매핑 파일(herdr.json)을 저장하세요(<hc-session-name>을 1단계에서 본 이름으로 교체).',
+    descEn: 'Save hub credentials and your terminal map (replace <hc-session-name> with a session name from Step 1).',
+    cmds: [
+     { titleKo: '허브 인증 파일 저장', titleEn: 'Save hub.env', cmd: envCmd },
+     { titleKo: '세션 매핑 (herdr.json) 저장', titleEn: 'Save herdr.json', cmd: cfgCmd },
+    ],
+   },
+   {
+    titleKo: '3단계 · 브릿지 실행 & 연결 확인',
+    titleEn: 'Step 3 · Run Bridge & Verify',
+    descKo: '아래 명령을 실행하면 지정한 코딩 CLI 세션이 몇 초 안에 대시보드에 ONLINE으로 나타납니다.',
+    descEn: 'Run the bridge below — your coding CLI sessions appear ONLINE on the dashboard within seconds.',
+    cmds: [
+     { titleKo: 'herdr_bridge.py 실행', titleEn: 'Start herdr_bridge.py', cmd: 'python3 "$HOME/peers-bridge/herdr_bridge.py" --env-file ~/.config/peers-bridge/hub.env --config ~/.config/peers-bridge/herdr.json' },
+    ],
+    liveCheck: true,
+   },
+  ];
+ }
+ if (target === 'openbot-linux') {
+  const manualUnit = [
+   'mkdir -p ~/.config/systemd/user',
+   'cat > ~/.config/systemd/user/peers-openbot-bridge.service <<EOF',
+   '[Unit]',
+   'Description=peers-bridge OpenBot host',
+   'After=network-online.target',
+   '',
+   '[Service]',
+   'ExecStart=/usr/bin/env python3 $HOME/peers-bridge/openbot_bridge.py',
+   'Restart=always',
+   'RestartSec=5',
+   '',
+   '[Install]',
+   'WantedBy=default.target',
+   'EOF',
+   'systemctl --user daemon-reload && systemctl --user enable --now peers-openbot-bridge',
+  ].join('\n');
+  return [
+   {
+    titleKo: '1단계 · 저장소 받기 & VNC 비밀번호 준비',
+    titleEn: 'Step 1 · Clone Repo & Prepare VNC Password',
+    descKo: '원격 Linux 서버에서 --vnc 옵션으로 1회 화면 로그인을 하려면 설치 실행 전에 VNC 비밀번호를 먼저 만들어 두어야 합니다. (이미 로그인돼 있다면 --vnc는 생략 가능)',
+    descEn: 'When using --vnc for 1-time headless login, create the VNC password file BEFORE running the installer (--vnc is optional if already signed in).',
+    cmds: [
+     { titleKo: '저장소 받기', titleEn: 'Clone repository', cmd: 'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge" && cd "$HOME/peers-bridge"' },
+     { titleKo: 'VNC 비밀번호 생성 (--vnc 사용 시 필수)', titleEn: 'Create VNC password (required for --vnc)', cmd: 'mkdir -p ~/.config/openbot && x11vnc -storepasswd ~/.config/openbot/vnc.passwd' },
+    ],
+   },
+   {
+    titleKo: '2단계 · Linux 호스트 설치 스크립트 실행',
+    titleEn: 'Step 2 · Run Linux Host Installer',
+    descKo: '--broker-auth 값은 반드시 큰따옴표로 감싸 전달하세요. (<별칭>만 서버 이름으로 교체)',
+    descEn: 'Always double-quote --broker-auth. Replace <alias> with your host name.',
+    cmds: [
+     { titleKo: '자동 설치 실행 (--vnc 선택)', titleEn: 'Run installer (--vnc optional)', cmd: 'bash scripts/install-openbot-host-linux.sh --repo "$PWD" --name "' + t('OpenBot-서버', 'OpenBot-Server') + '" --broker-url "' + origin + '" --broker-auth "' + tok + '" --vnc' },
+    ],
+    extraDetails: { summaryKo: '수동 systemd user 유닛 설정 (스크립트 미사용 시)', summaryEn: 'Manual systemd user unit (without installer)', cmd: manualUnit },
+   },
+   {
+    titleKo: '3단계 · 서비스 상태 확인 & 에이전트 등록',
+    titleEn: 'Step 3 · Verify Services & Register Agents',
+    descKo: '세 서비스가 모두 active면 대시보드에 호스트가 ONLINE으로 나타납니다. 이후 [+ 새 피어 → OpenBot 에이전트]에서 하위 에이전트를 등록하세요.',
+    descEn: 'Once all 3 services are active, the host appears ONLINE — then register its agents under [+ New Peer → OpenBot agent].',
+    cmds: [
+     { titleKo: 'systemd 상태 확인', titleEn: 'Check systemd services', cmd: 'systemctl --user is-active peers-xvfb peers-openbot peers-openbot-bridge' },
+    ],
+    actionBtn: { labelKo: '+ OpenBot 에이전트 등록 열기', labelEn: '+ Register OpenBot Agents', onClick: () => openRegisterModal('openbot') },
+    liveCheck: true,
+   },
+  ];
+ }
+ if (target === 'openbot-mac') {
+  const macEnv = [
+   'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"',
+   'mkdir -p ~/.config/peers-bridge',
+   "cat > ~/.config/peers-bridge/hub.env <<'EOF'",
+   'CLAUDE_PEERS_BROKER_URL=' + origin,
+   'CLAUDE_PEERS_BROKER_AUTH=' + tok,
+   'CLAUDE_PEERS_NAME=OpenBot-Mac',
+   'EOF',
+   'chmod 600 ~/.config/peers-bridge/hub.env',
+  ].join('\n');
+  const plistCmd = [
+   'mkdir -p ~/Library/LaunchAgents ~/Library/Logs',
+   'cat > ~/Library/LaunchAgents/com.insightflo.peers-openbot-bridge.plist <<EOF',
+   '<?xml version="1.0" encoding="UTF-8"?>',
+   '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+   '<plist version="1.0">',
+   '<dict>',
+   '  <key>Label</key><string>com.insightflo.peers-openbot-bridge</string>',
+   '  <key>ProgramArguments</key>',
+   '  <array>',
+   '    <string>/usr/bin/env</string>',
+   '    <string>python3</string>',
+   '    <string>$HOME/peers-bridge/openbot_bridge.py</string>',
+   '  </array>',
+   '  <key>RunAtLoad</key><true/>',
+   '  <key>KeepAlive</key><true/>',
+   '  <key>StandardOutPath</key><string>$HOME/Library/Logs/openbot-peers-bridge.out.log</string>',
+   '  <key>StandardErrorPath</key><string>$HOME/Library/Logs/openbot-peers-bridge.err.log</string>',
+   '</dict>',
+   '</plist>',
+   'EOF',
+  ].join('\n');
+  const launchCmd = [
+   'launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/com.insightflo.peers-openbot-bridge.plist',
+   'tail -n 40 -f ~/Library/Logs/openbot-peers-bridge.err.log',
+  ].join('\n');
+  return [
+   {
+    titleKo: '1단계 · 저장소 받기 & hub.env 저장',
+    titleEn: 'Step 1 · Clone Repo & Save hub.env',
+    descKo: 'macOS의 openbot_bridge.py는 OpenBot 로컬 HTTP API를 기본으로 사용하며 Python 3만 있으면 됩니다(Node.js 불필요).',
+    descEn: 'openbot_bridge.py uses OpenBot local HTTP API by default with pure Python 3 (no Node.js required).',
+    cmds: [
+     { titleKo: '저장소 받기 & hub.env 생성', titleEn: 'Clone & create hub.env', cmd: macEnv },
+    ],
+   },
+   {
+    titleKo: '2단계 · macOS LaunchAgent 등록 파일 생성',
+    titleEn: 'Step 2 · Create macOS LaunchAgent plist',
+    descKo: '로그인 시 자동 실행·자동 재시작되도록 com.insightflo.peers-openbot-bridge.plist를 생성합니다.',
+    descEn: 'Create com.insightflo.peers-openbot-bridge.plist so the bridge starts at login and stays alive.',
+    cmds: [
+     { titleKo: 'LaunchAgent plist 생성', titleEn: 'Write LaunchAgent plist', cmd: plistCmd },
+    ],
+   },
+   {
+    titleKo: '3단계 · launchctl 시작 & 연결 확인',
+    titleEn: 'Step 3 · Bootstrap & Verify',
+    descKo: '약 15초 안에 Mac 호스트가 ONLINE으로 표시됩니다. 설정 변경 후 재시작은 launchctl bootout 후 다시 bootstrap 하세요.',
+    descEn: 'Within ~15 s your Mac appears ONLINE. After editing hub.env, run launchctl bootout and bootstrap again.',
+    cmds: [
+     { titleKo: 'LaunchAgent 시작 및 로그 확인', titleEn: 'Bootstrap agent & tail logs', cmd: launchCmd },
+    ],
+    actionBtn: { labelKo: '+ OpenBot 에이전트 등록 열기', labelEn: '+ Register OpenBot Agents', onClick: () => openRegisterModal('openbot') },
+    liveCheck: true,
+   },
+  ];
+ }
+ // hermes
+ const hermesInstall = [
+  'mkdir -p ~/.hermes/plugins/claude_peers_bridge',
+  'cd ~/.hermes/plugins/claude_peers_bridge',
+  'for f in __init__.py bridge.py schemas.py plugin.yaml; do',
+  '  curl -fsSLO https://raw.githubusercontent.com/insightflo/peers-bridge/main/$f',
+  'done',
+  'python3 -m py_compile bridge.py && echo OK',
+ ].join('\n');
+ const hermesCfg = [
+  '# ~/.hermes/config.yaml 에 추가:',
+  'plugins:',
+  '  enabled:',
+  '    - claude-peers-bridge',
+  'platform_toolsets:',
+  '  telegram: # 또는 slack, discord',
+  '    - claude-peers',
+ ].join('\n');
+ const hermesEnv = [
+  '# ~/.hermes/.env 에 추가:',
+  'CLAUDE_PEERS_BROKER_URL=' + origin,
+  'CLAUDE_PEERS_BROKER_AUTH=' + tok,
+  'CLAUDE_PEERS_NAME=Hermes-Cloud',
+ ].join('\n');
+ return [
+  {
+   titleKo: '1단계 · Hermes 플러그인 파일 받기',
+   titleEn: 'Step 1 · Download Hermes Plugin Files',
+   descKo: 'Hermes 머신에 claude_peers_bridge 플러그인을 설치합니다. 수신 첨부파일은 ~/.peers-bridge/attachments에 자동 저장됩니다.',
+   descEn: 'Install the claude_peers_bridge plugin on your Hermes machine. Incoming attachments save to ~/.peers-bridge/attachments.',
+   cmds: [
+    { titleKo: '플러그인 다운로드 & 문법 검증', titleEn: 'Download plugin & verify syntax', cmd: hermesInstall },
+   ],
+  },
+  {
+   titleKo: '2단계 · config.yaml & .env 설정',
+   titleEn: 'Step 2 · Configure config.yaml & .env',
+   descKo: '플러그인과 게이트웨이 toolset을 활성화하고 허브 주소·토큰을 등록하세요.',
+   descEn: 'Enable the plugin & gateway platform_toolsets, then add hub URL and token to ~/.hermes/.env.',
+   cmds: [
+    { titleKo: '~/.hermes/config.yaml 설정', titleEn: '~/.hermes/config.yaml snippet', cmd: hermesCfg },
+    { titleKo: '~/.hermes/.env 설정', titleEn: '~/.hermes/.env snippet', cmd: hermesEnv },
+   ],
+  },
+  {
+   titleKo: '3단계 · Hermes 게이트웨이 재시작 & 확인',
+   titleEn: 'Step 3 · Restart Hermes Gateway & Verify',
+   descKo: '게이트웨이를 재시작하면 Hermes가 일반 피어로 자동 등록됩니다. 자세한 CLI/툴 목록은 GitHub README를 참고하세요.',
+   descEn: 'Restart the gateway so Hermes registers as a live peer. See the GitHub README for full tool & CLI docs.',
+   cmds: [
+    { titleKo: '게이트웨이 재시작', titleEn: 'Restart Hermes gateway', cmd: 'hermes gateway restart' },
+   ],
+   docLink: { labelKo: '📖 GitHub README (Hermes 전체 안내)', labelEn: '📖 GitHub README (Full Hermes Guide)', href: 'https://github.com/insightflo/peers-bridge#readme' },
+   liveCheck: true,
+  },
+ ];
+}
+function renderInstallWizard() {
+ const root = $('installWizardBody');
+ if (!root) return;
+ const tabLabels = {
+  mcp: ['🔌 원격 MCP', '🔌 Remote MCP'],
+  herdr: ['💻 코딩 CLI (Herdr)', '💻 Coding CLI (Herdr)'],
+  'openbot-linux': ['🤖 OpenBot (Linux)', '🤖 OpenBot (Linux)'],
+  'openbot-mac': ['🍎 OpenBot (macOS)', '🍎 OpenBot (macOS)'],
+  hermes: ['🪽 Hermes', '🪽 Hermes'],
+ };
+ const tabsWrap = $('installTargetTabs');
+ if (tabsWrap) {
+  for (const b of tabsWrap.querySelectorAll('button')) {
+   const pair = tabLabels[b.dataset.target];
+   if (pair) b.textContent = t(pair[0], pair[1]);
+   b.setAttribute('aria-pressed', String(b.dataset.target === installWizTarget));
+  }
+ }
+ if ($('installIncludeTokenLabel')) $('installIncludeTokenLabel').textContent = t('토큰 자동 포함', 'Include saved token');
+ const includeTok = !!($('installIncludeToken') && $('installIncludeToken').checked);
+ const steps = buildInstallWizardSteps(installWizTarget, includeTok);
+ if (installWizStep < 1) installWizStep = 1;
+ if (installWizStep > steps.length) installWizStep = steps.length;
+ const dots = $('installStepDots');
+ if (dots) {
+  const dFrag = document.createDocumentFragment();
+  for (let i = 1; i <= steps.length; i++) {
+   const isDone = installWizDone.has(i) && i !== installWizStep;
+   const d = el('button', 'wiz-dot' + (i === installWizStep ? ' active' : (isDone ? ' done' : '')), isDone ? '✓' : String(i));
+   d.type = 'button';
+   d.title = t(i + '단계로 이동', 'Go to step ' + i);
+   d.addEventListener('click', () => { installWizStep = i; renderInstallWizard(); });
+   dFrag.append(d);
+  }
+  dots.replaceChildren(dFrag);
+ }
+ const cur = steps[installWizStep - 1];
+ const frag = document.createDocumentFragment();
+ const box = el('div', 'install-option recommended');
+ box.append(el('h3', '', t(cur.titleKo, cur.titleEn)));
+ if (cur.descKo || cur.descEn) box.append(el('p', 'form-note', t(cur.descKo || '', cur.descEn || '')));
+ if (cur.actionBtn) {
+  const row = el('div', 'group'); row.style.margin = '8px 0';
+  const ab = el('button', cur.actionBtn.cls || '', t(cur.actionBtn.labelKo, cur.actionBtn.labelEn));
+  ab.type = 'button';
+  ab.addEventListener('click', cur.actionBtn.onClick);
+  row.append(ab);
+  box.append(row);
+ }
+ if (Array.isArray(cur.cmds) && cur.cmds.length) {
+  const list = el('div', 'wiz-subcmd-list');
+  renderSubCmdCards(list, cur.cmds);
+  box.append(list);
+ }
+ if (cur.extraDetails) {
+  const det = document.createElement('details'); det.className = 'sub';
+  det.append(el('summary', '', t(cur.extraDetails.summaryKo, cur.extraDetails.summaryEn)));
+  const wrap = el('div', 'wiz-subcmd-list');
+  renderSubCmdCards(wrap, [{ titleKo: 'systemd 유닛 명령', titleEn: 'systemd unit commands', cmd: cur.extraDetails.cmd }]);
+  det.append(wrap);
+  box.append(det);
+ }
+ if (cur.docLink) {
+  const row = el('div', 'group'); row.style.marginTop = '8px';
+  const a = el('a', 'attachment', t(cur.docLink.labelKo, cur.docLink.labelEn));
+  a.href = cur.docLink.href; a.target = '_blank'; a.rel = 'noopener noreferrer';
+  row.append(a);
+  box.append(row);
+ }
+ if (cur.liveCheck) {
+  const nonHuman = peers().filter(p => !isHuman(p));
+  const onlineNow = nonHuman.filter(online);
+  const liveRow = el('div', 'wiz-live-row' + (onlineNow.length ? ' ok' : ''));
+  liveRow.append(el('span', '', onlineNow.length
+   ? t('🟢 현재 온라인 봇/호스트 ' + onlineNow.length + '개 (전체 ' + nonHuman.length + '개)', '🟢 ' + onlineNow.length + ' online bots/hosts (' + nonHuman.length + ' total)')
+   : t('⏳ 아직 온라인 봇이 없습니다 (전체 ' + nonHuman.length + '개)', '⏳ No online bots yet (' + nonHuman.length + ' total)')));
+  const refBtn = el('button', '', t('🔄 새로고침', '🔄 Refresh'));
+  refBtn.type = 'button';
+  refBtn.addEventListener('click', async () => {
+   refBtn.disabled = true;
+   try { await refresh(); } catch {}
+   finally { refBtn.disabled = false; renderInstallWizard(); }
+  });
+  liveRow.append(refBtn);
+  box.append(liveRow);
+ }
+ frag.append(box);
+ root.replaceChildren(frag);
+ const prevBtn = $('installPrevBtn'), nextBtn = $('installNextBtn');
+ if (prevBtn) {
+  prevBtn.hidden = installWizStep <= 1;
+  prevBtn.textContent = t('← 이전', '← Back');
+ }
+ if (nextBtn) {
+  if (installWizStep < steps.length) {
+   nextBtn.hidden = false;
+   nextBtn.textContent = t('완료 · 다음 단계 →', 'Done · Next Step →');
+  } else {
+   nextBtn.hidden = true;
+  }
+ }
+}
+function renderInstallWizardIfOpen() {
+ const det = $('installDetails');
+ if (det && det.open) renderInstallWizard();
+}
+if ($('installDetails')) {
+ $('installDetails').addEventListener('toggle', () => {
+  if ($('installDetails').open) { ensureMcpTokenLoaded(); renderInstallWizard(); }
+ });
+}
+if ($('installTargetTabs')) {
+ for (const b of $('installTargetTabs').querySelectorAll('button')) {
+  b.addEventListener('click', () => {
+   installWizTarget = b.dataset.target || 'mcp';
+   installWizStep = 1;
+   installWizDone.clear();
+   renderInstallWizard();
+  });
+ }
+}
+if ($('installIncludeToken')) $('installIncludeToken').addEventListener('change', renderInstallWizard);
+if ($('installPrevBtn')) $('installPrevBtn').addEventListener('click', () => { installWizStep = Math.max(1, installWizStep - 1); renderInstallWizard(); });
+if ($('installNextBtn')) $('installNextBtn').addEventListener('click', () => { installWizDone.add(installWizStep); installWizStep += 1; renderInstallWizard(); });
+
+// --- First-Time Installer Onboarding Wizard (#onboardingDialog) ---
+const ONBOARD_DISMISS_KEY = 'peers_onboard_dismissed';
+let onboardingStep = 1;
+const onboardingDone = new Set();
+let onboardingChoice = 'mcp';
+let onboardingOpenbotOs = /Mac/i.test(navigator.platform || navigator.userAgent || '') ? 'mac' : 'linux';
+let onboardingAutoChecked = false;
+function isOnboardingDismissed() {
+ try { return localStorage.getItem(ONBOARD_DISMISS_KEY) === '1'; } catch { return false; }
+}
+function maybeAutoOpenOnboarding() {
+ if (onboardingAutoChecked) return;
+ onboardingAutoChecked = true;
+ if (isOnboardingDismissed()) return;
+ const nonHuman = peers().filter(p => !isHuman(p));
+ if (nonHuman.length > 0) return;
+ const blocked = ['tokenDialog', 'messengerDialog', 'registerDialog', 'onboardingDialog', 'svcGuideDialog', 'mcpDialog']
+  .some(id => { const d = $(id); return d && d.open; });
+ if (blocked) return;
+ openOnboardingDialog(1);
+}
+function openOnboardingDialog(step = 1) {
+ const dlg = $('onboardingDialog'); if (!dlg) return;
+ onboardingStep = Math.max(1, Math.min(3, step));
+ status('obMeStatus', '');
+ renderOnboardingDialog();
+ if (!dlg.open) dlg.showModal();
+ ensureMcpTokenLoaded();
+}
+function renderOnboardingIfOpen() {
+ const dlg = $('onboardingDialog');
+ if (dlg && dlg.open) renderOnboardingDialog();
+}
+function renderOnboardingDialog() {
+ const dlg = $('onboardingDialog'); if (!dlg) return;
+ if ($('obTitle')) $('obTitle').textContent = t('🧭 peers-bridge 빠른 시작', '🧭 peers-bridge Quick Start');
+ if ($('obSubtitle')) $('obSubtitle').textContent = t('처음 설치하셨나요? 3단계로 첫 번째 봇을 연결하고 바로 대화를 시작해 보세요.', 'New here? Connect your first bot in 3 quick steps and start chatting right away.');
+ if ($('obStepTab1')) $('obStepTab1').textContent = t('1 · 허브 & 내 프로필', '1 · Hub & Profile');
+ if ($('obStepTab2')) $('obStepTab2').textContent = t('2 · 첫 봇 선택', '2 · Pick First Bot');
+ if ($('obStepTab3')) $('obStepTab3').textContent = t('3 · 연결 & 감지', '3 · Connect & Detect');
+ if ($('obIncludeTokenLabel')) $('obIncludeTokenLabel').textContent = t('토큰 자동 포함', 'Include saved token');
+ if ($('obDismissBtn')) $('obDismissBtn').textContent = t('다시 보지 않기', "Don't show again");
+ if ($('obDocsLink')) $('obDocsLink').textContent = t('📖 소개 페이지', '📖 Overview Page');
+ if ($('obCloseBtn')) $('obCloseBtn').textContent = t('닫기', 'Close');
+
+ const humanPeer = peers().find(isHuman);
+ const nonHumanPeers = peers().filter(p => !isHuman(p));
+ const onlineNonHuman = nonHumanPeers.filter(online);
+ if (humanPeer) onboardingDone.add(1);
+ if (nonHumanPeers.length > 0) { onboardingDone.add(1); onboardingDone.add(2); onboardingDone.add(3); }
+
+ const stepper = $('obStepper');
+ if (stepper) {
+  for (const tab of stepper.querySelectorAll('.wiz-step-tab')) {
+   const n = Number(tab.dataset.step);
+   const isDone = onboardingDone.has(n) && n !== onboardingStep;
+   tab.classList.toggle('active', n === onboardingStep);
+   tab.classList.toggle('done', isDone);
+   tab.setAttribute('aria-current', n === onboardingStep ? 'step' : 'false');
+   const badge = tab.querySelector('.wiz-step-badge');
+   if (badge) badge.textContent = isDone ? '✓' : String(n);
+  }
+ }
+ $('obStep1').hidden = onboardingStep !== 1;
+ $('obStep2').hidden = onboardingStep !== 2;
+ $('obStep3').hidden = onboardingStep !== 3;
+
+ // Step 1: Hub & Operator Profile
+ if (onboardingStep === 1) {
+  if ($('obStep1Title')) $('obStep1Title').textContent = t('1단계 · 허브 연결과 내 프로필 확인', 'Step 1 · Verify Hub & Your Profile');
+  const list = $('obHubStatusList');
+  if (list) {
+   const frag = document.createDocumentFragment();
+   const hubItem = el('div', 'ob-status-item ok');
+   const hubMain = el('div', 'ob-status-main');
+   hubMain.append(el('span', '', '✅'), (() => {
+    const d = document.createElement('div');
+    d.append(el('strong', '', t('허브 정상 연결됨', 'Hub Connected')), el('small', '', location.origin + ' · ' + (effectiveMcpToken() ? t('인증 토큰 저장됨', 'Auth token saved') : t('로컬 무인증 모드', 'Local open mode'))));
+    return d;
+   })());
+   hubItem.append(hubMain);
+   frag.append(hubItem);
+
+   const meItem = el('div', 'ob-status-item ' + (humanPeer ? 'ok' : 'warn'));
+   const meMain = el('div', 'ob-status-main');
+   meMain.append(el('span', '', humanPeer ? '✅' : '👤'), (() => {
+    const d = document.createElement('div');
+    d.append(
+     el('strong', '', humanPeer ? t('내 프로필 준비 완료: ★ ' + peerLabel(humanPeer), 'Your Profile Ready: ★ ' + peerLabel(humanPeer)) : t('"★ 나" 운영자 프로필 만들기 (권장)', 'Create Your "★ Me" Operator Profile (Recommended)')),
+     el('small', '', humanPeer ? t('봇들이 이 프로필로 직접 답장과 알림을 보낼 수 있습니다.', 'Bots can reply and notify you directly using this profile.') : t('내 프로필이 있어야 봇들이 대화방으로 답장과 푸시 알림을 보낼 수 있습니다.', 'Creating your operator profile lets bots reply and send notifications to you.'))
+    );
+    return d;
+   })());
+   meItem.append(meMain);
+   if (!humanPeer) {
+    const createBtn = el('button', 'primary', t('+ "★ 나" 프로필 만들기', '+ Create "★ Me" Profile'));
+    createBtn.type = 'button';
+    createBtn.addEventListener('click', async () => {
+     createBtn.disabled = true;
+     status('obMeStatus', '');
+     try {
+      await api('/api/peers', { method: 'POST', body: JSON.stringify({ alias: 'Me', role: 'human', summary: 'Operator (Human)' }) });
+      await refresh();
+      onboardingDone.add(1);
+      status('obMeStatus', t('✅ "★ 나" 프로필이 생성되었습니다!', '✅ "★ Me" profile created!'), 'success');
+      renderOnboardingDialog();
+     } catch (err) {
+      status('obMeStatus', '⚠️ ' + err.message, 'error');
+     } finally {
+      createBtn.disabled = false;
+     }
+    });
+    meItem.append(createBtn);
+   }
+   frag.append(meItem);
+   list.replaceChildren(frag);
+  }
+ }
+
+ // Step 2: Choose first bot type
+ if (onboardingStep === 2) {
+  if ($('obStep2Title')) $('obStep2Title').textContent = t('2단계 · 연결할 첫 번째 봇을 고르세요', 'Step 2 · Choose Your First Bot to Connect');
+  if ($('obStep2Desc')) $('obStep2Desc').textContent = t('카드를 클릭하면 맞춤 연결 단계로 바로 이동합니다. 나중에 언제든 다른 봇도 추가할 수 있습니다.', 'Click any card to jump straight to tailored setup instructions. You can add more bots anytime.');
+  const grid = $('obChoiceGrid');
+  if (grid) {
+   const choices = [
+    { key: 'mcp', ico: '🔌', titleKo: '원격 MCP 봇', titleEn: 'Remote MCP Bot', badgeKo: '가장 쉬움', badgeEn: 'Easiest', descKo: 'Claude Code, Codex, Cursor, 피클 — URL 한 줄로 즉시 연결', descEn: 'Claude Code, Codex, Cursor, Pickle — connect with one URL' },
+    { key: 'herdr', ico: '💻', titleKo: '내 PC 코딩 CLI (Herdr)', titleEn: 'Local Coding CLI (Herdr)', badgeKo: '', badgeEn: '', descKo: 'agy, Claude, Codex, Pi, Gemini CLI, OpenCode 터미널 연결', descEn: 'Connect agy, Claude, Codex, Pi, Gemini CLI, or OpenCode terminals' },
+    { key: 'openbot', ico: '🤖', titleKo: 'OpenBot 머신', titleEn: 'OpenBot Machine', badgeKo: '', badgeEn: '', descKo: 'Linux 서버 / macOS 상시 에이전트 호스트 연결', descEn: 'Always-on Linux server or macOS OpenBot agent host' },
+    { key: 'service', ico: '🌐', titleKo: '웹 · API 서비스 봇', titleEn: 'Web / API Service Bot', badgeKo: '', badgeEn: '', descKo: 'GrokBot, Muse, xAI Grok / OpenAI / OpenRouter / Webhook', descEn: 'GrokBot, Muse, xAI Grok, OpenAI, OpenRouter, or Webhook' },
+   ];
+   const frag = document.createDocumentFragment();
+   for (const c of choices) {
+    const btn = el('button', 'ob-card' + (onboardingChoice === c.key ? ' selected' : ''));
+    btn.type = 'button';
+    const body = el('div', 'ob-card-body');
+    const titleRow = el('div', 'ob-card-title');
+    titleRow.append(el('span', '', t(c.titleKo, c.titleEn)));
+    if (c.badgeKo) titleRow.append(el('span', 'badge ok', t(c.badgeKo, c.badgeEn)));
+    body.append(titleRow, el('span', 'ob-card-desc', t(c.descKo, c.descEn)));
+    btn.append(el('span', 'ob-card-ico', c.ico), body);
+    btn.addEventListener('click', () => {
+     onboardingChoice = c.key;
+     onboardingDone.add(1);
+     onboardingDone.add(2);
+     onboardingStep = 3;
+     renderOnboardingDialog();
+    });
+    frag.append(btn);
+   }
+   grid.replaceChildren(frag);
+  }
+ }
+
+ // Step 3: Tailored instructions + Live bot detection
+ if (onboardingStep === 3) {
+  if ($('obStep3Title')) $('obStep3Title').textContent = t('3단계 · 연결 실행 & 실시간 감지', 'Step 3 · Connect & Live Detection');
+  const includeTok = !!($('obIncludeToken') && $('obIncludeToken').checked);
+  const origin = text(location.origin || 'http://127.0.0.1:7899');
+  const tok = installWizardToken(includeTok);
+  const body = $('obStep3Body');
+  if (body) {
+   const frag = document.createDocumentFragment();
+   if (onboardingChoice === 'mcp') {
+    frag.append(el('p', 'svc-inline-note', t('가장 빠른 연결 방식입니다. 아래 버튼으로 앱별 설정(Claude · Codex · Cursor · 피클)을 복사하거나 Claude Code 1줄 명령을 바로 실행하세요.', 'Fastest option: open the MCP config dialog for Claude, Codex, Cursor, or Pickle — or run the 1-line Claude Code command below.')));
+    const acts = el('div', 'group'); acts.style.margin = '8px 0';
+    const mcpBtn = el('button', 'primary', t('🔌 MCP 설정 복사 창 열기', '🔌 Open MCP Config Dialog'));
+    mcpBtn.type = 'button';
+    mcpBtn.addEventListener('click', () => { $('onboardingDialog').close(); openMcpDialog(''); });
+    const regBtn = el('button', '', t('+ 피어 이름 먼저 지정하기', '+ Name Peer First'));
+    regBtn.type = 'button';
+    regBtn.addEventListener('click', () => { $('onboardingDialog').close(); openRegisterModal('peer'); });
+    acts.append(mcpBtn, regBtn);
+    frag.append(acts);
+    const list = el('div', 'wiz-subcmd-list');
+    renderSubCmdCards(list, [
+     { titleKo: 'Claude Code 1줄 즉시 연결', titleEn: 'Claude Code 1-line connect', cmd: 'claude mcp add --transport http peers-bridge "' + origin + '/mcp" --header "Authorization: Bearer ' + tok + '"' },
+    ]);
+    frag.append(list);
+   } else if (onboardingChoice === 'herdr') {
+    frag.append(el('p', 'svc-inline-note', t('내 PC의 코딩 CLI(agy · Claude Code · Codex · Pi · Gemini CLI · OpenCode)를 Herdr 브릿지로 실시간 연결합니다.', 'Bridge local coding CLI sessions (agy, Claude Code, Codex, Pi, Gemini CLI, OpenCode) via pure-stdlib herdr_bridge.py.')));
+    const list = el('div', 'wiz-subcmd-list');
+    renderSubCmdCards(list, [
+     {
+      titleKo: '① 저장소 받기 & hub.env 저장',
+      titleEn: '① Clone repo & save hub.env',
+      cmd: 'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"\nmkdir -p ~/.config/peers-bridge\ncat > ~/.config/peers-bridge/hub.env <<\'EOF\'\nCLAUDE_PEERS_BROKER_URL=' + origin + '\nCLAUDE_PEERS_BROKER_AUTH=' + tok + '\nEOF\nchmod 600 ~/.config/peers-bridge/hub.env',
+     },
+     {
+      titleKo: '② 세션 확인(hc ls) 후 herdr_bridge.py 실행',
+      titleEn: '② Check hc ls & start herdr_bridge.py',
+      cmd: 'hc ls\n# ~/.config/peers-bridge/herdr.json 작성 후 실행:\npython3 "$HOME/peers-bridge/herdr_bridge.py" --env-file ~/.config/peers-bridge/hub.env --config ~/.config/peers-bridge/herdr.json',
+     },
+    ]);
+    frag.append(list);
+    const acts = el('div', 'group'); acts.style.marginTop = '8px';
+    const fullBtn = el('button', '', t('📘 사이드바에서 Herdr 상세 마법사 열기', '📘 Open Full Herdr Wizard in Sidebar'));
+    fullBtn.type = 'button';
+    fullBtn.addEventListener('click', () => {
+     $('onboardingDialog').close();
+     setInspectorCollapsed(false); setTab('peers');
+     installWizTarget = 'herdr'; installWizStep = 1; installWizDone.clear();
+     $('installDetails').open = true; renderInstallWizard();
+     $('installDetails').scrollIntoView({ block: 'start' });
+    });
+    acts.append(fullBtn);
+    frag.append(acts);
+   } else if (onboardingChoice === 'openbot') {
+    const osBar = el('div', 'pills group'); osBar.style.margin = '4px 0 8px';
+    const bLin = el('button', '', '🤖 Linux 서버'); bLin.type = 'button'; bLin.setAttribute('aria-pressed', String(onboardingOpenbotOs === 'linux'));
+    const bMac = el('button', '', '🍎 macOS'); bMac.type = 'button'; bMac.setAttribute('aria-pressed', String(onboardingOpenbotOs === 'mac'));
+    bLin.addEventListener('click', () => { onboardingOpenbotOs = 'linux'; renderOnboardingDialog(); });
+    bMac.addEventListener('click', () => { onboardingOpenbotOs = 'mac'; renderOnboardingDialog(); });
+    osBar.append(bLin, bMac);
+    frag.append(osBar);
+    const list = el('div', 'wiz-subcmd-list');
+    if (onboardingOpenbotOs === 'linux') {
+     renderSubCmdCards(list, [
+      { titleKo: '① 저장소 받기 & VNC 비밀번호 (--vnc 사용 시)', titleEn: '① Clone repo & create VNC password (for --vnc)', cmd: 'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge" && cd "$HOME/peers-bridge"\nmkdir -p ~/.config/openbot && x11vnc -storepasswd ~/.config/openbot/vnc.passwd' },
+      { titleKo: '② Linux OpenBot 호스트 설치', titleEn: '② Install Linux OpenBot host', cmd: 'bash scripts/install-openbot-host-linux.sh --repo "$PWD" --name "' + t('OpenBot-서버', 'OpenBot-Server') + '" --broker-url "' + origin + '" --broker-auth "' + tok + '" --vnc' },
+     ]);
+    } else {
+     renderSubCmdCards(list, [
+      { titleKo: '① 저장소 받기 & hub.env 저장 (Python 3만 필요)', titleEn: '① Clone & save hub.env (Python 3 only)', cmd: 'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"\nmkdir -p ~/.config/peers-bridge\ncat > ~/.config/peers-bridge/hub.env <<\'EOF\'\nCLAUDE_PEERS_BROKER_URL=' + origin + '\nCLAUDE_PEERS_BROKER_AUTH=' + tok + '\nCLAUDE_PEERS_NAME=OpenBot-Mac\nEOF\nchmod 600 ~/.config/peers-bridge/hub.env' },
+      { titleKo: '② 즉시 실행 테스트 (백그라운드 등록은 사이드바 가이드 참고)', titleEn: '② Test run (see sidebar wizard for launchd plist)', cmd: 'python3 "$HOME/peers-bridge/openbot_bridge.py"' },
+     ]);
+    }
+    frag.append(list);
+    const acts = el('div', 'group'); acts.style.marginTop = '8px';
+    const fullBtn = el('button', '', t('📘 사이드바에서 OpenBot 전체 단계 보기', '📘 Open Full OpenBot Wizard in Sidebar'));
+    fullBtn.type = 'button';
+    fullBtn.addEventListener('click', () => {
+     $('onboardingDialog').close();
+     setInspectorCollapsed(false); setTab('peers');
+     installWizTarget = onboardingOpenbotOs === 'mac' ? 'openbot-mac' : 'openbot-linux';
+     installWizStep = 1; installWizDone.clear();
+     $('installDetails').open = true; renderInstallWizard();
+     $('installDetails').scrollIntoView({ block: 'start' });
+    });
+    acts.append(fullBtn);
+    frag.append(acts);
+   } else {
+    frag.append(el('p', 'svc-inline-note', t('API 키 기반 봇(xAI Grok · OpenAI · OpenRouter · Webhook)은 등록 즉시 ONLINE이 되며, 웹/앱 기반 봇(GrokBot · Muse)은 등록 직후 단계별 브릿지 마법사가 자동으로 열립니다.', 'API & Webhook bots (xAI Grok, OpenAI, OpenRouter, Webhook) come ONLINE immediately. Web/app bots (GrokBot, Muse) open the step-by-step bridge wizard right after registration.')));
+    const acts = el('div', 'group'); acts.style.margin = '10px 0 4px';
+    const regSvcBtn = el('button', 'primary', t('+ 서비스 봇 등록 창 열기', '+ Open Register Service Bot'));
+    regSvcBtn.type = 'button';
+    regSvcBtn.addEventListener('click', () => { $('onboardingDialog').close(); openRegisterModal('service'); });
+    acts.append(regSvcBtn);
+    frag.append(acts);
+   }
+   body.replaceChildren(frag);
+  }
+  const liveBanner = $('obLiveBanner'), liveText = $('obLiveText'), openChatBtn = $('obOpenChatBtn'), refBtn = $('obRefreshBtn');
+  const detected = onlineNonHuman.length > 0 || nonHumanPeers.length > 0;
+  if (liveBanner) liveBanner.classList.toggle('detected', detected);
+  if (liveText) {
+   if (onlineNonHuman.length > 0) {
+    const names = onlineNonHuman.slice(0, 3).map(peerLabel).join(', ');
+    liveText.textContent = t('🎉 첫 봇 연결 완료! (' + names + ')', '🎉 First bot connected! (' + names + ')');
+   } else if (nonHumanPeers.length > 0) {
+    const names = nonHumanPeers.slice(0, 3).map(peerLabel).join(', ');
+    liveText.textContent = t('✅ 봇이 등록되었습니다! (' + names + ') — 브릿지를 실행하면 바로 ONLINE이 됩니다.', '✅ Bot registered! (' + names + ') — start its bridge to bring it ONLINE.');
+   } else {
+    liveText.textContent = t('⏳ 새 봇 연결을 실시간으로 감지하는 중…', '⏳ Listening live for your first bot to connect…');
+   }
+  }
+  if (refBtn) {
+   refBtn.hidden = onlineNonHuman.length > 0;
+   refBtn.textContent = t('🔄 지금 확인', '🔄 Check Now');
+  }
+  if (openChatBtn) {
+   openChatBtn.hidden = !detected;
+   openChatBtn.textContent = t('💬 바로 대화해 보기', '💬 Start Chatting Now');
+  }
+ }
+
+ const prevBtn = $('obPrevBtn'), nextBtn = $('obNextBtn');
+ if (prevBtn) {
+  prevBtn.hidden = onboardingStep <= 1;
+  prevBtn.textContent = t('← 이전', '← Back');
+ }
+ if (nextBtn) {
+  nextBtn.hidden = onboardingStep >= 3;
+  nextBtn.textContent = onboardingStep === 1
+   ? t('다음: 첫 봇 고르기 →', 'Next: Pick First Bot →')
+   : t('다음: 연결 안내 →', 'Next: Setup Steps →');
+ }
+}
+if ($('openOnboardingBtn')) $('openOnboardingBtn').addEventListener('click', () => openOnboardingDialog(1));
+if ($('obCloseX')) $('obCloseX').addEventListener('click', () => $('onboardingDialog').close());
+if ($('obCloseBtn')) $('obCloseBtn').addEventListener('click', () => $('onboardingDialog').close());
+if ($('onboardingDialog')) $('onboardingDialog').addEventListener('click', ev => { if (ev.target === $('onboardingDialog')) $('onboardingDialog').close(); });
+if ($('obDismissBtn')) $('obDismissBtn').addEventListener('click', () => {
+ try { localStorage.setItem(ONBOARD_DISMISS_KEY, '1'); } catch {}
+ $('onboardingDialog').close();
 });
+if ($('obStepper')) for (const tab of $('obStepper').querySelectorAll('.wiz-step-tab')) {
+ tab.addEventListener('click', () => { onboardingStep = Number(tab.dataset.step) || 1; renderOnboardingDialog(); });
+}
+if ($('obPrevBtn')) $('obPrevBtn').addEventListener('click', () => { onboardingStep = Math.max(1, onboardingStep - 1); renderOnboardingDialog(); });
+if ($('obNextBtn')) $('obNextBtn').addEventListener('click', () => { onboardingDone.add(onboardingStep); onboardingStep = Math.min(3, onboardingStep + 1); renderOnboardingDialog(); });
+if ($('obIncludeToken')) $('obIncludeToken').addEventListener('change', renderOnboardingDialog);
+if ($('obRefreshBtn')) $('obRefreshBtn').addEventListener('click', async () => {
+ const b = $('obRefreshBtn'); b.disabled = true;
+ try { await refresh(); } catch {}
+ finally { b.disabled = false; renderOnboardingDialog(); }
+});
+if ($('obOpenChatBtn')) $('obOpenChatBtn').addEventListener('click', () => {
+ $('onboardingDialog').close();
+ const firstBot = peers().find(p => !isHuman(p) && !isHost(p) && online(p)) || peers().find(p => !isHuman(p) && !isHost(p));
+ openMessengerRoom(firstBot ? ('direct:' + firstBot.id) : 'all');
+});
+renderInstallWizard();
 function syncThemeButton() {
  const btn = $('themeToggle'), label = $('themeLabel'), isLight = theme === 'light';
  if (label) label.textContent = isLight ? t('다크','Dark') : t('라이트','Light');
@@ -4060,6 +4916,8 @@ function applyStaticLang() {
  setTxt('#colTitleReview', '👀 확인 필요', '👀 Needs Review');
  setTxt('#colTitleDone', '✅ 완료', '✅ Done');
  setTxt('#newPeerLabel', '새 피어', 'New Peer');
+ setTxt('#openOnboardingBtn', '🧭 시작', '🧭 Start');
+ setTitle('openOnboardingBtn', '처음 설치자 빠른 시작 가이드', 'First-time quick start onboarding guide');
  setTxt('#toggleInspector', '봇 관리', 'Bot Manager');
  setTxt('#pause', paused ? '재개' : '일시정지', paused ? 'Resume' : 'Pause');
  setTxt('#installAppBtn', '📲 앱 설치', '📲 Install App');
@@ -4097,8 +4955,8 @@ function applyStaticLang() {
  setTxt('#peerHistorySub', '선택된 봇의 최근 메시지 송수신 내역 (최대 20건)', 'Recent sent and received messages for this bot (last 20)');
  setTxt('#peerHistoryChatBtn', '💬 대화방 열기', '💬 Open Chat');
  setTxt('#peerHistoryCloseBtn', '닫기', 'Close');
- setTxt('#connectMachineTitle', '새 머신 연결 (설치 가이드)', 'Connect a machine (setup)');
- setTxt('#installSummary', '대상 머신 설치 명령 보기', 'Setup commands (run on target machine)');
+ setTxt('#connectMachineTitle', '새 봇 · 머신 연결 가이드', 'Connect a bot / machine');
+ setTxt('#installSummary', '연결 마법사 열기 (단계별 안내)', 'Open step-by-step setup wizard');
  setTxt('#flowPurposeNote', '봇 간 메시지 전달 상태(전달됨 / 큐 대기) 확인용 로그 · 대화는 토폴로지 클릭 또는 💬 대화방에서 진행하세요.', 'Delivery status log (delivered / queued) · Use the topology or 💬 Chat to message bots.');
  setTxt('#flowPeerLabel', '대상 봇', 'Filter by bot');
  setTxt('#undeliveredOnlyLabel', '미전달(큐 대기)만 보기', 'Undelivered (queued) only');
@@ -4109,8 +4967,14 @@ function applyStaticLang() {
  setTxt('#openDirectChat', '💬 대화방', '💬 Chat');
  setTxt('#tokenTitle', '허브 연결', 'Connect to your hub');
  setTxt('#tokenDescription', '허브 토큰을 입력하세요. 이 브라우저에 저장되어 인증 요청에 사용됩니다.', 'Enter the hub token. It is saved in this browser and used for authenticated requests.');
+ setTxt('#openVoiceSettingsFromToken', '🎙️ 음성 (STT·TTS·통화) 설정', '🎙️ Voice (STT·TTS·Call) Settings');
  setTxt('#clearToken', '토큰 지우기', 'Clear token');
  setTxt('#closeToken', '취소', 'Cancel');
+ setTxt('#mcpToolsLabel', '연결 후 자동 활성화되는 MCP 툴 (8종)', 'MCP tools enabled automatically (8)');
+ setTxt('#mcpNoteText', '※ 피클 등 MCP 전용 앱은 서버 로그인이 필요 없습니다. 연결 후 앱에서 "연결된 봇 목록 보여줘"라고 말하면 바로 작동합니다.', '※ MCP-native apps need no server login. Once connected, ask your bot "List connected peers" to verify.');
+ setTitle('ktmVoiceEngineToggle', '음성 인식 엔진 전환 (클라우드 STT · 디바이스 기본)', 'Switch STT engine (Cloud STT / Device default)');
+ setTitle('ktmVoiceCfgBtn', '음성 (STT · TTS · 통화) 설정', 'Voice (STT · TTS · Call) Settings');
+ setTitle('ktmVoiceBtn', '음성 입력 (클라우드 STT · 디바이스 기본 · 입력창 확인 후 전송)', 'Voice input (Cloud STT / Device default · review before sending)');
  setTxt('.ktm-side-head strong', '💬 대화방', '💬 Chat Rooms');
  setTxt('#ktmNewGroup', '+ 그룹 초대', '+ New Group');
  setTxt('#ktmMeBanner span', '"나" 피어를 등록하면 각 대표 봇들이 이 대화방으로 직접 답장할 수 있습니다.', 'Register a "Me" operator peer so agents can reply directly into this chat.');
@@ -4155,25 +5019,23 @@ function applyStaticLang() {
  setTxt('#openSvcGuideBtn', '🧭 연결 가이드', '🧭 Setup Guide');
  setTxt('#editCloudBootstrapBtn', '📦 peers 스킬+연결 보내기', '📦 Send peers Skill');
  setTxt('#ktmCloudBootstrapBtn', '📦 peers 스킬', '📦 peers Skill');
- setTxt('#svcGuideStep3Title', 'peers 스킬 & 봇 간 협업 설치 (선택 · 다른 브랜드 봇 탐색/메시지)', 'Install peers skill & cross-bot collab (Optional)');
- setTxt('#svcGuideStep3Desc', '2단계 브릿지가 ONLINE이 된 뒤 이 버튼을 누르면 1회용 보안 설정 링크(10분 만료)와 함께 peers 스킬(SKILL.md) 설치 지시를 보냅니다. OpenBot · Grok Bot · Muse · Claude 등 서로 다른 브랜드 봇끼리 쉽게 피어를 찾고 메시지·파일을 주고받을 수 있습니다.', 'Once Step 2 is ONLINE, send a 1-time setup link (10m expiry) plus the portable peers SKILL.md so bots across different brands (OpenBot, Grok Bot, Muse, Claude) can discover and message each other.');
- setTxt('#svcGuideCloudSendBtn', '📦 스킬+연결 지시 보내기', '📦 Send Skill + Setup');
- setTxt('#svcGuideStep1Title', '실행 머신에서 1회 로그인 (서버 우선 권장)', 'One-time login on the bridge host (server recommended)');
- setTxt('#svcGuideStep1Desc', '로그인은 브릿지를 상시 실행할 머신에서 1회 진행해야 합니다. 화면이 있는 Mac · Windows · Ubuntu 데스크톱은 화면공유 없이 브라우저를 바로 띄워 로그인하고, 터미널 전용 Linux 서버(24시간 권장)는 아래 2단계의 "터미널 서버 (VNC)" 탭 안내대로 1회 화면공유 로그인 후 창 없이 백그라운드로 실행합니다.', 'Sign in once on the machine that will host the bridge: on Mac/Windows/Ubuntu desktop GUIs, log in directly in the browser (no VNC needed); on headless Linux servers (24/7 recommended), follow the "Linux VPS (VNC)" tab in Step 2 for a one-time localhost VNC login, then run headless.');
- setTxt('#svcGuideStep2Title', '실시간 웹 브릿지 설치 & 실행 (필수 · 수 초 내 즉답)', 'Install & run live web bridge (Required · instant replies)');
- setTxt('#svcGuideStep2Desc', '24시간 상시 실행할 터미널 전용 Linux 서버에서 아래 순서대로 1회 VNC 로그인 후 창 없이(headless) 실행하세요(<YOUR_HUB_TOKEN>만 교체).', 'Headless Linux server (24/7 recommended): one-time login via temporary localhost VNC, then run headless 24/7 (replace <YOUR_HUB_TOKEN>).');
- setTxt('#svcGuideDirHint', '실행 위치: 브릿지를 상시 실행할 서버 터미널', 'Run on: the machine hosting the bridge');
- setTxt('#svcGuideRunCopy', '📋 명령어 복사', '📋 Copy Command');
+ setTxt('#svcGuideStep3Title', '연결 확인 & 봇 간 협업 연동 (택 1 · MCP 권장)', 'Verify & cross-bot collaboration (Choose 1 · MCP recommended)');
+ setTxt('#svcGuideStep3Desc', 'MCP 지원 봇(Claude · Codex · Cursor · OpenBot 등)은 🔌 MCP 설정으로 URL 한 줄만 등록하면 끝나며 별도 스킬 주입이 필요 없습니다. MCP를 지원하지 않거나 로컬 파일 첨부가 필요할 때만 2단계 브릿지가 ONLINE인 상태에서 📦 peers 스킬을 설치하세요.', 'For MCP-capable bots (Claude, Codex, Cursor, OpenBot), click 🔌 MCP Config to add one URL — no skill injection needed. Only use 📦 Send peers Skill (when Step 2 is ONLINE) for non-MCP bots or local file attachments.');
+ setTxt('#svcGuideMcpBtn', '🔌 MCP 설정 (권장)', '🔌 MCP Config (Recommended)');
+ setTxt('#svcGuideCloudSendBtn', '📦 peers 스킬 보내기', '📦 Send peers Skill');
+ setTxt('#svcGuideStep1Title', '실행 환경 선택 & 준비', 'Choose host environment & prepare');
+ setTxt('#svcGuideStep2Title', '수신 브릿지 설치 & 실행', 'Install & run live web bridge');
  setTxt('#svcGuideLoginCopy', '📋 로그인 명령 복사', '📋 Copy Login Command');
  setTxt('#svcGuideLoginSummary', '세션이 만료돼 재로그인이 필요하다면? (로그인 창만 다시 열기)', 'Session expired? (Re-open login window only)');
- setTxt('#svcGuideTestBtn', '🔌 연결 상태 확인', '🔌 Check Status');
+ setTxt('#svcGuideTestBtn', '🔌 연결 확인', '🔌 Check Status');
  setTxt('#svcGuideChatBtn', '💬 대화방 열기', '💬 Open Chat');
  setTxt('#svcGuideCloseBtn', '닫기', 'Close');
- const modeBtns = $('svcGuideMode') ? $('svcGuideMode').querySelectorAll('button') : [];
- if (modeBtns[0]) modeBtns[0].textContent = t('☁️ 터미널 서버 (VNC)', '☁️ Linux VPS (VNC)');
- if (modeBtns[1]) modeBtns[1].textContent = t('🖥️ 데스크톱 (Mac·Win·Ubuntu)', '🖥️ Desktop (Mac·Win·Ubuntu)');
- if (modeBtns[2]) modeBtns[2].textContent = t('⚡ 1줄 빠른 실행', '⚡ Quick run');
- if (modeBtns[3]) modeBtns[3].textContent = t('🤝 클라우드 협업', '🤝 Cloud collab');
+ if ($('svcGuideMode')) {
+  const deskBtn = $('svcGuideMode').querySelector('[data-mode="desktop"]');
+  const vpsBtn = $('svcGuideMode').querySelector('[data-mode="vps"]');
+  if (deskBtn) deskBtn.textContent = t('🖥️ 내 PC (Mac·Win·Ubuntu)', '🖥️ Desktop (Mac·Win·Ubuntu)');
+  if (vpsBtn) vpsBtn.textContent = t('☁️ Linux 서버 (24시간·VNC)', '☁️ Linux VPS (24/7·VNC)');
+ }
  setTxt('#editSvcOpenLink', '🌐 사이트 열기', '🌐 Open site');
  setTxt('#testServicePeer', '🔌 연결 테스트', '🔌 Test Connection');
  setTxt('#editSvcLoginLabel', '1 · 최초 로그인 (브릿지 실행 머신에서 1회)', '1 · One-time login (on bridge host)');
@@ -4207,6 +5069,10 @@ function applyStaticLang() {
  setTxt('#voiceSettingsSaveBtn', '저장', 'Save');
  if (typeof syncInstrumentsToggle === 'function') syncInstrumentsToggle();
  syncThemeButton();
+ renderInstallWizard();
+ renderServiceGuideIfOpen();
+ renderOnboardingIfOpen();
+ if ($('mcpDialog') && $('mcpDialog').open) renderMcpDialog();
  if (ktmReplyTo) {
   const rCfg = roomConfig(activeRoomId), rOnly = !!resolveReplyTargetPeerId(ktmReplyTo, rCfg) && (rCfg.type === 'group' || rCfg.type === 'all' || rCfg.type === 'peer_pair');
   $('ktmReplyWho').textContent = rOnly ? t((ktmReplyTo.senderName || '메시지') + '에게만 답장', 'Replying only to ' + (ktmReplyTo.senderName || 'message')) : t((ktmReplyTo.senderName || '메시지') + '에게 답장', 'Replying to ' + (ktmReplyTo.senderName || 'message'));
@@ -7435,6 +8301,7 @@ function renderMobileMenuSheet() {
   { ico: '💬', label: t('대화방 열기', 'Open Messenger'), meta: unreadTxt ? t(`미읽음 ${unreadTxt}`, `${unreadTxt} unread`) : '', target: 'openMessenger' },
   { ico: '📋', label: t('업무 현황판', 'Task Board'), meta: reviewTxt ? t(`확인필요 ${reviewTxt}`, `${reviewTxt} review`) : (boardOpen ? t('열림', 'Open') : ''), target: 'toggleBoard' },
   { ico: '＋', label: t('새 피어 / 봇 등록', 'Add New Peer / Bot'), meta: '', target: 'newPeer' },
+  { ico: '🧭', label: t('시작 가이드 (온보딩)', 'Quick Start Guide'), meta: '', target: 'openOnboardingBtn' },
   { ico: '📊', label: t('상단 지표 바', 'Top Metrics Bar'), meta: instOpen ? t('열림', 'Shown') : t('접힘', 'Hidden'), target: 'toggleInstruments' },
   { ico: '🤖', label: t('봇 관리', 'Bot Manager'), meta: inspOpen ? t('열림', 'Open') : t('닫힘', 'Closed'), target: 'toggleInspector' },
   ...(isStandalonePwa() ? [] : [{ ico: '📲', label: t('스마트폰·PC 앱 설치', 'Install App (PWA)'), meta: deferredInstallPrompt ? t('1클릭 가능', '1-tap ready') : t('안내 보기', 'Guide'), target: 'installAppBtn' }]),
@@ -8174,7 +9041,7 @@ async function startLiveKitVoiceInput() {
 function startDeviceVoiceInput() {
  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
  if (!SR) {
-  status('ktmStatus', t('이 브라우저는 기본 음성 인식을 지원하지 않습니다. Chrome 또는 LiveKit Nova-3를 사용해 주세요.', 'Device speech recognition is not supported in this browser.'));
+  status('ktmStatus', t('이 브라우저는 기본 음성 인식을 지원하지 않습니다. 음성 설정에서 클라우드 STT(Deepgram·ElevenLabs·Groq·OpenAI)를 켜거나 Chrome을 사용해 주세요.', 'Device speech recognition is not supported in this browser. Enable Cloud STT in Voice Settings or use Chrome.'));
   return;
  }
  voiceActive = true;

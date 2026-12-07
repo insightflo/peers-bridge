@@ -123,8 +123,29 @@ if [ -z "$NAME" ]; then
     NAME="openbot-$HOST_SLUG"
 fi
 
-if [ ${#NAME} -gt 64 ] || ! printf '%s' "$NAME" | LC_ALL=C grep -q '^[A-Za-z0-9 ._@-][A-Za-z0-9 ._@-]*$'; then
-    die "invalid --name '$NAME': use ASCII letters/digits/space/. _ @ -, at most 64 characters"
+validate_alias() {
+    val=$1
+    if command -v python3 >/dev/null 2>&1; then
+        python3 -c '
+import sys, unicodedata
+s = unicodedata.normalize("NFKC", sys.argv[1]).strip()
+if not s or len(s) > 64:
+    sys.exit(1)
+def is_ln(ch):
+    return unicodedata.category(ch).startswith(("L", "N"))
+if not is_ln(s[0]):
+    sys.exit(1)
+allowed_punct = set("._@ -")
+if any(not (is_ln(ch) or ch in allowed_punct) for ch in s[1:]):
+    sys.exit(1)
+' "$val"
+        return $?
+    fi
+    [ ${#val} -ge 1 ] && [ ${#val} -le 64 ] && printf '%s' "$val" | grep -q '^[[:alnum:]][[:alnum:] ._@-]*$'
+}
+
+if ! validate_alias "$NAME"; then
+    die "invalid --name '$NAME': use 1-64 characters starting with a letter or digit (Unicode/Korean, ASCII, spaces, or . _ @ -)"
 fi
 
 case "$DEST" in
@@ -574,7 +595,7 @@ StartLimitIntervalSec=120
 StartLimitBurst=5
 
 [Service]
-Environment=PEERS_BRIDGE_ENV_FILE=$ENV_FILE
+Environment="PEERS_BRIDGE_ENV_FILE=$ENV_FILE"
 ExecStart=/usr/bin/env python3 $REPO/openbot_bridge.py
 Restart=always
 RestartSec=5
@@ -603,7 +624,7 @@ StartLimitBurst=5
 
 [Service]
 Environment=DISPLAY=:99
-# -rfbauth reads the 8-byte file written by `x11vnc -storepasswd` (-passwdfile expects plaintext).
+# -rfbauth reads the 8-byte file written by 'x11vnc -storepasswd' (-passwdfile expects plaintext).
 ExecStart=x11vnc -display :99 -localhost -forever -shared -rfbauth $VNC_PASSWD
 Restart=always
 RestartSec=5
@@ -672,7 +693,9 @@ if [ $VNC -eq 1 ]; then
     say 'VNC: localhost only; reach it with: ssh -L 5900:localhost:5900 <this-host>, then connect to localhost:5900'
     say "VNC password file path: $VNC_PASSWD"
     if [ ! -f "$VNC_PASSWD" ]; then
-        say 'VNC password file is missing. Create it with: x11vnc -storepasswd <password> ~/.config/openbot/vnc.passwd'
+        warn "VNC password file is missing: $VNC_PASSWD"
+        warn 'Create it first, then restart peers-x11vnc:'
+        warn '  mkdir -p ~/.config/openbot && x11vnc -storepasswd ~/.config/openbot/vnc.passwd'
         if [ $DRY_RUN -eq 0 ]; then
             exit 1
         fi

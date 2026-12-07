@@ -23,7 +23,7 @@ services:
       # Optional Voice STT & TTS:
       # Recommended: configure live with zero redeploy in Dashboard / Mobile App -> Voice Settings.
       # For IaC / Render Environment setup, uncomment and add keys (or see .env.example):
-      # - key: PEERS_STT_PROVIDER        # deepgram | groq | openai
+      # - key: PEERS_STT_PROVIDER        # deepgram | elevenlabs | groq | openai
       #   sync: false
       # - key: DEEPGRAM_API_KEY
       #   sync: false
@@ -39,7 +39,7 @@ services:
       #   sync: false
       # - key: OPENAI_TTS_API_KEY
       #   sync: false
-      # - key: ELEVENLABS_API_KEY
+      # - key: ELEVENLABS_API_KEY        # ElevenLabs Scribe v2 STT & ElevenLabs TTS
       #   sync: false
       # - key: GOOGLE_TTS_API_KEY
       #   sync: false

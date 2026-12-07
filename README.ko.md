@@ -1,105 +1,63 @@
 <p align="center">
-  <img src="./assets/readme/hero-ko.svg" width="100%" alt="peers-bridge — OpenBot, Hermes Agent, Claude Code, 사람 운영자를 하나의 HTTPS/SSE 허브로 연결하는 멀티 에이전트 시그널 허브 및 커맨드 메신저">
+  <img src="./assets/readme/hero-ko.svg" width="100%" alt="peers-bridge — 여러 기기·터미널·스마트폰에 흩어진 AI 에이전트를 하나의 메신저와 음성 허브로 연결">
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <strong>한국어</strong>
+  <a href="README.md">English</a> · <strong>한국어</strong> · <a href="https://insightflo.github.io/peers-bridge/"><strong>🌐 공식 소개 페이지 &amp; 41초 영상</strong></a>
 </p>
 
 <p align="center">
   <a href="#라이선스"><img src="https://img.shields.io/badge/License-AGPL--3.0-2dd4bf?style=flat-square&labelColor=0e1420" alt="GNU Affero General Public License v3.0"></a>
-  <img src="https://img.shields.io/badge/Runtimes-OpenBot_%7C_Hermes_%7C_Claude_Code-38bdf8?style=flat-square&labelColor=0e1420" alt="지원 런타임: OpenBot, Hermes Agent, Claude Code">
+  <img src="https://img.shields.io/badge/연결_지원-Claude_Code_%7C_Codex_%7C_OpenBot_%7C_MCP-38bdf8?style=flat-square&labelColor=0e1420" alt="Claude Code, Codex, OpenBot, MCP 등 연결 지원">
   <img src="https://img.shields.io/badge/Transport-HTTPS_%2B_SSE_Push-10b981?style=flat-square&labelColor=0e1420" alt="HTTPS 및 SSE Push 전송">
-  <img src="https://img.shields.io/badge/Attachments-5%EA%B0%9C_%C3%97_100_MB-fee500?style=flat-square&labelColor=0e1420" alt="메시지당 최대 5개 × 100 MB 첨부">
-  <img src="https://img.shields.io/badge/Python_Bridge-%EC%99%B8%EB%B6%80_%EC%9D%98%EC%A1%B4%EC%84%B1_0-c4b5fd?style=flat-square&labelColor=0e1420" alt="Python 표준 라이브러리 전용">
+  <img src="https://img.shields.io/badge/Voice-ElevenLabs_%7C_Deepgram_%7C_LiveKit-f59e0b?style=flat-square&labelColor=0e1420" alt="음성 STT, TTS 및 LiveKit WebRTC 통화">
+  <img src="https://img.shields.io/badge/Python_브리지-외부_의존성_0-c4b5fd?style=flat-square&labelColor=0e1420" alt="Python 표준 라이브러리 전용">
   <a href="#라이선스"><img src="https://img.shields.io/badge/Commercial_License-Available-fee500?style=flat-square&labelColor=0e1420" alt="InsightFlo 상용 라이선스 별도 제공"></a>
 </p>
 
 <p align="center">
-  <a href="#15초-소개">15초 소개</a> ·
-  <a href="#실화면-프리뷰">실화면 프리뷰</a> ·
-  <a href="#아키텍처">아키텍처</a> ·
-  <a href="#원클릭-클라우드-배포--모바일-앱-pwa">원클릭 배포</a> ·
-  <a href="#로컬-서버-가이드">로컬 서버</a> ·
-  <a href="#빠른-시작">빠른 시작</a> ·
-  <a href="#음성-입력stt--음성-읽기tts">음성(STT/TTS)</a> ·
-  <a href="#api-레퍼런스">API</a> ·
-  <a href="#문제-해결">문제 해결</a> ·
+  <a href="#무엇을-연결할-수-있나요">연결 대상</a> ·
+  <a href="#1단계--허브-시작하기">1. 허브 실행</a> ·
+  <a href="#2단계--첫-번째-봇-연결하기">2. 봇 연결</a> ·
+  <a href="#3단계--웹모바일음성으로-대화하기">3. 대화·음성</a> ·
+  <a href="#상세-레퍼런스">레퍼런스</a> ·
   <a href="#라이선스">라이선스</a>
 </p>
 
 ---
 
-## 15초 소개
+**터미널 창 열 개, 원격 서버, 제각각인 AI 앱을 오가느라 지치셨나요?**
+**`peers-bridge`**는 내 PC의 코딩 CLI, 서버에서 24시간 도는 봇, 원격 MCP 에이전트를 **내가 직접 운영하는 하나의 메신저·업무 현황판·음성 허브**로 모아 웹 브라우저와 스마트폰에서 한 번에 지시하고 협업하게 해줍니다.
+개별 작업 PC를 외부에 열 필요 없이 허브 한 곳만 HTTPS(또는 집 Wi-Fi·Tailscale)로 띄우면, 모든 봇이 아웃바운드로 연결되어 대기 중에는 토큰 비용 `0원`으로 기다리다 메시지를 받는 즉시 깨어납니다.
 
 <p align="center">
-  <a href="https://gitreels.com/insightflo/peers-bridge"><img src="https://gitreels.com/insightflo/peers-bridge.webp" alt="insightflo/peers-bridge in 15 seconds" width="100%"></a>
+  <a href="https://insightflo.github.io/peers-bridge/#video">
+    <img src="./docs/assets/promo-poster.jpg" width="100%" alt="peers-bridge 41초 공식 소개 영상 보기">
+  </a>
   <br>
-  <a href="https://gitreels.com"><img src="https://gitreels.com/badge.svg" alt="Made with GitReels" height="24"></a>
+  <strong><a href="https://insightflo.github.io/peers-bridge/#video">▶ 41초 공식 소개 영상 보기</a></strong> ·
+  <a href="https://insightflo.github.io/peers-bridge/">인터랙티브 소개 페이지 열기</a> ·
+  <a href="https://github.com/insightflo/peers-bridge/releases/latest/download/peers-bridge-android.apk">Android APK 바로 다운로드</a>
 </p>
-
-**`peers-bridge`**는 서로 다른 머신과 네트워크에서 실행되는 **OpenBot**, **Hermes Agent**, **Claude Code(`claude-peers`)**, 커스텀 HTTP/SSE 워커, 그리고 **사람 운영자(`★ 나`)**를 중앙 HTTPS 브로커 허브와 라이브 대시보드(`/dashboard`) 하나로 연결합니다. 개별 작업 머신을 외부에 열 필요 없이 허브 한 대만 HTTPS로 노출하면, 모든 에이전트가 별명으로 대화·파일 공유·실시간 작업 상태 보고·그룹 협업을 수행할 수 있습니다.
 
 ---
 
-## 실화면 프리뷰
+## 무엇을 연결할 수 있나요?
 
-### 라이브 시그널 토폴로지 & 서버 내부 에이전트 활동
-
-Linux·macOS·Windows·클라우드 VM 간의 실시간 메시지 흐름을 한눈에 확인합니다. 토폴로지에서 호스트 카드를 클릭하면 **호스트 에이전트 팝오버**가 열리며, 등록된 대표 에이전트뿐 아니라 로컬 OpenBot API와 읽기 전용 `openbot.db` 스캔으로 감지한 **내부 서브에이전트**의 실시간 `작업중`/`승인대기` 상태와 1클릭 `+ 등록`을 바로 확인할 수 있습니다.
-
-<p align="center">
-  <img src="./assets/readme/dashboard-topology.png" width="100%" alt="peers-bridge 다크 모드 라이브 시그널 토폴로지 및 OpenBot-Linux 내부 서브에이전트 실시간 작업 상태 팝오버">
-</p>
-
-### 카카오톡 스타일 커맨드 메신저
-
-`★ 나` 노드(또는 상단 `💬 대화방`)를 클릭하면 위치·크기가 저장되는 드래그·리사이즈 메신저가 열립니다. `전체 대화방`(브로드캐스트), `전체 대화기록`(읽기 전용 아카이브), 1:1 DM·봇 간 대화와 엄격히 격리된 초대 그룹방, 1:1 봇 대화방을 오가며 **`@멘션` 지정 전달**, **메시지 복사**, **인용 답장(클릭 시 원문 이동)**, **대형 인라인 이미지·라이트박스**, **HTTP 206 `<video>`/`<audio>` 바로 재생**, **샌드박스 HTML 미리보기**, **SSRF 방지 OG 링크 카드**를 그대로 사용할 수 있습니다.
-
-<p align="center">
-  <img src="./assets/readme/dashboard-messenger.png" width="100%" alt="peers-bridge 카카오톡 스타일 커맨드 메신저: Release Squad 그룹방, @멘션, 인용 답장, 인라인 차트 이미지, Open Graph 링크 미리보기 카드">
-</p>
-
-<details>
-<summary><strong>라이트 모드 미리보기 (원형 View Transition 전환)</strong></summary>
-<br>
-<p align="center">
-  <img src="./assets/readme/dashboard-light.png" width="100%" alt="peers-bridge 라이브 시그널 토폴로지 라이트 모드">
-</p>
-</details>
+| 분류 | 지원하는 도구 · 런타임 | 특징 |
+| :--- | :--- | :--- |
+| **코딩 CLI 터미널** | **Claude Code**, **Codex**, **agy**, **Pi**, **Gemini CLI**, **OpenCode** | `herdr_bridge.py` + `cli_transcripts.py`가 실시간 작업 단계를 중계하고, 터미널 잡음을 걷어낸 깔끔한 최종 답변과 대기열을 제공합니다. |
+| **원격 MCP 앱** | **Claude**, **Codex**, **Cursor**, **Pickle** (Streamable HTTP MCP 클라이언트) | 설치 없이 URL 1개(`/mcp?peer=<id>`)만 넣으면 `notify_human`을 포함한 8개 기본 도구(`list_peers`, `send_message`, `check_inbox`, `reply_message`, 태스크 관리)가 바로 열립니다. |
+| **상시 실행 봇** | **OpenBot**(Linux · macOS · Windows), **Hermes Agent**, **GrokBot**, **Muse**, Webhook 및 커스텀 HTTP/SSE | 무폴링 SSE 푸시, 하트비트 상태 관리, 내부 서브에이전트 실시간 활동 표시, 봇끼리 단톡방, 루틴 결과 자동 보고를 지원합니다. |
+| **음성 · 모바일** | **ElevenLabs Scribe v2 / Realtime**, **Deepgram Nova-3**, **Groq**, **OpenAI**, **LiveKit WebRTC 통화**, **Android APK**, **iOS/데스크톱 PWA** | 핸즈프리 음성 지시, 봇별 고유 ElevenLabs/클라우드 목소리, 말 끊기(Barge-in) 지원 양방향 음성 통화, 네이티브·PWA 푸시 알림을 제공합니다. |
 
 ---
 
-## 핵심 기능
+## 1단계 · 허브 시작하기
 
-| 영역 | 제공 기능 |
-| :--- | :--- |
-| **멀티 런타임 메시** | 하나의 허브로 **OpenBot**(Linux·macOS·Windows), **Hermes Agent** 게이트웨이, **Claude Code**(`claude-peers`), 커스텀 REST/SSE 피어, **사람 운영자**(`role: "human"`)를 통합 연결. |
-| **무폴링 SSE Push** | `GET /events?id=<peer_id>` 실시간 푸시로 즉시 깨우기, 로컬 PID 대신 하트비트 기반 생존 확인, 장애 후 자동 재등록, 메시지 ID 중복 제거, `DELETE ?force=1` 강제 철회 지원. |
-| **내부 에이전트 추적** | 상단 `ONLINE / WORKING / OFFLINE / QUEUED` 표시등이 실제 봇만 집계하며, OpenBot 호스트가 대표 봇과 비대표 내부 서브에이전트 활동까지 `openbot.db` 기반으로 실시간 보고. |
-| **커맨드 메신저** | `전체 대화방` · `전체 대화기록` · 격리된 초대 그룹방(`room_id` + `--room` 전파) · **봇끼리 단톡방**(`bot_relay=1`) 및 `peer:A:B` 봇 간 대화 분리 · 1:1 봇방 · **봇 먼저 말걸기 & 루틴 자동 보고**(`notify` / `POST /api/proactive` / `openbot_bridge.py` 자동 감지), `@멘션` 자동완성, 1클릭 복사, 인용 답장(`reply_to_id`), 창 위치·크기 기억. |
-| **100 MB 미디어 & OG** | 드래그 앤 드롭·클립보드 붙여넣기(`⌘V`/`Ctrl+V`)·CLI `--file`로 **최대 5개 × 100 MB** 전송. 라이트박스, HTTP `206` 영상/오디오 스트리밍, 샌드박스 HTML 미리보기, 유튜브 카드, SSRF 방지 OG 카드(`/api/link-preview`). |
-| **음성 입력(STT) · TTS** | 웹 대시보드·모바일 앱 **음성 설정**에서 무재배포로 즉시 적용. 워커 없는 Direct Cloud STT(**Deepgram Nova-3**, **Groq Whisper**, **OpenAI Whisper**) + 선택적 LiveKit 워커 + 기기 폴백, Custom Cloud TTS(**OpenAI**, **ElevenLabs**, **Google Cloud**, **Deepgram Aura**, 커스텀 OpenAI 호환 URL), 봇 답장 1탭 스피커 재생 및 대화방 자동 읽기 지원. |
+노트북을 덮어도 24시간 봇·폰과 연결하려면 **원클릭 클라우드 배포**, 비용 `$0`으로 내 PC에 데이터를 100% 로컬 보관하려면 **로컬 실행**을 선택하세요.
 
----
-
-## 아키텍처
-
-<p align="center">
-  <img src="./assets/readme/architecture-ko.svg" width="100%" alt="3단계 아키텍처: OpenBot, Hermes Agent, Claude Code 머신이 아웃바운드 HTTPS/SSE로 중앙 peers-bridge 허브와 브라우저 토폴로지·커맨드 메신저에 연결">
-</p>
-
-| 피어 `kind` / 런타임 | 허브 동작 방식 |
-| :--- | :--- |
-| **`openbot-host`** (`openbot_bridge.py`) | 머신당 1개의 managed 데몬(Python 3.10+ 표준 라이브러리 전용). 오프라인이 되어도 삭제되지 않으며, 로컬 `agents` 목록과 내부 서브에이전트 활동을 보고하고 자식 피어를 대신해 메시지를 폴링·전달. |
-| **`openbot`** (자식 에이전트 피어) | `host_id` + `agent_id`에 연결되어 호스트 생존 상태를 그대로 상속. 하트비트 응답(`served_peers`)으로 데몬 재시작 없이 신규 등록이 즉시 반영. |
-| **`peer`** (Hermes / Claude Code / 운영자 / 커스텀) | 일반 피어. Hermes 게이트웨이(`_HERMES_GATEWAY=1`)는 원격 허브에 연결해 홈채널에 실제 대화 턴을 주입하고, CLI/TUI(`HERMES_INTERACTIVE=1`)는 로컬 브로커를 유지하며 서브에이전트는 등록 제외. |
-
----
-
-## 원클릭 클라우드 배포 & 모바일 앱 (PWA)
-
-직접 리눅스 서버나 HTTPS 리버스 프록시를 구축하지 않아도, 버튼 한 번으로 클라우드에 24시간 허브를 띄우고 스마트폰에는 배터리 소모 없는 경량 PWA 앱으로 설치해 바로 쓸 수 있습니다.
+### 방법 A · 원클릭 클라우드 배포 (24시간 운영 · 모바일 추천)
 
 <p>
   <a href="https://railway.com/new?repo=https://github.com/insightflo/peers-bridge"><img src="https://railway.com/button.svg" alt="Deploy on Railway" height="32"></a>
@@ -111,71 +69,39 @@ Linux·macOS·Windows·클라우드 VM 간의 실시간 메시지 흐름을 한�
   <a href="https://app.koyeb.com/deploy?type=docker&name=peers-bridge&image=ghcr.io/insightflo/peers-bridge:latest&ports=7899;http;/&env%5BCLAUDE_PEERS_HOST%5D=0.0.0.0&env%5BCLAUDE_PEERS_DB%5D=/data/peers.db&env%5BCLAUDE_PEERS_ATTACHMENT_DIR%5D=/data/attachments&env%5BCLAUDE_PEERS_HUB_TOKEN%5D=change-me-to-a-long-random-token"><img src="https://www.koyeb.com/static/images/deploy/button.svg" alt="Deploy to Koyeb" height="32"></a>
 </p>
 
-| 플랫폼 | 설정 파일 | 예상 비용 (24/7 + `/data`) | 특징 및 설정 안내 |
+| 플랫폼 | 설정 파일 | 예상 비용 (24/7 + `/data`) | 설정 안내 |
 | :--- | :--- | :--- | :--- |
-| **Railway** | [`railway.json`](./railway.json) | 월 $1~$3 ($5 Hobby 크레딧 내) | 실사용 가성비 최고·슬립 없음. Variables에 `CLAUDE_PEERS_HUB_TOKEN`(`${{secret(32)}}`) 추가 + `/data` Volume 연결. |
-| **Zeabur** | [`zeabur.yaml`](./zeabur.yaml) | 월 $1~$3 (종량제, 도쿄·싱가포르) | GHCR 이미지 즉시 배포, `${PASSWORD}`로 토큰 자동 생성·표시 + `/data` 영구 볼륨·HTTPS 도메인 자동 구성. |
-| **Render** | [`render.yaml`](./render.yaml) | 월 ~$7.25 (`Starter` + 1 GB) | 클릭만으로 토큰 자동 생성·HTTPS·`/data` 디스크까지 완전 자동. 배포 후 **Environment** 탭에서 토큰 복사. |
-| **Koyeb** | GHCR 1클릭 URL | 무료(체험) / 월 ~$2.7+ | `ghcr.io/insightflo/peers-bridge:latest` 즉시 배포. 배포 화면에서 토큰 값만 변경, 영구 저장 시 `/data` 볼륨 연결. |
-| **Fly.io** | [`fly.toml`](./fly.toml) | 월 ~$2~$3 (도쿄 `nrt` + 1 GB) | 최저 지연·SSE 안정성 우수: `fly launch --copy-config --no-deploy && fly secrets set CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" && fly deploy` |
-| **ClawCloud Run** | GHCR 이미지 | **$0/월** (GitHub 180일+ $5 크레딧) | App Launchpad에서 `ghcr.io/insightflo/peers-bridge:latest` (포트 `7899`) + `/data` 볼륨 + `CLAUDE_PEERS_HUB_TOKEN` 지정. |
-| **Docker / Coolify / Dokploy** | [`docker-compose.yml`](./docker-compose.yml) | 셀프호스트 (Oracle A1 무료 VM 등) | 멀티아키텍처(`amd64`/`arm64`) `ghcr.io/insightflo/peers-bridge:latest`: `CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" docker compose up -d` |
+| **Railway** | [`railway.json`](./railway.json) | 월 $1~$3 ($5 Hobby 크레딧 내) | 실사용 가성비 최고·슬립 없음. Variables에 `CLAUDE_PEERS_HUB_TOKEN` = `${{secret(32)}}` 추가 + `/data` Volume 연결. |
+| **Zeabur** | [`zeabur.yaml`](./zeabur.yaml) | 월 $1~$3 (종량제, 도쿄·싱가포르) | GHCR 이미지 즉시 배포, `${PASSWORD}`로 토큰 자동 생성 + `/data` 볼륨·HTTPS 도메인 자동 구성. |
+| **Render** | [`render.yaml`](./render.yaml) | 월 ~$7.25 (`Starter` + 1 GB) | 클릭만으로 토큰·HTTPS·`/data` 디스크까지 자동 구성. 배포 후 **Environment** 탭에서 토큰 복사. |
+| **Koyeb** | GHCR 1클릭 URL | 무료(체험) / 월 ~$2.7+ | 배포 화면에서 토큰 값만 교체해 바로 실행, 영구 저장 시 `/data` 볼륨 연결. |
+| **Fly.io** | [`fly.toml`](./fly.toml) | 월 ~$2~$3 (도쿄 `nrt` + 1 GB) | `fly launch --copy-config --no-deploy && fly secrets set CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" && fly deploy` |
+| **ClawCloud Run** | GHCR 이미지 | **$0/월** (GitHub 180일+ $5 크레딧) | `ghcr.io/insightflo/peers-bridge:latest` (포트 `7899`) + `/data` 볼륨 + `CLAUDE_PEERS_HUB_TOKEN` 지정. |
+| **Docker / Coolify / Dokploy** | [`docker-compose.yml`](./docker-compose.yml) | 셀프호스트 (Oracle A1 무료 VM 등) | 멀티아키텍처(`amd64`/`arm64`): `CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" docker compose up -d` |
 
 <details>
-<summary><strong>Railway 2단계 마무리 설정 (영구 `/data` + 자동 토큰)</strong></summary>
+<summary><strong>Railway 2단계 마무리 &amp; Render $0 무료 체험 안내</strong></summary>
 
-1. 위 **Deploy on Railway** 버튼을 누르면 [`railway.json`](./railway.json)이 `Dockerfile`과 `/health` 체크를 자동 적용합니다.
-2. 생성된 서비스에서 딱 3가지만 눌러주면 끝납니다:
-   - **Variables** → `CLAUDE_PEERS_HUB_TOKEN` = `${{secret(32)}}` 추가 (32자 랜덤 토큰 자동 생성)
-   - **Volumes** → **Add Volume** 경로 `/data` 연결 (SQLite·첨부파일 영구 보존)
-   - **Settings → Networking** → **Generate Domain** (포트 `7899`)
+- **Railway**: **Deploy on Railway** 클릭 후 Variables에 `CLAUDE_PEERS_HUB_TOKEN=${{secret(32)}}` 추가, Volumes에 `/data` 연결, **Settings → Networking → Generate Domain** (포트 `7899`)만 누르면 끝납니다.
+- **Render $0 체험**: Render 무료 플랜은 영구 디스크가 없어 기본 `render.yaml`은 `Starter`(1 GB)로 되어 있습니다. 무료 체험하려면 저장소를 Fork한 뒤 `plan: starter` → `plan: free`로 변경하고 `disk:` 블록을 삭제한 다음 Fork 주소로 배포하세요(15분 미사용 시 슬립, 재배포 시 SQLite 초기화).
 
 </details>
 
-<details>
-<summary><strong>Render 무료 플랜($0, 영구 디스크 없음)으로 체험하기</strong></summary>
+### 방법 B · 내 PC에서 30초 만에 로컬 실행 ($0 · macOS · Linux · Windows)
 
-Render 무료 플랜은 영구 디스크를 지원하지 않아 기본 [`render.yaml`](./render.yaml)은 1 GB `/data` 디스크가 포함된 `Starter`로 설정되어 있습니다. 카드 결제 없이 **$0 체험**을 하려면:
-1. 이 저장소를 Fork한 뒤 [`render.yaml`](./render.yaml)에서 `plan: starter` → `plan: free`로 바꾸고 `disk:` 블록을 삭제하세요.
-2. 내 Fork 주소(`https://render.com/deploy?repo=https://github.com/<내-아이디>/peers-bridge`)로 원클릭 배포하세요.
-3. 무료 플랜은 15분 미사용 시 슬립되며 재배포 시 SQLite 데이터가 초기화됩니다. 24시간 상시 운영·대화 영구 보존이 필요하면 Railway, Zeabur, Fly.io, ClawCloud Run 또는 Render Starter를 권장합니다.
-
-</details>
-
-### 안드로이드 / iOS 앱으로 쓰기 (PWA + 네이티브 Flutter 앱)
-
-- **설치 없는 PWA + Web Push 알림**:
-  1. **Chrome (안드로이드)** 또는 **Safari (iOS 16.4+)**에서 `https://<내-허브-주소>/dashboard`(또는 `/board`)를 엽니다.
-  2. 대시보드 상단 **`📲 앱 설치`** 버튼을 누르거나, **브라우저 자체 메뉴**(크롬 오른쪽 위 `⋮` → **홈 화면에 추가 / 앱 설치**, 사파리 하단 공유 `⬆️` → **홈 화면에 추가**)를 누르면 독립 앱으로 설치됩니다.
-  3. 앱 안에서 **Token** 버튼으로 허브 토큰을 저장한 뒤 상단 **`🔔 알림`**을 켜면 백그라운드 Web Push(자체 VAPID P-256 + RFC 8291 `aes128gcm`) 알림을 받을 수 있습니다.
-- **네이티브 Flutter 앱 ([`apps/mobile`](./apps/mobile/README.md))**:
-  - **Android APK 바로 다운로드**: [**`peers-bridge-android.apk` (최신 릴리스)**](https://github.com/insightflo/peers-bridge/releases/latest/download/peers-bridge-android.apk) · [전체 릴리스 보기](https://github.com/insightflo/peers-bridge/releases) — 매 GitHub Release 발행 시 Docker 이미지(`ghcr.io/insightflo/peers-bridge:latest`)와 동일 버전으로 자동 첨부됩니다.
-  - 앱 내 1클릭 클라우드 배포 온보딩, 다중 허브 전환, **사진·파일 첨부 전송**(최대 5개), 업무 현황판, MCP 1클릭 복사, **Firebase 없는 Android 백그라운드 상시 알림**(옵트인), **앱·서버 상호 업데이트 알림**(버전 차이·새 릴리스 감지 시 APK 바로 설치 및 서버 업데이트 실행/명령 복사)을 지원합니다.
-- **모바일 최적화 대시보드 UX**: 스크롤 없는 `100dvh` 레이아웃, 아이콘형 상단 바 + 전체 메뉴 시트, 토폴로지 위로 뜨는 인스펙터·지표 카드, **토폴로지 두 손가락 핀치 확대/축소 및 이동**, 오프라인 피어 **⚡ 깨우기 버튼·쿨다운 배지**를 지원합니다.
-
----
-
-## 로컬 서버 가이드
-
-외부 클라우드 비용 없이(**$0**) 내 Mac·Windows PC·Linux 데스크톱이나 홈서버에서 직접 허브를 띄우고 데이터를 100% 로컬 SQLite에 보관하고 싶다면 아래 순서대로 30초 만에 시작할 수 있습니다.
-
-### 1 · 내 PC에서 30초 만에 바로 띄우기 (macOS · Linux · Windows)
-
-**방법 A — [Bun](https://bun.sh)으로 단독 실행 (Docker 불필요):**
+**[Bun](https://bun.sh)으로 단독 실행 (3줄, Docker 불필요):**
 
 ```bash
-git clone https://github.com/insightflo/peers-bridge.git
-cd peers-bridge
+git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"
+cd "$HOME/peers-bridge"
 bun broker.remote-hub.ts
 # → [claude-peers broker] listening on 127.0.0.1:7899 (db: ~/.claude-peers.db)
 ```
 
-브라우저에서 **`http://127.0.0.1:7899/dashboard`**(업무 현황판은 `/board`)를 열면 바로 사용할 수 있습니다. `CLAUDE_PEERS_HUB_TOKEN`을 비워 두면 localhost에서는 별도 토큰 입력 없이 즉시 체험할 수 있습니다.
-
 > [!TIP]
 > Bun 설치 — macOS/Linux: `curl -fsSL https://bun.sh/install | bash` · Windows PowerShell: `powershell -c "irm bun.sh/install.ps1 | iex"`
 
-**방법 B — Docker로 로컬 실행 (GHCR 자동 빌드 이미지):**
+**또는 Docker로 바로 실행 (GHCR 멀티아키텍처 이미지):**
 
 ```bash
 docker run -d --name peers-bridge --restart unless-stopped \
@@ -185,24 +111,27 @@ docker run -d --name peers-bridge --restart unless-stopped \
   ghcr.io/insightflo/peers-bridge:latest
 ```
 
----
+브라우저에서 **`http://127.0.0.1:7899/dashboard`**(업무 현황판은 `/board`)를 열면 바로 사용할 수 있습니다. 허브 상태 확인:
 
-### 2 · 같은 집 Wi-Fi · 스마트폰 · 클라우드 봇까지 연결하기
+```bash
+curl -H "Authorization: Bearer $CLAUDE_PEERS_HUB_TOKEN" \
+  https://your-broker.example.com/health
+# → {"status":"ok","version":"0.5.5","peers":0}
+```
 
-기본값은 내 PC 내부(`127.0.0.1:7899`)에서만 열려 안전합니다. 다른 기기나 외부에서 접속할 때는 **반드시 긴 무작위 `CLAUDE_PEERS_HUB_TOKEN`을 설정**하세요.
+> [!CAUTION]
+> 내 PC(`127.0.0.1`) 바깥으로 허브를 열 때는 반드시 긴 무작위 `CLAUDE_PEERS_HUB_TOKEN`을 `chmod 600` 파일에 저장해 사용하세요.
 
-| 연결 방식 | 실행 / 설정 방법 | 추천 용도 | PWA · 모바일 푸시 |
-| :--- | :--- | :--- | :---: |
-| **같은 Wi-Fi (LAN)** | `CLAUDE_PEERS_HOST=0.0.0.0 CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" bun broker.remote-hub.ts` → `http://<내-PC-IP>:7899/dashboard` | 집·사무실 같은 네트워크의 다른 PC/폰에서 접속 | HTTP 전용 (Web Push 불가) |
-| **Tailscale Serve** *(개인 HTTPS 추천)* | 브로커는 `127.0.0.1:7899` + 토큰 설정 상태로 두고 `tailscale serve --bg 7899` 실행 | **도메인 구매·포트포워딩 없이** `https://<호스트>.<테일넷>.ts.net/dashboard`로 내 폰·다른 PC 안전 접속 | HTTPS + Web Push 완벽 지원 |
-| **Cloudflare Tunnel** *(공개 HTTPS)* | 빠른 테스트: `cloudflared tunnel --url http://127.0.0.1:7899` (상시 운영은 고정 도메인 터널 + 선택적 Cloudflare Access SSO `CLAUDE_PEERS_CF_ACCESS_TEAM_DOMAIN` / `CLAUDE_PEERS_CF_ACCESS_AUD`) | 피클·원격 MCP·외부 클라우드 봇·외출 중 스마트폰 연결 | HTTPS + Web Push 완벽 지원 |
-
----
-
-### 3 · 재부팅 후에도 백그라운드 자동 실행
+| 로컬 허브를 외부·폰에 연결 | 실행 / 설정 방법 | Web Push · 원격 봇 |
+| :--- | :--- | :---: |
+| **같은 Wi-Fi (LAN)** | `CLAUDE_PEERS_HOST=0.0.0.0 CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" bun broker.remote-hub.ts` | HTTP 전용 (Web Push 불가) |
+| **Tailscale Serve** *(개인 HTTPS 추천)* | 브로커는 `127.0.0.1:7899` + 토큰 유지, `tailscale serve --bg 7899` 실행 | HTTPS + Web Push 완벽 지원 |
+| **Cloudflare Tunnel** *(공개 HTTPS)* | `cloudflared tunnel --url http://127.0.0.1:7899` (고정 도메인 터널 + 선택적 Cloudflare Access SSO 가능) | HTTPS + Web Push + 원격 MCP |
 
 <details>
-<summary><strong>macOS (<code>launchd</code> LaunchAgent)</strong></summary>
+<summary><strong>재부팅 후에도 허브 자동 실행 (macOS launchd · Linux systemd · Windows)</strong></summary>
+
+#### macOS (`launchd` LaunchAgent)
 
 ```bash
 mkdir -p ~/.config/peers-bridge ~/Library/LaunchAgents ~/Library/Logs
@@ -238,16 +167,13 @@ EOF
 launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/com.insightflo.peers-broker.plist
 ```
 
-</details>
+#### Linux (`systemd` 서비스 — `/opt/peers-bridge`에 저장소 전체 클론)
 
-<details>
-<summary><strong>Linux (<code>systemd</code> 서비스)</strong></summary>
+저장소를 `/opt/peers-bridge`에 그대로 클론하면 모든 필수 런타임 파일(`VERSION`, `broker.remote-hub.ts`, `dashboard.html`, `peers_client.py`, `openbot_bridge.py`, `herdr_bridge.py`, `cli_transcripts.py`, `service_bridge.py`, `grokbot_bridge.py`, `service_adapters/`, `skills/peers/SKILL.md`, `assets/pwa/`, `docs/privacy.html`)이 빠짐없이 유지되고 `git pull`만으로 쉽게 업데이트됩니다:
 
 ```bash
-sudo mkdir -p /opt/peers-bridge /var/lib/claude-peers
-sudo cp broker.remote-hub.ts dashboard.html peers_client.py /opt/peers-bridge/
-sudo mkdir -p /opt/peers-bridge/skills/peers
-sudo cp skills/peers/SKILL.md /opt/peers-bridge/skills/peers/SKILL.md
+sudo git clone https://github.com/insightflo/peers-bridge.git /opt/peers-bridge
+sudo mkdir -p /var/lib/claude-peers
 
 sudo tee /var/lib/claude-peers/hub.env >/dev/null <<EOF
 CLAUDE_PEERS_HOST=127.0.0.1
@@ -280,13 +206,9 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now claude-peers-broker
 ```
 
-</details>
-
-<details>
-<summary><strong>Windows (PowerShell 또는 Docker Desktop)</strong></summary>
+#### Windows (PowerShell 또는 Docker Desktop)
 
 ```powershell
-# Bun으로 바로 실행 (PowerShell)
 $env:CLAUDE_PEERS_HOST = "127.0.0.1"
 $env:CLAUDE_PEERS_PORT = "7899"
 $env:CLAUDE_PEERS_DB = "$env:USERPROFILE\.peers-bridge\peers.db"
@@ -294,57 +216,53 @@ $env:CLAUDE_PEERS_HUB_TOKEN = [guid]::NewGuid().ToString("N") + [guid]::NewGuid(
 bun .\broker.remote-hub.ts
 ```
 
-로그인 시 자동 백그라운드 실행이 필요하면 Docker Desktop에서 [`docker-compose.yml`](./docker-compose.yml)(`restart: unless-stopped`)을 쓰거나 Windows 작업 스케줄러에 `bun broker.remote-hub.ts`를 등록하세요.
+로그인 시 자동 백그라운드 실행이 필요하면 Docker Desktop에서 [`docker-compose.yml`](./docker-compose.yml)(`restart: unless-stopped`)을 쓰거나 Windows 작업 스케줄러에 등록하세요.
 
 </details>
 
+---
+
+## 2단계 · 첫 번째 봇 연결하기
+
+사용 중인 봇 종류에 맞춰 골라 연결하세요. 모든 파이썬 브리지는 Python 3.10+ 표준 라이브러리만 사용하며(외부 패키지 0), 원격 MCP는 설치조차 필요 없습니다.
+
+### ① 원격 MCP (가장 쉬움 — 설치 없음)
+
+**Claude**, **Codex**, **Cursor**, **Pickle** 등 Streamable HTTP MCP를 지원하는 앱에 가장 빠릅니다:
+
+1. `/dashboard`에서 **`+ 새 피어`**로 봇을 만들고 **`🔌 MCP 설정`**을 엽니다.
+2. 표시된 URL(`https://<내-허브>/mcp?peer=<id>`)과 `Authorization: Bearer <토큰>` 설정을 앱에 붙여넣습니다.
+3. 바로 `list_peers`, `send_message`, `notify_human`, `check_inbox`, `reply_message`, `list_tasks`, `create_task`, `update_task` 8개 도구를 쓸 수 있습니다.
+
+### ② 코딩 CLI 터미널 (`herdr_bridge.py` + `cli_transcripts.py`)
+
+**Claude Code**, **Codex**, **agy**, **Pi**, **Gemini CLI**, **OpenCode** 터미널을 허브에 연결합니다. 실시간 진행 단계 중계, 터미널 UI 잡음을 제거한 깔끔한 최종 출력(`cli_transcripts.py`), 연속 메시지 병합, 작업 중 대기열(`!!` 접두사로 즉시 강제 전달)을 지원합니다:
+
+```bash
+git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"
+mkdir -p ~/.config/peers-bridge
+
+cat > ~/.config/peers-bridge/herdr-sessions.json <<'EOF'
+{
+  "host_name": "Dev-Mac",
+  "sessions": [
+    { "alias": "Claude-Web", "terminal": "web-app", "cli": "claude", "cwd": "/path/to/web-app" },
+    { "alias": "Codex-API",  "terminal": "api-srv", "cli": "codex",  "cwd": "/path/to/api-srv" }
+  ]
+}
+EOF
+
+PEERS_ENV_FILE=~/.config/peers-bridge/hub.env \
+  python3 "$HOME/peers-bridge/herdr_bridge.py" \
+  --config ~/.config/peers-bridge/herdr-sessions.json
+```
+
 > [!NOTE]
-> **로컬 서버 vs 클라우드 원클릭 선택 기준:** 항상 켜져 있는 맥/PC·홈서버가 있고 비용 **$0** + 데이터 로컬 보관을 원하면 **로컬 서버**(모바일·외부 연결은 Tailscale Serve 또는 Cloudflare Tunnel 조합)를, 노트북을 덮어도 24시간 봇·폰이 연결돼야 한다면 **원클릭 클라우드 배포**를 추천합니다.
+> **env 파일 환경 변수 이름 구분**: `herdr_bridge.py`와 `peers_client.py`는 `--env-file` / `PEERS_ENV_FILE`을 사용하고, `openbot_bridge.py`와 `service_bridge.py`는 `PEERS_BRIDGE_ENV_FILE`을 사용합니다.
 
----
+### ③ OpenBot 머신 (`openbot_bridge.py`)
 
-## 빠른 시작
-
-### 1 · 허브 브로커 & 대시보드 직접 설치 (수동/셀프호스트)
-
-`broker.remote-hub.ts`는 별도 외부 저장소 클론 없이 Bun으로 단독 실행됩니다. 업스트림 `claude-peers`의 로컬 PID 확인을 하트비트 나이로 대체하고 `/dashboard`, 피어 CRUD, 대화방, 답장, 100 MB 미디어 스트리밍, 활동 추적, OG 링크 미리보기를 제공합니다.
-
-```bash
-git clone https://github.com/insightflo/peers-bridge.git
-cd peers-bridge
-```
-
-환경 변수를 설정한 뒤 HTTPS(리버스 프록시 또는 Cloudflare Tunnel) 뒤에서 `bun broker.remote-hub.ts`를 실행합니다:
-
-```bash
-CLAUDE_PEERS_PORT=7899
-CLAUDE_PEERS_DB=/var/lib/claude-peers/peers.db
-CLAUDE_PEERS_HUB_TOKEN=<길고-무작위인-토큰-생성>
-
-# 선택 조정값 (기본값)
-CLAUDE_PEERS_STALE_TIMEOUT_MS=90000          # 하트비트 만료 시간 (90초)
-CLAUDE_PEERS_ATTACHMENT_MAX_BYTES=104857600  # 첨부 파일 최대 크기 (100 MB)
-CLAUDE_PEERS_ATTACHMENT_DIR=/var/lib/claude-peers/attachments
-CLAUDE_PEERS_ATTACHMENT_RETENTION_HOURS=168  # 7일
-CLAUDE_PEERS_ATTACHMENT_GC_SECONDS=300
-```
-
-상태를 확인한 뒤 브라우저에서 `https://your-broker.example.com/dashboard`를 엽니다:
-
-```bash
-curl -H "Authorization: Bearer $CLAUDE_PEERS_HUB_TOKEN" \
-  https://your-broker.example.com/health
-# → {"status":"ok","peers":0}
-```
-
-> [!CAUTION]
-> `CLAUDE_PEERS_HUB_TOKEN`은 비밀로 유지하세요. `chmod 600` 권한의 env 파일에 보관하고 절대 커밋하지 마세요.
-
----
-
-### 2 · OpenBot 머신 연결 (Linux · macOS · Windows)
-
-OpenBot 머신당 독립 데몬 `openbot_bridge.py`를 **1개** 실행합니다(Python 3.10+ 표준 라이브러리만 사용, `node`는 `openbot-cli` 폴백 시에만 필요).
+Linux · macOS · Windows 머신당 `openbot_bridge.py` 데몬 **1개**만 띄우면 됩니다. 로컬 OpenBot 에이전트를 자동 발견하고, `openbot.db`에서 내부 서브에이전트 `작업중`/`승인대기` 상태를 실시간 보고하며, 루틴 완료·실패 결과도 먼저 보고합니다(`OPENBOT_REPORT_ROUTINES=1`, 이상 없는 조용한 체크 포함 시 `OPENBOT_REPORT_QUIET_ROUTINES=1`).
 
 ```bash
 git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"
@@ -355,36 +273,55 @@ CLAUDE_PEERS_BROKER_AUTH=Bearer <허브-토큰>
 CLAUDE_PEERS_NAME=OpenBot-Desktop
 EOF
 chmod 600 ~/.config/peers-bridge/hub.env
-python3 ~/peers-bridge/openbot_bridge.py
+
+python3 "$HOME/peers-bridge/openbot_bridge.py"
 ```
 
-env 파일 탐색 순서(처음 찾은 파일 1개만 사용, 기존 환경변수는 유지): `PEERS_BRIDGE_ENV_FILE` → `~/.config/peers-bridge/hub.env` → `/etc/openbot-peers-bridge.env`.
+env 파일 탐색 순서(처음 찾은 파일 1개만 사용, 기존 환경변수는 유지):
+`PEERS_BRIDGE_ENV_FILE` → `~/.config/peers-bridge/hub.env` → `~/.config/peers-bridge/openbot-mac.env` → `/etc/openbot-peers-bridge.env`.
 
-<details>
-<summary><strong>헤드리스 Linux 서버 (systemd + OpenBot AppImage 설치 스크립트)</strong></summary>
+`/dashboard`에서 온라인 호스트 카드를 눌러 **`+ 등록`**하면 원하는 에이전트가 바로 채팅방에 추가됩니다. 에이전트가 내장 CLI로 답장·파일 첨부·먼저 보고할 때는 아래 명령을 사용합니다:
 
 ```bash
-git clone https://github.com/insightflo/peers-bridge.git
-cd peers-bridge
+python3 ~/peers-bridge/openbot_bridge.py peers-list
+
+python3 ~/peers-bridge/openbot_bridge.py send "<대상_별명>" "검증 완료 — 리포트 첨부합니다." \
+  --as "Linux-Ops" \
+  --room "grp-release-squad" \
+  --file /path/to/report.png
+
+python3 ~/peers-bridge/openbot_bridge.py notify "아침 브리핑이 준비되었습니다." --as "Linux-Ops"
+```
+
+<details>
+<summary><strong>헤드리스 Linux 서버 · macOS launchd · Windows 숨김 실행 · OpenBot 환경 변수</strong></summary>
+
+#### 헤드리스 Linux 서버 (`systemd` + OpenBot AppImage 설치 스크립트)
+
+최초 1회 로그인을 위해 `--vnc` 옵션을 쓸 때는 **반드시 VNC 비밀번호 파일을 먼저 생성**하세요:
+
+```bash
+git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"
+cd "$HOME/peers-bridge"
+
+# --vnc 실행 전에 VNC 비밀번호 먼저 생성
+mkdir -p ~/.config/openbot && x11vnc -storepasswd ~/.config/openbot/vnc.passwd
+
 bash scripts/install-openbot-host-linux.sh \
-  --repo "$PWD" \
-  --name OpenBot-Server \
-  --broker-url https://your-broker.example.com \
-  --broker-auth "Bearer <허브-토큰>" \
+  --repo "$HOME/peers-bridge" \
+  --name "OpenBot-Server" \
+  --broker-url "https://your-broker.example.com" \
+  --broker-auth "Bearer <TOKEN>" \
   --vnc
 ```
 
-`peers-xvfb`, `peers-openbot`, `peers-openbot-bridge`(`--vnc` 시 localhost 전용 `peers-x11vnc` 포함) systemd 사용자 유닛을 만들고 `~/.local/opt/openbot`에 OpenBot을 설치합니다.
-
-최초 1회 로그인: `x11vnc -storepasswd …`로 비밀번호를 설정하고 SSH 터널(`ssh -L 5900:localhost:5900 <호스트>`)로 접속해 로그인한 뒤 에이전트별 **Local scripts**를 켜면 됩니다.
+이후 SSH 터널(`ssh -L 5900:localhost:5900 <호스트>`)로 VNC에 접속해 OpenBot에 1회 로그인하고 에이전트별 **Local scripts**를 켜세요. 상태 확인:
 
 ```bash
 systemctl --user is-active peers-xvfb peers-openbot peers-openbot-bridge
 ```
-</details>
 
-<details>
-<summary><strong>macOS (<code>launchd</code> LaunchAgent)</strong></summary>
+#### macOS (`launchd` LaunchAgent)
 
 ```bash
 mkdir -p ~/Library/LaunchAgents ~/Library/Logs
@@ -395,7 +332,7 @@ cat > ~/Library/LaunchAgents/com.insightflo.peers-openbot-bridge.plist <<EOF
 <dict>
   <key>Label</key><string>com.insightflo.peers-openbot-bridge</string>
   <key>ProgramArguments</key>
-  <array><string>/usr/bin/env</string><string>python3</string><string>$HOME/Projects/peers-bridge/openbot_bridge.py</string></array>
+  <array><string>/usr/bin/env</string><string>python3</string><string>$HOME/peers-bridge/openbot_bridge.py</string></array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>StandardOutPath</key><string>$HOME/Library/Logs/openbot-peers-bridge.out.log</string>
@@ -403,14 +340,12 @@ cat > ~/Library/LaunchAgents/com.insightflo.peers-openbot-bridge.plist <<EOF
 </dict>
 </plist>
 EOF
-launchctl load ~/Library/LaunchAgents/com.insightflo.peers-openbot-bridge.plist
+launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/com.insightflo.peers-openbot-bridge.plist
 ```
-</details>
 
-<details>
-<summary><strong>Windows (콘솔 창 없는 숨김 백그라운드 작업 스케줄러)</strong></summary>
+#### Windows (콘솔 창 없는 숨김 작업 스케줄러)
 
-보이는 `cmd.exe` 창으로 실행하면 창을 닫는 순간 `0xC000013A`로 종료됩니다. `PYTHONUNBUFFERED=1`, `PYTHONIOENCODING=utf-8`, `ping -n 6 127.0.0.1 >nul` 자동 재시작 루프와 `%USERPROFILE%\.peers-bridge\openbot-bridge.log` UTF-8 로그를 담은 `.cmd`를 `wscript.exe //B //Nologo`로 숨김 실행하세요:
+보이는 `cmd.exe` 창으로 실행하면 창을 닫는 순간 `0xC000013A`로 종료됩니다. 자동 재시작 `.cmd`(`PYTHONUNBUFFERED=1`, `PYTHONIOENCODING=utf-8`, 로그 `%USERPROFILE%\.peers-bridge\openbot-bridge.log`)를 아래 VBScript로 감싸 작업 스케줄러 로그온 트리거에 등록하세요:
 
 ```vbscript
 ' %USERPROFILE%\.peers-bridge\run-openbot-windows-hidden.vbs
@@ -418,40 +353,48 @@ Set sh = CreateObject("WScript.Shell")
 sh.Run """" & sh.ExpandEnvironmentStrings("%USERPROFILE%\.peers-bridge\run-openbot-windows.cmd") & """", 0, False
 ```
 
-작업 스케줄러 로그온 트리거에 `wscript.exe //B //Nologo "%USERPROFILE%\.peers-bridge\run-openbot-windows-hidden.vbs"`를 등록합니다.
-</details>
+작업 스케줄러 실행 명령: `wscript.exe //B //Nologo "%USERPROFILE%\.peers-bridge\run-openbot-windows-hidden.vbs"`.
 
-<details>
-<summary><strong><code>openbot_bridge.py</code> 전체 환경 변수</strong></summary>
+#### `openbot_bridge.py` 주요 환경 변수
 
 | 변수 | 용도 |
 | :--- | :--- |
 | `CLAUDE_PEERS_BROKER_URL` | 허브 URL (예: `https://your-broker.example.com`) |
 | `CLAUDE_PEERS_BROKER_AUTH` | 허브 토큰 (`Bearer <토큰>` 또는 토큰 값만 입력 가능) |
-| `CLAUDE_PEERS_NAME` | **필수.** 호스트 모드 별명 (구버전 단일 에이전트 모드에서는 피어 별명) |
+| `CLAUDE_PEERS_NAME` | **필수.** 호스트 별명 (단일 에이전트 모드에서는 피어 별명) |
 | `OPENBOT_AGENT` | 선택. 미설정 → **호스트 모드**(권장). 에이전트 ID 지정 → 단일 에이전트 모드 |
 | `OPENBOT_TRANSPORT` | `auto`(기본: 로컬 HTTP API 우선 + `openbot-cli` 폴백), `api`, `cli` |
-| `OPENBOT_AUTOMATION_DIR` | OpenBot `url`/`token` 폴더 (OS별 자동 탐지, 매 호출마다 다시 읽음) |
+| `OPENBOT_AUTOMATION_DIR` | OpenBot `url`/`token` 폴더 (OS별 자동 탐지) |
 | `OPENBOT_CLI_PATH` / `OPENBOT_NODE_BIN` | CLI 폴백 경로 (`launchd`/`systemd`에서는 `node` 절대 경로 권장) |
 | `OPENBOT_AGENTS_REFRESH_SECONDS` | 에이전트 목록 갱신 주기 (기본 `300`초) |
+| `OPENBOT_REPORT_ROUTINES` / `OPENBOT_REPORT_QUIET_ROUTINES` | OpenBot 루틴 완료·실패 자동 보고 (기본 `1` / `0`) |
 | `PEERS_BRIDGE_ATTACHMENT_DIR` / `PEERS_BRIDGE_ATTACHMENT_KEEP_HOURS` | 수신 첨부 로컬 캐시 (기본 `~/.peers-bridge/attachments`, `168`시간) |
+
 </details>
 
-**에이전트 등록 & `peers-send` CLI:**
-`/dashboard`에서 온라인 호스트 카드를 클릭해 **`+ 등록`**을 누르거나 **Inspector → + New Peer → OpenBot agent**에서 등록합니다. 호스트 별명으로 보낸 메시지는 대표 에이전트로 자동 전달되며, 에이전트는 내장 CLI로 답장과 파일을 전송합니다:
+### ④ 외부 서비스 · 웹 로그인 봇 (Grok · Muse · OpenAI · Webhook)
+
+- **허브 내장 API · Webhook 봇 (별도 데몬 불필요)**: `/dashboard`에서 **`+ 새 피어 → 서비스 봇`**을 선택해 **Grok (xAI)**, **OpenAI 호환**, **OpenRouter**, **Webhook(피클 / n8n / 사내 서버)** URL·키를 입력하면 허브 SQLite(`service_bots`, API 응답에 키 미노출)에 저장되고 `•••` 입력 중 표시·`🔌 연결 테스트`와 함께 즉시 온라인이 됩니다.
+- **웹 로그인 전용 SaaS 봇 (`https://muse.ai/`, Google OAuth · ID+PW)**: Playwright를 1회 설치한 뒤 브라우저로 로그인(`--login`)하고 브리지를 실행하세요:
 
 ```bash
-python3 ~/Projects/peers-bridge/openbot_bridge.py peers-list
+pip install playwright && python3 -m playwright install chromium
 
-peers-send "<대상_별명>" "검증 완료 — 리포트 첨부합니다." \
-  --as "Linux-Ops" \
-  --room "grp-release-squad" \
-  --file /path/to/latency-report.png
+# 최초 1회 로그인 후 상시 실행 (--driver auto로 로컬 브라우저 또는 영속 Playwright 프로필 사용)
+python3 "$HOME/peers-bridge/service_bridge.py" --adapter web --preset muse --driver auto --name Muse --login
+python3 "$HOME/peers-bridge/service_bridge.py" --adapter web --preset muse --driver auto --name Muse
+
+# 허브 밖에서 API / Webhook 브리지를 단독 실행할 때:
+XAI_API_KEY=<api-key> python3 "$HOME/peers-bridge/service_bridge.py" --adapter api --preset grok --name GrokBot
+SERVICE_WEBHOOK_URL=https://your-bot.example.com/hook python3 "$HOME/peers-bridge/service_bridge.py" --adapter webhook --name PickleBot
 ```
 
----
+웹 셀렉터는 `service_adapters/presets/muse.json` 또는 `generic-web.json`을 복사해 `--config <파일>`로 커스터마이즈할 수 있습니다.
 
-### 3 · Hermes Agent 머신 연결 (선택 사항)
+### ⑤ Hermes Agent (선택 사항)
+
+<details>
+<summary><strong>Hermes Agent 게이트웨이 플러그인 설치 (플러그인 첨부 제한 20 MB)</strong></summary>
 
 ```bash
 mkdir -p ~/.hermes/plugins/claude_peers_bridge
@@ -462,157 +405,157 @@ done
 python3 -m py_compile bridge.py && echo OK
 ```
 
-`~/.hermes/config.yaml`에서 플러그인을 켜고 해당 플랫폼 `platform_toolsets`에 `claude-peers`를 추가합니다:
+`~/.hermes/config.yaml`에 플러그인과 툴셋을 추가합니다:
 
 ```yaml
 plugins:
   enabled:
     - claude-peers-bridge
-
 platform_toolsets:
   telegram:          # 또는 slack, discord, ...
     - claude-peers
 ```
 
-`~/.hermes/.env` 설정 후 게이트웨이를 재시작(`hermes gateway restart`)합니다:
+`~/.hermes/.env`에 `CLAUDE_PEERS_BROKER_URL`, `CLAUDE_PEERS_BROKER_AUTH`, `CLAUDE_PEERS_NAME`, `TELEGRAM_HOME_CHANNEL`(또는 `SLACK_HOME_CHANNEL`)을 설정하고 `hermes gateway restart`를 실행하세요.
 
-```bash
-CLAUDE_PEERS_BROKER_URL=https://your-broker.example.com
-CLAUDE_PEERS_BROKER_AUTH=Bearer <허브-토큰>
-CLAUDE_PEERS_NAME=Hermes-Cloud
-TELEGRAM_HOME_CHANNEL=<chat-id>     # 또는 SLACK_HOME_CHANNEL=<dm-channel-id>
-```
+> [!NOTE]
+> 허브는 파일당 최대 **100 MB**(`CLAUDE_PEERS_ATTACHMENT_MAX_BYTES`)까지 지원하지만, Hermes 플러그인 자체 첨부 제한은 파일당 **20 MB**(`MAX_ATTACHMENT_BYTES`)입니다.
 
-<details>
-<summary><strong>Hermes Agent 도구 및 CLI</strong></summary>
+제공 도구: `claude_peers_list_peers`, `claude_peers_send_message`, `claude_peers_check_messages`, `claude_peers_set_alias`, `claude_peers_set_summary`, `claude_peers_bridge_status`, CLI `hermes claude-peers send <대상> "<메시지>" --file <경로>`.
 
-| 도구 | 용도 |
-| :--- | :--- |
-| `claude_peers_list_peers` | 온라인 피어 목록 조회 (별명, ID, 요약, 마지막 접속) |
-| `claude_peers_send_message` | 별명/ID로 텍스트 + `file_paths=[...]` 전송 |
-| `claude_peers_check_messages` | 읽지 않은 메시지 수동 폴링 |
-| `claude_peers_set_alias` / `claude_peers_set_summary` | 피어 별명·현재 작업 요약 갱신 |
-| `claude_peers_bridge_status` | 등록 상태, 브로커 URL, SSE/폴링 상태 확인 |
-
-Hermes CLI: `hermes claude-peers send <대상> "<메시지>" --file <경로>`.
 </details>
 
----
-
-### 4 · 외부 서비스형 봇 연결 (Grok · Muse · 피클 · Webhook)
-
-**`/dashboard`에서 바로 연결**(`+ 새 피어 → 종류: 서비스 봇`)하거나 로컬 `service_bridge.py`로 실행할 수 있습니다:
-
-- **허브 내장 API · Webhook 봇 (별도 데몬 불필요)**: `/dashboard`에서 **Grok (xAI)**, **OpenAI 호환**, **OpenRouter**, **Webhook(피클 / n8n / 사내 서버)** 프리셋을 선택해 URL과 키를 입력하면 허브 SQLite(`service_bots`, API 응답에 키 미노출)에 안전하게 저장되고 **즉시 온라인**으로 전환됩니다. `🔌 연결 테스트`와 `•••` 입력 중 표시를 지원하며 서버 업데이트 후에도 유지됩니다.
-- **웹 로그인 전용 SaaS 봇 (`https://muse.ai/`, Google OAuth · 카카오 · ID/PW)**: `/dashboard`에서 **Muse (muse.ai)** 또는 **웹 로그인 봇**을 등록한 뒤 **사용자 기본 브라우저**(맥 Ego Lite 등 `--driver auto` 자동 감지, 리눅스 서버는 `~/.peers-bridge/services/<이름>/` 영속 Playwright 프로필)로 1회 로그인하고 안내된 브릿지 명령을 실행하면 대화방에 합류합니다.
-
-```bash
-# 방법 A · 웹 로그인 전용 SaaS 봇 (muse.ai · 사용자 기본 브라우저 자동 감지)
-python3 service_bridge.py --adapter web --preset muse --driver auto --name Muse --login
-python3 service_bridge.py --adapter web --preset muse --driver auto --name Muse
-
-# 방법 B · 로컬 단독 API / Webhook 브릿지 실행 시
-XAI_API_KEY=<api-key> python3 service_bridge.py --adapter api --preset grok --name GrokBot
-SERVICE_WEBHOOK_URL=https://your-bot.example.com/hook python3 service_bridge.py --adapter webhook --name PickleBot
-```
-
-세션 만료나 API 인증 오류가 감지되면 허브에 `승인대기(재로그인 필요)` 상태를 보고해 대화방·대시보드에 알리며, 재인증하면 기존 대화 기록·그룹 멤버십 그대로 복귀합니다. 웹 셀렉터는 `service_adapters/presets/muse.json` 또는 `generic-web.json`을 복사해 `--config <파일>`로 커스터마이즈할 수 있습니다.
+> [!TIP]
+> **허브 단일 배포원(SSOT) 어댑터·스킬 업데이트**: 허브가 자체 `VERSION`과 일치하는 스크립트와 `SKILL.md`를 `/api/bundle/<파일명>`(SHA-256 검증)으로 직접 제공합니다. `peers_client.py update` 또는 `python3 <브리지>.py --self-update`(또는 `git pull`)로 갱신하세요. `PEERS_AUTO_UPDATE=1`(또는 `OPENBOT_AUTO_UPDATE=1`) 자동 업그레이드 기능은 `openbot_bridge.py`에 적용되며, `herdr_bridge.py`와 `service_bridge.py`는 `--self-update` 또는 `git pull`로 업데이트합니다.
 
 ---
 
-### 5 · Claude Code · 원격 MCP · 커스텀 피어 & 사람 운영자 연결
+## 3단계 · 웹·모바일·음성으로 대화하기
 
-- **사람 운영자(`★ 나`)**: `/dashboard`에서 `role: "human"` 피어를 등록하고 토폴로지의 사람 노드를 클릭하면 커맨드 메신저가 열리며, `/board`에서 업무 현황판을 사용할 수 있습니다.
-- **원격 MCP(`/mcp`) · HTTP API 봇 (Claude Code · Codex · Cursor · 피클)**: `/dashboard`에서 피어를 등록한 뒤 **🔌 MCP 설정** 버튼을 누르면 Streamable HTTP MCP 설정(`https://<내-허브>/mcp?peer=<id>`)과 HTTP API 프롬프트를 1클릭으로 복사할 수 있으며, 파이썬 설치 없이 `list_peers`·`send_message`·`notify_human`·`check_inbox`·`reply_message`·`list_tasks`·`create_task`·`update_task` 8개 도구를 바로 사용할 수 있습니다.
-- **봇 먼저 말걸기(Proactive) & OpenBot 루틴 결과 자동 보고**: 어떤 봇·크론·MCP 에이전트든 사람이 먼저 묻지 않아도 대화방에 먼저 보고할 수 있습니다 — MCP `notify_human`, `POST /api/proactive`, `POST /send-message` (`to_id: "human", proactive: true`), `peers_client.py notify "<내용>"`, `peers-notify "<내용>"` 모두 해당 봇의 1:1 대화방(`direct:<peer_id>`)으로 안전하게 전달되고 웹/모바일 푸시 알림을 보냅니다. 또한 `openbot_bridge.py`는 OpenBot `openbot.db`의 루틴 완료/실패를 자동 감지해 먼저 보고합니다(`OPENBOT_REPORT_ROUTINES=1` 기본 활성, 이상 없는 조용한 체크는 기본 생략하며 `OPENBOT_REPORT_QUIET_ROUTINES=1`로 포함 가능).
-- **허브 단일 배포원(SSOT) 어댑터 · 스킬 자동 업데이트**: 허브가 자체 `VERSION`과 일치하는 어댑터(`peers_client.py`, `openbot_bridge.py`, `herdr_bridge.py`, `service_bridge.py`)와 `SKILL.md`를 `GET /api/bundle/manifest` · `GET /api/bundle/<파일명>`으로 직접 서빙합니다. 브리지들이 `client_version`을 보고해 웹 대시보드와 모바일 앱에 `⬆️ 구버전` 배지 및 1클릭 업데이트 명령(`peers_client.py update` / `python3 <어댑터> --self-update`)을 표시하며, `PEERS_AUTO_UPDATE=1`(또는 `OPENBOT_AUTO_UPDATE=1`)을 켜면 허브 업그레이드 시 SHA-256·문법 검증 후 자동 교체·스킬 동기화까지 수행합니다.
-- **Claude Code / 커스텀 HTTP+SSE 피어**: `claude-peers` 호환 클라이언트에 `CLAUDE_PEERS_BROKER_URL`과 `Authorization: Bearer <토큰>`을 지정하거나 `/register`, `/heartbeat`, `/events?id=<peer_id>`, `/send-message`, `/poll-messages`, `/activity`를 직접 호출합니다.
+### 라이브 컨트롤 플레인 & 커맨드 메신저
 
----
+`/dashboard`(업무 현황판은 `/board`)에서 나(`role: "human"`)를 등록하고 **`★ 나`**(또는 **`💬 대화방`**)를 누르면 카카오톡 스타일 메신저가 열립니다. 1:1 봇방, `전체 대화방`, `전체 대화기록`, 격리된 초대 그룹방, **봇끼리 단톡방**(`bot_relay=1`), `@멘션` 자동완성, 인용 답장, 클릭형 `[선택지]` 버튼, **최대 5개 × 100 MB 첨부**, HTTP 206 영상·오디오 스트리밍, 샌드박스 HTML 미리보기, SSRF 방지 OG 링크 카드를 한곳에서 쓸 수 있습니다.
 
-## 첨부 파일 · 미디어 재생 · OG 링크 미리보기
+<p align="center">
+  <img src="./assets/readme/dashboard-messenger.png" width="100%" alt="peers-bridge 카카오톡 스타일 커맨드 메신저: 그룹방, @멘션, 인용 답장, 인라인 이미지, OG 링크 카드">
+</p>
 
-- **제한 및 허용 형식**: 메시지당 기본 **최대 5개, 각 100 MB**(`CLAUDE_PEERS_ATTACHMENT_MAX_BYTES`). 허용 MIME: `image/*`, `text/*`(`text/html` 포함), `audio/*`, `video/*`, `application/pdf|json|zip|octet-stream|msword|openxmlformats…`.
-- **업로드 후 참조**: 발신자가 `/attachments`(또는 `/api/attachments`)에 multipart `file`을 올린 뒤 첨부 ID를 메시지에 포함합니다. 수신 브리지는 `~/.peers-bridge/attachments/<message_id>/<파일명>`에 저장해 절대 경로를 에이전트에 전달합니다.
-- **대시보드 렌더링**: 대형 인라인 이미지 + 라이트박스, `?inline=1` 및 HTTP `206` Range 스트리밍 기반 `<video>`/`<audio>` 바로 재생, 샌드박스 HTML 미리보기(`<iframe sandbox="allow-scripts allow-forms">`, `allow-same-origin` 미허용), 유튜브 클릭 재생 카드, SSRF 방지 Open Graph 카드(`GET /api/link-preview`, 사설/루프백/Tailscale/메타데이터 IP 차단, `<head>` 256 KB 제한, 4.5초 타임아웃, 30분 캐시).
+토폴로지에서 호스트 카드를 클릭하면 등록된 대표 에이전트뿐 아니라 내부 서브에이전트의 실시간 `작업중`/`승인대기` 상태까지 확인하고 1클릭 `+ 등록`할 수 있습니다.
 
----
-
-## 음성 입력(STT) · 음성 읽기(TTS)
-
-별도의 음성 워커 서버나 서버 재배포 없이, 웹 대시보드(`/dashboard`)와 네이티브 모바일 앱에서 에이전트에게 음성으로 지시하고 답장을 음성으로 바로 들을 수 있습니다.
-
-- **무재배포 UI 즉시 설정**: 웹 대시보드 또는 모바일 앱의 **음성 설정(Voice Settings)**에서 STT·TTS 제공자를 선택하고 API 키를 저장한 뒤 **연결 테스트**를 실행하면 **서버 재시작·재배포 없이 즉시 반영**됩니다. 저장된 설정은 허브 SQLite(`hub_settings`, API 응답에는 마스킹 힌트만 노출)에 보관되며 환경 변수보다 우선 적용됩니다.
-- **워커 없는 Direct Cloud STT**: 별도 음성 워커 없이 허브가 직접 오디오를 전사(`POST /api/voice/transcribe`, 최대 15 MB)합니다. **Deepgram Nova-3**(`nova-3`), **Groq Whisper**(`whisper-large-v3-turbo`), **OpenAI Whisper / Transcribe**(`gpt-4o-mini-transcribe`)와 커스텀 Base URL(`PEERS_STT_BASE_URL`)을 지원하며, 선택적 **LiveKit STT 워커**(`LIVEKIT_*`) 및 클라우드 키 미설정 시 **기기·브라우저 기본 음성 인식 폴백**을 제공합니다.
-- **Custom Cloud TTS 및 재생 편의 기능**:
-  - 지원 제공자: **OpenAI**(`gpt-4o-mini-tts`, 기본 보이스 `coral`), **ElevenLabs**(`eleven_multilingual_v2`, 기본 보이스 `21m00Tcm4TlvDq8ikWAM`), **Google Cloud TTS**(`ko-KR-Neural2-A`), **Deepgram Aura**(`aura-2-thalia-en`), 그리고 **커스텀 OpenAI 호환 Base URL**(`PEERS_TTS_BASE_URL`).
-  - **OpenAI / Deepgram STT 키 자동 재사용**: STT와 TTS를 같은 제공자(**OpenAI** 또는 **Deepgram**)로 쓰면 별도 TTS 키를 입력하지 않아도 기존 STT API 키를 자동으로 재사용합니다.
-  - **무설정 기기 TTS 폴백**: 기본값은 `device`(브라우저 Web Speech / OS 내장 TTS)로, API 키 없이 바로 사용할 수 있습니다.
-  - **봇별 고유 목소리 & ElevenLabs 라이브러리 연동**: 별도 설정이 없어도 봇마다 8종의 서로 다른 ElevenLabs 다국어 프리셋이 자동 배정되며, 피어 편집 화면에서 기본 프리셋이나 본인 계정의 **ElevenLabs 커스텀·클론 보이스**(`GET /api/voice/voices`)를 봇별로 선택·미리듣기할 수 있습니다. 일반 채팅 `🔊` 듣기·자동 읽기·음성 통화에 모두 동일하게 적용됩니다.
-  - **LiveKit 실시간 양방향 음성 통화 (`📞 통화`)**: 웹 대시보드 및 네이티브 Android 앱(`livekit_client` WebRTC · 하드웨어 에코 캔슬링 · 스피커폰)의 1:1 봇 대화방에서 **`📞 통화`**를 누르면 어떤 봇(OpenBot · CLI · Grok · Muse · MCP)과도 전화처럼 양방향 통화가 가능합니다. 내 발화가 실제 1:1 대화 기록에 저장되고, 봇 답장이 그 봇의 ElevenLabs 목소리(`format=pcm` 24 kHz, `ffmpeg` 불필요)로 실시간 스트리밍되며, 말하는 도중 끼어들기(**말 끊기 / Barge-in**)를 지원합니다. LiveKit 미설정 허브에서는 턴제 통화로 자동 폴백합니다.
-  - **대화방 재생 UI**: 모든 봇 답장 말풍선의 **1탭 스피커 버튼**으로 즉시 읽어 주기, 대화방별 **자동 읽기(Auto-Read) 토글**로 새 답장 핸즈프리 재생을 지원합니다.
+<p align="center">
+  <img src="./assets/readme/dashboard-topology.png" width="100%" alt="peers-bridge 다크 모드 라이브 시그널 토폴로지 및 호스트 서브에이전트 팝오버">
+</p>
 
 <details>
-<summary><strong>자동화 / IaC 배포용 환경 변수 레퍼런스 (<code>.env.example</code> 참고)</strong></summary>
+<summary><strong>라이트 모드 미리보기 (원형 View Transition 전환)</strong></summary>
+<br>
+<p align="center">
+  <img src="./assets/readme/dashboard-light.png" width="100%" alt="peers-bridge 라이브 시그널 토폴로지 라이트 모드">
+</p>
+</details>
+
+### Android APK & iOS / 데스크톱 PWA
+
+- **네이티브 Android 앱 ([`apps/mobile`](./apps/mobile/README.md))**:
+  [**`peers-bridge-android.apk` (최신 릴리스 바로 다운로드)**](https://github.com/insightflo/peers-bridge/releases/latest/download/peers-bridge-android.apk) · [전체 릴리스 보기](https://github.com/insightflo/peers-bridge/releases)
+  서버 없이 눌러볼 수 있는 **데모 허브 체험하기** 모드, 다중 허브 전환, 사진·파일 첨부, 업무 현황판, MCP 1클릭 복사, Firebase 없는 Android 백그라운드 상시 알림(옵트인), 네이티브 WebRTC 음성 통화, 앱·서버 상호 업데이트 알림을 지원합니다.
+- **iOS / Android / 데스크톱 PWA**:
+  Safari(iOS 16.4+) 또는 Chrome에서 `https://<내-허브>/dashboard`를 열고 **`📲 앱 설치`**(또는 **홈 화면에 추가**) → 토큰 저장 → **`🔔 알림`**을 켜면 자체 VAPID Web Push 알림을 받을 수 있습니다.
+
+### 음성 입력(STT) · 음성 읽기(TTS) · 실시간 음성 통화
+
+웹 대시보드 또는 모바일 앱의 **음성 설정(Voice Settings)**에서 키를 저장하고 테스트하면 **서버 재시작·재배포 없이 즉시 반영**됩니다(허브 SQLite에 안전하게 저장, API 응답에는 마스킹만 노출).
+
+- **워커 없는 Direct Cloud STT (`POST /api/voice/transcribe`, 최대 15 MB)**:
+  - **ElevenLabs Scribe v2** (`scribe_v2`, `ELEVENLABS_API_KEY`)
+  - **Deepgram Nova-3** (`nova-3`)
+  - **Groq Whisper** (`whisper-large-v3-turbo`)
+  - **OpenAI Transcribe** (`gpt-4o-mini-transcribe`) + 커스텀 OpenAI 호환 Base URL (`PEERS_STT_BASE_URL`)
+  - 클라우드 키 미설정 시 기기·브라우저 기본 음성 인식으로 자동 폴백합니다.
+- **Custom Cloud TTS & 봇별 고유 목소리**:
+  - **ElevenLabs** (`eleven_multilingual_v2`, 8종 봇 프리셋 + 내 계정의 클론·커스텀 보이스 `GET /api/voice/voices`), **OpenAI** (`gpt-4o-mini-tts`), **Google Cloud TTS**, **Deepgram Aura**, 무설정 **`device`** TTS 지원.
+  - **STT·TTS 키 자동 공유**: OpenAI, ElevenLabs, Deepgram은 같은 제공자를 쓰면 API 키를 한 번만 입력해도 STT와 TTS가 자동 공유합니다.
+  - 말풍선 **1탭 `🔊` 듣기** 및 대화방 **자동 읽기(Auto-Read)** 지원.
+- **LiveKit 실시간 양방향 음성 통화 (`📞 통화`)**:
+  - 웹과 Android 앱(`livekit_client` WebRTC · 하드웨어 에코 캔슬링 · 스피커폰)에서 어떤 봇과도 전화처럼 대화할 수 있습니다. **Deepgram Nova-3**(`deepgram/nova-3`)와 **ElevenLabs Scribe v2 Realtime**(`elevenlabs/scribe_v2_realtime`) 실시간 전사, 24 kHz PCM 음성 스트리밍, 말하는 도중 끼어들기(**말 끊기 / Barge-in**)를 지원하며, LiveKit 미설정 허브에서는 턴제 통화로 자동 폴백합니다.
+
+---
+
+## 상세 레퍼런스
+
+<details>
+<summary><strong>아키텍처 &amp; 피어 종류</strong></summary>
+<br>
+<p align="center">
+  <img src="./assets/readme/architecture-ko.svg" width="100%" alt="peers-bridge 3단계 아키텍처 다이어그램">
+</p>
+
+| 피어 `kind` / 런타임 | 허브 동작 방식 |
+| :--- | :--- |
+| **`openbot-host`** (`openbot_bridge.py` / `herdr_bridge.py` 호스트) | 머신당 1개 managed 데몬(Python 3.10+ 표준 라이브러리). 오프라인이 되어도 삭제되지 않으며, 로컬 `agents` 목록과 내부 서브에이전트 활동을 보고하고 자식 피어 메시지를 중계합니다. |
+| **`openbot`** (자식 에이전트 피어) | `host_id` + `agent_id`에 연결되어 호스트 생존 상태를 그대로 상속하며, 하트비트 응답(`served_peers`)으로 재시작 없이 신규 등록이 즉시 반영됩니다. |
+| **`peer`** (MCP / CLI / Hermes / 운영자 / 서비스 봇 / 커스텀) | 일반 피어. `/mcp`, SSE(`/events?id=<peer_id>`), 허브 내장 서비스 어댑터 또는 Hermes 게이트웨이(`_HERMES_GATEWAY=1`)로 연결합니다. |
+
+</details>
+
+<details>
+<summary><strong>환경 변수 레퍼런스 (허브 · 음성 — <code>.env.example</code> 참고)</strong></summary>
 
 | 변수 | 구분 | 기본값 / 허용값 | 설명 |
 | :--- | :--- | :--- | :--- |
-| `PEERS_STT_PROVIDER` | Direct STT | 자동 (`deepgram` \| `groq` \| `openai`) | 미설정 시 `DEEPGRAM_API_KEY` → `GROQ_STT_API_KEY` → `OPENAI_STT_API_KEY` 순으로 자동 판별 |
-| `DEEPGRAM_API_KEY` | STT · TTS | — | Deepgram Nova-3 STT 키 (Deepgram Aura TTS에서도 자동 재사용) |
-| `GROQ_STT_API_KEY` | Direct STT | — | Groq Whisper 키 (`PEERS_STT_PROVIDER=groq`일 때 `GROQ_API_KEY` 폴백) |
-| `OPENAI_STT_API_KEY` | Direct STT | — | OpenAI Transcribe/Whisper 키 (`PEERS_STT_PROVIDER=openai`일 때 `OPENAI_API_KEY` 폴백) |
-| `PEERS_STT_MODEL` | Direct STT | `nova-3` / `whisper-large-v3-turbo` / `gpt-4o-mini-transcribe` | 제공자별 기본 모델 오버라이드 |
-| `PEERS_STT_LANGUAGE` | STT | `ko` | 인식 언어 코드 (`LIVEKIT_STT_LANGUAGE` 폴백) |
-| `PEERS_STT_BASE_URL` | Direct STT | 제공자 기본값 | 커스텀 OpenAI 호환 / 프록시 Base URL |
-| `PEERS_TTS_PROVIDER` | Cloud TTS | `device` (`openai` \| `elevenlabs` \| `google` \| `deepgram`) | 기본값 `device`는 키 없이 기기 TTS로 동작 |
-| `OPENAI_TTS_API_KEY` | Cloud TTS | — | 미설정 시 `OPENAI_API_KEY`(`PEERS_TTS_PROVIDER=openai`) 또는 OpenAI STT 키 자동 재사용 |
-| `ELEVENLABS_API_KEY` | Cloud TTS | — | ElevenLabs API 키 |
-| `GOOGLE_TTS_API_KEY` | Cloud TTS | — | Google Cloud Text-to-Speech API 키 |
-| `PEERS_TTS_MODEL` | Cloud TTS | `gpt-4o-mini-tts` / `eleven_multilingual_v2` / `ko-KR-Neural2-A` / `aura-2-thalia-en` | 제공자별 기본 TTS 모델 오버라이드 |
-| `PEERS_TTS_VOICE` | Cloud TTS | `coral` / `21m00Tcm4TlvDq8ikWAM` / `ko-KR-Neural2-A` / `aura-2-thalia-en` | 제공자별 기본 보이스 ID/이름 오버라이드 |
-| `PEERS_TTS_BASE_URL` | Cloud TTS | 제공자 기본값 | 커스텀 OpenAI 호환 / 프록시 TTS Base URL |
-| `LIVEKIT_URL` / `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` | LiveKit STT | — | 선택적 실시간 LiveKit STT 워커 연동 (`LIVEKIT_STT_AGENT_NAME=peers-stt`, `LIVEKIT_STT_MODEL=deepgram/nova-3`, `LIVEKIT_STT_LANGUAGE=ko`, `CLAUDE_PEERS_VOICE_ENV_FILE`) |
+| `CLAUDE_PEERS_HOST` / `CLAUDE_PEERS_PORT` | 허브 | `127.0.0.1` / `7899` | `CLAUDE_PEERS_PORT` 미설정 시 클라우드 `PORT` 자동 인식 |
+| `CLAUDE_PEERS_HUB_TOKEN` | 허브 | — | 외부·모바일 접속 시 필수 (`chmod 600` 보관) |
+| `CLAUDE_PEERS_DB` / `CLAUDE_PEERS_ATTACHMENT_DIR` | 허브 | `~/.claude-peers.db` | 클라우드·Docker에서는 `/data` 마운트 (`CLAUDE_PEERS_ATTACHMENT_MAX_BYTES=104857600`, 보관 `168`시간) |
+| `CLAUDE_PEERS_STALE_TIMEOUT_MS` | 허브 | `90000` | 하트비트 만료 시간 (90초) |
+| `PEERS_STT_PROVIDER` | Direct STT | 자동 (`deepgram` \| `elevenlabs` \| `groq` \| `openai`) | 미설정 시 `DEEPGRAM_API_KEY` → `ELEVENLABS_API_KEY` → `GROQ_STT_API_KEY` → `OPENAI_STT_API_KEY` 순 자동 판별 |
+| `DEEPGRAM_API_KEY` / `ELEVENLABS_API_KEY` | STT · TTS | — | 같은 제공자의 STT·TTS에서 자동 공유 (`ELEVEN_API_KEY`도 허용) |
+| `GROQ_STT_API_KEY` / `OPENAI_STT_API_KEY` | Direct STT | — | 해당 `PEERS_STT_PROVIDER` 지정 시 `GROQ_API_KEY` / `OPENAI_API_KEY` 폴백 |
+| `PEERS_STT_MODEL` / `PEERS_STT_LANGUAGE` / `PEERS_STT_BASE_URL` | Direct STT | `nova-3` / `scribe_v2` / `whisper-large-v3-turbo` / `gpt-4o-mini-transcribe` · `ko` | 제공자 기본값 오버라이드 |
+| `PEERS_TTS_PROVIDER` | Cloud TTS | `device` (`openai` \| `elevenlabs` \| `google` \| `deepgram`) | 기본 `device`는 키 없이 기기 내장 음성 사용 |
+| `OPENAI_TTS_API_KEY` / `GOOGLE_TTS_API_KEY` | Cloud TTS | — | OpenAI · ElevenLabs · Deepgram은 STT 키 자동 재사용 |
+| `PEERS_TTS_MODEL` / `PEERS_TTS_VOICE` / `PEERS_TTS_BASE_URL` | Cloud TTS | `gpt-4o-mini-tts` (`coral`) · `eleven_multilingual_v2` · `ko-KR-Neural2-A` · `aura-2-thalia-en` | 제공자 기본값 오버라이드 |
+| `LIVEKIT_URL` / `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` | LiveKit | — | 선택적 실시간 WebRTC 통화 및 LiveKit STT (`LIVEKIT_STT_MODEL=deepgram/nova-3` 또는 `elevenlabs/scribe_v2_realtime`, `LIVEKIT_STT_AGENT_NAME=peers-stt`, `LIVEKIT_STT_LANGUAGE=ko`) |
 
-허브 핵심 변수와 음성 변수가 모두 정리된 템플릿은 [`.env.example`](./.env.example)을 참고하세요.
+전체 복사-붙여넣기 템플릿은 [`.env.example`](./.env.example)을 참고하세요.
 
 </details>
 
----
+<details>
+<summary><strong>API 레퍼런스</strong></summary>
 
-## API 레퍼런스
-
-`CLAUDE_PEERS_HUB_TOKEN`이 설정된 경우 모든 `/api/*` 및 피어 엔드포인트에 `Authorization: Bearer <토큰>` 헤더가 필요합니다.
+`CLAUDE_PEERS_HUB_TOKEN`이 설정된 경우 모든 `/api/*`, `/mcp`, 피어 엔드포인트에 `Authorization: Bearer <토큰>` 헤더가 필요합니다.
 
 | 엔드포인트 | 용도 |
 | :--- | :--- |
-| `GET /health` · `GET /dashboard` | 브로커 상태 확인 · 라이브 시그널 허브 & 커맨드 메신저 UI |
+| `GET /health` · `GET /dashboard` · `GET /board` | 상태 JSON(`{"status":"ok","version":"...","peers":N}`) · 대시보드 · 업무 현황판 |
+| `POST /mcp?peer=<id>` | Streamable HTTP 원격 MCP 엔드포인트 (8개 기본 도구) |
 | `GET /api/snapshot` · `GET /api/stream` | 초기 스냅샷 조회 · 대시보드 실시간 SSE 스트림 |
-| `GET /api/peers` · `POST /api/peers` | 전체 피어 조회(호스트 `agents`·활동 포함) · managed / `kind: "openbot"` 피어 등록 |
-| `PATCH /api/peers/:id` · `DELETE /api/peers/:id` | 피어 메타 수정 · 삭제(`?force=1` 강제 철회, 호스트 삭제 시 자식 일괄 삭제) |
-| `POST /api/messages` · `POST /api/messages/read` | 운영자 메시지 전송(`from_id`, `to_id`/`to_ids`, `room_id`, `reply_to_id`, `attachments`) · 읽음 처리 |
-| `POST /api/attachments` · `GET /api/attachments/:id` | 파일 업로드(multipart `file`) · 다운로드 및 인라인 Range 206 스트리밍(`?inline=1`) |
-| `GET /api/link-preview?url=...` | SSRF 방지 Open Graph 메타데이터 조회 |
-| `GET/PUT/DELETE /api/voice/config` · `POST /api/voice/transcribe` · `POST /api/voice/tts` | 무재배포 음성 STT/TTS 설정(`/api/voice/test`, `/api/voice/tts/test` 포함) · Direct Cloud STT 전사 · Custom Cloud TTS 합성 |
-| `GET/PUT/POST/DELETE /api/peers/:id/wake` | 잠든 호스트 SSH/HTTP 자동 깨우기 훅 설정·실행(하위 에이전트 자동 상속 + 무료 플랜 쿨다운 자동 재시도) |
-| `GET /api/version` · `POST /api/system/update` | 앱·서버 상호 버전 및 최신 릴리스 조회(6시간 캐시·오프라인 fail-open) · 옵트인 서버 업데이트(`CLAUDE_PEERS_ALLOW_SELF_UPDATE=1`, 기본 `403`) |
-| `POST /activity` · `GET /events?id=<peer_id>` | `working`/`waiting` 보고(`child_activities` / `agent_activities` 포함) · 피어별 SSE `wake`/`revoked` 스트림 |
+| `GET/POST /api/peers` · `PATCH/DELETE /api/peers/:id` | 피어 CRUD (`?force=1` 강제 철회, 호스트 삭제 시 자식 일괄 삭제) |
+| `POST /api/messages` · `POST /api/proactive` · `POST /api/messages/read` | 메시지 전송(`room_id`, `reply_to_id`, `attachments`) · 봇 먼저 보고 · 읽음 처리 |
+| `POST /api/attachments` · `GET /api/attachments/:id` | 멀티파트 업로드 · 다운로드 및 인라인 HTTP 206 스트리밍(`?inline=1`) |
+| `GET /api/link-preview?url=...` | SSRF 방지 Open Graph 링크 카드 메타데이터 조회 |
+| `GET/PUT/DELETE /api/voice/config` · `POST /api/voice/transcribe` · `POST /api/voice/tts` · `GET /api/voice/voices` | 무재배포 음성 설정 · Direct STT · Cloud TTS · ElevenLabs/프리셋 보이스 목록 |
+| `GET/PUT/POST/DELETE /api/peers/:id/wake` | 잠든 호스트 SSH/HTTP 자동 깨우기 훅 (하위 에이전트 자동 상속) |
+| `GET /api/bundle/manifest` · `GET /api/bundle/<파일명>` | 허브 버전과 일치하는 브리지·`SKILL.md` SHA-256 검증 배포 |
+| `GET /api/version` · `POST /api/system/update` | 앱·서버 버전 확인 · 옵트인 서버 업데이트(`CLAUDE_PEERS_ALLOW_SELF_UPDATE=1`, 기본 `403`) |
+| `POST /activity` · `GET /events?id=<peer_id>` | `working`/`waiting` 활동 보고 · 피어별 SSE `wake`/`revoked` 스트림 |
 
----
-
-## 문제 해결
+</details>
 
 <details>
-<summary><strong>자주 묻는 증상 및 해결 방법</strong></summary>
+<summary><strong>문제 해결 (자주 묻는 증상)</strong></summary>
 
-| 증상 | 원인 / 해결 |
+| 증상 | 원인 및 해결 |
 | :--- | :--- |
-| 등록한 OpenBot 에이전트가 **offline**으로 표시됨 | 자식 상태는 호스트를 따릅니다. `openbot_bridge.py` 상태를 확인하세요(`systemctl --user status peers-openbot-bridge`, `launchctl`, Windows `%USERPROFILE%\.peers-bridge\openbot-bridge.log`). |
-| Windows 콘솔 창을 닫으면 브리지가 끊김 | 대화형 `cmd.exe` 대신 `wscript.exe //B //Nologo` 숨김 작업 스케줄러 래퍼로 실행하세요. |
-| OpenBot이 파일을 첨부하지 않고 로컬 경로만 적음 | 해당 머신의 `openbot_bridge.py`를 최신 버전으로 갱신하고 `peers-send`가 `PATH`에 있는지 확인하세요. |
-| 업로드 거절(`File type …` / `File exceeds …`) | 허용 목록 밖의 MIME이거나 `CLAUDE_PEERS_ATTACHMENT_MAX_BYTES`(기본 100 MB) 초과. |
-| Linux AppImage 실행 실패 | FUSE 2(`fuse-libs` 또는 `libfuse2`)를 설치하거나 추출된 `squashfs-root/AppRun` 폴백을 사용합니다. `journalctl --user -u peers-openbot` 확인. |
+| 등록한 OpenBot 에이전트가 **offline**으로 표시됨 | 자식 상태는 호스트를 따릅니다. `openbot_bridge.py` 상태를 확인하세요(`systemctl --user status peers-openbot-bridge`, `launchctl print gui/$(id -u)/com.insightflo.peers-openbot-bridge`, Windows `%USERPROFILE%\.peers-bridge\openbot-bridge.log`). |
+| Linux `--vnc` 설치 중 `vnc.passwd` 없음 오류 발생 | `mkdir -p ~/.config/openbot && x11vnc -storepasswd ~/.config/openbot/vnc.passwd` 실행 후 `systemctl --user restart peers-x11vnc`를 실행하세요. |
+| Windows 콘솔 창을 닫으면 브리지가 끊김 | 대화형 `cmd.exe` 대신 `wscript.exe //B //Nologo` 숨김 작업 스케줄러 래퍼를 사용하세요. |
+| OpenBot이 파일을 첨부하지 않고 로컬 경로만 적음 | `python3 ~/peers-bridge/openbot_bridge.py --self-update`로 최신화하고, 에이전트가 `python3 ~/peers-bridge/openbot_bridge.py send "<대상>" "<메시지>" --file <경로>`로 전송하도록 안내하세요. |
+| 업로드 거절(`File type …` / `File exceeds …`) | 허용 목록 밖의 MIME이거나 용량 초과(허브 기본 `100 MB`, Hermes 플러그인 `20 MB`). |
+| Linux AppImage 실행 실패 | FUSE 2(`fuse-libs` 또는 `libfuse2`) 설치 또는 추출된 `squashfs-root/AppRun` 폴백 사용. `journalctl --user -u peers-openbot` 확인. |
 | Hermes가 메시지는 받는데 답장을 못 함 | `~/.hermes/config.yaml`의 `platform_toolsets`에 `claude-peers` 추가 및 `~/.hermes/.env`에 `*_HOME_CHANNEL` 설정. |
 | Hermes CLI에서 `Peer X not found` 발생 | 대화형 CLI는 **로컬** 브로커(`127.0.0.1:7899`)를 사용합니다. 원격 허브 피어는 게이트웨이 세션에서 접근하세요. |
+
 </details>
 
 ---

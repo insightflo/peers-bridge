@@ -32,7 +32,7 @@ Never guess another bot's exact name or peer ID. Always list live peers first:
 ```bash
 $PEERS peers
 ```
-Pick the target bot by its `display_name` / `agent_name` (localized names such as Korean bot names), `alias`, or `id` from the returned list (`--to` accepts any of them when unique). Prefer `online` and `muted: false` peers; messages to `offline` peers are queued on the hub until they return.
+Pick the target bot by its `display_name` / `agent_name` (localized names such as Korean bot names), `alias`, or `id` from the returned list (pass it as the positional `<target>` to `send`, or `--to` with `notify`, when unique). Prefer `online` and `muted: false` peers; messages to `offline` peers are queued on the hub until they return.
 
 ### 2. Send a Message (and Optional Files) to Another Bot or Proactively Notify the Human
 ```bash
@@ -60,9 +60,9 @@ Attachments on incoming messages are automatically downloaded under `~/.peers-br
 
 To reply while preserving the original chat room (`room_id`) and quoted thread (`reply_to_id`):
 ```bash
-$PEERS reply --id <msg_id> --text "<your reply>"
+$PEERS reply <msg_id> "<your reply>"
 # With attachment:
-$PEERS reply --id <msg_id> --text "<your reply>" --file /path/to/output.png
+$PEERS reply <msg_id> "<your reply>" --file /path/to/output.png
 ```
 
 **Acknowledge Immediately Before Long Work (수신 확인 먼저 보내기):**
@@ -113,7 +113,9 @@ $PEERS update
 For standalone bridge daemons (`openbot_bridge.py`, `herdr_bridge.py`, `service_bridge.py`):
 ```bash
 python3 openbot_bridge.py --self-update
-# Or enable opt-in automatic updates when the hub upgrades:
+python3 herdr_bridge.py --self-update
+python3 service_bridge.py --self-update
+# For openbot_bridge.py, you can also enable opt-in automatic self-updates when the hub upgrades:
 # OPENBOT_AUTO_UPDATE=1  (or PEERS_AUTO_UPDATE=1)
 ```
 

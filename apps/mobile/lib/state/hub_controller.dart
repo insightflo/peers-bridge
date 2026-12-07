@@ -2484,27 +2484,61 @@ class HubController extends ChangeNotifier {
     return '$base/mcp?peer=${Uri.encodeComponent(peerId)}';
   }
 
+  /// Resolves the hub bearer token for copyable config/prompt snippets:
+  /// - No active hub yet: returns `<HUB_TOKEN>` placeholder.
+  /// - Active hub with blank token (local no-auth hub): returns `null` so
+  ///   callers omit invalid `Authorization: Bearer ` headers.
+  /// - Active hub with non-empty token: returns the trimmed token.
+  String? _effectiveSnippetToken() {
+    final hub = activeHub;
+    if (hub == null) return '<HUB_TOKEN>';
+    final trimmed = hub.token.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  String buildMcpConfigJson(String peerId) {
+    final mcpUrl = buildMcpUrl(peerId);
+    final tok = _effectiveSnippetToken();
+    final serverConfig = <String, dynamic>{
+      'url': mcpUrl,
+      if (tok != null) 'headers': {'Authorization': 'Bearer $tok'},
+    };
+    return const JsonEncoder.withIndent('  ').convert({
+      'mcpServers': {'peers-bridge': serverConfig},
+    });
+  }
+
   String buildHttpPrompt(PeerInfo peer) {
     final base = activeHub?.url ?? 'https://your-hub.example.com';
-    final tok = activeHub?.token ?? '<HUB_TOKEN>';
+    final tok = _effectiveSnippetToken();
     if (strings.isEnglish) {
-      return '''Remember this peers-bridge hub HTTP API and call it whenever I ask to message another bot or check status.
+      final headerLine = tok != null
+          ? '- Headers: Authorization: Bearer $tok / Content-Type: application/json'
+          : '- Headers: Content-Type: application/json (local no-auth hub — no Authorization header required)';
+      return '''Remember this peers-bridge hub HTTP API and call it whenever I ask to message another bot, check status, or manage board tasks.
 
 - Base URL: $base
-- Authorization header: Bearer $tok
+$headerLine
 - My Peer ID: ${peer.id} (${peer.label})
 - List peers: POST $base/list-peers  Body: {}
 - Send message: POST $base/send-message  Body: {"from_id":"${peer.id}","to_id":"<target_alias>","text":"<message>"}
-- Poll messages: POST $base/poll-messages  Body: {"id":"${peer.id}"}''';
+- Poll messages: POST $base/poll-messages  Body: {"id":"${peer.id}","mark_delivered":true}
+- Create task: POST $base/create-task  Body: {"from_id":"${peer.id}","title":"<title>","description":"<details>"}
+- Update task: POST $base/update-task  Body: {"id":1,"status":"in_progress","latest_update":"<summary>"}''';
     }
-    return '''다음 peers-bridge 허브 HTTP API를 기억해 두고, 내가 봇에게 전달하거나 상태를 물어볼 때 바로 호출해 줘.
+    final headerLine = tok != null
+        ? '- 공통 헤더: Authorization: Bearer $tok / Content-Type: application/json'
+        : '- 공통 헤더: Content-Type: application/json (로컬 무인증 허브 — Authorization 헤더 생략)';
+    return '''다음 peers-bridge 허브 HTTP API를 기억해 두고, 내가 봇에게 전달하거나 상태·업무를 물어볼 때 바로 호출해 줘.
 
 - Base URL: $base
-- Authorization 헤더: Bearer $tok
+$headerLine
 - 내 피어 ID: ${peer.id} (${peer.label})
 - 피어 목록: POST $base/list-peers  Body: {}
 - 메시지 전송: POST $base/send-message  Body: {"from_id":"${peer.id}","to_id":"<대상별명>","text":"<내용>"}
-- 새 메시지 확인: POST $base/poll-messages  Body: {"id":"${peer.id}"}''';
+- 새 메시지 확인: POST $base/poll-messages  Body: {"id":"${peer.id}","mark_delivered":true}
+- 업무 등록: POST $base/create-task  Body: {"from_id":"${peer.id}","title":"<제목>","description":"<내용>"}
+- 업무 갱신: POST $base/update-task  Body: {"id":1,"status":"in_progress","latest_update":"<진행요약>"}''';
   }
 
   @override
