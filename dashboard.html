@@ -10446,7 +10446,9 @@ async function loadTelephonyConfig({ force = false, silent = false } = {}) {
 }
 async function updateTelephonyConfig(payload) {
  const res = await api('/api/telephony/config', { method: 'PUT', body: JSON.stringify(payload) });
- telephonyConfigCache = { ...telephonyConfig(), ...(res && typeof res === 'object' ? res : {}) };
+ const merged = { ...telephonyConfig(), ...(res && typeof res === 'object' ? res : {}) };
+ delete merged.webhook_secret;
+ telephonyConfigCache = merged;
  if (res && res.webhook_secret) {
   telephonyRevealedSecret = text(res.webhook_secret);
   telephonySecretVisible = !!telephonyRevealedSecret;

@@ -1371,6 +1371,14 @@ class HubController extends ChangeNotifier {
     return secret;
   }
 
+  void clearRevealedTelephonySecret({bool notify = true}) {
+    if (_telephonyConfig.revealedSecret == null) return;
+    _telephonyConfig = _telephonyConfig.copyWith(revealedSecret: null);
+    if (notify) {
+      notifyListeners();
+    }
+  }
+
   Future<TelephonyConfig> clearTelephonyConfig() async {
     final c = _client;
     if (c == null) {

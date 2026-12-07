@@ -67,6 +67,7 @@ class _TelephonySettingsSheetBodyState
 
   @override
   void dispose() {
+    widget.controller.clearRevealedTelephonySecret(notify: false);
     _hourlyLimitCtrl.dispose();
     _allowedNumbersCtrl.dispose();
     super.dispose();
@@ -390,6 +391,7 @@ class _TelephonySettingsSheetBodyState
                         ? null
                         : () async {
                             if (_secretVisible) {
+                              widget.controller.clearRevealedTelephonySecret();
                               setState(() => _secretVisible = false);
                             } else {
                               await _revealSecret();
