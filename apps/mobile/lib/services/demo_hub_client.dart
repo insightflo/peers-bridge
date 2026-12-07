@@ -103,6 +103,11 @@ class DemoHubApiClient extends HubApiClient {
       <String, MessageAttachment>{};
 
   late VoiceSttConfig _voiceConfig;
+  late TelephonyConfig _telephonyConfig;
+  String? _telephonySecret;
+  int _telephonySecretSeq = 0;
+  int _telephonyTestSeq = 0;
+  int _telephonyDeliveriesLastHour = 0;
   final bool _autoTaskEnabled = false;
   bool _closed = false;
 
@@ -141,6 +146,11 @@ class DemoHubApiClient extends HubApiClient {
       language: korean ? 'ko' : 'en',
       source: 'demo',
     );
+    _telephonySecret = null;
+    _telephonySecretSeq = 0;
+    _telephonyTestSeq = 0;
+    _telephonyDeliveriesLastHour = 0;
+    _telephonyConfig = const TelephonyConfig.empty();
 
     final now = _nowIso();
 
@@ -1282,6 +1292,130 @@ class DemoHubApiClient extends HubApiClient {
     if (changed) {
       _emitSnapshot();
     }
+  }
+
+  String _maskTelephonySecret(String secret) {
+    if (secret.length <= 4) return '••••';
+    return '••••••••${secret.substring(secret.length - 4)}';
+  }
+
+  String _generateTelephonySecret() {
+    _telephonySecretSeq += 1;
+    _telephonySecret = 'demo-010-connect-key-$_telephonySecretSeq';
+    return _telephonySecret!;
+  }
+
+  TelephonyConfig _buildTelephonyConfig({
+    bool? enabled,
+    String? defaultPeerId,
+    int? maxPerHour,
+    List<String>? allowedNumbers,
+  }) {
+    final cur = _telephonyConfig;
+    final secret = _telephonySecret;
+    return TelephonyConfig(
+      enabled: enabled ?? cur.enabled,
+      configured: secret != null,
+      hasSecret: secret != null,
+      secretMasked: secret == null ? '' : _maskTelephonySecret(secret),
+      secretSource: secret == null ? '' : 'demo',
+      webhookUrl: 'https://demo.peers-bridge.local/api/webhooks/telephony',
+      mcpUrl: 'https://demo.peers-bridge.local/mcp',
+      defaultPeerId: defaultPeerId ?? cur.defaultPeerId,
+      maxPerHour: maxPerHour ?? cur.maxPerHour,
+      allowedNumbers: allowedNumbers ?? cur.allowedNumbers,
+      mcpAllowedHostsConfigured: true,
+      deliveriesLastHour: _telephonyDeliveriesLastHour,
+      updatedAt: _nowIso(),
+    );
+  }
+
+  @override
+  Future<TelephonyConfig> fetchTelephonyConfig() async =>
+      _buildTelephonyConfig();
+
+  @override
+  Future<TelephonyConfig> saveTelephonyConfig({
+    bool? enabled,
+    String? defaultPeerId,
+    int? maxPerHour,
+    List<String>? allowedNumbers,
+    bool rotateSecret = false,
+  }) async {
+    final nextEnabled = enabled ?? _telephonyConfig.enabled;
+    var generatedSecret = false;
+    if (rotateSecret || (nextEnabled && _telephonySecret == null)) {
+      _generateTelephonySecret();
+      generatedSecret = true;
+    }
+    final normalizedLimit = maxPerHour == null
+        ? _telephonyConfig.maxPerHour
+        : maxPerHour < 1
+        ? 1
+        : (maxPerHour > 1000 ? 1000 : maxPerHour);
+    final normalizedAllowed = allowedNumbers == null
+        ? _telephonyConfig.allowedNumbers
+        : allowedNumbers
+              .map((e) => e.trim())
+              .where((e) => e.isNotEmpty)
+              .toList(growable: false);
+    _telephonyConfig = _buildTelephonyConfig(
+      enabled: nextEnabled,
+      defaultPeerId: defaultPeerId?.trim() ?? _telephonyConfig.defaultPeerId,
+      maxPerHour: normalizedLimit,
+      allowedNumbers: normalizedAllowed,
+    );
+    final saved = _telephonyConfig;
+    return generatedSecret
+        ? saved.copyWith(revealedSecret: _telephonySecret)
+        : saved;
+  }
+
+  @override
+  Future<TelephonyConfig> clearTelephonyConfig() async {
+    _telephonySecret = null;
+    _telephonyDeliveriesLastHour = 0;
+    _telephonyConfig = TelephonyConfig.empty();
+    return _buildTelephonyConfig();
+  }
+
+  @override
+  Future<String> revealTelephonySecret() async {
+    final secret = _telephonySecret;
+    if (secret == null || secret.isEmpty) {
+      throw HubApiException(
+        'telephony secret is not configured',
+        statusCode: 404,
+      );
+    }
+    return secret;
+  }
+
+  @override
+  Future<Map<String, dynamic>> sendTelephonyTestAlert() async {
+    if (!_telephonyConfig.enabled || _telephonySecret == null) {
+      throw HubApiException('telephony bridge is disabled', statusCode: 409);
+    }
+    _telephonyTestSeq += 1;
+    _telephonyDeliveriesLastHour += 1;
+    _telephonyConfig = _buildTelephonyConfig();
+    final targetId = _telephonyConfig.defaultPeerId.trim().isNotEmpty
+        ? _telephonyConfig.defaultPeerId.trim()
+        : 'all';
+    final targetLabel = targetId == 'all'
+        ? _t('전체 시스템', 'System All')
+        : (_peerById(targetId)?.label ?? targetId);
+    return <String, dynamic>{
+      'ok': true,
+      'dry_run': false,
+      'message_id': 9000 + _telephonyTestSeq,
+      'room_id': targetId == 'all' ? 'all' : 'direct:$targetId',
+      'target_id': targetId,
+      'summary': _t(
+        '010 통화·문자 테스트 요약이 $targetLabel에게 전달되었습니다.',
+        'The 010 call/SMS test summary was delivered to $targetLabel.',
+      ),
+    };
   }
 
   @override

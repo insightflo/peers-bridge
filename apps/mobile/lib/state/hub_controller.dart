@@ -192,6 +192,9 @@ class HubController extends ChangeNotifier {
   VoiceSttConfig _voiceConfig = const VoiceSttConfig();
   VoiceSttConfig get voiceConfig => _voiceConfig;
 
+  TelephonyConfig _telephonyConfig = const TelephonyConfig.empty();
+  TelephonyConfig get telephonyConfig => _telephonyConfig;
+
   /// `'auto'` (LiveKit Nova-3 when hub enables it, else device), `'livekit'`, or `'device'`.
   String _voiceEnginePref = 'auto';
   String get voiceEnginePref => _voiceEnginePref;
@@ -919,6 +922,7 @@ class HubController extends ChangeNotifier {
     } else {
       unawaited(checkForUpdates());
       unawaited(refreshVoiceConfig());
+      unawaited(refreshTelephonyConfig());
     }
   }
 
@@ -1239,6 +1243,7 @@ class HubController extends ChangeNotifier {
     _client?.close();
     _client = null;
     _connectionState = HubConnectionState.disconnected;
+    _telephonyConfig = const TelephonyConfig.empty();
     _peers = const [];
     _rooms = const [];
     _tasks = const [];
@@ -1298,6 +1303,93 @@ class HubController extends ChangeNotifier {
     if (epoch != _connectionEpoch) return;
     _voiceConfig = cfg;
     notifyListeners();
+  }
+
+  /// Refreshes 010 telephony bridge settings without disrupting connection.
+  ///
+  /// Older hubs do not implement `/api/telephony/config` yet; their 404 is
+  /// intentionally fail-open and becomes the empty/disabled configuration.
+  Future<void> refreshTelephonyConfig() async {
+    final c = _client;
+    if (c == null) return;
+    final epoch = _connectionEpoch;
+    try {
+      final cfg = await c.fetchTelephonyConfig();
+      if (epoch != _connectionEpoch) return;
+      _telephonyConfig = cfg;
+      notifyListeners();
+    } catch (_) {
+      if (epoch != _connectionEpoch) return;
+      _telephonyConfig = const TelephonyConfig.empty();
+    }
+  }
+
+  Future<TelephonyConfig> saveTelephonyConfig({
+    bool? enabled,
+    String? defaultPeerId,
+    int? maxPerHour,
+    List<String>? allowedNumbers,
+    bool rotateSecret = false,
+  }) async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    final cfg = await c.saveTelephonyConfig(
+      enabled: enabled,
+      defaultPeerId: defaultPeerId,
+      maxPerHour: maxPerHour,
+      allowedNumbers: allowedNumbers,
+      rotateSecret: rotateSecret,
+    );
+    _telephonyConfig = cfg;
+    notifyListeners();
+    return cfg;
+  }
+
+  Future<TelephonyConfig> rotateTelephonySecret() async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    final cfg = await c.saveTelephonyConfig(rotateSecret: true);
+    _telephonyConfig = cfg;
+    notifyListeners();
+    return cfg;
+  }
+
+  Future<String> revealTelephonySecret() async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    final secret = await c.revealTelephonySecret();
+    if (secret.trim().isNotEmpty) {
+      _telephonyConfig = _telephonyConfig.copyWith(revealedSecret: secret);
+      notifyListeners();
+    }
+    return secret;
+  }
+
+  Future<TelephonyConfig> clearTelephonyConfig() async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    final cfg = await c.clearTelephonyConfig();
+    _telephonyConfig = cfg;
+    notifyListeners();
+    return cfg;
+  }
+
+  Future<Map<String, dynamic>> sendTelephonyTestAlert() async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    final result = await c.sendTelephonyTestAlert();
+    unawaited(refreshTelephonyConfig());
+    return result;
   }
 
   Future<VoiceSttConfig> saveVoiceConfig({
@@ -1791,6 +1883,7 @@ class HubController extends ChangeNotifier {
     _notifiedReviewTaskIds.clear();
     _highestNotifiedMsgId = 0;
     _resetUpdateState();
+    _telephonyConfig = const TelephonyConfig.empty();
     notifyListeners();
 
     try {
@@ -1806,6 +1899,7 @@ class HubController extends ChangeNotifier {
       // delay or break the SSE hookup above.
       unawaited(checkForUpdates());
       unawaited(refreshVoiceConfig());
+      unawaited(refreshTelephonyConfig());
     } catch (e) {
       if (epoch != _connectionEpoch) return;
       _lastError = e is HubApiException ? e.message : e.toString();
@@ -1820,10 +1914,12 @@ class HubController extends ChangeNotifier {
         notifyListeners();
         unawaited(checkForUpdates());
         unawaited(refreshVoiceConfig());
+        unawaited(refreshTelephonyConfig());
         return;
       }
       unawaited(checkForUpdates());
       unawaited(refreshVoiceConfig());
+      unawaited(refreshTelephonyConfig());
       _scheduleReconnect(epoch);
     }
   }
@@ -1842,6 +1938,7 @@ class HubController extends ChangeNotifier {
         _connectionState = HubConnectionState.live;
       }
       notifyListeners();
+      unawaited(refreshTelephonyConfig());
     } catch (e) {
       _lastError = e.toString();
       notifyListeners();
