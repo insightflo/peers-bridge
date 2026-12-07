@@ -49,6 +49,7 @@ class HubAlertService : Service() {
     private val stateLock = Any()
     private val seenReviewTaskIds = mutableSetOf<Long>()
     private val humanPeerIds = mutableSetOf<String>()
+    private val botPeerIds = mutableSetOf<String>()
 
     @Volatile
     private var workerThread: Thread? = null
@@ -212,6 +213,7 @@ class HubAlertService : Service() {
             baselineSeeded = persistedLastSeen > 0L
             humanPeerId = myPeerId.trim()
             humanPeerIds.clear()
+            botPeerIds.clear()
             if (humanPeerId.isNotEmpty()) humanPeerIds.add(humanPeerId)
             seenReviewTaskIds.clear()
         }
@@ -424,21 +426,28 @@ class HubAlertService : Service() {
     private fun handleSnapshot(snapshot: JSONObject) {
         synchronized(stateLock) {
             val peers = snapshot.optJSONArray("peers")
-            if (peers != null) {
+            if (peers != null && peers.length() > 0) {
+                val nextHumans = mutableSetOf<String>()
+                val nextBots = mutableSetOf<String>()
                 var firstHuman = ""
                 for (index in 0 until peers.length()) {
                     val peer = peers.optJSONObject(index) ?: continue
+                    val id = peer.optString("id").trim()
+                    if (id.isEmpty()) continue
                     if (peer.optString("role").equals("human", ignoreCase = true)) {
-                        val id = peer.optString("id").trim()
-                        if (id.isNotEmpty()) {
-                            humanPeerIds.add(id)
-                            if (firstHuman.isEmpty()) firstHuman = id
-                        }
+                        nextHumans.add(id)
+                        if (firstHuman.isEmpty()) firstHuman = id
+                    } else {
+                        nextBots.add(id)
                     }
                 }
-                if (firstHuman.isNotEmpty()) {
+                if (nextHumans.isNotEmpty()) {
+                    humanPeerIds.clear()
+                    humanPeerIds.addAll(nextHumans)
                     humanPeerId = firstHuman
                 }
+                botPeerIds.clear()
+                botPeerIds.addAll(nextBots)
             }
 
             val messages = mutableListOf<JSONObject>()
@@ -497,10 +506,14 @@ class HubAlertService : Service() {
             }
             if (!isNew) continue
 
+            val explicitRoomId = nonBlankString(message, "room_id")
+            if (explicitRoomId != null && explicitRoomId.startsWith("peer:")) continue
+
             val fromId = message.optString("from_id").trim()
             if (fromId.isEmpty() || fromId == humanPeerId || humanPeerIds.contains(fromId) || fromId == "dashboard") continue
-            // Only notify messages addressed to the human user (ignore bot-to-bot chatter).
+            // Only notify messages addressed to the human user (strictly ignore bot-to-bot chatter).
             val toId = message.optString("to_id").trim()
+            if (toId.isEmpty() || botPeerIds.contains(toId)) continue
             val isAddressedToMe = toId == "dashboard" ||
                 (humanPeerId.isNotEmpty() && toId == humanPeerId) ||
                 humanPeerIds.contains(toId)
@@ -519,7 +532,6 @@ class HubAlertService : Service() {
             } else {
                 "새 메시지"
             }
-            val explicitRoomId = nonBlankString(message, "room_id")
             val targetPayload = when {
                 explicitRoomId != null -> explicitRoomId
                 fromId.isNotEmpty() -> "direct:$fromId"

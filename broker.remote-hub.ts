@@ -4044,6 +4044,21 @@ function handleSendMessage(
       }
     }
   }
+  // Tag direct bot-to-bot messages with canonical `peer:<sortedA>:<sortedB>` room
+  // so every client (Web, PWA, Android foreground/background) unambiguously treats
+  // them as bot-to-bot chatter and suppresses push notifications & unread badges.
+  if (
+    !roomId &&
+    sender &&
+    sender.id !== target.id &&
+    sender.id !== "dashboard" &&
+    target.id !== "dashboard" &&
+    senderRole !== "human" &&
+    !targetIsHuman
+  ) {
+    const pair = [sender.id, target.id].sort();
+    roomId = `peer:${pair[0]}:${pair[1]}`;
+  }
   const id = insertMessageRow(body.from_id, target.id, body.text, sender?.alias ?? null,
     sender ? "peer" : "system", attachments, roomId, replyToId);
   if (sender && senderRole !== "human" && targetIsHuman) {
@@ -4057,13 +4072,15 @@ function handleSendMessage(
       : (agentRow?.name || sender.alias || sender.id);
     const preview = body.text.trim().slice(0, 140) || (attachments.length ? `📎 첨부파일 ${attachments.length}개` : "새 메시지");
     const targetRoom = roomId || `direct:${sender.id}`;
-    void sendWebPushToAll({
-      title: senderLabel,
-      body: preview,
-      url: `/dashboard#room=${encodeURIComponent(targetRoom)}`,
-      tag: `room-${targetRoom}`,
-      kind: "message",
-    });
+    if (!targetRoom.startsWith("peer:")) {
+      void sendWebPushToAll({
+        title: senderLabel,
+        body: preview,
+        url: `/dashboard#room=${encodeURIComponent(targetRoom)}`,
+        tag: `room-${targetRoom}`,
+        kind: "message",
+      });
+    }
   }
   notifyMessage(target.id, id);
   // Bot-to-Bot Group Chat (bot_relay=1): fan out a bot's message to the other

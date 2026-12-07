@@ -31,8 +31,16 @@ class HubController extends ChangeNotifier {
     this.defaultLanguage = AppLanguage.ko,
     Locale? Function()? systemLocaleProvider,
     this.isPlayStoreBuild = kIsPlayStoreBuild,
+    void Function({
+      int? id,
+      required String title,
+      required String body,
+      String? payload,
+    })?
+    alertDispatcher,
   }) : _appLanguage = defaultLanguage,
        _systemLocaleProvider = systemLocaleProvider,
+       _alertDispatcher = alertDispatcher,
        _backgroundAlertsEnabled = enableNotifications && !isPlayStoreBuild,
        _customClientFactory = clientFactory,
        _backgroundAlertService =
@@ -119,6 +127,13 @@ class HubController extends ChangeNotifier {
       _webAuthService.openInteractiveLoginSession(normalizeHubUrl(hubUrl));
   final Future<VersionInfo?> Function(String appVersion)?
   _standaloneUpdateFetcher;
+  final void Function({
+    int? id,
+    required String title,
+    required String body,
+    String? payload,
+  })?
+  _alertDispatcher;
   final bool enableNotifications;
   final List<Duration> _reconnectDelays;
   final int maxReconnectAttempts;
@@ -401,6 +416,31 @@ class HubController extends ChangeNotifier {
   bool isMySender(String fromId) {
     final myId = mePeer?.id;
     return fromId == 'dashboard' || (myId != null && fromId == myId);
+  }
+
+  /// True when [msg] is bot-to-bot chatter (never addressed to the human operator
+  /// or explicitly scoped to a `peer:` bot-to-bot room).
+  bool isBotToBotMessage(ChatMessage msg, {String? classifiedRoomId}) {
+    final effRoom = (classifiedRoomId ?? '').trim();
+    final rawRoom = (msg.roomId ?? '').trim();
+    if (effRoom.startsWith('peer:') || rawRoom.startsWith('peer:')) {
+      return true;
+    }
+    final toId = msg.toId.trim();
+    if (toId.isEmpty) return true;
+    final recipient = peerById(toId);
+    if (recipient != null && !recipient.isHuman) {
+      return true;
+    }
+    return !isMySender(msg.fromId) && !isMySender(toId);
+  }
+
+  /// True when [msg] should trigger a user-facing push notification.
+  bool shouldNotifyForMessage(ChatMessage msg, {required String roomId}) {
+    if (roomId == 'history' || roomId.startsWith('peer:')) return false;
+    if (isBotToBotMessage(msg, classifiedRoomId: roomId)) return false;
+    if (isMySender(msg.fromId)) return false;
+    return isMySender(msg.toId);
   }
 
   static String _canonicalPeerRoomId(String a, String b) {
@@ -720,6 +760,7 @@ class HubController extends ChangeNotifier {
   }
 
   int unreadCountForRoom(String roomId) {
+    if (roomId.startsWith('peer:') || roomId == 'history') return 0;
     final list = _roomMessages[roomId];
     if (list == null || list.isEmpty) return 0;
     final seen = _readWatermarks[roomId] ?? 0;
@@ -727,6 +768,8 @@ class HubController extends ChangeNotifier {
     var count = 0;
     for (final m in list) {
       if (m.fromId == myId || m.fromId == 'dashboard') continue;
+      if (isBotToBotMessage(m, classifiedRoomId: roomId)) continue;
+      if (!isMySender(m.toId)) continue;
       if (m.delivered) continue;
       if (m.id > seen) {
         count++;
@@ -1845,14 +1888,9 @@ class HubController extends ChangeNotifier {
         }
       }
 
-      final isAddressedToMe =
-          msg.toId == 'dashboard' ||
-          (myId != null && myId.isNotEmpty && msg.toId == myId);
       if (notifyOnNew && msg.id > _highestNotifiedMsgId) {
         _highestNotifiedMsgId = msg.id;
-        if (msg.fromId != myId &&
-            msg.fromId != 'dashboard' &&
-            isAddressedToMe &&
+        if (shouldNotifyForMessage(msg, roomId: roomId) &&
             _notificationsEnabled &&
             enableNotifications &&
             _currentlyOpenRoomId != roomId) {
@@ -1864,7 +1902,9 @@ class HubController extends ChangeNotifier {
                         '📎 ${msg.attachments.length} attachment(s)',
                       )
                     : strings.t('새 메시지', 'New message'));
-          NotificationService.instance.showAlert(
+          final dispatch =
+              _alertDispatcher ?? NotificationService.instance.showAlert;
+          dispatch(
             id: 4200 + (msg.id % 50000),
             title: senderLabelFor(msg),
             body: body,

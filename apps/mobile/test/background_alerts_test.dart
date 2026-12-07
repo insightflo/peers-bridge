@@ -421,4 +421,167 @@ void main() {
       'openAppDetailsSettings',
     ]);
   });
+
+  test(
+    'bot-to-bot messages never trigger push notifications or unread badges while bot-to-human alerts still fire',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'peers_bridge.notif_enabled.v1': true,
+      });
+      final sseCtrl = StreamController<List<int>>();
+      addTearDown(sseCtrl.close);
+      final alerts = <Map<String, Object?>>[];
+
+      final mockClient = MockClient.streaming((request, bodyStream) async {
+        await bodyStream.toBytes();
+        final path = request.url.path;
+        if (path == '/api/snapshot') {
+          return _jsonStreamResp({
+            'peers': [
+              {
+                'id': 'op01',
+                'alias': 'CEO',
+                'role': 'human',
+                'status': 'online',
+              },
+              {
+                'id': 'bot01',
+                'alias': 'MacRep',
+                'display_name': '운영봇',
+                'role': 'openbot',
+                'status': 'online',
+              },
+              {
+                'id': 'bot02',
+                'alias': 'A1Rep',
+                'display_name': '클라우드봇',
+                'role': 'openbot',
+                'status': 'online',
+              },
+            ],
+            'recent_messages': [
+              {
+                'id': 10,
+                'from_id': 'op01',
+                'to_id': 'bot01',
+                'text': '기준선',
+                'sent_at': '2026-12-07T00:00:00Z',
+                'delivered': true,
+                'room_id': 'direct:bot01',
+              },
+            ],
+            'rooms': [
+              {
+                'id': 'grp:team1',
+                'name': '전략방',
+                'members': ['bot01', 'bot02'],
+                'bot_relay': true,
+              },
+            ],
+            'tasks': const [],
+            'task_counts': const {},
+          });
+        }
+        if (path == '/api/stream') {
+          return http.StreamedResponse(
+            sseCtrl.stream,
+            200,
+            headers: const {'content-type': 'text/event-stream'},
+          );
+        }
+        return _jsonStreamResp({'ok': true});
+      });
+
+      final controller = HubController(
+        enableNotifications: true,
+        isPlayStoreBuild: true,
+        alertDispatcher: ({id, required title, required body, payload}) {
+          alerts.add({
+            'id': id,
+            'title': title,
+            'body': body,
+            'payload': payload,
+          });
+        },
+        clientFactory: (profile) => HubApiClient(
+          baseUrl: profile.url,
+          token: profile.token,
+          httpClient: mockClient,
+        ),
+      );
+      addTearDown(() async {
+        controller.disconnect();
+        controller.dispose();
+        await _flushPlatformCalls();
+      });
+
+      await controller.init();
+      await controller.addAndActivateHub(
+        url: 'https://hub.example.com',
+        token: 'secret',
+        name: 'Hub',
+      );
+      await _flushPlatformCalls();
+
+      void emitMsg(Map<String, Object?> msg) {
+        sseCtrl.add(utf8.encode('event: message\ndata: ${jsonEncode(msg)}\n\n'));
+      }
+
+      // 1) Direct bot-to-bot message (room_id null) -> NO alert, 0 unread
+      emitMsg({
+        'id': 11,
+        'from_id': 'bot01',
+        'to_id': 'bot02',
+        'text': '[운영봇 → 클라우드봇] 실측 결과 전달',
+        'sent_at': '2026-12-07T00:01:00Z',
+        'delivered': false,
+        'room_id': null,
+      });
+      // 2) Explicit peer: room message (even if to_id is dashboard) -> NO alert, 0 unread
+      emitMsg({
+        'id': 12,
+        'from_id': 'bot02',
+        'to_id': 'dashboard',
+        'text': '[클라우드봇 → 운영봇] 확인 완료',
+        'sent_at': '2026-12-07T00:01:05Z',
+        'delivered': false,
+        'room_id': 'peer:bot01:bot02',
+      });
+      // 3) Bot-to-bot relayed message inside a group room -> NO alert, 0 unread
+      emitMsg({
+        'id': 13,
+        'from_id': 'bot01',
+        'to_id': 'bot02',
+        'text': '그룹 내 봇 간 릴레이 대화',
+        'sent_at': '2026-12-07T00:01:10Z',
+        'delivered': false,
+        'room_id': 'grp:team1',
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(alerts, isEmpty);
+      expect(controller.unreadCountForRoom('peer:bot01:bot02'), 0);
+      expect(controller.unreadCountForRoom('grp:team1'), 0);
+      expect(controller.totalUnreadCount, 0);
+
+      // 4) Bot-to-human direct message -> DOES alert and increments unread
+      emitMsg({
+        'id': 14,
+        'from_id': 'bot01',
+        'to_id': 'op01',
+        'text': '운영자님, 최종 보고서 올렸습니다.',
+        'sent_at': '2026-12-07T00:02:00Z',
+        'delivered': false,
+        'room_id': 'direct:bot01',
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(alerts, hasLength(1));
+      expect(alerts.first['title'], '운영봇');
+      expect(alerts.first['body'], '운영자님, 최종 보고서 올렸습니다.');
+      expect(alerts.first['payload'], 'direct:bot01');
+      expect(controller.unreadCountForRoom('direct:bot01'), 1);
+      expect(controller.totalUnreadCount, 1);
+    },
+  );
 }
