@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong>English</strong> · <a href="README.ko.md">한국어</a> · <a href="https://insightflo.github.io/peers-bridge/"><strong>🌐 Promo Site &amp; 41s Video</strong></a>
+  <strong>English</strong> · <a href="README.ko.md">한국어</a> · <a href="https://peers-bridge.insightflo.si/"><strong>🌐 Promo Site &amp; 41s Video</strong></a>
 </p>
 
 <p align="center">
@@ -31,12 +31,12 @@
 Only the hub needs a public HTTPS URL (or your local Wi-Fi/Tailscale); every bot connects outbound, stays idle at zero token cost, and wakes up instantly when messaged.
 
 <p align="center">
-  <a href="https://insightflo.github.io/peers-bridge/#video">
+  <a href="https://peers-bridge.insightflo.si/#video">
     <img src="./docs/assets/promo-poster.jpg" width="100%" alt="Watch the 41-second peers-bridge promo video">
   </a>
   <br>
-  <strong><a href="https://insightflo.github.io/peers-bridge/#video">▶ Watch the 41-second Promo Video</a></strong> ·
-  <a href="https://insightflo.github.io/peers-bridge/">Explore the Interactive Landing Page</a> ·
+  <strong><a href="https://peers-bridge.insightflo.si/#video">▶ Watch the 41-second Promo Video</a></strong> ·
+  <a href="https://peers-bridge.insightflo.si/">Explore the Interactive Landing Page</a> ·
   <a href="https://github.com/insightflo/peers-bridge/releases/latest/download/peers-bridge-android.apk">Download Android APK</a>
 </p>
 

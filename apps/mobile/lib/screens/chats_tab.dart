@@ -876,6 +876,21 @@ class ChatsTab extends StatelessWidget {
                                           ),
                                         ),
                                       ),
+                                      if (peer != null &&
+                                          !peer.isHuman &&
+                                          peer.notifyMuted) ...[
+                                        const SizedBox(width: 5),
+                                        Icon(
+                                          Icons.notifications_off_outlined,
+                                          key: ValueKey(
+                                            'chat-notify-muted-${peer.id}',
+                                          ),
+                                          size: 14,
+                                          color: cs.onSurface.withValues(
+                                            alpha: 0.48,
+                                          ),
+                                        ),
+                                      ],
                                       if (!isDirect && memberCount > 0) ...[
                                         const SizedBox(width: 6),
                                         Text(

@@ -569,6 +569,7 @@ class DemoHubApiClient extends HubApiClient {
     'host_id': p.hostId,
     'agent_id': p.agentId,
     'muted': p.muted,
+    'notify_muted': p.notifyMuted,
     'undelivered_count': p.undeliveredCount,
     'last_seen': p.lastSeen,
     'client_version': p.clientVersion,
@@ -671,6 +672,7 @@ class DemoHubApiClient extends HubApiClient {
     String? activityUpdatedAt,
     String? summary,
     bool? muted,
+    bool? notifyMuted,
     int? undeliveredCount,
     String? lastSeen,
     bool updateVoice = false,
@@ -702,6 +704,7 @@ class DemoHubApiClient extends HubApiClient {
       hostId: p.hostId,
       agentId: p.agentId,
       muted: muted ?? p.muted,
+      notifyMuted: notifyMuted ?? p.notifyMuted,
       undeliveredCount: undeliveredCount ?? p.undeliveredCount,
       lastSeen: lastSeen ?? p.lastSeen,
       agentNames: p.agentNames,
@@ -1665,6 +1668,16 @@ class DemoHubApiClient extends HubApiClient {
     if (idx < 0) return;
     _peers[idx] = _copyPeer(_peers[idx], muted: muted);
     _emitSnapshot();
+  }
+
+  @override
+  Future<PeerInfo?> setPeerNotifyMuted(String peerId, bool notifyMuted) async {
+    final idx = _peers.indexWhere((p) => p.id == peerId);
+    if (idx < 0) return null;
+    final updated = _copyPeer(_peers[idx], notifyMuted: notifyMuted);
+    _peers[idx] = updated;
+    _emitSnapshot();
+    return updated;
   }
 
   @override

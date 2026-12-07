@@ -928,15 +928,37 @@ class PeersTab extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                peer.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: -0.2,
-                                ),
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      peer.label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: -0.2,
+                                      ),
+                                    ),
+                                  ),
+                                  if (peer.notifyMuted) ...[
+                                    const SizedBox(width: 5),
+                                    Tooltip(
+                                      message: s.t('알림 꺼짐', 'Alerts muted'),
+                                      child: Icon(
+                                        Icons.notifications_off_outlined,
+                                        key: ValueKey(
+                                          'peer-notify-muted-badge-${peer.id}',
+                                        ),
+                                        size: 14,
+                                        color: isDark
+                                            ? AppColors.amber
+                                            : const Color(0xFFB45309),
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                               const SizedBox(height: 2),
                               Text(
@@ -1039,8 +1061,10 @@ class PeersTab extends StatelessWidget {
                 FilledButton.tonalIcon(
                   style: FilledButton.styleFrom(
                     visualDensity: VisualDensity.compact,
+                    minimumSize: const Size(0, 32),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
+                      horizontal: 10,
                       vertical: 6,
                     ),
                     shape: RoundedRectangleBorder(
@@ -1063,53 +1087,114 @@ class PeersTab extends StatelessWidget {
                     style: const TextStyle(fontSize: 12.5),
                   ),
                 ),
-                const Spacer(),
-                _peerIconAction(
-                  key: ValueKey('peer-voice-${peer.id}'),
-                  context: context,
-                  tooltip: s.t('목소리 설정', 'Bot Voice'),
-                  icon: Icons.record_voice_over_outlined,
-                  color: AppColors.teal,
-                  onTap: () => showBotVoicePickerSheet(
-                    context,
-                    controller,
-                    peer,
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _peerIconAction(
+                            key: ValueKey('peer-notify-mute-${peer.id}'),
+                            context: context,
+                            tooltip: peer.notifyMuted
+                                ? s.t('알림 켜기', 'Unmute alerts')
+                                : s.t('알림 끄기', 'Mute alerts'),
+                            icon: peer.notifyMuted
+                                ? Icons.notifications_off_outlined
+                                : Icons.notifications_outlined,
+                            color: peer.notifyMuted
+                                ? (isDark
+                                      ? AppColors.amber
+                                      : const Color(0xFFB45309))
+                                : null,
+                            onTap: () async {
+                              final next = !peer.notifyMuted;
+                              final ok = await controller.setPeerNotifyMuted(
+                                peer.id,
+                                next,
+                              );
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context)
+                                ..hideCurrentSnackBar()
+                                ..showSnackBar(
+                                  SnackBar(
+                                    duration: const Duration(seconds: 2),
+                                    content: Text(
+                                      ok
+                                          ? (next
+                                                ? s.t(
+                                                    '${peer.label} 알림을 껐습니다',
+                                                    'Muted alerts for ${peer.label}',
+                                                  )
+                                                : s.t(
+                                                    '${peer.label} 알림을 켰습니다',
+                                                    'Unmuted alerts for ${peer.label}',
+                                                  ))
+                                          : s.t(
+                                              '알림 설정을 변경하지 못했습니다.',
+                                              'Failed to update alert setting.',
+                                            ),
+                                    ),
+                                  ),
+                                );
+                            },
+                          ),
+                          const SizedBox(width: 4),
+                          _peerIconAction(
+                            key: ValueKey('peer-voice-${peer.id}'),
+                            context: context,
+                            tooltip: s.t('목소리 설정', 'Bot Voice'),
+                            icon: Icons.record_voice_over_outlined,
+                            color: AppColors.teal,
+                            onTap: () => showBotVoicePickerSheet(
+                              context,
+                              controller,
+                              peer,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          _peerIconAction(
+                            context: context,
+                            tooltip: s.t('MCP 연결', 'MCP Setup'),
+                            icon: Icons.electrical_services_rounded,
+                            onTap: () => _showMcpConfigSheet(context, peer),
+                          ),
+                          const SizedBox(width: 4),
+                          _peerIconAction(
+                            context: context,
+                            tooltip: peer.muted
+                                ? s.t('재개', 'Resume')
+                                : s.t('정지', 'Pause'),
+                            icon: peer.muted
+                                ? Icons.play_arrow_rounded
+                                : Icons.pause_rounded,
+                            onTap: () => controller.togglePeerMute(peer),
+                          ),
+                          const SizedBox(width: 4),
+                          _peerIconAction(
+                            key: ValueKey('peer-edit-${peer.id}'),
+                            context: context,
+                            tooltip: s.t('수정', 'Edit'),
+                            icon: Icons.edit_outlined,
+                            onTap: () => _showEditPeerSheet(context, peer),
+                          ),
+                          const SizedBox(width: 4),
+                          _peerIconAction(
+                            key: ValueKey('peer-delete-${peer.id}'),
+                            context: context,
+                            tooltip: s.t('삭제', 'Delete'),
+                            icon: Icons.delete_outline_rounded,
+                            color: AppColors.rose,
+                            onTap: () => _confirmDeletePeer(context, peer),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 4),
-                _peerIconAction(
-                  context: context,
-                  tooltip: s.t('MCP 연결', 'MCP Setup'),
-                  icon: Icons.electrical_services_rounded,
-                  onTap: () => _showMcpConfigSheet(context, peer),
-                ),
-                const SizedBox(width: 4),
-                _peerIconAction(
-                  context: context,
-                  tooltip: peer.muted
-                      ? s.t('재개', 'Resume')
-                      : s.t('정지', 'Pause'),
-                  icon: peer.muted
-                      ? Icons.play_arrow_rounded
-                      : Icons.pause_rounded,
-                  onTap: () => controller.togglePeerMute(peer),
-                ),
-                const SizedBox(width: 4),
-                _peerIconAction(
-                  key: ValueKey('peer-edit-${peer.id}'),
-                  context: context,
-                  tooltip: s.t('수정', 'Edit'),
-                  icon: Icons.edit_outlined,
-                  onTap: () => _showEditPeerSheet(context, peer),
-                ),
-                const SizedBox(width: 4),
-                _peerIconAction(
-                  key: ValueKey('peer-delete-${peer.id}'),
-                  context: context,
-                  tooltip: s.t('삭제', 'Delete'),
-                  icon: Icons.delete_outline_rounded,
-                  color: AppColors.rose,
-                  onTap: () => _confirmDeletePeer(context, peer),
                 ),
               ],
             ),
@@ -1138,8 +1223,8 @@ class PeersTab extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(9),
         child: Container(
-          width: 32,
-          height: 32,
+          width: 30,
+          height: 30,
           decoration: BoxDecoration(
             color: (color ?? cs.onSurface).withValues(
               alpha: isDark ? 0.08 : 0.05,

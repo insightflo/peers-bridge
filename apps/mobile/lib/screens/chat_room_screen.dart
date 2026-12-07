@@ -2710,6 +2710,54 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           ],
         ),
         actions: [
+          if (directPeer != null && !directPeer.isHuman)
+            IconButton(
+              key: const ValueKey('chat-notify-mute-btn'),
+              visualDensity: VisualDensity.compact,
+              tooltip: directPeer.notifyMuted
+                  ? s.t('알림 켜기', 'Unmute alerts')
+                  : s.t('알림 끄기', 'Mute alerts'),
+              icon: Icon(
+                directPeer.notifyMuted
+                    ? Icons.notifications_off_outlined
+                    : Icons.notifications_outlined,
+                size: 20,
+                color: directPeer.notifyMuted
+                    ? (isDark ? AppColors.amber : const Color(0xFFB45309))
+                    : null,
+              ),
+              onPressed: () async {
+                final next = !directPeer.notifyMuted;
+                final ok = await widget.controller.setPeerNotifyMuted(
+                  directPeer.id,
+                  next,
+                );
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(
+                      duration: const Duration(seconds: 2),
+                      content: Text(
+                        ok
+                            ? (next
+                                  ? s.t(
+                                      '${directPeer.label} 알림을 껐습니다',
+                                      'Muted alerts for ${directPeer.label}',
+                                    )
+                                  : s.t(
+                                      '${directPeer.label} 알림을 켰습니다',
+                                      'Unmuted alerts for ${directPeer.label}',
+                                    ))
+                            : s.t(
+                                '알림 설정을 변경하지 못했습니다.',
+                                'Failed to update alert setting.',
+                              ),
+                      ),
+                    ),
+                  );
+              },
+            ),
           if (directPeer != null)
             IconButton(
               key: const ValueKey('chat-voice-call-btn'),

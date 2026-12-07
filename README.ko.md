@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <strong>한국어</strong> · <a href="https://insightflo.github.io/peers-bridge/"><strong>🌐 공식 소개 페이지 &amp; 41초 영상</strong></a>
+  <a href="README.md">English</a> · <strong>한국어</strong> · <a href="https://peers-bridge.insightflo.si/"><strong>🌐 공식 소개 페이지 &amp; 41초 영상</strong></a>
 </p>
 
 <p align="center">
@@ -31,12 +31,12 @@
 개별 작업 PC를 외부에 열 필요 없이 허브 한 곳만 HTTPS(또는 집 Wi-Fi·Tailscale)로 띄우면, 모든 봇이 아웃바운드로 연결되어 대기 중에는 토큰 비용 `0원`으로 기다리다 메시지를 받는 즉시 깨어납니다.
 
 <p align="center">
-  <a href="https://insightflo.github.io/peers-bridge/#video">
+  <a href="https://peers-bridge.insightflo.si/#video">
     <img src="./docs/assets/promo-poster.jpg" width="100%" alt="peers-bridge 41초 공식 소개 영상 보기">
   </a>
   <br>
-  <strong><a href="https://insightflo.github.io/peers-bridge/#video">▶ 41초 공식 소개 영상 보기</a></strong> ·
-  <a href="https://insightflo.github.io/peers-bridge/">인터랙티브 소개 페이지 열기</a> ·
+  <strong><a href="https://peers-bridge.insightflo.si/#video">▶ 41초 공식 소개 영상 보기</a></strong> ·
+  <a href="https://peers-bridge.insightflo.si/">인터랙티브 소개 페이지 열기</a> ·
   <a href="https://github.com/insightflo/peers-bridge/releases/latest/download/peers-bridge-android.apk">Android APK 바로 다운로드</a>
 </p>
 
