@@ -2,7 +2,7 @@
 
 ## Goal
 
-Let humans identify and address claude-peers sessions by stable, readable aliases such as `Mac`, `A1`, and `Proxmox`, without removing existing peer-ID compatibility.
+Let humans identify and address claude-peers sessions by stable, readable aliases such as `Mac`, `Cloud`, and `Proxmox`, without removing existing peer-ID compatibility.
 
 ## Data model
 
@@ -34,14 +34,14 @@ Existing ID-based callers and unregistered system/CLI senders keep working. The 
 
 Rollout order:
 
-1. Deploy alias-aware broker on A1.
-2. Update Mac and A1 gateway plugins and set `CLAUDE_PEERS_NAME`.
+1. Deploy alias-aware broker on your host.
+2. Update Mac and Cloud gateway plugins and set `CLAUDE_PEERS_NAME`.
 3. Ask the Proxmox peer to pull/update the plugin and set its alias.
-4. Verify list output contains unique `A1` and `Proxmox` aliases.
-5. Send A1 → Proxmox and Proxmox → A1 messages using aliases and verify receipt.
+4. Verify list output contains unique `Cloud` and `Proxmox` aliases.
+5. Send Cloud → Proxmox and Proxmox → Cloud messages using aliases and verify receipt.
 
 ## Validation
 
 Automated tests cover alias normalization, duplicate rejection, migration, registration, runtime rename, ID/alias target resolution, and sender alias propagation. Python tests cover registration payload, alias state update, tool schema/handler wiring, and incoming message formatting.
 
-Runtime verification must prove broker health, three unique peer rows, and bidirectional A1/Proxmox delivery. No real hub token or machine-specific credential is committed.
+Runtime verification must prove broker health, three unique peer rows, and bidirectional Cloud/Proxmox delivery. No real hub token or machine-specific credential is committed.

@@ -982,7 +982,7 @@ class CliSendAttachmentTests(unittest.TestCase):
             broker_url="https://peers.example.com",
             broker_auth="Bearer secret",
             alias="OpenBot-Cloud",
-            summary="A1",
+            summary="Cloud",
             agent=None,
             client=client,
         )
@@ -1206,7 +1206,7 @@ class CliSendAttachmentTests(unittest.TestCase):
             client=client,
         )
         self.assertEqual("queue", daemon.busy_policy)
-        daemon.peer_id = "host-a1"
+        daemon.peer_id = "host-cloud"
         daemon.served = {"child-h": "ag-hunter"}
         daemon.served_alias = {"child-h": "리서처"}
         daemon.agents = [{"id": "ag-hunter", "name": "리서처"}]

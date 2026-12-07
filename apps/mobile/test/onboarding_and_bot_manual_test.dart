@@ -12,6 +12,7 @@ import 'package:peers_bridge_mobile/data/deploy_providers.dart';
 import 'package:peers_bridge_mobile/l10n/app_strings.dart';
 import 'package:peers_bridge_mobile/main.dart';
 import 'package:peers_bridge_mobile/models/hub_models.dart';
+import 'package:peers_bridge_mobile/screens/chat_room_screen.dart';
 import 'package:peers_bridge_mobile/screens/peers_tab.dart';
 import 'package:peers_bridge_mobile/services/hub_api_client.dart';
 import 'package:peers_bridge_mobile/state/hub_controller.dart';
@@ -383,5 +384,85 @@ void main() {
       await tester.pump();
       controller.dispose();
     });
+
+    testWidgets(
+      'ChatRoomScreen overflow menu omits MCP setup while PeersTab shows purpose-named Bot Tools (MCP) in KO and EN',
+      (tester) async {
+        final controller = HubController(enableNotifications: false);
+        addTearDown(controller.dispose);
+        await controller.enterDemoMode();
+
+        // 1) ChatRoomScreen 1:1 menu must NOT contain MCP URL copy item.
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildDarkTheme(),
+            home: ChatRoomScreen(
+              controller: controller,
+              roomId: 'direct:scout',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('chat-room-menu-btn')));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('MCP'), findsNothing);
+        expect(find.byKey(const ValueKey('chat-room-bot-voice-item')), findsOneWidget);
+
+        // Dismiss popup menu.
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
+
+        // 2) PeersTab shows purpose-named Bot Tools (MCP) button & sheet in KO and EN.
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildDarkTheme(),
+            home: AnimatedBuilder(
+              animation: controller,
+              builder: (_, _) => PeersTab(controller: controller),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final mcpBtn = find.byKey(const ValueKey('peer-mcp-scout'));
+        expect(mcpBtn, findsOneWidget);
+        expect(find.byTooltip('협업 도구 연결 (MCP)'), findsWidgets);
+
+        await tester.tap(mcpBtn);
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('협업 도구 연결 (MCP)'), findsOneWidget);
+        expect(
+          find.text(
+            '다른 봇 호출과 업무 현황판 연동을 URL 한 줄로 연결합니다 (별도 스킬 설치 불필요)',
+          ),
+          findsOneWidget,
+        );
+
+        Navigator.of(
+          tester.element(find.textContaining('협업 도구 연결 (MCP)')),
+        ).pop();
+        await tester.pumpAndSettle();
+
+        await controller.setAppLanguage(AppLanguage.en);
+        await tester.pumpAndSettle();
+
+        expect(find.byTooltip('Bot Tools (MCP)'), findsWidgets);
+        await tester.tap(mcpBtn);
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('Bot Tools (MCP)'), findsOneWidget);
+        expect(
+          find.text(
+            'Enable cross-bot messaging and task board with one URL — no skill install needed',
+          ),
+          findsOneWidget,
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
   });
 }

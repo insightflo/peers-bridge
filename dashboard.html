@@ -56,7 +56,18 @@ dialog.svc-guide-dialog{width:min(560px,calc(100vw - 28px));max-height:min(88dvh
 .svc-step-num{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:999px;background:var(--primary-bg);border:1px solid var(--primary-border);color:var(--primary-text);font-size:11px;font-weight:700;margin-right:6px}
 .svc-guide-foot{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}dialog.svc-guide-dialog .svc-guide-foot .group{margin-top:0;flex:0 0 auto;flex-wrap:wrap}dialog.svc-guide-dialog .svc-guide-foot button,dialog.svc-guide-dialog .svc-guide-foot a{flex:0 0 auto!important;white-space:nowrap}.topline button{white-space:nowrap}
 .ktm-svc-banner{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:9px 14px;border-bottom:1px solid var(--warn-border);background:var(--notice-bg);color:var(--notice-text);font-size:11.5px;flex-shrink:0}
-.ktm-svc-banner.cloud-ok{border-bottom-color:var(--ok-border);background:var(--success-bg);color:var(--success-text)}
+.svc-opt-card{border:1px solid var(--border);border-radius:10px;padding:12px 14px;background:var(--panel-card-bg);display:grid;gap:8px;min-width:0}
+.svc-opt-card.primary-opt{border-color:var(--ok-border);background:var(--install-opt-bg);box-shadow:0 0 0 1px var(--install-rec-ring)}
+.svc-opt-title{font-size:12.5px;font-weight:700;color:var(--text);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}
+.svc-opt-actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:2px}
+dialog.svc-guide-dialog .svc-opt-actions .group{margin-top:0;flex:0 0 auto;flex-wrap:wrap}
+dialog.svc-guide-dialog .svc-opt-actions button,dialog.svc-guide-dialog .svc-opt-actions a{flex:0 0 auto!important;white-space:nowrap}
+.svc-fallback-toggle{width:100%;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;font-size:11.5px;color:var(--soft);background:transparent;border:1px dashed var(--border);border-radius:9px}
+.svc-fallback-toggle:hover{border-color:var(--cyan);color:var(--text);background:var(--panel-card-bg)}
+.svc-gate-note{padding:8px 10px;border-radius:8px;font-size:11.5px;font-weight:600;line-height:1.45;border:1px solid var(--border)}
+.svc-gate-note.ok{border-color:var(--ok-border);background:var(--success-bg);color:var(--success-text)}
+.svc-gate-note.warn{border-color:var(--warn-border);background:var(--notice-bg);color:var(--notice-text)}
+#svcGuideCloudSendBtn:disabled{cursor:not-allowed}
 .ktm-svc-banner .group{gap:6px}
 .ktm-svc-banner button,.ktm-svc-banner a{padding:4px 9px;font-size:11px}.form .check{display:flex}.form-note button{font-size:10px;padding:3px 8px;margin-left:6px}.field-label{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--soft)}.field-label button{font-size:10px;padding:3px 8px}.agent-list{display:grid;gap:2px;max-height:190px;overflow:auto;overscroll-behavior:contain;border:1px solid var(--border);border-radius:7px;padding:6px}.agent-list .check{margin:2px 0}.agent-list .empty{padding:12px 6px}.agent-name{flex:1}
 .attachments{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0}.attachment{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:7px;padding:4px 8px;font-size:11px;color:var(--cyan);text-decoration:none;overflow-wrap:anywhere}.attachment:hover{border-color:var(--cyan)}.attachment img{width:38px;height:38px;object-fit:cover;border-radius:5px;display:block;flex-shrink:0;outline:1px solid var(--img-outline);outline-offset:-1px}
@@ -793,7 +804,7 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
      <p class="form-note" id="editKind" hidden></p>
      <div class="manage-actions">
       <button type="button" id="openDirectChat" class="chat-launch">💬 대화방</button>
-      <button type="button" id="openMcpDialogBtn" title="이 봇용 원격 Streamable HTTP MCP 설정 복사">🔌 MCP 연결</button>
+      <button type="button" id="openMcpDialogBtn" title="다른 봇 호출·업무 현황판 연결 설정 (원격 MCP)">🧩 협업 도구 (MCP)</button>
       <button type="button" id="toggleMutePeer" title="이 봇의 송수신을 즉시 일시정지하거나 재개합니다">⏸ 일시정지</button>
       <button type="button" id="toggleNotifyMutePeer" aria-pressed="false" title="이 봇의 알림만 끄거나 켭니다 (대화·작업은 계속 유지)">🔔 알림 켜짐</button>
       <button type="button" id="wakePeerBtn" class="primary" title="잠든 호스트에 깨우기 신호를 즉시 보냅니다" hidden>⚡ 깨우기</button>
@@ -804,7 +815,7 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
       <p class="svc-inline-note" id="wakeStatusDetail"></p>
      </div>
      <div id="editServiceBanner" class="svc-box" hidden>
-      <div class="svc-box-title"><span id="editSvcBadge">Service Bot</span><div class="group"><button type="button" id="openSvcGuideBtn" class="primary" hidden>🧭 연결 가이드</button><button type="button" id="editCloudBootstrapBtn" hidden>☁️ 클라우드 설치 보내기</button><a id="editSvcOpenLink" class="attachment" href="#" target="_blank" rel="noopener noreferrer" hidden>🌐 사이트 열기</a><button type="button" id="testServicePeer">🔌 연결 테스트</button></div></div>
+      <div class="svc-box-title"><span id="editSvcBadge">Service Bot</span><div class="group"><button type="button" id="openSvcGuideBtn" class="primary" hidden>🧭 연결·협업 마법사</button><a id="editSvcOpenLink" class="attachment" href="#" target="_blank" rel="noopener noreferrer" hidden>🌐 사이트 열기</a><button type="button" id="testServicePeer">🔌 연결 테스트</button></div></div>
       <p class="svc-inline-note" id="editSvcSummary"></p>
       <div class="inline-status" id="serviceTestStatus" role="status" hidden></div>
       <div id="editSvcWebCmds" hidden><code id="editSvcLoginCmd" hidden></code><button type="button" id="editSvcLoginCopy" hidden></button><code id="editSvcRunCmd" hidden></code><button type="button" id="editSvcRunCopy" hidden></button></div>
@@ -978,7 +989,7 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
 </dialog>
 <dialog id="mcpDialog" class="svc-guide-dialog" aria-labelledby="mcpDialogTitle">
  <div class="svc-guide-head">
-  <div><h2 id="mcpDialogTitle">🔌 원격 MCP 연결</h2><p class="form-note" id="mcpDialogDesc">봇 앱의 MCP 설정에 아래 내용만 붙여넣으면 별도 스크립트나 스킬 설치 없이 바로 연결됩니다.</p></div>
+  <div><h2 id="mcpDialogTitle">🧩 봇 협업 도구 연결 (원격 MCP)</h2><p class="form-note" id="mcpDialogDesc">다른 봇 호출·업무 현황판 기능을 URL 한 줄로 연결합니다. (별도 스킬 설치 불필요)</p></div>
   <button type="button" id="mcpDialogCloseX" aria-label="Close">×</button>
  </div>
  <div class="svc-step">
@@ -1125,7 +1136,7 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
     <button type="button" class="copy" id="svcWebPreviewCopy" hidden>Copy</button>
    </div>
   </div>
-  <label id="aliasField"><span id="aliasFieldLabel">피어 이름 (한글·영문 가능)</span><input name="alias" required maxlength="64" autocomplete="off" placeholder="예: 피클, 운영봇, Claude"></label>
+  <label id="aliasField"><span id="aliasFieldLabel">피어 이름 (한글·영문 가능)</span><input name="alias" required maxlength="64" autocomplete="off" placeholder="예: OpsBot, ResearchBot, Claude"></label>
   <label>Tag<input name="role" maxlength="64" autocomplete="off" placeholder="e.g. muse, grokbot, openbot"></label>
   <label>Summary<textarea name="summary" placeholder="What is this peer working on?"></textarea></label>
   <label id="cwdField">Working directory<input name="cwd" placeholder="/path/to/project"></label>
@@ -1170,8 +1181,6 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
     <button type="button" id="ktmAutoReadBtn" class="ktm-auto-read-btn" aria-pressed="false" title="새 봇 메시지 자동 읽기 켜기">🔊 자동읽기</button>
     <button type="button" id="ktmNotifyBtn" class="ktm-notify-btn" hidden aria-pressed="false" title="이 봇의 알림 끄기/켜기">🔔 알림</button>
     <button type="button" id="ktmCallBtn" class="ktm-call-btn" hidden title="이 봇과 실시간 음성 통화 시작">📞 통화</button>
-    <button type="button" id="ktmMcpBtn" hidden title="이 봇용 원격 MCP 연결 설정 복사">🔌 MCP</button>
-    <button type="button" id="ktmCloudBootstrapBtn" hidden title="이 봇에게 peers_client.py + peers 스킬(SKILL.md) 1회용 설치 지시 전송">📦 peers 스킬</button>
     <button type="button" id="ktmMuteBtn" hidden title="이 봇의 송수신을 즉시 일시정지/재개 (대기열 즉시 비움)">⏸ 일시정지</button>
     <button type="button" id="ktmSummarizeBtn" hidden title="이 방에 모인 에이전트 의견을 한 에이전트에게 정리 요청">📋 의견 정리</button>
     <button type="button" id="ktmInviteBtn" hidden>멤버 편집</button>
@@ -1179,8 +1188,7 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
     <button type="button" id="ktmClose" aria-label="Close">×</button>
    </div>
   </header>
-  <div id="ktmOfflineSvcBanner" class="ktm-svc-banner" hidden><span id="ktmOfflineSvcText"></span><div class="group"><a id="ktmOfflineSvcLink" class="attachment" href="#" target="_blank" rel="noopener noreferrer">🌐 사이트 열기</a><button type="button" id="ktmOfflineSvcGuide" class="primary">🧭 연결 가이드</button></div></div>
-  <div id="ktmCloudOkBanner" class="ktm-svc-banner cloud-ok" hidden><span id="ktmCloudOkText"></span><button type="button" id="ktmCloudOkDismiss">확인</button></div>
+  <div id="ktmOfflineSvcBanner" class="ktm-svc-banner" hidden><span id="ktmOfflineSvcText">이 봇은 아직 연결 설정이 완료되지 않았습니다</span><button type="button" id="ktmOfflineSvcGuide" class="primary">🧭 설정 마법사 열기</button></div>
   <div id="ktmMutedBanner" class="ktm-svc-banner" hidden><span id="ktmMutedText"></span><button type="button" id="ktmMutedResumeBtn" class="primary">▶ 지금 재개</button></div>
   <div id="ktmSummaryPanel" class="ktm-summary-panel" hidden>
    <div class="ktm-sum-head"><span id="ktmSumTitle">📋 그룹 의견 한 번에 정리 시키기</span><button type="button" id="ktmSumCancel" aria-label="Close summary panel" style="padding:2px 7px;font-size:12px">×</button></div>
@@ -1264,12 +1272,12 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
  <nav class="wiz-stepper" id="svcGuideStepper" aria-label="Setup steps">
   <button type="button" class="wiz-step-tab active" data-step="1"><span class="wiz-step-badge">1</span><span class="wiz-step-lbl" id="svcStepTab1Lbl">1단계 · 준비</span></button>
   <button type="button" class="wiz-step-tab" data-step="2"><span class="wiz-step-badge">2</span><span class="wiz-step-lbl" id="svcStepTab2Lbl">2단계 · 실행</span></button>
-  <button type="button" class="wiz-step-tab" data-step="3"><span class="wiz-step-badge">3</span><span class="wiz-step-lbl" id="svcStepTab3Lbl">3단계 · 확인 &amp; 협업</span></button>
+  <button type="button" class="wiz-step-tab" data-step="3"><span class="wiz-step-badge">3</span><span class="wiz-step-lbl" id="svcStepTab3Lbl">3단계 · 협업 기능</span></button>
  </nav>
  <div id="svcGuideOnlineBanner" class="wiz-celebrate" hidden>
   <span id="svcGuideOnlineBannerText">🎉 봇이 연결되었습니다!</span>
   <div class="group">
-   <button type="button" id="svcGuideBannerStep3Btn">3단계 협업 설정 →</button>
+   <button type="button" id="svcGuideBannerStep3Btn">3단계 · 협업 기능 →</button>
    <button type="button" id="svcGuideBannerChatBtn" class="chat-launch">💬 바로 대화</button>
   </div>
  </div>
@@ -1298,8 +1306,26 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
   <details class="sub" id="svcGuideLoginDetails"><summary id="svcGuideLoginSummary">세션이 만료돼 재로그인이 필요하다면? (로그인 창만 다시 열기)</summary><pre class="svc-cmd-box"><code id="svcGuideLoginCmd"></code></pre><div class="svc-cmd-actions"><span></span><button type="button" id="svcGuideLoginCopy">📋 로그인 명령 복사</button></div></details>
  </section>
  <section class="svc-step" id="svcGuideStep3" hidden>
-  <div class="svc-step-head"><span><i class="svc-step-num">3</i><span id="svcGuideStep3Title">연결 확인 &amp; 봇 간 협업 연동 (택 1 · MCP 권장)</span></span><div class="group"><button type="button" id="svcGuideMcpBtn" class="primary">🔌 MCP 설정 (권장)</button><button type="button" id="svcGuideCloudSendBtn">📦 peers 스킬 보내기</button><a id="svcGuideSkillLink" class="attachment" href="/skills/peers/SKILL.md" target="_blank" rel="noopener noreferrer">📄 SKILL.md</a></div></div>
-  <p class="svc-inline-note" id="svcGuideStep3Desc"><strong>MCP 지원 봇</strong>(Claude · Codex · Cursor · OpenBot 등)은 <strong>🔌 MCP 설정</strong>으로 URL 한 줄만 등록하면 끝나며 <strong>별도 스킬 주입이 필요 없습니다</strong>. MCP를 지원하지 않거나 로컬 파일 첨부가 필요할 때만 2단계 브릿지가 ONLINE인 상태에서 <strong>📦 peers 스킬</strong>을 설치하세요.</p>
+  <div class="svc-step-head"><span><i class="svc-step-num">3</i><span id="svcGuideStep3Title">3단계 · 봇 협업 기능 켜기 (다른 봇 호출 · 업무 현황판)</span></span></div>
+  <p class="svc-inline-note" id="svcGuideStep3Desc">아래 두 방식 중 하나만 연결하면 됩니다 (둘 다 할 필요 없음). 먼저 1순위를 시도하고, MCP를 지원하지 않는 봇일 때만 2순위를 사용하세요.</p>
+  <div class="svc-opt-card primary-opt" id="svcGuideOpt1Box">
+   <div class="svc-opt-title"><span id="svcGuideOpt1Title">1순위 · 🔌 협업 도구 직접 연결 (원격 MCP · 권장)</span></div>
+   <p class="svc-inline-note" id="svcGuideOpt1Desc">Claude · Codex · Cursor · OpenBot · Pickle 등 MCP 지원 봇은 URL 한 줄만 넣으면 다른 봇 호출과 업무 현황판이 바로 열립니다.</p>
+   <div class="svc-opt-actions"><button type="button" id="svcGuideMcpBtn" class="primary">🔌 MCP 연결 설정 열기</button></div>
+  </div>
+  <button type="button" id="svcGuideFallbackToggle" class="svc-fallback-toggle" aria-expanded="false" aria-controls="svcGuideFallbackBox">이 봇은 MCP를 지원하지 않아요 → 2순위(대화로 스킬 주입) 보기 ▾</button>
+  <div class="svc-opt-card" id="svcGuideFallbackBox" hidden>
+   <div class="svc-opt-title"><span id="svcGuideOpt2Title">2순위 · 📦 대화로 협업 스킬 자동 주입 (MCP 미지원 봇 전용)</span></div>
+   <p class="svc-inline-note" id="svcGuideOpt2Desc">Muse·웹 채팅 봇처럼 MCP 설정 메뉴가 없는 봇 전용입니다. 2단계로 연결된 브릿지 대화를 통해 1회성 설치 지시를 자동 전송합니다.</p>
+   <div id="svcGuideCloudGateNote" class="svc-gate-note warn">⏳ 먼저 2단계 수신 브릿지를 실행해야 이 봇에 주입할 수 있습니다.</div>
+   <div class="svc-opt-actions">
+    <div class="group">
+     <button type="button" id="svcGuideCloudSendBtn" class="primary" disabled>📦 지금 협업 스킬 자동 주입하기</button>
+     <button type="button" id="svcGuideBackToStep2Btn" hidden>← 2단계로 돌아가기</button>
+    </div>
+    <a id="svcGuideSkillLink" class="attachment" href="/skills/peers/SKILL.md" target="_blank" rel="noopener noreferrer">📄 SKILL.md</a>
+   </div>
+  </div>
  </section>
  <div id="svcGuideTestStatus" class="inline-status" role="status" hidden></div>
  <div class="svc-guide-foot" style="justify-content:space-between">
@@ -2733,9 +2759,8 @@ function fillEditor() { const peer = peers().find(p => p.id === selected); $('ed
   const isApi = svc.adapter === 'api', isWeb = svc.adapter === 'web';
   $('editSvcBadge').textContent = isWeb ? t('🌐 웹 로그인 브릿지 · ','🌐 Web Login Bridge · ') + text(svc.provider || 'web') : (isApi ? t('⚡ 허브 내장 API 봇 · ','⚡ Hub-hosted API Bot · ') + text(svc.provider || 'api') : t('🔗 허브 내장 Webhook 봇','🔗 Hub-hosted Webhook Bot'));
   $('editSvcSummary').textContent = [text(svc.endpoint), isApi && svc.model ? svc.model : '', isWeb ? t('드라이버: ','Driver: ') + (svc.driver === 'playwright' ? 'Playwright' : t('사용자 기본 브라우저','Default browser')) : (svc.has_api_key ? t('API 키 저장됨','API key saved') : t('API 키 없음','No API key'))].filter(Boolean).join(' · ');
-  const openLink = $('editSvcOpenLink'), guideBtn = $('openSvcGuideBtn'), cloudBtn = $('editCloudBootstrapBtn');
+  const openLink = $('editSvcOpenLink'), guideBtn = $('openSvcGuideBtn');
   if (guideBtn) guideBtn.hidden = !isWeb;
-  if (cloudBtn) cloudBtn.hidden = !isWeb;
   if (openLink) {
    const safeUrl = /^https?:\/\//i.test(text(svc.endpoint)) ? text(svc.endpoint) : '';
    openLink.hidden = !isWeb || !safeUrl;
@@ -3550,10 +3575,13 @@ function buildCloudAgentPrompt(alias, svc) {
 let svcGuidePeerId = '';
 let svcGuideCmdMode = 'desktop';
 let svcGuideStep = 1;
+let svcGuideFallbackOpen = false;
 const svcGuideDoneSteps = new Set();
 function setSvcGuideStep(step, markPrevDone = false) {
  if (markPrevDone && svcGuideStep >= 1 && svcGuideStep <= 3) svcGuideDoneSteps.add(svcGuideStep);
- svcGuideStep = Math.max(1, Math.min(3, step));
+ const nextStep = Math.max(1, Math.min(3, step));
+ if (nextStep !== svcGuideStep) svcGuideFallbackOpen = false;
+ svcGuideStep = nextStep;
  renderServiceGuide();
 }
 function renderSubCmdCards(container, items) {
@@ -3607,16 +3635,16 @@ function renderServiceGuide() {
    if (badge) badge.textContent = isDone ? '✓' : String(n);
   }
  }
- if ($('svcStepTab1Lbl')) $('svcStepTab1Lbl').textContent = t('1단계 · 준비', '1 · Prepare');
- if ($('svcStepTab2Lbl')) $('svcStepTab2Lbl').textContent = t('2단계 · 실행', '2 · Run Bridge');
- if ($('svcStepTab3Lbl')) $('svcStepTab3Lbl').textContent = t('3단계 · 확인 & 협업', '3 · Verify & Collab');
+ if ($('svcStepTab1Lbl')) $('svcStepTab1Lbl').textContent = t('1단계 · 준비', 'Step 1 · Prepare');
+ if ($('svcStepTab2Lbl')) $('svcStepTab2Lbl').textContent = t('2단계 · 실행', 'Step 2 · Run Bridge');
+ if ($('svcStepTab3Lbl')) $('svcStepTab3Lbl').textContent = t('3단계 · 협업 기능', 'Step 3 · Bot Tools');
  const banner = $('svcGuideOnlineBanner');
  if (banner) {
   banner.hidden = !(isLive || isCloudOk);
-  if ($('svcGuideOnlineBannerText')) $('svcGuideOnlineBannerText').textContent = t('🎉 봇이 연결되었습니다! 바로 대화하거나 3단계 협업을 설정하세요.', '🎉 Bot is ONLINE! Jump straight into chat or configure Step 3 collaboration.');
+  if ($('svcGuideOnlineBannerText')) $('svcGuideOnlineBannerText').textContent = t('🎉 봇이 연결되었습니다! 바로 대화하거나 3단계 협업 기능을 켜세요.', '🎉 Bot is ONLINE! Jump straight into chat or enable Step 3 bot tools.');
   if ($('svcGuideBannerStep3Btn')) {
    $('svcGuideBannerStep3Btn').hidden = !isWeb || svcGuideStep === 3;
-   $('svcGuideBannerStep3Btn').textContent = t('3단계 협업 →', 'Step 3 Collab →');
+   $('svcGuideBannerStep3Btn').textContent = t('3단계 · 협업 기능 →', 'Step 3 · Bot Tools →');
   }
   if ($('svcGuideBannerChatBtn')) $('svcGuideBannerChatBtn').textContent = t('💬 바로 대화', '💬 Open Chat');
  }
@@ -3632,10 +3660,34 @@ function renderServiceGuide() {
   nextBtn.hidden = !isWeb || svcGuideStep >= 3;
   nextBtn.textContent = svcGuideStep === 1
    ? t('완료 · 2단계 실행 명령 보기 →', 'Next: Run Commands →')
-   : t('완료 · 3단계 확인 & 협업 →', 'Next: Verify & Collab →');
+   : t('완료 · 3단계 협업 기능 →', 'Next: Step 3 · Bot Tools →');
  }
+ const fallbackToggle = $('svcGuideFallbackToggle');
+ const fallbackBox = $('svcGuideFallbackBox');
+ if (fallbackToggle) {
+  fallbackToggle.setAttribute('aria-expanded', String(svcGuideFallbackOpen));
+  fallbackToggle.textContent = svcGuideFallbackOpen
+   ? t('2순위(대화로 스킬 주입) 접기 ▴', 'Hide Option 2 (Skill Injection) ▴')
+   : t('이 봇은 MCP를 지원하지 않아요 → 2순위(대화로 스킬 주입) 보기 ▾', 'This bot doesn\'t support MCP → Show Option 2 (Skill Injection) ▾');
+ }
+ if (fallbackBox) fallbackBox.hidden = !svcGuideFallbackOpen;
+ const cloudGateNote = $('svcGuideCloudGateNote');
  const cloudSendBtn = $('svcGuideCloudSendBtn');
- if (cloudSendBtn) cloudSendBtn.disabled = !isLive;
+ const backToStep2Btn = $('svcGuideBackToStep2Btn');
+ if (cloudGateNote) {
+  cloudGateNote.className = 'svc-gate-note ' + (isLive ? 'ok' : 'warn');
+  cloudGateNote.textContent = isLive
+   ? t('✅ 2단계 브릿지가 연결되어 지금 바로 주입할 수 있습니다.', '✅ Step 2 bridge is ONLINE — ready to inject now.')
+   : t('⏳ 먼저 2단계 수신 브릿지를 실행해야 이 봇에 주입할 수 있습니다.', '⏳ Run the Step 2 bridge first before injecting into this bot.');
+ }
+ if (cloudSendBtn) {
+  cloudSendBtn.disabled = !isLive;
+  cloudSendBtn.textContent = t('📦 지금 협업 스킬 자동 주입하기', '📦 Auto-Inject Collaboration Skill Now');
+ }
+ if (backToStep2Btn) {
+  backToStep2Btn.hidden = isLive;
+  backToStep2Btn.textContent = t('← 2단계로 돌아가기', '← Back to Step 2');
+ }
  const openLink = $('svcGuideOpenLink');
  const safeUrl = /^https?:\/\//i.test(text(svc.endpoint)) ? text(svc.endpoint) : '';
  openLink.hidden = !safeUrl;
@@ -3700,6 +3752,7 @@ function openServiceGuide(peerId) {
  const drv = sc.driver || 'auto';
  svcGuideCmdMode = drv === 'playwright' ? 'vps' : 'desktop';
  svcGuideDoneSteps.clear();
+ svcGuideFallbackOpen = false;
  if (online(peer) || sc.cloud_connected) { svcGuideDoneSteps.add(1); svcGuideDoneSteps.add(2); svcGuideStep = 3; }
  else svcGuideStep = 1;
  if ($('svcGuideIncludeToken')) $('svcGuideIncludeToken').checked = !!effectiveMcpToken() || true;
@@ -4005,7 +4058,6 @@ $('peerHistoryCloseBtn').addEventListener('click',() => $('peerHistoryDialog').c
 $('peerHistoryDialog').addEventListener('click',event => { if (event.target === $('peerHistoryDialog')) $('peerHistoryDialog').close(); });
 $('peerHistoryChatBtn').addEventListener('click',() => { const id = selected; $('peerHistoryDialog').close(); if (id) openMessengerRoom('direct:' + id); });
 $('openSvcGuideBtn').addEventListener('click',() => { if (selected) openServiceGuide(selected); });
-$('editCloudBootstrapBtn').addEventListener('click',() => { if (selected) triggerCloudBootstrap(selected, 'serviceTestStatus', $('editCloudBootstrapBtn'), false); });
 $('svcGuideCloudSendBtn').addEventListener('click',() => { if (svcGuidePeerId) triggerCloudBootstrap(svcGuidePeerId, 'svcGuideTestStatus', $('svcGuideCloudSendBtn'), true); });
 let mcpDialogPeerId = '', mcpDialogFormat = 'url', resolvedHubToken = '';
 function effectiveMcpToken() {
@@ -4028,10 +4080,12 @@ async function ensureMcpTokenLoaded() {
 function renderMcpDialog() {
  const peer = mcpDialogPeerId ? peers().find(p => p.id === mcpDialogPeerId) : null;
  const label = peer ? peerLabel(peer) : 'peers-bridge';
- $('mcpDialogTitle').textContent = peer ? t('🔌 ' + label + ' 원격 MCP 연결', '🔌 Remote MCP · ' + label) : t('🔌 원격 MCP 연결', '🔌 Remote MCP Connection');
+ $('mcpDialogTitle').textContent = peer
+  ? t('🧩 ' + label + ' 협업 도구 연결 (원격 MCP)', '🧩 Connect Bot Tools (Remote MCP) · ' + label)
+  : t('🧩 봇 협업 도구 연결 (원격 MCP)', '🧩 Connect Bot Tools (Remote MCP)');
  $('mcpDialogDesc').textContent = t(
-  '봇 앱의 MCP 설정에 아래 내용만 붙여넣으면 별도 스크립트나 스킬 설치 없이 바로 연결됩니다.',
-  'Paste the snippet below into your bot app MCP settings — no scripts or skills needed.'
+  '다른 봇 호출·업무 현황판 기능을 URL 한 줄로 연결합니다. (별도 스킬 설치 불필요)',
+  'Connect cross-bot calls and the Task Board with a single URL. (No separate skill install needed.)'
  );
  const baseUrl = location.origin + '/mcp' + (peer ? ('?peer=' + encodeURIComponent(peer.id)) : '');
  const activeTok = effectiveMcpToken();
@@ -4110,11 +4164,6 @@ function openMcpDialog(peerId = '') {
 }
 $('openMcpDialogBtn').addEventListener('click',() => { if (selected) openMcpDialog(selected); });
 $('svcGuideMcpBtn').addEventListener('click',() => { const id = svcGuidePeerId; $('svcGuideDialog').close(); openMcpDialog(id); });
-$('ktmMcpBtn').addEventListener('click',() => {
- const cfg = roomConfig(activeRoomId);
- const targetId = cfg.type === 'direct' && cfg.members[0] ? cfg.members[0] : '';
- openMcpDialog(targetId);
-});
 for (const b of $('mcpFormatTabs').querySelectorAll('button')) {
  b.addEventListener('click',() => { mcpDialogFormat = b.dataset.fmt || 'url'; renderMcpDialog(); });
 }
@@ -4125,11 +4174,6 @@ $('mcpCopySnippetBtn').addEventListener('click',() => copyPlainText($('mcpSnippe
 $('mcpDialogCloseX').addEventListener('click',() => $('mcpDialog').close());
 $('mcpDialogCloseBtn').addEventListener('click',() => $('mcpDialog').close());
 $('mcpDialog').addEventListener('click',event => { if (event.target === $('mcpDialog')) $('mcpDialog').close(); });
-$('ktmCloudBootstrapBtn').addEventListener('click',() => {
- const cfg = roomConfig(activeRoomId);
- const targetId = cfg.type === 'direct' && cfg.members[0] ? cfg.members[0] : '';
- if (targetId) triggerCloudBootstrap(targetId, 'ktmStatus', $('ktmCloudBootstrapBtn'), false);
-});
 $('toggleMutePeer').addEventListener('click',() => {
  const peer = peers().find(p => p.id === selected);
  if (!peer || isHuman(peer)) return;
@@ -4188,6 +4232,8 @@ if ($('svcGuideStepper')) for (const tab of $('svcGuideStepper').querySelectorAl
 if ($('svcGuidePrevBtn')) $('svcGuidePrevBtn').addEventListener('click', () => setSvcGuideStep(svcGuideStep - 1, false));
 if ($('svcGuideNextBtn')) $('svcGuideNextBtn').addEventListener('click', () => setSvcGuideStep(svcGuideStep + 1, true));
 if ($('svcGuideBannerStep3Btn')) $('svcGuideBannerStep3Btn').addEventListener('click', () => setSvcGuideStep(3, true));
+if ($('svcGuideFallbackToggle')) $('svcGuideFallbackToggle').addEventListener('click', () => { svcGuideFallbackOpen = !svcGuideFallbackOpen; renderServiceGuide(); });
+if ($('svcGuideBackToStep2Btn')) $('svcGuideBackToStep2Btn').addEventListener('click', () => setSvcGuideStep(2, false));
 if ($('svcGuideBannerChatBtn')) $('svcGuideBannerChatBtn').addEventListener('click', () => { const id = svcGuidePeerId; $('svcGuideDialog').close(); if (id) openMessengerRoom('direct:' + id); });
 $('svcGuideTestBtn').addEventListener('click',async () => {
  if (!svcGuidePeerId) return;
@@ -4202,12 +4248,6 @@ $('svcGuideTestBtn').addEventListener('click',async () => {
  finally { btn.disabled = false; }
 });
 $('svcGuideChatBtn').addEventListener('click',() => { const id = svcGuidePeerId; $('svcGuideDialog').close(); if (id) openMessengerRoom('direct:' + id); });
-const dismissedCloudBanners = new Set();
-$('ktmCloudOkDismiss').addEventListener('click',() => {
- const cfg = roomConfig(activeRoomId);
- if (cfg.type === 'direct' && cfg.members[0]) dismissedCloudBanners.add(cfg.members[0]);
- $('ktmCloudOkBanner').hidden = true;
-});
 $('ktmOfflineSvcGuide').addEventListener('click',() => {
  const cfg = roomConfig(activeRoomId);
  const targetId = cfg.type === 'direct' && cfg.members[0] ? cfg.members[0] : '';
@@ -5044,6 +5084,10 @@ function applyStaticLang() {
  setTxt('#registerDialogDesc', '외부 서비스 봇(Muse · GrokBot · 피클 · API)이나 OpenBot 에이전트를 허브에 추가합니다.', 'Add an external service bot (Muse, GrokBot, Pickle, API) or OpenBot agent.');
  setTxt('#registerDialogCancel', '취소', 'Cancel');
  setTxt('#openDirectChat', '💬 대화방', '💬 Chat');
+ setTxt('#openMcpDialogBtn', '🧩 협업 도구 (MCP)', '🧩 Bot Tools (MCP)');
+ setTitle('openMcpDialogBtn', '다른 봇 호출·업무 현황판 연결 설정 (원격 MCP)', 'Connect cross-bot & task board tools (Remote MCP)');
+ setTxt('#mcpDialogTitle', '🧩 봇 협업 도구 연결 (원격 MCP)', '🧩 Connect Bot Tools (Remote MCP)');
+ setTxt('#mcpDialogDesc', '다른 봇 호출·업무 현황판 기능을 URL 한 줄로 연결합니다. (별도 스킬 설치 불필요)', 'Connect cross-bot calls and the Task Board with a single URL. (No separate skill install needed.)');
  setTxt('#toggleNotifyMutePeer', '🔔 알림 켜짐', '🔔 Alerts On');
  setTitle('toggleNotifyMutePeer', '이 봇의 알림만 끄거나 켭니다 (대화·작업은 계속 유지)', 'Mute or unmute alerts from this bot only (chat & work continue)');
  setTxt('#tokenTitle', '허브 연결', 'Connect to your hub');
@@ -5099,13 +5143,20 @@ function applyStaticLang() {
  setTxt('#editSvcSubAgentsLabel', '하위 에이전트 (쉼표 구분)', 'Sub-agents (comma-separated)');
  setTxt('#svcWebBoxTitle', '어디서 로그인해야 하나요?', 'Where should I log in?');
  setTxt('#svcWebBoxNote', '로그인은 브릿지를 상시 실행할 머신에서 1회 진행합니다. 화면이 있는 Mac · Windows · Ubuntu 데스크톱이면 화면공유 없이 브라우저를 바로 띄워 로그인하고, 터미널 전용 Linux 서버(24시간 권장)라면 임시 VNC 화면공유로 1회 로그인 후 창 없이 상시 실행됩니다.', 'Sign in once on the machine running the bridge: open the browser directly on Mac/Windows/Ubuntu desktops (no VNC needed), or use temporary localhost VNC once on headless Linux servers then run headless 24/7.');
- setTxt('#openSvcGuideBtn', '🧭 연결 가이드', '🧭 Setup Guide');
- setTxt('#editCloudBootstrapBtn', '📦 peers 스킬+연결 보내기', '📦 Send peers Skill');
- setTxt('#ktmCloudBootstrapBtn', '📦 peers 스킬', '📦 peers Skill');
- setTxt('#svcGuideStep3Title', '연결 확인 & 봇 간 협업 연동 (택 1 · MCP 권장)', 'Verify & cross-bot collaboration (Choose 1 · MCP recommended)');
- setTxt('#svcGuideStep3Desc', 'MCP 지원 봇(Claude · Codex · Cursor · OpenBot 등)은 🔌 MCP 설정으로 URL 한 줄만 등록하면 끝나며 별도 스킬 주입이 필요 없습니다. MCP를 지원하지 않거나 로컬 파일 첨부가 필요할 때만 2단계 브릿지가 ONLINE인 상태에서 📦 peers 스킬을 설치하세요.', 'For MCP-capable bots (Claude, Codex, Cursor, OpenBot), click 🔌 MCP Config to add one URL — no skill injection needed. Only use 📦 Send peers Skill (when Step 2 is ONLINE) for non-MCP bots or local file attachments.');
- setTxt('#svcGuideMcpBtn', '🔌 MCP 설정 (권장)', '🔌 MCP Config (Recommended)');
- setTxt('#svcGuideCloudSendBtn', '📦 peers 스킬 보내기', '📦 Send peers Skill');
+ setTxt('#openSvcGuideBtn', '🧭 연결·협업 마법사', '🧭 Setup & Collab Wizard');
+ setTxt('#ktmOfflineSvcText', '이 봇은 아직 연결 설정이 완료되지 않았습니다', 'This bot is not connected yet');
+ setTxt('#ktmOfflineSvcGuide', '🧭 설정 마법사 열기', '🧭 Open Setup Wizard');
+ setTxt('#svcStepTab3Lbl', '3단계 · 협업 기능', 'Step 3 · Bot Tools');
+ setTxt('#svcGuideStep3Title', '3단계 · 봇 협업 기능 켜기 (다른 봇 호출 · 업무 현황판)', 'Step 3 · Enable Bot Collaboration (Cross-Bot & Task Board)');
+ setTxt('#svcGuideStep3Desc', '아래 두 방식 중 하나만 연결하면 됩니다 (둘 다 할 필요 없음). 먼저 1순위를 시도하고, MCP를 지원하지 않는 봇일 때만 2순위를 사용하세요.', 'Pick ONLY ONE method below — never both. Try Option 1 first; only use Option 2 if your bot app does not support MCP.');
+ setTxt('#svcGuideOpt1Title', '1순위 · 🔌 협업 도구 직접 연결 (원격 MCP · 권장)', 'Option 1 · 🔌 Direct Tool Link (Remote MCP · Recommended)');
+ setTxt('#svcGuideOpt1Desc', 'Claude · Codex · Cursor · OpenBot · Pickle 등 MCP 지원 봇은 URL 한 줄만 넣으면 다른 봇 호출과 업무 현황판이 바로 열립니다.', 'For MCP-capable bots (Claude, Codex, Cursor, OpenBot, Pickle), paste a single URL to unlock cross-bot calls and the Task Board immediately.');
+ setTxt('#svcGuideMcpBtn', '🔌 MCP 연결 설정 열기', '🔌 Open MCP Setup');
+ setTxt('#svcGuideFallbackToggle', svcGuideFallbackOpen ? '2순위(대화로 스킬 주입) 접기 ▴' : '이 봇은 MCP를 지원하지 않아요 → 2순위(대화로 스킬 주입) 보기 ▾', svcGuideFallbackOpen ? 'Hide Option 2 (Skill Injection) ▴' : 'This bot doesn\'t support MCP → Show Option 2 (Skill Injection) ▾');
+ setTxt('#svcGuideOpt2Title', '2순위 · 📦 대화로 협업 스킬 자동 주입 (MCP 미지원 봇 전용)', 'Option 2 · 📦 Auto-Inject Collaboration Skill (Non-MCP Bots Only)');
+ setTxt('#svcGuideOpt2Desc', 'Muse·웹 채팅 봇처럼 MCP 설정 메뉴가 없는 봇 전용입니다. 2단계로 연결된 브릿지 대화를 통해 1회성 설치 지시를 자동 전송합니다.', 'For bots without an MCP settings menu (such as Muse or web chat bots). Automatically sends a one-time setup instruction through the Step 2 bridge chat.');
+ setTxt('#svcGuideCloudSendBtn', '📦 지금 협업 스킬 자동 주입하기', '📦 Auto-Inject Collaboration Skill Now');
+ setTxt('#svcGuideBackToStep2Btn', '← 2단계로 돌아가기', '← Back to Step 2');
  setTxt('#svcGuideStep1Title', '실행 환경 선택 & 준비', 'Choose host environment & prepare');
  setTxt('#svcGuideStep2Title', '수신 브릿지 설치 & 실행', 'Install & run live web bridge');
  setTxt('#svcGuideLoginCopy', '📋 로그인 명령 복사', '📋 Copy Login Command');
@@ -6147,16 +6198,12 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
  if (cfg.type !== 'group' && cfg.type !== 'all') hideSummaryPanel();
  else if ($('ktmSummaryPanel') && !$('ktmSummaryPanel').hidden) refreshSummaryPreview();
  const offBanner = $('ktmOfflineSvcBanner');
- const cloudOkBanner = $('ktmCloudOkBanner');
- const cloudChatBtn = $('ktmCloudBootstrapBtn');
- const ktmMcpBtn = $('ktmMcpBtn');
  const ktmMuteBtn = $('ktmMuteBtn');
  const ktmNotifyBtn = $('ktmNotifyBtn');
  const ktmCallBtn = $('ktmCallBtn');
  const mutedBanner = $('ktmMutedBanner');
  const directPeer = cfg.type === 'direct' && cfg.members.length === 1 ? peers().find(p => p.id === cfg.members[0]) : null;
  const isDirectWebSvc = !!(directPeer && directPeer.service_config && directPeer.service_config.adapter === 'web');
- const isCloudDone = !!(isDirectWebSvc && directPeer.service_config.cloud_connected);
  if (ktmNotifyBtn) {
   const showNotify = !!(cfg.type === 'direct' && directPeer && !isHuman(directPeer));
   ktmNotifyBtn.hidden = !showNotify;
@@ -6183,8 +6230,6 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
    );
   }
  }
- if (cloudChatBtn) cloudChatBtn.hidden = !(directPeer && online(directPeer) && !isHuman(directPeer));
- if (ktmMcpBtn) ktmMcpBtn.hidden = !(directPeer && !isHuman(directPeer));
  if (ktmMuteBtn) {
   const showDirectMute = !!(directPeer && !isHuman(directPeer));
   ktmMuteBtn.hidden = !showDirectMute;
@@ -6202,23 +6247,12 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
    $('ktmMutedResumeBtn').textContent = t('▶ 지금 재개','▶ Resume now');
   }
  }
- if (cloudOkBanner) {
-  const showCloudOk = isCloudDone && !dismissedCloudBanners.has(directPeer.id);
-  cloudOkBanner.hidden = !showCloudOk;
-  if (showCloudOk) {
-   $('ktmCloudOkText').textContent = t('☁️ ' + peerLabel(directPeer) + ' 클라우드 협업 연결됨 — 다른 봇 직접 호출·크론 동기화 가능 (즉답은 웹 브릿지 유지)', '☁️ ' + peerLabel(directPeer) + ' cloud client connected — direct peer calls & cron sync ready (keep web bridge for instant replies).');
-   $('ktmCloudOkDismiss').textContent = t('확인','OK');
-  }
- }
  if (offBanner) {
   const showOffSvc = !!(isDirectWebSvc && !online(directPeer));
   offBanner.hidden = !showOffSvc;
   if (showOffSvc) {
-   $('ktmOfflineSvcText').textContent = t('⚠️ ' + peerLabel(directPeer) + ' 브릿지가 아직 오프라인입니다. 2단계 연결 가이드를 따라 내 PC에서 브릿지를 켜면 온라인이 됩니다.', '⚠️ ' + peerLabel(directPeer) + ' bridge is offline. Open the 2-step guide to connect from your computer.');
-   const lk = $('ktmOfflineSvcLink'), safeUrl = /^https?:\/\//i.test(text(directPeer.service_config.endpoint)) ? text(directPeer.service_config.endpoint) : '';
-   lk.hidden = !safeUrl; if (safeUrl) lk.href = safeUrl;
-   lk.textContent = t('🌐 사이트 열기','🌐 Open site');
-   $('ktmOfflineSvcGuide').textContent = t('🧭 2단계 연결 가이드','🧭 2-Step Guide');
+   $('ktmOfflineSvcText').textContent = t('이 봇은 아직 연결 설정이 완료되지 않았습니다', 'This bot is not connected yet');
+   $('ktmOfflineSvcGuide').textContent = t('🧭 설정 마법사 열기', '🧭 Open Setup Wizard');
   }
  }
  renderMessengerWorkBar(cfg);

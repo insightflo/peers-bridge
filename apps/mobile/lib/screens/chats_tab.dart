@@ -395,7 +395,7 @@ class ChatsTab extends StatelessWidget {
     final runes = clean.runes.toList();
     if (runes.length == 1) return String.fromCharCode(runes.first);
     final first = String.fromCharCode(runes.first);
-    // Korean names (e.g. 운영봇 -> 맥대, 리서처 -> 리서처) look super sharp with 2 chars
+    // Korean names (e.g. 도우미 -> 도우, 리서처 -> 리서) look super sharp with 2 chars
     if (runes.first >= 0xAC00 && runes.first <= 0xD7A3) {
       return String.fromCharCodes(runes.take(2));
     }

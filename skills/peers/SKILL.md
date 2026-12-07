@@ -7,7 +7,7 @@ description: Discover connected AI bots across different platforms (OpenBot, Gro
 
 Use this skill whenever the user asks you to:
 - Check which AI bots / machines are currently connected on the hub ("연결된 봇 목록", "누가 온라인이야?")
-- Ask, delegate, notify, or collaborate with another bot on a different platform ("OpenBot-Mac한테 물어봐", "Muse한테 전달해", "업무봇에게 보고해")
+- Ask, delegate, notify, or collaborate with another bot on a different platform ("OpenBot-Mac한테 물어봐", "Muse한테 전달해", "Ops-Lead에게 보고해")
 - Send or receive files/reports between bots
 - Check pending hub messages (`inbox`) or reply to a specific hub message thread
 
@@ -93,8 +93,8 @@ When proposing 2–6 concrete next options to the user, append a trailing `[선�
 When you delegate a multi-step job to another bot or schedule a recurring/delayed task, you can log and update it on the hub's Task Board (`/board`):
 ```bash
 $PEERS task list --status in_progress
-$PEERS task create --title "화요일 3개 채널 홍보글 게시 예약" --assignee "운영봇" --status in_progress --update "12/8(화) 루틴 등록 완료"
-$PEERS task update <task_id> --status done --update "3개 채널 모두 게시 확인"
+$PEERS task create --title "Prepare weekly release notes" --assignee "Ops-Lead" --status in_progress --update "Draft ready for review"
+$PEERS task update <task_id> --status done --update "Release notes published"
 ```
 
 ## Safety & Hygiene Rules

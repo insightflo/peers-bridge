@@ -1,6 +1,6 @@
 # Peer Alias Implementation Plan
 
-> **For Hermes:** Execute task-by-task with strict RED-GREEN verification. The user has approved implementation and requested live A1↔Proxmox testing.
+> **For Hermes:** Execute task-by-task with strict RED-GREEN verification. The user has approved implementation and requested live Cloud↔Proxmox testing.
 
 **Goal:** Add unique human-readable peer aliases that can be set at registration or runtime and used instead of IDs for messaging.
 
@@ -64,17 +64,17 @@
 **Files:**
 - Modify: `README.md`
 
-1. Document `CLAUDE_PEERS_NAME=Mac|A1|Proxmox`, runtime rename, uniqueness, and alias addressing.
-2. Run Python compile, full unit tests, Bun build on A1, and secret/personal-path scan.
+1. Document `CLAUDE_PEERS_NAME=Mac|Cloud|Proxmox`, runtime rename, uniqueness, and alias addressing.
+2. Run Python compile, full unit tests, Bun build on the hub host, and secret/personal-path scan.
 3. Review exact git diff and commit only scoped files.
 
 ### Task 6: Deploy and run live bidirectional test
 
-1. Back up and deploy `broker.remote-hub.ts` on A1; restart broker.
-2. Deploy plugin files to Mac and A1, set aliases without printing `.env` contents, and restart gateways only when authorized/required.
+1. Back up and deploy `broker.remote-hub.ts` on the hub host; restart broker.
+2. Deploy plugin files to Mac and Cloud, set aliases without printing `.env` contents, and restart gateways only when authorized/required.
 3. Push the commit to GitHub so Proxmox can pull the exact artifact.
 4. Ask the live Proxmox peer to pull, configure alias `Proxmox`, restart its gateway, and ACK.
 5. Verify broker DB has unique aliases and health remains three peers beyond the heartbeat window.
-6. Send A1 → Proxmox using alias and verify receipt.
-7. Send Proxmox → A1 using alias and verify receipt.
+6. Send Cloud → Proxmox using alias and verify receipt.
+7. Send Proxmox → Cloud using alias and verify receipt.
 8. Verify GitHub local/remote SHA equality and report exact runtime evidence.

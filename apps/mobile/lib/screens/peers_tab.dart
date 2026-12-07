@@ -97,7 +97,7 @@ class PeersTab extends StatelessWidget {
                     _showMcpConfigSheet(context, created);
                   },
                   child: Text(
-                    s.t('등록하고 연결 정보 보기', 'Register & View Connection Info'),
+                    s.t('등록하고 협업 도구 연결 보기', 'Register & View Bot Tools'),
                   ),
                 ),
               ),
@@ -137,13 +137,30 @@ class PeersTab extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  s.t('🔌 ${peer.label} 연결 정보', '🔌 ${peer.label} Connection Info'),
+                  s.t(
+                    '🧩 ${peer.label} 협업 도구 연결 (MCP)',
+                    '🧩 ${peer.label} Bot Tools (MCP)',
+                  ),
                   style: const TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 6),
+                Text(
+                  s.t(
+                    '다른 봇 호출과 업무 현황판 연동을 URL 한 줄로 연결합니다 (별도 스킬 설치 불필요)',
+                    'Enable cross-bot messaging and task board with one URL — no skill install needed',
+                  ),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.4,
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.onSurface.withValues(alpha: 0.72),
+                  ),
+                ),
+                const SizedBox(height: 14),
                 Text(
                   s.t(
                     '1) HTTP API 프롬프트 (피클 등 대화창에 바로 붙여넣기)',
@@ -171,8 +188,8 @@ class PeersTab extends StatelessWidget {
                 const SizedBox(height: 14),
                 Text(
                   s.t(
-                    '2) 원격 MCP URL (Claude · Codex · Cursor)',
-                    '2) Remote MCP URL (Claude · Codex · Cursor)',
+                    '2) 협업 도구 URL (MCP · Claude · Codex · Cursor)',
+                    '2) Bot Tools URL (MCP · Claude · Codex · Cursor)',
                   ),
                   style: const TextStyle(
                     fontSize: 12.5,
@@ -1158,9 +1175,10 @@ class PeersTab extends StatelessWidget {
                           ),
                           const SizedBox(width: 4),
                           _peerIconAction(
+                            key: ValueKey('peer-mcp-${peer.id}'),
                             context: context,
-                            tooltip: s.t('MCP 연결', 'MCP Setup'),
-                            icon: Icons.electrical_services_rounded,
+                            tooltip: s.t('협업 도구 연결 (MCP)', 'Bot Tools (MCP)'),
+                            icon: Icons.extension_outlined,
                             onTap: () => _showMcpConfigSheet(context, peer),
                           ),
                           const SizedBox(width: 4),
@@ -1613,8 +1631,8 @@ class _EditPeerSheetState extends State<_EditPeerSheet> {
                 decoration: InputDecoration(
                   labelText: s.t('이름 (Alias)', 'Name (Alias)'),
                   hintText: s.t(
-                    '예: 운영봇, cli-host 런타임 리드',
-                    'e.g. Mac Lead, Runtime Bot',
+                    '예: 운영봇, Mac 도우미',
+                    'e.g. Ops Lead, Mac Assistant',
                   ),
                 ),
               ),

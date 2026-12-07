@@ -1936,20 +1936,6 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
-  Future<void> _copyMcpUrl(AppStrings s, PeerInfo peer) async {
-    final url = widget.controller.peerMcpUrl(peer.id);
-    if (url.isEmpty) return;
-    await Clipboard.setData(ClipboardData(text: url));
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          s.t('MCP 연결 URL을 복사했습니다.', 'Copied MCP endpoint URL.'),
-        ),
-      ),
-    );
-  }
-
   Future<void> _wakePeer(AppStrings s, PeerInfo peer) async {
     try {
       final msg = await widget.controller.wakePeer(peer.id);
@@ -2879,8 +2865,6 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     widget.controller.togglePeerMute(directPeer);
                   case 'invite':
                     _showInviteToGroupSheet(s, directPeer);
-                  case 'mcp':
-                    _copyMcpUrl(s, directPeer);
                   case 'wake':
                     _wakePeer(s, directPeer);
                 }
@@ -2912,10 +2896,6 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   PopupMenuItem(
                     value: 'invite',
                     child: Text(s.t('👥 + 그룹 초대', '👥 + Invite to Group')),
-                  ),
-                  PopupMenuItem(
-                    value: 'mcp',
-                    child: Text(s.t('🔌 MCP URL 복사', '🔌 Copy MCP URL')),
                   ),
                   if (!directPeer.isOnline && directPeer.hasWakeHook)
                     PopupMenuItem(

@@ -34,7 +34,7 @@ http.Client _buildFakeHubHttpClient({bool rejectAuth = false}) {
           },
           {
             'id': 'bot01',
-            'alias': 'Hunter',
+            'alias': 'Researcher',
             'display_name': '리서처',
             'role': 'openbot',
             'status': 'online',
@@ -55,7 +55,7 @@ http.Client _buildFakeHubHttpClient({bool rejectAuth = false}) {
           },
           {
             'id': 'bot01',
-            'alias': 'Hunter',
+            'alias': 'Researcher',
             'display_name': '리서처',
             'role': 'openbot',
             'status': 'online',

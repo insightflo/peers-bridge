@@ -3440,7 +3440,7 @@ function resolveRecipient(address: string): PeerWithAlias | null {
   if (HUMAN_RECIPIENT_ALIASES.has(trimmed.toLowerCase())) {
     return resolvePrimaryHumanRecipient();
   }
-  // Fallback: resolve by human-readable host_agents.name (e.g. Korean/Unicode agent names like "리서처", "도우미").
+  // Fallback: resolve by human-readable host_agents.name (e.g. Korean/Unicode agent names like "도우미", "리서처").
   const matches = db.query(
     `SELECT p.* FROM peers p
      JOIN host_agents ha ON ha.host_id = p.host_id AND ha.agent_id = p.agent_id

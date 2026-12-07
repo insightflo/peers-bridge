@@ -357,7 +357,7 @@ void main() {
     expect(find.text('대상: 전체'), findsOneWidget);
 
     // Type '@' -> mention autocomplete pops up
-    await tester.enterText(find.byType(TextField), '@맥');
+    await tester.enterText(find.byType(TextField), '@운');
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('chat-mention-menu')), findsOneWidget);
     await tester.tap(find.text('@운영봇'));

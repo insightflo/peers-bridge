@@ -18,11 +18,11 @@ const String _kWideSubscriptionTable = '''
 | 서비스 | 계정 | 플랜 | 갱신일 | 갱신 | 당월 결제 | 차월 예상 | 비고 |
 |---|---|---|---|---:|---:|---:|---|
 | ChatGPT | demo_user01 | Go | 12/7 | on | ₱300 / ₩6,168 | ₱300 / ₩6,168 | 오늘 결제일 |
-| Command Code | insightflo | GOAT | — | off | 0 | 0 | Ambassador 무료 ~2027-01 |
-| ElevenLabs | insightflo | Creator | 12/15 | on | \$22 | \$22 | 음성 STT/TTS |
-| Deepgram | insightflo | PayGo | — | on | \$5 | \$5 | Nova-3 |
-| LiveKit | insightflo | Ship | 12/20 | on | \$0 | \$0 | 실시간 통화 |
-| Claude | insightflo | Max | 12/25 | on | \$100 | \$100 | 메인 개발 |
+| Command Code | demo_team | GOAT | — | off | 0 | 0 | Ambassador 무료 ~2027-01 |
+| ElevenLabs | demo_team | Creator | 12/15 | on | \$22 | \$22 | 음성 STT/TTS |
+| Deepgram | demo_team | PayGo | — | on | \$5 | \$5 | Nova-3 |
+| LiveKit | demo_team | Ship | 12/20 | on | \$0 | \$0 | 실시간 통화 |
+| Claude | demo_team | Max | 12/25 | on | \$100 | \$100 | 메인 개발 |
 ''';
 
 void main() {

@@ -40,7 +40,7 @@ http.Client _fakeHubClient() {
           },
           {
             'id': 'bot01',
-            'alias': 'Hunter',
+            'alias': 'Researcher',
             'display_name': '리서처',
             'role': 'openbot',
             'status': 'online',
@@ -446,14 +446,14 @@ void main() {
               },
               {
                 'id': 'bot01',
-                'alias': 'MacRep',
+                'alias': 'OpsRep',
                 'display_name': '운영봇',
                 'role': 'openbot',
                 'status': 'online',
               },
               {
                 'id': 'bot02',
-                'alias': 'A1Rep',
+                'alias': 'CloudRep',
                 'display_name': '클라우드봇',
                 'role': 'openbot',
                 'status': 'online',

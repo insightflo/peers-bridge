@@ -10,7 +10,7 @@ scope of their contributions; see the commit history for details.
 
 ## Contributors
 
-- **kwak** — dashboard messenger, broker host-agent tracking, and test coverage.
+- **InsightFlo** — dashboard messenger, broker host-agent tracking, and test coverage.
 - **Command Code** — AI pair-programming agent used during development. Reviewed, fixed, and
   tested code across the broker, OpenBot/Hermes bridges, and dashboard; changes landed under
   the maintainer's commits with a `Co-authored-by: CommandCodeBot` trailer.

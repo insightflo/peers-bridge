@@ -155,7 +155,7 @@ void main() {
                 'agent_id': 'main',
               },
               {
-                'id': 'p-hunter',
+                'id': 'p-researcher',
                 'alias': 'OpenBot-Mac-agent-a2',
                 'role': 'openbot',
                 'kind': 'openbot',
@@ -173,7 +173,7 @@ void main() {
                   'p-a1',
                   'p-in',
                   'p-mac',
-                  'p-hunter',
+                  'p-researcher',
                   'stale-removed-id',
                 ],
               },
@@ -234,7 +234,7 @@ void main() {
     expect(controller.roomTitle('grp:mx90x5nz'), '윈도우봇, 클라우드봇, 리눅스봇 외 2명');
     expect(controller.roomMemberCount('grp:mx90x5nz'), 5);
     expect(controller.roomTitle('direct:p-mac'), '운영봇');
-    expect(controller.roomTitle('direct:p-hunter'), '리서처');
+    expect(controller.roomTitle('direct:p-researcher'), '리서처');
 
     await tester.pumpWidget(
       MaterialApp(
@@ -1007,7 +1007,7 @@ void main() {
         {
           'id': 501,
           'from_id': 'p-mac',
-          'from_alias': 'mac-ceo',
+          'from_alias': 'ops-bot',
           'from_display_name': '운영봇',
           'to_id': 'op01',
           'text': '짧은 인사 메시지입니다.',
@@ -1017,7 +1017,7 @@ void main() {
         {
           'id': 502,
           'from_id': 'p-mac',
-          'from_alias': 'mac-ceo',
+          'from_alias': 'ops-bot',
           'from_display_name': '운영봇',
           'to_id': 'op01',
           'text': longBody,
@@ -1045,7 +1045,7 @@ void main() {
               },
               {
                 'id': 'p-mac',
-                'alias': 'mac-ceo',
+                'alias': 'ops-bot',
                 'display_name': '운영봇',
                 'role': 'openbot',
                 'status': 'online',
@@ -1147,7 +1147,7 @@ void main() {
               },
               {
                 'id': 'p-mac',
-                'alias': 'mac-ceo',
+                'alias': 'ops-bot',
                 'display_name': '운영봇',
                 'role': 'openbot',
                 'status': 'online',
@@ -1158,7 +1158,7 @@ void main() {
               {
                 'id': 701,
                 'from_id': 'p-mac',
-                'from_alias': 'mac-ceo',
+                'from_alias': 'ops-bot',
                 'from_display_name': '운영봇',
                 'to_id': 'op01',
                 'text': '알림 탭 이동 테스트 메시지입니다.',
@@ -1182,7 +1182,7 @@ void main() {
               {
                 'id': 701,
                 'from_id': 'p-mac',
-                'from_alias': 'mac-ceo',
+                'from_alias': 'ops-bot',
                 'from_display_name': '운영봇',
                 'to_id': 'op01',
                 'text': '알림 탭 이동 테스트 메시지입니다.',
@@ -1260,7 +1260,7 @@ void main() {
         (i) => {
           'id': 800 + i,
           'from_id': i.isEven ? 'p-mac' : 'op01',
-          'from_alias': i.isEven ? 'mac-ceo' : 'CEO',
+          'from_alias': i.isEven ? 'ops-bot' : 'CEO',
           'from_display_name': i.isEven ? '운영봇' : 'CEO',
           'to_id': i.isEven ? 'op01' : 'p-mac',
           'text': '메시지 #$i\n대화 본문 테스트 라인입니다.',
@@ -1287,7 +1287,7 @@ void main() {
               },
               {
                 'id': 'p-mac',
-                'alias': 'mac-ceo',
+                'alias': 'ops-bot',
                 'display_name': '운영봇',
                 'role': 'openbot',
                 'status': 'online',
