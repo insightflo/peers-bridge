@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import mimetypes
 import os
@@ -192,6 +193,7 @@ class PeersClient:
         timeout: float = 15.0,
         is_host: bool = False,
         agents: list[str] | None = None,
+        retry_delays: tuple[float, ...] = (0.4, 1.0),
     ) -> None:
         self.broker_url = broker_url.rstrip("/")
         auth = broker_auth.strip()
@@ -201,6 +203,7 @@ class PeersClient:
         self.name = name.strip()
         self.summary = summary.strip() or f"{self.name} cloud-agent peer"
         self.timeout = timeout
+        self.retry_delays = tuple(retry_delays)
         self.is_host = bool(is_host or agents)
         self.agents: list[dict[str, str]] = [
             {"id": slugify(a), "name": a.strip()}
@@ -266,15 +269,29 @@ class PeersClient:
 
     def request_json(self, method: str, path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
         data = json.dumps(payload).encode("utf-8") if payload is not None else None
-        req = urllib.request.Request(
-            f"{self.broker_url}{path}",
-            data=data,
-            headers=self._headers(json_body=data is not None),
-            method=method,
-        )
-        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-            raw = resp.read().decode("utf-8", errors="replace").strip()
-            return json.loads(raw) if raw else {}
+        transient_http = {502, 503, 504}
+        for attempt in range(len(self.retry_delays) + 1):
+            req = urllib.request.Request(
+                f"{self.broker_url}{path}",
+                data=data,
+                headers=self._headers(json_body=data is not None),
+                method=method,
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                    raw = resp.read().decode("utf-8", errors="replace").strip()
+                    return json.loads(raw) if raw else {}
+            except urllib.error.HTTPError as exc:
+                if exc.code in transient_http and attempt < len(self.retry_delays):
+                    time.sleep(self.retry_delays[attempt])
+                    continue
+                raise
+            except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException):
+                if attempt < len(self.retry_delays):
+                    time.sleep(self.retry_delays[attempt])
+                    continue
+                raise
+        raise RuntimeError("unreachable retry state")
 
     def upload_file(self, file_path: Path) -> str:
         if not file_path.is_file():
@@ -371,12 +388,14 @@ class PeersClient:
         if self.is_host:
             payload["kind"] = "openbot-host"
             payload["agents"] = self.agents
+        if self.peer_id:
+            payload["peer_id"] = self.peer_id
         try:
             res = self.request_json("POST", "/register", payload)
         except urllib.error.HTTPError as exc:
             if exc.code == 409 and self.peer_id:
                 try:
-                    self.request_json("POST", "/unregister", {"id": self.peer_id})
+                    self.request_json("POST", "/unregister", {"id": self.peer_id, "bridge_mode": "cloud"})
                 except Exception:
                     pass
                 res = self.request_json("POST", "/register", payload)
@@ -480,7 +499,7 @@ class PeersClient:
         coalesce: bool = False,
     ) -> list[dict[str, Any]]:
         pid = self.ensure_online()
-        res = self.request_json("POST", "/poll-messages", {"id": pid, "mark_delivered": not peek})
+        res = self.request_json("POST", "/poll-messages", {"id": pid, "mark_delivered": not peek, "bridge_mode": "cloud"})
         meta: dict[str, Any] = {}
         if "interrupt_seq" in res and res["interrupt_seq"] is not None:
             meta["interrupt_seq"] = res["interrupt_seq"]
@@ -528,6 +547,7 @@ class PeersClient:
             "from_pid": os.getpid(),
             "to_id": to_id,
             "text": text,
+            "bridge_mode": "cloud",
         }
         if room_id:
             body["room_id"] = room_id
@@ -773,7 +793,7 @@ class PeersClient:
         finally:
             try:
                 if self.peer_id:
-                    self.request_json("POST", "/unregister", {"id": self.peer_id})
+                    self.request_json("POST", "/unregister", {"id": self.peer_id, "bridge_mode": "cloud"})
             except Exception:
                 pass
 

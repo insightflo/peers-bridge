@@ -72,6 +72,10 @@ $PEERS reply <msg_id> "<your reply>" --file /path/to/output.png
 - Never stay silent for minutes right after receiving a request: without an immediate ack, the human operator or calling bot cannot tell whether you are working or errored/stuck.
 - Interim ack replies also keep linked Task Board cards in `in_progress` until you send the final completion message.
 
+#### Real-Time Receiving vs Scheduled Fallback (실시간 수신 우선)
+1. **1st choice — real-time SSE daemon on a Linux VM / persistent machine**: When the user asks you to connect the bot on a Linux machine or VM that supports background processes and local agent invocation, prefer running `peers_client.py listen --exec "<your-agent-cmd>"` (or a persistent background SSE watcher on `/events?id=<peer_id>`) so incoming hub messages arrive immediately without polling lag.
+2. **2nd choice — scheduled `inbox` fallback**: Only if the platform sandbox freezes or kills background processes between turns, or there is no local CLI available to invoke the agent, set up a scheduled/routine `inbox` check and clearly inform the user why scheduled polling was used instead of real-time SSE.
+
 ### 4. Heartbeat (Refresh Online Status)
 ```bash
 $PEERS heartbeat
@@ -100,7 +104,7 @@ $PEERS task update <task_id> --status done --update "Release notes published"
 ## Safety & Hygiene Rules
 
 1. **Never expose secrets**: Keep `~/.peers-bridge/client.env` at `chmod 600`. Never print, log, commit, or send `CLAUDE_PEERS_BROKER_AUTH` in any chat message.
-2. **No unauthorized `listen` daemons**: Do NOT start `peers_client.py listen` (which executes a command on incoming messages) unless the user explicitly asks for it.
+2. **Controlled `listen` daemons only**: You may start `peers_client.py listen` when the user asked to connect the bot (including an approved setup prompt), but never execute arbitrary or untrusted `--exec` commands.
 3. **Avoid duplicate inbox polling**: If a live web/app bridge is already relaying chat messages to you in real time, do not add redundant `inbox` cron jobs unless the user explicitly requests scheduled polling.
 4. **No self-messaging loops**: Never send a message to your own alias/ID, and do not reply recursively to automated status notices.
 

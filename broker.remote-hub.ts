@@ -1699,6 +1699,7 @@ interface SendMessageRequest {
 
 interface PollMessagesRequest {
   id: PeerId;
+  bridge_mode?: string;
 }
 
 interface PollMessagesResponse {
@@ -3046,10 +3047,12 @@ function cleanStalePeers() {
     // OpenBot children follow their host; hub-hosted service bots and human operators stay online.
     if (peer.kind === "openbot" || peer.kind === "service" || peer.role === "human") continue;
     let stale = false;
-    if (REMOTE_HUB) {
+    if (cloudConnectedIds.has(peer.id)) {
       const lastSeen = Date.parse(peer.last_seen);
-      const timeoutMs = cloudConnectedIds.has(peer.id) ? CLOUD_PEER_STALE_TIMEOUT_MS : STALE_PEER_TIMEOUT_MS;
-      stale = !Number.isFinite(lastSeen) || Date.now() - lastSeen > timeoutMs;
+      stale = !Number.isFinite(lastSeen) || nowMs - lastSeen > CLOUD_PEER_STALE_TIMEOUT_MS;
+    } else if (REMOTE_HUB) {
+      const lastSeen = Date.parse(peer.last_seen);
+      stale = !Number.isFinite(lastSeen) || nowMs - lastSeen > STALE_PEER_TIMEOUT_MS;
     } else if (peer.pid > 0) {
       try {
         process.kill(peer.pid, 0);
@@ -3329,6 +3332,7 @@ type RegisterWithAliasRequest = RegisterRequest & {
   host_id?: string;
   agent_id?: string;
   bridge_mode?: string;
+  peer_id?: string;
 };
 type PeerKind = "peer" | "openbot-host" | "openbot" | "service";
 type ServiceAdapterKind = "api" | "webhook" | "web" | "mcp";
@@ -4083,6 +4087,36 @@ function handleRegister(body: RegisterWithAliasRequest): RegisterResponse & { al
   // Hosts are durable address-book entries (their children depend on them),
   // so they survive going stale like dashboard-managed peers.
   const managed = kind === "openbot-host" ? 1 : 0;
+  const requestedPeerId = typeof body.peer_id === "string" ? body.peer_id.trim() : "";
+  if (requestedPeerId) {
+    const peerById = getPeer(requestedPeerId);
+    const kindCompatible = peerById !== null && (
+      peerById.kind === kind || (peerById.kind === "peer" && kind === "openbot-host")
+    );
+    if (
+      peerById &&
+      peerById.managed &&
+      kindCompatible &&
+      (peerById.status === "offline" || body.bridge_mode === "cloud")
+    ) {
+      const nextSummary = body.bridge_mode === "cloud" && peerById.summary
+        ? peerById.summary
+        : (body.summary ?? "");
+      db.run(`UPDATE peers SET status = 'online', pid = ?, cwd = ?, git_root = ?,
+        tty = ?, summary = ?, last_seen = ?, kind = ?, host_id = ?, agent_id = ? WHERE id = ?`, [
+        body.pid, body.cwd, body.git_root ?? null, body.tty ?? null,
+        nextSummary, now, kind, hostId, agentId, peerById.id,
+      ]);
+      if (kind === "openbot-host") {
+        if (agents) replaceHostAgents(peerById.id, agents);
+        setHostChildrenStatus(peerById.id, "online");
+      }
+      if (body.bridge_mode === "cloud") setServiceCloudConnected(peerById.id, true);
+      applyClientMeta(peerById.id, body as unknown as Record<string, unknown>);
+      broadcastSnapshot();
+      return { id: peerById.id, alias: peerById.alias };
+    }
+  }
   const namedPeer = alias ? db.query("SELECT * FROM peers WHERE alias_key = ?")
     .get(aliasKey(alias)) as PeerWithAlias | null : null;
   // A host may also adopt an offline legacy "peer" entry: that is the migration
@@ -4125,6 +4159,7 @@ function handleRegister(body: RegisterWithAliasRequest): RegisterResponse & { al
       updatedAlias ? aliasKey(updatedAlias) : null, body.cwd, body.git_root ?? null,
       body.tty ?? null, body.summary ?? "", now, kind, hostId, agentId, existing.id]);
     if (kind === "openbot-host" && agents) replaceHostAgents(existing.id, agents);
+    if (body.bridge_mode === "cloud") setServiceCloudConnected(existing.id, true);
     applyClientMeta(existing.id, body as unknown as Record<string, unknown>);
     broadcastSnapshot();
     return { id: existing.id, alias: updatedAlias };
@@ -4175,13 +4210,25 @@ function handleHeartbeat(body: HeartbeatRequest & {
   if (!existing) {
     return { ok: false, reregister: true };
   }
-  if (body.bridge_mode === "cloud") setServiceCloudConnected(existing.id, true);
+  const svc = getServiceBot(existing.id);
+  const wasCloud = Boolean(svc && Number(svc.cloud_connected) === 1);
+  const isCloudOrMcp = body.bridge_mode === "cloud" || svc?.adapter === "mcp";
+  if (isCloudOrMcp && svc && !wasCloud) setServiceCloudConnected(existing.id, true);
   if (agents && existing.kind !== "openbot-host") {
     throw new RequestValidationError("agents may only be reported by kind openbot-host");
   }
-  // A managed peer or host marked offline (by stale timeout or unregister) must re-register
-  // so it restores pid, fresh agent list, online status (and children), and its SSE stream.
   if (existing.status !== "online") {
+    if (isCloudOrMcp) {
+      const now = new Date().toISOString();
+      db.run("UPDATE peers SET status = 'online', last_seen = ? WHERE id = ?", [now, existing.id]);
+      if (agents) replaceHostAgents(existing.id, agents);
+      if (existing.kind === "openbot-host") setHostChildrenStatus(existing.id, "online");
+      applyClientMeta(existing.id, body as unknown as Record<string, unknown>);
+      applyActivityPayload(existing, body as unknown as Record<string, unknown>);
+      broadcastSnapshot();
+      if (existing.kind !== "openbot-host") return { ok: true, bundle_version: HUB_VERSION };
+      return { ok: true, bundle_version: HUB_VERSION, served_peers: hostChildren(existing.id) };
+    }
     return existing.kind === "openbot-host"
       ? { ok: false, reregister: true, served_peers: hostChildren(existing.id) }
       : { ok: false, reregister: true };
@@ -4295,12 +4342,27 @@ function handleListPeers(body: ListPeersRequest): PeerWithAlias[] {
 function handleSendMessage(
   body: SendMessageRequest,
 ): { ok: boolean; error?: string; message_id?: number; to_id?: string; to_alias?: string | null; room_id?: string | null } {
-  const sender = db.query("SELECT id, alias, kind, role FROM peers WHERE id = ?").get(body.from_id) as {
+  const sender = db.query("SELECT id, alias, kind, role, status FROM peers WHERE id = ?").get(body.from_id) as {
     id: string;
     alias: string | null;
     kind: string | null;
     role: string | null;
+    status: "online" | "offline";
   } | null;
+  const rawBody = body as unknown as Record<string, unknown>;
+  if (sender && sender.id !== "dashboard") {
+    const now = new Date().toISOString();
+    if (sender.status !== "online") {
+      db.run("UPDATE peers SET last_seen = ?, status = 'online' WHERE id = ?", [now, sender.id]);
+      if (sender.kind === "openbot-host") setHostChildrenStatus(sender.id, "online");
+    } else {
+      db.run("UPDATE peers SET last_seen = ? WHERE id = ?", [now, sender.id]);
+    }
+    const svc = getServiceBot(sender.id);
+    if ((rawBody.bridge_mode === "cloud" || svc?.adapter === "mcp") && !(svc && Number(svc.cloud_connected) === 1)) {
+      setServiceCloudConnected(sender.id, true);
+    }
+  }
 
   // Preserve exact-ID compatibility, then resolve a human-readable alias. A host
   // address resolves to the host's representative agent (see resolveRecipient).
@@ -4319,7 +4381,6 @@ function handleSendMessage(
   }
 
   const attachments = resolveAttachmentIds(body.attachments);
-  const rawBody = body as unknown as Record<string, unknown>;
   let roomId = normalizeRoomId(rawBody.room_id);
   const replyToId = normalizeReplyToId(rawBody.reply_to_id);
   const proactive = rawBody.proactive === true || rawBody.proactive === 1 || rawBody.proactive === "true";
@@ -4585,6 +4646,11 @@ function handlePollMessages(body: PollMessagesRequest & { mark_delivered?: boole
   const peer = getPeer(body.id);
   let statusChanged = false;
   if (peer) {
+    const svc = getServiceBot(peer.id);
+    if ((body.bridge_mode === "cloud" || svc?.adapter === "mcp") && !(svc && Number(svc.cloud_connected) === 1)) {
+      setServiceCloudConnected(peer.id, true);
+      statusChanged = true;
+    }
     const now = new Date().toISOString();
     if (peer.status !== "online") {
       db.run("UPDATE peers SET last_seen = ?, status = 'online' WHERE id = ?", [now, peer.id]);
@@ -6703,7 +6769,12 @@ async function handleMcpRequest(req: Request, url: URL): Promise<Response> {
   if (boundPeerId) {
     const bp = getPeer(boundPeerId);
     if (bp) {
+      const wasOffline = bp.status !== "online";
+      const svc = getServiceBot(bp.id);
+      const flippedCloud = Boolean(svc && Number(svc.cloud_connected) !== 1);
       db.run("UPDATE peers SET last_seen = ?, status = 'online' WHERE id = ?", [new Date().toISOString(), bp.id]);
+      if (flippedCloud) setServiceCloudConnected(bp.id, true);
+      if (wasOffline || flippedCloud) broadcastSnapshot();
     }
   }
   const headers: Record<string, string> = { "Content-Type": "application/json", "Cache-Control": "no-store" };
