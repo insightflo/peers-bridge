@@ -121,6 +121,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   static const int _maxAttachments = 5;
 
   bool _sending = false;
+  bool _interrupting = false;
+  final Set<int> _cancellingMsgIds = {};
   bool _createTask = false;
   ChatMessage? _replyTo;
   final Set<String> _mentionIds = {};
@@ -1993,6 +1995,320 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
+  Future<void> _interruptWorkingBots(AppStrings s) async {
+    if (_interrupting) return;
+    setState(() => _interrupting = true);
+    try {
+      final ok = await widget.controller.interruptWorkingBotsInRoom(
+        widget.roomId,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 2),
+            content: Text(
+              ok
+                  ? s.t('⏹ 작업 중단을 요청했습니다.', '⏹ Stop requested.')
+                  : s.t('중단할 작업이 없거나 요청에 실패했습니다.', 'No active task to stop.'),
+            ),
+          ),
+        );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(s.t('중단 요청 실패: $e', 'Stop failed: $e')),
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => _interrupting = false);
+    }
+  }
+
+  Future<void> _cancelPendingMessage(AppStrings s, ChatMessage msg) async {
+    if (_cancellingMsgIds.contains(msg.id)) return;
+    setState(() => _cancellingMsgIds.add(msg.id));
+    try {
+      final ok = await widget.controller.cancelPendingMessage(
+        msg.id,
+        roomId: widget.roomId,
+      );
+      if (!mounted) return;
+      if (!ok) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              duration: const Duration(seconds: 2),
+              content: Text(
+                s.t('이미 전달된 메시지입니다.', 'Message was already delivered.'),
+              ),
+            ),
+          );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(s.t('전송 취소 실패: $e', 'Cancel failed: $e')),
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => _cancellingMsgIds.remove(msg.id));
+    }
+  }
+
+  Widget _buildInterruptBar(
+    BuildContext context, {
+    required AppStrings s,
+    required bool isDark,
+    required ColorScheme cs,
+    required List<PeerInfo> members,
+    required List<TypingPeerStatus> typingPeers,
+  }) {
+    final workingMembers = members
+        .where(
+          (b) =>
+              b.isOnline &&
+              !b.isHuman &&
+              !b.muted &&
+              (b.isWorking || b.isWaiting),
+        )
+        .toList();
+    final isWaiting =
+        workingMembers.any((b) => b.isWaiting) ||
+        typingPeers.any((t) => t.phase == 'waiting');
+    final accent = isWaiting
+        ? AppColors.amber
+        : (isDark ? AppColors.teal : AppColors.lightTeal);
+
+    final String statusLabel;
+    if (workingMembers.isNotEmpty) {
+      final first = workingMembers.first;
+      statusLabel = workingMembers.length == 1
+          ? (first.isWaiting
+                ? s.t('${first.label} 승인 대기 중…', '${first.label} awaiting approval…')
+                : s.t('${first.label} 작업 중…', '${first.label} working…'))
+          : s.t(
+              '${first.label} 외 ${workingMembers.length - 1}명 작업 중…',
+              '${first.label} +${workingMembers.length - 1} working…',
+            );
+    } else {
+      final first = typingPeers.first;
+      statusLabel = typingPeers.length == 1
+          ? '${first.name} · ${first.label}'
+          : s.t(
+              '${first.name} 외 ${typingPeers.length - 1}명 응답 준비 중…',
+              '${first.name} +${typingPeers.length - 1} preparing reply…',
+            );
+    }
+
+    return Container(
+      key: const ValueKey('chat-interrupt-bar'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: isDark ? 0.11 : 0.08),
+        border: Border(
+          top: BorderSide(
+            color: accent.withValues(alpha: isDark ? 0.30 : 0.24),
+            width: 0.7,
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              color: accent,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              statusLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: cs.onSurface.withValues(alpha: 0.88),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Material(
+            color: AppColors.rose.withValues(alpha: isDark ? 0.18 : 0.12),
+            borderRadius: BorderRadius.circular(999),
+            child: InkWell(
+              key: const ValueKey('chat-interrupt-bot-btn'),
+              borderRadius: BorderRadius.circular(999),
+              onTap: _interrupting ? null : () => _interruptWorkingBots(s),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: AppColors.rose.withValues(alpha: isDark ? 0.55 : 0.45),
+                  ),
+                ),
+                child: Text(
+                  s.t('⏹ 중단', '⏹ Stop'),
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: isDark ? const Color(0xFFFDA4AF) : const Color(0xFFBE123C),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPendingQueueBar(
+    BuildContext context, {
+    required AppStrings s,
+    required bool isDark,
+    required ColorScheme cs,
+    required bool isMulti,
+    required List<ChatMessage> pendingOutgoing,
+  }) {
+    final badgeBg = AppColors.amber.withValues(alpha: isDark ? 0.16 : 0.14);
+    final chipBg = isDark
+        ? const Color(0xFF261E10)
+        : const Color(0xFFFFFBEB);
+    final chipBorder = AppColors.amber.withValues(alpha: isDark ? 0.45 : 0.42);
+    final textColor = isDark
+        ? const Color(0xFFF6C87C)
+        : const Color(0xFF92400E);
+
+    return Container(
+      key: const ValueKey('chat-pending-queue-bar'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: AppColors.amber.withValues(alpha: isDark ? 0.09 : 0.08),
+        border: Border(
+          top: BorderSide(
+            color: AppColors.amber.withValues(alpha: isDark ? 0.30 : 0.25),
+            width: 0.7,
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+            decoration: BoxDecoration(
+              color: badgeBg,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              s.t(
+                '⏳ 대기 중 (${pendingOutgoing.length})',
+                '⏳ Queued (${pendingOutgoing.length})',
+              ),
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: isDark ? AppColors.amber : const Color(0xFFB45309),
+              ),
+            ),
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (var i = 0; i < pendingOutgoing.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 6),
+                    Builder(
+                      builder: (_) {
+                        final msg = pendingOutgoing[i];
+                        final cancelling = _cancellingMsgIds.contains(msg.id);
+                        final cleanText = msg.text
+                            .replaceAll(RegExp(r'\s+'), ' ')
+                            .trim();
+                        final preview = cleanText.isNotEmpty
+                            ? cleanText
+                            : (msg.attachments.isNotEmpty
+                                  ? '📎 ${msg.attachments.first.name}'
+                                  : s.t('(내용 없음)', '(empty)'));
+                        final targetLabel = isMulti && msg.toId.isNotEmpty
+                            ? '@${widget.controller.peerLabelById(msg.toId)} '
+                            : '';
+                        return Container(
+                          padding: const EdgeInsets.fromLTRB(9, 3, 4, 3),
+                          decoration: BoxDecoration(
+                            color: chipBg,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: chipBorder),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 155),
+                                child: Text(
+                                  '$targetLabel$preview',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: textColor,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Tooltip(
+                                message: s.t('전송 취소', 'Cancel queued message'),
+                                child: InkWell(
+                                  key: ValueKey('chat-cancel-pending-${msg.id}'),
+                                  borderRadius: BorderRadius.circular(999),
+                                  onTap: cancelling
+                                      ? null
+                                      : () => _cancelPendingMessage(s, msg),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(2),
+                                    child: Icon(
+                                      Icons.close_rounded,
+                                      size: 14,
+                                      color: cancelling
+                                          ? cs.onSurface.withValues(alpha: 0.35)
+                                          : textColor,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   List<TimelineMessage> _collectSummaryItems(
     List<TimelineMessage> timeline,
     String scope,
@@ -2226,6 +2542,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final rawMessages = widget.controller.messagesForRoom(widget.roomId);
     final timeline = widget.controller.timelineForRoom(widget.roomId);
     final typingPeers = widget.controller.typingPeersForRoom(widget.roomId);
+    final pendingOutgoing = widget.controller.pendingOutgoingMessagesForRoom(
+      widget.roomId,
+    );
     final loading = widget.controller.isLoadingRoom(widget.roomId);
     final members = widget.controller.roomMembers(widget.roomId);
     final msgById = <int, ChatMessage>{for (final m in rawMessages) m.id: m};
@@ -2302,6 +2621,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
 
     final liveWorkItems = _collectLiveWorkItems(widget.controller, members);
+    final hasWorkingMember = members.any(
+      (b) =>
+          b.isOnline &&
+          !b.isHuman &&
+          !b.muted &&
+          (b.isWorking || b.isWaiting),
+    );
+    final hasInterruptibleBot =
+        !isHistory && (hasWorkingMember || typingPeers.isNotEmpty);
     // Avoid duplicating working/waiting indicators in the chat list when the
     // slim top _LiveWorkStatusBar is already showing active work.
     final filteredTyping = liveWorkItems.isNotEmpty
@@ -3180,6 +3508,24 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ),
             )
           else ...[
+          if (hasInterruptibleBot)
+            _buildInterruptBar(
+              context,
+              s: s,
+              isDark: isDark,
+              cs: cs,
+              members: members,
+              typingPeers: typingPeers,
+            ),
+          if (pendingOutgoing.isNotEmpty)
+            _buildPendingQueueBar(
+              context,
+              s: s,
+              isDark: isDark,
+              cs: cs,
+              isMulti: isMulti,
+              pendingOutgoing: pendingOutgoing,
+            ),
           if (mentionCandidates.isNotEmpty)
             Container(
               key: const ValueKey('chat-mention-menu'),

@@ -1928,5 +1928,699 @@ class TestGrokBotBridgeAndClientFallback(unittest.TestCase):
         self.assertIn("usage limit", fail_posts[0]["text"])
 
 
+class TestMidWorkCoalescingAndInterrupt(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="peers-midwork-test-"))
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_grokbot_message_coalescing_and_interrupt_cmd(self) -> None:
+        import grokbot_bridge
+
+        # 1) Direct coalesce helper check: merges consecutive matching (to_id, from_id, room_id),
+        #    keeps !중단 standalone, keeps different sender separate.
+        raw_batch = [
+            {
+                "id": 101,
+                "to_id": "gb-child",
+                "from_id": "human-1",
+                "from_role": "human",
+                "room_id": "direct:gb-child",
+                "text": "첫 번째 요청",
+                "attachments": [{"id": "att-1", "name": "a.txt"}],
+            },
+            {
+                "id": 102,
+                "to_id": "gb-child",
+                "from_id": "human-1",
+                "from_role": "human",
+                "room_id": "direct:gb-child",
+                "text": "두 번째 추가 지시",
+                "attachments": [{"id": "att-2", "name": "b.txt"}],
+            },
+            {
+                "id": 103,
+                "to_id": "gb-child",
+                "from_id": "human-1",
+                "from_role": "human",
+                "room_id": "direct:gb-child",
+                "text": "!중단",
+            },
+            {
+                "id": 104,
+                "to_id": "gb-child",
+                "from_id": "human-2",
+                "from_role": "human",
+                "room_id": "grp:other",
+                "text": "다른 방 메시지",
+            },
+        ]
+        coalesced = grokbot_bridge.coalesce_grokbot_messages(raw_batch, default_to_id="gb-host")
+        self.assertEqual(len(coalesced), 3)
+        self.assertEqual(coalesced[0]["id"], 102)
+        self.assertEqual(coalesced[0]["text"], "첫 번째 요청\n\n두 번째 추가 지시")
+        self.assertEqual([a["id"] for a in coalesced[0]["attachments"]], ["att-1", "att-2"])
+        self.assertEqual(coalesced[1]["id"], 103)
+        self.assertEqual(coalesced[1]["text"], "!중단")
+        self.assertEqual(coalesced[2]["id"], 104)
+
+        # 2) End-to-end poll_once(): coalesces 101+102 into ONE send_and_wait call,
+        #    handles !중단 without typing into Grok, calls interrupt(), reports idle, sends stop notice.
+        posted: list[tuple[str, dict[str, Any]]] = []
+        pending = list(raw_batch[:3])
+
+        class _FakeHub:
+            def post_json(self, path: str, payload: dict[str, Any], timeout: float = 15.0) -> dict[str, Any]:
+                posted.append((path, payload))
+                if path == "/poll-messages":
+                    batch = list(pending)
+                    pending.clear()
+                    return {"messages": batch}
+                return {"ok": True}
+
+            def download_attachment(self, attachment_id: str, dest_path: Path, timeout: float = 120.0) -> int:
+                dest_path.parent.mkdir(parents=True, exist_ok=True)
+                data = f"content-{attachment_id}".encode("utf-8")
+                dest_path.write_bytes(data)
+                return len(data)
+
+        class _FakeCdp:
+            def __init__(self) -> None:
+                self.last_reply_was_reaction = False
+                self.last_interrupted = False
+                self.last_delivered_keys: list[str] = []
+                self.last_before_keys: list[str] = []
+                self.prompts: list[str] = []
+                self.file_batches: list[list[str]] = []
+                self.interrupt_calls = 0
+
+            def list_bots(self) -> list[dict[str, str]]:
+                return [{"id": "grokbot-Grok-Bot", "name": "Grok Bot"}]
+
+            def interrupt(self) -> bool:
+                self.interrupt_calls += 1
+                return True
+
+            def send_and_wait(
+                self,
+                bot_name: str,
+                prompt_text: str,
+                on_progress=None,
+                on_bubble=None,
+                file_paths=None,
+                interrupt_event=None,
+            ):
+                self.prompts.append(prompt_text)
+                self.file_batches.append(list(file_paths or []))
+                return "통합 처리 완료", []
+
+        cdp = _FakeCdp()
+        daemon = grokbot_bridge.GrokBotBridgeDaemon(
+            hub=_FakeHub(),  # type: ignore[arg-type]
+            cdp=cdp,  # type: ignore[arg-type]
+            alias="GrokBot",
+            state_dir=self.tmp / "gb-state",
+        )
+        daemon._attachment_dir = self.tmp / "gb-att"
+        daemon.host_id = "gb-host"
+        daemon._agents = cdp.list_bots()
+        daemon._served_peers = {"gb-child": {"id": "gb-child", "alias": "GrokBot-Grok Bot", "agent_id": "grokbot-Grok-Bot"}}
+        daemon._last_agent_refresh = time.monotonic()
+
+        handled = daemon.poll_once()
+        self.assertEqual(handled, 2)  # 1 coalesced turn + 1 interrupt command
+        self.assertEqual(len(cdp.prompts), 1)
+        self.assertIn("첫 번째 요청\n\n두 번째 추가 지시", cdp.prompts[0])
+        self.assertNotIn("!중단", cdp.prompts[0])
+        self.assertEqual(len(cdp.file_batches[0]), 2)
+        self.assertEqual(cdp.interrupt_calls, 1)
+        self.assertFalse(daemon._interrupt_event.is_set())
+
+        sent_msgs = [b for p, b in posted if p == "/send-message"]
+        self.assertEqual(len(sent_msgs), 2)
+        self.assertEqual(sent_msgs[0]["reply_to_id"], 102)
+        self.assertEqual(sent_msgs[0]["text"], "통합 처리 완료")
+        self.assertEqual(sent_msgs[1]["reply_to_id"], 103)
+        self.assertEqual(sent_msgs[1]["text"], "⏹ [Grok Bot] 현재 작업을 중단했습니다.")
+
+        activities = [b for p, b in posted if p == "/activity"]
+        self.assertEqual(activities[-1]["activity"], "idle")
+
+    def test_grokbot_interrupt_event_aborts_send_and_wait_and_sse_wake(self) -> None:
+        import grokbot_bridge
+
+        clicked_stops: list[str] = []
+        pressed_keys: list[str] = []
+
+        class _BtnLocator:
+            def __init__(self, visible: bool, sel: str) -> None:
+                self._visible = visible
+                self._sel = sel
+
+            @property
+            def first(self):
+                return self
+
+            @property
+            def last(self):
+                return self
+
+            def count(self) -> int:
+                return 1 if self._visible else 0
+
+            def is_visible(self) -> bool:
+                return self._visible
+
+            def click(self, timeout: int = 5000) -> None:
+                clicked_stops.append(self._sel)
+
+        class _FakeKeyboard:
+            def insert_text(self, _text: str) -> None:
+                pass
+
+            def press(self, key: str) -> None:
+                pressed_keys.append(key)
+
+        class _FakeGrokPage:
+            def __init__(self, has_stop_btn: bool = True) -> None:
+                self.has_stop_btn = has_stop_btn
+                self.keyboard = _FakeKeyboard()
+
+            def locator(self, sel: str):
+                if "Stop" in sel or "Cancel" in sel or "중지" in sel or "중단" in sel:
+                    return _BtnLocator(self.has_stop_btn, sel)
+                return _BtnLocator(True, sel)
+
+        # 1) interrupt() clicks Stop button when visible, or falls back to Escape when not visible
+        cdp = grokbot_bridge.GrokBotCdpClient(stable_ms=100, response_timeout_sec=30.0)
+        page = _FakeGrokPage(has_stop_btn=True)
+        cdp._get_page = lambda: page
+        cdp.select_bot = lambda _name: None
+        self.assertTrue(cdp.interrupt())
+        self.assertEqual(len(clicked_stops), 1)
+        self.assertEqual(pressed_keys, [])
+
+        page.has_stop_btn = False
+        self.assertTrue(cdp.interrupt())
+        self.assertIn("Escape", pressed_keys)
+
+        # 2) SSE wake interrupt sets daemon._interrupt_event and aborts send_and_wait cleanly
+        daemon = grokbot_bridge.GrokBotBridgeDaemon(
+            hub=None,  # type: ignore[arg-type]
+            cdp=cdp,
+            alias="GrokBot",
+            state_dir=self.tmp / "gb-sse",
+        )
+        daemon.host_id = "gb-host"
+
+        page.has_stop_btn = True
+        clicked_stops.clear()
+        snap_calls = {"n": 0}
+
+        def fake_snap():
+            snap_calls["n"] += 1
+            if snap_calls["n"] == 1:
+                return (10, [{"idx": 10, "key": "old", "text": "prev"}], False, "", [])
+            return (
+                11,
+                [
+                    {"idx": 10, "key": "old", "text": "prev"},
+                    {"idx": 11, "key": "m-part", "text": "부분 응답 작성 중..."},
+                ],
+                True,
+                "작업 중",
+                [],
+            )
+
+        cdp._snapshot_transcript = fake_snap
+
+        def _fire_sse_interrupt() -> None:
+            time.sleep(0.15)
+            daemon._handle_sse_event(
+                "wake",
+                json.dumps({"type": "interrupt", "peer_id": "gb-host", "seq": 1, "room_id": "direct:gb"}),
+            )
+
+        t0 = time.monotonic()
+        th = threading.Thread(target=_fire_sse_interrupt, daemon=True)
+        th.start()
+        reply_text, reply_media = cdp.send_and_wait(
+            "Grok Bot",
+            "긴 작업 해줘",
+            interrupt_event=daemon._interrupt_event,
+        )
+        elapsed = time.monotonic() - t0
+        th.join(timeout=2.0)
+
+        self.assertTrue(cdp.last_interrupted)
+        self.assertTrue(daemon._interrupt_event.is_set())
+        self.assertTrue(daemon._wake.is_set())
+        self.assertLess(elapsed, 3.0)
+        self.assertEqual(reply_media, [])
+        self.assertTrue(len(clicked_stops) >= 1)
+
+    def test_service_bridge_coalescing_and_web_muse_interrupt(self) -> None:
+        import service_bridge
+
+        # Fake Playwright page supporting Stop button click + Escape + slow streaming
+        stop_clicks: list[str] = []
+        escape_presses: list[str] = []
+
+        class _FakeKeyboard:
+            def press(self, key: str) -> None:
+                escape_presses.append(key)
+
+            def insert_text(self, _text: str) -> None:
+                pass
+
+        class _InterruptibleWebPage(_FakePage):
+            def __init__(self) -> None:
+                super().__init__(url="https://muse.ai/")
+                self.keyboard = _FakeKeyboard()
+                self.stop_visible = True
+                self.stay_busy = False
+
+            def locator(self, selector: str) -> _FakeLocator:
+                if "Stop" in selector or "Cancel" in selector or "중지" in selector or "중단" in selector:
+                    return _FakeLocator(
+                        visible=self.stop_visible,
+                        on_click=lambda: stop_clicks.append(selector),
+                    )
+                if self.stay_busy and ("assistant" in selector or "article" in selector):
+                    return _FakeLocator(self.responses + ["스트리밍 중..."], visible=True)
+                return super().locator(selector)
+
+        adapter = WebSessionAdapter(
+            "Muse",
+            self.tmp / "muse-int",
+            {"preset": "muse", "driver": "playwright", "stable_ms": 100, "response_timeout_seconds": 15},
+        )
+        fake_page = _InterruptibleWebPage()
+        fake_page.stream_sequence = ["합쳐진 요청에 대한 Muse 답변입니다."]
+        adapter._page = fake_page
+
+        posted: list[tuple[str, dict[str, Any]]] = []
+        poll_queue: list[dict[str, Any]] = [
+            {
+                "messages": [
+                    {
+                        "id": 201,
+                        "from_id": "human-1",
+                        "from_alias": "CEO",
+                        "room_id": "grp:muse",
+                        "text": "1번 안건 정리해줘",
+                        "attachments": [{"id": "a1", "name": "doc1.txt"}],
+                    },
+                    {
+                        "id": 202,
+                        "from_id": "human-1",
+                        "from_alias": "CEO",
+                        "room_id": "grp:muse",
+                        "text": "2번 안건도 같이 넣어줘",
+                        "attachments": [{"id": "a2", "name": "doc2.txt"}],
+                    },
+                    {
+                        "id": 203,
+                        "from_id": "human-1",
+                        "from_alias": "CEO",
+                        "room_id": "grp:muse",
+                        "text": "!중단",
+                    },
+                ]
+            }
+        ]
+
+        class _FakeHub:
+            def post_json(self, path: str, payload: dict[str, Any], timeout: float = 15.0) -> dict[str, Any]:
+                posted.append((path, payload))
+                if path == "/poll-messages":
+                    return poll_queue.pop(0) if poll_queue else {"messages": []}
+                return {"ok": True}
+
+            def download_attachment(self, att_id: str, dest_path: Path) -> Path:
+                dest_path.parent.mkdir(parents=True, exist_ok=True)
+                dest_path.write_text(f"att-{att_id}", encoding="utf-8")
+                return dest_path
+
+        daemon = ServiceBridgeDaemon(
+            hub=_FakeHub(),  # type: ignore[arg-type]
+            adapter=adapter,
+            alias="Muse",
+            state_dir=self.tmp / "muse-daemon",
+            attachment_dir=str(self.tmp / "muse-att"),
+        )
+        daemon.peer_id = "peer-muse-1"
+
+        # 1) Poll coalesces 201+202 into ONE web prompt, then handles !중단 without typing it
+        self.assertEqual(daemon.poll_once(), 3)
+        self.assertEqual(len(fake_page.filled), 1)
+        self.assertEqual(fake_page.filled[0], "1번 안건 정리해줘\n\n2번 안건도 같이 넣어줘")
+        self.assertTrue(len(stop_clicks) >= 1)
+
+        sent = [b for p, b in posted if p == "/send-message"]
+        self.assertEqual(len(sent), 2)
+        self.assertEqual(sent[0]["reply_to_id"], 202)
+        self.assertEqual(sent[0]["text"], "합쳐진 요청에 대한 Muse 답변입니다.")
+        self.assertEqual(sent[1]["reply_to_id"], 203)
+        self.assertEqual(sent[1]["text"], "⏹ [Muse] 현재 작업을 중단했습니다.")
+
+        # 2) Mid-flight SSE interrupt aborts active Web _wait_for_reply immediately + falls back to Escape
+        posted.clear()
+        stop_clicks.clear()
+        escape_presses.clear()
+        fake_page.stop_visible = False
+        fake_page.stay_busy = True
+        fake_page.busy = True
+        poll_queue.append(
+            {
+                "messages": [
+                    {
+                        "id": 204,
+                        "from_id": "human-1",
+                        "from_alias": "CEO",
+                        "room_id": "grp:muse",
+                        "text": "아주 오래 걸리는 분석",
+                    }
+                ]
+            }
+        )
+
+        def _send_sse_stop() -> None:
+            time.sleep(0.15)
+            daemon._handle_sse_event(
+                "wake",
+                json.dumps({"type": "interrupt", "peer_id": "peer-muse-1", "seq": 2, "room_id": "grp:muse"}),
+            )
+
+        t0 = time.monotonic()
+        th = threading.Thread(target=_send_sse_stop, daemon=True)
+        th.start()
+        daemon.poll_once()
+        elapsed = time.monotonic() - t0
+        th.join(timeout=2.0)
+
+        self.assertLess(elapsed, 3.0)
+        self.assertIn("Escape", escape_presses)
+        sent2 = [b for p, b in posted if p == "/send-message"]
+        self.assertEqual(len(sent2), 1)
+        self.assertEqual(sent2[0]["text"], "⏹ [Muse] 현재 작업을 중단했습니다.")
+        acts2 = [b for p, b in posted if p == "/activity"]
+        self.assertEqual(acts2[-1]["activity"], "idle")
+
+        # 3) Hub poll interrupt_seq triggers adapter interrupt and reports idle
+        posted.clear()
+        escape_presses.clear()
+        poll_queue.append({"messages": [], "interrupt_seq": 7})
+        self.assertEqual(daemon.poll_once(), 0)
+        self.assertIn("Escape", escape_presses)
+        self.assertTrue(adapter.cancel_event.is_set())
+        acts3 = [b for p, b in posted if p == "/activity"]
+        self.assertTrue(any(a["activity"] == "idle" for a in acts3))
+        self.assertEqual(service_bridge.INTERRUPT_CMD_RE.match("/stop").group(0), "/stop")
+
+    def test_service_bridge_webhook_pickle_coalescing_and_interrupt(self) -> None:
+        received_requests: list[dict[str, Any]] = []
+        slow_mode = {"enabled": False}
+        unblock_slow = threading.Event()
+
+        class _MockPickleHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_args: Any) -> None:
+                pass
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                received_requests.append(body)
+                if body.get("type") == "interrupt":
+                    # Even if webhook rejects interrupt with 500, bridge must not fail!
+                    self.send_response(500)
+                    self.end_headers()
+                    self.wfile.write(b'{"error":"unsupported"}')
+                    return
+                if slow_mode["enabled"]:
+                    unblock_slow.wait(timeout=5.0)
+                out = json.dumps({"reply": f"Pickle OK: {body.get('text', '')}"}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+
+        httpd = socketserver.ThreadingTCPServer(("127.0.0.1", 0), _MockPickleHandler)
+        port = httpd.server_address[1]
+        srv_th = threading.Thread(target=httpd.serve_forever, daemon=True)
+        srv_th.start()
+        mock_url = f"http://127.0.0.1:{port}/webhook"
+        try:
+            adapter = WebhookAdapter("PickleBot", self.tmp / "pickle-int", {"url": mock_url})
+            posted: list[tuple[str, dict[str, Any]]] = []
+            poll_queue: list[dict[str, Any]] = [
+                {
+                    "messages": [
+                        {
+                            "id": 301,
+                            "from_id": "human-1",
+                            "from_alias": "CEO",
+                            "room_id": "grp:p1",
+                            "text": "피클 1차 요청",
+                            "attachments": [{"id": "pa1", "name": "f1.txt"}],
+                        },
+                        {
+                            "id": 302,
+                            "from_id": "human-1",
+                            "from_alias": "CEO",
+                            "room_id": "grp:p1",
+                            "text": "피클 2차 보충",
+                            "attachments": [{"id": "pa2", "name": "f2.txt"}],
+                        },
+                    ]
+                }
+            ]
+
+            class _FakeHub:
+                def post_json(self, path: str, payload: dict[str, Any], timeout: float = 15.0) -> dict[str, Any]:
+                    posted.append((path, payload))
+                    if path == "/poll-messages":
+                        return poll_queue.pop(0) if poll_queue else {"messages": []}
+                    return {"ok": True}
+
+                def download_attachment(self, att_id: str, dest_path: Path) -> Path:
+                    dest_path.parent.mkdir(parents=True, exist_ok=True)
+                    dest_path.write_text(att_id, encoding="utf-8")
+                    return dest_path
+
+            daemon = ServiceBridgeDaemon(
+                hub=_FakeHub(),  # type: ignore[arg-type]
+                adapter=adapter,
+                alias="PickleBot",
+                state_dir=self.tmp / "pickle-daemon",
+                attachment_dir=str(self.tmp / "pickle-att"),
+            )
+            daemon.peer_id = "peer-pickle-1"
+
+            # 1) Coalesced turn sends ONE webhook POST with combined text & attachments
+            self.assertEqual(daemon.poll_once(), 2)
+            self.assertEqual(len(received_requests), 1)
+            self.assertEqual(received_requests[0]["text"], "피클 1차 요청\n\n피클 2차 보충")
+            self.assertEqual(len(received_requests[0]["attachments"]), 2)
+            sent = [b for p, b in posted if p == "/send-message"]
+            self.assertEqual(len(sent), 1)
+            self.assertEqual(sent[0]["reply_to_id"], 302)
+            self.assertIn("피클 1차 요청\n\n피클 2차 보충", sent[0]["text"])
+
+            # 2) Mid-flight slow webhook turn aborted immediately by SSE interrupt + best-effort interrupt POST
+            posted.clear()
+            received_requests.clear()
+            slow_mode["enabled"] = True
+            poll_queue.append(
+                {
+                    "messages": [
+                        {
+                            "id": 303,
+                            "from_id": "human-1",
+                            "from_alias": "CEO",
+                            "room_id": "grp:p1",
+                            "text": "오래 걸리는 피클 작업",
+                        }
+                    ]
+                }
+            )
+
+            def _trigger_sse() -> None:
+                time.sleep(0.15)
+                daemon._handle_sse_event(
+                    "wake",
+                    json.dumps({"type": "interrupt", "peer_id": "peer-pickle-1", "seq": 3, "room_id": "grp:p1"}),
+                )
+
+            t0 = time.monotonic()
+            th = threading.Thread(target=_trigger_sse, daemon=True)
+            th.start()
+            daemon.poll_once()
+            elapsed = time.monotonic() - t0
+            th.join(timeout=2.0)
+
+            self.assertLess(elapsed, 2.5)
+            interrupt_posts = [r for r in received_requests if r.get("type") == "interrupt"]
+            self.assertEqual(len(interrupt_posts), 1)
+            self.assertEqual(interrupt_posts[0]["peer_id"], "peer-pickle-1")
+            self.assertEqual(interrupt_posts[0]["room_id"], "grp:p1")
+            sent2 = [b for p, b in posted if p == "/send-message"]
+            self.assertEqual(len(sent2), 1)
+            self.assertEqual(sent2[0]["text"], "⏹ [PickleBot] 현재 작업을 중단했습니다.")
+            acts = [b for p, b in posted if p == "/activity"]
+            self.assertEqual(acts[-1]["activity"], "idle")
+        finally:
+            unblock_slow.set()
+            httpd.shutdown()
+            httpd.server_close()
+
+    def test_peers_client_coalesce_poll_meta_and_interrupt_subcommand(self) -> None:
+        import io
+        from contextlib import redirect_stdout
+        from unittest import mock
+
+        import peers_client
+
+        # 1) Direct coalesce_messages helper test
+        raw_msgs = [
+            {
+                "id": 10,
+                "from_id": "human-1",
+                "from_alias": "CEO",
+                "room_id": "grp:a",
+                "text": "메시지 A",
+                "attachments": [{"id": "att1"}],
+                "local_files": ["/tmp/1.txt"],
+            },
+            {
+                "id": 11,
+                "from_id": "human-1",
+                "from_alias": "CEO",
+                "room_id": "grp:a",
+                "text": "메시지 B",
+                "attachments": [{"id": "att2"}],
+                "local_files": ["/tmp/2.txt"],
+            },
+            {
+                "id": 12,
+                "from_id": "human-1",
+                "from_alias": "CEO",
+                "room_id": "grp:a",
+                "text": "!stop",
+            },
+            {
+                "id": 13,
+                "from_id": "human-1",
+                "from_alias": "CEO",
+                "room_id": "grp:b",
+                "text": "다른 방",
+            },
+        ]
+        merged = peers_client.coalesce_messages(raw_msgs)
+        self.assertEqual(len(merged), 3)
+        self.assertEqual(merged[0]["id"], 11)
+        self.assertEqual(merged[0]["text"], "메시지 A\n\n메시지 B")
+        self.assertEqual([a["id"] for a in merged[0]["attachments"]], ["att1", "att2"])
+        self.assertEqual(merged[0]["local_files"], ["/tmp/1.txt", "/tmp/2.txt"])
+        self.assertEqual(merged[0]["coalesced_ids"], [10, 11])
+        self.assertEqual(merged[1]["text"], "!stop")
+        self.assertEqual(merged[2]["room_id"], "grp:b")
+
+        # 2) CLI `poll --coalesce --json` & text output preserve interrupt_seq / interrupt_requested_at,
+        #    and CLI `interrupt <target>` resolves alias via /list-peers and POSTs /api/peers/<id>/interrupt
+        calls: list[tuple[str, str, dict[str, Any] | None]] = []
+
+        def fake_request_json(self_client, method: str, path: str, payload: dict[str, Any] | None = None):
+            calls.append((method, path, payload))
+            if path == "/register":
+                return {"id": "p-muse"}
+            if path == "/heartbeat":
+                return {"ok": True}
+            if path == "/poll-messages":
+                return {
+                    "messages": [
+                        {
+                            "id": 21,
+                            "from_id": "human-1",
+                            "from_alias": "CEO",
+                            "room_id": "grp:x",
+                            "text": "첫 줄",
+                            "attachments": [{"id": "x1", "name": "x1.txt"}],
+                        },
+                        {
+                            "id": 22,
+                            "from_id": "human-1",
+                            "from_alias": "CEO",
+                            "room_id": "grp:x",
+                            "text": "둘째 줄",
+                            "attachments": [{"id": "x2", "name": "x2.txt"}],
+                        },
+                    ],
+                    "interrupt_seq": 4,
+                    "interrupt_requested_at": "2026-12-07T01:30:00Z",
+                }
+            if path == "/list-peers":
+                return {
+                    "peers": [
+                        {"id": "peer-muse-42", "alias": "Muse"},
+                        {"id": "peer-pickle-99", "alias": "Pickle"},
+                    ]
+                }
+            if path == "/api/peers/peer-muse-42/interrupt":
+                return {"ok": True, "peer_id": "peer-muse-42", "seq": 5}
+            raise AssertionError(f"Unexpected call: {method} {path}")
+
+        state_dir = str(self.tmp / "cli-state")
+        with mock.patch.object(peers_client.PeersClient, "request_json", fake_request_json):
+            buf_json = io.StringIO()
+            with redirect_stdout(buf_json):
+                rc = peers_client.main([
+                    "--broker-url", "http://127.0.0.1:7899",
+                    "--name", "Muse",
+                    "--state-dir", state_dir,
+                    "poll", "--coalesce", "--no-download", "--json",
+                ])
+            self.assertEqual(rc, 0)
+            parsed_json = json.loads(buf_json.getvalue())
+            self.assertEqual(parsed_json["interrupt_seq"], 4)
+            self.assertEqual(parsed_json["interrupt_requested_at"], "2026-12-07T01:30:00Z")
+            self.assertEqual(len(parsed_json["messages"]), 1)
+            self.assertEqual(parsed_json["messages"][0]["id"], 22)
+            self.assertEqual(parsed_json["messages"][0]["text"], "첫 줄\n\n둘째 줄")
+            self.assertEqual(len(parsed_json["messages"][0]["attachments"]), 2)
+
+            buf_txt = io.StringIO()
+            with redirect_stdout(buf_txt):
+                rc_txt = peers_client.main([
+                    "--broker-url", "http://127.0.0.1:7899",
+                    "--name", "Muse",
+                    "--state-dir", state_dir,
+                    "poll", "--coalesce", "--no-download",
+                ])
+            self.assertEqual(rc_txt, 0)
+            txt_out = buf_txt.getvalue()
+            self.assertIn("interrupt_seq=4", txt_out)
+            self.assertIn("interrupt_requested_at=2026-12-07T01:30:00Z", txt_out)
+            self.assertIn("첫 줄\n\n둘째 줄", txt_out)
+
+            buf_int = io.StringIO()
+            with redirect_stdout(buf_int):
+                rc_int = peers_client.main([
+                    "--broker-url", "http://127.0.0.1:7899",
+                    "--state-dir", state_dir,
+                    "interrupt", "Muse", "--room", "grp:x",
+                ])
+            self.assertEqual(rc_int, 0)
+            int_out = json.loads(buf_int.getvalue())
+            self.assertTrue(int_out["ok"])
+            self.assertEqual(int_out["peer_id"], "peer-muse-42")
+            int_calls = [c for c in calls if c[1] == "/api/peers/peer-muse-42/interrupt"]
+            self.assertEqual(len(int_calls), 1)
+            self.assertEqual(int_calls[0][0], "POST")
+            self.assertEqual(int_calls[0][2], {"reason": "user_stop", "room_id": "grp:x"})
+
+
 if __name__ == "__main__":
     unittest.main()

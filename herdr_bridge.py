@@ -189,6 +189,8 @@ DEFAULT_POLL_SEC = 15.0
 DEFAULT_STATUS_SYNC_SEC = 5.0
 DEFAULT_FOLLOWUP_POLL_SEC = 8.0
 DEFAULT_FOLLOWUP_WINDOW_SEC = 3600.0
+DEFAULT_COALESCE_SEC = 1.2
+MAX_FOLLOWUP_TURNS = 5
 MIN_FOLLOWUP_REPLY_CHARS = 3
 MAX_ATTACHMENT_NAME_LENGTH = 128
 ATTACHMENT_DOWNLOAD_TIMEOUT_SEC = 30.0
@@ -200,6 +202,10 @@ ANSI_ESCAPE_RE = re.compile(
 )
 FORCE_PREFIX_RE = re.compile(
     r"^\s*(?:!!\s*|(?:!강제|\[예약\])(?:\s*[:：]?\s*|\s+|$)|(?:!force|/force|/queue)(?:[\s:：]+|$))",
+    re.IGNORECASE,
+)
+INTERRUPT_CMD_RE = re.compile(
+    r"^\s*(?:!중단|!멈춰|!stop|/stop|/cancel|/interrupt)\s*$",
     re.IGNORECASE,
 )
 HORIZONTAL_RULE_RE = re.compile(r"^\s*(?:[─━═┄┈─]{8,}|[-_=]{12,})\s*$")
@@ -263,6 +269,19 @@ def _env_float(name: str, default: float, *, minimum: float = 0.0) -> float:
         return default
 
 
+def _env_bool(name: str, default: bool = False) -> bool:
+    """Parse a boolean environment variable with safe fallback."""
+    raw = os.environ.get(name)
+    if raw is None or not str(raw).strip():
+        return default
+    val = str(raw).strip().lower()
+    if val in ("1", "true", "yes", "on"):
+        return True
+    if val in ("0", "false", "no", "off"):
+        return False
+    return default
+
+
 def sanitize_attachment_name(raw: str) -> str:
     """Reduce a broker-supplied attachment name to a safe single filename."""
     name = str(raw or "").replace("\\", "/").rsplit("/", 1)[-1]
@@ -302,6 +321,11 @@ def strip_force_prefix(text: str) -> tuple[bool, str]:
     if not match:
         return False, raw
     return True, raw[match.end() :].strip()
+
+
+def is_interrupt_command(text: str) -> bool:
+    """Return True when `text` is a standalone human interrupt/stop command."""
+    return bool(INTERRUPT_CMD_RE.match(str(text or "")))
 
 
 def is_human_message(message: dict[str, Any]) -> bool:
@@ -601,11 +625,48 @@ def _skip_echoed_prompt(lines: list[str], start_idx: int, prompt_text: str) -> i
     first_line_clean = re.sub(r"^[>❯›]\s*", "", lines[start_idx].strip())
     prompt_lines = [ln.strip() for ln in strip_ansi(prompt_text).splitlines() if ln.strip()] if prompt_text else []
     prompt_joined = " ".join(prompt_lines)
-    fully_consumed = bool(prompt_joined) and (prompt_joined in first_line_clean)
+    consumed_pos = 0
+    if prompt_joined and first_line_clean:
+        pos = prompt_joined.find(first_line_clean)
+        if pos != -1:
+            consumed_pos = pos + len(first_line_clean)
+    fully_consumed = bool(prompt_joined) and (
+        prompt_joined in first_line_clean or consumed_pos >= len(prompt_joined)
+    )
+
+    def _matches_remaining_prompt(raw_line: str) -> int | None:
+        if fully_consumed or not prompt_joined:
+            return None
+        stripped_ln = raw_line.strip()
+        if (
+            not stripped_ln
+            or HORIZONTAL_RULE_RE.match(stripped_ln)
+            or THOUGHT_CHROME_RE.match(raw_line)
+            or TOOL_CHROME_RE.match(raw_line)
+            or EXPAND_CHROME_RE.search(raw_line)
+        ):
+            return None
+        unquoted_ln = re.sub(r"^[>❯›]\s*", "", stripped_ln)
+        if not unquoted_ln:
+            return None
+        pos_in_rem = prompt_joined.find(unquoted_ln, consumed_pos)
+        if pos_in_rem != -1:
+            return pos_in_rem + len(unquoted_ln)
+        return None
+
     while idx < len(lines):
         raw = lines[idx]
         stripped = raw.strip()
         if not stripped:
+            # In multi-paragraph (coalesced) echoed prompts, blank lines separate prompt paragraphs.
+            # Peek ahead to the next non-empty line; continue skipping only if it belongs to the prompt.
+            if not fully_consumed and prompt_joined:
+                peek = idx + 1
+                while peek < len(lines) and not lines[peek].strip():
+                    peek += 1
+                if peek < len(lines) and _matches_remaining_prompt(lines[peek]) is not None:
+                    idx += 1
+                    continue
             idx += 1
             break
         # Stop immediately if assistant chrome or divider begins.
@@ -617,13 +678,20 @@ def _skip_echoed_prompt(lines: list[str], start_idx: int, prompt_text: str) -> i
         ):
             break
         if re.match(r"^[>❯›]\s", raw):
+            next_pos = _matches_remaining_prompt(raw)
+            if next_pos is not None:
+                consumed_pos = next_pos
+                if consumed_pos >= len(prompt_joined):
+                    fully_consumed = True
             idx += 1
             continue
-        if not fully_consumed and prompt_joined:
-            unquoted = re.sub(r"^[>❯›]\s*", "", stripped)
-            if unquoted and unquoted in prompt_joined:
-                idx += 1
-                continue
+        next_pos = _matches_remaining_prompt(raw)
+        if next_pos is not None:
+            consumed_pos = next_pos
+            if consumed_pos >= len(prompt_joined):
+                fully_consumed = True
+            idx += 1
+            continue
         break
     return idx
 
@@ -1213,6 +1281,40 @@ class HcRunner:
             return False, err[:240] or f"hc wait exited {proc.returncode}"
         return True, ""
 
+    def interrupt(self, terminal: str, timeout: float = 10.0) -> tuple[bool, str]:
+        """Interrupt a running terminal via `hc interrupt <term>`, falling back to `hc keys <term> esc`."""
+        primary_err = ""
+        try:
+            proc = self._run(
+                [self.hc_bin, "interrupt", terminal],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+            )
+            if proc.returncode == 0:
+                return True, "hc interrupt"
+            primary_err = (proc.stderr or proc.stdout or "").strip()[:200] or f"exit {proc.returncode}"
+        except Exception as exc:
+            primary_err = str(exc)[:200]
+
+        try:
+            fallback = self._run(
+                [self.hc_bin, "keys", terminal, "esc"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+            )
+            if fallback.returncode == 0:
+                return True, "hc keys esc"
+            fb_err = (fallback.stderr or fallback.stdout or "").strip()[:200] or f"exit {fallback.returncode}"
+            return False, f"interrupt failed ({primary_err}); esc fallback failed ({fb_err})"
+        except Exception as exc:
+            return False, f"interrupt failed ({primary_err}); esc fallback error ({exc})"
+
 
 class AgyRunner:
     """Headless `agy` runner used when the configured Herdr terminal is closed."""
@@ -1290,6 +1392,8 @@ class HerdrSessionWorker:
         followup_window_sec: float | None = None,
         host_id: str = "",
         busy_policy: str = "queue",
+        coalesce_sec: float | None = None,
+        queue_ack: bool | None = None,
     ) -> None:
         self.session = session
         self.hub = hub
@@ -1312,6 +1416,18 @@ class HerdrSessionWorker:
         self.host_id: str = host_id.strip()
         bp = str(busy_policy or "queue").strip().lower()
         self.busy_policy: str = bp if bp in ("queue", "reject") else "queue"
+        if coalesce_sec is None:
+            self.coalesce_sec = _env_float(
+                "PEERS_HERDR_COALESCE_SEC",
+                DEFAULT_COALESCE_SEC,
+                minimum=0.0,
+            )
+        else:
+            self.coalesce_sec = max(0.0, float(coalesce_sec))
+        if queue_ack is None:
+            self.queue_ack = _env_bool("PEERS_HERDR_QUEUE_ACK", False)
+        else:
+            self.queue_ack = bool(queue_ack)
 
         self.peer_id: str = ""
         self.revoked: bool = False
@@ -1327,11 +1443,22 @@ class HerdrSessionWorker:
         self._last_followup_mono: float = 0.0
 
         self._state_lock = threading.RLock()
+        self._coalesce_cond = threading.Condition(self._state_lock)
         self._dispatch_lock = threading.Lock()
         self._dispatching: bool = False
         self._dispatching_live: bool = False
         self._delivered_ids: set[int] = set()
         self._in_flight_ids: set[int] = set()
+        self._coalesce_buffer: list[tuple[dict[str, Any], str]] = []
+        self._coalesce_buffered_ids: set[int] = set()
+        self._coalesce_deadline: float = 0.0
+        self._coalesce_flushing: bool = False
+        self._coalesce_injecting: bool = False
+        self._coalesce_gen: int = 0
+        self._interrupt_gen: int = 0
+        self._last_interrupt_seq: int = 0
+        self._followup_pending_msgs: list[dict[str, Any]] = []
+        self._followup_meta: dict[int, tuple[str, str]] = {}
         self._last_activity: tuple[str, str] | None = None
         self._last_live: bool | None = None
         self._last_summary: str = ""
@@ -1677,7 +1804,14 @@ class HerdrSessionWorker:
         try:
             current_ts = time.time() if now is None else now
             with self._state_lock:
-                if self._dispatching or self._in_flight_ids or self.revoked or not self.peer_id:
+                if (
+                    self._dispatching
+                    or self._in_flight_ids
+                    or self._coalesce_buffered_ids
+                    or self._followup_pending_msgs
+                    or self.revoked
+                    or not self.peer_id
+                ):
                     return None
                 if self.followup_window_sec <= 0:
                     return None
@@ -1840,6 +1974,217 @@ class HerdrSessionWorker:
             return "busy_rejected"
         return "busy_deferred"
 
+    def _perform_interrupt(
+        self,
+        *,
+        reason: str = "command",
+        message: dict[str, Any] | None = None,
+    ) -> tuple[bool, str]:
+        """Hard-interrupt the terminal, clear pending follow-ups/coalesce queue, and report idle."""
+        with self._coalesce_cond:
+            self._interrupt_gen += 1
+            self._coalesce_gen += 1
+            cleared_buf = list(self._coalesce_buffer)
+            self._coalesce_buffer.clear()
+            self._followup_pending_msgs.clear()
+            self._followup_meta.clear()
+            self._coalesce_cond.notify_all()
+
+        for buffered_msg, _ in cleared_buf:
+            b_mid = buffered_msg.get("id")
+            self._mark_delivered(b_mid)
+            if isinstance(b_mid, int):
+                with self._state_lock:
+                    self._coalesce_buffered_ids.discard(b_mid)
+
+        ok, detail = self.hc.interrupt(self.session.terminal)
+        self._safe_set_activity("idle", "", force=True)
+        print(
+            f"[herdr-bridge:{self.session.alias}] interrupt ({reason}) terminal={self.session.terminal} ok={ok} ({detail})",
+            flush=True,
+        )
+        if message is not None:
+            self._mark_delivered(message.get("id"))
+            self._reply_to_message(message, f"⏹ [{self.session.alias}] 현재 작업을 중단했습니다.")
+        return ok, detail
+
+    def _maybe_handle_hub_interrupt(self, seq: Any, *, reason: str) -> bool:
+        """Deduplicate hub interrupt signal by `seq` (when > 0) and execute hard interrupt."""
+        if isinstance(seq, bool):
+            return False
+        try:
+            seq_int = int(seq) if seq is not None else 0
+        except (TypeError, ValueError):
+            seq_int = 0
+        with self._state_lock:
+            if seq_int > 0:
+                if seq_int <= self._last_interrupt_seq:
+                    return False
+                self._last_interrupt_seq = seq_int
+        self._perform_interrupt(reason=reason)
+        return True
+
+    def _inject_coalesced_followups(
+        self,
+        batch: list[tuple[dict[str, Any], str]],
+        *,
+        gen: int,
+    ) -> str:
+        """Merge consecutive follow-ups by `(from_id, room_id)`, inject via `hc.send`, and enqueue for turn tracking."""
+        if not batch:
+            return "interrupted"
+
+        # Group consecutive messages sharing the same (from_id, room_id) so replies route cleanly.
+        groups: list[list[tuple[dict[str, Any], str]]] = []
+        for item in batch:
+            msg, _ = item
+            key = (str(msg.get("from_id") or "").strip(), str(msg.get("room_id") or "").strip())
+            if groups:
+                prev_msg, _ = groups[-1][-1]
+                prev_key = (str(prev_msg.get("from_id") or "").strip(), str(prev_msg.get("room_id") or "").strip())
+                if key == prev_key:
+                    groups[-1].append(item)
+                    continue
+            groups.append([item])
+
+        for group in groups:
+            with self._state_lock:
+                if self._stop_event.is_set() or self._coalesce_gen != gen:
+                    for m, _ in group:
+                        mid = m.get("id")
+                        if isinstance(mid, int):
+                            self._coalesce_buffered_ids.discard(mid)
+                    return "interrupted"
+
+            merged_attachments: list[dict[str, Any]] = []
+            text_parts: list[str] = []
+            for m, cleaned in group:
+                part = cleaned.strip()
+                if part:
+                    text_parts.append(part)
+                atts = self.hub.download_attachments(m, self.attachments_dir)
+                if atts:
+                    merged_attachments.extend(atts)
+
+            base_msg = dict(group[-1][0])
+            merged_text = "\n\n".join(text_parts)
+            base_msg["text"] = merged_text
+
+            prompt_text, marker = format_herdr_prompt(
+                base_msg,
+                text_override=merged_text,
+                local_attachments=merged_attachments,
+            )
+
+            send_err: Exception | None = None
+            try:
+                self.hc.send(self.session.terminal, prompt_text)
+            except Exception as exc:
+                send_err = exc
+
+            for m, _ in group:
+                mid = m.get("id")
+                self._mark_delivered(mid)
+                if isinstance(mid, int):
+                    with self._state_lock:
+                        self._coalesce_buffered_ids.discard(mid)
+
+            if send_err is not None:
+                self._reply_to_message(
+                    base_msg,
+                    f"⚠️ [{self.session.alias}] 터미널({self.session.terminal}) 전송 실패: {send_err}",
+                )
+                continue
+
+            with self._coalesce_cond:
+                if self._coalesce_gen == gen:
+                    self._followup_pending_msgs.append(base_msg)
+                    self._followup_meta[id(base_msg)] = (prompt_text, marker)
+                    self._coalesce_cond.notify_all()
+
+            if self.queue_ack and any(is_human_message(m) for m, _ in group):
+                self._reply_to_message(
+                    base_msg,
+                    f"📨 [{self.session.alias}] 현재 턴 진행 중이라 터미널({self.session.terminal}) 입력 대기열에 전달했습니다.",
+                )
+
+        return "queued_hc"
+
+    def _enqueue_live_followup(self, message: dict[str, Any], cleaned_text: str) -> str:
+        """Buffer rapid follow-ups for `coalesce_sec` while a live turn is running, then inject once."""
+        msg_id = message.get("id")
+        if self.coalesce_sec <= 0.0:
+            with self._coalesce_cond:
+                gen = self._coalesce_gen
+                if isinstance(msg_id, int):
+                    self._coalesce_buffered_ids.add(msg_id)
+                self._coalesce_injecting = True
+            try:
+                return self._inject_coalesced_followups([(message, cleaned_text)], gen=gen)
+            finally:
+                with self._coalesce_cond:
+                    self._coalesce_injecting = False
+                    self._coalesce_cond.notify_all()
+
+        with self._coalesce_cond:
+            gen = self._coalesce_gen
+            self._coalesce_buffer.append((message, cleaned_text))
+            if isinstance(msg_id, int):
+                self._coalesce_buffered_ids.add(msg_id)
+            self._coalesce_deadline = time.monotonic() + self.coalesce_sec
+            if self._coalesce_flushing:
+                self._coalesce_cond.notify_all()
+                return "queued_hc"
+            self._coalesce_flushing = True
+            batch: list[tuple[dict[str, Any], str]] = []
+            try:
+                while not self._stop_event.is_set() and self._coalesce_gen == gen:
+                    rem = self._coalesce_deadline - time.monotonic()
+                    if rem <= 0:
+                        break
+                    self._coalesce_cond.wait(timeout=rem)
+                if self._stop_event.is_set() or self._coalesce_gen != gen:
+                    return "interrupted"
+                batch = list(self._coalesce_buffer)
+                self._coalesce_buffer.clear()
+                self._coalesce_injecting = True
+            finally:
+                self._coalesce_flushing = False
+                if not self._coalesce_injecting:
+                    self._coalesce_cond.notify_all()
+
+        try:
+            return self._inject_coalesced_followups(batch, gen=gen)
+        finally:
+            with self._coalesce_cond:
+                self._coalesce_injecting = False
+                self._coalesce_cond.notify_all()
+
+    def _pop_pending_followups(self, turn_gen: int) -> tuple[dict[str, Any], str, str] | None:
+        """Wait for any in-progress coalesce flush, then pop pending follow-up(s) for the next live turn."""
+        with self._coalesce_cond:
+            while (
+                (self._coalesce_flushing or self._coalesce_injecting)
+                and not self._stop_event.is_set()
+                and self._interrupt_gen == turn_gen
+            ):
+                self._coalesce_cond.wait(timeout=0.5)
+            if self._stop_event.is_set() or self._interrupt_gen != turn_gen:
+                return None
+            if not self._followup_pending_msgs:
+                return None
+            pending = list(self._followup_pending_msgs)
+            self._followup_pending_msgs.clear()
+            last_msg = pending[-1]
+            meta = self._followup_meta.pop(id(last_msg), None)
+            for m in pending[:-1]:
+                self._followup_meta.pop(id(m), None)
+        if meta is not None:
+            fu_prompt, fu_marker = meta
+        else:
+            fu_prompt, fu_marker = format_herdr_prompt(last_msg)
+        return last_msg, fu_prompt, fu_marker
+
     def handle_message(
         self,
         message: dict[str, Any],
@@ -1848,8 +2193,8 @@ class HerdrSessionWorker:
     ) -> str:
         """Process one incoming message synchronously.
 
-        Returns one of: `'dispatched_hc'`, `'dispatched_agy'`, `'busy_rejected'`,
-        `'busy_deferred'`, `'skipped'`.
+        Returns one of: `'dispatched_hc'`, `'dispatched_agy'`, `'queued_hc'`,
+        `'interrupted'`, `'busy_rejected'`, `'busy_deferred'`, `'skipped'`.
         """
         msg_id = message.get("id")
         from_id = str(message.get("from_id") or "").strip()
@@ -1857,10 +2202,14 @@ class HerdrSessionWorker:
             pid = self.peer_id
             if not from_id or from_id == pid:
                 return "skipped"
-            if isinstance(msg_id, int) and msg_id in self._delivered_ids:
+            if isinstance(msg_id, int) and (msg_id in self._delivered_ids or msg_id in self._coalesce_buffered_ids):
                 return "skipped"
 
         raw_text = str(message.get("text") or "")
+        if is_human_message(message) and is_interrupt_command(raw_text):
+            self._perform_interrupt(reason="command", message=message)
+            return "interrupted"
+
         force, cleaned_text = strip_force_prefix(raw_text)
 
         if terminals is None:
@@ -1882,25 +2231,12 @@ class HerdrSessionWorker:
         sender_label = str(message.get("from_alias") or from_id)
 
         # In queue mode (default for coding agents), if our bridge is already waiting on
-        # a previous live turn, inject the follow-up directly into the coding agent's input
-        # queue right away so messages are never blocked or dropped.
+        # a previous live turn, coalesce rapid follow-ups and inject directly into the
+        # coding agent's input queue so messages are never blocked or dropped.
         if live and self.busy_policy == "queue" and already_waiting_live:
-            local_attachments = self.hub.download_attachments(message, self.attachments_dir)
-            prompt_text, _ = format_herdr_prompt(
-                message,
-                text_override=cleaned_text,
-                local_attachments=local_attachments,
-            )
-            self.hc.send(self.session.terminal, prompt_text)
-            self._mark_delivered(msg_id)
-            if is_human_message(message):
-                self._reply_to_message(
-                    message,
-                    f"📨 [{self.session.alias}] 현재 턴 진행 중이라 터미널({self.session.terminal}) 입력 대기열에 전달했습니다.",
-                )
-            return "queued_hc"
+            return self._enqueue_live_followup(message, cleaned_text)
 
-        if live and self.busy_policy == "queue" and terminal_was_working and is_human_message(message):
+        if self.queue_ack and live and self.busy_policy == "queue" and terminal_was_working and is_human_message(message):
             self._reply_to_message(
                 message,
                 f"📨 [{self.session.alias}] 메인 세션 작업 중이라 터미널({self.session.terminal}) 입력 대기열에 전달했습니다. 현재 턴이 끝나면 이어서 답변할게요.",
@@ -1955,6 +2291,8 @@ class HerdrSessionWorker:
     ) -> str:
         terminal = self.session.terminal
         alias = self.session.alias
+        with self._state_lock:
+            turn_gen = self._interrupt_gen
         self._safe_set_activity("working", f"{sender_label} 요청 처리 중…", force=True)
 
         try:
@@ -1973,6 +2311,9 @@ class HerdrSessionWorker:
         self._mark_delivered(message.get("id"))
 
         wait_ok, wait_err = self.hc.wait(terminal, timeout_sec=self.timeout_sec)
+        with self._state_lock:
+            if self._interrupt_gen != turn_gen:
+                return "interrupted"
 
         try:
             after_screen = self.hc.read(terminal)
@@ -2003,6 +2344,61 @@ class HerdrSessionWorker:
             terminal_state="running" if not wait_ok else "waiting",
         )
         self._reply_to_message(message, reply)
+
+        # Continuous multi-turn reply tracking: if follow-up(s) were injected into the live
+        # terminal while the previous turn was executing, automatically wait for and forward
+        # each follow-up turn's reply (capped at MAX_FOLLOWUP_TURNS).
+        current_screen = after_screen
+        for _ in range(MAX_FOLLOWUP_TURNS):
+            next_fu = self._pop_pending_followups(turn_gen)
+            if next_fu is None:
+                break
+            fu_msg, fu_prompt, fu_marker = next_fu
+            fu_sender = str(fu_msg.get("from_alias") or fu_msg.get("from_id") or sender_label)
+            self._safe_set_activity("working", f"{fu_sender} 후속 요청 처리 중…", force=True)
+
+            fu_before_screen = current_screen
+            fu_wait_ok, fu_wait_err = self.hc.wait(terminal, timeout_sec=self.timeout_sec)
+            with self._state_lock:
+                if self._interrupt_gen != turn_gen:
+                    return "interrupted"
+
+            try:
+                fu_after_screen = self.hc.read(terminal)
+            except Exception as exc:
+                self._reply_to_message(fu_msg, f"⚠️ [{alias}] 터미널({terminal}) 화면 읽기 실패: {exc}")
+                return "dispatched_hc"
+
+            fu_extracted = extract_hc_reply(
+                fu_before_screen,
+                fu_after_screen,
+                prompt_marker=fu_marker,
+                prompt_text=fu_prompt,
+            )
+            with self._state_lock:
+                recent_sent = list(self._recent_sent_replies)
+            if fu_extracted and recent_sent:
+                fu_extracted = strip_already_sent_reply(
+                    fu_extracted,
+                    recent_sent,
+                    suppress_full_duplicate=False,
+                )
+            fu_reply = fu_extracted
+            if not fu_reply:
+                if not fu_wait_ok:
+                    fu_reply = f"⚠️ [{alias}] 터미널({terminal}) 응답 대기 실패: {fu_wait_err}"
+                else:
+                    fu_reply = f"⚠️ [{alias}] 터미널({terminal})에서 새 응답을 감지하지 못했습니다."
+
+            self._record_forwarded_context(
+                message=fu_msg,
+                snapshot=fu_after_screen,
+                reply=fu_extracted,
+                terminal_state="running" if not fu_wait_ok else "waiting",
+            )
+            self._reply_to_message(fu_msg, fu_reply)
+            current_screen = fu_after_screen
+
         return "dispatched_hc"
 
     def _dispatch_closed_agy(
@@ -2046,6 +2442,13 @@ class HerdrSessionWorker:
             self.ensure_registered()
             return 0
 
+        # Handle hub-initiated hard interrupt signals carried on poll responses.
+        poll_interrupt_seq = payload.get("interrupt_seq")
+        if poll_interrupt_seq is None and isinstance(payload.get("interrupts"), dict):
+            poll_interrupt_seq = payload["interrupts"].get(pid)
+        if poll_interrupt_seq is not None:
+            self._maybe_handle_hub_interrupt(poll_interrupt_seq, reason="poll")
+
         messages = payload.get("messages") or []
         if not messages:
             return 0
@@ -2056,16 +2459,32 @@ class HerdrSessionWorker:
                 continue
             msg_id = msg.get("id")
             with self._state_lock:
-                if isinstance(msg_id, int) and (msg_id in self._delivered_ids or msg_id in self._in_flight_ids):
+                if isinstance(msg_id, int) and (
+                    msg_id in self._delivered_ids
+                    or msg_id in self._in_flight_ids
+                    or msg_id in self._coalesce_buffered_ids
+                ):
                     continue
                 if not async_dispatch:
                     if isinstance(msg_id, int):
                         self._in_flight_ids.add(msg_id)
 
+            raw_text = str(msg.get("text") or "")
+            if is_human_message(msg) and is_interrupt_command(raw_text):
+                try:
+                    status = self.handle_message(msg, terminals=terminals)
+                    if status == "interrupted":
+                        handled += 1
+                finally:
+                    if not async_dispatch and isinstance(msg_id, int):
+                        with self._state_lock:
+                            self._in_flight_ids.discard(msg_id)
+                continue
+
             if not async_dispatch:
                 try:
                     status = self.handle_message(msg, terminals=terminals)
-                    if status in ("dispatched_hc", "dispatched_agy", "busy_rejected"):
+                    if status in ("dispatched_hc", "dispatched_agy", "busy_rejected", "queued_hc", "interrupted"):
                         handled += 1
                 finally:
                     if isinstance(msg_id, int):
@@ -2077,7 +2496,6 @@ class HerdrSessionWorker:
             # so human gets instant `⏳` reply even while an earlier `hc wait` blocks the dispatch thread.
             # Under default busy_policy == "queue", fall through so handle_message() force-injects
             # directly into the live coding agent's input queue without requiring `!!`.
-            raw_text = str(msg.get("text") or "")
             force, _ = strip_force_prefix(raw_text)
             with self._state_lock:
                 busy_live = self._dispatching and self._dispatching_live
@@ -2117,6 +2535,28 @@ class HerdrSessionWorker:
 
         return handled
 
+    def _handle_sse_event(self, event_name: str, data_str: str, pid: str) -> bool:
+        """Process one completed SSE event. Returns False when revoked."""
+        if event_name == "revoked":
+            self._handle_revoked()
+            return False
+        parsed: dict[str, Any] | None = None
+        stripped = data_str.strip()
+        if stripped.startswith("{"):
+            try:
+                loaded = json.loads(stripped)
+                if isinstance(loaded, dict):
+                    parsed = loaded
+            except Exception:
+                parsed = None
+        if parsed and str(parsed.get("type") or "").strip().lower() == "interrupt":
+            target_pid = str(parsed.get("peer_id") or "").strip()
+            if not target_pid or target_pid == pid:
+                self._maybe_handle_hub_interrupt(parsed.get("seq"), reason="sse")
+        if event_name == "wake":
+            self._wake_event.set()
+        return True
+
     def _sse_loop(self) -> None:
         backoff_idx = 0
         while not self._stop_event.is_set():
@@ -2131,31 +2571,34 @@ class HerdrSessionWorker:
                     backoff_idx = 0
                     self._wake_event.set()
                     event_name = ""
+                    data_lines: list[str] = []
                     while not self._stop_event.is_set():
                         with self._state_lock:
                             if self.peer_id != pid:
                                 break
                         raw = resp.readline()
                         if not raw:
+                            if event_name or data_lines:
+                                if not self._handle_sse_event(event_name, "\n".join(data_lines), pid):
+                                    return
                             break
                         line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
                         if not line:
-                            if event_name == "wake":
-                                self._wake_event.set()
-                            elif event_name == "revoked":
-                                self._handle_revoked()
-                                return
+                            if event_name or data_lines:
+                                if not self._handle_sse_event(event_name, "\n".join(data_lines), pid):
+                                    return
                             event_name = ""
+                            data_lines = []
                             continue
                         if line.startswith(":"):
                             continue
                         if line.startswith("event:"):
                             event_name = line[6:].strip()
-                            if event_name == "wake":
-                                self._wake_event.set()
-                            elif event_name == "revoked":
+                            if event_name == "revoked":
                                 self._handle_revoked()
                                 return
+                        elif line.startswith("data:"):
+                            data_lines.append(line[5:].strip())
             except urllib.error.HTTPError as exc:
                 self.sse_connected = False
                 if exc.code == 410:
@@ -2259,6 +2702,8 @@ class HerdrSessionWorker:
     def stop(self, *, unregister: bool = True) -> None:
         self._stop_event.set()
         self._wake_event.set()
+        with self._coalesce_cond:
+            self._coalesce_cond.notify_all()
         if unregister:
             with self._state_lock:
                 pid = self.peer_id
@@ -2293,6 +2738,8 @@ class HerdrBridgeDaemon:
         host_name: str = "",
         host_summary: str = "",
         busy_policy: str = "queue",
+        coalesce_sec: float | None = None,
+        queue_ack: bool | None = None,
     ) -> None:
         self.sessions = list(sessions)
         self.hub = HubClient(broker_url, broker_auth)
@@ -2321,6 +2768,8 @@ class HerdrBridgeDaemon:
                 followup_poll_sec=followup_poll_sec,
                 followup_window_sec=followup_window_sec,
                 busy_policy=busy_policy,
+                coalesce_sec=coalesce_sec,
+                queue_ack=queue_ack,
             )
             for sess in sessions
         ]
@@ -2482,6 +2931,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--host-name", default="", help="Optional parent openbot-host group name (e.g. Herdr-Mac)")
     p.add_argument("--host-summary", default="", help="Optional parent host summary")
     p.add_argument("--busy-policy", default="queue", choices=("queue", "reject"), help="Behavior when main coding-agent terminal is busy (default: queue)")
+    p.add_argument("--coalesce-sec", type=float, default=None, help="Follow-up coalesce window in seconds (or PEERS_HERDR_COALESCE_SEC, default: 1.2)")
+    p.add_argument("--queue-ack", action="store_true", default=None, help="Send queued ack chat bubbles (or PEERS_HERDR_QUEUE_ACK=1, default: off)")
     p.add_argument("--hc-bin", default="hc", help="Path to hc binary (default: hc)")
     p.add_argument("--agy-bin", default="agy", help="Path to agy binary (default: agy)")
     p.add_argument("--timeout-sec", type=float, default=DEFAULT_TIMEOUT_SEC, help="Per-turn timeout in seconds (default: 300)")
@@ -2536,6 +2987,8 @@ def main(argv: list[str] | None = None) -> int:
         host_name=(args.host_name or cfg_host_name).strip(),
         host_summary=(args.host_summary or cfg_host_summary).strip(),
         busy_policy=args.busy_policy,
+        coalesce_sec=args.coalesce_sec,
+        queue_ack=args.queue_ack,
     )
     return daemon.run_forever()
 

@@ -2948,15 +2948,38 @@ function parseAttachments(json: string | null | undefined): AttachmentRef[] {
   }
 }
 
+const CODE_SPAN_OR_WIN_PATH_RE = /(```[\s\S]*?```|`[^`\n]+`|[A-Za-z]:\\[^\s"'`<>|)]+)/g;
+
+function normalizeLiteralNewlines(raw: string): string {
+  if (!raw || !raw.includes("\\n")) return raw;
+  const parts = raw.split(CODE_SPAN_OR_WIN_PATH_RE);
+  for (let i = 0; i < parts.length; i += 2) {
+    let seg = parts[i];
+    if (!seg || !seg.includes("\\n")) continue;
+    seg = seg.replace(/(?<!\\)\\r\\n/g, "\n");
+    seg = seg.replace(/(?<!\\)\\n/g, (match, offset: number, full: string) => {
+      const prev = offset > 0 ? full[offset - 1] : "";
+      const next = offset + match.length < full.length ? full[offset + match.length] : "";
+      if ((prev === '"' && next === '"') || (prev === "'" && next === "'")) {
+        return match;
+      }
+      return "\n";
+    });
+    parts[i] = seg;
+  }
+  return parts.join("");
+}
+
 function toMessage(row: MessageRow): MessageWithAttachments {
-  const { attachments, ...rest } = row;
-  return { ...rest, attachments: parseAttachments(attachments) };
+  const { attachments, text, ...rest } = row;
+  return { ...rest, text: normalizeLiteralNewlines(text), attachments: parseAttachments(attachments) };
 }
 
 function insertMessageRow(fromId: string, toId: string, text: string, fromAlias: string | null,
   fromKind: string, attachments: AttachmentRef[], roomId: string | null = null,
   replyToId: number | null = null): number {
-  const inserted = insertMessage.run(fromId, toId, text, new Date().toISOString(), fromAlias, fromKind,
+  const normalizedText = normalizeLiteralNewlines(text);
+  const inserted = insertMessage.run(fromId, toId, normalizedText, new Date().toISOString(), fromAlias, fromKind,
     attachments.length ? JSON.stringify(attachments) : null, roomId, replyToId);
   return Number(inserted.lastInsertRowid);
 }
@@ -4150,7 +4173,74 @@ function handleSendMessage(
   return { ok: true, to_id: target.id, to_alias: target.alias };
 }
 
-function handlePollMessages(body: PollMessagesRequest & { mark_delivered?: boolean }): PollMessagesResponse {
+const peerInterruptState = new Map<string, { seq: number; requested_at: string; room_id: string | null }>();
+
+function handleInterruptPeer(peerIdOrAlias: string, body: Record<string, unknown>): {
+  ok: true;
+  peer_id: string;
+  seq: number;
+  requested_at: string;
+  room_id: string | null;
+} {
+  const peer = resolvePeer(peerIdOrAlias);
+  if (!peer) throw new PeerNotFoundError(`Peer ${peerIdOrAlias} not found`);
+  const prev = peerInterruptState.get(peer.id);
+  const seq = (prev?.seq ?? 0) + 1;
+  const requestedAt = new Date().toISOString();
+  const roomId = normalizeRoomId(body.room_id);
+  peerInterruptState.set(peer.id, { seq, requested_at: requestedAt, room_id: roomId });
+
+  if (peer.activity === "working" || peer.activity === "waiting") {
+    setPeerActivity(peer.id, "idle", "중단 요청됨");
+  }
+  const wakePayload = event("wake", {
+    type: "interrupt",
+    peer_id: peer.id,
+    seq,
+    room_id: roomId,
+    requested_at: requestedAt,
+  });
+  for (const controller of peerSubscribers.get(peer.id) ?? []) push(controller, wakePayload);
+  if (peer.host_id && peer.host_id !== peer.id) {
+    for (const controller of peerSubscribers.get(peer.host_id) ?? []) push(controller, wakePayload);
+  }
+  broadcastSnapshot();
+  return { ok: true, peer_id: peer.id, seq, requested_at: requestedAt, room_id: roomId };
+}
+
+function handleCancelPendingMessage(messageId: number): Response {
+  if (!Number.isInteger(messageId) || messageId <= 0) {
+    throw new RequestValidationError("Invalid message id");
+  }
+  const row = db.query("SELECT id, delivered FROM messages WHERE id = ?").get(messageId) as {
+    id: number;
+    delivered: number;
+  } | null;
+  if (!row) {
+    return Response.json({ ok: false, error: "not_found", message: "메시지를 찾을 수 없습니다." }, { status: 404 });
+  }
+  if (Number(row.delivered) === 1) {
+    return Response.json(
+      { ok: false, error: "already_delivered", message: "이미 봇에 전달된 메시지입니다." },
+      { status: 409 },
+    );
+  }
+  const res = db.run("DELETE FROM messages WHERE id = ? AND delivered = 0", [messageId]);
+  if (res.changes === 0) {
+    return Response.json(
+      { ok: false, error: "already_delivered", message: "이미 봇에 전달된 메시지입니다." },
+      { status: 409 },
+    );
+  }
+  broadcastSnapshot();
+  return Response.json({ ok: true, id: messageId });
+}
+
+function handlePollMessages(body: PollMessagesRequest & { mark_delivered?: boolean }): PollMessagesResponse & {
+  interrupt_seq?: number;
+  interrupt_requested_at?: string | null;
+  interrupts?: Record<string, number>;
+} {
   const peer = getPeer(body.id);
   let statusChanged = false;
   if (peer) {
@@ -4177,7 +4267,40 @@ function handlePollMessages(body: PollMessagesRequest & { mark_delivered?: boole
     broadcastSnapshot();
   }
 
-  return { messages };
+  const out: PollMessagesResponse & {
+    interrupt_seq?: number;
+    interrupt_requested_at?: string | null;
+    interrupts?: Record<string, number>;
+  } = { messages };
+  if (peer?.kind === "openbot-host") {
+    const interrupts: Record<string, number> = {};
+    const hostInt = peerInterruptState.get(peer.id);
+    let maxSeq = hostInt?.seq ?? 0;
+    let latestAt: string | null = hostInt?.requested_at ?? null;
+    if (hostInt) interrupts[peer.id] = hostInt.seq;
+    for (const child of hostChildren(peer.id)) {
+      const ci = peerInterruptState.get(child.id);
+      if (ci) {
+        interrupts[child.id] = ci.seq;
+        if (ci.seq > maxSeq) {
+          maxSeq = ci.seq;
+          latestAt = ci.requested_at;
+        }
+      }
+    }
+    if (Object.keys(interrupts).length > 0) {
+      out.interrupts = interrupts;
+      out.interrupt_seq = maxSeq;
+      out.interrupt_requested_at = latestAt;
+    }
+  } else {
+    const selfInt = peerInterruptState.get(body.id);
+    if (selfInt) {
+      out.interrupt_seq = selfInt.seq;
+      out.interrupt_requested_at = selfInt.requested_at;
+    }
+  }
+  return out;
 }
 
 function handleUnregister(body: { id: string; bridge_mode?: string }): void {
@@ -7429,6 +7552,22 @@ async function route(req: Request, url: URL): Promise<Response> {
     const peerTestRoute = /^\/api\/peers\/([^/]+)\/test$/.exec(path);
     if (method === "POST" && peerTestRoute) {
       return await testServicePeer(decodeURIComponent(peerTestRoute[1]));
+    }
+    const peerInterruptRoute = /^\/api\/peers\/([^/]+)\/interrupt$/.exec(path);
+    if (method === "POST" && peerInterruptRoute) {
+      const iBody = await req.json().catch(() => ({}));
+      const payload = (iBody && typeof iBody === "object" && !Array.isArray(iBody))
+        ? (iBody as Record<string, unknown>)
+        : {};
+      return Response.json(handleInterruptPeer(decodeURIComponent(peerInterruptRoute[1]), payload));
+    }
+    const messageItemRoute = /^\/api\/messages\/(\d+)$/.exec(path);
+    if (method === "DELETE" && messageItemRoute) {
+      return handleCancelPendingMessage(Number(messageItemRoute[1]));
+    }
+    const messageCancelRoute = /^\/api\/messages\/(\d+)\/cancel$/.exec(path);
+    if (method === "POST" && messageCancelRoute) {
+      return handleCancelPendingMessage(Number(messageCancelRoute[1]));
     }
     const peerWakeRoute = /^\/api\/peers\/([^/]+)\/wake$/.exec(path);
     if (peerWakeRoute) {

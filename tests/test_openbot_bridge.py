@@ -1205,7 +1205,7 @@ class CliSendAttachmentTests(unittest.TestCase):
             agent=None,
             client=client,
         )
-        self.assertEqual("queue-notify", daemon.busy_policy)
+        self.assertEqual("queue", daemon.busy_policy)
         daemon.peer_id = "host-a1"
         daemon.served = {"child-h": "ag-hunter"}
         daemon.served_alias = {"child-h": "리서처"}
@@ -1227,9 +1227,206 @@ class CliSendAttachmentTests(unittest.TestCase):
         posts = [r for r in fake.requests if r.method == "POST"]
         self.assertEqual(1, len(posts), "Default busy_policy must deliver immediately without requiring !!")
         notices = [body for path, body in sent_to_broker if path == "/send-message"]
+        self.assertEqual(0, len(notices), "Default busy_policy='queue' must not emit noisy queue ack bubbles")
+
+        # Explicit busy_policy='queue-notify' still emits the queued ack bubble.
+        daemon.busy_policy = "queue-notify"
+        ok_notify = daemon.dispatch_to_openbot(
+            {
+                "id": 1000,
+                "from_id": "human-1",
+                "from_alias": "CEO",
+                "to_id": "child-h",
+                "room_id": "direct:child-h",
+                "text": "알림 모드 확인",
+            }
+        )
+        self.assertTrue(ok_notify)
+        notices = [body for path, body in sent_to_broker if path == "/send-message"]
         self.assertEqual(1, len(notices))
         self.assertIn("입력 대기열에 전달했습니다", str(notices[0]["text"]))
         self.assertNotIn("prefix with !!", str(notices[0]["text"]))
+
+    def test_client_interrupt_tries_endpoints_and_handles_all_404_safely(self) -> None:
+        root = tmp_dir(self)
+        fake = FakeOpenBot([{"id": "ag-1", "name": "비서"}])
+        client = make_api_client(fake, root)
+
+        # 1) First candidate 404s -> falls back to next endpoint and succeeds.
+        fake.errors[("POST", "/v1/agents/ag-1/abort")] = FakeOpenBot.http_error(404)
+        ok, detail = client.interrupt("비서")
+        self.assertTrue(ok)
+        self.assertIn("/v1/agents/ag-1/stop", detail)
+
+        # 2) All endpoints 404 -> returns (False, ...) safely without raising.
+        for path in (
+            "/v1/agents/ag-1/abort",
+            "/v1/agents/ag-1/stop",
+            "/v1/agents/ag-1/interrupt",
+            "/v1/agents/ag-1/cancel",
+            "/api/agents/ag-1/abort",
+            "/api/agents/ag-1/stop",
+        ):
+            fake.errors[("POST", path)] = FakeOpenBot.http_error(404)
+        ok2, detail2 = client.interrupt("ag-1")
+        self.assertFalse(ok2)
+        self.assertIn("404", detail2)
+
+    def test_interrupt_command_and_sse_interrupt_abort_and_clear_activity(self) -> None:
+        root = tmp_dir(self)
+        fake = FakeOpenBot([{"id": "ag-1", "name": "맥비서"}])
+        client = make_api_client(fake, root)
+        sent_to_broker: list[tuple[str, dict[str, Any]]] = []
+        daemon = openbot_bridge.OpenBotPeersDaemon(
+            broker_url="http://broker.test",
+            broker_auth=None,
+            alias="OpenBot-Mac",
+            summary="host",
+            agent=None,
+            client=client,
+        )
+        daemon.peer_id = "host-1"
+        daemon.served = {"child-1": "ag-1"}
+        daemon.served_alias = {"child-1": "맥비서"}
+        daemon.agents = [{"id": "ag-1", "name": "맥비서"}]
+        daemon._post_json = lambda path, body, timeout=8.0: (sent_to_broker.append((path, body)) or {"ok": True})  # type: ignore[method-assign]
+
+        # Simulate active delivery/working state.
+        daemon._active_deliveries["child-1"] = ("ag-1", "del-9", 100.0)
+        daemon._activity_state["child-1"] = ("working", "작업중")
+
+        # 1) Human `!중단` command -> calls client.interrupt, clears state, sends ⏹ reply, never calls /messages.
+        ok = daemon.dispatch_to_openbot(
+            {
+                "id": 1101,
+                "from_id": "human-1",
+                "from_alias": "CEO",
+                "from_role": "human",
+                "to_id": "child-1",
+                "room_id": "direct:child-1",
+                "text": "!중단",
+            }
+        )
+        self.assertTrue(ok)
+        self.assertEqual([r for r in fake.requests if r.method == "POST" and r.full_url.endswith("/messages")], [])
+        abort_posts = [r for r in fake.requests if r.method == "POST" and "/abort" in r.full_url]
+        self.assertEqual(1, len(abort_posts))
+        self.assertNotIn("child-1", daemon._active_deliveries)
+        self.assertEqual(("idle", ""), daemon._activity_state.get("child-1"))
+        replies = [body for path, body in sent_to_broker if path == "/send-message"]
+        self.assertEqual(1, len(replies))
+        self.assertEqual("⏹ [맥비서] 현재 작업을 중단했습니다.", replies[0]["text"])
+        self.assertEqual(1101, replies[0]["reply_to_id"])
+
+        # 2) SSE interrupt event targeting child-1 -> calls client.interrupt and clears working state; dedupes same seq.
+        daemon._active_deliveries["child-1"] = ("ag-1", "del-10", 200.0)
+        daemon._activity_state["child-1"] = ("working", "작업중")
+        self.assertTrue(
+            daemon._handle_sse_event("wake", json.dumps({"type": "interrupt", "peer_id": "child-1", "seq": 5}))
+        )
+        self.assertEqual(2, len([r for r in fake.requests if r.method == "POST" and "/abort" in r.full_url]))
+        self.assertEqual(("idle", ""), daemon._activity_state.get("child-1"))
+        self.assertNotIn("child-1", daemon._active_deliveries)
+
+        # Duplicate seq=5 ignored; newer seq=6 via poll_and_deliver interrupts again.
+        self.assertTrue(
+            daemon._handle_sse_event("wake", json.dumps({"type": "interrupt", "peer_id": "child-1", "seq": 5}))
+        )
+        self.assertEqual(2, len([r for r in fake.requests if r.method == "POST" and "/abort" in r.full_url]))
+
+        def poll_with_interrupt(path: str, body: dict[str, Any], timeout: float = 8.0) -> dict[str, Any]:
+            sent_to_broker.append((path, body))
+            if path == "/poll-messages":
+                return {"messages": [], "interrupts": {"child-1": 6}}
+            return {"ok": True}
+
+        daemon._post_json = poll_with_interrupt  # type: ignore[method-assign]
+        daemon.poll_and_deliver()
+        self.assertEqual(3, len([r for r in fake.requests if r.method == "POST" and "/abort" in r.full_url]))
+
+    def test_poll_and_deliver_coalesces_same_sender_room_batch_and_attachments(self) -> None:
+        root = tmp_dir(self)
+        fake = FakeOpenBot([{"id": "ag-1", "name": "비서"}])
+        client = make_api_client(fake, root)
+        daemon = openbot_bridge.OpenBotPeersDaemon(
+            broker_url="https://peers.example.com",
+            broker_auth="Bearer secret",
+            alias="OpenBot-Mac",
+            summary="host",
+            agent=None,
+            client=client,
+            attachment_dir=root / "attachments",
+        )
+        daemon.peer_id = "host-1"
+        daemon.served = {"child-1": "ag-1"}
+        daemon.served_alias = {"child-1": "비서"}
+
+        polled_messages = [
+            {
+                "id": 201,
+                "to_id": "child-1",
+                "from_id": "human-1",
+                "from_alias": "CEO",
+                "from_role": "human",
+                "room_id": "direct:child-1",
+                "sent_at": "2026-12-07T00:00:01Z",
+                "text": "첫 번째 지시",
+                "attachments": [{"id": "a" * 32, "name": "one.txt", "size": 3, "mime": "text/plain"}],
+            },
+            {
+                "id": 202,
+                "to_id": "child-1",
+                "from_id": "human-1",
+                "from_alias": "CEO",
+                "from_role": "human",
+                "room_id": "direct:child-1",
+                "reply_to_id": 150,
+                "sent_at": "2026-12-07T00:00:02Z",
+                "text": "두 번째 추가 지시",
+                "attachments": [{"id": "b" * 32, "name": "two.txt", "size": 3, "mime": "text/plain"}],
+            },
+            {
+                "id": 203,
+                "to_id": "child-1",
+                "from_id": "other-peer",
+                "from_alias": "OtherBot",
+                "from_kind": "peer",
+                "room_id": "peer:child-1:other-peer",
+                "sent_at": "2026-12-07T00:00:03Z",
+                "text": "별도 방 메시지",
+            },
+        ]
+        broker_calls: list[tuple[str, dict[str, Any]]] = []
+
+        def fake_post(path: str, body: dict[str, Any], timeout: float = 8.0) -> dict[str, Any]:
+            broker_calls.append((path, body))
+            if path == "/poll-messages":
+                return {"messages": list(polled_messages)}
+            return {"ok": True}
+
+        daemon._post_json = fake_post  # type: ignore[method-assign]
+
+        def fake_urlopen(req, timeout=None):
+            att_id = req.full_url.rsplit("/", 1)[-1]
+            return _FakeResponse(b"ONE" if att_id == "a" * 32 else b"TWO")
+
+        with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            delivered = daemon.poll_and_deliver()
+
+        self.assertEqual(3, delivered)
+        posts = fake.posts()
+        # 201+202 coalesced into 1 send, 203 sent separately -> 2 total client.send() calls.
+        self.assertEqual(2, len(posts))
+        merged_prompt = posts[0]["text"]
+        self.assertIn("첫 번째 지시\n\n두 번째 추가 지시", merged_prompt)
+        self.assertIn("reply_to_id: 150", merged_prompt)
+        self.assertIn("one.txt", merged_prompt)
+        self.assertIn("two.txt", merged_prompt)
+        # Client message id preserves the last message's id (202).
+        self.assertEqual(openbot_bridge.client_message_id_for(polled_messages[1]), posts[0]["clientMessageId"])
+        # All 3 message IDs marked delivered.
+        marked = [b["id"] for p, b in broker_calls if p == "/mark-message-delivered"]
+        self.assertEqual([201, 202, 203], marked)
 
 
 class OpenBotRoutineReportingTests(unittest.TestCase):

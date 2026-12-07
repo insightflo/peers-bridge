@@ -574,6 +574,20 @@ class HubController extends ChangeNotifier {
   List<ChatMessage> messagesForRoom(String roomId) =>
       _roomMessages[normalizeRoomId(roomId)] ?? const [];
 
+  /// Returns undelivered human-sent messages in [roomId] (empty for `history`
+  /// and `peer:` rooms), ordered ascending by message ID.
+  List<ChatMessage> pendingOutgoingMessagesForRoom(String roomId) {
+    final normalized = normalizeRoomId(roomId);
+    if (normalized == 'history' || normalized.startsWith('peer:')) {
+      return const [];
+    }
+    final msgs = messagesForRoom(normalized);
+    if (msgs.isEmpty) return const [];
+    return msgs
+        .where((m) => isMySender(m.fromId) && !m.delivered && m.id > 0)
+        .toList();
+  }
+
   /// Collapses fan-out messages sent by "나" or a bot to multiple recipients
   /// in a group/all room within 4 seconds into a single KakaoTalk-style bubble
   /// with an exact undelivered count (`1`, `2`, ...) matching `dashboard.html`'s
@@ -2276,6 +2290,78 @@ class HubController extends ChangeNotifier {
     return res['ok'] == true
         ? strings.t('깨우기 신호를 보냈습니다.', 'Wake signal sent.')
         : strings.t('깨우기 요청에 실패했습니다.', 'Failed to send wake signal.');
+  }
+
+  Future<bool> interruptPeer(String peerId, {String? roomId}) async {
+    final c = _client;
+    if (c == null) return false;
+    final ok = await c.interruptPeer(peerId, roomId: roomId);
+    if (ok) {
+      await refresh();
+    }
+    return ok;
+  }
+
+  Future<bool> interruptWorkingBotsInRoom(String roomId) async {
+    final c = _client;
+    if (c == null) return false;
+    final normalized = normalizeRoomId(roomId);
+    if (normalized == 'history') return false;
+
+    final targetIds = <String>{};
+    for (final tp in typingPeersForRoom(normalized)) {
+      if (!tp.peer.isHuman && tp.peer.id.isNotEmpty) {
+        targetIds.add(tp.peer.id);
+      }
+    }
+    for (final bot in roomMembers(normalized)) {
+      if (bot.isOnline &&
+          !bot.isHuman &&
+          !bot.muted &&
+          (bot.isWorking || bot.isWaiting)) {
+        targetIds.add(bot.id);
+      }
+    }
+    if (targetIds.isEmpty) return false;
+
+    var anySucceeded = false;
+    for (final pid in targetIds) {
+      try {
+        final ok = await c.interruptPeer(pid, roomId: normalized);
+        if (ok) anySucceeded = true;
+      } catch (_) {}
+    }
+    if (anySucceeded) {
+      await refresh();
+    }
+    return anySucceeded;
+  }
+
+  Future<bool> cancelPendingMessage(
+    int messageId, {
+    required String roomId,
+  }) async {
+    final c = _client;
+    if (c == null) return false;
+    final ok = await c.cancelPendingMessage(messageId);
+    if (ok) {
+      final normalized = normalizeRoomId(roomId);
+      final existing = _roomMessages[normalized];
+      if (existing != null) {
+        _roomMessages[normalized] = existing
+            .where((m) => m.id != messageId)
+            .toList();
+      }
+      final hist = _roomMessages['history'];
+      if (hist != null) {
+        _roomMessages['history'] = hist
+            .where((m) => m.id != messageId)
+            .toList();
+      }
+      notifyListeners();
+      await refresh();
+    }
+    return ok;
   }
 
   Future<void> createTask({

@@ -53,6 +53,223 @@ USER_AGENT = "peers-bridge-service/1.0"
 BRIDGE_VERSION = "0.4.1"
 BRIDGE_ADAPTER = "service_bridge.py"
 DEFAULT_BROKER_URL = "http://127.0.0.1:7899"
+INTERRUPT_CMD_RE = re.compile(r"^\s*(?:!중단|!멈춰|!stop|/stop|/cancel|/interrupt)\s*$", re.IGNORECASE)
+
+WEB_STOP_SELECTORS: tuple[str, ...] = (
+    'button[aria-label*="Stop" i]',
+    'button[aria-label*="Cancel" i]',
+    'button[aria-label*="중지"]',
+    'button[aria-label*="중단"]',
+    'button:has-text("Stop")',
+    'button:has-text("중단")',
+)
+
+
+class TurnInterruptedError(RuntimeError):
+    """Raised when an in-flight adapter turn is aborted by a hub or user interrupt."""
+
+
+def _web_click_stop_or_escape(adapter: Any) -> bool:
+    """Safely click a visible Stop/Cancel button on a web adapter page, or press Escape."""
+    page = getattr(adapter, "_page", None)
+    if page is None:
+        return False
+    try:
+        if hasattr(page, "is_closed") and page.is_closed():
+            return False
+    except Exception:
+        return False
+
+    selectors: list[str] = list(WEB_STOP_SELECTORS)
+    for sel in getattr(adapter, "busy_selectors", None) or []:
+        s = str(sel)
+        if any(tok in s.lower() for tok in ("stop", "cancel", "중지", "중단")) and s not in selectors:
+            selectors.append(s)
+
+    for sel in selectors:
+        try:
+            loc = page.locator(sel)
+            cnt = loc.count() if hasattr(loc, "count") else 1
+            if cnt <= 0:
+                continue
+            btn = loc.first if hasattr(loc, "first") else loc
+            if hasattr(btn, "is_visible") and not btn.is_visible():
+                continue
+            try:
+                btn.click(timeout=2000)
+            except TypeError:
+                btn.click()
+            return True
+        except Exception:
+            continue
+
+    try:
+        if hasattr(page, "keyboard"):
+            page.keyboard.press("Escape")
+            return True
+    except Exception:
+        pass
+
+    try:
+        for sel in getattr(adapter, "composer_selectors", None) or ("textarea", "div[contenteditable='true']"):
+            loc = page.locator(sel)
+            if (loc.count() if hasattr(loc, "count") else 1) > 0:
+                el = loc.first if hasattr(loc, "first") else loc
+                el.press("Escape")
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def ensure_adapter_interrupt(adapter: Any) -> Any:
+    """Attach thread-safe `cancel_event` and `interrupt()` capability to any ServiceAdapter."""
+    if not isinstance(getattr(adapter, "cancel_event", None), threading.Event):
+        adapter.cancel_event = threading.Event()
+
+    adapter_type = str(getattr(adapter, "adapter_type", "") or "").lower()
+
+    if adapter_type == "web" and hasattr(adapter, "_wait_for_reply") and not getattr(adapter, "_interrupt_wait_wrapped", False):
+        def _interruptible_wait_for_reply(
+            page: Any,
+            before_responses: list[str],
+            prompt_text: str,
+            on_progress: Any = None,
+        ) -> str:
+            deadline = time.monotonic() + float(getattr(adapter, "response_timeout_sec", 120.0))
+            before_count = len(before_responses)
+            before_last = before_responses[-1] if before_responses else ""
+            last_candidate = ""
+            last_change = time.monotonic()
+            stable_sec = float(getattr(adapter, "stable_ms", 2200)) / 1000.0
+            cancel_ev: threading.Event = adapter.cancel_event
+
+            while time.monotonic() < deadline:
+                if cancel_ev.is_set():
+                    _web_click_stop_or_escape(adapter)
+                    raise TurnInterruptedError("Interrupted by user")
+
+                block = adapter._detect_auth_or_gate_block(page)
+                if block and ("Login redirect" in block or "Human verification" in block or "Login screen" in block):
+                    adapter._save_session_meta("needs_login", block)
+                    raise NeedsLoginError(block, f"Run --login for {adapter.name}")
+
+                current = adapter._extract_responses(page)
+                candidate = ""
+                if len(current) > before_count:
+                    candidate = "\n\n".join(x for x in current[before_count:] if x.strip()).strip()
+                elif current and current[-1] != before_last and current[-1] != prompt_text:
+                    candidate = current[-1]
+
+                if candidate and candidate != last_candidate:
+                    last_candidate = candidate
+                    last_change = time.monotonic()
+                    if on_progress:
+                        on_progress(f"{adapter.name} 응답 수신 중… ({len(candidate)}자)")
+                elif last_candidate and not adapter._is_busy(page) and (time.monotonic() - last_change) >= stable_sec:
+                    return last_candidate
+
+                if cancel_ev.wait(0.45):
+                    _web_click_stop_or_escape(adapter)
+                    raise TurnInterruptedError("Interrupted by user")
+
+            if last_candidate:
+                return last_candidate
+            raise TimeoutError(f"{adapter.name} did not produce a reply within {int(getattr(adapter, 'response_timeout_sec', 120))}s")
+
+        adapter._wait_for_reply = _interruptible_wait_for_reply
+        adapter._interrupt_wait_wrapped = True
+
+    if not callable(getattr(adapter, "interrupt", None)):
+        if adapter_type == "web":
+            def _web_interrupt(peer_id: str = "", room_id: str = "") -> bool:
+                adapter.cancel_event.set()
+                try:
+                    _web_click_stop_or_escape(adapter)
+                except Exception:
+                    pass
+                return True
+
+            adapter.interrupt = _web_interrupt
+        elif adapter_type == "webhook":
+            def _webhook_interrupt(peer_id: str = "", room_id: str = "") -> bool:
+                adapter.cancel_event.set()
+                cfg = getattr(adapter, "config", None) or {}
+                interrupt_url = str(cfg.get("interrupt_url") or "").strip()
+                send_interrupt = cfg.get("send_interrupt", True)
+                target_url = interrupt_url or (str(getattr(adapter, "url", "") or "").strip() if send_interrupt else "")
+                if target_url:
+                    payload = {
+                        "type": "interrupt",
+                        "service": str(getattr(adapter, "name", "") or ""),
+                        "peer_id": peer_id,
+                        "room_id": room_id,
+                    }
+                    headers = {
+                        "Content-Type": "application/json",
+                        "User-Agent": USER_AGENT,
+                    }
+                    auth_hdr = str(getattr(adapter, "auth_header", "") or "").strip()
+                    if auth_hdr:
+                        headers["Authorization"] = auth_hdr
+                    try:
+                        req = urllib.request.Request(
+                            target_url,
+                            data=json.dumps(payload).encode("utf-8"),
+                            headers=headers,
+                            method="POST",
+                        )
+                        with urllib.request.urlopen(req, timeout=3.0) as _resp:
+                            pass
+                    except Exception:
+                        pass
+                return True
+
+            adapter.interrupt = _webhook_interrupt
+        else:
+            def _generic_interrupt(peer_id: str = "", room_id: str = "") -> bool:
+                adapter.cancel_event.set()
+                return True
+
+            adapter.interrupt = _generic_interrupt
+
+    return adapter
+
+
+def coalesce_service_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Merge consecutive non-interrupt messages sharing (from_id, room_id)."""
+    coalesced: list[dict[str, Any]] = []
+    for raw in messages:
+        msg = dict(raw)
+        text = str(msg.get("text") or "").strip()
+        is_interrupt = bool(INTERRUPT_CMD_RE.match(text))
+        if is_interrupt:
+            coalesced.append(msg)
+            continue
+        key = (str(msg.get("from_id") or ""), str(msg.get("room_id") or ""))
+        if coalesced:
+            prev = coalesced[-1]
+            prev_text = str(prev.get("text") or "").strip()
+            prev_is_interrupt = bool(INTERRUPT_CMD_RE.match(prev_text))
+            prev_key = (str(prev.get("from_id") or ""), str(prev.get("room_id") or ""))
+            if not prev_is_interrupt and prev_key == key:
+                prev["text"] = "\n\n".join(t for t in (prev_text, text) if t)
+                prev["attachments"] = list(prev.get("attachments") or []) + list(msg.get("attachments") or [])
+                ids = list(prev.get("coalesced_ids") or ([int(prev["id"])] if prev.get("id") is not None else []))
+                if msg.get("id") is not None:
+                    ids.append(int(msg["id"]))
+                    prev["id"] = msg["id"]
+                prev["coalesced_ids"] = ids
+                if not prev.get("reply_to_id") and msg.get("reply_to_id"):
+                    prev["reply_to_id"] = msg.get("reply_to_id")
+                    prev["reply_to_from_alias"] = msg.get("reply_to_from_alias")
+                    prev["reply_to_text"] = msg.get("reply_to_text")
+                continue
+        msg["attachments"] = list(msg.get("attachments") or [])
+        if msg.get("id") is not None:
+            msg["coalesced_ids"] = [int(msg["id"])]
+        coalesced.append(msg)
+    return coalesced
 
 
 def _file_sha256(path: Path) -> str:
@@ -251,7 +468,7 @@ class ServiceBridgeDaemon:
         safety_poll_sec: float = DEFAULT_SAFETY_POLL_SEC,
     ) -> None:
         self.hub = hub
-        self.adapter = adapter
+        self.adapter = ensure_adapter_interrupt(adapter)
         self.alias = alias
         self.summary = summary or f"{adapter.adapter_type} service bridge"
         self.state_dir = state_dir or adapter.state_dir
@@ -264,6 +481,9 @@ class ServiceBridgeDaemon:
         self._saved_peer_id: str | None = None
         self._stop = threading.Event()
         self._wake = threading.Event()
+        self._interrupt_event = threading.Event()
+        self._active_turn_wake = threading.Event()
+        self._last_interrupt_seq: int = 0
         self._revoked = False
         self._seen_ids: set[int] = set()
         self._last_login_notice_room: dict[str, float] = {}
@@ -423,36 +643,115 @@ class ServiceBridgeDaemon:
             payload["attachments"] = att_ids
         self.hub.post_json("/send-message", payload)
 
-    def _process_message(self, raw: dict[str, Any]) -> None:
+    def _invoke_adapter_interrupt(self, room_id: str = "") -> None:
+        cancel_ev = getattr(self.adapter, "cancel_event", None)
+        if isinstance(cancel_ev, threading.Event):
+            cancel_ev.set()
+        fn = getattr(self.adapter, "interrupt", None)
+        if callable(fn):
+            try:
+                fn(peer_id=self.peer_id or "", room_id=room_id)
+            except TypeError:
+                try:
+                    fn()
+                except Exception:
+                    pass
+            except Exception:
+                pass
+
+    def _trigger_interrupt(self, room_id: str = "", from_bg_thread: bool = False) -> None:
+        self._interrupt_event.set()
+        cancel_ev = getattr(self.adapter, "cancel_event", None)
+        if isinstance(cancel_ev, threading.Event):
+            cancel_ev.set()
+        self._active_turn_wake.set()
+        adapter_type = str(getattr(self.adapter, "adapter_type", "") or "").lower()
+        if not from_bg_thread or adapter_type != "web":
+            self._invoke_adapter_interrupt(room_id=room_id)
+        self.report_activity("idle", "")
+        self._wake.set()
+
+    def _run_adapter_turn(self, turn: IncomingTurn) -> AdapterReply:
+        self._interrupt_event.clear()
+        self._active_turn_wake.clear()
+        cancel_ev = getattr(self.adapter, "cancel_event", None)
+        if isinstance(cancel_ev, threading.Event):
+            cancel_ev.clear()
+
+        on_progress = lambda detail: self.report_activity("working", detail)
+        adapter_type = str(getattr(self.adapter, "adapter_type", "") or "").lower()
+        if adapter_type == "web":
+            reply = self.adapter.handle_turn(turn, on_progress=on_progress)
+            if self._interrupt_event.is_set() or (isinstance(cancel_ev, threading.Event) and cancel_ev.is_set()):
+                raise TurnInterruptedError("Interrupted by user")
+            return reply
+
+        result_box: dict[str, Any] = {}
+        done = threading.Event()
+
+        def _worker() -> None:
+            try:
+                result_box["reply"] = self.adapter.handle_turn(turn, on_progress=on_progress)
+            except BaseException as exc:
+                result_box["error"] = exc
+            finally:
+                done.set()
+                self._active_turn_wake.set()
+
+        th = threading.Thread(target=_worker, daemon=True)
+        th.start()
+        while not done.is_set():
+            if self._interrupt_event.is_set() or (isinstance(cancel_ev, threading.Event) and cancel_ev.is_set()):
+                raise TurnInterruptedError("Interrupted by user")
+            self._active_turn_wake.wait(0.1)
+            self._active_turn_wake.clear()
+
+        if self._interrupt_event.is_set() or (isinstance(cancel_ev, threading.Event) and cancel_ev.is_set()):
+            raise TurnInterruptedError("Interrupted by user")
+        if "error" in result_box:
+            raise result_box["error"]
+        return result_box["reply"]
+
+    def _process_turn_prepared(self, raw: dict[str, Any]) -> None:
         msg_id = int(raw.get("id") or 0)
-        if not msg_id or msg_id in self._seen_ids:
+        text = str(raw.get("text") or "")
+        room_id = str(raw.get("room_id") or "") or None
+        from_id = str(raw.get("from_id") or "")
+        from_alias = str(raw.get("from_display_name") or raw.get("from_alias") or from_id)
+
+        if INTERRUPT_CMD_RE.match(text):
+            stop_turn = IncomingTurn(
+                message_id=msg_id,
+                from_id=from_id,
+                from_alias=from_alias,
+                text=text,
+                room_id=room_id,
+            )
+            self._invoke_adapter_interrupt(room_id=room_id or "")
+            self._interrupt_event.clear()
+            self.report_activity("idle", "")
+            try:
+                self._send_reply(stop_turn, AdapterReply(text=f"⏹ [{self.alias}] 현재 작업을 중단했습니다."))
+            except Exception:
+                pass
+            self._save_state("ok")
             return
-        self._seen_ids.add(msg_id)
 
         turn = IncomingTurn(
             message_id=msg_id,
-            from_id=str(raw.get("from_id") or ""),
-            from_alias=str(raw.get("from_display_name") or raw.get("from_alias") or raw.get("from_id") or ""),
-            text=str(raw.get("text") or ""),
-            room_id=str(raw.get("room_id") or "") or None,
+            from_id=from_id,
+            from_alias=from_alias,
+            text=text,
+            room_id=room_id,
             reply_to_id=int(raw["reply_to_id"]) if raw.get("reply_to_id") else None,
             reply_to_from_alias=str(raw.get("reply_to_from_alias") or "") or None,
             reply_to_text=str(raw.get("reply_to_text") or "") or None,
             attachments=self._download_attachments(msg_id, raw.get("attachments") or []),
         )
 
-        # Acknowledge delivery as soon as we claim the turn so it won't re-queue.
-        try:
-            self.hub.post_json("/mark-message-delivered", {"id": msg_id})
-        except Exception:
-            pass
-
         self.report_activity("working", f"{turn.from_alias} 메시지 처리 중…")
         try:
-            reply = self.adapter.handle_turn(
-                turn,
-                on_progress=lambda detail: self.report_activity("working", detail),
-            )
+            reply = self._run_adapter_turn(turn)
             is_quota_limit = bool(
                 re.search(
                     r"(reached your usage limit|usage limit will reset|quota exceeded|rate limit exceeded|사용량 한도|한도 초과)",
@@ -473,6 +772,14 @@ class ServiceBridgeDaemon:
                 self._send_reply(turn, reply)
                 self.report_activity("idle", "")
                 self._save_state("ok")
+        except TurnInterruptedError:
+            self._interrupt_event.clear()
+            self.report_activity("idle", "")
+            self._save_state("ok")
+            try:
+                self._send_reply(turn, AdapterReply(text=f"⏹ [{self.alias}] 현재 작업을 중단했습니다."))
+            except Exception:
+                pass
         except NeedsLoginError as exc:
             self.report_activity("waiting", f"재로그인 필요: {exc.reason}")
             self._save_state("needs_login", exc.reason)
@@ -496,6 +803,18 @@ class ServiceBridgeDaemon:
             except Exception:
                 pass
 
+    def _process_message(self, raw: dict[str, Any]) -> None:
+        msg_id = int(raw.get("id") or 0)
+        if not msg_id or msg_id in self._seen_ids:
+            return
+        self._seen_ids.add(msg_id)
+        # Acknowledge delivery as soon as we claim the turn so it won't re-queue.
+        try:
+            self.hub.post_json("/mark-message-delivered", {"id": msg_id})
+        except Exception:
+            pass
+        self._process_turn_prepared(raw)
+
     def poll_once(self) -> int:
         if not self.peer_id:
             self.register()
@@ -510,9 +829,39 @@ class ServiceBridgeDaemon:
         if res.get("reregister"):
             self.register()
             return 0
+
+        # Check hub-level interrupt signals (from poll response or SSE)
+        hub_interrupted = False
+        raw_seq = res.get("interrupt_seq")
+        if isinstance(raw_seq, int) and raw_seq > self._last_interrupt_seq:
+            self._last_interrupt_seq = raw_seq
+            hub_interrupted = True
+        raw_map = res.get("interrupts")
+        if isinstance(raw_map, dict) and self.peer_id:
+            mapped_seq = raw_map.get(self.peer_id)
+            if isinstance(mapped_seq, int) and mapped_seq > self._last_interrupt_seq:
+                self._last_interrupt_seq = mapped_seq
+                hub_interrupted = True
+        if hub_interrupted or self._interrupt_event.is_set():
+            self._invoke_adapter_interrupt(room_id="")
+            self._interrupt_event.clear()
+            self.report_activity("idle", "")
+
         messages = res.get("messages") or []
+        unseen: list[dict[str, Any]] = []
         for raw in messages:
-            self._process_message(raw)
+            msg_id = int(raw.get("id") or 0)
+            if not msg_id or msg_id in self._seen_ids:
+                continue
+            self._seen_ids.add(msg_id)
+            try:
+                self.hub.post_json("/mark-message-delivered", {"id": msg_id})
+            except Exception:
+                pass
+            unseen.append(raw)
+
+        for item in coalesce_service_messages(unseen):
+            self._process_turn_prepared(item)
         return len(messages)
 
     def _heartbeat_loop(self) -> None:
@@ -539,6 +888,31 @@ class ServiceBridgeDaemon:
             except Exception:
                 pass
 
+    def _handle_sse_event(self, event_name: str, data_str: str) -> bool:
+        """Process one SSE event. Returns True if the SSE loop should stop."""
+        if event_name == "revoked":
+            self._revoked = True
+            self._stop.set()
+            return True
+        if event_name in ("wake", "interrupt"):
+            payload: dict[str, Any] = {}
+            if data_str:
+                try:
+                    parsed = json.loads(data_str)
+                    if isinstance(parsed, dict):
+                        payload = parsed
+                except Exception:
+                    pass
+            if event_name == "interrupt" or payload.get("type") == "interrupt":
+                seq = payload.get("seq")
+                if isinstance(seq, int):
+                    self._last_interrupt_seq = max(self._last_interrupt_seq, seq)
+                room_id = str(payload.get("room_id") or "")
+                self._trigger_interrupt(room_id=room_id, from_bg_thread=True)
+            elif event_name == "wake":
+                self._wake.set()
+        return False
+
     def _sse_loop(self) -> None:
         while not self._stop.is_set():
             if not self.peer_id:
@@ -549,20 +923,20 @@ class ServiceBridgeDaemon:
             try:
                 with urllib.request.urlopen(req, timeout=65.0) as resp:
                     event_name = ""
+                    data_lines: list[str] = []
                     for raw_line in resp:
                         if self._stop.is_set():
                             return
                         line = raw_line.decode("utf-8", errors="replace").strip()
                         if line.startswith("event:"):
                             event_name = line[6:].strip()
+                        elif line.startswith("data:"):
+                            data_lines.append(line[5:].strip())
                         elif line == "":
-                            if event_name == "wake":
-                                self._wake.set()
-                            elif event_name == "revoked":
-                                self._revoked = True
-                                self._stop.set()
+                            if self._handle_sse_event(event_name, "\n".join(data_lines)):
                                 return
                             event_name = ""
+                            data_lines = []
             except urllib.error.HTTPError as exc:
                 if exc.code == 410:
                     self._revoked = True
@@ -601,6 +975,8 @@ class ServiceBridgeDaemon:
 
     def stop(self) -> None:
         self._stop.set()
+        self._interrupt_event.set()
+        self._active_turn_wake.set()
         self._wake.set()
         if self.peer_id and not self._revoked:
             try:
@@ -623,13 +999,13 @@ def build_adapter(
         cfg.setdefault("provider", preset)
     kind = adapter_kind.strip().lower()
     if kind == "api":
-        return ApiChatAdapter(name, state_dir, cfg)
+        return ensure_adapter_interrupt(ApiChatAdapter(name, state_dir, cfg))
     if kind == "webhook":
-        return WebhookAdapter(name, state_dir, cfg)
+        return ensure_adapter_interrupt(WebhookAdapter(name, state_dir, cfg))
     if kind == "web":
         from service_adapters.web_session import WebSessionAdapter
 
-        return WebSessionAdapter(name, state_dir, cfg)
+        return ensure_adapter_interrupt(WebSessionAdapter(name, state_dir, cfg))
     raise ValueError(f"Unsupported adapter '{adapter_kind}'. Choose from: api, webhook, web")
 
 

@@ -42,6 +42,43 @@ from typing import Any
 DEFAULT_BROKER_URL = "http://127.0.0.1:7899"
 CLIENT_VERSION = "0.4.1"
 CLIENT_ADAPTER = "peers_client.py"
+INTERRUPT_CMD_RE = re.compile(r"^\s*(?:!중단|!멈춰|!stop|/stop|/cancel|/interrupt)\s*$", re.IGNORECASE)
+
+
+def coalesce_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Merge consecutive non-interrupt messages sharing (from_id, room_id)."""
+    coalesced: list[dict[str, Any]] = []
+    for raw in messages:
+        msg = dict(raw)
+        text = str(msg.get("text") or "").strip()
+        is_interrupt = bool(INTERRUPT_CMD_RE.match(text))
+        if is_interrupt:
+            coalesced.append(msg)
+            continue
+        key = (str(msg.get("from_id") or ""), str(msg.get("room_id") or ""))
+        if coalesced:
+            prev = coalesced[-1]
+            prev_text = str(prev.get("text") or "").strip()
+            prev_is_interrupt = bool(INTERRUPT_CMD_RE.match(prev_text))
+            prev_key = (str(prev.get("from_id") or ""), str(prev.get("room_id") or ""))
+            if not prev_is_interrupt and prev_key == key:
+                prev["text"] = "\n\n".join(t for t in (prev_text, text) if t)
+                prev["attachments"] = list(prev.get("attachments") or []) + list(msg.get("attachments") or [])
+                if prev.get("local_files") or msg.get("local_files"):
+                    prev["local_files"] = list(prev.get("local_files") or []) + list(msg.get("local_files") or [])
+                ids = list(prev.get("coalesced_ids") or ([prev["id"]] if prev.get("id") is not None else []))
+                if msg.get("id") is not None:
+                    ids.append(msg["id"])
+                    prev["id"] = msg["id"]
+                prev["coalesced_ids"] = ids
+                if msg.get("sent_at"):
+                    prev["sent_at"] = msg["sent_at"]
+                continue
+        msg["attachments"] = list(msg.get("attachments") or [])
+        if msg.get("id") is not None:
+            msg.setdefault("coalesced_ids", [msg["id"]])
+        coalesced.append(msg)
+    return coalesced
 
 
 def _file_sha256(path: Path) -> str:
@@ -178,6 +215,7 @@ class PeersClient:
         self.state_file = self.state_dir / "state.json"
         self.attachments_dir = self.state_dir / "attachments"
         self.state: dict[str, Any] = self._load_state()
+        self.last_poll_meta: dict[str, Any] = {}
 
     def _load_state(self) -> dict[str, Any]:
         candidates = [self.state_file]
@@ -391,9 +429,67 @@ class PeersClient:
             return res
         return list(res.get("peers") or [])
 
-    def poll_inbox(self, peek: bool = False, download_files: bool = True) -> list[dict[str, Any]]:
+    def resolve_peer_id(self, target: str) -> str:
+        """Resolve a target alias or peer ID via /list-peers if needed."""
+        clean = str(target or "").strip()
+        if not clean:
+            return ""
+        try:
+            peers = self.list_peers()
+        except Exception:
+            return clean
+        want = clean.lower()
+        for peer in peers:
+            if not isinstance(peer, dict):
+                continue
+            pid = str(peer.get("id") or "").strip()
+            if pid and pid == clean:
+                return pid
+        for peer in peers:
+            if not isinstance(peer, dict):
+                continue
+            pid = str(peer.get("id") or "").strip()
+            if not pid:
+                continue
+            for field in ("alias", "logical_name", "display_name", "agent_name"):
+                val = str(peer.get(field) or "").strip().lower()
+                if val and val == want:
+                    return pid
+        return clean
+
+    def interrupt_peer(
+        self,
+        target: str,
+        room_id: str = "",
+        reason: str = "user_stop",
+    ) -> dict[str, Any]:
+        """Request a peer to immediately interrupt/stop its current task."""
+        resolved_id = self.resolve_peer_id(target)
+        if not resolved_id:
+            raise ValueError("Target peer ID or alias is required")
+        body: dict[str, Any] = {"reason": reason or "user_stop"}
+        if room_id:
+            body["room_id"] = room_id
+        path = f"/api/peers/{urllib.parse.quote(resolved_id, safe='')}/interrupt"
+        return self.request_json("POST", path, body)
+
+    def poll_inbox(
+        self,
+        peek: bool = False,
+        download_files: bool = True,
+        coalesce: bool = False,
+    ) -> list[dict[str, Any]]:
         pid = self.ensure_online()
         res = self.request_json("POST", "/poll-messages", {"id": pid, "mark_delivered": not peek})
+        meta: dict[str, Any] = {}
+        if "interrupt_seq" in res and res["interrupt_seq"] is not None:
+            meta["interrupt_seq"] = res["interrupt_seq"]
+        if res.get("interrupt_requested_at"):
+            meta["interrupt_requested_at"] = res["interrupt_requested_at"]
+        if isinstance(res.get("interrupts"), dict) and res["interrupts"]:
+            meta["interrupts"] = res["interrupts"]
+        self.last_poll_meta = meta
+
         msgs = list(res.get("messages") or [])
         idx = self.state.setdefault("inbox_index", {})
         for msg in msgs:
@@ -412,6 +508,8 @@ class PeersClient:
                 }
         if msgs:
             self._save_state()
+        if coalesce:
+            msgs = coalesce_messages(msgs)
         return msgs
 
     def send_message(
@@ -696,10 +794,16 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("heartbeat", help="Send heartbeat (auto-registers if needed)")
     sub.add_parser("peers", help="List peers on the hub")
 
-    p_inbox = sub.add_parser("inbox", help="Fetch unread messages")
+    p_inbox = sub.add_parser("inbox", aliases=["poll"], help="Fetch unread messages")
     p_inbox.add_argument("--peek", action="store_true", help="Do not mark delivered")
     p_inbox.add_argument("--no-download", action="store_true", help="Skip downloading attachments")
+    p_inbox.add_argument("--coalesce", action="store_true", help="Merge consecutive messages sharing (from_id, room_id)")
     p_inbox.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_interrupt = sub.add_parser("interrupt", help="Interrupt/stop a peer's current task")
+    p_interrupt.add_argument("target", help="Target peer alias or peer ID")
+    p_interrupt.add_argument("--room", default="", help="Optional room_id")
+    p_interrupt.add_argument("--reason", default="user_stop", help="Interrupt reason (default: user_stop)")
 
     p_send = sub.add_parser("send", help="Send a message to a peer")
     p_send.add_argument("to", help="Recipient alias, peer ID, or 'human' for the human operator")
@@ -774,6 +878,16 @@ def main(argv: list[str] | None = None) -> int:
         res = client.self_update(force=args.force, sync_skill=not args.no_skill)
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0
+    if args.cmd == "interrupt":
+        client = PeersClient(
+            broker_url=broker_url,
+            broker_auth=broker_auth,
+            name=name or "operator",
+            state_dir=Path(args.state_dir).expanduser() if args.state_dir else None,
+        )
+        res = client.interrupt_peer(args.target, room_id=args.room, reason=args.reason)
+        print(json.dumps(res, ensure_ascii=False))
+        return 0
     if not name:
         print("Error: --name (or CLAUDE_PEERS_NAME) is required", file=sys.stderr)
         return 2
@@ -797,20 +911,40 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "peers":
         print(json.dumps(client.list_peers(), ensure_ascii=False, indent=2))
         return 0
-    if args.cmd == "inbox":
-        msgs = client.poll_inbox(peek=args.peek, download_files=not args.no_download)
+    if args.cmd in ("inbox", "poll"):
+        msgs = client.poll_inbox(
+            peek=args.peek,
+            download_files=not args.no_download,
+            coalesce=args.coalesce,
+        )
+        meta = client.last_poll_meta
         if args.json:
-            print(json.dumps(msgs, ensure_ascii=False, indent=2))
-        elif not msgs:
-            print("NO_MESSAGES")
+            if meta:
+                out_obj: dict[str, Any] = {"messages": msgs}
+                out_obj.update(meta)
+                print(json.dumps(out_obj, ensure_ascii=False, indent=2))
+            else:
+                print(json.dumps(msgs, ensure_ascii=False, indent=2))
         else:
-            for m in msgs:
-                room = m.get("room_id") or "direct"
-                who = m.get("from_alias") or m.get("from_id")
-                print(f"[id={m.get('id')}] from={who} room={room}\n{m.get('text') or ''}")
-                if m.get("local_files"):
-                    print(f"files={json.dumps(m['local_files'], ensure_ascii=False)}")
-                print("---")
+            if meta.get("interrupt_seq") is not None or meta.get("interrupt_requested_at"):
+                parts: list[str] = []
+                if meta.get("interrupt_seq") is not None:
+                    parts.append(f"interrupt_seq={meta['interrupt_seq']}")
+                if meta.get("interrupt_requested_at"):
+                    parts.append(f"interrupt_requested_at={meta['interrupt_requested_at']}")
+                if parts:
+                    print("INTERRUPT " + " ".join(parts))
+            if not msgs:
+                if not meta:
+                    print("NO_MESSAGES")
+            else:
+                for m in msgs:
+                    room = m.get("room_id") or "direct"
+                    who = m.get("from_alias") or m.get("from_id")
+                    print(f"[id={m.get('id')}] from={who} room={room}\n{m.get('text') or ''}")
+                    if m.get("local_files"):
+                        print(f"files={json.dumps(m['local_files'], ensure_ascii=False)}")
+                    print("---")
         return 0
     if args.cmd == "send":
         text_val = sys.stdin.read() if args.text == "-" else args.text

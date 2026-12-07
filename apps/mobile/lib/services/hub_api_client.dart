@@ -717,6 +717,21 @@ class HubApiClient {
     }
   }
 
+  /// Cancels an undelivered queued message (`DELETE /api/messages/<id>`).
+  ///
+  /// Returns `true` on 2xx, `false` on 409 (`already_delivered`) or 404.
+  Future<bool> cancelPendingMessage(int messageId) async {
+    try {
+      await _requestJson('DELETE', '/api/messages/$messageId');
+      return true;
+    } on HubApiException catch (e) {
+      if (e.statusCode == 409 || e.statusCode == 404) {
+        return false;
+      }
+      rethrow;
+    }
+  }
+
   /// Queries whether LiveKit Inference Deepgram Nova-3 STT is configured on
   /// this hub (`GET /api/voice/config`). Tolerates older hubs cleanly.
   Future<VoiceSttConfig> fetchVoiceConfig() async {
@@ -1116,6 +1131,28 @@ class HubApiClient {
       '/api/peers/${Uri.encodeComponent(peerId)}/wake',
       body: const {},
     );
+  }
+
+  /// Requests a working/waiting bot peer to stop its current work
+  /// (`POST /api/peers/<peer_id>/interrupt`). Returns `true` on 2xx.
+  Future<bool> interruptPeer(String peerId, {String? roomId}) async {
+    try {
+      await _requestJson(
+        'POST',
+        '/api/peers/${Uri.encodeComponent(peerId)}/interrupt',
+        body: {
+          if (roomId != null && roomId.trim().isNotEmpty)
+            'room_id': roomId.trim(),
+          'reason': 'user_stop',
+        },
+      );
+      return true;
+    } on HubApiException catch (e) {
+      if (e.isAuthGate || e.statusCode == 401 || e.statusCode == 403) {
+        rethrow;
+      }
+      return false;
+    }
   }
 
   Future<PeerInfo> updatePeer(

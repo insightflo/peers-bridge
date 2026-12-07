@@ -1667,6 +1667,34 @@ class DemoHubApiClient extends HubApiClient {
   }
 
   @override
+  Future<bool> cancelPendingMessage(int messageId) async {
+    final beforeLen = _messages.length;
+    _messages.removeWhere((m) => m.id == messageId);
+    if (_messages.length != beforeLen) {
+      _emitSnapshot();
+    }
+    return true;
+  }
+
+  @override
+  Future<bool> interruptPeer(String peerId, {String? roomId}) async {
+    final idx = _peers.indexWhere((p) => p.id == peerId);
+    if (idx >= 0) {
+      final p = _peers[idx];
+      if (p.isWorking || p.isWaiting) {
+        _peers[idx] = _copyPeer(
+          p,
+          activity: 'idle',
+          activityDetail: '',
+          activityUpdatedAt: _nowIso(),
+        );
+        _emitSnapshot();
+      }
+    }
+    return true;
+  }
+
+  @override
   Future<Map<String, dynamic>> wakePeer(String peerId) async {
     final idx = _peers.indexWhere((p) => p.id == peerId);
     if (idx < 0) {

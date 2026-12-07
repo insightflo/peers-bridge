@@ -622,6 +622,119 @@ class OpenBotClient:
                 return True
         return False
 
+    def _find_active_thread_id(self, agent_id: str) -> str | None:
+        """Read-only lookup of an active thread_id for `agent_id` in OpenBot's local SQLite DB."""
+        if not agent_id:
+            return None
+        db_path = self.automation_dir.parent / "openbot.db"
+        if not db_path.is_file():
+            return None
+        con: sqlite3.Connection | None = None
+        try:
+            con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=0.5)
+            tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if "projection_turns" not in tables:
+                return None
+            thread_tbl = (
+                "projection_threads"
+                if "projection_threads" in tables
+                else ("projection_agent_threads" if "projection_agent_threads" in tables else None)
+            )
+            if thread_tbl and "projection_agents" in tables:
+                row = con.execute(
+                    f"""
+                    SELECT pt.thread_id
+                    FROM projection_turns pt
+                    LEFT JOIN projection_agents pa ON pa.thread_id = pt.thread_id
+                    LEFT JOIN {thread_tbl} pat ON pat.thread_id = pt.thread_id
+                    WHERE pt.status IN ('running', 'queued', 'pending')
+                      AND COALESCE(pa.agent_id, pat.agent_id) = ?
+                    LIMIT 1
+                    """,
+                    (agent_id,),
+                ).fetchone()
+                if row and row[0]:
+                    return str(row[0]).strip()
+            elif "projection_agents" in tables:
+                row = con.execute(
+                    """
+                    SELECT pt.thread_id
+                    FROM projection_turns pt
+                    JOIN projection_agents pa ON pa.thread_id = pt.thread_id
+                    WHERE pt.status IN ('running', 'queued', 'pending')
+                      AND pa.agent_id = ?
+                    LIMIT 1
+                    """,
+                    (agent_id,),
+                ).fetchone()
+                if row and row[0]:
+                    return str(row[0]).strip()
+        except sqlite3.Error:
+            return None
+        finally:
+            if con is not None:
+                try:
+                    con.close()
+                except Exception:
+                    pass
+        return None
+
+    def interrupt(self, agent: str, timeout: float = 8.0) -> tuple[bool, str]:
+        """Best-effort abort/stop of an active OpenBot agent turn via local automation API.
+
+        Never raises; returns `(ok, detail)` safely even if candidate endpoints return 404.
+        """
+        agent_ref = str(agent or "").strip()
+        if not agent_ref:
+            return False, "missing agent"
+        if self.transport == "cli":
+            return False, "interrupt unsupported in cli transport"
+
+        agent_id = agent_ref
+        try:
+            resolved = _find_agent(self._request("GET", "/v1/agents", None, timeout), agent_ref)
+            if resolved.get("id"):
+                agent_id = resolved["id"]
+        except OpenBotApiError as exc:
+            if not exc.incompatible and "No agent" not in str(exc) and "agents are named" not in str(exc):
+                return False, str(exc)
+        except Exception as exc:
+            return False, str(exc)
+
+        q_id = urllib.parse.quote(agent_id, safe="")
+        candidates: list[tuple[str, str, dict[str, Any] | None]] = [
+            ("POST", f"/v1/agents/{q_id}/abort", {}),
+            ("POST", f"/v1/agents/{q_id}/stop", {}),
+            ("POST", f"/v1/agents/{q_id}/interrupt", {}),
+            ("POST", f"/v1/agents/{q_id}/cancel", {}),
+            ("POST", f"/api/agents/{q_id}/abort", {}),
+            ("POST", f"/api/agents/{q_id}/stop", {}),
+        ]
+        thread_id = self._find_active_thread_id(agent_id)
+        if thread_id:
+            q_th = urllib.parse.quote(thread_id, safe="")
+            candidates.extend(
+                [
+                    ("POST", f"/v1/threads/{q_th}/cancel", {}),
+                    ("POST", f"/v1/threads/{q_th}/abort", {}),
+                    ("POST", f"/api/threads/{q_th}/cancel", {}),
+                ]
+            )
+
+        last_err = "no supported interrupt endpoint"
+        for method, path, body in candidates:
+            try:
+                self._request(method, path, body, timeout)
+                return True, f"{method} {path}"
+            except OpenBotApiError as exc:
+                last_err = str(exc)
+                if exc.incompatible:
+                    continue
+                return False, last_err
+            except Exception as exc:
+                return False, str(exc)
+        return False, last_err
+
     def read_active_agents(self) -> dict[str, tuple[str, str]]:
         """Read-only scan of OpenBot's local SQLite WAL (`openbot.db`) for ALL active agents.
 
@@ -1003,6 +1116,8 @@ def _is_human_message(message: dict[str, Any]) -> bool:
         return True
     if str(message.get("from_role") or "").strip().lower() == "human":
         return True
+    if str(message.get("from_kind") or "").strip().lower() in ("system", "human"):
+        return True
     from_alias = str(message.get("from_alias") or "").strip().lower()
     if from_alias in ("ceo", "me", "나", "operator"):
         return True
@@ -1016,6 +1131,10 @@ FORCE_PREFIX_RE = re.compile(
     r"^\s*(?:!!\s*|(?:!강제|\[예약\])(?:\s*[:：]?\s*|\s+|$)|(?:!force|/force|/queue)(?:[\s:：]+|$))",
     re.IGNORECASE,
 )
+INTERRUPT_CMD_RE = re.compile(
+    r"^\s*(?:!중단|!멈춰|!stop|/stop|/cancel|/interrupt)\s*$",
+    re.IGNORECASE,
+)
 
 
 def _strip_force_queue_prefix(text: str) -> tuple[bool, str]:
@@ -1025,6 +1144,11 @@ def _strip_force_queue_prefix(text: str) -> tuple[bool, str]:
     if not match:
         return False, raw
     return True, raw[match.end():].strip()
+
+
+def _is_interrupt_command(text: str) -> bool:
+    """Return True when `text` is a standalone human interrupt/stop command."""
+    return bool(INTERRUPT_CMD_RE.match(str(text or "")))
 
 
 class OpenBotPeersDaemon:
@@ -1045,7 +1169,7 @@ class OpenBotPeersDaemon:
         agents_refresh_seconds: float = DEFAULT_AGENTS_REFRESH_SECONDS,
         attachment_dir: Path | str | None = None,
         attachment_keep_hours: float | None = None,
-        busy_policy: str = "queue-notify",
+        busy_policy: str = "queue",
         report_routines: bool | None = None,
         report_quiet_routines: bool | None = None,
         routine_state_path: Path | str | None = None,
@@ -1067,8 +1191,8 @@ class OpenBotPeersDaemon:
         self.safety_poll_interval = safety_poll_interval
         self.run_timeout = run_timeout
         self.agents_refresh_seconds = agents_refresh_seconds
-        normalized_policy = str(busy_policy or "queue-notify").strip().lower()
-        self.busy_policy = normalized_policy if normalized_policy in ("reject", "queue-notify", "queue") else "queue-notify"
+        normalized_policy = str(busy_policy or "queue").strip().lower()
+        self.busy_policy = normalized_policy if normalized_policy in ("reject", "queue-notify", "queue") else "queue"
         # Local cache of received attachments, one directory per message id.
         self.attachment_dir = Path(
             attachment_dir or os.environ.get("PEERS_BRIDGE_ATTACHMENT_DIR", "").strip() or DEFAULT_ATTACHMENT_DIR
@@ -1107,6 +1231,7 @@ class OpenBotPeersDaemon:
         self._reported_failed_deliveries: set[str] = set()
         self._activity_state: dict[str, tuple[str, str]] = {}
         self._agent_activity: dict[str, tuple[str, str]] = {}
+        self._last_interrupt_seqs: dict[str, int] = {}
         # Automatic proactive reporting of completed/failed OpenBot routine runs.
         self.report_routines = _parse_bool_env("OPENBOT_REPORT_ROUTINES", True) if report_routines is None else bool(report_routines)
         self.report_quiet_routines = (
@@ -1701,25 +1826,95 @@ class OpenBotPeersDaemon:
             self._reset_session()
             self.register()
             return 0
+
+        # Handle hub-level interrupt signals returned on poll responses.
+        if payload.get("interrupt_seq") is not None:
+            self._handle_hub_interrupt(peer_id, payload.get("interrupt_seq"), reason="poll")
+        poll_interrupts = payload.get("interrupts")
+        if isinstance(poll_interrupts, dict):
+            for int_pid, int_seq in poll_interrupts.items():
+                self._handle_hub_interrupt(str(int_pid or "").strip(), int_seq, reason="poll")
+
         messages = payload.get("messages") or []
         # A child registered from the dashboard is only learned through the
         # heartbeat response; refresh immediately instead of waiting up to the
         # next scheduled heartbeat (15 s) when a message targets an unknown peer.
         if self.host_mode and self._has_unknown_target(messages):
             self.refresh_served()
-        delivered = 0
+
+        ready: list[dict[str, Any]] = []
         for message in messages:
+            if not isinstance(message, dict):
+                continue
             msg_id = message.get("id")
             if isinstance(msg_id, int) and msg_id in self._delivered_ids:
                 continue
             if not self._resolve_target(message):
                 continue
-            local_attachments = self._download_attachments(message)
-            if self.dispatch_to_openbot(message, local_attachments=local_attachments):
-                if isinstance(msg_id, int):
-                    self._post_json("/mark-message-delivered", {"id": msg_id})
-                    self._delivered_ids.add(msg_id)
-                delivered += 1
+            ready.append(message)
+
+        # Coalesce multiple non-interrupt messages in the same poll batch sharing
+        # (to_id, from_id, room_id) into one client.send() call while preserving
+        # the last message's id / reply_to_id for routing.
+        batches: list[list[dict[str, Any]]] = []
+        key_to_batch: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+        for message in ready:
+            raw_text = str(message.get("text") or "")
+            if _is_human_message(message) and _is_interrupt_command(raw_text):
+                msg_to = str(message.get("to_id") or "")
+                for k in [k for k in key_to_batch if k[0] == msg_to]:
+                    key_to_batch.pop(k, None)
+                batches.append([message])
+                continue
+            key = (
+                str(message.get("to_id") or ""),
+                str(message.get("from_id") or ""),
+                str(message.get("room_id") or ""),
+            )
+            existing = key_to_batch.get(key)
+            if existing is not None:
+                existing.append(message)
+            else:
+                grp = [message]
+                batches.append(grp)
+                key_to_batch[key] = grp
+
+        delivered = 0
+        for group in batches:
+            if len(group) == 1:
+                message = group[0]
+                local_attachments = self._download_attachments(message)
+                dispatched_msg = message
+            else:
+                local_attachments = []
+                text_parts: list[str] = []
+                any_force = False
+                for m in group:
+                    atts = self._download_attachments(m)
+                    if atts:
+                        local_attachments.extend(atts)
+                    raw_part = str(m.get("text") or "")
+                    is_forced, stripped = _strip_force_queue_prefix(raw_part)
+                    if is_forced:
+                        any_force = True
+                        part = stripped.strip()
+                    else:
+                        part = raw_part.strip()
+                    if part:
+                        text_parts.append(part)
+                dispatched_msg = dict(group[-1])
+                merged_text = "\n\n".join(text_parts)
+                if any_force:
+                    merged_text = f"!! {merged_text}" if merged_text else "!!"
+                dispatched_msg["text"] = merged_text
+
+            if self.dispatch_to_openbot(dispatched_msg, local_attachments=local_attachments):
+                for m in group:
+                    mid = m.get("id")
+                    if isinstance(mid, int):
+                        self._post_json("/mark-message-delivered", {"id": mid})
+                        self._delivered_ids.add(mid)
+                delivered += len(group)
         try:
             cleanup_attachment_dirs(self.attachment_dir, self.attachment_keep_hours)
         except Exception as exc:  # retention sweep must never break delivery
@@ -1883,6 +2078,107 @@ class OpenBotPeersDaemon:
         except Exception as exc:
             print(f"[openbot-bridge] failed to send busy notice: {exc}", file=sys.stderr, flush=True)
 
+    def _resolve_interrupt_targets(self, target_peer_id: str) -> list[tuple[str, str, str]]:
+        """Resolve a hub interrupt peer_id to `[(target_peer_id, agent_ref, display_name)]`."""
+        wanted = str(target_peer_id or "").strip()
+        with self._lock:
+            own_id = self.peer_id or ""
+            served_snap = dict(self.served)
+            alias_snap = dict(self.served_alias)
+            active_deliveries = set(self._active_deliveries.keys())
+            active_states = {
+                cid for cid, (st, _) in self._activity_state.items() if st != "idle"
+            }
+
+        if not self.host_mode:
+            if not wanted or wanted == own_id:
+                return [(own_id, self.agent or "", self.alias)]
+            return []
+
+        if wanted and wanted in served_snap:
+            aid = served_snap[wanted]
+            dname = self._agent_display_name(aid) or alias_snap.get(wanted) or self.alias
+            return [(wanted, aid, dname)]
+
+        if not wanted or wanted == own_id:
+            active_children = [cid for cid in served_snap if cid in active_deliveries or cid in active_states]
+            chosen = active_children if active_children else list(served_snap.keys())
+            return [
+                (cid, served_snap[cid], self._agent_display_name(served_snap[cid]) or alias_snap.get(cid) or self.alias)
+                for cid in chosen
+            ]
+        return []
+
+    def _perform_interrupt_for_target(
+        self,
+        target_id: str,
+        agent: str,
+        display_name: str,
+        *,
+        message: dict[str, Any] | None = None,
+        reason: str = "command",
+    ) -> tuple[bool, str]:
+        ok, detail = (False, "no interrupt method")
+        if agent and hasattr(self.client, "interrupt"):
+            ok, detail = self.client.interrupt(agent)
+
+        with self._lock:
+            if target_id:
+                self._active_deliveries.pop(target_id, None)
+                self._activity_state[target_id] = ("idle", "")
+            if agent and agent in self._agent_activity:
+                self._agent_activity[agent] = ("idle", "")
+
+        if self.peer_id:
+            self._push_activity()
+
+        print(
+            f"[openbot-bridge] interrupt ({reason}) target={target_id} agent={agent} ok={ok} ({detail})",
+            flush=True,
+        )
+
+        if message is not None:
+            orig_from = str(message.get("from_id") or "").strip()
+            from_peer = target_id or (self.peer_id or "")
+            if from_peer and orig_from:
+                body: dict[str, Any] = {
+                    "from_id": from_peer,
+                    "to_id": orig_from,
+                    "text": f"⏹ [{display_name}] 현재 작업을 중단했습니다.",
+                }
+                room_id = str(message.get("room_id") or "").strip()
+                if room_id:
+                    body["room_id"] = room_id
+                msg_id = message.get("id")
+                if isinstance(msg_id, int) and msg_id > 0:
+                    body["reply_to_id"] = msg_id
+                try:
+                    self._post_json("/send-message", body, timeout=5.0)
+                except Exception as exc:
+                    print(f"[openbot-bridge] failed to send interrupt reply: {exc}", file=sys.stderr, flush=True)
+        return ok, detail
+
+    def _handle_hub_interrupt(self, target_peer_id: str, seq: Any, *, reason: str) -> bool:
+        """Deduplicate and execute a hub-initiated interrupt for host or any served child peer."""
+        if isinstance(seq, bool):
+            return False
+        try:
+            seq_int = int(seq) if seq is not None else 0
+        except (TypeError, ValueError):
+            seq_int = 0
+        targets = self._resolve_interrupt_targets(target_peer_id)
+        if not targets:
+            return False
+        dedupe_key = str(target_peer_id or "").strip() or (self.peer_id or "__self__")
+        with self._lock:
+            if seq_int > 0:
+                if seq_int <= self._last_interrupt_seqs.get(dedupe_key, 0):
+                    return False
+                self._last_interrupt_seqs[dedupe_key] = seq_int
+        for tid, aid, dname in targets:
+            self._perform_interrupt_for_target(tid, aid, dname, reason=reason)
+        return True
+
     def dispatch_to_openbot(
         self,
         message: dict[str, Any],
@@ -1903,6 +2199,16 @@ class OpenBotPeersDaemon:
         display_name = self._agent_display_name(agent) or reply_alias or self.alias
 
         raw_text = str(message.get("text") or "")
+        if _is_human_message(message) and _is_interrupt_command(raw_text):
+            self._perform_interrupt_for_target(
+                target_id,
+                agent,
+                display_name,
+                message=message,
+                reason="command",
+            )
+            return True
+
         force_queue, cleaned_text = _strip_force_queue_prefix(raw_text)
         effective_msg = {**message, "text": cleaned_text} if force_queue else message
 
@@ -1979,6 +2285,24 @@ class OpenBotPeersDaemon:
                 self._push_activity()
         return True
 
+    def _handle_sse_event(self, event_name: str, data: str) -> bool:
+        """Process one completed SSE event. Returns False when revoked."""
+        if event_name == "revoked":
+            self._revoke()
+            return False
+        stripped = data.strip()
+        if stripped.startswith("{"):
+            try:
+                parsed = json.loads(stripped)
+            except Exception:
+                parsed = None
+            if isinstance(parsed, dict) and str(parsed.get("type") or "").strip().lower() == "interrupt":
+                req_peer_id = str(parsed.get("peer_id") or "").strip()
+                self._handle_hub_interrupt(req_peer_id, parsed.get("seq"), reason="sse")
+        if event_name == "wake" or '"messages"' in data:
+            self._wake_event.set()
+        return True
+
     def _sse_loop(self) -> None:
         backoff_idx = 0
         while not self._stop_event.is_set():
@@ -2002,15 +2326,15 @@ class OpenBotPeersDaemon:
                                 break
                         raw = resp.readline()
                         if not raw:
+                            if event_name or data_lines:
+                                if not self._handle_sse_event(event_name, "\n".join(data_lines)):
+                                    return
                             break
                         line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
                         if line == "":
                             data = "\n".join(data_lines)
-                            if event_name == "revoked":
-                                self._revoke()
+                            if not self._handle_sse_event(event_name, data):
                                 return
-                            if event_name == "wake" or '"messages"' in data:
-                                self._wake_event.set()
                             event_name = ""
                             data_lines = []
                         elif line.startswith(":"):
@@ -2465,7 +2789,7 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError:
         agents_refresh_seconds = DEFAULT_AGENTS_REFRESH_SECONDS
     agents_refresh_seconds = max(0.0, agents_refresh_seconds)
-    busy_policy = os.environ.get("OPENBOT_BUSY_POLICY", "queue-notify").strip().lower() or "queue-notify"
+    busy_policy = os.environ.get("OPENBOT_BUSY_POLICY", "queue").strip().lower() or "queue"
     daemon = OpenBotPeersDaemon(
         broker_url=broker_url,
         broker_auth=broker_auth,

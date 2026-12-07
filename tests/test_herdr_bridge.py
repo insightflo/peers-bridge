@@ -32,6 +32,8 @@ class FakeBrokerServer:
         self.summaries: list[dict[str, Any]] = []
         self.attachments: dict[str, bytes] = {}
         self.auth_headers_seen: list[str] = []
+        self.sse_events: list[bytes] = []
+        self.poll_extra: dict[str, dict[str, Any]] = {}
 
         broker = self
 
@@ -79,8 +81,16 @@ class FakeBrokerServer:
                     self.send_header("Content-Type", "text/event-stream")
                     self.send_header("Cache-Control", "no-cache")
                     self.end_headers()
-                    self.wfile.write(b"event: wake\ndata: {}\n\n")
-                    self.wfile.flush()
+                    with broker.lock:
+                        queued_events = list(broker.sse_events)
+                        broker.sse_events.clear()
+                    if queued_events:
+                        for chunk in queued_events:
+                            self.wfile.write(chunk)
+                            self.wfile.flush()
+                    else:
+                        self.wfile.write(b"event: wake\ndata: {}\n\n")
+                        self.wfile.flush()
                     return
                 self._send_json(404, {"error": "not found"})
 
@@ -155,7 +165,10 @@ class FakeBrokerServer:
                             m for m in broker.inbox.get(pid, [])
                             if m["id"] not in broker.delivered_ids
                         ]
-                    self._send_json(200, {"messages": msgs})
+                        extra = dict(broker.poll_extra.get(pid, {}))
+                    resp_payload: dict[str, Any] = {"messages": msgs}
+                    resp_payload.update(extra)
+                    self._send_json(200, resp_payload)
                     return
 
                 if self.path == "/mark-message-delivered":
@@ -435,6 +448,8 @@ def _make_worker(
     hc_runner_fn: Any,
     agy_runner_fn: Any = None,
     busy_policy: str = "queue",
+    coalesce_sec: float = 0.0,
+    queue_ack: bool = False,
 ) -> hb.HerdrSessionWorker:
     hub = hb.HubClient(fake_broker.url, "tok-123")
     hc = hb.HcRunner("hc", runner=hc_runner_fn)
@@ -449,6 +464,8 @@ def _make_worker(
         attachments_dir=tmp_path / "attachments",
         timeout_sec=30.0,
         busy_policy=busy_policy,
+        coalesce_sec=coalesce_sec,
+        queue_ack=queue_ack,
     )
     worker.ensure_registered()
     return worker
@@ -690,7 +707,8 @@ def test_default_queue_policy_queues_into_busy_coding_agent_and_accepts_when_onl
         session=hb.SessionConfig(alias="OpsLead", terminal="cli-host", cwd=str(tmp_path)),
         hc_runner_fn=fake_hc,
     )
-    # 1) Default busy_policy='queue': main terminal working -> still injects via hc send + sends queue ack + final reply.
+    # 1) Default busy_policy='queue' + queue_ack=False: main terminal working -> injects cleanly
+    #    via hc send without noisy `입력 대기열에 전달했습니다` chat bubble, and delivers final reply.
     out1 = worker.handle_message(
         {
             "id": 104,
@@ -702,8 +720,26 @@ def test_default_queue_policy_queues_into_busy_coding_agent_and_accepts_when_onl
         }
     )
     assert out1 == "dispatched_hc"
+    assert not any("입력 대기열에 전달했습니다" in m["text"] for m in fake_broker.sent_messages)
+    assert fake_broker.sent_messages[-1]["text"] == "답변 완료"
+
+    # 1b) Opt-in queue_ack=True still sends the queued ack bubble when terminal is busy.
+    worker.queue_ack = True
+    fake_broker.sent_messages.clear()
+    out1b = worker.handle_message(
+        {
+            "id": 1041,
+            "from_id": "ceo-peer",
+            "from_alias": "CEO",
+            "from_role": "human",
+            "room_id": "direct:ops",
+            "text": "확인",
+        }
+    )
+    assert out1b == "dispatched_hc"
     assert any("입력 대기열에 전달했습니다" in m["text"] for m in fake_broker.sent_messages)
     assert fake_broker.sent_messages[-1]["text"] == "답변 완료"
+    worker.queue_ack = False
 
     # 2) Only child worker running while main terminal is done -> status reports '메인 입력 가능' and no busy notice.
     main_status = "done"
@@ -773,13 +809,15 @@ def test_async_poll_once_default_queue_policy_injects_without_force_prefix(
     assert handled == 1
 
     deadline = time.monotonic() + 2.0
-    while time.monotonic() < deadline and (not hc_sent or not fake_broker.sent_messages):
+    while time.monotonic() < deadline and (not hc_sent or 209 not in fake_broker.delivered_ids):
         time.sleep(0.02)
 
     assert len(hc_sent) == 1
     assert "앱별이 아니고 봇별" in hc_sent[0]
     assert not any("prefix with !!" in m["text"] for m in fake_broker.sent_messages)
-    assert any("입력 대기열에 전달했습니다" in m["text"] for m in fake_broker.sent_messages)
+    # Clean Queue UX: no noisy queue ack bubble by default (queue_ack=False).
+    assert not any("입력 대기열에 전달했습니다" in m["text"] for m in fake_broker.sent_messages)
+    assert len(worker._followup_pending_msgs) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -1892,6 +1930,352 @@ def test_followup_watcher_ignores_terminal_reflow_without_resending(
     assert worker.check_followup_once(now=1008.0) is None
     assert worker.check_followup_once(now=1016.0) is None
     assert len(fake_broker.sent_messages) == 0
+
+
+# ---------------------------------------------------------------------------
+# 7. Hard Interrupt, Multi-Turn Follow-up Tracking & Coalescing tests
+# ---------------------------------------------------------------------------
+
+
+def test_hc_runner_interrupt_primary_and_esc_fallback() -> None:
+    calls: list[list[str]] = []
+
+    def fake_ok(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(list(cmd))
+        return subprocess.CompletedProcess(cmd, 0, "interrupted", "")
+
+    hc = hb.HcRunner("hc", runner=fake_ok)
+    ok, detail = hc.interrupt("t4kw")
+    assert ok is True
+    assert "interrupt" in detail
+    assert calls == [["hc", "interrupt", "t4kw"]]
+
+    calls.clear()
+
+    def fake_fallback(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(list(cmd))
+        if cmd[1] == "interrupt":
+            return subprocess.CompletedProcess(cmd, 1, "", "unsupported subcommand")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    hc_fb = hb.HcRunner("hc", runner=fake_fallback)
+    ok2, detail2 = hc_fb.interrupt("t4kw")
+    assert ok2 is True
+    assert "esc" in detail2
+    assert calls == [["hc", "interrupt", "t4kw"], ["hc", "keys", "t4kw", "esc"]]
+
+
+@pytest.mark.parametrize("cmd_text", ["!중단", "!멈춰", "!stop", "/stop", " /STOP ", "/cancel", "/interrupt"])
+def test_human_interrupt_command_triggers_hc_interrupt_without_forwarding(
+    fake_broker: FakeBrokerServer, tmp_path: Path, cmd_text: str
+) -> None:
+    hc_calls: list[list[str]] = []
+
+    def fake_hc(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        hc_calls.append(list(cmd))
+        if cmd[1] == "ls":
+            return subprocess.CompletedProcess(
+                cmd, 0, json.dumps({"terminals": [{"address": "t4kw", "state": "live", "status": "working"}]}), ""
+            )
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    worker = _make_worker(
+        fake_broker,
+        tmp_path,
+        session=hb.SessionConfig(alias="BridgeLead", terminal="t4kw", cwd=str(tmp_path)),
+        hc_runner_fn=fake_hc,
+    )
+    hc_calls.clear()
+    worker._followup_pending_msgs.append({"id": 700, "text": "stale queued msg"})
+
+    msg = {
+        "id": 701,
+        "from_id": "ceo-id",
+        "from_alias": "CEO",
+        "from_role": "human",
+        "room_id": "direct:lead",
+        "text": cmd_text,
+    }
+    outcome = worker.handle_message(msg)
+    assert outcome == "interrupted"
+    assert ["hc", "interrupt", "t4kw"] in hc_calls
+    assert not any(c[1] == "send" for c in hc_calls)
+    assert worker._followup_pending_msgs == []
+    assert 701 in fake_broker.delivered_ids
+    assert fake_broker.activities[-1]["activity"] == "idle"
+    assert len(fake_broker.sent_messages) == 1
+    assert fake_broker.sent_messages[0]["text"] == "⏹ [BridgeLead] 현재 작업을 중단했습니다."
+    assert fake_broker.sent_messages[0]["reply_to_id"] == 701
+
+
+def test_sse_interrupt_event_and_poll_interrupt_seq_trigger_hc_interrupt(
+    fake_broker: FakeBrokerServer, tmp_path: Path
+) -> None:
+    hc_calls: list[list[str]] = []
+    interrupted_evt = threading.Event()
+
+    def fake_hc(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        hc_calls.append(list(cmd))
+        if cmd[1] == "ls":
+            return subprocess.CompletedProcess(
+                cmd, 0, json.dumps({"terminals": [{"address": "t4kw", "state": "live", "status": "working"}]}), ""
+            )
+        if cmd[1] == "interrupt":
+            interrupted_evt.set()
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    worker = _make_worker(
+        fake_broker,
+        tmp_path,
+        session=hb.SessionConfig(alias="SseStopLead", terminal="t4kw"),
+        hc_runner_fn=fake_hc,
+    )
+    hc_calls.clear()
+    worker._followup_pending_msgs.append({"id": 710, "text": "pending"})
+
+    # Queue SSE interrupt event targeting this worker (seq=3) and an unrelated peer (ignored).
+    fake_broker.sse_events = [
+        f'event: wake\ndata: {{"type": "interrupt", "peer_id": "other-peer", "seq": 1}}\n\n'.encode("utf-8"),
+        f'event: wake\ndata: {{"type": "interrupt", "peer_id": "{worker.peer_id}", "seq": 3}}\n\n'.encode("utf-8"),
+    ]
+    t = threading.Thread(target=worker._sse_loop, daemon=True)
+    t.start()
+    try:
+        assert interrupted_evt.wait(timeout=2.0)
+    finally:
+        worker.stop(unregister=False)
+        t.join(timeout=2.0)
+
+    interrupt_cmds = [c for c in hc_calls if c[1] == "interrupt"]
+    assert interrupt_cmds == [["hc", "interrupt", "t4kw"]]
+    assert worker._followup_pending_msgs == []
+    assert fake_broker.activities[-1]["activity"] == "idle"
+
+    # Same seq=3 on poll response must be deduplicated; newer seq=4 triggers again.
+    fake_broker.poll_extra[worker.peer_id] = {"interrupt_seq": 3}
+    worker.poll_once()
+    assert len([c for c in hc_calls if c[1] == "interrupt"]) == 1
+
+    fake_broker.poll_extra[worker.peer_id] = {"interrupts": {worker.peer_id: 4}}
+    worker.poll_once()
+    assert len([c for c in hc_calls if c[1] == "interrupt"]) == 2
+
+
+def test_live_followup_injected_mid_turn_triggers_turn2_wait_and_delivers_both_replies(
+    fake_broker: FakeBrokerServer, tmp_path: Path
+) -> None:
+    turn1_wait_entered = threading.Event()
+    release_turn1_wait = threading.Event()
+    wait_calls = 0
+    sent_prompts: list[str] = []
+
+    screen_before = "  초기 화면\n──────────\n>\n? for shortcuts\n"
+    screen_after_turn1 = (
+        "  초기 화면\n\n"
+        "────────────────────\n"
+        "> [peers-bridge · CEO] 1번 작업 시작해줘\n\n"
+        "  1번 작업 완료했습니다.\n"
+        "────────────────────\n>\n? for shortcuts\n"
+    )
+    screen_after_turn2 = (
+        "  초기 화면\n\n"
+        "────────────────────\n"
+        "> [peers-bridge · CEO] 1번 작업 시작해줘\n\n"
+        "  1번 작업 완료했습니다.\n\n"
+        "────────────────────\n"
+        "> [peers-bridge · CEO] 2번 후속 작업도 해줘\n\n"
+        "  2번 후속 작업까지 모두 완료했습니다.\n"
+        "────────────────────\n>\n? for shortcuts\n"
+    )
+    current_screen = screen_before
+
+    def fake_hc(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        nonlocal wait_calls, current_screen
+        sub = cmd[1]
+        if sub == "ls":
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                json.dumps({"terminals": [{"address": "t4kw", "state": "live", "status": "working" if wait_calls else "done"}]}),
+                "",
+            )
+        if sub == "read":
+            return subprocess.CompletedProcess(cmd, 0, current_screen, "")
+        if sub == "send":
+            sent_prompts.append(cmd[3])
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        if sub == "wait":
+            wait_calls += 1
+            if wait_calls == 1:
+                turn1_wait_entered.set()
+                assert release_turn1_wait.wait(timeout=3.0)
+                current_screen = screen_after_turn1
+            else:
+                current_screen = screen_after_turn2
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        raise AssertionError(f"Unexpected cmd: {cmd}")
+
+    worker = _make_worker(
+        fake_broker,
+        tmp_path,
+        session=hb.SessionConfig(alias="MultiTurnBot", terminal="t4kw"),
+        hc_runner_fn=fake_hc,
+        coalesce_sec=0.0,
+    )
+
+    msg1 = {
+        "id": 801,
+        "from_id": "ceo-id",
+        "from_alias": "CEO",
+        "from_role": "human",
+        "room_id": "room-mt",
+        "text": "1번 작업 시작해줘",
+    }
+    msg2 = {
+        "id": 802,
+        "from_id": "ceo-id",
+        "from_alias": "CEO",
+        "from_role": "human",
+        "room_id": "room-mt",
+        "text": "2번 후속 작업도 해줘",
+    }
+
+    t1_result: list[str] = []
+    t1 = threading.Thread(target=lambda: t1_result.append(worker.handle_message(msg1)), daemon=True)
+    t1.start()
+    assert turn1_wait_entered.wait(timeout=2.0)
+
+    # Inject follow-up while Turn 1 is live in `hc wait`.
+    out2 = worker.handle_message(msg2)
+    assert out2 == "queued_hc"
+    assert len(worker._followup_pending_msgs) == 1
+
+    # Release Turn 1 -> worker posts Turn 1 reply, then automatically runs Turn 2 `hc wait` + reply!
+    release_turn1_wait.set()
+    t1.join(timeout=3.0)
+    assert t1_result == ["dispatched_hc"]
+    assert wait_calls == 2
+    assert len(sent_prompts) == 2
+    assert len(fake_broker.sent_messages) == 2
+    assert fake_broker.sent_messages[0]["text"] == "1번 작업 완료했습니다."
+    assert fake_broker.sent_messages[0]["reply_to_id"] == 801
+    assert fake_broker.sent_messages[1]["text"] == "2번 후속 작업까지 모두 완료했습니다."
+    assert fake_broker.sent_messages[1]["reply_to_id"] == 802
+    assert fake_broker.sent_messages[1]["room_id"] == "room-mt"
+
+
+def test_rapid_followups_coalesce_into_single_hc_send_with_attachments(
+    fake_broker: FakeBrokerServer, tmp_path: Path
+) -> None:
+    fake_broker.attachments["att-a"] = b"alpha\n"
+    fake_broker.attachments["att-b"] = b"beta\n"
+
+    turn1_wait_entered = threading.Event()
+    release_turn1_wait = threading.Event()
+    sent_prompts: list[str] = []
+    wait_calls = 0
+
+    screen_before = "  시작\n──────\n>\n? for shortcuts\n"
+    screen_after_1 = (
+        "  시작\n\n"
+        "────────────────\n"
+        "> [peers-bridge · CEO] 1차 지시\n\n"
+        "  1차 완료.\n"
+        "────────────────\n>\n? for shortcuts\n"
+    )
+    screen_after_2 = (
+        "  시작\n\n"
+        "────────────────\n"
+        "> [peers-bridge · CEO] 1차 지시\n\n"
+        "  1차 완료.\n\n"
+        "────────────────\n"
+        "> [peers-bridge · CEO] 추가 사항 A\n\n"
+        "  추가 사항 B\n\n"
+        "  A와 B 모두 반영 완료했습니다.\n"
+        "────────────────\n>\n? for shortcuts\n"
+    )
+    current_screen = screen_before
+
+    def fake_hc(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        nonlocal wait_calls, current_screen
+        sub = cmd[1]
+        if sub == "ls":
+            return subprocess.CompletedProcess(
+                cmd, 0, json.dumps({"terminals": [{"address": "t4kw", "state": "live", "status": "done"}]}), ""
+            )
+        if sub == "read":
+            return subprocess.CompletedProcess(cmd, 0, current_screen, "")
+        if sub == "send":
+            sent_prompts.append(cmd[3])
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        if sub == "wait":
+            wait_calls += 1
+            if wait_calls == 1:
+                turn1_wait_entered.set()
+                assert release_turn1_wait.wait(timeout=3.0)
+                current_screen = screen_after_1
+            else:
+                current_screen = screen_after_2
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        raise AssertionError(f"Unexpected cmd: {cmd}")
+
+    worker = _make_worker(
+        fake_broker,
+        tmp_path,
+        session=hb.SessionConfig(alias="CoalesceBot", terminal="t4kw"),
+        hc_runner_fn=fake_hc,
+        coalesce_sec=0.12,
+    )
+
+    msg1 = {"id": 901, "from_id": "ceo-id", "from_alias": "CEO", "from_role": "human", "room_id": "room-c", "text": "1차 지시"}
+    msg2 = {
+        "id": 902,
+        "from_id": "ceo-id",
+        "from_alias": "CEO",
+        "from_role": "human",
+        "room_id": "room-c",
+        "text": "추가 사항 A",
+        "attachments": [{"id": "att-a", "name": "a.txt", "mime": "text/plain", "size": 6}],
+    }
+    msg3 = {
+        "id": 903,
+        "from_id": "ceo-id",
+        "from_alias": "CEO",
+        "from_role": "human",
+        "room_id": "room-c",
+        "text": "추가 사항 B",
+        "attachments": [{"id": "att-b", "name": "b.txt", "mime": "text/plain", "size": 5}],
+    }
+
+    t1 = threading.Thread(target=worker.handle_message, args=(msg1,), daemon=True)
+    t1.start()
+    assert turn1_wait_entered.wait(timeout=2.0)
+
+    # Two rapid follow-ups arrive 15ms apart inside the 120ms coalesce window.
+    t2 = threading.Thread(target=worker.handle_message, args=(msg2,), daemon=True)
+    t3 = threading.Thread(target=worker.handle_message, args=(msg3,), daemon=True)
+    t2.start()
+    time.sleep(0.015)
+    t3.start()
+    t2.join(timeout=2.0)
+    t3.join(timeout=2.0)
+
+    # Release Turn 1 -> worker waits for Turn 2 and posts both replies.
+    release_turn1_wait.set()
+    t1.join(timeout=3.0)
+
+    # Primary turn + ONE coalesced follow-up `hc send` (2 total, NOT 3!).
+    assert len(sent_prompts) == 2
+    assert "추가 사항 A\n\n추가 사항 B" in sent_prompts[1]
+    assert "a.txt" in sent_prompts[1] and "b.txt" in sent_prompts[1]
+    assert {901, 902, 903}.issubset(set(fake_broker.delivered_ids))
+    assert wait_calls == 2
+    assert len(fake_broker.sent_messages) == 2
+    assert fake_broker.sent_messages[0]["text"] == "1차 완료."
+    assert fake_broker.sent_messages[1]["text"] == "A와 B 모두 반영 완료했습니다."
+    assert fake_broker.sent_messages[1]["reply_to_id"] == 903
+
 
 
 

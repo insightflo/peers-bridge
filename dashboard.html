@@ -391,6 +391,25 @@ dialog.media-lightbox.html-mode{width:min(94vw,1240px);height:min(90dvh,860px)}
 .ktm-target-bar strong{color:var(--text)}
 .ktm-file-bar{display:flex;flex-wrap:wrap;gap:6px}
 .ktm-file-chip{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:7px;border:1px solid var(--border);background:var(--pills-bg);font-size:11px;color:var(--soft)}
+.ktm-typing-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 14px;border-top:1px solid var(--kt-foot-border);background:color-mix(in srgb,var(--cyan) 9%,var(--kt-foot-bg));color:var(--text);font-size:11.5px;flex-shrink:0}
+.ktm-typing-bar[hidden]{display:none!important}
+.ktm-typing-bar.waiting{background:color-mix(in srgb,var(--amber) 12%,var(--kt-foot-bg))}
+.ktm-typing-bar-info{display:flex;align-items:center;gap:7px;min-width:0;flex:1}
+.ktm-typing-bar.waiting .ktm-work-dot{background:var(--amber);box-shadow:0 0 8px var(--amber)}
+.ktm-typing-bar-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:var(--text)}
+.ktm-stop-btn{display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:999px;border:1px solid var(--danger-border);background:color-mix(in srgb,var(--rose) 16%,var(--btn-bg));color:var(--rose);font-size:11.5px;font-weight:700;line-height:1.25;white-space:nowrap;flex-shrink:0;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+.ktm-stop-btn:hover:not(:disabled){background:color-mix(in srgb,var(--rose) 28%,var(--btn-bg));border-color:var(--rose);color:var(--error-text)}
+:root[data-theme="light"] .ktm-stop-btn{background:#fff1f2;border-color:#fda4af;color:#be123c}
+:root[data-theme="light"] .ktm-stop-btn:hover:not(:disabled){background:#ffe4e6;border-color:#e11d48;color:#9f1239}
+.ktm-queue-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 14px;border-top:1px solid var(--kt-foot-border);background:color-mix(in srgb,var(--amber) 8%,var(--kt-foot-bg));font-size:11.5px;flex-shrink:0}
+.ktm-queue-bar[hidden]{display:none!important}
+.ktm-queue-label{display:inline-flex;align-items:center;gap:4px;font-weight:700;font-size:11px;color:var(--amber);white-space:nowrap;flex-shrink:0}
+.ktm-queue-list{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;flex:1}
+.ktm-queue-chip{display:inline-flex;align-items:center;gap:5px;max-width:260px;padding:3px 6px 3px 9px;border-radius:999px;border:1px solid var(--warn-border);background:var(--notice-bg);color:var(--notice-text);font-size:11px;line-height:1.3}
+.ktm-queue-target{font-weight:700;color:var(--amber);flex-shrink:0;max-width:78px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ktm-queue-preview{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.ktm-queue-cancel{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;border:0;border-radius:50%;background:transparent;color:inherit;font-size:11px;font-weight:700;line-height:1;opacity:.78;flex-shrink:0;cursor:pointer}
+.ktm-queue-cancel:hover:not(:disabled){opacity:1;background:rgba(251,113,133,.22);color:var(--rose)}
 .ktm-input-row{display:flex;align-items:flex-end;gap:8px}
 .ktm-attach-btn{padding:8px 10px;font-size:15px;line-height:1;flex-shrink:0}
 .ktm-voice-btn.recording{background:#3b1320;border-color:var(--rose);color:#fecdd3;box-shadow:0 0 0 2px #fb718533}
@@ -443,6 +462,8 @@ dialog.media-lightbox.html-mode{width:min(94vw,1240px);height:min(90dvh,860px)}
  .ktm-log .kt-bubble{max-width:84%}
  .ktm-log .kt-bubble.has-table{max-width:calc(100% - 34px)}
  .ktm-compose{padding:5px 8px calc(6px + env(safe-area-inset-bottom,0px));gap:4px}
+ .ktm-typing-bar,.ktm-queue-bar{padding:5px 9px;gap:6px}
+ .ktm-queue-chip{max-width:210px}
  .ktm-target-bar{display:none}
  .ktm-input-row{gap:6px;align-items:center}
  .ktm-attach-btn{padding:6px 8px;font-size:14px}
@@ -1173,6 +1194,11 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    <button type="button" id="ktmScrollBottomBtn" class="ktm-scroll-bottom-btn" aria-label="최신 메시지로 이동" title="최신 메시지로 이동" hidden>↓<span id="ktmScrollBottomBadge" class="ktm-scroll-bottom-badge" hidden></span></button>
   </div>
   <div id="ktmDropOverlay" class="ktm-drop-overlay" hidden>📎 여기에 파일·이미지·영상을 놓아 첨부하세요</div>
+  <div id="ktmTypingBar" class="ktm-typing-bar" hidden>
+   <div class="ktm-typing-bar-info"><span class="ktm-work-dot" aria-hidden="true"></span><span id="ktmTypingBarText" class="ktm-typing-bar-text"></span></div>
+   <button type="button" id="ktmStopBtn" class="ktm-stop-btn" title="현재 작업 중단 요청" aria-label="Stop working bots">⏹ 중단</button>
+  </div>
+  <div id="ktmQueueBar" class="ktm-queue-bar" hidden></div>
   <form id="ktmForm" class="ktm-compose">
    <div id="ktmMentionMenu" class="ktm-mention-menu" role="listbox" aria-label="Mention target" hidden></div>
    <div id="ktmReplyBar" class="ktm-reply-bar" hidden><div class="ktm-reply-info"><strong id="ktmReplyWho"></strong><span id="ktmReplyPrev"></span></div><button type="button" id="ktmReplyCancel" class="ktm-reply-cancel" aria-label="Cancel reply" title="답장 취소">×</button></div>
@@ -4505,6 +4531,172 @@ function activeWorkForRoom(cfg) {
  });
  return items;
 }
+function workingBotsForRoom(cfg, raw) {
+ if (!cfg || cfg.type === 'history') return [];
+ const allPeers = peers(), byId = new Map(allPeers.map(p => [p.id, p]));
+ const out = [], seen = new Set();
+ for (const memberId of cfg.members) {
+  const p = byId.get(memberId);
+  if (!p || !online(p) || isHuman(p) || isMuted(p)) continue;
+  const act = peerActivity(p);
+  if (act.state === 'working' || act.state === 'waiting') {
+   if (!seen.has(p.id)) { seen.add(p.id); out.push(p); }
+  }
+ }
+ if (Array.isArray(raw)) {
+  for (const tp of roomTypingPeers(cfg, raw)) {
+   if ((tp.phase === 'working' || tp.phase === 'waiting') && tp.bot && !seen.has(tp.id)) {
+    seen.add(tp.id);
+    out.push(tp.bot);
+   }
+  }
+ }
+ return out;
+}
+function pendingOutgoingMessagesForRoom(cfg, raw) {
+ if (!cfg || cfg.type === 'history' || cfg.type === 'peer_pair' || cfg.id === 'history' || String(cfg.id || '').startsWith('peer:')) return [];
+ const msgs = Array.isArray(raw) ? raw : [];
+ return msgs.filter(m => m && isMeSender(linkEndpointId(m.from_id)) && !delivered(m) && Number.isInteger(Number(m.id)) && Number(m.id) > 0);
+}
+function purgeMessageIdFromLocalState(messageId) {
+ const idNum = Number(messageId);
+ if (!Number.isFinite(idNum) || idNum <= 0) return;
+ for (const [k, list] of roomHistoryCache.entries()) {
+  if (Array.isArray(list) && list.some(m => m && Number(m.id) === idNum)) {
+   roomHistoryCache.set(k, list.filter(m => !m || Number(m.id) !== idNum));
+  }
+ }
+ if (displayed && Array.isArray(displayed.recent_messages)) {
+  displayed = {...displayed, recent_messages: displayed.recent_messages.filter(m => !m || Number(m.id) !== idNum)};
+ }
+ if (latest && Array.isArray(latest.recent_messages)) {
+  latest = {...latest, recent_messages: latest.recent_messages.filter(m => !m || Number(m.id) !== idNum)};
+ }
+}
+async function cancelQueuedMessage(messageId, btnEl) {
+ if (btnEl) btnEl.disabled = true;
+ try {
+  await api('/api/messages/' + encodeURIComponent(String(messageId)), { method: 'DELETE' });
+  purgeMessageIdFromLocalState(messageId);
+  showToast(t('대기 중인 전송을 취소했습니다.', 'Cancelled queued message.'), 'success');
+  renderMessenger(false);
+  await refresh();
+ } catch (error) {
+  if (error && error.status === 409) {
+   const msg = t('이미 전달된 메시지입니다.', 'Message was already delivered.');
+   showToast(msg, 'warn');
+   status('ktmStatus', msg, 'error');
+   await refresh();
+  } else {
+   const errMsg = (error && error.message) ? error.message : t('전송 취소 실패', 'Failed to cancel queued message');
+   showToast(errMsg, 'warn');
+   status('ktmStatus', errMsg, 'error');
+  }
+ } finally {
+  if (btnEl) btnEl.disabled = false;
+ }
+}
+async function interruptWorkingBotsInActiveRoom() {
+ const cfg = roomConfig(activeRoomId);
+ if (!cfg || cfg.type === 'history') return;
+ const roomIdx = buildRoomIndex(messengerMessagePool(cfg.id));
+ const raw = roomRawMessages(cfg, roomIdx);
+ const targets = workingBotsForRoom(cfg, raw);
+ if (!targets.length) return;
+ const btn = $('ktmStopBtn');
+ if (btn) btn.disabled = true;
+ try {
+  const results = await Promise.allSettled(
+   targets.map(bot => api('/api/peers/' + encodeURIComponent(bot.id) + '/interrupt', {
+    method: 'POST',
+    body: JSON.stringify({ room_id: cfg.id, reason: 'user_stop' }),
+   }))
+  );
+  const okCount = results.filter(r => r.status === 'fulfilled').length;
+  if (okCount > 0) {
+   const msg = t('⏹ 작업 중단 요청됨', '⏹ Stop requested');
+   showToast(msg, 'success');
+   status('ktmStatus', msg, 'success');
+   await refresh();
+  } else {
+   const firstErr = results.find(r => r.status === 'rejected');
+   const errMsg = firstErr && firstErr.reason ? firstErr.reason.message : t('중단 요청 실패', 'Failed to stop');
+   showToast(errMsg, 'warn');
+   status('ktmStatus', errMsg, 'error');
+  }
+ } finally {
+  if (btn) btn.disabled = false;
+ }
+}
+function renderMessengerTypingBar(cfg, raw) {
+ const bar = $('ktmTypingBar'), textEl = $('ktmTypingBarText'), stopBtn = $('ktmStopBtn');
+ if (!bar || !textEl || !stopBtn) return;
+ const working = workingBotsForRoom(cfg, raw);
+ if (!working.length) {
+  bar.hidden = true;
+  bar.classList.remove('waiting');
+  return;
+ }
+ const first = working[0];
+ const firstAct = peerActivity(first);
+ const isWait = firstAct.state === 'waiting';
+ const label = working.length === 1
+  ? (isWait ? t(peerLabel(first) + ' 승인 대기 중…', peerLabel(first) + ' awaiting approval…') : t(peerLabel(first) + ' 작업 중…', peerLabel(first) + ' working…'))
+  : t(peerLabel(first) + ' 외 ' + (working.length - 1) + '명 작업 중…', peerLabel(first) + ' +' + (working.length - 1) + ' working…');
+ bar.hidden = false;
+ bar.classList.toggle('waiting', isWait);
+ setTextIfChanged(textEl, label);
+ setTextIfChanged(stopBtn, t('⏹ 중단', '⏹ Stop'));
+ stopBtn.title = t('현재 작업 중단 요청', 'Stop working bots');
+}
+function renderMessengerQueueBar(cfg, raw) {
+ const bar = $('ktmQueueBar');
+ if (!bar) return;
+ const pending = pendingOutgoingMessagesForRoom(cfg, raw);
+ if (!pending.length) {
+  bar.hidden = true;
+  if (bar.dataset.renderSig !== '') {
+   bar.dataset.renderSig = '';
+   bar.replaceChildren();
+  }
+  return;
+ }
+ const isMulti = cfg && (cfg.type === 'group' || cfg.type === 'all');
+ const sig = [
+  cfg ? cfg.id : '',
+  lang,
+  ...pending.map(m => String(m.id) + ':' + text(m.to_id) + ':' + text(m.text).slice(0, 40)),
+ ].join('|');
+ bar.hidden = false;
+ if (bar.dataset.renderSig === sig) return;
+ bar.dataset.renderSig = sig;
+ const frag = document.createDocumentFragment();
+ frag.append(el('span', 'ktm-queue-label', t('⏳ 대기 중 (' + pending.length + ')', '⏳ Queued (' + pending.length + ')')));
+ const list = el('div', 'ktm-queue-list');
+ for (const m of pending) {
+  const chip = el('span', 'ktm-queue-chip');
+  if (isMulti && m.to_id) {
+   chip.append(el('span', 'ktm-queue-target', '@' + displayName(linkEndpointId(m.to_id), m.to_alias)));
+  }
+  const rawBody = text(m.text).replace(/\s+/g, ' ').trim();
+  const hasAtt = Array.isArray(m.attachments) && m.attachments.length > 0;
+  const preview = rawBody ? clipText(rawBody, 28) : (hasAtt ? ('📎 ' + clipText(text(m.attachments[0].name) || t('첨부파일', 'Attachment'), 22)) : t('(내용 없음)', '(empty)'));
+  const prevEl = el('span', 'ktm-queue-preview', preview);
+  prevEl.title = rawBody || preview;
+  const cancelBtn = el('button', 'ktm-queue-cancel', '✕');
+  cancelBtn.type = 'button';
+  cancelBtn.title = t('전송 취소', 'Cancel queued message');
+  cancelBtn.setAttribute('aria-label', t('전송 취소', 'Cancel queued message'));
+  cancelBtn.addEventListener('click', event => {
+   event.stopPropagation();
+   void cancelQueuedMessage(m.id, cancelBtn);
+  });
+  chip.append(prevEl, cancelBtn);
+  list.append(chip);
+ }
+ frag.append(list);
+ bar.replaceChildren(frag);
+}
 function renderMessengerWorkBar(cfg) {
  const bar = $('ktmWorkBar'), toggleBtn = $('ktmWorkToggle'), textEl = $('ktmWorkText'), cntEl = $('ktmWorkCount'), detailEl = $('ktmWorkDetail');
  if (!bar || !toggleBtn || !textEl || !cntEl || !detailEl) return;
@@ -5061,6 +5253,8 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
  const timeline = groupRoomTimeline(raw,cfg,roomIdx.map);
  const isAutoReadBaselineInit = ensureAutoReadBaseline(cfg, timeline);
  const typingPeers = isHistory ? [] : roomTypingPeers(cfg, raw);
+ renderMessengerTypingBar(cfg, raw);
+ renderMessengerQueueBar(cfg, raw);
  const msgSig = [
   cfg.id,
   lang,
@@ -5570,6 +5764,7 @@ $('openDirectChat').addEventListener('click',() => {
  else openMessengerRoom('direct:' + peer.id);
 });
 $('ktmClose').addEventListener('click',() => { cancelInlineRename(); $('messengerDialog').close(); });
+$('ktmStopBtn').addEventListener('click',() => { void interruptWorkingBotsInActiveRoom(); });
 $('ktmWorkToggle').addEventListener('click',() => { ktmWorkExpanded = !ktmWorkExpanded; renderMessengerWorkBar(roomConfig(activeRoomId)); });
 $('ktmGoAll').addEventListener('click',() => { cancelInlineRename(); activeRoomId = 'all'; renderMessenger(true); $('ktmInput').focus(); });
 $('ktmRenameBtn').addEventListener('click',openInlineRename);

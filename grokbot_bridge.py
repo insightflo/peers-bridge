@@ -47,6 +47,53 @@ DEFAULT_AGENT_REFRESH_SEC = 60.0
 DEFAULT_RESPONSE_TIMEOUT_SEC = 360.0
 DEFAULT_STABLE_MS = 2500
 AGENT_ID_PREFIX = "grokbot:"
+INTERRUPT_CMD_RE = re.compile(r"^\s*(?:!중단|!멈춰|!stop|/stop|/cancel|/interrupt)\s*$", re.IGNORECASE)
+
+
+def coalesce_grokbot_messages(
+    messages: list[dict[str, Any]],
+    default_to_id: str = "",
+) -> list[dict[str, Any]]:
+    """Merge consecutive non-interrupt messages targeting the same (to_id, from_id, room_id)."""
+    coalesced: list[dict[str, Any]] = []
+    for raw in messages:
+        msg = dict(raw)
+        text = str(msg.get("text") or "").strip()
+        is_interrupt = bool(INTERRUPT_CMD_RE.match(text))
+        if is_interrupt:
+            coalesced.append(msg)
+            continue
+        key = (
+            str(msg.get("to_id") or default_to_id),
+            str(msg.get("from_id") or ""),
+            str(msg.get("room_id") or ""),
+        )
+        if coalesced:
+            prev = coalesced[-1]
+            prev_text = str(prev.get("text") or "").strip()
+            prev_is_interrupt = bool(INTERRUPT_CMD_RE.match(prev_text))
+            prev_key = (
+                str(prev.get("to_id") or default_to_id),
+                str(prev.get("from_id") or ""),
+                str(prev.get("room_id") or ""),
+            )
+            if not prev_is_interrupt and prev_key == key:
+                prev["text"] = "\n\n".join(t for t in (prev_text, text) if t)
+                prev["attachments"] = list(prev.get("attachments") or []) + list(msg.get("attachments") or [])
+                ids = list(prev.get("coalesced_ids") or ([int(prev["id"])] if prev.get("id") is not None else []))
+                if msg.get("id") is not None:
+                    ids.append(int(msg["id"]))
+                    prev["id"] = msg["id"]
+                prev["coalesced_ids"] = ids
+                if not prev.get("reply_to_text") and msg.get("reply_to_text"):
+                    prev["reply_to_text"] = msg.get("reply_to_text")
+                    prev["reply_to_alias"] = msg.get("reply_to_alias")
+                continue
+        msg["attachments"] = list(msg.get("attachments") or [])
+        if msg.get("id") is not None:
+            msg["coalesced_ids"] = [int(msg["id"])]
+        coalesced.append(msg)
+    return coalesced
 
 
 def _normalize_auth(raw: str) -> str:
@@ -209,6 +256,7 @@ class GrokBotCdpClient:
         self._pw: Any = None
         self._browser: Any = None
         self.last_reply_was_reaction: bool = False
+        self.last_interrupted: bool = False
         self.last_delivered_keys: list[str] = []
         self.last_before_keys: list[str] = []
 
@@ -581,6 +629,42 @@ class GrokBotCdpClient:
             except Exception:
                 pass
 
+    def interrupt(self) -> bool:
+        """Safely click visible Stop/Cancel button on Grok page or press Escape."""
+        try:
+            page = self._get_page()
+        except Exception:
+            return False
+        stop_selectors = (
+            'button[aria-label*="Stop" i]',
+            'button[aria-label*="Cancel" i]',
+            'button[aria-label*="중지"]',
+            'button[aria-label*="중단"]',
+            'button:has-text("Stop")',
+            'button:has-text("중단")',
+        )
+        for sel in stop_selectors:
+            try:
+                loc = page.locator(sel)
+                cnt = loc.count() if hasattr(loc, "count") else 1
+                if cnt <= 0:
+                    continue
+                btn = loc.first if hasattr(loc, "first") else loc
+                if hasattr(btn, "is_visible") and not btn.is_visible():
+                    continue
+                try:
+                    btn.click(timeout=2000)
+                except TypeError:
+                    btn.click()
+                return True
+            except Exception:
+                continue
+        try:
+            page.keyboard.press("Escape")
+            return True
+        except Exception:
+            return False
+
     def send_and_wait(
         self,
         bot_name: str,
@@ -588,12 +672,18 @@ class GrokBotCdpClient:
         on_progress: Callable[[str], None] | None = None,
         on_bubble: Callable[[str, str, list[dict[str, Any]]], None] | None = None,
         file_paths: list[str] | None = None,
+        interrupt_event: threading.Event | None = None,
     ) -> tuple[str, list[dict[str, Any]]]:
         page = self._get_page()
         self.select_bot(bot_name)
         self.last_reply_was_reaction = False
+        self.last_interrupted = False
         self.last_delivered_keys = []
         self.last_before_keys = []
+        if interrupt_event is not None and interrupt_event.is_set():
+            self.last_interrupted = True
+            self.interrupt()
+            return "", []
         snap0 = self._snapshot_transcript()
         max_idx_before = snap0[0]
         before_assistants = snap0[1]
@@ -660,8 +750,30 @@ class GrokBotCdpClient:
             return out_m
 
         while time.monotonic() < deadline:
-            time.sleep(0.8)
+            if interrupt_event is not None:
+                if interrupt_event.wait(0.8):
+                    self.last_interrupted = True
+                    self.interrupt()
+                    _flush_remaining(latest_new_rows)
+                    partial_text = "\n\n".join(
+                        str(a.get("text") or "").strip()
+                        for a in latest_new_rows
+                        if str(a.get("text") or "").strip()
+                    ).strip()
+                    return partial_text, _collect_all_media(latest_new_rows)
+            else:
+                time.sleep(0.8)
             snap = self._snapshot_transcript()
+            if interrupt_event is not None and interrupt_event.is_set():
+                self.last_interrupted = True
+                self.interrupt()
+                _flush_remaining(latest_new_rows)
+                partial_text = "\n\n".join(
+                    str(a.get("text") or "").strip()
+                    for a in latest_new_rows
+                    if str(a.get("text") or "").strip()
+                ).strip()
+                return partial_text, _collect_all_media(latest_new_rows)
             assistants = snap[1]
             busy = snap[2]
             busy_label = snap[3]
@@ -781,6 +893,8 @@ class GrokBotBridgeDaemon:
         self._followup_busy: dict[str, str] = {}  # bot_name -> last busy label reported by watcher
         self._stop = threading.Event()
         self._wake = threading.Event()
+        self._interrupt_event = threading.Event()
+        self._interrupt_seqs: dict[str, int] = {}
         self._revoked = False
         self._last_agent_refresh = 0.0
         self._attachment_dir = Path.home() / ".peers-bridge" / "attachments" / "grokbot"
@@ -1000,7 +1114,8 @@ class GrokBotBridgeDaemon:
             return []
         msg_id = str(msg.get("id") or "0")
         out: list[dict[str, Any]] = []
-        for idx, att in enumerate(raw[:5]):
+        used_names: set[str] = set()
+        for idx, att in enumerate(raw[:10]):
             if not isinstance(att, dict):
                 continue
             aid = str(att.get("id") or "").strip()
@@ -1008,6 +1123,9 @@ class GrokBotBridgeDaemon:
                 continue
             raw_name = str(att.get("name") or f"file-{idx}").strip()
             safe_name = re.sub(r"[/\\:\x00-\x1f]+", "_", os.path.basename(raw_name)) or f"file-{idx}"
+            if safe_name in used_names:
+                safe_name = f"{idx}-{safe_name}"
+            used_names.add(safe_name)
             dest = self._attachment_dir / msg_id / safe_name
             size = att.get("size")
             if dest.is_file() and (not isinstance(size, int) or dest.stat().st_size == size):
@@ -1096,8 +1214,33 @@ class GrokBotBridgeDaemon:
                 pass
 
         res = self.hub.post_json("/poll-messages", {"id": self.host_id, "mark_delivered": False})
+
+        # Handle hub-level interrupt signals (from SSE or poll response)
+        hub_interrupt_peers: set[str] = set()
+        raw_seq = res.get("interrupt_seq")
+        if isinstance(raw_seq, int) and raw_seq > self._interrupt_seqs.get(self.host_id, 0):
+            self._interrupt_seqs[self.host_id] = raw_seq
+            hub_interrupt_peers.add(self.host_id)
+        raw_map = res.get("interrupts")
+        if isinstance(raw_map, dict):
+            for pid_k, seq_v in raw_map.items():
+                pid_str = str(pid_k)
+                if isinstance(seq_v, int) and seq_v > self._interrupt_seqs.get(pid_str, 0):
+                    self._interrupt_seqs[pid_str] = seq_v
+                    hub_interrupt_peers.add(pid_str)
+        if self._interrupt_event.is_set() or hub_interrupt_peers:
+            self._interrupt_event.clear()
+            if hasattr(self.cdp, "interrupt"):
+                try:
+                    self.cdp.interrupt()
+                except Exception:
+                    pass
+            idle_targets = hub_interrupt_peers or {self.host_id}
+            for pid_target in idle_targets:
+                self._report_activity(pid_target, "idle", "")
+
         messages = res.get("messages") or []
-        handled = 0
+        unseen_messages: list[dict[str, Any]] = []
         for msg in messages:
             msg_id = int(msg["id"])
             if msg_id in self._seen_ids:
@@ -1111,20 +1254,51 @@ class GrokBotBridgeDaemon:
                 self.hub.post_json("/mark-message-delivered", {"id": msg_id})
             except Exception:
                 pass
+            unseen_messages.append(msg)
 
+        coalesced_messages = coalesce_grokbot_messages(unseen_messages, default_to_id=self.host_id)
+        handled = 0
+        for msg in coalesced_messages:
+            msg_id = int(msg["id"])
             to_id = str(msg.get("to_id") or self.host_id)
             from_id = str(msg.get("from_id") or "")
             from_role = str(msg.get("from_role") or "").strip().lower()
             from_kind = str(msg.get("from_kind") or "").strip().lower()
             room_id = msg.get("room_id")
             reply_from_id, bot_name = self._resolve_target_bot(to_id)
-            local_attachments = self._download_incoming_attachments(msg)
-            incoming_file_paths = [str(a["path"]) for a in local_attachments if a.get("path")]
-            prompt = self._format_prompt(msg, local_attachments=local_attachments)
 
             is_human_sender = from_role == "human" or from_id == "dashboard"
             if is_human_sender and from_id:
                 self._remember_human_route(bot_name, from_id, room_id, reply_from_id)
+
+            # Handle explicit human interrupt command (!중단, !멈춰, !stop, /stop, /cancel, /interrupt)
+            if INTERRUPT_CMD_RE.match(str(msg.get("text") or "")):
+                if hasattr(self.cdp, "interrupt"):
+                    try:
+                        self.cdp.interrupt()
+                    except Exception:
+                        pass
+                self._interrupt_event.clear()
+                self._report_activity(reply_from_id, "idle", "")
+                stop_out: dict[str, Any] = {
+                    "from_id": reply_from_id,
+                    "to_id": from_id,
+                    "text": f"⏹ [{bot_name}] 현재 작업을 중단했습니다.",
+                    "reply_to_id": msg_id,
+                }
+                if room_id:
+                    stop_out["room_id"] = room_id
+                try:
+                    self.hub.post_json("/send-message", stop_out)
+                except Exception:
+                    pass
+                self._save_state()
+                handled += 1
+                continue
+
+            local_attachments = self._download_incoming_attachments(msg)
+            incoming_file_paths = [str(a["path"]) for a in local_attachments if a.get("path")]
+            prompt = self._format_prompt(msg, local_attachments=local_attachments)
 
             # Anti-loop guard for automated bot-to-bot messages (no room_id):
             # never forward repeated/quota/error notices from another bot back into Grok Bot.
@@ -1192,6 +1366,7 @@ class GrokBotBridgeDaemon:
                 self._record_delivered_keys(bot_name, [row_key])
                 self._save_state()
 
+            self._interrupt_event.clear()
             self._report_activity(reply_from_id, "working", f"{bot_name} 처리 중…")
             try:
                 reply_text, reply_media = self.cdp.send_and_wait(
@@ -1200,11 +1375,41 @@ class GrokBotBridgeDaemon:
                     on_progress=lambda d: self._report_activity(reply_from_id, "working", d),
                     on_bubble=_emit_bubble,
                     file_paths=incoming_file_paths,
+                    interrupt_event=self._interrupt_event,
                 )
+                was_interrupted = bool(getattr(self.cdp, "last_interrupted", False)) or self._interrupt_event.is_set()
+                if was_interrupted:
+                    self._interrupt_event.clear()
                 self._record_delivered_keys(bot_name, getattr(self.cdp, "last_before_keys", []))
                 self._record_delivered_keys(bot_name, getattr(self.cdp, "last_delivered_keys", []))
                 self._seeded_bots.add(bot_name)
-                if self.cdp.last_reply_was_reaction and is_bot_peer_dm:
+                if was_interrupted:
+                    if streamed_count == 0 and (reply_text or reply_media):
+                        att_ids = self._upload_row_media(reply_from_id, reply_media)
+                        if reply_text or att_ids:
+                            partial_out: dict[str, Any] = {
+                                "from_id": reply_from_id,
+                                "to_id": target_to_id,
+                                "text": reply_text,
+                            }
+                            if att_ids:
+                                partial_out["attachments"] = att_ids
+                            if attach_reply_to is not None:
+                                partial_out["reply_to_id"] = attach_reply_to
+                            if target_room_id:
+                                partial_out["room_id"] = target_room_id
+                            self.hub.post_json("/send-message", partial_out)
+                    stop_notice: dict[str, Any] = {
+                        "from_id": reply_from_id,
+                        "to_id": target_to_id,
+                        "text": f"⏹ [{bot_name}] 현재 작업을 중단했습니다.",
+                    }
+                    if streamed_count == 0 and not (reply_text or reply_media) and attach_reply_to is not None:
+                        stop_notice["reply_to_id"] = attach_reply_to
+                    if target_room_id:
+                        stop_notice["room_id"] = target_room_id
+                    self.hub.post_json("/send-message", stop_notice)
+                elif self.cdp.last_reply_was_reaction and is_bot_peer_dm:
                     print(
                         f"[{self.alias}] Reaction-only ack ({reply_text}) to bot {from_id} — closed cleanly without echo",
                         flush=True,
@@ -1360,6 +1565,32 @@ class GrokBotBridgeDaemon:
             except Exception:
                 pass
 
+    def _handle_sse_event(self, event_name: str, data_str: str) -> bool:
+        """Process one SSE event. Returns True when the SSE loop should terminate."""
+        if event_name == "revoked":
+            self._revoked = True
+            self._stop.set()
+            return True
+        if event_name in ("wake", "interrupt"):
+            payload: dict[str, Any] = {}
+            if data_str:
+                try:
+                    parsed = json.loads(data_str)
+                    if isinstance(parsed, dict):
+                        payload = parsed
+                except Exception:
+                    pass
+            if event_name == "interrupt" or payload.get("type") == "interrupt":
+                seq = payload.get("seq")
+                pid = str(payload.get("peer_id") or self.host_id or "")
+                if isinstance(seq, int) and pid:
+                    self._interrupt_seqs[pid] = max(self._interrupt_seqs.get(pid, 0), seq)
+                self._interrupt_event.set()
+                self._wake.set()
+            elif event_name == "wake":
+                self._wake.set()
+        return False
+
     def _sse_loop(self) -> None:
         while not self._stop.is_set():
             if not self.host_id:
@@ -1370,20 +1601,20 @@ class GrokBotBridgeDaemon:
             try:
                 with urllib.request.urlopen(req, timeout=65.0) as resp:
                     event_name = ""
+                    data_lines: list[str] = []
                     for raw_line in resp:
                         if self._stop.is_set():
                             return
                         line = raw_line.decode("utf-8", errors="replace").strip()
                         if line.startswith("event:"):
                             event_name = line[6:].strip()
+                        elif line.startswith("data:"):
+                            data_lines.append(line[5:].strip())
                         elif line == "":
-                            if event_name == "wake":
-                                self._wake.set()
-                            elif event_name == "revoked":
-                                self._revoked = True
-                                self._stop.set()
+                            if self._handle_sse_event(event_name, "\n".join(data_lines)):
                                 return
                             event_name = ""
+                            data_lines = []
             except urllib.error.HTTPError as exc:
                 if exc.code == 410:
                     self._revoked = True
@@ -1432,6 +1663,7 @@ class GrokBotBridgeDaemon:
 
     def stop(self) -> None:
         self._stop.set()
+        self._interrupt_event.set()
         self._wake.set()
         if self.host_id and not self._revoked:
             try:
@@ -1486,6 +1718,10 @@ def main(argv: list[str] | None = None) -> int:
 
     daemon.run_forever()
     return 0
+
+
+GrokBotBrowser = GrokBotCdpClient
+GrokBotBridge = GrokBotBridgeDaemon
 
 
 if __name__ == "__main__":
