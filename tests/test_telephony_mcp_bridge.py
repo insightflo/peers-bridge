@@ -681,6 +681,37 @@ class TelephonyWebhookDeliveryLiveTests(unittest.TestCase):
             self.assertIs(data.get("ok"), False)
             self.assertEqual(data.get("error"), "rate_limit_exceeded")
 
+    def test_invalid_room_id_returns_400_and_human_sender_falls_back_to_all(self) -> None:
+        webhook_secret = secrets.token_hex(24)
+        with _live_broker(extra_env={"PEERS_TELEPHONY_WEBHOOK_SECRET": webhook_secret}) as (base, _port, token):
+            assert token is not None
+            auth = {"X-Telephony-Secret": webhook_secret}
+
+            for bad_room in (123, "x" * 80, "bad\nroom"):
+                with self.subTest(bad_room=bad_room):
+                    status, data = _post_telephony(
+                        base,
+                        payload=_telephony_payload(dry_run=True, room_id=bad_room),
+                        headers=auth,
+                    )
+                    self.assertEqual(status, 400, f"Expected 400 for room_id={bad_room!r}, got {status}: {data}")
+                    self.assertIs(data.get("ok"), False)
+                    self.assertEqual(data.get("error"), "invalid_request")
+
+            # Human peer/alias attribution must be ignored so reports fall back to system/all instead of self-DM.
+            status, human = _create_peer(base, token, {"alias": "CEO", "role": "human", "summary": "Human operator"})
+            self.assertEqual(status, 201)
+            for human_ref in ("human", "dashboard", human["id"]):
+                with self.subTest(human_ref=human_ref):
+                    status, data = _post_telephony(
+                        base,
+                        payload=_telephony_payload(dry_run=True, peer_id=human_ref),
+                        headers=auth,
+                    )
+                    self.assertEqual(status, 200)
+                    self.assertEqual(data.get("room_id"), "all")
+                    self.assertEqual(data.get("target_id"), human["id"])
+
 
 class HostedChildVersionInheritanceLiveTests(unittest.TestCase):
     def test_openbot_child_inherits_current_host_version_and_hides_stale_update_flag(self) -> None:

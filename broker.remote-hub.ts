@@ -8394,7 +8394,13 @@ async function handleTelephonyWebhook(req: Request): Promise<Response> {
   const senderId = senderPeer?.id ?? "dashboard";
   const senderAlias = senderPeer ? (senderPeer.alias ?? senderPeer.id) : "Dashboard";
   const humanTarget = resolvePrimaryHumanRecipient();
-  const explicitRoomId = normalizeRoomId(payload.room_id);
+  let explicitRoomId: string | null = null;
+  try {
+    explicitRoomId = normalizeRoomId(payload.room_id);
+  } catch (err) {
+    const msg = err instanceof RequestValidationError ? err.message : "Invalid room_id";
+    return Response.json({ ok: false, error: "invalid_request", message: msg }, { status: 400 });
+  }
   const roomId = explicitRoomId ?? (senderId !== "dashboard" ? `direct:${senderId}` : "all");
   const formattedSummary = formatTelephonySummary({
     eventType,
@@ -8657,7 +8663,7 @@ async function route(req: Request, url: URL): Promise<Response> {
     }
     if (isUpload) return await handleUploadAttachment(req);
     if (method === "POST" && path === "/api/webhooks/telephony") {
-      return handleTelephonyWebhook(req);
+      return await handleTelephonyWebhook(req);
     }
     if (isGetOrHead) {
       const finish = (resp: Response): Response =>
