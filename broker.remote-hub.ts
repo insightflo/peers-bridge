@@ -29,6 +29,7 @@ import {
   type KeyObject,
 } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns/promises";
+import { isIPv6 } from "node:net";
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -4146,15 +4147,31 @@ const REMOTE_UPDATE_BRIDGE_ADAPTERS = new Set([
 const REMOTE_UPDATE_UPDATED_RETENTION_MS = 60_000;
 const REMOTE_UPDATE_STALE_MS = 10 * 60_000;
 
+function shouldInheritParentHostClientInfo(peer: PeerWithAlias, parentHost?: PeerWithAlias | null): boolean {
+  if (!peer.host_id || !parentHost?.client_version) return false;
+  const childVersion = (peer.client_version ?? "").trim();
+  if (!childVersion) return true;
+  return compareSemver(parentHost.client_version, childVersion) >= 0;
+}
+
 function effectiveClientVersion(peer: PeerWithAlias, parentHost?: PeerWithAlias | null): string {
+  if (shouldInheritParentHostClientInfo(peer, parentHost) && parentHost?.client_version) {
+    return parentHost.client_version.trim();
+  }
   return (peer.client_version ?? parentHost?.client_version ?? "").trim();
 }
 
 function effectiveClientAdapter(peer: PeerWithAlias, parentHost?: PeerWithAlias | null): string {
+  if (shouldInheritParentHostClientInfo(peer, parentHost) && parentHost?.client_adapter) {
+    return parentHost.client_adapter.trim();
+  }
   return (peer.client_adapter ?? parentHost?.client_adapter ?? "").trim();
 }
 
 function effectiveClientSha256(peer: PeerWithAlias, parentHost?: PeerWithAlias | null): string {
+  if (shouldInheritParentHostClientInfo(peer, parentHost) && parentHost?.client_sha256) {
+    return parentHost.client_sha256.trim().toLowerCase();
+  }
   return (peer.client_sha256 ?? parentHost?.client_sha256 ?? "").trim().toLowerCase();
 }
 
@@ -5101,9 +5118,11 @@ function dashboardPeers() {
     peer.notify_muted = Boolean(peer.notify_muted);
     peer.agents = peer.kind === "openbot-host" ? hostAgents(peer.id, peer.status === "online") : [];
     const parentHost = peer.host_id ? peerById.get(peer.host_id) : undefined;
-    if (!peer.client_version && parentHost?.client_version) peer.client_version = parentHost.client_version;
-    if (!peer.client_adapter && parentHost?.client_adapter) peer.client_adapter = parentHost.client_adapter;
-    if (!peer.client_sha256 && parentHost?.client_sha256) peer.client_sha256 = parentHost.client_sha256;
+    if (shouldInheritParentHostClientInfo(peer, parentHost)) {
+      if (parentHost?.client_version) peer.client_version = parentHost.client_version;
+      if (parentHost?.client_adapter) peer.client_adapter = parentHost.client_adapter;
+      if (parentHost?.client_sha256) peer.client_sha256 = parentHost.client_sha256;
+    }
     const effectiveVer = effectiveClientVersion(peer, parentHost);
     const isLegacyOpenBot = (peer.kind === "openbot-host" || peer.kind === "openbot") && peer.status === "online" && !effectiveVer;
     const versionOutdated = Boolean(effectiveVer && compareSemver(HUB_VERSION, effectiveVer) > 0);
@@ -6795,6 +6814,107 @@ async function fetchOgPreview(rawUrl: string): Promise<OgPreview> {
 
 const MCP_SUPPORTED_VERSIONS = new Set(["2025-03-26", "2024-11-05"]);
 
+type McpHostPattern = {
+  hostname: string;
+  port: string | null;
+  wildcardPort: boolean;
+};
+
+function parseMcpHostPort(rawValue: string, allowWildcardPort: boolean): McpHostPattern | null {
+  const value = rawValue.trim().toLowerCase();
+  if (!value || /\s/.test(value) || /[\/\\@?#]/.test(value)) return null;
+  if (!allowWildcardPort && value.includes("*")) return null;
+
+  let hostname = "";
+  let port: string | null = null;
+  let bracketed = false;
+  if (value.startsWith("[")) {
+    bracketed = true;
+    const close = value.indexOf("]");
+    if (close <= 1) return null;
+    hostname = value.slice(1, close);
+    const rest = value.slice(close + 1);
+    if (rest) {
+      if (!rest.startsWith(":")) return null;
+      port = rest.slice(1);
+      if (!port) return null;
+    }
+  } else {
+    const colonCount = (value.match(/:/g) ?? []).length;
+    if (colonCount === 0) {
+      hostname = value;
+    } else if (colonCount === 1) {
+      const idx = value.lastIndexOf(":");
+      hostname = value.slice(0, idx);
+      port = value.slice(idx + 1);
+      if (!port) return null;
+    } else {
+      // Bare IPv6 allowlist entries such as "::1" are portless. Proper IPv6
+      // request hosts normally use brackets, but accepting the bare form here
+      // keeps entry normalization symmetric and does not weaken exact host matching.
+      hostname = value;
+    }
+  }
+
+  if (!hostname || hostname.includes("*")) return null;
+  if ((bracketed || hostname.includes(":")) && !isIPv6(hostname)) return null;
+  let wildcardPort = false;
+  if (port !== null) {
+    if (port === "*") {
+      if (!allowWildcardPort) return null;
+      wildcardPort = true;
+    } else if (!/^\d{1,5}$/.test(port) || Number(port) > 65535) {
+      return null;
+    }
+  }
+  return { hostname, port, wildcardPort };
+}
+
+function getAllowedMcpHosts(): string[] {
+  const raw = (process.env.PEERS_MCP_ALLOWED_HOSTS?.trim() || process.env.MCP_ALLOWED_HOSTS?.trim() || "");
+  return raw.split(",").map((entry) => entry.trim().toLowerCase()).filter(Boolean);
+}
+
+function isAllowedMcpHost(rawHostHeader: string, allowedEntries: string[]): boolean {
+  const candidate = parseMcpHostPort(rawHostHeader, false);
+  if (!candidate) return false;
+  for (const entry of allowedEntries) {
+    const allowed = parseMcpHostPort(entry, true);
+    if (!allowed || allowed.hostname !== candidate.hostname) continue;
+    // A portless allowlist entry is a hostname-only match and intentionally
+    // accepts any request port for backward-compatible simple configuration.
+    if (allowed.port === null || allowed.wildcardPort) return true;
+    if (candidate.port !== null && candidate.port === allowed.port) return true;
+  }
+  return false;
+}
+
+function isAllowedMcpOrigin(rawOrigin: string, allowedEntries: string[]): boolean {
+  let originUrl: URL;
+  try {
+    originUrl = new URL(rawOrigin.trim());
+  } catch {
+    return false;
+  }
+  if (originUrl.protocol !== "http:" && originUrl.protocol !== "https:") return false;
+  // WHATWG URL omits default ports from .port/.host. Reattach the scheme's
+  // effective default so exact entries like example.com:443 also match
+  // "Origin: https://example.com".
+  const effectivePort = originUrl.port || (originUrl.protocol === "https:" ? "443" : "80");
+  const hostWithPort = `${originUrl.hostname}:${effectivePort}`;
+  return isAllowedMcpHost(hostWithPort, allowedEntries);
+}
+
+function isMcpRequestHostAllowed(req: Request, url: URL, allowedEntries: string[]): boolean {
+  const hostHeader = req.headers.get("Host") ?? url.host;
+  if (!isAllowedMcpHost(hostHeader, allowedEntries)) return false;
+  const origin = req.headers.get("Origin");
+  if (origin !== null && origin.trim().length > 0 && !isAllowedMcpOrigin(origin, allowedEntries)) {
+    return false;
+  }
+  return true;
+}
+
 const MCP_TOOLS = [
   {
     name: "list_peers",
@@ -7166,6 +7286,13 @@ function handleMcpRpcMessage(msg: Record<string, unknown>, boundPeerId: string):
 }
 
 async function handleMcpRequest(req: Request, url: URL): Promise<Response> {
+  const allowedMcpHosts = getAllowedMcpHosts();
+  if (allowedMcpHosts.length > 0 && !isMcpRequestHostAllowed(req, url, allowedMcpHosts)) {
+    return Response.json(
+      { error: "dns_rebinding_blocked", detail: "Host or Origin is not in MCP_ALLOWED_HOSTS" },
+      { status: 403 },
+    );
+  }
   if (req.method === "DELETE") {
     return new Response(null, { status: 204 });
   }
@@ -8047,6 +8174,280 @@ async function sendWebPushToAll(payload: PushNotificationPayload): Promise<{ sen
   return { sent, failed, pruned };
 }
 
+function constantTimeStringEqual(candidate: string, expected: string): boolean {
+  const candidateBuf = Buffer.from(candidate, "utf8");
+  const expectedBuf = Buffer.from(expected, "utf8");
+  if (candidateBuf.length !== expectedBuf.length) return false;
+  return timingSafeEqual(candidateBuf, expectedBuf);
+}
+
+function bearerTokenFromRequest(req: Request): string {
+  const auth = req.headers.get("Authorization") ?? "";
+  return auth.startsWith("Bearer ") ? auth.slice(7) : "";
+}
+
+function hasValidTelephonyWebhookSecret(req: Request, webhookSecret = (process.env.PEERS_TELEPHONY_WEBHOOK_SECRET ?? "").trim()): boolean {
+  if (!webhookSecret) return false;
+  const candidates = [
+    (req.headers.get("X-Telephony-Secret") ?? "").trim(),
+    (req.headers.get("X-Webhook-Secret") ?? "").trim(),
+    bearerTokenFromRequest(req).trim(),
+  ];
+  return candidates.some((candidate) => candidate.length > 0 && constantTimeStringEqual(candidate, webhookSecret));
+}
+
+const telephonyDeliveryTimestamps: number[] = [];
+const TELEPHONY_RATE_WINDOW_MS = 60 * 60_000;
+
+function telephonyMaxPerHour(): number {
+  const raw = (process.env.PEERS_TELEPHONY_MAX_PER_HOUR ?? "").trim();
+  const parsed = raw ? Number(raw) : 60;
+  if (!Number.isFinite(parsed)) return 60;
+  return Math.min(1000, Math.max(1, Math.floor(parsed)));
+}
+
+function pruneTelephonyDeliveryWindow(nowMs: number): void {
+  const cutoff = nowMs - TELEPHONY_RATE_WINDOW_MS;
+  while (telephonyDeliveryTimestamps.length && telephonyDeliveryTimestamps[0] <= cutoff) {
+    telephonyDeliveryTimestamps.shift();
+  }
+}
+
+function clipTelephonyText(value: string, maxLen: number): string {
+  return Array.from(value).slice(0, maxLen).join("");
+}
+
+function sanitizeTelephonySingleLine(value: unknown, maxLen: number): string {
+  if (typeof value !== "string") return "";
+  const cleaned = value.replace(/[\x00-\x1f\x7f]/g, " ").replace(/\s+/g, " ").trim();
+  return clipTelephonyText(cleaned, maxLen).trim();
+}
+
+function sanitizeTelephonyMultiline(value: unknown, maxLen: number): string {
+  if (typeof value !== "string") return "";
+  const cleaned = value
+    .replace(/\r\n?/g, "\n")
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, " ")
+    .trim();
+  return clipTelephonyText(cleaned, maxLen).trim();
+}
+
+function firstTelephonyString(body: Record<string, unknown>, fields: string[], maxLen: number, multiline = false): string {
+  for (const field of fields) {
+    const cleaned = multiline
+      ? sanitizeTelephonyMultiline(body[field], maxLen)
+      : sanitizeTelephonySingleLine(body[field], maxLen);
+    if (cleaned) return cleaned;
+  }
+  return "";
+}
+
+function maskTelephonyCounterparty(cleaned: string): string {
+  if (!cleaned) return "";
+  const digits = cleaned.replace(/\D/g, "");
+  if (digits.length < 7 || /\p{L}/u.test(cleaned)) return cleaned;
+  let digitIndex = 0;
+  return Array.from(cleaned).map((ch) => {
+    if (!/\d/.test(ch)) return ch;
+    digitIndex += 1;
+    return digitIndex <= 3 || digitIndex > digits.length - 2 ? ch : "•";
+  }).join("");
+}
+
+type TelephonyEventMeta = { emoji: string; label: string };
+
+function telephonyEventMeta(eventType: string): TelephonyEventMeta {
+  switch (eventType) {
+    case "call_completed":
+      return { emoji: "📞", label: "통화 완료 / Call Completed" };
+    case "call_missed":
+      return { emoji: "📞", label: "부재중 전화 / Missed Call" };
+    case "call_started":
+      return { emoji: "📞", label: "통화 시작 / Call Started" };
+    case "sms_received":
+      return { emoji: "💬", label: "SMS 수신 / SMS Received" };
+    case "sms_sent":
+      return { emoji: "💬", label: "SMS 발신 / SMS Sent" };
+    case "rcs_received":
+      return { emoji: "💬", label: "RCS 수신 / RCS Received" };
+    case "voicemail":
+      return { emoji: "📼", label: "음성사서함 / Voicemail" };
+    case "telephony_event":
+      return { emoji: "🔔", label: "전화 이벤트 / Telephony Event" };
+    default:
+      return { emoji: "🔔", label: `전화 이벤트 / Telephony Event (${eventType})` };
+  }
+}
+
+function formatTelephonySummary(params: {
+  eventType: string;
+  direction: "inbound" | "outbound" | null;
+  counterparty: string;
+  durationSec: number | null;
+  summaryText: string;
+}): string {
+  const meta = telephonyEventMeta(params.eventType);
+  const lines = [`${meta.emoji} 전화/문자 알림 · ${meta.label}`];
+  if (params.direction) {
+    lines.push(`- 방향 / Direction: ${params.direction === "inbound" ? "수신 / Inbound" : "발신 / Outbound"}`);
+  }
+  if (params.counterparty) {
+    lines.push(`- 상대방 / Counterparty: ${params.counterparty}`);
+  }
+  if (params.durationSec !== null) {
+    const rounded = Math.round(params.durationSec * 10) / 10;
+    lines.push(`- 통화 시간 / Duration: ${rounded}초 / ${rounded}s`);
+  }
+  if (params.summaryText) {
+    lines.push("", params.summaryText);
+  }
+  return lines.join("\n").trim();
+}
+
+function resolveTelephonySender(body: Record<string, unknown>): PeerWithAlias | null {
+  const candidates = [body.peer_id, body.peer, body.from_id, process.env.PEERS_TELEPHONY_PEER_ID];
+  for (const candidate of candidates) {
+    if (typeof candidate !== "string" || !candidate.trim()) continue;
+    const raw = candidate.trim();
+    const direct = resolvePeer(raw);
+    if (direct) return direct;
+    try {
+      const resolved = resolveRecipient(raw);
+      if (resolved) return resolved;
+    } catch {
+      // Telephony attribution is best-effort only; an unknown peer or host
+      // without a representative child must never reject the human alert.
+    }
+  }
+  return null;
+}
+
+async function handleTelephonyWebhook(req: Request): Promise<Response> {
+  const webhookSecret = (process.env.PEERS_TELEPHONY_WEBHOOK_SECRET ?? "").trim();
+  const bearerToken = bearerTokenFromRequest(req);
+  const hubTokenValid = HUB_TOKEN.length > 0 && validToken(bearerToken);
+  const webhookSecretValid = webhookSecret.length > 0 && hasValidTelephonyWebhookSecret(req, webhookSecret);
+  if (!hubTokenValid && !webhookSecretValid) {
+    return Response.json({ error: "unauthorized" }, { status: 401 });
+  }
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return Response.json({ ok: false, error: "invalid_json" }, { status: 400 });
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return Response.json({ ok: false, error: "invalid_request", message: "Expected a JSON object" }, { status: 400 });
+  }
+  const payload = body as Record<string, unknown>;
+
+  const rawEventType = firstTelephonyString(payload, ["event_type", "type"], 48);
+  const eventType = rawEventType.toLowerCase().replace(/[^a-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "") || "telephony_event";
+
+  const rawDirection = firstTelephonyString(payload, ["direction"], 16).toLowerCase();
+  let direction: "inbound" | "outbound" | null = null;
+  if (rawDirection) {
+    if (rawDirection !== "inbound" && rawDirection !== "outbound") {
+      return Response.json({ ok: false, error: "invalid_request", message: "direction must be inbound or outbound" }, { status: 400 });
+    }
+    direction = rawDirection;
+  }
+
+  const counterparty = maskTelephonyCounterparty(
+    firstTelephonyString(payload, ["phone", "counterparty", "from_number", "to_number"], 64),
+  );
+  const summaryText = firstTelephonyString(payload, ["summary", "text", "body", "transcript_summary"], 3000, true);
+  if (!summaryText && !counterparty) {
+    return Response.json(
+      { ok: false, error: "invalid_request", message: "summary/text/body/transcript_summary is required when no counterparty is provided" },
+      { status: 400 },
+    );
+  }
+
+  let durationSec: number | null = null;
+  if (payload.duration_sec !== undefined && payload.duration_sec !== null && payload.duration_sec !== "") {
+    const parsedDuration = typeof payload.duration_sec === "number" ? payload.duration_sec : Number(payload.duration_sec);
+    if (!Number.isFinite(parsedDuration) || parsedDuration < 0) {
+      return Response.json(
+        { ok: false, error: "invalid_request", message: "duration_sec must be a finite non-negative number" },
+        { status: 400 },
+      );
+    }
+    durationSec = parsedDuration;
+  }
+
+  const senderPeer = resolveTelephonySender(payload);
+  const senderId = senderPeer?.id ?? "dashboard";
+  const senderAlias = senderPeer ? (senderPeer.alias ?? senderPeer.id) : "Dashboard";
+  const humanTarget = resolvePrimaryHumanRecipient();
+  const explicitRoomId = normalizeRoomId(payload.room_id);
+  const roomId = explicitRoomId ?? (senderId !== "dashboard" ? `direct:${senderId}` : "all");
+  const formattedSummary = formatTelephonySummary({
+    eventType,
+    direction,
+    counterparty,
+    durationSec,
+    summaryText,
+  });
+
+  if (payload.dry_run === true) {
+    return Response.json({
+      ok: true,
+      dry_run: true,
+      summary: formattedSummary,
+      target_id: humanTarget.id,
+      room_id: roomId,
+    });
+  }
+
+  const nowMs = Date.now();
+  pruneTelephonyDeliveryWindow(nowMs);
+  const maxPerHour = telephonyMaxPerHour();
+  if (telephonyDeliveryTimestamps.length >= maxPerHour) {
+    return Response.json({ ok: false, error: "rate_limit_exceeded" }, { status: 429 });
+  }
+  telephonyDeliveryTimestamps.push(nowMs);
+
+  const messageId = insertMessageRow(
+    senderId,
+    humanTarget.id,
+    formattedSummary,
+    senderAlias,
+    senderPeer ? "peer" : "system",
+    [],
+    roomId,
+    null,
+  );
+
+  if (!roomId.startsWith("peer:") && !isPeerNotifyMuted(senderId)) {
+    const preview = clipTelephonyText(formattedSummary.trim(), 140) || "새 전화/문자 알림";
+    void sendWebPushToAll({
+      title: senderAlias,
+      body: preview,
+      url: `/dashboard#room=${encodeURIComponent(roomId)}`,
+      tag: `room-${roomId}`,
+      kind: "message",
+    });
+    if (alertSubscribers.size) {
+      const row = selectMessageById.get(messageId) as MessageRow | null;
+      if (row) {
+        const alertMsg = event("message", toMessage(row));
+        for (const controller of alertSubscribers) push(controller, alertMsg);
+      }
+    }
+  }
+  notifyMessage(humanTarget.id, messageId);
+
+  return Response.json({
+    ok: true,
+    dry_run: false,
+    message_id: messageId,
+    room_id: roomId,
+    target_id: humanTarget.id,
+    summary: formattedSummary,
+  });
+}
+
 const SERVICE_WORKER_JS = `const SHELL_CACHE = "peers-bridge-shell-v2";
 const SHELL_URLS = [
   "/dashboard",
@@ -8197,13 +8598,14 @@ async function route(req: Request, url: URL): Promise<Response> {
     path === "/skills/peers/SKILL.md"
   )) || (method === "GET" && !!bootstrapRoute);
   const attachmentDownload = method === "GET" || method === "HEAD" ? /^\/attachments\/([^/]+)$/.exec(path) : null;
+  const telephonyWebhookSecretBypass = method === "POST" && rawPath === "/api/webhooks/telephony" && hasValidTelephonyWebhookSecret(req);
   if (HUB_TOKEN && !publicShell) {
     const auth = req.headers.get("Authorization") ?? "";
     const bearer = auth.startsWith("Bearer ") ? auth.slice(7) : "";
     const sse = method === "GET" && (path === "/events" || path === "/api/stream");
     // Downloads also accept the SSE-style query token so the dashboard can embed them.
     const tokenOk = validToken(bearer) || ((sse || attachmentDownload) && validToken(url.searchParams.get("token") ?? ""));
-    if (!tokenOk) {
+    if (!tokenOk && !telephonyWebhookSecretBypass) {
       const cfUser = api ? await verifyCloudflareAccess(req) : null;
       if (!cfUser) {
         return Response.json({ error: "unauthorized" }, { status: 401 });
@@ -8240,6 +8642,9 @@ async function route(req: Request, url: URL): Promise<Response> {
       return await handleDownloadAttachment(decodeURIComponent(attachmentDownload[1]), method, req, url.searchParams.get("inline") === "1");
     }
     if (isUpload) return await handleUploadAttachment(req);
+    if (method === "POST" && path === "/api/webhooks/telephony") {
+      return handleTelephonyWebhook(req);
+    }
     if (isGetOrHead) {
       const finish = (resp: Response): Response =>
         method === "HEAD" ? new Response(null, { status: resp.status, headers: resp.headers }) : resp;
@@ -8944,13 +9349,32 @@ const stalePeersTimer = setInterval(cleanStalePeers, 30_000);
 gcAttachments();
 const gcAttachmentsTimer = setInterval(gcAttachments, ATTACHMENT_GC_MS);
 
+function requestUrl(req: Request): URL {
+  try {
+    return new URL(req.url);
+  } catch {
+    const schemeEnd = req.url.indexOf("://");
+    const authorityAndPath = schemeEnd >= 0 ? req.url.slice(schemeEnd + 3) : req.url;
+    const pathStart = authorityAndPath.indexOf("/");
+    const queryStart = authorityAndPath.indexOf("?");
+    const path = pathStart >= 0
+      ? authorityAndPath.slice(pathStart)
+      : (queryStart >= 0 ? `/${authorityAndPath.slice(queryStart)}` : "/");
+    try {
+      return new URL(path, "http://127.0.0.1");
+    } catch {
+      return new URL("http://127.0.0.1/");
+    }
+  }
+}
+
 const server = Bun.serve({
   port: PORT,
   hostname: HOSTNAME,
   // SSE streams have their own keepalives; the HTTP idle timeout must not close them.
   idleTimeout: 0,
   async fetch(req) {
-    const url = new URL(req.url);
+    const url = requestUrl(req);
     const response = await route(req, url);
     if (url.pathname.startsWith("/api/")) response.headers.set("Cache-Control", "no-store");
     return response;
