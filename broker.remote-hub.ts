@@ -1709,6 +1709,55 @@ const PORT = parseInt(process.env.CLAUDE_PEERS_PORT ?? process.env.PORT ?? "7899
 const HOSTNAME = (process.env.CLAUDE_PEERS_HOST ?? "127.0.0.1").trim() || "127.0.0.1";
 const DB_PATH = process.env.CLAUDE_PEERS_DB ?? `${process.env.HOME}/.claude-peers.db`;
 const HUB_TOKEN = process.env.CLAUDE_PEERS_HUB_TOKEN ?? "";
+
+function isLoopbackHost(host: string): boolean {
+  const h = host.trim().toLowerCase();
+  if (h === "127.0.0.1" || h === "localhost" || h === "::1" || h === "[::1]") return true;
+  const m = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (!m) return false;
+  return Number(m[1]) <= 255 && Number(m[2]) <= 255 && Number(m[3]) <= 255;
+}
+
+const WEAK_PLACEHOLDER_TOKENS = new Set([
+  "change-me",
+  "change_me",
+  "changeme",
+  "change-me-to-a-long-random-token",
+  "your-hub-token",
+  "your_hub_token",
+  "<your_hub_token>",
+  "<your-hub-token>",
+  "replace-me",
+  "replace_me",
+  "replaceme",
+  "token",
+  "secret",
+  "my-secret",
+  "my_secret",
+]);
+
+function isWeakPlaceholderToken(token: string): boolean {
+  const normalized = token.trim().toLowerCase();
+  if (!normalized) return true;
+  return WEAK_PLACEHOLDER_TOKENS.has(normalized);
+}
+
+if (
+  !isLoopbackHost(HOSTNAME) &&
+  (!HUB_TOKEN || isWeakPlaceholderToken(HUB_TOKEN)) &&
+  process.env.CLAUDE_PEERS_ALLOW_INSECURE_PUBLIC !== "1"
+) {
+  const reason = !HUB_TOKEN.trim()
+    ? "CLAUDE_PEERS_HUB_TOKEN is not set"
+    : "CLAUDE_PEERS_HUB_TOKEN is set to an unedited placeholder value";
+  console.error(
+    `[claude-peers broker] Refusing to bind non-loopback host '${HOSTNAME}' without a strong CLAUDE_PEERS_HUB_TOKEN (${reason}).\n` +
+    `  • Generate a strong token:  export CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)"\n` +
+    `  • Or bind locally instead:  export CLAUDE_PEERS_HOST=127.0.0.1\n` +
+    `  • (To intentionally bypass on a trusted isolated network, set CLAUDE_PEERS_ALLOW_INSECURE_PUBLIC=1)`,
+  );
+  process.exit(1);
+}
 const CF_ACCESS_TEAM_DOMAIN = (process.env.CLAUDE_PEERS_CF_ACCESS_TEAM_DOMAIN ?? "").trim().replace(/\/+$/, "");
 const CF_ACCESS_AUD = (process.env.CLAUDE_PEERS_CF_ACCESS_AUD ?? "").trim();
 const CF_ACCESS_JWKS_FILE = (process.env.CLAUDE_PEERS_CF_ACCESS_JWKS_FILE ?? "").trim();
@@ -6367,10 +6416,57 @@ const MCP_TOOLS = [
 ];
 
 function resolveMcpBoundPeerId(req: Request, url: URL): string {
-  const raw = (url.searchParams.get("peer") ?? req.headers.get("X-Peers-Id") ?? req.headers.get("X-Peer-Id") ?? "").trim();
-  if (!raw) return "";
-  const resolved = resolveRecipient(raw) ?? resolvePeer(raw);
-  return resolved ? resolved.id : raw;
+  const peerParam = (url.searchParams.get("peer") ?? "").trim();
+  if (peerParam) {
+    const resolved = resolveRecipient(peerParam) ?? resolvePeer(peerParam);
+    return resolved ? resolved.id : peerParam;
+  }
+
+  const hasAliasParam = url.searchParams.has("alias") || url.searchParams.has("name");
+  if (hasAliasParam) {
+    const rawAlias = (url.searchParams.get("alias") ?? url.searchParams.get("name") ?? "").trim();
+    if (!rawAlias) {
+      throw new AliasValidationError("Alias must not be empty");
+    }
+    const existing = resolvePeer(rawAlias);
+    if (existing) {
+      return existing.id;
+    }
+    const validAlias = normalizeAlias(rawAlias);
+    if (!validAlias) {
+      throw new AliasValidationError("Alias must not be empty");
+    }
+    const conflict = findAliasConflict(validAlias);
+    if (conflict) {
+      return conflict.id;
+    }
+    const id = generateId();
+    const now = new Date().toISOString();
+    db.run(
+      `INSERT INTO peers (id, alias, alias_key, pid, cwd, summary, role,
+        managed, status, registered_at, last_seen, kind, host_id, agent_id)
+       VALUES (?, ?, ?, 0, ?, ?, ?, 1, 'online', ?, ?, 'peer', NULL, NULL)`,
+      [id, validAlias, aliasKey(validAlias), "", "MCP client", "mcp", now, now],
+    );
+    upsertServiceBot(id, {
+      adapter: "mcp",
+      provider: "mcp",
+      endpoint: "",
+      model: "",
+      api_key: "",
+      system_prompt: "",
+      driver: "",
+      sub_agents: "[]",
+      cloud_connected: 1,
+    });
+    broadcastSnapshot();
+    return id;
+  }
+
+  const headerPeer = (req.headers.get("X-Peers-Id") ?? req.headers.get("X-Peer-Id") ?? "").trim();
+  if (!headerPeer) return "";
+  const resolved = resolveRecipient(headerPeer) ?? resolvePeer(headerPeer);
+  return resolved ? resolved.id : headerPeer;
 }
 
 function executeMcpTool(name: string, args: Record<string, unknown>, boundPeerId: string): unknown {
@@ -6518,7 +6614,7 @@ function handleMcpRpcMessage(msg: Record<string, unknown>, boundPeerId: string):
         const reqVer = typeof params.protocolVersion === "string" ? params.protocolVersion : "2025-03-26";
         const protocolVersion = MCP_SUPPORTED_VERSIONS.has(reqVer) ? reqVer : "2025-03-26";
         const sessionId = `mcp_${randomBytes(12).toString("hex")}`;
-        const boundNote = boundPeerId ? ` Bound sender peer: ${boundPeerId}.` : " Pass `from_id` or connect with `?peer=<id>` to bind your sender identity.";
+        const boundNote = boundPeerId ? ` Bound sender peer: ${boundPeerId}.` : " Pass `from_id` or connect with `?peer=<id>` or `?alias=<name>` to bind your sender identity.";
         return {
           sessionId,
           response: ok({
@@ -6581,7 +6677,21 @@ async function handleMcpRequest(req: Request, url: URL): Promise<Response> {
   } catch {
     return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, { status: 400 });
   }
-  const boundPeerId = resolveMcpBoundPeerId(req, url);
+  let boundPeerId = "";
+  try {
+    boundPeerId = resolveMcpBoundPeerId(req, url);
+  } catch (e) {
+    if (e instanceof AliasValidationError || e instanceof PeerNotFoundError) {
+      const reqId = (parsed && typeof parsed === "object" && !Array.isArray(parsed) && "id" in parsed)
+        ? ((parsed as Record<string, unknown>).id ?? null)
+        : null;
+      return Response.json(
+        { jsonrpc: "2.0", id: reqId, error: { code: -32602, message: e.message } },
+        { status: 400 },
+      );
+    }
+    throw e;
+  }
   if (boundPeerId) {
     const bp = getPeer(boundPeerId);
     if (bp) {
@@ -8315,11 +8425,11 @@ restoreRecentCloudPeers();
 restorePendingWakeTimers();
 syncVoiceEnvFile(getVoiceSttConfig());
 cleanStalePeers();
-setInterval(cleanStalePeers, 30_000);
+const stalePeersTimer = setInterval(cleanStalePeers, 30_000);
 gcAttachments();
-setInterval(gcAttachments, ATTACHMENT_GC_MS);
+const gcAttachmentsTimer = setInterval(gcAttachments, ATTACHMENT_GC_MS);
 
-Bun.serve({
+const server = Bun.serve({
   port: PORT,
   hostname: HOSTNAME,
   // SSE streams have their own keepalives; the HTTP idle timeout must not close them.
@@ -8331,5 +8441,24 @@ Bun.serve({
     return response;
   },
 });
+
+let shuttingDown = false;
+function shutdownBroker(): void {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  clearInterval(stalePeersTimer);
+  clearInterval(gcAttachmentsTimer);
+  for (const timer of wakeRetryTimers.values()) clearTimeout(timer);
+  wakeRetryTimers.clear();
+  try {
+    server.stop(true);
+  } catch {}
+  try {
+    db.close();
+  } catch {}
+  process.exit(0);
+}
+process.on("SIGTERM", shutdownBroker);
+process.on("SIGINT", shutdownBroker);
 
 console.error(`[claude-peers broker] listening on ${HOSTNAME}:${PORT} (db: ${DB_PATH})`);

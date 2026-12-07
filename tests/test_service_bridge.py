@@ -1616,9 +1616,10 @@ class TestGrokBotBridgeAndClientFallback(unittest.TestCase):
 
         client._snapshot_transcript = fake_snap
         progress: list[str] = []
-        reply = client.send_and_wait("Grok Bot", "test", on_progress=progress.append)
+        reply, media = client.send_and_wait("Grok Bot", "test", on_progress=progress.append)
         self.assertIn("먼저 확인할게요.", reply)
         self.assertIn("최종 결과: 완료!", reply)
+        self.assertEqual(media, [])
         self.assertFalse(client.last_reply_was_reaction)
         self.assertTrue(any("터미널 명령어 실행 중" in p for p in progress))
 
@@ -1664,8 +1665,9 @@ class TestGrokBotBridgeAndClientFallback(unittest.TestCase):
             return res
 
         client._snapshot_transcript = fake_snap
-        reply = client.send_and_wait("Grok Bot", "수신 확인했습니다.")
+        reply, media = client.send_and_wait("Grok Bot", "수신 확인했습니다.")
         self.assertEqual(reply, "👍")
+        self.assertEqual(media, [])
         self.assertTrue(client.last_reply_was_reaction)
 
     def test_grokbot_streams_multi_bubbles_routes_bot_dm_to_human_and_polls_followups(self):
@@ -1714,13 +1716,14 @@ class TestGrokBotBridgeAndClientFallback(unittest.TestCase):
             return res
 
         client._snapshot_transcript = fake_snap
-        streamed: list[tuple[str, str]] = []
-        reply = client.send_and_wait(
+        streamed: list[tuple[str, str, list[dict[str, Any]]]] = []
+        reply, media = client.send_and_wait(
             "Grok Bot",
             "다단계 작업",
-            on_bubble=lambda k, t: streamed.append((k, t)),
+            on_bubble=lambda k, t, m: streamed.append((k, t, m)),
         )
-        self.assertEqual(streamed, [("m1", "1단계 확인 중"), ("m2", "2단계 최종 완료")])
+        self.assertEqual(streamed, [("m1", "1단계 확인 중", []), ("m2", "2단계 최종 완료", [])])
+        self.assertEqual(media, [])
         self.assertEqual(client.last_delivered_keys, ["m1", "m2"])
         self.assertIn("1단계 확인 중", reply)
         self.assertIn("2단계 최종 완료", reply)
@@ -1780,7 +1783,7 @@ class TestGrokBotBridgeAndClientFallback(unittest.TestCase):
                 def snapshot_active_bot(self):
                     return ("Grok Bot", list(self.active_rows), self.active_busy, "작업 중" if self.active_busy else "")
 
-                def send_and_wait(self, bot_name, prompt_text, on_progress=None, on_bubble=None):
+                def send_and_wait(self, bot_name, prompt_text, on_progress=None, on_bubble=None, file_paths=None, interrupt_event=None):
                     self.prompts.append(prompt_text)
                     self.last_before_keys = [r["key"] for r in self.active_rows]
                     if len(self.prompts) == 1:
@@ -1790,9 +1793,9 @@ class TestGrokBotBridgeAndClientFallback(unittest.TestCase):
                     for k, t in bubbles:
                         self.active_rows.append({"idx": len(self.active_rows) + 1, "key": k, "text": t})
                         if on_bubble:
-                            on_bubble(k, t)
+                            on_bubble(k, t, [])
                     self.last_delivered_keys = [k for k, _ in bubbles]
-                    return "\n\n".join(t for _, t in bubbles)
+                    return "\n\n".join(t for _, t in bubbles), []
 
             cdp = _FakeCdp()
             daemon = grokbot_bridge.GrokBotBridgeDaemon(

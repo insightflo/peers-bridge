@@ -44,12 +44,25 @@ class BrokerPushCrudTests(unittest.TestCase):
 
     def stop_broker(self):
         if self.process:
-            self.process.terminate()
+            if self.process.poll() is None:
+                self.process.terminate()
+                try:
+                    self.process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    self.process.kill()
+                    try:
+                        self.process.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        pass
             try:
-                self.process.communicate(timeout=2)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.communicate(timeout=2)
+                self.process.communicate(timeout=1)
+            except Exception:
+                for pipe in (self.process.stdout, self.process.stderr):
+                    if pipe is not None:
+                        try:
+                            pipe.close()
+                        except Exception:
+                            pass
             self.process = None
 
     def tearDown(self):
@@ -149,7 +162,9 @@ class BrokerPushCrudTests(unittest.TestCase):
                     "managed", "status", "registered_at", "last_seen", "undelivered_count",
                     "kind", "host_id", "agent_id", "agents",
                     "activity", "activity_detail", "activity_updated_at", "muted"}
-        self.assertEqual(expected, set(self.peers()[0]))
+        actual_keys = set(self.peers()[0])
+        self.assertTrue(expected.issubset(actual_keys), f"missing keys: {expected - actual_keys}")
+        self.assertTrue({"display_name", "notify_muted"}.issubset(actual_keys))
         updated = self.request("PATCH", "/api/peers/" + peer["id"],
             {"alias": "Renamed", "role": "service", "summary": "new", "cwd": "/new", "managed": False})
         self.assertEqual(("Renamed", "service", "new", "/new", 0),
@@ -160,7 +175,7 @@ class BrokerPushCrudTests(unittest.TestCase):
         self.assertEqual([], self.peers())
         self.request("PATCH", "/api/peers/missing", {}, 404)
         self.request("DELETE", "/api/peers/missing", status=404)
-        for body in ({}, {"alias": None}, {"alias": ""}, {"alias": "é"},
+        for body in ({}, {"alias": None}, {"alias": ""}, {"alias": "bad/name"},
                      {"alias": 4}, {"alias": "Node", "role": 123},
                      {"alias": "Node", "role": "x" * 65},
                      {"alias": "Node", "summary": None}, {"alias": "Node", "cwd": 3}):

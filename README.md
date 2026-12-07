@@ -66,7 +66,7 @@ Pick **1-Click Cloud Deploy** for 24/7 access even when your laptop is asleep, o
   &nbsp;
   <a href="https://render.com/deploy?repo=https://github.com/insightflo/peers-bridge"><img src="https://render.com/images/deploy-to-render-button.svg" alt="Deploy to Render" height="32"></a>
   &nbsp;
-  <a href="https://app.koyeb.com/deploy?type=docker&name=peers-bridge&image=ghcr.io/insightflo/peers-bridge:latest&ports=7899;http;/&env%5BCLAUDE_PEERS_HOST%5D=0.0.0.0&env%5BCLAUDE_PEERS_DB%5D=/data/peers.db&env%5BCLAUDE_PEERS_ATTACHMENT_DIR%5D=/data/attachments&env%5BCLAUDE_PEERS_HUB_TOKEN%5D=change-me-to-a-long-random-token"><img src="https://www.koyeb.com/static/images/deploy/button.svg" alt="Deploy to Koyeb" height="32"></a>
+  <a href="https://app.koyeb.com/deploy?type=docker&name=peers-bridge&image=ghcr.io/insightflo/peers-bridge:latest&ports=7899;http;/&env%5BCLAUDE_PEERS_HOST%5D=0.0.0.0&env%5BCLAUDE_PEERS_DB%5D=/data/peers.db&env%5BCLAUDE_PEERS_ATTACHMENT_DIR%5D=/data/attachments&env%5BCLAUDE_PEERS_HUB_TOKEN%5D="><img src="https://www.koyeb.com/static/images/deploy/button.svg" alt="Deploy to Koyeb" height="32"></a>
 </p>
 
 | Platform | Config | Typical Cost (24/7 + `/data`) | Setup Notes |
@@ -74,7 +74,7 @@ Pick **1-Click Cloud Deploy** for 24/7 access even when your laptop is asleep, o
 | **Railway** | [`railway.json`](./railway.json) | ~$1–3/mo (inside $5 Hobby credit) | Best everyday value, no sleep. Set `CLAUDE_PEERS_HUB_TOKEN` = `${{secret(32)}}` and mount a Volume at `/data`. |
 | **Zeabur** | [`zeabur.yaml`](./zeabur.yaml) | ~$1–3/mo (usage-based, Tokyo/SG) | Pulls GHCR image, auto-generates token (`${PASSWORD}`), mounts `/data`, and provisions HTTPS automatically. |
 | **Render** | [`render.yaml`](./render.yaml) | ~$7.25/mo (`Starter` + 1 GB disk) | Zero-input Blueprint with persistent `/data` and auto-generated token (copy from **Environment**). |
-| **Koyeb** | GHCR 1-click URL | Free trial / ~$2.7/mo+ | Replace the placeholder `CLAUDE_PEERS_HUB_TOKEN` before clicking Deploy; attach `/data` for persistence. |
+| **Koyeb** | GHCR 1-click URL | Free trial / ~$2.7/mo+ | Set a strong random `CLAUDE_PEERS_HUB_TOKEN` (e.g. `openssl rand -hex 32`) before deploying — the hub refuses to bind `0.0.0.0` without a valid token. Attach `/data` for persistence. |
 | **Fly.io** | [`fly.toml`](./fly.toml) | ~$2–3/mo (Tokyo `nrt` + 1 GB) | `fly launch --copy-config --no-deploy && fly secrets set CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" && fly deploy` |
 | **ClawCloud Run** | GHCR image | **$0/mo** ($5 credit, GitHub 180d+) | Deploy `ghcr.io/insightflo/peers-bridge:latest` on port `7899`, mount `/data`, set `CLAUDE_PEERS_HUB_TOKEN`. |
 | **Docker / Coolify / Dokploy** | [`docker-compose.yml`](./docker-compose.yml) | Self-hosted ($0 on VPS / Oracle A1) | Multi-arch (`amd64`/`arm64`): `CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" docker compose up -d` |
@@ -116,7 +116,7 @@ Open **`http://127.0.0.1:7899/dashboard`** (or `/board` for the Task Board). Ver
 ```bash
 curl -H "Authorization: Bearer $CLAUDE_PEERS_HUB_TOKEN" \
   https://your-broker.example.com/health
-# → {"status":"ok","version":"0.5.5","peers":0}
+# → {"status":"ok","version":"0.5.8","peers":0}
 ```
 
 > [!CAUTION]

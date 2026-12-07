@@ -927,7 +927,9 @@ class CliSendAttachmentTests(unittest.TestCase):
 
     def test_main_send_parses_repeatable_file_flags(self) -> None:
         captured: list[dict] = []
-        with mock.patch("openbot_bridge._load_env_defaults"), mock.patch.dict(os.environ, {"CLAUDE_PEERS_NAME": "Mac"}, clear=False), \
+        clean_env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_PEERS_")}
+        clean_env["CLAUDE_PEERS_NAME"] = "Mac"
+        with mock.patch("openbot_bridge._load_env_defaults"), mock.patch.dict(os.environ, clean_env, clear=True), \
                 mock.patch("openbot_bridge.cli_send", side_effect=lambda *a, **k: captured.append({"args": a, "kwargs": k}) or 0):
             self.assertEqual(0, openbot_bridge.main(["send", "--file=/tmp/a.png", "Target", "hello", "-f", "/tmp/b.png", "world", "--file", "/tmp/c.pdf"]))
             self.assertEqual(
@@ -946,8 +948,10 @@ class CliSendAttachmentTests(unittest.TestCase):
 
     def test_main_peers_send_alias_and_identity_flags(self) -> None:
         captured: list[tuple] = []
+        clean_env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_PEERS_")}
+        clean_env.update({"CLAUDE_PEERS_NAME": "OpenBot-Mac", "CLAUDE_PEERS_BROKER_AUTH": "secret123"})
         with mock.patch("openbot_bridge._load_env_defaults"), \
-                mock.patch.dict(os.environ, {"CLAUDE_PEERS_NAME": "OpenBot-Mac", "CLAUDE_PEERS_BROKER_AUTH": "secret123"}, clear=False), \
+                mock.patch.dict(os.environ, clean_env, clear=True), \
                 mock.patch("openbot_bridge.cli_send", side_effect=lambda *a, **k: captured.append(a) or 0), \
                 mock.patch("openbot_bridge.cli_list", return_value=0) as list_mock:
             # `peers-send` is the name the reply hint gives; a bare token gets the Bearer scheme.

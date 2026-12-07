@@ -112,17 +112,17 @@ const kDeployProviders = <DeployProvider>[
     summaryEn:
         'Launches directly from the prebuilt GHCR Docker image with zero build wait.',
     steps: [
-      '버튼을 누른 뒤 환경변수 CLAUDE_PEERS_HUB_TOKEN 값을 긴 랜덤 문자열로 바꾸세요.',
+      '버튼을 누른 뒤 비어 있는 환경변수 CLAUDE_PEERS_HUB_TOKEN에 긴 랜덤 문자열(필수 · 미입력 시 보안상 기동 거부)을 입력하세요.',
       '영구 데이터 보존이 필요하면 /data 볼륨을 추가한 뒤 Deploy를 누릅니다.',
       '생성된 HTTPS 주소와 토큰을 앱에 입력하면 연결됩니다.',
     ],
     stepsEn: [
-      'Tap the button and replace CLAUDE_PEERS_HUB_TOKEN with a long random string.',
+      'Tap the button and enter a strong random string for CLAUDE_PEERS_HUB_TOKEN (required — hub refuses to bind 0.0.0.0 without a token).',
       'Attach a /data volume for persistent storage, then click Deploy.',
       'Enter the generated HTTPS URL and token in the app to connect.',
     ],
     deployUrl:
-        'https://app.koyeb.com/deploy?type=docker&name=peers-bridge&image=ghcr.io/insightflo/peers-bridge:latest&ports=7899;http;/&env%5BCLAUDE_PEERS_HOST%5D=0.0.0.0&env%5BCLAUDE_PEERS_DB%5D=/data/peers.db&env%5BCLAUDE_PEERS_ATTACHMENT_DIR%5D=/data/attachments&env%5BCLAUDE_PEERS_HUB_TOKEN%5D=change-me-to-a-long-random-token',
+        'https://app.koyeb.com/deploy?type=docker&name=peers-bridge&image=ghcr.io/insightflo/peers-bridge:latest&ports=7899;http;/&env%5BCLAUDE_PEERS_HOST%5D=0.0.0.0&env%5BCLAUDE_PEERS_DB%5D=/data/peers.db&env%5BCLAUDE_PEERS_ATTACHMENT_DIR%5D=/data/attachments&env%5BCLAUDE_PEERS_HUB_TOKEN%5D=',
   ),
   DeployProvider(
     id: 'clawcloud',

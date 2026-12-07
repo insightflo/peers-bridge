@@ -85,7 +85,7 @@ def _create_previous_alias_db(path: Path) -> None:
             ("deadbeef", 101, "/one", "2026-07-22T00:00:01Z", now, "Mac"),
             ("cafebabe", 202, "/two", "2026-07-22T00:00:02Z", now, "mac"),
             ("facefeed", 303, "/three", "2026-07-22T00:00:03Z", now, "deadbeef"),
-            ("feedface", 404, "/four", "2026-07-22T00:00:04Z", now, "Équipe"),
+            ("feedface", 404, "/four", "2026-07-22T00:00:04Z", now, "bad/alias"),
         ],
     )
     db.execute(
@@ -138,12 +138,27 @@ class BrokerAliasTests(unittest.TestCase):
             self.fail("broker did not become healthy")
 
     def _stop_broker(self) -> None:
-        self.process.terminate()
+        if getattr(self, "process", None) is None:
+            return
+        if self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                try:
+                    self.process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    pass
         try:
-            self.process.communicate(timeout=2)
-        except subprocess.TimeoutExpired:
-            self.process.kill()
-            self.process.communicate(timeout=2)
+            self.process.communicate(timeout=1)
+        except Exception:
+            for pipe in (self.process.stdout, self.process.stderr):
+                if pipe is not None:
+                    try:
+                        pipe.close()
+                    except Exception:
+                        pass
 
     def tearDown(self) -> None:
         self._stop_broker()
@@ -251,20 +266,37 @@ class BrokerAliasTests(unittest.TestCase):
         self.assertEqual("A1", peers[0]["alias"])
 
     def test_alias_rejects_characters_outside_safe_ascii_contract(self) -> None:
-        invalid = self.post(
-            "/register",
-            {
-                "pid": 101,
-                "logical_name": "Équipe",
-                "cwd": "/home/a1",
-                "git_root": None,
-                "tty": None,
-                "summary": "Hermes Agent",
-            },
-            expected_status=400,
-        )
+        # Unicode letters (accented, Korean, etc.) are intentionally accepted.
+        for idx, valid_alias in enumerate(("Équipe", "운영봇"), start=1):
+            accepted = self.post(
+                "/register",
+                {
+                    "pid": 100 + idx,
+                    "logical_name": valid_alias,
+                    "cwd": f"/home/valid-{idx}",
+                    "git_root": None,
+                    "tty": None,
+                    "summary": "Hermes Agent",
+                },
+                expected_status=200,
+            )
+            self.assertEqual(valid_alias, accepted["alias"])
 
-        self.assertEqual("invalid_alias", invalid["error"])
+        # Truly unsafe characters, leading punctuation, or >64 chars must be rejected.
+        for bad_alias in ("../bad", "bad/name", "bad\nname", "-bad", "a" * 65):
+            invalid = self.post(
+                "/register",
+                {
+                    "pid": 201,
+                    "logical_name": bad_alias,
+                    "cwd": "/home/a1",
+                    "git_root": None,
+                    "tty": None,
+                    "summary": "Hermes Agent",
+                },
+                expected_status=400,
+            )
+            self.assertEqual("invalid_alias", invalid["error"])
 
     def test_alias_cannot_shadow_an_existing_peer_id(self) -> None:
         peer_id = self.register("A1", pid=101, cwd="/home/a1")
