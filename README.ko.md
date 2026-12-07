@@ -116,7 +116,7 @@ docker run -d --name peers-bridge --restart unless-stopped \
 ```bash
 curl -H "Authorization: Bearer $CLAUDE_PEERS_HUB_TOKEN" \
   https://your-broker.example.com/health
-# → {"status":"ok","version":"0.5.9","peers":0}
+# → {"status":"ok","version":"0.5.10","peers":0}
 ```
 
 > [!CAUTION]

@@ -50,24 +50,10 @@ dialog.svc-guide-dialog{width:min(560px,calc(100vw - 28px));max-height:min(88dvh
 .svc-step>*{min-width:0;max-width:100%}
 .svc-cmd-box{margin:2px 0;padding:10px 12px;background:var(--input-bg);border:1px solid var(--border);border-radius:8px;font:11.5px/1.55 ui-monospace,SFMono-Regular,monospace;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;user-select:all}
 .svc-cmd-actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}
-#svcWebBox .code pre,#editSvcWebCmds .code pre{padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
-#svcWebBox .code .copy,#editSvcWebCmds .code .copy{position:static;margin-top:6px;display:inline-flex}
 .svc-step-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:12.5px;font-weight:700;color:var(--text)}
 .svc-step-num{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:999px;background:var(--primary-bg);border:1px solid var(--primary-border);color:var(--primary-text);font-size:11px;font-weight:700;margin-right:6px}
 .svc-guide-foot{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}dialog.svc-guide-dialog .svc-guide-foot .group{margin-top:0;flex:0 0 auto;flex-wrap:wrap}dialog.svc-guide-dialog .svc-guide-foot button,dialog.svc-guide-dialog .svc-guide-foot a{flex:0 0 auto!important;white-space:nowrap}.topline button{white-space:nowrap}
 .ktm-svc-banner{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:9px 14px;border-bottom:1px solid var(--warn-border);background:var(--notice-bg);color:var(--notice-text);font-size:11.5px;flex-shrink:0}
-.svc-opt-card{border:1px solid var(--border);border-radius:10px;padding:12px 14px;background:var(--panel-card-bg);display:grid;gap:8px;min-width:0}
-.svc-opt-card.primary-opt{border-color:var(--ok-border);background:var(--install-opt-bg);box-shadow:0 0 0 1px var(--install-rec-ring)}
-.svc-opt-title{font-size:12.5px;font-weight:700;color:var(--text);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}
-.svc-opt-actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:2px}
-dialog.svc-guide-dialog .svc-opt-actions .group{margin-top:0;flex:0 0 auto;flex-wrap:wrap}
-dialog.svc-guide-dialog .svc-opt-actions button,dialog.svc-guide-dialog .svc-opt-actions a{flex:0 0 auto!important;white-space:nowrap}
-.svc-fallback-toggle{width:100%;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;font-size:11.5px;color:var(--soft);background:transparent;border:1px dashed var(--border);border-radius:9px}
-.svc-fallback-toggle:hover{border-color:var(--cyan);color:var(--text);background:var(--panel-card-bg)}
-.svc-gate-note{padding:8px 10px;border-radius:8px;font-size:11.5px;font-weight:600;line-height:1.45;border:1px solid var(--border)}
-.svc-gate-note.ok{border-color:var(--ok-border);background:var(--success-bg);color:var(--success-text)}
-.svc-gate-note.warn{border-color:var(--warn-border);background:var(--notice-bg);color:var(--notice-text)}
-#svcGuideCloudSendBtn:disabled{cursor:not-allowed}
 .ktm-svc-banner .group{gap:6px}
 .ktm-svc-banner button,.ktm-svc-banner a{padding:4px 9px;font-size:11px}.form .check{display:flex}.form-note button{font-size:10px;padding:3px 8px;margin-left:6px}.field-label{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--soft)}.field-label button{font-size:10px;padding:3px 8px}.agent-list{display:grid;gap:2px;max-height:190px;overflow:auto;overscroll-behavior:contain;border:1px solid var(--border);border-radius:7px;padding:6px}.agent-list .check{margin:2px 0}.agent-list .empty{padding:12px 6px}.agent-name{flex:1}
 .attachments{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0}.attachment{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:7px;padding:4px 8px;font-size:11px;color:var(--cyan);text-decoration:none;overflow-wrap:anywhere}.attachment:hover{border-color:var(--cyan)}.attachment img{width:38px;height:38px;object-fit:cover;border-radius:5px;display:block;flex-shrink:0;outline:1px solid var(--img-outline);outline-offset:-1px}
@@ -195,6 +181,20 @@ dialog.kt-messenger.dragging .ktm-side-head,dialog.kt-messenger.dragging .ktm-he
 .ktm-member-pick:hover{background:var(--pills-bg)}
 .ktm-member-pick input{width:auto;accent-color:var(--teal);margin:0}
 .ktm-member-pick .ktm-pick-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.task-lead-grid{display:flex;flex-wrap:wrap;gap:7px;max-height:190px;overflow-y:auto;overscroll-behavior:contain;border:1px solid var(--border);border-radius:10px;padding:8px;background:var(--input-bg)}
+.task-lead-opt{display:inline-flex;align-items:center;gap:7px;padding:7px 11px;border-radius:999px;border:1px solid var(--border);background:var(--panel-card-bg);color:var(--text);font-size:12.5px;font-weight:500;line-height:1.2;cursor:pointer;max-width:100%;transition:border-color .14s,background .14s,box-shadow .14s,opacity .14s}
+.task-lead-opt:hover{border-color:color-mix(in srgb,var(--teal) 55%,var(--border));background:var(--pills-bg)}
+.task-lead-opt:focus-visible{outline:2px solid var(--teal);outline-offset:1px}
+.task-lead-opt.selected{border-color:var(--teal);background:color-mix(in srgb,var(--teal) 14%,var(--panel-card-bg));color:var(--text);font-weight:600;box-shadow:0 0 0 1px color-mix(in srgb,var(--teal) 45%,transparent)}
+.task-lead-opt.offline{opacity:.56}
+.task-lead-opt.offline:hover,.task-lead-opt.offline.selected{opacity:1}
+.task-lead-radio{position:relative;width:14px;height:14px;border-radius:50%;border:1.6px solid var(--muted);flex-shrink:0;box-sizing:border-box;transition:border-color .14s,background .14s}
+.task-lead-opt.selected .task-lead-radio{border-color:var(--teal);background:var(--teal)}
+.task-lead-opt.selected .task-lead-radio::after{content:"";position:absolute;inset:3px;border-radius:50%;background:#fff}
+.task-lead-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;background:var(--live-dot)}
+.task-lead-dot.off{background:var(--dead-dot)}
+.task-lead-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.task-lead-off{font-size:9.5px;font-weight:700;padding:1px 5px;border-radius:4px;color:var(--muted);background:color-mix(in srgb,var(--muted) 15%,transparent);border:1px solid color-mix(in srgb,var(--muted) 34%,transparent);flex-shrink:0}
 .ktm-relay-opt{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--soft);padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--input-bg);cursor:pointer;line-height:1.35}
 .ktm-relay-opt:hover{border-color:var(--cyan);color:var(--text)}
 .ktm-relay-opt input{width:auto;accent-color:var(--cyan);margin:0;flex-shrink:0}
@@ -852,10 +852,9 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
       <p class="svc-inline-note" id="wakeStatusDetail"></p>
      </div>
      <div id="editServiceBanner" class="svc-box" hidden>
-      <div class="svc-box-title"><span id="editSvcBadge">Service Bot</span><div class="group"><button type="button" id="openSvcGuideBtn" class="primary" hidden>🧭 연결·협업 마법사</button><a id="editSvcOpenLink" class="attachment" href="#" target="_blank" rel="noopener noreferrer" hidden>🌐 사이트 열기</a><button type="button" id="testServicePeer">🔌 연결 테스트</button></div></div>
+      <div class="svc-box-title"><span id="editSvcBadge">Service Bot</span><div class="group"><button type="button" id="openSvcGuideBtn" class="primary" hidden>📋 연결 프롬프트</button><a id="editSvcOpenLink" class="attachment" href="#" target="_blank" rel="noopener noreferrer" hidden>🌐 사이트 열기</a><button type="button" id="testServicePeer">🔌 연결 테스트</button></div></div>
       <p class="svc-inline-note" id="editSvcSummary"></p>
       <div class="inline-status" id="serviceTestStatus" role="status" hidden></div>
-      <div id="editSvcWebCmds" hidden><code id="editSvcLoginCmd" hidden></code><button type="button" id="editSvcLoginCopy" hidden></button><code id="editSvcRunCmd" hidden></code><button type="button" id="editSvcRunCopy" hidden></button></div>
      </div>
      <form class="form" id="editForm">
       <label><span id="editAliasLabel">이름 (Alias)</span><input name="alias" required maxlength="64" autocomplete="off"></label>
@@ -877,7 +876,6 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
        <label id="editSvcModelField"><span id="editSvcModelLabel">모델명</span><input name="service_model" id="editSvcModel" maxlength="128" autocomplete="off"></label>
        <label id="editSvcApiKeyField"><span id="editSvcApiKeyLabel">API 키 / 토큰</span><input name="service_api_key" id="editSvcApiKey" type="password" autocomplete="new-password" placeholder="Leave blank to keep saved key"></label>
        <label id="editSvcSystemField"><span id="editSvcSystemLabel">시스템 프롬프트</span><textarea name="service_system_prompt" id="editSvcSystemPrompt"></textarea></label>
-       <label id="editSvcDriverField" hidden><span id="editSvcDriverLabel">브라우저 드라이버</span><select name="service_driver" id="editSvcDriver"><option value="auto">사용자 기본 브라우저 (자동 감지 · 권장)</option><option value="playwright">Playwright (헤드리스 Linux 서버용)</option></select></label>
        <label id="editSvcSubAgentsField" hidden><span id="editSvcSubAgentsLabel">하위 에이전트 (쉼표 구분)</span><input name="service_sub_agents" id="editSvcSubAgents" autocomplete="off" placeholder="예: Sales, Research, Ops"></label>
       </div>
       <div class="group"><button type="submit" class="primary" id="savePeerBtn">변경사항 저장</button><button type="button" class="danger" id="deletePeer">봇 삭제</button></div>
@@ -1027,9 +1025,9 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
    <label><span id="taskPriorityLbl">우선순위</span><select id="taskPrioritySelect"><option value="normal">보통</option><option value="high">높음</option><option value="low">낮음</option></select></label>
   </div>
   <label id="taskUpdateWrap" hidden><span id="taskUpdateLbl">최근 진행상황 / 메모</span><textarea id="taskUpdateInput" rows="2" maxlength="500" placeholder="진행상황 메모"></textarea></label>
-  <div class="field-label"><span id="taskAssigneesLbl">담당 봇</span></div>
-  <div id="taskAssigneePicks" class="ktm-member-picks"></div>
-  <label class="check" id="taskDispatchWrap"><input type="checkbox" id="taskDispatchCheck" checked><span id="taskDispatchLbl">등록하면서 선택한 봇에게 바로 지시 전송</span></label>
+  <div class="field-label"><span id="taskAssigneesLbl">담당 리드 (1명 선택)</span></div>
+  <div id="taskAssigneePicks" class="task-lead-grid" role="radiogroup" aria-labelledby="taskAssigneesLbl"></div>
+  <label class="check" id="taskDispatchWrap"><input type="checkbox" id="taskDispatchCheck" checked><span id="taskDispatchLbl">등록하면서 담당 리드에게 전용 대화방으로 바로 지시 전송</span></label>
   <div class="inline-status error" id="taskDialogError" role="alert" hidden></div>
   <div class="svc-guide-foot" style="margin-top:4px;padding-top:10px">
    <button type="button" id="taskDialogCancel">취소</button>
@@ -1217,18 +1215,15 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
    <label>Alias prefix<input name="alias_prefix" id="aliasPrefix" maxlength="64" autocomplete="off" placeholder="Host alias"></label>
   </div>
   <div id="serviceFields" hidden>
-   <label><span id="svcPresetLabel">봇 종류</span><select name="service_preset" id="servicePreset"><option value="pickle">🥒 피클 Pickle (iOS · Mac 앱 · HTTP API 직접 호출)</option><option value="mcp">🔌 원격 MCP 봇 (Claude · Codex · Cursor 등)</option><option value="grokbot">GrokBot (데스크톱/서버 앱 · 멀티 에이전트)</option><option value="muse">Muse (muse.ai · 웹 브릿지 단일 봇)</option><option value="web">기타 웹 로그인 봇 — OAuth / 카카오 / ID·PW</option><option value="grok">xAI Grok API (REST API · Hub-hosted)</option><option value="openai">OpenAI-compatible API (Hub-hosted)</option><option value="openrouter">OpenRouter API (Hub-hosted)</option><option value="webhook">Webhook Bot (Custom · Hub-hosted)</option></select></label>
+   <label><span id="svcPresetLabel">봇 종류</span><select name="service_preset" id="servicePreset"><option value="pickle">🥒 피클 Pickle (iOS · Mac 앱 · HTTP API 직접 호출)</option><option value="mcp">🔌 원격 MCP 봇 (Claude · Codex · Cursor 등)</option><option value="grokbot">GrokBot (봇 자체 설정 · 멀티 에이전트)</option><option value="muse">Muse (muse.ai · 봇 자체 설정)</option><option value="web">기타 클라우드 · 웹 봇 (봇 자체 설정)</option><option value="grok">xAI Grok API (REST API · Hub-hosted)</option><option value="openai">OpenAI-compatible API (Hub-hosted)</option><option value="openrouter">OpenRouter API (Hub-hosted)</option><option value="webhook">Webhook Bot (Custom · Hub-hosted)</option></select></label>
    <label id="svcEndpointField"><span id="svcEndpointLabel">엔드포인트 URL</span><input name="service_endpoint" id="svcEndpoint" type="url" autocomplete="off" placeholder="https://muse.ai/"></label>
    <label id="svcModelField"><span id="svcModelLabel">모델명</span><input name="service_model" id="svcModel" maxlength="128" autocomplete="off" placeholder="grok-4"></label>
    <label id="svcApiKeyField"><span id="svcApiKeyLabel">API 키 / 토큰</span><input name="service_api_key" id="svcApiKey" type="password" autocomplete="new-password" placeholder="xai-... (허브 SQLite에 안전 저장)"></label>
    <label id="svcSystemField"><span id="svcSystemLabel">시스템 프롬프트</span><textarea name="service_system_prompt" id="svcSystemPrompt" placeholder="Optional instructions for this bot"></textarea></label>
-   <label id="svcDriverField" hidden><span id="svcDriverLabel">브릿지 실행 환경</span><select name="service_driver" id="svcDriver"><option value="playwright">터미널 전용 서버 · 헤드리스 Linux VPS (24시간 권장 · 1회 VNC 로그인)</option><option value="auto">화면 있는 PC · Mac / Windows / Ubuntu 데스크톱 (브라우저 직접 로그인)</option></select></label>
    <label id="svcSubAgentsField" hidden><span id="svcSubAgentsLabel">하위 에이전트 (쉼표 구분 · 선택)</span><input name="service_sub_agents" id="svcSubAgents" autocomplete="off" placeholder="예: Sales, Research, Ops (OpenBot처럼 호스트로 묶임)"></label>
    <div id="svcWebBox" class="svc-box" hidden>
-    <div class="svc-box-title" id="svcWebBoxTitle">어디서 로그인해야 하나요?</div>
-    <p class="svc-inline-note" id="svcWebBoxNote">로그인은 브릿지를 상시 실행할 머신에서 1회 진행합니다. 화면이 있는 Mac · Windows · Ubuntu 데스크톱이면 화면공유 없이 브라우저를 바로 띄워 로그인하고, 터미널 전용 Linux 서버(24시간 권장)라면 임시 VNC 화면공유로 1회 로그인 후 창 없이 상시 실행됩니다.</p>
-    <code id="svcWebPreviewCmd" hidden></code>
-    <button type="button" class="copy" id="svcWebPreviewCopy" hidden>Copy</button>
+    <div class="svc-box-title" id="svcWebBoxTitle">🤖 봇 자체 대화창에서 바로 연결</div>
+    <p class="svc-inline-note" id="svcWebBoxNote">등록 직후 나오는 설정 프롬프트를 봇 대화창에 붙여넣기만 하면 됩니다. 별도 PC·서버 브릿지나 VNC 설정이 필요 없습니다.</p>
    </div>
   </div>
   <label id="aliasField"><span id="aliasFieldLabel">피어 이름 (한글·영문 가능)</span><input name="alias" required maxlength="64" autocomplete="off" placeholder="예: OpsBot, ResearchBot, Claude"></label>
@@ -1360,77 +1355,37 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
 <dialog id="svcGuideDialog" class="svc-guide-dialog" aria-labelledby="svcGuideTitle">
  <div class="svc-guide-head">
   <div>
-   <h2 id="svcGuideTitle">서비스 봇 연결하기</h2>
-   <div id="svcGuideStatus" class="svc-guide-status"><i class="dot off" id="svcGuideDot"></i><span id="svcGuideStatusText">브릿지 대기 중 (오프라인)</span></div>
+   <h2 id="svcGuideTitle">봇 연결하기</h2>
+   <div id="svcGuideStatus" class="svc-guide-status"><i class="dot off" id="svcGuideDot"></i><span id="svcGuideStatusText">연결 대기 중 (오프라인)</span></div>
   </div>
   <button type="button" id="svcGuideCloseX" aria-label="Close">×</button>
  </div>
- <nav class="wiz-stepper" id="svcGuideStepper" aria-label="Setup steps">
-  <button type="button" class="wiz-step-tab active" data-step="1"><span class="wiz-step-badge">1</span><span class="wiz-step-lbl" id="svcStepTab1Lbl">1단계 · 준비</span></button>
-  <button type="button" class="wiz-step-tab" data-step="2"><span class="wiz-step-badge">2</span><span class="wiz-step-lbl" id="svcStepTab2Lbl">2단계 · 실행</span></button>
-  <button type="button" class="wiz-step-tab" data-step="3"><span class="wiz-step-badge">3</span><span class="wiz-step-lbl" id="svcStepTab3Lbl">3단계 · 협업 기능</span></button>
- </nav>
  <div id="svcGuideOnlineBanner" class="wiz-celebrate" hidden>
   <span id="svcGuideOnlineBannerText">🎉 봇이 연결되었습니다!</span>
   <div class="group">
-   <button type="button" id="svcGuideBannerStep3Btn">3단계 · 협업 기능 →</button>
    <button type="button" id="svcGuideBannerChatBtn" class="chat-launch">💬 바로 대화</button>
   </div>
  </div>
- <section class="svc-step" id="svcGuideStep1">
-  <div class="svc-step-head"><span><i class="svc-step-num">1</i><span id="svcGuideStep1Title">실행 환경 선택 &amp; 준비</span></span><a id="svcGuideOpenLink" class="attachment" href="#" target="_blank" rel="noopener noreferrer">🌐 사이트 열기</a></div>
-  <p class="svc-inline-note" id="svcGuideStep1Desc">브릿지를 상시 실행할 환경을 선택하세요. 내 PC(Mac·Win·Ubuntu)는 브라우저를 바로 띄워 1회 로그인하고, Linux 서버(24시간 권장)는 임시 VNC로 1회 로그인 후 창 없이 백그라운드로 실행합니다.</p>
-  <div class="pills group" id="svcGuideMode" style="flex-wrap:wrap">
-   <button type="button" data-mode="desktop" aria-pressed="true">🖥️ 내 PC (Mac·Win·Ubuntu)</button>
-   <button type="button" data-mode="vps" aria-pressed="false">☁️ Linux 서버 (24시간·VNC)</button>
+ <section class="svc-step" id="svcGuidePromptBox">
+  <div class="svc-step-head">
+   <span id="svcGuidePromptTitle">봇 대화창에 붙여넣어 연결하기</span>
+   <a id="svcGuideOpenLink" class="attachment" href="#" target="_blank" rel="noopener noreferrer">🌐 사이트 열기</a>
   </div>
+  <p class="svc-inline-note" id="svcGuidePromptDesc">아래 프롬프트를 복사해 봇 대화창에 그대로 전송하세요. 봇이 자체 환경에 클라이언트와 협업 스킬을 설치하고 허브에 바로 연결합니다.</p>
   <div class="wiz-opt-bar">
    <label class="check"><input type="checkbox" id="svcGuideIncludeToken" checked><span id="svcGuideIncludeTokenLabel">저장된 토큰 자동 채우기</span></label>
    <span class="form-note" id="svcGuideTokenHint" style="margin:0"></span>
   </div>
- </section>
- <section class="svc-step" id="svcGuideStep2" hidden>
-  <div class="svc-step-head"><span><i class="svc-step-num">2</i><span id="svcGuideStep2Title">수신 브릿지 설치 &amp; 실행</span></span><span class="badge" id="svcGuideModeBadge">내 PC</span></div>
-  <p class="svc-inline-note" id="svcGuideStep2Desc">아래 순서대로 하나씩 복사해 터미널에서 실행하세요.</p>
-  <div id="svcGuideSubCmds" class="wiz-subcmd-list"></div>
-  <div class="svc-cmd-actions" style="margin-top:4px"><span class="form-note" id="svcGuideDirHint">실행 위치: 내 PC 터미널</span></div>
-  <details class="sub" id="svcGuideFullScriptDetails">
-   <summary id="svcGuideFullScriptSummary">전체 명령 한 번에 보기 / 복사</summary>
-   <pre class="svc-cmd-box"><code id="svcGuideRunCmd"></code></pre>
-   <div class="svc-cmd-actions"><span></span><button type="button" class="primary" id="svcGuideRunCopy">📋 명령어 복사</button></div>
-  </details>
-  <details class="sub" id="svcGuideLoginDetails"><summary id="svcGuideLoginSummary">세션이 만료돼 재로그인이 필요하다면? (로그인 창만 다시 열기)</summary><pre class="svc-cmd-box"><code id="svcGuideLoginCmd"></code></pre><div class="svc-cmd-actions"><span></span><button type="button" id="svcGuideLoginCopy">📋 로그인 명령 복사</button></div></details>
- </section>
- <section class="svc-step" id="svcGuideStep3" hidden>
-  <div class="svc-step-head"><span><i class="svc-step-num">3</i><span id="svcGuideStep3Title">3단계 · 봇 협업 기능 켜기 (다른 봇 호출 · 업무 현황판)</span></span></div>
-  <p class="svc-inline-note" id="svcGuideStep3Desc">아래 두 방식 중 하나만 연결하면 됩니다 (둘 다 할 필요 없음). 먼저 1순위를 시도하고, MCP를 지원하지 않는 봇일 때만 2순위를 사용하세요.</p>
-  <div class="svc-opt-card primary-opt" id="svcGuideOpt1Box">
-   <div class="svc-opt-title"><span id="svcGuideOpt1Title">1순위 · 🔌 협업 도구 직접 연결 (원격 MCP · 권장)</span></div>
-   <p class="svc-inline-note" id="svcGuideOpt1Desc">Claude · Codex · Cursor · OpenBot · Pickle 등 MCP 지원 봇은 URL 한 줄만 넣으면 다른 봇 호출과 업무 현황판이 바로 열립니다.</p>
-   <div class="svc-opt-actions"><button type="button" id="svcGuideMcpBtn" class="primary">🔌 MCP 연결 설정 열기</button></div>
-  </div>
-  <button type="button" id="svcGuideFallbackToggle" class="svc-fallback-toggle" aria-expanded="false" aria-controls="svcGuideFallbackBox">이 봇은 MCP를 지원하지 않아요 → 2순위(대화로 스킬 주입) 보기 ▾</button>
-  <div class="svc-opt-card" id="svcGuideFallbackBox" hidden>
-   <div class="svc-opt-title"><span id="svcGuideOpt2Title">2순위 · 📦 대화로 협업 스킬 자동 주입 (MCP 미지원 봇 전용)</span></div>
-   <p class="svc-inline-note" id="svcGuideOpt2Desc">Muse·웹 채팅 봇처럼 MCP 설정 메뉴가 없는 봇 전용입니다. 2단계로 연결된 브릿지 대화를 통해 1회성 설치 지시를 자동 전송합니다.</p>
-   <div id="svcGuideCloudGateNote" class="svc-gate-note warn">⏳ 먼저 2단계 수신 브릿지를 실행해야 이 봇에 주입할 수 있습니다.</div>
-   <div class="svc-opt-actions">
-    <div class="group">
-     <button type="button" id="svcGuideCloudSendBtn" class="primary" disabled>📦 지금 협업 스킬 자동 주입하기</button>
-     <button type="button" id="svcGuideBackToStep2Btn" hidden>← 2단계로 돌아가기</button>
-    </div>
-    <a id="svcGuideSkillLink" class="attachment" href="/skills/peers/SKILL.md" target="_blank" rel="noopener noreferrer">📄 SKILL.md</a>
-   </div>
+  <pre class="svc-cmd-box" style="margin:0;white-space:pre-wrap;max-height:300px;overflow:auto"><code id="svcGuidePromptCmd"></code></pre>
+  <div class="svc-cmd-actions">
+   <a id="svcGuideSkillLink" class="attachment" href="/skills/peers/SKILL.md" target="_blank" rel="noopener noreferrer">📄 SKILL.md</a>
+   <button type="button" class="primary" id="svcGuidePromptCopy">📋 프롬프트 복사</button>
   </div>
  </section>
  <div id="svcGuideTestStatus" class="inline-status" role="status" hidden></div>
  <div class="svc-guide-foot" style="justify-content:space-between">
+  <button type="button" id="svcGuideTestBtn">🔌 연결 확인</button>
   <div class="group">
-   <button type="button" id="svcGuidePrevBtn" hidden>← 이전 단계</button>
-   <button type="button" id="svcGuideTestBtn">🔌 연결 확인</button>
-  </div>
-  <div class="group">
-   <button type="button" id="svcGuideNextBtn" class="primary">완료 · 다음 단계 →</button>
    <button type="button" id="svcGuideChatBtn" class="chat-launch">💬 대화방 열기</button>
    <button type="button" id="svcGuideCloseBtn">닫기</button>
   </div>
@@ -3030,8 +2985,8 @@ function fillEditor() { const peer = peers().find(p => p.id === selected); $('ed
  $('editServiceBanner').hidden = !svc; $('editServiceFields').hidden = !svc; $('editCwdField').hidden = !!svc;
  if (svc) {
   const isApi = svc.adapter === 'api', isWeb = svc.adapter === 'web';
-  $('editSvcBadge').textContent = isWeb ? t('🌐 웹 로그인 브릿지 · ','🌐 Web Login Bridge · ') + text(svc.provider || 'web') : (isApi ? t('⚡ 허브 내장 API 봇 · ','⚡ Hub-hosted API Bot · ') + text(svc.provider || 'api') : t('🔗 허브 내장 Webhook 봇','🔗 Hub-hosted Webhook Bot'));
-  $('editSvcSummary').textContent = [text(svc.endpoint), isApi && svc.model ? svc.model : '', isWeb ? t('드라이버: ','Driver: ') + (svc.driver === 'playwright' ? 'Playwright' : t('사용자 기본 브라우저','Default browser')) : (svc.has_api_key ? t('API 키 저장됨','API key saved') : t('API 키 없음','No API key'))].filter(Boolean).join(' · ');
+  $('editSvcBadge').textContent = isWeb ? t('🤖 봇 자체 연결 · ','🤖 Direct Bot Setup · ') + text(svc.provider || 'web') : (isApi ? t('⚡ 허브 내장 API 봇 · ','⚡ Hub-hosted API Bot · ') + text(svc.provider || 'api') : t('🔗 허브 내장 Webhook 봇','🔗 Hub-hosted Webhook Bot'));
+  $('editSvcSummary').textContent = [text(svc.endpoint), isApi && svc.model ? svc.model : '', isWeb ? (svc.cloud_connected ? t('봇 자체 연결됨','Bot connected directly') : t('봇 대화창 프롬프트로 연결','Connect via bot setup prompt')) : (svc.has_api_key ? t('API 키 저장됨','API key saved') : t('API 키 없음','No API key'))].filter(Boolean).join(' · ');
   const openLink = $('editSvcOpenLink'), guideBtn = $('openSvcGuideBtn');
   if (guideBtn) guideBtn.hidden = !isWeb;
   if (openLink) {
@@ -3044,20 +2999,12 @@ function fillEditor() { const peer = peers().find(p => p.id === selected); $('ed
   $('editSvcApiKey').value = '';
   $('editSvcApiKey').placeholder = svc.has_api_key ? t('저장됨 — 변경 시에만 입력','Saved — leave blank to keep') : t('API 키 또는 토큰 입력','Enter API key or token');
   $('editSvcSystemPrompt').value = text(svc.system_prompt);
-  $('editSvcDriver').value = svc.driver === 'playwright' ? 'playwright' : 'auto';
   const showSubs = isWeb && (svc.provider === 'grokbot' || isHost(peer));
   $('editSvcSubAgentsField').hidden = !showSubs;
   $('editSvcSubAgents').value = Array.isArray(svc.sub_agents) ? svc.sub_agents.join(', ') : '';
   $('editSvcModelField').hidden = !isApi;
   $('editSvcSystemField').hidden = !isApi;
   $('editSvcApiKeyField').hidden = isWeb;
-  $('editSvcDriverField').hidden = !isWeb;
-  $('editSvcWebCmds').hidden = !isWeb;
-  if (isWeb) {
-   const cmds = buildWebBridgeCommands(peer.alias || peer.id, svc);
-   $('editSvcLoginCmd').textContent = cmds.login;
-   $('editSvcRunCmd').textContent = cmds.run;
-  }
  }
  $('forceNote').textContent = 'This peer is online. Force deletion disconnects it and discards its queued messages.' + (isHost(peer) ? ' Its agent peers are deleted with it.' : '');
 }
@@ -3710,9 +3657,9 @@ const checkedAgents = new Map();
 const SERVICE_PRESETS = {
  pickle: { adapter: 'mcp', provider: 'pickle', endpoint: '', model: '', alias: '피클', role: 'pickle', summary: '피클 Pickle (iOS · Mac 앱 · HTTP API 직접 호출)', driver: 'auto', keyPh: '' },
  mcp: { adapter: 'mcp', provider: 'mcp', endpoint: '', model: '', alias: 'MCP봇', role: 'mcp', summary: '원격 MCP 연결 봇 (Claude · Codex · Cursor 등)', driver: 'auto', keyPh: '' },
- muse: { adapter: 'web', provider: 'muse', endpoint: 'https://muse.ai/', model: '', alias: 'Muse', role: 'muse', summary: 'Muse (muse.ai) web bridge agent', driver: 'playwright', keyPh: '' },
- grokbot: { adapter: 'web', provider: 'grokbot', endpoint: 'https://grok.com/bot/download', model: '', alias: 'GrokBot', role: 'grokbot', summary: 'Grok Bot app terminal host (single synced account, multi-agent)', driver: 'playwright', keyPh: '' },
- web: { adapter: 'web', provider: 'web', endpoint: 'https://', model: '', alias: 'WebBot', role: 'web', summary: 'Web-login service bot', driver: 'playwright', keyPh: '' },
+ muse: { adapter: 'web', provider: 'muse', endpoint: 'https://muse.ai/', model: '', alias: 'Muse', role: 'muse', summary: 'Muse (muse.ai) cloud bot', driver: 'auto', keyPh: '' },
+ grokbot: { adapter: 'web', provider: 'grokbot', endpoint: 'https://grok.com/bot', model: '', alias: 'GrokBot', role: 'grokbot', summary: 'GrokBot cloud host (multi-agent)', driver: 'auto', keyPh: '' },
+ web: { adapter: 'web', provider: 'web', endpoint: 'https://', model: '', alias: 'CloudBot', role: 'web', summary: 'Cloud / web service bot', driver: 'auto', keyPh: '' },
  grok: { adapter: 'api', provider: 'grok', endpoint: 'https://api.x.ai/v1', model: 'grok-4', alias: 'xAI-Grok-API', role: 'grok-api', summary: 'xAI Grok REST API bot (hub-hosted)', driver: 'auto', keyPh: 'xai-...' },
  openai: { adapter: 'api', provider: 'openai', endpoint: 'https://api.openai.com/v1', model: 'gpt-4o-mini', alias: 'OpenAI-Bot', role: 'openai', summary: 'OpenAI-compatible API bot (hub-hosted)', driver: 'auto', keyPh: 'sk-...' },
  openrouter: { adapter: 'api', provider: 'openrouter', endpoint: 'https://openrouter.ai/api/v1', model: 'x-ai/grok-4', alias: 'OpenRouter-Bot', role: 'openrouter', summary: 'OpenRouter API bot (hub-hosted)', driver: 'auto', keyPh: 'sk-or-...' },
@@ -3722,141 +3669,48 @@ function shQuote(val) {
  const s = text(val);
  return "'" + s.replace(/'/g, "'\\''") + "'";
 }
-function buildWebBridgeCommands(alias, cfg, opts = {}) {
+function buildCloudAgentPrompt(alias, svc, opts = {}) {
  const origin = text(location.origin || 'http://127.0.0.1:7899');
  const name = text(alias || 'Muse').trim() || 'Muse';
- const provider = text(cfg && cfg.provider || 'muse').trim() || 'muse';
- const driver = (cfg && cfg.driver === 'playwright') ? 'playwright' : 'auto';
- const endpoint = text(cfg && cfg.endpoint || '').trim();
- const builtinWeb = ['muse', 'grokbot', 'pickle'];
- const presetName = builtinWeb.includes(provider) ? provider : 'generic-web';
- const defaultEp = SERVICE_PRESETS[provider] ? SERVICE_PRESETS[provider].endpoint : '';
- const normUrl = u => text(u).replace(/\/+$/, '');
- const urlArg = endpoint && endpoint !== 'https://' && normUrl(endpoint) !== normUrl(defaultEp)
-  ? ' --url ' + shQuote(endpoint) : '';
- const activeTok = typeof effectiveMcpToken === 'function' ? effectiveMcpToken() : '';
- const tokVal = (opts && opts.includeToken && activeTok) ? activeTok : '<YOUR_HUB_TOKEN>';
- const envBlock = [
-  'mkdir -p ~/.config/peers-bridge',
-  "cat > ~/.config/peers-bridge/hub.env <<'EOF'",
-  'CLAUDE_PEERS_BROKER_URL=' + origin,
-  'CLAUDE_PEERS_BROKER_AUTH=' + tokVal,
-  'EOF',
-  'chmod 600 ~/.config/peers-bridge/hub.env',
- ].join('\n');
- if (provider === 'pickle') {
-  const noteCmd = [
-   '# Pickle (pickle.com):',
-   '# - Mobile (iOS/Android) / Apple Silicon Mac app — use the MCP / HTTP API dialog instead of web bridge.',
-   'python3 service_bridge.py --env-file ~/.config/peers-bridge/hub.env --adapter web --preset pickle --driver auto --name ' + shQuote(name),
-  ].join('\n');
-  const stepOne = [{ titleKo: '안내', titleEn: 'Note', cmd: noteCmd }];
-  return { login: noteCmd, vpsLogin: noteCmd, desktopLogin: noteCmd, run: noteCmd, vpsRun: noteCmd, desktopRun: noteCmd, envLogin: noteCmd, envRun: noteCmd, vpsSteps: stepOne, desktopSteps: stepOne };
- }
- if (provider === 'grokbot') {
-  const bridgeCmd = 'cd "$HOME/peers-bridge" && python3 grokbot_bridge.py --env-file ~/.config/peers-bridge/hub.env --name ' + shQuote(name);
-  const vpsStep1 = 'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge" && cd "$HOME/peers-bridge"\npip install playwright';
-  const vpsStep3 = [
-   '# Grok Bot Linux AppImage 다운로드: https://grok.com/bot/download -> ~/.local/opt/grokbot/Grok_Bot.AppImage',
-   'mkdir -p ~/.local/opt/grokbot && cd ~/.local/opt/grokbot',
-   'chmod +x Grok_Bot.AppImage && ./Grok_Bot.AppImage --appimage-extract',
-   'Xvfb :99 -screen 0 1280x840x24 -nolisten tcp &',
-   'DISPLAY=:99 ~/.local/opt/grokbot/squashfs-root/grok-bot --no-sandbox --disable-gpu --remote-debugging-port=9223 --remote-debugging-address=127.0.0.1 &',
-   '# (최초 1회 로그인 시 임시 x11vnc -localhost 로 접속 후 VNC 종료)',
-  ].join('\n');
-  const vpsSteps = [
-   { titleKo: '① 저장소 받기 & Playwright 설치', titleEn: '① Clone repo & install Playwright', cmd: vpsStep1 },
-   { titleKo: '② 허브 연결 설정 (hub.env) 저장', titleEn: '② Save hub credentials (hub.env)', cmd: envBlock },
-   { titleKo: '③ Grok Bot AppImage 압축 해제 & 실행 (CDP 9223)', titleEn: '③ Extract AppImage & launch Grok Bot (CDP 9223)', cmd: vpsStep3 },
-   { titleKo: '④ 멀티 에이전트 브릿지 실행', titleEn: '④ Start multi-agent bridge', cmd: bridgeCmd },
-  ];
-  const vpsRun = vpsSteps.map(s => '# ' + t(s.titleKo, s.titleEn) + '\n' + s.cmd).join('\n\n');
-  const deskStep1 = [
-   '# Grok Bot 앱 설치 (https://grok.com/bot/download) 후 로컬 CDP(9223)로 실행:',
-   '# macOS:   "/Applications/Grok Bot.app/Contents/MacOS/Grok Bot" --remote-debugging-port=9223 --remote-debugging-address=127.0.0.1',
-   '# Linux:   ~/.local/opt/grokbot/squashfs-root/grok-bot --remote-debugging-port=9223 --remote-debugging-address=127.0.0.1',
-   '# Windows: "%LOCALAPPDATA%\\Programs\\Grok Bot\\Grok Bot.exe" --remote-debugging-port=9223 --remote-debugging-address=127.0.0.1',
-  ].join('\n');
-  const deskStep2 = 'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge" && cd "$HOME/peers-bridge"\npip install playwright\n' + envBlock;
-  const desktopSteps = [
-   { titleKo: '① Grok Bot 앱 실행 (CDP 9223 · Mac/Linux/Win)', titleEn: '① Launch Grok Bot with CDP 9223 (Mac/Linux/Win)', cmd: deskStep1 },
-   { titleKo: '② 저장소 받기 · Playwright 설치 · hub.env 저장', titleEn: '② Clone repo, install Playwright & save hub.env', cmd: deskStep2 },
-   { titleKo: '③ 멀티 에이전트 브릿지 실행', titleEn: '③ Start multi-agent bridge', cmd: bridgeCmd },
-  ];
-  const desktopRun = desktopSteps.map(s => '# ' + t(s.titleKo, s.titleEn) + '\n' + s.cmd).join('\n\n');
-  const checkCmd = bridgeCmd + ' --check';
-  return { login: checkCmd, vpsLogin: checkCmd, desktopLogin: checkCmd, run: desktopRun, vpsRun, desktopRun, envLogin: checkCmd, envRun: bridgeCmd, vpsSteps, desktopSteps };
- }
- const tailAuto = ' --adapter web --preset ' + presetName + urlArg + ' --driver auto --name ' + shQuote(name);
- const tailPw = ' --adapter web --preset ' + presetName + urlArg + ' --driver playwright --name ' + shQuote(name);
- const tail = driver === 'playwright' ? tailPw : tailAuto;
- const envFileBase = 'python3 service_bridge.py --env-file ~/.config/peers-bridge/hub.env' + tail;
- const desktopBase = 'python3 service_bridge.py --env-file ~/.config/peers-bridge/hub.env' + tailAuto;
- const vpsBase = 'python3 service_bridge.py --env-file ~/.config/peers-bridge/hub.env' + tailPw;
- const pkgInstall = 'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge" && cd "$HOME/peers-bridge"\npip install playwright && python3 -m playwright install chromium';
- const vpsLoginBlock = [
-  'mkdir -p ~/.vnc && x11vnc -storepasswd ~/.vnc/login.pass',
-  'Xvfb :99 -screen 0 1280x840x24 -nolisten tcp &',
-  'x11vnc -display :99 -localhost -rfbport 5901 -forever -shared -rfbauth ~/.vnc/login.pass &',
-  'cd "$HOME/peers-bridge" && DISPLAY=:99 ' + vpsBase + ' --login',
-  '# 내 PC에서 SSH 터널 후 vnc://127.0.0.1:15901 접속해 로그인:',
-  '# ssh -N -L 127.0.0.1:15901:127.0.0.1:5901 <user>@<your-server>',
- ].join('\n');
- const vpsSteps = [
-  { titleKo: '① 저장소 받기 & Playwright · Chromium 설치', titleEn: '① Clone repo & install Playwright + Chromium', cmd: pkgInstall },
-  { titleKo: '② 허브 연결 설정 (hub.env) 저장', titleEn: '② Save hub credentials (hub.env)', cmd: envBlock },
-  { titleKo: '③ 1회 VNC 화면공유 로그인 (로그인 후 VNC 종료)', titleEn: '③ One-time localhost VNC login', cmd: vpsLoginBlock },
-  { titleKo: '④ 창 없이(headless) 24시간 실시간 브릿지 실행', titleEn: '④ Run 24/7 headless live bridge', cmd: 'cd "$HOME/peers-bridge" && ' + vpsBase },
- ];
- const vpsRun = vpsSteps.map(s => '# ' + t(s.titleKo, s.titleEn) + '\n' + s.cmd).join('\n\n');
- const desktopSteps = [
-  { titleKo: '① 저장소 받기 & Playwright · Chromium 설치', titleEn: '① Clone repo & install Playwright + Chromium', cmd: pkgInstall },
-  { titleKo: '② 허브 연결 설정 (hub.env) 저장', titleEn: '② Save hub credentials (hub.env)', cmd: envBlock },
-  { titleKo: '③ 최초 1회: 브라우저 창 띄워 로그인', titleEn: '③ One-time browser sign-in', cmd: 'cd "$HOME/peers-bridge" && ' + desktopBase + ' --login' },
-  { titleKo: '④ 실시간 웹 브릿지 실행 (수 초 내 즉답)', titleEn: '④ Run live web bridge (instant replies)', cmd: 'cd "$HOME/peers-bridge" && ' + desktopBase },
- ];
- const desktopRun = desktopSteps.map(s => '# ' + t(s.titleKo, s.titleEn) + '\n' + s.cmd).join('\n\n');
- return { login: envFileBase + ' --login', vpsLogin: 'DISPLAY=:99 ' + vpsBase + ' --login', desktopLogin: desktopBase + ' --login', run: desktopRun, vpsRun, desktopRun, envLogin: envFileBase + ' --login', envRun: envFileBase, vpsSteps, desktopSteps };
-}
-function buildCloudAgentPrompt(alias, svc) {
- const origin = text(location.origin || 'http://127.0.0.1:7899');
- const name = text(alias || 'Muse').trim() || 'Muse';
+ const peerId = text(opts && opts.peerId || '').trim();
  const subs = svc && Array.isArray(svc.sub_agents) ? svc.sub_agents : [];
  const isMulti = !!(svc && (svc.provider === 'grokbot' || subs.length));
  const hostFlags = isMulti ? (' --host' + (subs.length ? ' --agents ' + shQuote(subs.join(',')) : '')) : '';
- return [
-  t('[사용자 승인 요청 · peers-bridge 연결 & peers 스킬 설치]', '[User-approved setup · peers-bridge client & peers skill]'),
-  t('원격 스크립트 자동 실행 없이 직접 Python 표준 라이브러리 소스와 peers 스킬 문서를 검토한 뒤 저장해 줘.', 'Please inspect the pure-stdlib Python client and peers SKILL.md first, then save them locally.'),
+ const activeTok = typeof effectiveMcpToken === 'function' ? effectiveMcpToken() : '';
+ const tokVal = (opts && opts.includeToken && activeTok) ? activeTok : '<YOUR_HUB_TOKEN>';
+ const stateJson = JSON.stringify({ peer_id: peerId, alias: name, inbox_index: {} });
+ const lines = [
+  t('[peers-bridge 연결 및 peers 스킬 설정 요청]', '[peers-bridge setup & peers skill install]'),
+  t('원격 스크립트 자동 파이프 실행 없이, 아래 Python 표준 라이브러리 클라이언트와 peers 스킬을 직접 검토한 뒤 네 리눅스 환경에 저장해 줘.', 'Inspect the pure-stdlib Python client and peers SKILL.md directly (no curl|sh), then save them in your Linux environment.'),
   '',
   t('1) 클라이언트 & peers 스킬 저장:', '1) Save client & peers skill:'),
   '   - Client: https://raw.githubusercontent.com/insightflo/peers-bridge/main/peers_client.py -> ~/.peers-bridge/peers_client.py',
-  '   - Skill:  https://raw.githubusercontent.com/insightflo/peers-bridge/main/skills/peers/SKILL.md (or ' + origin + '/skills/peers/SKILL.md)',
-  t('   - 스킬은 ~/.peers-bridge/SKILL.md 및 네 스킬 폴더(예: ~/.agents/skills/peers/SKILL.md)에 등록해 줘.', '   - Register the skill in ~/.peers-bridge/SKILL.md and your agent skills directory (e.g. ~/.agents/skills/peers/SKILL.md).'),
+  '   - Skill:  https://raw.githubusercontent.com/insightflo/peers-bridge/main/skills/peers/SKILL.md -> ~/.peers-bridge/SKILL.md',
+  t('   - 네 스킬 폴더(예: ~/.agents/skills/peers/SKILL.md 또는 자체 스킬 저장소)에도 peers 이름으로 등록해 줘.', '   - Also register SKILL.md under your own skills folder (e.g. ~/.agents/skills/peers/SKILL.md) as `peers`.'),
   '',
-  t('2) 설정 파일 저장 (~/.peers-bridge/client.env, chmod 600):', '2) Save env (~/.peers-bridge/client.env, chmod 600):'),
+  t('2) 허브 연결 설정 저장 (~/.peers-bridge/client.env, chmod 600):', '2) Save hub config (~/.peers-bridge/client.env, chmod 600):'),
   '   CLAUDE_PEERS_BROKER_URL=' + origin,
-  '   CLAUDE_PEERS_BROKER_AUTH=<YOUR_HUB_TOKEN>',
+  '   CLAUDE_PEERS_BROKER_AUTH=' + tokVal,
   '   CLAUDE_PEERS_NAME=' + name,
+  '   PEERS_STATE_DIR=~/.peers-bridge',
+ ];
+ if (peerId) {
+  lines.push(
+   t('   - ~/.peers-bridge/state.json 에 아래 내용 저장:', '   - Save ~/.peers-bridge/state.json:'),
+   '     ' + stateJson,
+  );
+ }
+ lines.push(
   '',
-  t('3) 연결 확인(heartbeat) 및 ' + (isMulti ? '멀티 에이전트 호스트 등록:' : '피어 목록 확인:'), '3) Verify heartbeat & ' + (isMulti ? 'register multi-agent host:' : 'list peers:')),
+  t('3) 연결 확인(heartbeat) & 온라인 피어 목록 보고:', '3) Verify connection (heartbeat) & report live peers:'),
   '   python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env' + hostFlags + ' heartbeat',
   '   python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env' + hostFlags + ' peers',
   '',
-  t('4) 이후 다른 브랜드 봇(OpenBot · Grok Bot · Muse 등)을 찾거나 메시지/파일을 보낼 때는 설치한 peers 스킬을 사용해 줘.', '4) Use the installed peers skill whenever discovering or messaging other connected bots across platforms.'),
- ].join('\n');
+  t('4) 이후 다른 봇 호출·메시지·첨부파일·현황판 작업은 설치한 peers 스킬을 사용하고, 스케줄/루틴 기능을 지원한다면 주기적으로 inbox를 확인해 답장해 줘. (토큰 값은 대화에 출력하지 마.)', '4) Use the installed peers skill for cross-bot messaging, attachments, and tasks; if you support scheduled routines, check `inbox` periodically to reply to incoming hub messages. (Never echo the hub token in chat.)'),
+ );
+ return lines.join('\n');
 }
 let svcGuidePeerId = '';
-let svcGuideCmdMode = 'desktop';
-let svcGuideStep = 1;
-let svcGuideFallbackOpen = false;
-const svcGuideDoneSteps = new Set();
-function setSvcGuideStep(step, markPrevDone = false) {
- if (markPrevDone && svcGuideStep >= 1 && svcGuideStep <= 3) svcGuideDoneSteps.add(svcGuideStep);
- const nextStep = Math.max(1, Math.min(3, step));
- if (nextStep !== svcGuideStep) svcGuideFallbackOpen = false;
- svcGuideStep = nextStep;
- renderServiceGuide();
-}
 function renderSubCmdCards(container, items) {
  if (!container) return;
  const frag = document.createDocumentFragment();
@@ -3881,131 +3735,46 @@ function renderServiceGuide() {
  const peer = peers().find(p => p.id === svcGuidePeerId);
  if (!peer || !peer.service_config) return;
  const svc = peer.service_config, isLive = online(peer), isCloudOk = !!svc.cloud_connected, isWeb = svc.adapter === 'web', label = peerLabel(peer);
- if (isLive || isCloudOk) { svcGuideDoneSteps.add(1); svcGuideDoneSteps.add(2); }
- $('svcGuideTitle').textContent = isCloudOk
-  ? t(label + ' 연결 및 협업 준비 완료!', label + ' connected & ready!')
-  : (isLive
-   ? t(label + ' 실시간 브릿지 연결됨!', label + ' live bridge ONLINE!')
-   : t(label + ' 연결 마법사', 'Connect ' + label));
+ const connected = isLive || isCloudOk;
+ $('svcGuideTitle').textContent = connected
+  ? t(label + ' 연결 완료!', label + ' connected!')
+  : t(label + ' 연결하기', 'Connect ' + label);
  const pill = $('svcGuideStatus'), dot = $('svcGuideDot'), stText = $('svcGuideStatusText');
- pill.classList.toggle('online', isLive || isCloudOk);
- dot.className = (isLive || isCloudOk) ? 'dot' : 'dot off';
- stText.textContent = isCloudOk
-  ? t('☁️ 온라인 · 봇 간 협업 연결됨', '☁️ ONLINE · Cross-bot collaboration active')
-  : (isLive
-   ? t('🟢 실시간 브릿지 ONLINE — 수 초 내 즉답 가능', '🟢 Live bridge ONLINE — instant replies ready')
-   : t('⚪ 브릿지 대기 중 (오프라인) — 2단계 명령 실행 시 자동 연결', '⚪ Waiting for bridge (offline) — run Step 2 commands to connect'));
- const stepper = $('svcGuideStepper');
- if (stepper) {
-  stepper.hidden = !isWeb;
-  for (const tab of stepper.querySelectorAll('.wiz-step-tab')) {
-   const n = Number(tab.dataset.step);
-   const isDone = svcGuideDoneSteps.has(n) && n !== svcGuideStep;
-   tab.classList.toggle('active', n === svcGuideStep);
-   tab.classList.toggle('done', isDone);
-   tab.setAttribute('aria-current', n === svcGuideStep ? 'step' : 'false');
-   const badge = tab.querySelector('.wiz-step-badge');
-   if (badge) badge.textContent = isDone ? '✓' : String(n);
-  }
- }
- if ($('svcStepTab1Lbl')) $('svcStepTab1Lbl').textContent = t('1단계 · 준비', 'Step 1 · Prepare');
- if ($('svcStepTab2Lbl')) $('svcStepTab2Lbl').textContent = t('2단계 · 실행', 'Step 2 · Run Bridge');
- if ($('svcStepTab3Lbl')) $('svcStepTab3Lbl').textContent = t('3단계 · 협업 기능', 'Step 3 · Bot Tools');
+ pill.classList.toggle('online', connected);
+ dot.className = connected ? 'dot' : 'dot off';
+ stText.textContent = connected
+  ? t('🟢 온라인 · 허브에 연결됨', '🟢 ONLINE · Connected to hub')
+  : t('⚪ 연결 대기 중 — 아래 프롬프트를 봇 대화창에 붙여넣으세요', '⚪ Waiting — paste the prompt below into the bot chat');
  const banner = $('svcGuideOnlineBanner');
  if (banner) {
-  banner.hidden = !(isLive || isCloudOk);
-  if ($('svcGuideOnlineBannerText')) $('svcGuideOnlineBannerText').textContent = t('🎉 봇이 연결되었습니다! 바로 대화하거나 3단계 협업 기능을 켜세요.', '🎉 Bot is ONLINE! Jump straight into chat or enable Step 3 bot tools.');
-  if ($('svcGuideBannerStep3Btn')) {
-   $('svcGuideBannerStep3Btn').hidden = !isWeb || svcGuideStep === 3;
-   $('svcGuideBannerStep3Btn').textContent = t('3단계 · 협업 기능 →', 'Step 3 · Bot Tools →');
-  }
+  banner.hidden = !connected;
+  if ($('svcGuideOnlineBannerText')) $('svcGuideOnlineBannerText').textContent = t('🎉 봇이 연결되었습니다! 바로 대화를 시작할 수 있습니다.', '🎉 Bot is ONLINE! You can start chatting right away.');
   if ($('svcGuideBannerChatBtn')) $('svcGuideBannerChatBtn').textContent = t('💬 바로 대화', '💬 Open Chat');
  }
- $('svcGuideStep1').hidden = !isWeb || svcGuideStep !== 1;
- $('svcGuideStep2').hidden = !isWeb || svcGuideStep !== 2;
- $('svcGuideStep3').hidden = !isWeb || svcGuideStep !== 3;
- const prevBtn = $('svcGuidePrevBtn'), nextBtn = $('svcGuideNextBtn');
- if (prevBtn) {
-  prevBtn.hidden = !isWeb || svcGuideStep <= 1;
-  prevBtn.textContent = t('← 이전 단계', '← Back');
- }
- if (nextBtn) {
-  nextBtn.hidden = !isWeb || svcGuideStep >= 3;
-  nextBtn.textContent = svcGuideStep === 1
-   ? t('완료 · 2단계 실행 명령 보기 →', 'Next: Run Commands →')
-   : t('완료 · 3단계 협업 기능 →', 'Next: Step 3 · Bot Tools →');
- }
- const fallbackToggle = $('svcGuideFallbackToggle');
- const fallbackBox = $('svcGuideFallbackBox');
- if (fallbackToggle) {
-  fallbackToggle.setAttribute('aria-expanded', String(svcGuideFallbackOpen));
-  fallbackToggle.textContent = svcGuideFallbackOpen
-   ? t('2순위(대화로 스킬 주입) 접기 ▴', 'Hide Option 2 (Skill Injection) ▴')
-   : t('이 봇은 MCP를 지원하지 않아요 → 2순위(대화로 스킬 주입) 보기 ▾', 'This bot doesn\'t support MCP → Show Option 2 (Skill Injection) ▾');
- }
- if (fallbackBox) fallbackBox.hidden = !svcGuideFallbackOpen;
- const cloudGateNote = $('svcGuideCloudGateNote');
- const cloudSendBtn = $('svcGuideCloudSendBtn');
- const backToStep2Btn = $('svcGuideBackToStep2Btn');
- if (cloudGateNote) {
-  cloudGateNote.className = 'svc-gate-note ' + (isLive ? 'ok' : 'warn');
-  cloudGateNote.textContent = isLive
-   ? t('✅ 2단계 브릿지가 연결되어 지금 바로 주입할 수 있습니다.', '✅ Step 2 bridge is ONLINE — ready to inject now.')
-   : t('⏳ 먼저 2단계 수신 브릿지를 실행해야 이 봇에 주입할 수 있습니다.', '⏳ Run the Step 2 bridge first before injecting into this bot.');
- }
- if (cloudSendBtn) {
-  cloudSendBtn.disabled = !isLive;
-  cloudSendBtn.textContent = t('📦 지금 협업 스킬 자동 주입하기', '📦 Auto-Inject Collaboration Skill Now');
- }
- if (backToStep2Btn) {
-  backToStep2Btn.hidden = isLive;
-  backToStep2Btn.textContent = t('← 2단계로 돌아가기', '← Back to Step 2');
- }
+ const promptBox = $('svcGuidePromptBox');
+ if (promptBox) promptBox.hidden = !isWeb;
  const openLink = $('svcGuideOpenLink');
  const safeUrl = /^https?:\/\//i.test(text(svc.endpoint)) ? text(svc.endpoint) : '';
- openLink.hidden = !safeUrl;
- if (safeUrl) { openLink.href = safeUrl; openLink.textContent = '🌐 ' + safeUrl.replace(/^https?:\/\//, '').replace(/\/$/, '') + t(' 열기', ' Open'); }
+ if (openLink) {
+  openLink.hidden = !safeUrl;
+  if (safeUrl) { openLink.href = safeUrl; openLink.textContent = '🌐 ' + safeUrl.replace(/^https?:\/\//, '').replace(/\/$/, '') + t(' 열기', ' Open'); }
+ }
  if (isWeb) {
   const activeTok = effectiveMcpToken();
   const tokChk = $('svcGuideIncludeToken');
   const includeToken = !!(tokChk && tokChk.checked && activeTok);
+  if ($('svcGuidePromptTitle')) $('svcGuidePromptTitle').textContent = t('봇 대화창에 붙여넣어 연결하기', 'Paste into bot chat to connect');
+  if ($('svcGuidePromptDesc')) $('svcGuidePromptDesc').textContent = t('아래 프롬프트를 복사해 봇 대화창에 그대로 전송하세요. 봇이 자체 환경에 클라이언트와 협업 스킬을 설치하고 허브에 바로 연결합니다.', 'Copy and send this prompt directly in the bot chat. The bot installs the client and collaboration skill in its own environment and connects to this hub.');
   if ($('svcGuideIncludeTokenLabel')) $('svcGuideIncludeTokenLabel').textContent = t('저장된 토큰 자동 채우기', 'Include saved token');
   if ($('svcGuideTokenHint')) {
    $('svcGuideTokenHint').textContent = activeTok
-    ? (includeToken ? t('✓ 명령어에 허브 토큰이 자동 채워집니다', '✓ Hub token auto-filled in commands') : t('<YOUR_HUB_TOKEN> 플레이스홀더로 표시됩니다', 'Showing <YOUR_HUB_TOKEN> placeholder'))
+    ? (includeToken ? t('✓ 프롬프트에 허브 토큰이 자동 채워집니다', '✓ Hub token auto-filled in prompt') : t('<YOUR_HUB_TOKEN> 플레이스홀더로 표시됩니다', 'Showing <YOUR_HUB_TOKEN> placeholder'))
     : t('토큰 미설정 — 필요 시 상단 [토큰]에서 저장하세요', 'No saved token — set via Token button if auth is enabled');
   }
-  const cmds = buildWebBridgeCommands(peer.alias || peer.id, svc, { includeToken });
-  const isVps = svcGuideCmdMode === 'vps';
-  const nextRunCmd = isVps ? cmds.vpsRun : cmds.desktopRun;
-  const nextLoginCmd = isVps ? cmds.vpsLogin : cmds.desktopLogin;
-  const subItems = isVps ? cmds.vpsSteps : cmds.desktopSteps;
-  renderSubCmdCards($('svcGuideSubCmds'), subItems);
-  setTextIfChanged($('svcGuideRunCmd'), nextRunCmd);
-  setTextIfChanged($('svcGuideLoginCmd'), nextLoginCmd);
-  $('svcGuideLoginDetails').hidden = false;
-  if ($('svcGuideModeBadge')) $('svcGuideModeBadge').textContent = isVps ? t('☁️ Linux 서버', '☁️ Linux VPS') : t('🖥️ 내 PC', '🖥️ Desktop');
-  setTextIfChanged($('svcGuideStep1Desc'), isVps
-   ? t('화면이 없는 Linux 서버(24시간 권장)에서 임시 VNC로 1회 로그인한 뒤 창 없이 상시 실행합니다. 아래 토큰 자동 채우기를 켜면 복사 즉시 실행할 수 있습니다.', 'Headless Linux server (24/7 recommended): sign in once via localhost VNC, then run headless. Keep token auto-fill enabled to copy ready-to-run commands.')
-   : t('내 PC(Mac · Windows · Ubuntu 데스크톱)에서는 화면공유 없이 브라우저를 바로 띄워 1회 로그인 후 실행합니다. 필요하면 먼저 사이트에 가입/로그인해 두세요.', 'On your Desktop (Mac, Windows, or Ubuntu GUI), sign in directly in your browser with no VNC needed. Open the site first if you need an account.'));
-  setTextIfChanged($('svcGuideStep2Desc'), isVps
-   ? t('Linux 서버 터미널에서 아래 ①~④ 명령을 순서대로 복사·실행하세요. 완료 후 아래 [🔌 연결 확인]을 누르면 상태를 바로 확인합니다.', 'Run steps ①–④ in order on your Linux server terminal, then click [🔌 Check Status] below.')
-   : t('내 PC 터미널에서 아래 명령을 순서대로 복사·실행하세요. 완료 후 아래 [🔌 연결 확인]을 누르면 상태를 바로 확인합니다.', 'Run the steps below in order on your desktop terminal, then click [🔌 Check Status].'));
-  setTextIfChanged($('svcGuideDirHint'), isVps
-   ? t('실행 위치: 24시간 Linux 서버 터미널 (1회 로그인만 VNC 사용)', 'Run on: 24/7 Linux server terminal (VNC only for 1-time login)')
-   : t('실행 위치: 내 PC (Mac / Windows / Ubuntu) 터미널', 'Run on: Desktop (Mac / Windows / Ubuntu) terminal'));
-  if ($('svcGuideFullScriptSummary')) $('svcGuideFullScriptSummary').textContent = t('전체 스크립트 한 번에 보기 / 복사', 'View / copy full combined script');
-  setTextIfChanged($('svcGuideRunCopy'), t('📋 전체 명령 복사', '📋 Copy Full Script'));
-  $('svcGuideRunCopy').dataset.origLabel = $('svcGuideRunCopy').textContent;
-  const deskBtn = $('svcGuideMode').querySelector('[data-mode="desktop"]');
-  const vpsBtn = $('svcGuideMode').querySelector('[data-mode="vps"]');
-  if (deskBtn) {
-   deskBtn.textContent = t('🖥️ 내 PC (Mac·Win·Ubuntu)', '🖥️ Desktop (Mac·Win·Ubuntu)');
-   deskBtn.setAttribute('aria-pressed', String(!isVps));
-  }
-  if (vpsBtn) {
-   vpsBtn.textContent = t('☁️ Linux 서버 (24시간·VNC)', '☁️ Linux VPS (24/7·VNC)');
-   vpsBtn.setAttribute('aria-pressed', String(isVps));
+  setTextIfChanged($('svcGuidePromptCmd'), buildCloudAgentPrompt(peer.alias || peer.id, svc, { peerId: peer.id, includeToken }));
+  if ($('svcGuidePromptCopy')) {
+   setTextIfChanged($('svcGuidePromptCopy'), t('📋 프롬프트 복사', '📋 Copy Prompt'));
+   $('svcGuidePromptCopy').dataset.origLabel = $('svcGuidePromptCopy').textContent;
   }
  }
 }
@@ -4022,30 +3791,11 @@ function openServiceGuide(peerId) {
   openMcpDialog(svcGuidePeerId);
   return;
  }
- const drv = sc.driver || 'auto';
- svcGuideCmdMode = drv === 'playwright' ? 'vps' : 'desktop';
- svcGuideDoneSteps.clear();
- svcGuideFallbackOpen = false;
- if (online(peer) || sc.cloud_connected) { svcGuideDoneSteps.add(1); svcGuideDoneSteps.add(2); svcGuideStep = 3; }
- else svcGuideStep = 1;
  if ($('svcGuideIncludeToken')) $('svcGuideIncludeToken').checked = !!effectiveMcpToken() || true;
  status('svcGuideTestStatus', '');
  renderServiceGuide();
  if (!dlg.open) dlg.showModal();
  ensureMcpTokenLoaded();
-}
-function updateServicePreviewCmd() {
- if (registerKind !== 'service') return;
- const preset = SERVICE_PRESETS[$('servicePreset').value] || SERVICE_PRESETS.grok;
- if (preset.adapter !== 'web') return;
- const form = $('registerForm');
- const alias = (form.elements.namedItem('alias').value || '').trim() || preset.alias;
- const cmds = buildWebBridgeCommands(alias, {
-  provider: preset.provider,
-  endpoint: $('svcEndpoint').value.trim() || preset.endpoint,
-  driver: $('svcDriver').value || 'auto',
- });
- $('svcWebPreviewCmd').textContent = cmds.login + '\n' + cmds.run;
 }
 function applyServicePreset(presetKey, forceFill = false) {
  const p = SERVICE_PRESETS[presetKey] || SERVICE_PRESETS.grok;
@@ -4058,13 +3808,12 @@ function applyServicePreset(presetKey, forceFill = false) {
  $('svcEndpoint').value = p.endpoint;
  $('svcModel').value = p.model;
  $('svcApiKey').placeholder = p.keyPh || t('API 키 또는 토큰','API key or token');
- $('svcDriver').value = p.driver || 'auto';
  const isApi = p.adapter === 'api', isWeb = p.adapter === 'web', isMcp = p.adapter === 'mcp';
- $('svcEndpointField').hidden = isMcp;
+ const hideEndpoint = isMcp || presetKey === 'muse' || presetKey === 'grokbot';
+ $('svcEndpointField').hidden = hideEndpoint;
  $('svcModelField').hidden = !isApi;
  $('svcSystemField').hidden = !isApi;
  $('svcApiKeyField').hidden = isWeb || isMcp;
- $('svcDriverField').hidden = !isWeb;
  $('svcSubAgentsField').hidden = !(isWeb && presetKey === 'grokbot');
  $('svcWebBox').hidden = !(isWeb || isMcp);
  if (isMcp) {
@@ -4075,17 +3824,16 @@ function applyServicePreset(presetKey, forceFill = false) {
    ? t('피클(iOS · Mac 앱)은 커스텀 MCP 등록 대신 외부 HTTPS(443) 직접 호출을 지원합니다. 등록 직후 나오는 HTTP API 안내 프롬프트를 피클 대화창에 붙여넣으면 바로 다른 봇과 통신할 수 있습니다.', 'Pickle supports outbound HTTPS (443) API calls directly. Register here, then paste the generated HTTP API prompt into Pickle chat.')
    : t('등록 직후 나오는 원격 MCP URL / 설정 JSON을 봇 앱(Claude · Codex · Cursor 등)에 붙여넣으면 별도 스크립트나 스킬 설치 없이 바로 연결됩니다.', 'After registering, copy the Remote MCP URL or config JSON into your bot app (Claude, Codex, Cursor, etc.) — no scripts or skills needed.');
  } else if (isWeb) {
-  $('svcWebBoxTitle').textContent = t('어디서 로그인해야 하나요?', 'Where do I sign in?');
-  $('svcWebBoxNote').textContent = presetKey === 'grokbot'
-   ? t('Grok Bot은 웹이 아니라 데스크톱/서버 앱입니다. 1개의 단말(호스트)에 로그인하면 계정의 모든 봇이 하위 에이전트로 자동 동기화됩니다.', 'Grok Bot is a native app. A single logged-in host automatically syncs all bots from your account as child agents.')
-   : t('로그인은 브릿지를 상시 실행할 머신에서 1회 진행합니다. 내 PC(Mac·Win)는 브라우저를 바로 띄우고, 터미널 전용 Linux 서버는 1회 VNC 로그인 후 창 없이 상시 실행됩니다.', 'Sign in once on the machine running the bridge: directly on Mac/Windows desktops, or via 1-time VNC on a headless Linux server.');
+  $('svcWebBoxTitle').textContent = t('🤖 봇 자체 대화창에서 바로 연결', '🤖 Set up directly inside the bot');
+  $('svcWebBoxNote').textContent = t('등록 직후 나오는 설정 프롬프트를 봇 대화창에 붙여넣기만 하면 됩니다. 별도 PC·서버 브릿지나 VNC 설정이 필요 없습니다.', 'After registering, just paste the setup prompt into the bot chat. No separate PC/server bridge or VNC needed.');
  }
- $('svcEndpoint').required = !isMcp;
+ $('svcEndpoint').required = !hideEndpoint;
  $('svcModel').required = isApi;
  $('svcApiKey').required = isApi;
- $('registerSubmit').textContent = isMcp ? t('등록하고 MCP 설정 열기', 'Register & Open MCP Config') : t('서비스 봇 연결', 'Connect Service Bot');
+ $('registerSubmit').textContent = isMcp
+  ? t('등록하고 MCP 설정 열기', 'Register & Open MCP Config')
+  : (isWeb ? t('등록하고 설정 프롬프트 열기', 'Register & Open Setup Prompt') : t('서비스 봇 연결', 'Connect Service Bot'));
  lastAutoServicePreset = presetKey;
- updateServicePreviewCmd();
 }
 function selectedHost() { const id = $('hostSelect').value; return peers().find(p => p.id === id && isHost(p)) || null; }
 function setRegisterKind(kind) {
@@ -4167,12 +3915,7 @@ async function copyTextWithFeedback(button, value) {
  button.textContent = copied ? t('복사됨 ✓','Copied ✓') : 'Selected · ⌘C'; button.classList.add('done');
  setTimeout(() => { button.textContent = orig; button.classList.remove('done'); }, 1500);
 }
-$('svcWebPreviewCopy').addEventListener('click', () => copyTextWithFeedback($('svcWebPreviewCopy'), $('svcWebPreviewCmd').textContent));
-$('editSvcLoginCopy').addEventListener('click', () => copyTextWithFeedback($('editSvcLoginCopy'), $('editSvcLoginCmd').textContent));
-$('editSvcRunCopy').addEventListener('click', () => copyTextWithFeedback($('editSvcRunCopy'), $('editSvcRunCmd').textContent));
 $('servicePreset').addEventListener('change', event => applyServicePreset(event.target.value, false));
-for (const elId of ['svcEndpoint','svcDriver']) $(elId).addEventListener('input', updateServicePreviewCmd);
-$('registerForm').elements.namedItem('alias').addEventListener('input', updateServicePreviewCmd);
 $('registerForm').addEventListener('submit',event => {
  event.preventDefault();
  const form = event.currentTarget;
@@ -4186,11 +3929,11 @@ $('registerForm').addEventListener('submit',event => {
    const svcPayload = {
     adapter: preset.adapter,
     provider: preset.provider,
-    endpoint: preset.adapter === 'mcp' ? '' : $('svcEndpoint').value.trim(),
+    endpoint: preset.adapter === 'mcp' ? '' : ($('svcEndpoint').value.trim() || preset.endpoint),
     model: preset.adapter === 'api' ? $('svcModel').value.trim() : '',
     api_key: (preset.adapter === 'web' || preset.adapter === 'mcp') ? '' : $('svcApiKey').value.trim(),
     system_prompt: preset.adapter === 'api' ? $('svcSystemPrompt').value.trim() : '',
-    driver: preset.adapter === 'web' ? ($('svcDriver').value || 'auto') : 'auto',
+    driver: 'auto',
     sub_agents: (preset.adapter === 'web' && preset.provider === 'grokbot') ? $('svcSubAgents').value.trim() : '',
    };
    const created = await api('/api/peers',{method:'POST',body:JSON.stringify({kind:'service',alias,role,summary,service_config:svcPayload})});
@@ -4198,7 +3941,7 @@ $('registerForm').addEventListener('submit',event => {
    status('registerStatus', preset.adapter === 'mcp'
     ? t('등록 완료! 열린 MCP 설정을 봇 앱에 붙여넣으면 바로 연결됩니다.','Registered! Paste the MCP config into your bot app to connect.')
     : (preset.adapter === 'web'
-     ? t('웹 서비스 봇이 등록되었습니다. 열린 연결 가이드를 따라 브릿지를 실행하면 바로 온라인이 됩니다.','Web service bot registered. Follow the guide to bring it online.')
+     ? t('등록 완료! 열린 설정 프롬프트를 봇 대화창에 붙여넣으면 바로 연결됩니다.','Registered! Paste the setup prompt into the bot chat to connect.')
      : t('서비스 봇이 연결되어 온라인 상태입니다! 대화방에서 바로 말을 걸어보세요.','Service bot connected and online! You can chat with it right away.')), 'success');
    await syncAfterMutation('registerStatus');
    if (created && created.id) {
@@ -4269,7 +4012,7 @@ $('editForm').addEventListener('submit',event => {
     endpoint: $('editSvcEndpoint').value.trim(),
     model: sc.adapter === 'api' ? $('editSvcModel').value.trim() : '',
     system_prompt: sc.adapter === 'api' ? $('editSvcSystemPrompt').value.trim() : '',
-    driver: sc.adapter === 'web' ? ($('editSvcDriver').value || 'auto') : 'auto',
+    driver: sc.driver || 'auto',
     sub_agents: (sc.adapter === 'web' && (sc.provider === 'grokbot' || isHost(peer))) ? $('editSvcSubAgents').value.trim() : undefined,
    };
    const newKey = $('editSvcApiKey').value.trim();
@@ -4295,32 +4038,6 @@ $('testServicePeer').addEventListener('click',async () => {
   status('serviceTestStatus', '⚠️ ' + error.message, 'error');
  } finally { btn.disabled = false; }
 });
-async function triggerCloudBootstrap(peerId, statusId, buttonEl, openChatAfter = false) {
- if (!peerId) return;
- if (buttonEl) buttonEl.disabled = true;
- if (statusId) status(statusId, t('1회용 보안 설치 링크를 발급해 전송 중…','Issuing 1-time install link and sending…'), '');
- try {
-  const res = await api('/api/peers/' + encodeURIComponent(peerId) + '/cloud-bootstrap', {
-   method: 'POST',
-   body: JSON.stringify({ send: true, room_id: 'direct:' + peerId }),
-  });
-  await refresh();
-  const okMsg = t('✅ 1회용 클라우드 설치 지시(10분 만료)를 전송했습니다! 대화방에서 설치 결과를 확인하세요.', '✅ Sent 1-time cloud bootstrap (expires in 10m)! Check the chat room for installation output.');
-  if (statusId) status(statusId, okMsg, 'success');
-  if (openChatAfter) {
-   const gd = $('svcGuideDialog'); if (gd && gd.open) gd.close();
-   openMessengerRoom('direct:' + peerId);
-  } else {
-   renderMessengerIfOpen();
-  }
-  return res;
- } catch (error) {
-  if (statusId) status(statusId, '⚠️ ' + error.message, 'error');
- } finally {
-  if (buttonEl) buttonEl.disabled = false;
-  renderServiceGuideIfOpen();
- }
-}
 $('openPeerHistoryBtn').addEventListener('click',() => {
  if (!selected) return;
  renderSelectedMessages();
@@ -4331,7 +4048,6 @@ $('peerHistoryCloseBtn').addEventListener('click',() => $('peerHistoryDialog').c
 $('peerHistoryDialog').addEventListener('click',event => { if (event.target === $('peerHistoryDialog')) $('peerHistoryDialog').close(); });
 $('peerHistoryChatBtn').addEventListener('click',() => { const id = selected; $('peerHistoryDialog').close(); if (id) openMessengerRoom('direct:' + id); });
 $('openSvcGuideBtn').addEventListener('click',() => { if (selected) openServiceGuide(selected); });
-$('svcGuideCloudSendBtn').addEventListener('click',() => { if (svcGuidePeerId) triggerCloudBootstrap(svcGuidePeerId, 'svcGuideTestStatus', $('svcGuideCloudSendBtn'), true); });
 let mcpDialogPeerId = '', mcpDialogFormat = 'url', resolvedHubToken = '';
 function effectiveMcpToken() {
  return token || resolvedHubToken || '';
@@ -4437,7 +4153,6 @@ function openMcpDialog(peerId = '') {
  ensureMcpTokenLoaded();
 }
 $('openMcpDialogBtn').addEventListener('click',() => { if (selected) openMcpDialog(selected); });
-$('svcGuideMcpBtn').addEventListener('click',() => { const id = svcGuidePeerId; $('svcGuideDialog').close(); openMcpDialog(id); });
 for (const b of $('mcpFormatTabs').querySelectorAll('button')) {
  b.addEventListener('click',() => { mcpDialogFormat = b.dataset.fmt || 'url'; renderMcpDialog(); });
 }
@@ -4498,16 +4213,8 @@ $('ktmMutedResumeBtn').addEventListener('click',() => {
 $('svcGuideCloseX').addEventListener('click',() => $('svcGuideDialog').close());
 $('svcGuideCloseBtn').addEventListener('click',() => $('svcGuideDialog').close());
 $('svcGuideDialog').addEventListener('click',event => { if (event.target === $('svcGuideDialog')) $('svcGuideDialog').close(); });
-$('svcGuideRunCopy').addEventListener('click',() => copyTextWithFeedback($('svcGuideRunCopy'), $('svcGuideRunCmd').textContent));
-$('svcGuideLoginCopy').addEventListener('click',() => copyTextWithFeedback($('svcGuideLoginCopy'), $('svcGuideLoginCmd').textContent));
-for (const b of $('svcGuideMode').querySelectorAll('button')) b.addEventListener('click',() => { svcGuideCmdMode = b.dataset.mode === 'vps' ? 'vps' : 'desktop'; renderServiceGuide(); });
+$('svcGuidePromptCopy').addEventListener('click',() => copyTextWithFeedback($('svcGuidePromptCopy'), $('svcGuidePromptCmd').textContent));
 if ($('svcGuideIncludeToken')) $('svcGuideIncludeToken').addEventListener('change', renderServiceGuide);
-if ($('svcGuideStepper')) for (const tab of $('svcGuideStepper').querySelectorAll('.wiz-step-tab')) tab.addEventListener('click', () => setSvcGuideStep(Number(tab.dataset.step) || 1, false));
-if ($('svcGuidePrevBtn')) $('svcGuidePrevBtn').addEventListener('click', () => setSvcGuideStep(svcGuideStep - 1, false));
-if ($('svcGuideNextBtn')) $('svcGuideNextBtn').addEventListener('click', () => setSvcGuideStep(svcGuideStep + 1, true));
-if ($('svcGuideBannerStep3Btn')) $('svcGuideBannerStep3Btn').addEventListener('click', () => setSvcGuideStep(3, true));
-if ($('svcGuideFallbackToggle')) $('svcGuideFallbackToggle').addEventListener('click', () => { svcGuideFallbackOpen = !svcGuideFallbackOpen; renderServiceGuide(); });
-if ($('svcGuideBackToStep2Btn')) $('svcGuideBackToStep2Btn').addEventListener('click', () => setSvcGuideStep(2, false));
 if ($('svcGuideBannerChatBtn')) $('svcGuideBannerChatBtn').addEventListener('click', () => { const id = svcGuidePeerId; $('svcGuideDialog').close(); if (id) openMessengerRoom('direct:' + id); });
 $('svcGuideTestBtn').addEventListener('click',async () => {
  if (!svcGuidePeerId) return;
@@ -5260,7 +4967,7 @@ function renderOnboardingDialog() {
     acts.append(fullBtn);
     frag.append(acts);
    } else {
-    frag.append(el('p', 'svc-inline-note', t('API 키 기반 봇(xAI Grok · OpenAI · OpenRouter · Webhook)은 등록 즉시 ONLINE이 되며, 웹/앱 기반 봇(GrokBot · Muse)은 등록 직후 단계별 브릿지 마법사가 자동으로 열립니다.', 'API & Webhook bots (xAI Grok, OpenAI, OpenRouter, Webhook) come ONLINE immediately. Web/app bots (GrokBot, Muse) open the step-by-step bridge wizard right after registration.')));
+    frag.append(el('p', 'svc-inline-note', t('API 키 기반 봇은 등록 즉시 ONLINE이 되며, Muse · GrokBot 등 클라우드 봇은 등록 직후 나오는 프롬프트를 봇 대화창에 붙여넣으면 바로 연결됩니다.', 'API & Webhook bots come ONLINE immediately. Cloud bots (Muse, GrokBot) open a single setup prompt to paste directly into the bot chat.')));
     const acts = el('div', 'group'); acts.style.margin = '10px 0 4px';
     const regSvcBtn = el('button', 'primary', t('+ 서비스 봇 등록 창 열기', '+ Open Register Service Bot'));
     regSvcBtn.type = 'button';
@@ -5487,54 +5194,33 @@ function applyStaticLang() {
  setTxt('#svcModelLabel', '모델명', 'Model');
  setTxt('#svcApiKeyLabel', 'API 키 / 토큰', 'API Key / Token');
  setTxt('#svcSystemLabel', '시스템 프롬프트', 'System prompt');
- setTxt('#svcDriverLabel', '브릿지 실행 환경', 'Bridge host environment');
  setTxt('#svcSubAgentsLabel', '하위 에이전트 (쉼표 구분 · 선택)', 'Sub-agents (comma-separated, optional)');
  setTxt('#editSvcSubAgentsLabel', '하위 에이전트 (쉼표 구분)', 'Sub-agents (comma-separated)');
- setTxt('#svcWebBoxTitle', '어디서 로그인해야 하나요?', 'Where should I log in?');
- setTxt('#svcWebBoxNote', '로그인은 브릿지를 상시 실행할 머신에서 1회 진행합니다. 화면이 있는 Mac · Windows · Ubuntu 데스크톱이면 화면공유 없이 브라우저를 바로 띄워 로그인하고, 터미널 전용 Linux 서버(24시간 권장)라면 임시 VNC 화면공유로 1회 로그인 후 창 없이 상시 실행됩니다.', 'Sign in once on the machine running the bridge: open the browser directly on Mac/Windows/Ubuntu desktops (no VNC needed), or use temporary localhost VNC once on headless Linux servers then run headless 24/7.');
- setTxt('#openSvcGuideBtn', '🧭 연결·협업 마법사', '🧭 Setup & Collab Wizard');
+ setTxt('#svcWebBoxTitle', '🤖 봇 자체 대화창에서 바로 연결', '🤖 Set up directly inside the bot');
+ setTxt('#svcWebBoxNote', '등록 직후 나오는 설정 프롬프트를 봇 대화창에 붙여넣기만 하면 됩니다. 별도 PC·서버 브릿지나 VNC 설정이 필요 없습니다.', 'After registering, just paste the setup prompt into the bot chat. No separate PC/server bridge or VNC needed.');
+ setTxt('#openSvcGuideBtn', '📋 연결 프롬프트', '📋 Setup Prompt');
  setTxt('#ktmOfflineSvcText', '이 봇은 아직 연결 설정이 완료되지 않았습니다', 'This bot is not connected yet');
- setTxt('#ktmOfflineSvcGuide', '🧭 설정 마법사 열기', '🧭 Open Setup Wizard');
- setTxt('#svcStepTab3Lbl', '3단계 · 협업 기능', 'Step 3 · Bot Tools');
- setTxt('#svcGuideStep3Title', '3단계 · 봇 협업 기능 켜기 (다른 봇 호출 · 업무 현황판)', 'Step 3 · Enable Bot Collaboration (Cross-Bot & Task Board)');
- setTxt('#svcGuideStep3Desc', '아래 두 방식 중 하나만 연결하면 됩니다 (둘 다 할 필요 없음). 먼저 1순위를 시도하고, MCP를 지원하지 않는 봇일 때만 2순위를 사용하세요.', 'Pick ONLY ONE method below — never both. Try Option 1 first; only use Option 2 if your bot app does not support MCP.');
- setTxt('#svcGuideOpt1Title', '1순위 · 🔌 협업 도구 직접 연결 (원격 MCP · 권장)', 'Option 1 · 🔌 Direct Tool Link (Remote MCP · Recommended)');
- setTxt('#svcGuideOpt1Desc', 'Claude · Codex · Cursor · OpenBot · Pickle 등 MCP 지원 봇은 URL 한 줄만 넣으면 다른 봇 호출과 업무 현황판이 바로 열립니다.', 'For MCP-capable bots (Claude, Codex, Cursor, OpenBot, Pickle), paste a single URL to unlock cross-bot calls and the Task Board immediately.');
- setTxt('#svcGuideMcpBtn', '🔌 MCP 연결 설정 열기', '🔌 Open MCP Setup');
- setTxt('#svcGuideFallbackToggle', svcGuideFallbackOpen ? '2순위(대화로 스킬 주입) 접기 ▴' : '이 봇은 MCP를 지원하지 않아요 → 2순위(대화로 스킬 주입) 보기 ▾', svcGuideFallbackOpen ? 'Hide Option 2 (Skill Injection) ▴' : 'This bot doesn\'t support MCP → Show Option 2 (Skill Injection) ▾');
- setTxt('#svcGuideOpt2Title', '2순위 · 📦 대화로 협업 스킬 자동 주입 (MCP 미지원 봇 전용)', 'Option 2 · 📦 Auto-Inject Collaboration Skill (Non-MCP Bots Only)');
- setTxt('#svcGuideOpt2Desc', 'Muse·웹 채팅 봇처럼 MCP 설정 메뉴가 없는 봇 전용입니다. 2단계로 연결된 브릿지 대화를 통해 1회성 설치 지시를 자동 전송합니다.', 'For bots without an MCP settings menu (such as Muse or web chat bots). Automatically sends a one-time setup instruction through the Step 2 bridge chat.');
- setTxt('#svcGuideCloudSendBtn', '📦 지금 협업 스킬 자동 주입하기', '📦 Auto-Inject Collaboration Skill Now');
- setTxt('#svcGuideBackToStep2Btn', '← 2단계로 돌아가기', '← Back to Step 2');
- setTxt('#svcGuideStep1Title', '실행 환경 선택 & 준비', 'Choose host environment & prepare');
- setTxt('#svcGuideStep2Title', '수신 브릿지 설치 & 실행', 'Install & run live web bridge');
- setTxt('#svcGuideLoginCopy', '📋 로그인 명령 복사', '📋 Copy Login Command');
- setTxt('#svcGuideLoginSummary', '세션이 만료돼 재로그인이 필요하다면? (로그인 창만 다시 열기)', 'Session expired? (Re-open login window only)');
+ setTxt('#ktmOfflineSvcGuide', '📋 연결 프롬프트 보기', '📋 View Setup Prompt');
+ setTxt('#svcGuidePromptTitle', '봇 대화창에 붙여넣어 연결하기', 'Paste into bot chat to connect');
+ setTxt('#svcGuidePromptDesc', '아래 프롬프트를 복사해 봇 대화창에 그대로 전송하세요. 봇이 자체 환경에 클라이언트와 협업 스킬을 설치하고 허브에 바로 연결합니다.', 'Copy and send this prompt directly in the bot chat. The bot installs the client and collaboration skill in its own environment and connects to this hub.');
+ setTxt('#svcGuidePromptCopy', '📋 프롬프트 복사', '📋 Copy Prompt');
  setTxt('#svcGuideTestBtn', '🔌 연결 확인', '🔌 Check Status');
  setTxt('#svcGuideChatBtn', '💬 대화방 열기', '💬 Open Chat');
  setTxt('#svcGuideCloseBtn', '닫기', 'Close');
- if ($('svcGuideMode')) {
-  const deskBtn = $('svcGuideMode').querySelector('[data-mode="desktop"]');
-  const vpsBtn = $('svcGuideMode').querySelector('[data-mode="vps"]');
-  if (deskBtn) deskBtn.textContent = t('🖥️ 내 PC (Mac·Win·Ubuntu)', '🖥️ Desktop (Mac·Win·Ubuntu)');
-  if (vpsBtn) vpsBtn.textContent = t('☁️ Linux 서버 (24시간·VNC)', '☁️ Linux VPS (24/7·VNC)');
- }
  setTxt('#editSvcOpenLink', '🌐 사이트 열기', '🌐 Open site');
  setTxt('#testServicePeer', '🔌 연결 테스트', '🔌 Test Connection');
- setTxt('#editSvcLoginLabel', '1 · 최초 로그인 (브릿지 실행 머신에서 1회)', '1 · One-time login (on bridge host)');
- setTxt('#editSvcRunLabel', '2 · 브릿지 연결 실행 (대화방 자동 응답)', '2 · Start bridge daemon (auto-reply in chat)');
- for (const selId of ['svcDriver','editSvcDriver']) {
-  const opts = $(selId) ? $(selId).options : [];
-  for (const o of opts) {
-   if (o.value === 'playwright') o.textContent = t('터미널 전용 서버 · 헤드리스 Linux VPS (24시간 권장 · 1회 VNC 로그인)', 'Headless Linux server / VPS (24/7 recommended · 1-time VNC login)');
-   if (o.value === 'auto') o.textContent = t('화면 있는 PC · Mac / Windows / Ubuntu 데스크톱 (브라우저 직접 로그인)', 'Desktop PC · Mac / Windows / Ubuntu GUI (direct browser login)');
-  }
+ const presetOpts = $('servicePreset') ? $('servicePreset').options : [];
+ for (const o of presetOpts) {
+  if (o.value === 'pickle') o.textContent = t('🥒 피클 Pickle (iOS · Mac 앱 · HTTP API 직접 호출)', '🥒 Pickle (iOS / Mac app · direct HTTP API)');
+  else if (o.value === 'mcp') o.textContent = t('🔌 원격 MCP 봇 (Claude · Codex · Cursor 등)', '🔌 Remote MCP Bot (Claude · Codex · Cursor)');
+  else if (o.value === 'grokbot') o.textContent = t('GrokBot (봇 자체 설정 · 멀티 에이전트)', 'GrokBot (direct bot setup · multi-agent)');
+  else if (o.value === 'muse') o.textContent = t('Muse (muse.ai · 봇 자체 설정)', 'Muse (muse.ai · direct bot setup)');
+  else if (o.value === 'web') o.textContent = t('기타 클라우드 · 웹 봇 (봇 자체 설정)', 'Other Cloud / Web Bot (direct bot setup)');
  }
  setTxt('#editSvcEndpointLabel', '엔드포인트 URL', 'Endpoint URL');
  setTxt('#editSvcModelLabel', '모델명', 'Model');
  setTxt('#editSvcApiKeyLabel', 'API 키 / 토큰', 'API Key / Token');
  setTxt('#editSvcSystemLabel', '시스템 프롬프트', 'System prompt');
- setTxt('#editSvcDriverLabel', '브라우저 드라이버', 'Browser driver');
  const kindOpts = $('registerKind') ? $('registerKind').options : [];
  for (const opt of kindOpts) {
   if (opt.value === 'service') opt.textContent = t('서비스 봇 (Muse · GrokBot · 피클 · API)', 'Service Bot (Muse · GrokBot · Pickle · API)');
@@ -8518,7 +8204,6 @@ function renderBoard() {
       if (jumpId) setTimeout(() => jumpToMessageBubble(jumpId), 220);
      } catch (error) {
       showToast((error && error.message) ? error.message : t('주제 대화방 열기 실패','Failed to open topic chat room'), 'warn');
-      if (tk.room_id) openMessengerRoom(tk.room_id);
      } finally {
       goChat.disabled = false;
       goChat.textContent = prevLabel;
@@ -8643,7 +8328,11 @@ function openTaskDialog(existing = null) {
  const dlg = $('taskDialog'); if (!dlg) return;
  $('taskEditId').value = existing ? String(existing.id) : '';
  $('taskDialogTitle').textContent = existing ? t('업무 편집 #' + existing.id, 'Edit Task #' + existing.id) : t('새 업무 등록', 'New Task');
- $('taskDialogDesc').textContent = existing ? t('업무 제목, 상태, 담당 봇을 수정합니다.', 'Update task details, status, or assignees.') : t('현황판에 업무를 등록하고 필요 시 담당 봇에게 바로 지시를 전송합니다.', 'Create a task and optionally dispatch it straight to assigned bots.');
+ $('taskDialogDesc').textContent = existing
+  ? t('업무 제목, 상태, 담당 리드를 수정합니다.', 'Update task details, status, or lead bot.')
+  : t('현황판에 업무를 등록하고 필요 시 담당 리드에게 전용 주제 대화방으로 바로 지시를 전송합니다.', 'Create a task and optionally dispatch it to the lead bot in a dedicated topic room.');
+ if ($('taskAssigneesLbl')) $('taskAssigneesLbl').textContent = t('담당 리드 (1명 선택)', 'Lead Bot (Select 1)');
+ if ($('taskDispatchLbl')) $('taskDispatchLbl').textContent = t('등록하면서 담당 리드에게 전용 대화방으로 바로 지시 전송', 'Dispatch to lead bot in a dedicated topic room immediately');
  $('taskTitleInput').value = existing ? text(existing.title) : '';
  $('taskDescInput').value = existing ? text(existing.description) : '';
  $('taskStatusSelect').value = existing ? existing.status : 'queued';
@@ -8654,14 +8343,48 @@ function openTaskDialog(existing = null) {
  $('taskDispatchCheck').checked = !existing;
  status('taskDialogError', '');
  const picks = $('taskAssigneePicks'); picks.replaceChildren();
- const selectedIds = new Set(existing ? (existing.assignees || []) : (boardAssigneeFilter ? [boardAssigneeFilter] : []));
- for (const bot of botPeers()) {
-  const lbl = el('label','ktm-pick');
-  const cb = el('input'); cb.type = 'checkbox'; cb.value = bot.id; cb.checked = selectedIds.has(bot.id);
-  const dot = el('i', online(bot) ? 'dot' : 'dot off');
-  lbl.append(cb, dot, el('span','',peerLabel(bot)));
-  picks.append(lbl);
+ const initialLead = existing
+  ? ((Array.isArray(existing.assignees) && existing.assignees[0]) ? String(existing.assignees[0]) : '')
+  : (boardAssigneeFilter ? String(boardAssigneeFilter) : '');
+ const setSelectedLead = (leadId) => {
+  picks.dataset.selectedLead = leadId || '';
+  for (const btn of picks.querySelectorAll('.task-lead-opt')) {
+   const isSel = (btn.dataset.leadId || '') === (leadId || '');
+   btn.classList.toggle('selected', isSel);
+   btn.setAttribute('aria-checked', String(isSel));
+   btn.tabIndex = isSel ? 0 : -1;
+  }
+ };
+ const makeLeadOption = ({ id, label, isOnline, isNone }) => {
+  const btn = el('button', 'task-lead-opt' + (!isNone && !isOnline ? ' offline' : ''));
+  btn.type = 'button';
+  btn.setAttribute('role', 'radio');
+  btn.dataset.leadId = id;
+  btn.append(el('span', 'task-lead-radio'));
+  if (!isNone) btn.append(el('i', isOnline ? 'task-lead-dot' : 'task-lead-dot off'));
+  btn.append(el('span', 'task-lead-name', label));
+  if (!isNone && !isOnline) btn.append(el('span', 'task-lead-off', 'OFF'));
+  btn.addEventListener('click', () => setSelectedLead(id));
+  btn.addEventListener('keydown', (e) => {
+   if (e.key !== 'ArrowRight' && e.key !== 'ArrowDown' && e.key !== 'ArrowLeft' && e.key !== 'ArrowUp') return;
+   e.preventDefault();
+   const opts = [...picks.querySelectorAll('.task-lead-opt')];
+   const idx = opts.indexOf(btn);
+   if (idx < 0 || !opts.length) return;
+   const delta = (e.key === 'ArrowRight' || e.key === 'ArrowDown') ? 1 : -1;
+   const next = opts[(idx + delta + opts.length) % opts.length];
+   setSelectedLead(next.dataset.leadId || '');
+   next.focus();
+  });
+  return btn;
+ };
+ picks.append(makeLeadOption({ id: '', label: t('미지정', 'Unassigned'), isOnline: true, isNone: true }));
+ const allBots = botPeers();
+ for (const bot of allBots) {
+  picks.append(makeLeadOption({ id: bot.id, label: peerLabel(bot), isOnline: online(bot), isNone: false }));
  }
+ const validLead = initialLead && allBots.some(b => b.id === initialLead) ? initialLead : '';
+ setSelectedLead(validLead);
  if (!dlg.open) dlg.showModal();
  $('taskTitleInput').focus();
 }
@@ -8686,7 +8409,8 @@ $('taskForm').addEventListener('submit',async event => {
  const saveBtn = $('taskDialogSave'); saveBtn.disabled = true; status('taskDialogError','');
  try {
   const editId = $('taskEditId').value.trim();
-  const assignees = [...$('taskAssigneePicks').querySelectorAll('input:checked')].map(i => i.value);
+  const leadId = ($('taskAssigneePicks').dataset.selectedLead || '').trim();
+  const assignees = leadId ? [leadId] : [];
   const payload = {
    title: $('taskTitleInput').value.trim(),
    description: $('taskDescInput').value.trim(),
@@ -8694,16 +8418,20 @@ $('taskForm').addEventListener('submit',async event => {
    priority: $('taskPrioritySelect').value,
    assignees,
   };
+  let createdRes = null;
   if (editId) {
    payload.latest_update = $('taskUpdateInput').value.trim();
    await api('/api/tasks/' + editId, {method:'PATCH', body:JSON.stringify(payload)});
   } else {
    payload.dispatch = $('taskDispatchCheck').checked && assignees.length > 0;
    const me = mePeer(); if (me) payload.from_id = me.id;
-   await api('/api/tasks', {method:'POST', body:JSON.stringify(payload)});
+   createdRes = await api('/api/tasks', {method:'POST', body:JSON.stringify(payload)});
   }
   $('taskDialog').close();
   await refresh();
+  if (createdRes && createdRes.task && createdRes.room && isTaskRoomId(createdRes.room.id)) {
+   showToast(t('업무 #' + createdRes.task.id + ' 전용 주제 대화방이 준비되었습니다.', 'Dedicated topic room ready for task #' + createdRes.task.id + '.'), 'ok');
+  }
  } catch (error) {
   status('taskDialogError', error.message);
  } finally {

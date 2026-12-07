@@ -156,6 +156,27 @@ class _TaskTopicFakeHub {
         }
         return _jsonResp({'ok': true, 'room': createdRoom});
       }
+      if (p.endsWith('/api/tasks') && req.method == 'POST') {
+        final nextId = 43 + tasks.length;
+        final created = {
+          'id': nextId,
+          'title': decoded['title'] ?? '',
+          'description': decoded['description'] ?? '',
+          'status': decoded['status'] ?? 'queued',
+          'priority': decoded['priority'] ?? 'normal',
+          'assignees': decoded['assignees'] ?? [],
+          'responded': [],
+          'room_id': (decoded['assignees'] is List && (decoded['assignees'] as List).isNotEmpty)
+              ? 'task:$nextId'
+              : null,
+          'latest_update': '',
+          'created_at': '2026-12-07T00:00:00Z',
+          'updated_at': '2026-12-07T00:00:00Z',
+          'updates': [],
+        };
+        tasks.add(created);
+        return _jsonResp({'task': created}, statusCode: 201);
+      }
       final deleteTaskMatch = RegExp(r'^/api/tasks/(\d+)$').firstMatch(p);
       if (deleteTaskMatch != null && req.method == 'DELETE') {
         final tid = int.parse(deleteTaskMatch.group(1)!);
@@ -483,6 +504,53 @@ void main() {
         1,
       );
       expect(controller.tasks, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'BoardTab new task sheet enforces single lead bot selection (no multi-select checkboxes)',
+    (tester) async {
+      final hub = _TaskTopicFakeHub();
+      final controller = await _connectController(hub);
+      addTearDown(() {
+        controller.dispose();
+        hub.dispose();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(home: BoardTab(controller: controller)),
+      );
+      await tester.pumpAndSettle();
+
+      // Open New Task bottom sheet
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+
+      // Uses single-select ChoiceChip (never FilterChip)
+      expect(find.byType(FilterChip), findsNothing);
+      expect(find.byKey(const ValueKey('task-lead-unassigned')), findsOneWidget);
+      expect(find.byKey(const ValueKey('task-lead-scout')), findsOneWidget);
+      expect(find.byKey(const ValueKey('task-lead-builder')), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField).at(1), 'Single lead audit');
+      // Tap Scout, then switch to Builder — only Builder should remain selected.
+      await tester.tap(find.byKey(const ValueKey('task-lead-scout')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('task-lead-builder')));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('task-create-submit-btn')),
+      );
+      await tester.tap(find.byKey(const ValueKey('task-create-submit-btn')));
+      await tester.pumpAndSettle();
+
+      final createReqs = hub.requests
+          .where((r) => r.method == 'POST' && r.path == '/api/tasks')
+          .toList();
+      expect(createReqs.length, 1);
+      expect(createReqs.first.body['title'], 'Single lead audit');
+      expect(createReqs.first.body['assignees'], ['builder']);
     },
   );
 }

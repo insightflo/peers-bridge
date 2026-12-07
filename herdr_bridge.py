@@ -386,6 +386,19 @@ def is_human_message(message: dict[str, Any]) -> bool:
     return False
 
 
+def is_bot_peer_message(message: dict[str, Any]) -> bool:
+    """Return True when a broker message explicitly came from another bot/agent peer."""
+    if is_human_message(message):
+        return False
+    room_id = str(message.get("room_id") or "").strip()
+    if room_id.startswith("peer:"):
+        return True
+    from_role = str(message.get("from_role") or "").strip().lower()
+    if from_role and from_role != "human":
+        return True
+    return False
+
+
 def format_busy_reply(alias: str, terminal: str) -> str:
     return (
         f"⏳ [{alias}] 현재 터미널({terminal})에서 다른 작업 진행 중이라 바로 받기 어렵습니다. "
@@ -571,6 +584,18 @@ def _find_before_tail_end(before_lines: list[str], after_lines: list[str]) -> in
 
     # Reflow-safe fallback when terminal width changed and every line re-wrapped.
     return _find_before_tail_end_normalized(trimmed_before, after_lines)
+
+
+def _compute_new_screen_lines(prev_lines: list[str], cur_lines: list[str]) -> list[str]:
+    """Return the newly appended lines in `cur_lines` after `prev_lines`'s tail."""
+    if not cur_lines:
+        return []
+    if not prev_lines:
+        return list(cur_lines)
+    tail_end = _find_before_tail_end(prev_lines, cur_lines)
+    if tail_end is not None:
+        return cur_lines[tail_end:]
+    return list(cur_lines)
 
 
 def _find_last_user_prompt_idx(lines: list[str]) -> int | None:
@@ -1569,6 +1594,7 @@ class HerdrSessionWorker:
 
         # Proactive follow-up watcher context (per session).
         self.last_reply_target: dict[str, Any] | None = None
+        self._last_reply_target_is_human: bool = False
         self.last_forwarded_snapshot: str = ""
         self.last_forwarded_reply: str = ""
         self._recent_sent_replies: list[str] = []
@@ -1896,13 +1922,29 @@ class HerdrSessionWorker:
         room_id = str(message.get("room_id") or "").strip()
         msg_id = message.get("id")
         reply_to = msg_id if isinstance(msg_id, int) and msg_id > 0 else None
+        is_human_target = not is_bot_peer_message(message)
+        is_deferred = terminal_state == "running"
         ts = time.time() if now is None else now
         with self._state_lock:
-            self.last_reply_target = {
-                "to_id": from_id,
-                "room_id": room_id,
-                "reply_to_id": reply_to,
-            }
+            if is_human_target:
+                self.last_reply_target = {
+                    "to_id": from_id,
+                    "room_id": room_id,
+                    "reply_to_id": reply_to,
+                }
+                self._last_reply_target_is_human = True
+            elif is_deferred:
+                # Non-human (bot-to-bot) target is armed ONLY as a one-shot deferred reply.
+                self.last_reply_target = {
+                    "to_id": from_id,
+                    "room_id": room_id,
+                    "reply_to_id": reply_to,
+                }
+                self._last_reply_target_is_human = False
+            else:
+                # Completed bot-to-bot ping (e.g. ack) must NEVER hijack follow-up routing.
+                if not self._last_reply_target_is_human:
+                    self.last_reply_target = None
             self.last_forwarded_snapshot = snapshot
             norm_rep = _normalize_reply_text(reply)
             self.last_forwarded_reply = norm_rep
@@ -1956,9 +1998,13 @@ class HerdrSessionWorker:
                     return None
                 if not self.last_reply_target or not self.last_forwarded_snapshot:
                     return None
+                if not self._last_reply_target_is_human and not self._expecting_deferred_reply:
+                    self.last_reply_target = None
+                    return None
                 if self.last_activity_ts <= 0 or (current_ts - self.last_activity_ts) > self.followup_window_sec:
                     return None
                 target = dict(self.last_reply_target)
+                target_is_human = self._last_reply_target_is_human
                 prev_snapshot = self.last_forwarded_snapshot
                 prev_reply = self.last_forwarded_reply
                 recent_sent = list(self._recent_sent_replies)
@@ -2002,6 +2048,23 @@ class HerdrSessionWorker:
                 except Exception:
                     tx_state = None
                 if tx_state is not None and tx_state.available:
+                    local_prompt = str(getattr(tx_state, "last_user_prompt", "") or "").strip()
+                    if local_prompt and not local_prompt.startswith("[peers-bridge · "):
+                        # A human operator typed directly in the local terminal: never leak
+                        # local terminal input or replies to any stale hub target.
+                        advanced = (
+                            self.transcript_tracker.advance_cursor(tx_cursor, tx_state)
+                            if not tx_state.is_working
+                            else tx_cursor
+                        )
+                        with self._state_lock:
+                            self._last_tx_cursor = advanced
+                            if tx_state.final_event_id and not tx_state.is_working:
+                                self._last_tx_event_id = tx_state.final_event_id
+                            self.last_reply_target = None
+                            self._last_reply_target_is_human = False
+                            self._expecting_deferred_reply = False
+                        return None
                     if tx_state.is_working:
                         if tx_state.live_status:
                             self._safe_set_activity("working", tx_state.live_status)
@@ -2027,6 +2090,9 @@ class HerdrSessionWorker:
                                         self._recent_sent_replies = self._recent_sent_replies[-10:]
                                     self.last_seen_state = "waiting"
                                     self._expecting_deferred_reply = False
+                                    if not target_is_human:
+                                        self.last_reply_target = None
+                                        self._last_reply_target_is_human = False
                                 self._safe_set_activity("idle", "")
                                 self.hub.send_message(
                                     from_id=pid,
@@ -2080,6 +2146,21 @@ class HerdrSessionWorker:
                     self.last_forwarded_snapshot = current_snapshot
                 return None
 
+            # Detect direct local user prompts or conversation-compaction chrome so
+            # local terminal input and replies never leak to any hub peer.
+            prev_lines = _strip_tui_footer(strip_ansi(prev_snapshot).split("\n"))
+            cur_lines = _strip_tui_footer(strip_ansi(current_snapshot).split("\n"))
+            delta_lines = _compute_new_screen_lines(prev_lines, cur_lines)
+            last_cur_prompt_idx = _find_last_user_prompt_idx(cur_lines)
+            if last_cur_prompt_idx is not None and "[peers-bridge · " not in cur_lines[last_cur_prompt_idx]:
+                with self._state_lock:
+                    self.last_forwarded_snapshot = current_snapshot
+                return None
+            if any("Conversation compacted" in ln for ln in delta_lines):
+                with self._state_lock:
+                    self.last_forwarded_snapshot = current_snapshot
+                return None
+
             raw_reply = extract_hc_reply(prev_snapshot, current_snapshot)
             if not raw_reply or len(raw_reply.strip()) < MIN_FOLLOWUP_REPLY_CHARS:
                 return None
@@ -2111,6 +2192,9 @@ class HerdrSessionWorker:
                     self._recent_sent_replies = self._recent_sent_replies[-10:]
                 self.last_seen_state = "waiting"
                 self._expecting_deferred_reply = False
+                if not target_is_human:
+                    self.last_reply_target = None
+                    self._last_reply_target_is_human = False
 
             self.hub.send_message(
                 from_id=pid,

@@ -2467,6 +2467,195 @@ def test_long_turn_timeout_sends_progress_not_error_and_followup_delivers_final_
     assert len(fake_broker.sent_messages) == 2
 
 
+def test_bot_peer_ping_does_not_hijack_followup_target(
+    fake_broker: FakeBrokerServer, tmp_path: Path
+) -> None:
+    """Completed bot-to-bot ping (e.g. peer ack) must never hijack follow-up routing."""
+    bot_screen = (
+        "> [peers-bridge · RelayBot] ok\n\n"
+        "  확인했습니다. 추가 요청 시 진행하겠습니다.\n"
+        "────────────────────\n>\n? for shortcuts\n"
+    )
+    later_local_screen = (
+        bot_screen
+        + "> 리드 하나만 선택하게 하고 체크박스 대신 다른 방식으로 바꿔줘\n\n"
+        + "  로컬 작업 진행 중입니다.\n"
+        + "────────────────────\n>\n? for shortcuts\n"
+    )
+    current_screen = "  init\n────────\n>\n? for shortcuts\n"
+
+    def fake_hc(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        nonlocal current_screen
+        sub = cmd[1]
+        if sub == "ls":
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                json.dumps({"terminals": [{"address": "t4kw", "state": "live", "status": "done"}]}),
+                "",
+            )
+        if sub == "read":
+            return subprocess.CompletedProcess(cmd, 0, current_screen, "")
+        if sub == "send":
+            current_screen = bot_screen
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    worker = _make_worker(
+        fake_broker,
+        tmp_path,
+        session=hb.SessionConfig(alias="LeadBot", terminal="t4kw"),
+        hc_runner_fn=fake_hc,
+    )
+    bot_msg = {
+        "id": 970,
+        "from_id": "relay-bot-id",
+        "from_alias": "RelayBot",
+        "from_kind": "peer",
+        "from_role": "bot",
+        "room_id": "peer:lead:relay",
+        "text": "ok",
+    }
+    assert worker.handle_message(bot_msg) == "dispatched_hc"
+    assert len(fake_broker.sent_messages) == 1
+    assert fake_broker.sent_messages[0]["to_id"] == "relay-bot-id"
+    # Completed bot-to-bot ping must NOT stay armed as follow-up target.
+    assert worker.last_reply_target is None
+
+    current_screen = later_local_screen
+    assert worker.check_followup_once() is None
+    assert len(fake_broker.sent_messages) == 1
+
+
+def test_local_terminal_prompt_and_compaction_never_leak_to_hub_target(
+    fake_broker: FakeBrokerServer, tmp_path: Path
+) -> None:
+    """Direct local terminal prompts and compaction banners must disarm follow-up routing."""
+    human_turn_screen = (
+        "> [peers-bridge · CEO] v0.5.9 배포해줘\n\n"
+        "  배포를 완료했습니다.\n"
+        "────────────────────\n>\n? for shortcuts\n"
+    )
+    compacted_screen = (
+        human_turn_screen
+        + "──────────── Conversation compacted ────────────\n"
+        + "────────────────────\n>\n? for shortcuts\n"
+    )
+    local_prompt_screen = (
+        human_turn_screen
+        + "> 담당 리드 하나만 선택하게 바꿔줘\n\n"
+        + "  로컬 터미널에서 직접 수정하고 있습니다.\n"
+        + "────────────────────\n>\n? for shortcuts\n"
+    )
+    current_screen = "  init\n────────\n>\n? for shortcuts\n"
+
+    def fake_hc(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        nonlocal current_screen
+        sub = cmd[1]
+        if sub == "ls":
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                json.dumps({"terminals": [{"address": "t4kw", "state": "live", "status": "done"}]}),
+                "",
+            )
+        if sub == "read":
+            return subprocess.CompletedProcess(cmd, 0, current_screen, "")
+        if sub == "send":
+            current_screen = human_turn_screen
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    worker = _make_worker(
+        fake_broker,
+        tmp_path,
+        session=hb.SessionConfig(alias="LeadBot", terminal="t4kw"),
+        hc_runner_fn=fake_hc,
+    )
+    assert worker.handle_message(
+        {
+            "id": 971,
+            "from_id": "ceo-id",
+            "from_alias": "CEO",
+            "from_role": "human",
+            "room_id": "direct:t4kw",
+            "text": "v0.5.9 배포해줘",
+        }
+    ) == "dispatched_hc"
+    assert len(fake_broker.sent_messages) == 1
+    assert worker.last_reply_target is not None
+
+    # 1) Compaction banner alone must NEVER be forwarded.
+    current_screen = compacted_screen
+    assert worker.check_followup_once() is None
+    assert len(fake_broker.sent_messages) == 1
+
+    # 2) Direct local user prompt and its reply NEVER leak to hub target.
+    current_screen = local_prompt_screen
+    assert worker.check_followup_once() is None
+    assert len(fake_broker.sent_messages) == 1
+    # Even a second tick with more local assistant prose stays blocked!
+    current_screen = (
+        local_prompt_screen.replace(
+            "로컬 작업 진행 중입니다.",
+            "로컬 터미널에서 직접 수정 완료했습니다.",
+        )
+        + "  추가 로컬 보고 내용입니다.\n────────────────────\n>\n? for shortcuts\n"
+    )
+    assert worker.check_followup_once() is None
+    assert len(fake_broker.sent_messages) == 1
+
+
+def test_structured_transcript_local_user_prompt_disarms_followup(
+    fake_broker: FakeBrokerServer, tmp_path: Path
+) -> None:
+    """New local USER_INPUT in structured CLI transcript disarms hub follow-up forwarding."""
+    from cli_transcripts import CliTranscriptTracker, TranscriptCursor, TranscriptState
+
+    class FakeTracker(CliTranscriptTracker):
+        def __init__(self) -> None:
+            super().__init__()
+            self.next_state = TranscriptState(
+                cli_kind="agy",
+                source_path="/tmp/fake-transcript.jsonl",
+                available=True,
+                turn_started=True,
+                is_working=False,
+                final_reply="로컬 터미널 요청에 대한 응답입니다.",
+                final_event_id="agy:99",
+                line_count=12,
+                last_user_prompt="터미널에서 직접 입력한 로컬 지시입니다.",
+            )
+
+        def poll(self, cursor: TranscriptCursor, *, prompt_marker: str = "") -> TranscriptState:
+            return self.next_state
+
+    worker = _make_worker(
+        fake_broker,
+        tmp_path,
+        session=hb.SessionConfig(alias="LeadBot", terminal="t4kw"),
+        hc_runner_fn=lambda cmd, **_kw: subprocess.CompletedProcess(
+            cmd,
+            0,
+            json.dumps({"terminals": [{"address": "t4kw", "state": "live", "status": "done"}]})
+            if cmd[1] == "ls"
+            else "",
+            "",
+        ),
+    )
+    worker.transcript_tracker = FakeTracker()
+    worker.last_reply_target = {"to_id": "ceo-id", "room_id": "direct:t4kw", "reply_to_id": 972}
+    worker._last_reply_target_is_human = True
+    worker.last_forwarded_snapshot = "prev"
+    worker.last_activity_ts = time.time()
+    worker._last_tx_cursor = TranscriptCursor(cli_kind="agy", source_path="/tmp/fake-transcript.jsonl", line_count=5)
+
+    assert worker.check_followup_once() is None
+    assert worker.last_reply_target is None
+    assert fake_broker.sent_messages == []
+
+
+
 
 
 

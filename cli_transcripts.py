@@ -90,6 +90,7 @@ class TranscriptState:
     final_event_id: str = ""
     line_count: int = 0
     last_time_ms: int = 0
+    last_user_prompt: str = ""
 
 
 def _home_dir(home_override: Path | str | None = None) -> Path:
@@ -282,6 +283,9 @@ def _parse_agy_transcript(
         etype = str(obj.get("type") or "")
         if etype == "USER_INPUT":
             # Newer user turn started; reset working state for this slice.
+            u_text = str(obj.get("content") or "").strip()
+            if u_text:
+                state.last_user_prompt = u_text
             working = True
             last_final_text = ""
             last_final_id = ""
@@ -482,7 +486,9 @@ def _parse_claude_transcript(
     for idx, obj in events:
         etype = str(obj.get("type") or "")
         if etype == "user":
-            _, is_tool_res = _claude_user_text(obj)
+            utxt, is_tool_res = _claude_user_text(obj)
+            if not is_tool_res and utxt.strip():
+                state.last_user_prompt = utxt.strip()
             working = True
             if is_tool_res or not marker:
                 last_final_text = ""
@@ -654,6 +660,10 @@ def _parse_codex_transcript(
         ptype = str(payload.get("type") or "")
 
         if etype == "event_msg":
+            if ptype == "user_message":
+                umsg = str(payload.get("message") or "").strip()
+                if umsg:
+                    state.last_user_prompt = umsg
             if ptype == "task_started":
                 saw_event = True
                 working = True
@@ -839,6 +849,10 @@ def _parse_pi_transcript(
             continue
         role = str(msg.get("role") or "")
         if role in ("user", "toolResult"):
+            if role == "user":
+                utxt, _ = _extract_pi_text_and_tools(msg.get("content"))
+                if utxt.strip():
+                    state.last_user_prompt = utxt.strip()
             working = True
             last_final_text = ""
             last_final_id = ""

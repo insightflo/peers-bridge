@@ -42,149 +42,11 @@ class _BoardTabState extends State<BoardTab> {
       };
 
   Future<void> _showCreateTaskSheet() async {
-    final s = AppStrings.of(context, widget.controller);
-    final titleCtrl = TextEditingController();
-    final descCtrl = TextEditingController();
-    final selectedBots = <String>{};
-    var priority = 'normal';
-    var dispatch = true;
-    final bots = widget.controller.botPeers;
-
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            20,
-            20,
-            MediaQuery.of(ctx).viewInsets.bottom + 20,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  s.t('새 업무 등록', 'New Task'),
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: titleCtrl,
-                  decoration: InputDecoration(
-                    labelText: s.t('업무 제목', 'Task Title'),
-                    hintText: s.t(
-                      '예: 주간 지표 요약 보고서 작성',
-                      'e.g. Write weekly metrics summary',
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: descCtrl,
-                  maxLines: 3,
-                  decoration: InputDecoration(
-                    labelText: s.t('상세 지시 (선택)', 'Details (Optional)'),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Text(s.t('우선순위: ', 'Priority: ')),
-                    const SizedBox(width: 8),
-                    SegmentedButton<String>(
-                      segments: [
-                        ButtonSegment(
-                          value: 'low',
-                          label: Text(s.t('낮음', 'Low')),
-                        ),
-                        ButtonSegment(
-                          value: 'normal',
-                          label: Text(s.t('보통', 'Normal')),
-                        ),
-                        ButtonSegment(
-                          value: 'high',
-                          label: Text(s.t('높음', 'High')),
-                        ),
-                      ],
-                      selected: {priority},
-                      onSelectionChanged: (sel) =>
-                          setModalState(() => priority = sel.first),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  s.t('담당 봇 선택', 'Assign Bots'),
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    for (final b in bots)
-                      FilterChip(
-                        label: Text(b.label),
-                        selected: selectedBots.contains(b.id),
-                        onSelected: (v) => setModalState(() {
-                          if (v) {
-                            selectedBots.add(b.id);
-                          } else {
-                            selectedBots.remove(b.id);
-                          }
-                        }),
-                      ),
-                  ],
-                ),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    s.t(
-                      '등록과 동시에 담당 봇에게 지시 전송',
-                      'Dispatch instructions to assigned bots immediately',
-                    ),
-                    style: const TextStyle(fontSize: 13),
-                  ),
-                  value: dispatch,
-                  onChanged: (v) => setModalState(() => dispatch = v ?? true),
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: () async {
-                      final title = titleCtrl.text.trim();
-                      if (title.isEmpty) return;
-                      await widget.controller.createTask(
-                        title: title,
-                        description: descCtrl.text.trim(),
-                        priority: priority,
-                        assignees: selectedBots.toList(),
-                        dispatch: dispatch,
-                      );
-                      if (!ctx.mounted) return;
-                      Navigator.of(ctx).pop();
-                    },
-                    child: Text(s.t('업무 등록', 'Create Task')),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+      builder: (_) => _CreateTaskSheet(controller: widget.controller),
     );
-    titleCtrl.dispose();
-    descCtrl.dispose();
   }
 
   Future<void> _showFollowupDialog(TaskItem task) async {
@@ -683,6 +545,212 @@ class _BoardTabState extends State<BoardTab> {
                   ),
                 ),
               ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CreateTaskSheet extends StatefulWidget {
+  const _CreateTaskSheet({required this.controller});
+
+  final HubController controller;
+
+  @override
+  State<_CreateTaskSheet> createState() => _CreateTaskSheetState();
+}
+
+class _CreateTaskSheetState extends State<_CreateTaskSheet> {
+  final _titleCtrl = TextEditingController();
+  final _descCtrl = TextEditingController();
+  String? _selectedLeadId;
+  String _priority = 'normal';
+  bool _dispatch = true;
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _descCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context, widget.controller);
+    final bots = widget.controller.botPeers;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        20,
+        20,
+        MediaQuery.of(context).viewInsets.bottom + 20,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              s.t('새 업무 등록', 'New Task'),
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _titleCtrl,
+              decoration: InputDecoration(
+                labelText: s.t('업무 제목', 'Task Title'),
+                hintText: s.t(
+                  '예: 주간 지표 요약 보고서 작성',
+                  'e.g. Write weekly metrics summary',
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _descCtrl,
+              maxLines: 3,
+              decoration: InputDecoration(
+                labelText: s.t('상세 지시 (선택)', 'Details (Optional)'),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Text(s.t('우선순위: ', 'Priority: ')),
+                const SizedBox(width: 8),
+                SegmentedButton<String>(
+                  segments: [
+                    ButtonSegment(
+                      value: 'low',
+                      label: Text(s.t('낮음', 'Low')),
+                    ),
+                    ButtonSegment(
+                      value: 'normal',
+                      label: Text(s.t('보통', 'Normal')),
+                    ),
+                    ButtonSegment(
+                      value: 'high',
+                      label: Text(s.t('높음', 'High')),
+                    ),
+                  ],
+                  selected: {_priority},
+                  onSelectionChanged: (sel) =>
+                      setState(() => _priority = sel.first),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              s.t('담당 리드 선택 (1명)', 'Select Lead Bot (1)'),
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                ChoiceChip(
+                  key: const ValueKey('task-lead-unassigned'),
+                  showCheckmark: false,
+                  shape: const StadiumBorder(),
+                  label: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _selectedLeadId == null
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_off,
+                        size: 15,
+                        color: _selectedLeadId == null ? AppColors.teal : null,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(s.t('미지정', 'Unassigned')),
+                    ],
+                  ),
+                  selected: _selectedLeadId == null,
+                  onSelected: (_) => setState(() => _selectedLeadId = null),
+                ),
+                for (final b in bots)
+                  ChoiceChip(
+                    key: ValueKey('task-lead-${b.id}'),
+                    showCheckmark: false,
+                    shape: const StadiumBorder(),
+                    label: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _selectedLeadId == b.id
+                              ? Icons.radio_button_checked
+                              : Icons.radio_button_off,
+                          size: 15,
+                          color: _selectedLeadId == b.id
+                              ? AppColors.teal
+                              : null,
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: b.isOnline
+                                ? AppColors.emerald
+                                : AppColors.darkMuted,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(b.label),
+                      ],
+                    ),
+                    selected: _selectedLeadId == b.id,
+                    onSelected: (v) => setState(() {
+                      _selectedLeadId = v ? b.id : null;
+                    }),
+                  ),
+              ],
+            ),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                s.t(
+                  '등록과 동시에 담당 리드에게 전용 대화방으로 지시 전송',
+                  'Dispatch instructions to lead bot in a dedicated topic room',
+                ),
+                style: const TextStyle(fontSize: 13),
+              ),
+              value: _dispatch,
+              onChanged: (v) => setState(() => _dispatch = v ?? true),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                key: const ValueKey('task-create-submit-btn'),
+                onPressed: () async {
+                  final title = _titleCtrl.text.trim();
+                  if (title.isEmpty) return;
+                  await widget.controller.createTask(
+                    title: title,
+                    description: _descCtrl.text.trim(),
+                    priority: _priority,
+                    assignees: _selectedLeadId != null
+                        ? [_selectedLeadId!]
+                        : const [],
+                    dispatch: _dispatch,
+                  );
+                  if (!context.mounted) return;
+                  Navigator.of(context).pop();
+                },
+                child: Text(s.t('업무 등록', 'Create Task')),
+              ),
             ),
           ],
         ),

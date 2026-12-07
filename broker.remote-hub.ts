@@ -2619,7 +2619,7 @@ function handleEnsureTaskRoom(rawId: string | number): { ok: true; room: ChatRoo
   return { ok: true, room, task: toTaskPublic(getTaskById(id)!) };
 }
 
-function handleCreateTask(body: Record<string, unknown>, defaultCreator = "dashboard"): { task: TaskPublic; dispatched?: number[] } {
+function handleCreateTask(body: Record<string, unknown>, defaultCreator = "dashboard"): { task: TaskPublic; room?: ChatRoomPublic; dispatched?: number[] } {
   const rawTitle = typeof body.title === "string" ? body.title.trim() : "";
   const rawDesc = typeof body.description === "string" ? body.description.trim() : "";
   const title = rawTitle || (rawDesc ? summarizeTaskTitle(rawDesc) : "");
@@ -2648,11 +2648,12 @@ function handleCreateTask(body: Record<string, unknown>, defaultCreator = "dashb
   });
 
   let effectiveRoomId = explicitRoomId;
+  let topicRoom: ChatRoomPublic | null = null;
   if (!effectiveRoomId && assignees.length > 0) {
     const row = getTaskById(created.id);
     if (row) {
-      const room = ensureTaskTopicRoom(row);
-      if (room) effectiveRoomId = room.id;
+      topicRoom = ensureTaskTopicRoom(row);
+      if (topicRoom) effectiveRoomId = topicRoom.id;
     }
   }
 
@@ -2687,7 +2688,11 @@ function handleCreateTask(body: Record<string, unknown>, defaultCreator = "dashb
 
   const task = toTaskPublic(getTaskById(created.id)!);
   broadcastSnapshot();
-  return dispatched.length ? { task, dispatched } : { task };
+  return {
+    task,
+    ...(topicRoom ? { room: topicRoom } : {}),
+    ...(dispatched.length ? { dispatched } : {}),
+  };
 }
 
 function handlePatchTask(rawId: string | number, body: Record<string, unknown>): TaskPublic {
@@ -2740,6 +2745,9 @@ function handlePatchTask(rawId: string | number, body: Record<string, unknown>):
         "UPDATE chat_rooms SET name = ?, members_json = ?, updated_at = ? WHERE id = ?",
         [formatTaskTopicRoomName(id, title), JSON.stringify(assignees), now, topicRoomId],
       );
+    } else if (assignees.length > 0 && (!roomId || parseTaskRoomId(roomId) !== null)) {
+      const refreshedRow = getTaskById(id);
+      if (refreshedRow) ensureTaskTopicRoom(refreshedRow);
     }
   }
   broadcastSnapshot();
@@ -5071,7 +5079,7 @@ async function testServicePeer(peerId: string): Promise<Response> {
       latency_ms: Date.now() - started,
       detail: peer.status === "online"
         ? `Web bridge online (${driverLabel} · ${cfg.endpoint})`
-        : `Waiting for local ${driverLabel} bridge (${cfg.endpoint})`,
+        : `Waiting for bot connection — paste the setup prompt in the bot chat to connect`,
     });
   }
   try {

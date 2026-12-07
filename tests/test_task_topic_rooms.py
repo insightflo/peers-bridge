@@ -456,6 +456,44 @@ class TaskTopicRoomsTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIsNone(next((r for r in snap["rooms"] if r["id"] == topic_room_id), None))
 
+    def test_create_returns_room_and_patch_creates_topic_room_for_unassigned_task(self) -> None:
+        lead = self._register_bot("LeadBot", pid=3109)
+
+        # 1) Create with a lead returns both task and dedicated topic room immediately
+        status, created = self._req(
+            "POST",
+            "/api/tasks",
+            {"title": "리드 전담 업무", "assignees": [lead]},
+        )
+        self.assertEqual(status, 201)
+        tid = created["task"]["id"]
+        self.assertEqual(created["task"]["room_id"], f"task:{tid}")
+        self.assertIn("room", created)
+        self.assertEqual(created["room"]["id"], f"task:{tid}")
+        self.assertEqual(created["room"]["members"], [lead])
+
+        # 2) Create unassigned, then PATCH to assign lead -> automatically provisions task:<id>
+        status, unassigned = self._req(
+            "POST",
+            "/api/tasks",
+            {"title": "미지정 후 리드 배정", "assignees": []},
+        )
+        self.assertEqual(status, 201)
+        tid2 = unassigned["task"]["id"]
+        self.assertIsNone(unassigned["task"]["room_id"])
+        self.assertIsNone(next((r for r in self._list_rooms() if r["id"] == f"task:{tid2}"), None))
+
+        status, patched = self._req(
+            "PATCH",
+            f"/api/tasks/{tid2}",
+            {"assignees": [lead]},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(patched["room_id"], f"task:{tid2}")
+        provisioned = next((r for r in self._list_rooms() if r["id"] == f"task:{tid2}"), None)
+        self.assertIsNotNone(provisioned)
+        self.assertEqual(provisioned["members"], [lead])
+
 
 if __name__ == "__main__":
     unittest.main()
