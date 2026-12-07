@@ -230,10 +230,12 @@ dialog.kt-messenger.dragging .ktm-side-head,dialog.kt-messenger.dragging .ktm-he
 .ktm-head-acts .ktm-call-btn:hover{border-color:var(--live-dot);background:color-mix(in srgb,var(--live-dot) 26%,var(--kt-head-btn-bg));color:var(--kt-head-text)}
 .ktm-head-acts .ktm-call-btn.calling{border-color:var(--live-dot);background:var(--live-pill-bg);color:var(--live-pill-text);animation:vcBtnPulse 1.8s ease-in-out infinite}
 @keyframes vcBtnPulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--live-dot) 45%,transparent)}50%{box-shadow:0 0 0 5px transparent}}
-.ktm-work-bar{flex-shrink:0;border-bottom:1px solid rgba(45,212,191,.3);background:linear-gradient(90deg,rgba(45,212,191,.11),rgba(56,189,248,.06));color:var(--text);font-size:11.5px;transition:background .18s ease,border-color .18s ease}
-.ktm-work-bar.waiting{border-bottom-color:rgba(245,158,11,.38);background:linear-gradient(90deg,rgba(245,158,11,.15),rgba(245,158,11,.05))}
-:root[data-theme="light"] .ktm-work-bar{border-bottom-color:rgba(13,148,136,.28);background:linear-gradient(90deg,rgba(13,148,136,.10),rgba(2,132,199,.05));color:#0f172a}
-:root[data-theme="light"] .ktm-work-bar.waiting{border-bottom-color:rgba(217,119,6,.34);background:linear-gradient(90deg,rgba(245,158,11,.16),rgba(245,158,11,.06));color:#78350f}
+.ktm-work-bar{flex-shrink:0;border-top:1px solid rgba(45,212,191,.3);background:linear-gradient(90deg,rgba(45,212,191,.11),rgba(56,189,248,.06));color:var(--text);font-size:11.5px;transition:background .18s ease,border-color .18s ease}
+.ktm-work-bar.waiting{border-top-color:rgba(245,158,11,.38);background:linear-gradient(90deg,rgba(245,158,11,.15),rgba(245,158,11,.05))}
+:root[data-theme="light"] .ktm-work-bar{border-top-color:rgba(13,148,136,.28);background:linear-gradient(90deg,rgba(13,148,136,.10),rgba(2,132,199,.05));color:#0f172a}
+:root[data-theme="light"] .ktm-work-bar.waiting{border-top-color:rgba(217,119,6,.34);background:linear-gradient(90deg,rgba(245,158,11,.16),rgba(245,158,11,.06));color:#78350f}
+.ktm-work-head{display:flex;align-items:center;gap:8px;padding-right:10px}
+.ktm-work-head .ktm-work-summary{flex:1;min-width:0}
 .ktm-work-summary{width:100%;display:flex;align-items:center;gap:8px;padding:7px 14px;border:0;border-radius:0;background:transparent;color:inherit;text-align:left;font-size:11.5px;line-height:1.35}
 .ktm-work-summary:hover{background:rgba(255,255,255,.04);color:inherit}
 :root[data-theme="light"] .ktm-work-summary:hover{background:rgba(15,23,42,.04);color:inherit}
@@ -1170,15 +1172,6 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
     <button type="button" id="ktmClose" aria-label="Close">×</button>
    </div>
   </header>
-  <div id="ktmWorkBar" class="ktm-work-bar" hidden>
-   <button type="button" id="ktmWorkToggle" class="ktm-work-summary" aria-expanded="false" aria-controls="ktmWorkDetail">
-    <span class="ktm-work-dot" aria-hidden="true"></span>
-    <span id="ktmWorkText" class="ktm-work-text"></span>
-    <span id="ktmWorkCount" class="ktm-work-count" hidden></span>
-    <span class="ktm-work-chev" aria-hidden="true">▾</span>
-   </button>
-   <div id="ktmWorkDetail" class="ktm-work-detail" hidden></div>
-  </div>
   <div id="ktmOfflineSvcBanner" class="ktm-svc-banner" hidden><span id="ktmOfflineSvcText"></span><div class="group"><a id="ktmOfflineSvcLink" class="attachment" href="#" target="_blank" rel="noopener noreferrer">🌐 사이트 열기</a><button type="button" id="ktmOfflineSvcGuide" class="primary">🧭 연결 가이드</button></div></div>
   <div id="ktmCloudOkBanner" class="ktm-svc-banner cloud-ok" hidden><span id="ktmCloudOkText"></span><button type="button" id="ktmCloudOkDismiss">확인</button></div>
   <div id="ktmMutedBanner" class="ktm-svc-banner" hidden><span id="ktmMutedText"></span><button type="button" id="ktmMutedResumeBtn" class="primary">▶ 지금 재개</button></div>
@@ -1204,9 +1197,20 @@ journalctl --user -u peers-openbot-bridge -n 50 -f</code></pre><button type="but
    <button type="button" id="ktmScrollBottomBtn" class="ktm-scroll-bottom-btn" aria-label="최신 메시지로 이동" title="최신 메시지로 이동" hidden>↓<span id="ktmScrollBottomBadge" class="ktm-scroll-bottom-badge" hidden></span></button>
   </div>
   <div id="ktmDropOverlay" class="ktm-drop-overlay" hidden>📎 여기에 파일·이미지·영상을 놓아 첨부하세요</div>
+  <div id="ktmWorkBar" class="ktm-work-bar" hidden>
+   <div id="ktmWorkDetail" class="ktm-work-detail" hidden></div>
+   <div class="ktm-work-head">
+    <button type="button" id="ktmWorkToggle" class="ktm-work-summary" aria-expanded="false" aria-controls="ktmWorkDetail">
+     <span class="ktm-work-dot" aria-hidden="true"></span>
+     <span id="ktmWorkText" class="ktm-work-text"></span>
+     <span id="ktmWorkCount" class="ktm-work-count" hidden></span>
+     <span class="ktm-work-chev" aria-hidden="true">▴</span>
+    </button>
+    <button type="button" id="ktmStopBtn" class="ktm-stop-btn" title="현재 작업 중단 요청" aria-label="Stop working bots">⏹ 중단</button>
+   </div>
+  </div>
   <div id="ktmTypingBar" class="ktm-typing-bar" hidden>
    <div class="ktm-typing-bar-info"><span class="ktm-work-dot" aria-hidden="true"></span><span id="ktmTypingBarText" class="ktm-typing-bar-text"></span></div>
-   <button type="button" id="ktmStopBtn" class="ktm-stop-btn" title="현재 작업 중단 요청" aria-label="Stop working bots">⏹ 중단</button>
   </div>
   <div id="ktmQueueBar" class="ktm-queue-bar" hidden></div>
   <form id="ktmForm" class="ktm-compose">
@@ -4640,9 +4644,16 @@ async function interruptWorkingBotsInActiveRoom() {
 }
 function renderMessengerTypingBar(cfg, raw) {
  const bar = $('ktmTypingBar'), textEl = $('ktmTypingBarText'), stopBtn = $('ktmStopBtn');
- if (!bar || !textEl || !stopBtn) return;
+ if (!bar || !textEl) return;
+ // Unified bottom #ktmWorkBar already displays active work + Stop button; never duplicate.
+ const workBarVisible = !!($('ktmWorkBar') && !$('ktmWorkBar').hidden);
  const working = workingBotsForRoom(cfg, raw);
- if (!working.length) {
+ if (stopBtn) {
+  setTextIfChanged(stopBtn, t('⏹ 중단', '⏹ Stop'));
+  stopBtn.title = t('현재 작업 중단 요청', 'Stop working bots');
+  stopBtn.hidden = !working.length;
+ }
+ if (!working.length || workBarVisible) {
   bar.hidden = true;
   bar.classList.remove('waiting');
   return;
@@ -4656,8 +4667,6 @@ function renderMessengerTypingBar(cfg, raw) {
  bar.hidden = false;
  bar.classList.toggle('waiting', isWait);
  setTextIfChanged(textEl, label);
- setTextIfChanged(stopBtn, t('⏹ 중단', '⏹ Stop'));
- stopBtn.title = t('현재 작업 중단 요청', 'Stop working bots');
 }
 function renderMessengerQueueBar(cfg, raw) {
  const bar = $('ktmQueueBar');

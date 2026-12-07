@@ -2598,11 +2598,19 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     );
     final hasInterruptibleBot =
         !isHistory && (hasWorkingMember || typingPeers.isNotEmpty);
-    // Avoid duplicating working/waiting indicators in the chat list when the
-    // slim top _LiveWorkStatusBar is already showing active work.
+    // Avoid duplicating typing/working indicators in the chat list when the
+    // unified bottom _LiveWorkStatusBar is already showing active work.
+    final liveWorkKeys = <String>{for (final item in liveWorkItems) item.key};
+    final liveWorkNames = <String>{for (final item in liveWorkItems) item.name};
     final filteredTyping = liveWorkItems.isNotEmpty
         ? typingPeers
-              .where((t) => t.phase != 'working' && t.phase != 'waiting')
+              .where(
+                (t) =>
+                    t.phase != 'working' &&
+                    t.phase != 'waiting' &&
+                    !liveWorkKeys.contains('peer:${t.peer.id}') &&
+                    !liveWorkNames.contains(t.name),
+              )
               .toList()
         : typingPeers;
     final visibleTyping = filteredTyping.take(4).toList();
@@ -3122,13 +3130,6 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 },
               ),
             ),
-          _LiveWorkStatusBar(
-            controller: widget.controller,
-            roomId: widget.roomId,
-            members: members,
-            interrupting: _interrupting,
-            onInterrupt: isHistory ? null : () => _interruptWorkingBots(s),
-          ),
           Expanded(
             child: !hasTimelineOrTyping
                 ? Center(
@@ -3478,6 +3479,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ),
             )
           else ...[
+          _LiveWorkStatusBar(
+            controller: widget.controller,
+            roomId: widget.roomId,
+            members: members,
+            interrupting: _interrupting,
+            onInterrupt: () => _interruptWorkingBots(s),
+          ),
           if (hasInterruptibleBot && liveWorkItems.isEmpty)
             _buildInterruptBar(
               context,
@@ -5489,7 +5497,7 @@ class _LiveWorkStatusBarState extends State<_LiveWorkStatusBar>
           width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
           decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: borderColor, width: 0.6)),
+            border: Border(top: BorderSide(color: borderColor, width: 0.7)),
           ),
           child: Row(
             children: [
