@@ -835,6 +835,79 @@ class HubApiClient {
     return VoiceSttConfig.fromJson(data);
   }
 
+  /// Fetches the 010 telephony bridge configuration.
+  ///
+  /// Fail-open: hubs older than the telephony settings API return 404, and
+  /// those hubs must never break mobile connect/refresh. Transport or parse
+  /// failures likewise produce the empty/disabled configuration.
+  Future<TelephonyConfig> fetchTelephonyConfig() async {
+    try {
+      final data = await _requestJson(
+        'GET',
+        '/api/telephony/config',
+        timeout: const Duration(seconds: 6),
+      );
+      return TelephonyConfig.fromJson(data);
+    } catch (_) {
+      return const TelephonyConfig.empty();
+    }
+  }
+
+  Future<TelephonyConfig> saveTelephonyConfig({
+    bool? enabled,
+    String? defaultPeerId,
+    int? maxPerHour,
+    List<String>? allowedNumbers,
+    bool rotateSecret = false,
+  }) async {
+    final data = await _requestJson(
+      'PUT',
+      '/api/telephony/config',
+      body: {
+        'enabled': ?enabled,
+        'default_peer_id': ?defaultPeerId?.trim(),
+        'max_per_hour': ?maxPerHour,
+        'allowed_numbers': ?allowedNumbers,
+        if (rotateSecret) 'rotate_secret': true,
+      },
+      timeout: const Duration(seconds: 10),
+    );
+    return TelephonyConfig.fromJson(data);
+  }
+
+  Future<TelephonyConfig> clearTelephonyConfig() async {
+    final data = await _requestJson(
+      'DELETE',
+      '/api/telephony/config',
+      timeout: const Duration(seconds: 10),
+    );
+    return TelephonyConfig.fromJson(data);
+  }
+
+  /// Reveals the telephony webhook secret. The empty JSON object is required
+  /// so `_requestJson` always sends `Content-Type: application/json` (some
+  /// hubs reject bodyless POSTs with 415).
+  Future<String> revealTelephonySecret() async {
+    final data = await _requestJson(
+      'POST',
+      '/api/telephony/config/reveal',
+      body: const <String, dynamic>{},
+      timeout: const Duration(seconds: 10),
+    );
+    return (data['webhook_secret'] ?? '').toString();
+  }
+
+  /// Sends a live telephony test alert. As with [revealTelephonySecret], the
+  /// explicit empty object guarantees a JSON content type and a `{}` body.
+  Future<Map<String, dynamic>> sendTelephonyTestAlert() async {
+    return _requestJson(
+      'POST',
+      '/api/telephony/test',
+      body: const <String, dynamic>{},
+      timeout: const Duration(seconds: 12),
+    );
+  }
+
   /// Tests STT provider authentication (Direct Deepgram/OpenAI/Groq or LiveKit
   /// + worker) via `POST /api/voice/test`. Any non-empty fields override saved
   /// values so users can test credentials before saving.

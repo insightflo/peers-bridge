@@ -1196,6 +1196,125 @@ class PeerUpdateResult {
   }
 }
 
+const Object _telephonyCopySentinel = Object();
+
+/// Telephony bridge configuration returned by `GET /api/telephony/config`.
+///
+/// [revealedSecret] is intentionally ephemeral: it is populated only by a
+/// save/rotate response or an explicit reveal request and is never expected
+/// to be present in ordinary GET responses.
+class TelephonyConfig {
+  const TelephonyConfig({
+    this.enabled = false,
+    this.configured = false,
+    this.hasSecret = false,
+    this.secretMasked = '',
+    this.secretSource = '',
+    this.webhookUrl = '',
+    this.mcpUrl = '',
+    this.defaultPeerId = '',
+    this.maxPerHour = 60,
+    this.allowedNumbers = const <String>[],
+    this.mcpAllowedHostsConfigured = false,
+    this.deliveriesLastHour = 0,
+    this.updatedAt = '',
+    this.revealedSecret,
+  });
+
+  const TelephonyConfig.empty() : this();
+
+  final bool enabled;
+  final bool configured;
+  final bool hasSecret;
+  final String secretMasked;
+  final String secretSource;
+  final String webhookUrl;
+  final String mcpUrl;
+  final String defaultPeerId;
+  final int maxPerHour;
+  final List<String> allowedNumbers;
+  final bool mcpAllowedHostsConfigured;
+  final int deliveriesLastHour;
+  final String updatedAt;
+  final String? revealedSecret;
+
+  TelephonyConfig copyWith({
+    bool? enabled,
+    bool? configured,
+    bool? hasSecret,
+    String? secretMasked,
+    String? secretSource,
+    String? webhookUrl,
+    String? mcpUrl,
+    String? defaultPeerId,
+    int? maxPerHour,
+    List<String>? allowedNumbers,
+    bool? mcpAllowedHostsConfigured,
+    int? deliveriesLastHour,
+    String? updatedAt,
+    Object? revealedSecret = _telephonyCopySentinel,
+  }) {
+    return TelephonyConfig(
+      enabled: enabled ?? this.enabled,
+      configured: configured ?? this.configured,
+      hasSecret: hasSecret ?? this.hasSecret,
+      secretMasked: secretMasked ?? this.secretMasked,
+      secretSource: secretSource ?? this.secretSource,
+      webhookUrl: webhookUrl ?? this.webhookUrl,
+      mcpUrl: mcpUrl ?? this.mcpUrl,
+      defaultPeerId: defaultPeerId ?? this.defaultPeerId,
+      maxPerHour: maxPerHour ?? this.maxPerHour,
+      allowedNumbers: allowedNumbers ?? this.allowedNumbers,
+      mcpAllowedHostsConfigured:
+          mcpAllowedHostsConfigured ?? this.mcpAllowedHostsConfigured,
+      deliveriesLastHour: deliveriesLastHour ?? this.deliveriesLastHour,
+      updatedAt: updatedAt ?? this.updatedAt,
+      revealedSecret: identical(revealedSecret, _telephonyCopySentinel)
+          ? this.revealedSecret
+          : revealedSecret as String?,
+    );
+  }
+
+  factory TelephonyConfig.fromJson(Map<String, dynamic> json) {
+    int parseInt(dynamic raw, int fallback) {
+      if (raw is num) return raw.toInt();
+      return int.tryParse((raw ?? '').toString()) ?? fallback;
+    }
+
+    final rawAllowed = json['allowed_numbers'];
+    var allowedNumbers = const <String>[];
+    if (rawAllowed is List) {
+      allowedNumbers = rawAllowed
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toList(growable: false);
+    } else if (rawAllowed is String && rawAllowed.trim().isNotEmpty) {
+      allowedNumbers = rawAllowed
+          .split(RegExp(r'[\s,]+'))
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList(growable: false);
+    }
+
+    return TelephonyConfig(
+      enabled: json['enabled'] == true,
+      configured: json['configured'] == true,
+      hasSecret: json['has_secret'] == true,
+      secretMasked: _stringOrNull(json['secret_masked']) ?? '',
+      secretSource: _stringOrNull(json['secret_source']) ?? '',
+      webhookUrl: _stringOrNull(json['webhook_url']) ?? '',
+      mcpUrl: _stringOrNull(json['mcp_url']) ?? '',
+      defaultPeerId: _stringOrNull(json['default_peer_id']) ?? '',
+      maxPerHour: parseInt(json['max_per_hour'], 60),
+      allowedNumbers: allowedNumbers,
+      mcpAllowedHostsConfigured: json['mcp_allowed_hosts_configured'] == true,
+      deliveriesLastHour: parseInt(json['deliveries_last_hour'], 0),
+      updatedAt: _stringOrNull(json['updated_at']) ?? '',
+      revealedSecret: _stringOrNull(json['webhook_secret']),
+    );
+  }
+}
+
 /// Voice STT & TTS capability returned by `GET /api/voice/config`.
 class VoiceSttConfig {
   const VoiceSttConfig({

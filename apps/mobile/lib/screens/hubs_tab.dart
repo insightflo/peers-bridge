@@ -8,6 +8,7 @@ import '../services/notification_service.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/hub_auth_sheet.dart';
+import '../widgets/telephony_settings_sheet.dart';
 import '../widgets/voice_settings_sheet.dart';
 import 'onboarding_screen.dart';
 
@@ -532,6 +533,44 @@ class HubsTab extends StatelessWidget {
                 trailing: OutlinedButton(
                   key: const ValueKey('hubs-voice-settings-btn'),
                   onPressed: () => showVoiceSettingsSheet(context, controller),
+                  child: Text(
+                    s.t('설정', 'Configure'),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                key: const ValueKey('hubs-telephony-settings-tile'),
+                leading: Icon(
+                  Icons.phone_in_talk_outlined,
+                  color: controller.telephonyConfig.enabled
+                      ? AppColors.teal
+                      : null,
+                ),
+                title: Text(
+                  s.t('📞 전화·문자(010) 연동', '📞 Phone · SMS (010) Bridge'),
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: Text(
+                  controller.telephonyConfig.enabled
+                      ? s.t(
+                          '켜짐 · 시간당 ${controller.telephonyConfig.maxPerHour}건 제한',
+                          'ON · Max ${controller.telephonyConfig.maxPerHour}/hr',
+                        )
+                      : s.t(
+                          '꺼짐 · 010 통화·문자 요약 알림',
+                          'OFF · 010 call & SMS summary alerts',
+                        ),
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+                trailing: OutlinedButton(
+                  key: const ValueKey('hubs-telephony-settings-btn'),
+                  onPressed: () =>
+                      showTelephonySettingsSheet(context, controller),
                   child: Text(
                     s.t('설정', 'Configure'),
                     style: const TextStyle(fontSize: 12),
@@ -1147,8 +1186,7 @@ class _VersionSyncCard extends StatelessWidget {
                             ),
                             const SizedBox(height: 4),
                             TextButton.icon(
-                              onPressed: () =>
-                                  _copyUpdateCommand(context, cmd),
+                              onPressed: () => _copyUpdateCommand(context, cmd),
                               icon: const Icon(
                                 Icons.copy_all_outlined,
                                 size: 16,
