@@ -16,139 +16,180 @@ import 'package:peers_bridge_mobile/theme/app_theme.dart';
 
 void main() {
   group('PeerInfo adapter update metadata', () {
-    test('fromJson parses client_version, client_adapter, update_available and defaults', () {
-      final outdated = PeerInfo.fromJson({
-        'id': 'p1',
-        'alias': 'OldBridge',
-        'kind': 'openbot-host',
-        'status': 'online',
-        'client_version': '0.3.30',
-        'client_adapter': 'openbot_bridge.py',
-        'update_available': true,
-      });
-      expect(outdated.clientVersion, '0.3.30');
-      expect(outdated.clientAdapter, 'openbot_bridge.py');
-      expect(outdated.updateAvailable, isTrue);
-      expect(
-        outdated.adapterUpdateCommand,
-        'python3 openbot_bridge.py --self-update',
-      );
+    test(
+      'fromJson parses client_version, client_adapter, update_available and defaults',
+      () {
+        final outdated = PeerInfo.fromJson({
+          'id': 'p1',
+          'alias': 'OldBridge',
+          'kind': 'openbot-host',
+          'status': 'online',
+          'client_version': '0.3.30',
+          'client_adapter': 'openbot_bridge.py',
+          'update_available': true,
+        });
+        expect(outdated.clientVersion, '0.3.30');
+        expect(outdated.clientAdapter, 'openbot_bridge.py');
+        expect(outdated.updateAvailable, isTrue);
+        expect(outdated.updateMode, 'remote_bridge');
+        expect(outdated.remoteUpdateStatus, isNull);
+        expect(outdated.remoteUpdateDetail, isNull);
+        expect(
+          outdated.adapterUpdateCommand,
+          'python3 openbot_bridge.py --self-update',
+        );
 
-      final legacyHost = PeerInfo.fromJson({
-        'id': 'p2',
-        'alias': 'LegacyHost',
-        'kind': 'openbot-host',
-        'status': 'online',
-        'client_version': null,
-        'client_adapter': null,
-        'update_available': 1,
-      });
-      expect(legacyHost.clientVersion, isNull);
-      expect(legacyHost.clientAdapter, isNull);
-      expect(legacyHost.updateAvailable, isTrue);
-      expect(
-        legacyHost.adapterUpdateCommand,
-        'python3 openbot_bridge.py --self-update',
-      );
+        final legacyHost = PeerInfo.fromJson({
+          'id': 'p2',
+          'alias': 'LegacyHost',
+          'kind': 'openbot-host',
+          'status': 'online',
+          'client_version': null,
+          'client_adapter': null,
+          'update_available': 1,
+        });
+        expect(legacyHost.clientVersion, isNull);
+        expect(legacyHost.clientAdapter, isNull);
+        expect(legacyHost.updateAvailable, isTrue);
+        expect(
+          legacyHost.adapterUpdateCommand,
+          'python3 openbot_bridge.py --self-update',
+        );
 
-      final upToDate = PeerInfo.fromJson({
-        'id': 'p3',
-        'alias': 'CurrentBot',
+        final upToDate = PeerInfo.fromJson({
+          'id': 'p3',
+          'alias': 'CurrentBot',
+          'kind': 'mcp',
+          'status': 'online',
+        });
+        expect(upToDate.clientVersion, isNull);
+        expect(upToDate.clientAdapter, isNull);
+        expect(upToDate.updateAvailable, isFalse);
+        expect(upToDate.updateMode, 'bot_chat');
+        expect(
+          upToDate.adapterUpdateCommand,
+          'python3 ~/.peers-bridge/peers_client.py update',
+        );
+      },
+    );
+
+    test('fromJson parses explicit update mode and remote update status', () {
+      final peer = PeerInfo.fromJson({
+        'id': 'p-remote',
+        'alias': 'RemoteBot',
         'kind': 'mcp',
         'status': 'online',
+        'update_mode': 'bot_chat',
+        'remote_update_status': 'queued',
+        'remote_update_detail': 'Waiting for the bot bridge',
       });
-      expect(upToDate.clientVersion, isNull);
-      expect(upToDate.clientAdapter, isNull);
-      expect(upToDate.updateAvailable, isFalse);
-      expect(
-        upToDate.adapterUpdateCommand,
-        'python3 ~/.peers-bridge/peers_client.py update',
-      );
-    });
+      expect(peer.updateMode, 'bot_chat');
+      expect(peer.remoteUpdateStatus, 'queued');
+      expect(peer.remoteUpdateDetail, 'Waiting for the bot bridge');
 
-    test('adapterUpdateCommand maps explicit and fallback adapters accurately', () {
-      expect(
-        const PeerInfo(
-          id: 'a',
-          status: 'online',
-          clientAdapter: 'herdr_bridge.py',
-        ).adapterUpdateCommand,
-        'python3 herdr_bridge.py --self-update',
-      );
-      expect(
-        const PeerInfo(
-          id: 'b',
-          status: 'online',
-          clientAdapter: 'service_bridge.py',
-        ).adapterUpdateCommand,
-        'python3 service_bridge.py --self-update',
-      );
-      expect(
-        const PeerInfo(
-          id: 'c',
-          status: 'online',
-          clientAdapter: 'peers_client.py',
-        ).adapterUpdateCommand,
-        'python3 ~/.peers-bridge/peers_client.py update',
-      );
-      expect(
-        const PeerInfo(
-          id: 'd',
-          status: 'online',
-          kind: 'openbot',
-          clientAdapter: '   ',
-        ).adapterUpdateCommand,
-        'python3 openbot_bridge.py --self-update',
-      );
-      expect(
-        const PeerInfo(
-          id: 'e',
-          status: 'online',
-          kind: 'mcp',
-        ).adapterUpdateCommand,
-        'python3 ~/.peers-bridge/peers_client.py update',
-      );
-    });
-
-    test('HubSnapshot preserves update fields when resolving host agent metadata', () {
-      final snap = HubSnapshot.fromJson({
-        'peers': [
-          {
-            'id': 'host-1',
-            'alias': 'OpenBot-Mac',
-            'kind': 'openbot-host',
-            'status': 'online',
-            'client_version': '0.3.30',
-            'client_adapter': 'openbot_bridge.py',
-            'update_available': true,
-            'agents': [
-              {'id': 'main', 'name': '운영봇'},
-            ],
-          },
-          {
-            'id': 'child-1',
-            'alias': 'OpenBot-Mac-Rep',
-            'kind': 'openbot',
-            'status': 'online',
-            'host_id': 'host-1',
-            'agent_id': 'main',
-            'client_version': '0.3.30',
-            'client_adapter': 'openbot_bridge.py',
-            'update_available': true,
-          },
-        ],
-        'recent_messages': [],
-        'rooms': [],
-        'tasks': [],
-        'task_counts': {},
+      final human = PeerInfo.fromJson({
+        'id': 'me',
+        'role': 'human',
+        'status': 'online',
       });
-
-      final child = snap.peers.firstWhere((p) => p.id == 'child-1');
-      expect(child.label, '운영봇');
-      expect(child.clientVersion, '0.3.30');
-      expect(child.clientAdapter, 'openbot_bridge.py');
-      expect(child.updateAvailable, isTrue);
+      expect(human.updateMode, 'manual');
     });
+
+    test(
+      'adapterUpdateCommand maps explicit and fallback adapters accurately',
+      () {
+        expect(
+          const PeerInfo(
+            id: 'a',
+            status: 'online',
+            clientAdapter: 'herdr_bridge.py',
+          ).adapterUpdateCommand,
+          'python3 herdr_bridge.py --self-update',
+        );
+        expect(
+          const PeerInfo(
+            id: 'b',
+            status: 'online',
+            clientAdapter: 'service_bridge.py',
+          ).adapterUpdateCommand,
+          'python3 service_bridge.py --self-update',
+        );
+        expect(
+          const PeerInfo(
+            id: 'c',
+            status: 'online',
+            clientAdapter: 'peers_client.py',
+          ).adapterUpdateCommand,
+          'python3 ~/.peers-bridge/peers_client.py update',
+        );
+        expect(
+          const PeerInfo(
+            id: 'd',
+            status: 'online',
+            kind: 'openbot',
+            clientAdapter: '   ',
+          ).adapterUpdateCommand,
+          'python3 openbot_bridge.py --self-update',
+        );
+        expect(
+          const PeerInfo(
+            id: 'e',
+            status: 'online',
+            kind: 'mcp',
+          ).adapterUpdateCommand,
+          'python3 ~/.peers-bridge/peers_client.py update',
+        );
+      },
+    );
+
+    test(
+      'HubSnapshot preserves update fields when resolving host agent metadata',
+      () {
+        final snap = HubSnapshot.fromJson({
+          'peers': [
+            {
+              'id': 'host-1',
+              'alias': 'OpenBot-Mac',
+              'kind': 'openbot-host',
+              'status': 'online',
+              'client_version': '0.3.30',
+              'client_adapter': 'openbot_bridge.py',
+              'update_available': true,
+              'agents': [
+                {'id': 'main', 'name': '운영봇'},
+              ],
+            },
+            {
+              'id': 'child-1',
+              'alias': 'OpenBot-Mac-Rep',
+              'kind': 'openbot',
+              'status': 'online',
+              'host_id': 'host-1',
+              'agent_id': 'main',
+              'client_version': '0.3.30',
+              'client_adapter': 'openbot_bridge.py',
+              'update_available': true,
+              'update_mode': 'remote_bridge',
+              'remote_update_status': 'queued',
+              'remote_update_detail': 'Bridge update queued',
+            },
+          ],
+          'recent_messages': [],
+          'rooms': [],
+          'tasks': [],
+          'task_counts': {},
+        });
+
+        final child = snap.peers.firstWhere((p) => p.id == 'child-1');
+        expect(child.label, '운영봇');
+        expect(child.clientVersion, '0.3.30');
+        expect(child.clientAdapter, 'openbot_bridge.py');
+        expect(child.updateAvailable, isTrue);
+        expect(child.updateMode, 'remote_bridge');
+        expect(child.remoteUpdateStatus, 'queued');
+        expect(child.remoteUpdateDetail, 'Bridge update queued');
+      },
+    );
   });
 
   group('PeersTab adapter update badge & bottom sheet', () {
@@ -286,17 +327,48 @@ void main() {
         await tester.pumpAndSettle();
 
         // Outdated host & outdated offline bot show the badge; up-to-date bot does not.
-        expect(find.byKey(const ValueKey('peer-update-host-legacy')), findsOneWidget);
-        expect(find.byKey(const ValueKey('peer-update-bot-outdated')), findsOneWidget);
-        expect(find.byKey(const ValueKey('peer-update-bot-fresh')), findsNothing);
-        expect(find.text('⬆️ 구버전'), findsNWidgets(2));
+        expect(
+          find.byKey(const ValueKey('peer-update-host-legacy')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('peer-update-bot-outdated')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('peer-update-bot-fresh')),
+          findsNothing,
+        );
+        expect(find.text('⬆️ 업데이트'), findsNWidgets(2));
 
-        // Tap outdated bot badge -> bottom sheet shows version diff, command, and auto-update tip.
-        await tester.tap(find.byKey(const ValueKey('peer-update-bot-outdated')));
+        // Tap outdated bot badge -> primary sheet is 1-click friendly; manual CLI stays collapsed.
+        await tester.tap(
+          find.byKey(const ValueKey('peer-update-bot-outdated')),
+        );
         await tester.pumpAndSettle();
 
-        expect(find.text('⬆️ Herdr-Worker 어댑터 업데이트'), findsOneWidget);
+        expect(find.text('⬆️ Herdr-Worker 업데이트'), findsOneWidget);
         expect(find.text('0.3.31 → 0.3.39'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('peer-update-run-btn')),
+          findsOneWidget,
+        );
+        expect(find.text('⬆️ 지금 자동 업데이트'), findsOneWidget);
+        expect(
+          find.text('python3 herdr_bridge.py --self-update'),
+          findsNothing,
+        );
+        expect(find.textContaining('PEERS_AUTO_UPDATE=1'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('peer-update-advanced-toggle')),
+          findsOneWidget,
+        );
+
+        // Expand Advanced -> manual command, copy button, and compatibility tip appear.
+        await tester.tap(
+          find.byKey(const ValueKey('peer-update-advanced-toggle')),
+        );
+        await tester.pumpAndSettle();
         expect(
           find.text('python3 herdr_bridge.py --self-update'),
           findsOneWidget,
@@ -310,14 +382,22 @@ void main() {
         expect(find.text('업데이트 명령 복사 완료'), findsOneWidget);
 
         // Dismiss sheet and tap legacy host badge -> shows legacy → 0.3.39 and openbot_bridge command.
-        Navigator.of(tester.element(find.text('⬆️ Herdr-Worker 어댑터 업데이트'))).pop();
+        Navigator.of(tester.element(find.text('⬆️ Herdr-Worker 업데이트'))).pop();
         await tester.pumpAndSettle();
 
         await tester.tap(find.byKey(const ValueKey('peer-update-host-legacy')));
         await tester.pumpAndSettle();
 
-        expect(find.text('⬆️ OpenBot-Cloud 어댑터 업데이트'), findsOneWidget);
-        expect(find.text('legacy → 0.3.39'), findsOneWidget);
+        expect(find.text('⬆️ OpenBot-Cloud 업데이트'), findsOneWidget);
+        expect(find.text('이전 버전 → 0.3.39'), findsOneWidget);
+        expect(
+          find.text('python3 openbot_bridge.py --self-update'),
+          findsNothing,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('peer-update-advanced-toggle')),
+        );
+        await tester.pumpAndSettle();
         expect(
           find.text('python3 openbot_bridge.py --self-update'),
           findsOneWidget,
@@ -350,8 +430,16 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('peer-update-bot-outdated')));
       await tester.pumpAndSettle();
 
-      expect(find.text('⬆️ Update Herdr-Worker Adapter'), findsOneWidget);
+      expect(find.text('⬆️ Update Herdr-Worker'), findsOneWidget);
       expect(find.text('0.3.31 → 0.3.39'), findsOneWidget);
+      expect(find.text('⬆️ Update Automatically'), findsOneWidget);
+      expect(find.text('Copy Command'), findsNothing);
+      expect(find.textContaining('PEERS_AUTO_UPDATE=1'), findsNothing);
+
+      await tester.tap(
+        find.byKey(const ValueKey('peer-update-advanced-toggle')),
+      );
+      await tester.pumpAndSettle();
       expect(find.text('Copy Command'), findsOneWidget);
       expect(find.textContaining('PEERS_AUTO_UPDATE=1'), findsOneWidget);
 

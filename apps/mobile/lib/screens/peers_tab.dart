@@ -255,116 +255,230 @@ class PeersTab extends StatelessWidget {
     final currentVersion =
         (peer.clientVersion != null && peer.clientVersion!.trim().isNotEmpty)
         ? peer.clientVersion!.trim()
-        : 'legacy';
+        : s.t('이전 버전', 'Previous version');
     final hubVersion = controller.versionInfo?.serverVersion.trim() ?? '';
     final versionLine = hubVersion.isNotEmpty
         ? '$currentVersion → $hubVersion'
         : s.t('$currentVersion → 허브 최신', '$currentVersion → Hub latest');
     final cmd = peer.adapterUpdateCommand;
+    var advancedExpanded = false;
+    var updateRunning = false;
 
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  s.t(
-                    '⬆️ ${peer.label} 어댑터 업데이트',
-                    '⬆️ Update ${peer.label} Adapter',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    s.t('⬆️ ${peer.label} 업데이트', '⬆️ Update ${peer.label}'),
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Text(
+                        s.t('버전: ', 'Version: '),
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: cs.onSurface.withValues(alpha: 0.72),
+                        ),
+                      ),
+                      Flexible(
+                        child: Text(
+                          versionLine,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontFamily: 'monospace',
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.amber,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
+                  const SizedBox(height: 10),
+                  Text(
+                    s.t(
+                      '서버나 터미널 작업 없이, 여기서 한 번 눌러 업데이트할 수 있습니다.',
+                      'Update in one tap right here — no server or terminal work required.',
+                    ),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.4,
+                      color: cs.onSurface.withValues(alpha: 0.72),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  if (peer.updateMode == 'remote_bridge' ||
+                      peer.updateMode == 'bot_chat') ...[
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        key: const ValueKey('peer-update-run-btn'),
+                        onPressed: updateRunning
+                            ? null
+                            : () async {
+                                setModalState(() => updateRunning = true);
+                                final result = await controller
+                                    .triggerPeerUpdate(peer.id);
+                                if (!ctx.mounted) return;
+                                setModalState(() => updateRunning = false);
+                                if (!context.mounted) return;
+                                final detail = result.detail?.trim() ?? '';
+                                final base = result.ok
+                                    ? (peer.updateMode == 'bot_chat'
+                                          ? s.t(
+                                              '봇에게 업데이트 요청을 보냈습니다.',
+                                              'Update request sent to the bot.',
+                                            )
+                                          : s.t(
+                                              '자동 업데이트를 시작했습니다.',
+                                              'Automatic update started.',
+                                            ))
+                                    : s.t(
+                                        '업데이트 요청에 실패했습니다.',
+                                        'Update request failed.',
+                                      );
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      detail.isEmpty ? base : '$base · $detail',
+                                    ),
+                                  ),
+                                );
+                              },
+                        icon: updateRunning
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : Icon(
+                                peer.updateMode == 'bot_chat'
+                                    ? Icons.smart_toy_outlined
+                                    : Icons.system_update_alt_rounded,
+                                size: 18,
+                              ),
+                        label: Text(
+                          peer.updateMode == 'bot_chat'
+                              ? s.t(
+                                  '💬 봇에게 업데이트 요청 보내기',
+                                  '💬 Ask Bot to Update',
+                                )
+                              : s.t('⬆️ 지금 자동 업데이트', '⬆️ Update Automatically'),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ] else ...[
                     Text(
-                      s.t('버전: ', 'Version: '),
+                      s.t(
+                        '이 항목은 허브 관리자가 직접 업데이트해야 합니다.',
+                        'This item must be updated by your hub administrator.',
+                      ),
                       style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
+                        fontSize: 12.5,
+                        height: 1.4,
                         color: cs.onSurface.withValues(alpha: 0.72),
                       ),
                     ),
-                    Flexible(
-                      child: Text(
-                        versionLine,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontFamily: 'monospace',
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.amber,
-                        ),
+                    const SizedBox(height: 12),
+                  ],
+                  ExpansionTile(
+                    key: const ValueKey('peer-update-advanced-toggle'),
+                    initiallyExpanded: false,
+                    tilePadding: EdgeInsets.zero,
+                    childrenPadding: const EdgeInsets.only(bottom: 8),
+                    title: Text(
+                      s.t('고급 · 수동 실행 명령 보기', 'Advanced · Manual command'),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isDark ? AppColors.darkPanel : AppColors.lightBg,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: isDark
-                          ? AppColors.darkBorder
-                          : AppColors.lightBorder,
-                    ),
-                  ),
-                  child: SelectableText(
-                    cmd,
-                    maxLines: 1,
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 12.5,
-                      color: AppColors.teal,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    key: const ValueKey('adapter-update-copy-btn'),
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: cmd));
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            s.t('업데이트 명령 복사 완료', 'Copied update command'),
+                    onExpansionChanged: (expanded) =>
+                        setModalState(() => advancedExpanded = expanded),
+                    children: [
+                      if (advancedExpanded) ...[
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? AppColors.darkPanel
+                                : AppColors.lightBg,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: isDark
+                                  ? AppColors.darkBorder
+                                  : AppColors.lightBorder,
+                            ),
+                          ),
+                          child: SelectableText(
+                            cmd,
+                            maxLines: 2,
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 12.5,
+                              color: AppColors.teal,
+                            ),
                           ),
                         ),
-                      );
-                    },
-                    icon: const Icon(Icons.copy, size: 16),
-                    label: Text(s.t('명령 복사', 'Copy Command')),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.icon(
+                            key: const ValueKey('adapter-update-copy-btn'),
+                            onPressed: () {
+                              Clipboard.setData(ClipboardData(text: cmd));
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    s.t(
+                                      '업데이트 명령 복사 완료',
+                                      'Copied update command',
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.copy, size: 16),
+                            label: Text(s.t('명령 복사', 'Copy Command')),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          s.t(
+                            '팁: 환경변수 PEERS_AUTO_UPDATE=1 은 openbot_bridge.py 자동 업데이트 전용입니다. 그 외 어댑터는 위 --self-update 명령 또는 git pull로 업데이트하세요.',
+                            'Tip: PEERS_AUTO_UPDATE=1 enables automatic updates for openbot_bridge.py only. Update other bridges with the --self-update command above or git pull.',
+                          ),
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.4,
+                            color: cs.onSurface.withValues(alpha: 0.68),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  s.t(
-                    '팁: 환경변수 PEERS_AUTO_UPDATE=1 은 openbot_bridge.py 자동 업데이트 전용입니다. 그 외 어댑터는 위 --self-update 명령 또는 git pull로 업데이트하세요.',
-                    'Tip: PEERS_AUTO_UPDATE=1 enables automatic updates for openbot_bridge.py only. Update other bridges with the --self-update command above or git pull.',
-                  ),
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 1.4,
-                    color: cs.onSurface.withValues(alpha: 0.68),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -372,13 +486,40 @@ class PeersTab extends StatelessWidget {
     );
   }
 
+  bool _shouldShowAdapterUpdateBadge(PeerInfo peer) {
+    final status = peer.remoteUpdateStatus?.toLowerCase() ?? '';
+    return peer.updateAvailable ||
+        status == 'queued' ||
+        status == 'updating' ||
+        status == 'failed';
+  }
+
   Widget _buildAdapterUpdateBadge(
     BuildContext context,
     AppStrings s,
     PeerInfo peer,
   ) {
+    if (!_shouldShowAdapterUpdateBadge(peer)) {
+      return const SizedBox.shrink();
+    }
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final fg = isDark ? AppColors.amber : const Color(0xFFB45309);
+    final status = peer.remoteUpdateStatus?.toLowerCase() ?? '';
+    final isUpdating =
+        status == 'queued' ||
+        status == 'updating' ||
+        controller.updatingPeerIds.contains(peer.id);
+    final isFailed = status == 'failed';
+    final accent = isFailed
+        ? AppColors.rose
+        : (isUpdating ? AppColors.cyan : AppColors.amber);
+    final fg = isDark
+        ? accent
+        : (isFailed ? AppColors.rose : const Color(0xFFB45309));
+    final label = isUpdating
+        ? s.t('⏳ 업데이트 중', '⏳ Updating')
+        : isFailed
+        ? s.t('⚠️ 업데이트 실패', '⚠️ Update failed')
+        : s.t('⬆️ 업데이트', '⬆️ Update');
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -388,15 +529,15 @@ class PeersTab extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
           decoration: BoxDecoration(
-            color: AppColors.amber.withValues(alpha: isDark ? 0.16 : 0.14),
+            color: accent.withValues(alpha: isDark ? 0.16 : 0.14),
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
-              color: AppColors.amber.withValues(alpha: isDark ? 0.50 : 0.55),
+              color: accent.withValues(alpha: isDark ? 0.50 : 0.55),
               width: 0.9,
             ),
           ),
           child: Text(
-            s.t('⬆️ 구버전', '⬆️ Update'),
+            label,
             style: TextStyle(
               fontSize: 10.5,
               fontWeight: FontWeight.w700,
@@ -590,13 +731,35 @@ class PeersTab extends StatelessWidget {
                 child: IntrinsicHeight(
                   child: Row(
                     children: [
-                      _metricCell('ONLINE', '$onlineCount', AppColors.emerald),
+                      _metricCell(
+                        s.t('온라인', 'ONLINE'),
+                        '$onlineCount',
+                        AppColors.emerald,
+                      ),
                       _metricDivider(context),
-                      _metricCell('WORK', '$workingCount', AppColors.cyan),
+                      _metricCell(
+                        s.t('작업', 'WORK'),
+                        '$workingCount',
+                        AppColors.cyan,
+                      ),
                       _metricDivider(context),
-                      _metricCell('OFF', '$offlineCount', AppColors.darkMuted),
+                      _metricCell(
+                        s.t('오프', 'OFF'),
+                        '$offlineCount',
+                        AppColors.darkMuted,
+                      ),
                       _metricDivider(context),
-                      _metricCell('QUEUE', '$queued', AppColors.amber),
+                      _metricCell(
+                        s.t('전체', 'TOTAL'),
+                        '${bots.length}',
+                        AppColors.teal,
+                      ),
+                      _metricDivider(context),
+                      _metricCell(
+                        s.t('대기', 'QUEUED'),
+                        '$queued',
+                        AppColors.amber,
+                      ),
                     ],
                   ),
                 ),
@@ -755,7 +918,7 @@ class PeersTab extends StatelessWidget {
               ),
             ),
           ),
-          if (host.updateAvailable) ...[
+          if (_shouldShowAdapterUpdateBadge(host)) ...[
             const SizedBox(width: 6),
             _buildAdapterUpdateBadge(context, s, host),
           ],
@@ -1064,7 +1227,7 @@ class PeersTab extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (peer.updateAvailable) ...[
+                    if (_shouldShowAdapterUpdateBadge(peer)) ...[
                       const SizedBox(height: 5),
                       _buildAdapterUpdateBadge(context, s, peer),
                     ],

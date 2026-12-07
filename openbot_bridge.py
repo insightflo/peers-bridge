@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 USER_AGENT = "peers-bridge/1.0"
-BRIDGE_VERSION = "0.4.1"
+BRIDGE_VERSION = "0.5.10"
 BRIDGE_ADAPTER = "openbot_bridge.py"
 AUTO_UPDATE_CHECK_INTERVAL_SECONDS = 600.0
 DEFAULT_ATTACHMENT_DIR = Path.home() / ".peers-bridge" / "attachments"
@@ -193,9 +193,9 @@ def self_update_from_hub(
         want_sha = str(entry.get("sha256") or "")
         cur_sha = _file_sha256(script_target)
         if not force and _is_git_checkout(script_target):
-            result["skipped"].append({"path": str(script_target), "reason": "git_checkout"})
+            result["skipped"].append({"path": str(script_target), "file": BRIDGE_ADAPTER, "reason": "git_checkout"})
         elif want_sha and cur_sha == want_sha and not force:
-            result["skipped"].append({"path": str(script_target), "reason": "up_to_date"})
+            result["skipped"].append({"path": str(script_target), "file": BRIDGE_ADAPTER, "reason": "up_to_date"})
         else:
             raw = _fetch(BRIDGE_ADAPTER)
             _atomic_write_verified(script_target, raw, expected_sha256=want_sha, verify_python=True)
@@ -209,10 +209,10 @@ def self_update_from_hub(
         for sp in _discover_skill_targets(skill_paths):
             sp_res = sp.expanduser().resolve() if sp.exists() else sp.expanduser()
             if not force and _is_git_checkout(sp_res):
-                result["skipped"].append({"path": str(sp_res), "reason": "git_checkout"})
+                result["skipped"].append({"path": str(sp_res), "file": "SKILL.md", "reason": "git_checkout"})
                 continue
             if want_sha and _file_sha256(sp_res) == want_sha and not force:
-                result["skipped"].append({"path": str(sp_res), "reason": "up_to_date"})
+                result["skipped"].append({"path": str(sp_res), "file": "SKILL.md", "reason": "up_to_date"})
                 continue
             if raw_skill is None:
                 raw_skill = _fetch("SKILL.md")
@@ -220,6 +220,24 @@ def self_update_from_hub(
             result["updated"].append({"path": str(sp_res), "file": "SKILL.md", "sha256": want_sha})
 
     return result
+
+
+def _update_skip_reasons(update_result: dict[str, Any], file_name: str) -> set[str]:
+    """Return skip reasons belonging to one bundle file from a self-update result."""
+    reasons: set[str] = set()
+    skipped = update_result.get("skipped")
+    if not isinstance(skipped, list):
+        return reasons
+    for item in skipped:
+        if not isinstance(item, dict):
+            continue
+        item_file = str(item.get("file") or "").strip()
+        path_name = Path(str(item.get("path") or "")).name
+        if item_file == file_name or (not item_file and (not path_name or path_name == file_name)):
+            reason = str(item.get("reason") or "").strip()
+            if reason:
+                reasons.add(reason)
+    return reasons
 
 
 def sanitize_attachment_name(raw: str) -> str:
@@ -1221,6 +1239,8 @@ class OpenBotPeersDaemon:
         self._lock = threading.RLock()
         self._stop_event = threading.Event()
         self._wake_event = threading.Event()
+        self._hb_wake_event = threading.Event()
+        self._update_lock = threading.Lock()
         self._delivered_ids: set[int] = set()
         self._sse_thread: threading.Thread | None = None
         # Live delivery activity tracking: target_peer_id -> (agent_id, delivery_id, started_monotonic)
@@ -1288,6 +1308,7 @@ class OpenBotPeersDaemon:
             self.last_error = "peer revoked by broker"
         self._stop_event.set()
         self._wake_event.set()
+        self._hb_wake_event.set()
 
     @property
     def host_mode(self) -> bool:
@@ -1763,7 +1784,9 @@ class OpenBotPeersDaemon:
         if self.host_mode and isinstance(served, list):
             self._set_served(served)
         bundle_ver = str(payload.get("bundle_version") or "").strip()
-        if (
+        if payload.get("update_requested"):
+            self._handle_remote_update_request()
+        elif (
             self.auto_update
             and bundle_ver
             and _parse_semver(bundle_ver) > _parse_semver(BRIDGE_VERSION)
@@ -1780,8 +1803,59 @@ class OpenBotPeersDaemon:
                     self._restart_for_update = True
                     self._stop_event.set()
                     self._wake_event.set()
+                    self._hb_wake_event.set()
             except Exception as exc:
                 print(f"[openbot-bridge] auto-update check failed: {exc}", file=sys.stderr, flush=True)
+
+    def _report_update_status(self, status: str, detail: str = "") -> None:
+        with self._lock:
+            peer_id = self.peer_id
+        if not peer_id:
+            return
+        body: dict[str, Any] = {
+            "id": peer_id,
+            "client_version": BRIDGE_VERSION,
+            "client_adapter": BRIDGE_ADAPTER,
+            "client_sha256": _self_sha256(),
+            "update_status": status,
+        }
+        if detail:
+            body["update_detail"] = detail[:240]
+        try:
+            self._post_json("/heartbeat", body, timeout=8.0)
+        except Exception as exc:
+            print(f"[openbot-bridge] update status report failed: {exc}", file=sys.stderr, flush=True)
+
+    def _handle_remote_update_request(self) -> None:
+        """Run a hub-requested self-update once and report its lifecycle back."""
+        if not self._update_lock.acquire(blocking=False):
+            return
+        try:
+            self._report_update_status("updating")
+            try:
+                upd = self_update_from_hub(self.broker_url, self.broker_auth, force=False, sync_skill=True)
+            except Exception as exc:
+                detail = str(exc) or exc.__class__.__name__
+                self._report_update_status("failed", detail)
+                print(f"[openbot-bridge] requested update failed: {detail}", file=sys.stderr, flush=True)
+                return
+            reasons = _update_skip_reasons(upd, BRIDGE_ADAPTER)
+            if "git_checkout" in reasons:
+                self._report_update_status("failed", "git_checkout")
+                print("[openbot-bridge] requested update skipped: git checkout", file=sys.stderr, flush=True)
+                return
+            script_updated = bool(upd.get("script_updated"))
+            if script_updated or "up_to_date" in reasons:
+                self._report_update_status("updated", "" if script_updated else "already_up_to_date")
+                if script_updated:
+                    self._restart_for_update = True
+                    self._stop_event.set()
+                    self._wake_event.set()
+                    self._hb_wake_event.set()
+                return
+            self._report_update_status("failed", "update_not_applied")
+        finally:
+            self._update_lock.release()
 
     def _set_served(self, served_peers: list[Any]) -> None:
         """Replace `served`/`served_alias` wholesale from a heartbeat response."""
@@ -2299,6 +2373,9 @@ class OpenBotPeersDaemon:
             if isinstance(parsed, dict) and str(parsed.get("type") or "").strip().lower() == "interrupt":
                 req_peer_id = str(parsed.get("peer_id") or "").strip()
                 self._handle_hub_interrupt(req_peer_id, parsed.get("seq"), reason="sse")
+        if event_name == "peer_update_requested":
+            self._hb_wake_event.set()
+            self._wake_event.set()
         if event_name == "wake" or '"messages"' in data:
             self._wake_event.set()
         return True
@@ -2364,6 +2441,7 @@ class OpenBotPeersDaemon:
     def stop(self) -> None:
         self._stop_event.set()
         self._wake_event.set()
+        self._hb_wake_event.set()
         if self._sse_thread and self._sse_thread.is_alive():
             self._sse_thread.join(timeout=2.0)
         self.unregister()
@@ -2383,7 +2461,10 @@ class OpenBotPeersDaemon:
                 try:
                     self.register()
                     now = time.monotonic()
-                    if now - last_heartbeat >= self.heartbeat_interval:
+                    heartbeat_forced = self._hb_wake_event.is_set()
+                    if heartbeat_forced:
+                        self._hb_wake_event.clear()
+                    if heartbeat_forced or now - last_heartbeat >= self.heartbeat_interval:
                         self.heartbeat()
                         last_heartbeat = now
                     should_poll = self._wake_event.is_set() or (
@@ -2804,6 +2885,7 @@ def main(argv: list[str] | None = None) -> int:
     def _handle_sig(_signum, _frame):
         daemon._stop_event.set()
         daemon._wake_event.set()
+        daemon._hb_wake_event.set()
 
     signal.signal(signal.SIGTERM, _handle_sig)
     signal.signal(signal.SIGINT, _handle_sig)

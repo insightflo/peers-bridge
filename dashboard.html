@@ -773,15 +773,15 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
  <div class="topline">
   <div class="brand"><svg class="brandmark" viewBox="0 0 32 32" aria-hidden="true"><path d="M6 9 16 16 26 9M6 23 16 16 26 23M16 3V29" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="16" cy="16" r="4" fill="var(--bg)" stroke="currentColor"/><circle cx="6" cy="9" r="2" fill="currentColor"/><circle cx="26" cy="23" r="2" fill="currentColor"/></svg><div><b>peers-bridge</b><small>Live Signal Hub</small></div><span class="dot off" id="sseDot" role="status" aria-label="Stream disconnected"></span></div>
   <nav class="pills group" aria-label="Peer visibility" id="viewFilters"><button type="button" data-filter="all" aria-pressed="true">All</button><button type="button" data-filter="online" aria-pressed="false">Online</button><button type="button" data-filter="offline" aria-pressed="false">Offline</button><button type="button" data-filter="managed" aria-pressed="false">Managed</button></nav>
-  <div class="group top-actions"><button type="button" id="openMessenger" class="chat-launch mob-primary" data-tip-ko="💬 대화방" data-tip-en="💬 Chat"><span class="btn-ico" aria-hidden="true">💬</span><span id="openMessengerLabel" class="btn-lbl">대화방</span><span id="messengerUnread" class="unread-dot" hidden>0</span></button><button type="button" id="toggleBoard" class="board-launch mob-primary" aria-pressed="false" title="업무 현황판 열기" data-tip-ko="📋 업무 현황판" data-tip-en="📋 Task Board"><span class="btn-ico" aria-hidden="true">📋</span><span id="toggleBoardLabel" class="btn-lbl">현황판</span><span id="boardReviewBadge" class="unread-dot" hidden>0</span></button><button type="button" id="newPeer" class="primary mob-primary" data-tip-ko="＋ 새 피어 등록" data-tip-en="+ New Peer"><span class="btn-ico" aria-hidden="true">＋</span><span id="newPeerLabel" class="btn-lbl">새 피어</span></button><button type="button" id="openOnboardingBtn" class="mob-secondary" title="처음 설치자 빠른 시작 가이드" data-tip-ko="🧭 시작 가이드" data-tip-en="🧭 Quick Start">🧭 시작</button><button type="button" id="toggleInstruments" class="mob-secondary" aria-pressed="true" aria-expanded="true" aria-controls="instrumentsBar" title="상단 지표 바 접기">지표 ▴</button><button type="button" id="toggleInspector" class="mob-secondary" aria-pressed="false" title="우측 봇 관리 패널 열기">봇 관리</button><button type="button" id="pause" class="mob-secondary" aria-pressed="false">Pause</button><button type="button" id="installAppBtn" class="mob-secondary" title="스마트폰·PC에 앱처럼 설치하기">📲 앱 설치</button><button type="button" id="updateAppBtn" class="mob-secondary" title="서버·모바일 앱 버전 확인 및 업데이트"><span id="updateAppBtnLabel">⬆️ 버전</span><span id="updateAppBadge" class="unread-dot" hidden>!</span></button><button type="button" id="pushToggle" class="mob-primary" aria-pressed="false" title="모바일·브라우저 푸시 알림 켜기" data-tip-ko="🔔 푸시 알림" data-tip-en="🔔 Push Alerts"><span class="btn-ico" aria-hidden="true">🔔</span><span id="pushToggleLabel" class="btn-lbl">알림</span></button><button type="button" id="tokenButton" class="mob-secondary">Token</button><button type="button" id="langToggle" class="lang-btn mob-secondary" data-lang-toggle aria-label="Switch language">🌐 <span id="langLabel">EN</span></button><button type="button" id="themeToggle" class="theme-btn mob-secondary" data-theme-toggle aria-label="Switch to light theme"><svg class="theme-icon theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg><svg class="theme-icon theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span id="themeLabel">Light</span></button><button type="button" id="mobileMenuBtn" class="mob-only mob-primary" aria-label="전체 메뉴 열기" data-tip-ko="☰ 전체 메뉴" data-tip-en="☰ All Menu"><span class="btn-ico" aria-hidden="true">☰</span></button></div>
+  <div class="group top-actions"><button type="button" id="openMessenger" class="chat-launch mob-primary" data-tip-ko="💬 대화방" data-tip-en="💬 Chat"><span class="btn-ico" aria-hidden="true">💬</span><span id="openMessengerLabel" class="btn-lbl">대화방</span><span id="messengerUnread" class="unread-dot" hidden>0</span></button><button type="button" id="toggleBoard" class="board-launch mob-primary" aria-pressed="false" title="업무 현황판 열기" data-tip-ko="📋 업무 현황판" data-tip-en="📋 Task Board"><span class="btn-ico" aria-hidden="true">📋</span><span id="toggleBoardLabel" class="btn-lbl">현황판</span><span id="boardReviewBadge" class="unread-dot" hidden>0</span></button><button type="button" id="newPeer" class="primary mob-primary" data-tip-ko="＋ 새 봇 추가" data-tip-en="+ Add Bot"><span class="btn-ico" aria-hidden="true">＋</span><span id="newPeerLabel" class="btn-lbl">새 봇</span></button><button type="button" id="openOnboardingBtn" class="mob-secondary" title="처음 설치자 빠른 시작 가이드" data-tip-ko="🧭 시작 가이드" data-tip-en="🧭 Quick Start">🧭 시작</button><button type="button" id="toggleInstruments" class="mob-secondary" aria-pressed="true" aria-expanded="true" aria-controls="instrumentsBar" title="상단 지표 바 접기">지표 ▴</button><button type="button" id="toggleInspector" class="mob-secondary" aria-pressed="false" title="우측 봇 관리 패널 열기">봇 관리</button><button type="button" id="pause" class="mob-secondary" aria-pressed="false">Pause</button><button type="button" id="installAppBtn" class="mob-secondary" title="스마트폰·PC에 앱처럼 설치하기">📲 앱 설치</button><button type="button" id="updateAppBtn" class="mob-secondary" title="서버·모바일 앱 버전 확인 및 업데이트"><span id="updateAppBtnLabel">⬆️ 버전</span><span id="updateAppBadge" class="unread-dot" hidden>!</span></button><button type="button" id="pushToggle" class="mob-primary" aria-pressed="false" title="모바일·브라우저 푸시 알림 켜기" data-tip-ko="🔔 푸시 알림" data-tip-en="🔔 Push Alerts"><span class="btn-ico" aria-hidden="true">🔔</span><span id="pushToggleLabel" class="btn-lbl">알림</span></button><button type="button" id="tokenButton" class="mob-secondary">Token</button><button type="button" id="langToggle" class="lang-btn mob-secondary" data-lang-toggle aria-label="Switch language">🌐 <span id="langLabel">EN</span></button><button type="button" id="themeToggle" class="theme-btn mob-secondary" data-theme-toggle aria-label="Switch to light theme"><svg class="theme-icon theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg><svg class="theme-icon theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span id="themeLabel">Light</span></button><button type="button" id="mobileMenuBtn" class="mob-only mob-primary" aria-label="전체 메뉴 열기" data-tip-ko="☰ 전체 메뉴" data-tip-en="☰ All Menu"><span class="btn-ico" aria-hidden="true">☰</span></button></div>
  </div>
  <div class="instruments" id="instrumentsBar">
   <div class="instruments-mob-head"><strong id="instrumentsMobTitle">📊 실시간 지표 · 표시 설정</strong><button type="button" id="mobileInstrumentsClose" class="inspector-close" aria-label="Close metrics">×</button></div>
-  <div class="lights"><span class="light" id="onlineLight" title="온라인 봇 수"><i class="dot off" id="onlineDot"></i> ONLINE <strong id="onlineCount">—</strong></span><span class="light" id="workingLight" title="현재 작업중 / 승인대기 중인 봇"><i class="dot off" id="workingDot"></i> WORKING <strong id="workingCount">0</strong></span><span class="light" id="offlineLight" title="오프라인 봇 수"><i class="dot off" id="offlineDot"></i> OFFLINE <strong id="offlineCount">—</strong></span><span class="light" id="queueLight" title="아직 전달되지 않은 대기 메시지 수"><i class="dot off" id="queueDot"></i> QUEUED <strong id="queuedCount">—</strong></span></div>
-  <div class="dial"><svg viewBox="0 0 80 60" role="img" aria-label="Message velocity gauge"><path d="M10 48 A32 32 0 1 1 70 48" fill="none" stroke="var(--border)" stroke-width="5" stroke-linecap="round"/><path id="velocityArc" d="M10 48 A32 32 0 1 1 70 48" fill="none" stroke="var(--cyan)" stroke-width="5" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100"/><path id="needle" d="M40 36 L18 44" stroke="var(--text)" stroke-width="1.5"/><circle cx="40" cy="36" r="3" fill="var(--cyan)"/></svg><div><strong id="velocity">—</strong><div class="metric-label">msg/min <span id="gaugeScale">/ 60</span></div></div></div>
-  <div class="delivery"><div class="group"><span class="metric-label">Delivery</span><strong id="deliveryRate">—</strong></div><div class="fuel" role="meter" aria-label="Delivery rate" aria-valuemin="0" aria-valuemax="100" id="deliveryMeter"><span id="deliveryBar"></span></div></div>
+  <div class="lights"><span class="light" id="onlineLight" title="온라인 봇 수"><i class="dot off" id="onlineDot"></i> <span id="onlineLightLabel">온라인</span> <strong id="onlineCount">—</strong></span><span class="light" id="workingLight" title="현재 작업중 / 승인대기 중인 봇"><i class="dot off" id="workingDot"></i> <span id="workingLightLabel">작업 중</span> <strong id="workingCount">0</strong></span><span class="light" id="offlineLight" title="오프라인 봇 수"><i class="dot off" id="offlineDot"></i> <span id="offlineLightLabel">오프라인</span> <strong id="offlineCount">—</strong></span><span class="light" id="queueLight" title="아직 전달되지 않은 대기 메시지 수"><i class="dot off" id="queueDot"></i> <span id="queueLightLabel">대기</span> <strong id="queuedCount">—</strong></span></div>
+  <div class="dial"><svg viewBox="0 0 80 60" role="img" aria-label="Message velocity gauge"><path d="M10 48 A32 32 0 1 1 70 48" fill="none" stroke="var(--border)" stroke-width="5" stroke-linecap="round"/><path id="velocityArc" d="M10 48 A32 32 0 1 1 70 48" fill="none" stroke="var(--cyan)" stroke-width="5" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100"/><path id="needle" d="M40 36 L18 44" stroke="var(--text)" stroke-width="1.5"/><circle cx="40" cy="36" r="3" fill="var(--cyan)"/></svg><div><strong id="velocity">—</strong><div class="metric-label"><span id="velocityUnitLabel">분당 메시지</span> <span id="gaugeScale">/ 60</span></div></div></div>
+  <div class="delivery"><div class="group"><span class="metric-label" id="deliveryMetricLabel">전달률</span><strong id="deliveryRate">—</strong></div><div class="fuel" role="meter" aria-label="Delivery rate" aria-valuemin="0" aria-valuemax="100" id="deliveryMeter"><span id="deliveryBar"></span></div></div>
   <span class="clients" id="clients">SSE · — clients</span>
-   <div class="switches"><div><div class="switch-label">Wire routing</div><div class="pills group" id="routing"><button type="button" data-value="bezier" aria-pressed="true">Bezier</button><button type="button" data-value="rounded" aria-pressed="false">Rounded</button></div></div><div><div class="switch-label">Signal motion</div><div class="pills group" id="motion"><button type="button" data-value="packet" aria-pressed="true">Packet</button><button type="button" data-value="pulse" aria-pressed="false">Pulse</button></div></div><div><div class="switch-label">Pair links</div><div class="pills group" id="pairLinks"><button type="button" data-value="on" aria-pressed="true">On</button><button type="button" data-value="off" aria-pressed="false">Off</button></div></div><div title="실시간 메시지 도착 시 노드 옆에 60초간 말풍선 표시 (On 전환 시 최근 메시지 미리보기)"><div class="switch-label">Bubbles</div><div class="pills group" id="messageBubbles"><button type="button" data-value="on" aria-pressed="true">On</button><button type="button" data-value="off" aria-pressed="false">Off</button></div></div></div>
+   <div class="switches"><div><div class="switch-label" id="switchRoutingLabel">연결선</div><div class="pills group" id="routing"><button type="button" data-value="bezier" aria-pressed="true">곡선</button><button type="button" data-value="rounded" aria-pressed="false">직각</button></div></div><div><div class="switch-label" id="switchMotionLabel">전송 표시</div><div class="pills group" id="motion"><button type="button" data-value="packet" aria-pressed="true">패킷</button><button type="button" data-value="pulse" aria-pressed="false">펄스</button></div></div><div><div class="switch-label" id="switchPairLinksLabel">대화선</div><div class="pills group" id="pairLinks"><button type="button" data-value="on" aria-pressed="true">켜짐</button><button type="button" data-value="off" aria-pressed="false">꺼짐</button></div></div><div title="실시간 메시지 도착 시 봇 옆에 60초간 말풍선 표시"><div class="switch-label" id="switchBubblesLabel">말풍선</div><div class="pills group" id="messageBubbles"><button type="button" data-value="on" aria-pressed="true">켜짐</button><button type="button" data-value="off" aria-pressed="false">꺼짐</button></div></div></div>
  </div>
  <div class="star-banner" id="starBanner" role="region" aria-label="GitHub Star recommendation" hidden>
   <span class="star-banner-text" id="starBannerText">⭐ peers-bridge가 도움이 되셨나요? GitHub Star 하나가 오픈소스 개발에 큰 힘이 됩니다.</span>
@@ -800,8 +800,8 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
   <div class="notice" id="pauseNotice" role="status" hidden>View paused. The stream stays connected; resume to see the latest state.</div>
   <svg class="topology" id="topology" viewBox="0 0 1000 760" role="group" aria-label="Broker hub and connected peers" tabindex="0"></svg>
   <div class="live-flows" id="liveFlows" hidden><div class="live-flows-title">Live flows</div><ol id="liveFlowList"></ol></div>
-  <div class="canvas-foot"><div class="legend"><span><i class="dot"></i> Online</span><span><i class="dot working"></i> Working</span><span><i class="dot off"></i> Offline</span><span><i class="dot warn"></i> Queued</span><span><i class="grad"></i> Line end = the other peer's colour (arrow = sender)</span></div><span id="visibleCount">0 peers visible</span></div>
-   <div id="pairPopover" class="popover" role="dialog" aria-modal="false" aria-labelledby="pairPopoverTitle" hidden><header class="popover-head"><div class="popover-head-info"><h3 id="pairPopoverTitle" class="kt-head-peers"></h3><small id="pairPopoverMeta"></small></div><div class="kt-head-actions"><button type="button" id="pairPopoverSwap" title="Swap left / right sides" aria-label="Swap left and right sides">⇄</button><button type="button" id="pairPopoverClose" aria-label="Close">×</button></div></header><div id="pairPopoverList" class="popover-body kt-chat"></div><footer class="popover-foot"><span class="kt-foot-hint">Click a bubble to replay on topology</span><button type="button" id="pairPopoverFlow">Show in Live Flow</button></footer></div>
+  <div class="canvas-foot"><div class="legend"><span><i class="dot"></i> <span id="legendOnlineText">온라인</span></span><span><i class="dot working"></i> <span id="legendWorkingText">작업 중</span></span><span><i class="dot off"></i> <span id="legendOfflineText">오프라인</span></span><span><i class="dot warn"></i> <span id="legendQueuedText">대기</span></span><span><i class="grad"></i> <span id="legendGradientText">선 끝 색 = 상대 봇 색 (화살표 = 보낸 쪽)</span></span></div><span id="visibleCount">0 peers visible</span></div>
+   <div id="pairPopover" class="popover" role="dialog" aria-modal="false" aria-labelledby="pairPopoverTitle" hidden><header class="popover-head"><div class="popover-head-info"><h3 id="pairPopoverTitle" class="kt-head-peers"></h3><small id="pairPopoverMeta"></small></div><div class="kt-head-actions"><button type="button" id="pairPopoverSwap" title="Swap left / right sides" aria-label="Swap left and right sides">⇄</button><button type="button" id="pairPopoverClose" aria-label="Close">×</button></div></header><div id="pairPopoverList" class="popover-body kt-chat"></div><footer class="popover-foot"><span class="kt-foot-hint">말풍선을 누르면 연결선에서 다시 재생됩니다</span><button type="button" id="pairPopoverFlow">Show in Live Flow</button></footer></div>
    <div id="hostPopover" class="popover host-popover" role="dialog" aria-modal="false" aria-labelledby="hostPopoverTitle" hidden><header class="popover-head"><div class="popover-head-info"><h3 id="hostPopoverTitle" class="kt-head-peers"></h3><small id="hostPopoverMeta"></small></div><div class="kt-head-actions"><button type="button" id="hostPopoverClose" aria-label="Close">×</button></div></header><div id="hostPopoverStatus" class="inline-status" role="status" style="margin:8px 10px 0" hidden></div><div id="hostPopoverList" class="host-agent-list"></div><footer class="popover-foot"><span id="hostPopoverFoot" class="kt-foot-hint"></span><button type="button" id="hostPopoverInspect">봇 관리에서 보기</button></footer></div>
  </section>
  <div id="inspectorSplitter" class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize bot manager" tabindex="0"></div>
@@ -815,10 +815,10 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
     <section class="panel-card"><header class="section-title" style="margin-bottom:0"><h2 id="peerListCardTitle">등록된 봇 목록</h2><small id="listCount">0 registered</small></header><div class="panel-card-body">
      <div id="peerList"><p class="empty">Waiting for peers…</p></div>
     </div></section>
-    <section class="panel-card" id="deletedPeersCard" hidden><header class="section-title" style="margin-bottom:0"><h2 id="deletedPeersTitle">🗑️ 삭제된 피어</h2><small id="deletedPeersCount">0</small></header><div class="panel-card-body">
+    <section class="panel-card" id="deletedPeersCard" hidden><header class="section-title" style="margin-bottom:0"><h2 id="deletedPeersTitle">🗑️ 삭제된 봇</h2><small id="deletedPeersCount">0</small></header><div class="panel-card-body">
      <details id="deletedPeersDetails"><summary id="deletedPeersSummary">삭제 목록 보기 · 1클릭 복구</summary><div id="deletedPeerList" style="margin-top:8px"></div></details>
     </div></section>
-    <section class="panel-card"><header><h2 id="connectMachineTitle">새 봇 · 머신 연결 가이드</h2></header><div class="panel-card-body">
+    <section class="panel-card"><header><h2 id="connectMachineTitle">고급 · 내 PC/서버 직접 연결</h2></header><div class="panel-card-body">
    <details id="installDetails"><summary id="installSummary">연결 마법사 열기 (단계별 안내)</summary><div class="install" id="installWizardRoot">
     <div class="wiz-target-pills" id="installTargetTabs" role="group" aria-label="Setup target">
      <button type="button" data-target="mcp" aria-pressed="true">🔌 원격 MCP</button>
@@ -892,7 +892,7 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
     </div></section>
    </div>
   </section>
-  <section class="tab-panel" id="panel-flow" role="tabpanel" aria-labelledby="tab-flow" hidden><div class="flow-filters"><p class="form-note" id="flowPurposeNote" style="margin-bottom:8px">봇 간 메시지 전달 상태(전달됨 / 큐 대기) 확인용 로그 · 대화는 토폴로지 클릭 또는 💬 대화방에서 진행하세요.</p><label class="form-note" for="flowPeer" id="flowPeerLabel">대상 봇</label><select id="flowPeer"><option value="">All peers</option></select><label class="check"><input type="checkbox" id="undeliveredOnly"><span id="undeliveredOnlyLabel">미전달(큐 대기)만 보기</span></label><p class="form-note" id="flowLimitNote">최신 순 · 최근 100건</p></div><div id="flowList"></div></section>
+  <section class="tab-panel" id="panel-flow" role="tabpanel" aria-labelledby="tab-flow" hidden><div class="flow-filters"><p class="form-note" id="flowPurposeNote" style="margin-bottom:8px">봇 간 메시지 전달 상태(전달됨 / 큐 대기) 확인용 로그 · 대화는 토폴로지 클릭 또는 💬 대화방에서 진행하세요.</p><label class="form-note" for="flowPeer" id="flowPeerLabel">대상 봇</label><select id="flowPeer"><option value="">모든 봇</option></select><label class="check"><input type="checkbox" id="undeliveredOnly"><span id="undeliveredOnlyLabel">아직 전달 안 된 메시지만 보기</span></label><p class="form-note" id="flowLimitNote">최신 순 · 최근 100건</p></div><div id="flowList"></div></section>
  </aside>
 </main>
 <section id="boardSpace" class="board-space" aria-label="Task Board" hidden>
@@ -982,7 +982,7 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
 </dialog>
 <dialog id="updateDialog" class="svc-guide-dialog" aria-labelledby="updateDialogTitle">
  <div class="svc-guide-head">
-  <div><h2 id="updateDialogTitle">⬆️ 앱 · 서버 버전 및 업데이트</h2><p class="form-note" id="updateDialogDesc">서버(Docker/로컬)와 Android 앱은 각각 독립적으로 GitHub Release 최신 버전과 비교해 업데이트합니다.</p></div>
+  <div><h2 id="updateDialogTitle">⬆️ 앱 · 서버 버전 및 업데이트</h2><p class="form-note" id="updateDialogDesc">허브와 모바일 앱의 최신 버전을 확인하고 바로 업데이트할 수 있습니다.</p></div>
   <button type="button" id="updateDialogCloseX" aria-label="Close">×</button>
  </div>
  <div class="svc-step">
@@ -1001,8 +1001,8 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
  <div class="svc-step">
   <div class="svc-step-head"><span id="updateServerHead">🖥️ 서버 업데이트</span><span id="updateDeployBadge" class="badge">local</span></div>
   <p class="svc-inline-note" id="updateServerDesc"></p>
-  <div id="updateSelfRunWrap" style="margin-top:8px" hidden><button type="button" id="updateServerRunBtn" class="primary">⬆️ 지금 서버 업데이트 실행</button></div>
-  <div id="updateCmdWrap" class="code" style="margin-top:8px"><pre><code id="updateCmdPre"></code></pre><button type="button" id="updateCmdCopyBtn" class="copy">복사</button></div>
+  <div id="updateSelfRunWrap" style="margin-top:8px" hidden><button type="button" id="updateServerRunBtn" class="primary">⬆️ 지금 업데이트</button></div>
+  <details id="updateManualDetails" class="mcp-advanced" style="margin-top:8px"><summary id="updateManualSummary">관리자용 · 수동 업데이트 명령 보기</summary><div id="updateCmdWrap" class="code" style="margin-top:8px"><pre><code id="updateCmdPre"></code></pre><button type="button" id="updateCmdCopyBtn" class="copy">복사</button></div></details>
   <div class="inline-status" id="updateDialogStatus" role="status" hidden></div>
  </div>
  <div id="updateStarBox" class="svc-step" hidden>
@@ -1015,6 +1015,28 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
  </div>
  <div class="svc-guide-foot">
   <button type="button" id="updateDialogCloseBtn" class="primary">닫기</button>
+ </div>
+</dialog>
+<dialog id="peerUpdateDialog" class="svc-guide-dialog" aria-labelledby="peerUpdateTitle">
+ <div class="svc-guide-head">
+  <div><h2 id="peerUpdateTitle">⬆️ 봇 업데이트</h2><p class="form-note" id="peerUpdateDesc">버튼 한 번으로 최신 버전 업데이트를 요청할 수 있습니다.</p></div>
+  <button type="button" id="peerUpdateCloseX" aria-label="Close">×</button>
+ </div>
+ <div class="svc-step">
+  <div class="svc-step-head"><span id="peerUpdateVersion">버전 확인 중…</span><span id="peerUpdateModeBadge" class="badge">자동</span></div>
+  <p class="svc-inline-note" id="peerUpdateDetail"></p>
+  <div class="inline-status" id="peerUpdateStatus" role="status" hidden></div>
+  <div class="group" style="margin-top:8px;flex-wrap:wrap">
+   <button type="button" id="peerUpdateRunBtn" class="primary">⬆️ 지금 업데이트</button>
+   <button type="button" id="peerUpdateOpenChatBtn" hidden>💬 대화방 열기</button>
+  </div>
+  <details id="peerUpdateAdvanced" class="peer-update-advanced" style="margin-top:8px">
+   <summary id="peerUpdateAdvancedSummary">고급 · 수동 실행 명령 보기</summary>
+   <div class="code" style="margin-top:8px"><pre><code id="peerUpdateCmdPre"></code></pre><button type="button" id="peerUpdateCmdCopyBtn" class="copy">복사</button></div>
+  </details>
+ </div>
+ <div class="svc-guide-foot">
+  <button type="button" id="peerUpdateCloseBtn" class="primary">닫기</button>
  </div>
 </dialog>
 <dialog id="taskDialog" class="svc-guide-dialog" aria-labelledby="taskDialogTitle">
@@ -1108,7 +1130,7 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
   <div class="group" style="margin-top:8px;flex-wrap:wrap"><button type="button" id="copyHubOrigin">🌐 허브 주소 복사</button><button type="button" id="copySavedToken" class="primary">📋 현재 토큰 복사</button><button type="button" id="openVoiceSettingsFromToken">🎙️ 음성 (STT·TTS·통화) 설정</button></div>
  </div>
  <form id="tokenForm" class="form">
-  <label><span id="tokenInputLabel">Hub token</span><input id="tokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="HUB_TOKEN"></label>
+  <label><span id="tokenInputLabel">Hub token</span><input id="tokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="허브 접속 토큰 입력"></label>
   <div class="inline-status error" id="tokenError" role="alert" hidden></div>
   <button type="submit" id="tokenSubmitBtn" class="primary">🔌 Test &amp; Continue</button>
  </form>
@@ -1147,18 +1169,18 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
 </dialog>
 <dialog id="voiceSettingsDialog" class="svc-guide-dialog" aria-labelledby="voiceSettingsTitle">
  <div class="svc-guide-head">
-  <div><h2 id="voiceSettingsTitle">🎙️ 음성(STT) · 읽기(TTS) · 통화(LiveKit) 설정</h2><p class="form-note" id="voiceSettingsDesc">STT(음성 입력), TTS(ElevenLabs 등 봇별 목소리), LiveKit(양방향 실시간 통화)을 한 곳에서 독립적으로 설정하고 바로 테스트할 수 있습니다.</p></div>
+  <div><h2 id="voiceSettingsTitle">🎙️ 음성 입력 · 목소리 · 통화 설정</h2><p class="form-note" id="voiceSettingsDesc">음성 인식(말을 텍스트로), 봇 목소리(텍스트를 음성으로), 실시간 통화를 한 곳에서 설정하고 바로 테스트할 수 있습니다.</p></div>
   <button type="button" id="voiceSettingsCloseX" aria-label="Close">×</button>
  </div>
  <form id="voiceSettingsForm" class="form">
   <div id="voiceSettingsBadge" class="inline-status" role="status"></div>
-  <div class="svc-box-title" style="margin-top:2px"><span>1. 🎙️ 음성 입력 (STT)</span></div>
-  <label><span id="voiceProviderLabel">STT 방식 (제공자)</span>
+  <div class="svc-box-title" style="margin-top:2px"><span id="voiceSttSectionTitle">1. 🎙️ 내 목소리 받아쓰기 (음성 입력)</span></div>
+  <label><span id="voiceProviderLabel">음성 인식 서비스</span>
    <select id="voiceProviderSelect">
-    <option value="deepgram">Deepgram Nova-3 (추천 · 키 1개 · 워커 불필요)</option>
+    <option value="deepgram">Deepgram Nova-3 (추천 · 키 1개 · 바로 사용 가능)</option>
     <option value="elevenlabs">ElevenLabs Scribe v2 (한국어 고정밀 · TTS 키 공유 가능)</option>
-    <option value="groq">Groq Whisper Large v3 (초고속·무료 · 워커 불필요)</option>
-    <option value="openai">OpenAI Whisper (gpt-4o-mini · 워커 불필요)</option>
+    <option value="groq">Groq Whisper Large v3 (초고속·무료 · 바로 사용 가능)</option>
+    <option value="openai">OpenAI Whisper (gpt-4o-mini · 바로 사용 가능)</option>
     <option value="livekit">LiveKit Inference / Realtime (아래 LiveKit 설정 사용)</option>
    </select>
   </label>
@@ -1171,7 +1193,7 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
   </div>
   <label>사용 엔진<select id="voiceEngineSelect"><option value="auto">자동 (클라우드 STT 우선 · 미설정 시 기본)</option><option value="device">디바이스 기본 내장 STT만 사용</option></select></label>
   <hr style="border:0;border-top:1px solid var(--border);margin:8px 0">
-  <div class="svc-box-title"><span>2. 🔊 음성 읽기 · 봇 목소리 (TTS)</span></div>
+  <div class="svc-box-title"><span id="voiceTtsSectionTitle">2. 🔊 봇 목소리 (음성 읽기)</span></div>
   <label><span id="voiceTtsProviderLabel">🔊 음성 읽기 (TTS) 방식</span>
    <select id="voiceTtsProviderSelect">
     <option value="device">디바이스 기본 내장 TTS (무료)</option>
@@ -1182,15 +1204,15 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
    </select>
   </label>
   <div id="voiceTtsFields" hidden>
-   <label><span id="voiceTtsKeyLabel">TTS API Key</span><input id="voiceTtsKey" type="password" autocomplete="off" spellcheck="false" placeholder="API Key (OpenAI/Deepgram STT와 같으면 비워도 자동 공유)"></label>
+   <label><span id="voiceTtsKeyLabel">음성 서비스 API 키</span><input id="voiceTtsKey" type="password" autocomplete="off" spellcheck="false" placeholder="API Key (OpenAI/Deepgram STT와 같으면 비워도 자동 공유)"></label>
    <div class="group">
     <label style="flex:1">기본 음성 (Voice / ID)<input id="voiceTtsVoice" type="text" placeholder="21m00Tcm4TlvDq8ikWAM"></label>
     <label style="flex:1">TTS 모델<input id="voiceTtsModel" type="text" placeholder="eleven_multilingual_v2"></label>
    </div>
   </div>
   <hr style="border:0;border-top:1px solid var(--border);margin:8px 0">
-  <div class="svc-box-title"><span>3. 📞 실시간 통화 (LiveKit WebRTC)</span><span class="badge" id="voiceLkCallBadge">선택</span></div>
-  <p class="form-note" style="margin:2px 0 6px">LiveKit 키를 저장하고 워커(<code>services/livekit-stt-worker/worker.py start</code>)를 실행하면 봇과 양방향 통화·말 끊기(Barge-in)가 켜집니다. 미설정 시 턴제 통화로 동작합니다.</p>
+  <div class="svc-box-title"><span id="voiceCallSectionTitle">3. 📞 실시간 음성 통화</span><span class="badge" id="voiceLkCallBadge">선택</span></div>
+  <p class="form-note" id="voiceCallDesc" style="margin:2px 0 6px">실시간 통화 서버(LiveKit)가 연결되면 봇과 자연스럽게 양방향으로 대화할 수 있습니다. 미설정 시에도 기본 턴제 통화가 자동으로 동작합니다.</p>
   <div id="voiceLiveKitFields">
    <label>LiveKit URL<input id="voiceLkUrl" type="url" autocomplete="off" spellcheck="false" placeholder="wss://your-project.livekit.cloud"></label>
    <label>LiveKit API Key<input id="voiceLkKey" type="text" autocomplete="off" spellcheck="false" placeholder="APIxxxxxxxxxxxx"></label>
@@ -1241,21 +1263,21 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
 </dialog>
 <dialog id="registerDialog" class="svc-guide-dialog" aria-labelledby="registerDialogTitle">
  <div class="svc-guide-head">
-  <div><h2 id="registerDialogTitle">새 피어 · 봇 추가</h2><p class="form-note" id="registerDialogDesc">외부 서비스 봇(Muse · GrokBot · 피클 · API)이나 OpenBot 에이전트를 허브에 추가합니다.</p></div>
+  <div><h2 id="registerDialogTitle">새 봇 추가</h2><p class="form-note" id="registerDialogDesc">외부 서비스 봇(Muse · GrokBot · 피클 · API)이나 내 PC/서버의 하위 봇을 허브에 추가합니다.</p></div>
   <button type="button" id="registerDialogCloseX" aria-label="Close">×</button>
  </div>
  <form class="form" id="registerForm">
-  <label><span id="registerKindLabel">종류</span><select name="kind" id="registerKind"><option value="service">서비스 봇 (Muse · GrokBot · 피클 · API)</option><option value="openbot">OpenBot 에이전트</option><option value="peer">일반 피어 (MCP 전용 봇 · 주소록)</option></select></label>
+  <label><span id="registerKindLabel">종류</span><select name="kind" id="registerKind"><option value="service">서비스 봇 (Muse · GrokBot · 피클 · API)</option><option value="openbot">OpenBot 에이전트</option><option value="peer">외부 AI 앱 연결 (Claude · Cursor 등)</option></select></label>
   <div id="openbotFields" hidden>
-   <label id="hostField">Host<select name="host_id" id="hostSelect"></select></label>
-   <div class="form-note" id="noHost" hidden>No OpenBot host connected yet. Run the bridge setup commands directly on that machine first so it connects out to this hub.<button type="button" id="openInstall">View setup guide</button></div>
-   <div class="field-label"><span>Agents</span><button type="button" id="agentToggle" aria-pressed="false">Select all</button></div>
+   <label id="hostField"><span id="hostFieldLabel">연결된 PC/서버</span><select name="host_id" id="hostSelect"></select></label>
+   <div class="form-note" id="noHost" hidden><span id="noHostText">아직 연결된 PC/서버가 없습니다. 해당 PC/서버에서 설치 안내를 먼저 실행해 주세요.</span><button type="button" id="openInstall">설치 안내 보기</button></div>
+   <div class="field-label"><span id="agentsFieldLabel">하위 봇 선택</span><button type="button" id="agentToggle" aria-pressed="false">전체 선택</button></div>
    <div id="agentList" class="agent-list"></div>
-   <label>Alias prefix<input name="alias_prefix" id="aliasPrefix" maxlength="64" autocomplete="off" placeholder="Host alias"></label>
+   <label><span id="aliasPrefixLabel">이름 접두사</span><input name="alias_prefix" id="aliasPrefix" maxlength="64" autocomplete="off" placeholder="Host alias"></label>
   </div>
   <div id="serviceFields" hidden>
    <label><span id="svcPresetLabel">봇 종류</span><select name="service_preset" id="servicePreset"><option value="pickle">🥒 피클 Pickle (iOS · Mac 앱 · HTTP API 직접 호출)</option><option value="mcp">🔌 원격 MCP 봇 (Claude · Codex · Cursor 등)</option><option value="grokbot">GrokBot (봇 자체 설정 · 멀티 에이전트)</option><option value="muse">Muse (muse.ai · 봇 자체 설정)</option><option value="web">기타 클라우드 · 웹 봇 (봇 자체 설정)</option><option value="grok">xAI Grok API (REST API · Hub-hosted)</option><option value="openai">OpenAI-compatible API (Hub-hosted)</option><option value="openrouter">OpenRouter API (Hub-hosted)</option><option value="webhook">Webhook Bot (Custom · Hub-hosted)</option></select></label>
-   <label id="svcEndpointField"><span id="svcEndpointLabel">엔드포인트 URL</span><input name="service_endpoint" id="svcEndpoint" type="url" autocomplete="off" placeholder="https://muse.ai/"></label>
+   <label id="svcEndpointField"><span id="svcEndpointLabel">연결 주소 (URL)</span><input name="service_endpoint" id="svcEndpoint" type="url" autocomplete="off" placeholder="https://muse.ai/"></label>
    <label id="svcModelField"><span id="svcModelLabel">모델명</span><input name="service_model" id="svcModel" maxlength="128" autocomplete="off" placeholder="grok-4"></label>
    <label id="svcApiKeyField"><span id="svcApiKeyLabel">API 키 / 토큰</span><input name="service_api_key" id="svcApiKey" type="password" autocomplete="new-password" placeholder="xai-... (허브 SQLite에 안전 저장)"></label>
    <label id="svcSystemField"><span id="svcSystemLabel">시스템 프롬프트</span><textarea name="service_system_prompt" id="svcSystemPrompt" placeholder="Optional instructions for this bot"></textarea></label>
@@ -1265,10 +1287,10 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
     <p class="svc-inline-note" id="svcWebBoxNote">등록 직후 나오는 설정 프롬프트를 봇 대화창에 붙여넣기만 하면 됩니다. 별도 PC·서버 브릿지나 VNC 설정이 필요 없습니다.</p>
    </div>
   </div>
-  <label id="aliasField"><span id="aliasFieldLabel">피어 이름 (한글·영문 가능)</span><input name="alias" required maxlength="64" autocomplete="off" placeholder="예: OpsBot, ResearchBot, Claude"></label>
-  <label>Tag<input name="role" maxlength="64" autocomplete="off" placeholder="e.g. muse, grokbot, openbot"></label>
-  <label>Summary<textarea name="summary" placeholder="What is this peer working on?"></textarea></label>
-  <label id="cwdField">Working directory<input name="cwd" placeholder="/path/to/project"></label>
+  <label id="aliasField"><span id="aliasFieldLabel">봇 이름 (한글·영문 가능)</span><input name="alias" required maxlength="64" autocomplete="off" placeholder="예: OpsBot, ResearchBot, Claude"></label>
+  <label><span id="registerTagLabel">역할 태그</span><input name="role" maxlength="64" autocomplete="off" placeholder="예: muse, grokbot, openbot"></label>
+  <label><span id="registerSummaryLabel">간단한 소개</span><textarea name="summary" placeholder="이 봇이 어떤 일을 하는지 적어 주세요"></textarea></label>
+  <label id="cwdField"><span id="registerCwdLabel">작업 폴더 (선택)</span><input name="cwd" placeholder="/path/to/project"></label>
   <div class="inline-status" id="registerStatus" role="status" hidden></div>
   <div class="svc-guide-foot" style="margin-top:4px;padding-top:10px">
    <button type="button" id="registerDialogCancel">취소</button>
@@ -1622,12 +1644,144 @@ const isHost = peer => peer.kind === 'openbot-host';
 const isAgent = peer => peer.kind === 'openbot';
 const isService = peer => peer && (peer.kind === 'service' || !!peer.service_config);
 const isHuman = peer => peer && text(peer.role).toLowerCase() === 'human';
+function resolvedPeerAdapter(peer) {
+ return text(peer && peer.client_adapter).trim() || ((peer && (isHost(peer) || isAgent(peer))) ? 'openbot_bridge.py' : 'peers_client.py');
+}
 function adapterUpdateCommand(peer) {
- const adapter = text(peer && peer.client_adapter).trim() || (peer && (isHost(peer) || isAgent(peer)) ? 'openbot_bridge.py' : 'peers_client.py');
+ const adapter = resolvedPeerAdapter(peer);
  return adapter === 'peers_client.py'
   ? 'python3 ~/.peers-bridge/peers_client.py update'
   : ('python3 ' + adapter + ' --self-update');
 }
+function peerUpdateMode(peer) {
+ const explicit = text(peer && peer.update_mode).trim();
+ if (explicit) return explicit;
+ const adapter = resolvedPeerAdapter(peer);
+ return (peer && (isHost(peer) || isAgent(peer))) || adapter !== 'peers_client.py' ? 'remote_bridge' : 'bot_chat';
+}
+function peerRemoteUpdateStatus(peer) {
+ return text(peer && peer.remote_update_status).trim().toLowerCase();
+}
+function peerUpdateAttention(peer) {
+ const state = peerRemoteUpdateStatus(peer);
+ return !!(peer && (peer.update_available || state === 'queued' || state === 'updating' || state === 'failed'));
+}
+function peerUpdateBadgeLabel(peer) {
+ const state = peerRemoteUpdateStatus(peer);
+ if (state === 'queued' || state === 'updating') return t('⏳ 업데이트 중…', '⏳ Updating…');
+ if (state === 'failed') return t('⚠️ 업데이트 실패', '⚠️ Update failed');
+ return t('⬆️ 업데이트', '⬆️ Update');
+}
+function friendlyPeerVersion(value) {
+ const clean = text(value).trim();
+ if (!clean || clean.toLowerCase() === 'legacy' || clean.toLowerCase() === 'unknown') return t('구버전', 'Outdated');
+ return 'v' + clean;
+}
+function peerVersionLabel(peer) {
+ const current = friendlyPeerVersion(peer && peer.client_version);
+ const latest = text(displayed && displayed.server_version).trim();
+ return latest
+  ? t('현재 ' + current + ' → 최신 v' + latest, 'Current ' + current + ' → Latest v' + latest)
+  : t('현재 ' + current, 'Current ' + current);
+}
+let peerUpdateState = { peerId: '', roomId: '', feedback: '', feedbackKind: '' };
+function setPeerUpdateStatus(message, kind = '') {
+ const node = $('peerUpdateStatus');
+ if (!node) return;
+ node.textContent = text(message);
+ node.hidden = !message;
+ node.className = 'inline-status' + (kind === 'error' ? ' error' : kind === 'success' ? ' success' : '');
+}
+function renderPeerUpdateDialog() {
+ const dlg = $('peerUpdateDialog');
+ if (!dlg) return;
+ const peer = peers().find(p => p.id === peerUpdateState.peerId);
+ if (!peer) { if (dlg.open) dlg.close(); return; }
+ const mode = peerUpdateMode(peer), remoteState = peerRemoteUpdateStatus(peer);
+ const busy = remoteState === 'queued' || remoteState === 'updating';
+ const detail = text(peer.remote_update_detail).trim();
+ $('peerUpdateTitle').textContent = t('⬆️ ' + peerLabel(peer) + ' 업데이트', '⬆️ Update ' + peerLabel(peer));
+ $('peerUpdateVersion').textContent = peerVersionLabel(peer);
+ $('peerUpdateDetail').textContent = detail;
+ $('peerUpdateDetail').hidden = !detail;
+ const modeBadge = $('peerUpdateModeBadge');
+ modeBadge.textContent = mode === 'remote_bridge' ? t('자동 업데이트', 'Automatic') : mode === 'bot_chat' ? t('대화방 요청', 'Chat request') : t('수동', 'Manual');
+ modeBadge.className = 'badge' + (mode === 'remote_bridge' ? ' ok' : '');
+ $('peerUpdateDesc').textContent = mode === 'remote_bridge'
+  ? t('버튼 한 번이면 연결된 봇 프로그램이 스스로 최신 버전으로 갱신됩니다. 잠시 후 자동으로 다시 연결됩니다.', 'One click asks the connected bot program to update itself. It reconnects automatically shortly after.')
+  : mode === 'bot_chat'
+   ? t('봇의 대화방에 업데이트 요청을 보냅니다. 봇이 확인 후 업데이트를 진행합니다.', 'Send an update request to the bot\'s chat room. The bot checks it and starts the update.')
+   : t('이 봇은 자동 업데이트를 지원하지 않습니다. 아래 고급 메뉴의 명령을 직접 실행해 주세요.', 'This bot cannot update itself automatically. Run the manual command in Advanced below.');
+ const runBtn = $('peerUpdateRunBtn');
+ runBtn.hidden = mode === 'manual';
+ runBtn.disabled = busy;
+ runBtn.textContent = busy ? t('⏳ 업데이트 중…', '⏳ Updating…') : (mode === 'bot_chat' ? t('💬 봇에게 업데이트 요청 보내기', '💬 Ask Bot to Update') : t('⬆️ 지금 자동 업데이트', '⬆️ Update Automatically'));
+ $('peerUpdateAdvancedSummary').textContent = t('고급 · 수동 실행 명령 보기', 'Advanced · Manual command');
+ $('peerUpdateCmdPre').textContent = adapterUpdateCommand(peer);
+ $('peerUpdateCmdCopyBtn').textContent = t('복사', 'Copy');
+ $('peerUpdateCloseBtn').textContent = t('닫기', 'Close');
+ const openChatBtn = $('peerUpdateOpenChatBtn');
+ openChatBtn.hidden = !peerUpdateState.roomId;
+ openChatBtn.textContent = t('💬 대화방 열기', '💬 Open Chat');
+ if (busy) {
+  setPeerUpdateStatus(t('⏳ 업데이트가 진행 중입니다. 완료되면 자동으로 다시 연결됩니다.', '⏳ Update in progress. The bot reconnects automatically when finished.'), '');
+ } else if (remoteState === 'failed') {
+  setPeerUpdateStatus(detail || t('자동 업데이트에 실패했습니다. 다시 시도하거나 고급 메뉴의 수동 명령을 사용해 주세요.', 'Automatic update failed. Try again or use the manual command in Advanced.'), 'error');
+ } else {
+  setPeerUpdateStatus(peerUpdateState.feedback, peerUpdateState.feedbackKind);
+ }
+}
+function openPeerUpdateDialog(peer) {
+ if (!peer) return;
+ peerUpdateState = { peerId: peer.id, roomId: '', feedback: '', feedbackKind: '' };
+ renderPeerUpdateDialog();
+ const dlg = $('peerUpdateDialog');
+ if (dlg && !dlg.open) dlg.showModal();
+}
+function renderPeerUpdateIfOpen() {
+ const dlg = $('peerUpdateDialog');
+ if (dlg && dlg.open) renderPeerUpdateDialog();
+}
+async function triggerPeerUpdateFromDialog() {
+ const peer = peers().find(p => p.id === peerUpdateState.peerId);
+ if (!peer) return;
+ const btn = $('peerUpdateRunBtn');
+ const mode = peerUpdateMode(peer);
+ btn.disabled = true;
+ peerUpdateState.feedback = t('업데이트 요청을 보내는 중…', 'Sending update request…');
+ peerUpdateState.feedbackKind = '';
+ renderPeerUpdateDialog();
+ try {
+  const res = await api('/api/peers/' + encodeURIComponent(peer.id) + '/update', { method: 'POST', body: '{}' });
+  if (res && res.ok === false) throw new Error(text(res.detail || res.message || res.error || t('업데이트 요청 실패', 'Update request failed')));
+  if (mode === 'bot_chat') {
+   peerUpdateState.roomId = text(res && res.room_id) || ('direct:' + peer.id);
+   peerUpdateState.feedback = t('✅ 대화방에 업데이트 요청을 보냈습니다.', '✅ Update request sent to the chat room.');
+  } else {
+   peerUpdateState.feedback = text(res && res.message) || t('⏳ 업데이트 요청을 보냈습니다. 봇이 자동으로 갱신 후 재연결됩니다…', '⏳ Update request sent. The bot will update and reconnect automatically…');
+  }
+  peerUpdateState.feedbackKind = 'success';
+  try { await refresh(); } catch {}
+ } catch (err) {
+  peerUpdateState.feedback = !online(peer)
+   ? t('봇이 오프라인이라 지금은 자동 업데이트를 시작할 수 없습니다. 봇을 깨운 뒤 다시 시도해 주세요.', 'The bot is offline, so automatic update cannot start now. Wake it and try again.')
+   : (err && err.message ? err.message : t('업데이트 요청에 실패했습니다.', 'Update request failed.'));
+  peerUpdateState.feedbackKind = 'error';
+ } finally {
+  btn.disabled = false;
+  renderPeerUpdateDialog();
+ }
+}
+if ($('peerUpdateRunBtn')) $('peerUpdateRunBtn').addEventListener('click', () => { void triggerPeerUpdateFromDialog(); });
+if ($('peerUpdateCloseX')) $('peerUpdateCloseX').addEventListener('click', () => $('peerUpdateDialog').close());
+if ($('peerUpdateCloseBtn')) $('peerUpdateCloseBtn').addEventListener('click', () => $('peerUpdateDialog').close());
+if ($('peerUpdateDialog')) $('peerUpdateDialog').addEventListener('click', e => { if (e.target === $('peerUpdateDialog')) $('peerUpdateDialog').close(); });
+if ($('peerUpdateCmdCopyBtn')) $('peerUpdateCmdCopyBtn').addEventListener('click', () => copyPlainText($('peerUpdateCmdPre')?.textContent || '', $('peerUpdateCmdCopyBtn')));
+if ($('peerUpdateOpenChatBtn')) $('peerUpdateOpenChatBtn').addEventListener('click', () => {
+ const roomId = peerUpdateState.roomId || (peerUpdateState.peerId ? 'direct:' + peerUpdateState.peerId : 'all');
+ $('peerUpdateDialog').close();
+ openMessengerRoom(roomId);
+});
 let toastTimer = 0;
 function showToast(message, kind = 'success') {
  const node = $('toastNotice');
@@ -1637,16 +1791,6 @@ function showToast(message, kind = 'success') {
  node.hidden = !message;
  clearTimeout(toastTimer);
  if (message) toastTimer = setTimeout(() => { node.hidden = true; }, 3200);
-}
-async function copyAdapterUpdateCommand(peer, btn) {
- const cmd = adapterUpdateCommand(peer);
- const ok = await copyPlainText(cmd, btn);
- showToast(
-  ok
-   ? t('업데이트 명령 복사됨: ' + cmd, 'Copied update command: ' + cmd)
-   : t('복사 실패 — 명령어: ' + cmd, 'Copy failed — command: ' + cmd),
-  ok ? 'success' : 'warn'
- );
 }
 function mePeer() { return peers().find(isHuman) || null; }
 function botPeers() { return orderedPeers().filter(p => !isHost(p) && !isHuman(p)); }
@@ -2361,7 +2505,7 @@ function renderTokenFlow() {
   if (step2) step2.className = 'token-step is-ok';
   if (step2Num) step2Num.textContent = '✓';
   if (step2Title) step2Title.textContent = t('2단계 · 🔌 허브 연결 테스트', 'Step 2 · 🔌 Hub Connection Test');
-  if (step2Sub) step2Sub.textContent = t('✅ 허브 연결 성공 (피어 ' + s.peerCount + '개)', '✅ Connected (' + s.peerCount + ' peers)');
+  if (step2Sub) step2Sub.textContent = t('✅ 허브 연결 성공 (봇 ' + s.peerCount + '개)', '✅ Connected (' + s.peerCount + ' bots)');
   if (cfWrap) cfWrap.hidden = true;
  } else if (s.phase === 'error') {
   if (step2) step2.className = 'token-step is-err';
@@ -2774,7 +2918,7 @@ function renderPairPopoverContent(scrollToBottom = false) {
  const wasNearBottom = scrollToBottom || (list.scrollHeight - list.scrollTop - list.clientHeight < 48);
  list.replaceChildren();
  if (!matches.length) {
-  list.append(el('p','empty', pairPopoverState.loading ? t('대화 내역을 불러오는 중입니다…','Loading conversation history…') : t('이 피어 간 메시지가 아직 없습니다.','No messages between these peers yet.')));
+  list.append(el('p','empty', pairPopoverState.loading ? t('대화 내역을 불러오는 중입니다…','Loading conversation history…') : t('이 두 봇 간 메시지가 아직 없습니다.','No messages between these bots yet.')));
   return;
  }
  const chronological = matches.slice(0,40).reverse();
@@ -3230,14 +3374,11 @@ function renderHostPopoverContent() {
  title.replaceChildren();
  const dot = el('i','kt-peer-dot'); dot.style.background = isLive ? 'var(--live-dot)' : 'var(--dead-dot)';
  title.append(dot,document.createTextNode(peerLabel(host)),el('span',isLive ? 'badge ok' : 'badge off',isLive ? 'ON' : 'OFF'));
- if (host.update_available) {
-  const cmd = adapterUpdateCommand(host);
-  const ver = text(host.client_version).trim();
-  const hubVer = text(displayed && displayed.server_version).trim();
-  const updBtn = el('button','badge warn update',t('⬆️ 구버전','⬆️ Outdated'));
+ if (peerUpdateAttention(host)) {
+  const updBtn = el('button','badge warn update',peerUpdateBadgeLabel(host));
   updBtn.type = 'button';
-  updBtn.title = (ver ? ('v' + ver + (hubVer ? ' → v' + hubVer : '') + ' · ') : '') + t('클릭해 업데이트 명령 복사: ' + cmd, 'Click to copy update command: ' + cmd);
-  updBtn.addEventListener('click',event => { event.stopPropagation(); copyAdapterUpdateCommand(host, updBtn); });
+  updBtn.title = peerVersionLabel(host) + ' · ' + t('클릭해 1클릭 업데이트', 'Click for 1-click update');
+  updBtn.addEventListener('click',event => { event.stopPropagation(); closeHostPopover(false); openPeerUpdateDialog(host); });
   title.append(updBtn);
  }
  const act = peerActivity(host);
@@ -3300,7 +3441,7 @@ function renderHostPopoverContent() {
    list.append(row);
   }
  }
- foot.textContent = t('피어 등록 ' + children.length + ' / 전체 ' + agents.length, 'Registered ' + children.length + ' / ' + agents.length + ' total');
+ foot.textContent = t('봇 등록 ' + children.length + ' / 전체 ' + agents.length, 'Registered ' + children.length + ' / ' + agents.length + ' total');
 }
 function openHostPopover(hostId, clientX, clientY) {
  const popover = $('hostPopover'), canvas = document.querySelector('.canvas');
@@ -3324,7 +3465,7 @@ function updateCanvasSubtitle() {
  const elSub = $('canvasSubtitle'); if (!elSub) return;
  if (!displayed) return;
  const hub = displayed.hub || {};
- elSub.textContent = text(hub.remote ? t('원격 허브','Remote hub') : t('로컬 허브','Local hub')) + ' · PORT ' + text(hub.port ?? '—') + (inspectorCollapsed ? t(' · ★ 나/봇 클릭으로 대화 · 호스트 클릭으로 하위 에이전트 확인', ' · click ★ Me/bot to chat · click host for agents') : t(' · ★ 나 클릭으로 대화 · 호스트 클릭으로 하위 에이전트 · 피어 클릭으로 상세', ' · click ★ Me to chat · click host for agents · click peer to inspect'));
+ elSub.textContent = text(hub.remote ? t('원격 허브','Remote hub') : t('로컬 허브','Local hub')) + ' · PORT ' + text(hub.port ?? '—') + (inspectorCollapsed ? t(' · ★ 나/봇 클릭으로 대화 · 호스트 클릭으로 하위 봇 확인', ' · click ★ Me/bot to chat · click host for sub-bots') : t(' · ★ 나 클릭으로 대화 · 호스트 클릭으로 하위 봇 · 봇 클릭으로 상세', ' · click ★ Me to chat · click host for sub-bots · click bot to inspect'));
 }
 function updateWorkingLight() {
  const activeLabels = [], seenAgentKeys = new Set();
@@ -3378,7 +3519,7 @@ function render() {
  $('clients').textContent = 'SSE · ' + (num(hub.sse_peer_clients) + num(hub.sse_dashboard_clients)) + ' clients';
  $('peerTotal').textContent = t(peers().length + ' 세션', peers().length + ' sessions'); updateCanvasSubtitle();
  $('updated').textContent = t('갱신 ', 'Updated ') + relative(data.ts);
- renderOptions(); if (registerKind === 'openbot') renderOpenbotRegister(); renderPeers(); renderFlow(); renderSelectedMessages(); renderTopology(); refreshOpenPairPopover(); refreshOpenHostPopover(); updateUnreadBadge(); updateBoardBadge(); renderBoardIfOpen(); renderMessengerIfOpen(); renderServiceGuideIfOpen(); renderOnboardingIfOpen(); renderInstallWizardIfOpen(); if (selected) refreshEditorLiveStatus(); renderMcpDialogIfOpen(); checkVoiceCallSnapshotReplies();
+ renderOptions(); if (registerKind === 'openbot') renderOpenbotRegister(); renderPeers(); renderFlow(); renderSelectedMessages(); renderTopology(); refreshOpenPairPopover(); refreshOpenHostPopover(); updateUnreadBadge(); updateBoardBadge(); renderBoardIfOpen(); renderMessengerIfOpen(); renderServiceGuideIfOpen(); renderOnboardingIfOpen(); renderInstallWizardIfOpen(); if (selected) refreshEditorLiveStatus(); renderMcpDialogIfOpen(); renderPeerUpdateIfOpen(); checkVoiceCallSnapshotReplies();
 }
 function renderOptions() {
  const select = $('flowPeer');
@@ -3414,14 +3555,6 @@ function renderPeers() {
    nb.setAttribute('aria-label', nb.title);
    badges.append(nb);
   }
-  if (peer.update_available) {
-   const ver = text(peer.client_version).trim();
-   const hubVer = text(displayed && displayed.server_version).trim();
-   const updLabel = ver ? t('⬆️ 구버전 (' + ver + ')', '⬆️ Outdated (' + ver + ')') : t('⬆️ 업데이트 필요', '⬆️ Update');
-   const updBadge = el('span','badge warn update',updLabel);
-   if (hubVer) updBadge.title = t('허브 버전 v' + hubVer + ' · 어댑터 업데이트 권장', 'Hub v' + hubVer + ' · adapter update recommended');
-   badges.append(updBadge);
-  }
   if (!online(peer) && peer.wake_hook && peer.wake_hook.configured) {
    const cdMs = peer.wake_hook.cooldown_until ? Date.parse(peer.wake_hook.cooldown_until) : 0;
    const inCd = Number.isFinite(cdMs) && cdMs > Date.now();
@@ -3432,19 +3565,19 @@ function renderPeers() {
    if (peer.wake_hook.last_detail) wb.title = peer.wake_hook.last_detail;
    badges.append(wb);
   }
-  if (managed(peer)) badges.append(el('span','badge','managed'));
-  badges.append(el('span',num(peer.undelivered_count) ? 'badge warn' : 'badge', num(peer.undelivered_count) + ' queued'));
-  if (peer.update_available) {
-   const updBtn = el('button','peer-update-btn',t('⬆️ 어댑터 업데이트','⬆️ Update Adapter'));
+  const pendingCount = num(peer.undelivered_count);
+  if (pendingCount > 0) badges.append(el('span','badge warn',t(pendingCount + '건 대기', pendingCount + ' pending')));
+  if (peerUpdateAttention(peer)) {
+   const updBtn = el('button','peer-update-btn',peerUpdateBadgeLabel(peer));
    updBtn.type = 'button';
-   updBtn.title = adapterUpdateCommand(peer);
-   updBtn.addEventListener('click',event => { event.stopPropagation(); copyAdapterUpdateCommand(peer, updBtn); });
+   updBtn.title = peerVersionLabel(peer) + ' · ' + t('클릭해 1클릭 업데이트', 'Click for 1-click update');
+   updBtn.addEventListener('click',event => { event.stopPropagation(); openPeerUpdateDialog(peer); });
    badges.append(updBtn);
   }
   card.append(badges);
-  const summary = isHost(peer) ? [text(peer.summary).trim(), agentCount(peer) + ' agents'].filter(Boolean).join(' · ') : text(peer.summary).trim();
+  const summary = isHost(peer) ? [text(peer.summary).trim(), t(agentCount(peer) + '개 하위 봇', agentCount(peer) + ' sub-bots')].filter(Boolean).join(' · ') : text(peer.summary).trim();
   if (summary) card.append(el('p','',summary)); if (peer.cwd) card.append(el('small','',peer.cwd));
-  const seen = el('small','','Last seen · ' + relative(peer.last_seen)); seen.title = text(peer.last_seen); card.append(seen); list.append(card);
+  const seen = el('small','',t('최근 활동','Last active') + ' · ' + relative(peer.last_seen)); seen.title = text(peer.last_seen); card.append(seen); list.append(card);
  }
 }
 function renderDeletedPeers() {
@@ -3610,7 +3743,7 @@ function renderTopology() {
  root.append(svg('circle',{cx:center,cy:center,r:99,class:'hub-ring' + (live ? ' live' : ''),id:'hubRing'}),svg('circle',{cx:center,cy:center,r:88,class:'hub-shell'}),svg('circle',{cx:center,cy:center,r:78,fill:'none',class:'hub-inner'}),svg('text',{x:center,y:center-28,'text-anchor':'middle',class:'hub-sub'},'PORT '+text(hub.port ?? '—')+' / '+(hub.remote ? 'REMOTE' : 'LOCAL')),svg('text',{x:center,y:center-2,'text-anchor':'middle',class:'hub-title'},'Broker Hub'),svg('text',{x:center,y:center+28,'text-anchor':'middle',class:'hub-count'},num(stats.messages_total).toLocaleString()),svg('text',{x:center,y:center+48,'text-anchor':'middle',class:'hub-sub'},'TOTAL MESSAGES'));
  if (!count) root.append(svg('text',{x:center,y:center+155,'text-anchor':'middle',class:'hub-sub'},displayed ? 'No peers in this view' : 'Waiting for the broker…'));
  drawPairLinks(); drawBubbles(); drawFlows();
- $('visibleCount').textContent = t(count + '개 피어 표시 중', count + ' peers visible');
+ $('visibleCount').textContent = t('봇 ' + count + '개 표시 중', count + ' bots visible');
  if (paused && root.pauseAnimations) root.pauseAnimations();
 }
 function appendArcEndpointDots(layer,arc,sourceColor,destinationColor) {
@@ -3962,14 +4095,14 @@ function setRegisterKind(kind) {
  const role = $('registerForm').elements.namedItem('role');
  if (openbot && !role.value.trim()) role.value = 'openbot';
  else if (!openbot && !service && role.value.trim() === 'openbot') role.value = '';
- $('registerSubmit').textContent = service ? t('서비스 봇 연결','Connect Service Bot') : (openbot ? t('에이전트 피어 등록','Register Agent Peers') : t('피어 등록','Register Peer'));
+ $('registerSubmit').textContent = service ? t('서비스 봇 연결','Connect Service Bot') : (openbot ? t('하위 봇 등록','Register Sub-bots') : t('봇 등록','Register Bot'));
  if (openbot) renderOpenbotRegister();
  if (service) applyServicePreset($('servicePreset').value, !lastAutoServicePreset);
 }
 function renderOpenbotRegister() {
  if (registerKind !== 'openbot') return;
  const all = hosts(), select = $('hostSelect'), previous = select.value;
- const options = []; if (all.length) { options.push(el('option','','Choose a host…')); options[0].value = ''; for (const host of all) { const option = el('option','',text(host.alias || host.id) + ' · ' + (online(host) ? 'online' : 'offline (disabled)')); option.value = host.id; option.disabled = !online(host); options.push(option); } }
+ const options = []; if (all.length) { options.push(el('option','',t('연결된 PC/서버 선택…','Choose a connected PC/server…'))); options[0].value = ''; for (const host of all) { const option = el('option','',text(host.alias || host.id) + ' · ' + (online(host) ? t('온라인','online') : t('오프라인(사용 불가)','offline (disabled)'))); option.value = host.id; option.disabled = !online(host); options.push(option); } }
  select.replaceChildren(...options);
  if (all.length) { const wanted = [...select.options].find(option => option.value === previous && !option.disabled) || [...select.options].find(option => option.value && !option.disabled); if (wanted) select.value = wanted.value; }
  $('hostField').hidden = !all.length; $('noHost').hidden = all.length > 0;
@@ -3984,7 +4117,7 @@ function renderAgentList() {
  const host = selectedHost(), list = $('agentList'); list.replaceChildren();
  const agents = host && Array.isArray(host.agents) ? host.agents.filter(a => a && typeof a.id === 'string') : [];
  const checked = checkedAgents.get(host ? host.id : '') || new Set();
- if (!host) list.append(el('p','empty','Agents of the selected host are listed here.')); else if (!agents.length) list.append(el('p','empty','This host reports no agents. Check openbot-cli list on that machine.'));
+ if (!host) list.append(el('p','empty',t('선택한 PC/서버의 하위 봇이 여기에 표시됩니다.','Sub-bots of the selected PC/server are listed here.'))); else if (!agents.length) list.append(el('p','empty',t('이 PC/서버에 표시할 하위 봇이 없습니다. 해당 기기에서 봇을 먼저 만들어 주세요.','No sub-bots reported by this PC/server. Create one on that machine first.')));
  for (const agent of agents) {
   const label = el('label','check agent-item'), input = document.createElement('input'); input.type = 'checkbox'; input.value = text(agent.id); input.checked = checked.has(text(agent.id));
   input.addEventListener('change',() => { const set = checkedAgents.get(host.id) || new Set(); if (input.checked) set.add(text(agent.id)); else set.delete(text(agent.id)); checkedAgents.set(host.id, set); updateAgentToggle(); });
@@ -3995,14 +4128,14 @@ function renderAgentList() {
 function updateAgentToggle() {
  const host = selectedHost(), agents = host && Array.isArray(host.agents) ? host.agents : [], checked = checkedAgents.get(host ? host.id : '') || new Set();
  const all = agents.length > 0 && agents.every(agent => checked.has(text(agent.id)));
- $('agentToggle').textContent = all ? 'Clear all' : 'Select all'; $('agentToggle').setAttribute('aria-pressed', String(all)); $('agentToggle').disabled = !host || !agents.length;
+ $('agentToggle').textContent = all ? t('전체 해제','Clear all') : t('전체 선택','Select all'); $('agentToggle').setAttribute('aria-pressed', String(all)); $('agentToggle').disabled = !host || !agents.length;
 }
 async function registerOpenbotPeers(form) {
  const host = selectedHost(), prefix = $('aliasPrefix').value.trim(), role = form.elements.namedItem('role').value.trim() || 'openbot', summary = form.elements.namedItem('summary').value.trim();
- if (!host) { status('registerStatus','Choose an online OpenBot host. Offline hosts cannot serve new agents.'); return; }
- if (!prefix) { status('registerStatus','Enter an alias prefix.'); return; }
+ if (!host) { status('registerStatus',t('온라인 상태의 PC/서버를 선택해 주세요. 오프라인 기기는 하위 봇을 등록할 수 없습니다.','Choose an online PC/server. Offline machines cannot register sub-bots.')); return; }
+ if (!prefix) { status('registerStatus',t('이름 접두사를 입력해 주세요.','Enter a name prefix.')); return; }
  const checked = checkedAgents.get(host.id) || new Set(), agents = (Array.isArray(host.agents) ? host.agents : []).filter(agent => checked.has(text(agent.id)));
- if (!agents.length) { status('registerStatus','Select at least one agent.'); return; }
+ if (!agents.length) { status('registerStatus',t('하위 봇을 하나 이상 선택해 주세요.','Select at least one sub-bot.')); return; }
  let ok = 0; const failures = [];
  for (const agent of agents) {
   // Match broker.remote-hub.ts Unicode/Korean alias support.
@@ -4011,7 +4144,7 @@ async function registerOpenbotPeers(form) {
   catch (error) { failures.push(text(agent.name || agent.id) + ': ' + error.message); }
  }
  checkedAgents.set(host.id, checked); renderAgentList();
- const headline = ok + ' of ' + agents.length + ' agent peers registered.';
+ const headline = t(agents.length + '개 중 ' + ok + '개 하위 봇 등록 완료', ok + ' of ' + agents.length + ' sub-bots registered.');
  status('registerStatus', failures.length ? headline + '\n' + failures.join('\n') : headline, failures.length ? 'error' : 'success');
  await syncAfterMutation('registerStatus');
  if (!failures.length && ok > 0) { const rd = $('registerDialog'); if (rd && rd.open) rd.close(); }
@@ -4641,7 +4774,7 @@ function buildInstallWizardSteps(target, includeTok) {
    {
     titleKo: '3단계 · 서비스 상태 확인 & 에이전트 등록',
     titleEn: 'Step 3 · Verify Services & Register Agents',
-    descKo: '세 서비스가 모두 active면 대시보드에 호스트가 ONLINE으로 나타납니다. 이후 [+ 새 피어 → OpenBot 에이전트]에서 하위 에이전트를 등록하세요.',
+    descKo: '세 서비스가 모두 active면 대시보드에 호스트가 온라인으로 나타납니다. 이후 [+ 새 봇 추가 → OpenBot 에이전트]에서 하위 봇을 등록하세요.',
     descEn: 'Once all 3 services are active, the host appears ONLINE — then register its agents under [+ New Peer → OpenBot agent].',
     cmds: [
      { titleKo: 'systemd 상태 확인', titleEn: 'Check systemd services', cmd: 'systemctl --user is-active peers-xvfb peers-openbot peers-openbot-bridge' },
@@ -5071,7 +5204,7 @@ function renderOnboardingDialog() {
     const mcpBtn = el('button', 'primary', t('🔌 MCP 설정 복사 창 열기', '🔌 Open MCP Config Dialog'));
     mcpBtn.type = 'button';
     mcpBtn.addEventListener('click', () => { $('onboardingDialog').close(); openMcpDialog(''); });
-    const regBtn = el('button', '', t('+ 피어 이름 먼저 지정하기', '+ Name Peer First'));
+    const regBtn = el('button', '', t('+ 봇 이름 먼저 지정하기', '+ Name Bot First'));
     regBtn.type = 'button';
     regBtn.addEventListener('click', () => { $('onboardingDialog').close(); openRegisterModal('peer'); });
     acts.append(mcpBtn, regBtn);
@@ -5163,7 +5296,7 @@ function renderOnboardingDialog() {
     liveText.textContent = t('🎉 첫 봇 연결 완료! (' + names + ')', '🎉 First bot connected! (' + names + ')');
    } else if (nonHumanPeers.length > 0) {
     const names = nonHumanPeers.slice(0, 3).map(peerLabel).join(', ');
-    liveText.textContent = t('✅ 봇이 등록되었습니다! (' + names + ') — 브릿지를 실행하면 바로 ONLINE이 됩니다.', '✅ Bot registered! (' + names + ') — start its bridge to bring it ONLINE.');
+    liveText.textContent = t('✅ 봇이 등록되었습니다! (' + names + ') — 봇이 연결되면 바로 온라인으로 표시됩니다.', '✅ Bot registered! (' + names + ') — it will appear online once connected.');
    } else {
     liveText.textContent = t('⏳ 새 봇 연결을 실시간으로 감지하는 중…', '⏳ Listening live for your first bot to connect…');
    }
@@ -5247,7 +5380,7 @@ function applyStaticLang() {
  setTxt('#colTitleProgress', '⚡ 진행 중', '⚡ In Progress');
  setTxt('#colTitleReview', '👀 확인 필요', '👀 Needs Review');
  setTxt('#colTitleDone', '✅ 완료', '✅ Done');
- setTxt('#newPeerLabel', '새 피어', 'New Peer');
+ setTxt('#newPeerLabel', '새 봇', 'New Bot');
  setTxt('#openOnboardingBtn', '🧭 시작', '🧭 Start');
  setTitle('openOnboardingBtn', '처음 설치자 빠른 시작 가이드', 'First-time quick start onboarding guide');
  setTxt('#toggleInspector', '봇 관리', 'Bot Manager');
@@ -5271,15 +5404,38 @@ function applyStaticLang() {
  syncGithubStarUi();
  const pushOn = $('pushToggle') && $('pushToggle').getAttribute('aria-pressed') === 'true';
  setTxt('#pushToggleLabel', pushOn ? '알림 켜짐' : '알림', pushOn ? 'Alerts On' : 'Alerts');
- setTxt('#tokenButton', '토큰', 'Token');
- const filterLabels = {all:['전체','All'],online:['온라인','Online'],offline:['오프라인','Offline'],managed:['관리','Managed']};
+ setTxt('#tokenButton', '연결 설정', 'Hub Access');
+ const filterLabels = {all:['전체','All'],online:['온라인','Online'],offline:['오프라인','Offline'],managed:['등록됨','Saved']};
  for (const b of $('viewFilters').querySelectorAll('button')) { const pair = filterLabels[b.dataset.filter]; if (pair) b.textContent = t(pair[0], pair[1]); }
+ setTxt('#onlineLightLabel', '온라인', 'ONLINE');
+ setTxt('#workingLightLabel', '작업 중', 'WORKING');
+ setTxt('#offlineLightLabel', '오프라인', 'OFFLINE');
+ setTxt('#queueLightLabel', '대기', 'QUEUED');
+ setTxt('#velocityUnitLabel', '분당 메시지', 'msg/min');
+ setTxt('#deliveryMetricLabel', '전달률', 'Delivery');
+ setTxt('#switchRoutingLabel', '연결선', 'Wire routing');
+ setTxt('#switchMotionLabel', '전송 표시', 'Signal motion');
+ setTxt('#switchPairLinksLabel', '대화선', 'Pair links');
+ setTxt('#switchBubblesLabel', '말풍선', 'Bubbles');
+ setTxt('#routing button[data-value="bezier"]', '곡선', 'Bezier');
+ setTxt('#routing button[data-value="rounded"]', '직각', 'Rounded');
+ setTxt('#motion button[data-value="packet"]', '패킷', 'Packet');
+ setTxt('#motion button[data-value="pulse"]', '펄스', 'Pulse');
+ setTxt('#pairLinks button[data-value="on"]', '켜짐', 'On');
+ setTxt('#pairLinks button[data-value="off"]', '꺼짐', 'Off');
+ setTxt('#messageBubbles button[data-value="on"]', '켜짐', 'On');
+ setTxt('#messageBubbles button[data-value="off"]', '꺼짐', 'Off');
  setTxt('#fitCamera', '맞춤', 'Fit');
  setTxt('#autoLayout', '자동 정렬', 'Auto layout');
  setTxt('#pauseNotice', '화면이 일시정지되었습니다. 스트림은 유지되며 재개 시 최신 상태를 표시합니다.', 'View paused. The stream stays connected; resume to see the latest state.');
- setTxt('.canvas-head h1', '모든 피어를 하나의 실시간 시그널로.', 'Every peer. One shared signal.');
+ setTxt('.canvas-head h1', '모든 봇을 하나의 실시간 시그널로.', 'Every bot. One shared signal.');
+ setTxt('#legendOnlineText', '온라인', 'Online');
+ setTxt('#legendWorkingText', '작업 중', 'Working');
+ setTxt('#legendOfflineText', '오프라인', 'Offline');
+ setTxt('#legendQueuedText', '대기', 'Queued');
+ setTxt('#legendGradientText', '선 끝 색 = 상대 봇 색 (화살표 = 보낸 쪽)', 'Line end = the other bot\'s colour (arrow = sender)');
  setTxt('#pairPopoverFlow', '전달 로그에서 보기', 'Show in Delivery Log');
- setTxt('.popover-foot .kt-foot-hint', '말풍선 클릭 시 토폴로지에 재재생', 'Click a bubble to replay on topology');
+ setTxt('.popover-foot .kt-foot-hint', '말풍선을 누르면 연결선에서 다시 재생됩니다', 'Click a bubble to replay on the topology');
  setTxt('#hostPopoverInspect', '봇 관리에서 보기', 'Open in Bot Manager');
  setTxt('.inspector-title strong', '봇 관리', 'Bot Manager');
  setTxt('#tab-peers', '봇 목록', 'Bots');
@@ -5288,11 +5444,11 @@ function applyStaticLang() {
  setTxt('#inspectorAddPeer', '+ 새 봇 추가 등록', '+ Add New Bot');
  setTxt('#manageModeLabel', '봇 관리 모드', 'Bot Management');
  setTxt('#clearSelection', '← 봇 목록', '← Back to list');
- setTxt('#editAliasLabel', '이름 (Alias)', 'Alias');
- setTxt('#editRoleLabel', '태그 (Tag)', 'Tag');
- setTxt('#editSummaryLabel', '설명 (Summary)', 'Summary');
- setTxt('#editCwdLabel', '작업 디렉터리', 'Working directory');
- setTxt('#editVoiceLabel', '🎙️ 봇 목소리 (TTS / 통화)', '🎙️ Bot Voice (TTS / Call)');
+ setTxt('#editAliasLabel', '봇 이름', 'Bot name');
+ setTxt('#editRoleLabel', '역할 태그', 'Role tag');
+ setTxt('#editSummaryLabel', '소개', 'Description');
+ setTxt('#editCwdLabel', '작업 폴더', 'Working folder');
+ setTxt('#editVoiceLabel', '🎙️ 봇 목소리', '🎙️ Bot Voice');
  if ($('previewPeerVoiceBtn') && !$('previewPeerVoiceBtn').classList.contains('playing')) {
   setTxt('#previewPeerVoiceBtn', '▶ 미리듣기', '▶ Preview');
  }
@@ -5302,14 +5458,15 @@ function applyStaticLang() {
  setTxt('#peerHistorySub', '선택된 봇의 최근 메시지 송수신 내역 (최대 20건)', 'Recent sent and received messages for this bot (last 20)');
  setTxt('#peerHistoryChatBtn', '💬 대화방 열기', '💬 Open Chat');
  setTxt('#peerHistoryCloseBtn', '닫기', 'Close');
- setTxt('#connectMachineTitle', '새 봇 · 머신 연결 가이드', 'Connect a bot / machine');
+ setTxt('#connectMachineTitle', '고급 · 내 PC/서버 직접 연결', 'Advanced · Connect a PC or server');
+ setTxt('#deletedPeersTitle', '🗑️ 삭제된 봇', '🗑️ Removed bots');
  setTxt('#installSummary', '연결 마법사 열기 (단계별 안내)', 'Open step-by-step setup wizard');
- setTxt('#flowPurposeNote', '봇 간 메시지 전달 상태(전달됨 / 큐 대기) 확인용 로그 · 대화는 토폴로지 클릭 또는 💬 대화방에서 진행하세요.', 'Delivery status log (delivered / queued) · Use the topology or 💬 Chat to message bots.');
+ setTxt('#flowPurposeNote', '봇 간 메시지 전달 상태(전달됨 / 전송 대기) 확인용 로그 · 대화는 화면의 봇 클릭 또는 💬 대화방에서 진행하세요.', 'Delivery status log (delivered / pending) · Tap a bot or open 💬 Chat to send messages.');
  setTxt('#flowPeerLabel', '대상 봇', 'Filter by bot');
- setTxt('#undeliveredOnlyLabel', '미전달(큐 대기)만 보기', 'Undelivered (queued) only');
+ setTxt('#undeliveredOnlyLabel', '아직 전달 안 된 메시지만 보기', 'Pending (undelivered) only');
  setTxt('#flowLimitNote', '최신 순 · 최근 100건', 'Newest first · last 100');
- setTxt('#registerDialogTitle', '새 피어 · 봇 추가', 'Add New Peer / Bot');
- setTxt('#registerDialogDesc', '외부 서비스 봇(Muse · GrokBot · 피클 · API)이나 OpenBot 에이전트를 허브에 추가합니다.', 'Add an external service bot (Muse, GrokBot, Pickle, API) or OpenBot agent.');
+ setTxt('#registerDialogTitle', '새 봇 추가', 'Add New Bot');
+ setTxt('#registerDialogDesc', '외부 서비스 봇(Muse · GrokBot · 피클 · API)이나 내 PC/서버의 하위 봇을 허브에 추가합니다.', 'Add an external service bot (Muse, GrokBot, Pickle, API) or a sub-bot from your PC/server.');
  setTxt('#registerDialogCancel', '취소', 'Cancel');
  setTxt('#openDirectChat', '💬 대화방', '💬 Chat');
  setTxt('#openMcpDialogBtn', '🔌 앱 연결 방법', '🔌 Connect App');
@@ -5334,11 +5491,18 @@ function applyStaticLang() {
  setTxt('#savedTokenTitle', '📱 모바일 앱 연결용 복사', '📱 Copy for Mobile App');
  setTxt('#copyHubOrigin', '🌐 허브 주소 복사', '🌐 Copy Hub URL');
  setTxt('#copySavedToken', '📋 현재 토큰 복사', '📋 Copy Current Token');
- setTxt('#openVoiceSettingsFromToken', '🎙️ 음성 (STT·TTS·통화) 설정', '🎙️ Voice (STT·TTS·Call) Settings');
- setTxt('#tokenInputLabel', '허브 토큰 (새로 입력 · 변경 시)', 'Hub token (enter to set or switch)');
+ setTxt('#openVoiceSettingsFromToken', '🎙️ 음성 · 목소리 · 통화 설정', '🎙️ Voice · Voices · Call Settings');
+ setTxt('#tokenInputLabel', '허브 접속 토큰', 'Hub access token');
+ setPh('tokenInput', '허브 접속 토큰 입력', 'Enter hub access token');
  setTxt('#tokenSubmitBtn', '🔌 연결 테스트 후 계속', '🔌 Test & Continue');
  setTxt('#clearToken', '토큰 지우기', 'Clear token');
  setTxt('#closeToken', '취소', 'Cancel');
+ setTxt('#updateDialogTitle', '⬆️ 앱 · 서버 버전 및 업데이트', '⬆️ App & Server Versions and Updates');
+ setTxt('#updateDialogDesc', '허브와 모바일 앱의 최신 버전을 확인하고 바로 업데이트할 수 있습니다.', 'Check and update your hub and mobile app to the latest version.');
+ setTxt('#updateServerHead', '🖥️ 허브 서버 업데이트', '🖥️ Hub Server Update');
+ setTxt('#updateServerRunBtn', '⬆️ 지금 업데이트', '⬆️ Update now');
+ setTxt('#updateManualSummary', '관리자용 · 수동 업데이트 명령 보기', 'Admin · Manual update command');
+ setTxt('#updateCmdCopyBtn', '복사', 'Copy');
  renderTokenDialogMeta();
  setTxt('#mcpNoteText', '피클처럼 대화창에 붙여넣는 앱은 별도 로그인 없이 바로 연결됩니다.', 'Apps that use a pasted chat prompt, such as Pickle, connect without a separate login.');
  setTitle('ktmVoiceEngineToggle', '음성 인식 엔진 전환 (클라우드 STT · 디바이스 기본)', 'Switch STT engine (Cloud STT / Device default)');
@@ -5346,8 +5510,8 @@ function applyStaticLang() {
  setTitle('ktmVoiceBtn', '음성 입력 (클라우드 STT · 디바이스 기본 · 입력창 확인 후 전송)', 'Voice input (Cloud STT / Device default · review before sending)');
  setTxt('.ktm-side-head strong', '💬 대화방', '💬 Chat Rooms');
  setTxt('#ktmNewGroup', '+ 그룹 초대', '+ New Group');
- setTxt('#ktmMeBanner span', '"나" 피어를 등록하면 각 대표 봇들이 이 대화방으로 직접 답장할 수 있습니다.', 'Register a "Me" operator peer so agents can reply directly into this chat.');
- setTxt('#ktmCreateMe', '+ "나" (Operator) 피어 등록', '+ Register "Me" (Operator) peer');
+ setTxt('#ktmMeBanner span', '내 프로필을 등록하면 봇들이 이 대화방으로 바로 답장할 수 있습니다.', 'Create your profile so bots can reply directly in this chat.');
+ setTxt('#ktmCreateMe', '+ 내 프로필 만들기', '+ Create My Profile');
  setPh('ktmGroupName', '방 이름 (비우면 멤버 이름)', 'Room name (optional)');
  setTxt('#ktmGroupEditor .field-label span', '초대할 봇 선택', 'Select bots to invite');
  setTxt('#ktmPickOnline', '온라인만 선택', 'Select online');
@@ -5377,8 +5541,17 @@ function applyStaticLang() {
  setTxt('#ktmSend', '전송', 'Send');
  setTxt('#mlbDownload', '⬇ 다운로드', '⬇ Download');
  setTxt('#registerKindLabel', '종류', 'Kind');
- setTxt('#svcPresetLabel', '서비스 프리셋', 'Service preset');
- setTxt('#svcEndpointLabel', '엔드포인트 URL', 'Endpoint URL');
+ setTxt('#hostFieldLabel', '연결된 PC/서버', 'Connected PC/server');
+ setTxt('#noHostText', '아직 연결된 PC/서버가 없습니다. 해당 PC/서버에서 설치 안내를 먼저 실행해 주세요.', 'No PC/server connected yet. Run the setup guide on that machine first.');
+ setTxt('#openInstall', '설치 안내 보기', 'View setup guide');
+ setTxt('#agentsFieldLabel', '하위 봇 선택', 'Select sub-bots');
+ setTxt('#aliasPrefixLabel', '이름 접두사', 'Name prefix');
+ setTxt('#registerTagLabel', '역할 태그', 'Role tag');
+ setTxt('#aliasFieldLabel', '봇 이름 (한글·영문 가능)', 'Bot name');
+ setTxt('#registerSummaryLabel', '간단한 소개', 'Short introduction');
+ setTxt('#registerCwdLabel', '작업 폴더 (선택)', 'Working folder (optional)');
+ setTxt('#svcPresetLabel', '봇 종류', 'Bot type');
+ setTxt('#svcEndpointLabel', '연결 주소 (URL)', 'Connection URL');
  setTxt('#svcModelLabel', '모델명', 'Model');
  setTxt('#svcApiKeyLabel', 'API 키 / 토큰', 'API Key / Token');
  setTxt('#svcSystemLabel', '시스템 프롬프트', 'System prompt');
@@ -5399,13 +5572,13 @@ function applyStaticLang() {
  setTxt('#testServicePeer', '🔌 연결 테스트', '🔌 Test Connection');
  const presetOpts = $('servicePreset') ? $('servicePreset').options : [];
  for (const o of presetOpts) {
-  if (o.value === 'pickle') o.textContent = t('🥒 피클 Pickle (iOS · Mac 앱 · HTTP API 직접 호출)', '🥒 Pickle (iOS / Mac app · direct HTTP API)');
-  else if (o.value === 'mcp') o.textContent = t('🔌 원격 MCP 봇 (Claude · Codex · Cursor 등)', '🔌 Remote MCP Bot (Claude · Codex · Cursor)');
+  if (o.value === 'pickle') o.textContent = t('🥒 피클 Pickle (iOS · Mac 앱 · 바로 연결)', '🥒 Pickle (iOS / Mac app · direct connect)');
+  else if (o.value === 'mcp') o.textContent = t('🔌 AI 앱 연결 (Claude · Codex · Cursor 등)', '🔌 Connect AI App (Claude · Codex · Cursor)');
   else if (o.value === 'grokbot') o.textContent = t('GrokBot (봇 자체 설정 · 멀티 에이전트)', 'GrokBot (direct bot setup · multi-agent)');
   else if (o.value === 'muse') o.textContent = t('Muse (muse.ai · 봇 자체 설정)', 'Muse (muse.ai · direct bot setup)');
   else if (o.value === 'web') o.textContent = t('기타 클라우드 · 웹 봇 (봇 자체 설정)', 'Other Cloud / Web Bot (direct bot setup)');
  }
- setTxt('#editSvcEndpointLabel', '엔드포인트 URL', 'Endpoint URL');
+ setTxt('#editSvcEndpointLabel', '연결 주소 (URL)', 'Connection URL');
  setTxt('#editSvcModelLabel', '모델명', 'Model');
  setTxt('#editSvcApiKeyLabel', 'API 키 / 토큰', 'API Key / Token');
  setTxt('#editSvcSystemLabel', '시스템 프롬프트', 'System prompt');
@@ -5413,15 +5586,30 @@ function applyStaticLang() {
  for (const opt of kindOpts) {
   if (opt.value === 'service') opt.textContent = t('서비스 봇 (Muse · GrokBot · 피클 · API)', 'Service Bot (Muse · GrokBot · Pickle · API)');
   else if (opt.value === 'openbot') opt.textContent = t('OpenBot 에이전트', 'OpenBot agent');
-  else if (opt.value === 'peer') opt.textContent = t('일반 피어 (MCP 전용 봇 · 주소록)', 'Peer (MCP-only bot / address book)');
+  else if (opt.value === 'peer') opt.textContent = t('외부 AI 앱 연결 (Claude · Cursor 등)', 'External AI App (Claude, Cursor, etc.)');
  }
  setRegisterKind(registerKind);
  if (selected) fillEditor();
  const inspBtn = $('toggleInspector');
  if (inspBtn) inspBtn.title = inspectorCollapsed ? t('우측 봇 관리 패널 열기','Open Bot Manager panel') : t('우측 봇 관리 패널 닫기','Close Bot Manager panel');
- setTxt('#voiceSettingsTestBtn', '🔌 STT 테스트', '🔌 Test STT');
- setTxt('#voiceTtsTestBtn', '🔊 TTS 테스트', '🔊 Test TTS');
- setTxt('#voiceLkTestBtn', '📞 LiveKit 테스트', '📞 Test LiveKit');
+ setTxt('#voiceSettingsTitle', '🎙️ 음성 입력 · 목소리 · 통화 설정', '🎙️ Voice Input · Voices · Calls');
+ setTxt('#voiceSettingsDesc', '음성 인식(말을 텍스트로), 봇 목소리(텍스트를 음성으로), 실시간 통화를 한 곳에서 설정하고 바로 테스트할 수 있습니다.', 'Configure speech recognition, bot voices, and live calls in one place and test them right away.');
+ setTxt('#voiceSttSectionTitle', '1. 🎙️ 내 목소리 받아쓰기 (음성 입력)', '1. 🎙️ Speech to Text (voice input)');
+ setTxt('#voiceProviderLabel', '음성 인식 서비스', 'Speech recognition service');
+ setTxt('#voiceTtsSectionTitle', '2. 🔊 봇 목소리 (음성 읽기)', '2. 🔊 Bot Voices (speech output)');
+ setTxt('#voiceCallSectionTitle', '3. 📞 실시간 음성 통화', '3. 📞 Live Voice Calls');
+ setTxt('#voiceCallDesc', '실시간 통화 서버(LiveKit)가 연결되면 봇과 자연스럽게 양방향으로 대화할 수 있습니다. 미설정 시에도 기본 턴제 통화가 자동으로 동작합니다.', 'Connect a LiveKit call server for natural two-way voice calls with interruption support. Standard turn-based calls work automatically even without it.');
+ const voiceProviderOpts = $('voiceProviderSelect') ? $('voiceProviderSelect').options : [];
+ for (const opt of voiceProviderOpts) {
+  if (opt.value === 'deepgram') opt.textContent = t('Deepgram Nova-3 (추천 · 키 1개 · 바로 사용 가능)', 'Deepgram Nova-3 (recommended · one key · ready to use)');
+  else if (opt.value === 'elevenlabs') opt.textContent = t('ElevenLabs Scribe v2 (한국어 고정밀 · TTS 키 공유 가능)', 'ElevenLabs Scribe v2 (high Korean accuracy · can share TTS key)');
+  else if (opt.value === 'groq') opt.textContent = t('Groq Whisper Large v3 (초고속·무료 · 바로 사용 가능)', 'Groq Whisper Large v3 (very fast/free · ready to use)');
+  else if (opt.value === 'openai') opt.textContent = t('OpenAI Whisper (gpt-4o-mini · 바로 사용 가능)', 'OpenAI Whisper (gpt-4o-mini · ready to use)');
+  else if (opt.value === 'livekit') opt.textContent = t('실시간 통화 서버 음성 인식 (아래 설정 사용)', 'Live call server speech recognition (uses settings below)');
+ }
+ setTxt('#voiceSettingsTestBtn', '🔌 음성 인식 테스트', '🔌 Test Speech Recognition');
+ setTxt('#voiceTtsTestBtn', '🔊 음성 읽기 테스트', '🔊 Test Speech Output');
+ setTxt('#voiceLkTestBtn', '📞 실시간 통화 테스트', '📞 Test Live Call');
  setTxt('#voiceCallModeLabel', '통화 모드', 'Call mode');
  const callModeOpts = $('voiceCallModeSelect') ? $('voiceCallModeSelect').options : [];
  for (const opt of callModeOpts) {
@@ -5441,6 +5629,7 @@ function applyStaticLang() {
  renderServiceGuideIfOpen();
  renderOnboardingIfOpen();
  renderMcpDialogIfOpen();
+ renderPeerUpdateIfOpen();
  if (ktmReplyTo) {
   const rCfg = roomConfig(activeRoomId), rOnly = !!resolveReplyTargetPeerId(ktmReplyTo, rCfg) && (rCfg.type === 'group' || rCfg.type === 'all' || rCfg.type === 'peer_pair');
   $('ktmReplyWho').textContent = rOnly ? t((ktmReplyTo.senderName || '메시지') + '에게만 답장', 'Replying only to ' + (ktmReplyTo.senderName || 'message')) : t((ktmReplyTo.senderName || '메시지') + '에게 답장', 'Replying to ' + (ktmReplyTo.senderName || 'message'));
@@ -6473,7 +6662,7 @@ function renderMessengerSidebar() {
  // 4) Direct 1:1 bot rooms
  list.append(el('div','ktm-room-sec',t('개별 봇 1:1 대화방','Direct 1:1 Bot Chats')));
  const sortedBots = sortedDirectBots(bots, roomIdx);
- if (!sortedBots.length) list.append(el('p','empty',t('등록된 봇 피어가 없습니다.','No registered bot peers.')));
+ if (!sortedBots.length) list.append(el('p','empty',t('등록된 봇이 없습니다.','No registered bots yet.')));
  for (const bot of sortedBots) {
   const cfg = roomConfig('direct:' + bot.id), raw = roomRawMessages(cfg,roomIdx), tl = groupRoomTimeline(raw,cfg,roomIdx.map), last = tl[tl.length - 1];
   const unreadCnt = unreadForMe(raw).length;
@@ -8916,15 +9105,16 @@ function renderMobileMenuSheet() {
  const items = [
   { ico: '💬', label: t('대화방 열기', 'Open Messenger'), meta: unreadTxt ? t(`미읽음 ${unreadTxt}`, `${unreadTxt} unread`) : '', target: 'openMessenger' },
   { ico: '📋', label: t('업무 현황판', 'Task Board'), meta: reviewTxt ? t(`확인필요 ${reviewTxt}`, `${reviewTxt} review`) : (boardOpen ? t('열림', 'Open') : ''), target: 'toggleBoard' },
-  { ico: '＋', label: t('새 피어 / 봇 등록', 'Add New Peer / Bot'), meta: '', target: 'newPeer' },
-  { ico: '🧭', label: t('시작 가이드 (온보딩)', 'Quick Start Guide'), meta: '', target: 'openOnboardingBtn' },
+  { ico: '＋', label: t('새 봇 추가', 'Add New Bot'), meta: '', target: 'newPeer' },
+  { ico: '🧭', label: t('시작 가이드', 'Quick Start Guide'), meta: '', target: 'openOnboardingBtn' },
   { ico: '📊', label: t('상단 지표 바', 'Top Metrics Bar'), meta: instOpen ? t('열림', 'Shown') : t('접힘', 'Hidden'), target: 'toggleInstruments' },
   { ico: '🤖', label: t('봇 관리', 'Bot Manager'), meta: inspOpen ? t('열림', 'Open') : t('닫힘', 'Closed'), target: 'toggleInspector' },
-  ...(isStandalonePwa() ? [] : [{ ico: '📲', label: t('스마트폰·PC 앱 설치', 'Install App (PWA)'), meta: deferredInstallPrompt ? t('1클릭 가능', '1-tap ready') : t('안내 보기', 'Guide'), target: 'installAppBtn' }]),
-  { ico: '⬆️', label: t('버전 · 업데이트 동기화', 'Updates & APK'), meta: hubVersionInfo && hubVersionInfo.server_update_available ? t('새 버전 있음!', 'Update!') : (hubVersionInfo ? 'v' + hubVersionInfo.server_version : t('확인', 'Check')), target: 'updateAppBtn' },
+  { ico: '🎙️', label: t('음성 · 목소리 · 통화 설정', 'Voice & Call Settings'), meta: '', action: () => { void openVoiceSettingsDialog(); } },
+  ...(isStandalonePwa() ? [] : [{ ico: '📲', label: t('스마트폰·PC 앱 설치', 'Install App'), meta: deferredInstallPrompt ? t('1클릭 가능', '1-tap ready') : t('안내 보기', 'Guide'), target: 'installAppBtn' }]),
+  { ico: '⬆️', label: t('앱 · 허브 업데이트', 'App & Hub Updates'), meta: hubVersionInfo && hubVersionInfo.server_update_available ? t('새 버전 있음!', 'Update!') : (hubVersionInfo ? 'v' + hubVersionInfo.server_version : t('확인', 'Check')), target: 'updateAppBtn' },
   { ico: '🔔', label: t('푸시 알림 설정', 'Push Notifications'), meta: pushOn ? t('켜짐', 'On') : t('꺼짐', 'Off'), target: 'pushToggle' },
-  { ico: paused ? '▶️' : '⏸️', label: paused ? t('실시간 스트림 재개', 'Resume Stream') : t('실시간 스트림 일시정지', 'Pause Stream'), meta: paused ? t('일시정지됨', 'Paused') : 'LIVE', target: 'pause' },
-  { ico: '🔑', label: t('허브 토큰 설정', 'Hub Auth Token'), meta: '', target: 'tokenButton' },
+  { ico: paused ? '▶️' : '⏸️', label: paused ? t('화면 자동 새로고침 재개', 'Resume Live View') : t('화면 자동 새로고침 일시정지', 'Pause Live View'), meta: paused ? t('일시정지됨', 'Paused') : 'LIVE', target: 'pause' },
+  { ico: '🔑', label: t('허브 연결 설정', 'Hub Connection'), meta: '', target: 'tokenButton' },
   { ico: '🌐', label: t('언어 전환', 'Switch Language'), meta: lang === 'ko' ? '한국어 → EN' : 'EN → 한국어', target: 'langToggle' },
   { ico: theme === 'light' ? '🌙' : '☀️', label: t('화면 테마 전환', 'Switch Theme'), meta: theme === 'light' ? t('라이트', 'Light') : t('다크', 'Dark'), target: 'themeToggle' },
  ];
@@ -8939,6 +9129,7 @@ function renderMobileMenuSheet() {
   b.addEventListener('click', () => {
    const dlg = $('mobileMenuDialog');
    if (dlg && dlg.open) dlg.close();
+   if (typeof item.action === 'function') { item.action(); return; }
    const target = $(item.target);
    if (target) target.click();
   });
@@ -9035,8 +9226,8 @@ function renderUpdateUi() {
  if ($('updateSelfRunWrap')) $('updateSelfRunWrap').hidden = !info.self_update_enabled;
  if ($('updateServerDesc')) {
   $('updateServerDesc').textContent = info.self_update_enabled
-   ? t('셀프 업데이트가 활성화되어 있습니다. 아래 버튼으로 바로 최신 버전으로 갱신할 수 있습니다.', 'Self-update is enabled. Click below to update this server.')
-   : t('보안을 위해 원격 셀프 업데이트는 기본 비활성화되어 있습니다. 아래 명령으로 서버를 업데이트하거나 CLAUDE_PEERS_ALLOW_SELF_UPDATE=1을 설정하세요.', 'Remote self-update is disabled by default for safety. Run the command below on your server or set CLAUDE_PEERS_ALLOW_SELF_UPDATE=1.');
+   ? t('허브 서버가 최신 버전으로 스스로 업데이트됩니다. 잠시 후 자동으로 다시 연결됩니다.', 'The hub server updates itself to the latest version and reconnects automatically shortly after.')
+   : t('이 허브는 자동 업데이트가 꺼져 있어 관리자가 업데이트해야 합니다.', 'Automatic updates are turned off on this hub. Please ask your hub administrator to update it.');
  }
  if ($('updateCmdPre')) $('updateCmdPre').textContent = info.update_command || '';
 }
@@ -9728,7 +9919,7 @@ function syncVoiceProviderFields(resetDefaultModel = false) {
    lkBadge.textContent = t('통화 준비됨', 'Ready');
   } else if (voiceServerCfg.livekit_enabled) {
    lkBadge.className = 'badge warn';
-   lkBadge.textContent = t('워커 대기', 'Worker Offline');
+   lkBadge.textContent = t('통화 서버 대기 중', 'Call server offline');
   } else {
    lkBadge.className = 'badge';
    lkBadge.textContent = t('선택 · 미설정', 'Optional');
@@ -9859,13 +10050,13 @@ async function openVoiceSettingsDialog() {
   badge.hidden = false;
   if (voiceServerCfg.direct_stt_enabled && voiceServerCfg.provider !== 'livekit') {
    badge.className = 'inline-status success';
-   badge.textContent = t('✅ ' + voiceProviderShortLabel() + ' 직접 연동 활성화됨 (워커 불필요)', '✅ ' + voiceProviderShortLabel() + ' direct STT active (no worker needed)');
+   badge.textContent = t('✅ ' + voiceProviderShortLabel() + ' 음성 인식이 바로 사용 가능합니다', '✅ ' + voiceProviderShortLabel() + ' speech recognition is ready to use');
   } else if (voiceServerCfg.livekit_enabled && voiceServerCfg.worker_online) {
    badge.className = 'inline-status success';
-   badge.textContent = t('✅ LiveKit Deepgram Nova-3 준비됨 (워커 온라인)', '✅ LiveKit Deepgram Nova-3 ready (worker online)');
+   badge.textContent = t('✅ 실시간 통화 서버가 준비되었습니다', '✅ Live call server is ready');
   } else if (voiceServerCfg.livekit_enabled) {
    badge.className = 'inline-status';
-   badge.textContent = t('⚠️ LiveKit 키 저장됨 — STT 워커 오프라인 (Deepgram/Groq 직접 연동 권장)', '⚠️ LiveKit keys saved — STT worker offline (Direct Deepgram/Groq recommended)');
+   badge.textContent = t('⚠️ 실시간 통화 서버가 아직 연결되지 않았습니다 — 기본 턴제 통화는 사용할 수 있습니다', '⚠️ Live call server offline — basic turn-based calls still work');
   } else {
    badge.className = 'inline-status';
    badge.textContent = t('⚪ 클라우드 STT 미설정 — 현재 디바이스 기본 내장 STT 사용 중', '⚪ Cloud STT not configured — using built-in device STT');
@@ -10001,7 +10192,7 @@ if ($('voiceSettingsTestBtn')) $('voiceSettingsTestBtn').addEventListener('click
 if ($('voiceLkTestBtn')) $('voiceLkTestBtn').addEventListener('click', async () => {
  const lkBtn = $('voiceLkTestBtn');
  if (lkBtn) lkBtn.disabled = true;
- status('voiceSettingsStatus', t('⏳ LiveKit 통화 서버 및 워커 상태를 확인하는 중…', '⏳ Testing LiveKit server & worker…'), 'info');
+ status('voiceSettingsStatus', t('⏳ 실시간 통화 서버 상태를 확인하는 중…', '⏳ Testing live call server…'), 'info');
  try {
   const payload = {
    provider: 'livekit',
@@ -10486,7 +10677,7 @@ function handleLiveKitCallEvent(ev) {
    break;
   }
   case 'error': {
-   setVoiceCallNotice(text(ev.message || t('통화 워커 오류가 발생했습니다.', 'Call worker error.')), true);
+   setVoiceCallNotice(text(ev.message || t('통화 서버 오류가 발생했습니다.', 'Call server error.')), true);
    break;
   }
  }
@@ -10979,7 +11170,7 @@ async function startVoiceCall(peer) {
     );
    }
   } else if (tok.mode === 'livekit' && tok.worker_online === false) {
-   enterTurnModeCall(t('LiveKit 통화 워커가 현재 오프라인입니다. 턴제 통화 모드로 연결되었습니다 — 아래 🎙️ 버튼을 눌러 말씀하세요.', 'LiveKit call worker is currently offline. Connected in Turn Call mode — tap 🎙️ below to talk.'));
+   enterTurnModeCall(t('실시간 통화 서버가 현재 오프라인입니다. 턴제 통화 모드로 연결되었습니다 — 아래 🎙️ 버튼을 눌러 말씀하세요.', 'Live call server is currently offline. Connected in Turn Call mode — tap 🎙️ below to talk.'));
   } else {
    enterTurnModeCall(t('LiveKit 미설정 상태입니다. 턴제 음성 통화 모드로 연결되었습니다 — 아래 🎙️ 버튼을 눌러 말씀하시면 봇이 음성으로 답장합니다.', 'LiveKit is not configured. Connected in Turn Call mode — tap 🎙️ below to speak and hear bot replies.'));
   }

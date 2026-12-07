@@ -50,7 +50,7 @@ from service_adapters.base import default_state_dir, slugify
 from service_adapters.webhook import WebhookAdapter
 
 USER_AGENT = "peers-bridge-service/1.0"
-BRIDGE_VERSION = "0.4.1"
+BRIDGE_VERSION = "0.5.10"
 BRIDGE_ADAPTER = "service_bridge.py"
 DEFAULT_BROKER_URL = "http://127.0.0.1:7899"
 INTERRUPT_CMD_RE = re.compile(r"^\s*(?:!중단|!멈춰|!stop|/stop|/cancel|/interrupt)\s*$", re.IGNORECASE)
@@ -290,6 +290,40 @@ def _is_git_checkout(target: Path) -> bool:
     return False
 
 
+def _discover_skill_targets(extra_paths: list[Path] | None = None) -> list[Path]:
+    targets: list[Path] = []
+    seen: set[Path] = set()
+
+    def _add(p: Path) -> None:
+        rp = p.expanduser()
+        if rp not in seen:
+            seen.add(rp)
+            targets.append(rp)
+
+    if extra_paths is not None:
+        for p in extra_paths:
+            _add(p)
+        return targets
+
+    peers_dir = Path.home() / ".peers-bridge"
+    if peers_dir.is_dir():
+        _add(peers_dir / "SKILL.md")
+    for candidate in (
+        Path.home() / ".agents" / "skills" / "peers" / "SKILL.md",
+        Path.home() / ".claude" / "skills" / "peers" / "SKILL.md",
+        Path.home() / ".codex" / "skills" / "peers" / "SKILL.md",
+    ):
+        if candidate.is_file():
+            _add(candidate)
+    env_paths = os.environ.get("PEERS_SKILL_PATHS", "").strip()
+    if env_paths:
+        for raw in env_paths.split(","):
+            raw = raw.strip()
+            if raw:
+                _add(Path(raw))
+    return targets
+
+
 def _atomic_write_verified(target: Path, data: bytes, *, expected_sha256: str, verify_python: bool) -> None:
     actual = hashlib.sha256(data).hexdigest()
     if expected_sha256 and actual.lower() != expected_sha256.lower():
@@ -314,7 +348,16 @@ def _atomic_write_verified(target: Path, data: bytes, *, expected_sha256: str, v
         raise
 
 
-def self_update_from_hub(broker_url: str, broker_auth: str, *, force: bool = False) -> dict[str, Any]:
+def self_update_from_hub(
+    broker_url: str,
+    broker_auth: str,
+    *,
+    force: bool = False,
+    sync_skill: bool = True,
+    target_path: Path | None = None,
+    skill_paths: list[Path] | None = None,
+) -> dict[str, Any]:
+    """Download latest service_bridge.py and SKILL.md from the hub with SHA-256 + syntax verification."""
     auth_header = broker_auth.strip()
     if auth_header and " " not in auth_header:
         auth_header = f"Bearer {auth_header}"
@@ -338,20 +381,57 @@ def self_update_from_hub(broker_url: str, broker_auth: str, *, force: bool = Fal
         "updated": [],
         "skipped": [],
     }
-    script_target = Path(__file__).resolve()
+    script_target = (target_path or Path(__file__)).expanduser().resolve()
     entry = files.get(BRIDGE_ADAPTER)
     if isinstance(entry, dict):
         want_sha = str(entry.get("sha256") or "")
         if not force and _is_git_checkout(script_target):
-            result["skipped"].append({"path": str(script_target), "reason": "git_checkout"})
+            result["skipped"].append({"path": str(script_target), "file": BRIDGE_ADAPTER, "reason": "git_checkout"})
         elif want_sha and _file_sha256(script_target) == want_sha and not force:
-            result["skipped"].append({"path": str(script_target), "reason": "up_to_date"})
+            result["skipped"].append({"path": str(script_target), "file": BRIDGE_ADAPTER, "reason": "up_to_date"})
         else:
             raw = _fetch(f"/api/bundle/{urllib.parse.quote(BRIDGE_ADAPTER, safe='')}")
             _atomic_write_verified(script_target, raw, expected_sha256=want_sha, verify_python=True)
             result["script_updated"] = True
             result["updated"].append({"path": str(script_target), "file": BRIDGE_ADAPTER, "sha256": want_sha})
+
+    skill_entry = files.get("SKILL.md")
+    if sync_skill and isinstance(skill_entry, dict):
+        want_sha = str(skill_entry.get("sha256") or "")
+        raw_skill: bytes | None = None
+        for sp in _discover_skill_targets(skill_paths):
+            sp_res = sp.expanduser().resolve() if sp.exists() else sp.expanduser()
+            if not force and _is_git_checkout(sp_res):
+                result["skipped"].append({"path": str(sp_res), "file": "SKILL.md", "reason": "git_checkout"})
+                continue
+            if want_sha and _file_sha256(sp_res) == want_sha and not force:
+                result["skipped"].append({"path": str(sp_res), "file": "SKILL.md", "reason": "up_to_date"})
+                continue
+            if raw_skill is None:
+                raw_skill = _fetch("/api/bundle/SKILL.md")
+            _atomic_write_verified(sp_res, raw_skill, expected_sha256=want_sha, verify_python=False)
+            result["updated"].append({"path": str(sp_res), "file": "SKILL.md", "sha256": want_sha})
     return result
+
+
+def _update_skip_reasons(update_result: dict[str, Any], file_name: str) -> set[str]:
+    """Return skip reasons belonging to one bundle file from a self-update result."""
+    reasons: set[str] = set()
+    skipped = update_result.get("skipped")
+    if not isinstance(skipped, list):
+        return reasons
+    for item in skipped:
+        if not isinstance(item, dict):
+            continue
+        item_file = str(item.get("file") or "").strip()
+        path_name = Path(str(item.get("path") or "")).name
+        if item_file == file_name or (not item_file and (not path_name or path_name == file_name)):
+            reason = str(item.get("reason") or "").strip()
+            if reason:
+                reasons.add(reason)
+    return reasons
+
+
 DEFAULT_HEARTBEAT_SEC = 15.0
 DEFAULT_SAFETY_POLL_SEC = 20.0
 DEFAULT_ATTACHMENT_DIR = os.path.expanduser("~/.peers-bridge/attachments")
@@ -481,6 +561,9 @@ class ServiceBridgeDaemon:
         self._saved_peer_id: str | None = None
         self._stop = threading.Event()
         self._wake = threading.Event()
+        self._hb_wake_event = threading.Event()
+        self._update_lock = threading.Lock()
+        self._restart_for_update = False
         self._interrupt_event = threading.Event()
         self._active_turn_wake = threading.Event()
         self._last_interrupt_seq: int = 0
@@ -864,8 +947,60 @@ class ServiceBridgeDaemon:
             self._process_turn_prepared(item)
         return len(messages)
 
+    def _report_update_status(self, status: str, detail: str = "") -> None:
+        if not self.peer_id:
+            return
+        body: dict[str, Any] = {
+            "id": self.peer_id,
+            "client_version": BRIDGE_VERSION,
+            "client_adapter": BRIDGE_ADAPTER,
+            "client_sha256": _self_sha256(),
+            "update_status": status,
+        }
+        if detail:
+            body["update_detail"] = detail[:240]
+        try:
+            self.hub.post_json("/heartbeat", body, timeout=8.0)
+        except Exception as exc:
+            print(f"[{self.alias}] update status report failed: {exc}", file=sys.stderr, flush=True)
+
+    def _handle_remote_update_request(self) -> None:
+        """Run a hub-requested self-update once and report its lifecycle back."""
+        if not self._update_lock.acquire(blocking=False):
+            return
+        try:
+            self._report_update_status("updating")
+            try:
+                upd = self_update_from_hub(self.hub.broker_url, self.hub.broker_auth, force=False, sync_skill=True)
+            except Exception as exc:
+                detail = str(exc) or exc.__class__.__name__
+                self._report_update_status("failed", detail)
+                print(f"[{self.alias}] requested update failed: {detail}", file=sys.stderr, flush=True)
+                return
+            reasons = _update_skip_reasons(upd, BRIDGE_ADAPTER)
+            if "git_checkout" in reasons:
+                self._report_update_status("failed", "git_checkout")
+                print(f"[{self.alias}] requested update skipped: git checkout", file=sys.stderr, flush=True)
+                return
+            script_updated = bool(upd.get("script_updated"))
+            if script_updated or "up_to_date" in reasons:
+                self._report_update_status("updated", "" if script_updated else "already_up_to_date")
+                if script_updated:
+                    self._restart_for_update = True
+                    self._hb_wake_event.set()
+                    self._wake.set()
+                    self._stop.set()
+                return
+            self._report_update_status("failed", "update_not_applied")
+        finally:
+            self._update_lock.release()
+
     def _heartbeat_loop(self) -> None:
-        while not self._stop.wait(self.heartbeat_sec):
+        while not self._stop.is_set():
+            self._hb_wake_event.wait(self.heartbeat_sec)
+            self._hb_wake_event.clear()
+            if self._stop.is_set():
+                break
             if not self.peer_id:
                 continue
             try:
@@ -880,10 +1015,13 @@ class ServiceBridgeDaemon:
                 )
                 if res.get("reregister"):
                     self.register()
+                elif res.get("update_requested"):
+                    self._handle_remote_update_request()
             except urllib.error.HTTPError as exc:
                 if exc.code == 410:
                     self._revoked = True
                     self._stop.set()
+                    self._hb_wake_event.set()
                     return
             except Exception:
                 pass
@@ -894,6 +1032,10 @@ class ServiceBridgeDaemon:
             self._revoked = True
             self._stop.set()
             return True
+        if event_name == "peer_update_requested":
+            self._hb_wake_event.set()
+            self._wake.set()
+            return False
         if event_name in ("wake", "interrupt"):
             payload: dict[str, Any] = {}
             if data_str:
@@ -975,6 +1117,7 @@ class ServiceBridgeDaemon:
 
     def stop(self) -> None:
         self._stop.set()
+        self._hb_wake_event.set()
         self._interrupt_event.set()
         self._active_turn_wake.set()
         self._wake.set()
@@ -1093,6 +1236,8 @@ def main(argv: list[str] | None = None) -> int:
             daemon.stop()
 
     daemon.run_forever()
+    if getattr(daemon, "_restart_for_update", False) is True:
+        os.execv(sys.executable, [sys.executable, *sys.argv])
     return 0
 
 
