@@ -62,7 +62,7 @@ def _clean_env(
     return env
 
 
-def _http_json(
+def _http_json_full(
     url: str,
     *,
     method: str = "GET",
@@ -70,7 +70,7 @@ def _http_json(
     token: str | None = None,
     headers: dict[str, str] | None = None,
     raw_body: bytes | str | None = None,
-) -> tuple[int, dict]:
+) -> tuple[int, dict, dict[str, str]]:
     req_headers: dict[str, str] = dict(headers or {})
     data: bytes | None = None
     if token and not any(key.lower() == "authorization" for key in req_headers):
@@ -87,14 +87,35 @@ def _http_json(
     try:
         with urllib.request.urlopen(req, timeout=5.0) as resp:
             body = resp.read().decode("utf-8")
-            return resp.status, (json.loads(body) if body else {})
+            parsed = json.loads(body) if body else {}
+            return resp.status, parsed, {key.lower(): value for key, value in resp.headers.items()}
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", errors="replace")
         try:
             parsed = json.loads(body) if body else {}
         except json.JSONDecodeError:
             parsed = {"raw": body}
-        return exc.code, parsed
+        return exc.code, parsed, {key.lower(): value for key, value in exc.headers.items()}
+
+
+def _http_json(
+    url: str,
+    *,
+    method: str = "GET",
+    payload: dict | None = None,
+    token: str | None = None,
+    headers: dict[str, str] | None = None,
+    raw_body: bytes | str | None = None,
+) -> tuple[int, dict]:
+    status, parsed, _headers = _http_json_full(
+        url,
+        method=method,
+        payload=payload,
+        token=token,
+        headers=headers,
+        raw_body=raw_body,
+    )
+    return status, parsed
 
 
 def _start_broker(
@@ -711,6 +732,365 @@ class TelephonyWebhookDeliveryLiveTests(unittest.TestCase):
                     self.assertEqual(status, 200)
                     self.assertEqual(data.get("room_id"), "all")
                     self.assertEqual(data.get("target_id"), human["id"])
+
+
+class TelephonyConfigApiLiveTests(unittest.TestCase):
+    def test_fresh_zero_ssh_hub_returns_disabled_public_config_with_no_store(self) -> None:
+        with _live_broker(token="") as (base, _port, _token):
+            status, data, headers = _http_json_full(f"{base}/api/telephony/config")
+            self.assertEqual(status, 200)
+            self.assertEqual(headers.get("cache-control"), "no-store")
+            self.assertIs(data.get("enabled"), False)
+            self.assertIs(data.get("configured"), False)
+            self.assertIs(data.get("has_secret"), False)
+            self.assertEqual(data.get("secret_masked"), "")
+            self.assertEqual(data.get("secret_source"), "none")
+            self.assertEqual(data.get("updated_at"), "")
+            self.assertEqual(data.get("allowed_numbers"), [])
+            self.assertEqual(data.get("deliveries_last_hour"), 0)
+            self.assertEqual(data.get("webhook_url"), f"{base}/api/webhooks/telephony")
+            self.assertEqual(data.get("mcp_url"), f"{base}/mcp")
+            self.assertNotIn("webhook_secret", data)
+
+            status, prefixed_data, prefixed_headers = _http_json_full(f"{base}/dashboard/api/telephony/config")
+            self.assertEqual(status, 200)
+            self.assertEqual(prefixed_headers.get("cache-control"), "no-store")
+            self.assertEqual(prefixed_data.get("updated_at"), "")
+            self.assertNotIn("webhook_secret", prefixed_data)
+
+    def test_put_enable_generates_persists_secret_and_authorizes_webhook_and_reveal(self) -> None:
+        with _live_broker() as (base, _port, token):
+            assert token is not None
+            status, data, headers = _http_json_full(
+                f"{base}/api/telephony/config",
+                method="PUT",
+                payload={"enabled": True},
+                token=token,
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(headers.get("cache-control"), "no-store")
+            self.assertTrue(data.get("ok"))
+            self.assertIs(data.get("enabled"), True)
+            self.assertIs(data.get("secret_revealed"), True)
+            secret = data.get("webhook_secret", "")
+            self.assertRegex(secret, r"^[0-9a-f]{48}$")
+            self.assertEqual(data.get("secret_source"), "hub_settings")
+            self.assertTrue(data.get("updated_at"))
+
+            status, public_data, get_headers = _http_json_full(f"{base}/api/telephony/config", token=token)
+            self.assertEqual(status, 200)
+            self.assertEqual(get_headers.get("cache-control"), "no-store")
+            self.assertIs(public_data.get("enabled"), True)
+            self.assertIs(public_data.get("configured"), True)
+            self.assertIs(public_data.get("has_secret"), True)
+            self.assertNotIn("webhook_secret", public_data)
+            masked = public_data.get("secret_masked", "")
+            self.assertTrue(masked.startswith(secret[:4]))
+            self.assertTrue(masked.endswith(secret[-4:]))
+            self.assertNotEqual(masked, secret)
+
+            status, webhook_data = _post_telephony(
+                base,
+                payload=_telephony_payload(dry_run=True),
+                headers={"X-Telephony-Secret": secret},
+            )
+            self.assertEqual(status, 200)
+            self.assertTrue(webhook_data.get("ok"))
+            self.assertTrue(webhook_data.get("dry_run"))
+
+            status, reveal_data, reveal_headers = _http_json_full(
+                f"{base}/api/telephony/config/reveal",
+                method="POST",
+                token=token,
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(reveal_headers.get("cache-control"), "no-store")
+            self.assertTrue(reveal_data.get("ok"))
+            self.assertEqual(reveal_data.get("webhook_secret"), secret)
+
+            status, reveal_denied, reveal_denied_headers = _http_json_full(
+                f"{base}/api/telephony/config/reveal",
+                method="POST",
+                headers={"Authorization": f"Bearer {secret}"},
+            )
+            self.assertEqual(status, 401)
+            self.assertEqual(reveal_denied.get("error"), "unauthorized")
+            self.assertEqual(reveal_denied_headers.get("cache-control"), "no-store")
+
+    def test_open_hub_mode_fail_closed_even_when_webhook_secret_is_presented(self) -> None:
+        webhook_secret = secrets.token_hex(24)
+        with _live_broker(
+            token="",
+            extra_env={"PEERS_TELEPHONY_WEBHOOK_SECRET": webhook_secret},
+        ) as (base, _port, _token):
+            secret_headers = {"Authorization": f"Bearer {webhook_secret}"}
+            checks = (
+                ("PUT", "/api/telephony/config", {"enabled": True}),
+                ("DELETE", "/api/telephony/config", None),
+                ("POST", "/api/telephony/config/reveal", None),
+                ("POST", "/api/telephony/test", {"dry_run": True}),
+            )
+            for method, path, payload in checks:
+                with self.subTest(method=method, path=path):
+                    status, data, headers = _http_json_full(
+                        f"{base}{path}",
+                        method=method,
+                        payload=payload,
+                        headers=secret_headers,
+                    )
+                    self.assertEqual(status, 401)
+                    self.assertEqual(data.get("error"), "unauthorized")
+                    self.assertEqual(headers.get("cache-control"), "no-store")
+
+    def test_rotate_secret_invalidates_old_secret_and_disabled_config_blocks_webhook(self) -> None:
+        with _live_broker() as (base, _port, token):
+            assert token is not None
+            status, enabled_data = _http_json(
+                f"{base}/api/telephony/config",
+                method="PUT",
+                payload={"enabled": True},
+                token=token,
+            )
+            self.assertEqual(status, 200)
+            old_secret = enabled_data["webhook_secret"]
+
+            status, rotated_data, rotated_headers = _http_json_full(
+                f"{base}/api/telephony/config",
+                method="PUT",
+                payload={"rotate_secret": True},
+                token=token,
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(rotated_headers.get("cache-control"), "no-store")
+            self.assertIs(rotated_data.get("secret_revealed"), True)
+            new_secret = rotated_data.get("webhook_secret", "")
+            self.assertRegex(new_secret, r"^[0-9a-f]{48}$")
+            self.assertNotEqual(new_secret, old_secret)
+
+            status, old_denied = _post_telephony(
+                base,
+                payload=_telephony_payload(dry_run=True),
+                headers={"X-Telephony-Secret": old_secret},
+            )
+            self.assertEqual(status, 401)
+            self.assertEqual(old_denied.get("error"), "unauthorized")
+
+            status, new_accepted = _post_telephony(
+                base,
+                payload=_telephony_payload(dry_run=True),
+                headers={"X-Telephony-Secret": new_secret},
+            )
+            self.assertEqual(status, 200)
+            self.assertTrue(new_accepted.get("ok"))
+
+            status, disabled_data = _http_json(
+                f"{base}/api/telephony/config",
+                method="PUT",
+                payload={"enabled": False},
+                token=token,
+            )
+            self.assertEqual(status, 200)
+            self.assertIs(disabled_data.get("enabled"), False)
+
+            status, disabled_valid_auth = _post_telephony(
+                base,
+                payload=_telephony_payload(dry_run=True),
+                headers={"X-Telephony-Secret": new_secret},
+            )
+            self.assertEqual(status, 403)
+            self.assertEqual(disabled_valid_auth.get("error"), "telephony_disabled")
+
+            status, disabled_invalid_auth = _post_telephony(
+                base,
+                payload=_telephony_payload(dry_run=True),
+                headers={"X-Telephony-Secret": "wrong-secret"},
+            )
+            self.assertEqual(status, 401)
+            self.assertEqual(disabled_invalid_auth.get("error"), "unauthorized")
+
+    def test_allowed_numbers_normalize_korean_numbers_and_reject_without_consuming_quota(self) -> None:
+        with _live_broker() as (base, _port, token):
+            assert token is not None
+            status, config_data = _http_json(
+                f"{base}/api/telephony/config",
+                method="PUT",
+                payload={
+                    "enabled": True,
+                    "max_per_hour": 1,
+                    "allowed_numbers": ["010-1234-5678"],
+                },
+                token=token,
+            )
+            self.assertEqual(status, 200)
+            secret = config_data["webhook_secret"]
+            auth = {"X-Telephony-Secret": secret}
+
+            status, denied = _post_telephony(
+                base,
+                payload=_telephony_payload(dry_run=False, phone="010-9999-8888"),
+                headers=auth,
+            )
+            self.assertEqual(status, 403)
+            self.assertIs(denied.get("ok"), False)
+            self.assertEqual(denied.get("error"), "number_not_allowed")
+
+            status, allowed = _post_telephony(
+                base,
+                payload=_telephony_payload(dry_run=False, phone="+82 10-1234-5678"),
+                headers=auth,
+            )
+            self.assertEqual(status, 200)
+            self.assertTrue(allowed.get("ok"))
+            self.assertIs(allowed.get("dry_run"), False)
+
+            status, public_data = _http_json(f"{base}/api/telephony/config", token=token)
+            self.assertEqual(status, 200)
+            self.assertEqual(public_data.get("deliveries_last_hour"), 1)
+            self.assertEqual(public_data.get("allowed_numbers"), ["010-1234-5678"])
+
+    def test_test_endpoint_delivers_human_only_summary_without_bot_wake_or_task_advance_and_rate_limits(self) -> None:
+        with _live_broker() as (base, _port, token):
+            assert token is not None
+            status, human = _create_peer(
+                base,
+                token,
+                {"alias": "Telephony Test Operator", "role": "human", "summary": "Human operator"},
+            )
+            self.assertEqual(status, 201)
+            human_id = human["id"]
+            status, bot = _create_peer(
+                base,
+                token,
+                {"alias": "TelephonyTestBot", "summary": "Offline telephony test bot"},
+            )
+            self.assertEqual(status, 201)
+            bot_id = bot["id"]
+            original_last_seen = bot["last_seen"]
+            self.assertEqual(bot["status"], "offline")
+
+            status, task_response = _http_json(
+                f"{base}/api/tasks",
+                method="POST",
+                payload={
+                    "title": "Telephony test endpoint task state",
+                    "description": "This task must stay queued.",
+                    "status": "queued",
+                    "assignees": [bot_id],
+                },
+                token=token,
+            )
+            self.assertEqual(status, 201)
+            task_id = task_response["task"]["id"]
+
+            status, config_data = _http_json(
+                f"{base}/api/telephony/config",
+                method="PUT",
+                payload={"enabled": True, "default_peer_id": bot_id, "max_per_hour": 1},
+                token=token,
+            )
+            self.assertEqual(status, 200)
+            self.assertTrue(config_data.get("ok"))
+
+            status, dry_data, dry_headers = _http_json_full(
+                f"{base}/api/telephony/test",
+                method="POST",
+                payload={"dry_run": True},
+                token=token,
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(dry_headers.get("cache-control"), "no-store")
+            self.assertTrue(dry_data.get("ok"))
+            self.assertIs(dry_data.get("dry_run"), True)
+            self.assertNotIn("message_id", dry_data)
+            self.assertEqual(dry_data.get("room_id"), f"direct:{bot_id}")
+            self.assertEqual(dry_data.get("target_id"), human_id)
+
+            custom_summary = "테스트 endpoint 가 사람에게만 전달하는지 확인합니다."
+            status, test_data, test_headers = _http_json_full(
+                f"{base}/api/telephony/test",
+                method="POST",
+                payload={"summary": custom_summary},
+                token=token,
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(test_headers.get("cache-control"), "no-store")
+            self.assertTrue(test_data.get("ok"))
+            self.assertIs(test_data.get("dry_run"), False)
+            self.assertIsInstance(test_data.get("message_id"), int)
+            self.assertEqual(test_data.get("room_id"), f"direct:{bot_id}")
+            self.assertEqual(test_data.get("target_id"), human_id)
+            self.assertEqual(test_data.get("summary"), custom_summary)
+
+            room_query = urllib.parse.quote(f"direct:{bot_id}", safe="")
+            status, room_messages = _http_json(f"{base}/api/messages?room_id={room_query}", token=token)
+            self.assertEqual(status, 200)
+            by_id = {message["id"]: message for message in room_messages["messages"]}
+            self.assertIn(test_data["message_id"], by_id)
+            stored_message = by_id[test_data["message_id"]]
+            self.assertEqual(stored_message["from_id"], bot_id)
+            self.assertEqual(stored_message["to_id"], human_id)
+            self.assertEqual(stored_message["text"], custom_summary)
+
+            status, peers_response = _http_json(f"{base}/api/peers", token=token)
+            self.assertEqual(status, 200)
+            peers_by_id = {peer["id"]: peer for peer in peers_response["peers"]}
+            self.assertEqual(peers_by_id[bot_id]["status"], "offline")
+            self.assertEqual(peers_by_id[bot_id]["last_seen"], original_last_seen)
+
+            status, tasks_response = _http_json(f"{base}/api/tasks", token=token)
+            self.assertEqual(status, 200)
+            tasks_by_id = {task["id"]: task for task in tasks_response["tasks"]}
+            self.assertEqual(tasks_by_id[task_id]["status"], "queued")
+
+            status, limited = _http_json(
+                f"{base}/api/telephony/test",
+                method="POST",
+                payload={"summary": "second real delivery must be capped"},
+                token=token,
+            )
+            self.assertEqual(status, 429)
+            self.assertIs(limited.get("ok"), False)
+            self.assertEqual(limited.get("error"), "rate_limit_exceeded")
+
+    def test_delete_resets_db_settings_cleanly(self) -> None:
+        with _live_broker() as (base, _port, token):
+            assert token is not None
+            status, config_data = _http_json(
+                f"{base}/api/telephony/config",
+                method="PUT",
+                payload={"enabled": True, "allowed_numbers": ["010-1234-5678"]},
+                token=token,
+            )
+            self.assertEqual(status, 200)
+            secret = config_data["webhook_secret"]
+            self.assertTrue(config_data.get("updated_at"))
+
+            status, deleted, delete_headers = _http_json_full(
+                f"{base}/api/telephony/config",
+                method="DELETE",
+                token=token,
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(delete_headers.get("cache-control"), "no-store")
+            self.assertTrue(deleted.get("ok"))
+            self.assertIs(deleted.get("enabled"), False)
+            self.assertIs(deleted.get("configured"), False)
+            self.assertEqual(deleted.get("updated_at"), "")
+
+            status, public_data = _http_json(f"{base}/api/telephony/config", token=token)
+            self.assertEqual(status, 200)
+            self.assertIs(public_data.get("enabled"), False)
+            self.assertIs(public_data.get("configured"), False)
+            self.assertEqual(public_data.get("allowed_numbers"), [])
+            self.assertEqual(public_data.get("updated_at"), "")
+
+            status, webhook_denied = _post_telephony(
+                base,
+                payload=_telephony_payload(dry_run=True),
+                headers={"X-Telephony-Secret": secret},
+            )
+            self.assertEqual(status, 401)
+            self.assertEqual(webhook_denied.get("error"), "unauthorized")
 
 
 class HostedChildVersionInheritanceLiveTests(unittest.TestCase):

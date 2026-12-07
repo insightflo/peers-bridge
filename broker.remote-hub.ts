@@ -8200,7 +8200,291 @@ function bearerTokenFromRequest(req: Request): string {
   return auth.startsWith("Bearer ") ? auth.slice(7) : "";
 }
 
-function hasValidTelephonyWebhookSecret(req: Request, webhookSecret = (process.env.PEERS_TELEPHONY_WEBHOOK_SECRET ?? "").trim()): boolean {
+type TelephonySecretSource = "hub_settings" | "env" | "none";
+
+interface TelephonyConfigStored {
+  enabled: boolean;
+  webhook_secret: string;
+  default_peer_id: string;
+  max_per_hour: number;
+  allowed_numbers: string[];
+  updated_at: string;
+}
+
+interface EffectiveTelephonyConfig extends TelephonyConfigStored {
+  hasStoredRow: boolean;
+  secret_source: TelephonySecretSource;
+}
+
+const TELEPHONY_SETTINGS_KEY = "telephony_config";
+const TELEPHONY_DEFAULT_MAX_PER_HOUR = 60;
+const TELEPHONY_TEST_DEFAULT_SUMMARY = "테스트 통화 요약 알림입니다. 전화·문자(010) 연동이 정상 작동 중입니다.";
+
+function clampTelephonyMaxPerHour(raw: unknown, fallback = TELEPHONY_DEFAULT_MAX_PER_HOUR): number {
+  const parsed = typeof raw === "number"
+    ? raw
+    : typeof raw === "string" && raw.trim()
+      ? Number(raw)
+      : Number.NaN;
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(1000, Math.max(1, Math.floor(parsed)));
+}
+
+function telephonySingleLineWithoutClip(value: string): string {
+  return value.replace(/[\x00-\x1f\x7f]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function telephonyStringLength(value: string): number {
+  return Array.from(value).length;
+}
+
+function normalizeStoredTelephonyAllowedNumbers(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of value) {
+    if (typeof entry !== "string") continue;
+    const cleaned = sanitizeTelephonySingleLine(entry, 40);
+    if (!cleaned || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    out.push(cleaned);
+    if (out.length >= 100) break;
+  }
+  return out;
+}
+
+function parseTelephonyAllowedNumbersInput(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    throw new RequestValidationError("allowed_numbers must be an array of strings");
+  }
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of value) {
+    if (typeof entry !== "string") {
+      throw new RequestValidationError("allowed_numbers entries must be strings");
+    }
+    const cleaned = telephonySingleLineWithoutClip(entry);
+    if (!cleaned) continue;
+    if (telephonyStringLength(cleaned) > 40) {
+      throw new RequestValidationError("allowed_numbers entries must be at most 40 characters");
+    }
+    if (seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    out.push(cleaned);
+    if (out.length > 100) {
+      throw new RequestValidationError("allowed_numbers must contain at most 100 entries");
+    }
+  }
+  return out;
+}
+
+function emptyStoredTelephonyConfig(): TelephonyConfigStored {
+  return {
+    enabled: false,
+    webhook_secret: "",
+    default_peer_id: "",
+    max_per_hour: TELEPHONY_DEFAULT_MAX_PER_HOUR,
+    allowed_numbers: [],
+    updated_at: "",
+  };
+}
+
+function readStoredTelephonyConfig(): { hasStoredRow: boolean; stored: TelephonyConfigStored } {
+  const row = db.query("SELECT value FROM hub_settings WHERE key = ?").get(TELEPHONY_SETTINGS_KEY) as { value: string } | null;
+  if (!row) return { hasStoredRow: false, stored: emptyStoredTelephonyConfig() };
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(row.value);
+  } catch {
+    parsed = null;
+  }
+  const obj = parsed && typeof parsed === "object" && !Array.isArray(parsed)
+    ? parsed as Record<string, unknown>
+    : {};
+  return {
+    hasStoredRow: true,
+    stored: {
+      enabled: obj.enabled === true,
+      webhook_secret: typeof obj.webhook_secret === "string" ? obj.webhook_secret.trim() : "",
+      default_peer_id: sanitizeTelephonySingleLine(obj.default_peer_id, 64),
+      max_per_hour: clampTelephonyMaxPerHour(obj.max_per_hour),
+      allowed_numbers: normalizeStoredTelephonyAllowedNumbers(obj.allowed_numbers),
+      updated_at: typeof obj.updated_at === "string" ? obj.updated_at : "",
+    },
+  };
+}
+
+function getEffectiveTelephonyConfig(): EffectiveTelephonyConfig {
+  const envSecret = (process.env.PEERS_TELEPHONY_WEBHOOK_SECRET ?? "").trim();
+  const envPeerId = (process.env.PEERS_TELEPHONY_PEER_ID ?? "").trim();
+  const envMaxPerHour = telephonyMaxPerHour();
+  const { hasStoredRow, stored } = readStoredTelephonyConfig();
+  if (hasStoredRow) {
+    return {
+      hasStoredRow: true,
+      enabled: stored.enabled,
+      webhook_secret: stored.webhook_secret || envSecret,
+      secret_source: stored.webhook_secret ? "hub_settings" : (envSecret ? "env" : "none"),
+      default_peer_id: stored.default_peer_id || envPeerId,
+      max_per_hour: stored.max_per_hour,
+      allowed_numbers: [...stored.allowed_numbers],
+      updated_at: stored.updated_at,
+    };
+  }
+  return {
+    hasStoredRow: false,
+    enabled: envSecret.length > 0,
+    webhook_secret: envSecret,
+    secret_source: envSecret ? "env" : "none",
+    default_peer_id: envPeerId,
+    max_per_hour: envMaxPerHour || TELEPHONY_DEFAULT_MAX_PER_HOUR,
+    allowed_numbers: [],
+    updated_at: "",
+  };
+}
+
+function maskTelephonySecret(secret: string): string {
+  if (!secret) return "";
+  if (secret.length >= 10) return `${secret.slice(0, 4)}••••${secret.slice(-4)}`;
+  return "••••";
+}
+
+function publicTelephonyConfig(req: Request, url: URL) {
+  const effective = getEffectiveTelephonyConfig();
+  const origin = inferPublicOrigin(req, url);
+  pruneTelephonyDeliveryWindow(Date.now());
+  return {
+    enabled: effective.enabled,
+    configured: Boolean(effective.webhook_secret),
+    has_secret: Boolean(effective.webhook_secret),
+    secret_masked: maskTelephonySecret(effective.webhook_secret),
+    secret_source: effective.secret_source,
+    webhook_url: `${origin}/api/webhooks/telephony`,
+    mcp_url: `${origin}/mcp`,
+    default_peer_id: effective.default_peer_id,
+    max_per_hour: effective.max_per_hour,
+    allowed_numbers: [...effective.allowed_numbers],
+    mcp_allowed_hosts_configured: getAllowedMcpHosts().length > 0,
+    deliveries_last_hour: telephonyDeliveryTimestamps.length,
+    updated_at: effective.updated_at,
+  };
+}
+
+function telephonyJsonResponse(body: unknown, init?: ResponseInit): Response {
+  const response = Response.json(body, init);
+  response.headers.set("Cache-Control", "no-store");
+  return response;
+}
+
+async function hasTelephonyManagementAuth(req: Request): Promise<boolean> {
+  return (HUB_TOKEN.length > 0 && validToken(bearerTokenFromRequest(req))) || Boolean(await verifyCloudflareAccess(req));
+}
+
+function writeStoredTelephonyConfig(config: TelephonyConfigStored): void {
+  db.run(
+    "INSERT INTO hub_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    [TELEPHONY_SETTINGS_KEY, JSON.stringify(config)],
+  );
+}
+
+async function handleGetTelephonyConfig(req: Request, url: URL): Promise<Response> {
+  return telephonyJsonResponse(publicTelephonyConfig(req, url));
+}
+
+function parseTelephonyDefaultPeerInput(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value !== "string") {
+    throw new RequestValidationError("default_peer_id must be a string");
+  }
+  const cleaned = telephonySingleLineWithoutClip(value);
+  if (telephonyStringLength(cleaned) > 64) {
+    throw new RequestValidationError("default_peer_id must be at most 64 characters");
+  }
+  return cleaned;
+}
+
+async function handlePutTelephonyConfig(req: Request, url: URL): Promise<Response> {
+  if (!(await hasTelephonyManagementAuth(req))) {
+    return telephonyJsonResponse({ error: "unauthorized" }, { status: 401 });
+  }
+  const body = await req.json();
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw new RequestValidationError("Expected a JSON object");
+  }
+  const payload = body as Record<string, unknown>;
+  if ("enabled" in payload && typeof payload.enabled !== "boolean") {
+    throw new RequestValidationError("enabled must be a boolean");
+  }
+  if ("rotate_secret" in payload && typeof payload.rotate_secret !== "boolean") {
+    throw new RequestValidationError("rotate_secret must be a boolean");
+  }
+  if ("max_per_hour" in payload && (typeof payload.max_per_hour !== "number" || !Number.isFinite(payload.max_per_hour))) {
+    throw new RequestValidationError("max_per_hour must be a finite number");
+  }
+
+  const effective = getEffectiveTelephonyConfig();
+  const { hasStoredRow, stored } = readStoredTelephonyConfig();
+  const base: TelephonyConfigStored = hasStoredRow
+    ? stored
+    : {
+        ...emptyStoredTelephonyConfig(),
+        enabled: effective.enabled,
+        max_per_hour: effective.max_per_hour,
+      };
+  const next: TelephonyConfigStored = {
+    enabled: "enabled" in payload ? payload.enabled as boolean : base.enabled,
+    webhook_secret: base.webhook_secret,
+    default_peer_id: "default_peer_id" in payload ? parseTelephonyDefaultPeerInput(payload.default_peer_id) : base.default_peer_id,
+    max_per_hour: "max_per_hour" in payload ? clampTelephonyMaxPerHour(payload.max_per_hour) : base.max_per_hour,
+    allowed_numbers: "allowed_numbers" in payload ? parseTelephonyAllowedNumbersInput(payload.allowed_numbers) : [...base.allowed_numbers],
+    updated_at: new Date().toISOString(),
+  };
+
+  let revealedSecret = "";
+  if (payload.rotate_secret === true) {
+    next.webhook_secret = randomBytes(24).toString("hex");
+    revealedSecret = next.webhook_secret;
+  } else if (payload.enabled === true && !effective.webhook_secret) {
+    next.webhook_secret = randomBytes(24).toString("hex");
+    revealedSecret = next.webhook_secret;
+  }
+
+  writeStoredTelephonyConfig(next);
+  return telephonyJsonResponse({
+    ok: true,
+    ...publicTelephonyConfig(req, url),
+    ...(revealedSecret ? { webhook_secret: revealedSecret, secret_revealed: true } : {}),
+  });
+}
+
+async function handleDeleteTelephonyConfig(req: Request, url: URL): Promise<Response> {
+  if (!(await hasTelephonyManagementAuth(req))) {
+    return telephonyJsonResponse({ error: "unauthorized" }, { status: 401 });
+  }
+  db.run("DELETE FROM hub_settings WHERE key = ?", [TELEPHONY_SETTINGS_KEY]);
+  return telephonyJsonResponse({ ok: true, ...publicTelephonyConfig(req, url) });
+}
+
+async function handleRevealTelephonyConfig(req: Request): Promise<Response> {
+  if (!(await hasTelephonyManagementAuth(req))) {
+    return telephonyJsonResponse({ error: "unauthorized" }, { status: 401 });
+  }
+  const effective = getEffectiveTelephonyConfig();
+  if (!effective.webhook_secret) {
+    return telephonyJsonResponse({ ok: false, error: "not_configured" }, { status: 404 });
+  }
+  return telephonyJsonResponse({ ok: true, webhook_secret: effective.webhook_secret });
+}
+
+function normalizeTelephonyMatchKey(raw: string): string {
+  const trimmed = raw.trim();
+  if (/\p{L}/u.test(trimmed)) return trimmed.toLowerCase();
+  const digits = trimmed.replace(/\D/g, "");
+  if (digits.startsWith("82") && digits.length >= 10) return `0${digits.slice(2)}`;
+  return digits;
+}
+
+function hasValidTelephonyWebhookSecret(req: Request, webhookSecret = getEffectiveTelephonyConfig().webhook_secret): boolean {
   if (!webhookSecret) return false;
   const candidates = [
     (req.headers.get("X-Telephony-Secret") ?? "").trim(),
@@ -8318,8 +8602,11 @@ function formatTelephonySummary(params: {
   return lines.join("\n").trim();
 }
 
-function resolveTelephonySender(body: Record<string, unknown>): PeerWithAlias | null {
-  const candidates = [body.peer_id, body.peer, body.from_id, process.env.PEERS_TELEPHONY_PEER_ID];
+function resolveTelephonySender(
+  body: Record<string, unknown>,
+  defaultPeerId = (process.env.PEERS_TELEPHONY_PEER_ID ?? "").trim(),
+): PeerWithAlias | null {
+  const candidates = [body.peer_id, body.peer, body.from_id, defaultPeerId];
   for (const candidate of candidates) {
     if (typeof candidate !== "string" || !candidate.trim()) continue;
     const raw = candidate.trim();
@@ -8336,13 +8623,127 @@ function resolveTelephonySender(body: Record<string, unknown>): PeerWithAlias | 
   return null;
 }
 
+function deliverTelephonyHumanSummary(params: {
+  senderId: string;
+  senderAlias: string;
+  senderIsPeer: boolean;
+  humanTarget: PeerWithAlias;
+  roomId: string;
+  formattedSummary: string;
+}): number {
+  const messageId = insertMessageRow(
+    params.senderId,
+    params.humanTarget.id,
+    params.formattedSummary,
+    params.senderAlias,
+    params.senderIsPeer ? "peer" : "system",
+    [],
+    params.roomId,
+    null,
+  );
+
+  if (!params.roomId.startsWith("peer:") && !isPeerNotifyMuted(params.senderId)) {
+    const preview = clipTelephonyText(params.formattedSummary.trim(), 140) || "새 전화/문자 알림";
+    void sendWebPushToAll({
+      title: params.senderAlias,
+      body: preview,
+      url: `/dashboard#room=${encodeURIComponent(params.roomId)}`,
+      tag: `room-${params.roomId}`,
+      kind: "message",
+    });
+    if (alertSubscribers.size) {
+      const row = selectMessageById.get(messageId) as MessageRow | null;
+      if (row) {
+        const alertMsg = event("message", toMessage(row));
+        for (const controller of alertSubscribers) push(controller, alertMsg);
+      }
+    }
+  }
+  notifyMessage(params.humanTarget.id, messageId);
+  return messageId;
+}
+
+async function handleTelephonyTest(req: Request): Promise<Response> {
+  if (!(await hasTelephonyManagementAuth(req))) {
+    return telephonyJsonResponse({ error: "unauthorized" }, { status: 401 });
+  }
+  const rawBody = await req.text();
+  let body: unknown = {};
+  if (rawBody.trim()) {
+    try {
+      body = JSON.parse(rawBody);
+    } catch {
+      return telephonyJsonResponse({ ok: false, error: "invalid_json" }, { status: 400 });
+    }
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw new RequestValidationError("Expected a JSON object");
+  }
+  const payload = body as Record<string, unknown>;
+  if ("dry_run" in payload && typeof payload.dry_run !== "boolean") {
+    throw new RequestValidationError("dry_run must be a boolean");
+  }
+  if ("peer_id" in payload && payload.peer_id !== null && typeof payload.peer_id !== "string") {
+    throw new RequestValidationError("peer_id must be a string");
+  }
+  if ("summary" in payload && payload.summary !== null && typeof payload.summary !== "string") {
+    throw new RequestValidationError("summary must be a string");
+  }
+
+  const effective = getEffectiveTelephonyConfig();
+  const dryRun = payload.dry_run === true;
+  const explicitPeerId = typeof payload.peer_id === "string" ? sanitizeTelephonySingleLine(payload.peer_id, 64) : "";
+  const peerRef = explicitPeerId || effective.default_peer_id;
+  const summary = (typeof payload.summary === "string" ? sanitizeTelephonyMultiline(payload.summary, 3000) : "") ||
+    TELEPHONY_TEST_DEFAULT_SUMMARY;
+  const senderPeer = resolveTelephonySender({ peer_id: peerRef }, "");
+  const senderId = senderPeer?.id ?? "dashboard";
+  const senderAlias = senderPeer ? (senderPeer.alias ?? senderPeer.id) : "Dashboard";
+  const humanTarget = resolvePrimaryHumanRecipient();
+  const roomId = senderId !== "dashboard" ? `direct:${senderId}` : "all";
+
+  let messageId: number | null = null;
+  if (!dryRun) {
+    const nowMs = Date.now();
+    pruneTelephonyDeliveryWindow(nowMs);
+    if (telephonyDeliveryTimestamps.length >= effective.max_per_hour) {
+      return telephonyJsonResponse({ ok: false, error: "rate_limit_exceeded" }, { status: 429 });
+    }
+    telephonyDeliveryTimestamps.push(nowMs);
+    messageId = deliverTelephonyHumanSummary({
+      senderId,
+      senderAlias,
+      senderIsPeer: Boolean(senderPeer),
+      humanTarget,
+      roomId,
+      formattedSummary: summary,
+    });
+  }
+
+  return telephonyJsonResponse({
+    ok: true,
+    dry_run: dryRun,
+    ...(messageId === null ? {} : { message_id: messageId }),
+    room_id: roomId,
+    target_id: humanTarget.id,
+    summary,
+  });
+}
+
 async function handleTelephonyWebhook(req: Request): Promise<Response> {
-  const webhookSecret = (process.env.PEERS_TELEPHONY_WEBHOOK_SECRET ?? "").trim();
+  const effective = getEffectiveTelephonyConfig();
+  const webhookSecret = effective.webhook_secret;
   const bearerToken = bearerTokenFromRequest(req);
   const hubTokenValid = HUB_TOKEN.length > 0 && validToken(bearerToken);
   const webhookSecretValid = webhookSecret.length > 0 && hasValidTelephonyWebhookSecret(req, webhookSecret);
   if (!hubTokenValid && !webhookSecretValid) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
+  }
+  if (effective.hasStoredRow && !effective.enabled) {
+    return Response.json(
+      { ok: false, error: "telephony_disabled", message: "Telephony integration is disabled in hub settings" },
+      { status: 403 },
+    );
   }
   let body: unknown;
   try {
@@ -8367,9 +8768,22 @@ async function handleTelephonyWebhook(req: Request): Promise<Response> {
     direction = rawDirection;
   }
 
-  const counterparty = maskTelephonyCounterparty(
-    firstTelephonyString(payload, ["phone", "counterparty", "from_number", "to_number"], 64),
-  );
+  const rawCounterparty = firstTelephonyString(payload, ["phone", "counterparty", "from_number", "to_number"], 64);
+  if (effective.allowed_numbers.length > 0) {
+    const normalizedCounterparty = normalizeTelephonyMatchKey(rawCounterparty);
+    const allowedKeys = new Set(
+      effective.allowed_numbers
+        .map((entry) => normalizeTelephonyMatchKey(entry))
+        .filter((entry) => entry.length > 0),
+    );
+    if (!normalizedCounterparty || !allowedKeys.has(normalizedCounterparty)) {
+      return Response.json(
+        { ok: false, error: "number_not_allowed", message: "Counterparty number is not in allowed_numbers" },
+        { status: 403 },
+      );
+    }
+  }
+  const counterparty = maskTelephonyCounterparty(rawCounterparty);
   const summaryText = firstTelephonyString(payload, ["summary", "text", "body", "transcript_summary"], 3000, true);
   if (!summaryText && !counterparty) {
     return Response.json(
@@ -8390,7 +8804,7 @@ async function handleTelephonyWebhook(req: Request): Promise<Response> {
     durationSec = parsedDuration;
   }
 
-  const senderPeer = resolveTelephonySender(payload);
+  const senderPeer = resolveTelephonySender(payload, effective.default_peer_id);
   const senderId = senderPeer?.id ?? "dashboard";
   const senderAlias = senderPeer ? (senderPeer.alias ?? senderPeer.id) : "Dashboard";
   const humanTarget = resolvePrimaryHumanRecipient();
@@ -8422,41 +8836,19 @@ async function handleTelephonyWebhook(req: Request): Promise<Response> {
 
   const nowMs = Date.now();
   pruneTelephonyDeliveryWindow(nowMs);
-  const maxPerHour = telephonyMaxPerHour();
-  if (telephonyDeliveryTimestamps.length >= maxPerHour) {
+  if (telephonyDeliveryTimestamps.length >= effective.max_per_hour) {
     return Response.json({ ok: false, error: "rate_limit_exceeded" }, { status: 429 });
   }
   telephonyDeliveryTimestamps.push(nowMs);
 
-  const messageId = insertMessageRow(
+  const messageId = deliverTelephonyHumanSummary({
     senderId,
-    humanTarget.id,
-    formattedSummary,
     senderAlias,
-    senderPeer ? "peer" : "system",
-    [],
+    senderIsPeer: Boolean(senderPeer),
+    humanTarget,
     roomId,
-    null,
-  );
-
-  if (!roomId.startsWith("peer:") && !isPeerNotifyMuted(senderId)) {
-    const preview = clipTelephonyText(formattedSummary.trim(), 140) || "새 전화/문자 알림";
-    void sendWebPushToAll({
-      title: senderAlias,
-      body: preview,
-      url: `/dashboard#room=${encodeURIComponent(roomId)}`,
-      tag: `room-${roomId}`,
-      kind: "message",
-    });
-    if (alertSubscribers.size) {
-      const row = selectMessageById.get(messageId) as MessageRow | null;
-      if (row) {
-        const alertMsg = event("message", toMessage(row));
-        for (const controller of alertSubscribers) push(controller, alertMsg);
-      }
-    }
-  }
-  notifyMessage(humanTarget.id, messageId);
+    formattedSummary,
+  });
 
   return Response.json({
     ok: true,
@@ -8645,9 +9037,12 @@ async function route(req: Request, url: URL): Promise<Response> {
   const isVoiceTranscribe = method === "POST" && path === "/api/voice/transcribe";
   const isTaskRoomOpen = method === "POST" && /^\/api\/tasks\/(\d+)\/room$/.test(path);
   const isPeerUpdatePost = method === "POST" && /^\/api\/peers\/([^/]+)\/update$/.test(path);
+  const isTelephonyOptionalBodyPost = method === "POST" &&
+    (path === "/api/telephony/config/reveal" || path === "/api/telephony/test");
   const contentType = req.headers.get("Content-Type")?.toLowerCase() ?? "";
   if (api && !isUpload && !isVoiceTranscribe && (method === "POST" || method === "PATCH" || method === "PUT") &&
       !(isTaskRoomOpen && !contentType) && !(isPeerUpdatePost && !contentType) &&
+      !(isTelephonyOptionalBodyPost && !contentType) &&
       !contentType.startsWith("application/json")) {
     return Response.json({ error: "unsupported_media_type" }, { status: 415 });
   }
@@ -8664,6 +9059,21 @@ async function route(req: Request, url: URL): Promise<Response> {
     if (isUpload) return await handleUploadAttachment(req);
     if (method === "POST" && path === "/api/webhooks/telephony") {
       return await handleTelephonyWebhook(req);
+    }
+    if (method === "GET" && path === "/api/telephony/config") {
+      return await handleGetTelephonyConfig(req, url);
+    }
+    if (method === "PUT" && path === "/api/telephony/config") {
+      return await handlePutTelephonyConfig(req, url);
+    }
+    if (method === "DELETE" && path === "/api/telephony/config") {
+      return await handleDeleteTelephonyConfig(req, url);
+    }
+    if (method === "POST" && path === "/api/telephony/config/reveal") {
+      return await handleRevealTelephonyConfig(req);
+    }
+    if (method === "POST" && path === "/api/telephony/test") {
+      return await handleTelephonyTest(req);
     }
     if (isGetOrHead) {
       const finish = (resp: Response): Response =>
@@ -9396,7 +9806,12 @@ const server = Bun.serve({
   async fetch(req) {
     const url = requestUrl(req);
     const response = await route(req, url);
-    if (url.pathname.startsWith("/api/")) response.headers.set("Cache-Control", "no-store");
+    const normalizedPath = url.pathname.startsWith("/dashboard/api/")
+      ? url.pathname.slice("/dashboard".length)
+      : (url.pathname.startsWith("/board/api/") ? url.pathname.slice("/board".length) : url.pathname);
+    if (url.pathname.startsWith("/api/") || normalizedPath.startsWith("/api/telephony/")) {
+      response.headers.set("Cache-Control", "no-store");
+    }
     return response;
   },
 });
