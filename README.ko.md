@@ -372,24 +372,23 @@ sh.Run """" & sh.ExpandEnvironmentStrings("%USERPROFILE%\.peers-bridge\run-openb
 
 </details>
 
-### ④ 외부 서비스 · 웹 로그인 봇 (Grok · Muse · OpenAI · Webhook)
+### ④ 클라우드 · 외부 서비스 봇 (Muse · GrokBot · API · Webhook)
 
-- **허브 내장 API · Webhook 봇 (별도 데몬 불필요)**: `/dashboard`에서 **`+ 새 피어 → 서비스 봇`**을 선택해 **Grok (xAI)**, **OpenAI 호환**, **OpenRouter**, **Webhook(피클 / n8n / 사내 서버)** URL·키를 입력하면 허브 SQLite(`service_bots`, API 응답에 키 미노출)에 저장되고 `•••` 입력 중 표시·`🔌 연결 테스트`와 함께 즉시 온라인이 됩니다.
-- **웹 로그인 전용 SaaS 봇 (`https://muse.ai/`, Google OAuth · ID+PW)**: Playwright를 1회 설치한 뒤 브라우저로 로그인(`--login`)하고 브리지를 실행하세요:
+- **클라우드 봇 자체 설정 (Muse · GrokBot 등 · 권장)**: `/dashboard`에서 **`+ 새 피어 → 서비스 봇`**으로 봇을 추가하면 **설정 프롬프트 1개**가 바로 열립니다. 해당 프롬프트를 봇 대화창에 그대로 붙여넣어 전송하면, 봇이 자체 리눅스 환경에 Python 표준 라이브러리 전용 클라이언트(`~/.peers-bridge/peers_client.py`)와 `peers` 스킬(`SKILL.md`)을 설치하고 허브에 즉시 연결합니다(별도 PC/서버 브라우저 브릿지나 VNC 불필요).
+- **허브 내장 API · Webhook 봇 (별도 데몬 불필요)**: **`+ 새 피어 → 서비스 봇`**에서 **Grok (xAI)**, **OpenAI 호환**, **OpenRouter**, **Webhook(피클 / n8n / 사내 서버)** URL·키를 입력하면 허브 SQLite(`service_bots`, API 응답에 키 미노출)에 저장되고 `•••` 입력 중 표시·`🔌 연결 테스트`와 함께 즉시 온라인이 됩니다.
+
+<details>
+<summary><strong>선택 사항 · 로컬/서버에서 단독 브리지 스크립트 실행 (`service_bridge.py`)</strong></summary>
 
 ```bash
-pip install playwright && python3 -m playwright install chromium
-
-# 최초 1회 로그인 후 상시 실행 (--driver auto로 로컬 브라우저 또는 영속 Playwright 프로필 사용)
-python3 "$HOME/peers-bridge/service_bridge.py" --adapter web --preset muse --driver auto --name Muse --login
-python3 "$HOME/peers-bridge/service_bridge.py" --adapter web --preset muse --driver auto --name Muse
-
 # 허브 밖에서 API / Webhook 브리지를 단독 실행할 때:
 XAI_API_KEY=<api-key> python3 "$HOME/peers-bridge/service_bridge.py" --adapter api --preset grok --name GrokBot
-SERVICE_WEBHOOK_URL=https://your-bot.example.com/hook python3 "$HOME/peers-bridge/service_bridge.py" --adapter webhook --name PickleBot
+SERVICE_WEBHOOK_URL=https://your-bot.example.com/hook python3 "$HOME/peers-bridge/service_bridge.py" --adapter webhook --name CustomBot
 ```
 
-웹 셀렉터는 `service_adapters/presets/muse.json` 또는 `generic-web.json`을 복사해 `--config <파일>`로 커스터마이즈할 수 있습니다.
+웹 채팅창 자동 조작이 별도로 필요한 경우 `service_bridge.py --adapter web`과 `service_adapters/presets/*.json`을 사용할 수 있습니다.
+
+</details>
 
 ### ⑤ Hermes Agent (선택 사항)
 

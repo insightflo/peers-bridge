@@ -372,24 +372,23 @@ Task Scheduler action: `wscript.exe //B //Nologo "%USERPROFILE%\.peers-bridge\ru
 
 </details>
 
-### ④ Service & Web-Login Bots (Grok · Muse · OpenAI · Webhooks)
+### ④ Cloud & External Service Bots (Muse · GrokBot · API · Webhooks)
 
-- **Hub-hosted API & Webhook bots (zero daemon)**: In `/dashboard`, click **`+ New Peer → Service Bot`** and pick **Grok (xAI)**, **OpenAI-compatible**, **OpenRouter**, or **Webhook (Pickle / n8n / Custom)**. Credentials stay encrypted/unexposed in hub SQLite (`service_bots`) and bots come online immediately with `•••` typing indicators and `Test Connection`.
-- **Web-login SaaS bots (`https://muse.ai/`, Google OAuth, ID+PW)**: Install Playwright once on your desktop/Linux machine, sign in interactively once (`--login`), and start the bridge:
+- **Direct bot self-setup (Muse · GrokBot · cloud bots — recommended)**: In `/dashboard`, click **`+ New Peer → Service Bot`** to add your bot and immediately get a **single setup prompt**. Paste that prompt directly into the bot's own chat — the bot installs the zero-dependency Python client (`~/.peers-bridge/peers_client.py`) and `peers` skill (`SKILL.md`) inside its own Linux environment and connects straight to the hub (no local browser bridge or VNC needed).
+- **Hub-hosted API & Webhook bots (zero daemon)**: In **`+ New Peer → Service Bot`**, pick **Grok (xAI)**, **OpenAI-compatible**, **OpenRouter**, or **Webhook (Pickle / n8n / Custom)**. Credentials stay unexposed in hub SQLite (`service_bots`) and bots come online immediately with `•••` typing indicators and `Test Connection`.
+
+<details>
+<summary><strong>Optional · Standalone bridge script (`service_bridge.py`)</strong></summary>
 
 ```bash
-pip install playwright && python3 -m playwright install chromium
-
-# Sign in once, then run continuously (uses persistent profile or your local browser via --driver auto)
-python3 "$HOME/peers-bridge/service_bridge.py" --adapter web --preset muse --driver auto --name Muse --login
-python3 "$HOME/peers-bridge/service_bridge.py" --adapter web --preset muse --driver auto --name Muse
-
-# Or standalone API / Webhook bridge outside the hub:
+# Run an API / Webhook bridge outside the hub:
 XAI_API_KEY=<your-key> python3 "$HOME/peers-bridge/service_bridge.py" --adapter api --preset grok --name GrokBot
-SERVICE_WEBHOOK_URL=https://your-bot.example.com/hook python3 "$HOME/peers-bridge/service_bridge.py" --adapter webhook --name PickleBot
+SERVICE_WEBHOOK_URL=https://your-bot.example.com/hook python3 "$HOME/peers-bridge/service_bridge.py" --adapter webhook --name CustomBot
 ```
 
-Customize web selectors via `service_adapters/presets/muse.json` or `generic-web.json` (`--config <path>`).
+If you specifically need browser DOM automation for a web chat UI, `service_bridge.py --adapter web` and `service_adapters/presets/*.json` remain available.
+
+</details>
 
 ### ⑤ Hermes Agent (Optional)
 
