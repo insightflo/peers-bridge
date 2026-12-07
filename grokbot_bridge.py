@@ -24,7 +24,9 @@ import hashlib
 import json
 import mimetypes
 import os
+import py_compile
 import re
+import shutil
 import signal
 import sys
 import threading
@@ -38,6 +40,8 @@ from pathlib import Path
 from typing import Any, Callable
 
 USER_AGENT = "peers-bridge-grokbot/1.0"
+BRIDGE_VERSION = "0.5.10"
+BRIDGE_ADAPTER = "grokbot_bridge.py"
 DEFAULT_BROKER_URL = "http://127.0.0.1:7899"
 DEFAULT_CDP_URL = "http://127.0.0.1:9223"
 DEFAULT_HEARTBEAT_SEC = 20.0
@@ -153,6 +157,236 @@ def agent_id_to_bot_name(agent_id: str, agents: list[dict[str, str]] | None = No
     if val.startswith(AGENT_ID_PREFIX):
         return val[len(AGENT_ID_PREFIX):].strip()
     return val
+
+
+_ROW_KEY_ORDER_RE = re.compile(r"^t(\d+)s(\d+)(?:@\d+)?$")
+
+
+def _parse_row_key_order(key: str) -> tuple[int, int] | None:
+    match = _ROW_KEY_ORDER_RE.fullmatch(str(key or "").strip())
+    if not match:
+        return None
+    return (int(match.group(1)), int(match.group(2)))
+
+
+def _max_row_key_order(rows: list[dict[str, Any]]) -> tuple[int, int] | None:
+    best: tuple[int, int] | None = None
+    for row in rows or []:
+        parsed = _parse_row_key_order(str(row.get("key") or ""))
+        if parsed is not None and (best is None or parsed > best):
+            best = parsed
+    return best
+
+
+def _row_idx(row: dict[str, Any]) -> int:
+    try:
+        return int(row.get("idx", -1))
+    except (TypeError, ValueError):
+        return -1
+
+
+def _select_new_assistant_rows(
+    assistants: list[dict[str, Any]],
+    *,
+    before_keys: set[str] | list[str] | tuple[str, ...],
+    max_key_before: tuple[int, int] | None,
+    max_idx_before: int,
+    sent_user_idx: int | None = None,
+) -> list[dict[str, Any]]:
+    before = {str(k) for k in (before_keys or set())}
+    selected: list[dict[str, Any]] = []
+    for row in assistants or []:
+        key = str(row.get("key") or "")
+        if key in before:
+            continue
+        idx = _row_idx(row)
+        key_order = _parse_row_key_order(key)
+        if key_order is not None and max_key_before is not None:
+            if key_order > max_key_before:
+                selected.append(row)
+            continue
+        if sent_user_idx is not None and idx > sent_user_idx:
+            selected.append(row)
+            continue
+        if idx > max_idx_before:
+            selected.append(row)
+    return selected
+
+
+class TranscriptSnapshot(tuple):
+    def __new__(
+        cls,
+        max_idx: int,
+        assistants: list[dict[str, Any]],
+        busy: bool,
+        busy_label: str,
+        user_reactions: list[dict[str, Any]],
+        *,
+        max_user_idx: int = -1,
+        users: list[dict[str, Any]] | None = None,
+        row_keys: list[dict[str, Any]] | None = None,
+    ):
+        obj = super().__new__(cls, (int(max_idx), list(assistants), bool(busy), str(busy_label or ""), list(user_reactions or [])))
+        obj.max_user_idx = int(max_user_idx)
+        obj.users = list(users or [])
+        obj.row_keys = list(row_keys or [])
+        return obj
+
+
+def _file_sha256(path: Path) -> str:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return ""
+
+
+def _self_sha256() -> str:
+    return _file_sha256(Path(__file__).resolve())
+
+
+def _is_git_checkout(target: Path) -> bool:
+    for parent in (target.parent, target.parent.parent):
+        if (parent / ".git").exists():
+            return True
+    return False
+
+
+def _discover_skill_targets(extra_paths: list[Path] | None = None) -> list[Path]:
+    targets: list[Path] = []
+    seen: set[Path] = set()
+
+    def _add(path: Path) -> None:
+        expanded = path.expanduser()
+        if expanded not in seen:
+            seen.add(expanded)
+            targets.append(expanded)
+
+    if extra_paths is not None:
+        for path in extra_paths:
+            _add(path)
+        return targets
+
+    peers_dir = Path.home() / ".peers-bridge"
+    if peers_dir.is_dir():
+        _add(peers_dir / "SKILL.md")
+    for candidate in (
+        Path.home() / ".agents" / "skills" / "peers" / "SKILL.md",
+        Path.home() / ".claude" / "skills" / "peers" / "SKILL.md",
+        Path.home() / ".codex" / "skills" / "peers" / "SKILL.md",
+    ):
+        if candidate.is_file():
+            _add(candidate)
+    env_paths = os.environ.get("PEERS_SKILL_PATHS", "").strip()
+    if env_paths:
+        for raw in env_paths.split(","):
+            raw = raw.strip()
+            if raw:
+                _add(Path(raw))
+    return targets
+
+
+def _atomic_write_verified(target: Path, data: bytes, *, expected_sha256: str, verify_python: bool) -> None:
+    actual = hashlib.sha256(data).hexdigest()
+    if expected_sha256 and actual.lower() != expected_sha256.lower():
+        raise RuntimeError(f"SHA-256 mismatch for {target.name}: expected {expected_sha256[:12]}, got {actual[:12]}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f".{target.name}.tmp.{os.getpid()}")
+    cfile = tmp.with_name(tmp.name + ".pyc")
+    try:
+        tmp.write_bytes(data)
+        if verify_python:
+            py_compile.compile(str(tmp), cfile=str(cfile), doraise=True)
+        if target.exists():
+            try:
+                shutil.copymode(target, tmp)
+            except OSError:
+                pass
+        os.replace(tmp, target)
+    except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    finally:
+        try:
+            cfile.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def self_update_from_hub(
+    broker_url: str,
+    broker_auth: str | None,
+    *,
+    force: bool = False,
+    sync_skill: bool = True,
+    target_path: str | Path | None = None,
+    skill_paths: list[Path] | None = None,
+) -> dict[str, Any]:
+    """Download the latest bridge script and peers skill from the hub after SHA-256 and Python syntax verification."""
+    base = broker_url.rstrip("/")
+    headers = {"User-Agent": USER_AGENT}
+    auth_header = _normalize_auth(broker_auth or "")
+    if auth_header:
+        headers["Authorization"] = auth_header
+
+    manifest_req = urllib.request.Request(f"{base}/api/bundle/manifest", headers=headers, method="GET")
+    with urllib.request.urlopen(manifest_req, timeout=15.0) as resp:
+        manifest = json.loads(resp.read().decode("utf-8"))
+    hub_version = str(manifest.get("version") or "")
+    files = manifest.get("files") if isinstance(manifest.get("files"), dict) else {}
+
+    def _fetch(name: str) -> bytes:
+        req = urllib.request.Request(
+            f"{base}/api/bundle/{urllib.parse.quote(name, safe='')}",
+            headers=headers,
+            method="GET",
+        )
+        with urllib.request.urlopen(req, timeout=20.0) as resp:
+            return resp.read()
+
+    result: dict[str, Any] = {
+        "ok": True,
+        "current_version": BRIDGE_VERSION,
+        "hub_version": hub_version,
+        "script_updated": False,
+        "updated": [],
+        "skipped": [],
+    }
+    script_target = Path(target_path or Path(__file__)).expanduser().resolve()
+    entry = files.get(BRIDGE_ADAPTER)
+    if isinstance(entry, dict):
+        want_sha = str(entry.get("sha256") or "")
+        cur_sha = _file_sha256(script_target)
+        if not force and _is_git_checkout(script_target):
+            result["skipped"].append({"path": str(script_target), "reason": "git_checkout"})
+        elif want_sha and cur_sha == want_sha and not force:
+            result["skipped"].append({"path": str(script_target), "reason": "up_to_date"})
+        else:
+            raw = _fetch(BRIDGE_ADAPTER)
+            _atomic_write_verified(script_target, raw, expected_sha256=want_sha, verify_python=True)
+            result["script_updated"] = True
+            result["updated"].append({"path": str(script_target), "file": BRIDGE_ADAPTER, "sha256": want_sha})
+
+    skill_entry = files.get("SKILL.md")
+    if sync_skill and isinstance(skill_entry, dict):
+        want_sha = str(skill_entry.get("sha256") or "")
+        raw_skill: bytes | None = None
+        for skill_path in _discover_skill_targets(skill_paths):
+            resolved = skill_path.expanduser().resolve() if skill_path.exists() else skill_path.expanduser()
+            if not force and _is_git_checkout(resolved):
+                result["skipped"].append({"path": str(resolved), "reason": "git_checkout"})
+                continue
+            if want_sha and _file_sha256(resolved) == want_sha and not force:
+                result["skipped"].append({"path": str(resolved), "reason": "up_to_date"})
+                continue
+            if raw_skill is None:
+                raw_skill = _fetch("SKILL.md")
+            _atomic_write_verified(resolved, raw_skill, expected_sha256=want_sha, verify_python=False)
+            result["updated"].append({"path": str(resolved), "file": "SKILL.md", "sha256": want_sha})
+
+    return result
 
 
 class HubClient:
@@ -405,22 +639,59 @@ class GrokBotCdpClient:
             time.sleep(0.15)
         time.sleep(0.35)
 
-    def _snapshot_transcript(self) -> tuple[int, list[dict[str, Any]], bool, str, list[dict[str, Any]]]:
+    def _snapshot_transcript(self) -> TranscriptSnapshot:
         page = self._get_page()
         data = page.evaluate(
             r"""() => {
               const log = document.querySelector('div[role="log"][aria-label="Conversation transcript"]');
               if (log) log.scrollTop = log.scrollHeight;
-              const IGNORE_BTN = /^(?:copy|복사|retry|다시 시도|share|공유|like|dislike|좋아요|싫어요|edit|편집|delete|삭제|more|더 보기|close|닫기|stop|중지|cancel|취소|composer actions|start voice input|start voice chat|terminal\s+ran\s+\d+\s+commands?)$/i;
+              const IGNORE_BTN = /^(?:copy|복사|copy table|표 복사|copy options|복사 옵션|download csv|csv 다운로드|retry|다시 시도|share|공유|like|dislike|좋아요|싫어요|edit|편집|delete|삭제|more|더 보기|close|닫기|stop|중지|cancel|취소|composer actions|start voice input|start voice chat|terminal\s+ran\s+\d+\s+commands?)$/i;
+              const cleanTableCell = (cell) => (cell.innerText || cell.textContent || '')
+                .replace(/[\r\n\t]+/g, ' ')
+                .replace(/ {2,}/g, ' ')
+                .trim()
+                .replace(/\|/g, '\\|');
+              const tableToGfm = (table) => {
+                const rows = [...table.querySelectorAll('tr')]
+                  .map((tr) => [...tr.querySelectorAll('th,td')].map(cleanTableCell))
+                  .filter((cells) => cells.length > 0);
+                const colCount = Math.max(0, ...rows.map((cells) => cells.length));
+                if (!colCount) return '';
+                const normalized = rows.map((cells) => {
+                  const out = cells.slice(0, colCount);
+                  while (out.length < colCount) out.push('');
+                  return out;
+                });
+                const line = (cells) => '| ' + cells.join(' | ') + ' |';
+                const header = normalized[0];
+                const lines = [line(header), '| ' + header.map(() => '---').join(' | ') + ' |'];
+                for (const cells of normalized.slice(1)) lines.push(line(cells));
+                return lines.join('\n');
+              };
+              const convertTablesToGfm = (root) => {
+                for (const table of [...root.querySelectorAll('table')]) {
+                  const markdown = tableToGfm(table);
+                  const pre = document.createElement('pre');
+                  pre.style.cssText = 'white-space:pre-wrap;margin:0;';
+                  pre.textContent = markdown ? '\n\n' + markdown + '\n\n' : '';
+                  table.replaceWith(pre);
+                }
+              };
               const rows = [...document.querySelectorAll('div.sand-virtual-transcript__row[role="article"]')];
               let maxIdx = -1;
+              let maxUserIdx = -1;
               const assistants = [];
+              const users = [];
+              const rowKeys = [];
               const userReactions = [];
               for (const row of rows) {
                 const idx = parseInt(row.getAttribute('data-index') || '-1', 10);
+                const key = row.getAttribute('data-row-key') || String(idx);
+                rowKeys.push({ idx, key });
                 if (Number.isFinite(idx) && idx > maxIdx) maxIdx = idx;
                 if (row.getAttribute('data-role') === 'user') {
-                  const key = row.getAttribute('data-row-key') || String(idx);
+                  if (Number.isFinite(idx) && idx > maxUserIdx) maxUserIdx = idx;
+                  users.push({ idx, key });
                   const emojis = [];
                   for (const rb of row.querySelectorAll('button[aria-label*="reacted with" i]')) {
                     const aria = (rb.getAttribute('aria-label') || '').trim();
@@ -432,7 +703,6 @@ class GrokBotCdpClient:
                   continue;
                 }
                 if (row.querySelector('.sand-activity-mark, .sand-activity-slot') && !row.querySelector('.sand-message-prose, video, img, audio')) continue;
-                const key = row.getAttribute('data-row-key') || String(idx);
                 const block = row.querySelector('.sand-message-block') || row;
                 // Extract media attachments (<video>, <img>, <audio>) inside assistant message block
                 const media = [];
@@ -481,7 +751,7 @@ class GrokBotCdpClient:
                 let body = '';
                 {
                   const host = document.createElement('div');
-                  host.style.cssText = 'position:fixed;left:-99999px;top:0;visibility:hidden;pointer-events:none;';
+                  host.style.cssText = 'opacity:0;pointer-events:none;position:fixed;left:-99999px;top:0;';
                   const clone = block.cloneNode(true);
                   if (removeIdx.size) {
                     const cloneBtns = [...clone.querySelectorAll('button')];
@@ -490,6 +760,7 @@ class GrokBotCdpClient:
                   clone.querySelectorAll('time, [data-find-skip], [hidden], .sand-activity-slot, .sand-activity-mark, .sand-video-thumb__duration, video, audio').forEach(n => n.remove());
                   host.appendChild(clone);
                   document.body.appendChild(host);
+                  convertTablesToGfm(clone);
                   try { body = (clone.innerText || clone.textContent || '').trim(); } finally { host.remove(); }
                 }
                 if (media.length && DURATION_RE.test(body)) body = '';
@@ -531,15 +802,18 @@ class GrokBotCdpClient:
                   }
                 }
               }
-              return { maxIdx, assistants, busy, busyLabel, userReactions };
+              return { maxIdx, assistants, busy, busyLabel, userReactions, maxUserIdx, users, rowKeys };
             }"""
         )
-        return (
+        return TranscriptSnapshot(
             int(data["maxIdx"]),
             list(data["assistants"]),
             bool(data["busy"]),
             str(data.get("busyLabel") or ""),
             list(data.get("userReactions") or []),
+            max_user_idx=int(data.get("maxUserIdx", -1)),
+            users=list(data.get("users") or []),
+            row_keys=list(data.get("rowKeys") or []),
         )
 
     def get_active_bot_name(self) -> str:
@@ -688,6 +962,11 @@ class GrokBotCdpClient:
         max_idx_before = snap0[0]
         before_assistants = snap0[1]
         before_keys = {a["key"] for a in before_assistants}
+        before_users = list(getattr(snap0, "users", []) or [])
+        before_user_keys = {str(u.get("key") or "") for u in before_users}
+        max_user_idx_before = int(getattr(snap0, "max_user_idx", -1) or -1)
+        before_row_keys = list(getattr(snap0, "row_keys", []) or []) or (list(before_assistants) + before_users)
+        max_key_before = _max_row_key_order(before_row_keys)
         self.last_before_keys = [str(a["key"]) for a in before_assistants]
 
         if file_paths:
@@ -749,6 +1028,38 @@ class GrokBotCdpClient:
                 out_m.extend(list(r.get("media") or []))
             return out_m
 
+        sent_user_idx: int | None = None
+
+        def _select_new_user_rows(users: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            selected: list[dict[str, Any]] = []
+            for row in users or []:
+                key = str(row.get("key") or "")
+                if not key or key in before_user_keys:
+                    continue
+                idx = _row_idx(row)
+                key_order = _parse_row_key_order(key)
+                if key_order is not None and max_key_before is not None:
+                    if key_order > max_key_before:
+                        selected.append(row)
+                    continue
+                if idx > max_user_idx_before or idx > max_idx_before:
+                    selected.append(row)
+            return selected
+
+        def _is_new_user_reaction(row: dict[str, Any], new_user_keys: set[str]) -> bool:
+            key = str(row.get("key") or "")
+            if key in before_user_keys:
+                return False
+            if key and key in new_user_keys:
+                return True
+            key_order = _parse_row_key_order(key)
+            if key_order is not None and max_key_before is not None:
+                return key_order > max_key_before
+            idx = _row_idx(row)
+            if sent_user_idx is not None and idx == sent_user_idx:
+                return True
+            return idx > max_idx_before
+
         while time.monotonic() < deadline:
             if interrupt_event is not None:
                 if interrupt_event.wait(0.8):
@@ -787,10 +1098,18 @@ class GrokBotCdpClient:
                     if detail != last_progress_label:
                         last_progress_label = detail
                         on_progress(detail)
-            new_rows = [
-                a for a in assistants
-                if a["idx"] > max_idx_before and a["key"] not in before_keys
-            ]
+            users = list(getattr(snap, "users", []) or [])
+            new_user_rows = _select_new_user_rows(users)
+            new_user_keys = {str(u.get("key") or "") for u in new_user_rows}
+            if new_user_rows:
+                sent_user_idx = max(_row_idx(u) for u in new_user_rows)
+            new_rows = _select_new_assistant_rows(
+                assistants,
+                before_keys=before_keys,
+                max_key_before=max_key_before,
+                max_idx_before=max_idx_before,
+                sent_user_idx=sent_user_idx,
+            )
             latest_new_rows = new_rows
             for row in new_rows:
                 k = str(row["key"])
@@ -832,7 +1151,7 @@ class GrokBotCdpClient:
             new_rx = [
                 " ".join(r.get("emojis") or [])
                 for r in user_reactions
-                if r.get("idx", -1) > max_idx_before and r.get("emojis")
+                if r.get("emojis") and _is_new_user_reaction(r, new_user_keys)
             ]
             rx_text = " ".join(x for x in new_rx if x).strip()
             if rx_text and rx_text != last_reaction:
@@ -896,6 +1215,8 @@ class GrokBotBridgeDaemon:
         self._interrupt_event = threading.Event()
         self._interrupt_seqs: dict[str, int] = {}
         self._revoked = False
+        self._restart_for_update = False
+        self._update_in_progress = False
         self._last_agent_refresh = 0.0
         self._attachment_dir = Path.home() / ".peers-bridge" / "attachments" / "grokbot"
         self._uploaded_media_cache: dict[str, str] = {}
@@ -1010,6 +1331,13 @@ class GrokBotBridgeDaemon:
                 mapping[str(item["id"])] = item
         self._served_peers = mapping
 
+    def _client_meta(self) -> dict[str, str]:
+        return {
+            "client_version": BRIDGE_VERSION,
+            "client_adapter": BRIDGE_ADAPTER,
+            "client_sha256": _self_sha256(),
+        }
+
     def register(self) -> str:
         self._agents = self.cdp.list_bots()
         self._last_agent_refresh = time.monotonic()
@@ -1019,6 +1347,7 @@ class GrokBotBridgeDaemon:
                 hb = self.hub.post_json("/heartbeat", {
                     "id": self._saved_host_id,
                     "agents": self._agents,
+                    **self._client_meta(),
                 })
                 if hb.get("ok") and not hb.get("reregister"):
                     self.host_id = self._saved_host_id
@@ -1035,6 +1364,7 @@ class GrokBotBridgeDaemon:
             "cwd": str(self.state_dir),
             "summary": f"Grok Bot synced terminal host ({len(self._agents)} bots)",
             "agents": self._agents,
+            **self._client_meta(),
         }
         try:
             res = self.hub.post_json("/register", payload)
@@ -1054,7 +1384,7 @@ class GrokBotBridgeDaemon:
                         pass
                 if existing_id:
                     try:
-                        hb = self.hub.post_json("/heartbeat", {"id": existing_id, "agents": self._agents})
+                        hb = self.hub.post_json("/heartbeat", {"id": existing_id, "agents": self._agents, **self._client_meta()})
                         if hb.get("ok") and not hb.get("reregister"):
                             self.host_id = existing_id
                             self._saved_host_id = existing_id
@@ -1098,7 +1428,7 @@ class GrokBotBridgeDaemon:
         # Refresh served_peers once via heartbeat in case a new child peer was just added
         if self.host_id:
             try:
-                hb = self.hub.post_json("/heartbeat", {"id": self.host_id})
+                hb = self.hub.post_json("/heartbeat", {"id": self.host_id, **self._client_meta()})
                 self._update_served_peers(hb.get("served_peers"))
                 if to_id in self._served_peers:
                     info = self._served_peers[to_id]
@@ -1208,7 +1538,7 @@ class GrokBotBridgeDaemon:
                 if fresh:
                     self._agents = fresh
                     self._last_agent_refresh = time.monotonic()
-                    hb = self.hub.post_json("/heartbeat", {"id": self.host_id, "agents": self._agents})
+                    hb = self.hub.post_json("/heartbeat", {"id": self.host_id, "agents": self._agents, **self._client_meta()})
                     self._update_served_peers(hb.get("served_peers"))
             except Exception:
                 pass
@@ -1547,16 +1877,72 @@ class GrokBotBridgeDaemon:
 
         return sent_count
 
+    def _report_update_status(self, status: str, detail: str = "") -> None:
+        if not self.host_id:
+            return
+        payload = {
+            "id": self.host_id,
+            "update_status": status,
+            "update_detail": str(detail or "")[:500],
+            **self._client_meta(),
+        }
+        try:
+            self.hub.post_json("/heartbeat", payload)
+        except Exception as exc:
+            print(f"[{self.alias}] update status report failed ({status}): {exc}", file=sys.stderr, flush=True)
+
+    def _handle_update_request(self) -> None:
+        if self._update_in_progress or not self.host_id:
+            return
+        self._update_in_progress = True
+        self._report_update_status("updating", f"self-update requested (current {BRIDGE_VERSION})")
+        try:
+            result = self_update_from_hub(self.hub.broker_url, self.hub.auth, force=False, sync_skill=True)
+        except Exception as exc:
+            detail = str(exc) or type(exc).__name__
+            self._report_update_status("failed", detail)
+            print(f"[{self.alias}] self-update failed: {detail}", file=sys.stderr, flush=True)
+        else:
+            skipped = result.get("skipped") if isinstance(result.get("skipped"), list) else []
+            git_blocked = any(isinstance(item, dict) and item.get("reason") == "git_checkout" for item in skipped)
+            detail = json.dumps(
+                {
+                    "hub_version": result.get("hub_version") or "",
+                    "script_updated": bool(result.get("script_updated")),
+                    "updated": result.get("updated") or [],
+                    "skipped": skipped,
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+            )
+            if git_blocked and not result.get("script_updated"):
+                self._report_update_status("failed", detail)
+                print(f"[{self.alias}] self-update blocked by git checkout guard", file=sys.stderr, flush=True)
+            else:
+                self._report_update_status("updated", detail)
+                if result.get("script_updated"):
+                    print(f"[{self.alias}] self-update applied; restarting...", flush=True)
+                    self._restart_for_update = True
+                    self._stop.set()
+                    self._wake.set()
+        finally:
+            self._update_in_progress = False
+
+    def _process_heartbeat_response(self, hb: dict[str, Any]) -> None:
+        if hb.get("reregister"):
+            self._wake.set()
+        else:
+            self._update_served_peers(hb.get("served_peers"))
+        if hb.get("update_requested"):
+            self._handle_update_request()
+
     def _heartbeat_loop(self) -> None:
         while not self._stop.wait(self.heartbeat_sec):
             if not self.host_id:
                 continue
             try:
-                hb = self.hub.post_json("/heartbeat", {"id": self.host_id})
-                if hb.get("reregister"):
-                    self._wake.set()
-                else:
-                    self._update_served_peers(hb.get("served_peers"))
+                hb = self.hub.post_json("/heartbeat", {"id": self.host_id, **self._client_meta()})
+                self._process_heartbeat_response(hb)
             except urllib.error.HTTPError as exc:
                 if exc.code == 410:
                     self._revoked = True
@@ -1681,6 +2067,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout", type=float, default=DEFAULT_RESPONSE_TIMEOUT_SEC, help="Reply timeout seconds")
     parser.add_argument("--check", action="store_true", help="Check CDP connection and print discovered bots")
     parser.add_argument("--once", action="store_true", help="Register, process pending messages once, and exit")
+    parser.add_argument("--self-update", action="store_true", help="Download and apply the latest bridge script from the hub, then exit")
+    parser.add_argument("--force", action="store_true", help="Force self-update even when the current file is up to date")
+    parser.add_argument("--no-skill", action="store_true", help="Do not sync SKILL.md during --self-update")
     args = parser.parse_args(argv)
 
     load_env_file(args.env_file)
@@ -1688,6 +2077,11 @@ def main(argv: list[str] | None = None) -> int:
     auth = os.environ.get("CLAUDE_PEERS_BROKER_AUTH") or os.environ.get("CLAUDE_PEERS_HUB_TOKEN", "")
     alias = args.name or os.environ.get("GROKBOT_HOST_NAME") or "GrokBot"
     cdp_url = args.cdp_url or os.environ.get("GROKBOT_CDP_URL") or DEFAULT_CDP_URL
+
+    if args.self_update:
+        result = self_update_from_hub(broker_url, auth, force=args.force, sync_skill=not args.no_skill)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
 
     cdp = GrokBotCdpClient(cdp_url=cdp_url, response_timeout_sec=args.timeout)
     if args.check:
@@ -1717,6 +2111,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     daemon.run_forever()
+    if daemon._restart_for_update:
+        os.execv(sys.executable, [sys.executable, *sys.argv])
     return 0
 
 
