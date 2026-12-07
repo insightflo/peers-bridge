@@ -3371,6 +3371,9 @@ type HostAgent = {
   client_adapter?: string | null;
   client_sha256?: string | null;
   update_available?: boolean;
+  update_mode?: "remote_bridge" | "bot_chat" | "manual";
+  remote_update_status?: "queued" | "updating" | "updated" | "failed" | null;
+  remote_update_detail?: string;
   voice_id?: string | null;
   voice_label?: string | null;
   voice_provider?: string | null;
@@ -3515,6 +3518,9 @@ type PeerWithAlias = Peer & {
   client_adapter?: string | null;
   client_sha256?: string | null;
   update_available?: boolean;
+  update_mode?: "remote_bridge" | "bot_chat" | "manual";
+  remote_update_status?: "queued" | "updating" | "updated" | "failed" | null;
+  remote_update_detail?: string;
   voice_id?: string | null;
   voice_label?: string | null;
   voice_provider?: string | null;
@@ -3970,6 +3976,150 @@ function hostChildren(hostId: string): { id: string; alias: string | null; agent
   ).all(hostId) as { id: string; alias: string | null; agent_id: string | null }[];
 }
 
+type RemotePeerUpdateStatus = "queued" | "updating" | "updated" | "failed";
+type PeerUpdateMode = "remote_bridge" | "bot_chat" | "manual";
+type RemotePeerUpdateEntry = {
+  status: RemotePeerUpdateStatus;
+  target_version: string;
+  requested_at: string;
+  updated_at: string;
+  detail: string;
+};
+
+const remotePeerUpdates = new Map<string, RemotePeerUpdateEntry>();
+const REMOTE_UPDATE_BRIDGE_ADAPTERS = new Set([
+  "openbot_bridge.py",
+  "herdr_bridge.py",
+  "grokbot_bridge.py",
+  "service_bridge.py",
+]);
+const REMOTE_UPDATE_UPDATED_RETENTION_MS = 60_000;
+const REMOTE_UPDATE_STALE_MS = 10 * 60_000;
+
+function effectiveClientVersion(peer: PeerWithAlias, parentHost?: PeerWithAlias | null): string {
+  return (peer.client_version ?? parentHost?.client_version ?? "").trim();
+}
+
+function effectiveClientAdapter(peer: PeerWithAlias, parentHost?: PeerWithAlias | null): string {
+  return (peer.client_adapter ?? parentHost?.client_adapter ?? "").trim();
+}
+
+function effectiveClientSha256(peer: PeerWithAlias, parentHost?: PeerWithAlias | null): string {
+  return (peer.client_sha256 ?? parentHost?.client_sha256 ?? "").trim().toLowerCase();
+}
+
+function peerMatchesBundleSha256(peer: PeerWithAlias, parentHost?: PeerWithAlias | null): boolean {
+  const adapter = effectiveClientAdapter(peer, parentHost);
+  const sha = effectiveClientSha256(peer, parentHost);
+  if (!adapter || !sha) return false;
+  const bundleSha = getBundleFileSha256Sync(adapter);
+  return Boolean(bundleSha && bundleSha.toLowerCase() === sha);
+}
+
+function isPeerBundleUpToDate(peer: PeerWithAlias, parentHost?: PeerWithAlias | null): boolean {
+  const effectiveVer = effectiveClientVersion(peer, parentHost);
+  if (effectiveVer && compareSemver(HUB_VERSION, effectiveVer) <= 0) return true;
+  return peerMatchesBundleSha256(peer, parentHost);
+}
+
+function pruneRemotePeerUpdates(nowMs = Date.now()): void {
+  for (const [peerId, entry] of remotePeerUpdates) {
+    const updatedMs = Date.parse(entry.updated_at);
+    if (!Number.isFinite(updatedMs)) {
+      remotePeerUpdates.delete(peerId);
+      continue;
+    }
+    const ageMs = nowMs - updatedMs;
+    if (entry.status === "updated" && ageMs >= REMOTE_UPDATE_UPDATED_RETENTION_MS) {
+      remotePeerUpdates.delete(peerId);
+    } else if ((entry.status === "queued" || entry.status === "updating") && ageMs >= REMOTE_UPDATE_STALE_MS) {
+      remotePeerUpdates.delete(peerId);
+    }
+  }
+}
+
+function classifyPeerUpdateMode(peer: PeerWithAlias, parentHost?: PeerWithAlias | null): PeerUpdateMode {
+  const effectiveAdapter = effectiveClientAdapter(peer, parentHost);
+  if (
+    peer.kind === "openbot-host" ||
+    parentHost?.kind === "openbot-host" ||
+    REMOTE_UPDATE_BRIDGE_ADAPTERS.has(effectiveAdapter)
+  ) {
+    return "remote_bridge";
+  }
+  const role = (peer.role ?? "").trim().toLowerCase();
+  if (role !== "human" && (effectiveAdapter === "peers_client.py" || peer.kind === "peer" || peer.kind === "service")) {
+    return "bot_chat";
+  }
+  return "manual";
+}
+
+function remoteUpdateTargetId(peer: PeerWithAlias): string {
+  return peer.kind === "openbot" && peer.host_id ? peer.host_id : peer.id;
+}
+
+function remoteUpdateEntryForPeer(peer: PeerWithAlias): RemotePeerUpdateEntry | undefined {
+  return remotePeerUpdates.get(peer.id) ?? (peer.host_id ? remotePeerUpdates.get(peer.host_id) : undefined);
+}
+
+function normalizeRemoteUpdateDetail(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value.replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, 240);
+}
+
+function applyHeartbeatRemoteUpdate(peer: PeerWithAlias, parentHost: PeerWithAlias | null, body: Record<string, unknown>): void {
+  const targetId = remoteUpdateTargetId(peer);
+  const nowIso = new Date().toISOString();
+  const rawStatus = typeof body.update_status === "string" ? body.update_status.trim() : "";
+  let signaled = false;
+  if (rawStatus === "updating" || rawStatus === "updated" || rawStatus === "failed") {
+    const prev = remotePeerUpdates.get(targetId);
+    remotePeerUpdates.set(targetId, {
+      status: rawStatus,
+      target_version: prev?.target_version ?? HUB_VERSION,
+      requested_at: prev?.requested_at ?? nowIso,
+      updated_at: nowIso,
+      detail: normalizeRemoteUpdateDetail(body.update_detail),
+    });
+    signaled = true;
+  }
+  if (isPeerBundleUpToDate(peer, parentHost)) {
+    const entry = remotePeerUpdates.get(targetId);
+    if (entry && (entry.status === "queued" || entry.status === "updating")) {
+      remotePeerUpdates.set(targetId, {
+        ...entry,
+        status: "updated",
+        updated_at: nowIso,
+      });
+      signaled = true;
+    }
+  }
+  pruneRemotePeerUpdates();
+  if (signaled) broadcastSnapshot();
+}
+
+function heartbeatResponseForPeer(peer: PeerWithAlias, body: Record<string, unknown>): {
+  ok: boolean;
+  bundle_version: string;
+  update_requested?: boolean;
+  served_peers?: { id: string; alias: string | null; agent_id: string | null }[];
+} {
+  const parentHost = peer.host_id ? getPeer(peer.host_id) : null;
+  applyHeartbeatRemoteUpdate(peer, parentHost, body);
+  const response: {
+    ok: boolean;
+    bundle_version: string;
+    update_requested?: boolean;
+    served_peers?: { id: string; alias: string | null; agent_id: string | null }[];
+  } = { ok: true, bundle_version: HUB_VERSION };
+  const entry = remoteUpdateEntryForPeer(peer);
+  if (entry?.status === "queued" && !isPeerBundleUpToDate(peer, parentHost)) {
+    response.update_requested = true;
+  }
+  if (peer.kind === "openbot-host") response.served_peers = hostChildren(peer.id);
+  return response;
+}
+
 function setHostChildrenStatus(hostId: string, status: "online" | "offline") {
   if (status === "offline") {
     db.run("UPDATE peers SET status = 'offline', pid = 0, activity = 'idle', activity_detail = '' WHERE host_id = ? AND kind = 'openbot' AND (status <> 'offline' OR activity <> 'idle')",
@@ -4021,6 +4171,7 @@ const BUNDLE_FILES: Record<string, { rel: string; contentType: string }> = {
   "peers_client.py": { rel: "./peers_client.py", contentType: "text/x-python; charset=utf-8" },
   "openbot_bridge.py": { rel: "./openbot_bridge.py", contentType: "text/x-python; charset=utf-8" },
   "herdr_bridge.py": { rel: "./herdr_bridge.py", contentType: "text/x-python; charset=utf-8" },
+  "grokbot_bridge.py": { rel: "./grokbot_bridge.py", contentType: "text/x-python; charset=utf-8" },
   "service_bridge.py": { rel: "./service_bridge.py", contentType: "text/x-python; charset=utf-8" },
   "SKILL.md": { rel: "./skills/peers/SKILL.md", contentType: "text/markdown; charset=utf-8" },
 };
@@ -4042,6 +4193,24 @@ async function computeBundleEntry(name: string): Promise<{ sha256: string; size:
   const sha256 = createHash("sha256").update(new Uint8Array(bytes)).digest("hex");
   bundleHashCache.set(name, { mtimeMs: stat.mtimeMs, size: stat.size, sha256 });
   return { sha256, size: stat.size, url: `/api/bundle/${encodeURIComponent(name)}` };
+}
+
+function getBundleFileSha256Sync(name: string): string | null {
+  const spec = BUNDLE_FILES[name];
+  if (!spec) return null;
+  try {
+    const fileUrl = new URL(spec.rel, import.meta.url);
+    const stat = statSync(fileUrl);
+    const cached = bundleHashCache.get(name);
+    if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+      return cached.sha256;
+    }
+    const sha256 = createHash("sha256").update(readFileSync(fileUrl)).digest("hex");
+    bundleHashCache.set(name, { mtimeMs: stat.mtimeMs, size: stat.size, sha256 });
+    return sha256;
+  } catch {
+    return null;
+  }
 }
 
 async function getBundleManifest(): Promise<{
@@ -4198,10 +4367,13 @@ function handleHeartbeat(body: HeartbeatRequest & {
   client_version?: string;
   client_adapter?: string;
   client_sha256?: string;
+  update_status?: string;
+  update_detail?: string;
 }): {
   ok: boolean;
   reregister?: boolean;
   bundle_version?: string;
+  update_requested?: boolean;
   served_peers?: { id: string; alias: string | null; agent_id: string | null }[];
 } {
   if (isRevoked(body.id)) throw new PeerRevokedError();
@@ -4226,8 +4398,8 @@ function handleHeartbeat(body: HeartbeatRequest & {
       applyClientMeta(existing.id, body as unknown as Record<string, unknown>);
       applyActivityPayload(existing, body as unknown as Record<string, unknown>);
       broadcastSnapshot();
-      if (existing.kind !== "openbot-host") return { ok: true, bundle_version: HUB_VERSION };
-      return { ok: true, bundle_version: HUB_VERSION, served_peers: hostChildren(existing.id) };
+      const fresh = getPeer(existing.id) ?? existing;
+      return heartbeatResponseForPeer(fresh, body as unknown as Record<string, unknown>);
     }
     return existing.kind === "openbot-host"
       ? { ok: false, reregister: true, served_peers: hostChildren(existing.id) }
@@ -4238,8 +4410,8 @@ function handleHeartbeat(body: HeartbeatRequest & {
   applyClientMeta(existing.id, body as unknown as Record<string, unknown>);
   applyActivityPayload(existing, body as unknown as Record<string, unknown>);
   broadcastSnapshot();
-  if (existing.kind !== "openbot-host") return { ok: true, bundle_version: HUB_VERSION };
-  return { ok: true, bundle_version: HUB_VERSION, served_peers: hostChildren(existing.id) };
+  const fresh = getPeer(existing.id) ?? existing;
+  return heartbeatResponseForPeer(fresh, body as unknown as Record<string, unknown>);
 }
 
 function handleActivity(body: Record<string, unknown>): { ok: boolean; reregister?: boolean } {
@@ -4748,6 +4920,7 @@ const subscriberCleanup = new Map<Controller, () => void>();
 const encoder = new TextEncoder();
 
 function dashboardPeers() {
+  pruneRemotePeerUpdates();
   const peers = db.query(`SELECT p.id, p.alias, p.alias_custom, p.pid, p.cwd, p.git_root, p.tty, p.summary,
     p.role, p.managed, p.status, p.registered_at, p.last_seen, p.kind, p.host_id, p.agent_id,
     p.activity, p.activity_detail, p.activity_updated_at, p.muted, p.notify_muted,
@@ -4779,11 +4952,17 @@ function dashboardPeers() {
     if (!peer.client_version && parentHost?.client_version) peer.client_version = parentHost.client_version;
     if (!peer.client_adapter && parentHost?.client_adapter) peer.client_adapter = parentHost.client_adapter;
     if (!peer.client_sha256 && parentHost?.client_sha256) peer.client_sha256 = parentHost.client_sha256;
-    const effectiveVer = (peer.client_version ?? "").trim();
+    const effectiveVer = effectiveClientVersion(peer, parentHost);
     const isLegacyOpenBot = (peer.kind === "openbot-host" || peer.kind === "openbot") && peer.status === "online" && !effectiveVer;
+    const versionOutdated = Boolean(effectiveVer && compareSemver(HUB_VERSION, effectiveVer) > 0);
+    const versionUpToDate = Boolean(effectiveVer && compareSemver(HUB_VERSION, effectiveVer) <= 0);
     peer.update_available = Boolean(
-      (effectiveVer && compareSemver(HUB_VERSION, effectiveVer) > 0) || isLegacyOpenBot,
+      !peerMatchesBundleSha256(peer, parentHost) && !versionUpToDate && (versionOutdated || isLegacyOpenBot),
     );
+    peer.update_mode = classifyPeerUpdateMode(peer, parentHost);
+    const remoteEntry = remoteUpdateEntryForPeer(peer);
+    peer.remote_update_status = remoteEntry?.status ?? null;
+    peer.remote_update_detail = remoteEntry?.detail ?? "";
     const resolvedVoice = resolvePeerVoice(peer, voiceCfg);
     peer.effective_voice_id = resolvedVoice.voice_id;
     peer.effective_voice_label = resolvedVoice.voice_label;
@@ -5235,6 +5414,101 @@ function inferPublicOrigin(req: Request, url: URL): string {
     ? protoHdr
     : (host && !host.startsWith("127.0.0.1") && !host.startsWith("localhost") ? "https" : url.protocol.replace(/:$/, ""));
   return `${proto}://${host || url.host}`;
+}
+
+function handlePeerUpdateRequest(peerId: string, req: Request, url: URL): Response {
+  const peer = getPeer(peerId);
+  if (!peer) throw new PeerNotFoundError(`Peer ${peerId} not found`);
+  const parentHost = peer.host_id ? getPeer(peer.host_id) : null;
+  const mode = classifyPeerUpdateMode(peer, parentHost);
+
+  if (mode === "remote_bridge") {
+    const targetId = remoteUpdateTargetId(peer);
+    const targetPeer = getPeer(targetId);
+    if (!targetPeer || targetPeer.status !== "online") {
+      return Response.json({
+        ok: false,
+        mode,
+        status: "offline",
+        target_id: targetId,
+        detail: "봇이 오프라인 상태입니다. 다시 연결된 뒤 업데이트를 눌러주세요.",
+      });
+    }
+    const nowIso = new Date().toISOString();
+    remotePeerUpdates.set(targetId, {
+      status: "queued",
+      target_version: HUB_VERSION,
+      requested_at: nowIso,
+      updated_at: nowIso,
+      detail: "",
+    });
+    const payload = event("peer_update_requested", { peer_id: targetId, bundle_version: HUB_VERSION });
+    const subscriberIds = new Set<string>([
+      targetId,
+      peer.id,
+      ...hostChildren(targetId).map((child) => child.id),
+    ]);
+    for (const subscriberId of subscriberIds) {
+      for (const controller of peerSubscribers.get(subscriberId) ?? []) push(controller, payload);
+    }
+    broadcastSnapshot();
+    return Response.json({
+      ok: true,
+      mode,
+      status: "queued",
+      target_id: targetId,
+      target_version: HUB_VERSION,
+    });
+  }
+
+  if (mode === "bot_chat") {
+    if (isPeerMuted(peer.id)) {
+      return Response.json({
+        ok: false,
+        mode,
+        status: "muted",
+        target_id: peer.id,
+        detail: "일시정지된 봇입니다. 먼저 일시정지를 해제해 주세요.",
+      });
+    }
+    const human = db.query("SELECT id FROM peers WHERE lower(role) = 'human' LIMIT 1").get() as { id: string } | null;
+    const humanPeer = human ? getPeer(human.id) : null;
+    const fromId = humanPeer?.id ?? "dashboard";
+    const fromAlias = humanPeer ? (humanPeer.alias ?? humanPeer.id) : "Dashboard";
+    const fromKind = humanPeer ? "peer" : "system";
+    const roomId = `direct:${peer.id}`;
+    const origin = inferPublicOrigin(req, url);
+    const prompt = [
+      "[peers-bridge 업데이트 요청]",
+      `허브 ${origin} 기준으로 너의 peers_client.py 와 peers SKILL.md 가 오래됐어.`,
+      "",
+      "아래 순서로 업데이트해 줘:",
+      "1. 현재 허브의 /api/bundle/manifest 를 확인해 peers_client.py 와 SKILL.md 를 내려받는다.",
+      "2. 각 파일의 SHA-256을 검증하고, peers_client.py는 Python 문법 검사(py_compile)까지 통과한 뒤에만 교체한다.",
+      "3. git 저장소 안의 개발 체크아웃 파일은 덮어쓰지 않는다.",
+      "4. 완료 후 이 방에 업데이트 결과를 답장해 줘.",
+      "",
+      `허브 버전: ${HUB_VERSION}`,
+    ].join("\n");
+    const messageId = insertMessageRow(fromId, peer.id, prompt, fromAlias, fromKind, [], roomId, null);
+    notifyMessage(peer.id, messageId);
+    return Response.json({
+      ok: true,
+      mode,
+      status: "sent",
+      target_id: peer.id,
+      room_id: roomId,
+      message_id: messageId,
+    });
+  }
+
+  return Response.json({
+    ok: false,
+    mode,
+    status: "unsupported",
+    target_id: peer.id,
+    detail: "원격 업데이트 대상이 아닌 항목입니다.",
+  });
 }
 
 function createCloudBootstrap(peerId: string, req: Request, url: URL, body: Record<string, unknown>): Response {
@@ -7796,9 +8070,10 @@ async function route(req: Request, url: URL): Promise<Response> {
   const isUpload = method === "POST" && path === "/attachments";
   const isVoiceTranscribe = method === "POST" && path === "/api/voice/transcribe";
   const isTaskRoomOpen = method === "POST" && /^\/api\/tasks\/(\d+)\/room$/.test(path);
+  const isPeerUpdatePost = method === "POST" && /^\/api\/peers\/([^/]+)\/update$/.test(path);
   const contentType = req.headers.get("Content-Type")?.toLowerCase() ?? "";
   if (api && !isUpload && !isVoiceTranscribe && (method === "POST" || method === "PATCH" || method === "PUT") &&
-      !(isTaskRoomOpen && !contentType) &&
+      !(isTaskRoomOpen && !contentType) && !(isPeerUpdatePost && !contentType) &&
       !contentType.startsWith("application/json")) {
     return Response.json({ error: "unsupported_media_type" }, { status: 415 });
   }
@@ -8245,6 +8520,11 @@ async function route(req: Request, url: URL): Promise<Response> {
     }
     if (method === "POST" && path === "/api/voice/transcribe") {
       return await handleVoiceTranscribe(req, url);
+    }
+    const peerUpdateRoute = /^\/api\/peers\/([^/]+)\/update$/.exec(path);
+    if (method === "POST" && peerUpdateRoute) {
+      await req.json().catch(() => ({}));
+      return handlePeerUpdateRequest(decodeURIComponent(peerUpdateRoute[1]), req, url);
     }
     if (method === "POST" || method === "PATCH") {
       const body = await req.json();

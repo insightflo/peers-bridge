@@ -49,7 +49,7 @@ except ImportError:  # pragma: no cover - optional standalone fallback
         return ""
 
 USER_AGENT = "herdr-bridge/1.0"
-BRIDGE_VERSION = "0.5.4"
+BRIDGE_VERSION = "0.5.10"
 BRIDGE_ADAPTER = "herdr_bridge.py"
 DEFAULT_BROKER_URL = "http://127.0.0.1:7899"
 
@@ -168,9 +168,9 @@ def self_update_from_hub(
     if isinstance(entry, dict):
         want_sha = str(entry.get("sha256") or "")
         if not force and _is_git_checkout(script_target):
-            result["skipped"].append({"path": str(script_target), "reason": "git_checkout"})
+            result["skipped"].append({"path": str(script_target), "file": BRIDGE_ADAPTER, "reason": "git_checkout"})
         elif want_sha and _file_sha256(script_target) == want_sha and not force:
-            result["skipped"].append({"path": str(script_target), "reason": "up_to_date"})
+            result["skipped"].append({"path": str(script_target), "file": BRIDGE_ADAPTER, "reason": "up_to_date"})
         else:
             raw = _fetch(f"/api/bundle/{urllib.parse.quote(BRIDGE_ADAPTER, safe='')}")
             _atomic_write_verified(script_target, raw, expected_sha256=want_sha, verify_python=True)
@@ -184,10 +184,10 @@ def self_update_from_hub(
         for sp in _discover_skill_targets(skill_paths):
             sp_res = sp.expanduser().resolve() if sp.exists() else sp.expanduser()
             if not force and _is_git_checkout(sp_res):
-                result["skipped"].append({"path": str(sp_res), "reason": "git_checkout"})
+                result["skipped"].append({"path": str(sp_res), "file": "SKILL.md", "reason": "git_checkout"})
                 continue
             if want_sha and _file_sha256(sp_res) == want_sha and not force:
-                result["skipped"].append({"path": str(sp_res), "reason": "up_to_date"})
+                result["skipped"].append({"path": str(sp_res), "file": "SKILL.md", "reason": "up_to_date"})
                 continue
             if raw_skill is None:
                 raw_skill = _fetch("/api/bundle/SKILL.md")
@@ -195,6 +195,26 @@ def self_update_from_hub(
             result["updated"].append({"path": str(sp_res), "file": "SKILL.md", "sha256": want_sha})
 
     return result
+
+
+def _update_skip_reasons(update_result: dict[str, Any], file_name: str) -> set[str]:
+    """Return skip reasons belonging to one bundle file from a self-update result."""
+    reasons: set[str] = set()
+    skipped = update_result.get("skipped")
+    if not isinstance(skipped, list):
+        return reasons
+    for item in skipped:
+        if not isinstance(item, dict):
+            continue
+        item_file = str(item.get("file") or "").strip()
+        path_name = Path(str(item.get("path") or "")).name
+        if item_file == file_name or (not item_file and (not path_name or path_name == file_name)):
+            reason = str(item.get("reason") or "").strip()
+            if reason:
+                reasons.add(reason)
+    return reasons
+
+
 DEFAULT_STATE_DIR = Path.home() / ".peers-bridge" / "herdr-state"
 DEFAULT_ATTACHMENTS_DIR = Path.home() / ".peers-bridge" / "herdr-attachments"
 DEFAULT_TIMEOUT_SEC = 300.0
@@ -1629,6 +1649,8 @@ class HerdrSessionWorker:
         self._last_summary: str = ""
         self._stop_event = threading.Event()
         self._wake_event = threading.Event()
+        self._hb_wake_event = threading.Event()
+        self.daemon: Any | None = None
         self._sse_thread: threading.Thread | None = None
         self._worker_thread: threading.Thread | None = None
 
@@ -1677,6 +1699,7 @@ class HerdrSessionWorker:
             self.sse_connected = False
         self._stop_event.set()
         self._wake_event.set()
+        self._hb_wake_event.set()
 
     def _adopt_peer_by_alias(self) -> str:
         try:
@@ -1831,6 +1854,8 @@ class HerdrSessionWorker:
                 with self._state_lock:
                     self.peer_id = ""
                 self.ensure_registered()
+            elif res.get("update_requested"):
+                self._trigger_remote_update()
         except urllib.error.HTTPError as exc:
             if exc.code == 410:
                 self._handle_revoked()
@@ -1841,6 +1866,11 @@ class HerdrSessionWorker:
                 self.ensure_registered()
                 return
             raise
+
+    def _trigger_remote_update(self) -> None:
+        daemon = self.daemon
+        if daemon is not None:
+            daemon.handle_remote_update_request(peer_id=self.peer_id)
 
     def _sync_activity_for_terminal(
         self,
@@ -3147,6 +3177,11 @@ class HerdrSessionWorker:
             target_pid = str(parsed.get("peer_id") or "").strip()
             if not target_pid or target_pid == pid:
                 self._maybe_handle_hub_interrupt(parsed.get("seq"), reason="sse")
+        if event_name == "peer_update_requested":
+            self._hb_wake_event.set()
+            self._wake_event.set()
+            if self.daemon is not None:
+                self.daemon._hb_wake_event.set()
         if event_name == "wake":
             self._wake_event.set()
         return True
@@ -3242,7 +3277,10 @@ class HerdrSessionWorker:
         last_hb = time.monotonic()
         while not self._stop_event.is_set():
             now = time.monotonic()
-            if now - last_hb >= self.heartbeat_sec:
+            heartbeat_forced = self._hb_wake_event.is_set()
+            if heartbeat_forced:
+                self._hb_wake_event.clear()
+            if heartbeat_forced or now - last_hb >= self.heartbeat_sec:
                 try:
                     self.heartbeat_once()
                     last_hb = time.monotonic()
@@ -3296,6 +3334,7 @@ class HerdrSessionWorker:
     def stop(self, *, unregister: bool = True) -> None:
         self._stop_event.set()
         self._wake_event.set()
+        self._hb_wake_event.set()
         with self._coalesce_cond:
             self._coalesce_cond.notify_all()
         if unregister:
@@ -3349,6 +3388,9 @@ class HerdrBridgeDaemon:
         )
         self.host_id: str = ""
         self._stop_event = threading.Event()
+        self._restart_for_update = False
+        self._hb_wake_event = threading.Event()
+        self._update_lock = threading.Lock()
         self.workers: list[HerdrSessionWorker] = [
             HerdrSessionWorker(
                 sess,
@@ -3368,6 +3410,8 @@ class HerdrBridgeDaemon:
             )
             for sess in sessions
         ]
+        for worker in self.workers:
+            worker.daemon = self
 
     def _host_agents_payload(self) -> list[dict[str, str]]:
         return [{"id": s.terminal, "name": s.alias} for s in self.sessions]
@@ -3429,6 +3473,59 @@ class HerdrBridgeDaemon:
         print(f"[herdr-bridge] host online name={self.host_name} id={hid} ({len(agents)} sessions)", flush=True)
         return hid
 
+    def _update_report_peer_id(self, fallback_peer_id: str = "") -> str:
+        if self.host_id:
+            return self.host_id
+        if fallback_peer_id:
+            return fallback_peer_id
+        for worker in self.workers:
+            if worker.peer_id:
+                return worker.peer_id
+        return ""
+
+    def _report_update_status(self, status: str, detail: str = "", *, peer_id: str = "") -> None:
+        target_id = self._update_report_peer_id(peer_id)
+        if not target_id:
+            return
+        extra: dict[str, Any] = {"update_status": status}
+        if detail:
+            extra["update_detail"] = detail[:240]
+        try:
+            self.hub.heartbeat(target_id, extra)
+        except Exception as exc:
+            print(f"[herdr-bridge] update status report failed: {exc}", file=sys.stderr, flush=True)
+
+    def handle_remote_update_request(self, *, peer_id: str = "") -> None:
+        """Run one coordinated hub-requested self-update across all worker threads."""
+        if not self._update_lock.acquire(blocking=False):
+            return
+        try:
+            report_peer_id = self._update_report_peer_id(peer_id)
+            self._report_update_status("updating", peer_id=report_peer_id)
+            try:
+                upd = self_update_from_hub(self.hub.broker_url, self.hub.broker_auth, force=False, sync_skill=True)
+            except Exception as exc:
+                detail = str(exc) or exc.__class__.__name__
+                self._report_update_status("failed", detail, peer_id=report_peer_id)
+                print(f"[herdr-bridge] requested update failed: {detail}", file=sys.stderr, flush=True)
+                return
+            reasons = _update_skip_reasons(upd, BRIDGE_ADAPTER)
+            if "git_checkout" in reasons:
+                self._report_update_status("failed", "git_checkout", peer_id=report_peer_id)
+                print("[herdr-bridge] requested update skipped: git checkout", file=sys.stderr, flush=True)
+                return
+            script_updated = bool(upd.get("script_updated"))
+            if script_updated or "up_to_date" in reasons:
+                self._report_update_status("updated", "" if script_updated else "already_up_to_date", peer_id=report_peer_id)
+                if script_updated:
+                    self._restart_for_update = True
+                    self._hb_wake_event.set()
+                    self._stop_event.set()
+                return
+            self._report_update_status("failed", "update_not_applied", peer_id=report_peer_id)
+        finally:
+            self._update_lock.release()
+
     def heartbeat_host_once(self) -> None:
         if not self.host_name:
             return
@@ -3440,6 +3537,8 @@ class HerdrBridgeDaemon:
             if hb.get("reregister"):
                 self.host_id = ""
                 self.ensure_host_registered()
+            elif hb.get("update_requested"):
+                self.handle_remote_update_request(peer_id=self.host_id)
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
                 self.host_id = ""
@@ -3458,6 +3557,7 @@ class HerdrBridgeDaemon:
 
     def stop(self) -> None:
         self._stop_event.set()
+        self._hb_wake_event.set()
         for worker in self.workers:
             worker.stop(unregister=not bool(self.host_id))
         if self.host_id:
@@ -3467,6 +3567,7 @@ class HerdrBridgeDaemon:
     def run_forever(self) -> int:
         def _handle_sig(_signum: int, _frame: Any) -> None:
             self._stop_event.set()
+            self._hb_wake_event.set()
 
         for sig in (signal.SIGINT, signal.SIGTERM):
             try:
@@ -3495,7 +3596,10 @@ class HerdrBridgeDaemon:
         last_host_hb = time.monotonic()
         try:
             while not self._stop_event.is_set():
-                if self.host_name and (time.monotonic() - last_host_hb >= self.heartbeat_sec):
+                host_heartbeat_forced = self._hb_wake_event.is_set()
+                if host_heartbeat_forced:
+                    self._hb_wake_event.clear()
+                if self.host_name and (host_heartbeat_forced or time.monotonic() - last_host_hb >= self.heartbeat_sec):
                     try:
                         self.heartbeat_host_once()
                         last_host_hb = time.monotonic()
@@ -3504,7 +3608,8 @@ class HerdrBridgeDaemon:
                 self.sync_all_statuses_once()
                 if all(w.revoked for w in self.workers) and self.workers:
                     break
-                self._stop_event.wait(self.status_sync_sec)
+                self._hb_wake_event.wait(self.status_sync_sec)
+                self._hb_wake_event.clear()
         finally:
             self.stop()
             for worker in self.workers:
@@ -3585,7 +3690,10 @@ def main(argv: list[str] | None = None) -> int:
         coalesce_sec=args.coalesce_sec,
         queue_ack=args.queue_ack,
     )
-    return daemon.run_forever()
+    exit_code = daemon.run_forever()
+    if getattr(daemon, "_restart_for_update", False) is True:
+        os.execv(sys.executable, [sys.executable, *sys.argv])
+    return exit_code
 
 
 if __name__ == "__main__":
