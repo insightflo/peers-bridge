@@ -323,6 +323,14 @@ class McpDnsRebindingLiveTests(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertIn("result", data)
 
+            blocked_status, blocked_data = _mcp_initialize(
+                port,
+                token,
+                host_header="evil.attacker.com",
+            )
+            self.assertEqual(blocked_status, 403)
+            self.assertEqual(blocked_data.get("error"), "dns_rebinding_blocked")
+
     def test_configured_allowlist_accepts_and_rejects_host_headers(self) -> None:
         allowlist = "127.0.0.1:*,peers.example.com:443,[::1]:*"
         with _live_broker(extra_env={"PEERS_MCP_ALLOWED_HOSTS": allowlist}) as (_base, port, token):
@@ -336,11 +344,16 @@ class McpDnsRebindingLiveTests(unittest.TestCase):
                 "evil.attacker.com",
                 "127.0.0.1:*",
                 "[::2]:7899",
+                "peers.example.com:7899",
             ):
                 with self.subTest(host_header=host_header):
                     status, data = _mcp_initialize(port, token, host_header=host_header)
                     self.assertEqual(status, 403)
                     self.assertEqual(data.get("error"), "dns_rebinding_blocked")
+
+            status, data = _mcp_initialize(port, token, host_header="peers.example.com")
+            self.assertEqual(status, 200)
+            self.assertIn("result", data)
 
             status, data = _mcp_initialize(port, token, host_header="[::1]:7899")
             self.assertEqual(status, 200)

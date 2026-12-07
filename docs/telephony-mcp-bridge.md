@@ -40,7 +40,7 @@ Authentication accepts either:
   - `X-Webhook-Secret: <secret>`
   - `Authorization: Bearer <secret>`
 
-The dedicated secret is valid **only** for `POST /api/webhooks/telephony`; it never weakens authentication on any other `/api/*` route. If neither the hub token nor the telephony secret is configured/provided correctly, the endpoint returns `401 {"error":"unauthorized"}`.
+The dedicated secret is valid **only** for `POST /api/webhooks/telephony`; it never weakens authentication on any other `/api/*` route. Always configure `PEERS_TELEPHONY_WEBHOOK_SECRET` to a distinct random secret different from `CLAUDE_PEERS_HUB_TOKEN`. If neither the hub token nor the telephony secret is configured/provided correctly, the endpoint returns `401 {"error":"unauthorized"}`. As with other `/api/*` routes, requests must send `Content-Type: application/json`, and browser requests carrying a mismatched cross-origin `Origin` header are rejected (`403 origin_mismatch`).
 
 ### Example event
 
@@ -106,4 +106,4 @@ When configured, the hub validates the request `Host` and, when present, the `Or
 HTTP 403 {"error":"dns_rebinding_blocked","detail":"Host or Origin is not in MCP_ALLOWED_HOSTS"}
 ```
 
-Default ports are normalized for origins, so `peers.example.com:443` matches `Origin: https://peers.example.com` and `example.com:80` matches `Origin: http://example.com`.
+Default ports are normalized for both `Host` and `Origin`, so `peers.example.com:443` matches standard HTTPS clients sending portless `Host: peers.example.com` and `Origin: https://peers.example.com`, while still rejecting non-default ports such as `peers.example.com:7899`. For simpler configs across ports, use bare `peers.example.com` or `peers.example.com:*`.

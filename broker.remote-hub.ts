@@ -4151,7 +4151,11 @@ function shouldInheritParentHostClientInfo(peer: PeerWithAlias, parentHost?: Pee
   if (!peer.host_id || !parentHost?.client_version) return false;
   const childVersion = (peer.client_version ?? "").trim();
   if (!childVersion) return true;
-  return compareSemver(parentHost.client_version, childVersion) >= 0;
+  const hostNorm = normalizeSemver(parentHost.client_version);
+  if (!hostNorm) return false;
+  const childNorm = normalizeSemver(childVersion);
+  if (!childNorm) return true;
+  return compareSemver(hostNorm, childNorm) >= 0;
 }
 
 function effectiveClientVersion(peer: PeerWithAlias, parentHost?: PeerWithAlias | null): string {
@@ -6907,7 +6911,17 @@ function isAllowedMcpOrigin(rawOrigin: string, allowedEntries: string[]): boolea
 
 function isMcpRequestHostAllowed(req: Request, url: URL, allowedEntries: string[]): boolean {
   const hostHeader = req.headers.get("Host") ?? url.host;
-  if (!isAllowedMcpHost(hostHeader, allowedEntries)) return false;
+  let hostAllowed = isAllowedMcpHost(hostHeader, allowedEntries);
+  if (!hostAllowed) {
+    const parsedHost = parseMcpHostPort(hostHeader, false);
+    if (parsedHost && parsedHost.port === null) {
+      const formattedHost = parsedHost.hostname.includes(":") ? `[${parsedHost.hostname}]` : parsedHost.hostname;
+      hostAllowed =
+        isAllowedMcpHost(`${formattedHost}:443`, allowedEntries) ||
+        isAllowedMcpHost(`${formattedHost}:80`, allowedEntries);
+    }
+  }
+  if (!hostAllowed) return false;
   const origin = req.headers.get("Origin");
   if (origin !== null && origin.trim().length > 0 && !isAllowedMcpOrigin(origin, allowedEntries)) {
     return false;
@@ -8310,10 +8324,10 @@ function resolveTelephonySender(body: Record<string, unknown>): PeerWithAlias | 
     if (typeof candidate !== "string" || !candidate.trim()) continue;
     const raw = candidate.trim();
     const direct = resolvePeer(raw);
-    if (direct) return direct;
+    if (direct && (direct.role ?? "").trim().toLowerCase() !== "human") return direct;
     try {
       const resolved = resolveRecipient(raw);
-      if (resolved) return resolved;
+      if (resolved && (resolved.role ?? "").trim().toLowerCase() !== "human") return resolved;
     } catch {
       // Telephony attribution is best-effort only; an unknown peer or host
       // without a representative child must never reject the human alert.
