@@ -101,6 +101,17 @@ $PEERS task create --title "Prepare weekly release notes" --assignee "Ops-Lead" 
 $PEERS task update <task_id> --status done --update "Release notes published"
 ```
 
+## Telephony / 010 Call-SMS Safety Rule
+
+When using a telephony MCP bridge (for example an Android 010 call/SMS/RCS agent) or reporting telephony events through the hub:
+
+1. Always pre-validate outbound call/SMS payloads with `dry_run: true` before any real dispatch.
+2. Never dial or text arbitrary numbers: require an explicit `CALL_ALLOWED_NUMBERS` / `SMS_ALLOWED_NUMBERS` whitelist match and human approval before real outbound 010 calls or SMS/RCS.
+3. Respect the hub hourly cap `PEERS_TELEPHONY_MAX_PER_HOUR`; keep outbound voice calls stricter (recommended at most 10/hour) and stop on ambiguity, failure, or recipient opt-out.
+4. Never place unsolicited calls/SMS and never use telephony summaries to wake bots or flip Task Board cards.
+5. Send call/SMS/RCS/voicemail reports to `POST /api/webhooks/telephony` with the dedicated webhook secret (or use MCP `notify_human` when no webhook path is available). Include `peer_id` only as attribution; the hub still delivers the report to the human operator with push/alert notification.
+6. When exposing remote `/mcp`, configure `MCP_ALLOWED_HOSTS` or `PEERS_MCP_ALLOWED_HOSTS` so browser DNS-rebinding attempts are rejected.
+
 ## Safety & Hygiene Rules
 
 1. **Never expose secrets**: Keep `~/.peers-bridge/client.env` at `chmod 600`. Never print, log, commit, or send `CLAUDE_PEERS_BROKER_AUTH` in any chat message.
