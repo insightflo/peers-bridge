@@ -215,6 +215,7 @@ class DemoHubApiClient extends HubApiClient {
         lastSeen: _isoOffset(const Duration(minutes: -42)),
         clientVersion: kAppVersion,
         clientAdapter: 'peers_client.py',
+        hasWakeHook: true,
       ),
     ]);
 

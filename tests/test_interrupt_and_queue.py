@@ -185,6 +185,51 @@ class BrokerInterruptAndQueueCancelTests(unittest.TestCase):
         self.assertIn("`a\\nb`", stored)
         self.assertIn('"\\n"', stored)
 
+    def test_wake_without_hook_returns_friendly_200_and_restore_preserves_mcp_and_wake_hook(self) -> None:
+        # 1) Create an offline peer with no wake hook -> POST /wake returns 200 with clear guidance (not HTTP 400)
+        _, offline_bot = self._req("POST", "/api/peers", {"alias": "OfflineNoHook", "role": "peer", "summary": "Bot"})
+        oid = offline_bot["id"]
+        wake_code, wake_res = self._req("POST", f"/api/peers/{oid}/wake", {})
+        self.assertEqual(wake_code, 200)
+        self.assertFalse(wake_res["ok"])
+        self.assertEqual(wake_res["status"], "no_wake_hook")
+        self.assertTrue(wake_res.get("detail"))
+
+        # 2) Create an MCP service bot (like Pickle McpDemoBot), delete with force=1, restore -> comes back online immediately
+        c_svc, svc_bot = self._req(
+            "POST",
+            "/api/peers",
+            {
+                "alias": "McpDemoBotTest",
+                "kind": "service",
+                "role": "pickle",
+                "summary": "Pickle",
+                "service_config": {"adapter": "mcp", "provider": "pickle", "endpoint": "https://pickle.com/"},
+            },
+        )
+        self.assertEqual(c_svc, 201)
+        sid = svc_bot["id"]
+        del_c, _ = self._req("DELETE", f"/api/peers/{sid}?force=1")
+        self.assertEqual(del_c, 200)
+        res_c, restored = self._req("POST", f"/api/peers/deleted/{sid}/restore", {})
+        self.assertEqual(res_c, 201)
+        self.assertEqual(restored["status"], "online")
+
+        # 3) Peer with wake hook survives delete -> restore with wake hook intact
+        put_c, wh = self._req(
+            "PUT",
+            f"/api/peers/{oid}/wake",
+            {"kind": "ssh", "target": "opc@example.com:2222", "command": "true"},
+        )
+        self.assertEqual(put_c, 200)
+        self.assertTrue(wh["configured"])
+        self._req("DELETE", f"/api/peers/{oid}?force=1")
+        self._req("POST", f"/api/peers/deleted/{oid}/restore", {})
+        get_c, restored_wh = self._req("GET", f"/api/peers/{oid}/wake")
+        self.assertEqual(get_c, 200)
+        self.assertTrue(restored_wh["configured"])
+        self.assertEqual(restored_wh["kind"], "ssh")
+
 
 if __name__ == "__main__":
     unittest.main()

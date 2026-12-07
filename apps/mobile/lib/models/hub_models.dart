@@ -171,6 +171,7 @@ class PeerInfo {
     this.effectiveVoiceId,
     this.effectiveVoiceLabel,
     this.effectiveVoiceProvider,
+    this.hasWakeHook = false,
   });
 
   final String id;
@@ -202,6 +203,7 @@ class PeerInfo {
   final String? effectiveVoiceId;
   final String? effectiveVoiceLabel;
   final String? effectiveVoiceProvider;
+  final bool hasWakeHook;
 
   bool get isOnline => status.toLowerCase() == 'online';
   bool get isHuman => (role ?? '').toLowerCase() == 'human';
@@ -279,6 +281,7 @@ class PeerInfo {
       effectiveVoiceId: effectiveVoiceId,
       effectiveVoiceLabel: effectiveVoiceLabel,
       effectiveVoiceProvider: effectiveVoiceProvider,
+      hasWakeHook: hasWakeHook,
     );
   }
 
@@ -332,6 +335,10 @@ class PeerInfo {
       effectiveVoiceId: _stringOrNull(json['effective_voice_id']),
       effectiveVoiceLabel: _stringOrNull(json['effective_voice_label']),
       effectiveVoiceProvider: _stringOrNull(json['effective_voice_provider']),
+      hasWakeHook:
+          json['wake_hook'] is Map &&
+          ((json['wake_hook'] as Map)['configured'] == true ||
+              (json['wake_hook'] as Map)['configured'] == 1),
     );
   }
 }

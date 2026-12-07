@@ -2893,7 +2893,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     value: 'mcp',
                     child: Text(s.t('🔌 MCP URL 복사', '🔌 Copy MCP URL')),
                   ),
-                  if (!directPeer.isOnline)
+                  if (!directPeer.isOnline && directPeer.hasWakeHook)
                     PopupMenuItem(
                       value: 'wake',
                       child: Text(s.t('⚡ 봇 깨우기', '⚡ Wake bot')),

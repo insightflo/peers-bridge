@@ -32,6 +32,7 @@ class _ParityFakeHub {
   ];
 
   bool bot1Muted = false;
+  bool bot2HasWakeHook = true;
 
   http.StreamedResponse _jsonResp(Object data) {
     final bytes = utf8.encode(jsonEncode(data));
@@ -86,6 +87,8 @@ class _ParityFakeHub {
               'role': 'grokbot',
               'status': 'offline',
               'muted': false,
+              if (bot2HasWakeHook)
+                'wake_hook': {'configured': true, 'kind': 'http'},
             },
           ],
           'recent_messages': [
@@ -388,6 +391,15 @@ void main() {
       fake.requests.any((r) => r.method == 'POST' && r.path == '/api/peers/bot2/wake'),
       isTrue,
     );
+
+    // Offline bot without a configured wake hook hides Wake option
+    fake.bot2HasWakeHook = false;
+    await controller.refresh();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('chat-room-menu-btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('⚡ 봇 깨우기'), findsNothing);
   });
 
   testWidgets('History room renders read-only footer without composer and ChatsTab lists it',

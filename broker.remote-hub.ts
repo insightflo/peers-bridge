@@ -2049,9 +2049,13 @@ db.run(`
     cwd TEXT NOT NULL DEFAULT '',
     kind TEXT NOT NULL DEFAULT 'peer',
     service_config_json TEXT,
+    wake_hook_json TEXT,
     deleted_at TEXT NOT NULL
   )
 `);
+if (!hasColumn("deleted_peers", "wake_hook_json")) {
+  db.run("ALTER TABLE deleted_peers ADD COLUMN wake_hook_json TEXT");
+}
 db.run("CREATE INDEX IF NOT EXISTS idx_deleted_peers_at ON deleted_peers(deleted_at DESC)");
 
 // --- Task Board (Mission Control) ---
@@ -5227,10 +5231,16 @@ function archiveDeletedPeer(peer: PeerWithAlias) {
     sub_agents: svc.sub_agents,
     cloud_connected: svc.cloud_connected,
   }) : null;
+  const wakeHook = getWakeHook(peer.id);
+  const wakeJson = wakeHook ? JSON.stringify({
+    kind: wakeHook.kind,
+    target: wakeHook.target,
+    command: wakeHook.command,
+  }) : null;
   db.run(
-    `INSERT OR REPLACE INTO deleted_peers (id, alias, role, summary, cwd, kind, service_config_json, deleted_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [peer.id, peer.alias ?? null, peer.role ?? "peer", peer.summary ?? "", peer.cwd ?? "", peer.kind ?? "peer", svcJson, new Date().toISOString()],
+    `INSERT OR REPLACE INTO deleted_peers (id, alias, role, summary, cwd, kind, service_config_json, wake_hook_json, deleted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [peer.id, peer.alias ?? null, peer.role ?? "peer", peer.summary ?? "", peer.cwd ?? "", peer.kind ?? "peer", svcJson, wakeJson, new Date().toISOString()],
   );
   // Cap trash to most recent 50 entries
   db.run(
@@ -5241,7 +5251,7 @@ function archiveDeletedPeer(peer: PeerWithAlias) {
 function restoreDeletedPeer(id: string, overrideAlias?: unknown) {
   const archived = db.query("SELECT * FROM deleted_peers WHERE id = ?").get(id) as {
     id: string; alias: string | null; role: string; summary: string; cwd: string;
-    kind: string; service_config_json: string | null; deleted_at: string;
+    kind: string; service_config_json: string | null; wake_hook_json?: string | null; deleted_at: string;
   } | null;
   if (!archived) throw new PeerNotFoundError(`Deleted peer ${id} not found`);
   const alias = overrideAlias !== undefined && overrideAlias !== null && String(overrideAlias).trim() !== ""
@@ -5258,18 +5268,42 @@ function restoreDeletedPeer(id: string, overrideAlias?: unknown) {
     try {
       const parsed = JSON.parse(archived.service_config_json);
       svcCfg = normalizeServiceConfig(parsed, null);
+      if (parsed && typeof parsed === "object" && (parsed.cloud_connected === 1 || parsed.cloud_connected === true)) {
+        svcCfg.cloud_connected = 1;
+      }
     } catch { /* ignore malformed archive */ }
   }
   const storedKind: PeerKind = (archived.kind === "service" || archived.kind === "openbot-host" || archived.kind === "openbot" || archived.kind === "peer")
     ? (archived.kind as PeerKind)
     : "peer";
-  const status: "online" | "offline" = (archived.role === "human" || (svcCfg && (svcCfg.adapter === "api" || svcCfg.adapter === "webhook"))) ? "online" : "offline";
+  const deletedMs = Date.parse(archived.deleted_at);
+  const recentlyDeletedCloud = Number.isFinite(deletedMs) && (Date.now() - deletedMs <= CLOUD_PEER_STALE_TIMEOUT_MS);
+  const status: "online" | "offline" = (
+    archived.role === "human" ||
+    (svcCfg && (
+      svcCfg.adapter === "api" ||
+      svcCfg.adapter === "webhook" ||
+      ((svcCfg.adapter === "mcp" || svcCfg.cloud_connected === 1) && recentlyDeletedCloud)
+    ))
+  ) ? "online" : "offline";
   db.run(
     `INSERT INTO peers (id, alias, alias_key, pid, cwd, summary, role, managed, status, registered_at, last_seen, kind, host_id, agent_id)
      VALUES (?, ?, ?, 0, ?, ?, ?, 1, ?, ?, ?, ?, NULL, NULL)`,
     [restoredId, alias, alias ? aliasKey(alias) : null, archived.cwd, archived.summary, archived.role, status, now, now, storedKind],
   );
   if (svcCfg) upsertServiceBot(restoredId, svcCfg);
+  if (archived.wake_hook_json) {
+    try {
+      const wh = JSON.parse(archived.wake_hook_json) as { kind?: string; target?: string; command?: string };
+      if (wh && typeof wh.kind === "string" && typeof wh.target === "string" && wh.target.trim()) {
+        db.run(
+          `INSERT OR REPLACE INTO peer_wake_hooks (peer_id, kind, target, command, cooldown_until, last_attempt_at, last_status, last_detail, updated_at)
+           VALUES (?, ?, ?, ?, NULL, NULL, '', '', ?)`,
+          [restoredId, wh.kind, wh.target, typeof wh.command === "string" ? wh.command : "true", now],
+        );
+      }
+    } catch { /* ignore malformed wake hook archive */ }
+  }
   db.run("DELETE FROM deleted_peers WHERE id = ?", [archived.id]);
   broadcastSnapshot();
   return dashboardPeers().find((p) => p.id === restoredId);
@@ -7585,7 +7619,26 @@ async function route(req: Request, url: URL): Promise<Response> {
         const peer = resolvePeer(pid);
         if (!peer) throw new PeerNotFoundError(`Peer ${pid} not found`);
         const hook = resolveWakeHookForPeer(peer);
-        if (!hook) throw new RequestValidationError("No wake hook configured for this peer or its host");
+        if (!hook) {
+          if (peer.status === "online") {
+            return Response.json({
+              ok: true,
+              status: "already_online",
+              cooldown_until: null,
+              detail: "이미 온라인 상태입니다.",
+            });
+          }
+          const svc = getServiceBot(peer.id);
+          const isPullBot = svc?.adapter === "mcp";
+          return Response.json({
+            ok: false,
+            status: "no_wake_hook",
+            cooldown_until: null,
+            detail: isPullBot
+              ? "이 봇은 외부 앱(예: 피클)이 주기적으로 접속하는 방식이라 원격 깨우기를 지원하지 않습니다. 다음 폴링(보통 수 분 이내) 시 자동으로 온라인이 됩니다."
+              : "원격 깨우기 훅(SSH/HTTP)이 설정되지 않은 봇입니다. 실행 중인 PC/서버에서 브릿지가 켜져 있으면 자동으로 재접속됩니다.",
+          });
+        }
         const res = await executeWakeHook(hook, { notifyRoomId: null, replyToHumanId: null });
         return Response.json(res);
       }
