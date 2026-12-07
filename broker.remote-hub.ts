@@ -4352,16 +4352,20 @@ function handleSendMessage(
   const rawBody = body as unknown as Record<string, unknown>;
   if (sender && sender.id !== "dashboard") {
     const now = new Date().toISOString();
+    let senderStatusChanged = false;
     if (sender.status !== "online") {
       db.run("UPDATE peers SET last_seen = ?, status = 'online' WHERE id = ?", [now, sender.id]);
       if (sender.kind === "openbot-host") setHostChildrenStatus(sender.id, "online");
+      senderStatusChanged = true;
     } else {
       db.run("UPDATE peers SET last_seen = ? WHERE id = ?", [now, sender.id]);
     }
     const svc = getServiceBot(sender.id);
     if ((rawBody.bridge_mode === "cloud" || svc?.adapter === "mcp") && !(svc && Number(svc.cloud_connected) === 1)) {
       setServiceCloudConnected(sender.id, true);
+      senderStatusChanged = true;
     }
+    if (senderStatusChanged) broadcastSnapshot();
   }
 
   // Preserve exact-ID compatibility, then resolve a human-readable alias. A host

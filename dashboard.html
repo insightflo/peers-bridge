@@ -3382,7 +3382,7 @@ function renderPeers() {
   else if (isAgent(peer)) badges.append(el('span','badge openbot','openbot'));
   else if (isService(peer)) {
    const sc = peer.service_config;
-   badges.append(el('span','badge service', sc && sc.adapter === 'web' ? ('web · ' + (sc.driver === 'playwright' ? 'playwright' : 'browser')) : ('service · ' + (sc ? sc.adapter : 'api'))));
+   badges.append(el('span','badge service', sc && sc.adapter === 'web' ? (sc.cloud_connected ? t('자체 연결됨', 'direct') : t('자체 연결', 'direct setup')) : (sc && sc.adapter === 'mcp' ? (sc.provider === 'pickle' ? 'HTTP API' : 'MCP') : ('service · ' + (sc ? sc.adapter : 'api')))));
   }
   badges.append(el('span','badge',peer.role || (isHost(peer) ? 'host' : isAgent(peer) ? 'openbot' : 'peer')),el('span',online(peer) ? 'badge ok' : 'badge off',online(peer) ? 'online' : 'offline'));
   if (isMuted(peer)) badges.append(el('span','badge warn',t('⏸ 일시정지','⏸ paused')));
@@ -3546,7 +3546,7 @@ function renderTopology() {
    wireNodes.set(peer.id,wire);
    if (isActive) { const signal = svg('path',{d,class:'signal' + (motion === 'pulse' ? ' pulse' : '')}); signalNodes.set(peer.id,signal); flow.append(signal); }
   }
-  const sub = isAgent(peer) ? text(host ? host.alias || host.id : peer.host_id || 'unknown') : (isHost(peer) ? 'host · ' + agentCount(peer) + ' agents' : (isService(peer) && peer.service_config ? (text(peer.service_config.provider || peer.service_config.adapter) + (peer.service_config.adapter === 'api' && peer.service_config.model ? ' · ' + text(peer.service_config.model) : (peer.service_config.adapter === 'web' ? ' · ' + (peer.service_config.driver === 'playwright' ? 'playwright' : t('기본 브라우저','browser')) : ''))) : text(peer.role || 'peer')));
+  const sub = isAgent(peer) ? text(host ? host.alias || host.id : peer.host_id || 'unknown') : (isHost(peer) ? 'host · ' + agentCount(peer) + ' agents' : (isService(peer) && peer.service_config ? (text(peer.service_config.provider || peer.service_config.adapter) + (peer.service_config.adapter === 'api' && peer.service_config.model ? ' · ' + text(peer.service_config.model) : (peer.service_config.adapter === 'web' ? ' · ' + (peer.service_config.cloud_connected ? t('자체 연결됨','direct') : t('자체 연결','direct setup')) : ''))) : text(peer.role || 'peer')));
   const act = peerActivity(peer), isWorking = act.state === 'working', isWaiting = act.state === 'waiting', isBusy = isWorking || isWaiting;
   const openNodeChat = () => { if (isHuman(peer)) openMessengerRoom(activeRoomId === 'history' ? 'all' : (activeRoomId || 'all')); else if (!isHost(peer)) openMessengerRoom('direct:' + peer.id); else { const rep = hostChildren(peer.id)[0]; openMessengerRoom(rep ? 'direct:' + rep.id : 'all'); } };
   const activateNode = event => {
@@ -4176,8 +4176,9 @@ function renderMcpFormatTabLabels() {
 function syncMcpCopyButton(id, ko, en) {
  const btn = $(id);
  if (!btn) return;
- btn.textContent = t(ko, en);
- btn.dataset.origLabel = btn.textContent;
+ const next = t(ko, en);
+ btn.dataset.origLabel = next;
+ if (!btn.classList.contains('done')) setTextIfChanged(btn, next);
 }
 function renderMcpDialog() {
  const peer = mcpDialogPeerId ? peers().find(p => p.id === mcpDialogPeerId) : null;
@@ -4213,27 +4214,27 @@ function renderMcpDialog() {
  const activeTok = effectiveMcpToken();
  const includeTok = $('mcpIncludeToken').checked && !!activeTok;
  const authVal = 'Bearer ' + (includeTok ? activeTok : '<HUB_TOKEN>');
- $('mcpUrlBox').textContent = baseUrl;
- $('mcpAuthBox').textContent = authVal;
+ setTextIfChanged($('mcpUrlBox'), baseUrl);
+ setTextIfChanged($('mcpAuthBox'), authVal);
 
  const isUrlMode = mcpDialogFormat === 'url';
  $('mcpUrlOnlyBox').hidden = !isUrlMode;
  $('mcpSnippetStep').hidden = isUrlMode;
 
  if (isUrlMode) {
-  $('mcpWhereHint').textContent = t(
+  setTextIfChanged($('mcpWhereHint'), t(
    '1. 사용하는 앱의 연결 또는 확장 설정을 열어 주세요.\n2. 주소 입력 칸에 ① 연결 주소를 붙여넣으세요.\n3. 비밀번호 입력 칸에 ② 값을 붙여넣고 저장하세요.',
    '1. Open your app\'s connection or extension settings.\n2. Paste ① into the address field.\n3. Paste ② into the password field and save.'
-  );
+  ));
  } else if (mcpDialogFormat === 'http') {
   const pid = peer ? peer.id : '<YOUR_PEER_ID>';
   const origin = location.origin;
-  $('mcpWhereHint').textContent = t(
+  setTextIfChanged($('mcpWhereHint'), t(
    '1. 피클 대화창을 열어 주세요.\n2. 아래 연결 글을 통째로 붙여넣고 전송하세요.\n3. 봇이 연결된 봇 목록을 불러오면 완료입니다.',
    '1. Open your Pickle chat.\n2. Paste the whole setup message below and send it.\n3. It is done when the bot can list connected peers.'
-  );
-  $('mcpSnippetTitle').textContent = t('피클 대화창에 붙여넣는 연결 글', 'Setup message to paste into Pickle chat');
-  $('mcpSnippetBox').textContent = [
+  ));
+  setTextIfChanged($('mcpSnippetTitle'), t('피클 대화창에 붙여넣는 연결 글', 'Setup message to paste into Pickle chat'));
+  setTextIfChanged($('mcpSnippetBox'), [
    '아래 peers-bridge 허브 HTTP API 정보를 기억하고 다른 봇들과 협업해 줘.',
    '',
    '- 허브 주소: ' + origin,
@@ -4249,35 +4250,35 @@ function renderMcpDialog() {
    '4) 현황판 업무 등록/갱신: POST ' + origin + '/create-task 또는 /update-task',
    '',
    '지금 바로 1)번(/list-peers)을 호출해서 온라인 봇 목록을 확인해 줘.',
-  ].join('\n');
+  ].join('\n'));
  } else if (mcpDialogFormat === 'claude') {
-  $('mcpWhereHint').textContent = t(
+  setTextIfChanged($('mcpWhereHint'), t(
    '1. Claude Code를 사용하는 터미널을 열어 주세요.\n2. 아래 명령을 붙여넣고 Enter를 누르세요.\n3. 연결된 봇 목록을 물어보면 완료입니다.',
    '1. Open the terminal where you use Claude Code.\n2. Paste the command below and press Enter.\n3. Ask for the connected bots to confirm.'
-  );
-  $('mcpSnippetTitle').textContent = t('Claude Code 터미널에 붙여넣는 명령', 'Command to paste into the Claude Code terminal');
-  $('mcpSnippetBox').textContent = 'claude mcp add --transport http peers-bridge "' + baseUrl + '" --header "Authorization: ' + authVal + '"';
+  ));
+  setTextIfChanged($('mcpSnippetTitle'), t('Claude Code 터미널에 붙여넣는 명령', 'Command to paste into the Claude Code terminal'));
+  setTextIfChanged($('mcpSnippetBox'), 'claude mcp add --transport http peers-bridge "' + baseUrl + '" --header "Authorization: ' + authVal + '"');
  } else if (mcpDialogFormat === 'codex') {
-  $('mcpWhereHint').textContent = t(
+  setTextIfChanged($('mcpWhereHint'), t(
    '1. Codex 설정 파일을 열어 주세요.\n2. 아래 내용을 파일 맨 아래에 붙여넣으세요.\n3. Codex를 다시 시작하면 연결됩니다.',
    '1. Open your Codex settings file.\n2. Paste the block below at the end of the file.\n3. Restart Codex to connect.'
-  );
-  $('mcpSnippetTitle').textContent = t('Codex 설정 파일에 붙여넣는 내용', 'Block to paste into the Codex settings file');
-  $('mcpSnippetBox').textContent = '[mcp_servers.peers-bridge]\nurl = "' + baseUrl + '"\nhttp_headers = { Authorization = "' + authVal + '" }';
+  ));
+  setTextIfChanged($('mcpSnippetTitle'), t('Codex 설정 파일에 붙여넣는 내용', 'Block to paste into the Codex settings file'));
+  setTextIfChanged($('mcpSnippetBox'), '[mcp_servers.peers-bridge]\nurl = "' + baseUrl + '"\nhttp_headers = { Authorization = "' + authVal + '" }');
  } else {
-  $('mcpWhereHint').textContent = t(
+  setTextIfChanged($('mcpWhereHint'), t(
    '1. Cursor 또는 Claude 데스크톱의 설정 파일을 열어 주세요.\n2. 아래 내용을 통째로 복사해 붙여넣으세요.\n3. 앱을 다시 시작하거나 연결을 새로고침하세요.',
    '1. Open the settings file for Cursor or Claude Desktop.\n2. Copy and paste the whole block below.\n3. Restart the app or refresh the connection.'
-  );
-  $('mcpSnippetTitle').textContent = t('Cursor · Claude 데스크톱에 붙여넣는 설정', 'Settings to paste into Cursor / Claude Desktop');
-  $('mcpSnippetBox').textContent = JSON.stringify({
+  ));
+  setTextIfChanged($('mcpSnippetTitle'), t('Cursor · Claude 데스크톱에 붙여넣는 설정', 'Settings to paste into Cursor / Claude Desktop'));
+  setTextIfChanged($('mcpSnippetBox'), JSON.stringify({
    mcpServers: {
     'peers-bridge': {
      url: baseUrl,
      headers: { Authorization: authVal },
     },
    },
-  }, null, 2);
+  }, null, 2));
  }
  for (const b of $('mcpFormatTabs').querySelectorAll('button')) {
   b.setAttribute('aria-pressed', String(b.dataset.fmt === mcpDialogFormat));
