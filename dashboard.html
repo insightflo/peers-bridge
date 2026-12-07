@@ -1731,7 +1731,7 @@ async function triggerPeerUpdateFromDialog() {
  renderPeerUpdateDialog();
  try {
   const res = await api('/api/peers/' + encodeURIComponent(peer.id) + '/update', { method: 'POST', body: '{}' });
-  if (res && res.ok === false) throw new Error(text(res.message || res.error || t('업데이트 요청 실패', 'Update request failed')));
+  if (res && res.ok === false) throw new Error(text(res.detail || res.message || res.error || t('업데이트 요청 실패', 'Update request failed')));
   if (mode === 'bot_chat') {
    peerUpdateState.roomId = text(res && res.room_id) || ('direct:' + peer.id);
    peerUpdateState.feedback = t('✅ 대화방에 업데이트 요청을 보냈습니다.', '✅ Update request sent to the chat room.');
