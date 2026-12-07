@@ -1205,6 +1205,28 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
     <button type="button" class="voice-lk-preset" data-model="deepgram/nova-3">Deepgram Nova-3</button>
     <button type="button" class="voice-lk-preset" data-model="elevenlabs/scribe_v2_realtime">ElevenLabs Scribe v2 Realtime</button>
    </div>
+   <label><span id="voiceCallModeLabel">통화 모드</span>
+    <select id="voiceCallModeSelect">
+     <option value="pipeline">기본 파이프라인 (저비용 · 봇 답변 원문 그대로 낭독)</option>
+     <option value="realtime">GPT Realtime 프록시 (초저지연 AI 비서 중계 · 선택)</option>
+    </select>
+   </label>
+   <div id="voiceRealtimeFields" hidden>
+    <label><span id="voiceRealtimeModelLabel">Realtime 모델</span><input id="voiceRealtimeModel" type="text" autocomplete="off" spellcheck="false" value="openai/gpt-realtime-2.1" placeholder="openai/gpt-realtime-2.1"></label>
+    <label><span id="voiceRealtimeVoiceLabel">Realtime 목소리</span>
+     <select id="voiceRealtimeVoice">
+      <option value="coral">coral</option>
+      <option value="alloy">alloy</option>
+      <option value="ash">ash</option>
+      <option value="ballad">ballad</option>
+      <option value="sage">sage</option>
+      <option value="shimmer">shimmer</option>
+      <option value="verse">verse</option>
+     </select>
+    </label>
+   </div>
+   <label class="check"><input type="checkbox" id="voiceCallAutoSummary" checked><span id="voiceCallAutoSummaryLabel">통화 종료 시 대화방에 자동 요약 남기기</span></label>
+   <label class="check"><input type="checkbox" id="voiceCallAutoTask"><span id="voiceCallAutoTaskLabel">후속 할 일이 감지되면 업무 현황판에 자동 등록</span></label>
   </div>
   <div id="voiceSettingsStatus" class="inline-status" role="status" hidden></div>
   <div class="svc-guide-foot">
@@ -5399,6 +5421,17 @@ function applyStaticLang() {
  if (inspBtn) inspBtn.title = inspectorCollapsed ? t('우측 봇 관리 패널 열기','Open Bot Manager panel') : t('우측 봇 관리 패널 닫기','Close Bot Manager panel');
  setTxt('#voiceSettingsTestBtn', '🔌 STT 테스트', '🔌 Test STT');
  setTxt('#voiceTtsTestBtn', '🔊 TTS 테스트', '🔊 Test TTS');
+ setTxt('#voiceLkTestBtn', '📞 LiveKit 테스트', '📞 Test LiveKit');
+ setTxt('#voiceCallModeLabel', '통화 모드', 'Call mode');
+ const callModeOpts = $('voiceCallModeSelect') ? $('voiceCallModeSelect').options : [];
+ for (const opt of callModeOpts) {
+  if (opt.value === 'pipeline') opt.textContent = t('기본 파이프라인 (저비용 · 봇 답변 원문 그대로 낭독)', 'Standard Pipeline (Low cost · reads exact bot reply)');
+  else if (opt.value === 'realtime') opt.textContent = t('GPT Realtime 프록시 (초저지연 AI 비서 중계 · 선택)', 'GPT Realtime Proxy (Ultra-low-latency voice relay · optional)');
+ }
+ setTxt('#voiceRealtimeModelLabel', 'Realtime 모델', 'Realtime model');
+ setTxt('#voiceRealtimeVoiceLabel', 'Realtime 목소리', 'Realtime voice');
+ setTxt('#voiceCallAutoSummaryLabel', '통화 종료 시 대화방에 자동 요약 남기기', 'Leave an automatic summary in the chat when the call ends');
+ setTxt('#voiceCallAutoTaskLabel', '후속 할 일이 감지되면 업무 현황판에 자동 등록', 'Automatically add detected follow-ups to the task board');
  setTxt('#voiceSettingsClearBtn', '초기화', 'Reset');
  setTxt('#voiceSettingsCloseBtn', '닫기', 'Close');
  setTxt('#voiceSettingsSaveBtn', '저장', 'Save');
@@ -9759,6 +9792,35 @@ function syncVoiceTtsFields(resetDefaults = false) {
   }
  }
 }
+function setVoiceRealtimeVoiceValue(rawVoice) {
+ const sel = $('voiceRealtimeVoice');
+ if (!sel) return;
+ const voice = String(rawVoice || 'coral').trim() || 'coral';
+ const exists = Array.from(sel.options).some(opt => opt.value === voice);
+ if (!exists) {
+  const opt = document.createElement('option');
+  opt.value = voice;
+  opt.textContent = voice;
+  sel.appendChild(opt);
+ }
+ sel.value = voice;
+}
+function syncVoiceCallConfigInputs() {
+ if ($('voiceCallModeSelect')) $('voiceCallModeSelect').value = voiceServerCfg.call_mode === 'realtime' ? 'realtime' : 'pipeline';
+ if ($('voiceRealtimeModel')) $('voiceRealtimeModel').value = voiceServerCfg.realtime_model || 'openai/gpt-realtime-2.1';
+ setVoiceRealtimeVoiceValue(voiceServerCfg.realtime_voice || 'coral');
+ if ($('voiceCallAutoSummary')) $('voiceCallAutoSummary').checked = voiceServerCfg.call_auto_summary !== false;
+ if ($('voiceCallAutoTask')) $('voiceCallAutoTask').checked = voiceServerCfg.call_auto_task === true;
+ syncVoiceCallModeFields();
+}
+function syncVoiceCallModeFields() {
+ const mode = ($('voiceCallModeSelect')?.value || 'pipeline').trim() === 'realtime' ? 'realtime' : 'pipeline';
+ if ($('voiceRealtimeFields')) $('voiceRealtimeFields').hidden = mode !== 'realtime';
+ if (mode === 'realtime') {
+  if ($('voiceRealtimeModel') && !$('voiceRealtimeModel').value.trim()) $('voiceRealtimeModel').value = 'openai/gpt-realtime-2.1';
+  if ($('voiceRealtimeVoice') && !$('voiceRealtimeVoice').value.trim()) $('voiceRealtimeVoice').value = 'coral';
+ }
+}
 async function openVoiceSettingsDialog() {
  await loadVoiceConfig();
  const dlg = $('voiceSettingsDialog'); if (!dlg) return;
@@ -9783,6 +9845,7 @@ async function openVoiceSettingsDialog() {
  }
  if ($('voiceLkModel')) $('voiceLkModel').value = voiceServerCfg.model || 'deepgram/nova-3';
  if ($('voiceLkLang')) $('voiceLkLang').value = voiceServerCfg.language || 'ko';
+ syncVoiceCallConfigInputs();
  if ($('voiceEngineSelect')) $('voiceEngineSelect').value = voiceEnginePref === 'device' ? 'device' : 'auto';
  const initialTts = voiceServerCfg.tts_provider || 'device';
  if ($('voiceTtsProviderSelect')) $('voiceTtsProviderSelect').value = initialTts;
@@ -9833,6 +9896,7 @@ if ($('ktmVoiceEngineToggle')) $('ktmVoiceEngineToggle').addEventListener('click
 });
 if ($('voiceProviderSelect')) $('voiceProviderSelect').addEventListener('change', () => syncVoiceProviderFields(true));
 if ($('voiceTtsProviderSelect')) $('voiceTtsProviderSelect').addEventListener('change', () => syncVoiceTtsFields(true));
+if ($('voiceCallModeSelect')) $('voiceCallModeSelect').addEventListener('change', () => syncVoiceCallModeFields());
 document.querySelectorAll('.voice-lk-preset').forEach(btn => {
  btn.addEventListener('click', () => {
   const m = btn.getAttribute('data-model') || '';
@@ -9849,6 +9913,13 @@ function buildVoiceSettingsPayload() {
  const lkKey = ($('voiceLkKey')?.value || '').trim();
  const lkSecret = ($('voiceLkSecret')?.value || '').trim();
  const lkModel = ($('voiceLkModel')?.value || 'deepgram/nova-3').trim();
+ const callPart = {
+  call_mode: ($('voiceCallModeSelect')?.value || 'pipeline').trim() === 'realtime' ? 'realtime' : 'pipeline',
+  realtime_model: ($('voiceRealtimeModel')?.value || 'openai/gpt-realtime-2.1').trim(),
+  realtime_voice: ($('voiceRealtimeVoice')?.value || 'coral').trim(),
+  call_auto_summary: Boolean($('voiceCallAutoSummary')?.checked ?? true),
+  call_auto_task: Boolean($('voiceCallAutoTask')?.checked ?? false),
+ };
  const lkPart = {
   ...(lkUrl ? { url: lkUrl } : {}),
   ...(lkKey ? { api_key: lkKey } : {}),
@@ -9871,6 +9942,7 @@ function buildVoiceSettingsPayload() {
    api_secret: lkSecret,
    model: lkModel,
    language: ($('voiceLkLang')?.value || 'ko').trim(),
+   ...callPart,
    ...ttsPart,
   };
  }
@@ -9880,6 +9952,7 @@ function buildVoiceSettingsPayload() {
   direct_model: ($('voiceDirectModel')?.value || defaultDirectModelForProvider(provider)).trim(),
   language: ($('voiceLkLang')?.value || 'ko').trim(),
   ...lkPart,
+  ...callPart,
   ...ttsPart,
  };
 }
@@ -9974,6 +10047,7 @@ if ($('voiceSettingsClearBtn')) $('voiceSettingsClearBtn').addEventListener('cli
   if ($('voiceLkUrl')) $('voiceLkUrl').value = voiceServerCfg.url || '';
   if ($('voiceLkKey')) $('voiceLkKey').value = '';
   if ($('voiceLkSecret')) $('voiceLkSecret').value = '';
+  syncVoiceCallConfigInputs();
   status('voiceSettingsStatus', t('LiveKit 키 설정이 초기화되었습니다.', 'LiveKit credentials cleared.'), 'success');
  } catch (err) {
   status('voiceSettingsStatus', err.message || String(err));
@@ -10385,6 +10459,30 @@ function handleLiveKitCallEvent(ev) {
   case 'barge_in': {
    setVoiceCallVisualState(voiceCallState.muted ? 'muted' : 'listening', t('말 끊기 감지 · 듣고 있어요…', 'Interrupted · listening…'));
    appendVoiceCallCaption('sys', t('✋ 말 끊기', '✋ Interrupted'));
+   break;
+  }
+  case 'bot_resumed': {
+   setVoiceCallVisualState('speaking', t('주변 소음 무시 · 이어서 말하고 있어요…', 'Noise ignored · resuming reply…'));
+   appendVoiceCallCaption('sys', t('▶ 이어서 안내 중', '▶ Resuming speech'));
+   break;
+  }
+  case 'mode_info': {
+   const fallbackReason = text(ev.fallback_reason || '').trim();
+   if (fallbackReason) {
+    const shortReason = fallbackReason.length > 140 ? fallbackReason.slice(0, 137) + '…' : fallbackReason;
+    setVoiceCallNotice(t('Realtime 연결 실패 · 기본 파이프라인으로 전환됨 — ', 'Realtime unavailable · using standard pipeline — ') + shortReason);
+   }
+   if (text(ev.call_mode || '').trim() === 'realtime') {
+    appendVoiceCallCaption('sys', t('⚡ Realtime 모드 연결됨', '⚡ Realtime mode connected'));
+   }
+   break;
+  }
+  case 'call_summary': {
+   const summary = text(ev.summary || '').trim();
+   if (summary) {
+    const taskId = text(ev.task_id || '').trim();
+    appendVoiceCallCaption('sys', '📝 ' + summary + (taskId ? '  ' + t('📌 업무 등록됨 #', '📌 Task created #') + taskId : ''));
+   }
    break;
   }
   case 'error': {

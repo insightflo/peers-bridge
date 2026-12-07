@@ -54,6 +54,7 @@ type DirectSttProvider = "deepgram" | "elevenlabs" | "openai" | "groq";
 type VoiceSttProvider = DirectSttProvider | "livekit" | "none";
 type CloudTtsProvider = "openai" | "elevenlabs" | "google" | "deepgram";
 type VoiceTtsProvider = CloudTtsProvider | "device";
+type VoiceCallMode = "pipeline" | "realtime";
 
 interface VoiceSttConfig {
   provider: VoiceSttProvider;
@@ -76,6 +77,12 @@ interface VoiceSttConfig {
   agentName: string;
   model: string;
   language: string;
+  callMode: VoiceCallMode;
+  realtimeModel: string;
+  realtimeVoice: string;
+  callAutoSummary: boolean;
+  callAutoTask: boolean;
+  falseInterruptionTimeout: number;
   source: "ui" | "env" | "none";
 }
 
@@ -95,6 +102,12 @@ interface StoredVoiceConfig {
   agent_name?: string;
   model?: string;
   language?: string;
+  call_mode?: string;
+  realtime_model?: string;
+  realtime_voice?: string;
+  call_auto_summary?: boolean;
+  call_auto_task?: boolean;
+  false_interruption_timeout?: number;
 }
 
 const MAX_VOICE_AUDIO_BYTES = 15 * 1024 * 1024; // 15 MB
@@ -109,6 +122,32 @@ function normalizeCloudTtsProvider(raw: unknown): CloudTtsProvider | null {
   const s = typeof raw === "string" ? raw.trim().toLowerCase() : "";
   if (s === "openai" || s === "elevenlabs" || s === "google" || s === "deepgram") return s;
   return null;
+}
+
+function normalizeVoiceCallMode(raw: unknown): VoiceCallMode | null {
+  const s = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (s === "pipeline" || s === "realtime") return s;
+  return null;
+}
+
+function voiceBooleanConfig(raw: unknown, fallback: boolean): boolean {
+  if (typeof raw === "boolean") return raw;
+  if (typeof raw === "string") {
+    const s = raw.trim().toLowerCase();
+    if (["1", "true", "yes", "on"].includes(s)) return true;
+    if (["0", "false", "no", "off"].includes(s)) return false;
+  }
+  return fallback;
+}
+
+function clampFalseInterruptionTimeout(raw: unknown, fallback = 1.2): number {
+  const n = typeof raw === "number"
+    ? raw
+    : typeof raw === "string" && raw.trim()
+      ? Number(raw)
+      : Number.NaN;
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(5.0, Math.max(0.3, n));
 }
 
 function defaultTtsModel(provider: CloudTtsProvider): string {
@@ -335,6 +374,31 @@ function getVoiceSttConfig(): VoiceSttConfig {
   }
   const ttsEnabled = resolvedTtsProvider !== "device" && Boolean(ttsApiKey);
 
+  const callMode = normalizeVoiceCallMode(stored.call_mode)
+    ?? normalizeVoiceCallMode(process.env.PEERS_CALL_MODE)
+    ?? "pipeline";
+  const realtimeModel = (
+    stored.realtime_model
+    ?? process.env.PEERS_REALTIME_MODEL
+    ?? "openai/gpt-realtime-2.1"
+  ).trim() || "openai/gpt-realtime-2.1";
+  const realtimeVoice = (
+    stored.realtime_voice
+    ?? process.env.PEERS_REALTIME_VOICE
+    ?? "coral"
+  ).trim() || "coral";
+  const callAutoSummary = voiceBooleanConfig(
+    stored.call_auto_summary ?? process.env.PEERS_CALL_AUTO_SUMMARY,
+    true,
+  );
+  const callAutoTask = voiceBooleanConfig(
+    stored.call_auto_task ?? process.env.PEERS_CALL_AUTO_TASK,
+    false,
+  );
+  const falseInterruptionTimeout = clampFalseInterruptionTimeout(
+    stored.false_interruption_timeout ?? process.env.PEERS_CALL_FALSE_INTERRUPTION_TIMEOUT_SEC,
+  );
+
   const hasUiSecret = Boolean(uiDirectKey || (stored.tts_api_key ?? "").trim() || uiUrl || uiKey || uiSecret);
   const source: "ui" | "env" | "none" = (provider === "none" && !ttsEnabled)
     ? "none"
@@ -361,6 +425,12 @@ function getVoiceSttConfig(): VoiceSttConfig {
     agentName,
     model,
     language,
+    callMode,
+    realtimeModel,
+    realtimeVoice,
+    callAutoSummary,
+    callAutoTask,
+    falseInterruptionTimeout,
     source,
   };
 }
@@ -388,6 +458,12 @@ function publicVoiceSttConfig() {
     url: cfg.url,
     model: cfg.model,
     language: cfg.language,
+    call_mode: cfg.callMode,
+    realtime_model: cfg.realtimeModel,
+    realtime_voice: cfg.realtimeVoice,
+    call_auto_summary: cfg.callAutoSummary,
+    call_auto_task: cfg.callAutoTask,
+    false_interruption_timeout: cfg.falseInterruptionTimeout,
     agent_name: cfg.agentName,
     api_key_set: Boolean(cfg.apiKey),
     api_secret_set: Boolean(cfg.apiSecret),
@@ -423,6 +499,12 @@ function syncVoiceEnvFile(cfg: VoiceSttConfig): void {
       `LIVEKIT_STT_AGENT_NAME=${safe(cfg.agentName)}`,
       `LIVEKIT_STT_MODEL=${safe(cfg.model)}`,
       `LIVEKIT_STT_LANGUAGE=${safe(cfg.language)}`,
+      `PEERS_CALL_MODE=${safe(cfg.callMode)}`,
+      `PEERS_REALTIME_MODEL=${safe(cfg.realtimeModel)}`,
+      `PEERS_REALTIME_VOICE=${safe(cfg.realtimeVoice)}`,
+      `PEERS_CALL_AUTO_SUMMARY=${cfg.callAutoSummary ? "1" : "0"}`,
+      `PEERS_CALL_AUTO_TASK=${cfg.callAutoTask ? "1" : "0"}`,
+      `PEERS_CALL_FALSE_INTERRUPTION_TIMEOUT_SEC=${cfg.falseInterruptionTimeout}`,
       ...(elevenKey ? [`ELEVEN_API_KEY=${safe(elevenKey)}`, `ELEVENLABS_API_KEY=${safe(elevenKey)}`] : []),
       "",
     ].join("\n");
@@ -502,6 +584,52 @@ function saveVoiceSttConfig(body: Record<string, unknown>) {
   }
   if (typeof body.agent_name === "string" && body.agent_name.trim()) {
     next.agent_name = body.agent_name.trim().slice(0, 64);
+  }
+
+  if ("call_mode" in body) {
+    const mode = normalizeVoiceCallMode(body.call_mode);
+    if (!mode) {
+      throw new RequestValidationError("call_mode는 pipeline 또는 realtime 이어야 합니다.");
+    }
+    next.call_mode = mode;
+  }
+  if ("realtime_model" in body) {
+    if (typeof body.realtime_model !== "string") {
+      throw new RequestValidationError("realtime_model은 문자열이어야 합니다.");
+    }
+    const rm = body.realtime_model.trim();
+    if (rm.length > 120) {
+      throw new RequestValidationError("realtime_model은 120자 이하여야 합니다.");
+    }
+    next.realtime_model = rm;
+  }
+  if ("realtime_voice" in body) {
+    if (typeof body.realtime_voice !== "string") {
+      throw new RequestValidationError("realtime_voice는 문자열이어야 합니다.");
+    }
+    const rv = body.realtime_voice.trim();
+    if (rv.length > 64) {
+      throw new RequestValidationError("realtime_voice는 64자 이하여야 합니다.");
+    }
+    next.realtime_voice = rv;
+  }
+  if ("call_auto_summary" in body) {
+    if (typeof body.call_auto_summary !== "boolean") {
+      throw new RequestValidationError("call_auto_summary는 boolean이어야 합니다.");
+    }
+    next.call_auto_summary = body.call_auto_summary;
+  }
+  if ("call_auto_task" in body) {
+    if (typeof body.call_auto_task !== "boolean") {
+      throw new RequestValidationError("call_auto_task는 boolean이어야 합니다.");
+    }
+    next.call_auto_task = body.call_auto_task;
+  }
+  if ("false_interruption_timeout" in body) {
+    if (typeof body.false_interruption_timeout !== "number" || !Number.isFinite(body.false_interruption_timeout)) {
+      throw new RequestValidationError("false_interruption_timeout은 finite number여야 합니다.");
+    }
+    next.false_interruption_timeout = clampFalseInterruptionTimeout(body.false_interruption_timeout);
   }
 
   db.run(
@@ -702,6 +830,14 @@ function mintLiveKitCallToken(body: Record<string, unknown>) {
   const reqLang = typeof body.language === "string" && body.language.trim()
     ? body.language.trim().slice(0, 16)
     : cfg.language;
+  let callMode = cfg.callMode;
+  if ("call_mode" in body) {
+    const override = normalizeVoiceCallMode(body.call_mode);
+    if (!override) {
+      throw new RequestValidationError("call_mode는 pipeline 또는 realtime 이어야 합니다.");
+    }
+    callMode = override;
+  }
   const workerOnline = isVoiceWorkerOnline(cfg.agentName);
 
   if (!cfg.livekitEnabled) {
@@ -719,6 +855,10 @@ function mintLiveKitCallToken(body: Record<string, unknown>) {
       voice_label: voiceLabel,
       voice_provider: resolvedVoice.voice_provider,
       language: reqLang,
+      call_mode: callMode,
+      realtime_model: cfg.realtimeModel,
+      call_auto_summary: cfg.callAutoSummary,
+      call_auto_task: cfg.callAutoTask,
     });
   }
 
@@ -728,7 +868,7 @@ function mintLiveKitCallToken(body: Record<string, unknown>) {
   const room = `call-${target.id.replace(/[^A-Za-z0-9_-]/g, "")}-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
   const nowSec = Math.floor(Date.now() / 1000);
   const expSec = nowSec + 1800; // 30 minutes
-  const meta: Record<string, string> = {
+  const meta: Record<string, string | number | boolean> = {
     mode: "call",
     peer_id: target.id,
     peer_label: peerLabel,
@@ -740,6 +880,12 @@ function mintLiveKitCallToken(body: Record<string, unknown>) {
     voice_label: voiceLabel,
     voice_provider: resolvedVoice.voice_provider,
     tts_model: cfg.ttsModel || (resolvedVoice.voice_provider !== "device" ? defaultTtsModel(resolvedVoice.voice_provider) : ""),
+    call_mode: callMode,
+    realtime_model: cfg.realtimeModel,
+    realtime_voice: cfg.realtimeVoice,
+    call_auto_summary: cfg.callAutoSummary,
+    call_auto_task: cfg.callAutoTask,
+    false_interruption_timeout: cfg.falseInterruptionTimeout,
   };
   const token = signLiveKitJwt(cfg.apiKey, cfg.apiSecret, {
     sub: reqIdentity,
@@ -783,6 +929,10 @@ function mintLiveKitCallToken(body: Record<string, unknown>) {
     voice_id: voiceId,
     voice_label: voiceLabel,
     voice_provider: resolvedVoice.voice_provider,
+    call_mode: callMode,
+    realtime_model: cfg.realtimeModel,
+    call_auto_summary: cfg.callAutoSummary,
+    call_auto_task: cfg.callAutoTask,
     expires_at: new Date(expSec * 1000).toISOString(),
   });
 }
@@ -4350,7 +4500,8 @@ function handleSendMessage(
     status: "online" | "offline";
   } | null;
   const rawBody = body as unknown as Record<string, unknown>;
-  if (sender && sender.id !== "dashboard") {
+  const isSystemNote = rawBody.system_note === true;
+  if (!isSystemNote && sender && sender.id !== "dashboard") {
     const now = new Date().toISOString();
     let senderStatusChanged = false;
     if (sender.status !== "online") {
@@ -4483,7 +4634,7 @@ function handleSendMessage(
       replyToId,
       firstMessageId: id,
     });
-  } else if (sender && senderRole !== "human" && targetIsHuman) {
+  } else if (!isSystemNote && sender && senderRole !== "human" && targetIsHuman) {
     advanceTasksOnBotReply({ botId: sender.id, roomId, replyToId, msgId: id, text: body.text });
     const fullSender = getPeer(sender.id);
     const agentRow = fullSender?.host_id && fullSender?.agent_id
@@ -4516,6 +4667,7 @@ function handleSendMessage(
   // sibling bots in the group room with a strict circuit-breaker guard so bots
   // can collaborate directly without infinite ping-pong loops.
   if (
+    !isSystemNote &&
     roomId &&
     roomId.startsWith("grp:") &&
     sender &&

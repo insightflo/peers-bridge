@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -50,6 +51,12 @@ class BrokerVoiceCallAndPerBotVoiceTests(unittest.TestCase):
             "DEEPGRAM_API_KEY",
             "PEERS_TTS_PROVIDER",
             "PEERS_TTS_API_KEY",
+            "PEERS_CALL_MODE",
+            "PEERS_REALTIME_MODEL",
+            "PEERS_REALTIME_VOICE",
+            "PEERS_CALL_AUTO_SUMMARY",
+            "PEERS_CALL_AUTO_TASK",
+            "PEERS_CALL_FALSE_INTERRUPTION_TIMEOUT_SEC",
         ):
             env.pop(k, None)
         env.update(
@@ -134,6 +141,10 @@ class BrokerVoiceCallAndPerBotVoiceTests(unittest.TestCase):
             self.assertFalse(call_tok["livekit_enabled"])
             self.assertEqual(call_tok["voice_id"], "pNInz6obpgDQGcFmaJgB")
             self.assertEqual(call_tok["chat_room_id"], f"direct:{b1['id']}")
+            self.assertEqual(call_tok["call_mode"], "pipeline")
+            self.assertEqual(call_tok["realtime_model"], "openai/gpt-realtime-2.1")
+            self.assertTrue(call_tok["call_auto_summary"])
+            self.assertFalse(call_tok["call_auto_task"])
 
             # Clearing voice_id resets to auto-assigned preset
             self._req(base, "PATCH", f"/api/peers/{b1['id']}", {"voice_id": "", "voice_label": ""})
@@ -179,6 +190,111 @@ class BrokerVoiceCallAndPerBotVoiceTests(unittest.TestCase):
             self.assertEqual(meta["voice_id"], "EXAVITQu4vr4xnSDxMaL")
             self.assertEqual(meta["voice_provider"], "elevenlabs")
             self.assertEqual(meta["chat_room_id"], f"direct:{bot['id']}")
+        finally:
+            self._stop_broker(proc, tmp)
+
+    def test_voice_config_call_mode_defaults_persistence_and_validation(self) -> None:
+        proc, base, tmp = self._start_broker()
+        try:
+            cfg = self._req(base, "GET", "/api/voice/config")
+            self.assertEqual(cfg["call_mode"], "pipeline")
+            self.assertEqual(cfg["realtime_model"], "openai/gpt-realtime-2.1")
+            self.assertEqual(cfg["realtime_voice"], "coral")
+            self.assertTrue(cfg["call_auto_summary"])
+            self.assertFalse(cfg["call_auto_task"])
+            self.assertEqual(cfg["false_interruption_timeout"], 1.2)
+
+            saved = self._req(
+                base,
+                "PUT",
+                "/api/voice/config",
+                {
+                    "call_mode": "realtime",
+                    "realtime_model": "openai/gpt-realtime-custom",
+                    "realtime_voice": "sage",
+                    "call_auto_summary": False,
+                    "call_auto_task": True,
+                    "false_interruption_timeout": 2.4,
+                },
+            )
+            self.assertTrue(saved["ok"])
+            self.assertEqual(saved["call_mode"], "realtime")
+            self.assertEqual(saved["realtime_model"], "openai/gpt-realtime-custom")
+            self.assertEqual(saved["realtime_voice"], "sage")
+            self.assertFalse(saved["call_auto_summary"])
+            self.assertTrue(saved["call_auto_task"])
+            self.assertEqual(saved["false_interruption_timeout"], 2.4)
+
+            reread = self._req(base, "GET", "/api/voice/config")
+            self.assertEqual(reread["call_mode"], "realtime")
+            self.assertEqual(reread["realtime_model"], "openai/gpt-realtime-custom")
+            self.assertEqual(reread["realtime_voice"], "sage")
+            self.assertFalse(reread["call_auto_summary"])
+            self.assertTrue(reread["call_auto_task"])
+            self.assertEqual(reread["false_interruption_timeout"], 2.4)
+
+            req = urllib.request.Request(
+                f"{base}/api/voice/config",
+                data=json.dumps({"call_mode": "invalid-mode"}).encode("utf-8"),
+                headers={"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json"},
+                method="PUT",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as raised:
+                urllib.request.urlopen(req, timeout=5.0)
+            self.assertEqual(raised.exception.code, 400)
+        finally:
+            self._stop_broker(proc, tmp)
+
+    def test_livekit_call_token_embeds_call_mode_metadata_and_supports_override(self) -> None:
+        proc, base, tmp = self._start_broker(
+            {
+                "LIVEKIT_URL": "wss://demo.livekit.cloud",
+                "LIVEKIT_API_KEY": "APIkeytest123",
+                "LIVEKIT_API_SECRET": "supersecretkey1234567890abcdef",
+            }
+        )
+        try:
+            bot = self._req(base, "POST", "/api/peers", {"alias": "RealtimeBot", "role": "peer", "summary": "Realtime"})
+            self._req(
+                base,
+                "PUT",
+                "/api/voice/config",
+                {
+                    "call_mode": "realtime",
+                    "realtime_model": "openai/gpt-realtime-custom",
+                    "realtime_voice": "ballad",
+                    "call_auto_summary": False,
+                    "call_auto_task": True,
+                    "false_interruption_timeout": 2.8,
+                },
+            )
+
+            call_tok = self._req(base, "POST", "/api/voice/call/token", {"peer_id": bot["id"], "language": "ko"})
+            self.assertEqual(call_tok["mode"], "livekit")
+            self.assertEqual(call_tok["call_mode"], "realtime")
+            self.assertEqual(call_tok["realtime_model"], "openai/gpt-realtime-custom")
+            self.assertFalse(call_tok["call_auto_summary"])
+            self.assertTrue(call_tok["call_auto_task"])
+            claims = _decode_jwt_payload(call_tok["token"])
+            meta = json.loads(claims["roomConfig"]["agents"][0]["metadata"])
+            self.assertEqual(meta["call_mode"], "realtime")
+            self.assertEqual(meta["realtime_model"], "openai/gpt-realtime-custom")
+            self.assertEqual(meta["realtime_voice"], "ballad")
+            self.assertFalse(meta["call_auto_summary"])
+            self.assertTrue(meta["call_auto_task"])
+            self.assertEqual(meta["false_interruption_timeout"], 2.8)
+
+            override_tok = self._req(
+                base,
+                "POST",
+                "/api/voice/call/token",
+                {"peer_id": bot["id"], "language": "ko", "call_mode": "pipeline"},
+            )
+            self.assertEqual(override_tok["call_mode"], "pipeline")
+            override_meta = json.loads(_decode_jwt_payload(override_tok["token"])["roomConfig"]["agents"][0]["metadata"])
+            self.assertEqual(override_meta["call_mode"], "pipeline")
+            self.assertEqual(override_meta["realtime_model"], "openai/gpt-realtime-custom")
+            self.assertEqual(override_meta["realtime_voice"], "ballad")
         finally:
             self._stop_broker(proc, tmp)
 
@@ -341,6 +457,72 @@ class BrokerVoiceCallAndPerBotVoiceTests(unittest.TestCase):
             voice_env_dir.cleanup()
             srv.shutdown()
             srv.server_close()
+
+    def test_call_summary_system_note_preserves_queued_task_offline_status_and_skips_group_relay(self) -> None:
+        proc, base, tmp = self._start_broker()
+        try:
+            # Create offline managed bot + sibling bot + human peer + bot_relay group room
+            bot = self._req(base, "POST", "/api/peers", {"alias": "OfflineBot", "role": "peer"})
+            bot_id = bot["id"]
+            sib = self._req(base, "POST", "/api/peers", {"alias": "SiblingBot", "role": "peer"})
+            sib_id = sib["id"]
+            human = self._req(base, "POST", "/api/peers", {"alias": "CEO", "role": "human"})
+            human_id = human["id"]
+            room = self._req(
+                base,
+                "POST",
+                "/api/rooms",
+                {"name": "VoiceGrp", "members": [bot_id, sib_id], "bot_relay": True},
+            )
+            room_id = room.get("id") or room["room"]["id"]
+
+            # Create a follow-up task with dispatch=False -> stays 'queued'
+            created = self._req(
+                base,
+                "POST",
+                "/create-task",
+                {
+                    "title": "Follow-up from call",
+                    "description": "Verify summary does not auto-advance",
+                    "assignees": [bot_id],
+                    "room_id": room_id,
+                    "dispatch": False,
+                },
+            )
+            task_obj = created.get("task") or created
+            task_id = task_obj["id"]
+            self.assertEqual(task_obj["status"], "queued")
+
+            # Post end-of-call summary with system_note=True (as worker.py does)
+            sent = self._req(
+                base,
+                "POST",
+                "/send-message",
+                {
+                    "from_id": bot_id,
+                    "to_id": human_id,
+                    "room_id": room_id,
+                    "text": "통화 요약: 후속 작업 등록됨",
+                    "system_note": True,
+                },
+            )
+            self.assertTrue(sent["ok"])
+
+            # 1) Follow-up task must stay 'queued' (NOT flipped to 'review')
+            tasks = self._req(base, "GET", "/api/tasks")["tasks"]
+            matched = [t for t in tasks if t["id"] == task_id]
+            self.assertEqual(len(matched), 1)
+            self.assertEqual(matched[0]["status"], "queued")
+
+            # 2) Offline bot must remain 'offline' (NOT falsely revived to 'online')
+            peers = {p["id"]: p for p in self._req(base, "GET", "/api/peers")["peers"]}
+            self.assertEqual(peers[bot_id]["status"], "offline")
+
+            # 3) Sibling bot in bot_relay group room must NOT receive a relayed wakeup message
+            sib_msgs = self._req(base, "POST", "/poll-messages", {"id": sib_id})
+            self.assertEqual(sib_msgs.get("messages", []), [])
+        finally:
+            self._stop_broker(proc, tmp)
 
 
 class VoiceWorkerHelperTests(unittest.TestCase):

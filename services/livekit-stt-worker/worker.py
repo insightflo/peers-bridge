@@ -22,7 +22,9 @@ Supports two room modes dispatched by peers-bridge hub via `roomConfig.agents` m
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
+import math
 import logging
 import os
 import re
@@ -58,6 +60,40 @@ CALL_INCOMPLETE_DEBOUNCE_SEC = float(os.environ.get("PEERS_CALL_INCOMPLETE_DEBOU
 CALL_PTT_COMMIT_GRACE_SEC = float(os.environ.get("PEERS_CALL_PTT_COMMIT_GRACE_SEC", "0.28") or "0.28")
 CALL_FILLER_DELAY_SEC = float(os.environ.get("PEERS_CALL_FILLER_DELAY_SEC", "2.2") or "2.2")
 CALL_STT_ENDPOINTING_MS = int(os.environ.get("PEERS_CALL_ENDPOINTING_MS", "700") or "700")
+CALL_FALSE_INTERRUPTION_TIMEOUT_SEC = float(os.environ.get("PEERS_CALL_FALSE_INTERRUPTION_TIMEOUT_SEC", "1.2") or "1.2")
+CALL_RESUME_FALSE_INTERRUPTION = os.environ.get("PEERS_CALL_RESUME_FALSE_INTERRUPTION", "1").strip().lower() not in ("0", "false", "no", "off")
+CALL_PREEMPTIVE_TTS = os.environ.get("PEERS_CALL_PREEMPTIVE_TTS", "1").strip().lower() not in ("0", "false", "no", "off")
+VOICE_IDLE_PROCESSES = int(os.environ.get("PEERS_VOICE_IDLE_PROCESSES", "1") or "1")
+VOICE_LOAD_THRESHOLD = float(os.environ.get("PEERS_VOICE_LOAD_THRESHOLD", "inf") or "inf")
+DEFAULT_REALTIME_MODEL = os.environ.get("PEERS_REALTIME_MODEL", "openai/gpt-realtime-2.1").strip() or "openai/gpt-realtime-2.1"
+DEFAULT_REALTIME_VOICE = os.environ.get("PEERS_REALTIME_VOICE", "coral").strip() or "coral"
+
+
+def prewarm(proc: Any) -> None:
+    """Load Silero VAD once per worker process, degrading gracefully when unavailable."""
+    userdata = getattr(proc, "userdata", None)
+    if not isinstance(userdata, dict):
+        userdata = {}
+        try:
+            setattr(proc, "userdata", userdata)
+        except Exception:
+            pass
+    try:
+        from livekit.plugins import silero
+
+        userdata["vad"] = silero.VAD.load(
+            min_speech_duration=0.08,
+            min_silence_duration=0.35,
+            activation_threshold=0.5,
+            sample_rate=16000,
+        )
+        logger.info("Silero VAD prewarmed for voice worker process")
+    except ImportError as exc:
+        userdata["vad"] = None
+        logger.info("Silero VAD unavailable; continuing without local VAD prewarm: %s", exc)
+    except Exception as exc:
+        userdata["vad"] = None
+        logger.debug("Silero VAD prewarm failed; continuing without local VAD: %s", exc)
 
 _KO_FILLERS = ("네, 잠시만요.", "확인해 볼게요.")
 _EN_FILLERS = ("Sure, one moment.", "Let me check.")
@@ -259,6 +295,21 @@ def _broker_config() -> tuple[str, str]:
     return broker_url, broker_auth
 
 
+def _metadata_bool(value: Any, default: bool) -> bool:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    text = str(value).strip().lower()
+    if text in ("1", "true", "yes", "on"):
+        return True
+    if text in ("0", "false", "no", "off"):
+        return False
+    return default
+
+
 def _parse_job_metadata(raw: str | None) -> dict[str, Any]:
     meta: dict[str, Any] = {
         "mode": "stt",
@@ -271,6 +322,12 @@ def _parse_job_metadata(raw: str | None) -> dict[str, Any]:
         "voice_id": "",
         "voice_label": "",
         "voice_provider": "",
+        "call_mode": "pipeline",
+        "realtime_model": DEFAULT_REALTIME_MODEL,
+        "realtime_voice": DEFAULT_REALTIME_VOICE,
+        "call_auto_summary": True,
+        "call_auto_task": False,
+        "false_interruption_timeout": CALL_FALSE_INTERRUPTION_TIMEOUT_SEC,
     }
     if not raw:
         return meta
@@ -278,10 +335,43 @@ def _parse_job_metadata(raw: str | None) -> dict[str, Any]:
         parsed = json.loads(raw)
         if not isinstance(parsed, dict):
             return meta
-        for key in list(meta.keys()):
+        for key in (
+            "mode",
+            "model",
+            "language",
+            "peer_id",
+            "peer_label",
+            "human_id",
+            "chat_room_id",
+            "voice_id",
+            "voice_label",
+            "voice_provider",
+        ):
             val = parsed.get(key)
             if isinstance(val, str) and val.strip():
                 meta[key] = val.strip()
+
+        meta["call_mode"] = (
+            "realtime" if str(parsed.get("call_mode") or "").strip().lower() == "realtime" else "pipeline"
+        )
+        for key, default in (
+            ("realtime_model", DEFAULT_REALTIME_MODEL),
+            ("realtime_voice", DEFAULT_REALTIME_VOICE),
+        ):
+            val = parsed.get(key)
+            text = str(val).strip() if val is not None else ""
+            meta[key] = text or default
+
+        meta["call_auto_summary"] = _metadata_bool(parsed.get("call_auto_summary"), True)
+        meta["call_auto_task"] = _metadata_bool(parsed.get("call_auto_task"), False)
+
+        try:
+            timeout = float(parsed.get("false_interruption_timeout", CALL_FALSE_INTERRUPTION_TIMEOUT_SEC))
+            if not math.isfinite(timeout):
+                timeout = CALL_FALSE_INTERRUPTION_TIMEOUT_SEC
+        except (TypeError, ValueError):
+            timeout = CALL_FALSE_INTERRUPTION_TIMEOUT_SEC
+        meta["false_interruption_timeout"] = max(0.3, min(5.0, timeout))
     except Exception:
         logger.debug("Ignoring non-JSON job metadata")
     return meta
@@ -306,7 +396,7 @@ def clean_text_for_speech(text: str, max_chars: int = 1200) -> str:
     return s
 
 
-async def _publish_json(room: rtc.Room, topic: str, payload: dict[str, Any]) -> None:
+async def _publish_json(room: rtc.Room, topic: str, payload: dict[str, Any]) -> bool:
     try:
         encoded = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         await room.local_participant.publish_data(
@@ -314,8 +404,10 @@ async def _publish_json(room: rtc.Room, topic: str, payload: dict[str, Any]) -> 
             reliable=True,
             topic=topic,
         )
+        return True
     except Exception as exc:
         logger.warning("Failed to publish data packet (topic=%s): %s", topic, exc)
+        return False
 
 
 def _hub_request_sync(
@@ -363,6 +455,176 @@ def _hub_send_user_utterance_sync(human_id: str, peer_id: str, chat_room_id: str
             "to_id": peer_id,
             "room_id": chat_room_id,
             "text": text,
+        },
+        timeout=8.0,
+    )
+    return json.loads(raw.decode("utf-8"))
+
+
+class CallTranscriptTracker:
+    """Small in-memory transcript accumulator used for end-of-call summaries."""
+
+    def __init__(self) -> None:
+        self.turns: list[dict[str, Any]] = []
+        self._started_monotonic = time.monotonic()
+
+    def add_turn(self, speaker: str, text: str) -> None:
+        clean = str(text or "").strip()
+        if not clean:
+            return
+        self.turns.append(
+            {
+                "speaker": str(speaker or "unknown").strip() or "unknown",
+                "text": clean,
+                "ts": time.time(),
+            }
+        )
+
+    def duration_sec(self) -> float:
+        return max(0.0, time.monotonic() - self._started_monotonic)
+
+
+_CALL_FOLLOW_UP_RE = re.compile(
+    r"(해줘|부탁|정리|확인|수정|만들어|보내|예약|등록|조사|배포|"
+    r"\b(?:please|fix|create|update|send|check|schedule|deploy|summarize|follow up)\b)",
+    re.IGNORECASE,
+)
+
+
+def _compact_excerpt(text: str, max_chars: int = 140) -> str:
+    clean = re.sub(r"\s+", " ", str(text or "")).strip()
+    if len(clean) <= max_chars:
+        return clean
+    return clean[: max_chars - 1].rsplit(" ", 1)[0].strip() + "…"
+
+
+def summarize_call_transcript(
+    turns: list[dict[str, Any]],
+    peer_label: str,
+    language: str = "ko",
+    duration_sec: float = 0.0,
+) -> dict[str, Any]:
+    """Build a deterministic compact call summary and heuristic follow-up detection."""
+    clean_turns = [t for t in turns if isinstance(t, dict) and str(t.get("text") or "").strip()]
+    turn_count = len(clean_turns)
+    is_en = str(language or "").lower().startswith("en")
+    user_turns = [
+        t
+        for t in clean_turns
+        if str(t.get("speaker") or "").strip().lower() in ("user", "human", "operator", "caller")
+    ]
+    bot_turns = [
+        t
+        for t in clean_turns
+        if str(t.get("speaker") or "").strip().lower() in ("bot", "assistant", "peer", "agent")
+    ]
+
+    action_turn = None
+    for turn in reversed(user_turns):
+        if _CALL_FOLLOW_UP_RE.search(str(turn.get("text") or "")):
+            action_turn = turn
+            break
+    follow_up_needed = action_turn is not None and turn_count >= 2
+    follow_up_title = ""
+    follow_up_description = ""
+    if follow_up_needed and action_turn is not None:
+        request_text = _compact_excerpt(str(action_turn.get("text") or ""), 90)
+        follow_up_title = request_text
+        if is_en:
+            follow_up_description = (
+                f"Requested during a voice call with {peer_label}: {request_text}"
+            )
+        else:
+            follow_up_description = (
+                f"{peer_label}와의 음성 통화 중 요청된 후속 작업: {request_text}"
+            )
+
+    if turn_count == 0:
+        summary = (
+            f"Voice call with {peer_label} ended with no transcribed speech."
+            if is_en
+            else f"{peer_label}와의 음성 통화가 종료되었지만 인식된 대화가 없습니다."
+        )
+    elif turn_count == 1:
+        only = _compact_excerpt(str(clean_turns[0].get("text") or ""), 150)
+        summary = (
+            f"Voice call with {peer_label}: one transcribed turn — {only}"
+            if is_en
+            else f"{peer_label}와의 음성 통화: 인식된 발화 1건 — {only}"
+        )
+    else:
+        first_user = _compact_excerpt(str(user_turns[0].get("text") or ""), 110) if user_turns else ""
+        last_speaker = str(clean_turns[-1].get("speaker") or "unknown")
+        last_text = _compact_excerpt(str(clean_turns[-1].get("text") or ""), 130)
+        if is_en:
+            pieces = [f"Voice call with {peer_label} ({turn_count} turns)."]
+            if first_user:
+                pieces.append(f"The user asked: {first_user}")
+            if bot_turns:
+                pieces.append(f"Latest response: {_compact_excerpt(str(bot_turns[-1].get('text') or ''), 130)}")
+            else:
+                pieces.append(f"Last turn ({last_speaker}): {last_text}")
+            summary = " ".join(pieces)
+        else:
+            pieces = [f"{peer_label}와의 음성 통화 요약(발화 {turn_count}건)."]
+            if first_user:
+                pieces.append(f"사용자 요청: {first_user}")
+            if bot_turns:
+                pieces.append(f"마지막 봇 응답: {_compact_excerpt(str(bot_turns[-1].get('text') or ''), 130)}")
+            else:
+                pieces.append(f"마지막 발화({last_speaker}): {last_text}")
+            summary = " ".join(pieces)
+
+    return {
+        "summary": summary,
+        "follow_up_needed": follow_up_needed,
+        "follow_up_title": follow_up_title,
+        "follow_up_description": follow_up_description,
+        "turn_count": turn_count,
+        "duration_sec": max(0.0, float(duration_sec or 0.0)),
+    }
+
+
+def _hub_post_call_summary_sync(
+    peer_id: str,
+    human_id: str,
+    chat_room_id: str,
+    summary_text: str,
+) -> dict[str, Any]:
+    target_id = (human_id or "").strip()
+    if not target_id or target_id == peer_id:
+        target_id = "dashboard"
+    raw, _ = _hub_request_sync(
+        "POST",
+        "/send-message",
+        {
+            "from_id": peer_id,
+            "to_id": target_id,
+            "room_id": chat_room_id,
+            "text": summary_text,
+            "system_note": True,
+        },
+        timeout=8.0,
+    )
+    return json.loads(raw.decode("utf-8"))
+
+
+def _hub_create_followup_task_sync(
+    human_id: str,
+    peer_id: str,
+    chat_room_id: str,
+    title: str,
+    description: str,
+) -> dict[str, Any]:
+    raw, _ = _hub_request_sync(
+        "POST",
+        "/create-task",
+        {
+            "title": title,
+            "description": description,
+            "assignees": [peer_id],
+            "room_id": chat_room_id,
+            "dispatch": False,
         },
         timeout=8.0,
     )
@@ -683,6 +945,168 @@ async def _transcribe_audio_track_stt(
         await audio_stream.aclose()
 
 
+class FalseInterruptionGuard:
+    """Pause bot speech briefly on noise and resume it unless real speech confirms barge-in."""
+
+    def __init__(
+        self,
+        timeout_sec: float,
+        *,
+        on_resume: Any = None,
+        on_barge_in: Any = None,
+    ) -> None:
+        self.timeout_sec = max(0.0, float(timeout_sec or 0.0))
+        self.on_resume = on_resume
+        self.on_barge_in = on_barge_in
+        self.paused_resume_state: dict[str, Any] | None = None
+        self._timer_task: asyncio.Task[None] | None = None
+        self._timer_token: object | None = None
+
+    @property
+    def active(self) -> bool:
+        return self.paused_resume_state is not None
+
+    async def _maybe_await(self, callback: Any, *args: Any) -> Any:
+        if callback is None:
+            return None
+        result = callback(*args)
+        if inspect.isawaitable(result):
+            return await result
+        return result
+
+    def _cancel_timer(self) -> None:
+        if self._timer_task is not None and not self._timer_task.done():
+            self._timer_task.cancel()
+        self._timer_task = None
+        self._timer_token = None
+
+    async def pause(
+        self,
+        *,
+        segments: list[str],
+        raw_text: str = "",
+        message_id: Any = None,
+    ) -> bool:
+        remaining = [str(seg).strip() for seg in segments if str(seg).strip()]
+        if not remaining:
+            return False
+        self._cancel_timer()
+        token = object()
+        self._timer_token = token
+        self.paused_resume_state = {
+            "segments": remaining,
+            "raw_text": str(raw_text or ""),
+            "message_id": message_id,
+        }
+        self._timer_task = asyncio.create_task(self._expire(token))
+        return True
+
+    async def confirm(self, reason: str) -> bool:
+        was_active = self.active
+        self._cancel_timer()
+        self.paused_resume_state = None
+        if was_active:
+            try:
+                await self._maybe_await(self.on_barge_in, reason)
+            except Exception as exc:
+                logger.debug("False-interruption barge-in callback failed: %s", exc)
+        return was_active
+
+    async def cancel(self) -> None:
+        self._cancel_timer()
+        self.paused_resume_state = None
+
+    async def _expire(self, token: object) -> None:
+        try:
+            await asyncio.sleep(self.timeout_sec)
+        except asyncio.CancelledError:
+            return
+        if token is not self._timer_token:
+            return
+        state = self.paused_resume_state
+        self.paused_resume_state = None
+        self._timer_task = None
+        self._timer_token = None
+        if not state:
+            return
+        try:
+            await self._maybe_await(self.on_resume, state)
+        except Exception as exc:
+            logger.warning("Failed to resume after false interruption: %s", exc)
+
+
+async def _finalize_call_summary(ctx: JobContext, meta: dict[str, Any], tracker: CallTranscriptTracker) -> None:
+    """Publish/post an end-of-call summary without ever waking the bot after hangup."""
+    try:
+        if not meta.get("call_auto_summary", True) or len(tracker.turns) < 2:
+            return
+        language = str(meta.get("language") or DEFAULT_LANGUAGE)
+        peer_label = str(meta.get("peer_label") or meta.get("peer_id") or "bot")
+        peer_id = str(meta.get("peer_id") or "")
+        human_id = str(meta.get("human_id") or "dashboard")
+        chat_room_id = str(meta.get("chat_room_id") or (f"direct:{peer_id}" if peer_id else ""))
+        duration = tracker.duration_sec()
+        summary = summarize_call_transcript(
+            tracker.turns,
+            peer_label,
+            language,
+            duration,
+        )
+        summary_text = str(summary.get("summary") or "").strip()
+        if not summary_text:
+            return
+        if summary.get("follow_up_needed") and summary.get("follow_up_title"):
+            if language.lower().startswith("en"):
+                summary_text += f"\nFollow-up: {summary['follow_up_title']}"
+            else:
+                summary_text += f"\n후속 작업: {summary['follow_up_title']}"
+
+        created_task_id = ""
+        if meta.get("call_auto_task") and summary.get("follow_up_needed") and chat_room_id and peer_id:
+            try:
+                task_res = await asyncio.to_thread(
+                    _hub_create_followup_task_sync,
+                    human_id,
+                    peer_id,
+                    chat_room_id,
+                    str(summary.get("follow_up_title") or "Voice call follow-up"),
+                    str(summary.get("follow_up_description") or summary_text),
+                )
+                if isinstance(task_res, dict):
+                    task_obj = task_res.get("task") if isinstance(task_res.get("task"), dict) else task_res
+                    created_task_id = str(task_obj.get("id") or task_obj.get("task_id") or "").strip()
+            except Exception as exc:
+                logger.warning("Failed to create voice call follow-up task: %s", exc)
+
+        summary_event: dict[str, Any] = {
+            "type": "call_summary",
+            "summary": summary_text,
+            "turn_count": summary.get("turn_count", 0),
+            "duration_sec": summary.get("duration_sec", duration),
+            "follow_up_needed": bool(summary.get("follow_up_needed")),
+        }
+        if created_task_id:
+            summary_event["task_id"] = created_task_id
+        try:
+            await _publish_json(ctx.room, CALL_EVENT_TOPIC, summary_event)
+        except Exception as exc:
+            logger.debug("Call summary event publish skipped: %s", exc)
+
+        if chat_room_id and peer_id:
+            try:
+                await asyncio.to_thread(
+                    _hub_post_call_summary_sync,
+                    peer_id,
+                    human_id,
+                    chat_room_id,
+                    summary_text,
+                )
+            except Exception as exc:
+                logger.warning("Failed to post voice call summary: %s", exc)
+    except Exception as exc:
+        logger.debug("Call summary finalization skipped: %s", exc)
+
+
 # ---- Mode 2: Full-Duplex LiveKit Bot Voice Call -------------------------------------------
 
 
@@ -706,7 +1130,20 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
         language,
     )
 
-    await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
+    if not meta.get("_skip_connect"):
+        await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
+
+    realtime_fallback_reason = str(meta.get("_realtime_fallback_reason") or "").strip()
+    if realtime_fallback_reason:
+        await _publish_json(
+            ctx.room,
+            CALL_EVENT_TOPIC,
+            {
+                "type": "mode_info",
+                "call_mode": "pipeline",
+                "fallback_reason": realtime_fallback_reason[:180],
+            },
+        )
 
     # Publish outgoing bot-voice WebRTC audio track (24 kHz mono s16le).
     audio_source = rtc.AudioSource(sample_rate=TTS_SAMPLE_RATE, num_channels=TTS_CHANNELS)
@@ -729,6 +1166,15 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
     filler_task: asyncio.Task[None] | None = None
     filler_cache: dict[str, tuple[bytes, int]] = {}
     stt_controllers: dict[str, dict[str, Any]] = {}
+    tracker = CallTranscriptTracker()
+    playback_state: dict[str, Any] = {
+        "segments": [],
+        "index": 0,
+        "started_at": 0.0,
+        "raw_text": "",
+        "message_id": None,
+    }
+    prefetch_state: dict[str, Any] = {"task": None, "index": None}
 
     baseline_id = await asyncio.to_thread(_hub_get_latest_msg_id_sync, chat_room_id)
     sse_thread = threading.Thread(
@@ -761,16 +1207,104 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
             filler_task.cancel()
         filler_task = None
 
+    def _cancel_prefetch() -> None:
+        task = prefetch_state.get("task")
+        prefetch_state["task"] = None
+        prefetch_state["index"] = None
+        if task is not None and not task.done():
+            task.cancel()
+
+    async def _resume_false_interruption(state: dict[str, Any]) -> None:
+        if done_event.is_set():
+            return
+        segments = [str(seg).strip() for seg in state.get("segments") or [] if str(seg).strip()]
+        if not segments:
+            return
+        await reply_queue.put(
+            {
+                "_resume": True,
+                "segments": segments,
+                "raw_text": state.get("raw_text") or "",
+                "message_id": state.get("message_id"),
+            }
+        )
+        await _publish_json(
+            ctx.room,
+            CALL_EVENT_TOPIC,
+            {"type": "bot_resumed", "message_id": state.get("message_id")},
+        )
+
+    async def _emit_confirmed_barge_in(reason: str) -> None:
+        await _publish_json(ctx.room, CALL_EVENT_TOPIC, {"type": "barge_in", "reason": reason})
+
+    false_interruption_guard = FalseInterruptionGuard(
+        float(meta.get("false_interruption_timeout") or CALL_FALSE_INTERRUPTION_TIMEOUT_SEC),
+        on_resume=_resume_false_interruption,
+        on_barge_in=_emit_confirmed_barge_in,
+    )
+
+    def _remaining_segments_for_pause() -> list[str]:
+        segments = list(playback_state.get("segments") or [])
+        try:
+            index = int(playback_state.get("index") or 0)
+        except (TypeError, ValueError):
+            index = 0
+        if index < 0 or index >= len(segments):
+            return []
+        current = str(segments[index] or "").strip()
+        rest = [str(seg).strip() for seg in segments[index + 1 :] if str(seg).strip()]
+        started_at = float(playback_state.get("started_at") or 0.0)
+        elapsed = max(0.0, time.monotonic() - started_at) if started_at else 999.0
+        estimated = max(0.9, min(8.0, len(current) * 0.075))
+        if current and elapsed < min(1.25, estimated * 0.5):
+            return [current, *rest]
+        return rest
+
     async def _trigger_barge_in(reason: str = "speech") -> None:
         nonlocal is_speaking
         _cancel_filler()
-        if is_speaking and not cancel_speech.is_set():
+        guard_was_active = false_interruption_guard.active
+        already_cancelled = cancel_speech.is_set()
+        if guard_was_active:
+            await false_interruption_guard.confirm(reason)
+        should_interrupt = is_speaking or guard_was_active
+        if should_interrupt:
             cancel_speech.set()
             _clear_audio_source_queue()
+            _cancel_prefetch()
             logger.info("Barge-in triggered (%s) in room=%s", reason, ctx.room.name)
-            await _publish_json(ctx.room, CALL_EVENT_TOPIC, {"type": "barge_in", "reason": reason})
+            if not guard_was_active and not already_cancelled:
+                await _publish_json(ctx.room, CALL_EVENT_TOPIC, {"type": "barge_in", "reason": reason})
         elif is_playing_filler:
             _clear_audio_source_queue()
+
+    async def _pause_for_possible_false_interruption() -> None:
+        nonlocal is_speaking
+        if ptt_mode or not CALL_RESUME_FALSE_INTERRUPTION or not is_speaking:
+            await _trigger_barge_in("start_of_speech")
+            return
+        if false_interruption_guard.active:
+            return
+        remaining = _remaining_segments_for_pause()
+        if not remaining:
+            await _trigger_barge_in("start_of_speech")
+            return
+        paused = await false_interruption_guard.pause(
+            segments=remaining,
+            raw_text=str(playback_state.get("raw_text") or ""),
+            message_id=playback_state.get("message_id"),
+        )
+        if not paused:
+            await _trigger_barge_in("start_of_speech")
+            return
+        _cancel_prefetch()
+        cancel_speech.set()
+        _clear_audio_source_queue()
+        logger.info(
+            "Paused bot speech for possible false interruption in room=%s (timeout=%.2fs)",
+            ctx.room.name,
+            false_interruption_guard.timeout_sec,
+        )
 
     async def _maybe_play_thinking_filler(expected_turn: int) -> None:
         nonlocal is_playing_filler, filler_idx
@@ -822,6 +1356,7 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
         clean_u = text.strip()
         if not clean_u:
             return
+        tracker.add_turn("user", clean_u)
         await _trigger_barge_in("user_turn")
         turn_seq += 1
         cur_turn = turn_seq
@@ -847,10 +1382,21 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
                 msg = await asyncio.wait_for(reply_queue.get(), timeout=1.0)
             except asyncio.TimeoutError:
                 continue
-            raw_text = str(msg.get("text") or "").strip()
-            msg_id = msg.get("id")
+            is_resume = bool(msg.get("_resume"))
+            raw_text = str(msg.get("raw_text") or msg.get("text") or "").strip()
+            msg_id = msg.get("message_id", msg.get("id"))
             spoken = clean_text_for_speech(raw_text)
-            if not spoken:
+            if is_resume:
+                segments = [str(seg).strip() for seg in msg.get("segments") or [] if str(seg).strip()]
+                if not segments and spoken:
+                    segments = split_sentences_for_speech(spoken)
+            else:
+                if false_interruption_guard.active:
+                    await false_interruption_guard.cancel()
+                if raw_text:
+                    tracker.add_turn("bot", raw_text)
+                segments = split_sentences_for_speech(spoken)
+            if not segments:
                 continue
             # Stop any active thinking filler immediately as the real reply arrives.
             _cancel_filler()
@@ -858,6 +1404,15 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
                 _clear_audio_source_queue()
             cancel_speech.clear()
             is_speaking = True
+            playback_state.update(
+                {
+                    "segments": list(segments),
+                    "index": 0,
+                    "started_at": time.monotonic(),
+                    "raw_text": raw_text,
+                    "message_id": msg_id,
+                }
+            )
             await _publish_json(
                 ctx.room,
                 CALL_EVENT_TOPIC,
@@ -867,24 +1422,69 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
                     "spoken_text": spoken,
                     "message_id": msg_id,
                     "voice_label": voice_label,
+                    "resumed": is_resume,
                 },
             )
             try:
-                segments = split_sentences_for_speech(spoken)
-                for seg in segments:
+                for seg_index, seg in enumerate(segments):
                     if cancel_speech.is_set() or done_event.is_set():
                         break
-                    ok = await _stream_hub_tts_to_audio_source(
-                        audio_source=audio_source,
-                        text=seg,
-                        peer_id=peer_id,
-                        voice_id=voice_id,
-                        language=language,
-                        cancel_event=cancel_speech,
-                    )
+                    playback_state["index"] = seg_index
+                    playback_state["started_at"] = time.monotonic()
+
+                    pcm_data: tuple[bytes, int] | None = None
+                    pending_prefetch = prefetch_state.get("task")
+                    pending_index = prefetch_state.get("index")
+                    if pending_prefetch is not None:
+                        prefetch_state["task"] = None
+                        prefetch_state["index"] = None
+                        if pending_index == seg_index:
+                            try:
+                                pcm_data = await pending_prefetch
+                            except asyncio.CancelledError:
+                                if done_event.is_set():
+                                    raise
+                                pcm_data = None
+                            except Exception as exc:
+                                logger.debug("Prefetch TTS for segment %s failed: %s", seg_index, exc)
+                                pcm_data = None
+                        elif not pending_prefetch.done():
+                            pending_prefetch.cancel()
+
+                    if cancel_speech.is_set() or done_event.is_set():
+                        break
+
+                    if (
+                        CALL_PREEMPTIVE_TTS
+                        and seg_index + 1 < len(segments)
+                        and prefetch_state.get("task") is None
+                    ):
+                        next_seg = segments[seg_index + 1]
+                        prefetch_state["task"] = asyncio.create_task(
+                            asyncio.to_thread(_hub_synthesize_pcm_sync, next_seg, peer_id, voice_id, language)
+                        )
+                        prefetch_state["index"] = seg_index + 1
+
+                    if pcm_data and pcm_data[0]:
+                        ok = await _play_pcm_to_audio_source(
+                            audio_source,
+                            pcm_data[0],
+                            pcm_data[1],
+                            cancel_speech,
+                        )
+                    else:
+                        ok = await _stream_hub_tts_to_audio_source(
+                            audio_source=audio_source,
+                            text=seg,
+                            peer_id=peer_id,
+                            voice_id=voice_id,
+                            language=language,
+                            cancel_event=cancel_speech,
+                        )
                     if not ok:
                         break
             except Exception as exc:
+                _cancel_prefetch()
                 logger.warning("Call TTS synthesis failed: %s", exc)
                 await _publish_json(
                     ctx.room,
@@ -892,8 +1492,18 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
                     {"type": "error", "message": f"음성 합성 오류: {exc}"},
                 )
             finally:
+                _cancel_prefetch()
+                playback_state.update(
+                    {
+                        "segments": [],
+                        "index": 0,
+                        "started_at": 0.0,
+                        "raw_text": "",
+                        "message_id": None,
+                    }
+                )
                 is_speaking = False
-                if not done_event.is_set():
+                if not done_event.is_set() and not false_interruption_guard.active:
                     await _publish_json(ctx.room, CALL_EVENT_TOPIC, {"type": "bot_done"})
 
     active_stt_tasks: dict[str, asyncio.Task[None]] = {}
@@ -973,7 +1583,9 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
                 if event.type == stt.SpeechEventType.START_OF_SPEECH:
                     user_actively_speaking = True
                     _cancel_flush()
-                    if is_speaking or is_playing_filler:
+                    if is_speaking and not ptt_mode and CALL_RESUME_FALSE_INTERRUPTION:
+                        await _pause_for_possible_false_interruption()
+                    elif is_speaking or is_playing_filler:
                         await _trigger_barge_in("start_of_speech")
                     continue
                 if event.type == stt.SpeechEventType.END_OF_SPEECH:
@@ -990,7 +1602,7 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
                     user_actively_speaking = True
                     last_interim_text = text
                     _cancel_flush()
-                    if (is_speaking or is_playing_filler) and len(text) >= 2:
+                    if (is_speaking or is_playing_filler or false_interruption_guard.active) and len(text) >= 2:
                         await _trigger_barge_in("interim_speech")
                     preview = " ".join([*pending_parts, text]).strip()
                     await _publish_json(
@@ -999,6 +1611,8 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
                         {"type": "interim", "text": preview, "ptt": ptt_mode},
                     )
                 elif event.type == stt.SpeechEventType.FINAL_TRANSCRIPT:
+                    if is_speaking or is_playing_filler or false_interruption_guard.active:
+                        await _trigger_barge_in("final_speech")
                     pending_parts.append(text)
                     last_interim_text = ""
                     user_actively_speaking = False
@@ -1144,6 +1758,7 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
             "language": language,
             "turn_mode": "ptt" if ptt_mode else "auto",
             "supports_ptt": True,
+            "call_mode": "pipeline",
         },
     )
 
@@ -1160,13 +1775,365 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
         for task in active_stt_tasks.values():
             if not task.done():
                 task.cancel()
-        await stt_engine.aclose()
+        try:
+            await stt_engine.aclose()
+        finally:
+            await false_interruption_guard.cancel()
+            await _finalize_call_summary(ctx, meta, tracker)
 
+
+def build_realtime_proxy_instructions(peer_label: str, language: str) -> str:
+    """Instructions for the low-latency realtime voice relay persona."""
+    label = (peer_label or "the bot").strip() or "the bot"
+    if str(language or "").lower().startswith("en"):
+        return (
+            f"You are a low-latency voice relay for {label} on peers-bridge. "
+            "Speak briefly, naturally, and conversationally. For every real task, question, "
+            "or request that needs the bot, call the ask_bot tool instead of improvising. "
+            "Never fabricate tool results or claim the bot completed work before its reply arrives. "
+            "When a bot reply is relayed to you, summarize or read it faithfully in spoken language."
+        )
+    return (
+        f"당신은 peers-bridge의 {label} 봇을 이어 주는 저지연 음성 중계자입니다. "
+        "짧고 자연스럽게 대화하세요. 실제 작업 요청이나 질문은 반드시 ask_bot 도구로 전달하고, "
+        "도구 결과나 봇의 작업 완료를 지어내지 마세요. 봇의 실제 응답이 도착하면 빠짐없이 "
+        "자연스럽고 간결하게 음성으로 전달하세요."
+    )
+
+
+def _optional_realtime_type_instance(cls: Any, **kwargs: Any) -> Any:
+    try:
+        return cls(**kwargs)
+    except TypeError:
+        try:
+            return cls()
+        except Exception:
+            return None
+    except Exception:
+        return None
+
+
+def _create_realtime_inference_model(realtime_cls: Any, model: str, voice: str) -> Any:
+    kwargs: dict[str, Any] = {"model": model, "voice": voice}
+    try:
+        from openai.types.realtime import AudioTranscription, ServerVad
+    except Exception:
+        AudioTranscription = None
+        ServerVad = None
+
+    if ServerVad is not None:
+        server_vad = _optional_realtime_type_instance(
+            ServerVad,
+            type="server_vad",
+            threshold=0.5,
+            prefix_padding_ms=180,
+            silence_duration_ms=350,
+        )
+        if server_vad is not None:
+            kwargs["turn_detection"] = server_vad
+    if AudioTranscription is not None:
+        transcription = _optional_realtime_type_instance(
+            AudioTranscription,
+            model="gpt-4o-mini-transcribe",
+        )
+        if transcription is not None:
+            kwargs["input_audio_transcription"] = transcription
+
+    try:
+        return realtime_cls(**kwargs)
+    except TypeError:
+        # Some LiveKit/OpenAI versions do not accept the optional OpenAI type kwargs.
+        # Retry only when those optional kwargs were actually present; otherwise a
+        # constructor TypeError is a real initialization failure and must fall back.
+        if len(kwargs) == 2:
+            raise
+        return realtime_cls(model=model, voice=voice)
+
+
+async def _run_realtime_proxy_call(ctx: JobContext, meta: dict[str, Any]) -> None:
+    """Run a low-latency realtime voice proxy with hard pipeline fallback."""
+    peer_id = meta["peer_id"]
+    peer_label = meta["peer_label"] or peer_id
+    human_id = meta["human_id"] or "dashboard"
+    chat_room_id = meta["chat_room_id"] or f"direct:{peer_id}"
+    language = meta["language"]
+    realtime_model_name = meta.get("realtime_model") or DEFAULT_REALTIME_MODEL
+    realtime_voice = meta.get("realtime_voice") or DEFAULT_REALTIME_VOICE
+    tracker = CallTranscriptTracker()
+    connected = False
+
+    try:
+        try:
+            from livekit.agents import Agent, AgentSession, function_tool
+            from livekit.agents.inference.realtime import RealtimeModel
+        except Exception as exc:
+            raise RuntimeError(f"realtime voice dependencies unavailable: {exc}") from exc
+
+        realtime_model = _create_realtime_inference_model(
+            RealtimeModel,
+            realtime_model_name,
+            realtime_voice,
+        )
+        instructions = build_realtime_proxy_instructions(peer_label, language)
+        is_en = str(language or "").lower().startswith("en")
+
+        class RealtimeRelayAgent(Agent):
+            def __init__(self) -> None:
+                try:
+                    super().__init__(instructions=instructions)
+                except TypeError:
+                    super().__init__()
+
+            @function_tool
+            async def ask_bot(self, request: str) -> str:
+                clean_request = str(request or "").strip()
+                if not clean_request:
+                    return "Empty request." if is_en else "빈 요청입니다."
+                tracker.add_turn("user", clean_request)
+                try:
+                    await asyncio.to_thread(
+                        _hub_send_user_utterance_sync,
+                        human_id,
+                        peer_id,
+                        chat_room_id,
+                        clean_request,
+                    )
+                except Exception as exc:
+                    await _publish_json(
+                        ctx.room,
+                        CALL_EVENT_TOPIC,
+                        {"type": "error", "message": f"메시지 전송 실패: {exc}"},
+                    )
+                    return (
+                        "I could not reach the bot just now."
+                        if is_en
+                        else "지금은 봇에 연결하지 못했습니다."
+                    )
+                await _publish_json(ctx.room, CALL_EVENT_TOPIC, {"type": "user_sent", "text": clean_request})
+                await _publish_json(ctx.room, CALL_EVENT_TOPIC, {"type": "bot_thinking"})
+                return (
+                    "Sure, I passed that to the bot and it is thinking now."
+                    if is_en
+                    else "네, 봇에게 전달했고 지금 확인 중입니다."
+                )
+
+            @function_tool
+            async def create_task(self, title: str, description: str = "") -> str:
+                clean_title = str(title or "").strip()
+                if not clean_title:
+                    return "Task title is required." if is_en else "작업 제목이 필요합니다."
+                try:
+                    result = await asyncio.to_thread(
+                        _hub_create_followup_task_sync,
+                        human_id,
+                        peer_id,
+                        chat_room_id,
+                        clean_title,
+                        str(description or ""),
+                    )
+                    task_id = ""
+                    if isinstance(result, dict):
+                        task_obj = result.get("task") if isinstance(result.get("task"), dict) else result
+                        task_id = str(task_obj.get("id") or task_obj.get("task_id") or "")
+                    suffix = f" ID: {task_id}" if task_id else ""
+                    return (
+                        f"Created a task card without dispatching it.{suffix}"
+                        if is_en
+                        else f"작업 카드를 만들었고 자동 실행은 하지 않았습니다.{suffix}"
+                    )
+                except Exception as exc:
+                    logger.debug("Realtime create_task tool failed: %s", exc)
+                    return "Failed to create the task." if is_en else "작업 카드를 만들지 못했습니다."
+
+            @function_tool
+            async def check_bot_status(self) -> str:
+                try:
+                    raw, _ = await asyncio.to_thread(_hub_request_sync, "GET", "/list-peers", None, 6.0)
+                    data = json.loads(raw.decode("utf-8"))
+                    peers = data.get("peers") if isinstance(data, dict) else data
+                    if not isinstance(peers, list):
+                        peers = []
+                    peer = None
+                    for item in peers:
+                        if not isinstance(item, dict):
+                            continue
+                        if str(item.get("id") or item.get("peer_id") or "") == peer_id:
+                            peer = item
+                            break
+                    if peer is None:
+                        return f"{peer_label} is not registered." if is_en else f"{peer_label} 봇이 등록되어 있지 않습니다."
+                    online = bool(peer.get("online", peer.get("connected", False)))
+                    activity = str(peer.get("activity") or peer.get("status") or "unknown")
+                    if is_en:
+                        return f"{peer_label} is {'online' if online else 'offline'}; activity: {activity}."
+                    return f"{peer_label} 봇은 현재 {'온라인' if online else '오프라인'}입니다. 상태: {activity}."
+                except Exception as exc:
+                    logger.debug("Realtime status tool failed: %s", exc)
+                    return "Status unavailable." if is_en else "상태를 확인할 수 없습니다."
+
+        agent = RealtimeRelayAgent()
+        try:
+            session = AgentSession(llm=realtime_model)
+        except TypeError:
+            try:
+                session = AgentSession(realtime_model)
+            except TypeError:
+                session = AgentSession()
+
+        await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
+        connected = True
+        start_result = session.start(agent=agent, room=ctx.room)
+        if inspect.isawaitable(start_result):
+            await start_result
+    except Exception as exc:
+        logger.warning("Realtime voice proxy setup failed; falling back to pipeline: %s", exc)
+        fallback_published = await _publish_json(
+            ctx.room,
+            CALL_EVENT_TOPIC,
+            {
+                "type": "mode_info",
+                "call_mode": "pipeline",
+                "fallback_reason": str(exc)[:180],
+            },
+        )
+        fallback_meta = {**meta, "call_mode": "pipeline"}
+        if connected:
+            fallback_meta["_skip_connect"] = True
+        if not fallback_published:
+            fallback_meta["_realtime_fallback_reason"] = str(exc)[:180]
+        await _run_voice_call(ctx, fallback_meta)
+        return
+
+    done_event = asyncio.Event()
+    reply_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+    sse_stop = threading.Event()
+    loop = asyncio.get_running_loop()
+
+    @ctx.room.on("data_received")
+    def _on_data_received(packet: rtc.DataPacket) -> None:
+        if getattr(packet, "topic", "") != CALL_CONTROL_TOPIC:
+            return
+        try:
+            cmd = json.loads(packet.data.decode("utf-8"))
+        except Exception:
+            return
+        if isinstance(cmd, dict) and str(cmd.get("type") or "").strip().lower() == "hangup":
+            done_event.set()
+
+    @ctx.room.on("disconnected")
+    def _on_disconnected() -> None:
+        done_event.set()
+
+    @ctx.room.on("participant_disconnected")
+    def _on_participant_disconnected(_participant: rtc.RemoteParticipant) -> None:
+        if not ctx.room.remote_participants:
+            done_event.set()
+
+    async def _relay_bot_replies() -> None:
+        while not done_event.is_set():
+            try:
+                msg = await asyncio.wait_for(reply_queue.get(), timeout=1.0)
+            except asyncio.TimeoutError:
+                continue
+            raw_text = str(msg.get("text") or "").strip()
+            if not raw_text:
+                continue
+            tracker.add_turn("bot", raw_text)
+            spoken = clean_text_for_speech(raw_text)
+            msg_id = msg.get("id")
+            await _publish_json(
+                ctx.room,
+                CALL_EVENT_TOPIC,
+                {
+                    "type": "bot_speaking",
+                    "text": raw_text[:1500],
+                    "spoken_text": spoken,
+                    "message_id": msg_id,
+                    "call_mode": "realtime",
+                },
+            )
+            if is_en:
+                relay_instructions = (
+                    f"This is the real reply from {peer_label}. Speak it naturally and briefly, "
+                    f"without inventing additional facts:\n{spoken or raw_text}"
+                )
+            else:
+                relay_instructions = (
+                    f"다음은 {peer_label} 봇의 실제 응답입니다. 추가 사실을 지어내지 말고 "
+                    f"자연스럽고 간결하게 음성으로 전달하세요:\n{spoken or raw_text}"
+                )
+            try:
+                generate = getattr(session, "generate_reply", None)
+                if callable(generate):
+                    generated = generate(instructions=relay_instructions)
+                    if inspect.isawaitable(generated):
+                        await generated
+            except Exception as exc:
+                logger.debug("Realtime reply generation failed: %s", exc)
+
+    baseline_id = await asyncio.to_thread(_hub_get_latest_msg_id_sync, chat_room_id)
+    sse_thread = threading.Thread(
+        target=_stream_hub_replies_thread,
+        kwargs={
+            "peer_id": peer_id,
+            "chat_room_id": chat_room_id,
+            "baseline_id": baseline_id,
+            "loop": loop,
+            "reply_queue": reply_queue,
+            "stop_event": sse_stop,
+        },
+        name=f"realtime-sse-{peer_id}",
+        daemon=True,
+    )
+    sse_thread.start()
+    relay_task = asyncio.create_task(_relay_bot_replies())
+
+    await _publish_json(ctx.room, CALL_EVENT_TOPIC, {"type": "mode_info", "call_mode": "realtime"})
+    await _publish_json(
+        ctx.room,
+        CALL_EVENT_TOPIC,
+        {
+            "type": "ready",
+            "peer_id": peer_id,
+            "peer_label": peer_label,
+            "model": realtime_model_name,
+            "realtime_model": realtime_model_name,
+            "voice_id": realtime_voice,
+            "language": language,
+            "call_mode": "realtime",
+            "supports_ptt": False,
+        },
+    )
+
+    try:
+        await done_event.wait()
+    finally:
+        sse_stop.set()
+        if not relay_task.done():
+            relay_task.cancel()
+        closed = False
+        for close_name in ("aclose", "close", "shutdown"):
+            close_fn = getattr(session, close_name, None)
+            if callable(close_fn):
+                try:
+                    close_result = close_fn()
+                    if inspect.isawaitable(close_result):
+                        await close_result
+                except Exception as exc:
+                    logger.debug("Realtime session close via %s failed: %s", close_name, exc)
+                closed = True
+                break
+        if not closed:
+            logger.debug("Realtime session object has no close method")
+        await _finalize_call_summary(ctx, meta, tracker)
 
 async def entrypoint(ctx: JobContext) -> None:
     meta = _parse_job_metadata(getattr(ctx.job, "metadata", None))
     if meta["mode"] == "call" and meta["peer_id"]:
-        await _run_voice_call(ctx, meta)
+        if meta.get("call_mode") == "realtime":
+            await _run_realtime_proxy_call(ctx, meta)
+        else:
+            await _run_voice_call(ctx, meta)
         return
 
     model = meta["model"]
@@ -1264,5 +2231,8 @@ if __name__ == "__main__":
         WorkerOptions(
             entrypoint_fnc=entrypoint,
             agent_name=AGENT_NAME,
+            prewarm_fnc=prewarm,
+            num_idle_processes=VOICE_IDLE_PROCESSES,
+            load_threshold=VOICE_LOAD_THRESHOLD,
         )
     )

@@ -68,6 +68,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
   String _userCaption = '';
   bool _userCaptionInterim = false;
   String _botCaption = '';
+  String _systemCaption = '';
   String _noticeText = '';
   String? _errorText;
 
@@ -327,98 +328,149 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
     try {
       final decoded = jsonDecode(utf8.decode(event.data, allowMalformed: true));
       if (decoded is! Map<String, dynamic>) return;
-      final type = (decoded['type'] ?? '').toString().trim();
-      final text = (decoded['text'] ?? '').toString();
-      final message = (decoded['message'] ?? '').toString();
-
-      switch (type) {
-        case 'ready':
-          _startElapsedTimer();
-          if (_pttMode) {
-            unawaited(_sendLiveKitControl('set_mode', extra: const {'mode': 'ptt'}));
-          }
-          setState(() {
-            _phase = _CallPhase.listening;
-            _errorText = null;
-          });
-          break;
-        case 'mode_changed':
-          final m = (decoded['mode'] ?? '').toString().trim().toLowerCase();
-          if (m == 'ptt' || m == 'auto') {
-            setState(() => _pttMode = m == 'ptt');
-          }
-          break;
-        case 'ptt_empty':
-          setState(() {
-            _pttSpeaking = false;
-            _userCaptionInterim = false;
-            _phase = _CallPhase.listening;
-            _noticeText = widget.controller.strings.t(
-              '인식된 음성이 없습니다. 다시 눌러 말씀하세요.',
-              'No speech detected. Tap to speak again.',
-            );
-          });
-          break;
-        case 'bot_filler':
-          setState(() {
-            if (_phase == _CallPhase.thinking) {
-              _noticeText = '';
-            }
-          });
-          break;
-        case 'interim':
-          setState(() {
-            _phase = _CallPhase.listening;
-            if (text.trim().isNotEmpty) {
-              _userCaption = text.trim();
-              _userCaptionInterim = true;
-            } else {
-              _userCaptionInterim = false;
-            }
-          });
-          break;
-        case 'user_sent':
-          setState(() {
-            _phase = _CallPhase.thinking;
-            if (text.trim().isNotEmpty) {
-              _userCaption = text.trim();
-              _userCaptionInterim = false;
-            }
-          });
-          break;
-        case 'bot_thinking':
-          setState(() {
-            _phase = _CallPhase.thinking;
-          });
-          break;
-        case 'bot_speaking':
-          setState(() {
-            _phase = _CallPhase.speaking;
-            if (text.trim().isNotEmpty) {
-              _botCaption = text.trim();
-            }
-          });
-          break;
-        case 'bot_done':
-          setState(() {
-            _phase = _CallPhase.listening;
-          });
-          break;
-        case 'barge_in':
-          setState(() {
-            _phase = _CallPhase.listening;
-          });
-          break;
-        case 'error':
-          setState(() {
-            if (message.trim().isNotEmpty) {
-              _errorText = message.trim();
-            }
-          });
-          break;
-      }
+      _handleLiveKitCallEvent(decoded);
     } catch (_) {
       // Ignore malformed data packets.
+    }
+  }
+
+  void debugHandleLiveKitCallEvent(Map<String, dynamic> decoded) {
+    if (!mounted || _hangingUp) return;
+    _handleLiveKitCallEvent(decoded);
+  }
+
+  void _handleLiveKitCallEvent(Map<String, dynamic> decoded) {
+    final s = widget.controller.strings;
+    final type = (decoded['type'] ?? '').toString().trim();
+    final text = (decoded['text'] ?? '').toString();
+    final message = (decoded['message'] ?? '').toString();
+
+    switch (type) {
+      case 'ready':
+        _startElapsedTimer();
+        if (_pttMode) {
+          unawaited(_sendLiveKitControl('set_mode', extra: const {'mode': 'ptt'}));
+        }
+        setState(() {
+          _phase = _CallPhase.listening;
+          _errorText = null;
+        });
+        break;
+      case 'mode_changed':
+        final m = (decoded['mode'] ?? '').toString().trim().toLowerCase();
+        if (m == 'ptt' || m == 'auto') {
+          setState(() => _pttMode = m == 'ptt');
+        }
+        break;
+      case 'ptt_empty':
+        setState(() {
+          _pttSpeaking = false;
+          _userCaptionInterim = false;
+          _phase = _CallPhase.listening;
+          _noticeText = s.t(
+            '인식된 음성이 없습니다. 다시 눌러 말씀하세요.',
+            'No speech detected. Tap to speak again.',
+          );
+        });
+        break;
+      case 'bot_filler':
+        setState(() {
+          if (_phase == _CallPhase.thinking) {
+            _noticeText = '';
+          }
+        });
+        break;
+      case 'interim':
+        setState(() {
+          _phase = _CallPhase.listening;
+          if (text.trim().isNotEmpty) {
+            _userCaption = text.trim();
+            _userCaptionInterim = true;
+          } else {
+            _userCaptionInterim = false;
+          }
+        });
+        break;
+      case 'user_sent':
+        setState(() {
+          _phase = _CallPhase.thinking;
+          if (text.trim().isNotEmpty) {
+            _userCaption = text.trim();
+            _userCaptionInterim = false;
+          }
+        });
+        break;
+      case 'bot_thinking':
+        setState(() {
+          _phase = _CallPhase.thinking;
+        });
+        break;
+      case 'bot_speaking':
+        setState(() {
+          _phase = _CallPhase.speaking;
+          if (text.trim().isNotEmpty) {
+            _botCaption = text.trim();
+          }
+        });
+        break;
+      case 'bot_done':
+        setState(() {
+          _phase = _CallPhase.listening;
+        });
+        break;
+      case 'barge_in':
+        setState(() {
+          _phase = _CallPhase.listening;
+        });
+        break;
+      case 'bot_resumed':
+        setState(() {
+          _phase = _CallPhase.speaking;
+          _noticeText = s.t(
+            '주변 소음 무시 · 이어서 말하고 있어요…',
+            'Noise ignored · resuming reply…',
+          );
+          _systemCaption = s.t('▶ 이어서 안내 중', '▶ Resuming speech');
+        });
+        break;
+      case 'mode_info':
+        final fallbackReason = (decoded['fallback_reason'] ?? '').toString().trim();
+        final callMode = (decoded['call_mode'] ?? '').toString().trim();
+        setState(() {
+          if (fallbackReason.isNotEmpty) {
+            final shortReason = fallbackReason.length > 120
+                ? '${fallbackReason.substring(0, 117)}…'
+                : fallbackReason;
+            _noticeText =
+                '${s.t('Realtime 연결 실패 · 기본 파이프라인으로 전환됨', 'Realtime unavailable · using standard pipeline')} — $shortReason';
+          }
+          if (callMode == 'realtime') {
+            _systemCaption = s.t(
+              '⚡ Realtime 모드 연결됨',
+              '⚡ Realtime mode connected',
+            );
+          }
+        });
+        break;
+      case 'call_summary':
+        final summary = (decoded['summary'] ?? '').toString().trim();
+        final taskId = (decoded['task_id'] ?? '').toString().trim();
+        if (summary.isNotEmpty) {
+          final taskBadge = taskId.isNotEmpty
+              ? '  ${s.t('📌 업무 등록됨 #$taskId', '📌 Task created #$taskId')}'
+              : '';
+          setState(() {
+            _systemCaption = '📝 $summary$taskBadge';
+          });
+        }
+        break;
+      case 'error':
+        setState(() {
+          if (message.trim().isNotEmpty) {
+            _errorText = message.trim();
+          }
+        });
+        break;
     }
   }
 
@@ -1393,7 +1445,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              if (_userCaption.isEmpty && _botCaption.isEmpty)
+                              if (_userCaption.isEmpty && _botCaption.isEmpty && _systemCaption.isEmpty)
                                 Center(
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(
@@ -1441,13 +1493,37 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
                                     ),
                                   ),
                                 ],
-                                if (_userCaption.isNotEmpty &&
-                                    _botCaption.isNotEmpty)
-                                  const Padding(
-                                    padding: EdgeInsets.symmetric(vertical: 10),
-                                    child: Divider(height: 1),
+                                if (_systemCaption.isNotEmpty) ...[
+                                  if (_userCaption.isNotEmpty)
+                                    const Padding(
+                                      padding: EdgeInsets.symmetric(vertical: 10),
+                                      child: Divider(height: 1),
+                                    ),
+                                  Text(
+                                    s.t('통화 안내', 'Call updates'),
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: cs.onSurface.withValues(alpha: 0.58),
+                                    ),
                                   ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    _systemCaption,
+                                    key: const ValueKey('voice-call-system-caption'),
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      height: 1.4,
+                                      color: cs.onSurface.withValues(alpha: 0.86),
+                                    ),
+                                  ),
+                                ],
                                 if (_botCaption.isNotEmpty) ...[
+                                  if (_userCaption.isNotEmpty || _systemCaption.isNotEmpty)
+                                    const Padding(
+                                      padding: EdgeInsets.symmetric(vertical: 10),
+                                      child: Divider(height: 1),
+                                    ),
                                   Text(
                                     widget.peer.label,
                                     style: const TextStyle(
