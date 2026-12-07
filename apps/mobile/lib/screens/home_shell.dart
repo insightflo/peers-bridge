@@ -5,10 +5,12 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/hub_models.dart';
+import '../services/hub_api_client.dart';
 import '../services/notification_service.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/hub_auth_sheet.dart';
+import '../widgets/post_auth_connect_dialog.dart';
 import 'board_tab.dart';
 import 'chat_room_screen.dart';
 import 'chats_tab.dart';
@@ -147,15 +149,39 @@ class _HomeShellState extends State<HomeShell> {
           hub.url,
           session.finalOrigin,
         );
-        // Clear any stale Service Token headers so Cloudflare Strict Service
-        // Token Auth never overrides/ignores the fresh CF_Authorization cookie.
-        await widget.controller.updateHubAuth(
-          hub.id,
-          url: upgradedUrl,
-          cfAccessClientId: '',
-          cfAccessClientSecret: '',
-          extraHeaders: cleanedHeaders,
+        final effectiveUrl = upgradedUrl ?? hub.url;
+        ConnectionTestResult? lastTestResult;
+        final reconnected = await showPostAuthConnectDialog(
+          context: context,
+          controller: widget.controller,
+          hubUrl: effectiveUrl,
+          isReconnect: true,
+          runConnectionTest: () => widget.controller.testHubConnection(
+            effectiveUrl,
+            hub.token,
+            cfAccessClientId: '',
+            cfAccessClientSecret: '',
+            extraHeaders: cleanedHeaders,
+          ),
+          onTestComplete: (res) => lastTestResult = res,
+          onConfirmConnect: () async {
+            // Clear any stale Service Token headers so Cloudflare Strict Service
+            // Token Auth never overrides/ignores the fresh CF_Authorization cookie.
+            await widget.controller.updateHubAuth(
+              hub.id,
+              url: upgradedUrl,
+              cfAccessClientId: '',
+              cfAccessClientSecret: '',
+              extraHeaders: cleanedHeaders,
+            );
+          },
         );
+        if (!mounted) return;
+        if (reconnected != true &&
+            lastTestResult != null &&
+            !lastTestResult!.ok) {
+          setState(() => _tabIndex = 3);
+        }
         return;
       }
     }

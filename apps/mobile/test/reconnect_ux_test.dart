@@ -376,6 +376,24 @@ void main() {
           headers: {'content-type': 'text/html'},
         );
       }
+      if (req.url.path == '/health') {
+        return http.Response(
+          jsonEncode({'status': 'ok', 'peers': 1}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (req.url.path == '/api/peers') {
+        return http.Response(
+          jsonEncode({
+            'peers': [
+              {'id': 'p1', 'alias': 'Bot1', 'status': 'online'},
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
       if (req.url.path == '/api/snapshot') {
         return http.Response(
           jsonEncode({
@@ -429,6 +447,11 @@ void main() {
 
     expect(find.text('🔐 Cloudflare 로그인'), findsOneWidget);
     await tester.tap(find.text('🔐 Cloudflare 로그인'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('post-auth-connect-dialog')), findsOneWidget);
+    expect(find.byKey(const ValueKey('post-auth-connect-btn')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('post-auth-connect-btn')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 20));
 
@@ -463,6 +486,24 @@ void main() {
               'location':
                   'https://team.cloudflareaccess.com/cdn-cgi/access/login/peers.example.test',
             },
+          );
+        }
+        if (req.url.path == '/health') {
+          return http.Response(
+            jsonEncode({'status': 'ok', 'peers': 1}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        if (req.url.path == '/api/peers') {
+          return http.Response(
+            jsonEncode({
+              'peers': [
+                {'id': 'b1', 'alias': 'BotOk', 'status': 'online'},
+              ],
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
           );
         }
         if (req.url.path == '/api/snapshot') {
@@ -530,6 +571,10 @@ void main() {
       );
 
       await tester.tap(find.text('🔐 Cloudflare 로그인'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('post-auth-connect-btn')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('post-auth-connect-btn')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 20));
 

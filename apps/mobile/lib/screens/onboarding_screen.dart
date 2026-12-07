@@ -9,6 +9,7 @@ import '../models/hub_models.dart';
 import '../services/hub_api_client.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/post_auth_connect_dialog.dart';
 
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({
@@ -131,7 +132,48 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       }
     });
     if (session != null && session.cookie.isNotEmpty) {
-      await _runTest();
+      await _showPostAuthConnectFlow();
+    }
+  }
+
+  Future<void> _showPostAuthConnectFlow() async {
+    final normalized = normalizeHubUrl(_urlCtrl.text);
+    if (normalized.isEmpty || !mounted) return;
+    final connected = await showPostAuthConnectDialog(
+      context: context,
+      controller: widget.controller,
+      hubUrl: normalized,
+      isReconnect: false,
+      runConnectionTest: () => widget.controller.testHubConnection(
+        normalized,
+        _tokenCtrl.text,
+        cfAccessClientId: _cfIdCtrl.text,
+        cfAccessClientSecret: _cfSecretCtrl.text,
+        extraHeaders: _collectExtraHeaders(),
+      ),
+      onTestComplete: (res) {
+        if (!mounted) return;
+        setState(() {
+          _testResult = res;
+          if (res.authGate != AuthGateType.none) {
+            _detectedAuthGate = res.authGate;
+          }
+        });
+      },
+      onConfirmConnect: () async {
+        await widget.controller.addAndActivateHub(
+          url: normalized,
+          token: _tokenCtrl.text,
+          name: _nameCtrl.text,
+          cfAccessClientId: _cfIdCtrl.text,
+          cfAccessClientSecret: _cfSecretCtrl.text,
+          extraHeaders: _collectExtraHeaders(),
+        );
+      },
+    );
+    if (!mounted) return;
+    if (connected == true && widget.isModal) {
+      Navigator.of(context).pop(true);
     }
   }
 
@@ -574,20 +616,49 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                     .withValues(alpha: 0.5),
               ),
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Icon(
-                  _testResult!.ok ? Icons.check_circle : Icons.error_outline,
-                  color: _testResult!.ok ? AppColors.emerald : AppColors.rose,
-                  size: 20,
+                Row(
+                  children: [
+                    Icon(
+                      _testResult!.ok
+                          ? Icons.check_circle
+                          : Icons.error_outline,
+                      color: _testResult!.ok
+                          ? AppColors.emerald
+                          : AppColors.rose,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        _testResult!.message,
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    _testResult!.message,
-                    style: const TextStyle(fontSize: 13),
+                if (_testResult!.ok) ...[
+                  const SizedBox(height: 10),
+                  FilledButton.icon(
+                    key: const ValueKey('test-result-connect-now-btn'),
+                    onPressed: _connecting ? null : _connect,
+                    icon: _connecting
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.rocket_launch_rounded, size: 17),
+                    label: Text(s.t('🚀 바로 연결하기', '🚀 Connect Now')),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.emerald,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),

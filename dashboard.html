@@ -733,6 +733,32 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
  .vc-controls{gap:16px;padding:14px 12px 18px}
  .vc-circle-btn{width:52px;height:52px;font-size:19px}
 }
+#tokenDialog{width:min(460px,calc(100% - 28px));max-height:min(90dvh,760px);overflow-y:auto}
+.token-conn-banner{display:flex;align-items:flex-start;gap:8px;padding:10px 12px;margin:0 0 12px;border-radius:10px;border:1px solid var(--ok-border);background:var(--success-bg);color:var(--success-text);font-size:12px;font-weight:600;line-height:1.45}
+#tokenDescription.auth-required{padding:9px 11px;margin:0 0 12px;border-radius:9px;border:1px solid var(--warn-border);background:var(--notice-bg);color:var(--notice-text);font-weight:600;line-height:1.45}
+.token-flow-panel{display:grid;gap:10px;margin:12px 0 4px}
+.token-flow-steps{display:grid;gap:8px}
+.token-step{display:flex;align-items:flex-start;gap:10px;padding:11px 12px;border-radius:10px;border:1px solid var(--border);background:var(--panel-card-head);transition:border-color .18s,background .18s,opacity .18s}
+.token-step.is-pending{opacity:.52}
+.token-step.is-active{border-color:var(--cyan);background:var(--btn-active-bg);box-shadow:0 0 0 1px color-mix(in srgb,var(--cyan) 28%,transparent)}
+.token-step.is-ok{border-color:var(--ok-border);background:var(--success-bg)}
+.token-step.is-err{border-color:var(--danger-border);background:var(--error-bg)}
+.token-step.is-ready{border-color:var(--teal);background:var(--success-bg);box-shadow:0 0 0 1px color-mix(in srgb,var(--teal) 35%,transparent)}
+.token-step-num{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:999px;font-size:11px;font-weight:700;flex-shrink:0;margin-top:1px;border:1px solid var(--border);background:var(--input-bg);color:var(--soft)}
+.token-step.is-active .token-step-num{border-color:var(--cyan);background:var(--primary-bg);color:var(--primary-text)}
+.token-step.is-ok .token-step-num,.token-step.is-ready .token-step-num{border-color:var(--ok-border);background:var(--teal);color:#06231d}
+.token-step.is-err .token-step-num{border-color:var(--danger-border);background:var(--rose);color:#fff}
+.token-step-body{display:grid;gap:3px;min-width:0;flex:1}
+.token-step-title{font-size:12.5px;font-weight:700;color:var(--text);line-height:1.35}
+.token-step-sub{font-size:11.5px;color:var(--soft);line-height:1.45;overflow-wrap:anywhere}
+.token-step.is-ok .token-step-sub,.token-step.is-ready .token-step-sub{color:var(--success-text)}
+.token-step.is-err .token-step-sub{color:var(--error-text)}
+.token-flow-cf{margin-top:5px;display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.token-flow-cf a{display:inline-flex;align-items:center;gap:4px;padding:4px 9px;border-radius:7px;border:1px solid var(--warn-border);background:var(--notice-bg);color:var(--notice-text);font-size:11px;font-weight:700;text-decoration:none}
+.token-flow-cf a:hover{border-color:var(--amber);filter:brightness(1.06)}
+.token-flow-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:4px}
+.token-flow-actions button{flex:1 1 auto}
+.token-flow-actions .primary{font-weight:700}
 </style>
 </head>
 <body>
@@ -1058,7 +1084,52 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
   <button type="button" id="mcpDialogCloseBtn">닫기</button>
  </div>
 </dialog>
-<dialog id="tokenDialog" aria-labelledby="tokenTitle"><h2 id="tokenTitle">Connect to your hub</h2><p id="tokenDescription">Enter the hub token. It is saved in this browser and used for authenticated requests.</p><div id="savedTokenTools" class="svc-box" style="margin-bottom:12px" hidden><div class="svc-box-title"><span id="savedTokenTitle">📱 모바일 앱 연결용 복사</span><span class="badge ok" id="savedTokenState">저장됨</span></div><div class="group" style="margin-top:8px"><button type="button" id="copyHubOrigin">🌐 허브 주소 복사</button><button type="button" id="copySavedToken" class="primary">📋 현재 토큰 복사</button><button type="button" id="openVoiceSettingsFromToken">🎙️ 음성 (STT·TTS·통화) 설정</button></div></div><form id="tokenForm" class="form"><label>Hub token<input id="tokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="HUB_TOKEN"></label><div class="inline-status error" id="tokenError" role="alert" hidden></div><button type="submit" class="primary">Save &amp; connect</button></form><div class="group"><button type="button" id="clearToken">Clear token</button><button type="button" id="closeToken">Cancel</button></div></dialog>
+<dialog id="tokenDialog" aria-labelledby="tokenTitle">
+ <h2 id="tokenTitle">Connect to your hub</h2>
+ <div id="tokenConnBanner" class="token-conn-banner" role="status" hidden>✅ Already connected to this hub (no reconnect needed)</div>
+ <p id="tokenDescription">Enter the hub token. It is saved in this browser and used for authenticated requests.</p>
+ <div id="savedTokenTools" class="svc-box" style="margin-bottom:12px" hidden>
+  <div class="svc-box-title"><span id="savedTokenTitle">📱 모바일 앱 연결용 복사</span><span class="badge ok" id="savedTokenState">저장됨</span></div>
+  <div class="group" style="margin-top:8px;flex-wrap:wrap"><button type="button" id="copyHubOrigin">🌐 허브 주소 복사</button><button type="button" id="copySavedToken" class="primary">📋 현재 토큰 복사</button><button type="button" id="openVoiceSettingsFromToken">🎙️ 음성 (STT·TTS·통화) 설정</button></div>
+ </div>
+ <form id="tokenForm" class="form">
+  <label><span id="tokenInputLabel">Hub token</span><input id="tokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="HUB_TOKEN"></label>
+  <div class="inline-status error" id="tokenError" role="alert" hidden></div>
+  <button type="submit" id="tokenSubmitBtn" class="primary">🔌 Test &amp; Continue</button>
+ </form>
+ <div id="tokenFooterActions" class="group"><button type="button" id="clearToken">Clear token</button><button type="button" id="closeToken">Cancel</button></div>
+ <div id="tokenFlowPanel" class="token-flow-panel" hidden>
+  <div class="token-flow-steps">
+   <div id="tokenStep1" class="token-step is-ok">
+    <span id="tokenStep1Num" class="token-step-num">✓</span>
+    <div class="token-step-body">
+     <div id="tokenStep1Title" class="token-step-title">Step 1 · ✅ Auth Check</div>
+     <div id="tokenStep1Sub" class="token-step-sub">Auth credentials ready</div>
+    </div>
+   </div>
+   <div id="tokenStep2" class="token-step is-active" aria-live="polite">
+    <span id="tokenStep2Num" class="token-step-num">2</span>
+    <div class="token-step-body">
+     <div id="tokenStep2Title" class="token-step-title">Step 2 · 🔌 Hub Connection Test</div>
+     <div id="tokenStep2Sub" class="token-step-sub">Checking hub response…</div>
+     <div id="tokenFlowCfWrap" class="token-flow-cf" hidden><a id="tokenFlowReauthLink" href="#">🔄 Reload / Re-authenticate with Cloudflare</a></div>
+    </div>
+   </div>
+   <div id="tokenStep3" class="token-step is-pending" hidden>
+    <span id="tokenStep3Num" class="token-step-num">3</span>
+    <div class="token-step-body">
+     <div id="tokenStep3Title" class="token-step-title">Step 3 · 🚀 Connect to this hub?</div>
+     <div id="tokenStep3Sub" class="token-step-sub">Unlocks once Step 2 succeeds.</div>
+    </div>
+   </div>
+  </div>
+  <div class="token-flow-actions">
+   <button type="button" id="tokenFlowConfirmBtn" class="primary" hidden>🚀 Connect Now</button>
+   <button type="button" id="tokenFlowRetryBtn" class="primary" hidden>🔄 Test Again</button>
+   <button type="button" id="tokenFlowBackBtn">← Back to input</button>
+  </div>
+ </div>
+</dialog>
 <dialog id="voiceSettingsDialog" class="svc-guide-dialog" aria-labelledby="voiceSettingsTitle">
  <div class="svc-guide-head">
   <div><h2 id="voiceSettingsTitle">🎙️ 음성(STT) · 읽기(TTS) · 통화(LiveKit) 설정</h2><p class="form-note" id="voiceSettingsDesc">STT(음성 입력), TTS(ElevenLabs 등 봇별 목소리), LiveKit(양방향 실시간 통화)을 한 곳에서 독립적으로 설정하고 바로 테스트할 수 있습니다.</p></div>
@@ -2267,21 +2338,184 @@ const FLOW_LIFETIME = 12000, BUBBLE_LIFETIME = 60000, BUBBLE_FADE = 15000;
 const peers = () => displayed ? displayed.peers : [];
 function filtered() { return orderedPeers().filter(peer => filter === 'all' || (filter === 'online' && online(peer)) || (filter === 'offline' && !online(peer)) || (filter === 'managed' && managed(peer))); }
 function normalize(data) { if (!data || typeof data !== 'object' || !Array.isArray(data.peers)) throw new Error('Invalid broker snapshot'); return {...data, peers: data.peers.filter(p => p && typeof p.id === 'string'), deleted_peers: Array.isArray(data.deleted_peers) ? data.deleted_peers.filter(p => p && typeof p.id === 'string') : [], rooms: Array.isArray(data.rooms) ? data.rooms.filter(r => r && typeof r.id === 'string' && Array.isArray(r.members)).map(r => ({id:text(r.id),name:text(r.name),members:r.members.map(text).filter(Boolean),bot_relay:Boolean(r.bot_relay)})) : null, tasks: Array.isArray(data.tasks) ? data.tasks.filter(x => x && typeof x === 'object') : [], task_counts: data.task_counts && typeof data.task_counts === 'object' ? data.task_counts : null, auto_task_enabled: data.auto_task_enabled === true, recent_messages: Array.isArray(data.recent_messages) ? data.recent_messages.filter(m => m && typeof m === 'object') : [], topology_edges: Array.isArray(data.topology_edges) ? data.topology_edges.filter(e => e && typeof e === 'object') : []}; }
-function setConnection(connected, label) { live = connected; $('sseDot').classList.toggle('off', !connected); $('sseDot').setAttribute('aria-label', connected ? 'Stream connected' : 'Stream disconnected'); $('connection').textContent = label || (connected ? 'LIVE STREAM' : 'RECONNECTING'); const ring = document.getElementById('hubRing'); if (ring) ring.classList.toggle('live', live); }
+let tokenDialogRequired = false, tokenFlowSeq = 0;
+let tokenFlowState = { active: false, candidate: '', clearMode: false, phase: 'idle', peerCount: 0, errorCode: '', errorHttp: 0, errorDetail: '', showCfReauth: false };
+function setConnection(connected, label) { live = connected; $('sseDot').classList.toggle('off', !connected); $('sseDot').setAttribute('aria-label', connected ? 'Stream connected' : 'Stream disconnected'); $('connection').textContent = label || (connected ? 'LIVE STREAM' : 'RECONNECTING'); const ring = document.getElementById('hubRing'); if (ring) ring.classList.toggle('live', live); if ($('tokenDialog') && $('tokenDialog').open && !tokenFlowState.active) renderTokenDialogMeta(); }
 function syncSavedTokenTools() {
  const curTok = effectiveMcpToken();
- if ($('savedTokenTools')) $('savedTokenTools').hidden = !curTok;
+ if ($('savedTokenTools')) $('savedTokenTools').hidden = tokenFlowState.active || !curTok;
  if ($('savedTokenState')) $('savedTokenState').textContent = token ? t('저장됨', 'Saved') : t('허브 인증됨', 'Hub Ready');
  if ($('installCopyHubToken')) $('installCopyHubToken').hidden = !curTok && !live;
 }
+function renderTokenFlow() {
+ const s = tokenFlowState;
+ if ($('tokenStep1')) $('tokenStep1').className = 'token-step is-ok';
+ if ($('tokenStep1Num')) $('tokenStep1Num').textContent = '✓';
+ if ($('tokenStep1Title')) $('tokenStep1Title').textContent = t('1단계 · ✅ 인증 정보 확인', 'Step 1 · ✅ Auth Check');
+ if ($('tokenStep1Sub')) $('tokenStep1Sub').textContent = (s.clearMode || !s.candidate)
+  ? t('토큰 없이 로컬 무인증 연결 확인 준비 완료', 'Ready to verify local unauthenticated hub')
+  : t('토큰 준비 완료', 'Auth credentials ready');
+ const step2 = $('tokenStep2'), step2Num = $('tokenStep2Num'), step2Title = $('tokenStep2Title'), step2Sub = $('tokenStep2Sub');
+ const cfWrap = $('tokenFlowCfWrap'), cfLink = $('tokenFlowReauthLink');
+ if (s.phase === 'testing') {
+  if (step2) step2.className = 'token-step is-active';
+  if (step2Num) step2Num.textContent = '2';
+  if (step2Title) step2Title.textContent = t('2단계 · 🔌 허브 연결 테스트', 'Step 2 · 🔌 Hub Connection Test');
+  if (step2Sub) step2Sub.textContent = t('허브 응답 확인 중…', 'Checking hub response…');
+  if (cfWrap) cfWrap.hidden = true;
+ } else if (s.phase === 'ok') {
+  if (step2) step2.className = 'token-step is-ok';
+  if (step2Num) step2Num.textContent = '✓';
+  if (step2Title) step2Title.textContent = t('2단계 · 🔌 허브 연결 테스트', 'Step 2 · 🔌 Hub Connection Test');
+  if (step2Sub) step2Sub.textContent = t('✅ 허브 연결 성공 (피어 ' + s.peerCount + '개)', '✅ Connected (' + s.peerCount + ' peers)');
+  if (cfWrap) cfWrap.hidden = true;
+ } else if (s.phase === 'error') {
+  if (step2) step2.className = 'token-step is-err';
+  if (step2Num) step2Num.textContent = '!';
+  if (step2Title) step2Title.textContent = t('2단계 · ❌ 연결 실패', 'Step 2 · ❌ Connection failed');
+  let reason = '';
+  if (s.errorCode === 'need_token') {
+   reason = t('이 허브는 토큰 인증이 필요합니다. 입력 화면으로 돌아가 유효한 토큰을 입력하세요.', 'This hub requires a hub token. Go back and enter a valid token.');
+  } else if (s.errorCode === 'cf') {
+   reason = t('토큰이 일치하지 않거나 Cloudflare 인증이 필요합니다. 아래 링크로 다시 인증한 뒤 재시도하세요.', 'Token mismatch or Cloudflare authentication is required. Re-authenticate via the link below and retry.');
+  } else if (s.errorCode === 'auth') {
+   reason = t('토큰이 일치하지 않거나 Cloudflare 인증이 필요합니다' + (s.errorHttp ? ' (HTTP ' + s.errorHttp + ')' : ''), 'Token mismatch or Cloudflare authentication is required' + (s.errorHttp ? ' (HTTP ' + s.errorHttp + ')' : ''));
+  } else if (s.errorCode === 'network') {
+   reason = t('허브에 연결하지 못했습니다. 네트워크 상태 또는 Cloudflare 인증을 확인하세요.', 'Could not reach the hub. Check your network connection or Cloudflare authentication.');
+  } else if (s.errorCode === 'invalid_json') {
+   reason = t('허브가 올바른 JSON 응답을 반환하지 않았습니다. Cloudflare 인증이 필요할 수 있습니다.', 'Hub returned a non-JSON response. Cloudflare authentication may be required.');
+  } else {
+   reason = t('연결 테스트 실패' + (s.errorHttp ? ' (HTTP ' + s.errorHttp + ')' : '') + (s.errorDetail ? ' · ' + s.errorDetail : ''), 'Connection test failed' + (s.errorHttp ? ' (HTTP ' + s.errorHttp + ')' : '') + (s.errorDetail ? ' · ' + s.errorDetail : ''));
+  }
+  if (step2Sub) step2Sub.textContent = reason;
+  if (cfLink) cfLink.textContent = t('🔄 페이지 새로고침 · Cloudflare 다시 인증', '🔄 Reload · Re-authenticate with Cloudflare');
+  if (cfWrap) cfWrap.hidden = !s.showCfReauth;
+ }
+ const step3 = $('tokenStep3'), step3Num = $('tokenStep3Num'), step3Title = $('tokenStep3Title'), step3Sub = $('tokenStep3Sub');
+ if (s.phase === 'ok') {
+  if (step3) { step3.hidden = false; step3.className = 'token-step is-ready'; }
+  if (step3Num) step3Num.textContent = '3';
+  if (step3Title) step3Title.textContent = t('3단계 · 🚀 이 허브에 연결하시겠습니까?', 'Step 3 · 🚀 Connect to this hub?');
+  if (step3Sub) step3Sub.textContent = (s.clearMode || !s.candidate)
+   ? t('저장된 토큰을 비우고 로컬 허브에 바로 연결합니다.', 'Clear the saved token and connect to this local hub now.')
+   : t('검증된 토큰을 이 브라우저에 저장하고 허브에 연결합니다.', 'Save the verified token in this browser and connect to this hub.');
+ } else if (s.phase === 'testing') {
+  if (step3) { step3.hidden = false; step3.className = 'token-step is-pending'; }
+  if (step3Num) step3Num.textContent = '3';
+  if (step3Title) step3Title.textContent = t('3단계 · 🚀 이 허브에 연결하시겠습니까?', 'Step 3 · 🚀 Connect to this hub?');
+  if (step3Sub) step3Sub.textContent = t('2단계 연결 테스트 완료 후 활성화됩니다.', 'Unlocks once Step 2 succeeds.');
+ } else {
+  if (step3) step3.hidden = true;
+ }
+ if ($('tokenFlowConfirmBtn')) {
+  $('tokenFlowConfirmBtn').hidden = s.phase !== 'ok';
+  $('tokenFlowConfirmBtn').disabled = s.phase !== 'ok';
+  $('tokenFlowConfirmBtn').textContent = t('🚀 지금 연결하기', '🚀 Connect Now');
+ }
+ if ($('tokenFlowRetryBtn')) {
+  $('tokenFlowRetryBtn').hidden = s.phase !== 'error';
+  $('tokenFlowRetryBtn').disabled = s.phase === 'testing';
+  $('tokenFlowRetryBtn').textContent = t('🔄 다시 테스트', '🔄 Test Again');
+ }
+ if ($('tokenFlowBackBtn')) {
+  $('tokenFlowBackBtn').textContent = t('← 입력 화면으로 돌아가기', '← Back to input');
+ }
+}
+function renderTokenDialogMeta() {
+ const inFlow = tokenFlowState.active;
+ const connBanner = $('tokenConnBanner');
+ if (connBanner) {
+  connBanner.textContent = t('✅ 현재 허브에 정상 연결되어 있습니다 (다시 연결할 필요 없음)', '✅ Already connected to this hub (no reconnect needed)');
+  connBanner.hidden = inFlow || tokenDialogRequired || !live;
+ }
+ const desc = $('tokenDescription');
+ if (desc) {
+  desc.classList.toggle('auth-required', tokenDialogRequired && !inFlow);
+  if (inFlow) {
+   desc.textContent = t('단계별로 허브 연결을 확인합니다. 테스트가 통과하면 마지막 단계에서 연결을 확정할 수 있습니다.', 'Verifying hub connection step by step. Confirm in the final step once the test succeeds.');
+  } else if (tokenDialogRequired) {
+   desc.textContent = t('🔐 허브 인증이 필요합니다. 유효한 허브 토큰을 입력하면 연결 테스트 후 바로 연결합니다.', '🔐 Hub authentication required. Enter a valid hub token to verify and connect.');
+  } else if (live) {
+   desc.textContent = t('허브 주소·토큰을 복사해 모바일 앱에 연결하거나, 필요할 때만 새 토큰으로 변경할 수 있습니다.', 'Copy the hub URL or token for the mobile app, or enter a new token only if you want to switch.');
+  } else {
+   desc.textContent = t('허브 토큰을 입력해 연결을 테스트하거나, 로컬 무인증 허브 연결을 확인할 수 있습니다.', 'Enter the hub token to test the connection, or verify an unauthenticated local hub.');
+  }
+ }
+ syncSavedTokenTools();
+ if ($('tokenForm')) $('tokenForm').hidden = inFlow;
+ if ($('tokenFooterActions')) $('tokenFooterActions').hidden = inFlow;
+ if ($('tokenFlowPanel')) $('tokenFlowPanel').hidden = !inFlow;
+ if (inFlow) renderTokenFlow();
+}
+async function runTokenProbe(candidate, clearMode = false) {
+ const seq = ++tokenFlowSeq;
+ tokenFlowState = { active: true, candidate, clearMode: !!clearMode, phase: 'testing', peerCount: 0, errorCode: '', errorHttp: 0, errorDetail: '', showCfReauth: false };
+ status('tokenError', '');
+ renderTokenDialogMeta();
+ const isRemoteOrigin = location.hostname !== 'localhost' && location.hostname !== '127.0.0.1' && location.hostname !== '::1';
+ try {
+  const headers = candidate ? { Authorization: 'Bearer ' + candidate } : {};
+  const resp = await fetch(API_BASE + '/snapshot', { credentials: 'same-origin', cache: 'no-store', headers });
+  if (seq !== tokenFlowSeq) return;
+  const finalUrl = text(resp.url || '');
+  const ctype = text(resp.headers.get('content-type') || '').toLowerCase();
+  if (/cloudflareaccess\.com|\/cdn-cgi\/access/i.test(finalUrl) || resp.type === 'opaqueredirect') {
+   tokenFlowState.phase = 'error'; tokenFlowState.errorCode = 'cf'; tokenFlowState.showCfReauth = true;
+   renderTokenDialogMeta(); return;
+  }
+  const raw = await resp.text();
+  if (seq !== tokenFlowSeq) return;
+  const bodyLooksHtml = /^\s*<(?:!doctype|html)\b/i.test(raw) || /cloudflare\s*access|cdn-cgi\/access/i.test(raw);
+  let parsed = null;
+  try { parsed = raw ? JSON.parse(raw) : null; } catch { parsed = null; }
+  if (resp.ok && parsed && typeof parsed === 'object' && Array.isArray(parsed.peers)) {
+   tokenFlowState.phase = 'ok';
+   tokenFlowState.peerCount = parsed.peers.length;
+   renderTokenDialogMeta();
+   if ($('tokenFlowConfirmBtn') && !$('tokenFlowConfirmBtn').hidden) $('tokenFlowConfirmBtn').focus();
+   return;
+  }
+  if (bodyLooksHtml) {
+   tokenFlowState.phase = 'error'; tokenFlowState.errorCode = 'cf'; tokenFlowState.errorHttp = resp.status; tokenFlowState.showCfReauth = true;
+   renderTokenDialogMeta(); return;
+  }
+  if (resp.status === 401 || resp.status === 403) {
+   tokenFlowState.phase = 'error'; tokenFlowState.errorHttp = resp.status;
+   tokenFlowState.errorCode = (clearMode || !candidate) ? 'need_token' : 'auth';
+   tokenFlowState.showCfReauth = resp.status === 403 || (isRemoteOrigin && !clearMode);
+   renderTokenDialogMeta(); return;
+  }
+  if (resp.ok && !ctype.includes('json')) {
+   tokenFlowState.phase = 'error'; tokenFlowState.errorCode = 'invalid_json'; tokenFlowState.errorHttp = resp.status; tokenFlowState.showCfReauth = isRemoteOrigin;
+   renderTokenDialogMeta(); return;
+  }
+  tokenFlowState.phase = 'error'; tokenFlowState.errorCode = 'http'; tokenFlowState.errorHttp = resp.status;
+  tokenFlowState.errorDetail = text((parsed && (parsed.message || parsed.error)) || '');
+  tokenFlowState.showCfReauth = isRemoteOrigin && resp.status >= 400;
+  renderTokenDialogMeta();
+ } catch {
+  if (seq !== tokenFlowSeq) return;
+  tokenFlowState.phase = 'error'; tokenFlowState.errorCode = 'network'; tokenFlowState.showCfReauth = isRemoteOrigin;
+  renderTokenDialogMeta();
+ }
+}
 function openToken(required = false) {
+ const dlg = $('tokenDialog');
+ if (dlg.open && required) {
+  tokenDialogRequired = true;
+  if (!tokenFlowState.active) renderTokenDialogMeta();
+  return;
+ }
+ tokenDialogRequired = !!required;
+ tokenFlowSeq++;
+ tokenFlowState = { active: false, candidate: '', clearMode: false, phase: 'idle', peerCount: 0, errorCode: '', errorHttp: 0, errorDetail: '', showCfReauth: false };
  $('tokenInput').value = '';
  status('tokenError', '');
- syncSavedTokenTools();
  if (!required) ensureMcpTokenLoaded();
- $('tokenDescription').textContent = required ? t('이 허브는 유효한 토큰이 필요합니다. 입력 후 다시 연결하세요.', 'This hub requires a valid token. Enter it to reconnect.') : t('허브 토큰을 복사해 모바일 앱에 붙여넣거나, 새 토큰으로 변경할 수 있습니다.', 'Copy the hub token for the mobile app, update it, or clear it for an unauthenticated local hub.');
- if (!$('tokenDialog').open) $('tokenDialog').showModal();
- $('tokenInput').focus();
+ renderTokenDialogMeta();
+ if (!dlg.open) dlg.showModal();
+ if (!required && live && $('copySavedToken') && !$('savedTokenTools').hidden) $('copySavedToken').focus();
+ else $('tokenInput').focus();
 }
 class ApiError extends Error { constructor(code, body) { const detail = body.message || (body.error === 'alias_conflict' && body.alias ? 'Alias already in use: ' + text(body.alias) : body.error) || 'Request failed'; super('HTTP ' + code + ' · ' + text(detail)); this.status = code; this.code = body.error; } }
 const API_BASE = location.pathname.startsWith('/dashboard') ? '/dashboard/api' : (location.pathname.startsWith('/board') ? '/board/api' : '/api');
@@ -4322,8 +4556,51 @@ if ($('installCopyHubToken')) $('installCopyHubToken').addEventListener('click',
  if (cur) copyPlainText(cur, $('installCopyHubToken'));
  else showToast(t('설정된 허브 토큰이 없습니다 (로컬 무인증 모드)', 'No hub token configured (unauthenticated local hub)'));
 });
-function saveToken(value) { token = value; try { if (value) localStorage.setItem('peers_bridge.token',value); else localStorage.removeItem('peers_bridge.token'); } catch { status('globalError','Browser storage is unavailable. This token will last only for this page session.'); } $('tokenInput').value = ''; $('tokenDialog').close(); bootstrap(); }
-$('tokenForm').addEventListener('submit',event => { event.preventDefault(); saveToken($('tokenInput').value.trim()); }); $('clearToken').addEventListener('click',() => saveToken(''));
+function saveToken(value) {
+ token = value;
+ try { if (value) localStorage.setItem('peers_bridge.token', value); else localStorage.removeItem('peers_bridge.token'); }
+ catch { status('globalError', 'Browser storage is unavailable. This token will last only for this page session.'); }
+ tokenFlowSeq++;
+ tokenFlowState.active = false;
+ tokenDialogRequired = false;
+ $('tokenInput').value = '';
+ $('tokenDialog').close();
+ bootstrap();
+ showToast(t('✅ 허브에 연결되었습니다', '✅ Connected to hub'));
+}
+$('tokenForm').addEventListener('submit', event => {
+ event.preventDefault();
+ const candidate = $('tokenInput').value.trim();
+ if (!candidate && tokenDialogRequired) {
+  status('tokenError', t('허브 토큰을 입력하세요.', 'Please enter the hub token.'));
+  $('tokenInput').focus();
+  return;
+ }
+ runTokenProbe(candidate, !candidate);
+});
+$('clearToken').addEventListener('click', () => runTokenProbe('', true));
+$('tokenFlowConfirmBtn').addEventListener('click', () => {
+ if (tokenFlowState.phase !== 'ok') return;
+ saveToken(tokenFlowState.candidate);
+});
+$('tokenFlowRetryBtn').addEventListener('click', () => {
+ if (!tokenFlowState.active) return;
+ runTokenProbe(tokenFlowState.candidate, tokenFlowState.clearMode);
+});
+$('tokenFlowBackBtn').addEventListener('click', () => {
+ tokenFlowSeq++;
+ tokenFlowState.active = false;
+ renderTokenDialogMeta();
+ $('tokenInput').focus();
+});
+$('tokenFlowReauthLink').addEventListener('click', event => {
+ event.preventDefault();
+ location.reload();
+});
+$('tokenDialog').addEventListener('close', () => {
+ tokenFlowSeq++;
+ tokenFlowState.active = false;
+});
 function syncOnlineState() {
  const off = typeof navigator !== 'undefined' && navigator.onLine === false;
  const banner = $('offlineBanner');
@@ -5158,10 +5435,15 @@ function applyStaticLang() {
  setTxt('#toggleNotifyMutePeer', '🔔 알림 켜짐', '🔔 Alerts On');
  setTitle('toggleNotifyMutePeer', '이 봇의 알림만 끄거나 켭니다 (대화·작업은 계속 유지)', 'Mute or unmute alerts from this bot only (chat & work continue)');
  setTxt('#tokenTitle', '허브 연결', 'Connect to your hub');
- setTxt('#tokenDescription', '허브 토큰을 입력하세요. 이 브라우저에 저장되어 인증 요청에 사용됩니다.', 'Enter the hub token. It is saved in this browser and used for authenticated requests.');
+ setTxt('#savedTokenTitle', '📱 모바일 앱 연결용 복사', '📱 Copy for Mobile App');
+ setTxt('#copyHubOrigin', '🌐 허브 주소 복사', '🌐 Copy Hub URL');
+ setTxt('#copySavedToken', '📋 현재 토큰 복사', '📋 Copy Current Token');
  setTxt('#openVoiceSettingsFromToken', '🎙️ 음성 (STT·TTS·통화) 설정', '🎙️ Voice (STT·TTS·Call) Settings');
+ setTxt('#tokenInputLabel', '허브 토큰 (새로 입력 · 변경 시)', 'Hub token (enter to set or switch)');
+ setTxt('#tokenSubmitBtn', '🔌 연결 테스트 후 계속', '🔌 Test & Continue');
  setTxt('#clearToken', '토큰 지우기', 'Clear token');
  setTxt('#closeToken', '취소', 'Cancel');
+ renderTokenDialogMeta();
  setTxt('#mcpToolsLabel', '연결 후 자동 활성화되는 MCP 툴 (8종)', 'MCP tools enabled automatically (8)');
  setTxt('#mcpNoteText', '※ 피클 등 MCP 전용 앱은 서버 로그인이 필요 없습니다. 연결 후 앱에서 "연결된 봇 목록 보여줘"라고 말하면 바로 작동합니다.', '※ MCP-native apps need no server login. Once connected, ask your bot "List connected peers" to verify.');
  setTitle('ktmVoiceEngineToggle', '음성 인식 엔진 전환 (클라우드 STT · 디바이스 기본)', 'Switch STT engine (Cloud STT / Device default)');

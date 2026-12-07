@@ -2,10 +2,15 @@ import 'dart:convert';
 
 /// Single source of truth for the mobile app version.
 ///
-/// Keep in sync with `version:` in `pubspec.yaml` (the `+N` build number is
-/// intentionally omitted here). This is what `GET /api/version` compares
-/// against the hub's expected `app_version` to decide `app_update_available`.
-const String kAppVersion = '0.5.5';
+/// Can be overridden at build time via `--dart-define=APP_VERSION=x.y.z`;
+/// keep [defaultValue] in sync with `version:` in `pubspec.yaml` (the `+N`
+/// build number is intentionally omitted here). This is what `GET /api/version`
+/// compares against the hub's expected `app_version` to decide
+/// `app_update_available`.
+const String kAppVersion = String.fromEnvironment(
+  'APP_VERSION',
+  defaultValue: '0.5.9',
+);
 
 /// Distribution channel injected at build time via `--dart-define=DISTRIBUTION=play`.
 /// Defaults to `'direct'` (GitHub Release APK).

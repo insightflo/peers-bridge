@@ -66,7 +66,9 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: flutter build apk --release
+        run: |
+          APP_VER="$(tr -d '[:space:]' < ../../VERSION)"
+          flutter build apk --release --dart-define="APP_VERSION=${APP_VER}"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -148,11 +150,12 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          APP_VER="$(tr -d '[:space:]' < ../../VERSION)"
           if [ "${HAS_RELEASE_KEYSTORE}" = "true" ]; then
-            REQUIRE_RELEASE_SIGNING=true flutter build appbundle --release --dart-define=DISTRIBUTION=play
+            REQUIRE_RELEASE_SIGNING=true flutter build appbundle --release --dart-define=DISTRIBUTION=play --dart-define="APP_VERSION=${APP_VER}"
           else
             echo "::notice::Building unsigned Play Store AAB on PR (no keystore secret available)."
-            flutter build appbundle --release --dart-define=DISTRIBUTION=play
+            flutter build appbundle --release --dart-define=DISTRIBUTION=play --dart-define="APP_VERSION=${APP_VER}"
           fi
           cp build/app/outputs/bundle/release/app-release.aab build/app/outputs/bundle/release/peers-bridge-android-play.aab
 
