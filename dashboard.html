@@ -2483,7 +2483,7 @@ function renderTokenFlow() {
   if (step2) step2.className = 'token-step is-ok';
   if (step2Num) step2Num.textContent = '✓';
   if (step2Title) step2Title.textContent = t('2단계 · 🔌 허브 연결 테스트', 'Step 2 · 🔌 Hub Connection Test');
-  if (step2Sub) step2Sub.textContent = t('✅ 허브 연결 성공 (피어 ' + s.peerCount + '개)', '✅ Connected (' + s.peerCount + ' peers)');
+  if (step2Sub) step2Sub.textContent = t('✅ 허브 연결 성공 (봇 ' + s.peerCount + '개)', '✅ Connected (' + s.peerCount + ' bots)');
   if (cfWrap) cfWrap.hidden = true;
  } else if (s.phase === 'error') {
   if (step2) step2.className = 'token-step is-err';
@@ -2896,7 +2896,7 @@ function renderPairPopoverContent(scrollToBottom = false) {
  const wasNearBottom = scrollToBottom || (list.scrollHeight - list.scrollTop - list.clientHeight < 48);
  list.replaceChildren();
  if (!matches.length) {
-  list.append(el('p','empty', pairPopoverState.loading ? t('대화 내역을 불러오는 중입니다…','Loading conversation history…') : t('이 피어 간 메시지가 아직 없습니다.','No messages between these peers yet.')));
+  list.append(el('p','empty', pairPopoverState.loading ? t('대화 내역을 불러오는 중입니다…','Loading conversation history…') : t('이 두 봇 간 메시지가 아직 없습니다.','No messages between these bots yet.')));
   return;
  }
  const chronological = matches.slice(0,40).reverse();
@@ -3419,7 +3419,7 @@ function renderHostPopoverContent() {
    list.append(row);
   }
  }
- foot.textContent = t('피어 등록 ' + children.length + ' / 전체 ' + agents.length, 'Registered ' + children.length + ' / ' + agents.length + ' total');
+ foot.textContent = t('봇 등록 ' + children.length + ' / 전체 ' + agents.length, 'Registered ' + children.length + ' / ' + agents.length + ' total');
 }
 function openHostPopover(hostId, clientX, clientY) {
  const popover = $('hostPopover'), canvas = document.querySelector('.canvas');
@@ -3443,7 +3443,7 @@ function updateCanvasSubtitle() {
  const elSub = $('canvasSubtitle'); if (!elSub) return;
  if (!displayed) return;
  const hub = displayed.hub || {};
- elSub.textContent = text(hub.remote ? t('원격 허브','Remote hub') : t('로컬 허브','Local hub')) + ' · PORT ' + text(hub.port ?? '—') + (inspectorCollapsed ? t(' · ★ 나/봇 클릭으로 대화 · 호스트 클릭으로 하위 에이전트 확인', ' · click ★ Me/bot to chat · click host for agents') : t(' · ★ 나 클릭으로 대화 · 호스트 클릭으로 하위 에이전트 · 피어 클릭으로 상세', ' · click ★ Me to chat · click host for agents · click peer to inspect'));
+ elSub.textContent = text(hub.remote ? t('원격 허브','Remote hub') : t('로컬 허브','Local hub')) + ' · PORT ' + text(hub.port ?? '—') + (inspectorCollapsed ? t(' · ★ 나/봇 클릭으로 대화 · 호스트 클릭으로 하위 봇 확인', ' · click ★ Me/bot to chat · click host for sub-bots') : t(' · ★ 나 클릭으로 대화 · 호스트 클릭으로 하위 봇 · 봇 클릭으로 상세', ' · click ★ Me to chat · click host for sub-bots · click bot to inspect'));
 }
 function updateWorkingLight() {
  const activeLabels = [], seenAgentKeys = new Set();
@@ -3721,7 +3721,7 @@ function renderTopology() {
  root.append(svg('circle',{cx:center,cy:center,r:99,class:'hub-ring' + (live ? ' live' : ''),id:'hubRing'}),svg('circle',{cx:center,cy:center,r:88,class:'hub-shell'}),svg('circle',{cx:center,cy:center,r:78,fill:'none',class:'hub-inner'}),svg('text',{x:center,y:center-28,'text-anchor':'middle',class:'hub-sub'},'PORT '+text(hub.port ?? '—')+' / '+(hub.remote ? 'REMOTE' : 'LOCAL')),svg('text',{x:center,y:center-2,'text-anchor':'middle',class:'hub-title'},'Broker Hub'),svg('text',{x:center,y:center+28,'text-anchor':'middle',class:'hub-count'},num(stats.messages_total).toLocaleString()),svg('text',{x:center,y:center+48,'text-anchor':'middle',class:'hub-sub'},'TOTAL MESSAGES'));
  if (!count) root.append(svg('text',{x:center,y:center+155,'text-anchor':'middle',class:'hub-sub'},displayed ? 'No peers in this view' : 'Waiting for the broker…'));
  drawPairLinks(); drawBubbles(); drawFlows();
- $('visibleCount').textContent = t(count + '개 피어 표시 중', count + ' peers visible');
+ $('visibleCount').textContent = t('봇 ' + count + '개 표시 중', count + ' bots visible');
  if (paused && root.pauseAnimations) root.pauseAnimations();
 }
 function appendArcEndpointDots(layer,arc,sourceColor,destinationColor) {
@@ -6630,7 +6630,7 @@ function renderMessengerSidebar() {
  // 4) Direct 1:1 bot rooms
  list.append(el('div','ktm-room-sec',t('개별 봇 1:1 대화방','Direct 1:1 Bot Chats')));
  const sortedBots = sortedDirectBots(bots, roomIdx);
- if (!sortedBots.length) list.append(el('p','empty',t('등록된 봇 피어가 없습니다.','No registered bot peers.')));
+ if (!sortedBots.length) list.append(el('p','empty',t('등록된 봇이 없습니다.','No registered bots yet.')));
  for (const bot of sortedBots) {
   const cfg = roomConfig('direct:' + bot.id), raw = roomRawMessages(cfg,roomIdx), tl = groupRoomTimeline(raw,cfg,roomIdx.map), last = tl[tl.length - 1];
   const unreadCnt = unreadForMe(raw).length;

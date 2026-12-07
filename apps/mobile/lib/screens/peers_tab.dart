@@ -386,8 +386,8 @@ class PeersTab extends StatelessWidget {
                   ] else ...[
                     Text(
                       s.t(
-                        '이 피어는 허브 관리자가 직접 업데이트해야 합니다.',
-                        'This peer must be updated by your hub administrator.',
+                        '이 항목은 허브 관리자가 직접 업데이트해야 합니다.',
+                        'This item must be updated by your hub administrator.',
                       ),
                       style: TextStyle(
                         fontSize: 12.5,

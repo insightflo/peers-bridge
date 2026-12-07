@@ -899,7 +899,6 @@ class _VersionSyncCard extends StatelessWidget {
     final (statusLabel, statusColor) = _status;
     final apkUrl = info?.latestRelease?.downloadUrl;
     final cmd = info?.updateCommand.trim() ?? '';
-    var manualUpdateExpanded = false;
 
     return Card(
       child: Padding(
@@ -1114,56 +1113,51 @@ class _VersionSyncCard extends StatelessWidget {
                       ),
                       if (cmd.isNotEmpty) ...[
                         const SizedBox(height: 8),
-                        StatefulBuilder(
-                          builder: (context, setManualState) => ExpansionTile(
-                            key: const ValueKey('hub-manual-update-toggle'),
-                            initiallyExpanded: false,
-                            tilePadding: EdgeInsets.zero,
-                            childrenPadding: const EdgeInsets.only(bottom: 4),
-                            title: Text(
-                              s.t(
-                                '관리자용 · 수동 업데이트 안내',
-                                'Admin · Manual update command',
-                              ),
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                              ),
+                        ExpansionTile(
+                          key: const ValueKey('hub-manual-update-toggle'),
+                          initiallyExpanded: false,
+                          maintainState: false,
+                          tilePadding: EdgeInsets.zero,
+                          childrenPadding: const EdgeInsets.only(bottom: 4),
+                          title: Text(
+                            s.t(
+                              '관리자용 · 수동 업데이트 안내',
+                              'Admin · Manual update command',
                             ),
-                            onExpansionChanged: (expanded) => setManualState(
-                              () => manualUpdateExpanded = expanded,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
                             ),
-                            children: [
-                              if (manualUpdateExpanded) ...[
-                                Container(
-                                  width: double.infinity,
-                                  padding: const EdgeInsets.all(10),
-                                  decoration: BoxDecoration(
-                                    color: cs.surfaceContainerHighest
-                                        .withValues(alpha: 0.5),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: SelectableText(
-                                    cmd,
-                                    style: _mono,
-                                    textAlign: TextAlign.left,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                TextButton.icon(
-                                  onPressed: () =>
-                                      _copyUpdateCommand(context, cmd),
-                                  icon: const Icon(
-                                    Icons.copy_all_outlined,
-                                    size: 16,
-                                  ),
-                                  label: Text(
-                                    s.t('업데이트 명령 복사', 'Copy Update Command'),
-                                  ),
-                                ),
-                              ],
-                            ],
                           ),
+                          children: [
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: cs.surfaceContainerHighest.withValues(
+                                  alpha: 0.5,
+                                ),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: SelectableText(
+                                cmd,
+                                style: _mono,
+                                textAlign: TextAlign.left,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            TextButton.icon(
+                              onPressed: () =>
+                                  _copyUpdateCommand(context, cmd),
+                              icon: const Icon(
+                                Icons.copy_all_outlined,
+                                size: 16,
+                              ),
+                              label: Text(
+                                s.t('업데이트 명령 복사', 'Copy Update Command'),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ],
