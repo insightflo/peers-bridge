@@ -544,7 +544,7 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
             self.assertEqual(muse["service_config"]["driver"], "auto")
             muse_test = self.hub.post_json(f"/api/peers/{muse['id']}/test", {})
             self.assertFalse(muse_test["ok"])
-            self.assertIn("default browser", muse_test["detail"])
+            self.assertIn("setup prompt", muse_test["detail"])
         finally:
             httpd.shutdown()
             httpd.server_close()

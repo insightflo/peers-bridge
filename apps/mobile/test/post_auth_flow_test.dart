@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,8 +35,14 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  test('kAppVersion defaults to 0.5.9 matching pubspec.yaml', () {
-    expect(kAppVersion, '0.5.9');
+  test('kAppVersion matches pubspec.yaml version', () {
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    final match = RegExp(
+      r'^version:\s*([0-9]+\.[0-9]+\.[0-9]+)',
+      multiLine: true,
+    ).firstMatch(pubspec);
+    expect(match, isNotNull);
+    expect(kAppVersion, match!.group(1));
   });
 
   testWidgets(
