@@ -591,12 +591,15 @@ def _hub_post_call_summary_sync(
     chat_room_id: str,
     summary_text: str,
 ) -> dict[str, Any]:
+    target_id = (human_id or "").strip()
+    if not target_id or target_id == peer_id:
+        target_id = "dashboard"
     raw, _ = _hub_request_sync(
         "POST",
         "/send-message",
         {
             "from_id": peer_id,
-            "to_id": human_id or "dashboard",
+            "to_id": target_id,
             "room_id": chat_room_id,
             "text": summary_text,
         },
@@ -1057,18 +1060,34 @@ async def _finalize_call_summary(ctx: JobContext, meta: dict[str, Any], tracker:
             else:
                 summary_text += f"\n후속 작업: {summary['follow_up_title']}"
 
+        created_task_id = ""
+        if meta.get("call_auto_task") and summary.get("follow_up_needed") and chat_room_id and peer_id:
+            try:
+                task_res = await asyncio.to_thread(
+                    _hub_create_followup_task_sync,
+                    human_id,
+                    peer_id,
+                    chat_room_id,
+                    str(summary.get("follow_up_title") or "Voice call follow-up"),
+                    str(summary.get("follow_up_description") or summary_text),
+                )
+                if isinstance(task_res, dict):
+                    task_obj = task_res.get("task") if isinstance(task_res.get("task"), dict) else task_res
+                    created_task_id = str(task_obj.get("id") or task_obj.get("task_id") or "").strip()
+            except Exception as exc:
+                logger.warning("Failed to create voice call follow-up task: %s", exc)
+
+        summary_event: dict[str, Any] = {
+            "type": "call_summary",
+            "summary": summary_text,
+            "turn_count": summary.get("turn_count", 0),
+            "duration_sec": summary.get("duration_sec", duration),
+            "follow_up_needed": bool(summary.get("follow_up_needed")),
+        }
+        if created_task_id:
+            summary_event["task_id"] = created_task_id
         try:
-            await _publish_json(
-                ctx.room,
-                CALL_EVENT_TOPIC,
-                {
-                    "type": "call_summary",
-                    "summary": summary_text,
-                    "turn_count": summary.get("turn_count", 0),
-                    "duration_sec": summary.get("duration_sec", duration),
-                    "follow_up_needed": bool(summary.get("follow_up_needed")),
-                },
-            )
+            await _publish_json(ctx.room, CALL_EVENT_TOPIC, summary_event)
         except Exception as exc:
             logger.debug("Call summary event publish skipped: %s", exc)
 
@@ -1083,19 +1102,6 @@ async def _finalize_call_summary(ctx: JobContext, meta: dict[str, Any], tracker:
                 )
             except Exception as exc:
                 logger.warning("Failed to post voice call summary: %s", exc)
-
-        if meta.get("call_auto_task") and summary.get("follow_up_needed") and chat_room_id and peer_id:
-            try:
-                await asyncio.to_thread(
-                    _hub_create_followup_task_sync,
-                    human_id,
-                    peer_id,
-                    chat_room_id,
-                    str(summary.get("follow_up_title") or "Voice call follow-up"),
-                    str(summary.get("follow_up_description") or summary_text),
-                )
-            except Exception as exc:
-                logger.warning("Failed to create voice call follow-up task: %s", exc)
     except Exception as exc:
         logger.debug("Call summary finalization skipped: %s", exc)
 
@@ -1384,6 +1390,8 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
                 if not segments and spoken:
                     segments = split_sentences_for_speech(spoken)
             else:
+                if false_interruption_guard.active:
+                    await false_interruption_guard.cancel()
                 if raw_text:
                     tracker.add_turn("bot", raw_text)
                 segments = split_sentences_for_speech(spoken)
@@ -1433,6 +1441,8 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
                             try:
                                 pcm_data = await pending_prefetch
                             except asyncio.CancelledError:
+                                if done_event.is_set():
+                                    raise
                                 pcm_data = None
                             except Exception as exc:
                                 logger.debug("Prefetch TTS for segment %s failed: %s", seg_index, exc)
