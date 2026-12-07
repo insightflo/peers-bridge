@@ -269,7 +269,9 @@ class HubApiClient {
     final resp = await http.Response.fromStream(streamed);
     final location = (resp.headers['location'] ?? '').trim();
     final lowerLoc = location.toLowerCase();
-    if (resp.statusCode >= 300 && resp.statusCode < 400 && location.isNotEmpty) {
+    if (resp.statusCode >= 300 &&
+        resp.statusCode < 400 &&
+        location.isNotEmpty) {
       final isCfLoc =
           lowerLoc.contains('cloudflareaccess') ||
           lowerLoc.contains('/cdn-cgi/access');
@@ -287,7 +289,9 @@ class HubApiClient {
     }
     final contentType = (resp.headers['content-type'] ?? '').toLowerCase();
     final wwwAuth = (resp.headers['www-authenticate'] ?? '').toLowerCase();
-    final rawText = utf8.decode(resp.bodyBytes, allowMalformed: true).trimLeft();
+    final rawText = utf8
+        .decode(resp.bodyBytes, allowMalformed: true)
+        .trimLeft();
     final isJsonResponse =
         contentType.contains('application/json') ||
         rawText.startsWith('{') ||
@@ -480,8 +484,10 @@ class HubApiClient {
             .timeout(const Duration(seconds: 8));
         final loc = (webStreamed.headers['location'] ?? '').trim();
         await webStreamed.stream.drain<void>();
-        final match = RegExp(r'/releases/tag/([^/?#]+)', caseSensitive: false)
-            .firstMatch(loc);
+        final match = RegExp(
+          r'/releases/tag/([^/?#]+)',
+          caseSensitive: false,
+        ).firstMatch(loc);
         if (match == null) return null;
         final tag = Uri.decodeComponent(match.group(1)!).trim();
         final ver = tag.replaceFirst(RegExp(r'^[vV]'), '');
@@ -489,7 +495,8 @@ class HubApiClient {
         final release = ReleaseInfo(
           version: ver,
           tag: tag,
-          htmlUrl: 'https://github.com/$repo/releases/tag/${Uri.encodeComponent(tag)}',
+          htmlUrl:
+              'https://github.com/$repo/releases/tag/${Uri.encodeComponent(tag)}',
           apkUrl:
               'https://github.com/$repo/releases/download/${Uri.encodeComponent(tag)}/peers-bridge-android.apk',
         );
@@ -602,6 +609,41 @@ class HubApiClient {
                 decoded['error'] ??
                 resp.reasonPhrase ??
                 'Server update failed')
+            .toString();
+    throw HubApiException(err, statusCode: resp.statusCode);
+  }
+
+  /// Triggers a peer adapter update (`POST /api/peers/<id>/update`).
+  ///
+  /// Remote-bridge peers are queued for an in-place bridge update; chat-only
+  /// bots receive an update request message instead. Expected 4xx business
+  /// failures (unknown peer, already updating, unsupported mode) are returned
+  /// as `ok: false` results so the mobile sheet can show friendly feedback.
+  Future<PeerUpdateResult> triggerPeerUpdate(String peerId) async {
+    final uri = _uri('/api/peers/${Uri.encodeComponent(peerId)}/update');
+    final req = http.Request('POST', uri);
+    req.headers.addAll(_headers(jsonBody: true));
+    req.body = '{}';
+
+    final streamed = await _client.send(req).timeout(_updateTimeout);
+    final resp = await http.Response.fromStream(streamed);
+    Map<String, dynamic> decoded = const {};
+    try {
+      decoded = _decodeJsonBody(resp.bodyBytes);
+    } catch (_) {}
+
+    if (resp.statusCode >= 200 && resp.statusCode < 300) {
+      return PeerUpdateResult.fromJson(decoded, ok: true);
+    }
+    if (resp.statusCode >= 400 && resp.statusCode < 500 && decoded.isNotEmpty) {
+      return PeerUpdateResult.fromJson(decoded, ok: false);
+    }
+    final err =
+        (decoded['message'] ??
+                decoded['detail'] ??
+                decoded['error'] ??
+                resp.reasonPhrase ??
+                'Peer update failed')
             .toString();
     throw HubApiException(err, statusCode: resp.statusCode);
   }
@@ -998,11 +1040,7 @@ class HubApiClient {
     final data = await _requestJson(
       'POST',
       '/api/rooms',
-      body: {
-        'name': name,
-        'members': members,
-        'bot_relay': botRelay,
-      },
+      body: {'name': name, 'members': members, 'bot_relay': botRelay},
     );
     return ChatRoomInfo.fromJson(data);
   }
@@ -1291,7 +1329,8 @@ class HubApiClient {
         isAuthGate: response.statusCode == 401 || response.statusCode == 403,
       );
     }
-    final sseContentType = (response.headers['content-type'] ?? '').toLowerCase();
+    final sseContentType = (response.headers['content-type'] ?? '')
+        .toLowerCase();
     if (sseContentType.contains('text/html')) {
       final preview = await response.stream
           .transform(const Utf8Decoder(allowMalformed: true))

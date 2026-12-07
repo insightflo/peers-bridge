@@ -71,11 +71,22 @@ class _FakeHub {
   _FakeHub({
     Map<String, dynamic> Function()? version,
     Future<http.Response> Function()? update,
+    Future<http.Response> Function(String peerId)? peerUpdate,
   }) : _version = version ?? _versionPayload,
-       _update = update ?? (() async => _json({'ok': true, 'status': 'done'}));
+       _update = update ?? (() async => _json({'ok': true, 'status': 'done'})),
+       _peerUpdate =
+           peerUpdate ??
+           ((_) async => _json({
+             'ok': true,
+             'mode': 'remote_bridge',
+             'status': 'queued',
+             'detail': 'Bridge update queued',
+             'target_id': 'bot-remote',
+           }));
 
   final Map<String, dynamic> Function() _version;
   final Future<http.Response> Function() _update;
+  final Future<http.Response> Function(String peerId) _peerUpdate;
   final List<_Req> requests = [];
   int versionStatus = 200;
 
@@ -111,6 +122,14 @@ class _FakeHub {
             'role': 'human',
             'status': 'online',
           },
+          {
+            'id': 'bot-remote',
+            'alias': 'RemoteBot',
+            'kind': 'openbot',
+            'status': 'online',
+            'client_adapter': 'openbot_bridge.py',
+            'update_available': true,
+          },
         ],
         'recent_messages': [],
         'rooms': [],
@@ -121,6 +140,12 @@ class _FakeHub {
       resp = _json(_version(), versionStatus);
     } else if (path == '/api/system/update') {
       resp = await _update();
+    } else if (path.startsWith('/api/peers/') && path.endsWith('/update')) {
+      final segments = path.split('/');
+      final peerId = segments.length > 3
+          ? Uri.decodeComponent(segments[3])
+          : '';
+      resp = await _peerUpdate(peerId);
     } else {
       resp = _json({'ok': true});
     }
@@ -318,6 +343,66 @@ void main() {
         throwsA(isA<HubApiException>()),
       );
     });
+
+    test(
+      'triggerPeerUpdate posts empty JSON to encoded peer endpoint',
+      () async {
+        final hub = _FakeHub(
+          peerUpdate: (peerId) async {
+            expect(peerId, 'bot space');
+            return _json({
+              'ok': true,
+              'mode': 'remote_bridge',
+              'status': 'queued',
+              'detail': 'Bridge update queued',
+              'target_id': peerId,
+              'room_id': 'direct:bot space',
+              'message_id': 42,
+            });
+          },
+        );
+        final api = HubApiClient(
+          baseUrl: 'https://hub.test',
+          token: 'secret',
+          httpClient: hub.client,
+        );
+
+        final res = await api.triggerPeerUpdate('bot space');
+
+        expect(res.ok, isTrue);
+        expect(res.mode, 'remote_bridge');
+        expect(res.status, 'queued');
+        expect(res.detail, 'Bridge update queued');
+        expect(res.targetId, 'bot space');
+        expect(res.roomId, 'direct:bot space');
+        expect(res.messageId, 42);
+        final req = hub.post('/api/peers/bot%20space/update').single;
+        expect(req.body, '{}');
+      },
+    );
+
+    test('triggerPeerUpdate converts JSON 4xx into a clean failure', () async {
+      final hub = _FakeHub(
+        peerUpdate: (_) async => _json({
+          'ok': false,
+          'mode': 'remote_bridge',
+          'status': 'failed',
+          'detail': 'already updating',
+          'target_id': 'bot-remote',
+        }, 409),
+      );
+      final api = HubApiClient(
+        baseUrl: 'https://hub.test',
+        token: 'secret',
+        httpClient: hub.client,
+      );
+
+      final res = await api.triggerPeerUpdate('bot-remote');
+
+      expect(res.ok, isFalse);
+      expect(res.status, 'failed');
+      expect(res.detail, 'already updating');
+    });
   });
 
   group('HubController', () {
@@ -470,6 +555,45 @@ void main() {
         expect(controller.lastError, isNull);
       },
     );
+
+    test('triggerPeerUpdate exposes progress and refreshes peers', () async {
+      final gate = Completer<http.Response>();
+      final hub = _FakeHub(peerUpdate: (_) => gate.future);
+      final controller = _controller(hub);
+      addTearDown(controller.dispose);
+      await _connect(controller);
+      hub.requests.clear();
+
+      final pending = controller.triggerPeerUpdate('bot-remote');
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.updatingPeerIds, contains('bot-remote'));
+
+      gate.complete(
+        _json({
+          'ok': true,
+          'mode': 'remote_bridge',
+          'status': 'queued',
+          'detail': 'Bridge update queued',
+          'target_id': 'bot-remote',
+        }),
+      );
+      final res = await pending;
+
+      expect(res.ok, isTrue);
+      expect(res.status, 'queued');
+      expect(controller.updatingPeerIds, isNot(contains('bot-remote')));
+      expect(hub.get('/api/snapshot'), hasLength(1));
+      expect(controller.lastError, isNull);
+    });
+
+    test('triggerPeerUpdate without a hub resolves to clean failure', () async {
+      final controller = _controller(_FakeHub());
+      addTearDown(controller.dispose);
+      final res = await controller.triggerPeerUpdate('bot-remote');
+      expect(res.ok, isFalse);
+      expect(res.status, 'failed');
+      expect(res.targetId, 'bot-remote');
+    });
 
     test(
       'triggerServerUpdate without a hub resolves to not_connected',
@@ -635,6 +759,21 @@ void main() {
 
       await _revealSyncCard(tester);
       expect(find.text('서버 지금 업데이트'), findsNothing);
+      expect(find.text('자동 업데이트가 꺼져 있어 허브 관리자가 업데이트해야 합니다.'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('hub-manual-update-toggle')),
+        findsOneWidget,
+      );
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is SelectableText && w.data == _updateCmd,
+        ),
+        findsNothing,
+      );
+      expect(find.text('업데이트 명령 복사'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('hub-manual-update-toggle')));
+      await tester.pumpAndSettle();
       expect(
         find.byWidgetPredicate(
           (w) => w is SelectableText && w.data == _updateCmd,

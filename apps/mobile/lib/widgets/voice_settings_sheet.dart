@@ -321,7 +321,7 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
         : (cur.livekitEnabled
               ? (cur.workerOnline
                     ? s.t('LiveKit 준비됨', 'LiveKit Ready')
-                    : s.t('워커 오프라인', 'Worker Offline'))
+                    : s.t('통화 서버 대기 중', 'Call server offline'))
               : s.t('기본 STT', 'Device STT'));
 
     final directKeyLabel = switch (_provider) {
@@ -383,7 +383,10 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                 children: [
                   Expanded(
                     child: Text(
-                      s.t('🎙️ 음성 · TTS · 실시간 통화 설정', '🎙️ Voice · TTS · LiveKit Call'),
+                      s.t(
+                        '🎙️ 음성 · TTS · 실시간 통화 설정',
+                        '🎙️ Voice · TTS · LiveKit Call',
+                      ),
                       style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
@@ -403,9 +406,11 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                     cur.ttsEnabled ? AppColors.emerald : AppColors.darkMuted,
                   ),
                   _statusChip(
-                    '${s.t('통화', 'Call')}: ${cur.livekitEnabled ? (cur.workerOnline ? s.t('LiveKit 온라인', 'LiveKit Ready') : s.t('워커 대기', 'Worker Offline')) : s.t('턴제', 'Turn')}',
+                    '${s.t('통화', 'Call')}: ${cur.livekitEnabled ? (cur.workerOnline ? s.t('LiveKit 온라인', 'LiveKit Ready') : s.t('통화 서버 대기 중', 'Call server offline')) : s.t('턴제', 'Turn')}',
                     cur.livekitEnabled
-                        ? (cur.workerOnline ? AppColors.emerald : AppColors.amber)
+                        ? (cur.workerOnline
+                              ? AppColors.emerald
+                              : AppColors.amber)
                         : AppColors.darkMuted,
                   ),
                 ],
@@ -433,15 +438,15 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                 initialValue: _provider,
                 isExpanded: true,
                 decoration: InputDecoration(
-                  labelText: s.t('음성 입력 (STT) 제공자', 'Voice Input (STT) Provider'),
+                  labelText: s.t('음성 인식 서비스', 'Speech recognition service'),
                 ),
                 items: [
                   DropdownMenuItem(
                     value: 'deepgram',
                     child: Text(
                       s.t(
-                        'Deepgram Nova-3 (추천 · 워커 불필요)',
-                        'Deepgram Nova-3 (Recommended · No worker)',
+                        'Deepgram Nova-3 (추천 · 바로 사용 가능)',
+                        'Deepgram Nova-3 (Recommended · Ready to use)',
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -470,8 +475,8 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                     value: 'openai',
                     child: Text(
                       s.t(
-                        'OpenAI Whisper (워커 불필요)',
-                        'OpenAI Whisper (No worker)',
+                        'OpenAI Whisper (바로 사용 가능)',
+                        'OpenAI Whisper (Ready to use)',
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -480,8 +485,8 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                     value: 'livekit',
                     child: Text(
                       s.t(
-                        'LiveKit Inference (고급 · 서버 워커 필요)',
-                        'LiveKit Inference (Advanced · Server worker)',
+                        'LiveKit Inference (고급 · 통화 서버 필요)',
+                        'LiveKit Inference (Advanced · Call server)',
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -651,9 +656,14 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
               ],
               const Divider(height: 24),
               _sectionHeader(
-                s.t('2. 🔊 음성 읽기 · 봇 목소리 (TTS)', '2. 🔊 Voice Output · Bot Voices (TTS)'),
+                s.t(
+                  '2. 🔊 음성 읽기 · 봇 목소리 (TTS)',
+                  '2. 🔊 Voice Output · Bot Voices (TTS)',
+                ),
                 badge: cur.ttsEnabled ? cur.ttsShortLabel : s.t('기본', 'Device'),
-                badgeColor: cur.ttsEnabled ? AppColors.emerald : AppColors.darkMuted,
+                badgeColor: cur.ttsEnabled
+                    ? AppColors.emerald
+                    : AppColors.darkMuted,
               ),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
@@ -877,17 +887,17 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                                   ),
                                   child: Text(
                                     (bot.voiceLabel?.trim().isNotEmpty == true
-                                            ? bot.voiceLabel!.trim()
-                                            : (bot.effectiveVoiceLabel
-                                                    ?.trim() ??
-                                                ''))
-                                        .isNotEmpty
+                                                ? bot.voiceLabel!.trim()
+                                                : (bot.effectiveVoiceLabel
+                                                          ?.trim() ??
+                                                      ''))
+                                            .isNotEmpty
                                         ? (bot.voiceLabel?.trim().isNotEmpty ==
-                                                true
-                                            ? bot.voiceLabel!.trim()
-                                            : (bot.effectiveVoiceLabel
-                                                    ?.trim() ??
-                                                ''))
+                                                  true
+                                              ? bot.voiceLabel!.trim()
+                                              : (bot.effectiveVoiceLabel
+                                                        ?.trim() ??
+                                                    ''))
                                         : s.t('자동 배정', 'Auto'),
                                     style: const TextStyle(
                                       fontSize: 11,
@@ -916,11 +926,14 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
               ),
               const Divider(height: 24),
               _sectionHeader(
-                s.t('3. 📞 실시간 통화 (LiveKit WebRTC)', '3. 📞 Real-Time Calls (LiveKit WebRTC)'),
+                s.t(
+                  '3. 📞 실시간 통화 (LiveKit WebRTC)',
+                  '3. 📞 Real-Time Calls (LiveKit WebRTC)',
+                ),
                 badge: cur.livekitEnabled
                     ? (cur.workerOnline
                           ? s.t('통화 준비됨', 'Ready')
-                          : s.t('워커 미연결', 'Worker Offline'))
+                          : s.t('통화 서버 대기 중', 'Call server offline'))
                     : s.t('선택 · 미설정', 'Optional'),
                 badgeColor: cur.livekitEnabled
                     ? (cur.workerOnline ? AppColors.emerald : AppColors.amber)
@@ -929,8 +942,8 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
               const SizedBox(height: 6),
               Text(
                 s.t(
-                  'LiveKit 키를 입력하고 워커(services/livekit-stt-worker)를 켜면 봇과 양방향 전화 통화·말 끊기(Barge-in)가 활성화됩니다. 미설정 시 턴제 통화로 자동 동작합니다.',
-                  'Add LiveKit credentials and run services/livekit-stt-worker for full-duplex calls with barge-in. Automatically falls back to turn-based calls if unset.',
+                  '실시간 통화 서버(LiveKit)가 연결되면 봇과 자연스럽게 양방향 통화를 할 수 있습니다. 미설정 시에도 기본 턴제 통화가 자동으로 동작합니다.',
+                  'Connect a LiveKit call server for natural two-way voice calls with interruption support. Standard turn-based calls work automatically even without it.',
                 ),
                 style: const TextStyle(
                   fontSize: 11.5,
@@ -997,8 +1010,8 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                     onPressed: busy
                         ? null
                         : () => setState(() {
-                              _modelCtrl.text = 'deepgram/nova-3';
-                            }),
+                            _modelCtrl.text = 'deepgram/nova-3';
+                          }),
                   ),
                   ActionChip(
                     key: const ValueKey('voice-lk-preset-elevenlabs'),
@@ -1010,8 +1023,8 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                     onPressed: busy
                         ? null
                         : () => setState(() {
-                              _modelCtrl.text = 'elevenlabs/scribe_v2_realtime';
-                            }),
+                            _modelCtrl.text = 'elevenlabs/scribe_v2_realtime';
+                          }),
                   ),
                 ],
               ),
@@ -1030,8 +1043,14 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                       : const Icon(Icons.call_rounded, size: 16),
                   label: Text(
                     _testingLiveKit
-                        ? s.t('LiveKit 연결 테스트 중…', 'Testing LiveKit connection…')
-                        : s.t('📞 LiveKit 통화 연결 테스트', '📞 Test LiveKit Connection'),
+                        ? s.t(
+                            'LiveKit 연결 테스트 중…',
+                            'Testing LiveKit connection…',
+                          )
+                        : s.t(
+                            '📞 LiveKit 통화 연결 테스트',
+                            '📞 Test LiveKit Connection',
+                          ),
                   ),
                 ),
               ),
@@ -1093,9 +1112,7 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                   ),
                   const Spacer(),
                   TextButton(
-                    onPressed: busy
-                        ? null
-                        : () => Navigator.of(context).pop(),
+                    onPressed: busy ? null : () => Navigator.of(context).pop(),
                     child: Text(s.t('닫기', 'Close')),
                   ),
                   const SizedBox(width: 8),
@@ -1112,20 +1129,25 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                               await widget.controller.setVoiceEnginePref(
                                 _enginePref,
                               );
-                              final saved = await widget.controller.saveVoiceConfig(
-                                provider: _provider,
-                                directApiKey: isLiveKit ? '' : _directKeyCtrl.text,
-                                directModel: isLiveKit ? '' : _directModelCtrl.text,
-                                url: _urlCtrl.text,
-                                apiKey: _keyCtrl.text,
-                                apiSecret: _secretCtrl.text,
-                                model: _modelCtrl.text,
-                                language: _language,
-                                ttsProvider: _ttsProvider,
-                                ttsApiKey: _ttsKeyCtrl.text,
-                                ttsModel: _ttsModelCtrl.text,
-                                ttsVoice: _ttsVoiceCtrl.text,
-                              );
+                              final saved = await widget.controller
+                                  .saveVoiceConfig(
+                                    provider: _provider,
+                                    directApiKey: isLiveKit
+                                        ? ''
+                                        : _directKeyCtrl.text,
+                                    directModel: isLiveKit
+                                        ? ''
+                                        : _directModelCtrl.text,
+                                    url: _urlCtrl.text,
+                                    apiKey: _keyCtrl.text,
+                                    apiSecret: _secretCtrl.text,
+                                    model: _modelCtrl.text,
+                                    language: _language,
+                                    ttsProvider: _ttsProvider,
+                                    ttsApiKey: _ttsKeyCtrl.text,
+                                    ttsModel: _ttsModelCtrl.text,
+                                    ttsVoice: _ttsVoiceCtrl.text,
+                                  );
                               if (!context.mounted) return;
                               Navigator.of(context).pop();
                               widget.hostMessenger?.showSnackBar(
@@ -1153,9 +1175,7 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                             }
                           },
                     child: Text(
-                      _saving
-                          ? s.t('저장 중…', 'Saving…')
-                          : s.t('저장', 'Save'),
+                      _saving ? s.t('저장 중…', 'Saving…') : s.t('저장', 'Save'),
                     ),
                   ),
                 ],
@@ -1201,8 +1221,8 @@ class _VoiceTestResultCard extends StatelessWidget {
           )
         : (result.serverAuthOk
               ? strings.t(
-                  '키 인증 성공 (${result.latencyMs}ms) · STT 워커 오프라인',
-                  'Server auth OK (${result.latencyMs}ms) · STT worker offline',
+                  '키 인증 성공 (${result.latencyMs}ms) · 통화 서버 대기 중',
+                  'Server auth OK (${result.latencyMs}ms) · Call server offline',
                 )
               : strings.t('연결 실패', 'Connection failed'));
 

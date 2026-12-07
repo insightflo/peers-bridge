@@ -16,8 +16,7 @@ const String kDemoHubToken = 'demo-mode-token';
 
 /// Returns `true` when [profile] refers to the local Demo Mode hub.
 bool isDemoHub(HubProfile? profile) =>
-    profile != null &&
-    (profile.id == kDemoHubId || profile.url == kDemoHubUrl);
+    profile != null && (profile.id == kDemoHubId || profile.url == kDemoHubUrl);
 
 /// Builds a [HubProfile] for the interactive local Demo Mode sandbox.
 HubProfile createDemoHubProfile({bool korean = true}) => HubProfile(
@@ -384,10 +383,7 @@ class DemoHubApiClient extends HubApiClient {
       ),
       TaskItem(
         id: _nextTaskId++,
-        title: _t(
-          '오프라인 봇 재연결 알림 테스트',
-          'Verify offline bot reconnect alerts',
-        ),
+        title: _t('오프라인 봇 재연결 알림 테스트', 'Verify offline bot reconnect alerts'),
         description: _t(
           '오프라인 상태인 Reviewer 봇에게 보낸 메시지가 재연결 시 누락 없이 전달되는지 확인합니다.',
           'Confirm messages queued for an offline bot deliver cleanly upon reconnect.',
@@ -447,7 +443,10 @@ class DemoHubApiClient extends HubApiClient {
       ),
       TaskItem(
         id: _nextTaskId++,
-        title: _t('CI 정적 분석 및 단위 테스트 통과', 'Pass CI static analysis & unit tests'),
+        title: _t(
+          'CI 정적 분석 및 단위 테스트 통과',
+          'Pass CI static analysis & unit tests',
+        ),
         description: _t(
           '모바일 클라이언트 전체 분석기와 핵심 테스트 스위트 검증을 완료했습니다.',
           'Completed full analyzer and core unit test suite verification.',
@@ -575,6 +574,9 @@ class DemoHubApiClient extends HubApiClient {
     'client_version': p.clientVersion,
     'client_adapter': p.clientAdapter,
     'update_available': p.updateAvailable,
+    'update_mode': p.updateMode,
+    'remote_update_status': p.remoteUpdateStatus,
+    'remote_update_detail': p.remoteUpdateDetail,
     'voice_id': p.voiceId,
     'voice_label': p.voiceLabel,
     'voice_provider': p.voiceProvider,
@@ -675,6 +677,10 @@ class DemoHubApiClient extends HubApiClient {
     bool? notifyMuted,
     int? undeliveredCount,
     String? lastSeen,
+    bool? updateAvailable,
+    String? updateMode,
+    String? remoteUpdateStatus,
+    String? remoteUpdateDetail,
     bool updateVoice = false,
     String? voiceId,
     String? voiceLabel,
@@ -711,7 +717,10 @@ class DemoHubApiClient extends HubApiClient {
       hostAgents: p.hostAgents,
       clientVersion: p.clientVersion,
       clientAdapter: p.clientAdapter,
-      updateAvailable: p.updateAvailable,
+      updateAvailable: updateAvailable ?? p.updateAvailable,
+      updateMode: updateMode ?? p.updateMode,
+      remoteUpdateStatus: remoteUpdateStatus ?? p.remoteUpdateStatus,
+      remoteUpdateDetail: remoteUpdateDetail ?? p.remoteUpdateDetail,
       voiceId: nextVoiceId,
       voiceLabel: nextVoiceLabel,
       voiceProvider: nextVoiceProvider,
@@ -807,6 +816,48 @@ class DemoHubApiClient extends HubApiClient {
     ),
   );
 
+  @override
+  Future<PeerUpdateResult> triggerPeerUpdate(String peerId) async {
+    final idx = _peers.indexWhere((p) => p.id == peerId);
+    if (idx < 0) {
+      return PeerUpdateResult(
+        ok: false,
+        status: 'failed',
+        detail: _t('피어를 찾을 수 없습니다.', 'Peer not found.'),
+        targetId: peerId,
+      );
+    }
+    final peer = _peers[idx];
+    final mode = peer.updateMode;
+    final isBotChat = mode == 'bot_chat';
+    final detail = isBotChat
+        ? _t(
+            '봇에게 업데이트 요청을 보냈습니다. 데모에서는 바로 최신 상태로 표시됩니다.',
+            'Update request sent to the bot. Demo Mode marks it up to date immediately.',
+          )
+        : _t(
+            '자동 업데이트가 완료되었습니다. 데모에서는 바로 최신 상태로 표시됩니다.',
+            'Automatic update completed. Demo Mode marks it up to date immediately.',
+          );
+    const status = 'updated';
+    _peers[idx] = _copyPeer(
+      peer,
+      updateAvailable: false,
+      updateMode: mode,
+      remoteUpdateStatus: status,
+      remoteUpdateDetail: detail,
+    );
+    _emitSnapshot();
+    return PeerUpdateResult(
+      ok: true,
+      mode: mode,
+      status: status,
+      detail: detail,
+      targetId: peerId,
+      roomId: isBotChat ? 'direct:$peerId' : null,
+    );
+  }
+
   String _effectiveRoomId(ChatMessage m) {
     final rid = m.roomId?.trim() ?? '';
     if (rid.isNotEmpty) return rid;
@@ -856,7 +907,9 @@ class DemoHubApiClient extends HubApiClient {
     required String filename,
     String? fromId,
   }) async {
-    final cleanName = filename.trim().isEmpty ? 'attachment.bin' : filename.trim();
+    final cleanName = filename.trim().isEmpty
+        ? 'attachment.bin'
+        : filename.trim();
     final id = 'demo_att_${_nextAttachmentSeq++}';
     final attachment = MessageAttachment(
       id: id,
@@ -899,9 +952,7 @@ class DemoHubApiClient extends HubApiClient {
       targets.add(roomId.substring(7));
     } else if (roomId == 'all') {
       targets.addAll(
-        _peers
-            .where((p) => !p.isHuman && p.isOnline)
-            .map((p) => p.id),
+        _peers.where((p) => !p.isHuman && p.isOnline).map((p) => p.id),
       );
     } else if (roomId != null) {
       for (final room in _rooms) {
@@ -949,7 +1000,9 @@ class DemoHubApiClient extends HubApiClient {
       final isOnline = targetPeer?.isOnline ?? false;
       if (!isOnline) {
         hadOfflineTarget = true;
-      } else if (targetPeer != null && !targetPeer.isHuman && !targetPeer.muted) {
+      } else if (targetPeer != null &&
+          !targetPeer.isHuman &&
+          !targetPeer.muted) {
         onlineBotTargets.add(targetPeer);
       }
 
@@ -1110,7 +1163,9 @@ class DemoHubApiClient extends HubApiClient {
         _t('📋 **진행·대기 중인 업무 목록**\n', '📋 **Active & Queued Tasks**\n'),
       );
       if (activeTasks.isEmpty) {
-        buffer.writeln(_t('• 모든 업무가 완료되었습니다! 🎉', '• All tasks are complete! 🎉'));
+        buffer.writeln(
+          _t('• 모든 업무가 완료되었습니다! 🎉', '• All tasks are complete! 🎉'),
+        );
       } else {
         for (final t in activeTasks) {
           buffer.writeln('• [#${t.id}] ${t.title} (${t.status})');
@@ -1248,7 +1303,9 @@ class DemoHubApiClient extends HubApiClient {
     String language = 'ko',
   }) async {
     _voiceConfig = VoiceSttConfig(
-      provider: provider.trim().isNotEmpty ? provider.trim() : _voiceConfig.provider,
+      provider: provider.trim().isNotEmpty
+          ? provider.trim()
+          : _voiceConfig.provider,
       directSttEnabled: false,
       directProvider: _voiceConfig.directProvider,
       directModel: directModel.trim().isNotEmpty
@@ -1258,8 +1315,12 @@ class DemoHubApiClient extends HubApiClient {
           ? ttsProvider.trim()
           : _voiceConfig.ttsProvider,
       ttsEnabled: false,
-      ttsModel: ttsModel.trim().isNotEmpty ? ttsModel.trim() : _voiceConfig.ttsModel,
-      ttsVoice: ttsVoice.trim().isNotEmpty ? ttsVoice.trim() : _voiceConfig.ttsVoice,
+      ttsModel: ttsModel.trim().isNotEmpty
+          ? ttsModel.trim()
+          : _voiceConfig.ttsModel,
+      ttsVoice: ttsVoice.trim().isNotEmpty
+          ? ttsVoice.trim()
+          : _voiceConfig.ttsVoice,
       livekitEnabled: false,
       workerOnline: false,
       model: model.trim().isNotEmpty ? model.trim() : _voiceConfig.model,
@@ -1552,7 +1613,12 @@ class DemoHubApiClient extends HubApiClient {
     if (latestUpdate != null && latestUpdate.trim().isNotEmpty) {
       nextLatest = latestUpdate.trim();
       nextUpdates.add(
-        TaskUpdateEntry(at: now, by: 'Operator', kind: 'note', text: nextLatest),
+        TaskUpdateEntry(
+          at: now,
+          by: 'Operator',
+          kind: 'note',
+          text: nextLatest,
+        ),
       );
     } else if (nextStatus != current.status) {
       nextLatest = _t('상태 변경: $nextStatus', 'Status changed to $nextStatus');
@@ -1568,7 +1634,9 @@ class DemoHubApiClient extends HubApiClient {
     final updated = _copyTask(
       current,
       title: title != null ? title.trim() : current.title,
-      description: description != null ? description.trim() : current.description,
+      description: description != null
+          ? description.trim()
+          : current.description,
       status: nextStatus,
       priority: priority != null ? priority.trim() : current.priority,
       latestUpdate: nextLatest,
@@ -1663,7 +1731,9 @@ class DemoHubApiClient extends HubApiClient {
     String summary = '',
     Map<String, dynamic>? serviceConfig,
   }) async {
-    final cleanAlias = alias.trim().isEmpty ? 'Bot $_nextPeerSeq' : alias.trim();
+    final cleanAlias = alias.trim().isEmpty
+        ? 'Bot $_nextPeerSeq'
+        : alias.trim();
     final slug = cleanAlias
         .toLowerCase()
         .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
@@ -1836,7 +1906,9 @@ class DemoHubApiClient extends HubApiClient {
           ? cleanAlias
           : current.displayName,
       summary: summary != null ? summary.trim() : current.summary,
-      role: (role != null && role.trim().isNotEmpty) ? role.trim() : current.role,
+      role: (role != null && role.trim().isNotEmpty)
+          ? role.trim()
+          : current.role,
       updateVoice: shouldApplyVoice,
       voiceId: updateVoice ? voiceId : (voiceId ?? current.voiceId),
       voiceLabel: updateVoice ? voiceLabel : (voiceLabel ?? current.voiceLabel),

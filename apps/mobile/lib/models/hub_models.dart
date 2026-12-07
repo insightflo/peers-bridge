@@ -174,6 +174,9 @@ class PeerInfo {
     this.serviceProvider,
     this.cloudConnected = false,
     this.updateAvailable = false,
+    String? updateMode,
+    this.remoteUpdateStatus,
+    this.remoteUpdateDetail,
     this.voiceId,
     this.voiceLabel,
     this.voiceProvider,
@@ -181,7 +184,7 @@ class PeerInfo {
     this.effectiveVoiceLabel,
     this.effectiveVoiceProvider,
     this.hasWakeHook = false,
-  });
+  }) : _updateMode = updateMode;
 
   final String id;
   final String? alias;
@@ -210,6 +213,9 @@ class PeerInfo {
   final String? serviceProvider;
   final bool cloudConnected;
   final bool updateAvailable;
+  final String? _updateMode;
+  final String? remoteUpdateStatus;
+  final String? remoteUpdateDetail;
   final String? voiceId;
   final String? voiceLabel;
   final String? voiceProvider;
@@ -233,6 +239,18 @@ class PeerInfo {
 
   bool get isWorking => activity.toLowerCase() == 'working';
   bool get isWaiting => activity.toLowerCase() == 'waiting';
+
+  String get updateMode {
+    final explicit = _updateMode?.trim();
+    if (explicit != null && explicit.isNotEmpty) return explicit;
+    final k = (kind ?? '').toLowerCase();
+    final adapter = (clientAdapter ?? '').toLowerCase();
+    if (isHost || k == 'openbot' || adapter.contains('bridge')) {
+      return 'remote_bridge';
+    }
+    if (isHuman) return 'manual';
+    return 'bot_chat';
+  }
 
   String get adapterUpdateCommand {
     final adapter = (clientAdapter != null && clientAdapter!.trim().isNotEmpty)
@@ -302,6 +320,9 @@ class PeerInfo {
       serviceProvider: serviceProvider,
       cloudConnected: cloudConnected,
       updateAvailable: updateAvailable,
+      updateMode: _updateMode,
+      remoteUpdateStatus: remoteUpdateStatus,
+      remoteUpdateDetail: remoteUpdateDetail,
       voiceId: voiceId,
       voiceLabel: voiceLabel,
       voiceProvider: voiceProvider,
@@ -340,6 +361,9 @@ class PeerInfo {
     String? serviceProvider,
     bool? cloudConnected,
     bool? updateAvailable,
+    String? updateMode,
+    String? remoteUpdateStatus,
+    String? remoteUpdateDetail,
     String? voiceId,
     String? voiceLabel,
     String? voiceProvider,
@@ -376,6 +400,9 @@ class PeerInfo {
       serviceProvider: serviceProvider ?? this.serviceProvider,
       cloudConnected: cloudConnected ?? this.cloudConnected,
       updateAvailable: updateAvailable ?? this.updateAvailable,
+      updateMode: updateMode ?? _updateMode,
+      remoteUpdateStatus: remoteUpdateStatus ?? this.remoteUpdateStatus,
+      remoteUpdateDetail: remoteUpdateDetail ?? this.remoteUpdateDetail,
       voiceId: voiceId ?? this.voiceId,
       voiceLabel: voiceLabel ?? this.voiceLabel,
       voiceProvider: voiceProvider ?? this.voiceProvider,
@@ -444,6 +471,9 @@ class PeerInfo {
               serviceConfig['cloud_connected'] == 1),
       updateAvailable:
           json['update_available'] == true || json['update_available'] == 1,
+      updateMode: _stringOrNull(json['update_mode']),
+      remoteUpdateStatus: _stringOrNull(json['remote_update_status']),
+      remoteUpdateDetail: _stringOrNull(json['remote_update_detail']),
       voiceId: _stringOrNull(json['voice_id']),
       voiceLabel: _stringOrNull(json['voice_label']),
       voiceProvider: _stringOrNull(json['voice_provider']),
@@ -1124,6 +1154,46 @@ class ServerUpdateResult {
         updateCommand: _stringOrNull(json['update_command']) ?? '',
         error: _stringOrNull(json['error']),
       );
+}
+
+/// Result of `POST /api/peers/<id>/update`. Remote-bridge updates report a
+/// queued/updating lifecycle, while bot-chat updates may also carry the room
+/// and message used to ask the bot.
+class PeerUpdateResult {
+  const PeerUpdateResult({
+    required this.ok,
+    this.mode = '',
+    this.status = '',
+    this.detail,
+    this.targetId,
+    this.roomId,
+    this.messageId,
+  });
+
+  final bool ok;
+  final String mode;
+  final String status;
+  final String? detail;
+  final String? targetId;
+  final String? roomId;
+  final int? messageId;
+
+  factory PeerUpdateResult.fromJson(Map<String, dynamic> json, {bool? ok}) {
+    final rawMessageId = json['message_id'];
+    final messageId = rawMessageId is num
+        ? rawMessageId.toInt()
+        : int.tryParse((rawMessageId ?? '').toString());
+    return PeerUpdateResult(
+      ok: ok ?? json['ok'] == true,
+      mode: _stringOrNull(json['mode']) ?? '',
+      status: _stringOrNull(json['status']) ?? '',
+      detail: _stringOrNull(json['detail'] ?? json['message']),
+      targetId:
+          _stringOrNull(json['target_id']) ?? _stringOrNull(json['peer_id']),
+      roomId: _stringOrNull(json['room_id']),
+      messageId: messageId,
+    );
+  }
 }
 
 /// Voice STT & TTS capability returned by `GET /api/voice/config`.
