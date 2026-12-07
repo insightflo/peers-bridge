@@ -11,6 +11,7 @@ import '../services/background_alert_service.dart';
 import '../services/demo_hub_client.dart';
 import '../services/hub_api_client.dart';
 import '../services/notification_service.dart';
+import '../services/play_store_update_service.dart';
 import '../services/web_auth_service.dart';
 
 enum HubConnectionState { disconnected, connecting, live, reconnecting, error }
@@ -23,6 +24,7 @@ class HubController extends ChangeNotifier {
     BackgroundAlertService? backgroundAlertService,
     WebAuthService? webAuthService,
     AppUpdateService? appUpdateService,
+    PlayStoreUpdateService? playStoreUpdateService,
     List<Duration>? reconnectDelays,
     this.maxReconnectAttempts = 5,
     Future<VersionInfo?> Function(String appVersion)? standaloneUpdateFetcher,
@@ -37,6 +39,9 @@ class HubController extends ChangeNotifier {
            backgroundAlertService ?? BackgroundAlertService(),
        _webAuthService = webAuthService ?? WebAuthService(),
        _appUpdateService = appUpdateService ?? AppUpdateService(),
+       _ownsPlayStoreUpdateService = playStoreUpdateService == null,
+       _playStoreUpdateService =
+           playStoreUpdateService ?? PlayStoreUpdateService(),
        _standaloneUpdateFetcher =
            standaloneUpdateFetcher ??
            (clientFactory == null
@@ -50,7 +55,20 @@ class HubController extends ChangeNotifier {
              Duration(seconds: 5),
              Duration(seconds: 8),
              Duration(seconds: 10),
-           ];
+           ] {
+    if (isPlayStoreBuild) {
+      _playUpdateDownloadedSub = _playStoreUpdateService.onUpdateDownloaded
+          .listen((_) {
+            _playStoreUpdate = _playStoreUpdate.copyWith(
+              checked: true,
+              available: true,
+              downloaded: true,
+            );
+            _updateBannerDismissed = false;
+            notifyListeners();
+          });
+    }
+  }
 
   static const _kHubsKey = 'peers_bridge.hubs.v1';
   static const _kActiveHubKey = 'peers_bridge.active_hub.v1';
@@ -86,6 +104,9 @@ class HubController extends ChangeNotifier {
   final BackgroundAlertService _backgroundAlertService;
   final WebAuthService _webAuthService;
   final AppUpdateService _appUpdateService;
+  final bool _ownsPlayStoreUpdateService;
+  final PlayStoreUpdateService _playStoreUpdateService;
+  StreamSubscription<void>? _playUpdateDownloadedSub;
   bool get supportsInteractiveWebLogin => _webAuthService.isSupported;
   bool get supportsInAppApkUpdate =>
       !isPlayStoreBuild && _appUpdateService.isSupported;
@@ -235,11 +256,23 @@ class HubController extends ChangeNotifier {
   String? _appUpdateStatus;
   String? get appUpdateStatus => _appUpdateStatus;
 
-  /// Whether the HomeShell update banner should be visible: only when the
-  /// mobile app itself has a newer GitHub Release available (independent of
-  /// server version) and the user has not dismissed it.
-  bool get hasUpdateAlert =>
-      (_versionInfo?.appUpdateAvailable ?? false) && !_updateBannerDismissed;
+  PlayStoreUpdateStatus _playStoreUpdate = const PlayStoreUpdateStatus();
+  PlayStoreUpdateStatus get playStoreUpdate => _playStoreUpdate;
+  bool get hasPlayStoreUpdate =>
+      isPlayStoreBuild &&
+      (_playStoreUpdate.available || _playStoreUpdate.downloaded);
+  bool get playStoreUpdateDownloaded =>
+      isPlayStoreBuild && _playStoreUpdate.downloaded;
+
+  /// Whether the update banner should be visible:
+  /// - On Play Store builds: strictly when Google Play's official In-App
+  ///   Update API reports a live or downloaded Play Store update (never GitHub).
+  /// - On Direct APK builds: when GitHub Releases has a newer app version.
+  bool get hasUpdateAlert {
+    if (_updateBannerDismissed) return false;
+    if (isPlayStoreBuild) return hasPlayStoreUpdate;
+    return _versionInfo?.appUpdateAvailable ?? false;
+  }
 
   String _githubStarState = '';
   int _githubStarSnoozeUntilMs = 0;
@@ -1316,7 +1349,7 @@ class HubController extends ChangeNotifier {
 
   Future<void> checkForUpdates({bool refresh = false}) async {
     final c = _client;
-    if ((c == null && _standaloneUpdateFetcher == null) ||
+    if ((!isPlayStoreBuild && c == null && _standaloneUpdateFetcher == null) ||
         (_checkingUpdates && !refresh)) {
       return;
     }
@@ -1324,6 +1357,41 @@ class HubController extends ChangeNotifier {
     _checkingUpdates = true;
     notifyListeners();
     try {
+      if (isPlayStoreBuild) {
+        final playStatus = await _playStoreUpdateService.checkUpdate();
+        if (epoch != _connectionEpoch) return;
+        _playStoreUpdate = playStatus;
+
+        // Play Store builds never compare the mobile app against GitHub Releases.
+        // Only query the connected hub for server version / server update status.
+        if (c != null) {
+          try {
+            final raw = await c.fetchVersionInfo(
+              appVersion: appVersion,
+              refresh: refresh,
+            );
+            if (epoch != _connectionEpoch) return;
+            _versionInfo = VersionInfo(
+              serverVersion: raw.serverVersion,
+              appVersion: appVersion,
+              repo: raw.repo,
+              latestRelease: raw.latestRelease,
+              checkedAt: raw.checkedAt,
+              checkError: raw.checkError,
+              serverUpdateAvailable: raw.serverUpdateAvailable,
+              appUpdateAvailable: false,
+              versionMismatch: false,
+              updateAvailable: raw.serverUpdateAvailable,
+              deployMode: raw.deployMode,
+              selfUpdateEnabled: raw.selfUpdateEnabled,
+              updateCommand: raw.updateCommand,
+              updating: raw.updating,
+            );
+          } catch (_) {}
+        }
+        return;
+      }
+
       VersionInfo? info;
       if (c != null) {
         try {
@@ -1379,6 +1447,24 @@ class HubController extends ChangeNotifier {
         notifyListeners();
       }
     }
+  }
+
+  /// Starts Google Play's official In-App Update flow (or completes a
+  /// downloaded flexible update) on Play Store builds.
+  Future<PlayStoreUpdateActionResult> startPlayStoreUpdate() async {
+    if (!isPlayStoreBuild) {
+      return const PlayStoreUpdateActionResult(ok: false);
+    }
+    if (_playStoreUpdate.downloaded) {
+      final ok = await _playStoreUpdateService.completeUpdate();
+      return PlayStoreUpdateActionResult(
+        ok: ok,
+        started: ok,
+        completed: ok,
+        fallbackToStore: !ok,
+      );
+    }
+    return _playStoreUpdateService.startUpdate();
   }
 
   /// Triggers the hub's self-update and, on success, re-checks versions so the
@@ -2293,6 +2379,10 @@ class HubController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _playUpdateDownloadedSub?.cancel();
+    if (_ownsPlayStoreUpdateService) {
+      _playStoreUpdateService.dispose();
+    }
     _reconnectTimer?.cancel();
     _sseSub?.cancel();
     _client?.close();

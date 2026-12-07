@@ -9,7 +9,7 @@ Actionable, copy-paste-ready launch guide for publishing **`peers-bridge`** (`si
 Google Play requires an **Android App Bundle (`.aab`)** built with the `play` distribution flag.
 
 ### What `--dart-define=DISTRIBUTION=play` Changes
-- **Disables GitHub APK self-update UI/downloads** to comply with Google Play's Device & Network Abuse / Malicious Behavior policy (updates on Play builds are delivered exclusively by Google Play).
+- **Decouples mobile app updates from GitHub Releases & disables APK sideloading**: Play builds never compare the mobile app against GitHub Releases (preventing premature update prompts while Play review is pending) and instead use Google Play's official **In-App Updates API** (`com.google.android.play:app-update`, with fallback to Google Play Store listing). GitHub Releases are only queried for self-hosted **server** updates.
 - **Defaults the Background Alert Listener (Foreground Service) to opt-in (`false`)** so `HubAlertService` never starts automatically on launch without explicit user consent.
 
 ### Build Command

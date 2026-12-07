@@ -15,6 +15,7 @@ import 'package:peers_bridge_mobile/screens/onboarding_screen.dart';
 import 'package:peers_bridge_mobile/services/app_update_service.dart';
 import 'package:peers_bridge_mobile/services/background_alert_service.dart';
 import 'package:peers_bridge_mobile/services/hub_api_client.dart';
+import 'package:peers_bridge_mobile/services/play_store_update_service.dart';
 import 'package:peers_bridge_mobile/state/hub_controller.dart';
 
 http.Response _json(Object data, [int status = 200]) => http.Response(
@@ -112,6 +113,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   const bgChannel = MethodChannel(BackgroundAlertService.channelName);
+  const playUpdateChannel = MethodChannel(PlayStoreUpdateService.channelName);
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
@@ -119,6 +121,7 @@ void main() {
 
   tearDown(() {
     messenger.setMockMethodCallHandler(bgChannel, null);
+    messenger.setMockMethodCallHandler(playUpdateChannel, null);
   });
 
   group('Play Store build constants', () {
@@ -203,16 +206,36 @@ void main() {
     );
   });
 
-  group('Play Store UI compliance', () {
+  group('Play Store UI compliance & official In-App Updates', () {
     testWidgets(
-      'HubsTab exposes Privacy Policy link and routes Play app updates to Google Play (never APK)',
+      'Play build ignores GitHub Releases for app updates (prevents premature Play Store prompts) while keeping server updates',
       (tester) async {
+        messenger.setMockMethodCallHandler(playUpdateChannel, (call) async {
+          if (call.method == 'checkUpdate') {
+            return {
+              'ok': true,
+              'available': false,
+              'downloaded': false,
+            };
+          }
+          return null;
+        });
+
         final hub = _PlayFakeHub();
         addTearDown(hub.dispose);
+        var standaloneCalled = false;
         final controller = HubController(
           enableNotifications: false,
           isPlayStoreBuild: true,
           appVersion: '0.4.0',
+          playStoreUpdateService: PlayStoreUpdateService(
+            channel: playUpdateChannel,
+            isAndroidOverride: true,
+          ),
+          standaloneUpdateFetcher: (_) async {
+            standaloneCalled = true;
+            return null;
+          },
           clientFactory: (profile) => HubApiClient(
             baseUrl: profile.url,
             token: profile.token,
@@ -221,6 +244,14 @@ void main() {
         );
         addTearDown(controller.dispose);
         await _connect(controller, tester.pump);
+
+        // Even though /api/version reported GitHub v0.9.0 with app_update_available=true,
+        // Play Store build MUST NOT mark an app update when Google Play has none.
+        expect(standaloneCalled, isFalse);
+        expect(controller.hasPlayStoreUpdate, isFalse);
+        expect(controller.hasUpdateAlert, isFalse);
+        expect(controller.versionInfo?.appUpdateAvailable, isFalse);
+        expect(controller.versionInfo?.serverUpdateAvailable, isTrue);
 
         final opened = <Uri>[];
         await tester.pumpWidget(
@@ -254,42 +285,65 @@ void main() {
         await tester.pumpAndSettle();
         expect(opened, [Uri.parse(kPrivacyPolicyUrl)]);
 
-        // Version sync card hides APK download, shows Google Play update, keeps server update.
+        // Version card shows Up to date (Google Play) for app, hides both APK and premature Play button, keeps server update.
         await tester.scrollUntilVisible(
           find.text('버전 및 업데이트 동기화'),
           200,
           scrollable: scrollable,
         );
         await tester.scrollUntilVisible(
-          find.byKey(const ValueKey('hubs-play-store-update-tile')),
+          find.text('서버 지금 업데이트'),
           200,
           scrollable: scrollable,
         );
         await tester.pumpAndSettle();
 
+        expect(find.text('최신 상태 (Google Play)'), findsOneWidget);
         expect(find.text('최신 Android APK 다운로드 · 설치'), findsNothing);
-        expect(find.text('Google Play에서 업데이트'), findsOneWidget);
+        expect(find.byKey(const ValueKey('hubs-play-store-update-tile')), findsNothing);
         expect(find.text('서버 지금 업데이트'), findsOneWidget);
-
-        opened.clear();
-        await tester.tap(
-          find.byKey(const ValueKey('hubs-play-store-update-tile')),
-        );
-        await tester.pumpAndSettle();
-        expect(opened, [Uri.parse(kPlayStoreUrl)]);
-        expect(opened.any((u) => u.toString().endsWith('.apk')), isFalse);
       },
     );
 
     testWidgets(
-      'HomeShell hides GitHub APK update banner on Play Store builds',
+      'Play build uses Google Play In-App Updates when store update is live (and falls back to Play Store URL, never APK)',
       (tester) async {
+        final playCalls = <String>[];
+        var fallbackNext = false;
+        messenger.setMockMethodCallHandler(playUpdateChannel, (call) async {
+          playCalls.add(call.method);
+          if (call.method == 'checkUpdate') {
+            return {
+              'ok': true,
+              'available': true,
+              'downloaded': false,
+              'availableVersionCode': 99,
+              'flexibleAllowed': true,
+              'immediateAllowed': true,
+            };
+          }
+          if (call.method == 'startUpdate') {
+            return {
+              'ok': !fallbackNext,
+              'started': !fallbackNext,
+              'completed': false,
+              'fallbackToStore': fallbackNext,
+              'mode': 'flexible',
+            };
+          }
+          return null;
+        });
+
         final hub = _PlayFakeHub();
         addTearDown(hub.dispose);
         final controller = HubController(
           enableNotifications: false,
           isPlayStoreBuild: true,
           appVersion: '0.4.0',
+          playStoreUpdateService: PlayStoreUpdateService(
+            channel: playUpdateChannel,
+            isAndroidOverride: true,
+          ),
           clientFactory: (profile) => HubApiClient(
             baseUrl: profile.url,
             token: profile.token,
@@ -298,7 +352,75 @@ void main() {
         );
         addTearDown(controller.dispose);
         await _connect(controller, tester.pump);
+
+        expect(controller.hasPlayStoreUpdate, isTrue);
         expect(controller.hasUpdateAlert, isTrue);
+
+        final opened = <Uri>[];
+        await tester.pumpWidget(
+          MaterialApp(
+            home: ListenableBuilder(
+              listenable: controller,
+              builder: (_, _) => HomeShell(
+                controller: controller,
+                launcher: (uri) async {
+                  opened.add(uri);
+                  return true;
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Official Play update banner appears (never GitHub APK banner).
+        expect(find.byKey(const ValueKey('home-play-update-banner')), findsOneWidget);
+        expect(find.textContaining('새 업데이트 있음'), findsNothing);
+
+        // Tapping triggers native Google Play In-App Update flow.
+        await tester.tap(find.byKey(const ValueKey('home-play-update-action')));
+        await tester.pumpAndSettle();
+        expect(playCalls, contains('startUpdate'));
+        expect(opened, isEmpty);
+
+        // If Play In-App flow signals fallbackToStore, opens kPlayStoreUrl (never .apk).
+        fallbackNext = true;
+        await tester.tap(find.byKey(const ValueKey('home-play-update-action')));
+        await tester.pumpAndSettle();
+        expect(opened, [Uri.parse(kPlayStoreUrl)]);
+        expect(opened.any((u) => u.toString().endsWith('.apk')), isFalse);
+      },
+    );
+
+    testWidgets(
+      'HomeShell hides update banner on Play Store builds when only GitHub has a newer tag',
+      (tester) async {
+        messenger.setMockMethodCallHandler(playUpdateChannel, (call) async {
+          if (call.method == 'checkUpdate') {
+            return {'ok': true, 'available': false, 'downloaded': false};
+          }
+          return null;
+        });
+
+        final hub = _PlayFakeHub();
+        addTearDown(hub.dispose);
+        final controller = HubController(
+          enableNotifications: false,
+          isPlayStoreBuild: true,
+          appVersion: '0.4.0',
+          playStoreUpdateService: PlayStoreUpdateService(
+            channel: playUpdateChannel,
+            isAndroidOverride: true,
+          ),
+          clientFactory: (profile) => HubApiClient(
+            baseUrl: profile.url,
+            token: profile.token,
+            httpClient: hub.client,
+          ),
+        );
+        addTearDown(controller.dispose);
+        await _connect(controller, tester.pump);
+        expect(controller.hasUpdateAlert, isFalse);
 
         await tester.pumpWidget(
           MaterialApp(
@@ -310,33 +432,50 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        expect(find.byKey(const ValueKey('home-play-update-banner')), findsNothing);
         expect(find.textContaining('새 업데이트 있음'), findsNothing);
         expect(find.text('지금 업데이트'), findsNothing);
       },
     );
 
     testWidgets(
-      'OnboardingScreen hides GitHub APK update banner on Play Store builds',
+      'OnboardingScreen hides GitHub APK update banner and never fetches GitHub on Play Store builds',
       (tester) async {
+        messenger.setMockMethodCallHandler(playUpdateChannel, (call) async {
+          if (call.method == 'checkUpdate') {
+            return {'ok': true, 'available': false, 'downloaded': false};
+          }
+          return null;
+        });
+
+        var standaloneCalled = false;
         final controller = HubController(
           enableNotifications: false,
           isPlayStoreBuild: true,
           appVersion: '0.4.0',
-          standaloneUpdateFetcher: (_) async => VersionInfo.fromJson({
-            'server_version': '0.4.0',
-            'app_version': '0.9.0',
-            'latest_release': {
-              'version': '0.9.0',
-              'tag': 'v0.9.0',
-              'apk_url': _apkUrl,
-            },
-            'app_update_available': true,
-            'update_available': true,
-          }),
+          playStoreUpdateService: PlayStoreUpdateService(
+            channel: playUpdateChannel,
+            isAndroidOverride: true,
+          ),
+          standaloneUpdateFetcher: (_) async {
+            standaloneCalled = true;
+            return VersionInfo.fromJson({
+              'server_version': '0.4.0',
+              'app_version': '0.9.0',
+              'latest_release': {
+                'version': '0.9.0',
+                'tag': 'v0.9.0',
+                'apk_url': _apkUrl,
+              },
+              'app_update_available': true,
+              'update_available': true,
+            });
+          },
         );
         addTearDown(controller.dispose);
         await controller.checkForUpdates();
-        expect(controller.hasUpdateAlert, isTrue);
+        expect(standaloneCalled, isFalse);
+        expect(controller.hasUpdateAlert, isFalse);
 
         await tester.pumpWidget(
           MaterialApp(home: OnboardingScreen(controller: controller)),

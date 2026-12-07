@@ -353,7 +353,11 @@ class _HomeShellState extends State<HomeShell> {
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isPlayStore = widget.isPlayStoreBuild ?? c.isPlayStoreBuild;
-    final showUpdateBanner = c.hasUpdateAlert && !isPlayStore;
+    final showDirectUpdateBanner =
+        !isPlayStore && c.hasUpdateAlert && c.versionInfo != null;
+    final showPlayUpdateBanner =
+        isPlayStore && c.hasPlayStoreUpdate && !c.updateBannerDismissed;
+    final showAnyUpdateBanner = showDirectUpdateBanner || showPlayUpdateBanner;
     return Scaffold(
       appBar: AppBar(
         backgroundColor: isDark ? AppColors.darkChrome : AppColors.lightCard,
@@ -512,7 +516,20 @@ class _HomeShellState extends State<HomeShell> {
               progress: reconnectProgress,
               onRetryNow: c.connectActiveHub,
             ),
-          if (showUpdateBanner)
+          if (showPlayUpdateBanner)
+            _PlayStoreUpdateBanner(
+              s: s,
+              downloaded: c.playStoreUpdateDownloaded,
+              onUpdateNow: () async {
+                final res = await c.startPlayStoreUpdate();
+                if (!context.mounted) return;
+                if (res.fallbackToStore) {
+                  await _launchExternal(Uri.parse(kPlayStoreUrl));
+                }
+              },
+              onDismiss: c.dismissUpdateBanner,
+            ),
+          if (showDirectUpdateBanner)
             _UpdateBanner(
               s: s,
               info: c.versionInfo!,
@@ -548,7 +565,7 @@ class _HomeShellState extends State<HomeShell> {
               onOpenHubTab: () => setState(() => _tabIndex = 3),
               onDismiss: c.dismissUpdateBanner,
             ),
-          if (!showUpdateBanner &&
+          if (!showAnyUpdateBanner &&
               !c.isDemoMode &&
               c.connectionState == HubConnectionState.live &&
               c.shouldShowGithubStarPrompt)
@@ -747,6 +764,70 @@ class _HomeShellState extends State<HomeShell> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _PlayStoreUpdateBanner extends StatelessWidget {
+  const _PlayStoreUpdateBanner({
+    required this.s,
+    required this.downloaded,
+    required this.onUpdateNow,
+    required this.onDismiss,
+  });
+
+  final AppStrings s;
+  final bool downloaded;
+  final VoidCallback onUpdateNow;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const ValueKey('home-play-update-banner'),
+      width: double.infinity,
+      color: AppColors.emerald.withValues(alpha: 0.14),
+      padding: const EdgeInsets.fromLTRB(14, 6, 4, 6),
+      child: Row(
+        children: [
+          const Icon(Icons.shop_rounded, size: 18, color: AppColors.emerald),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              downloaded
+                  ? s.t(
+                      'Google Play 업데이트 다운로드 완료 · 재시작하여 설치하세요',
+                      'Google Play update ready · Restart to install',
+                    )
+                  : s.t(
+                      'Google Play에 새 앱 버전이 있습니다',
+                      'A new app update is available on Google Play',
+                    ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          TextButton(
+            key: const ValueKey('home-play-update-action'),
+            onPressed: onUpdateNow,
+            child: Text(
+              downloaded
+                  ? s.t('재시작', 'Restart')
+                  : s.t('Google Play 업데이트', 'Update'),
+            ),
+          ),
+          IconButton(
+            tooltip: s.t('닫기', 'Dismiss'),
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.close, size: 18),
+            onPressed: onDismiss,
+          ),
+        ],
       ),
     );
   }

@@ -21,6 +21,7 @@ class MainActivity : FlutterActivity() {
         private const val WEB_AUTH_CHANNEL = "si.insightflo.peers_bridge/web_auth"
         private const val VOICE_CHANNEL = "si.insightflo.peers_bridge/voice"
         private const val MEDIA_VIEWER_CHANNEL = "si.insightflo.peers_bridge/media_viewer"
+        private const val PLAY_UPDATE_CHANNEL = "si.insightflo.peers_bridge/play_update"
         private const val REQ_WEB_LOGIN = 4201
 
         @Volatile
@@ -31,6 +32,7 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         isForeground = true
+        playUpdateBridge?.checkDownloadedOnResume()
     }
 
     override fun onPause() {
@@ -40,6 +42,7 @@ class MainActivity : FlutterActivity() {
 
     private var pendingWebAuthResult: MethodChannel.Result? = null
     private var voiceBridge: VoiceBridge? = null
+    private var playUpdateBridge: PlayUpdateBridge? = null
     private var bgAlertsChannel: MethodChannel? = null
     private var pendingNotificationPayload: String? = null
 
@@ -298,6 +301,18 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        val playUpdateChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PLAY_UPDATE_CHANNEL)
+        val pub = PlayUpdateBridge(this, playUpdateChannel)
+        playUpdateBridge = pub
+        playUpdateChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "checkUpdate" -> pub.checkUpdate { payload -> runOnUiThread { result.success(payload) } }
+                "startUpdate" -> pub.startUpdate { payload -> runOnUiThread { result.success(payload) } }
+                "completeUpdate" -> pub.completeUpdate { ok -> runOnUiThread { result.success(ok) } }
+                else -> result.notImplemented()
+            }
+        }
     }
 
     override fun onRequestPermissionsResult(
@@ -314,6 +329,8 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         voiceBridge?.dispose()
         voiceBridge = null
+        playUpdateBridge?.dispose()
+        playUpdateBridge = null
         super.onDestroy()
     }
 

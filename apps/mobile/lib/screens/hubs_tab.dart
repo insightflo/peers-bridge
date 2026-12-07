@@ -684,9 +684,26 @@ class _VersionSyncCard extends StatelessWidget {
     return s.t('없음', 'None');
   }
 
+  String get _playAppUpdateLabel {
+    final st = controller.playStoreUpdate;
+    if (!st.checked) return s.t('확인 중', 'Checking');
+    if (st.downloaded) return s.t('다운로드 완료 · 재시작 필요', 'Downloaded · Restart required');
+    if (st.available) return s.t('Google Play 업데이트 있음', 'Update available on Google Play');
+    return s.t('최신 상태 (Google Play)', 'Up to date (Google Play)');
+  }
+
   /// (label, color) for the status pill.
   (String, Color) get _status {
     final info = controller.versionInfo;
+    if (isPlayStoreBuild) {
+      if (controller.hasPlayStoreUpdate || (info?.serverUpdateAvailable ?? false)) {
+        return (s.t('업데이트 필요', 'Update Available'), AppColors.rose);
+      }
+      if (info == null && !controller.playStoreUpdate.checked) {
+        return (s.t('확인 중', 'Checking'), AppColors.darkMuted);
+      }
+      return (s.t('최신 상태', 'Up to Date'), AppColors.emerald);
+    }
     if (info == null) return (s.t('확인 중', 'Checking'), AppColors.darkMuted);
     if (info.appUpdateAvailable || info.serverUpdateAvailable) {
       return (s.t('업데이트 필요', 'Update Available'), AppColors.rose);
@@ -703,7 +720,7 @@ class _VersionSyncCard extends StatelessWidget {
 
   bool get _showPlayStoreUpdateButton {
     if (!isPlayStoreBuild) return false;
-    return controller.versionInfo?.appUpdateAvailable ?? false;
+    return controller.hasPlayStoreUpdate;
   }
 
   bool get _serverNeedsUpdate {
@@ -715,6 +732,23 @@ class _VersionSyncCard extends StatelessWidget {
   // ---- Actions --------------------------------------------------------
 
   Future<void> _openPlayStore(BuildContext context) async {
+    final res = await controller.startPlayStoreUpdate();
+    if (!context.mounted) return;
+    if (res.started && !res.fallbackToStore) {
+      if (!res.completed) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              s.t(
+                'Google Play 업데이트를 시작했습니다.',
+                'Started Google Play update.',
+              ),
+            ),
+          ),
+        );
+      }
+      return;
+    }
     final ok = await launch(Uri.parse(kPlayStoreUrl));
     if (!ok && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -878,8 +912,21 @@ class _VersionSyncCard extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             _row(s.t('앱 버전', 'App Version'), _appVersionLabel),
+            if (isPlayStoreBuild)
+              _row(
+                s.t('앱 업데이트', 'App Update'),
+                _playAppUpdateLabel,
+                valueColor: controller.hasPlayStoreUpdate
+                    ? AppColors.emerald
+                    : null,
+              ),
             _row(s.t('서버 버전', 'Server Version'), _serverVersionLabel),
-            _row(s.t('최신 GitHub Release', 'Latest GitHub Release'), _releaseLabel),
+            _row(
+              isPlayStoreBuild
+                  ? s.t('최신 서버 릴리즈', 'Latest Server Release')
+                  : s.t('최신 GitHub Release', 'Latest GitHub Release'),
+              _releaseLabel,
+            ),
             if (info?.checkError != null)
               Padding(
                 padding: const EdgeInsets.only(top: 4, left: 132),
@@ -921,13 +968,17 @@ class _VersionSyncCard extends StatelessWidget {
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.shop_rounded, color: AppColors.emerald),
                 title: Text(
-                  s.t(
-                    'Google Play에서 업데이트',
-                    'Update on Google Play',
-                  ),
+                  controller.playStoreUpdateDownloaded
+                      ? s.t('업데이트 설치 · 앱 재시작', 'Restart to Finish Update')
+                      : s.t('Google Play에서 업데이트', 'Update on Google Play'),
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
-                trailing: const Icon(Icons.open_in_new, size: 18),
+                trailing: Icon(
+                  controller.playStoreUpdateDownloaded
+                      ? Icons.restart_alt_rounded
+                      : Icons.system_update_rounded,
+                  size: 18,
+                ),
                 onTap: () => _openPlayStore(context),
               ),
             ],
