@@ -3609,7 +3609,6 @@ class HerdrBridgeDaemon:
                 if all(w.revoked for w in self.workers) and self.workers:
                     break
                 self._hb_wake_event.wait(self.status_sync_sec)
-                self._hb_wake_event.clear()
         finally:
             self.stop()
             for worker in self.workers:

@@ -29,10 +29,11 @@ def test_versions_stay_in_sync_across_repo() -> None:
     assert m_app, "Missing kAppVersion in apps/mobile/lib/models/hub_models.dart"
     assert m_app.group(1) == hub_version, f"kAppVersion {m_app.group(1)} != VERSION {hub_version}"
 
-    # Python bridge/client version constants (grokbot_bridge.py is owned by Track G1).
+    # Python bridge/client version constants across all bundled scripts.
     for filename, constant in (
         ("openbot_bridge.py", "BRIDGE_VERSION"),
         ("herdr_bridge.py", "BRIDGE_VERSION"),
+        ("grokbot_bridge.py", "BRIDGE_VERSION"),
         ("peers_client.py", "CLIENT_VERSION"),
         ("service_bridge.py", "BRIDGE_VERSION"),
     ):

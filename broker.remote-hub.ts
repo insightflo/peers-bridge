@@ -4032,7 +4032,7 @@ function pruneRemotePeerUpdates(nowMs = Date.now()): void {
     const ageMs = nowMs - updatedMs;
     if (entry.status === "updated" && ageMs >= REMOTE_UPDATE_UPDATED_RETENTION_MS) {
       remotePeerUpdates.delete(peerId);
-    } else if ((entry.status === "queued" || entry.status === "updating") && ageMs >= REMOTE_UPDATE_STALE_MS) {
+    } else if ((entry.status === "queued" || entry.status === "updating" || entry.status === "failed") && ageMs >= REMOTE_UPDATE_STALE_MS) {
       remotePeerUpdates.delete(peerId);
     }
   }

@@ -1212,6 +1212,7 @@ class GrokBotBridgeDaemon:
         self._followup_busy: dict[str, str] = {}  # bot_name -> last busy label reported by watcher
         self._stop = threading.Event()
         self._wake = threading.Event()
+        self._hb_wake = threading.Event()
         self._interrupt_event = threading.Event()
         self._interrupt_seqs: dict[str, int] = {}
         self._revoked = False
@@ -1937,7 +1938,11 @@ class GrokBotBridgeDaemon:
             self._handle_update_request()
 
     def _heartbeat_loop(self) -> None:
-        while not self._stop.wait(self.heartbeat_sec):
+        while not self._stop.is_set():
+            self._hb_wake.wait(self.heartbeat_sec)
+            self._hb_wake.clear()
+            if self._stop.is_set():
+                break
             if not self.host_id:
                 continue
             try:
@@ -1947,6 +1952,7 @@ class GrokBotBridgeDaemon:
                 if exc.code == 410:
                     self._revoked = True
                     self._stop.set()
+                    self._hb_wake.set()
                     return
             except Exception:
                 pass
@@ -1956,7 +1962,12 @@ class GrokBotBridgeDaemon:
         if event_name == "revoked":
             self._revoked = True
             self._stop.set()
+            self._hb_wake.set()
             return True
+        if event_name == "peer_update_requested":
+            self._hb_wake.set()
+            self._wake.set()
+            return False
         if event_name in ("wake", "interrupt"):
             payload: dict[str, Any] = {}
             if data_str:
@@ -2049,6 +2060,7 @@ class GrokBotBridgeDaemon:
 
     def stop(self) -> None:
         self._stop.set()
+        self._hb_wake.set()
         self._interrupt_event.set()
         self._wake.set()
         if self.host_id and not self._revoked:
