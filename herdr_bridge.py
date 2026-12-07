@@ -190,6 +190,7 @@ DEFAULT_STATUS_SYNC_SEC = 5.0
 DEFAULT_FOLLOWUP_POLL_SEC = 8.0
 DEFAULT_FOLLOWUP_WINDOW_SEC = 3600.0
 DEFAULT_COALESCE_SEC = 1.2
+DEFAULT_REPLY_POLL_SEC = 1.5
 MAX_FOLLOWUP_TURNS = 5
 MIN_FOLLOWUP_REPLY_CHARS = 3
 MAX_ATTACHMENT_NAME_LENGTH = 128
@@ -208,8 +209,28 @@ INTERRUPT_CMD_RE = re.compile(
     r"^\s*(?:!중단|!멈춰|!stop|/stop|/cancel|/interrupt)\s*$",
     re.IGNORECASE,
 )
+QUICK_STATUS_QUERY_RE = re.compile(
+    r"^\s*(?:"
+    r"뭐\s*해|뭐\s*하고\s*있어|지금\s*뭐\s*해|지금\s*뭐\s*하고\s*있어|"
+    r"진행\s*상황(?:\s*(?:보고해줘|알려줘|어때|공유해줘|좀))?|"
+    r"어디까지(?:\s*(?:됐어|왔어|했어|진행됐어|갔어))?|"
+    r"상황(?:\s*(?:알려줘|보고해줘|어때|좀))?|"
+    r"상태(?:\s*(?:알려줘|어때|좀))?|"
+    r"status|progress|what\s+are\s+you\s+doing"
+    r")\s*[?!.？。~]*\s*$",
+    re.IGNORECASE,
+)
 HORIZONTAL_RULE_RE = re.compile(r"^\s*(?:[─━═┄┈─]{8,}|[-_=]{12,})\s*$")
 BARE_PROMPT_RE = re.compile(r"^\s*[>❯›]\s*(?:(?:Type a message|Ask anything|Send a message|Message)\.{0,3})?\s*$")
+BACKGROUND_TASK_FOOTER_RE = re.compile(
+    r"^\s*[●•·◦○]\s+\[\d{2}:\d{2}:\d{2}\]\s+.*\b(?:running|queued|waiting|pending|done|failed|completed)\s*$",
+    re.IGNORECASE,
+)
+ACTIVE_FOREGROUND_TOOL_RE = re.compile(
+    r"^\s*(?:[●○◯◉◎▸▾▶▼]|[\u2800-\u28ff])\s*"
+    r"(?:Running|Reading|Editing|Writing|Searching|Listing|Checking|Fetching|Exploring|Waiting|Thinking)\b",
+    re.IGNORECASE,
+)
 FOOTER_LINE_RE = re.compile(
     r"^\s*(?:\?\s*for shortcuts\b|ctrl\+c to exit\b|esc to (?:interrupt|cancel)\b|shift\+tab\b)",
     re.IGNORECASE,
@@ -328,6 +349,14 @@ def is_interrupt_command(text: str) -> bool:
     return bool(INTERRUPT_CMD_RE.match(str(text or "")))
 
 
+def is_quick_status_query(text: str) -> bool:
+    """Return True for short mid-work status pings (`뭐해?`, `진행상황`, `어디까지?`, `status`)."""
+    s = str(text or "").strip()
+    if not s or len(s) > 36 or "\n" in s:
+        return False
+    return bool(QUICK_STATUS_QUERY_RE.match(s))
+
+
 def is_human_message(message: dict[str, Any]) -> bool:
     """Return True when a broker message came from a human operator / dashboard."""
     from_role = str(message.get("from_role") or "").strip().lower()
@@ -412,6 +441,10 @@ def _strip_tui_footer(lines: list[str]) -> list[str]:
             end -= 1
             continue
         if FOOTER_LINE_RE.match(stripped) or "? for shortcuts" in stripped.lower():
+            saw_footer_chrome = True
+            end -= 1
+            continue
+        if BACKGROUND_TASK_FOOTER_RE.match(line):
             saw_footer_chrome = True
             end -= 1
             continue
@@ -885,6 +918,78 @@ def extract_hc_reply(
     dedented = textwrap.dedent("\n".join(cleaned))
     collapsed = re.sub(r"\n{3,}", "\n\n", dedented)
     return collapsed.strip()
+
+
+def screen_has_foreground_activity(screen_text: str) -> bool:
+    """Return True if the TUI above the prompt bar still shows active foreground work.
+
+    Background tasks rendered below the `>` prompt (`● [11:31:51] ... running`) are
+    stripped by `_strip_tui_footer` so they do NOT falsely keep foreground turns busy.
+    """
+    lines = _strip_tui_footer(strip_ansi(screen_text).split("\n")) if screen_text else []
+    if not lines:
+        return False
+    last_prompt = _find_last_user_prompt_idx(lines)
+    tail = lines[last_prompt + 1 :] if last_prompt is not None else lines[-20:]
+    for raw in reversed(tail):
+        stripped = raw.strip()
+        if not stripped or HORIZONTAL_RULE_RE.match(stripped):
+            continue
+        if SPINNER_CHROME_RE.match(raw):
+            return True
+        if STEP_CHECKLIST_HEADER_RE.match(raw):
+            return bool(re.match(r"^\s*[\u2800-\u28ff]", raw))
+        if STEP_CHECKLIST_ITEM_RE.match(raw):
+            continue
+        if ACTIVE_FOREGROUND_TOOL_RE.match(raw):
+            return True
+        if THOUGHT_CHROME_RE.match(raw) and "thinking" in stripped.lower():
+            return True
+        if TOOL_CHROME_RE.match(raw) or ACTIONS_SUMMARY_CHROME_RE.match(raw) or TOOL_RESULT_PREVIEW_RE.match(raw):
+            return True
+        return False
+    return False
+
+
+def extract_hc_live_status(screen_text: str) -> str:
+    """Extract a concise 1-line summary of what a working terminal is doing right now."""
+    if not screen_text:
+        return ""
+    raw_lines = strip_ansi(screen_text).split("\n")
+    body_lines = _strip_tui_footer(raw_lines)
+    last_prompt = _find_last_user_prompt_idx(body_lines)
+    tail = body_lines[last_prompt + 1 :] if last_prompt is not None else body_lines[-25:]
+
+    step_header = ""
+    active_step_item = ""
+    active_spinner = ""
+    active_tool = ""
+    for line in tail:
+        s = line.strip()
+        if not s:
+            continue
+        if STEP_CHECKLIST_HEADER_RE.match(line):
+            step_header = re.sub(r"^[\u2800-\u28ff●○◯◉◎✓✔✗✘▸▾▶▼\s]+", "", s).strip()
+        elif STEP_CHECKLIST_ITEM_RE.match(line) and re.match(r"^\s*(?:[\u2800-\u28ff]|[●◉◎])", line):
+            active_step_item = re.sub(r"^[\u2800-\u28ff●◉◎\s]+", "", s).strip()
+        elif SPINNER_CHROME_RE.match(line):
+            active_spinner = re.sub(r"^[\u2800-\u28ff\s]+", "", s).strip()
+        elif ACTIVE_FOREGROUND_TOOL_RE.match(line) or TOOL_CHROME_RE.match(line):
+            active_tool = re.sub(r"^[\u2800-\u28ff●○◯◉◎▸▾▶▼✓✔✗✘◆◇\s]+", "", s).strip()
+            active_tool = EXPAND_CHROME_RE.sub("", active_tool).strip()
+
+    if step_header:
+        summary = f"{step_header} ({active_step_item})" if active_step_item else step_header
+        return summary[:140]
+    if active_spinner:
+        return active_spinner[:140]
+    if active_tool:
+        return active_tool[:140]
+    for line in reversed(raw_lines[-10:]):
+        if BACKGROUND_TASK_FOOTER_RE.match(line):
+            bg = re.sub(r"^[●•·◦○\s]+", "", line.strip())
+            return f"백그라운드 작업: {bg}"[:140]
+    return ""
 
 
 @dataclass
@@ -1428,6 +1533,11 @@ class HerdrSessionWorker:
             self.queue_ack = _env_bool("PEERS_HERDR_QUEUE_ACK", False)
         else:
             self.queue_ack = bool(queue_ack)
+        self.reply_poll_sec: float = _env_float(
+            "PEERS_HERDR_REPLY_POLL_SEC",
+            DEFAULT_REPLY_POLL_SEC,
+            minimum=0.1,
+        )
 
         self.peer_id: str = ""
         self.revoked: bool = False
@@ -1441,6 +1551,8 @@ class HerdrSessionWorker:
         self.last_seen_state: str = ""
         self.last_activity_ts: float = 0.0
         self._last_followup_mono: float = 0.0
+        self._running_since_mono: float = 0.0
+        self._expecting_deferred_reply: bool = False
 
         self._state_lock = threading.RLock()
         self._coalesce_cond = threading.Condition(self._state_lock)
@@ -1841,12 +1953,25 @@ class HerdrSessionWorker:
 
             entry = self.hc.find_terminal(self.session.terminal, terminals)
             state = self.hc.terminal_state(entry)
+            now_mono = time.monotonic()
             with self._state_lock:
                 self.last_seen_state = state
+                if state == "running":
+                    if self._running_since_mono <= 0:
+                        self._running_since_mono = now_mono
+                else:
+                    self._running_since_mono = 0.0
+                running_for = (now_mono - self._running_since_mono) if self._running_since_mono > 0 else 0.0
+                deferred_pending = self._expecting_deferred_reply
 
             self._sync_activity_for_terminal(entry, terminals)
 
-            if state != "waiting":
+            # Normally skip hc.read while terminal is actively running. However, if a
+            # background task keeps `hc` status="working" (running >= 12s) or a long turn
+            # timed out mid-work (deferred_pending), peek at the screen and deliver as soon
+            # as foreground activity above `>` is idle!
+            allow_bg_peek = state == "running" and (deferred_pending or running_for >= 12.0)
+            if state != "waiting" and not allow_bg_peek:
                 return None
 
             try:
@@ -1857,6 +1982,9 @@ class HerdrSessionWorker:
                     file=sys.stderr,
                     flush=True,
                 )
+                return None
+
+            if allow_bg_peek and screen_has_foreground_activity(current_snapshot):
                 return None
 
             if not current_snapshot or current_snapshot == prev_snapshot:
@@ -1909,6 +2037,7 @@ class HerdrSessionWorker:
                 if len(self._recent_sent_replies) > 10:
                     self._recent_sent_replies = self._recent_sent_replies[-10:]
                 self.last_seen_state = "waiting"
+                self._expecting_deferred_reply = False
 
             self.hub.send_message(
                 from_id=pid,
@@ -2230,6 +2359,30 @@ class HerdrSessionWorker:
             already_waiting_live = self._dispatching and self._dispatching_live
         sender_label = str(message.get("from_alias") or from_id)
 
+        # Instant mid-work side-reply: when a human asks a quick status check ("뭐해?",
+        # "진행상황", "어디까지?") while a long turn is already running, answer immediately
+        # from the live screen without disturbing or queuing into the active turn.
+        if (
+            live
+            and already_waiting_live
+            and not force
+            and is_human_message(message)
+            and is_quick_status_query(cleaned_text)
+        ):
+            self._mark_delivered(msg_id)
+            live_detail = ""
+            try:
+                live_detail = extract_hc_live_status(self.hc.read(self.session.terminal))
+            except Exception:
+                live_detail = ""
+            status_reply = (
+                f"⏳ [{self.session.alias}] 지금 작업 진행 중입니다 — {live_detail}. 끝나면 바로 답변 보낼게요!"
+                if live_detail
+                else f"⏳ [{self.session.alias}] 지금 이전 요청 작업 진행 중입니다. 끝나면 바로 답변 보낼게요!"
+            )
+            self._reply_to_message(message, status_reply)
+            return "quick_status_replied"
+
         # In queue mode (default for coding agents), if our bridge is already waiting on
         # a previous live turn, coalesce rapid follow-ups and inject directly into the
         # coding agent's input queue so messages are never blocked or dropped.
@@ -2281,6 +2434,89 @@ class HerdrSessionWorker:
                 self._dispatch_lock.release()
             self._safe_set_activity("idle", "", force=True)
 
+    def _wait_for_live_reply(
+        self,
+        *,
+        terminal: str,
+        before_screen: str,
+        marker: str,
+        prompt: str,
+        turn_gen: int,
+    ) -> tuple[bool, str, str | None]:
+        """Wait for a live terminal turn to finish, returning `(wait_ok, wait_err, stable_screen)`.
+
+        Runs `hc.wait` in a helper thread while polling `hc.read` so replies finish in ~3s
+        even when an unrelated background task (e.g. `gh run watch`) keeps `hc` status="working".
+        """
+        wait_result: dict[str, Any] = {"ok": False, "err": ""}
+        wait_done = threading.Event()
+
+        def _run_wait() -> None:
+            try:
+                ok, err = self.hc.wait(terminal, timeout_sec=self.timeout_sec)
+                wait_result["ok"] = ok
+                wait_result["err"] = err
+            except Exception as exc:
+                wait_result["ok"] = False
+                wait_result["err"] = str(exc)
+            finally:
+                wait_done.set()
+
+        t = threading.Thread(target=_run_wait, daemon=True, name=f"hc-wait-{terminal}")
+        t.start()
+
+        # Fast path: if `hc.wait` finishes immediately (or in unit tests), return with zero extra reads.
+        if wait_done.wait(timeout=0.05):
+            return bool(wait_result["ok"]), str(wait_result["err"]), None
+
+        deadline = time.monotonic() + max(1.0, self.timeout_sec)
+        poll_interval = max(0.1, self.reply_poll_sec)
+        last_norm_cand = ""
+        stable_hits = 0
+
+        while not wait_done.is_set():
+            with self._state_lock:
+                if self._interrupt_gen != turn_gen or self._stop_event.is_set():
+                    return False, "interrupted", None
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                break
+            if wait_done.wait(timeout=min(poll_interval, rem)):
+                break
+            with self._state_lock:
+                if self._interrupt_gen != turn_gen or self._stop_event.is_set():
+                    return False, "interrupted", None
+                recent_sent = list(self._recent_sent_replies)
+            try:
+                cur_screen = self.hc.read(terminal)
+            except Exception:
+                continue
+            if not cur_screen or cur_screen == before_screen:
+                continue
+            if screen_has_foreground_activity(cur_screen):
+                last_norm_cand = ""
+                stable_hits = 0
+                continue
+            cand = extract_hc_reply(before_screen, cur_screen, prompt_marker=marker, prompt_text=prompt)
+            if cand and recent_sent:
+                cand = strip_already_sent_reply(cand, recent_sent, suppress_full_duplicate=True)
+            norm_cand = _normalize_reply_text(cand)
+            if norm_cand:
+                if norm_cand == last_norm_cand:
+                    stable_hits += 1
+                else:
+                    last_norm_cand = norm_cand
+                    stable_hits = 1
+                if stable_hits >= 2:
+                    return True, "", cur_screen
+            else:
+                last_norm_cand = ""
+                stable_hits = 0
+
+        if wait_done.is_set():
+            return bool(wait_result["ok"]), str(wait_result["err"]), None
+        return False, f"hc wait timed out after {int(self.timeout_sec)}s", None
+
     def _dispatch_live_hc(
         self,
         message: dict[str, Any],
@@ -2310,16 +2546,25 @@ class HerdrSessionWorker:
         # Mark delivered right after injection so restarts mid-turn never duplicate prompts.
         self._mark_delivered(message.get("id"))
 
-        wait_ok, wait_err = self.hc.wait(terminal, timeout_sec=self.timeout_sec)
+        wait_ok, wait_err, polled_screen = self._wait_for_live_reply(
+            terminal=terminal,
+            before_screen=before_screen,
+            marker=marker,
+            prompt=prompt,
+            turn_gen=turn_gen,
+        )
         with self._state_lock:
             if self._interrupt_gen != turn_gen:
                 return "interrupted"
 
-        try:
-            after_screen = self.hc.read(terminal)
-        except Exception as exc:
-            self._reply_to_message(message, f"⚠️ [{alias}] 터미널({terminal}) 화면 읽기 실패: {exc}")
-            return "dispatched_hc"
+        if polled_screen is not None:
+            after_screen = polled_screen
+        else:
+            try:
+                after_screen = self.hc.read(terminal)
+            except Exception as exc:
+                self._reply_to_message(message, f"⚠️ [{alias}] 터미널({terminal}) 화면 읽기 실패: {exc}")
+                return "dispatched_hc"
 
         extracted_reply = extract_hc_reply(before_screen, after_screen, prompt_marker=marker, prompt_text=prompt)
         with self._state_lock:
@@ -2331,17 +2576,28 @@ class HerdrSessionWorker:
                 suppress_full_duplicate=False,
             )
         reply = extracted_reply
+        still_working = False
         if not reply:
-            if not wait_ok:
+            still_working = screen_has_foreground_activity(after_screen)
+            if still_working:
+                live_detail = extract_hc_live_status(after_screen)
+                reply = (
+                    f"⏳ [{alias}] 아직 작업 진행 중입니다 ({live_detail}). 완료되면 바로 답변 보낼게요."
+                    if live_detail
+                    else f"⏳ [{alias}] 아직 작업 진행 중입니다. 완료되면 바로 답변 보낼게요."
+                )
+            elif not wait_ok:
                 reply = f"⚠️ [{alias}] 터미널({terminal}) 응답 대기 실패: {wait_err}"
             else:
                 reply = f"⚠️ [{alias}] 터미널({terminal})에서 새 응답을 감지하지 못했습니다."
 
+        with self._state_lock:
+            self._expecting_deferred_reply = bool(still_working)
         self._record_forwarded_context(
             message=message,
             snapshot=after_screen,
             reply=extracted_reply,
-            terminal_state="running" if not wait_ok else "waiting",
+            terminal_state="running" if (not wait_ok or still_working) else "waiting",
         )
         self._reply_to_message(message, reply)
 
@@ -2358,16 +2614,25 @@ class HerdrSessionWorker:
             self._safe_set_activity("working", f"{fu_sender} 후속 요청 처리 중…", force=True)
 
             fu_before_screen = current_screen
-            fu_wait_ok, fu_wait_err = self.hc.wait(terminal, timeout_sec=self.timeout_sec)
+            fu_wait_ok, fu_wait_err, fu_polled_screen = self._wait_for_live_reply(
+                terminal=terminal,
+                before_screen=fu_before_screen,
+                marker=fu_marker,
+                prompt=fu_prompt,
+                turn_gen=turn_gen,
+            )
             with self._state_lock:
                 if self._interrupt_gen != turn_gen:
                     return "interrupted"
 
-            try:
-                fu_after_screen = self.hc.read(terminal)
-            except Exception as exc:
-                self._reply_to_message(fu_msg, f"⚠️ [{alias}] 터미널({terminal}) 화면 읽기 실패: {exc}")
-                return "dispatched_hc"
+            if fu_polled_screen is not None:
+                fu_after_screen = fu_polled_screen
+            else:
+                try:
+                    fu_after_screen = self.hc.read(terminal)
+                except Exception as exc:
+                    self._reply_to_message(fu_msg, f"⚠️ [{alias}] 터미널({terminal}) 화면 읽기 실패: {exc}")
+                    return "dispatched_hc"
 
             fu_extracted = extract_hc_reply(
                 fu_before_screen,
@@ -2384,17 +2649,28 @@ class HerdrSessionWorker:
                     suppress_full_duplicate=False,
                 )
             fu_reply = fu_extracted
+            fu_still_working = False
             if not fu_reply:
-                if not fu_wait_ok:
+                fu_still_working = screen_has_foreground_activity(fu_after_screen)
+                if fu_still_working:
+                    live_detail = extract_hc_live_status(fu_after_screen)
+                    fu_reply = (
+                        f"⏳ [{alias}] 아직 작업 진행 중입니다 ({live_detail}). 완료되면 바로 답변 보낼게요."
+                        if live_detail
+                        else f"⏳ [{alias}] 아직 작업 진행 중입니다. 완료되면 바로 답변 보낼게요."
+                    )
+                elif not fu_wait_ok:
                     fu_reply = f"⚠️ [{alias}] 터미널({terminal}) 응답 대기 실패: {fu_wait_err}"
                 else:
                     fu_reply = f"⚠️ [{alias}] 터미널({terminal})에서 새 응답을 감지하지 못했습니다."
 
+            with self._state_lock:
+                self._expecting_deferred_reply = bool(fu_still_working)
             self._record_forwarded_context(
                 message=fu_msg,
                 snapshot=fu_after_screen,
                 reply=fu_extracted,
-                terminal_state="running" if not fu_wait_ok else "waiting",
+                terminal_state="running" if (not fu_wait_ok or fu_still_working) else "waiting",
             )
             self._reply_to_message(fu_msg, fu_reply)
             current_screen = fu_after_screen

@@ -1663,7 +1663,10 @@ def test_followup_watcher_recovers_final_reply_after_hc_wait_timeout(
             "text": "전체 테스트 돌려줘",
         }
     )
-    assert "응답 대기 실패" in fake_broker.sent_messages[-1]["text"]
+    assert (
+        "아직 작업 진행 중입니다" in fake_broker.sent_messages[-1]["text"]
+        or "응답 대기 실패" in fake_broker.sent_messages[-1]["text"]
+    )
     assert worker.last_seen_state == "running"
 
     # Once the long test finishes and terminal returns to done, follow-up watcher delivers the result.
@@ -2275,6 +2278,194 @@ def test_rapid_followups_coalesce_into_single_hc_send_with_attachments(
     assert fake_broker.sent_messages[0]["text"] == "1차 완료."
     assert fake_broker.sent_messages[1]["text"] == "A와 B 모두 반영 완료했습니다."
     assert fake_broker.sent_messages[1]["reply_to_id"] == 903
+
+
+def test_background_task_footer_does_not_block_reply_and_quick_status_answers_immediately(
+    fake_broker: FakeBrokerServer, tmp_path: Path
+) -> None:
+    before_screen = (
+        "────────────────────────────\n"
+        "> \n"
+        "────────────────────────────\n"
+        "  ● [11:31:51] gh run watch 47736163898 --exit-status running\n"
+        "────────────────────────────\n"
+        "esc to cancel          Gemini 4 Neon · high · 1 task(s) · /tasks\n"
+    )
+    working_screen = (
+        "> [peers-bridge · CEO] 뭐해?\n\n"
+        "⡿  3/5 steps · Add ElevenLabs STT UI\n"
+        "     ● Add ElevenLabs STT UI\n"
+        "⣽  Running command... 2s\n"
+        "────────────────────────────\n"
+        "> \n"
+        "────────────────────────────\n"
+        "  ● [11:31:51] gh run watch 47736163898 --exit-status running\n"
+        "────────────────────────────\n"
+        "esc to cancel          Gemini 4 Neon · high · 1 task(s) · /tasks\n"
+    )
+    done_screen = (
+        "> [peers-bridge · CEO] 뭐해?\n\n"
+        "● Ran (gh run view 47736163898) (ctrl+o to expand)\n\n"
+        "  ElevenLabs 음성인식(v0.5.2)은 라이브 배포 마쳤고 모바일 빌드 지켜보고 있습니다.\n"
+        "────────────────────────────\n"
+        "> \n"
+        "────────────────────────────\n"
+        "  ● [11:31:51] gh run watch 47736163898 --exit-status running\n"
+        "────────────────────────────\n"
+        "esc to cancel          Gemini 4 Neon · high · 1 task(s) · /tasks\n"
+    )
+
+    assert hb.screen_has_foreground_activity(working_screen) is True
+    assert hb.screen_has_foreground_activity(done_screen) is False
+    assert "3/5 steps" in hb.extract_hc_live_status(working_screen)
+    assert hb.is_quick_status_query("뭐해?") is True
+    assert hb.is_quick_status_query("진행상황 보고해줘") is True
+    assert hb.is_quick_status_query("일레븐랩스 모델 추가해줘") is False
+
+    # Simulate `hc wait` hanging due to background task while foreground reply completes quickly!
+    screen_box = {"text": before_screen}
+    sent_prompts: list[str] = []
+    wait_blocked = threading.Event()
+    unblock_wait = threading.Event()
+
+    class BgStuckHc(hb.HcRunner):
+        def list_terminals(self) -> list[dict[str, Any]]:
+            return [{"address": "t4kw", "state": "live", "status": "working"}]
+
+        def read(self, terminal: str, lines: int = 200) -> str:
+            return screen_box["text"]
+
+        def send(self, terminal: str, text: str) -> None:
+            sent_prompts.append(text)
+            screen_box["text"] = working_screen
+
+        def wait(self, terminal: str, timeout_sec: float = 300.0) -> tuple[bool, str]:
+            wait_blocked.set()
+            unblock_wait.wait(timeout=5.0)
+            return True, ""
+
+    worker = _make_worker(
+        fake_broker,
+        tmp_path,
+        session=hb.SessionConfig(alias="LeadBot", terminal="t4kw"),
+        hc_runner_fn=lambda *a, **kw: subprocess.CompletedProcess(a[0], 0, "", ""),
+    )
+    worker.timeout_sec = 10.0
+    worker.hc = BgStuckHc()
+    worker.reply_poll_sec = 0.08
+
+    msg1 = {
+        "id": 951,
+        "from_id": "ceo-id",
+        "from_alias": "CEO",
+        "from_role": "human",
+        "room_id": "direct:t4kw",
+        "text": "현재 배포 상태 확인해줘",
+    }
+    t1 = threading.Thread(target=worker.handle_message, args=(msg1,), daemon=True)
+    t1.start()
+    assert wait_blocked.wait(timeout=2.0)
+
+    # While Turn 1 is actively working, CEO asks "뭐해?" -> instant side-reply without hc.send!
+    msg_ping = {
+        "id": 952,
+        "from_id": "ceo-id",
+        "from_alias": "CEO",
+        "from_role": "human",
+        "room_id": "direct:t4kw",
+        "text": "뭐해?",
+    }
+    assert worker.handle_message(msg_ping) == "quick_status_replied"
+    assert len(sent_prompts) == 1  # NOT injected into busy terminal!
+    assert len(fake_broker.sent_messages) == 1
+    assert "3/5 steps" in fake_broker.sent_messages[0]["text"]
+    assert 952 in fake_broker.delivered_ids
+
+    # Now foreground finishes even though background `gh run watch` keeps `hc.wait` stuck!
+    screen_box["text"] = done_screen
+    t1.join(timeout=3.0)
+    assert not t1.is_alive()
+    assert len(fake_broker.sent_messages) == 2
+    assert "ElevenLabs 음성인식(v0.5.2)" in fake_broker.sent_messages[1]["text"]
+    assert "감지하지 못했습니다" not in fake_broker.sent_messages[1]["text"]
+    unblock_wait.set()
+
+
+def test_long_turn_timeout_sends_progress_not_error_and_followup_delivers_final_reply(
+    fake_broker: FakeBrokerServer, tmp_path: Path
+) -> None:
+    before_screen = "> \n────────────────────────────\n? for shortcuts\n"
+    still_working_screen = (
+        "> [peers-bridge · CEO] 일레븐랩스 추가해줘\n\n"
+        "⡿  4/5 steps · Run Python and Flutter test suites\n"
+        "⣽  Running command... 15s\n"
+        "────────────────────────────\n"
+        "> \n"
+        "────────────────────────────\n"
+        "esc to cancel\n"
+    )
+    final_screen = (
+        "> [peers-bridge · CEO] 일레븐랩스 추가해줘\n\n"
+        "● Ran (flutter test) (ctrl+o to expand)\n\n"
+        "  ElevenLabs Scribe v2 연동과 v0.5.2 배포를 완료했습니다.\n"
+        "────────────────────────────\n"
+        "> \n"
+        "────────────────────────────\n"
+        "  ● [11:31:51] gh run watch 47736163898 --exit-status running\n"
+        "────────────────────────────\n"
+        "esc to cancel          Gemini 4 Neon · high · 1 task(s) · /tasks\n"
+    )
+    screen_box = {"text": before_screen}
+
+    class LongTurnHc(hb.HcRunner):
+        def list_terminals(self) -> list[dict[str, Any]]:
+            return [{"address": "t4kw", "state": "live", "status": "working"}]
+
+        def read(self, terminal: str, lines: int = 200) -> str:
+            return screen_box["text"]
+
+        def send(self, terminal: str, text: str) -> None:
+            screen_box["text"] = still_working_screen
+
+        def wait(self, terminal: str, timeout_sec: float = 300.0) -> tuple[bool, str]:
+            # Simulates `hc wait` returning at 5-min timeout while foreground is still working.
+            return True, ""
+
+    worker = _make_worker(
+        fake_broker,
+        tmp_path,
+        session=hb.SessionConfig(alias="LeadBot", terminal="t4kw"),
+        hc_runner_fn=lambda *a, **kw: subprocess.CompletedProcess(a[0], 0, "", ""),
+    )
+    worker.hc = LongTurnHc()
+
+    msg = {
+        "id": 961,
+        "from_id": "ceo-id",
+        "from_alias": "CEO",
+        "from_role": "human",
+        "room_id": "direct:t4kw",
+        "text": "일레븐랩스 추가해줘",
+    }
+    assert worker.handle_message(msg) == "dispatched_hc"
+    assert len(fake_broker.sent_messages) == 1
+    # Calm progress update (NO false-alarm error!)
+    assert "아직 작업 진행 중입니다" in fake_broker.sent_messages[0]["text"]
+    assert "4/5 steps" in fake_broker.sent_messages[0]["text"]
+    assert "감지하지 못했습니다" not in fake_broker.sent_messages[0]["text"]
+    assert worker._expecting_deferred_reply is True
+
+    # While still working, follow-up watcher does not send premature chrome
+    assert worker.check_followup_once() is None
+
+    # Once foreground finishes (even with background task keeping status="working"), real reply is delivered!
+    screen_box["text"] = final_screen
+    delivered = worker.check_followup_once()
+    assert delivered is not None
+    assert "v0.5.2 배포를 완료했습니다" in delivered
+    assert worker._expecting_deferred_reply is False
+    assert len(fake_broker.sent_messages) == 2
+
 
 
 
