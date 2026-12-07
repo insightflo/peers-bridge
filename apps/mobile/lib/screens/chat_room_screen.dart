@@ -18,6 +18,7 @@ import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/bot_voice_picker_sheet.dart';
 import '../widgets/hub_auth_sheet.dart';
+import '../widgets/rich_message_body.dart';
 import '../widgets/typing_dots.dart';
 import '../widgets/voice_settings_sheet.dart';
 import 'voice_call_screen.dart';
@@ -1494,43 +1495,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     return '${m.fromId}$target';
   }
 
-  List<InlineSpan> _buildRichMessageSpans(
-    String text,
-    TextStyle baseStyle,
-    bool isDark,
-    bool isMine,
-  ) {
-    final mentionRe = RegExp(r'@[A-Za-z0-9가-힣._-]+');
-    final matches = mentionRe.allMatches(text);
-    if (matches.isEmpty) {
-      return [TextSpan(text: text, style: baseStyle)];
-    }
-    final mentionColor = isMine
-        ? const Color(0xFF0A4F48)
-        : (isDark ? AppColors.teal : AppColors.lightTeal);
-    final spans = <InlineSpan>[];
-    var cursor = 0;
-    for (final m in matches) {
-      if (m.start > cursor) {
-        spans.add(
-          TextSpan(text: text.substring(cursor, m.start), style: baseStyle),
-        );
-      }
-      spans.add(
-        TextSpan(
-          text: m.group(0),
-          style: baseStyle.copyWith(
-            color: mentionColor,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      );
-      cursor = m.end;
-    }
-    if (cursor < text.length) {
-      spans.add(TextSpan(text: text.substring(cursor), style: baseStyle));
-    }
-    return spans;
+  void _openMarkdownLink(String rawUrl) {
+    final uri = Uri.tryParse(rawUrl);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) return;
+    unawaited(launchUrl(uri, mode: LaunchMode.externalApplication));
   }
 
   void _syncMentionAutocomplete() {
@@ -4273,21 +4241,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                     ),
                                   if (displayText.trim().isNotEmpty) ...[
                                     if (_shouldCollapseLongMessage(displayText)) ...[
-                                      Text.rich(
-                                        TextSpan(
-                                          children: _buildRichMessageSpans(
-                                            _buildLongMessagePreview(displayText),
-                                            TextStyle(
-                                              fontSize: 13.5,
-                                              height: 1.44,
-                                              color: bubbleFg,
-                                            ),
-                                            isDark,
-                                            isMine,
-                                          ),
+                                      RichMessageBody(
+                                        text: _buildLongMessagePreview(displayText),
+                                        baseStyle: TextStyle(
+                                          fontSize: 13.5,
+                                          height: 1.44,
+                                          color: bubbleFg,
                                         ),
+                                        isDark: isDark,
+                                        isMine: isMine,
                                         maxLines: 12,
-                                        overflow: TextOverflow.ellipsis,
+                                        onOpenUrl: _openMarkdownLink,
                                       ),
                                       const SizedBox(height: 8),
                                       InkWell(
@@ -4340,19 +4304,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                         ),
                                       ),
                                     ] else
-                                      Text.rich(
-                                        TextSpan(
-                                          children: _buildRichMessageSpans(
-                                            displayText,
-                                            TextStyle(
-                                              fontSize: 13.5,
-                                              height: 1.44,
-                                              color: bubbleFg,
-                                            ),
-                                            isDark,
-                                            isMine,
-                                          ),
+                                      RichMessageBody(
+                                        text: displayText,
+                                        baseStyle: TextStyle(
+                                          fontSize: 13.5,
+                                          height: 1.44,
+                                          color: bubbleFg,
                                         ),
+                                        isDark: isDark,
+                                        isMine: isMine,
+                                        onOpenUrl: _openMarkdownLink,
                                       ),
                                   ],
                                   if (parsedChoices.choices.isNotEmpty)
@@ -4868,18 +4829,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   String _buildLongMessagePreview(String text) {
-    final trimmed = text.trim();
-    final lines = trimmed.split('\n');
-    var clipped = lines.length > _kPreviewLineLimit
-        ? lines.take(_kPreviewLineLimit).join('\n')
-        : trimmed;
-    final runes = clipped.runes.toList();
-    if (runes.length > _kPreviewCharLimit) {
-      clipped = String.fromCharCodes(runes.take(_kPreviewCharLimit)).trimRight();
-    }
-    clipped = clipped.trimRight();
-    if (clipped.endsWith('…') || clipped.endsWith('...')) return clipped;
-    return '$clipped…';
+    return buildSmartMessagePreview(
+      text,
+      maxLines: _kPreviewLineLimit,
+      maxChars: _kPreviewCharLimit,
+    );
   }
 
   void _openFullMessageViewer(
@@ -4964,20 +4918,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   padding: const EdgeInsets.fromLTRB(18, 16, 18, 36),
                   child: SizedBox(
                     width: double.infinity,
-                    child: Text.rich(
-                      TextSpan(
-                        children: _buildRichMessageSpans(
-                          text,
-                          TextStyle(
-                            fontSize: 15,
-                            height: 1.6,
-                            color: fg,
-                          ),
-                          isDark,
-                          false,
-                        ),
-                      ),
+                    child: RichMessageBody(
                       key: const ValueKey('full-message-text'),
+                      text: text,
+                      baseStyle: TextStyle(
+                        fontSize: 15,
+                        height: 1.6,
+                        color: fg,
+                      ),
+                      isDark: isDark,
+                      isMine: false,
+                      onOpenUrl: _openMarkdownLink,
                     ),
                   ),
                 ),
