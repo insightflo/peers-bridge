@@ -335,6 +335,7 @@ def test_call_summary_hub_post_never_addresses_bot_and_task_is_not_dispatched(vo
     assert body["to_id"] == "human-1"
     assert body["to_id"] != "bot-1"
     assert body["room_id"] == "room-1"
+    assert body["system_note"] is True
 
     voice_worker._hub_create_followup_task_sync(
         "human-1",

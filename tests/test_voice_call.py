@@ -458,6 +458,72 @@ class BrokerVoiceCallAndPerBotVoiceTests(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_call_summary_system_note_preserves_queued_task_offline_status_and_skips_group_relay(self) -> None:
+        proc, base, tmp = self._start_broker()
+        try:
+            # Create offline managed bot + sibling bot + human peer + bot_relay group room
+            bot = self._req(base, "POST", "/api/peers", {"alias": "OfflineBot", "role": "peer"})
+            bot_id = bot["id"]
+            sib = self._req(base, "POST", "/api/peers", {"alias": "SiblingBot", "role": "peer"})
+            sib_id = sib["id"]
+            human = self._req(base, "POST", "/api/peers", {"alias": "CEO", "role": "human"})
+            human_id = human["id"]
+            room = self._req(
+                base,
+                "POST",
+                "/api/rooms",
+                {"name": "VoiceGrp", "members": [bot_id, sib_id], "bot_relay": True},
+            )
+            room_id = room.get("id") or room["room"]["id"]
+
+            # Create a follow-up task with dispatch=False -> stays 'queued'
+            created = self._req(
+                base,
+                "POST",
+                "/create-task",
+                {
+                    "title": "Follow-up from call",
+                    "description": "Verify summary does not auto-advance",
+                    "assignees": [bot_id],
+                    "room_id": room_id,
+                    "dispatch": False,
+                },
+            )
+            task_obj = created.get("task") or created
+            task_id = task_obj["id"]
+            self.assertEqual(task_obj["status"], "queued")
+
+            # Post end-of-call summary with system_note=True (as worker.py does)
+            sent = self._req(
+                base,
+                "POST",
+                "/send-message",
+                {
+                    "from_id": bot_id,
+                    "to_id": human_id,
+                    "room_id": room_id,
+                    "text": "통화 요약: 후속 작업 등록됨",
+                    "system_note": True,
+                },
+            )
+            self.assertTrue(sent["ok"])
+
+            # 1) Follow-up task must stay 'queued' (NOT flipped to 'review')
+            tasks = self._req(base, "GET", "/api/tasks")["tasks"]
+            matched = [t for t in tasks if t["id"] == task_id]
+            self.assertEqual(len(matched), 1)
+            self.assertEqual(matched[0]["status"], "queued")
+
+            # 2) Offline bot must remain 'offline' (NOT falsely revived to 'online')
+            peers = {p["id"]: p for p in self._req(base, "GET", "/api/peers")["peers"]}
+            self.assertEqual(peers[bot_id]["status"], "offline")
+
+            # 3) Sibling bot in bot_relay group room must NOT receive a relayed wakeup message
+            sib_msgs = self._req(base, "POST", "/poll-messages", {"id": sib_id})
+            self.assertEqual(sib_msgs.get("messages", []), [])
+        finally:
+            self._stop_broker(proc, tmp)
+
 
 class VoiceWorkerHelperTests(unittest.TestCase):
     def test_worker_syntax_and_speech_cleaning(self) -> None:

@@ -602,6 +602,7 @@ def _hub_post_call_summary_sync(
             "to_id": target_id,
             "room_id": chat_room_id,
             "text": summary_text,
+            "system_note": True,
         },
         timeout=8.0,
     )

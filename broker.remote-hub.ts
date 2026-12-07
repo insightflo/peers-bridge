@@ -4500,7 +4500,8 @@ function handleSendMessage(
     status: "online" | "offline";
   } | null;
   const rawBody = body as unknown as Record<string, unknown>;
-  if (sender && sender.id !== "dashboard") {
+  const isSystemNote = rawBody.system_note === true;
+  if (!isSystemNote && sender && sender.id !== "dashboard") {
     const now = new Date().toISOString();
     let senderStatusChanged = false;
     if (sender.status !== "online") {
@@ -4633,7 +4634,7 @@ function handleSendMessage(
       replyToId,
       firstMessageId: id,
     });
-  } else if (sender && senderRole !== "human" && targetIsHuman) {
+  } else if (!isSystemNote && sender && senderRole !== "human" && targetIsHuman) {
     advanceTasksOnBotReply({ botId: sender.id, roomId, replyToId, msgId: id, text: body.text });
     const fullSender = getPeer(sender.id);
     const agentRow = fullSender?.host_id && fullSender?.agent_id
@@ -4666,6 +4667,7 @@ function handleSendMessage(
   // sibling bots in the group room with a strict circuit-breaker guard so bots
   // can collaborate directly without infinite ping-pong loops.
   if (
+    !isSystemNote &&
     roomId &&
     roomId.startsWith("grp:") &&
     sender &&
