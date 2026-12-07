@@ -33,8 +33,23 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+try:
+    from cli_transcripts import (
+        CliTranscriptTracker,
+        TranscriptCursor,
+        TranscriptState,
+        normalize_cli_kind,
+    )
+except ImportError:  # pragma: no cover - optional standalone fallback
+    CliTranscriptTracker = None  # type: ignore[assignment]
+    TranscriptCursor = None  # type: ignore[assignment]
+    TranscriptState = None  # type: ignore[assignment]
+
+    def normalize_cli_kind(raw: str | None) -> str:  # type: ignore[misc]
+        return ""
+
 USER_AGENT = "herdr-bridge/1.0"
-BRIDGE_VERSION = "0.4.1"
+BRIDGE_VERSION = "0.5.4"
 BRIDGE_ADAPTER = "herdr_bridge.py"
 DEFAULT_BROKER_URL = "http://127.0.0.1:7899"
 
@@ -1000,6 +1015,7 @@ class SessionConfig:
     conversation_id: str = ""
     summary: str = ""
     peer_id: str = ""
+    cli: str = ""
 
 
 def load_sessions_config(path: str | Path) -> list[SessionConfig]:
@@ -1037,6 +1053,7 @@ def load_sessions_config(path: str | Path) -> list[SessionConfig]:
                 conversation_id=str(entry.get("conversation_id") or "").strip(),
                 summary=str(entry.get("summary") or "").strip(),
                 peer_id=str(entry.get("peer_id") or "").strip(),
+                cli=str(entry.get("cli") or entry.get("agent") or "").strip(),
             )
         )
     return sessions
@@ -1499,6 +1516,7 @@ class HerdrSessionWorker:
         busy_policy: str = "queue",
         coalesce_sec: float | None = None,
         queue_ack: bool | None = None,
+        transcript_tracker: Any | None = None,
     ) -> None:
         self.session = session
         self.hub = hub
@@ -1538,6 +1556,12 @@ class HerdrSessionWorker:
             DEFAULT_REPLY_POLL_SEC,
             minimum=0.1,
         )
+        if transcript_tracker is not None:
+            self.transcript_tracker = transcript_tracker
+        elif CliTranscriptTracker is not None:
+            self.transcript_tracker = CliTranscriptTracker()
+        else:
+            self.transcript_tracker = None
 
         self.peer_id: str = ""
         self.revoked: bool = False
@@ -1553,6 +1577,9 @@ class HerdrSessionWorker:
         self._last_followup_mono: float = 0.0
         self._running_since_mono: float = 0.0
         self._expecting_deferred_reply: bool = False
+        self._last_tx_cursor: Any | None = None
+        self._active_tx_cursor: Any | None = None
+        self._last_tx_event_id: str = ""
 
         self._state_lock = threading.RLock()
         self._coalesce_cond = threading.Condition(self._state_lock)
@@ -1963,6 +1990,52 @@ class HerdrSessionWorker:
                     self._running_since_mono = 0.0
                 running_for = (now_mono - self._running_since_mono) if self._running_since_mono > 0 else 0.0
                 deferred_pending = self._expecting_deferred_reply
+                tx_cursor = self._last_tx_cursor
+                last_tx_eid = self._last_tx_event_id
+
+            # Fast structured follow-up check across all supported CLIs (agy/claude/codex/pi/gemini/opencode):
+            # delivers clean original Markdown immediately when a deferred or background turn finishes,
+            # and relays live tool/step summaries to the top work bar while working!
+            if self.transcript_tracker is not None and tx_cursor is not None:
+                try:
+                    tx_state = self.transcript_tracker.poll(tx_cursor)
+                except Exception:
+                    tx_state = None
+                if tx_state is not None and tx_state.available:
+                    if tx_state.is_working:
+                        if tx_state.live_status:
+                            self._safe_set_activity("working", tx_state.live_status)
+                        return None
+                    if tx_state.final_reply and tx_state.final_event_id != last_tx_eid:
+                        tx_reply = strip_already_sent_reply(
+                            tx_state.final_reply,
+                            recent_sent,
+                            suppress_full_duplicate=True,
+                        )
+                        if tx_reply and len(tx_reply.strip()) >= MIN_FOLLOWUP_REPLY_CHARS:
+                            norm_tx = _normalize_reply_text(tx_reply)
+                            to_id = str(target.get("to_id") or "").strip()
+                            room_id = str(target.get("room_id") or "").strip()
+                            if to_id and norm_tx and norm_tx != prev_reply:
+                                advanced = self.transcript_tracker.advance_cursor(tx_cursor, tx_state)
+                                with self._state_lock:
+                                    self._last_tx_cursor = advanced
+                                    self._last_tx_event_id = tx_state.final_event_id
+                                    self.last_forwarded_reply = norm_tx
+                                    self._recent_sent_replies.append(tx_reply)
+                                    if len(self._recent_sent_replies) > 10:
+                                        self._recent_sent_replies = self._recent_sent_replies[-10:]
+                                    self.last_seen_state = "waiting"
+                                    self._expecting_deferred_reply = False
+                                self._safe_set_activity("idle", "")
+                                self.hub.send_message(
+                                    from_id=pid,
+                                    to_id=to_id,
+                                    text=tx_reply,
+                                    room_id=room_id,
+                                    reply_to_id=None,
+                                )
+                                return tx_reply
 
             self._sync_activity_for_terminal(entry, terminals)
 
@@ -2371,10 +2444,20 @@ class HerdrSessionWorker:
         ):
             self._mark_delivered(msg_id)
             live_detail = ""
-            try:
-                live_detail = extract_hc_live_status(self.hc.read(self.session.terminal))
-            except Exception:
-                live_detail = ""
+            with self._state_lock:
+                active_cur = self._active_tx_cursor
+            if self.transcript_tracker is not None and active_cur is not None:
+                try:
+                    st_now = self.transcript_tracker.poll(active_cur)
+                    if st_now.available and st_now.live_status:
+                        live_detail = st_now.live_status
+                except Exception:
+                    pass
+            if not live_detail:
+                try:
+                    live_detail = extract_hc_live_status(self.hc.read(self.session.terminal))
+                except Exception:
+                    live_detail = ""
             status_reply = (
                 f"⏳ [{self.session.alias}] 지금 작업 진행 중입니다 — {live_detail}. 끝나면 바로 답변 보낼게요!"
                 if live_detail
@@ -2420,6 +2503,7 @@ class HerdrSessionWorker:
                     prompt=prompt,
                     marker=marker,
                     sender_label=sender_label,
+                    term_entry=term_entry,
                 )
             return self._dispatch_closed_agy(
                 message,
@@ -2434,6 +2518,52 @@ class HerdrSessionWorker:
                 self._dispatch_lock.release()
             self._safe_set_activity("idle", "", force=True)
 
+    @staticmethod
+    def _build_transcript_needle(marker: str, prompt: str) -> str:
+        """Build a unique per-turn needle (`[peers-bridge · CEO] <snippet>`) for session matching."""
+        for line in str(prompt or "").splitlines():
+            s = line.strip()
+            if s:
+                return s[:96]
+        return str(marker or "").strip()
+
+    def _snapshot_transcript_cursor(self, term_entry: dict[str, Any] | None) -> Any | None:
+        if self.transcript_tracker is None:
+            return None
+        cli_hint = normalize_cli_kind(
+            self.session.cli or (term_entry.get("agent") if isinstance(term_entry, dict) else "")
+        )
+        cwd = str(
+            (term_entry.get("cwd") if isinstance(term_entry, dict) else "")
+            or self.session.cwd
+            or ""
+        ).strip()
+        conv_id = self.session.conversation_id.strip()
+        # Without explicit CLI kind, conversation_id, or cwd, avoid auto-scanning unrelated local stores.
+        if not cli_hint and not conv_id and not cwd:
+            return None
+        try:
+            return self.transcript_tracker.snapshot_cursor(
+                cli_kind=cli_hint,
+                conversation_id=conv_id,
+                cwd=cwd,
+            )
+        except Exception:
+            return None
+
+    def _poll_transcript_once(
+        self,
+        tx_cursor: Any | None,
+        *,
+        needle: str,
+    ) -> Any | None:
+        if self.transcript_tracker is None or tx_cursor is None:
+            return None
+        try:
+            return self.transcript_tracker.poll(tx_cursor, prompt_marker=needle)
+        except Exception:
+            return None
+
     def _wait_for_live_reply(
         self,
         *,
@@ -2442,12 +2572,16 @@ class HerdrSessionWorker:
         marker: str,
         prompt: str,
         turn_gen: int,
-    ) -> tuple[bool, str, str | None]:
-        """Wait for a live terminal turn to finish, returning `(wait_ok, wait_err, stable_screen)`.
+        tx_cursor: Any | None = None,
+    ) -> tuple[bool, str, str | None, str | None, Any | None]:
+        """Wait for a live terminal turn to finish.
 
-        Runs `hc.wait` in a helper thread while polling `hc.read` so replies finish in ~3s
-        even when an unrelated background task (e.g. `gh run watch`) keeps `hc` status="working".
+        Returns `(wait_ok, wait_err, stable_screen, structured_reply, tx_state)`.
+        Prioritizes structured CLI transcripts (agy/claude/codex/pi/gemini/opencode)
+        for 100% clean user-facing final output + live step/tool status relay to the
+        top work bar, with `hc.wait` + `hc.read` screen stability as universal fallback.
         """
+        needle = self._build_transcript_needle(marker, prompt)
         wait_result: dict[str, Any] = {"ok": False, "err": ""}
         wait_done = threading.Event()
 
@@ -2465,28 +2599,49 @@ class HerdrSessionWorker:
         t = threading.Thread(target=_run_wait, daemon=True, name=f"hc-wait-{terminal}")
         t.start()
 
-        # Fast path: if `hc.wait` finishes immediately (or in unit tests), return with zero extra reads.
+        # Fast path: if `hc.wait` finishes immediately (or in unit tests), check structured transcript
+        # once and return with zero extra `hc.read` calls.
         if wait_done.wait(timeout=0.05):
-            return bool(wait_result["ok"]), str(wait_result["err"]), None
+            tx_state = self._poll_transcript_once(tx_cursor, needle=needle)
+            if tx_state is not None and tx_state.available and tx_state.final_reply and not tx_state.is_working:
+                return True, "", None, tx_state.final_reply, tx_state
+            return bool(wait_result["ok"]), str(wait_result["err"]), None, None, tx_state
 
         deadline = time.monotonic() + max(1.0, self.timeout_sec)
         poll_interval = max(0.1, self.reply_poll_sec)
         last_norm_cand = ""
         stable_hits = 0
+        last_tx_state: Any | None = None
 
         while not wait_done.is_set():
             with self._state_lock:
                 if self._interrupt_gen != turn_gen or self._stop_event.is_set():
-                    return False, "interrupted", None
+                    return False, "interrupted", None, None, last_tx_state
             rem = deadline - time.monotonic()
             if rem <= 0:
                 break
-            if wait_done.wait(timeout=min(poll_interval, rem)):
+            step_wait = min(0.5 if (tx_cursor is not None and getattr(tx_cursor, "source_path", "")) else poll_interval, rem)
+            if wait_done.wait(timeout=step_wait):
                 break
             with self._state_lock:
                 if self._interrupt_gen != turn_gen or self._stop_event.is_set():
-                    return False, "interrupted", None
+                    return False, "interrupted", None, None, last_tx_state
                 recent_sent = list(self._recent_sent_replies)
+
+            # 1) Structured CLI transcript poll (fast, zero-noise, relays live step/tool status).
+            tx_state = self._poll_transcript_once(tx_cursor, needle=needle)
+            if tx_state is not None and tx_state.available:
+                last_tx_state = tx_state
+                if tx_state.is_working:
+                    if tx_state.live_status:
+                        self._safe_set_activity("working", tx_state.live_status)
+                    last_norm_cand = ""
+                    stable_hits = 0
+                    continue
+                if tx_state.final_reply:
+                    return True, "", None, tx_state.final_reply, tx_state
+
+            # 2) Universal fallback: `hc read` screen-stability check (handles unknown CLIs & background tasks).
             try:
                 cur_screen = self.hc.read(terminal)
             except Exception:
@@ -2494,6 +2649,9 @@ class HerdrSessionWorker:
             if not cur_screen or cur_screen == before_screen:
                 continue
             if screen_has_foreground_activity(cur_screen):
+                screen_live = extract_hc_live_status(cur_screen)
+                if screen_live:
+                    self._safe_set_activity("working", screen_live)
                 last_norm_cand = ""
                 stable_hits = 0
                 continue
@@ -2508,14 +2666,21 @@ class HerdrSessionWorker:
                     last_norm_cand = norm_cand
                     stable_hits = 1
                 if stable_hits >= 2:
-                    return True, "", cur_screen
+                    return True, "", cur_screen, None, last_tx_state
             else:
                 last_norm_cand = ""
                 stable_hits = 0
 
+        # Final transcript check once `hc.wait` exited or deadline hit.
+        tx_final = self._poll_transcript_once(tx_cursor, needle=needle)
+        if tx_final is not None and tx_final.available:
+            last_tx_state = tx_final
+            if tx_final.final_reply and not tx_final.is_working:
+                return True, "", None, tx_final.final_reply, tx_final
+
         if wait_done.is_set():
-            return bool(wait_result["ok"]), str(wait_result["err"]), None
-        return False, f"hc wait timed out after {int(self.timeout_sec)}s", None
+            return bool(wait_result["ok"]), str(wait_result["err"]), None, None, last_tx_state
+        return False, f"hc wait timed out after {int(self.timeout_sec)}s", None, None, last_tx_state
 
     def _dispatch_live_hc(
         self,
@@ -2524,12 +2689,17 @@ class HerdrSessionWorker:
         prompt: str,
         marker: str,
         sender_label: str,
+        term_entry: dict[str, Any] | None = None,
     ) -> str:
         terminal = self.session.terminal
         alias = self.session.alias
         with self._state_lock:
             turn_gen = self._interrupt_gen
         self._safe_set_activity("working", f"{sender_label} 요청 처리 중…", force=True)
+
+        tx_cursor = self._snapshot_transcript_cursor(term_entry)
+        with self._state_lock:
+            self._active_tx_cursor = tx_cursor
 
         try:
             before_screen = self.hc.read(terminal)
@@ -2541,35 +2711,49 @@ class HerdrSessionWorker:
         except Exception as exc:
             self._mark_delivered(message.get("id"))
             self._reply_to_message(message, f"⚠️ [{alias}] 터미널({terminal}) 전송 실패: {exc}")
+            with self._state_lock:
+                self._active_tx_cursor = None
             return "dispatched_hc"
 
         # Mark delivered right after injection so restarts mid-turn never duplicate prompts.
         self._mark_delivered(message.get("id"))
 
-        wait_ok, wait_err, polled_screen = self._wait_for_live_reply(
+        wait_ok, wait_err, polled_screen, structured_reply, tx_state = self._wait_for_live_reply(
             terminal=terminal,
             before_screen=before_screen,
             marker=marker,
             prompt=prompt,
             turn_gen=turn_gen,
+            tx_cursor=tx_cursor,
         )
         with self._state_lock:
             if self._interrupt_gen != turn_gen:
+                self._active_tx_cursor = None
                 return "interrupted"
 
         if polled_screen is not None:
             after_screen = polled_screen
+        elif structured_reply:
+            try:
+                after_screen = self.hc.read(terminal)
+            except Exception:
+                after_screen = before_screen
         else:
             try:
                 after_screen = self.hc.read(terminal)
             except Exception as exc:
                 self._reply_to_message(message, f"⚠️ [{alias}] 터미널({terminal}) 화면 읽기 실패: {exc}")
+                with self._state_lock:
+                    self._active_tx_cursor = None
                 return "dispatched_hc"
 
-        extracted_reply = extract_hc_reply(before_screen, after_screen, prompt_marker=marker, prompt_text=prompt)
+        if structured_reply:
+            extracted_reply = structured_reply.strip()
+        else:
+            extracted_reply = extract_hc_reply(before_screen, after_screen, prompt_marker=marker, prompt_text=prompt)
         with self._state_lock:
             recent_sent = list(self._recent_sent_replies)
-        if extracted_reply and recent_sent:
+        if extracted_reply and recent_sent and not structured_reply:
             extracted_reply = strip_already_sent_reply(
                 extracted_reply,
                 recent_sent,
@@ -2578,9 +2762,15 @@ class HerdrSessionWorker:
         reply = extracted_reply
         still_working = False
         if not reply:
-            still_working = screen_has_foreground_activity(after_screen)
+            still_working = bool(
+                (tx_state is not None and tx_state.available and tx_state.is_working)
+                or screen_has_foreground_activity(after_screen)
+            )
             if still_working:
-                live_detail = extract_hc_live_status(after_screen)
+                live_detail = (
+                    (tx_state.live_status if (tx_state is not None and tx_state.live_status) else "")
+                    or extract_hc_live_status(after_screen)
+                )
                 reply = (
                     f"⏳ [{alias}] 아직 작업 진행 중입니다 ({live_detail}). 완료되면 바로 답변 보낼게요."
                     if live_detail
@@ -2591,8 +2781,21 @@ class HerdrSessionWorker:
             else:
                 reply = f"⚠️ [{alias}] 터미널({terminal})에서 새 응답을 감지하지 못했습니다."
 
+        if self.transcript_tracker is not None and tx_cursor is not None:
+            next_tx_cursor = (
+                self.transcript_tracker.advance_cursor(tx_cursor, tx_state)
+                if (tx_state is not None and tx_state.available and not still_working)
+                else tx_cursor
+            )
+        else:
+            next_tx_cursor = None
+
         with self._state_lock:
             self._expecting_deferred_reply = bool(still_working)
+            self._last_tx_cursor = next_tx_cursor
+            if tx_state is not None and tx_state.final_event_id and not still_working:
+                self._last_tx_event_id = tx_state.final_event_id
+            self._active_tx_cursor = None
         self._record_forwarded_context(
             message=message,
             snapshot=after_screen,
@@ -2605,6 +2808,7 @@ class HerdrSessionWorker:
         # terminal while the previous turn was executing, automatically wait for and forward
         # each follow-up turn's reply (capped at MAX_FOLLOWUP_TURNS).
         current_screen = after_screen
+        current_tx_cursor = next_tx_cursor
         for _ in range(MAX_FOLLOWUP_TURNS):
             next_fu = self._pop_pending_followups(turn_gen)
             if next_fu is None:
@@ -2612,37 +2816,51 @@ class HerdrSessionWorker:
             fu_msg, fu_prompt, fu_marker = next_fu
             fu_sender = str(fu_msg.get("from_alias") or fu_msg.get("from_id") or sender_label)
             self._safe_set_activity("working", f"{fu_sender} 후속 요청 처리 중…", force=True)
+            with self._state_lock:
+                self._active_tx_cursor = current_tx_cursor
 
             fu_before_screen = current_screen
-            fu_wait_ok, fu_wait_err, fu_polled_screen = self._wait_for_live_reply(
+            fu_wait_ok, fu_wait_err, fu_polled_screen, fu_structured, fu_tx_state = self._wait_for_live_reply(
                 terminal=terminal,
                 before_screen=fu_before_screen,
                 marker=fu_marker,
                 prompt=fu_prompt,
                 turn_gen=turn_gen,
+                tx_cursor=current_tx_cursor,
             )
             with self._state_lock:
                 if self._interrupt_gen != turn_gen:
+                    self._active_tx_cursor = None
                     return "interrupted"
 
             if fu_polled_screen is not None:
                 fu_after_screen = fu_polled_screen
+            elif fu_structured:
+                try:
+                    fu_after_screen = self.hc.read(terminal)
+                except Exception:
+                    fu_after_screen = fu_before_screen
             else:
                 try:
                     fu_after_screen = self.hc.read(terminal)
                 except Exception as exc:
                     self._reply_to_message(fu_msg, f"⚠️ [{alias}] 터미널({terminal}) 화면 읽기 실패: {exc}")
+                    with self._state_lock:
+                        self._active_tx_cursor = None
                     return "dispatched_hc"
 
-            fu_extracted = extract_hc_reply(
-                fu_before_screen,
-                fu_after_screen,
-                prompt_marker=fu_marker,
-                prompt_text=fu_prompt,
-            )
+            if fu_structured:
+                fu_extracted = fu_structured.strip()
+            else:
+                fu_extracted = extract_hc_reply(
+                    fu_before_screen,
+                    fu_after_screen,
+                    prompt_marker=fu_marker,
+                    prompt_text=fu_prompt,
+                )
             with self._state_lock:
                 recent_sent = list(self._recent_sent_replies)
-            if fu_extracted and recent_sent:
+            if fu_extracted and recent_sent and not fu_structured:
                 fu_extracted = strip_already_sent_reply(
                     fu_extracted,
                     recent_sent,
@@ -2651,9 +2869,15 @@ class HerdrSessionWorker:
             fu_reply = fu_extracted
             fu_still_working = False
             if not fu_reply:
-                fu_still_working = screen_has_foreground_activity(fu_after_screen)
+                fu_still_working = bool(
+                    (fu_tx_state is not None and fu_tx_state.available and fu_tx_state.is_working)
+                    or screen_has_foreground_activity(fu_after_screen)
+                )
                 if fu_still_working:
-                    live_detail = extract_hc_live_status(fu_after_screen)
+                    live_detail = (
+                        (fu_tx_state.live_status if (fu_tx_state is not None and fu_tx_state.live_status) else "")
+                        or extract_hc_live_status(fu_after_screen)
+                    )
                     fu_reply = (
                         f"⏳ [{alias}] 아직 작업 진행 중입니다 ({live_detail}). 완료되면 바로 답변 보낼게요."
                         if live_detail
@@ -2664,8 +2888,18 @@ class HerdrSessionWorker:
                 else:
                     fu_reply = f"⚠️ [{alias}] 터미널({terminal})에서 새 응답을 감지하지 못했습니다."
 
+            if self.transcript_tracker is not None and current_tx_cursor is not None:
+                current_tx_cursor = (
+                    self.transcript_tracker.advance_cursor(current_tx_cursor, fu_tx_state)
+                    if (fu_tx_state is not None and fu_tx_state.available and not fu_still_working)
+                    else current_tx_cursor
+                )
             with self._state_lock:
                 self._expecting_deferred_reply = bool(fu_still_working)
+                self._last_tx_cursor = current_tx_cursor
+                if fu_tx_state is not None and fu_tx_state.final_event_id and not fu_still_working:
+                    self._last_tx_event_id = fu_tx_state.final_event_id
+                self._active_tx_cursor = None
             self._record_forwarded_context(
                 message=fu_msg,
                 snapshot=fu_after_screen,
@@ -3016,6 +3250,7 @@ class HerdrBridgeDaemon:
         busy_policy: str = "queue",
         coalesce_sec: float | None = None,
         queue_ack: bool | None = None,
+        transcript_tracker: Any | None = None,
     ) -> None:
         self.sessions = list(sessions)
         self.hub = HubClient(broker_url, broker_auth)
