@@ -9792,6 +9792,27 @@ function syncVoiceTtsFields(resetDefaults = false) {
   }
  }
 }
+function setVoiceRealtimeVoiceValue(rawVoice) {
+ const sel = $('voiceRealtimeVoice');
+ if (!sel) return;
+ const voice = String(rawVoice || 'coral').trim() || 'coral';
+ const exists = Array.from(sel.options).some(opt => opt.value === voice);
+ if (!exists) {
+  const opt = document.createElement('option');
+  opt.value = voice;
+  opt.textContent = voice;
+  sel.appendChild(opt);
+ }
+ sel.value = voice;
+}
+function syncVoiceCallConfigInputs() {
+ if ($('voiceCallModeSelect')) $('voiceCallModeSelect').value = voiceServerCfg.call_mode === 'realtime' ? 'realtime' : 'pipeline';
+ if ($('voiceRealtimeModel')) $('voiceRealtimeModel').value = voiceServerCfg.realtime_model || 'openai/gpt-realtime-2.1';
+ setVoiceRealtimeVoiceValue(voiceServerCfg.realtime_voice || 'coral');
+ if ($('voiceCallAutoSummary')) $('voiceCallAutoSummary').checked = voiceServerCfg.call_auto_summary !== false;
+ if ($('voiceCallAutoTask')) $('voiceCallAutoTask').checked = voiceServerCfg.call_auto_task === true;
+ syncVoiceCallModeFields();
+}
 function syncVoiceCallModeFields() {
  const mode = ($('voiceCallModeSelect')?.value || 'pipeline').trim() === 'realtime' ? 'realtime' : 'pipeline';
  if ($('voiceRealtimeFields')) $('voiceRealtimeFields').hidden = mode !== 'realtime';
@@ -9824,12 +9845,7 @@ async function openVoiceSettingsDialog() {
  }
  if ($('voiceLkModel')) $('voiceLkModel').value = voiceServerCfg.model || 'deepgram/nova-3';
  if ($('voiceLkLang')) $('voiceLkLang').value = voiceServerCfg.language || 'ko';
- if ($('voiceCallModeSelect')) $('voiceCallModeSelect').value = voiceServerCfg.call_mode === 'realtime' ? 'realtime' : 'pipeline';
- if ($('voiceRealtimeModel')) $('voiceRealtimeModel').value = voiceServerCfg.realtime_model || 'openai/gpt-realtime-2.1';
- if ($('voiceRealtimeVoice')) $('voiceRealtimeVoice').value = voiceServerCfg.realtime_voice || 'coral';
- if ($('voiceCallAutoSummary')) $('voiceCallAutoSummary').checked = voiceServerCfg.call_auto_summary !== false;
- if ($('voiceCallAutoTask')) $('voiceCallAutoTask').checked = voiceServerCfg.call_auto_task === true;
- syncVoiceCallModeFields();
+ syncVoiceCallConfigInputs();
  if ($('voiceEngineSelect')) $('voiceEngineSelect').value = voiceEnginePref === 'device' ? 'device' : 'auto';
  const initialTts = voiceServerCfg.tts_provider || 'device';
  if ($('voiceTtsProviderSelect')) $('voiceTtsProviderSelect').value = initialTts;
@@ -10031,6 +10047,7 @@ if ($('voiceSettingsClearBtn')) $('voiceSettingsClearBtn').addEventListener('cli
   if ($('voiceLkUrl')) $('voiceLkUrl').value = voiceServerCfg.url || '';
   if ($('voiceLkKey')) $('voiceLkKey').value = '';
   if ($('voiceLkSecret')) $('voiceLkSecret').value = '';
+  syncVoiceCallConfigInputs();
   status('voiceSettingsStatus', t('LiveKit 키 설정이 초기화되었습니다.', 'LiveKit credentials cleared.'), 'success');
  } catch (err) {
   status('voiceSettingsStatus', err.message || String(err));

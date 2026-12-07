@@ -1493,12 +1493,6 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
                                     ),
                                   ),
                                 ],
-                                if ((_userCaption.isNotEmpty || _systemCaption.isNotEmpty) &&
-                                    _botCaption.isNotEmpty)
-                                  const Padding(
-                                    padding: EdgeInsets.symmetric(vertical: 10),
-                                    child: Divider(height: 1),
-                                  ),
                                 if (_systemCaption.isNotEmpty) ...[
                                   if (_userCaption.isNotEmpty)
                                     const Padding(
@@ -1525,6 +1519,11 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
                                   ),
                                 ],
                                 if (_botCaption.isNotEmpty) ...[
+                                  if (_userCaption.isNotEmpty || _systemCaption.isNotEmpty)
+                                    const Padding(
+                                      padding: EdgeInsets.symmetric(vertical: 10),
+                                      child: Divider(height: 1),
+                                    ),
                                   Text(
                                     widget.peer.label,
                                     style: const TextStyle(
