@@ -3126,6 +3126,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             controller: widget.controller,
             roomId: widget.roomId,
             members: members,
+            interrupting: _interrupting,
+            onInterrupt: isHistory ? null : () => _interruptWorkingBots(s),
           ),
           Expanded(
             child: !hasTimelineOrTyping
@@ -3476,7 +3478,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ),
             )
           else ...[
-          if (hasInterruptibleBot)
+          if (hasInterruptibleBot && liveWorkItems.isEmpty)
             _buildInterruptBar(
               context,
               s: s,
@@ -5379,11 +5381,15 @@ class _LiveWorkStatusBar extends StatefulWidget {
     required this.controller,
     required this.roomId,
     required this.members,
+    this.interrupting = false,
+    this.onInterrupt,
   });
 
   final HubController controller;
   final String roomId;
   final List<PeerInfo> members;
+  final bool interrupting;
+  final VoidCallback? onInterrupt;
 
   @override
   State<_LiveWorkStatusBar> createState() => _LiveWorkStatusBarState();
@@ -5510,7 +5516,7 @@ class _LiveWorkStatusBarState extends State<_LiveWorkStatusBar>
               ),
               const SizedBox(width: 7),
               ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 136),
+                constraints: const BoxConstraints(maxWidth: 112),
                 child: Text(
                   '${primary.name} ${isWaiting ? s.t('승인 대기', 'Waiting') : s.t('작업 중', 'Working')}',
                   maxLines: 1,
@@ -5587,6 +5593,43 @@ class _LiveWorkStatusBarState extends State<_LiveWorkStatusBar>
                       fontWeight: FontWeight.w800,
                       height: 1.15,
                       color: accent,
+                    ),
+                  ),
+                ),
+              ],
+              if (widget.onInterrupt != null) ...[
+                const SizedBox(width: 6),
+                Material(
+                  color: AppColors.rose.withValues(alpha: isDark ? 0.18 : 0.12),
+                  borderRadius: BorderRadius.circular(999),
+                  child: InkWell(
+                    key: const ValueKey('chat-interrupt-bot-btn'),
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: widget.interrupting ? null : widget.onInterrupt,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2.5,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: AppColors.rose.withValues(
+                            alpha: isDark ? 0.55 : 0.45,
+                          ),
+                        ),
+                      ),
+                      child: Text(
+                        s.t('⏹ 중단', '⏹ Stop'),
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          height: 1.15,
+                          color: isDark
+                              ? const Color(0xFFFDA4AF)
+                              : const Color(0xFFBE123C),
+                        ),
+                      ),
                     ),
                   ),
                 ),

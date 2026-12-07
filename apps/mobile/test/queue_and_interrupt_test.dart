@@ -363,6 +363,9 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
+      // Unified top work bar hosts the Stop button without duplicating the bottom bar.
+      expect(find.byKey(const ValueKey('chat-work-status-bar')), findsOneWidget);
+      expect(find.byKey(const ValueKey('chat-interrupt-bar')), findsNothing);
       final stopBtn = find.byKey(const ValueKey('chat-interrupt-bot-btn'));
       expect(stopBtn, findsOneWidget);
       expect(find.text('⏹ 중단'), findsOneWidget);
