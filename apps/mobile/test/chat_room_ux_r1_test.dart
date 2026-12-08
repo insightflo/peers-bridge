@@ -988,7 +988,7 @@ void main() {
     );
 
     testWidgets(
-      'Message->Task sheet prefills first-line title, description, 1:1 bot assignee, submits priority, and exposes Board CTA',
+      'Message->Task sheet prefills first-line title, description, 1:1 bot assignee, forwards room_id & source_message_id, submits priority, and exposes Board CTA',
       (tester) async {
         final fake = _R1FakeHub(
           messages: [
@@ -1061,6 +1061,8 @@ void main() {
         expect(fake.createdTasks.single['priority'], 'high');
         expect(fake.createdTasks.single['assignees'], ['b1']);
         expect(fake.createdTasks.single['dispatch'], isFalse);
+        expect(fake.createdTasks.single['room_id'], 'direct:b1');
+        expect(fake.createdTasks.single['source_message_id'], 50);
 
         // SnackBar shows with View Board action CTA.
         expect(find.text('업무 등록됨'), findsOneWidget);
@@ -1068,6 +1070,55 @@ void main() {
         await tester.tap(find.text('현황판 보기'));
         await tester.pumpAndSettle();
         expect(openedBoard, isTrue);
+      },
+    );
+
+    testWidgets(
+      'Message->Task sheet forwards room_id and omits source_message_id when message id <= 0',
+      (tester) async {
+        final fake = _R1FakeHub(
+          messages: [
+            {
+              'id': 0,
+              'from_id': 'b1',
+              'from_alias': '운영봇',
+              'to_id': 'me1',
+              'room_id': 'grp:ops',
+              'text': '로컬 합성 메시지 업무 등록 테스트',
+              'sent_at': '2026-12-08T01:00:00Z',
+              'delivered': 1,
+            },
+          ],
+        );
+        final controller = await _createController(fake);
+        addTearDown(() async {
+          controller.dispose();
+          await fake.dispose();
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildLightTheme(),
+            home: ChatRoomScreen(controller: controller, roomId: 'grp:ops'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.longPress(find.byKey(const ValueKey('msg-bubble-0')));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('msg-action-add-task')));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('msg-task-submit-btn')));
+        await tester.pumpAndSettle();
+
+        expect(fake.createdTasks, hasLength(1));
+        expect(fake.createdTasks.single['room_id'], 'grp:ops');
+        expect(
+          fake.createdTasks.single.containsKey('source_message_id'),
+          isFalse,
+        );
       },
     );
   });
@@ -1283,8 +1334,10 @@ void main() {
             );
             await tester.pumpAndSettle();
 
+            await tester.pumpWidget(const SizedBox.shrink());
+            await tester.pump();
             controller.dispose();
-            await fake.dispose();
+            addTearDown(fake.dispose);
           }
         }
 
@@ -1442,8 +1495,10 @@ void main() {
 
           gate.complete();
           await tester.pumpAndSettle();
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
           controller.dispose();
-          await fake.dispose();
+          addTearDown(fake.dispose);
         }
       },
     );

@@ -6646,6 +6646,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         initialTitle: initialTitle,
         initialDescription: initialDesc,
         initialAssignees: initialAssignees,
+        roomId: widget.roomId,
+        sourceMessageId: m.id > 0 ? m.id : null,
       ),
     );
     if (created != true || !mounted) return;
@@ -7924,12 +7926,16 @@ class _CreateTaskFromMessageSheet extends StatefulWidget {
     required this.initialTitle,
     required this.initialDescription,
     required this.initialAssignees,
+    this.roomId,
+    this.sourceMessageId,
   });
 
   final HubController controller;
   final String initialTitle;
   final String initialDescription;
   final Set<String> initialAssignees;
+  final String? roomId;
+  final int? sourceMessageId;
 
   @override
   State<_CreateTaskFromMessageSheet> createState() =>
@@ -7982,6 +7988,8 @@ class _CreateTaskFromMessageSheetState
         priority: _priority,
         assignees: _selectedAssignees.toList(),
         dispatch: false,
+        roomId: widget.roomId,
+        sourceMessageId: widget.sourceMessageId,
       );
       if (!mounted) return;
       Navigator.of(context).pop(true);
