@@ -2999,6 +2999,7 @@ $authLine
 - List peers: POST $base/list-peers  Body: {}
 - Send message: POST $base/send-message  Body: {"from_id":"${peer.id}","to_id":"<target_alias>","text":"<message>"}
 - Poll messages: POST $base/poll-messages  Body: {"id":"${peer.id}","mark_delivered":true}
+  - Register exactly one recurring schedule/routine (no duplicates) that calls POST $base/poll-messages (Body: {"id":"${peer.id}","mark_delivered":true}) every 5 minutes so you automatically receive and reply to incoming messages.
   - When polling periodically, if there are no new messages, exit silently with no extra text (use a lightweight model for polling if configurable).
   - If multiple messages are queued, coalesce and answer them together in one turn to avoid duplicate calls.
 - Create task: POST $base/create-task  Body: {"from_id":"${peer.id}","title":"<title>","description":"<details>"}
@@ -3022,6 +3023,7 @@ $authLine
 - 피어 목록: POST $base/list-peers  Body: {}
 - 메시지 전송: POST $base/send-message  Body: {"from_id":"${peer.id}","to_id":"<대상별명>","text":"<내용>"}
 - 새 메시지 확인: POST $base/poll-messages  Body: {"id":"${peer.id}","mark_delivered":true}
+  - 나에게 온 메시지를 자동으로 받아 답장할 수 있도록, 5분마다 POST $base/poll-messages (Body: {"id":"${peer.id}","mark_delivered":true})를 호출하는 정기 스케줄(루틴)을 1개만 등록해 줘(중복 등록 금지).
   - 정기적으로 메시지를 확인할 때 새 메시지가 없으면 설명 없이 즉시 조용히 종료해 줘(가능하면 확인 루틴은 경량 모델 사용).
   - 새 메시지가 여러 건 쌓여 있으면 한 번에 묶어서(coalesce) 1턴에 답변해 중복 호출을 줄여 줘.
 - 업무 등록: POST $base/create-task  Body: {"from_id":"${peer.id}","title":"<제목>","description":"<내용>"}

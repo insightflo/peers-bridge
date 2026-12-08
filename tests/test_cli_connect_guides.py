@@ -757,15 +757,25 @@ console.log(JSON.stringify(cases.map(([name, peer, expected]) => ({
         hangul = re.compile(r"[\uac00-\ud7a3\u3130-\u318f]")
         install_cmd = "curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh"
 
-        # AppBot EN: quiet empty-inbox exit + coalesce batching + CEO confirmation + zero raw token + zero Hangul
+        # AppBot EN: 5-min recurring /poll-messages schedule + quiet empty-inbox exit + coalesce batching + CEO confirmation + zero raw token + zero Hangul
+        expected_schedule_en = (
+            'Register exactly one recurring schedule/routine (no duplicates) that calls '
+            'POST https://hub.test/poll-messages (Body: {"id":"p1","mark_delivered":true}) '
+            "every 5 minutes so you automatically receive and reply to incoming messages."
+        )
         for key in ("appbotAuth", "appbotNoAuth"):
             with self.subTest(prompt=f"en:{key}"):
                 prompt = snippets_en[key]
                 self.assertFalse(hangul.search(prompt))
                 self.assertNotIn("tok123", prompt)
+                self.assertIn(expected_schedule_en, prompt)
                 self.assertIn(
                     "When polling periodically, if there are no new messages, exit silently with no extra text (use a lightweight model for polling if configurable).",
                     prompt,
+                )
+                self.assertLess(
+                    prompt.index(expected_schedule_en),
+                    prompt.index("When polling periodically, if there are no new messages"),
                 )
                 self.assertIn(
                     "If multiple messages are queued, coalesce and answer them together in one turn to avoid duplicate calls.",
@@ -773,14 +783,24 @@ console.log(JSON.stringify(cases.map(([name, peer, expected]) => ({
                 )
                 self.assertIn('to_id: "human"', prompt)
 
-        # AppBot KO: quiet empty-inbox exit + coalesce batching + CEO confirmation + zero raw token
+        # AppBot KO: 5-min recurring /poll-messages schedule + quiet empty-inbox exit + coalesce batching + CEO confirmation + zero raw token
+        expected_schedule_ko = (
+            "나에게 온 메시지를 자동으로 받아 답장할 수 있도록, 5분마다 "
+            'POST https://hub.test/poll-messages (Body: {"id":"p1","mark_delivered":true})'
+            "를 호출하는 정기 스케줄(루틴)을 1개만 등록해 줘(중복 등록 금지)."
+        )
         for key in ("appbotAuth", "appbotNoAuth"):
             with self.subTest(prompt=f"ko:{key}"):
                 prompt = snippets_ko[key]
                 self.assertNotIn("tok123", prompt)
+                self.assertIn(expected_schedule_ko, prompt)
                 self.assertIn(
                     "정기적으로 메시지를 확인할 때 새 메시지가 없으면 설명 없이 즉시 조용히 종료해 줘(가능하면 확인 루틴은 경량 모델 사용).",
                     prompt,
+                )
+                self.assertLess(
+                    prompt.index(expected_schedule_ko),
+                    prompt.index("정기적으로 메시지를 확인할 때 새 메시지가 없으면"),
                 )
                 self.assertIn(
                     "새 메시지가 여러 건 쌓여 있으면 한 번에 묶어서(coalesce) 1턴에 답변해 중복 호출을 줄여 줘.",

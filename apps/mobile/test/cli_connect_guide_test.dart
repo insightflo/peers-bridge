@@ -278,6 +278,15 @@ void main() {
       expect(
         prompt,
         contains(
+          '나에게 온 메시지를 자동으로 받아 답장할 수 있도록, 5분마다 '
+          'POST https://hub.example.test/poll-messages '
+          '(Body: {"id":"appbot-1","mark_delivered":true})를 호출하는 '
+          '정기 스케줄(루틴)을 1개만 등록해 줘(중복 등록 금지).',
+        ),
+      );
+      expect(
+        prompt,
+        contains(
           '정기적으로 메시지를 확인할 때 새 메시지가 없으면 설명 없이 즉시 조용히 종료해 줘(가능하면 확인 루틴은 경량 모델 사용).',
         ),
       );
@@ -312,6 +321,7 @@ void main() {
     'open hub appbot mode hides hub token button and uses 2-step no-Vault copy in KO and EN',
     (tester) async {
       _useCompactTestSurface(tester);
+      final copies = _installClipboardSpy(tester);
 
       final harness = await _pumpPeersTab(
         tester,
@@ -345,6 +355,19 @@ void main() {
       expect(find.text('3 · 연결 확인하기'), findsNothing);
       expect(find.textContaining('Vault'), findsNothing);
       expect(find.textContaining('별도 비밀번호나 토큰 입력이 필요 없습니다'), findsOneWidget);
+      await _tapCopyButton(
+        tester,
+        const ValueKey('connect-appbot-prompt-copy-btn'),
+      );
+      expect(
+        copies.last,
+        contains(
+          '나에게 온 메시지를 자동으로 받아 답장할 수 있도록, 5분마다 '
+          'POST https://hub.example.test/poll-messages '
+          '(Body: {"id":"appbot-open","mark_delivered":true})를 호출하는 '
+          '정기 스케줄(루틴)을 1개만 등록해 줘(중복 등록 금지).',
+        ),
+      );
 
       Navigator.of(tester.element(find.text('2 · 연결 확인하기'))).pop();
       await tester.pumpAndSettle();
@@ -360,6 +383,20 @@ void main() {
         find.textContaining('No password or token is needed on this open hub'),
         findsOneWidget,
       );
+      await _tapCopyButton(
+        tester,
+        const ValueKey('connect-appbot-prompt-copy-btn'),
+      );
+      expect(
+        copies.last,
+        contains(
+          'Register exactly one recurring schedule/routine (no duplicates) that calls '
+          'POST https://hub.example.test/poll-messages '
+          '(Body: {"id":"appbot-open","mark_delivered":true}) every 5 minutes so you '
+          'automatically receive and reply to incoming messages.',
+        ),
+      );
+      expect(RegExp(r'[\uac00-\ud7a3]').hasMatch(copies.last), isFalse);
     },
   );
 
@@ -1144,6 +1181,15 @@ void main() {
           'POST https://hub.example.test/send-message (Body: '
           '{"from_id":"bui-en","from_pid":1,"to_id":"human","room_id":"direct:bui-en",'
           '"text":"[Bui] peers-bridge setup is complete! I am now online and ready."})',
+        ),
+      );
+      expect(
+        appbotPrompt,
+        contains(
+          'Register exactly one recurring schedule/routine (no duplicates) that calls '
+          'POST https://hub.example.test/poll-messages '
+          '(Body: {"id":"bui-en","mark_delivered":true}) every 5 minutes so you '
+          'automatically receive and reply to incoming messages.',
         ),
       );
       expect(

@@ -4870,6 +4870,10 @@ function buildAppBotVaultPrompt(peerId, label, origin, hasAuth) {
   '   Body: {"from_id":"' + pid + '","from_pid":1,"to_id":"' + t('<상대 이름 또는 ID>', '<target alias or ID>') + '","text":"' + t('<내용>', '<message>') + '"}',
   t('3) 나에게 온 메시지 확인: POST ', '3) Check messages sent to me: POST ') + origin + '/poll-messages',
   '   Body: {"id":"' + pid + '","mark_delivered":true}',
+  t(
+   '   - 나에게 온 메시지를 자동으로 받아 답장할 수 있도록, 5분마다 POST ' + origin + '/poll-messages (Body: {"id":"' + pid + '","mark_delivered":true})를 호출하는 정기 스케줄(루틴)을 1개만 등록해 줘(중복 등록 금지).',
+   '   - Register exactly one recurring schedule/routine (no duplicates) that calls POST ' + origin + '/poll-messages (Body: {"id":"' + pid + '","mark_delivered":true}) every 5 minutes so you automatically receive and reply to incoming messages.'
+  ),
   t('   - 정기적으로 메시지를 확인할 때 새 메시지가 없으면 설명 없이 즉시 조용히 종료해 줘(가능하면 확인 루틴은 경량 모델 사용).', '   - When polling periodically, if there are no new messages, exit silently with no extra text (use a lightweight model for polling if configurable).'),
   t('   - 새 메시지가 여러 건 쌓여 있으면 한 번에 묶어서(coalesce) 1턴에 답변해 중복 호출을 줄여 줘.', '   - If multiple messages are queued, coalesce and answer them together in one turn to avoid duplicate calls.'),
   t('4) 현황판 업무 등록/갱신: POST ', '4) Create/update task-board items: POST ') + origin + '/create-task ' + t('또는', 'or') + ' /update-task',
