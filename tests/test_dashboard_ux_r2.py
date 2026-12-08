@@ -508,6 +508,137 @@ console.log(JSON.stringify({
         self.assertEqual(res["fmtBlock"], "```\nx = 1\n```")
         self.assertEqual(res["fmtBullet"], "- a\n- b")
 
+    def test_w3_fenced_code_tab_suppressed_when_any_popup_open(self) -> None:
+        # Static regression assertion: #ktmInput keydown Tab branch guards slash/mention/popover state
+        kd_start = self.html.index("$('ktmInput').addEventListener('keydown', event => {")
+        kd_end = self.html.index("function applyKtmToolbarFormat(", kd_start)
+        kd_block = self.html[kd_start:kd_end]
+        tab_idx = kd_block.index("if (event.key === 'Tab'")
+        tab_block = kd_block[tab_idx:]
+        self.assertIn("!slashState.open && !mentionState.open", tab_block)
+        self.assertIn("!(ktmBookmarksPopover && !ktmBookmarksPopover.hidden)", tab_block)
+        self.assertIn("!(ktmApprovalsPopover && !ktmApprovalsPopover.hidden)", tab_block)
+        self.assertIn("isCaretInsideUnclosedCodeFence(input.value, pos)", tab_block)
+
+        # Dynamic Node evaluation of the real #ktmInput keydown listener from dashboard.html
+        res = _run_node_json(
+            self.helpers
+            + "\n"
+            + r"""
+const listeners = {};
+const inputEl = {
+ value: '',
+ selectionStart: 0,
+ selectionEnd: 0,
+ setSelectionRange(s, e) { this.selectionStart = s; this.selectionEnd = e; },
+ addEventListener(type, fn) { listeners[type] = fn; },
+};
+const bookmarksPop = { hidden: true };
+const approvalsPop = { hidden: true };
+const formEl = { submitted: 0, requestSubmit() { this.submitted += 1; } };
+const $ = id => {
+ if (id === 'ktmInput') return inputEl;
+ if (id === 'ktmBookmarksPopover') return bookmarksPop;
+ if (id === 'ktmApprovalsPopover') return approvalsPop;
+ if (id === 'ktmForm') return formEl;
+ return null;
+};
+let mentionState = { open: false, start: 0, end: 0, items: [], index: 0 };
+let slashState = { open: false, start: 0, end: 0, items: [], index: 0 };
+let ktmReplyTo = null;
+let syncMetaCalls = 0;
+let mentionInserted = 0;
+function syncKtmComposerMeta() { syncMetaCalls += 1; }
+function insertMentionItem() { mentionInserted += 1; }
+function insertSlashTemplate() {}
+function renderMentionMenu() {}
+function renderSlashMenu() {}
+function closeMentionMenu() { mentionState.open = false; }
+function closeSlashMenu() { slashState.open = false; }
+function clearKtmReply() { ktmReplyTo = null; }
+"""
+            + kd_block
+            + r"""
+function pressTab(initialVal) {
+ inputEl.value = initialVal;
+ inputEl.selectionStart = initialVal.length;
+ inputEl.selectionEnd = initialVal.length;
+ let prevented = false;
+ listeners.keydown({
+  key: 'Tab',
+  shiftKey: false,
+  ctrlKey: false,
+  metaKey: false,
+  altKey: false,
+  isComposing: false,
+  preventDefault() { prevented = true; },
+  stopPropagation() {},
+ });
+ return { prevented, value: inputEl.value, caret: inputEl.selectionStart };
+}
+
+const fenceSrc = '```js\n/st';
+
+// 1. slashState.open === true inside unclosed code fence -> must NOT insert spaces or trap focus
+slashState = { open: true, start: 6, end: 9, items: [{ command: '/status' }], index: 0 };
+mentionState = { open: false, start: 0, end: 0, items: [], index: 0 };
+bookmarksPop.hidden = true;
+approvalsPop.hidden = true;
+const withSlashOpen = pressTab(fenceSrc);
+
+// 2. mentionState.open === true (empty items edge case) -> must NOT insert spaces
+slashState = { open: false, start: 0, end: 0, items: [], index: 0 };
+mentionState = { open: true, start: 6, end: 9, items: [], index: 0 };
+const withMentionEmptyOpen = pressTab(fenceSrc);
+
+// 3. mentionState.open === true with items -> handled by mention menu, NOT code-fence indent
+mentionState = { open: true, start: 6, end: 9, items: [{ label: 'AlphaBot' }], index: 0 };
+const withMentionItemsOpen = pressTab('```js\n@Al');
+
+// 4. Bookmarks popover open -> must NOT insert spaces
+mentionState = { open: false, start: 0, end: 0, items: [], index: 0 };
+bookmarksPop.hidden = false;
+const withBookmarksOpen = pressTab('```js\nconst x = 1;');
+bookmarksPop.hidden = true;
+
+// 5. Approvals popover open -> must NOT insert spaces
+approvalsPop.hidden = false;
+const withApprovalsOpen = pressTab('```js\nconst x = 1;');
+approvalsPop.hidden = true;
+
+// 6. All popups closed inside unclosed code fence -> inserts 2 spaces as expected
+const syncBefore = syncMetaCalls;
+const withNoPopup = pressTab('```js\nconst x = 1;');
+const syncDelta = syncMetaCalls - syncBefore;
+
+console.log(JSON.stringify({
+ withSlashOpen,
+ withMentionEmptyOpen,
+ withMentionItemsOpen,
+ mentionInserted,
+ withBookmarksOpen,
+ withApprovalsOpen,
+ withNoPopup,
+ syncDelta,
+}));
+"""
+        )
+        self.assertFalse(res["withSlashOpen"]["prevented"])
+        self.assertEqual(res["withSlashOpen"]["value"], "```js\n/st")
+        self.assertFalse(res["withMentionEmptyOpen"]["prevented"])
+        self.assertEqual(res["withMentionEmptyOpen"]["value"], "```js\n/st")
+        self.assertTrue(res["withMentionItemsOpen"]["prevented"])
+        self.assertEqual(res["withMentionItemsOpen"]["value"], "```js\n@Al")
+        self.assertEqual(res["mentionInserted"], 1)
+        self.assertFalse(res["withBookmarksOpen"]["prevented"])
+        self.assertEqual(res["withBookmarksOpen"]["value"], "```js\nconst x = 1;")
+        self.assertFalse(res["withApprovalsOpen"]["prevented"])
+        self.assertEqual(res["withApprovalsOpen"]["value"], "```js\nconst x = 1;")
+        self.assertTrue(res["withNoPopup"]["prevented"])
+        self.assertEqual(res["withNoPopup"]["value"], "```js\nconst x = 1;  ")
+        self.assertEqual(res["withNoPopup"]["caret"], len("```js\nconst x = 1;  "))
+        self.assertEqual(res["syncDelta"], 1)
+
     def test_w4_pinned_rooms_bookmarks_and_sound_chime_predicate(self) -> None:
         res = _run_node_json(
             self.helpers

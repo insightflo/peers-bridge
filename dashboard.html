@@ -12221,9 +12221,10 @@ $('ktmInput').addEventListener('keydown', event => {
   if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeSlashMenu(); return; }
  }
  if (event.key === 'Tab' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing) {
+  const ktmBookmarksPopover = $('ktmBookmarksPopover'), ktmApprovalsPopover = $('ktmApprovalsPopover');
   const input = $('ktmInput');
   const pos = input.selectionStart ?? 0;
-  if (isCaretInsideUnclosedCodeFence(input.value, pos)) {
+  if (!slashState.open && !mentionState.open && !(ktmBookmarksPopover && !ktmBookmarksPopover.hidden) && !(ktmApprovalsPopover && !ktmApprovalsPopover.hidden) && isCaretInsideUnclosedCodeFence(input.value, pos)) {
    event.preventDefault();
    const end = input.selectionEnd ?? pos;
    input.value = input.value.slice(0, pos) + '  ' + input.value.slice(end);
