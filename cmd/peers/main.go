@@ -9,12 +9,13 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
-	"github.com/insightflo/peers-bridge/internal/cdp"
 	"github.com/insightflo/peers-bridge/internal/config"
 	"github.com/insightflo/peers-bridge/internal/connect"
 	"github.com/insightflo/peers-bridge/internal/hub"
@@ -737,7 +738,8 @@ func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []s
 	var cli, mode, agent, terminal, sessionAlias, cdpEndpoint, cdpURL, endpoint, apiKey, model, systemPrompt, persona, cwd, configPath, openbotURLFlag, agentsCSV *string
 	var autoApprove, once, openbotMode, herdrMode, grokbotMode, serviceMode, setupMCP, setupMCPOnly *bool
 	var timeout, poll, hb *int
-	_, pos := parseFlags("connect", args, func(f *flag.FlagSet) {
+	var grokTimeout *string
+	connectFS, pos := parseFlags("connect", args, func(f *flag.FlagSet) {
 		cli = f.String("cli", "claude", "cli")
 		mode = f.String("mode", "cli", "mode")
 		agent = f.String("agent", "", "agent")
@@ -763,6 +765,7 @@ func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []s
 		setupMCP = f.Bool("setup-mcp", false, "configure MCP")
 		setupMCPOnly = f.Bool("setup-mcp-only", false, "configure MCP and exit")
 		timeout = f.Int("cli-timeout", 900, "timeout seconds")
+		grokTimeout = f.String("timeout", "", "Grok response timeout (seconds or Go duration)")
 		poll = f.Int("poll-interval", 5, "poll seconds")
 		hb = f.Int("heartbeat-interval", 30, "heartbeat seconds")
 	})
@@ -861,16 +864,78 @@ func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []s
 		return 0
 	}
 	if *mode == "grokbot" {
-		cc, err := cdp.Connect(ctx, firstv(*cdpURL, *cdpEndpoint))
-		if err != nil {
-			fatalf("CDP connect: %v", err)
+		explicit := map[string]bool{}
+		connectFS.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+		endpoint := firstv(*cdpURL, *cdpEndpoint)
+		if !explicit["cdp"] && !explicit["cdp-url"] {
+			if envEndpoint := strings.TrimSpace(os.Getenv("GROKBOT_CDP_URL")); envEndpoint != "" {
+				endpoint = envEndpoint
+			} else {
+				endpoint = connect.DefaultGrokBotCDPURL
+			}
 		}
-		ag := connect.NewGrokBotAgent(hc, cc, cfg.Name)
-		d := connect.NewDaemon(hc, ag)
-		wireDaemon(ctx, hc, d)
-		d.PollInterval = time.Duration(*poll) * time.Second
-		d.HeartbeatInterval = time.Duration(*hb) * time.Second
-		if err := d.Run(ctx); err != nil {
+		timeoutDur := connect.DefaultGrokBotTimeout
+		if raw := strings.TrimSpace(*grokTimeout); raw != "" {
+			if secs, err := strconv.Atoi(raw); err == nil {
+				timeoutDur = time.Duration(secs) * time.Second
+			} else if parsed, err := time.ParseDuration(raw); err == nil {
+				timeoutDur = parsed
+			} else {
+				fatalf("invalid --timeout %q (use integer seconds or Go duration)", raw)
+			}
+			if timeoutDur <= 0 {
+				fatalf("invalid --timeout %q (must be positive)", raw)
+			}
+		}
+		if !explicit["poll-interval"] {
+			pollDur = connect.DefaultGrokBotSafetyPollSec
+		}
+		if !explicit["heartbeat-interval"] {
+			hbDur = connect.DefaultGrokBotHeartbeatSec
+		}
+		globalArgs, _ := extractGlobalArgs(os.Args[1:])
+		globalSet := map[string]bool{}
+		for _, arg := range globalArgs {
+			if !strings.HasPrefix(arg, "-") {
+				continue
+			}
+			nameval := strings.TrimLeft(arg, "-")
+			globalSet[strings.SplitN(nameval, "=", 2)[0]] = true
+		}
+		grokName := strings.TrimSpace(cfg.Name)
+		if !globalSet["name"] {
+			if envName := strings.TrimSpace(os.Getenv("GROKBOT_HOST_NAME")); envName != "" {
+				grokName = envName
+			} else if strings.TrimSpace(os.Getenv("CLAUDE_PEERS_NAME")) == "" {
+				grokName = "GrokBot"
+			}
+		}
+		if grokName == "" {
+			grokName = "GrokBot"
+		}
+		grokStateDir := strings.TrimSpace(cfg.StateDir)
+		stateEnvExplicit := strings.TrimSpace(os.Getenv("PEERS_STATE_DIR")) != "" || strings.TrimSpace(os.Getenv("CLAUDE_PEERS_STATE_DIR")) != ""
+		if !globalSet["state-dir"] && !stateEnvExplicit {
+			if home, err := os.UserHomeDir(); err == nil && home != "" {
+				grokStateDir = filepath.Join(home, ".peers-bridge", "services", "grokbot")
+			}
+		}
+		if err := config.SecureDir(grokStateDir); err != nil {
+			fatalf("grokbot state dir: %v", err)
+		}
+		hostClient := hc.Clone()
+		hostClient.Name = grokName
+		hostClient.StateDir = grokStateDir
+		hostClient.Kind = "openbot-host"
+		hostClient.Role = "grokbot"
+		hostClient.PID = 0
+		grokDriver := connect.NewGrokBotCDPClient(endpoint, timeoutDur)
+		grokDriver.Logger = func(msg string) { fmt.Fprintln(os.Stderr, msg) }
+		grokHost := connect.NewDynamicGrokBotHost(hostClient, grokDriver, hostClient.Name)
+		grokHost.Logger = func(msg string) { fmt.Fprintln(os.Stderr, msg) }
+		grokHost.UpdateRequest = hooks.UpdateRequest
+		grokHost.UpdateRequestWithClient = hooks.UpdateRequestWithClient
+		if err := grokHost.Run(ctx, pollDur, hbDur); err != nil {
 			fatalf("connect grokbot: %v", err)
 		}
 		return 0
