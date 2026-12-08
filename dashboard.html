@@ -933,6 +933,189 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
 @media(max-width:860px){
  .board-quick-add{padding:8px 12px}
 }
+/* --- R2 UX Polish: W1 Board/List/DnD/SavedViews, W2 Task Inspector/BulkBar, W3 Slash/ComposerToolbar/Preview, W4 PinnedRooms/Bookmarks/Approvals/Sound, W5 StickyDate/TimeGap/Density --- */
+/* W1: Board View Switcher, Saved Views Bar, Compact List Table, DnD & Keyboard feedback */
+.board-space{position:relative}
+.board-view-switch{display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:9px;border:1px solid var(--border);background:var(--pills-bg)}
+.board-view-switch button{padding:4px 10px;font-size:11.5px;font-weight:600;border-radius:7px;border:1px solid transparent;background:transparent;color:var(--soft)}
+.board-view-switch button[aria-pressed="true"]{background:var(--primary-bg);border-color:var(--primary-border);color:var(--primary-text)}
+:root[data-theme="light"] .board-view-switch button{color:#475569}
+:root[data-theme="light"] .board-view-switch button[aria-pressed="true"]{background:#0f766e;border-color:#0f766e;color:#ffffff}
+.board-saved-views{display:flex;align-items:center;gap:6px;padding:7px 24px;border-bottom:1px solid var(--border-subtle);background:var(--chrome-bg);overflow-x:auto;flex-shrink:0;scrollbar-width:none}
+.board-saved-views::-webkit-scrollbar{display:none}
+.board-saved-views-lbl{font:700 10px ui-monospace,SFMono-Regular,monospace;letter-spacing:.6px;text-transform:uppercase;color:var(--soft);white-space:nowrap;flex-shrink:0}
+:root[data-theme="light"] .board-saved-views-lbl{color:#475569}
+.board-view-chip-wrap{display:inline-flex;align-items:center;border-radius:999px;border:1px solid var(--border);background:var(--btn-bg);overflow:hidden;flex-shrink:0}
+.board-view-chip-wrap.active{border-color:var(--primary-border);background:var(--primary-bg)}
+:root[data-theme="light"] .board-view-chip-wrap.active{border-color:#0f766e;background:#0f766e}
+.board-view-chip{padding:4px 10px;font-size:11px;font-weight:600;border:0;border-radius:0;background:transparent;color:var(--soft);white-space:nowrap}
+.board-view-chip-wrap.active .board-view-chip{color:var(--primary-text)}
+:root[data-theme="light"] .board-view-chip{color:#334155}
+:root[data-theme="light"] .board-view-chip-wrap.active .board-view-chip{color:#ffffff}
+.board-view-del{padding:3px 7px 3px 3px;font-size:12px;line-height:1;border:0;border-radius:0;background:transparent;color:var(--soft)}
+.board-view-del:hover{color:var(--rose)}
+.board-view-chip-wrap.active .board-view-del{color:var(--primary-text)}
+:root[data-theme="light"] .board-view-del{color:#475569}
+:root[data-theme="light"] .board-view-del:hover{color:#881337}
+:root[data-theme="light"] .board-view-chip-wrap.active .board-view-del{color:#ffffff}
+.board-save-view-btn{padding:4px 10px;font-size:11px;font-weight:600;border-radius:999px;border:1px dashed var(--border);background:transparent;color:var(--teal);white-space:nowrap;flex-shrink:0}
+:root[data-theme="light"] .board-save-view-btn{color:#0f766e;border-color:#0f766e}
+.board-save-view-form{display:inline-flex;align-items:center;gap:4px;flex-shrink:0}
+.board-save-view-form[hidden]{display:none!important}
+.board-save-view-form input{width:148px;padding:4px 8px;font-size:11.5px;border-radius:7px}
+.board-save-view-form button{padding:4px 8px;font-size:11px}
+.board-list-wrap{flex:1;min-height:0;overflow:auto;padding:12px 20px max(76px,env(safe-area-inset-bottom,0px))}
+.board-list-wrap[hidden]{display:none!important}
+.board-list-table{width:100%;border-collapse:separate;border-spacing:0;background:var(--panel);border:1px solid var(--border);border-radius:12px;overflow:hidden;font-size:12.5px}
+.board-list-table thead th{position:sticky;top:0;z-index:2;background:var(--panel-card-head);border-bottom:1px solid var(--border);padding:8px 10px;text-align:left;font-size:11px;font-weight:700;color:var(--soft);white-space:nowrap}
+:root[data-theme="light"] .board-list-table thead th{color:#475569;background:#f5f8fc}
+.board-list-table tbody td{padding:8px 10px;border-bottom:1px solid var(--border-subtle);vertical-align:middle;color:var(--text)}
+.board-list-table tbody tr:last-child td{border-bottom:0}
+.board-list-table tbody tr{cursor:pointer;transition:opacity 140ms ease-out}
+.board-list-table tbody tr:hover{background:var(--pills-bg)}
+.board-list-table tbody tr.is-selected{background:var(--card-selected-bg)}
+.board-sort-btn{display:inline-flex;align-items:center;gap:4px;padding:2px 4px;border:0;border-radius:5px;background:transparent;color:inherit;font:inherit;font-weight:700}
+.board-sort-btn:hover{color:var(--text)}
+.board-list-title{font-weight:600;color:var(--text);display:flex;align-items:center;gap:6px;min-width:0}
+.board-list-id{font:600 11px ui-monospace,SFMono-Regular,monospace;color:var(--soft);font-variant-numeric:tabular-nums;flex-shrink:0}
+:root[data-theme="light"] .board-list-id{color:#475569}
+.board-list-status-sel{width:auto;min-width:118px;padding:4px 8px;font-size:11.5px;border-radius:7px}
+.board-list-time{font:11px ui-monospace,SFMono-Regular,monospace;color:var(--soft);white-space:nowrap;font-variant-numeric:tabular-nums}
+:root[data-theme="light"] .board-list-time{color:#475569}
+.board-prio-pill{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;border:1px solid var(--border);background:var(--pills-bg);color:var(--soft);white-space:nowrap}
+.board-prio-pill.is-high{border-color:var(--danger-border);background:var(--error-bg);color:#fb7185}
+:root[data-theme="light"] .board-prio-pill{color:#475569;background:#f1f5f9;border-color:#cbd5e1}
+:root[data-theme="light"] .board-prio-pill.is-high{color:#881337;background:#fff1f2;border-color:#fda4af}
+.task-card{cursor:pointer;transition:transform 160ms ease-out,opacity 160ms ease-out}
+.task-card[draggable="true"]{cursor:grab}
+.task-card.dragging{opacity:.48;transform:scale(.98);cursor:grabbing}
+.task-card.is-selected{border-color:var(--teal);background:var(--card-selected-bg)}
+.task-select-cb{width:15px!important;height:15px;margin:0;accent-color:var(--teal);cursor:pointer;flex-shrink:0}
+.board-col.drop-active{outline:2px dashed var(--teal);outline-offset:-3px;background:color-mix(in srgb,var(--teal) 8%,var(--panel))}
+/* W2: Non-Blocking Slide-Over Task Inspector Drawer & Floating Bulk Action Bar */
+.task-inspector-drawer{position:fixed;top:0;right:0;bottom:0;width:min(440px,100vw);z-index:35;display:flex;flex-direction:column;background:var(--inspector-bg);border-left:1px solid var(--border);box-shadow:-12px 0 36px rgba(0,0,0,.42);transform:translateX(100%);opacity:0;pointer-events:none;transition:transform 180ms ease-out,opacity 180ms ease-out;padding-bottom:env(safe-area-inset-bottom,0px)}
+.task-inspector-drawer[hidden]{display:none!important}
+.task-inspector-drawer.open{transform:translateX(0);opacity:1;pointer-events:auto}
+:root[data-theme="light"] .task-inspector-drawer{background:#ffffff;border-left-color:#cbd5e1;box-shadow:-10px 0 32px rgba(15,23,42,.16)}
+.task-inspector-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;border-bottom:1px solid var(--border);background:var(--panel-card-head);flex-shrink:0}
+.task-inspector-head h2{margin:0;font-size:14.5px;font-weight:700;color:var(--text);text-wrap:balance}
+.task-inspector-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:14px 16px 20px;display:flex;flex-direction:column;gap:14px}
+.task-inspector-jump{display:inline-flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:8px 12px;font-size:12px;font-weight:700;border-radius:9px;border:1px solid var(--primary-border);background:var(--primary-bg);color:var(--primary-text)}
+:root[data-theme="light"] .task-inspector-jump{background:#0f766e;border-color:#0f766e;color:#ffffff}
+.task-inspector-assignees{display:flex;flex-wrap:wrap;gap:6px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--input-bg);max-height:132px;overflow-y:auto}
+.task-inspector-assignee-opt{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:999px;border:1px solid var(--border);background:var(--panel-card-bg);font-size:11.5px;color:var(--text);cursor:pointer}
+.task-inspector-assignee-opt input{width:auto;margin:0;accent-color:var(--teal)}
+.task-inspector-section{border-top:1px solid var(--border-subtle);padding-top:12px;display:grid;gap:8px}
+.task-inspector-section h3{margin:0;font-size:12px;font-weight:700;color:var(--soft)}
+:root[data-theme="light"] .task-inspector-section h3{color:#475569}
+.task-inspector-updates{display:grid;gap:6px;max-height:200px;overflow-y:auto}
+.task-inspector-hint{margin:0;font-size:11.5px;line-height:1.4;color:#fbbf24;background:#261e10;border:1px solid var(--warn-border);border-radius:8px;padding:7px 9px}
+:root[data-theme="light"] .task-inspector-hint{color:#92400e;background:#fffbeb;border-color:#fcd34d}
+.task-inspector-followup{display:flex;gap:6px;align-items:center}
+.task-inspector-followup input{flex:1;min-width:0;padding:7px 9px;font-size:12px}
+.board-bulk-bar{position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom,0px));z-index:34;display:flex;align-items:center;gap:7px;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 24px);padding:9px 14px;border-radius:14px;border:1px solid var(--primary-border);background:var(--chrome-bg);color:var(--text);box-shadow:0 12px 32px rgba(0,0,0,.48);transform:translate(-50%,0);opacity:1;transition:transform 160ms ease-out,opacity 160ms ease-out}
+.board-bulk-bar[hidden]{display:none!important}
+:root[data-theme="light"] .board-bulk-bar{background:#ffffff;border-color:#0f766e;color:#0f172a;box-shadow:0 12px 32px rgba(15,23,42,.18)}
+.board-bulk-count{font:700 12px ui-monospace,SFMono-Regular,monospace;font-variant-numeric:tabular-nums;color:var(--teal);padding:2px 8px;border-radius:999px;background:var(--primary-bg);border:1px solid var(--primary-border)}
+:root[data-theme="light"] .board-bulk-count{background:#0f766e;color:#ffffff;border-color:#0f766e}
+.board-bulk-bar button{padding:5px 9px;font-size:11.5px;font-weight:600;border-radius:7px}
+.board-bulk-bar button.danger{color:#fb7185;border-color:var(--danger-border);background:#2a1720}
+:root[data-theme="light"] .board-bulk-bar button.danger{color:#881337;border-color:#fda4af;background:#fff1f2}
+/* W3: Slash Templates Menu, Rich Composer Toolbar & Live Markdown Preview */
+.ktm-slash-menu{position:absolute;left:14px;right:14px;bottom:calc(100% + 6px);max-height:260px;overflow-y:auto;overscroll-behavior:contain;background:var(--inspector-bg);border:1px solid var(--border);border-radius:12px;box-shadow:var(--kt-shadow);padding:5px;z-index:21;display:grid;gap:2px;transition:transform 140ms ease-out,opacity 140ms ease-out}
+.ktm-slash-menu[hidden]{display:none!important}
+.ktm-slash-item{width:100%;display:flex;align-items:center;gap:8px;padding:7px 9px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--text);text-align:left;font-size:12px}
+.ktm-slash-item:hover,.ktm-slash-item.active{background:var(--btn-active-bg);border-color:var(--btn-active-border);color:var(--text)}
+.ktm-slash-item:active{transform:none}
+.ktm-slash-cmd{font:700 11.5px ui-monospace,SFMono-Regular,monospace;padding:2px 6px;border-radius:6px;background:var(--primary-bg);color:var(--primary-text);border:1px solid var(--primary-border);flex-shrink:0}
+:root[data-theme="light"] .ktm-slash-cmd{background:#0f766e;color:#ffffff;border-color:#0f766e}
+.ktm-slash-meta{display:flex;flex-direction:column;min-width:0;flex:1}
+.ktm-slash-label{font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ktm-slash-prev{font-size:11px;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+:root[data-theme="light"] .ktm-slash-prev{color:#475569}
+.ktm-slash-manage-btn{width:100%;margin-top:3px;padding:6px 9px;font-size:11.5px;font-weight:600;border-radius:8px;border:1px dashed var(--border);background:var(--panel-card-head);color:var(--teal);text-align:center}
+:root[data-theme="light"] .ktm-slash-manage-btn{color:#0f766e;border-color:#0f766e;background:#f0fdfa}
+.ktm-composer-toolbar{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.ktm-fmt-btn{padding:3px 8px;font-size:11px;font-weight:700;line-height:1.25;border-radius:6px;border:1px solid var(--border);background:var(--btn-bg);color:var(--soft)}
+.ktm-fmt-btn:hover{border-color:var(--cyan);color:var(--text)}
+.ktm-fmt-btn[aria-pressed="true"]{background:var(--primary-bg);border-color:var(--primary-border);color:var(--primary-text)}
+:root[data-theme="light"] .ktm-fmt-btn{color:#334155;background:#ffffff;border-color:#cbd5e1}
+:root[data-theme="light"] .ktm-fmt-btn[aria-pressed="true"]{background:#0f766e;border-color:#0f766e;color:#ffffff}
+.ktm-char-counter{margin-left:auto;font:600 10.5px ui-monospace,SFMono-Regular,monospace;font-variant-numeric:tabular-nums;color:var(--soft)}
+:root[data-theme="light"] .ktm-char-counter{color:#475569}
+.ktm-md-preview{padding:9px 11px;border-radius:10px;border:1px solid var(--border);background:var(--panel-card-bg);color:var(--text);font-size:12.5px;line-height:1.48;max-height:148px;overflow-y:auto;overscroll-behavior:contain}
+.ktm-md-preview[hidden]{display:none!important}
+.ktm-md-preview-head{font:700 10px ui-monospace,SFMono-Regular,monospace;text-transform:uppercase;color:var(--soft);margin-bottom:5px}
+:root[data-theme="light"] .ktm-md-preview-head{color:#475569}
+.slash-tpl-list{display:grid;gap:7px;max-height:220px;overflow-y:auto;margin:8px 0}
+.slash-tpl-row{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:9px;background:var(--panel-card-head)}
+.slash-tpl-info{min-width:0;flex:1;display:grid;gap:2px}
+.slash-tpl-body{font-size:11.5px;color:var(--soft);white-space:pre-wrap;overflow-wrap:anywhere}
+:root[data-theme="light"] .slash-tpl-body{color:#475569}
+/* W4: Pinned Rooms, Quick Pin/Mute, Message Bookmarks, Top-Layer Popovers & Approval Quick-Decide */
+.ktm-room-sec-pinned{color:var(--teal)}
+:root[data-theme="light"] .ktm-room-sec-pinned{color:#0f766e}
+.ktm-room-row-wrap{position:relative;display:flex;align-items:center}
+.ktm-room-row-wrap .ktm-room-item{flex:1;min-width:0;padding-right:34px}
+.ktm-room-quick-acts{position:absolute;right:6px;top:50%;transform:translateY(-50%);display:inline-flex;align-items:center;gap:3px;opacity:0;pointer-events:none;transition:opacity 140ms ease-out}
+.ktm-room-row-wrap:hover .ktm-room-quick-acts,.ktm-room-row-wrap:focus-within .ktm-room-quick-acts{opacity:1;pointer-events:auto}
+.ktm-room-qbtn{width:24px;height:24px;padding:0;border-radius:7px;border:1px solid var(--border);background:var(--chrome-bg);color:var(--soft);font-size:11px;display:inline-flex;align-items:center;justify-content:center}
+.ktm-room-qbtn:hover{border-color:var(--cyan);color:var(--text)}
+.ktm-room-qbtn[aria-pressed="true"]{border-color:var(--primary-border);background:var(--primary-bg);color:var(--primary-text)}
+:root[data-theme="light"] .ktm-room-qbtn{background:#ffffff;color:#334155;border-color:#cbd5e1}
+:root[data-theme="light"] .ktm-room-qbtn[aria-pressed="true"]{background:#0f766e;border-color:#0f766e;color:#ffffff}
+.ktm-pin-ind{font-size:10px;line-height:1;flex-shrink:0;vertical-align:middle}
+.kt-act-btn.kt-bookmark-btn[aria-pressed="true"]{border-color:var(--warn-border);background:#261e10;color:#fbbf24}
+:root[data-theme="light"] .kt-act-btn.kt-bookmark-btn[aria-pressed="true"]{border-color:#f59e0b;background:#fffbeb;color:#92400e}
+.kt-bookmark-badge{display:inline-flex;align-items:center;gap:2px;margin-bottom:4px;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:700;background:#261e10;color:#fbbf24;border:1px solid var(--warn-border)}
+:root[data-theme="light"] .kt-bookmark-badge{background:#fffbeb;color:#92400e;border-color:#f59e0b}
+.ktm-head-acts .ktm-bookmarks-btn[aria-expanded="true"],.ktm-head-acts .ktm-sound-btn[aria-pressed="true"],.ktm-head-acts .ktm-density-btn[aria-pressed="true"]{border:1px solid var(--primary-border);background:var(--primary-bg);color:var(--primary-text);font-weight:700}
+:root[data-theme="light"] .ktm-head-acts .ktm-bookmarks-btn[aria-expanded="true"],:root[data-theme="light"] .ktm-head-acts .ktm-sound-btn[aria-pressed="true"],:root[data-theme="light"] .ktm-head-acts .ktm-density-btn[aria-pressed="true"]{background:#0f766e;border-color:#0f766e;color:#ffffff}
+.ktm-top-popover{position:absolute;top:54px;right:14px;width:min(360px,calc(100% - 24px));max-height:min(380px,62%);display:flex;flex-direction:column;border-radius:12px;border:1px solid var(--border);background:var(--inspector-bg);color:var(--text);box-shadow:var(--kt-shadow);z-index:28;overflow:hidden;transition:transform 150ms ease-out,opacity 150ms ease-out}
+.ktm-top-popover[hidden]{display:none!important}
+.ktm-top-popover-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid var(--border);background:var(--panel-card-head);font-size:12.5px;font-weight:700}
+.ktm-top-popover-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:8px;display:grid;gap:6px}
+.ktm-bm-row{display:flex;align-items:flex-start;gap:6px;padding:8px 9px;border:1px solid var(--border-subtle);border-radius:9px;background:var(--panel-card-head)}
+.ktm-bm-jump{flex:1;min-width:0;padding:0;border:0;background:transparent;text-align:left;color:var(--text);display:grid;gap:2px}
+.ktm-bm-jump:hover{color:var(--cyan)}
+.ktm-bm-meta{font-size:10.5px;color:var(--soft)}
+:root[data-theme="light"] .ktm-bm-meta{color:#475569}
+.ktm-bm-text{font-size:12px;color:var(--text);overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.ktm-bm-rm{padding:2px 6px;font-size:12px;border:0;background:transparent;color:var(--soft);flex-shrink:0}
+.ktm-bm-rm:hover{color:var(--rose)}
+:root[data-theme="light"] .ktm-bm-rm{color:#475569}
+:root[data-theme="light"] .ktm-bm-rm:hover{color:#881337}
+.ktm-approval-banner{flex-wrap:wrap}
+.ktm-approval-quick-acts{display:inline-flex;align-items:center;gap:5px;flex-shrink:0}
+.ktm-approval-quick-approve{padding:4px 9px;font-size:11px;font-weight:700;border-radius:7px;border:1px solid var(--primary-border);background:var(--primary-bg);color:var(--primary-text)}
+:root[data-theme="light"] .ktm-approval-quick-approve{background:#0f766e;border-color:#0f766e;color:#ffffff}
+.ktm-approval-quick-reject{padding:4px 9px;font-size:11px;font-weight:700;border-radius:7px;border:1px solid var(--danger-border);background:#2a1720;color:#fb7185}
+:root[data-theme="light"] .ktm-approval-quick-reject{background:#fff1f2;border-color:#fda4af;color:#881337}
+.ktm-approval-all-btn{padding:4px 9px;font-size:11px;font-weight:700;border-radius:7px;border:1px solid var(--warn-border);background:var(--notice-bg);color:#fbbf24}
+:root[data-theme="light"] .ktm-approval-all-btn{background:#fffbeb;border-color:#f59e0b;color:#92400e}
+.ktm-ap-pop-item{display:grid;gap:6px;padding:9px 10px;border:1px solid var(--border);border-radius:9px;background:var(--panel-card-head)}
+/* W5: Sticky Date Headers, 30-Min Time-Gap Pill & Compact Density */
+.kt-date-row:not(.kt-history-top){position:sticky;top:4px;z-index:4;pointer-events:none}
+.kt-date-row .kt-date{pointer-events:auto;background:#263042;color:#e2e8f0;border:1px solid rgba(255,255,255,.12);box-shadow:0 2px 6px rgba(0,0,0,.28);font-weight:600}
+:root[data-theme="light"] .kt-date-row .kt-date{background:#334155;color:#ffffff;border:1px solid rgba(15,23,42,.22);box-shadow:0 2px 6px rgba(15,23,42,.18)}
+.kt-time-gap-row{display:flex;justify-content:center;margin:8px 0 4px}
+.kt-time-gap{background:#232c3d;color:#cbd5e1;border:1px solid rgba(255,255,255,.1);font:600 10px ui-monospace,SFMono-Regular,monospace;font-variant-numeric:tabular-nums;padding:2px 9px;border-radius:999px}
+:root[data-theme="light"] .kt-time-gap{background:#eef2f6;color:#334155;border:1px solid rgba(15,23,42,.16)}
+.ktm-log.density-compact{padding:10px 14px 12px;gap:2px}
+.ktm-log.density-compact .kt-row{gap:6px}
+.ktm-log.density-compact .kt-row.first{margin-top:3px}
+.ktm-log.density-compact .kt-avatar{width:26px;height:26px;border-radius:9px;font-size:10.5px}
+.ktm-log.density-compact .kt-avatar-spacer{width:26px}
+.ktm-log.density-compact .kt-bubble{padding:5px 9px;font-size:12px;line-height:1.38;border-radius:11px}
+.ktm-log.density-compact .kt-sender{font-size:10.5px;margin-bottom:2px}
+@media(max-width:760px){
+ .board-saved-views{padding:6px 12px}
+ .board-list-wrap{padding:8px 10px max(76px,env(safe-area-inset-bottom,0px))}
+ .ktm-room-row-wrap .ktm-room-item{padding-right:9px}
+ .ktm-room-quick-acts{display:none}
+ .ktm-composer-toolbar{gap:3px}
+ .ktm-top-popover{top:46px;right:8px;left:8px;width:auto}
+}
 </style>
 </head>
 <body>
@@ -1071,11 +1254,16 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
    <span id="boardSummary" class="board-summary"></span>
   </div>
   <div class="board-head-right">
+   <div id="boardViewSwitcher" class="board-view-switch" role="group" aria-label="보드 보기 전환">
+    <button type="button" id="boardViewKanbanBtn" data-view="board" aria-pressed="true">📋 보드</button>
+    <button type="button" id="boardViewListBtn" data-view="list" aria-pressed="false">☰ 리스트</button>
+   </div>
    <label class="board-auto-toggle" title="끄면 /일, /task, 📌 접두사 또는 📌 버튼으로만 등록됩니다"><input type="checkbox" id="boardAutoToggle"><span id="boardAutoLabel">모든 대화 자동 등록 (끄면 /일·📌만)</span></label>
    <input type="search" id="boardSearch" class="board-search" placeholder="업무 검색…" aria-label="업무 검색" autocomplete="off">
    <button type="button" id="boardNewBtn" class="primary">+ 새 업무</button>
   </div>
  </header>
+ <div id="boardSavedViewsBar" class="board-saved-views" role="region" aria-label="저장된 뷰"></div>
  <div id="boardFilters" class="board-filters" role="group" aria-label="Filter by bot"></div>
  <form id="boardQuickAddForm" class="board-quick-add" autocomplete="off">
   <input type="text" id="boardQuickAddInput" class="board-quick-add-input" maxlength="140" placeholder="빠른 업무 추가… (제목 입력 후 Enter)" aria-label="빠른 업무 추가">
@@ -1089,6 +1277,58 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
   <section class="board-col" data-status="review"><header class="board-col-head"><span class="board-col-title" id="colTitleReview">👀 확인 필요</span><span class="board-col-cnt" id="colCntReview">0</span></header><div class="board-col-body" id="colBodyReview"></div></section>
   <section class="board-col" data-status="done"><header class="board-col-head"><span class="board-col-title" id="colTitleDone">✅ 완료</span><span class="board-col-cnt" id="colCntDone">0</span></header><div class="board-col-body" id="colBodyDone"></div></section>
  </div>
+ <div id="boardListWrap" class="board-list-wrap" hidden>
+  <table id="boardListTable" class="board-list-table" aria-label="업무 목록 표"></table>
+ </div>
+ <div id="boardBulkBar" class="board-bulk-bar" role="region" aria-label="선택된 업무 일괄 작업" hidden>
+  <span id="boardBulkCount" class="board-bulk-count">0개 선택됨</span>
+  <button type="button" id="bulkMoveQueued" data-bulk-status="queued">⏳ 대기</button>
+  <button type="button" id="bulkMoveProgress" data-bulk-status="in_progress">⚡ 진행 중</button>
+  <button type="button" id="bulkMoveReview" data-bulk-status="review">👀 확인</button>
+  <button type="button" id="bulkMoveDone" data-bulk-status="done">✅ 완료</button>
+  <button type="button" id="bulkPrioHigh" data-bulk-prio="high">🔥 긴급</button>
+  <button type="button" id="bulkPrioNormal" data-bulk-prio="normal">보통</button>
+  <button type="button" id="bulkDeleteBtn" class="danger">🗑️ 삭제</button>
+  <button type="button" id="bulkClearBtn" aria-label="선택 해제">✕</button>
+ </div>
+ <aside id="taskInspectorDrawer" class="task-inspector-drawer" aria-label="업무 상세 인스펙터" hidden>
+  <header class="task-inspector-head">
+   <h2 id="taskInspectorHeading">업무 상세</h2>
+   <button type="button" id="taskInspectorClose" aria-label="상세 패널 닫기">×</button>
+  </header>
+  <div class="task-inspector-body">
+   <button type="button" id="taskInspectorJumpSource" class="task-inspector-jump" hidden>💬 원본 메시지로 이동</button>
+   <form id="taskInspectorForm" class="form" style="margin:0">
+    <input type="hidden" id="taskInspectorId" value="">
+    <label><span id="taskInspectorTitleLbl">제목</span><input type="text" id="taskInspectorTitle" maxlength="140" required></label>
+    <label><span id="taskInspectorDescLbl">상세 내용</span><textarea id="taskInspectorDesc" rows="3" maxlength="4000"></textarea></label>
+    <div class="group">
+     <label><span id="taskInspectorStatusLbl">상태</span><select id="taskInspectorStatus"><option value="queued">⏳ 대기</option><option value="in_progress">⚡ 진행 중</option><option value="review">👀 확인 필요</option><option value="done">✅ 완료</option></select></label>
+     <label><span id="taskInspectorPrioLbl">우선순위</span><select id="taskInspectorPriority"><option value="normal">보통</option><option value="high">높음</option><option value="low">낮음</option></select></label>
+    </div>
+    <div>
+     <div class="field-label" style="margin-bottom:5px"><span id="taskInspectorAssigneesLbl">담당 봇</span></div>
+     <div id="taskInspectorAssignees" class="task-inspector-assignees"></div>
+    </div>
+    <div class="group">
+     <button type="submit" id="taskInspectorSaveBtn" class="primary">저장</button>
+     <button type="button" id="taskInspectorDeleteBtn" class="danger">삭제</button>
+    </div>
+   </form>
+   <section class="task-inspector-section">
+    <h3 id="taskInspectorFollowupLbl">↪ 후속 지시 보내기</h3>
+    <p id="taskInspectorFollowupHint" class="task-inspector-hint" hidden></p>
+    <form id="taskInspectorFollowupForm" class="task-inspector-followup" autocomplete="off">
+     <input type="text" id="taskInspectorFollowupInput" maxlength="1000" placeholder="담당 봇에게 이어서 지시할 내용…" aria-label="후속 지시 내용">
+     <button type="submit" id="taskInspectorFollowupSubmit" class="primary">전송</button>
+    </form>
+   </section>
+   <section class="task-inspector-section">
+    <h3 id="taskInspectorUpdatesLbl">📝 진행 타임라인</h3>
+    <div id="taskInspectorUpdates" class="task-inspector-updates"></div>
+   </section>
+  </div>
+ </aside>
 </section>
 </div>
 <div id="mobTip" class="mob-tip" role="tooltip" hidden></div>
@@ -1600,10 +1840,21 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
     <button type="button" id="ktmSummarizeBtn" hidden title="이 방에 모인 에이전트 의견을 한 에이전트에게 정리 요청">📋 의견 정리</button>
     <button type="button" id="ktmInviteBtn" hidden>멤버 편집</button>
     <button type="button" id="ktmDeleteRoomBtn" hidden>방 삭제</button>
+    <button type="button" id="ktmBookmarksBtn" class="ktm-bookmarks-btn" aria-label="저장된 메시지 보기" aria-expanded="false" aria-controls="ktmBookmarksPopover" title="저장된 메시지 (북마크)">⭐</button>
+    <button type="button" id="ktmDensityBtn" class="ktm-density-btn" aria-pressed="false" aria-label="채팅 밀도 전환" title="채팅 밀도 전환 (여유/컴팩트)">☰</button>
+    <button type="button" id="ktmSoundBtn" class="ktm-sound-btn" aria-pressed="false" aria-label="알림음 켜기" title="새 메시지·승인 알림음 켜기/끄기">🔇</button>
     <button type="button" id="ktmRoomSearchToggle" aria-label="대화방 내 검색" aria-expanded="false" aria-controls="ktmRoomSearchBar" title="대화방 내 검색 (Ctrl+F / ⌘F)">🔍</button>
     <button type="button" id="ktmClose" aria-label="Close">×</button>
    </div>
   </header>
+  <div id="ktmBookmarksPopover" class="ktm-top-popover" role="dialog" aria-label="저장된 메시지" hidden>
+   <header class="ktm-top-popover-head"><span id="ktmBookmarksPopTitle">⭐ 저장된 메시지</span><button type="button" id="ktmBookmarksPopClose" aria-label="북마크 패널 닫기">×</button></header>
+   <div id="ktmBookmarksPopList" class="ktm-top-popover-body"></div>
+  </div>
+  <div id="ktmApprovalsPopover" class="ktm-top-popover" role="dialog" aria-label="대기 중인 승인 목록" hidden>
+   <header class="ktm-top-popover-head"><span id="ktmApprovalsPopTitle">🔔 대기 중인 승인</span><button type="button" id="ktmApprovalsPopClose" aria-label="승인 목록 닫기">×</button></header>
+   <div id="ktmApprovalsPopList" class="ktm-top-popover-body"></div>
+  </div>
   <div id="ktmRoomSearchBar" class="ktm-room-search" hidden>
    <input type="search" id="ktmRoomSearchInput" class="ktm-room-search-input" autocomplete="off" placeholder="이 대화방에서 검색…" aria-label="이 대화방에서 검색">
    <span id="ktmRoomSearchCount" class="ktm-room-search-count" aria-live="polite">0 / 0</span>
@@ -1654,6 +1905,7 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
   <div id="ktmQueueBar" class="ktm-queue-bar" hidden></div>
   <form id="ktmForm" class="ktm-compose">
    <div id="ktmMentionMenu" class="ktm-mention-menu" role="listbox" aria-label="Mention target" hidden></div>
+   <div id="ktmSlashMenu" class="ktm-slash-menu" role="listbox" aria-label="슬래시 프롬프트 템플릿" hidden></div>
    <div id="ktmReplyBar" class="ktm-reply-bar" hidden><div class="ktm-reply-info"><strong id="ktmReplyWho"></strong><span id="ktmReplyPrev"></span></div><button type="button" id="ktmReplyCancel" class="ktm-reply-cancel" aria-label="Cancel reply" title="답장 취소">×</button></div>
    <div class="ktm-target-bar"><span id="ktmTargetSummary">받는 대상: —</span><span id="ktmSenderTag">보내는 사람: 나</span></div>
    <div id="ktmFileBar" class="ktm-file-bar" hidden></div>
@@ -1665,6 +1917,19 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
      <button type="button" id="ktmVoiceCfgBtn" class="ktm-voice-eng" aria-label="음성 설정" title="음성 (STT · TTS · 통화) 설정">⚙️</button>
      <button type="button" id="ktmVoiceStopBtn" class="ktm-voice-eng">완료</button>
     </div>
+   </div>
+   <div id="ktmComposerToolbar" class="ktm-composer-toolbar" role="toolbar" aria-label="메시지 서식 도구">
+    <button type="button" id="ktmFmtBoldBtn" class="ktm-fmt-btn" aria-label="굵게" title="굵게 (**text**)">B</button>
+    <button type="button" id="ktmFmtCodeBtn" class="ktm-fmt-btn" aria-label="인라인 코드" title="인라인 코드 (`code`)">&lt;/&gt;</button>
+    <button type="button" id="ktmFmtCodeBlockBtn" class="ktm-fmt-btn" aria-label="코드 블록" title="코드 블록 (```)">{}</button>
+    <button type="button" id="ktmFmtBulletBtn" class="ktm-fmt-btn" aria-label="글머리 기호 목록" title="글머리 기호 목록 (- )">•</button>
+    <button type="button" id="ktmSlashTriggerBtn" class="ktm-fmt-btn" aria-label="슬래시 템플릿 열기" title="슬래시 프롬프트 템플릿 (/)">/</button>
+    <button type="button" id="ktmMdPreviewToggle" class="ktm-fmt-btn" aria-pressed="false" aria-controls="ktmMarkdownPreview" aria-label="마크다운 미리보기 토글" title="마크다운 미리보기">👁 미리보기</button>
+    <span id="ktmCharCounter" class="ktm-char-counter" aria-live="polite" hidden></span>
+   </div>
+   <div id="ktmMarkdownPreview" class="ktm-md-preview" hidden>
+    <div id="ktmMarkdownPreviewHead" class="ktm-md-preview-head">마크다운 미리보기</div>
+    <div id="ktmMarkdownPreviewBody"></div>
    </div>
    <div class="ktm-input-row">
     <input type="file" id="ktmFileInput" multiple hidden>
@@ -1880,6 +2145,25 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
   <button type="button" id="shortcutDialogClose" aria-label="닫기">×</button>
  </header>
  <div id="shortcutCheatsheetList" class="shortcut-list"></div>
+</dialog>
+<dialog id="slashTemplateDialog" class="svc-guide-dialog" aria-labelledby="slashTplDialogTitle">
+ <div class="svc-guide-head">
+  <div><h2 id="slashTplDialogTitle">⚡ 슬래시 템플릿 관리</h2><p class="form-note" id="slashTplDialogDesc">채팅 입력창에서 / 로 바로 불러올 자주 쓰는 프롬프트를 추가하거나 삭제합니다.</p></div>
+  <button type="button" id="slashTplCloseX" aria-label="템플릿 관리 닫기">×</button>
+ </div>
+ <form id="slashTplForm" class="form" style="margin:6px 0 12px">
+  <div class="group">
+   <label><span id="slashTplCmdLbl">명령어 (/ 포함)</span><input type="text" id="slashTplCmdInput" maxlength="24" required placeholder="/deploy" autocomplete="off"></label>
+   <label><span id="slashTplLabelLbl">설명</span><input type="text" id="slashTplLabelInput" maxlength="48" required placeholder="배포 전 체크리스트 요청" autocomplete="off"></label>
+  </div>
+  <label><span id="slashTplBodyLbl">삽입될 프롬프트 내용</span><textarea id="slashTplBodyInput" rows="3" maxlength="1000" required placeholder="삽입할 프롬프트 본문…"></textarea></label>
+  <div id="slashTplError" class="inline-status error" role="alert" hidden></div>
+  <div class="group"><button type="submit" id="slashTplAddBtn" class="primary">+ 템플릿 추가</button></div>
+ </form>
+ <div id="slashTplList" class="slash-tpl-list"></div>
+ <div class="svc-guide-foot">
+  <button type="button" id="slashTplCloseBtn" class="primary">닫기</button>
+ </div>
 </dialog>
 <script>
 (() => {
@@ -2436,6 +2720,466 @@ function optimisticSigForRoom(store, roomId) {
  return list.map(x => String(x.clientId) + ':' + String(x.status) + ':' + String(x.error || '')).join(',');
 }
 // --- End R1 UX Pure Helpers ---
+// --- R2 UX Pure Helpers ---
+const BOARD_STATUS_ORDER = ['queued', 'in_progress', 'review', 'done'];
+function normalizeBoardViewMode(mode) {
+ return String(mode || '').toLowerCase() === 'list' ? 'list' : 'board';
+}
+function adjacentBoardStatus(currentStatus, delta) {
+ const idx = BOARD_STATUS_ORDER.indexOf(String(currentStatus || 'queued'));
+ if (idx < 0) return null;
+ const nextIdx = idx + (Number(delta) >= 0 ? 1 : -1);
+ if (nextIdx < 0 || nextIdx >= BOARD_STATUS_ORDER.length) return null;
+ return BOARD_STATUS_ORDER[nextIdx];
+}
+function sortBoardTasks(tasks, sortKey = 'updated', sortDir = 'desc') {
+ const list = Array.isArray(tasks) ? tasks.slice() : [];
+ const key = ['title', 'status', 'priority', 'updated'].includes(sortKey) ? sortKey : 'updated';
+ const dir = sortDir === 'asc' ? 1 : -1;
+ const prioRank = p => {
+  const v = String(p || 'normal').toLowerCase();
+  if (v === 'high') return 3;
+  if (v === 'low') return 1;
+  return 2;
+ };
+ const statusRank = s => {
+  const idx = BOARD_STATUS_ORDER.indexOf(String(s || 'queued'));
+  return idx >= 0 ? idx : 0;
+ };
+ list.sort((a, b) => {
+  let cmp = 0;
+  if (key === 'title') {
+   cmp = String((a && a.title) || '').toLowerCase().localeCompare(String((b && b.title) || '').toLowerCase());
+  } else if (key === 'status') {
+   cmp = statusRank(a && a.status) - statusRank(b && b.status);
+  } else if (key === 'priority') {
+   cmp = prioRank(a && a.priority) - prioRank(b && b.priority);
+  } else {
+   const ta = Date.parse((a && (a.updated_at || a.created_at)) || '') || 0;
+   const tb = Date.parse((b && (b.updated_at || b.created_at)) || '') || 0;
+   cmp = ta - tb;
+  }
+  if (cmp !== 0) return cmp * dir;
+  return (Number(b && b.id) || 0) - (Number(a && a.id) || 0);
+ });
+ return list;
+}
+function filterBoardTasksWithStatus(tasks, opts = {}) {
+ const base = filterBoardTasks(tasks, opts);
+ const st = String(opts.statusFilter || '').trim();
+ if (!st) return base;
+ return base.filter(tk => tk && String(tk.status || '') === st);
+}
+const BUILTIN_BOARD_VIEWS = [
+ { id: 'builtin:all', builtin: true, labelKo: '전체', labelEn: 'All', filters: { search: '', high: false, unassigned: false, hideDone: false, assignee: '', status: '' } },
+ { id: 'builtin:high', builtin: true, labelKo: '🔥 긴급', labelEn: '🔥 High', filters: { search: '', high: true, unassigned: false, hideDone: false, assignee: '', status: '' } },
+ { id: 'builtin:review', builtin: true, labelKo: '👀 검토 대기', labelEn: '👀 Needs Review', filters: { search: '', high: false, unassigned: false, hideDone: false, assignee: '', status: 'review' } },
+ { id: 'builtin:unassigned', builtin: true, labelKo: '미배정', labelEn: 'Unassigned', filters: { search: '', high: false, unassigned: true, hideDone: false, assignee: '', status: '' } },
+];
+function createSavedViewsStore(storage, storageKey = 'peers_bridge.boardSavedViews') {
+ const sanitizeFilters = f => {
+  const src = f && typeof f === 'object' ? f : {};
+  return {
+   search: String(src.search || '').slice(0, 120),
+   high: Boolean(src.high),
+   unassigned: Boolean(src.unassigned),
+   hideDone: Boolean(src.hideDone),
+   assignee: String(src.assignee || '').slice(0, 120),
+   status: BOARD_STATUS_ORDER.includes(String(src.status || '')) ? String(src.status) : '',
+  };
+ };
+ const read = () => {
+  try {
+   if (!storage || typeof storage.getItem !== 'function') return [];
+   const parsed = JSON.parse(storage.getItem(storageKey) || '[]');
+   if (!Array.isArray(parsed)) return [];
+   return parsed
+    .filter(x => x && typeof x === 'object' && typeof x.id === 'string' && typeof x.name === 'string' && x.name.trim())
+    .slice(0, 20)
+    .map(x => ({ id: x.id, name: x.name.trim().slice(0, 40), builtin: false, filters: sanitizeFilters(x.filters) }));
+  } catch { return []; }
+ };
+ const write = list => {
+  try {
+   if (!storage || typeof storage.setItem !== 'function') return;
+   storage.setItem(storageKey, JSON.stringify(list));
+  } catch {}
+ };
+ return {
+  list() { return read(); },
+  save(name, filters) {
+   const cleanName = String(name || '').trim().slice(0, 40);
+   if (!cleanName) return null;
+   const current = read();
+   const item = { id: 'view-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), name: cleanName, builtin: false, filters: sanitizeFilters(filters) };
+   const next = [...current.slice(-19), item];
+   write(next);
+   return item;
+  },
+  remove(id) {
+   const current = read();
+   const next = current.filter(x => x.id !== id);
+   if (next.length === current.length) return false;
+   write(next);
+   return true;
+  },
+ };
+}
+function createBulkSelectionState(initialIds = []) {
+ const set = new Set((Array.isArray(initialIds) ? initialIds : []).map(x => Number(x)).filter(n => Number.isInteger(n) && n > 0));
+ return {
+  toggle(id) {
+   const n = Number(id);
+   if (!Number.isInteger(n) || n <= 0) return false;
+   if (set.has(n)) { set.delete(n); return false; }
+   set.add(n);
+   return true;
+  },
+  setSelected(id, checked) {
+   const n = Number(id);
+   if (!Number.isInteger(n) || n <= 0) return;
+   if (checked) set.add(n);
+   else set.delete(n);
+  },
+  selectAll(ids) {
+   for (const raw of (Array.isArray(ids) ? ids : [])) {
+    const n = Number(raw);
+    if (Number.isInteger(n) && n > 0) set.add(n);
+   }
+  },
+  prune(validIds) {
+   const valid = new Set((Array.isArray(validIds) ? validIds : []).map(x => Number(x)));
+   let changed = false;
+   for (const id of [...set]) {
+    if (!valid.has(id)) { set.delete(id); changed = true; }
+   }
+   return changed;
+  },
+  clear() { set.clear(); },
+  has(id) { return set.has(Number(id)); },
+  get size() { return set.size; },
+  sizeCount() { return set.size; },
+  ids() { return [...set]; },
+ };
+}
+function summarizeBatchResults(results) {
+ const arr = Array.isArray(results) ? results : [];
+ let ok = 0, failed = 0;
+ for (const r of arr) {
+  if (r && r.status === 'fulfilled') ok += 1;
+  else failed += 1;
+ }
+ return { total: arr.length, ok, failed };
+}
+function canSubmitTaskFollowup(task, peerLookupFn) {
+ if (!task || typeof task !== 'object') return false;
+ const assignees = Array.isArray(task.assignees) ? task.assignees.filter(Boolean) : [];
+ if (!assignees.length) return false;
+ if (typeof peerLookupFn !== 'function') return true;
+ return assignees.some(aid => {
+  const peer = peerLookupFn(aid);
+  return !peer || !peer.muted;
+ });
+}
+const BUILTIN_SLASH_TEMPLATES = [
+ { id: 'builtin:status', builtin: true, command: '/status', labelKo: '진행 상황 요약 요청', labelEn: 'Request status summary', bodyKo: '현재 진행 상황과 남은 작업, 블로커를 간단히 요약해 주세요.', bodyEn: 'Please summarize current progress, remaining work, and any blockers.' },
+ { id: 'builtin:summary', builtin: true, command: '/summary', labelKo: '핵심 3줄 요약 요청', labelEn: 'Request 3-line summary', bodyKo: '지금까지 논의된 내용을 핵심 3줄과 다음 액션으로 정리해 주세요.', bodyEn: 'Please summarize our discussion into 3 key bullets and next actions.' },
+ { id: 'builtin:review', builtin: true, command: '/review', labelKo: '코드·산출물 검토 요청', labelEn: 'Request code/artifact review', bodyKo: '공유한 코드·산출물에서 버그, 누락된 엣지케이스, 개선점을 검토해 주세요.', bodyEn: 'Please review the shared code/artifact for bugs, edge cases, and improvements.' },
+ { id: 'builtin:bug', builtin: true, command: '/bug', labelKo: '버그 원인·수정안 정리 요청', labelEn: 'Request bug root-cause & fix', bodyKo: '아래 버그의 재현 조건, 근본 원인, 최소 수정안과 검증 방법을 정리해 주세요.\n- 증상: ', bodyEn: 'Please analyze this bug with root cause, minimal fix, and verification steps.\n- Symptom: ' },
+];
+function createSlashTemplatesStore(storage, storageKey = 'peers_bridge.slashTemplates') {
+ const normCmd = raw => {
+  const s = String(raw || '').trim().toLowerCase().replace(/^\/+/, '');
+  const clean = s.replace(/[^a-z0-9_-]/g, '').slice(0, 24);
+  return clean ? ('/' + clean) : '';
+ };
+ const readCustom = () => {
+  try {
+   if (!storage || typeof storage.getItem !== 'function') return [];
+   const parsed = JSON.parse(storage.getItem(storageKey) || '[]');
+   if (!Array.isArray(parsed)) return [];
+   return parsed
+    .filter(x => x && typeof x === 'object' && typeof x.id === 'string' && normCmd(x.command) && String(x.body || '').trim())
+    .slice(0, 30)
+    .map(x => ({
+     id: x.id,
+     builtin: false,
+     command: normCmd(x.command),
+     label: String(x.label || normCmd(x.command)).trim().slice(0, 48),
+     body: String(x.body).slice(0, 1000),
+    }));
+  } catch { return []; }
+ };
+ const writeCustom = list => {
+  try {
+   if (!storage || typeof storage.setItem !== 'function') return;
+   storage.setItem(storageKey, JSON.stringify(list));
+  } catch {}
+ };
+ return {
+  listCustom() { return readCustom(); },
+  listAll() { return [...BUILTIN_SLASH_TEMPLATES, ...readCustom()]; },
+  add(command, label, body) {
+   const cmd = normCmd(command);
+   const cleanBody = String(body || '').trim().slice(0, 1000);
+   if (!cmd || !cleanBody) return null;
+   const custom = readCustom();
+   const exists = BUILTIN_SLASH_TEMPLATES.some(x => x.command === cmd) || custom.some(x => x.command === cmd);
+   if (exists) return null;
+   const item = {
+    id: 'tpl-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+    builtin: false,
+    command: cmd,
+    label: String(label || cmd).trim().slice(0, 48) || cmd,
+    body: cleanBody,
+   };
+   writeCustom([...custom.slice(-29), item]);
+   return item;
+  },
+  remove(id) {
+   const custom = readCustom();
+   const next = custom.filter(x => x.id !== id);
+   if (next.length === custom.length) return false;
+   writeCustom(next);
+   return true;
+  },
+ };
+}
+function matchSlashTrigger(textValue, caretPos) {
+ const str = String(textValue == null ? '' : textValue);
+ const pos = Number.isInteger(caretPos) ? Math.max(0, Math.min(caretPos, str.length)) : str.length;
+ const before = str.slice(0, pos);
+ const m = /(?:^|\n)(?:@\S+\s+)*(\/[^\s/]*)$/.exec(before);
+ if (!m) return null;
+ const token = m[1];
+ const start = pos - token.length;
+ return { start, end: pos, token, query: token.slice(1).toLowerCase() };
+}
+function filterSlashTemplates(templates, query, currentLang = 'ko') {
+ const list = Array.isArray(templates) ? templates : [];
+ const q = String(query || '').trim().toLowerCase();
+ return list.filter(tpl => {
+  if (!tpl) return false;
+  if (!q) return true;
+  const label = tpl.builtin ? (currentLang === 'en' ? tpl.labelEn : tpl.labelKo) : (tpl.label || '');
+  const body = tpl.builtin ? (currentLang === 'en' ? tpl.bodyEn : tpl.bodyKo) : (tpl.body || '');
+  return (String(tpl.command || '') + ' ' + String(label) + ' ' + String(body)).toLowerCase().includes(q);
+ });
+}
+function isCaretInsideUnclosedCodeFence(textValue, caretPos) {
+ const str = String(textValue == null ? '' : textValue);
+ const pos = Number.isInteger(caretPos) ? Math.max(0, Math.min(caretPos, str.length)) : str.length;
+ const before = str.slice(0, pos);
+ const lines = before.split(/\r?\n/);
+ let fences = 0;
+ for (const ln of lines) {
+  if (/^\s*```/.test(ln)) fences += 1;
+ }
+ return fences % 2 === 1;
+}
+function applyComposerFormat(textValue, selStart, selEnd, formatKind) {
+ const val = String(textValue == null ? '' : textValue);
+ const start = Number.isInteger(selStart) ? Math.max(0, Math.min(selStart, val.length)) : val.length;
+ const end = Number.isInteger(selEnd) ? Math.max(start, Math.min(selEnd, val.length)) : start;
+ const sel = val.slice(start, end);
+ const before = val.slice(0, start);
+ const after = val.slice(end);
+ if (formatKind === 'bold') {
+  const inner = sel || 'bold';
+  const next = before + '**' + inner + '**' + after;
+  return { value: next, selectionStart: start + 2, selectionEnd: start + 2 + inner.length };
+ }
+ if (formatKind === 'code') {
+  const inner = sel || 'code';
+  const next = before + '`' + inner + '`' + after;
+  return { value: next, selectionStart: start + 1, selectionEnd: start + 1 + inner.length };
+ }
+ if (formatKind === 'codeblock') {
+  const prefix = before && !before.endsWith('\n') ? '\n' : '';
+  const inner = sel || 'code';
+  const suffix = after && !after.startsWith('\n') ? '\n' : '';
+  const block = prefix + '```\n' + inner + '\n```' + suffix;
+  const caretStart = before.length + prefix.length + 4;
+  return { value: before + block + after, selectionStart: caretStart, selectionEnd: caretStart + inner.length };
+ }
+ if (formatKind === 'bullet') {
+  if (sel) {
+   const bul = sel.split('\n').map(l => (l.startsWith('- ') ? l : '- ' + l)).join('\n');
+   return { value: before + bul + after, selectionStart: start, selectionEnd: start + bul.length };
+  }
+  const prefix = before && !before.endsWith('\n') ? '\n' : '';
+  const ins = prefix + '- ';
+  const caret = before.length + ins.length;
+  return { value: before + ins + after, selectionStart: caret, selectionEnd: caret };
+ }
+ return { value: val, selectionStart: start, selectionEnd: end };
+}
+function createPinnedRoomsStore(storage, storageKey = 'peers_bridge.pinnedRooms') {
+ const read = () => {
+  try {
+   if (!storage || typeof storage.getItem !== 'function') return [];
+   const parsed = JSON.parse(storage.getItem(storageKey) || '[]');
+   if (!Array.isArray(parsed)) return [];
+   const out = [];
+   const seen = new Set();
+   for (const raw of parsed) {
+    const id = String(raw || '').trim();
+    if (!id || id === 'all' || id === 'history' || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+   }
+   return out;
+  } catch { return []; }
+ };
+ const write = list => {
+  try {
+   if (!storage || typeof storage.setItem !== 'function') return;
+   storage.setItem(storageKey, JSON.stringify(list));
+  } catch {}
+ };
+ return {
+  list() { return read(); },
+  has(roomId) { return read().includes(String(roomId || '')); },
+  toggle(roomId) {
+   const id = String(roomId || '').trim();
+   if (!id || id === 'all' || id === 'history') return { pinned: false, list: read() };
+   const cur = read();
+   let next, pinned;
+   if (cur.includes(id)) {
+    next = cur.filter(x => x !== id);
+    pinned = false;
+   } else {
+    next = [id, ...cur];
+    pinned = true;
+   }
+   write(next);
+   return { pinned, list: next };
+  },
+  sig() { return read().join(','); },
+ };
+}
+function partitionSidebarRooms(entries, pinnedIds) {
+ const list = Array.isArray(entries) ? entries : [];
+ const pinOrder = Array.isArray(pinnedIds) ? pinnedIds.filter(id => id && id !== 'all' && id !== 'history') : [];
+ const pinSet = new Set(pinOrder);
+ const systemPinned = [];
+ const userPinnedMap = new Map();
+ const rest = [];
+ for (const e of list) {
+  if (!e) continue;
+  if (e.section === 'pinned') systemPinned.push(e);
+  else if (pinSet.has(e.id)) userPinnedMap.set(e.id, e);
+  else rest.push(e);
+ }
+ const userPinned = pinOrder.map(id => userPinnedMap.get(id)).filter(Boolean);
+ return { systemPinned, userPinned, rest };
+}
+function createBookmarksStore(storage, storageKey = 'peers_bridge.bookmarks') {
+ const read = () => {
+  const out = Object.create(null);
+  try {
+   if (!storage || typeof storage.getItem !== 'function') return out;
+   const parsed = JSON.parse(storage.getItem(storageKey) || '{}');
+   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return out;
+   for (const [roomId, arr] of Object.entries(parsed)) {
+    if (!roomId || !Array.isArray(arr)) continue;
+    const clean = arr
+     .filter(x => x && typeof x === 'object' && x.id != null)
+     .slice(0, 100)
+     .map(x => ({
+      id: String(x.id),
+      text: String(x.text || '').slice(0, 200),
+      senderName: String(x.senderName || '').slice(0, 64),
+      sentAt: String(x.sentAt || ''),
+      savedAt: Number(x.savedAt) || 0,
+     }));
+    if (clean.length) out[roomId] = clean;
+   }
+  } catch {}
+  return out;
+ };
+ const write = map => {
+  try {
+   if (!storage || typeof storage.setItem !== 'function') return;
+   storage.setItem(storageKey, JSON.stringify(map));
+  } catch {}
+ };
+ return {
+  list(roomId) {
+   if (!roomId) return [];
+   const map = read();
+   return Array.isArray(map[roomId]) ? map[roomId].slice() : [];
+  },
+  has(roomId, msgId) {
+   if (!roomId || msgId == null) return false;
+   const idStr = String(msgId);
+   return this.list(roomId).some(x => x.id === idStr);
+  },
+  toggle(roomId, item) {
+   if (!roomId || !item || item.id == null) return false;
+   const map = read();
+   const idStr = String(item.id);
+   const list = Array.isArray(map[roomId]) ? map[roomId] : [];
+   const exists = list.some(x => x.id === idStr);
+   if (exists) {
+    const next = list.filter(x => x.id !== idStr);
+    if (next.length) map[roomId] = next;
+    else delete map[roomId];
+    write(map);
+    return false;
+   }
+   map[roomId] = [{
+    id: idStr,
+    text: String(item.text || '').slice(0, 200),
+    senderName: String(item.senderName || '').slice(0, 64),
+    sentAt: String(item.sentAt || ''),
+    savedAt: Date.now(),
+   }, ...list].slice(0, 100);
+   write(map);
+   return true;
+  },
+  remove(roomId, msgId) {
+   if (!roomId || msgId == null) return false;
+   const map = read();
+   const list = Array.isArray(map[roomId]) ? map[roomId] : [];
+   const idStr = String(msgId);
+   const next = list.filter(x => x.id !== idStr);
+   if (next.length === list.length) return false;
+   if (next.length) map[roomId] = next;
+   else delete map[roomId];
+   write(map);
+   return true;
+  },
+  count(roomId) { return this.list(roomId).length; },
+  sig(roomId) { return this.list(roomId).map(x => x.id).sort().join(','); },
+ };
+}
+function shouldPlaySoundChime(enabled, isIncoming, isFromMe, isMutedPeer) {
+ return Boolean(enabled) && Boolean(isIncoming) && !isFromMe && !isMutedPeer;
+}
+function shouldGroupMessages(prev, cur, windowMs = 300000) {
+ if (!prev || !cur || cur.breaksGroup) return false;
+ if (!prev.dayKey || !cur.dayKey || prev.dayKey !== cur.dayKey) return false;
+ if (!prev.senderKey || prev.senderKey !== cur.senderKey) return false;
+ const prevMs = Number.isFinite(prev.sentAtMs) ? prev.sentAtMs : Date.parse(prev.sent_at || '');
+ const curMs = Number.isFinite(cur.sentAtMs) ? cur.sentAtMs : Date.parse(cur.sent_at || '');
+ if (!Number.isFinite(prevMs) || !Number.isFinite(curMs)) return false;
+ const diff = curMs - prevMs;
+ if (diff < 0 || diff > windowMs || diff >= 1800000) return false;
+ return true;
+}
+function shouldShowTimeGapPill(prev, cur, gapMs = 1800000) {
+ if (!prev || !cur) return false;
+ if (!prev.dayKey || !cur.dayKey || prev.dayKey !== cur.dayKey) return false;
+ const prevMs = Number.isFinite(prev.sentAtMs) ? prev.sentAtMs : Date.parse(prev.sent_at || '');
+ const curMs = Number.isFinite(cur.sentAtMs) ? cur.sentAtMs : Date.parse(cur.sent_at || '');
+ if (!Number.isFinite(prevMs) || !Number.isFinite(curMs)) return false;
+ return (curMs - prevMs) >= gapMs;
+}
+function normalizeChatDensity(val) {
+ return String(val || '').toLowerCase() === 'compact' ? 'compact' : 'comfortable';
+}
+// --- End R2 UX Pure Helpers ---
 function mePeer() { return peers().find(isHuman) || null; }
 function botPeers() { return orderedPeers().filter(p => !isHost(p) && !isHuman(p)); }
 function peerLabel(peer) {
@@ -3156,12 +3900,125 @@ function approvalStatusInfo(status) {
  if (key === 'revised') return {key, label:t('💬 수정 지시','💬 Revision Requested')};
  return {key:'pending', label:t('⏳ 승인 대기','⏳ Pending Approval')};
 }
+let soundAlertEnabled = false;
+try { soundAlertEnabled = localStorage.getItem('peers_bridge.soundAlert') === '1'; } catch {}
+let lastKnownPendingApprovalIds = null;
+function playNotificationChime() {
+ if (!soundAlertEnabled) return;
+ try {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return;
+  const ctx = new Ctx();
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(660, now);
+  osc.frequency.setValueAtTime(880, now + 0.06);
+  gain.gain.setValueAtTime(0.001, now);
+  gain.gain.exponentialRampToValueAtTime(0.08, now + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.17);
+  setTimeout(() => { try { ctx.close(); } catch {} }, 250);
+ } catch {}
+}
+function syncSoundBtnUi() {
+ const btn = $('ktmSoundBtn');
+ if (!btn) return;
+ btn.textContent = soundAlertEnabled ? '🔔' : '🔇';
+ btn.setAttribute('aria-pressed', String(soundAlertEnabled));
+ const lbl = soundAlertEnabled ? t('알림음 끄기', 'Mute sound chime') : t('알림음 켜기', 'Enable sound chime');
+ btn.setAttribute('aria-label', lbl);
+ btn.title = lbl;
+}
+function closeApprovalsPopover(restoreFocus = false) {
+ const pop = $('ktmApprovalsPopover');
+ if (pop) pop.hidden = true;
+ const allBtn = $('ktmApprovalsAllBtn');
+ if (allBtn) {
+  allBtn.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) allBtn.focus();
+ }
+}
+function renderApprovalsPopover() {
+ const pop = $('ktmApprovalsPopover'), body = $('ktmApprovalsPopList');
+ if (!pop || !body) return;
+ const pending = (displayed && Array.isArray(displayed.approvals) ? displayed.approvals : []).filter(a => a && a.status === 'pending');
+ body.replaceChildren();
+ if (!pending.length) {
+  body.append(el('p', 'empty', t('대기 중인 승인 요청이 없습니다.', 'No pending approvals.')));
+  return;
+ }
+ for (const ap of pending) {
+  const item = el('div', 'ktm-ap-pop-item');
+  const reqId = text(ap.requester_id || ap.requester_peer_id || ap.from_id || '');
+  const reqAlias = reqId ? displayName(reqId, ap.requester_alias) : text(ap.requester_alias || ap.requester_name || '');
+  const head = el('div', 'kt-approval-head');
+  head.append(el('span', 'kt-approval-id', '#' + text(ap.id)), el('strong', 'kt-approval-title', (reqAlias ? reqAlias + ' · ' : '') + text(ap.title || ap.summary || t('승인 요청', 'Approval request'))));
+  item.append(head);
+  if (text(ap.summary).trim() && text(ap.summary).trim() !== text(ap.title).trim()) {
+   item.append(el('div', 'kt-approval-summary', clipText(ap.summary, 140)));
+  }
+  const acts = el('div', 'kt-approval-actions');
+  const approveBtn = el('button', 'ktm-approval-quick-approve', t('✅ 승인', '✅ Approve'));
+  const rejectBtn = el('button', 'ktm-approval-quick-reject', t('❌ 거절', '❌ Reject'));
+  const reviseToggle = el('button', '', t('💬 수정', '💬 Revise'));
+  const openBtn = el('button', '', t('열기', 'Open'));
+  for (const b of [approveBtn, rejectBtn, reviseToggle, openBtn]) b.type = 'button';
+  approveBtn.addEventListener('click', ev => { ev.stopPropagation(); void submitApprovalDecision(ap, 'approved', '', item); });
+  rejectBtn.addEventListener('click', ev => { ev.stopPropagation(); void submitApprovalDecision(ap, 'rejected', '', item); });
+  openBtn.disabled = !reqId && !text(ap.source_room_id).trim();
+  openBtn.addEventListener('click', ev => {
+   ev.stopPropagation();
+   closeApprovalsPopover(false);
+   const targetRoom = text(ap.source_room_id).trim() || (reqId ? ('direct:' + reqId) : 'all');
+   selectMessengerRoom(targetRoom);
+  });
+  const noteRow = el('div', 'kt-approval-note-editor');
+  noteRow.hidden = true;
+  const noteInput = document.createElement('input');
+  noteInput.type = 'text';
+  noteInput.className = 'kt-approval-note-input';
+  noteInput.maxLength = 500;
+  noteInput.placeholder = t('수정 지시 내용 (필수)…', 'Revision note (required)…');
+  noteInput.setAttribute('aria-label', t('수정 지시 내용', 'Revision instructions'));
+  const noteSend = el('button', 'primary kt-approval-note-send', t('전송', 'Send'));
+  noteSend.type = 'button';
+  const sendRevise = () => {
+   const note = noteInput.value.trim();
+   if (!note) {
+    status('ktmStatus', t('수정 지시 내용을 입력해 주세요.', 'Enter revision instructions.'));
+    noteInput.focus();
+    return;
+   }
+   void submitApprovalDecision(ap, 'revised', note, item);
+  };
+  reviseToggle.addEventListener('click', ev => {
+   ev.stopPropagation();
+   noteRow.hidden = !noteRow.hidden;
+   if (!noteRow.hidden) noteInput.focus();
+  });
+  noteSend.addEventListener('click', ev => { ev.stopPropagation(); sendRevise(); });
+  noteInput.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); sendRevise(); } });
+  noteRow.append(noteInput, noteSend);
+  acts.append(approveBtn, rejectBtn, reviseToggle, openBtn);
+  item.append(acts, noteRow);
+  body.append(item);
+ }
+}
 function renderKtmApprovalBanner() {
  const banner = $('ktmApprovalBanner');
  if (!banner) return;
  const pending = (displayed && Array.isArray(displayed.approvals) ? displayed.approvals : []).filter(a => a && a.status === 'pending');
  banner.replaceChildren();
- if (!pending.length) { banner.hidden = true; return; }
+ if (!pending.length) {
+  banner.hidden = true;
+  closeApprovalsPopover(false);
+  return;
+ }
  const first = pending[0];
  const requesterId = text(first.requester_id || first.requester_peer_id || first.from_id || '');
  const requesterAlias = requesterId ? displayName(requesterId, first.requester_alias) : text(first.requester_alias || first.requester_name || '');
@@ -3169,6 +4026,19 @@ function renderKtmApprovalBanner() {
  const label = el('span','ktm-approval-banner-label','🔔 ' + t('승인 대기','Pending approvals') + ' (' + pending.length + ')');
  const summary = el('span','ktm-approval-banner-text',(requesterAlias ? requesterAlias + ' · ' : '') + title);
  summary.title = text(first.title || first.summary || '');
+ const quickActs = el('div', 'ktm-approval-quick-acts');
+ const approveBtn = el('button', 'ktm-approval-quick-approve', t('승인', 'Approve'));
+ approveBtn.type = 'button';
+ approveBtn.addEventListener('click', event => {
+  event.stopPropagation();
+  void submitApprovalDecision(first, 'approved', '', banner);
+ });
+ const rejectBtn = el('button', 'ktm-approval-quick-reject', t('거절', 'Reject'));
+ rejectBtn.type = 'button';
+ rejectBtn.addEventListener('click', event => {
+  event.stopPropagation();
+  void submitApprovalDecision(first, 'rejected', '', banner);
+ });
  const openBtn = el('button','ktm-approval-open',t('열기','Open'));
  openBtn.type = 'button';
  openBtn.disabled = !requesterId;
@@ -3176,8 +4046,28 @@ function renderKtmApprovalBanner() {
   event.stopPropagation();
   if (requesterId) openMessengerRoom('direct:' + requesterId);
  });
- banner.append(label,summary,openBtn);
+ quickActs.append(approveBtn, rejectBtn, openBtn);
+ if (pending.length > 1) {
+  const allBtn = el('button', 'ktm-approval-all-btn', t('전체 보기 (' + pending.length + ')', 'View All (' + pending.length + ')'));
+  allBtn.type = 'button';
+  allBtn.id = 'ktmApprovalsAllBtn';
+  allBtn.setAttribute('aria-controls', 'ktmApprovalsPopover');
+  allBtn.setAttribute('aria-expanded', String($('ktmApprovalsPopover') ? !$('ktmApprovalsPopover').hidden : false));
+  allBtn.addEventListener('click', event => {
+   event.stopPropagation();
+   const pop = $('ktmApprovalsPopover');
+   if (!pop) return;
+   if (typeof closeBookmarksPopover === 'function') closeBookmarksPopover(false);
+   const willOpen = pop.hidden;
+   if (willOpen) renderApprovalsPopover();
+   pop.hidden = !willOpen;
+   allBtn.setAttribute('aria-expanded', String(willOpen));
+  });
+  quickActs.append(allBtn);
+ }
+ banner.append(label, summary, quickActs);
  banner.hidden = false;
+ if ($('ktmApprovalsPopover') && !$('ktmApprovalsPopover').hidden) renderApprovalsPopover();
 }
 async function submitApprovalDecision(ap, decision, note = '', card = null) {
  if (!ap || ap.id == null) return;
@@ -3472,7 +4362,19 @@ function syncRecentMessagesIntoRoomCache(recent) {
   if (changed) roomHistoryCache.set(k, next);
  }
 }
-function accept(data) { latest = normalize(data); syncRecentMessagesIntoRoomCache(latest.recent_messages); if (Array.isArray(latest.rooms)) syncServerRooms(latest.rooms); if (!paused) { displayed = latest; render(); } }
+function accept(data) {
+ latest = normalize(data);
+ const pendingIds = new Set((latest.approvals || []).filter(a => a && a.status === 'pending').map(a => String(a.id)));
+ if (lastKnownPendingApprovalIds !== null) {
+  let hasNewPending = false;
+  for (const id of pendingIds) { if (!lastKnownPendingApprovalIds.has(id)) { hasNewPending = true; break; } }
+  if (hasNewPending && shouldPlaySoundChime(soundAlertEnabled, true, false, false)) playNotificationChime();
+ }
+ lastKnownPendingApprovalIds = pendingIds;
+ syncRecentMessagesIntoRoomCache(latest.recent_messages);
+ if (Array.isArray(latest.rooms)) syncServerRooms(latest.rooms);
+ if (!paused) { displayed = latest; render(); }
+}
 async function refresh(epoch = generation) { const snapshot = await api('/api/snapshot', {}, epoch); if (epoch === generation) accept(snapshot); }
 const ROOM_PAGE_SIZE = 50, ROOM_PREVIEW_SIZE = 10;
 const roomHistoryCache = new Map(), roomHistoryMeta = new Map(), roomHistoryInFlight = new Map();
@@ -3610,7 +4512,13 @@ function connect(epoch) {
    const message = JSON.parse(event.data); if (!message || typeof message !== 'object') return;
    flowBetween(message); recordBubble(message);
    if (paused) deferredPulses = [...deferredPulses.slice(-49), message];
-   else { pulse(message); recordLiveMessageInRoomCache(message); if (displayed) { const messages = displayed.recent_messages; if (message.id == null || !messages.some(m => m.id === message.id)) displayed = {...displayed, recent_messages: [message, ...messages].slice(0,100)}; renderFlow(); renderSelectedMessages(); refreshOpenPairPopover(); renderMessengerIfOpen(); updateUnreadBadge(); } handleVoiceCallIncomingMessage(message); }
+   else {
+    pulse(message); recordLiveMessageInRoomCache(message);
+    const fromPeer = peers().find(p => p.id === message.from_id);
+    if (shouldPlaySoundChime(soundAlertEnabled, true, isMeSender(message.from_id), isNotifyMuted(fromPeer))) playNotificationChime();
+    if (displayed) { const messages = displayed.recent_messages; if (message.id == null || !messages.some(m => m.id === message.id)) displayed = {...displayed, recent_messages: [message, ...messages].slice(0,100)}; renderFlow(); renderSelectedMessages(); refreshOpenPairPopover(); renderMessengerIfOpen(); updateUnreadBadge(); }
+    handleVoiceCallIncomingMessage(message);
+   }
   } catch { status('globalError', 'Could not read a live message event.'); }
  });
  stream.onerror = async () => { if (epoch !== generation || source !== stream) return; setConnection(false); if (probing) return; probing = true; try { await refresh(epoch); } catch (error) { if (epoch === generation) status('globalError', error.message); } finally { probing = false; } };
@@ -7045,6 +7953,72 @@ function applyStaticLang() {
  setTxt('#cmdPaletteHint', '↑↓ 이동 · Enter 실행 · Esc 닫기', '↑↓ Navigate · Enter Run · Esc Close');
  setTxt('#shortcutDialogTitle', '⌨️ 키보드 단축키', '⌨️ Keyboard Shortcuts');
  setAria('shortcutDialogClose', '닫기', 'Close');
+ setAria('boardViewSwitcher', '보드 보기 전환', 'Switch board view');
+ setTxt('#boardViewKanbanBtn', '📋 보드', '📋 Board');
+ setTxt('#boardViewListBtn', '☰ 리스트', '☰ List');
+ setAria('boardSavedViewsBar', '저장된 뷰', 'Saved views');
+ setAria('boardListTable', '업무 목록 표', 'Task list table');
+ setAria('boardBulkBar', '선택된 업무 일괄 작업', 'Bulk task actions');
+ setTxt('#bulkMoveQueued', '⏳ 대기', '⏳ Queued');
+ setTxt('#bulkMoveProgress', '⚡ 진행 중', '⚡ In Progress');
+ setTxt('#bulkMoveReview', '👀 확인', '👀 Review');
+ setTxt('#bulkMoveDone', '✅ 완료', '✅ Done');
+ setTxt('#bulkPrioHigh', '🔥 긴급', '🔥 High');
+ setTxt('#bulkPrioNormal', '보통', 'Normal');
+ setTxt('#bulkDeleteBtn', '🗑️ 삭제', '🗑️ Delete');
+ setAria('bulkClearBtn', '선택 해제', 'Clear selection');
+ setAria('taskInspectorDrawer', '업무 상세 인스펙터', 'Task inspector drawer');
+ setAria('taskInspectorClose', '상세 패널 닫기', 'Close task inspector');
+ setTxt('#taskInspectorJumpSource', '💬 원본 메시지로 이동', '💬 Jump to Source Message');
+ setTxt('#taskInspectorTitleLbl', '제목', 'Title');
+ setTxt('#taskInspectorDescLbl', '상세 내용', 'Description');
+ setTxt('#taskInspectorStatusLbl', '상태', 'Status');
+ setTxt('#taskInspectorPrioLbl', '우선순위', 'Priority');
+ setTxt('#taskInspectorAssigneesLbl', '담당 봇', 'Assignees');
+ setTxt('#taskInspectorSaveBtn', '저장', 'Save');
+ setTxt('#taskInspectorDeleteBtn', '삭제', 'Delete');
+ setTxt('#taskInspectorFollowupLbl', '↪ 후속 지시 보내기', '↪ Send Follow-up');
+ setPh('taskInspectorFollowupInput', '담당 봇에게 이어서 지시할 내용…', 'Follow-up instruction for assignees…');
+ setAria('taskInspectorFollowupInput', '후속 지시 내용', 'Follow-up instruction');
+ setTxt('#taskInspectorFollowupSubmit', '전송', 'Send');
+ setTxt('#taskInspectorUpdatesLbl', '📝 진행 타임라인', '📝 Progress Timeline');
+ setAria('ktmBookmarksBtn', '저장된 메시지 보기', 'View saved messages');
+ setTitle('ktmBookmarksBtn', '저장된 메시지 (북마크)', 'Saved messages (bookmarks)');
+ setAria('ktmBookmarksPopClose', '북마크 패널 닫기', 'Close bookmarks panel');
+ setTxt('#ktmBookmarksPopTitle', '⭐ 저장된 메시지', '⭐ Saved Messages');
+ setAria('ktmApprovalsPopClose', '승인 목록 닫기', 'Close approvals panel');
+ setTxt('#ktmApprovalsPopTitle', '🔔 대기 중인 승인', '🔔 Pending Approvals');
+ setAria('ktmDensityBtn', '채팅 밀도 전환', 'Toggle chat density');
+ setTitle('ktmDensityBtn', '채팅 밀도 전환 (여유/컴팩트)', 'Toggle chat density (Comfortable / Compact)');
+ setAria('ktmSoundBtn', typeof soundAlertEnabled !== 'undefined' && soundAlertEnabled ? '알림음 끄기' : '알림음 켜기', typeof soundAlertEnabled !== 'undefined' && soundAlertEnabled ? 'Mute sound chime' : 'Enable sound chime');
+ setTitle('ktmSoundBtn', '새 메시지·승인 알림음 켜기/끄기', 'Toggle sound chime for incoming messages & approvals');
+ setAria('ktmComposerToolbar', '메시지 서식 도구', 'Message formatting toolbar');
+ setAria('ktmFmtBoldBtn', '굵게', 'Bold');
+ setTitle('ktmFmtBoldBtn', '굵게 (**text**)', 'Bold (**text**)');
+ setAria('ktmFmtCodeBtn', '인라인 코드', 'Inline code');
+ setTitle('ktmFmtCodeBtn', '인라인 코드 (`code`)', 'Inline code (`code`)');
+ setAria('ktmFmtCodeBlockBtn', '코드 블록', 'Code block');
+ setTitle('ktmFmtCodeBlockBtn', '코드 블록 (```)', 'Fenced code block (```)');
+ setAria('ktmFmtBulletBtn', '글머리 기호 목록', 'Bullet list');
+ setTitle('ktmFmtBulletBtn', '글머리 기호 목록 (- )', 'Bullet list (- )');
+ setAria('ktmSlashTriggerBtn', '슬래시 템플릿 열기', 'Open slash templates');
+ setTitle('ktmSlashTriggerBtn', '슬래시 프롬프트 템플릿 (/)', 'Slash prompt templates (/)');
+ setAria('ktmMdPreviewToggle', '마크다운 미리보기 토글', 'Toggle Markdown preview');
+ setTxt('#ktmMdPreviewToggle', '👁 미리보기', '👁 Preview');
+ setTxt('#ktmMarkdownPreviewHead', '마크다운 미리보기', 'Markdown Preview');
+ setTxt('#slashTplDialogTitle', '⚡ 슬래시 템플릿 관리', '⚡ Manage Slash Templates');
+ setTxt('#slashTplDialogDesc', '채팅 입력창에서 / 로 바로 불러올 자주 쓰는 프롬프트를 추가하거나 삭제합니다.', 'Add or remove reusable prompt snippets triggered by / in chat.');
+ setAria('slashTplCloseX', '템플릿 관리 닫기', 'Close template manager');
+ setTxt('#slashTplCmdLbl', '명령어 (/ 포함)', 'Command (with /)');
+ setTxt('#slashTplLabelLbl', '설명', 'Label');
+ setTxt('#slashTplBodyLbl', '삽입될 프롬프트 내용', 'Prompt body');
+ setTxt('#slashTplAddBtn', '+ 템플릿 추가', '+ Add Template');
+ setTxt('#slashTplCloseBtn', '닫기', 'Close');
+ if (typeof syncDensityBtnUi === 'function') syncDensityBtnUi();
+ if (typeof syncSoundBtnUi === 'function') syncSoundBtnUi();
+ if (typeof syncBookmarksHeaderUi === 'function') syncBookmarksHeaderUi();
+ if (typeof renderTaskInspectorIfOpen === 'function') renderTaskInspectorIfOpen();
+ if (typeof renderSlashTemplateDialog === 'function' && $('slashTemplateDialog') && $('slashTemplateDialog').open) renderSlashTemplateDialog();
  if (typeof renderShortcutCheatsheet === 'function' && $('shortcutCheatsheetDialog') && $('shortcutCheatsheetDialog').open) renderShortcutCheatsheet();
  if (typeof renderCommandPalette === 'function' && $('cmdPaletteDialog') && $('cmdPaletteDialog').open) renderCommandPalette();
  renderTelephonyPeerOptions();
@@ -7563,6 +8537,21 @@ document.addEventListener('keydown',event => {
  if ($('ktmRoomSearchBar') && !$('ktmRoomSearchBar').hidden && $('messengerDialog') && $('messengerDialog').open) {
   event.preventDefault();
   if (typeof closeKtmRoomSearch === 'function') closeKtmRoomSearch(true);
+  return;
+ }
+ if ($('ktmBookmarksPopover') && !$('ktmBookmarksPopover').hidden && $('messengerDialog') && $('messengerDialog').open) {
+  event.preventDefault();
+  if (typeof closeBookmarksPopover === 'function') closeBookmarksPopover(true);
+  return;
+ }
+ if ($('ktmApprovalsPopover') && !$('ktmApprovalsPopover').hidden && $('messengerDialog') && $('messengerDialog').open) {
+  event.preventDefault();
+  if (typeof closeApprovalsPopover === 'function') closeApprovalsPopover(true);
+  return;
+ }
+ if ($('taskInspectorDrawer') && !$('taskInspectorDrawer').hidden && boardOpen) {
+  event.preventDefault();
+  if (typeof closeTaskInspector === 'function') closeTaskInspector(true);
   return;
  }
  const popover = $('pairPopover');
@@ -8440,7 +9429,11 @@ function selectMessengerRoom(nextRoomId, opts = {}) {
  hideSummaryPanel();
  cancelInlineRename();
  closeMentionMenu();
+ if (typeof closeSlashMenu === 'function') closeSlashMenu();
+ if (typeof closeBookmarksPopover === 'function') closeBookmarksPopover(false);
+ if (typeof closeApprovalsPopover === 'function') closeApprovalsPopover(false);
  clearKtmReply();
+ if (typeof syncKtmComposerMeta === 'function') syncKtmComposerMeta();
  renderMessenger(true);
  const activeItem = $('ktmRoomList') && $('ktmRoomList').querySelector('.ktm-room-item.active');
  if (activeItem && typeof activeItem.scrollIntoView === 'function') activeItem.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -8494,6 +9487,11 @@ if ($('ktmSidebarFilters')) {
   });
  }
 }
+const pinnedRoomsStore = createPinnedRoomsStore(typeof localStorage !== 'undefined' ? localStorage : null, 'peers_bridge.pinnedRooms');
+const bookmarksStore = createBookmarksStore(typeof localStorage !== 'undefined' ? localStorage : null, 'peers_bridge.bookmarks');
+const slashTemplatesStore = createSlashTemplatesStore(typeof localStorage !== 'undefined' ? localStorage : null, 'peers_bridge.slashTemplates');
+let chatDensity = 'comfortable';
+try { chatDensity = normalizeChatDensity(localStorage.getItem('peers_bridge.chatDensity')); } catch {}
 function renderMessengerSidebar() {
  const me = mePeer(), bots = botPeers(), list = $('ktmRoomList');
  $('ktmMeBanner').hidden = !!me;
@@ -8537,12 +9535,15 @@ function renderMessengerSidebar() {
   return (taskIdFromRoomId(b.id) || 0) - (taskIdFromRoomId(a.id) || 0);
  });
  const draftKeysSig = draftStore.keys().join(',');
+ const pinnedRoomIds = pinnedRoomsStore.list();
+ const pinnedRoomSet = new Set(pinnedRoomIds);
  const sidebarSig = [
   activeRoomId,
   lang,
   ktmSidebarFilter,
   ktmSidebarQuery.trim().toLowerCase(),
   draftKeysSig,
+  pinnedRoomIds.join(','),
   pendingApprovals.map(a => text(a.id) + ':' + text(a.source_room_id) + ':' + text(a.requester_id)).join(','),
   me ? me.id : '',
   allMsgs.length,
@@ -8564,6 +9565,9 @@ function renderMessengerSidebar() {
  list.replaceChildren();
  const renderRoomRow = entry => {
   const { cfg, avKind, avLabel, avColor, isOnline, unreadCnt, subtitle, lastTime, activityState, typingList, notifyMuted, bot, pendingApprovals: apCnt, hasDraft } = entry;
+  const isUserPinned = pinnedRoomSet.has(cfg.id);
+  const canPin = cfg.id !== 'all' && cfg.id !== 'history';
+  const rowWrap = el('div', 'ktm-room-row-wrap');
   const btn = el('button','ktm-room-item' + (activeRoomId === cfg.id ? ' active' : '') + (isOnline === false ? ' offline' : ''));
   btn.type = 'button';
   btn.dataset.roomId = cfg.id;
@@ -8573,6 +9577,11 @@ function renderMessengerSidebar() {
   const info = el('div','ktm-room-info');
   const top = el('div','ktm-room-top');
   const nameWrap = el('span','ktm-room-name',cfg.name);
+  if (isUserPinned) {
+   const pinInd = el('span', 'ktm-pin-ind', '📌');
+   pinInd.title = t('고정된 대화방', 'Pinned room');
+   nameWrap.prepend(pinInd, document.createTextNode(' '));
+  }
   if (cfg.type !== 'direct' && cfg.type !== 'history' && cfg.type !== 'peer_pair') nameWrap.append(el('span','ktm-room-cnt',String(cfg.members.length)));
   if (cfg.isTaskRoom && cfg.task) {
    const sb = el('span','ktm-task-st-badge st-' + text(cfg.task.status || 'queued'), taskStatusIcon(cfg.task.status));
@@ -8615,7 +9624,40 @@ function renderMessengerSidebar() {
   info.append(top,sub);
   btn.append(av,info);
   btn.addEventListener('click',() => selectMessengerRoom(cfg.id));
-  list.append(btn);
+  rowWrap.append(btn);
+  if (canPin || (cfg.type === 'direct' && bot)) {
+   const qActs = el('div', 'ktm-room-quick-acts');
+   if (canPin) {
+    const qPin = el('button', 'ktm-room-qbtn', '📌');
+    qPin.type = 'button';
+    qPin.setAttribute('aria-pressed', String(isUserPinned));
+    const pinLbl = isUserPinned ? t(cfg.name + ' 고정 해제', 'Unpin ' + cfg.name) : t(cfg.name + ' 상단 고정', 'Pin ' + cfg.name);
+    qPin.title = pinLbl;
+    qPin.setAttribute('aria-label', pinLbl);
+    qPin.addEventListener('click', ev => {
+     ev.stopPropagation();
+     const res = pinnedRoomsStore.toggle(cfg.id);
+     renderMessengerSidebar();
+     showToast(res.pinned ? t('📌 "' + cfg.name + '" 고정됨', '📌 Pinned "' + cfg.name + '"') : t('"' + cfg.name + '" 고정 해제됨', 'Unpinned "' + cfg.name + '"'), 'success');
+    });
+    qActs.append(qPin);
+   }
+   if (cfg.type === 'direct' && bot) {
+    const qMute = el('button', 'ktm-room-qbtn', notifyMuted ? '🔕' : '🔔');
+    qMute.type = 'button';
+    qMute.setAttribute('aria-pressed', String(Boolean(notifyMuted)));
+    const muteLbl = notifyMuted ? t(cfg.name + ' 알림 켜기', 'Unmute ' + cfg.name) : t(cfg.name + ' 알림 끄기', 'Mute ' + cfg.name);
+    qMute.title = muteLbl;
+    qMute.setAttribute('aria-label', muteLbl);
+    qMute.addEventListener('click', ev => {
+     ev.stopPropagation();
+     void togglePeerNotifyMute(bot, qMute, 'ktmStatus');
+    });
+    qActs.append(qMute);
+   }
+   rowWrap.append(qActs);
+  }
+  list.append(rowWrap);
  };
 
  const entries = [];
@@ -8808,8 +9850,17 @@ function renderMessengerSidebar() {
   return;
  }
 
+ const remainingAfterNeeds = filteredEntries.filter(e => !hoistedIds.has(e.id));
+ const partitioned = partitionSidebarRooms(remainingAfterNeeds, pinnedRoomIds);
+ for (const e of partitioned.systemPinned) renderRoomRow(e);
+ if (partitioned.userPinned.length) {
+  list.append(el('div', 'ktm-room-sec ktm-room-sec-pinned', t('📌 고정됨 (' + partitioned.userPinned.length + ')', '📌 Pinned (' + partitioned.userPinned.length + ')')));
+  for (const e of partitioned.userPinned) {
+   hoistedIds.add(e.id);
+   renderRoomRow(e);
+  }
+ }
  const bySection = sec => filteredEntries.filter(e => e.section === sec && !hoistedIds.has(e.id));
- for (const e of bySection('pinned')) renderRoomRow(e);
  const taskItems = bySection('task');
  if (taskItems.length) {
   list.append(el('div','ktm-room-sec',t('📋 업무 주제방','📋 Task Topic Rooms')));
@@ -8841,8 +9892,74 @@ function renderMessengerSidebar() {
   for (const e of peerItems) renderRoomRow(e);
  }
 }
+function syncDensityBtnUi() {
+ const log = $('ktmLog'), btn = $('ktmDensityBtn');
+ const isCompact = chatDensity === 'compact';
+ if (log) log.classList.toggle('density-compact', isCompact);
+ if (btn) {
+  btn.setAttribute('aria-pressed', String(isCompact));
+  const lbl = isCompact ? t('여유 모드로 전환', 'Switch to Comfortable density') : t('컴팩트 모드로 전환', 'Switch to Compact density');
+  btn.setAttribute('aria-label', lbl);
+  btn.title = lbl;
+ }
+}
+function syncBookmarksHeaderUi(roomId = activeRoomId) {
+ const btn = $('ktmBookmarksBtn');
+ if (!btn) return;
+ const cnt = bookmarksStore.count(roomId);
+ btn.textContent = cnt > 0 ? ('⭐ ' + cnt) : '⭐';
+ const lbl = cnt > 0 ? t('저장된 메시지 보기 (' + cnt + ')', 'View saved messages (' + cnt + ')') : t('저장된 메시지 보기', 'View saved messages');
+ btn.setAttribute('aria-label', lbl);
+ btn.title = lbl;
+}
+function closeBookmarksPopover(restoreFocus = false) {
+ const pop = $('ktmBookmarksPopover'), btn = $('ktmBookmarksBtn');
+ if (pop) pop.hidden = true;
+ if (btn) {
+  btn.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) btn.focus();
+ }
+}
+function renderBookmarksPopover(roomId = activeRoomId) {
+ const body = $('ktmBookmarksPopList');
+ if (!body) return;
+ body.replaceChildren();
+ const list = bookmarksStore.list(roomId);
+ if (!list.length) {
+  body.append(el('p', 'empty', t('이 대화방에 북마크한 메시지가 없습니다. 메시지에 마우스를 올려 ⭐ 버튼을 눌러보세요.', 'No bookmarked messages in this room yet. Hover a message and click ⭐ to save it.')));
+  return;
+ }
+ for (const bm of list) {
+  const row = el('div', 'ktm-bm-row');
+  const jumpBtn = el('button', 'ktm-bm-jump');
+  jumpBtn.type = 'button';
+  jumpBtn.append(
+   el('span', 'ktm-bm-meta', (bm.senderName || t('메시지', 'Message')) + (bm.sentAt ? ' · ' + (localHourMinute(bm.sentAt) || relative(bm.sentAt)) : '')),
+   el('span', 'ktm-bm-text', bm.text || ('#' + bm.id))
+  );
+  jumpBtn.addEventListener('click', () => {
+   closeBookmarksPopover(false);
+   jumpToMessageBubble(bm.id);
+  });
+  const rmBtn = el('button', 'ktm-bm-rm', '×');
+  rmBtn.type = 'button';
+  rmBtn.setAttribute('aria-label', t('북마크 삭제', 'Remove bookmark'));
+  rmBtn.addEventListener('click', ev => {
+   ev.stopPropagation();
+   bookmarksStore.remove(roomId, bm.id);
+   renderBookmarksPopover(roomId);
+   syncBookmarksHeaderUi(roomId);
+   renderMessengerMain(false, true);
+  });
+  row.append(jumpBtn, rmBtn);
+  body.append(row);
+ }
+}
 function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
  const cfg = roomConfig(activeRoomId), log = $('ktmLog'), chips = $('ktmChips');
+ syncDensityBtnUi();
+ syncSoundBtnUi();
+ syncBookmarksHeaderUi(cfg.id);
  const isHistory = cfg.type === 'history', isGroup = cfg.type === 'group', isPeerPair = cfg.type === 'peer_pair';
  if (renamingGroupId && renamingGroupId !== cfg.id) cancelInlineRename();
  const isRenamingThis = isGroup && renamingGroupId === cfg.id;
@@ -8982,6 +10099,8 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
  const msgSig = [
   cfg.id,
   lang,
+  chatDensity,
+  bookmarksStore.sig(cfg.id),
   canUseTts() ? 'tts' : 'notts',
   histTopState,
   !timeline.length && !typingPeers.length && !(typeof optimisticListForRoom === 'function' && typeof optimisticMessages !== 'undefined' && optimisticListForRoom(optimisticMessages, cfg.id).length) ? 'empty' : 'has',
@@ -9056,23 +10175,28 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
   const peerRightId = isPeerPair ? (cfg.members[1] || '') : '';
   const unreadDividerTargetId = !isHistory ? roomUnreadDividerId[cfg.id] : null;
   let unreadDividerInserted = false;
-  let prevDay = '', prevSender = '', prevMinute = '';
+  let prevDay = '';
+  let prevItemMeta = null;
+  const roomBookmarkIds = new Set(bookmarksStore.list(cfg.id).map(x => String(x.id)));
   for (let index = 0; index < timeline.length; index++) {
    const item = timeline[index], next = timeline[index + 1];
    const dayKey = chatDayKey(item.sent_at), minuteKey = chatMinuteKey(item.sent_at);
+   const sentAtMs = Date.parse(item.sent_at);
    if (dayKey && dayKey !== prevDay) {
     const div = el('div','kt-date-row'); div.append(el('span','kt-date',chatDayLabel(item.sent_at))); log.append(div);
-    prevDay = dayKey; prevSender = ''; prevMinute = '';
+    prevDay = dayKey; prevItemMeta = null;
    }
+   let brokeByUnread = false;
    if (unreadDividerTargetId != null && !unreadDividerInserted) {
     const matchesUnread = item.id === unreadDividerTargetId || (Array.isArray(item.ids) && item.ids.includes(unreadDividerTargetId));
     if (matchesUnread) {
      unreadDividerInserted = true;
+     brokeByUnread = true;
      const uDiv = el('div', 'kt-unread-divider');
      uDiv.setAttribute('role', 'separator');
      uDiv.append(el('span', 'kt-unread-divider-label', t('여기까지 읽었습니다', 'New messages')));
      log.append(uDiv);
-     prevSender = ''; prevMinute = '';
+     prevItemMeta = null;
     }
    }
    const isPeerRightBot = isPeerPair && !item.fromMe && !!peerRightId && item.fromId === peerRightId;
@@ -9080,11 +10204,20 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
    const routeKey = isHistory ? (item.room + ':' + item.recipients.map(r => r.id).join(',')) : '';
    const itemTargetTag = (!isPeerPair && cfg.type !== 'direct' && item.recipients.length === 1 && !isMeSender(item.toId)) ? item.toId : '';
    const senderKey = (item.fromMe ? '__ME__' : (item.fromId + ':' + itemTargetTag)) + '|' + routeKey;
-   const isSameGroup = senderKey === prevSender && minuteKey !== '' && minuteKey === prevMinute;
+   const curMeta = { senderKey, dayKey, sentAtMs, breaksGroup: brokeByUnread };
+   if (prevItemMeta && shouldShowTimeGapPill(prevItemMeta, curMeta, 1800000)) {
+    const gapRow = el('div', 'kt-time-gap-row');
+    gapRow.append(el('span', 'kt-time-gap', localHourMinute(item.sent_at) || relative(item.sent_at)));
+    log.append(gapRow);
+    prevItemMeta = null;
+   }
+   const isSameGroup = shouldGroupMessages(prevItemMeta, curMeta, 300000);
    const nextRouteKey = next && isHistory ? (next.room + ':' + next.recipients.map(r => r.id).join(',')) : '';
    const nextTargetTag = next && !isPeerPair && cfg.type !== 'direct' && next.recipients.length === 1 && !isMeSender(next.toId) ? next.toId : '';
    const nextKey = next ? ((next.fromMe ? '__ME__' : (next.fromId + ':' + nextTargetTag)) + '|' + nextRouteKey) : '';
-   const nextSameMinute = next && nextKey === senderKey && chatDayKey(next.sent_at) === dayKey && minuteKey !== '' && chatMinuteKey(next.sent_at) === minuteKey;
+   const nextHasUnreadDivider = Boolean(next && unreadDividerTargetId != null && !unreadDividerInserted && (next.id === unreadDividerTargetId || (Array.isArray(next.ids) && next.ids.includes(unreadDividerTargetId))));
+   const nextMeta = next ? { senderKey: nextKey, dayKey: chatDayKey(next.sent_at), sentAtMs: Date.parse(next.sent_at), breaksGroup: nextHasUnreadDivider } : null;
+   const nextSameMinute = next && shouldGroupMessages(curMeta, nextMeta, 300000) && minuteKey !== '' && chatMinuteKey(next.sent_at) === minuteKey;
    const row = el('div','kt-row ' + (isRight ? 'right' : 'left') + (isPeerRightBot ? ' peer-b' : '') + (isSameGroup ? ' cont' : ' first'));
    const senderName = item.fromMe ? t('나','Me') : displayName(item.fromId,item.fromAlias);
    const senderColor = item.fromMe ? 'var(--amber)' : colorForEndpoint(item.fromId);
@@ -9119,9 +10252,14 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
     col.append(el('div','ktm-route-tag','→ ' + displayName(item.recipients[0].id)));
    }
    const wrap = el('div','kt-bubble-wrap');
-   const bubble = el('article','kt-bubble' + (isHistory ? '' : ' selectable'));
+   const isBookmarked = item.id != null && roomBookmarkIds.has(String(item.id));
+   const bubble = el('article','kt-bubble' + (isHistory ? '' : ' selectable') + (isBookmarked ? ' is-bookmarked' : ''));
    if (item.id != null) bubble.dataset.msgId = String(item.id);
    if (item.ids && item.ids.length) bubble.dataset.msgIds = item.ids.join(',');
+   if (isBookmarked) {
+    const bmBadge = el('span', 'kt-bookmark-badge', '★ ' + t('북마크됨', 'Saved'));
+    bubble.append(bmBadge);
+   }
    if (item.replyToId) {
     const quoteBtn = el('button','kt-quote');
     quoteBtn.type = 'button';
@@ -9220,6 +10358,28 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
    copyBtn.type = 'button'; copyBtn.title = t('메시지 내용 복사', 'Copy message text');
    copyBtn.addEventListener('click',event => { event.stopPropagation(); copyPlainText(item.text, copyBtn); });
    acts.append(copyBtn);
+   if (item.id != null) {
+    const bmBtn = el('button', 'kt-act-btn kt-bookmark-btn', isBookmarked ? '★' : '⭐');
+    bmBtn.type = 'button';
+    bmBtn.setAttribute('aria-pressed', String(isBookmarked));
+    const bmLbl = isBookmarked ? t('북마크 해제', 'Remove bookmark') : t('메시지 북마크', 'Bookmark message');
+    bmBtn.title = bmLbl;
+    bmBtn.setAttribute('aria-label', bmLbl);
+    bmBtn.addEventListener('click', event => {
+     event.stopPropagation();
+     const savedNow = bookmarksStore.toggle(cfg.id, {
+      id: item.id,
+      text: clipText(item.text, 160),
+      senderName,
+      sentAt: item.sent_at || '',
+     });
+     syncBookmarksHeaderUi(cfg.id);
+     if ($('ktmBookmarksPopover') && !$('ktmBookmarksPopover').hidden) renderBookmarksPopover(cfg.id);
+     renderMessengerMain(false, true);
+     showToast(savedNow ? t('⭐ 메시지를 북마크했습니다', '⭐ Message bookmarked') : t('북마크를 해제했습니다', 'Bookmark removed'), 'success');
+    });
+    acts.append(bmBtn);
+   }
    if (isRight && hasSpeakableText) {
     const speakBtn = el('button','kt-act-btn kt-speak-btn','🔊');
     speakBtn.type = 'button';
@@ -9281,7 +10441,7 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
     } else row.append(el('div','kt-avatar-spacer'));
    }
    log.append(row);
-   prevSender = senderKey; prevMinute = minuteKey;
+   prevItemMeta = curMeta;
   }
   for (const opt of pendingOptimistic) {
    const isFailed = opt.status === 'failed';
@@ -9617,6 +10777,9 @@ $('messengerDialog').addEventListener('close',() => {
  ktmDraftRoomId = '';
  if ($('ktmToast')) { $('ktmToast').hidden = true; $('ktmToast').replaceChildren(); }
  if (typeof closeKtmRoomSearch === 'function') closeKtmRoomSearch(false);
+ if (typeof closeBookmarksPopover === 'function') closeBookmarksPopover(false);
+ if (typeof closeApprovalsPopover === 'function') closeApprovalsPopover(false);
+ if (typeof closeSlashMenu === 'function') closeSlashMenu();
  resetAutoReadBaseline();
  if (voiceCallState.active) void endVoiceCall({ silent: true });
 });
@@ -10801,6 +11964,180 @@ $('ktmSumSend').addEventListener('click',async () => {
   btn.disabled = false;
  }
 });
+if ($('ktmBookmarksBtn')) {
+ $('ktmBookmarksBtn').addEventListener('click', () => {
+  const pop = $('ktmBookmarksPopover');
+  if (!pop) return;
+  closeApprovalsPopover(false);
+  const willOpen = pop.hidden;
+  if (willOpen) renderBookmarksPopover(activeRoomId);
+  pop.hidden = !willOpen;
+  $('ktmBookmarksBtn').setAttribute('aria-expanded', String(willOpen));
+ });
+}
+if ($('ktmBookmarksPopClose')) $('ktmBookmarksPopClose').addEventListener('click', () => closeBookmarksPopover(true));
+if ($('ktmApprovalsPopClose')) $('ktmApprovalsPopClose').addEventListener('click', () => closeApprovalsPopover(true));
+if ($('ktmDensityBtn')) {
+ $('ktmDensityBtn').addEventListener('click', () => {
+  chatDensity = chatDensity === 'compact' ? 'comfortable' : 'compact';
+  try { localStorage.setItem('peers_bridge.chatDensity', chatDensity); } catch {}
+  syncDensityBtnUi();
+  renderMessengerMain(false, true);
+  showToast(chatDensity === 'compact' ? t('컴팩트 밀도로 전환됨', 'Switched to Compact density') : t('여유 밀도로 전환됨', 'Switched to Comfortable density'), 'success');
+ });
+}
+if ($('ktmSoundBtn')) {
+ $('ktmSoundBtn').addEventListener('click', () => {
+  soundAlertEnabled = !soundAlertEnabled;
+  try { localStorage.setItem('peers_bridge.soundAlert', soundAlertEnabled ? '1' : '0'); } catch {}
+  syncSoundBtnUi();
+  if (soundAlertEnabled) playNotificationChime();
+  showToast(soundAlertEnabled ? t('🔔 알림음이 켜졌습니다', '🔔 Sound chime enabled') : t('🔇 알림음이 꺼졌습니다', '🔇 Sound chime muted'), 'success');
+ });
+}
+let slashState = { open: false, start: 0, end: 0, items: [], index: 0 };
+let ktmComposing = false;
+let ktmMdPreviewOpen = false;
+function closeSlashMenu() {
+ slashState = { open: false, start: 0, end: 0, items: [], index: 0 };
+ const menu = $('ktmSlashMenu');
+ if (menu) { menu.hidden = true; menu.replaceChildren(); }
+ const input = $('ktmInput');
+ if (input && (input.getAttribute('aria-activedescendant') || '').startsWith('ktm-slash-opt-')) {
+  input.removeAttribute('aria-activedescendant');
+ }
+}
+function syncKtmComposerMeta() {
+ const input = $('ktmInput'), counter = $('ktmCharCounter'), previewBox = $('ktmMarkdownPreview'), previewBody = $('ktmMarkdownPreviewBody');
+ if (!input) return;
+ const val = input.value || '';
+ if (counter) {
+  const show = val.length > 200;
+  counter.hidden = !show;
+  if (show) {
+   const lines = val.split(/\r?\n/).length;
+   counter.textContent = t(val.length + '자 · ' + lines + '줄', val.length + ' chars · ' + lines + ' lines');
+  }
+ }
+ if (previewBox && previewBody) {
+  previewBox.hidden = !ktmMdPreviewOpen;
+  if (ktmMdPreviewOpen) {
+   previewBody.replaceChildren();
+   if (val.trim()) previewBody.append(renderMentionParagraph(val));
+   else previewBody.append(el('p', 'form-note', t('미리볼 내용을 입력해 주세요…', 'Type Markdown to preview…')));
+  }
+ }
+}
+function insertSlashTemplate(tpl) {
+ const input = $('ktmInput');
+ if (!input || !tpl) return;
+ const body = tpl.builtin ? (lang === 'en' ? tpl.bodyEn : tpl.bodyKo) : text(tpl.body);
+ const val = input.value;
+ const before = val.slice(0, slashState.start);
+ const after = val.slice(slashState.end);
+ input.value = before + body + after;
+ const caret = before.length + body.length;
+ input.setSelectionRange(caret, caret);
+ closeSlashMenu();
+ updateKtmTargetSummary();
+ syncKtmComposerMeta();
+ if (activeRoomId && activeRoomId !== 'history') {
+  ktmDraftRoomId = activeRoomId;
+  draftStore.set(activeRoomId, input.value);
+ }
+ input.focus();
+}
+function renderSlashTemplateDialog() {
+ const list = $('slashTplList');
+ if (!list) return;
+ list.replaceChildren();
+ const all = slashTemplatesStore.listAll();
+ for (const tpl of all) {
+  const row = el('div', 'slash-tpl-row');
+  const info = el('div', 'slash-tpl-info');
+  const label = tpl.builtin ? t(tpl.labelKo, tpl.labelEn) : tpl.label;
+  const body = tpl.builtin ? t(tpl.bodyKo, tpl.bodyEn) : tpl.body;
+  const head = el('div', 'group');
+  head.append(el('span', 'ktm-slash-cmd', tpl.command), el('strong', '', label));
+  if (tpl.builtin) head.append(el('span', 'badge', t('기본', 'Built-in')));
+  info.append(head, el('div', 'slash-tpl-body', body));
+  row.append(info);
+  if (!tpl.builtin) {
+   const del = el('button', 'danger', '×');
+   del.type = 'button';
+   const delLbl = t('템플릿 ' + tpl.command + ' 삭제', 'Delete template ' + tpl.command);
+   del.setAttribute('aria-label', delLbl);
+   del.title = delLbl;
+   del.addEventListener('click', () => {
+    slashTemplatesStore.remove(tpl.id);
+    renderSlashTemplateDialog();
+   });
+   row.append(del);
+  }
+  list.append(row);
+ }
+}
+function openSlashTemplateDialog() {
+ closeSlashMenu();
+ const dlg = $('slashTemplateDialog');
+ if (!dlg) return;
+ status('slashTplError', '');
+ renderSlashTemplateDialog();
+ if (!dlg.open) dlg.showModal();
+ if ($('slashTplCmdInput')) $('slashTplCmdInput').focus();
+}
+function renderSlashMenu() {
+ const menu = $('ktmSlashMenu'), input = $('ktmInput');
+ if (!menu) return;
+ if (!slashState.open) { closeSlashMenu(); return; }
+ closeMentionMenu();
+ menu.replaceChildren();
+ if (!slashState.items.length) {
+  menu.append(el('p', 'form-note', t('일치하는 템플릿이 없습니다.', 'No matching slash templates.')));
+ } else {
+  slashState.items.forEach((tpl, idx) => {
+   const isActive = idx === slashState.index;
+   const btn = el('button', 'ktm-slash-item' + (isActive ? ' active' : ''));
+   btn.type = 'button';
+   btn.id = 'ktm-slash-opt-' + idx;
+   btn.setAttribute('role', 'option');
+   btn.setAttribute('aria-selected', String(isActive));
+   const label = tpl.builtin ? t(tpl.labelKo, tpl.labelEn) : tpl.label;
+   const body = tpl.builtin ? t(tpl.bodyKo, tpl.bodyEn) : tpl.body;
+   const meta = el('span', 'ktm-slash-meta');
+   meta.append(el('span', 'ktm-slash-label', label), el('span', 'ktm-slash-prev', clipText(body, 64)));
+   btn.append(el('span', 'ktm-slash-cmd', tpl.command), meta);
+   btn.addEventListener('mousedown', ev => { ev.preventDefault(); insertSlashTemplate(tpl); });
+   menu.append(btn);
+  });
+  if (input && slashState.items[slashState.index]) {
+   input.setAttribute('aria-activedescendant', 'ktm-slash-opt-' + slashState.index);
+  }
+ }
+ const manageBtn = el('button', 'ktm-slash-manage-btn', t('+ 템플릿 관리', '+ Manage Templates'));
+ manageBtn.type = 'button';
+ manageBtn.addEventListener('mousedown', ev => { ev.preventDefault(); openSlashTemplateDialog(); });
+ menu.append(manageBtn);
+ menu.hidden = false;
+}
+function syncSlashFromInput(forceOpen = false) {
+ const input = $('ktmInput');
+ if (!input || ktmComposing || roomConfig(activeRoomId).type === 'history') { closeSlashMenu(); return; }
+ const pos = input.selectionStart ?? input.value.length;
+ const matched = matchSlashTrigger(input.value, pos);
+ if (!matched && !forceOpen) { closeSlashMenu(); return; }
+ const all = slashTemplatesStore.listAll();
+ const items = filterSlashTemplates(all, matched ? matched.query : '', lang);
+ const prevIdx = slashState.open ? Math.min(slashState.index, Math.max(0, items.length - 1)) : 0;
+ slashState = {
+  open: true,
+  start: matched ? matched.start : pos,
+  end: matched ? matched.end : pos,
+  items,
+  index: Math.max(0, prevIdx),
+ };
+ renderSlashMenu();
+}
 function closeMentionMenu() {
  mentionState = {open:false,start:0,end:0,items:[],index:0};
  const menu = $('ktmMentionMenu'); if (menu) { menu.hidden = true; menu.replaceChildren(); }
@@ -10814,11 +12151,13 @@ function insertMentionItem(item) {
  input.setSelectionRange(caret, caret);
  closeMentionMenu();
  updateKtmTargetSummary();
+ syncKtmComposerMeta();
  input.focus();
 }
 function renderMentionMenu() {
  const menu = $('ktmMentionMenu'); if (!menu) return;
  if (!mentionState.open || !mentionState.items.length) { closeMentionMenu(); return; }
+ closeSlashMenu();
  menu.replaceChildren();
  mentionState.items.forEach((item, idx) => {
   const btn = el('button','ktm-mention-item' + (idx === mentionState.index ? ' active' : '') + (!item.isAll && !item.isOnline ? ' offline' : ''));
@@ -10849,8 +12188,13 @@ function syncMentionFromInput() {
  mentionState = {open:true,start,end:pos,items,index:Math.max(0, prevIdx)};
  renderMentionMenu();
 }
-$('ktmInput').addEventListener('input',() => {
+$('ktmInput').addEventListener('compositionstart', () => { ktmComposing = true; closeSlashMenu(); });
+$('ktmInput').addEventListener('compositionend', () => { ktmComposing = false; syncSlashFromInput(false); });
+$('ktmInput').addEventListener('input', event => {
  syncMentionFromInput();
+ if (!mentionState.open && !(event && event.isComposing) && !ktmComposing) syncSlashFromInput(false);
+ else if (mentionState.open) closeSlashMenu();
+ syncKtmComposerMeta();
  const roomId = activeRoomId;
  if (roomId && roomId !== 'history') {
   ktmDraftRoomId = roomId;
@@ -10858,18 +12202,92 @@ $('ktmInput').addEventListener('input',() => {
   if (presenceChanged) renderMessengerSidebar();
  }
 });
-$('ktmInput').addEventListener('click',syncMentionFromInput);
-$('ktmInput').addEventListener('blur',() => setTimeout(closeMentionMenu, 120));
-$('ktmInput').addEventListener('keydown',event => {
+$('ktmInput').addEventListener('click', () => {
+ syncMentionFromInput();
+ if (!mentionState.open) syncSlashFromInput(false);
+});
+$('ktmInput').addEventListener('blur', () => setTimeout(() => { closeMentionMenu(); closeSlashMenu(); }, 130));
+$('ktmInput').addEventListener('keydown', event => {
  if (mentionState.open && mentionState.items.length) {
   if (event.key === 'ArrowDown') { event.preventDefault(); mentionState.index = (mentionState.index + 1) % mentionState.items.length; renderMentionMenu(); return; }
   if (event.key === 'ArrowUp') { event.preventDefault(); mentionState.index = (mentionState.index + mentionState.items.length - 1) % mentionState.items.length; renderMentionMenu(); return; }
   if ((event.key === 'Enter' || event.key === 'Tab') && !event.isComposing) { event.preventDefault(); insertMentionItem(mentionState.items[mentionState.index]); return; }
   if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeMentionMenu(); return; }
  }
+ if (slashState.open) {
+  if (event.key === 'ArrowDown' && slashState.items.length) { event.preventDefault(); slashState.index = (slashState.index + 1) % slashState.items.length; renderSlashMenu(); return; }
+  if (event.key === 'ArrowUp' && slashState.items.length) { event.preventDefault(); slashState.index = (slashState.index + slashState.items.length - 1) % slashState.items.length; renderSlashMenu(); return; }
+  if (event.key === 'Enter' && !event.isComposing && slashState.items[slashState.index]) { event.preventDefault(); insertSlashTemplate(slashState.items[slashState.index]); return; }
+  if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeSlashMenu(); return; }
+ }
+ if (event.key === 'Tab' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing) {
+  const ktmBookmarksPopover = $('ktmBookmarksPopover'), ktmApprovalsPopover = $('ktmApprovalsPopover');
+  const input = $('ktmInput');
+  const pos = input.selectionStart ?? 0;
+  if (!slashState.open && !mentionState.open && !(ktmBookmarksPopover && !ktmBookmarksPopover.hidden) && !(ktmApprovalsPopover && !ktmApprovalsPopover.hidden) && isCaretInsideUnclosedCodeFence(input.value, pos)) {
+   event.preventDefault();
+   const end = input.selectionEnd ?? pos;
+   input.value = input.value.slice(0, pos) + '  ' + input.value.slice(end);
+   input.setSelectionRange(pos + 2, pos + 2);
+   syncKtmComposerMeta();
+   return;
+  }
+ }
  if (event.key === 'Escape' && ktmReplyTo) { event.preventDefault(); event.stopPropagation(); clearKtmReply(); return; }
  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); $('ktmForm').requestSubmit(); }
 });
+function applyKtmToolbarFormat(kind) {
+ const input = $('ktmInput');
+ if (!input) return;
+ const next = applyComposerFormat(input.value, input.selectionStart ?? input.value.length, input.selectionEnd ?? input.value.length, kind);
+ input.value = next.value;
+ input.focus();
+ input.setSelectionRange(next.selectionStart, next.selectionEnd);
+ updateKtmTargetSummary();
+ syncKtmComposerMeta();
+ if (activeRoomId && activeRoomId !== 'history') {
+  ktmDraftRoomId = activeRoomId;
+  draftStore.set(activeRoomId, input.value);
+ }
+}
+if ($('ktmFmtBoldBtn')) $('ktmFmtBoldBtn').addEventListener('click', () => applyKtmToolbarFormat('bold'));
+if ($('ktmFmtCodeBtn')) $('ktmFmtCodeBtn').addEventListener('click', () => applyKtmToolbarFormat('code'));
+if ($('ktmFmtCodeBlockBtn')) $('ktmFmtCodeBlockBtn').addEventListener('click', () => applyKtmToolbarFormat('codeblock'));
+if ($('ktmFmtBulletBtn')) $('ktmFmtBulletBtn').addEventListener('click', () => applyKtmToolbarFormat('bullet'));
+if ($('ktmSlashTriggerBtn')) {
+ $('ktmSlashTriggerBtn').addEventListener('click', () => {
+  if (slashState.open) closeSlashMenu();
+  else {
+   if ($('ktmInput')) $('ktmInput').focus();
+   syncSlashFromInput(true);
+  }
+ });
+}
+if ($('ktmMdPreviewToggle')) {
+ $('ktmMdPreviewToggle').addEventListener('click', () => {
+  ktmMdPreviewOpen = !ktmMdPreviewOpen;
+  $('ktmMdPreviewToggle').setAttribute('aria-pressed', String(ktmMdPreviewOpen));
+  syncKtmComposerMeta();
+ });
+}
+if ($('slashTplCloseX')) $('slashTplCloseX').addEventListener('click', () => $('slashTemplateDialog').close());
+if ($('slashTplCloseBtn')) $('slashTplCloseBtn').addEventListener('click', () => $('slashTemplateDialog').close());
+if ($('slashTplForm')) {
+ $('slashTplForm').addEventListener('submit', ev => {
+  ev.preventDefault();
+  status('slashTplError', '');
+  const added = slashTemplatesStore.add($('slashTplCmdInput').value, $('slashTplLabelInput').value, $('slashTplBodyInput').value);
+  if (!added) {
+   status('slashTplError', t('올바른 /명령어와 내용을 입력해 주세요 (중복 불가).', 'Enter a valid unique /command and prompt body.'));
+   return;
+  }
+  $('slashTplCmdInput').value = '';
+  $('slashTplLabelInput').value = '';
+  $('slashTplBodyInput').value = '';
+  renderSlashTemplateDialog();
+  showToast(t('템플릿 ' + added.command + ' 추가됨', 'Added template ' + added.command), 'success');
+ });
+}
 async function dispatchOptimisticMessage(entry) {
  if (!entry) return;
  try {
@@ -10912,6 +12330,7 @@ function discardOptimisticMessage(roomId, clientId) {
 $('ktmForm').addEventListener('submit',async event => {
  event.preventDefault();
  closeMentionMenu();
+ closeSlashMenu();
  const cfg = roomConfig(activeRoomId), input = $('ktmInput'), textVal = input.value.trim();
  if (!textVal && !ktmPendingFiles.length) return;
  const resolved = resolveEffectiveTargets(textVal, cfg), sendTargets = resolved.targets;
@@ -10933,6 +12352,7 @@ $('ktmForm').addEventListener('submit',async event => {
  });
  clearRoomUnreadDivider(cfg.id);
  input.value = '';
+ syncKtmComposerMeta();
  draftStore.remove(cfg.id);
  ktmPendingFiles = [];
  renderKtmFiles();
@@ -10973,9 +12393,20 @@ let boardSearchQuery = '';
 let boardHighOnly = false;
 let boardUnassignedOnly = false;
 let boardHideDone = false;
+let boardStatusFilter = '';
 let boardQuickAddHigh = false;
 let boardMobileStatus = 'review';
 let boardMobilePicked = false;
+let boardViewMode = 'board';
+try { boardViewMode = normalizeBoardViewMode(localStorage.getItem('peers_bridge.boardView')); } catch {}
+let boardListSort = { key: 'updated', dir: 'desc' };
+const boardSavedViewsStore = createSavedViewsStore(typeof localStorage !== 'undefined' ? localStorage : null, 'peers_bridge.boardSavedViews');
+let boardSaveViewOpen = false;
+const selectedTaskIds = createBulkSelectionState();
+let draggedTaskId = null;
+let lastDragEndAt = 0;
+let inspectorTaskId = null;
+let inspectorReturnFocus = null;
 const expandedTaskLogs = new Set();
 let openFollowupTaskId = null;
 const BOARD_STATUSES = [
@@ -10987,14 +12418,399 @@ const BOARD_STATUSES = [
 function boardTasks() {
  return displayed && Array.isArray(displayed.tasks) ? displayed.tasks : [];
 }
+function setBoardViewMode(mode) {
+ boardViewMode = normalizeBoardViewMode(mode);
+ try { localStorage.setItem('peers_bridge.boardView', boardViewMode); } catch {}
+ renderBoard();
+}
+function currentBoardFilterSnapshot() {
+ return {
+  search: boardSearchQuery.trim(),
+  high: boardHighOnly,
+  unassigned: boardUnassignedOnly,
+  hideDone: boardHideDone,
+  assignee: boardAssigneeFilter,
+  status: boardStatusFilter,
+ };
+}
+function boardFiltersMatch(a, b) {
+ if (!a || !b) return false;
+ return String(a.search || '') === String(b.search || '')
+  && Boolean(a.high) === Boolean(b.high)
+  && Boolean(a.unassigned) === Boolean(b.unassigned)
+  && Boolean(a.hideDone) === Boolean(b.hideDone)
+  && String(a.assignee || '') === String(b.assignee || '')
+  && String(a.status || '') === String(b.status || '');
+}
+function applyBoardFilterPreset(f) {
+ const src = f || {};
+ boardSearchQuery = String(src.search || '');
+ if ($('boardSearch')) $('boardSearch').value = boardSearchQuery;
+ boardHighOnly = Boolean(src.high);
+ boardUnassignedOnly = Boolean(src.unassigned);
+ boardHideDone = Boolean(src.hideDone);
+ boardAssigneeFilter = boardUnassignedOnly ? '' : String(src.assignee || '');
+ boardStatusFilter = String(src.status || '');
+ renderBoard();
+}
 function resetBoardFilters() {
  boardAssigneeFilter = '';
  boardSearchQuery = '';
  boardHighOnly = false;
  boardUnassignedOnly = false;
  boardHideDone = false;
+ boardStatusFilter = '';
  if ($('boardSearch')) $('boardSearch').value = '';
  renderBoard();
+}
+async function moveTaskStatus(taskId, nextStatus, opts = {}) {
+ const tid = Number(taskId);
+ const tk = boardTasks().find(x => Number(x.id) === tid);
+ if (!tk || !BOARD_STATUS_ORDER.includes(nextStatus) || tk.status === nextStatus) return;
+ const prevStatus = tk.status;
+ tk.status = nextStatus;
+ renderBoard();
+ if (inspectorTaskId === tid) renderTaskInspectorIfOpen();
+ const stInfo = BOARD_STATUSES.find(s => s.id === nextStatus);
+ const stLabel = stInfo ? (stInfo.icon + ' ' + t(stInfo.ko, stInfo.en)) : nextStatus;
+ try {
+  await api('/api/tasks/' + tid, { method: 'PATCH', body: JSON.stringify({ status: nextStatus }) });
+  showToast(t('업무 #' + tid + ' → ' + stLabel, 'Task #' + tid + ' → ' + stLabel), 'success');
+  await refresh();
+  if (opts.restoreFocus) {
+   requestAnimationFrame(() => {
+    const moved = $('boardColumns') && $('boardColumns').querySelector('.task-card[data-task-id="' + tid + '"]');
+    if (moved) moved.focus();
+   });
+  }
+ } catch (error) {
+  tk.status = prevStatus;
+  renderBoard();
+  if (inspectorTaskId === tid) renderTaskInspectorIfOpen();
+  showToast((error && error.message) ? error.message : t('상태 변경 실패', 'Failed to update task status'), 'warn');
+ }
+}
+function renderBoardBulkBar() {
+ const bar = $('boardBulkBar'), cntEl = $('boardBulkCount');
+ if (!bar) return;
+ const cnt = selectedTaskIds.size;
+ bar.hidden = !boardOpen || cnt === 0;
+ if (cntEl) cntEl.textContent = t(cnt + '개 선택됨', cnt + ' selected');
+}
+function renderBoardSavedViewsBar() {
+ const bar = $('boardSavedViewsBar');
+ if (!bar) return;
+ bar.replaceChildren();
+ const cur = currentBoardFilterSnapshot();
+ bar.append(el('span', 'board-saved-views-lbl', t('뷰', 'Views')));
+ const allViews = [...BUILTIN_BOARD_VIEWS, ...boardSavedViewsStore.list()];
+ for (const view of allViews) {
+  const isActive = boardFiltersMatch(cur, view.filters);
+  const wrap = el('span', 'board-view-chip-wrap' + (isActive ? ' active' : ''));
+  const label = view.builtin ? t(view.labelKo, view.labelEn) : view.name;
+  const btn = el('button', 'board-view-chip', label);
+  btn.type = 'button';
+  btn.setAttribute('aria-pressed', String(isActive));
+  btn.addEventListener('click', () => applyBoardFilterPreset(view.filters));
+  wrap.append(btn);
+  if (!view.builtin) {
+   const del = el('button', 'board-view-del', '×');
+   del.type = 'button';
+   const delLbl = t('저장된 뷰 "' + view.name + '" 삭제', 'Delete saved view "' + view.name + '"');
+   del.title = delLbl;
+   del.setAttribute('aria-label', delLbl);
+   del.addEventListener('click', ev => {
+    ev.stopPropagation();
+    boardSavedViewsStore.remove(view.id);
+    renderBoardSavedViewsBar();
+    showToast(t('뷰를 삭제했습니다', 'Saved view deleted'), 'success');
+   });
+   wrap.append(del);
+  }
+  bar.append(wrap);
+ }
+ if (boardSaveViewOpen) {
+  const form = el('form', 'board-save-view-form');
+  form.id = 'boardSaveViewForm';
+  const inp = document.createElement('input');
+  inp.type = 'text';
+  inp.maxLength = 40;
+  inp.required = true;
+  inp.placeholder = t('뷰 이름…', 'View name…');
+  inp.setAttribute('aria-label', t('저장할 뷰 이름', 'Saved view name'));
+  const saveBtn = el('button', 'primary', t('저장', 'Save'));
+  saveBtn.type = 'submit';
+  const cancelBtn = el('button', '', t('취소', 'Cancel'));
+  cancelBtn.type = 'button';
+  cancelBtn.addEventListener('click', () => { boardSaveViewOpen = false; renderBoardSavedViewsBar(); });
+  inp.addEventListener('keydown', ev => {
+   if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); boardSaveViewOpen = false; renderBoardSavedViewsBar(); }
+  });
+  form.addEventListener('submit', ev => {
+   ev.preventDefault();
+   const saved = boardSavedViewsStore.save(inp.value, currentBoardFilterSnapshot());
+   if (!saved) { inp.focus(); return; }
+   boardSaveViewOpen = false;
+   renderBoardSavedViewsBar();
+   showToast(t('뷰 "' + saved.name + '" 저장됨', 'Saved view "' + saved.name + '"'), 'success');
+  });
+  form.append(inp, saveBtn, cancelBtn);
+  bar.append(form);
+  requestAnimationFrame(() => inp.focus());
+ } else {
+  const addBtn = el('button', 'board-save-view-btn', t('+ 뷰 저장', '+ Save View'));
+  addBtn.type = 'button';
+  addBtn.id = 'boardSaveViewBtn';
+  addBtn.addEventListener('click', () => { boardSaveViewOpen = true; renderBoardSavedViewsBar(); });
+  bar.append(addBtn);
+ }
+}
+function closeTaskInspector(restoreFocus = true) {
+ const drawer = $('taskInspectorDrawer');
+ const prevFocus = inspectorReturnFocus;
+ inspectorTaskId = null;
+ inspectorReturnFocus = null;
+ if (drawer) {
+  drawer.classList.remove('open');
+  drawer.hidden = true;
+ }
+ if (restoreFocus && prevFocus && prevFocus.isConnected && typeof prevFocus.focus === 'function') {
+  requestAnimationFrame(() => { try { prevFocus.focus(); } catch {} });
+ }
+}
+function renderTaskInspectorIfOpen() {
+ const drawer = $('taskInspectorDrawer');
+ if (!drawer || inspectorTaskId == null) return;
+ const tk = boardTasks().find(x => Number(x.id) === Number(inspectorTaskId));
+ if (!tk) { closeTaskInspector(false); return; }
+ const peerById = new Map(peers().map(p => [p.id, p]));
+ if ($('taskInspectorHeading')) $('taskInspectorHeading').textContent = t('업무 #' + tk.id + ' 상세', 'Task #' + tk.id + ' Details');
+ if ($('taskInspectorId')) $('taskInspectorId').value = String(tk.id);
+ if ($('taskInspectorTitle') && document.activeElement !== $('taskInspectorTitle')) $('taskInspectorTitle').value = text(tk.title);
+ if ($('taskInspectorDesc') && document.activeElement !== $('taskInspectorDesc')) $('taskInspectorDesc').value = text(tk.description);
+ if ($('taskInspectorStatus') && document.activeElement !== $('taskInspectorStatus')) $('taskInspectorStatus').value = tk.status || 'queued';
+ if ($('taskInspectorPriority') && document.activeElement !== $('taskInspectorPriority')) $('taskInspectorPriority').value = tk.priority || 'normal';
+
+ const jumpBtn = $('taskInspectorJumpSource');
+ if (jumpBtn) {
+  const hasSource = Boolean(tk.source_message_id || tk.room_id);
+  jumpBtn.hidden = !hasSource;
+ }
+
+ const assigneesBox = $('taskInspectorAssignees');
+ if (assigneesBox) {
+  assigneesBox.replaceChildren();
+  const currentSet = new Set(Array.isArray(tk.assignees) ? tk.assignees : []);
+  const bots = botPeers();
+  if (!bots.length) {
+   assigneesBox.append(el('span', 'form-note', t('등록된 봇이 없습니다.', 'No bots registered.')));
+  } else {
+   for (const bot of bots) {
+    const lbl = el('label', 'task-inspector-assignee-opt');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.value = bot.id;
+    cb.checked = currentSet.has(bot.id);
+    const mutedTag = isMuted(bot) ? t(' (일시정지)', ' (paused)') : '';
+    lbl.append(cb, document.createTextNode(peerLabel(bot) + mutedTag));
+    assigneesBox.append(lbl);
+   }
+  }
+ }
+
+ const canFollowup = canSubmitTaskFollowup(tk, id => peerById.get(id));
+ const fuInput = $('taskInspectorFollowupInput');
+ const fuSubmit = $('taskInspectorFollowupSubmit');
+ const fuHint = $('taskInspectorFollowupHint');
+ if (fuInput) fuInput.disabled = !canFollowup;
+ if (fuSubmit) fuSubmit.disabled = !canFollowup;
+ if (fuHint) {
+  fuHint.hidden = canFollowup;
+  if (!canFollowup) {
+   const assignees = Array.isArray(tk.assignees) ? tk.assignees.filter(Boolean) : [];
+   fuHint.textContent = !assignees.length
+    ? t('담당 봇이 지정되지 않아 후속 지시를 보낼 수 없습니다. 위에서 담당 봇을 선택하고 저장해 주세요.', 'No assignee set. Select at least one bot above and save to send a follow-up.')
+    : t('모든 담당 봇이 일시정지 상태입니다. 일시정지를 해제한 뒤 후속 지시를 보내 주세요.', 'All assigned bots are paused (muted). Resume a bot before sending a follow-up.');
+  }
+ }
+
+ const updatesBox = $('taskInspectorUpdates');
+ if (updatesBox) {
+  updatesBox.replaceChildren();
+  const updates = Array.isArray(tk.updates) ? tk.updates : [];
+  if (!updates.length) {
+   updatesBox.append(el('p', 'form-note', t('아직 진행 기록이 없습니다.', 'No progress updates yet.')));
+  } else {
+   for (const u of updates.slice().reverse()) {
+    const itemEl = el('div', 'task-log-item ' + text(u.kind || 'note'));
+    const head = el('header');
+    const who = u.kind === 'followup' ? t('나 · 후속 지시', 'Me · Follow-up') : (u.by && u.by !== 'dashboard' ? displayName(u.by) : t('메모', 'Note'));
+    head.append(el('strong', '', who), el('span', '', localHourMinute(u.at) || relative(u.at)));
+    itemEl.append(head, el('div', '', text(u.text)));
+    updatesBox.append(itemEl);
+   }
+  }
+ }
+}
+function openTaskInspector(taskId, triggerEl = null) {
+ const tid = Number(taskId);
+ const tk = boardTasks().find(x => Number(x.id) === tid);
+ const drawer = $('taskInspectorDrawer');
+ if (!tk || !drawer) return;
+ inspectorTaskId = tid;
+ inspectorReturnFocus = triggerEl || document.activeElement;
+ drawer.hidden = false;
+ renderTaskInspectorIfOpen();
+ requestAnimationFrame(() => {
+  drawer.classList.add('open');
+  if ($('taskInspectorTitle')) $('taskInspectorTitle').focus();
+ });
+}
+function renderBoardListTable(visibleTasks, peerById, allTasksLength) {
+ const table = $('boardListTable');
+ if (!table) return;
+ table.replaceChildren();
+ const sorted = sortBoardTasks(visibleTasks, boardListSort.key, boardListSort.dir);
+ const thead = document.createElement('thead');
+ const hr = document.createElement('tr');
+ const thCb = document.createElement('th');
+ thCb.style.width = '34px';
+ const allCb = document.createElement('input');
+ allCb.type = 'checkbox';
+ allCb.className = 'task-select-cb';
+ allCb.setAttribute('aria-label', t('표시된 업무 모두 선택', 'Select all visible tasks'));
+ const allVisibleSelected = sorted.length > 0 && sorted.every(tk => selectedTaskIds.has(tk.id));
+ allCb.checked = allVisibleSelected;
+ allCb.addEventListener('click', ev => ev.stopPropagation());
+ allCb.addEventListener('change', () => {
+  if (allCb.checked) selectedTaskIds.selectAll(sorted.map(x => x.id));
+  else for (const tk of sorted) selectedTaskIds.setSelected(tk.id, false);
+  renderBoard();
+ });
+ thCb.append(allCb);
+ hr.append(thCb);
+
+ const makeSortTh = (key, label) => {
+  const th = document.createElement('th');
+  const active = boardListSort.key === key;
+  th.setAttribute('aria-sort', active ? (boardListSort.dir === 'asc' ? 'ascending' : 'descending') : 'none');
+  const btn = el('button', 'board-sort-btn', label + (active ? (boardListSort.dir === 'asc' ? ' ▲' : ' ▼') : ''));
+  btn.type = 'button';
+  btn.addEventListener('click', () => {
+   if (boardListSort.key === key) boardListSort.dir = boardListSort.dir === 'asc' ? 'desc' : 'asc';
+   else boardListSort = { key, dir: key === 'title' ? 'asc' : 'desc' };
+   renderBoard();
+  });
+  th.append(btn);
+  return th;
+ };
+ hr.append(
+  makeSortTh('title', t('제목', 'Title')),
+  makeSortTh('status', t('상태', 'Status')),
+  makeSortTh('priority', t('우선순위', 'Priority')),
+  el('th', '', t('담당 봇', 'Assignees')),
+  makeSortTh('updated', t('업데이트', 'Updated'))
+ );
+ thead.append(hr);
+ table.append(thead);
+
+ const tbody = document.createElement('tbody');
+ if (!sorted.length) {
+  const tr = document.createElement('tr');
+  const td = document.createElement('td');
+  td.colSpan = 6;
+  const hasActiveFilter = Boolean(boardAssigneeFilter || boardSearchQuery.trim() || boardHighOnly || boardUnassignedOnly || boardHideDone || boardStatusFilter);
+  const emptyBox = el('div', 'empty-state');
+  emptyBox.append(el('p', 'empty', hasActiveFilter && allTasksLength ? t('필터 조건에 맞는 업무가 없습니다.', 'No tasks match active filters.') : t('등록된 업무가 없습니다.', 'No tasks yet.')));
+  if (hasActiveFilter && allTasksLength) {
+   const resetBtn = el('button', 'empty-state-cta', t('필터 초기화', 'Reset filters'));
+   resetBtn.type = 'button';
+   resetBtn.addEventListener('click', resetBoardFilters);
+   emptyBox.append(resetBtn);
+  }
+  td.append(emptyBox);
+  tr.append(td);
+  tbody.append(tr);
+  table.append(tbody);
+  return;
+ }
+
+ for (const tk of sorted) {
+  const isSel = selectedTaskIds.has(tk.id);
+  const tr = document.createElement('tr');
+  tr.dataset.taskId = String(tk.id);
+  if (isSel) tr.classList.add('is-selected');
+  tr.addEventListener('click', ev => {
+   if (ev.target.closest('input, select, button, label, a')) return;
+   openTaskInspector(tk.id, tr);
+  });
+
+  const tdCb = document.createElement('td');
+  const cb = document.createElement('input');
+  cb.type = 'checkbox';
+  cb.className = 'task-select-cb';
+  cb.checked = isSel;
+  cb.setAttribute('aria-label', t('업무 #' + tk.id + ' 선택', 'Select task #' + tk.id));
+  cb.addEventListener('click', ev => ev.stopPropagation());
+  cb.addEventListener('change', () => {
+   selectedTaskIds.setSelected(tk.id, cb.checked);
+   tr.classList.toggle('is-selected', cb.checked);
+   renderBoardBulkBar();
+  });
+  tdCb.append(cb);
+
+  const tdTitle = document.createElement('td');
+  const titleWrap = el('div', 'board-list-title');
+  titleWrap.append(el('span', 'board-list-id', '#' + tk.id), el('span', '', text(tk.title)));
+  tdTitle.append(titleWrap);
+
+  const tdStatus = document.createElement('td');
+  const sel = document.createElement('select');
+  sel.className = 'board-list-status-sel';
+  sel.setAttribute('aria-label', t('업무 #' + tk.id + ' 상태 변경', 'Change status for task #' + tk.id));
+  for (const st of BOARD_STATUSES) {
+   const opt = document.createElement('option');
+   opt.value = st.id;
+   opt.textContent = st.icon + ' ' + t(st.ko, st.en);
+   if (tk.status === st.id) opt.selected = true;
+   sel.append(opt);
+  }
+  sel.addEventListener('click', ev => ev.stopPropagation());
+  sel.addEventListener('change', ev => {
+   ev.stopPropagation();
+   void moveTaskStatus(tk.id, sel.value);
+  });
+  tdStatus.append(sel);
+
+  const tdPrio = document.createElement('td');
+  const prio = String(tk.priority || 'normal').toLowerCase();
+  const prioLbl = prio === 'high' ? t('🔥 높음', '🔥 High') : (prio === 'low' ? t('낮음', 'Low') : t('보통', 'Normal'));
+  tdPrio.append(el('span', 'board-prio-pill' + (prio === 'high' ? ' is-high' : ''), prioLbl));
+
+  const tdAssignees = document.createElement('td');
+  const assignees = Array.isArray(tk.assignees) ? tk.assignees : [];
+  if (assignees.length) {
+   const aWrap = el('div', 'task-assignees');
+   for (const aid of assignees) {
+    const pObj = peerById.get(aid);
+    const act = pObj ? peerActivity(pObj) : { state: 'idle' };
+    const pill = el('span', 'task-bot-pill' + (act.state === 'working' ? ' working' : ''));
+    const dot = el('i'); dot.style.background = act.state === 'working' ? 'var(--cyan)' : colorForEndpoint(aid);
+    pill.append(dot, document.createTextNode(displayName(aid)));
+    aWrap.append(pill);
+   }
+   tdAssignees.append(aWrap);
+  } else {
+   tdAssignees.append(el('span', 'board-list-time', '—'));
+  }
+
+  const tdUpdated = document.createElement('td');
+  tdUpdated.append(el('span', 'board-list-time', relative(tk.updated_at || tk.created_at)));
+
+  tr.append(tdCb, tdTitle, tdStatus, tdPrio, tdAssignees, tdUpdated);
+  tbody.append(tr);
+ }
+ table.append(tbody);
 }
 function focusBoardTask(taskId) {
  const tid = Number(taskId);
@@ -11004,6 +12820,7 @@ function focusBoardTask(taskId) {
   if (boardHighOnly && tk.priority !== 'high') boardHighOnly = false;
   if (boardUnassignedOnly && Array.isArray(tk.assignees) && tk.assignees.length) boardUnassignedOnly = false;
   if (boardHideDone && tk.status === 'done') boardHideDone = false;
+  if (boardStatusFilter && tk.status !== boardStatusFilter) boardStatusFilter = '';
   if (boardSearchQuery) {
    boardSearchQuery = '';
    if ($('boardSearch')) $('boardSearch').value = '';
@@ -11014,13 +12831,15 @@ function focusBoardTask(taskId) {
  setBoardMode(true);
  if (Number.isInteger(tid) && tid > 0) {
   requestAnimationFrame(() => {
-   const card = $('boardColumns') && $('boardColumns').querySelector('.task-card[data-task-id="' + tid + '"]');
-   if (card) {
-    card.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
-    card.classList.remove('board-focus-highlight');
-    void card.offsetWidth;
-    card.classList.add('board-focus-highlight');
-    setTimeout(() => card.classList.remove('board-focus-highlight'), 2200);
+   const target = (boardViewMode === 'list' && $('boardListTable'))
+    ? $('boardListTable').querySelector('tr[data-task-id="' + tid + '"]')
+    : ($('boardColumns') && $('boardColumns').querySelector('.task-card[data-task-id="' + tid + '"]'));
+   if (target) {
+    target.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+    target.classList.remove('board-focus-highlight');
+    void target.offsetWidth;
+    target.classList.add('board-focus-highlight');
+    setTimeout(() => target.classList.remove('board-focus-highlight'), 2200);
    }
   });
  }
@@ -11064,6 +12883,8 @@ function setBoardMode(open, pushUrl = true) {
  if (boardOpen) {
   renderBoard();
  } else {
+  closeTaskInspector(false);
+  renderBoardBulkBar();
   requestAnimationFrame(() => {
    if (atFit && topologyBounds) { camera = fitCameraForBounds(topologyBounds, topologySize); fitRefWidth = camera.w; applyCamera(); }
    else renderTopology();
@@ -11078,8 +12899,13 @@ function renderBoard() {
   ? { taskId: openFollowupTaskId, val: document.activeElement.value }
   : null;
  const allTasks = boardTasks();
+ selectedTaskIds.prune(allTasks.map(x => x.id));
  const autoCb = $('boardAutoToggle');
  if (autoCb && displayed) autoCb.checked = displayed.auto_task_enabled === true;
+
+ if ($('boardViewKanbanBtn')) $('boardViewKanbanBtn').setAttribute('aria-pressed', String(boardViewMode === 'board'));
+ if ($('boardViewListBtn')) $('boardViewListBtn').setAttribute('aria-pressed', String(boardViewMode === 'list'));
+ renderBoardSavedViewsBar();
 
  // Quick filters + Assignee filter chips
  const filtersEl = $('boardFilters');
@@ -11129,16 +12955,23 @@ function renderBoard() {
   }
  }
 
- const visible = filterBoardTasks(allTasks, {
+ const visible = filterBoardTasksWithStatus(allTasks, {
   assigneeFilter: boardAssigneeFilter,
   highOnly: boardHighOnly,
   unassignedOnly: boardUnassignedOnly,
   hideDone: boardHideDone,
+  statusFilter: boardStatusFilter,
   query: boardSearchQuery,
   resolveName: displayName,
  });
+ const isListMode = boardViewMode === 'list';
  const colsWrap = $('boardColumns');
- if (colsWrap) colsWrap.classList.toggle('hide-done', boardHideDone);
+ const listWrap = $('boardListWrap');
+ if (colsWrap) {
+  colsWrap.hidden = isListMode;
+  colsWrap.classList.toggle('hide-done', boardHideDone);
+ }
+ if (listWrap) listWrap.hidden = !isListMode;
 
  const grouped = {queued:[], in_progress:[], review:[], done:[]};
  for (const tk of visible) {
@@ -11162,6 +12995,7 @@ function renderBoard() {
  // Mobile status tabs
  const mobTabs = $('boardMobileTabs');
  if (mobTabs) {
+  mobTabs.hidden = isListMode;
   mobTabs.replaceChildren();
   for (const st of [BOARD_STATUSES[2], BOARD_STATUSES[1], BOARD_STATUSES[0], BOARD_STATUSES[3]]) {
    const tb = el('button','',st.icon + ' ' + t(st.ko, st.en) + ' (' + grouped[st.id].length + ')');
@@ -11174,6 +13008,12 @@ function renderBoard() {
  }
 
  const peerById = new Map(peers().map(p => [p.id, p]));
+ if (isListMode) {
+  renderBoardListTable(visible, peerById, allTasks.length);
+  renderBoardBulkBar();
+  renderTaskInspectorIfOpen();
+  return;
+ }
  for (const st of BOARD_STATUSES) {
   const col = $('boardColumns').querySelector('.board-col[data-status="' + st.id + '"]');
   if (col) col.classList.toggle('mobile-active', boardMobileStatus === st.id);
@@ -11183,7 +13023,7 @@ function renderBoard() {
   if (!bodyEl) continue;
   bodyEl.replaceChildren();
   if (!list.length) {
-   const hasActiveFilter = Boolean(boardAssigneeFilter || boardSearchQuery.trim() || boardHighOnly || boardUnassignedOnly || boardHideDone);
+   const hasActiveFilter = Boolean(boardAssigneeFilter || boardSearchQuery.trim() || boardHighOnly || boardUnassignedOnly || boardHideDone || boardStatusFilter);
    const emptyBox = el('div', 'empty-state');
    emptyBox.append(el('p','empty', hasActiveFilter && allTasks.length ? t('필터 조건에 맞는 업무가 없습니다.','No tasks match active filters.') : t('항목이 없습니다.','No tasks here.')));
    if (hasActiveFilter && allTasks.length) {
@@ -11204,12 +13044,62 @@ function renderBoard() {
    continue;
   }
   for (const tk of list) {
-   const card = el('article','task-card' + (tk.priority === 'high' ? ' high' : ''));
+   const isSelected = selectedTaskIds.has(tk.id);
+   const card = el('article','task-card' + (tk.priority === 'high' ? ' high' : '') + (isSelected ? ' is-selected' : ''));
    card.dataset.taskId = String(tk.id);
+   card.draggable = true;
+   card.tabIndex = 0;
+   card.addEventListener('dragstart', ev => {
+    draggedTaskId = tk.id;
+    card.classList.add('dragging');
+    if (ev.dataTransfer) {
+     ev.dataTransfer.effectAllowed = 'move';
+     ev.dataTransfer.setData('text/plain', String(tk.id));
+    }
+   });
+   card.addEventListener('dragend', () => {
+    card.classList.remove('dragging');
+    draggedTaskId = null;
+    lastDragEndAt = Date.now();
+    for (const c of document.querySelectorAll('.board-col.drop-active')) c.classList.remove('drop-active');
+   });
+   card.addEventListener('click', ev => {
+    if (Date.now() - lastDragEndAt < 150) return;
+    if (ev.target.closest('button, input, label, a, summary, details, .task-acts, .task-followup-form, .task-select-cb')) return;
+    openTaskInspector(tk.id, card);
+   });
+   card.addEventListener('keydown', ev => {
+    if (ev.altKey && !ev.ctrlKey && !ev.metaKey && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')) {
+     const nextSt = adjacentBoardStatus(tk.status, ev.key === 'ArrowRight' ? 1 : -1);
+     if (nextSt) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      void moveTaskStatus(tk.id, nextSt, { restoreFocus: true });
+     }
+     return;
+    }
+    if ((ev.key === 'Enter' || ev.key === ' ') && ev.target === card) {
+     ev.preventDefault();
+     openTaskInspector(tk.id, card);
+    }
+   });
 
    const meta = el('div','task-card-meta');
    const metaLeft = el('span','task-card-meta-left');
-   metaLeft.append(el('span','','#' + tk.id));
+   const selCb = document.createElement('input');
+   selCb.type = 'checkbox';
+   selCb.className = 'task-select-cb';
+   selCb.draggable = false;
+   selCb.checked = isSelected;
+   selCb.setAttribute('aria-label', t('업무 #' + tk.id + ' 선택', 'Select task #' + tk.id));
+   selCb.addEventListener('mousedown', ev => ev.stopPropagation());
+   selCb.addEventListener('click', ev => ev.stopPropagation());
+   selCb.addEventListener('change', () => {
+    selectedTaskIds.setSelected(tk.id, selCb.checked);
+    card.classList.toggle('is-selected', selCb.checked);
+    renderBoardBulkBar();
+   });
+   metaLeft.append(selCb, el('span','','#' + tk.id));
    if (tk.auto_created) metaLeft.append(el('span','task-tag',t('자동','auto')));
    if (tk.priority === 'high') metaLeft.append(el('span','task-tag high',t('높음','high')));
    const assignees = Array.isArray(tk.assignees) ? tk.assignees : [];
@@ -11225,7 +13115,11 @@ function renderBoard() {
    card.append(meta);
 
    const title = el('h3','task-title',text(tk.title));
-   title.addEventListener('click',() => openTaskDialog(tk));
+   title.addEventListener('click', ev => {
+    ev.stopPropagation();
+    if (Date.now() - lastDragEndAt < 150) return;
+    openTaskInspector(tk.id, title);
+   });
    card.append(title);
 
    if (assignees.length) {
@@ -11420,6 +13314,8 @@ function renderBoard() {
   const restoreInp = $('boardColumns').querySelector('.task-card[data-task-id="' + focusedFollowup.taskId + '"] .task-followup-form input');
   if (restoreInp) { restoreInp.focus(); restoreInp.setSelectionRange(restoreInp.value.length, restoreInp.value.length); }
  }
+ renderBoardBulkBar();
+ renderTaskInspectorIfOpen();
 }
 function openTaskDialog(existing = null) {
  const dlg = $('taskDialog'); if (!dlg) return;
@@ -11538,6 +13434,168 @@ $('boardAutoToggle').addEventListener('change',async () => {
  try { await api('/api/settings', {method:'PATCH', body:JSON.stringify({auto_task_enabled: enabled})}); await refresh(); }
  catch { $('boardAutoToggle').checked = !enabled; }
 });
+if ($('boardViewKanbanBtn')) $('boardViewKanbanBtn').addEventListener('click', () => setBoardViewMode('board'));
+if ($('boardViewListBtn')) $('boardViewListBtn').addEventListener('click', () => setBoardViewMode('list'));
+if ($('boardColumns')) {
+ for (const col of $('boardColumns').querySelectorAll('.board-col[data-status]')) {
+  col.addEventListener('dragover', ev => {
+   ev.preventDefault();
+   if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
+   col.classList.add('drop-active');
+  });
+  col.addEventListener('dragleave', ev => {
+   if (!ev.relatedTarget || !col.contains(ev.relatedTarget)) col.classList.remove('drop-active');
+  });
+  col.addEventListener('drop', ev => {
+   ev.preventDefault();
+   col.classList.remove('drop-active');
+   const rawId = (ev.dataTransfer && ev.dataTransfer.getData('text/plain')) || draggedTaskId;
+   const tid = Number(rawId);
+   const nextStatus = col.dataset.status;
+   lastDragEndAt = Date.now();
+   if (Number.isInteger(tid) && tid > 0 && nextStatus) {
+    void moveTaskStatus(tid, nextStatus);
+   }
+  });
+ }
+}
+if ($('taskInspectorClose')) $('taskInspectorClose').addEventListener('click', () => closeTaskInspector(true));
+if ($('taskInspectorJumpSource')) {
+ $('taskInspectorJumpSource').addEventListener('click', () => {
+  const tk = boardTasks().find(x => Number(x.id) === Number(inspectorTaskId));
+  if (!tk) return;
+  const targetRoom = text(tk.room_id).trim() || ('task:' + tk.id);
+  const srcMsgId = tk.source_message_id || tk.latest_message_id;
+  openMessengerRoom(targetRoom);
+  if (srcMsgId) setTimeout(() => jumpToMessageBubble(srcMsgId), 240);
+ });
+}
+if ($('taskInspectorForm')) {
+ $('taskInspectorForm').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const tid = Number($('taskInspectorId').value);
+  if (!Number.isInteger(tid) || tid <= 0) return;
+  const saveBtn = $('taskInspectorSaveBtn');
+  if (saveBtn) saveBtn.disabled = true;
+  try {
+   const assignees = [...$('taskInspectorAssignees').querySelectorAll('input[type="checkbox"]:checked')].map(cb => cb.value).filter(Boolean);
+   const payload = {
+    title: $('taskInspectorTitle').value.trim(),
+    description: $('taskInspectorDesc').value.trim(),
+    status: $('taskInspectorStatus').value,
+    priority: $('taskInspectorPriority').value,
+    assignees,
+   };
+   if (!payload.title) { $('taskInspectorTitle').focus(); return; }
+   await api('/api/tasks/' + tid, { method: 'PATCH', body: JSON.stringify(payload) });
+   showToast(t('업무 #' + tid + ' 저장됨', 'Task #' + tid + ' saved'), 'success');
+   await refresh();
+   renderTaskInspectorIfOpen();
+  } catch (error) {
+   showToast((error && error.message) ? error.message : t('업무 저장 실패', 'Failed to save task'), 'warn');
+  } finally {
+   if (saveBtn) saveBtn.disabled = false;
+  }
+ });
+}
+if ($('taskInspectorDeleteBtn')) {
+ $('taskInspectorDeleteBtn').addEventListener('click', async () => {
+  const tid = Number($('taskInspectorId').value);
+  const tk = boardTasks().find(x => Number(x.id) === tid);
+  if (!tk) return;
+  const confirmed = window.confirm(t(
+   '업무 #' + tid + ' "' + text(tk.title) + '"을(를) 삭제할까요?',
+   'Delete task #' + tid + ' "' + text(tk.title) + '"?'
+  ));
+  if (!confirmed) return;
+  const delBtn = $('taskInspectorDeleteBtn');
+  if (delBtn) delBtn.disabled = true;
+  try {
+   await api('/api/tasks/' + tid, { method: 'DELETE' });
+   selectedTaskIds.setSelected(tid, false);
+   if (activeRoomId === 'task:' + tid) activeRoomId = 'all';
+   closeTaskInspector(true);
+   showToast(t('업무 #' + tid + ' 삭제됨', 'Task #' + tid + ' deleted'), 'success');
+   await refresh();
+  } catch (error) {
+   showToast((error && error.message) ? error.message : t('업무 삭제 실패', 'Failed to delete task'), 'warn');
+  } finally {
+   if (delBtn) delBtn.disabled = false;
+  }
+ });
+}
+if ($('taskInspectorFollowupForm')) {
+ $('taskInspectorFollowupForm').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const tid = Number($('taskInspectorId').value);
+  const tk = boardTasks().find(x => Number(x.id) === tid);
+  const inp = $('taskInspectorFollowupInput');
+  const submitBtn = $('taskInspectorFollowupSubmit');
+  if (!tk || !inp) return;
+  const peerById = new Map(peers().map(p => [p.id, p]));
+  if (!canSubmitTaskFollowup(tk, id => peerById.get(id))) return;
+  const txt = inp.value.trim();
+  if (!txt) { inp.focus(); return; }
+  if (submitBtn) submitBtn.disabled = true;
+  try {
+   const me = mePeer();
+   await api('/api/tasks/' + tid + '/followup', { method: 'POST', body: JSON.stringify({ text: txt, ...(me ? { from_id: me.id } : {}) }) });
+   inp.value = '';
+   showToast(t('💬 업무 #' + tid + ' 후속 지시 전송됨', '💬 Follow-up sent for Task #' + tid), 'success');
+   await refresh();
+   renderTaskInspectorIfOpen();
+  } catch (error) {
+   showToast((error && error.message) ? error.message : t('후속 지시 전송 실패', 'Failed to send follow-up'), 'warn');
+  } finally {
+   if (submitBtn) submitBtn.disabled = false;
+  }
+ });
+}
+async function runBoardBulkOp(opKind, payload) {
+ const ids = selectedTaskIds.ids();
+ if (!ids.length) return;
+ if (opKind === 'delete') {
+  const confirmed = window.confirm(t(
+   '선택한 업무 ' + ids.length + '건을 모두 삭제할까요?',
+   'Delete all ' + ids.length + ' selected tasks?'
+  ));
+  if (!confirmed) return;
+ }
+ const barBtns = $('boardBulkBar') ? [...$('boardBulkBar').querySelectorAll('button')] : [];
+ for (const b of barBtns) b.disabled = true;
+ try {
+  const settled = await Promise.allSettled(ids.map(id => {
+   if (opKind === 'delete') return api('/api/tasks/' + id, { method: 'DELETE' });
+   return api('/api/tasks/' + id, { method: 'PATCH', body: JSON.stringify(payload) });
+  }));
+  const summary = summarizeBatchResults(settled);
+  ids.forEach((id, idx) => {
+   if (settled[idx] && settled[idx].status === 'fulfilled') {
+    selectedTaskIds.setSelected(id, false);
+    if (opKind === 'delete' && inspectorTaskId === id) closeTaskInspector(false);
+    if (opKind === 'delete' && activeRoomId === 'task:' + id) activeRoomId = 'all';
+   }
+  });
+  await refresh();
+  renderBoard();
+  const msg = summary.failed > 0
+   ? t('일괄 작업 완료: 성공 ' + summary.ok + '건 · 실패 ' + summary.failed + '건', 'Batch done: ' + summary.ok + ' succeeded, ' + summary.failed + ' failed')
+   : t('선택한 ' + summary.ok + '건 처리 완료', 'Updated ' + summary.ok + ' task(s)');
+  showToast(msg, summary.failed > 0 ? 'warn' : 'success');
+ } finally {
+  for (const b of barBtns) b.disabled = false;
+ }
+}
+if ($('boardBulkBar')) {
+ for (const btn of $('boardBulkBar').querySelectorAll('button[data-bulk-status]')) {
+  btn.addEventListener('click', () => { void runBoardBulkOp('patch', { status: btn.dataset.bulkStatus }); });
+ }
+ for (const btn of $('boardBulkBar').querySelectorAll('button[data-bulk-prio]')) {
+  btn.addEventListener('click', () => { void runBoardBulkOp('patch', { priority: btn.dataset.bulkPrio }); });
+ }
+}
+if ($('bulkDeleteBtn')) $('bulkDeleteBtn').addEventListener('click', () => { void runBoardBulkOp('delete', null); });
+if ($('bulkClearBtn')) $('bulkClearBtn').addEventListener('click', () => { selectedTaskIds.clear(); renderBoard(); });
 $('taskDialogCloseX').addEventListener('click',() => $('taskDialog').close());
 $('taskDialogCancel').addEventListener('click',() => $('taskDialog').close());
 $('taskForm').addEventListener('submit',async event => {
