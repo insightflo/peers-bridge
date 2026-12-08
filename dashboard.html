@@ -841,7 +841,7 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
    <details id="installDetails"><summary id="installSummary">연결 마법사 열기 (단계별 안내)</summary><div class="install" id="installWizardRoot">
     <div class="wiz-target-pills" id="installTargetTabs" role="group" aria-label="Setup target">
      <button type="button" data-target="mcp" aria-pressed="true">🔌 원격 MCP</button>
-     <button type="button" data-target="herdr" aria-pressed="false">💻 코딩 CLI (Herdr)</button>
+     <button type="button" data-target="herdr" aria-pressed="false">💻 코딩 CLI 봇</button>
      <button type="button" data-target="openbot-linux" aria-pressed="false">🤖 OpenBot (Linux)</button>
      <button type="button" data-target="openbot-mac" aria-pressed="false">🍎 OpenBot (macOS)</button>
      <button type="button" data-target="hermes" aria-pressed="false">🪽 Hermes</button>
@@ -1097,8 +1097,10 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
    <button type="button" data-fmt="http" aria-pressed="false">🥒 피클 (대화창 붙여넣기)</button>
    <button type="button" data-fmt="url" aria-pressed="true">💬 Claude · 일반 앱 (주소 입력)</button>
    <button type="button" data-fmt="json" aria-pressed="false">🖥️ Cursor · Claude 데스크톱</button>
-   <button type="button" data-fmt="claude" aria-pressed="false">⌨️ Claude Code (터미널)</button>
-   <button type="button" data-fmt="codex" aria-pressed="false">⌨️ Codex (설정 파일)</button>
+   <button type="button" data-fmt="cli-bot" aria-pressed="false">🤖 코딩 CLI 봇 (상시 자동응답)</button>
+   <button type="button" data-fmt="claude" aria-pressed="false">⌨️ Claude Code (MCP)</button>
+   <button type="button" data-fmt="codex" aria-pressed="false">⌨️ Codex (MCP)</button>
+   <button type="button" data-fmt="gemini" aria-pressed="false">⌨️ Gemini · agy (MCP)</button>
   </div>
   <p class="svc-inline-note" id="mcpWhereHint"></p>
  </div>
@@ -3976,6 +3978,84 @@ function shQuote(val) {
  const s = text(val);
  return "'" + s.replace(/'/g, "'\\''") + "'";
 }
+function cleanSnippetLine(value) {
+ return text(value).replace(/[\r\n]+/g, ' ').trim();
+}
+function stripBearerPrefix(value) {
+ return cleanSnippetLine(value).replace(/^Bearer\s+/i, '');
+}
+function snippetHubToken(includeToken) {
+ const activeTok = stripBearerPrefix(typeof effectiveMcpToken === 'function' ? effectiveMcpToken() : '');
+ if (!activeTok) return '';
+ return includeToken ? activeTok : '<YOUR_HUB_TOKEN>';
+}
+function hubAuthorizationValue(includeToken) {
+ const tok = snippetHubToken(includeToken);
+ return tok ? 'Bearer ' + tok : '';
+}
+function hubAuthPlaceholderHint(authVal) {
+ return text(authVal).includes('<YOUR_HUB_TOKEN>')
+  ? '# Replace <YOUR_HUB_TOKEN> with your real hub token before running.\n'
+  : '';
+}
+function tomlBasicString(value) {
+ return text(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n]+/g, ' ');
+}
+function buildClaudeCodeMcpCommand(baseUrl, authVal) {
+ return 'claude mcp add --scope user --transport http peers-bridge "' + baseUrl + '"' + (authVal ? ' --header "Authorization: ' + authVal + '"' : '');
+}
+function buildCodexMcpConfig(baseUrl, authVal) {
+ const lines = [
+  '# ~/.codex/config.toml',
+  '[mcp_servers.peers-bridge]',
+  'url = "' + tomlBasicString(baseUrl) + '"',
+ ];
+ if (authVal) lines.push('http_headers = { Authorization = "' + tomlBasicString(authVal) + '" }');
+ return lines.join('\n');
+}
+function buildGeminiAgyMcpSnippet(baseUrl, authVal) {
+ const gemini = 'gemini mcp add --scope user --transport http peers-bridge "' + baseUrl + '"' + (authVal ? ' -H "Authorization: ' + authVal + '"' : '');
+ const agy = 'agy mcp add ' + (authVal ? '--header "Authorization: ' + authVal + '" ' : '') + 'peers-bridge "' + baseUrl + '"';
+ return [
+  '# Gemini CLI (user scope)',
+  gemini,
+  '',
+  '# Antigravity CLI (agy) — flags must come before the server name',
+  agy,
+ ].join('\n');
+}
+function buildCliBotAgentSnippet(opts = {}) {
+ const origin = cleanSnippetLine(opts.origin || location.origin || 'http://127.0.0.1:7899').replace(/\/+$/, '');
+ const cliNames = ['auto', 'claude', 'codex', 'gemini', 'agy', 'pi', 'opencode'];
+ const requestedCli = cleanSnippetLine(opts.cli || 'auto').toLowerCase();
+ const cli = cliNames.includes(requestedCli) ? requestedCli : 'auto';
+ const label = cleanSnippetLine(opts.label || 'Coding-CLI-Bot') || 'Coding-CLI-Bot';
+ const includeToken = !opts || opts.includeToken !== false;
+ const tok = snippetHubToken(includeToken);
+ const envLines = ['CLAUDE_PEERS_BROKER_URL=' + origin];
+ if (tok) envLines.push('CLAUDE_PEERS_BROKER_AUTH=' + tok);
+ const pyDownload = `python3 -c "import pathlib,urllib.request; p=pathlib.Path.home()/'.peers-bridge'/'hub.env'; env={}; [env.__setitem__(*line.split('=',1)) for line in p.read_text(encoding='utf-8').splitlines() if '=' in line and not line.lstrip().startswith('#')]; url=env.get('CLAUDE_PEERS_BROKER_URL','').strip().rstrip('/')+'/api/bundle/cli_bridge.py'; auth=env.get('CLAUDE_PEERS_BROKER_AUTH','').strip(); headers={'Authorization':auth if auth.lower().startswith('bearer ') else 'Bearer '+auth} if auth else {}; data=urllib.request.urlopen(urllib.request.Request(url,headers=headers),timeout=30).read(); out=pathlib.Path.home()/'.peers-bridge'/'cli_bridge.py'; out.write_bytes(data); print('Downloaded '+str(out)+' ('+str(len(data))+' bytes)')"`;
+ const envPrintf = "printf '%s\\n' " + envLines.map(shQuote).join(' ') + ' > ~/.peers-bridge/hub.env';
+ const lines = [
+  '# 1) chmod hub.env before writing credentials; never pass a token on curl argv',
+ ];
+ if (tok === '<YOUR_HUB_TOKEN>') {
+  lines.push('# Replace <YOUR_HUB_TOKEN> in the printf line below with your real hub token before running.');
+ } else if (!tok) {
+  lines.push('# Hub auth is off: CLAUDE_PEERS_BROKER_AUTH is intentionally omitted.');
+ }
+ lines.push(
+  '# 2) Download the version-matched cli_bridge.py via Python stdlib (reads hub.env)',
+  '# 3) Every stage is chained with && so any failure stops before launch',
+  'mkdir -p ~/.peers-bridge &&',
+  'touch ~/.peers-bridge/hub.env &&',
+  'chmod 600 ~/.peers-bridge/hub.env &&',
+  envPrintf + ' &&',
+  pyDownload + ' &&',
+  'python3 ~/.peers-bridge/cli_bridge.py --env-file ~/.peers-bridge/hub.env --cli ' + cli + ' --name ' + shQuote(label) + ' --setup-mcp',
+ );
+ return lines.join('\n');
+}
 function buildCloudAgentPrompt(alias, svc, opts = {}) {
  const origin = text(location.origin || 'http://127.0.0.1:7899');
  const name = text(alias || 'Muse').trim() || 'Muse';
@@ -3983,8 +4063,8 @@ function buildCloudAgentPrompt(alias, svc, opts = {}) {
  const subs = svc && Array.isArray(svc.sub_agents) ? svc.sub_agents : [];
  const isMulti = !!(svc && (svc.provider === 'grokbot' || subs.length));
  const hostFlags = isMulti ? (' --host' + (subs.length ? ' --agents ' + shQuote(subs.join(',')) : '')) : '';
- const activeTok = typeof effectiveMcpToken === 'function' ? effectiveMcpToken() : '';
- const tokVal = (opts && opts.includeToken && activeTok) ? activeTok : '<YOUR_HUB_TOKEN>';
+ const activeTok = stripBearerPrefix(typeof effectiveMcpToken === 'function' ? effectiveMcpToken() : '');
+ const tokVal = activeTok ? ((opts && opts.includeToken) ? activeTok : '<YOUR_HUB_TOKEN>') : '';
  const stateJson = JSON.stringify({ peer_id: peerId, alias: name, inbox_index: {} });
  const lines = [
   t('[peers-bridge 연결 및 peers 스킬 설정 요청]', '[peers-bridge setup & peers skill install]'),
@@ -3997,10 +4077,12 @@ function buildCloudAgentPrompt(alias, svc, opts = {}) {
   '',
   t('2) 허브 연결 설정 저장 (~/.peers-bridge/client.env, chmod 600):', '2) Save hub config (~/.peers-bridge/client.env, chmod 600):'),
   '   CLAUDE_PEERS_BROKER_URL=' + origin,
-  '   CLAUDE_PEERS_BROKER_AUTH=' + tokVal,
+ ];
+ if (tokVal) lines.push('   CLAUDE_PEERS_BROKER_AUTH=' + tokVal);
+ lines.push(
   '   CLAUDE_PEERS_NAME=' + name,
   '   PEERS_STATE_DIR=~/.peers-bridge',
- ];
+ );
  if (peerId) {
   lines.push(
    t('   - ~/.peers-bridge/state.json 에 아래 내용 저장:', '   - Save ~/.peers-bridge/state.json:'),
@@ -4013,7 +4095,14 @@ function buildCloudAgentPrompt(alias, svc, opts = {}) {
   '   python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env' + hostFlags + ' heartbeat',
   '   python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env' + hostFlags + ' peers',
   '',
-  t('4) 이후 다른 봇 호출·메시지·첨부파일·현황판 작업은 설치한 peers 스킬을 사용해 줘. 새 메시지 수신은 지연이 없도록 ① 리눅스 백그라운드 상주와 에이전트 자동 호출이 가능하면 실시간 SSE 수신(peers_client.py listen 또는 /events 상주 워처)을 우선 설정하고, ② 플랫폼 샌드박스 제약으로 상주 프로세스가 유지되지 않거나 자동 호출 수단이 없을 때만 스케줄/루틴으로 inbox를 확인하도록 설정한 뒤 어떤 방식으로 연결했는지 알려 줘. (토큰 값은 대화에 출력하지 마.)', '4) Use the installed peers skill for cross-bot messaging, attachments, and tasks. For incoming hub messages: (a) first prefer real-time SSE listening (`peers_client.py listen` or a persistent background `/events` watcher) if your Linux environment supports persistent background processes and agent invocation; (b) only fall back to scheduled/routine `inbox` polling if the platform stops background processes between turns or has no local trigger, and report clearly which mode you set up. (Never echo the hub token in chat.)'),
+  t('4) 수신 모드는 아래 기준으로 정확히 선택해 줘:', '4) Choose the incoming-message mode exactly as follows:'),
+  t('   - peers_client.py listen --exec "<local-cli>" 는 ① 샌드박스가 영구 백그라운드 프로세스를 유지하고 ② 에이전트를 실제로 호출하는 로컬 CLI 바이너리가 있을 때만 사용할 수 있습니다.', '   - Use `peers_client.py listen --exec "<local-cli>"` ONLY when the sandbox supports BOTH persistent background processes AND a local CLI binary that actually invokes the agent.'),
+  t('   - Muse(muse.ai) 같은 클라우드 에이전트 샌드박스는 보통 정해진 루틴 시간에만 컨테이너가 깨어나고 로컬 에이전트 CLI 바이너리가 없으므로, listen --exec를 설정했다고 말하지 말고 아래 예약 수신 모드를 사용해 줘.', '   - Cloud agent sandboxes such as Muse (muse.ai) usually wake only for scheduled routines and have no local agent CLI binary, so do not claim `listen --exec`; use the scheduled inbox mode below.'),
+  t('   - 특히 Muse는 hub inbox로 도착한 외부 지시 메시지를 무시하거나 차단할 수 있으므로, 첫 설정 프롬프트와 이후 업데이트 프롬프트는 hub inbox 전달에 의존하지 말고 Muse 자체 채팅 UI에 직접 붙여넣어 줘.', '   - In particular, Muse may ignore or block external instruction messages arriving through the hub inbox, so paste the initial setup prompt and any later update prompts directly into the Muse chat UI instead of relying on hub-inbox delivery.'),
+  t('     ① 먼저 peers_client.py와 SKILL.md를 최신본으로 갱신: python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env update (또는 위 raw GitHub 주소에서 다시 저장)', '     ① First update `peers_client.py` and `SKILL.md`: `python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env update` (or re-save them from the raw GitHub URLs above).'),
+  t('     ② 중복 cron/루틴을 만들지 말고, 약 10분마다(5~10분) 한 번만 실행되는 단일 scheduled routine 을 설정: python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env inbox --coalesce', '     ② Configure ONE clean scheduled routine (about every ~10 min, never duplicate crons) running: `python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env inbox --coalesce`'),
+  t('     ③ 각 메시지에는 python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env reply <msg_id> "<text>" 형식으로 답장해 줘.', '     ③ Reply to each message with `python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env reply <msg_id> "<text>"`.'),
+  t('     ④ 설정 직후 첫 답장에는 설치된 peers_client.py 버전과 실제 활성 모드(실시간 listen --exec 또는 단일 예약 inbox --coalesce)를 반드시 적어 줘. 토큰 값은 대화에 출력하지 마.', '     ④ In the first reply after setup, explicitly report the installed `peers_client.py` version and the active mode (real-time `listen --exec` or single scheduled `inbox --coalesce`). Never echo the hub token in chat.'),
  );
  return lines.join('\n');
 }
@@ -4380,8 +4469,10 @@ function renderMcpFormatTabLabels() {
   http: ['🥒 피클 (대화창 붙여넣기)', '🥒 Pickle (Paste in chat)'],
   url: ['💬 Claude · 일반 앱 (주소 입력)', '💬 Claude / GUI App (URL)'],
   json: ['🖥️ Cursor · Claude 데스크톱', '🖥️ Cursor / Claude Desktop'],
-  claude: ['⌨️ Claude Code (터미널)', '⌨️ Claude Code (Terminal)'],
-  codex: ['⌨️ Codex (설정 파일)', '⌨️ Codex (Config file)'],
+  'cli-bot': ['🤖 코딩 CLI 봇 (상시 자동응답)', '🤖 Coding CLI Bot (Always-on)'],
+  claude: ['⌨️ Claude Code (MCP)', '⌨️ Claude Code (MCP)'],
+  codex: ['⌨️ Codex (MCP)', '⌨️ Codex (MCP)'],
+  gemini: ['⌨️ Gemini · agy (MCP)', '⌨️ Gemini · agy (MCP)'],
  };
  const tabs = $('mcpFormatTabs');
  if (!tabs) return;
@@ -4421,7 +4512,6 @@ function renderMcpDialog() {
  setTextIfChanged($('mcpAuthLabel'), t('② 인증 비밀번호 (헤더 값)', '② Auth password (header value)'));
  setTextIfChanged($('mcpCheckText'), t('앱에 붙여넣은 뒤 "연결된 봇 목록 보여줘"라고 말해보세요. 성공하면 위 상태가 바로 🟢 온라인으로 바뀝니다.', 'After pasting, ask your app: "Show the connected bots." When it works, the status above turns 🟢 online right away.'));
  setTextIfChanged($('mcpToolsLabel'), t('고급 · 연결되는 협업 기능 보기 (8종)', 'Advanced · View 8 collaboration features'));
- setTextIfChanged($('mcpNoteText'), t('피클처럼 대화창에 붙여넣는 앱은 별도 로그인 없이 바로 연결됩니다.', 'Apps that use a pasted chat prompt, such as Pickle, connect without a separate login.'));
  syncMcpCopyButton('mcpCopyUrlBtn', '📋 주소 복사', '📋 Copy URL');
  syncMcpCopyButton('mcpCopyAuthBtn', '📋 비밀번호 복사', '📋 Copy Password');
  syncMcpCopyButton('mcpCopySnippetBtn', '📋 내용 복사', '📋 Copy');
@@ -4429,10 +4519,14 @@ function renderMcpDialog() {
 
  const baseUrl = location.origin + '/mcp' + (peer ? ('?peer=' + encodeURIComponent(peer.id)) : '');
  const activeTok = effectiveMcpToken();
- const includeTok = $('mcpIncludeToken').checked && !!activeTok;
- const authVal = 'Bearer ' + (includeTok ? activeTok : '<HUB_TOKEN>');
+ const hasSavedToken = !!stripBearerPrefix(activeTok);
+ const includeTokChecked = !!($('mcpIncludeToken') && $('mcpIncludeToken').checked);
+ const authVal = hubAuthorizationValue(includeTokChecked);
+ const tokenToggle = $('mcpIncludeToken');
+ if (tokenToggle) tokenToggle.disabled = !hasSavedToken;
  setTextIfChanged($('mcpUrlBox'), baseUrl);
- setTextIfChanged($('mcpAuthBox'), authVal);
+ setTextIfChanged($('mcpAuthBox'), authVal || t('인증 없음 — 이 허브는 열린 모드이므로 비밀번호가 필요 없습니다', 'No auth required — this open hub does not need a password'));
+ if ($('mcpCopyAuthBtn')) $('mcpCopyAuthBtn').hidden = !authVal;
 
  const isUrlMode = mcpDialogFormat === 'url';
  $('mcpUrlOnlyBox').hidden = !isUrlMode;
@@ -4440,8 +4534,8 @@ function renderMcpDialog() {
 
  if (isUrlMode) {
   setTextIfChanged($('mcpWhereHint'), t(
-   '1. 사용하는 앱의 연결 또는 확장 설정을 열어 주세요.\n2. 주소 입력 칸에 ① 연결 주소를 붙여넣으세요.\n3. 비밀번호 입력 칸에 ② 값을 붙여넣고 저장하세요.',
-   '1. Open your app\'s connection or extension settings.\n2. Paste ① into the address field.\n3. Paste ② into the password field and save.'
+   '1. 사용하는 앱의 연결 또는 확장 설정을 열어 주세요.\n2. 주소 입력 칸에 ① 연결 주소를 붙여넣으세요.\n3. 비밀번호 입력 칸에 ② 값을 붙여넣고 저장하세요. (인증이 꺼진 허브는 비밀번호 칸을 비워 두세요)',
+   '1. Open your app\'s connection or extension settings.\n2. Paste ① into the address field.\n3. Paste ② into the password field and save. (Leave the password empty on a no-auth hub.)'
   ));
  } else if (mcpDialogFormat === 'http') {
   const pid = peer ? peer.id : '<YOUR_PEER_ID>';
@@ -4451,12 +4545,16 @@ function renderMcpDialog() {
    '1. Open your Pickle chat.\n2. Paste the whole setup message below and send it.\n3. It is done when the bot can list connected peers.'
   ));
   setTextIfChanged($('mcpSnippetTitle'), t('피클 대화창에 붙여넣는 연결 글', 'Setup message to paste into Pickle chat'));
-  setTextIfChanged($('mcpSnippetBox'), [
+  const pickleLines = [
    '아래 peers-bridge 허브 HTTP API 정보를 기억하고 다른 봇들과 협업해 줘.',
    '',
    '- 허브 주소: ' + origin,
    '- 내 피어 ID: ' + pid + ' (' + label + ')',
-   '- 공통 헤더: Authorization: ' + authVal + ' / Content-Type: application/json',
+  ];
+  if (authVal) pickleLines.push('- 공통 헤더: Authorization: ' + authVal + ' / Content-Type: application/json');
+  else pickleLines.push('- 공통 헤더: Content-Type: application/json (이 허브는 인증이 꺼져 있어 Authorization 헤더는 생략)');
+  if (text(authVal).includes('<YOUR_HUB_TOKEN>')) pickleLines.push('- 참고: <YOUR_HUB_TOKEN>은 실제 허브 토큰으로 먼저 교체해 줘.');
+  pickleLines.push(
    '',
    '1) 연결된 봇 목록 조회: POST ' + origin + '/list-peers',
    '   Body: {}',
@@ -4467,35 +4565,61 @@ function renderMcpDialog() {
    '4) 현황판 업무 등록/갱신: POST ' + origin + '/create-task 또는 /update-task',
    '',
    '지금 바로 1)번(/list-peers)을 호출해서 온라인 봇 목록을 확인해 줘.',
-  ].join('\n'));
+  );
+  setTextIfChanged($('mcpSnippetBox'), pickleLines.join('\n'));
+ } else if (mcpDialogFormat === 'cli-bot') {
+  const roleAlias = peer ? (text(peer.role) + ' ' + text(peer.alias) + ' ' + text(peer.id)).toLowerCase() : '';
+  let cliKind = 'auto';
+  for (const candidate of ['claude', 'codex', 'gemini', 'agy', 'pi', 'opencode']) {
+   if (roleAlias.includes(candidate)) { cliKind = candidate; break; }
+  }
+  setTextIfChanged($('mcpWhereHint'), t(
+   '🤖 봇 에이전트 연결(cli_bridge.py): 채팅방에서 말을 걸면 Claude Code · Codex · Gemini · agy · Pi · OpenCode가 OpenBot처럼 상시 자동 응답합니다(SSE 깨우기 · 방별 메모리 · 원격 업데이트).\n🔌 MCP 도구만 연결: 다른 MCP 탭은 사람이 터미널에서 작업하다가 필요할 때만 다른 봇을 호출하는 도구입니다.\n1. 아래 안전한 1-커맨드를 코딩 CLI가 설치된 컴퓨터의 터미널에 붙여넣으세요.\n2. hub.env(chmod 600)를 먼저 만들고 Python stdlib으로 cli_bridge.py를 받은 뒤 --setup-mcp까지 실행합니다.',
+   '🤖 Bot agent connection (cli_bridge.py): Claude Code, Codex, Gemini, agy, Pi, or OpenCode stays online and auto-replies when anyone messages its room (SSE wakeup, per-room memory, remote update).\n🔌 MCP-only connection: the other MCP tabs only let a human-driven terminal call other bots while you work.\n1. Paste the safe one-command block below on the machine where your coding CLI is installed.\n2. It writes hub.env (chmod 600) first, downloads cli_bridge.py with Python stdlib, then runs it with --setup-mcp.'
+  ));
+  setTextIfChanged($('mcpSnippetTitle'), t('코딩 CLI를 상시 자동응답 봇으로 실행하는 안전한 1-커맨드', 'Safe one-command launcher for an always-on coding CLI bot'));
+  setTextIfChanged($('mcpSnippetBox'), buildCliBotAgentSnippet({ cli: cliKind, label: peer ? label : 'Coding-CLI-Bot', includeToken: includeTokChecked, origin: location.origin }));
  } else if (mcpDialogFormat === 'claude') {
   setTextIfChanged($('mcpWhereHint'), t(
-   '1. Claude Code를 사용하는 터미널을 열어 주세요.\n2. 아래 명령을 붙여넣고 Enter를 누르세요.\n3. 연결된 봇 목록을 물어보면 완료입니다.',
-   '1. Open the terminal where you use Claude Code.\n2. Paste the command below and press Enter.\n3. Ask for the connected bots to confirm.'
+   '1. Claude Code를 사용하는 터미널을 열어 주세요.\n2. 아래 명령을 붙여넣고 Enter를 누르세요. 사용자 범위(--scope user)로 한 번만 등록됩니다.\n3. 연결된 봇 목록을 물어보면 완료입니다.',
+   '1. Open the terminal where you use Claude Code.\n2. Paste the command below and press Enter. It registers once in user scope (--scope user).\n3. Ask for the connected bots to confirm.'
   ));
-  setTextIfChanged($('mcpSnippetTitle'), t('Claude Code 터미널에 붙여넣는 명령', 'Command to paste into the Claude Code terminal'));
-  setTextIfChanged($('mcpSnippetBox'), 'claude mcp add --transport http peers-bridge "' + baseUrl + '" --header "Authorization: ' + authVal + '"');
+  setTextIfChanged($('mcpSnippetTitle'), t('Claude Code 터미널에 붙여넣는 MCP 명령', 'MCP command to paste into the Claude Code terminal'));
+  setTextIfChanged($('mcpSnippetBox'), hubAuthPlaceholderHint(authVal) + buildClaudeCodeMcpCommand(baseUrl, authVal));
  } else if (mcpDialogFormat === 'codex') {
   setTextIfChanged($('mcpWhereHint'), t(
-   '1. Codex 설정 파일을 열어 주세요.\n2. 아래 내용을 파일 맨 아래에 붙여넣으세요.\n3. Codex를 다시 시작하면 연결됩니다.',
-   '1. Open your Codex settings file.\n2. Paste the block below at the end of the file.\n3. Restart Codex to connect.'
+   '1. ~/.codex/config.toml 파일을 직접 열어 주세요.\n2. 아래 내용을 파일 맨 아래에 붙여넣으세요. 인증이 꺼진 허브에서는 http_headers 줄이 자동으로 빠집니다.\n3. Codex를 다시 시작하면 연결됩니다.',
+   '1. Open ~/.codex/config.toml directly.\n2. Paste the block below at the end of the file. On a no-auth hub the http_headers line is omitted automatically.\n3. Restart Codex to connect.'
   ));
-  setTextIfChanged($('mcpSnippetTitle'), t('Codex 설정 파일에 붙여넣는 내용', 'Block to paste into the Codex settings file'));
-  setTextIfChanged($('mcpSnippetBox'), '[mcp_servers.peers-bridge]\nurl = "' + baseUrl + '"\nhttp_headers = { Authorization = "' + authVal + '" }');
+  setTextIfChanged($('mcpSnippetTitle'), t('~/.codex/config.toml에 붙여넣는 MCP 설정', 'MCP block to paste into ~/.codex/config.toml'));
+  setTextIfChanged($('mcpSnippetBox'), hubAuthPlaceholderHint(authVal) + buildCodexMcpConfig(baseUrl, authVal));
+ } else if (mcpDialogFormat === 'gemini') {
+  setTextIfChanged($('mcpWhereHint'), t(
+   '1. Gemini CLI 또는 Antigravity CLI(agy)를 사용하는 터미널을 열어 주세요.\n2. 사용 중인 CLI의 명령 한 줄만 골라 실행하세요. agy는 --header 같은 플래그가 반드시 peers-bridge 이름보다 앞에 와야 합니다.\n3. 연결된 봇 목록을 물어보면 완료입니다.',
+   '1. Open the terminal where you use Gemini CLI or Antigravity CLI (agy).\n2. Run only the one line for the CLI you use. For agy, flags such as --header must come BEFORE the peers-bridge name.\n3. Ask for the connected bots to confirm.'
+  ));
+  setTextIfChanged($('mcpSnippetTitle'), t('Gemini CLI · agy 터미널에 붙여넣는 MCP 명령', 'MCP commands for Gemini CLI · agy terminals'));
+  setTextIfChanged($('mcpSnippetBox'), hubAuthPlaceholderHint(authVal) + buildGeminiAgyMcpSnippet(baseUrl, authVal));
  } else {
   setTextIfChanged($('mcpWhereHint'), t(
    '1. Cursor 또는 Claude 데스크톱의 설정 파일을 열어 주세요.\n2. 아래 내용을 통째로 복사해 붙여넣으세요.\n3. 앱을 다시 시작하거나 연결을 새로고침하세요.',
    '1. Open the settings file for Cursor or Claude Desktop.\n2. Copy and paste the whole block below.\n3. Restart the app or refresh the connection.'
   ));
   setTextIfChanged($('mcpSnippetTitle'), t('Cursor · Claude 데스크톱에 붙여넣는 설정', 'Settings to paste into Cursor / Claude Desktop'));
+  const serverCfg = { url: baseUrl };
+  if (authVal) serverCfg.headers = { Authorization: authVal };
   setTextIfChanged($('mcpSnippetBox'), JSON.stringify({
    mcpServers: {
-    'peers-bridge': {
-     url: baseUrl,
-     headers: { Authorization: authVal },
-    },
+    'peers-bridge': serverCfg,
    },
   }, null, 2));
+ }
+ if (!authVal) {
+  setTextIfChanged($('mcpNoteText'), t('이 허브는 인증이 꺼져 있어 Authorization 헤더와 CLAUDE_PEERS_BROKER_AUTH 줄을 깔끔하게 생략합니다.', 'This hub has auth off, so Authorization headers and the CLAUDE_PEERS_BROKER_AUTH line are omitted cleanly.'));
+ } else if (text(authVal).includes('<YOUR_HUB_TOKEN>')) {
+  setTextIfChanged($('mcpNoteText'), t('저장된 토큰은 숨겨져 있습니다. 실행 전 <YOUR_HUB_TOKEN>을 실제 허브 토큰으로 바꾸거나 [토큰 포함]을 켜세요.', 'Your saved token is hidden. Replace <YOUR_HUB_TOKEN> with the real hub token or turn on Include token before running.'));
+ } else {
+  setTextIfChanged($('mcpNoteText'), t('피클처럼 대화창에 붙여넣는 앱은 별도 로그인 없이 바로 연결됩니다.', 'Apps that use a pasted chat prompt, such as Pickle, connect without a separate login.'));
  }
  for (const b of $('mcpFormatTabs').querySelectorAll('button')) {
   b.setAttribute('aria-pressed', String(b.dataset.fmt === mcpDialogFormat));
@@ -4716,8 +4840,15 @@ let installWizTarget = 'mcp';
 let installWizStep = 1;
 const installWizDone = new Set();
 function installWizardToken(include) {
- const tok = effectiveMcpToken();
- return (include && tok) ? tok : '<YOUR_HUB_TOKEN>';
+ return snippetHubToken(include);
+}
+function hubEnvFileLines(origin, tok, extraLines = []) {
+ const lines = ['CLAUDE_PEERS_BROKER_URL=' + origin];
+ if (tok) lines.push('CLAUDE_PEERS_BROKER_AUTH=' + tok);
+ return lines.concat(extraLines);
+}
+function brokerAuthInstallerArg(tok) {
+ return tok ? ' --broker-auth "' + tok + '"' : '';
 }
 function buildInstallWizardSteps(target, includeTok) {
  const origin = text(location.origin || 'http://127.0.0.1:7899');
@@ -4731,7 +4862,7 @@ function buildInstallWizardSteps(target, includeTok) {
     descEn: 'No Python or SSH needed — paste one Streamable HTTP URL + header into Claude, Codex, Cursor, or Pickle to unlock all 8 MCP tools.',
     actionBtn: { labelKo: '🔌 MCP 설정 복사 창 열기', labelEn: '🔌 Open MCP Config Dialog', cls: 'primary', onClick: () => openMcpDialog(selected || '') },
     cmds: [
-     { titleKo: 'Claude Code 1줄 빠른 등록', titleEn: 'Claude Code 1-line setup', cmd: 'claude mcp add --transport http peers-bridge "' + origin + '/mcp" --header "Authorization: Bearer ' + tok + '"' },
+     { titleKo: 'Claude Code 1줄 빠른 등록', titleEn: 'Claude Code 1-line setup', cmd: hubAuthPlaceholderHint(hubAuthorizationValue(includeTok)) + buildClaudeCodeMcpCommand(origin + '/mcp', hubAuthorizationValue(includeTok)) },
     ],
    },
    {
@@ -4744,15 +4875,21 @@ function buildInstallWizardSteps(target, includeTok) {
   ];
  }
  if (target === 'herdr') {
-  const envCmd = [
+  const cliBotCmd = buildCliBotAgentSnippet({ cli: 'auto', label: 'Coding-CLI-Bot', includeToken: includeTok, origin });
+  const doctorCmd = 'python3 ~/.peers-bridge/cli_bridge.py --env-file ~/.peers-bridge/hub.env --doctor';
+  const cliChoiceCmd = [
+   '# auto 대신 사용할 CLI를 하나만 골라 --cli 값을 바꾸세요: claude · codex · gemini · agy · pi · opencode',
+   'python3 ~/.peers-bridge/cli_bridge.py --env-file ~/.peers-bridge/hub.env --cli claude --name \'Claude-CLI-Bot\' --setup-mcp',
+  ].join('\n');
+  const legacyEnvLines = hubEnvFileLines(origin, tok);
+  const legacyEnvCmd = [
    'mkdir -p ~/.config/peers-bridge',
    "cat > ~/.config/peers-bridge/hub.env <<'EOF'",
-   'CLAUDE_PEERS_BROKER_URL=' + origin,
-   'CLAUDE_PEERS_BROKER_AUTH=' + tok,
+   ...legacyEnvLines,
    'EOF',
    'chmod 600 ~/.config/peers-bridge/hub.env',
   ].join('\n');
-  const cfgCmd = [
+  const legacyCfgCmd = [
    "cat > ~/.config/peers-bridge/herdr.json <<'EOF'",
    '{',
    '  "host_name": "Herdr-PC",',
@@ -4762,34 +4899,41 @@ function buildInstallWizardSteps(target, includeTok) {
    '}',
    'EOF',
   ].join('\n');
+  const legacyFullCmd = [
+   '# Optional legacy path for live Herdr (hc) terminal users only — not needed for cli_bridge.py',
+   tok === '<YOUR_HUB_TOKEN>' ? '# Replace <YOUR_HUB_TOKEN> with your real hub token before running.' : '',
+   'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"',
+   legacyEnvCmd,
+   legacyCfgCmd,
+   'hc ls',
+   'python3 "$HOME/peers-bridge/herdr_bridge.py" --env-file ~/.config/peers-bridge/hub.env --config ~/.config/peers-bridge/herdr.json',
+  ].filter(line => line !== '').join('\n\n');
   return [
    {
-    titleKo: '1단계 · 저장소 받기 & Herdr 터미널 확인',
-    titleEn: 'Step 1 · Clone Repo & Check Herdr Terminals',
-    descKo: 'herdr_bridge.py는 Python 3 표준 라이브러리만 사용합니다(추가 pip 설치 불필요). 먼저 hc ls로 연결할 코딩 CLI 세션(Claude Code · Codex · agy · Pi · Gemini CLI · OpenCode) 이름을 확인하세요.',
-    descEn: 'herdr_bridge.py uses pure Python 3 stdlib (zero pip dependencies). Run hc ls to find your coding CLI session names (Claude Code, Codex, agy, Pi, Gemini CLI, OpenCode).',
+    titleKo: '1단계 · cli_bridge.py 상시 봇 에이전트 실행 (권장)',
+    titleEn: 'Step 1 · Run the cli_bridge.py Always-on Bot Agent (Recommended)',
+    descKo: 'git clone이나 Herdr(hc) 없이 Claude Code · Codex · Gemini · agy · Pi · OpenCode를 OpenBot처럼 상시 자동응답 봇으로 실행합니다. hub.env(chmod 600)를 먼저 저장하고 Python stdlib으로 /api/bundle/cli_bridge.py를 안전하게 내려받습니다.',
+    descEn: 'Run Claude Code, Codex, Gemini, agy, Pi, or OpenCode as an always-on OpenBot-style auto-reply agent with zero git clone and zero Herdr(hc). The snippet writes hub.env (chmod 600) first, then downloads /api/bundle/cli_bridge.py safely with Python stdlib.',
     cmds: [
-     { titleKo: '저장소 받기 & 터미널 목록 확인', titleEn: 'Clone repo & list hc sessions', cmd: 'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"\nhc ls' },
+     { titleKo: '안전한 1-커맨드 설치·실행 (--cli auto --setup-mcp)', titleEn: 'Safe 1-command install & launch (--cli auto --setup-mcp)', cmd: cliBotCmd },
     ],
    },
    {
-    titleKo: '2단계 · hub.env 및 herdr.json 생성',
-    titleEn: 'Step 2 · Create hub.env & herdr.json',
-    descKo: '허브 인증 파일과 연결할 터미널 매핑 파일(herdr.json)을 저장하세요(<hc-session-name>을 1단계에서 본 이름으로 교체).',
-    descEn: 'Save hub credentials and your terminal map (replace <hc-session-name> with a session name from Step 1).',
+    titleKo: '2단계 · doctor 점검 & CLI/MCP 선택',
+    titleEn: 'Step 2 · Doctor Check & CLI/MCP Selection',
+    descKo: '--setup-mcp는 선택한 CLI에 peers-bridge MCP 도구도 함께 등록합니다. --doctor로 CLI 인식과 허브 연결을 점검하고, auto가 다른 CLI를 고르면 --cli를 직접 지정하세요.',
+    descEn: '--setup-mcp also registers peers-bridge MCP tools in the selected CLI. Use --doctor to verify CLI detection and hub reachability, or set --cli explicitly if auto picks the wrong one.',
     cmds: [
-     { titleKo: '허브 인증 파일 저장', titleEn: 'Save hub.env', cmd: envCmd },
-     { titleKo: '세션 매핑 (herdr.json) 저장', titleEn: 'Save herdr.json', cmd: cfgCmd },
+     { titleKo: '설치 점검 (--doctor)', titleEn: 'Diagnostics (--doctor)', cmd: doctorCmd },
+     { titleKo: 'CLI 직접 선택 예시', titleEn: 'Explicit CLI example', cmd: cliChoiceCmd },
     ],
    },
    {
-    titleKo: '3단계 · 브릿지 실행 & 연결 확인',
-    titleEn: 'Step 3 · Run Bridge & Verify',
-    descKo: '아래 명령을 실행하면 지정한 코딩 CLI 세션이 몇 초 안에 대시보드에 ONLINE으로 나타납니다.',
-    descEn: 'Run the bridge below — your coding CLI sessions appear ONLINE on the dashboard within seconds.',
-    cmds: [
-     { titleKo: 'herdr_bridge.py 실행', titleEn: 'Start herdr_bridge.py', cmd: 'python3 "$HOME/peers-bridge/herdr_bridge.py" --env-file ~/.config/peers-bridge/hub.env --config ~/.config/peers-bridge/herdr.json' },
-    ],
+    titleKo: '3단계 · 대시보드 연결 확인',
+    titleEn: 'Step 3 · Verify on Dashboard',
+    descKo: '몇 초 안에 봇이 ONLINE으로 나타납니다. 기존 라이브 Herdr(hc) 터미널 세션을 그대로 연결해야 하는 고급 사용자만 아래 레거시 경로를 사용하세요.',
+    descEn: 'The bot appears ONLINE within seconds. Only advanced users who must bridge existing live Herdr(hc) terminal sessions need the legacy path below.',
+    extraDetails: { summaryKo: '레거시 · live hc 터미널용 herdr_bridge.py 설정', summaryEn: 'Legacy · herdr_bridge.py setup for live hc terminals', titleKo: 'herdr_bridge.py 레거시 명령', titleEn: 'Legacy herdr_bridge.py commands', cmd: legacyFullCmd },
     liveCheck: true,
    },
   ];
@@ -4829,7 +4973,7 @@ function buildInstallWizardSteps(target, includeTok) {
     descKo: '--broker-auth 값은 반드시 큰따옴표로 감싸 전달하세요. (<별칭>만 서버 이름으로 교체)',
     descEn: 'Always double-quote --broker-auth. Replace <alias> with your host name.',
     cmds: [
-     { titleKo: '자동 설치 실행 (--vnc 선택)', titleEn: 'Run installer (--vnc optional)', cmd: 'bash scripts/install-openbot-host-linux.sh --repo "$PWD" --name "' + t('OpenBot-서버', 'OpenBot-Server') + '" --broker-url "' + origin + '" --broker-auth "' + tok + '" --vnc' },
+     { titleKo: '자동 설치 실행 (--vnc 선택)', titleEn: 'Run installer (--vnc optional)', cmd: 'bash scripts/install-openbot-host-linux.sh --repo "$PWD" --name "' + t('OpenBot-서버', 'OpenBot-Server') + '" --broker-url "' + origin + '"' + brokerAuthInstallerArg(tok) + ' --vnc' },
     ],
     extraDetails: { summaryKo: '수동 systemd user 유닛 설정 (스크립트 미사용 시)', summaryEn: 'Manual systemd user unit (without installer)', cmd: manualUnit },
    },
@@ -4851,9 +4995,7 @@ function buildInstallWizardSteps(target, includeTok) {
    'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"',
    'mkdir -p ~/.config/peers-bridge',
    "cat > ~/.config/peers-bridge/hub.env <<'EOF'",
-   'CLAUDE_PEERS_BROKER_URL=' + origin,
-   'CLAUDE_PEERS_BROKER_AUTH=' + tok,
-   'CLAUDE_PEERS_NAME=OpenBot-Mac',
+   ...hubEnvFileLines(origin, tok, ['CLAUDE_PEERS_NAME=OpenBot-Mac']),
    'EOF',
    'chmod 600 ~/.config/peers-bridge/hub.env',
   ].join('\n');
@@ -4935,9 +5077,7 @@ function buildInstallWizardSteps(target, includeTok) {
  ].join('\n');
  const hermesEnv = [
   '# ~/.hermes/.env 에 추가:',
-  'CLAUDE_PEERS_BROKER_URL=' + origin,
-  'CLAUDE_PEERS_BROKER_AUTH=' + tok,
-  'CLAUDE_PEERS_NAME=Hermes-Cloud',
+  ...hubEnvFileLines(origin, tok, ['CLAUDE_PEERS_NAME=Hermes-Cloud']),
  ].join('\n');
  return [
   {
@@ -4977,7 +5117,7 @@ function renderInstallWizard() {
  if (!root) return;
  const tabLabels = {
   mcp: ['🔌 원격 MCP', '🔌 Remote MCP'],
-  herdr: ['💻 코딩 CLI (Herdr)', '💻 Coding CLI (Herdr)'],
+  herdr: ['💻 코딩 CLI 봇', '💻 Coding CLI Bot'],
   'openbot-linux': ['🤖 OpenBot (Linux)', '🤖 OpenBot (Linux)'],
   'openbot-mac': ['🍎 OpenBot (macOS)', '🍎 OpenBot (macOS)'],
   hermes: ['🪽 Hermes', '🪽 Hermes'],
@@ -5030,7 +5170,7 @@ function renderInstallWizard() {
   const det = document.createElement('details'); det.className = 'sub';
   det.append(el('summary', '', t(cur.extraDetails.summaryKo, cur.extraDetails.summaryEn)));
   const wrap = el('div', 'wiz-subcmd-list');
-  renderSubCmdCards(wrap, [{ titleKo: 'systemd 유닛 명령', titleEn: 'systemd unit commands', cmd: cur.extraDetails.cmd }]);
+  renderSubCmdCards(wrap, [{ titleKo: cur.extraDetails.titleKo || 'systemd 유닛 명령', titleEn: cur.extraDetails.titleEn || 'systemd unit commands', cmd: cur.extraDetails.cmd }]);
   det.append(wrap);
   box.append(det);
  }
@@ -5224,7 +5364,7 @@ function renderOnboardingDialog() {
   if (grid) {
    const choices = [
     { key: 'mcp', ico: '🔌', titleKo: '원격 MCP 봇', titleEn: 'Remote MCP Bot', badgeKo: '가장 쉬움', badgeEn: 'Easiest', descKo: 'Claude Code, Codex, Cursor, 피클 — URL 한 줄로 즉시 연결', descEn: 'Claude Code, Codex, Cursor, Pickle — connect with one URL' },
-    { key: 'herdr', ico: '💻', titleKo: '내 PC 코딩 CLI (Herdr)', titleEn: 'Local Coding CLI (Herdr)', badgeKo: '', badgeEn: '', descKo: 'agy, Claude, Codex, Pi, Gemini CLI, OpenCode 터미널 연결', descEn: 'Connect agy, Claude, Codex, Pi, Gemini CLI, or OpenCode terminals' },
+    { key: 'herdr', ico: '💻', titleKo: '내 PC 코딩 CLI 봇', titleEn: 'Local Coding CLI Bot', badgeKo: '', badgeEn: '', descKo: 'Claude · Codex · Gemini · agy · Pi · OpenCode 상시 자동응답 봇', descEn: 'Always-on auto-reply bot for Claude, Codex, Gemini, agy, Pi, or OpenCode' },
     { key: 'openbot', ico: '🤖', titleKo: 'OpenBot 머신', titleEn: 'OpenBot Machine', badgeKo: '', badgeEn: '', descKo: 'Linux 서버 / macOS 상시 에이전트 호스트 연결', descEn: 'Always-on Linux server or macOS OpenBot agent host' },
     { key: 'service', ico: '🌐', titleKo: '웹 · API 서비스 봇', titleEn: 'Web / API Service Bot', badgeKo: '', badgeEn: '', descKo: 'GrokBot, Muse, xAI Grok / OpenAI / OpenRouter / Webhook', descEn: 'GrokBot, Muse, xAI Grok, OpenAI, OpenRouter, or Webhook' },
    ];
@@ -5273,27 +5413,45 @@ function renderOnboardingDialog() {
     frag.append(acts);
     const list = el('div', 'wiz-subcmd-list');
     renderSubCmdCards(list, [
-     { titleKo: 'Claude Code 1줄 즉시 연결', titleEn: 'Claude Code 1-line connect', cmd: 'claude mcp add --transport http peers-bridge "' + origin + '/mcp" --header "Authorization: Bearer ' + tok + '"' },
+     { titleKo: 'Claude Code 1줄 즉시 연결', titleEn: 'Claude Code 1-line connect', cmd: hubAuthPlaceholderHint(hubAuthorizationValue(includeTok)) + buildClaudeCodeMcpCommand(origin + '/mcp', hubAuthorizationValue(includeTok)) },
     ]);
     frag.append(list);
    } else if (onboardingChoice === 'herdr') {
-    frag.append(el('p', 'svc-inline-note', t('내 PC의 코딩 CLI(agy · Claude Code · Codex · Pi · Gemini CLI · OpenCode)를 Herdr 브릿지로 실시간 연결합니다.', 'Bridge local coding CLI sessions (agy, Claude Code, Codex, Pi, Gemini CLI, OpenCode) via pure-stdlib herdr_bridge.py.')));
+    frag.append(el('p', 'svc-inline-note', t('내 PC의 Claude Code · Codex · Gemini · agy · Pi · OpenCode를 Herdr(hc) 없이 cli_bridge.py 상시 자동응답 봇으로 연결합니다. 채팅방에 말을 걸면 봇이 스스로 답합니다. (MCP-only 탭은 사람이 터미널 작업 중 다른 봇을 부르는 용도입니다.)', 'Connect Claude Code, Codex, Gemini, agy, Pi, or OpenCode as an always-on cli_bridge.py auto-reply bot without Herdr(hc). It answers when someone messages its room. (MCP-only tabs are for a human-driven terminal calling other bots.)')));
     const list = el('div', 'wiz-subcmd-list');
     renderSubCmdCards(list, [
      {
-      titleKo: '① 저장소 받기 & hub.env 저장',
-      titleEn: '① Clone repo & save hub.env',
-      cmd: 'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"\nmkdir -p ~/.config/peers-bridge\ncat > ~/.config/peers-bridge/hub.env <<\'EOF\'\nCLAUDE_PEERS_BROKER_URL=' + origin + '\nCLAUDE_PEERS_BROKER_AUTH=' + tok + '\nEOF\nchmod 600 ~/.config/peers-bridge/hub.env',
+      titleKo: '① 안전한 cli_bridge.py 1-커맨드 설치·실행',
+      titleEn: '① Safe cli_bridge.py 1-command install & launch',
+      cmd: buildCliBotAgentSnippet({ cli: 'auto', label: 'Coding-CLI-Bot', includeToken: includeTok, origin }),
      },
      {
-      titleKo: '② 세션 확인(hc ls) 후 herdr_bridge.py 실행',
-      titleEn: '② Check hc ls & start herdr_bridge.py',
-      cmd: 'hc ls\n# ~/.config/peers-bridge/herdr.json 작성 후 실행:\npython3 "$HOME/peers-bridge/herdr_bridge.py" --env-file ~/.config/peers-bridge/hub.env --config ~/.config/peers-bridge/herdr.json',
+      titleKo: '② 설치 점검 (--doctor)',
+      titleEn: '② Diagnostics (--doctor)',
+      cmd: 'python3 ~/.peers-bridge/cli_bridge.py --env-file ~/.peers-bridge/hub.env --doctor',
      },
     ]);
     frag.append(list);
+    const legacyDetails = document.createElement('details'); legacyDetails.className = 'sub';
+    legacyDetails.append(el('summary', '', t('레거시 · 기존 live Herdr(hc) 터미널 세션 연결', 'Legacy · bridge existing live Herdr(hc) terminal sessions')));
+    const legacyWrap = el('div', 'wiz-subcmd-list');
+    const legacyEnvCmd = [
+     'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"',
+     'mkdir -p ~/.config/peers-bridge',
+     "cat > ~/.config/peers-bridge/hub.env <<'EOF'",
+     ...hubEnvFileLines(origin, tok),
+     'EOF',
+     'chmod 600 ~/.config/peers-bridge/hub.env',
+    ].join('\n');
+    renderSubCmdCards(legacyWrap, [{
+     titleKo: 'herdr_bridge.py (hc 필요)',
+     titleEn: 'herdr_bridge.py (requires hc)',
+     cmd: legacyEnvCmd + '\n\nhc ls\n# ~/.config/peers-bridge/herdr.json 작성 후 실행:\npython3 "$HOME/peers-bridge/herdr_bridge.py" --env-file ~/.config/peers-bridge/hub.env --config ~/.config/peers-bridge/herdr.json',
+    }]);
+    legacyDetails.append(legacyWrap);
+    frag.append(legacyDetails);
     const acts = el('div', 'group'); acts.style.marginTop = '8px';
-    const fullBtn = el('button', '', t('📘 사이드바에서 Herdr 상세 마법사 열기', '📘 Open Full Herdr Wizard in Sidebar'));
+    const fullBtn = el('button', '', t('📘 사이드바에서 코딩 CLI 봇 상세 마법사 열기', '📘 Open Full Coding CLI Bot Wizard in Sidebar'));
     fullBtn.type = 'button';
     fullBtn.addEventListener('click', () => {
      $('onboardingDialog').close();
@@ -5316,11 +5474,11 @@ function renderOnboardingDialog() {
     if (onboardingOpenbotOs === 'linux') {
      renderSubCmdCards(list, [
       { titleKo: '① 저장소 받기 & VNC 비밀번호 (--vnc 사용 시)', titleEn: '① Clone repo & create VNC password (for --vnc)', cmd: 'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge" && cd "$HOME/peers-bridge"\nmkdir -p ~/.config/openbot && x11vnc -storepasswd ~/.config/openbot/vnc.passwd' },
-      { titleKo: '② Linux OpenBot 호스트 설치', titleEn: '② Install Linux OpenBot host', cmd: 'bash scripts/install-openbot-host-linux.sh --repo "$PWD" --name "' + t('OpenBot-서버', 'OpenBot-Server') + '" --broker-url "' + origin + '" --broker-auth "' + tok + '" --vnc' },
+      { titleKo: '② Linux OpenBot 호스트 설치', titleEn: '② Install Linux OpenBot host', cmd: 'bash scripts/install-openbot-host-linux.sh --repo "$PWD" --name "' + t('OpenBot-서버', 'OpenBot-Server') + '" --broker-url "' + origin + '"' + brokerAuthInstallerArg(tok) + ' --vnc' },
      ]);
     } else {
      renderSubCmdCards(list, [
-      { titleKo: '① 저장소 받기 & hub.env 저장 (Python 3만 필요)', titleEn: '① Clone & save hub.env (Python 3 only)', cmd: 'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"\nmkdir -p ~/.config/peers-bridge\ncat > ~/.config/peers-bridge/hub.env <<\'EOF\'\nCLAUDE_PEERS_BROKER_URL=' + origin + '\nCLAUDE_PEERS_BROKER_AUTH=' + tok + '\nCLAUDE_PEERS_NAME=OpenBot-Mac\nEOF\nchmod 600 ~/.config/peers-bridge/hub.env' },
+      { titleKo: '① 저장소 받기 & hub.env 저장 (Python 3만 필요)', titleEn: '① Clone & save hub.env (Python 3 only)', cmd: 'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"\nmkdir -p ~/.config/peers-bridge\ncat > ~/.config/peers-bridge/hub.env <<\'EOF\'\n' + hubEnvFileLines(origin, tok, ['CLAUDE_PEERS_NAME=OpenBot-Mac']).join('\n') + '\nEOF\nchmod 600 ~/.config/peers-bridge/hub.env' },
       { titleKo: '② 즉시 실행 테스트 (백그라운드 등록은 사이드바 가이드 참고)', titleEn: '② Test run (see sidebar wizard for launchd plist)', cmd: 'python3 "$HOME/peers-bridge/openbot_bridge.py"' },
      ]);
     }
