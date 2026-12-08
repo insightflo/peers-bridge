@@ -269,6 +269,7 @@ def _format_task(
     from_display_name = str(message.get("from_display_name") or "").strip()
     from_host_alias = str(message.get("from_host_alias") or "").strip()
     from_kind = str(message.get("from_kind") or "peer")
+    from_role = str(message.get("from_role") or "").strip().lower()
     sent_at = str(message.get("sent_at") or "")
     room_id = str(message.get("room_id") or "").strip()
     reply_to_id = message.get("reply_to_id")
@@ -291,6 +292,8 @@ def _format_task(
         reply_hint += "\n(When sharing files/images/videos/HTML/docs, attach them with --file <local_path> — up to 5 files, 100 MB each — instead of only pasting a local path.)"
     else:
         reply_hint = "This message was sent from the dashboard/system."
+    if room_id.startswith("peer:") or (from_role and from_role != "human"):
+        reply_hint += "\nIf human confirmation or approval is needed, call MCP request_approval or run `peers_client.py approval-request`, or send `[승인요청]` directly to the human operator."
     header = f"[peers-bridge] Incoming peer message\n"
     if self_alias:
         header += f"self_alias: {self_alias}\n"

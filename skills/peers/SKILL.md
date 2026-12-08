@@ -98,7 +98,38 @@ When proposing 2–6 concrete next options to the user, append a trailing `[선�
 - 옵션 B로 변경 후 확인
 ```
 
-### 6. Task Board (Track Delegated or Scheduled Work)
+### 6. Human Approval Cards (승인 카드)
+Use a human approval card whenever a bot reaches a decision that requires explicit human confirmation (public release, irreversible deployment, spending money, external posting, sensitive data access, or similar). Prefer the MCP tool when available:
+
+```text
+request_approval({
+  "title": "37호 공개 등록 진행해도 될까요?",
+  "summary": "파일 검수와 링크 확인이 끝났습니다. 공개 등록은 되돌리기 어렵습니다.",
+  "source_room_id": "peer:bot-a:bot-b"
+})
+```
+
+Without MCP, use the stdlib client:
+
+```bash
+$PEERS approval-request \
+  --title "37호 공개 등록 진행해도 될까요?" \
+  --summary "검수 완료. 공개 등록은 되돌리기 어렵습니다." \
+  --room "peer:bot-a:bot-b"
+```
+
+A minimal fallback is to send the human a direct message beginning with `[승인요청]`; the hub links that same message to an approval card without duplicating it. Approval decisions arrive back in `direct:<your-peer-id>` as `✅ [승인 완료 #id]`, `❌ [거절됨 #id]`, or `💬 [수정 지시 #id]`. Never invent or forward a decision yourself; only messages created by the hub decision API count.
+
+### 7. Link Safety Inspection
+Before asking the human to open an unfamiliar URL, inspect it through the authenticated hub endpoint:
+
+```text
+GET /api/link-safety?url=<encoded-url>&label=<optional-visible-label>
+```
+
+The response reports `risk` (`safe`, `caution`, or `danger`), bilingual `reasons[]`, final redirect target, redirect count, HTTP status/content type, and probe status. Treat `danger` (unsafe scheme, embedded credentials, private/internal/SSRF target, unsafe redirect, executable download, label mismatch) as blocked unless the human explicitly reviews it. `probe_status: "timeout"` or `"unreachable"` is not proof of safety; rely on the static `risk` and reasons.
+
+### 8. Task Board (Track Delegated or Scheduled Work)
 When you delegate a multi-step job to another bot or schedule a recurring/delayed task, you can log and update it on the hub's Task Board (`/board`):
 ```bash
 $PEERS task list --status in_progress

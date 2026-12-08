@@ -455,6 +455,9 @@ def format_herdr_prompt(
         quoted_line = " ".join(reply_to_text.splitlines())[:200]
         parts.append(f"(참고 인용 · {quoted_sender}: {quoted_line})")
 
+    if is_bot_peer_message(message):
+        parts.append("If human confirmation or approval is needed, call MCP request_approval or run `peers_client.py approval-request`, or send `[승인요청]` directly to the human operator.")
+
     if local_attachments:
         att_lines = ["첨부파일:"]
         for item in local_attachments:
