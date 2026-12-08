@@ -354,6 +354,127 @@ console.log(JSON.stringify({
         self.assertEqual(result["enMessage"], "Delivered · unanswered 3m")
         self.assertTrue(result["human"])
 
+    def test_msg_sig_changes_across_two_minute_unanswered_boundary(self) -> None:
+        helper_start = self.html.index("const UNANSWERED_UI_THRESHOLD_MS")
+        helper_end = self.html.index("// Peers without `kind`", helper_start)
+        helper_block = self.html[helper_start:helper_end]
+
+        sig_start = self.html.index("const msgSig = [")
+        sig_end = self.html.index("].join('|');", sig_start) + len("].join('|');")
+        sig_block = self.html[sig_start:sig_end]
+
+        runner = (
+            r'''
+let lang = 'ko';
+let nowMs = Date.parse('2026-12-08T12:00:00.000Z');
+Date.now = () => nowMs;
+const text = value => value == null ? '' : String(value);
+const t = (ko, en) => lang === 'ko' ? ko : en;
+const isHuman = peer => peer && text(peer.role).toLowerCase() === 'human';
+const peers = () => [{id:'bot-1', role:'bot', alias:'BotOne'}, {id:'human-1', role:'human', alias:'HumanOne'}];
+const displayName = id => id === 'bot-1' ? 'BotOne' : text(id);
+const document = {createElement: tag => ({tag, textContent:'', title:'', attrs:{}, setAttribute(key, value) { this.attrs[key] = String(value); }})};
+const el = (tag, className, content) => { const node = document.createElement(tag); node.className = className || ''; if (content != null) node.textContent = text(content); return node; };
+const cfg = {id:'direct:bot-1'};
+const canUseTts = () => false;
+const histTopState = 'none';
+const typingPeers = [];
+const displayed = {approvals: []};
+'''
+            + helper_block
+            + r'''
+function computeMsgSig(timeline) {
+'''
+            + sig_block
+            + r'''
+ return msgSig;
+}
+const sentAt = new Date(nowMs).toISOString();
+const botItem = {
+ id: 42,
+ ids: [42],
+ sent_at: sentAt,
+ undelivered: 0,
+ recipients: [{id:'bot-1', delivered:true, replied_at:null, sent_at:sentAt}],
+};
+const humanItem = {
+ id: 43,
+ ids: [43],
+ sent_at: sentAt,
+ undelivered: 0,
+ recipients: [{id:'human-1', delivered:true, replied_at:null, sent_at:sentAt}],
+};
+
+nowMs = Date.parse(sentAt) + 30 * 1000;
+const sigAt30s = computeMsgSig([botItem]);
+const minAt30s = unansweredMinutesForMsg(botItem);
+const badgeAt30s = messageUnansweredBadge(botItem);
+
+nowMs = Date.parse(sentAt) + 119 * 1000;
+const sigAt119s = computeMsgSig([botItem]);
+const minAt119s = unansweredMinutesForMsg(botItem);
+
+nowMs = Date.parse(sentAt) + 125 * 1000;
+const sigAt125s = computeMsgSig([botItem]);
+const minAt125s = unansweredMinutesForMsg(botItem);
+const badgeAt125sKo = messageUnansweredBadge(botItem);
+lang = 'en';
+const badgeAt125sEn = messageUnansweredBadge(botItem);
+lang = 'ko';
+
+nowMs = Date.parse(sentAt) + 155 * 1000;
+const sigAt155s = computeMsgSig([botItem]);
+
+nowMs = Date.parse(sentAt) + 185 * 1000;
+const sigAt185s = computeMsgSig([botItem]);
+const minAt185s = unansweredMinutesForMsg(botItem);
+
+const humanMinAt5m = unansweredMinutesForMsg(humanItem, Date.parse(sentAt) + 5 * 60 * 1000);
+
+botItem.recipients[0].replied_at = new Date(nowMs).toISOString();
+const sigAfterReply = computeMsgSig([botItem]);
+const minAfterReply = unansweredMinutesForMsg(botItem);
+
+console.log(JSON.stringify({
+ sigAt30s,
+ sigAt119s,
+ sigAt125s,
+ sigAt155s,
+ sigAt185s,
+ sigAfterReply,
+ minAt30s,
+ minAt119s,
+ minAt125s,
+ minAt185s,
+ minAfterReply,
+ humanMinAt5m,
+ badgeAt30sNull: badgeAt30s === null,
+ badgeAt125sKo: badgeAt125sKo && badgeAt125sKo.textContent,
+ badgeAt125sEn: badgeAt125sEn && badgeAt125sEn.textContent,
+}));
+'''
+        )
+        with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=True) as fh:
+            fh.write(runner)
+            fh.flush()
+            proc = subprocess.run(["node", fh.name], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        result = json.loads(proc.stdout)
+        self.assertEqual(result["minAt30s"], 0)
+        self.assertEqual(result["minAt119s"], 0)
+        self.assertTrue(result["badgeAt30sNull"])
+        self.assertEqual(result["sigAt30s"], result["sigAt119s"])
+        self.assertEqual(result["minAt125s"], 2)
+        self.assertNotEqual(result["sigAt119s"], result["sigAt125s"])
+        self.assertEqual(result["badgeAt125sKo"], "수신됨 · 미응답 2분")
+        self.assertEqual(result["badgeAt125sEn"], "Delivered · unanswered 2m")
+        self.assertEqual(result["sigAt125s"], result["sigAt155s"])
+        self.assertEqual(result["minAt185s"], 3)
+        self.assertNotEqual(result["sigAt155s"], result["sigAt185s"])
+        self.assertEqual(result["humanMinAt5m"], 0)
+        self.assertEqual(result["minAfterReply"], 0)
+        self.assertNotEqual(result["sigAt185s"], result["sigAfterReply"])
+
 
 if __name__ == "__main__":
     unittest.main()

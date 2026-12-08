@@ -1826,20 +1826,33 @@ function peerUnansweredBadge(peer) {
 function messageUnansweredLabel(minutes) {
  return t('수신됨 · 미응답 ' + minutes + '분','Delivered · unanswered ' + minutes + 'm');
 }
+function unansweredMinutesForMsg(item, now = Date.now()) {
+ if (!item || !Array.isArray(item.recipients)) return 0;
+ let minutes = 0;
+ for (const recipient of item.recipients) {
+  if (!recipient || !recipient.delivered || recipient.replied_at) continue;
+  const target = peers().find(p => p.id === recipient.id);
+  if (!target || isHuman(target)) continue;
+  const stamp = Date.parse(recipient.sent_at || item.sent_at || '');
+  if (!Number.isFinite(stamp) || now - stamp < UNANSWERED_UI_THRESHOLD_MS) continue;
+  minutes = Math.max(minutes, Math.floor((now - stamp) / 60000));
+ }
+ return minutes;
+}
 function messageUnansweredBadge(item) {
  if (!item || !Array.isArray(item.recipients)) return null;
- let minutes = 0;
+ const now = Date.now();
+ const minutes = unansweredMinutesForMsg(item, now);
+ if (!minutes) return null;
  const names = [];
  for (const recipient of item.recipients) {
   if (!recipient || !recipient.delivered || recipient.replied_at) continue;
   const target = peers().find(p => p.id === recipient.id);
   if (!target || isHuman(target)) continue;
   const stamp = Date.parse(recipient.sent_at || item.sent_at || '');
-  if (!Number.isFinite(stamp) || Date.now() - stamp < UNANSWERED_UI_THRESHOLD_MS) continue;
-  minutes = Math.max(minutes, Math.floor((Date.now() - stamp) / 60000));
+  if (!Number.isFinite(stamp) || now - stamp < UNANSWERED_UI_THRESHOLD_MS) continue;
   names.push(displayName(recipient.id));
  }
- if (!minutes) return null;
  const badge = el('span','badge unanswered-pill',messageUnansweredLabel(minutes));
  badge.title = names.length ? names.join(', ') : t('봇 응답 대기중','Waiting for bot reply');
  badge.setAttribute('aria-label', badge.textContent + '. ' + badge.title);
@@ -7767,7 +7780,7 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
   histTopState,
   !timeline.length && !typingPeers.length ? 'empty' : 'has',
   (displayed?.approvals || []).map(a => a.id + ':' + a.status + ':' + a.relay_message_id + ':' + text(a.decision_note)).join(','),
-  ...timeline.map(it => text(it.id) + ':' + (it.ids ? it.ids.join(',') : '') + ':' + it.undelivered + ':' + (it.recipients || []).map(r => text(r.replied_at || '')).join(',')),
+  ...timeline.map(it => text(it.id) + ':' + (it.ids ? it.ids.join(',') : '') + ':' + it.undelivered + ':' + (it.recipients || []).map(r => text(r.replied_at || '')).join(',') + ':' + unansweredMinutesForMsg(it)),
  ].join('|');
  const prevScrollHeight = log.scrollHeight, prevScrollTop = log.scrollTop;
  const wasNearBottom = !preserveScroll && (scrollToBottom || (log.scrollHeight - log.scrollTop - log.clientHeight < 64));
