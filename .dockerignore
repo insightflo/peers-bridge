@@ -12,7 +12,9 @@ node_modules
 tests
 assets/*
 !assets/pwa
-scripts
+scripts/*
+!scripts/install.sh
+!scripts/install.ps1
 docs/*
 !docs/privacy.html
 *.log
