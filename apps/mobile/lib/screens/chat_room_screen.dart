@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
@@ -192,10 +194,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   bool _suppressDraftListener = false;
   String _lastPersistedDraft = '';
   int? _firstUnreadMsgId;
+  bool _pendingInitialUnreadCapture = false;
   bool _searchOpen = false;
   String _searchQuery = '';
   int _searchMatchIndex = 0;
   final Map<int, GlobalKey> _messageItemKeys = {};
+  int _jumpGeneration = 0;
   int? _highlightedMessageId;
   Timer? _highlightTimer;
   final List<_OptimisticMessage> _optimisticMessages = [];
@@ -206,6 +210,82 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   String get _draftStorageKey =>
       'peers_bridge.draft.${widget.controller.activeHub?.id ?? 'default'}.${widget.roomId}';
 
+  void _snapshotInitialUnreadWatermark(String roomId) {
+    _firstUnreadMsgId = null;
+    _pendingInitialUnreadCapture = false;
+    if (roomId.startsWith('peer:') || roomId == 'history') return;
+    final cachedMsgs = widget.controller.messagesForRoom(roomId);
+    if (cachedMsgs.isEmpty) {
+      // Room wasn't pre-cached in snapshot; capture earliest unread incoming
+      // message when loadRoomInitial populates messages before read-ack settles.
+      _pendingInitialUnreadCapture = true;
+      return;
+    }
+    final preOpenUnread = widget.controller.unreadCountForRoom(roomId);
+    if (preOpenUnread <= 0) return;
+    final myId = widget.controller.mePeer?.id;
+    final unreadIncoming = cachedMsgs.where((m) {
+      if (m.fromId == myId || m.fromId == 'dashboard') return false;
+      if (widget.controller.isMySender(m.fromId)) return false;
+      if (widget.controller.isBotToBotMessage(
+        m,
+        classifiedRoomId: roomId,
+      )) {
+        return false;
+      }
+      if (!widget.controller.isMySender(m.toId)) return false;
+      if (m.delivered) return false;
+      return true;
+    }).toList();
+    if (unreadIncoming.isNotEmpty) {
+      final firstUnreadIdx = (unreadIncoming.length - preOpenUnread).clamp(
+        0,
+        unreadIncoming.length - 1,
+      );
+      _firstUnreadMsgId = unreadIncoming[firstUnreadIdx].id;
+    }
+  }
+
+  void _captureInitialUnreadIfPending(String roomId, List<ChatMessage> msgs) {
+    if (!_pendingInitialUnreadCapture || msgs.isEmpty) return;
+    _pendingInitialUnreadCapture = false;
+    if (_firstUnreadMsgId != null) return;
+    if (roomId.startsWith('peer:') || roomId == 'history') return;
+    final myId = widget.controller.mePeer?.id;
+    for (final m in msgs) {
+      if (m.fromId == myId || m.fromId == 'dashboard') continue;
+      if (widget.controller.isMySender(m.fromId)) continue;
+      if (widget.controller.isBotToBotMessage(
+        m,
+        classifiedRoomId: roomId,
+      )) {
+        continue;
+      }
+      if (!widget.controller.isMySender(m.toId)) continue;
+      if (m.delivered) continue;
+      _firstUnreadMsgId = m.id;
+      break;
+    }
+  }
+
+  void _openAndLoadRoom(String targetRoomId) {
+    Future<void>.microtask(() {
+      if (!mounted || widget.roomId != targetRoomId) return;
+      widget.controller.setOpenRoom(targetRoomId);
+      widget.controller.loadRoomInitial(targetRoomId).then((_) {
+        if (!mounted || widget.roomId != targetRoomId) return;
+        final msgs = widget.controller.messagesForRoom(targetRoomId);
+        _captureInitialUnreadIfPending(targetRoomId, msgs);
+        _pendingInitialUnreadCapture = false;
+        if (msgs.isNotEmpty) {
+          _lastSeenLatestMsgId = msgs.last.id;
+        }
+        setState(() {});
+        _scrollToBottom(animate: false, settlePasses: 4, markInitialDone: true);
+      });
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -215,47 +295,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     _voiceSub = _voice.events.listen(_onVoiceEvent);
     final cachedMsgs = widget.controller.messagesForRoom(widget.roomId);
     // Snapshot exact unread incoming watermark BEFORE setOpenRoom clears it.
-    final preOpenUnread = widget.controller.unreadCountForRoom(widget.roomId);
-    if (preOpenUnread > 0 && cachedMsgs.isNotEmpty) {
-      final myId = widget.controller.mePeer?.id;
-      final unreadIncoming = cachedMsgs.where((m) {
-        if (m.fromId == myId || m.fromId == 'dashboard') return false;
-        if (widget.controller.isMySender(m.fromId)) return false;
-        if (widget.controller.isBotToBotMessage(
-          m,
-          classifiedRoomId: widget.roomId,
-        )) {
-          return false;
-        }
-        if (!widget.controller.isMySender(m.toId)) return false;
-        if (m.delivered) return false;
-        return true;
-      }).toList();
-      if (unreadIncoming.isNotEmpty) {
-        final firstUnreadIdx = (unreadIncoming.length - preOpenUnread).clamp(
-          0,
-          unreadIncoming.length - 1,
-        );
-        _firstUnreadMsgId = unreadIncoming[firstUnreadIdx].id;
-      }
-    }
+    _snapshotInitialUnreadWatermark(widget.roomId);
     unawaited(_restoreDraft());
     if (cachedMsgs.isNotEmpty) {
       _lastSeenLatestMsgId = cachedMsgs.last.id;
       _scrollToBottom(animate: false, settlePasses: 4);
     }
-    Future<void>.microtask(() {
-      if (!mounted) return;
-      widget.controller.setOpenRoom(widget.roomId);
-      widget.controller.loadRoomInitial(widget.roomId).then((_) {
-        if (!mounted) return;
-        final msgs = widget.controller.messagesForRoom(widget.roomId);
-        if (msgs.isNotEmpty) {
-          _lastSeenLatestMsgId = msgs.last.id;
-        }
-        _scrollToBottom(animate: false, settlePasses: 4, markInitialDone: true);
-      });
-    });
+    _openAndLoadRoom(widget.roomId);
   }
 
   void _onComposerTextChanged() {
@@ -265,10 +311,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   Future<void> _restoreDraft() async {
+    final targetRoomId = widget.roomId;
+    final key = _draftStorageKey;
     try {
       final prefs = await SharedPreferences.getInstance();
-      final saved = prefs.getString(_draftStorageKey) ?? '';
-      if (!mounted || saved.isEmpty) return;
+      final saved = prefs.getString(key) ?? '';
+      if (!mounted || widget.roomId != targetRoomId || saved.isEmpty) return;
       if (_userTypedBeforeDraftLoad || _textCtrl.text.isNotEmpty) return;
       _lastPersistedDraft = saved;
       _suppressDraftListener = true;
@@ -395,6 +443,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
     if (targetTimelineIdx < 0) return;
     final primaryId = timeline[targetTimelineIdx].primary.id;
+    final gen = ++_jumpGeneration;
     _highlightTimer?.cancel();
     setState(() => _highlightedMessageId = primaryId);
     _highlightTimer = Timer(const Duration(milliseconds: 1200), () {
@@ -416,32 +465,149 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       return;
     }
 
-    // Offscreen lazy ListView.builder fallback: estimate proportional offset,
-    // jump so the target builds, then ensureVisible on the next frame.
+    // Offscreen lazy ListView.builder fallback: bounded iterative binary/step
+    // seek across post-frame callbacks so variable-height lists converge cleanly.
     if (!_scrollCtrl.hasClients) return;
-    final maxExtent = _scrollCtrl.position.maxScrollExtent;
-    if (maxExtent <= 0) return;
-    final listIdx = leadingOffset + targetTimelineIdx;
-    final denom = (totalItems - 1).clamp(1, 1000000);
-    final estimatedOffset = ((listIdx / denom) * maxExtent).clamp(
-      0.0,
-      maxExtent,
-    );
-    _scrollCtrl.jumpTo(estimatedOffset);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+    if (_scrollCtrl.position.maxScrollExtent <= 0) return;
+
+    const maxIterations = 12;
+    var lowPx = 0.0;
+    var highPx = _scrollCtrl.position.maxScrollExtent;
+
+    void seekStep(int step) {
+      if (!mounted || gen != _jumpGeneration || !_scrollCtrl.hasClients) {
+        return;
+      }
       final mountedCtx = _messageItemKeys[primaryId]?.currentContext;
       if (mountedCtx != null) {
         unawaited(
           Scrollable.ensureVisible(
             mountedCtx,
-            duration: const Duration(milliseconds: 220),
+            duration: const Duration(milliseconds: 180),
             curve: Curves.easeOutCubic,
             alignment: 0.35,
           ),
         );
+        return;
       }
-    });
+      if (step >= maxIterations) return;
+
+      final pos = _scrollCtrl.position;
+      final currentOffset = pos.pixels;
+      final maxExtent = pos.maxScrollExtent;
+      final viewport = pos.viewportDimension;
+      if (maxExtent <= 0) return;
+
+      lowPx = lowPx.clamp(0.0, maxExtent);
+      highPx = highPx.clamp(0.0, maxExtent);
+
+      final vpObj = pos.context.notificationContext?.findRenderObject();
+      final vpBox = vpObj is RenderBox && vpObj.hasSize ? vpObj : null;
+
+      var visibleMinIdx = -1;
+      var visibleMaxIdx = -1;
+      var mountedCount = 0;
+      var mountedHeightSum = 0.0;
+      for (var i = 0; i < timeline.length; i++) {
+        final itemCtx =
+            _messageItemKeys[timeline[i].primary.id]?.currentContext;
+        if (itemCtx == null) continue;
+        final ro = itemCtx.findRenderObject();
+        if (ro is! RenderBox || !ro.hasSize || ro.size.height <= 0) continue;
+        var keptAliveOffscreen = false;
+        RenderObject? cursor = ro;
+        while (cursor != null && cursor != vpBox) {
+          final pd = cursor.parentData;
+          if (pd is SliverMultiBoxAdaptorParentData) {
+            keptAliveOffscreen = pd.keptAlive;
+            break;
+          }
+          cursor = cursor.parent;
+        }
+        if (keptAliveOffscreen) continue;
+        if (vpBox != null) {
+          final top = ro.localToGlobal(Offset.zero, ancestor: vpBox).dy;
+          final bottom = top + ro.size.height;
+          if (bottom < -viewport || top > vpBox.size.height + viewport) {
+            continue;
+          }
+        }
+        if (visibleMinIdx == -1) visibleMinIdx = i;
+        visibleMaxIdx = i;
+        mountedHeightSum += ro.size.height;
+        mountedCount++;
+      }
+
+      final avgItemHeight = mountedCount > 0
+          ? (mountedHeightSum / mountedCount)
+          : (viewport > 0 ? viewport / 6.0 : 80.0);
+
+      double nextOffset;
+      if (visibleMinIdx == -1) {
+        final listIdx = leadingOffset + targetTimelineIdx;
+        final denom = (totalItems - 1).clamp(1, 1000000);
+        nextOffset = ((listIdx / denom) * maxExtent).clamp(0.0, maxExtent);
+      } else if (targetTimelineIdx < visibleMinIdx) {
+        highPx = math.min(highPx, currentOffset);
+        if (highPx <= lowPx + 1.0) {
+          lowPx = 0.0;
+        }
+        final itemsAway = visibleMinIdx - targetTimelineIdx;
+        if (step == 0 && visibleMinIdx > 0) {
+          nextOffset = ((targetTimelineIdx / visibleMinIdx) * currentOffset)
+              .clamp(lowPx, highPx);
+        } else if (itemsAway <= math.max(mountedCount, 4)) {
+          final stepPx = math.max(viewport * 0.7, itemsAway * avgItemHeight);
+          nextOffset = (currentOffset - stepPx).clamp(lowPx, highPx);
+        } else if (highPx - lowPx < viewport * 0.5) {
+          lowPx = 0.0;
+          final stepPx = math.max(viewport * 0.85, itemsAway * avgItemHeight);
+          nextOffset = (currentOffset - stepPx).clamp(0.0, maxExtent);
+        } else {
+          nextOffset = (lowPx + highPx) / 2.0;
+        }
+        if ((nextOffset - currentOffset).abs() < 1.0) {
+          lowPx = 0.0;
+          final stepPx = math.max(viewport * 0.85, avgItemHeight);
+          nextOffset = (currentOffset - stepPx).clamp(0.0, maxExtent);
+        }
+      } else if (targetTimelineIdx > visibleMaxIdx) {
+        lowPx = math.max(lowPx, currentOffset);
+        if (lowPx >= highPx - 1.0) {
+          highPx = maxExtent;
+        }
+        final itemsAway = targetTimelineIdx - visibleMaxIdx;
+        if (step == 0 && visibleMaxIdx < timeline.length - 1) {
+          final frac =
+              (targetTimelineIdx - visibleMaxIdx) /
+              (timeline.length - 1 - visibleMaxIdx);
+          nextOffset = (currentOffset + frac * (maxExtent - currentOffset))
+              .clamp(lowPx, highPx);
+        } else if (itemsAway <= math.max(mountedCount, 4)) {
+          final stepPx = math.max(viewport * 0.7, itemsAway * avgItemHeight);
+          nextOffset = (currentOffset + stepPx).clamp(lowPx, highPx);
+        } else if (highPx - lowPx < viewport * 0.5) {
+          highPx = maxExtent;
+          final stepPx = math.max(viewport * 0.85, itemsAway * avgItemHeight);
+          nextOffset = (currentOffset + stepPx).clamp(0.0, maxExtent);
+        } else {
+          nextOffset = (lowPx + highPx) / 2.0;
+        }
+        if ((nextOffset - currentOffset).abs() < 1.0) {
+          highPx = maxExtent;
+          final stepPx = math.max(viewport * 0.85, avgItemHeight);
+          nextOffset = (currentOffset + stepPx).clamp(0.0, maxExtent);
+        }
+      } else {
+        return;
+      }
+
+      if ((nextOffset - currentOffset).abs() < 0.5) return;
+      _scrollCtrl.jumpTo(nextOffset);
+      WidgetsBinding.instance.addPostFrameCallback((_) => seekStep(step + 1));
+    }
+
+    seekStep(0);
   }
 
   Future<void> _retryConnection() async {
@@ -460,6 +626,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_onStateChanged);
+      if (oldWidget.controller.currentlyOpenRoomId == oldWidget.roomId) {
+        Future<void>.microtask(() {
+          if (oldWidget.controller.currentlyOpenRoomId == oldWidget.roomId) {
+            oldWidget.controller.setOpenRoom(null);
+          }
+        });
+      }
       widget.controller.addListener(_onStateChanged);
     }
     if (oldWidget.roomId != widget.roomId ||
@@ -475,17 +648,40 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       _userTypedBeforeDraftLoad = false;
       _lastPersistedDraft = '';
       _optimisticMessages.clear();
-      _firstUnreadMsgId = null;
+      _replyTo = null;
+      _mentionIds.clear();
+      _mentionStart = -1;
+      _mentionEnd = -1;
+      _mentionQuery = '';
       _searchOpen = false;
       _searchCtrl.clear();
       _searchQuery = '';
       _searchMatchIndex = 0;
+      _highlightTimer?.cancel();
+      _highlightTimer = null;
+      _highlightedMessageId = null;
+      _jumpGeneration++;
+      _messageItemKeys.clear();
+      _showScrollToBottom = false;
+      _pendingNewCount = 0;
+      _initialScrollDone = false;
+      _lastSeenLatestMsgId = 0;
+
+      // Snapshot new room's unread watermark BEFORE setOpenRoom clears it.
+      _snapshotInitialUnreadWatermark(widget.roomId);
       unawaited(_restoreDraft());
+      final cachedMsgs = widget.controller.messagesForRoom(widget.roomId);
+      if (cachedMsgs.isNotEmpty) {
+        _lastSeenLatestMsgId = cachedMsgs.last.id;
+        _scrollToBottom(animate: false, settlePasses: 4);
+      }
+      _openAndLoadRoom(widget.roomId);
     }
   }
 
   @override
   void dispose() {
+    _jumpGeneration++;
     _draftSaveTimer?.cancel();
     _draftSaveTimer = null;
     _highlightTimer?.cancel();
@@ -1156,6 +1352,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   void _onStateChanged() {
     if (!mounted) return;
     final msgs = widget.controller.messagesForRoom(widget.roomId);
+    _captureInitialUnreadIfPending(widget.roomId, msgs);
     final latestId = msgs.isNotEmpty ? msgs.last.id : 0;
     if (latestId > _lastSeenLatestMsgId) {
       if (_lastSeenLatestMsgId > 0) {
@@ -4661,7 +4858,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                               size: 26,
                                               color: isDark
                                                   ? AppColors.teal
-                                                  : AppColors.lightTeal,
+                                                  : AppColors.chatUnreadLight,
                                             ),
                                           ),
                                         ),
@@ -5208,44 +5405,62 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           ),
                         ),
                         const SizedBox(width: 6),
-                        Semantics(
-                          button: true,
-                          enabled: canSend,
-                          label: s.t('메시지 전송', 'Send message'),
-                          child: Tooltip(
-                            message: s.t('메시지 전송', 'Send message'),
-                            child: FilledButton(
-                              key: const ValueKey('chat-send-btn'),
-                              onPressed: canSend ? _send : null,
-                              style: FilledButton.styleFrom(
-                                backgroundColor: isDark
-                                    ? AppColors.actionTealDark
-                                    : AppColors.lightTeal,
-                                foregroundColor: Colors.white,
-                                disabledBackgroundColor: isDark
-                                    ? AppColors.darkCard
-                                    : const Color(0xFFE2E8F0),
-                                disabledForegroundColor: isDark
-                                    ? AppColors.darkMuted
-                                    : const Color(0xFF94A3B8),
-                                shape: const CircleBorder(),
-                                padding: const EdgeInsets.all(11),
-                                minimumSize: const Size(42, 42),
+                        Builder(
+                          builder: (context) {
+                            final sendBg = isDark
+                                ? AppColors.teal
+                                : AppColors.chatUnreadLight;
+                            final sendFg = isDark
+                                ? AppColors.darkBg
+                                : Colors.white;
+                            return Semantics(
+                              button: true,
+                              enabled: canSend,
+                              label: s.t('메시지 전송', 'Send message'),
+                              child: Tooltip(
+                                message: s.t('메시지 전송', 'Send message'),
+                                child: FilledButton(
+                                  key: const ValueKey('chat-send-btn'),
+                                  onPressed: canSend ? _send : null,
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: sendBg,
+                                    foregroundColor: sendFg,
+                                    disabledBackgroundColor: _sending
+                                        ? sendBg
+                                        : (isDark
+                                              ? AppColors.darkCard
+                                              : const Color(0xFFE2E8F0)),
+                                    disabledForegroundColor: _sending
+                                        ? sendFg
+                                        : (isDark
+                                              ? AppColors.darkMuted
+                                              : const Color(0xFF94A3B8)),
+                                    shape: const CircleBorder(),
+                                    padding: const EdgeInsets.all(11),
+                                    minimumSize: const Size(42, 42),
+                                  ),
+                                  child: _sending
+                                      ? SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: sendFg,
+                                            valueColor:
+                                                AlwaysStoppedAnimation<Color>(
+                                                  sendFg,
+                                                ),
+                                          ),
+                                        )
+                                      : Icon(
+                                          Icons.arrow_upward_rounded,
+                                          size: 20,
+                                          color: canSend ? sendFg : null,
+                                        ),
+                                ),
                               ),
-                              child: _sending
-                                  ? const SizedBox(
-                                      width: 16,
-                                      height: 16,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : const Icon(
-                                      Icons.arrow_upward_rounded,
-                                      size: 20,
-                                    ),
-                            ),
-                          ),
+                            );
+                          },
                         ),
                       ],
                     ),
@@ -5710,54 +5925,60 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                               '원본 메시지로 이동: $quoteWho',
                                               'Jump to quoted message from $quoteWho',
                                             ),
-                                            child: Material(
-                                              color: Colors.transparent,
-                                              child: InkWell(
-                                                key: ValueKey(
-                                                  'msg-quote-jump-${m.id}',
-                                                ),
-                                                borderRadius:
-                                                    BorderRadius.circular(6),
-                                                onTap: m.replyToId != null
-                                                    ? () => _jumpToMessageId(
-                                                        m.replyToId!,
-                                                        timeline,
-                                                        leadingOffset:
-                                                            leadingOffset,
-                                                        totalItems:
-                                                            totalListItems,
-                                                      )
-                                                    : null,
-                                                child: Container(
-                                                  width: double.infinity,
-                                                  margin: const EdgeInsets.only(
-                                                    bottom: 6,
+                                            child: Tooltip(
+                                              message: s.t(
+                                                '원본 메시지로 이동',
+                                                'Jump to original message',
+                                              ),
+                                              child: Material(
+                                                color: Colors.transparent,
+                                                child: InkWell(
+                                                  key: ValueKey(
+                                                    'msg-quote-jump-${m.id}',
                                                   ),
-                                                  padding:
-                                                      const EdgeInsets.only(
-                                                        bottom: 6,
-                                                      ),
-                                                  decoration: BoxDecoration(
-                                                    border: Border(
-                                                      bottom: BorderSide(
-                                                        color: bubbleFg
-                                                            .withValues(
-                                                              alpha: isMine
-                                                                  ? 0.16
-                                                                  : 0.14,
-                                                            ),
-                                                        width: 0.8,
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                  onTap: m.replyToId != null
+                                                      ? () => _jumpToMessageId(
+                                                          m.replyToId!,
+                                                          timeline,
+                                                          leadingOffset:
+                                                              leadingOffset,
+                                                          totalItems:
+                                                              totalListItems,
+                                                        )
+                                                      : null,
+                                                  child: Container(
+                                                    width: double.infinity,
+                                                    margin:
+                                                        const EdgeInsets.only(
+                                                          bottom: 6,
+                                                        ),
+                                                    padding:
+                                                        const EdgeInsets.only(
+                                                          bottom: 6,
+                                                        ),
+                                                    decoration: BoxDecoration(
+                                                      border: Border(
+                                                        bottom: BorderSide(
+                                                          color: bubbleFg
+                                                              .withValues(
+                                                                alpha: isMine
+                                                                    ? 0.16
+                                                                    : 0.14,
+                                                              ),
+                                                          width: 0.8,
+                                                        ),
                                                       ),
                                                     ),
-                                                  ),
-                                                  child: Column(
-                                                    crossAxisAlignment:
-                                                        CrossAxisAlignment
-                                                            .start,
-                                                    children: [
-                                                      Text(
-                                                        s.t(
-                                                          '$quoteWho에게 답장',
+                                                    child: Column(
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .start,
+                                                      children: [
+                                                        Text(
+                                                          s.t(
+                                                            '$quoteWho에게 답장',
                                                           'Reply to $quoteWho',
                                                         ),
                                                         style: TextStyle(
@@ -5790,7 +6011,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                                               ),
                                                         ),
                                                       ),
-                                                    ],
+                                                      ],
+                                                    ),
                                                   ),
                                                 ),
                                               ),

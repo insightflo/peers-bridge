@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -50,6 +51,7 @@ class _R1FakeHub {
 
   int nextMsgId = 100;
   bool failSnapshot = false;
+  bool omitSnapshotMessages = false;
   bool failSend = false;
   Completer<void>? sendGate;
   int snapshotRequests = 0;
@@ -115,7 +117,7 @@ class _R1FakeHub {
               'status': 'offline',
             },
           ],
-          'recent_messages': messages,
+          'recent_messages': omitSnapshotMessages ? const [] : messages,
           'rooms': rooms,
           'tasks': const [],
           'task_counts': const {},
@@ -154,6 +156,18 @@ class _R1FakeHub {
           'delivered': 1,
         });
         return _jsonResp({'ok': true, 'id': id});
+      }
+
+      if (p.endsWith('/attachments') && req.method == 'POST') {
+        if (sendGate != null && !sendGate!.isCompleted) {
+          await sendGate!.future;
+        }
+        return _jsonResp({
+          'id': 'att-1',
+          'filename': 'spec.txt',
+          'mime_type': 'text/plain',
+          'size_bytes': 3,
+        }, 201);
       }
 
       if (p.endsWith('/api/messages/ack') && req.method == 'POST') {
@@ -642,6 +656,234 @@ void main() {
         expect(clearedDeco.border, isNull);
       },
     );
+
+    testWidgets(
+      'iterative offscreen quote jump reaches target id 45 across 90 variable-height messages',
+      (tester) async {
+        final tallBody = List.generate(
+          8,
+          (line) =>
+              '긴 멀티라인 보고서 문단 ${line + 1}: 변수 높이 리스트뷰에서 스크롤 추정 오차를 유발하는 상세 내용입니다.',
+        ).join('\n');
+        final fake = _R1FakeHub(
+          messages: [
+            for (var i = 1; i <= 90; i++)
+              {
+                'id': i,
+                'from_id': i.isOdd ? 'b1' : 'me1',
+                'from_alias': i.isOdd ? '운영봇' : 'CEO',
+                'to_id': i.isOdd ? 'me1' : 'b1',
+                'room_id': 'direct:b1',
+                'text': i < 45
+                    ? '[$i] $tallBody'
+                    : (i == 45
+                          ? '타겟 원본 메시지 #45 — 여기로 정확히 점프해야 합니다'
+                          : '짧은 메시지 #$i'),
+                if (i == 90) 'reply_to_id': 45,
+                'sent_at':
+                    '2026-12-08T01:${(i ~/ 60).toString().padLeft(2, '0')}:${(i % 60).toString().padLeft(2, '0')}Z',
+                'delivered': 1,
+              },
+          ],
+        );
+        final controller = await _createController(fake);
+        addTearDown(() async {
+          controller.dispose();
+          await fake.dispose();
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildDarkTheme(),
+            home: ChatRoomScreen(controller: controller, roomId: 'direct:b1'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Starting at bottom: message 90 quote card is built, target 45 is offscreen.
+        final quoteFinder = find.byKey(const ValueKey('msg-quote-jump-90'));
+        expect(quoteFinder, findsOneWidget);
+        expect(find.byKey(const ValueKey('msg-bubble-45')), findsNothing);
+
+        // Reply quote card exposes Tooltip alongside Semantics.
+        final tooltipWidget = tester.widget<Tooltip>(
+          find
+              .ancestor(of: quoteFinder, matching: find.byType(Tooltip))
+              .first,
+        );
+        expect(tooltipWidget.message, '원본 메시지로 이동');
+
+        await tester.tap(quoteFinder);
+        await tester.pumpAndSettle();
+
+        final targetFinder = find.byKey(const ValueKey('msg-bubble-45'));
+        expect(targetFinder, findsOneWidget);
+
+        // Verify target bubble actually scrolled inside the ListView viewport.
+        final listRect = tester.getRect(find.byType(ListView).first);
+        final targetRect = tester.getRect(targetFinder);
+        expect(targetRect.bottom, greaterThan(listRect.top));
+        expect(targetRect.top, lessThan(listRect.bottom));
+
+        // Drain highlight timer cleanly.
+        await tester.pump(const Duration(milliseconds: 1300));
+      },
+    );
+
+    testWidgets(
+      'captures unread divider watermark on initial loadRoomInitial when room was not pre-cached in snapshot',
+      (tester) async {
+        final fake = _R1FakeHub(
+          messages: [
+            {
+              'id': 201,
+              'from_id': 'b2',
+              'from_alias': '리서치봇',
+              'to_id': 'me1',
+              'room_id': 'direct:b2',
+              'text': '읽은 메시지 201',
+              'sent_at': '2026-12-08T01:00:00Z',
+              'delivered': 1,
+            },
+            {
+              'id': 202,
+              'from_id': 'me1',
+              'from_alias': 'CEO',
+              'to_id': 'b2',
+              'room_id': 'direct:b2',
+              'text': '내가 보낸 미전달 메시지 202',
+              'sent_at': '2026-12-08T01:01:00Z',
+              'delivered': 0,
+            },
+            {
+              'id': 203,
+              'from_id': 'b2',
+              'from_alias': '리서치봇',
+              'to_id': 'me1',
+              'room_id': 'direct:b2',
+              'text': '첫 번째 안읽은 메시지 203',
+              'sent_at': '2026-12-08T01:02:00Z',
+              'delivered': 0,
+            },
+            {
+              'id': 204,
+              'from_id': 'b2',
+              'from_alias': '리서치봇',
+              'to_id': 'me1',
+              'room_id': 'direct:b2',
+              'text': '두 번째 안읽은 메시지 204',
+              'sent_at': '2026-12-08T01:03:00Z',
+              'delivered': 0,
+            },
+          ],
+        )..omitSnapshotMessages = true;
+
+        final controller = await _createController(fake);
+        addTearDown(() async {
+          controller.dispose();
+          await fake.dispose();
+        });
+
+        // Room was NOT pre-cached in snapshot.
+        expect(controller.messagesForRoom('direct:b2'), isEmpty);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildLightTheme(),
+            home: ChatRoomScreen(controller: controller, roomId: 'direct:b2'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final dividerFinder = find.byKey(const Key('chat-unread-divider'));
+        expect(dividerFinder, findsOneWidget);
+        final dividerY = tester.getTopLeft(dividerFinder).dy;
+        final msg202Y = tester
+            .getTopLeft(find.byKey(const ValueKey('msg-bubble-202')))
+            .dy;
+        final msg203Y = tester
+            .getTopLeft(find.byKey(const ValueKey('msg-bubble-203')))
+            .dy;
+        expect(dividerY, greaterThan(msg202Y));
+        expect(dividerY, lessThan(msg203Y));
+      },
+    );
+
+    testWidgets(
+      'same-State didUpdateWidget room switch direct:b1 -> direct:b2 updates currentlyOpenRoomId, drafts, and unread state cleanly',
+      (tester) async {
+        final fake = _R1FakeHub(
+          messages: [
+            {
+              'id': 1,
+              'from_id': 'b1',
+              'from_alias': '운영봇',
+              'to_id': 'me1',
+              'room_id': 'direct:b1',
+              'text': 'b1 대화 메시지',
+              'sent_at': '2026-12-08T01:00:00Z',
+              'delivered': 1,
+            },
+            {
+              'id': 2,
+              'from_id': 'b2',
+              'from_alias': '리서치봇',
+              'to_id': 'me1',
+              'room_id': 'direct:b2',
+              'text': 'b2 안읽은 메시지',
+              'sent_at': '2026-12-08T01:01:00Z',
+              'delivered': 0,
+            },
+          ],
+        );
+        final controller = await _createController(fake);
+        addTearDown(() async {
+          controller.dispose();
+          await fake.dispose();
+        });
+
+        final hubId = controller.activeHub?.id ?? 'default';
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('peers_bridge.draft.$hubId.direct:b2', 'b2 저장 초안');
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildDarkTheme(),
+            home: ChatRoomScreen(controller: controller, roomId: 'direct:b1'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(controller.currentlyOpenRoomId, 'direct:b1');
+
+        // Type draft in direct:b1 and open search bar.
+        await tester.enterText(find.byType(TextField).last, 'b1 작성 중 초안');
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('chat-search-toggle')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('chat-search-bar')), findsOneWidget);
+
+        // Switch room on the SAME State (no key change -> invokes didUpdateWidget).
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildDarkTheme(),
+            home: ChatRoomScreen(controller: controller, roomId: 'direct:b2'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(controller.currentlyOpenRoomId, 'direct:b2');
+        expect(find.byKey(const Key('chat-search-bar')), findsNothing);
+        expect(find.byKey(const Key('chat-unread-divider')), findsOneWidget);
+        expect(
+          prefs.getString('peers_bridge.draft.$hubId.direct:b1'),
+          'b1 작성 중 초안',
+        );
+        final composerField = tester.widget<TextField>(
+          find.byType(TextField).last,
+        );
+        expect(composerField.controller?.text, 'b2 저장 초안');
+      },
+    );
   });
 
   group('Issue #13 — Optimistic Outbound Send & Upgraded Message->Task Sheet', () {
@@ -1052,6 +1294,157 @@ void main() {
           reason:
               'Expected zero RenderFlex overflows at 360x640 with 1.3x textScaler',
         );
+      },
+    );
+
+    testWidgets(
+      'rendered Send button, Send spinner, Scroll-to-bottom FAB meet WCAG AA (>= 4.5:1) in BOTH light & dark themes and quote card exposes EN Tooltip',
+      (tester) async {
+        for (final entry in [
+          (name: 'light', theme: buildLightTheme(), lang: AppLanguage.ko),
+          (name: 'dark', theme: buildDarkTheme(), lang: AppLanguage.en),
+        ]) {
+          final gate = Completer<void>();
+          final fake = _R1FakeHub(
+            messages: [
+              for (var i = 1; i <= 24; i++)
+                {
+                  'id': i,
+                  'from_id': i.isOdd ? 'b1' : 'me1',
+                  'from_alias': i.isOdd ? '운영봇' : 'CEO',
+                  'to_id': i.isOdd ? 'me1' : 'b1',
+                  'room_id': 'direct:b1',
+                  'text': '대비 검증용 대화 히스토리 메시지 #$i — 스크롤 및 답장 테스트 본문입니다.',
+                  if (i == 24) 'reply_to_id': 23,
+                  'sent_at':
+                      '2026-12-08T01:${i.toString().padLeft(2, '0')}:00Z',
+                  'delivered': 1,
+                },
+            ],
+          )..sendGate = gate;
+
+          final controller = await _createController(
+            fake,
+            language: entry.lang,
+          );
+
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: entry.theme,
+              home: ChatRoomScreen(
+                controller: controller,
+                roomId: 'direct:b1',
+                attachmentPicker: () async => [
+                  PendingAttachment(
+                    name: 'spec.txt',
+                    bytes: Uint8List.fromList([1, 2, 3]),
+                  ),
+                ],
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          // 1. Reply quote card Tooltip localized in KO and EN.
+          final quoteFinder = find.byKey(const ValueKey('msg-quote-jump-24'));
+          final quoteTooltip = tester.widget<Tooltip>(
+            find
+                .ancestor(of: quoteFinder, matching: find.byType(Tooltip))
+                .first,
+          );
+          expect(
+            quoteTooltip.message,
+            entry.lang == AppLanguage.ko
+                ? '원본 메시지로 이동'
+                : 'Jump to original message',
+          );
+
+          // 2. Scroll up to reveal Scroll-to-bottom FAB & verify rendered contrast >= 4.5:1.
+          await tester.fling(
+            find.byType(ListView).first,
+            const Offset(0, 1800),
+            1400,
+          );
+          await tester.pumpAndSettle();
+
+          final fabInkFinder = find.byKey(
+            const ValueKey('chat-scroll-to-bottom-btn'),
+          );
+          final fabMaterial = tester.widget<Material>(
+            find
+                .ancestor(of: fabInkFinder, matching: find.byType(Material))
+                .first,
+          );
+          final fabIcon = tester.widget<Icon>(
+            find
+                .descendant(of: fabInkFinder, matching: find.byType(Icon))
+                .first,
+          );
+          final fabContrast = _contrastRatio(
+            fabIcon.color!,
+            fabMaterial.color!,
+          );
+          expect(
+            fabContrast,
+            greaterThanOrEqualTo(4.5),
+            reason: '${entry.name} Scroll-to-bottom FAB contrast $fabContrast',
+          );
+
+          // 3. Enabled Send button icon vs background contrast >= 4.5:1.
+          await tester.enterText(find.byType(TextField).last, 'WCAG 대비 테스트');
+          await tester.pump();
+          final sendBtnFinder = find.byKey(const ValueKey('chat-send-btn'));
+          final sendBtn = tester.widget<FilledButton>(sendBtnFinder);
+          final sendBg = sendBtn.style!.backgroundColor!.resolve(const {})!;
+          final sendIcon = tester.widget<Icon>(
+            find
+                .descendant(of: sendBtnFinder, matching: find.byType(Icon))
+                .first,
+          );
+          final sendFg =
+              sendIcon.color ??
+              sendBtn.style!.foregroundColor!.resolve(const {})!;
+          final sendContrast = _contrastRatio(sendFg, sendBg);
+          expect(
+            sendContrast,
+            greaterThanOrEqualTo(4.5),
+            reason: '${entry.name} Send button contrast $sendContrast',
+          );
+
+          // 4. Attachment-sending spinner vs button background contrast >= 4.5:1.
+          await tester.tap(
+            find.byTooltip(
+              entry.lang == AppLanguage.ko ? '사진·파일 첨부' : 'Attach files',
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(sendBtnFinder);
+          await tester.pump();
+
+          final sendingBtn = tester.widget<FilledButton>(sendBtnFinder);
+          final sendingBg = sendingBtn.style!.backgroundColor!.resolve(
+            const {WidgetState.disabled},
+          )!;
+          final spinner = tester.widget<CircularProgressIndicator>(
+            find.descendant(
+              of: sendBtnFinder,
+              matching: find.byType(CircularProgressIndicator),
+            ),
+          );
+          final spinnerColor =
+              spinner.valueColor?.value ?? spinner.color!;
+          final spinnerContrast = _contrastRatio(spinnerColor, sendingBg);
+          expect(
+            spinnerContrast,
+            greaterThanOrEqualTo(4.5),
+            reason: '${entry.name} Send spinner contrast $spinnerContrast',
+          );
+
+          gate.complete();
+          await tester.pumpAndSettle();
+          controller.dispose();
+          await fake.dispose();
+        }
       },
     );
   });
