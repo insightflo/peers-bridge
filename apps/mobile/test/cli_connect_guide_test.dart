@@ -287,39 +287,60 @@ void main() {
     },
   );
 
-  testWidgets('open hub appbot mode hides the hub token copy button', (
-    tester,
-  ) async {
-    _useCompactTestSurface(tester);
+  testWidgets(
+    'open hub appbot mode hides hub token button and uses 2-step no-Vault copy in KO and EN',
+    (tester) async {
+      _useCompactTestSurface(tester);
 
-    await _pumpPeersTab(
-      tester,
-      token: '',
-      peers: [
-        {
-          'id': 'appbot-open',
-          'alias': 'Bui',
-          'role': 'pickle',
-          'kind': 'service',
-          'status': 'online',
-        },
-      ],
-    );
-    await _openConnectSheet(tester, 'appbot-open');
+      final harness = await _pumpPeersTab(
+        tester,
+        token: '',
+        peers: [
+          {
+            'id': 'appbot-open',
+            'alias': 'Bui',
+            'role': 'pickle',
+            'kind': 'service',
+            'status': 'online',
+          },
+        ],
+      );
+      await _openConnectSheet(tester, 'appbot-open');
 
-    expect(
-      find.byKey(const ValueKey('connect-appbot-prompt-copy-btn')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('connect-appbot-peer-id-copy-btn')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('connect-appbot-token-copy-btn')),
-      findsNothing,
-    );
-  });
+      expect(
+        find.byKey(const ValueKey('connect-appbot-prompt-copy-btn')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('connect-appbot-peer-id-copy-btn')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('connect-appbot-token-copy-btn')),
+        findsNothing,
+      );
+      expect(find.text('1 · 앱 대화창에 연결 프롬프트 붙여넣기'), findsOneWidget);
+      expect(find.text('2 · 연결 확인하기'), findsOneWidget);
+      expect(find.text('3 · 연결 확인하기'), findsNothing);
+      expect(find.textContaining('Vault'), findsNothing);
+      expect(find.textContaining('별도 비밀번호나 토큰 입력이 필요 없습니다'), findsOneWidget);
+
+      Navigator.of(tester.element(find.text('2 · 연결 확인하기'))).pop();
+      await tester.pumpAndSettle();
+
+      await harness.controller.setAppLanguage(AppLanguage.en);
+      await tester.pumpAndSettle();
+      await _openConnectSheet(tester, 'appbot-open');
+
+      expect(find.text('2 · Check the connection'), findsOneWidget);
+      expect(find.text('3 · Check the connection'), findsNothing);
+      expect(find.textContaining('Vault'), findsNothing);
+      expect(
+        find.textContaining('No password or token is needed on this open hub'),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets(
     'muse auto-opens isolated cloud mode with a token-free cloud prompt',
@@ -816,6 +837,223 @@ void main() {
       expect(copies.last, isNot(contains('Bearer Bearer')));
     },
   );
+
+  testWidgets(
+    'inferConnectMode prioritizes explicit adapter/role over name heuristics and uses word boundaries for bui',
+    (tester) async {
+      _useCompactTestSurface(tester);
+
+      await _pumpPeersTab(
+        tester,
+        token: 'strong-secret-99',
+        peers: [
+          {
+            'id': 'go-peers-role',
+            'alias': 'Go Peer',
+            'role': 'peers',
+            'kind': 'service',
+            'status': 'online',
+          },
+          {
+            'id': 'mcp-named-pickle',
+            'alias': '피클',
+            'role': 'mcp',
+            'kind': 'mcp',
+            'status': 'online',
+          },
+          {
+            'id': 'adapter-named-muse',
+            'alias': '뮤즈',
+            'client_adapter': 'peers',
+            'kind': 'service',
+            'status': 'online',
+          },
+          {
+            'id': 'buildbot-peer',
+            'alias': 'BuildBot',
+            'kind': 'service',
+            'status': 'online',
+          },
+          {
+            'id': 'standalone-bui',
+            'alias': 'My Bui',
+            'kind': 'service',
+            'status': 'online',
+          },
+        ],
+      );
+
+      // 1) role: 'peers' -> pc
+      await _openConnectSheet(tester, 'go-peers-role');
+      expect(
+        find.byKey(const ValueKey('connect-cli-bot-command')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('connect-desktop-url-copy-btn')),
+        findsNothing,
+      );
+      Navigator.of(
+        tester.element(find.byKey(const ValueKey('connect-cli-bot-command'))),
+      ).pop();
+      await tester.pumpAndSettle();
+
+      // 2) role: 'mcp' nicknamed "피클" -> desktop (not appbot)
+      await _openConnectSheet(tester, 'mcp-named-pickle');
+      expect(
+        find.byKey(const ValueKey('connect-desktop-url-copy-btn')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('connect-appbot-prompt-copy-btn')),
+        findsNothing,
+      );
+      Navigator.of(
+        tester.element(
+          find.byKey(const ValueKey('connect-desktop-url-copy-btn')),
+        ),
+      ).pop();
+      await tester.pumpAndSettle();
+
+      // 3) clientAdapter: 'peers' nicknamed "뮤즈" -> pc (not cloud)
+      await _openConnectSheet(tester, 'adapter-named-muse');
+      expect(
+        find.byKey(const ValueKey('connect-cli-bot-command')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('connect-cloud-prompt-copy-btn')),
+        findsNothing,
+      );
+      Navigator.of(
+        tester.element(find.byKey(const ValueKey('connect-cli-bot-command'))),
+      ).pop();
+      await tester.pumpAndSettle();
+
+      // 4) "BuildBot" -> desktop (not hijacked to appbot by 'bui' substring)
+      await _openConnectSheet(tester, 'buildbot-peer');
+      expect(
+        find.byKey(const ValueKey('connect-desktop-url-copy-btn')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('connect-appbot-prompt-copy-btn')),
+        findsNothing,
+      );
+      Navigator.of(
+        tester.element(
+          find.byKey(const ValueKey('connect-desktop-url-copy-btn')),
+        ),
+      ).pop();
+      await tester.pumpAndSettle();
+
+      // 5) "My Bui" -> appbot (word-boundary match still works)
+      await _openConnectSheet(tester, 'standalone-bui');
+      expect(
+        find.byKey(const ValueKey('connect-appbot-prompt-copy-btn')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'connect sheet monospace command and URL text use WCAG AA dark-teal in light mode and teal in dark mode',
+    (tester) async {
+      _useCompactTestSurface(tester);
+
+      await _pumpPeersTab(
+        tester,
+        token: 'strong-secret-99',
+        theme: buildLightTheme(),
+        peers: [
+          {
+            'id': 'pc-light',
+            'alias': 'Light PC',
+            'role': 'cli',
+            'kind': 'service',
+            'status': 'online',
+          },
+          {
+            'id': 'desktop-light',
+            'alias': 'Light Desktop',
+            'role': 'mcp',
+            'kind': 'mcp',
+            'status': 'online',
+          },
+        ],
+      );
+
+      await _openConnectSheet(tester, 'pc-light');
+      final cliText = tester.widget<SelectableText>(
+        find.byKey(const ValueKey('connect-cli-bot-command')),
+      );
+      expect(cliText.style?.color, AppColors.chatUnreadLight);
+
+      await tester.tap(find.text('고급 · 상시 실행 없이 Claude Code MCP 도구만 추가'));
+      await tester.pumpAndSettle();
+      final mcpCmdText = tester.widget<SelectableText>(
+        find.byKey(const ValueKey('connect-claude-mcp-command')),
+      );
+      expect(mcpCmdText.style?.color, AppColors.chatUnreadLight);
+
+      Navigator.of(
+        tester.element(find.byKey(const ValueKey('connect-cli-bot-command'))),
+      ).pop();
+      await tester.pumpAndSettle();
+
+      await _openConnectSheet(tester, 'desktop-light');
+      final urlText = tester.widget<SelectableText>(
+        find.byKey(const ValueKey('connect-desktop-mcp-url')),
+      );
+      expect(urlText.style?.color, AppColors.chatUnreadLight);
+    },
+  );
+
+  testWidgets(
+    'add bot sheet validates empty alias and disposes cleanly on dismiss and submit',
+    (tester) async {
+      _useCompactTestSurface(tester);
+      final harness = await _pumpPeersTab(
+        tester,
+        token: 'strong-secret-99',
+        peers: const [],
+      );
+
+      await tester.tap(find.text('새 봇 등록'));
+      await tester.pumpAndSettle();
+
+      // Empty submit shows inline validation error without closing.
+      await tester.tap(find.byKey(const ValueKey('add-bot-submit-btn')));
+      await tester.pumpAndSettle();
+      expect(find.text('봇 이름을 입력해 주세요.'), findsOneWidget);
+      expect(harness.fake.lastCreateBody, isNull);
+
+      // Dismiss sheet cleanly and settle pop animation.
+      Navigator.of(
+        tester.element(find.byKey(const ValueKey('add-bot-alias-field'))),
+      ).pop();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('add-bot-alias-field')), findsNothing);
+
+      // Reopen, fill in, and submit cleanly into the connect sheet.
+      await tester.tap(find.text('새 봇 등록'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('add-bot-alias-field')),
+        '맥비서',
+      );
+      await tester.tap(find.text('💻 내 PC·서버 봇 (OpenBot · CLI)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('add-bot-submit-btn')));
+      await tester.pumpAndSettle();
+
+      expect(harness.fake.lastCreateBody?['role'], 'cli');
+      expect(
+        find.byKey(const ValueKey('connect-cli-bot-command')),
+        findsOneWidget,
+      );
+    },
+  );
 }
 
 void _useCompactTestSurface(WidgetTester tester) {
@@ -849,6 +1087,7 @@ Future<({HubController controller, _FakeCliGuideHub fake})> _pumpPeersTab(
   WidgetTester tester, {
   required String token,
   AppLanguage language = AppLanguage.ko,
+  ThemeData? theme,
   List<Map<String, Object?>>? peers,
 }) async {
   final fake = _FakeCliGuideHub(peers: peers);
@@ -869,7 +1108,7 @@ Future<({HubController controller, _FakeCliGuideHub fake})> _pumpPeersTab(
 
   await tester.pumpWidget(
     MaterialApp(
-      theme: buildDarkTheme(),
+      theme: theme ?? buildDarkTheme(),
       home: AnimatedBuilder(
         animation: controller,
         builder: (_, _) => PeersTab(controller: controller),

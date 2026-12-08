@@ -19,112 +19,13 @@ class PeersTab extends StatelessWidget {
 
   Future<void> _showAddBotSheet(BuildContext context) async {
     final s = AppStrings.of(context, controller);
-    final aliasCtrl = TextEditingController();
-    final summaryCtrl = TextEditingController();
-    var role = 'pickle';
-
-    await showModalBottomSheet<void>(
+    final created = await showModalBottomSheet<PeerInfo>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            20,
-            20,
-            MediaQuery.of(ctx).viewInsets.bottom + 20,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  s.t('새 봇 추가', 'Add New Bot'),
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: aliasCtrl,
-                  decoration: InputDecoration(
-                    labelText: s.t('봇 이름 (한글 가능)', 'Bot Name'),
-                    hintText: s.t(
-                      '예: 피클, 부이, 뮤즈, 맥비서',
-                      'e.g. Pickle, Bui, Muse, Mac Assistant',
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: summaryCtrl,
-                  decoration: InputDecoration(
-                    labelText: s.t('역할 요약 (선택)', 'Summary (Optional)'),
-                    hintText: s.t(
-                      '예: 리서치·일정 정리 봇',
-                      'e.g. Research & scheduling bot',
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    for (final entry in const <String, List<String>>{
-                      'pickle': [
-                        '📱 앱봇 (피클 · 부이)',
-                        '📱 App Bot (Pickle · Bui)',
-                      ],
-                      'muse': [
-                        '☁️ 클라우드 봇 (뮤즈 · 그록봇)',
-                        '☁️ Cloud Bot (Muse · GrokBot)',
-                      ],
-                      'cli': [
-                        '💻 내 PC·서버 봇 (OpenBot · CLI)',
-                        '💻 PC · Server Bot (OpenBot · CLI)',
-                      ],
-                      'mcp': [
-                        '💬 AI 앱 (Claude · Cursor)',
-                        '💬 AI App (Claude · Cursor)',
-                      ],
-                    }.entries)
-                      ChoiceChip(
-                        label: Text(s.t(entry.value[0], entry.value[1])),
-                        selected: role == entry.key,
-                        onSelected: (_) =>
-                            setModalState(() => role = entry.key),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: () async {
-                      final alias = aliasCtrl.text.trim();
-                      if (alias.isEmpty) return;
-                      final created = await controller.createMcpBot(
-                        alias: alias,
-                        role: role,
-                        summary: summaryCtrl.text.trim(),
-                      );
-                      if (!ctx.mounted) return;
-                      Navigator.of(ctx).pop();
-                      if (!context.mounted) return;
-                      _showMcpConfigSheet(context, created);
-                    },
-                    child: Text(s.t('등록하고 연결 방법 보기', 'Register & Connect')),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+      builder: (_) => _AddBotSheet(s: s, controller: controller),
     );
+    if (created == null || !context.mounted) return;
+    _showMcpConfigSheet(context, created);
   }
 
   void _showMcpConfigSheet(BuildContext context, PeerInfo peer) {
@@ -162,9 +63,9 @@ class PeersTab extends StatelessWidget {
     };
 
     String inferConnectMode() {
-      final role = (peer.role ?? '').toLowerCase();
-      final kind = (peer.kind ?? '').toLowerCase();
-      final adapter = (peer.clientAdapter ?? '').toLowerCase();
+      final role = (peer.role ?? '').trim().toLowerCase();
+      final kind = (peer.kind ?? '').trim().toLowerCase();
+      final adapter = (peer.clientAdapter ?? '').trim().toLowerCase();
       final nameText = [
         peer.label,
         if (peer.alias != null) peer.alias!,
@@ -172,10 +73,17 @@ class PeersTab extends StatelessWidget {
         if (peer.agentName != null) peer.agentName!,
       ].join(' ').toLowerCase();
 
-      final nameTokens = nameText
-          .split(RegExp(r'[^a-z0-9]+'))
-          .where((part) => part.isNotEmpty)
-          .toSet();
+      // 1) Explicit bridge adapter / host kind takes precedence over display name.
+      if (adapter == 'peers' ||
+          adapter.startsWith('peers-') ||
+          adapter == 'cli_bridge.py' ||
+          adapter == 'openbot_bridge.py' ||
+          adapter == 'herdr_bridge.py' ||
+          kind == 'openbot-host') {
+        return 'pc';
+      }
+
+      // 2) Explicit role takes precedence over display name heuristics.
       if (role == 'pickle' || role == 'appbot' || role == 'bui') {
         return 'appbot';
       }
@@ -186,6 +94,7 @@ class PeersTab extends StatelessWidget {
         return 'cloud';
       }
       if (role == 'cli' ||
+          role == 'peers' ||
           role == 'openbot' ||
           role == 'codex' ||
           role == 'gemini' ||
@@ -194,10 +103,20 @@ class PeersTab extends StatelessWidget {
           role == 'opencode') {
         return 'pc';
       }
+      if (role == 'mcp' || role == 'claude' || role == 'cursor') {
+        return 'desktop';
+      }
+
+      // 3) Display name fallback only when adapter/kind and role are unspecified.
+      final nameTokens = nameText
+          .split(RegExp(r'[^a-z0-9]+'))
+          .where((part) => part.isNotEmpty)
+          .toSet();
+      final buiWord = RegExp(r'(^|[^a-z0-9])bui($|[^a-z0-9])');
       if (nameText.contains('피클') ||
           nameTokens.contains('pickle') ||
           nameText.contains('부이') ||
-          nameTokens.contains('bui')) {
+          buiWord.hasMatch(nameText)) {
         return 'appbot';
       }
       if (nameText.contains('뮤즈') ||
@@ -206,14 +125,6 @@ class PeersTab extends StatelessWidget {
           nameTokens.contains('grok') ||
           nameTokens.contains('grokbot')) {
         return 'cloud';
-      }
-      if (adapter == 'peers' ||
-          adapter == 'cli_bridge.py' ||
-          adapter == 'openbot_bridge.py' ||
-          adapter == 'herdr_bridge.py' ||
-          adapter.startsWith('peers-') ||
-          kind == 'openbot-host') {
-        return 'pc';
       }
       return 'desktop';
     }
@@ -304,6 +215,7 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
           final cliLauncher = buildCliLauncher(selectedCli);
           final claudeMcpCommand = buildClaudeMcpCommand();
           final isDark = Theme.of(ctx).brightness == Brightness.dark;
+          final monoAccent = isDark ? AppColors.teal : AppColors.chatUnreadLight;
           final mutedText = Theme.of(
             ctx,
           ).colorScheme.onSurface.withValues(alpha: 0.72);
@@ -339,11 +251,11 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
               child: SelectableText(
                 command,
                 key: key,
-                style: const TextStyle(
+                style: TextStyle(
                   fontFamily: 'monospace',
                   fontSize: 10.5,
                   height: 1.35,
-                  color: AppColors.teal,
+                  color: monoAccent,
                 ),
               ),
             ),
@@ -369,29 +281,30 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
                 ),
               ),
               const SizedBox(height: 6),
-              noteText(
-                s.t(
-                  '보안을 위해 프롬프트에는 허브 토큰을 넣지 않았습니다. 봇이 Vault(ID/PW)를 물어보면 아래 값을 입력하세요.',
-                  'For safety, the prompt intentionally omits the hub token. If the bot asks for Vault (ID/PW), enter the values below.',
-                ),
-              ),
-              stepTitle(
-                s.t(
-                  '2 · 봇이 Vault(ID/PW)를 물어보면 복사해서 입력',
-                  '2 · Copy these values when the bot asks for Vault (ID/PW)',
-                ),
-              ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  OutlinedButton.icon(
-                    key: const ValueKey('connect-appbot-peer-id-copy-btn'),
-                    onPressed: () => copy(s.t('Peer ID', 'Peer ID'), peer.id),
-                    icon: const Icon(Icons.badge_outlined, size: 16),
-                    label: Text(s.t('ID 복사 (Peer ID)', 'Copy ID (Peer ID)')),
+              if (snippetToken != null) ...[
+                noteText(
+                  s.t(
+                    '보안을 위해 프롬프트에는 허브 토큰을 넣지 않았습니다. 봇이 Vault(ID/PW)를 물어보면 아래 값을 입력하세요.',
+                    'For safety, the prompt intentionally omits the hub token. If the bot asks for Vault (ID/PW), enter the values below.',
                   ),
-                  if (snippetToken != null)
+                ),
+                stepTitle(
+                  s.t(
+                    '2 · 봇이 Vault(ID/PW)를 물어보면 복사해서 입력',
+                    '2 · Copy these values when the bot asks for Vault (ID/PW)',
+                  ),
+                ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      key: const ValueKey('connect-appbot-peer-id-copy-btn'),
+                      onPressed: () =>
+                          copy(s.t('Peer ID', 'Peer ID'), peer.id),
+                      icon: const Icon(Icons.badge_outlined, size: 16),
+                      label: Text(s.t('ID 복사 (Peer ID)', 'Copy ID (Peer ID)')),
+                    ),
                     FilledButton.tonalIcon(
                       key: const ValueKey('connect-appbot-token-copy-btn'),
                       onPressed: () =>
@@ -399,20 +312,53 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
                       icon: const Icon(Icons.key_outlined, size: 16),
                       label: Text(s.t('PW 복사 (허브 토큰)', 'Copy PW (Hub Token)')),
                     ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'ID: ${peer.id}',
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
-              ),
-              stepTitle(s.t('3 · 연결 확인하기', '3 · Check the connection')),
-              noteText(
-                s.t(
-                  'Vault 저장이 끝나면 봇이 연결된 봇 목록을 불러오며 바로 온라인이 됩니다.',
-                  'After the Vault save finishes, the bot loads the connected bot list and comes online right away.',
+                  ],
                 ),
-              ),
+                const SizedBox(height: 6),
+                Text(
+                  'ID: ${peer.id}',
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 11.5,
+                  ),
+                ),
+                stepTitle(s.t('3 · 연결 확인하기', '3 · Check the connection')),
+                noteText(
+                  s.t(
+                    'Vault 저장이 끝나면 봇이 연결된 봇 목록을 불러오며 바로 온라인이 됩니다.',
+                    'After the Vault save finishes, the bot loads the connected bot list and comes online right away.',
+                  ),
+                ),
+              ] else ...[
+                noteText(
+                  s.t(
+                    '열린 허브(인증 없음)라 별도 비밀번호나 토큰 입력이 필요 없습니다. 프롬프트만 붙여넣으면 바로 연결됩니다.',
+                    'No password or token is needed on this open hub—just paste the prompt to connect.',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  key: const ValueKey('connect-appbot-peer-id-copy-btn'),
+                  onPressed: () => copy(s.t('Peer ID', 'Peer ID'), peer.id),
+                  icon: const Icon(Icons.badge_outlined, size: 16),
+                  label: Text(s.t('ID 복사 (Peer ID)', 'Copy ID (Peer ID)')),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'ID: ${peer.id}',
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 11.5,
+                  ),
+                ),
+                stepTitle(s.t('2 · 연결 확인하기', '2 · Check the connection')),
+                noteText(
+                  s.t(
+                    '프롬프트를 보낸 뒤 봇이 연결된 봇 목록을 불러오면 바로 온라인이 됩니다.',
+                    'After you send the prompt, the bot loads the connected bot list and comes online right away.',
+                  ),
+                ),
+              ],
             ],
           );
 
@@ -557,11 +503,12 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
                     ),
                     child: SelectableText(
                       claudeMcpCommand,
-                      style: const TextStyle(
+                      key: const ValueKey('connect-claude-mcp-command'),
+                      style: TextStyle(
                         fontFamily: 'monospace',
                         fontSize: 10.5,
                         height: 1.35,
-                        color: AppColors.teal,
+                        color: monoAccent,
                       ),
                     ),
                   ),
@@ -597,10 +544,10 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
               SelectableText(
                 mcpUrl,
                 key: const ValueKey('connect-desktop-mcp-url'),
-                style: const TextStyle(
+                style: TextStyle(
                   fontFamily: 'monospace',
                   fontSize: 12,
-                  color: AppColors.teal,
+                  color: monoAccent,
                 ),
               ),
               const SizedBox(height: 8),
@@ -672,11 +619,14 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      s.t('🔌 ${peer.label} 연결하기', '🔌 Connect ${peer.label}'),
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        s.t('🔌 ${peer.label} 연결하기', '🔌 Connect ${peer.label}'),
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 6),
@@ -1910,6 +1860,178 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
           ),
           alignment: Alignment.center,
           child: Icon(icon, size: 16, color: iconColor),
+        ),
+      ),
+    );
+  }
+}
+
+class _AddBotSheet extends StatefulWidget {
+  const _AddBotSheet({required this.s, required this.controller});
+
+  final AppStrings s;
+  final HubController controller;
+
+  @override
+  State<_AddBotSheet> createState() => _AddBotSheetState();
+}
+
+class _AddBotSheetState extends State<_AddBotSheet> {
+  static const _botTypes = <String, List<String>>{
+    'pickle': ['📱 앱봇 (피클 · 부이)', '📱 App Bot (Pickle · Bui)'],
+    'muse': ['☁️ 클라우드 봇 (뮤즈 · 그록봇)', '☁️ Cloud Bot (Muse · GrokBot)'],
+    'cli': ['💻 내 PC·서버 봇 (OpenBot · CLI)', '💻 PC · Server Bot (OpenBot · CLI)'],
+    'mcp': ['💬 AI 앱 (Claude · Cursor)', '💬 AI App (Claude · Cursor)'],
+  };
+
+  late final TextEditingController _aliasCtrl;
+  late final TextEditingController _summaryCtrl;
+  String _role = 'pickle';
+  bool _submitting = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _aliasCtrl = TextEditingController();
+    _summaryCtrl = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _aliasCtrl.dispose();
+    _summaryCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final s = widget.s;
+    final alias = _aliasCtrl.text.trim();
+    if (alias.isEmpty) {
+      setState(
+        () => _error = s.t('봇 이름을 입력해 주세요.', 'Please enter a bot name.'),
+      );
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      final created = await widget.controller.createMcpBot(
+        alias: alias,
+        role: _role,
+        summary: _summaryCtrl.text.trim(),
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(created);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _error = s.t('봇 등록 실패: $e', 'Failed to add bot: $e');
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.s;
+    final errorColor = Theme.of(context).colorScheme.error;
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          20,
+          20,
+          MediaQuery.of(context).viewInsets.bottom + 20,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  s.t('새 봇 추가', 'Add New Bot'),
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const ValueKey('add-bot-alias-field'),
+                controller: _aliasCtrl,
+                enabled: !_submitting,
+                textInputAction: TextInputAction.next,
+                onChanged: (_) {
+                  if (_error != null) setState(() => _error = null);
+                },
+                decoration: InputDecoration(
+                  labelText: s.t('봇 이름 (한글 가능)', 'Bot Name'),
+                  hintText: s.t(
+                    '예: 피클, 부이, 뮤즈, 맥비서',
+                    'e.g. Pickle, Bui, Muse, Mac Assistant',
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                key: const ValueKey('add-bot-summary-field'),
+                controller: _summaryCtrl,
+                enabled: !_submitting,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _submitting ? null : _submit(),
+                decoration: InputDecoration(
+                  labelText: s.t('역할 요약 (선택)', 'Summary (Optional)'),
+                  hintText: s.t(
+                    '예: 리서치·일정 정리 봇',
+                    'e.g. Research & scheduling bot',
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  for (final entry in _botTypes.entries)
+                    ChoiceChip(
+                      label: Text(s.t(entry.value[0], entry.value[1])),
+                      selected: _role == entry.key,
+                      onSelected: _submitting
+                          ? null
+                          : (_) => setState(() => _role = entry.key),
+                    ),
+                ],
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _error!,
+                  style: TextStyle(fontSize: 12.5, color: errorColor),
+                ),
+              ],
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  key: const ValueKey('add-bot-submit-btn'),
+                  onPressed: _submitting ? null : _submit,
+                  child: _submitting
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Text(s.t('등록하고 연결 방법 보기', 'Register & Connect')),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
