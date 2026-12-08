@@ -1697,34 +1697,40 @@ class _GlobalSearchSheetState extends State<_GlobalSearchSheet> {
                   ),
                 ),
               ),
-              SizedBox(
-                height: 44,
-                child: ListView(
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 52),
+                child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  children: [
-                    for (final chip in filterChips)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ChoiceChip(
-                          key: ValueKey('global-search-filter-${chip.$1}'),
-                          visualDensity: VisualDensity.compact,
-                          showCheckmark: false,
-                          shape: const StadiumBorder(),
-                          label: Text(
-                            chip.$2,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              fontFeatures: [FontFeature.tabularFigures()],
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 2,
+                  ),
+                  child: Row(
+                    children: [
+                      for (final chip in filterChips)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            key: ValueKey('global-search-filter-${chip.$1}'),
+                            visualDensity: VisualDensity.standard,
+                            materialTapTargetSize: MaterialTapTargetSize.padded,
+                            showCheckmark: false,
+                            shape: const StadiumBorder(),
+                            label: Text(
+                              chip.$2,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
                             ),
+                            selected: _typeFilter == chip.$1,
+                            onSelected: (_) =>
+                                setState(() => _typeFilter = chip.$1),
                           ),
-                          selected: _typeFilter == chip.$1,
-                          onSelected: (_) =>
-                              setState(() => _typeFilter = chip.$1),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
               const Divider(height: 1),

@@ -71,7 +71,7 @@ class _PeersBridgeAppState extends State<PeersBridgeApp>
             }
             final media = MediaQuery.of(context);
             final baseScale = MediaQuery.textScalerOf(context).scale(1.0);
-            final combined = (baseScale * scale).clamp(0.85, 2.0).toDouble();
+            final combined = baseScale * scale;
             return MediaQuery(
               data: media.copyWith(textScaler: TextScaler.linear(combined)),
               child: child!,

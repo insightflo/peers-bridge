@@ -371,11 +371,21 @@ void main() {
         await tester.tap(searchBtn);
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('global-search-sheet')), findsOneWidget);
-        expect(find.byKey(const ValueKey('global-search-filter-all')), findsOneWidget);
-        expect(find.byKey(const ValueKey('global-search-filter-rooms')), findsOneWidget);
-        expect(find.byKey(const ValueKey('global-search-filter-messages')), findsOneWidget);
-        expect(find.byKey(const ValueKey('global-search-filter-tasks')), findsOneWidget);
-        expect(find.byKey(const ValueKey('global-search-filter-bots')), findsOneWidget);
+        for (final keyId in const ['all', 'rooms', 'messages', 'tasks', 'bots']) {
+          final chipFinder = find.byKey(ValueKey('global-search-filter-$keyId'));
+          expect(chipFinder, findsOneWidget);
+          final chipSize = tester.getSize(chipFinder);
+          expect(
+            chipSize.width,
+            greaterThanOrEqualTo(48.0),
+            reason: 'global-search-filter-$keyId width < 48dp',
+          );
+          expect(
+            chipSize.height,
+            greaterThanOrEqualTo(48.0),
+            reason: 'global-search-filter-$keyId height < 48dp',
+          );
+        }
 
         await tester.enterText(find.byKey(const Key('global-search-input')), 'Quantum');
         await tester.pumpAndSettle();
@@ -507,9 +517,15 @@ void main() {
         final prefs = await SharedPreferences.getInstance();
         expect(prefs.getBool('peers_bridge.boardAnalyticsOpen'), isTrue);
 
-        // Verify tappable workload chips filter BoardTab by assignee.
+        // Verify tappable workload chips have >= 48dp touch targets and filter BoardTab by assignee.
+        for (final botId in const ['bot1', 'bot2']) {
+          final chipFinder = find.byKey(ValueKey('board-workload-chip-$botId'));
+          expect(chipFinder, findsOneWidget);
+          final chipSize = tester.getSize(chipFinder);
+          expect(chipSize.width, greaterThanOrEqualTo(48.0));
+          expect(chipSize.height, greaterThanOrEqualTo(48.0));
+        }
         final bot2Chip = find.byKey(const ValueKey('board-workload-chip-bot2'));
-        expect(bot2Chip, findsOneWidget);
         await tester.tap(bot2Chip);
         await tester.pumpAndSettle();
 
@@ -711,6 +727,47 @@ void main() {
         expect(
           MediaQuery.textScalerOf(shellCtx2).scale(1.0),
           closeTo(1.3 * 1.15, 0.001),
+        );
+
+        // Large OS accessibility scale (2.0) multiplies purely without artificial 2.0 clamp.
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(2.0)),
+            child: PeersBridgeApp(controller: controller),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final shellCtx3 = tester.element(find.byType(HomeShell));
+        expect(
+          MediaQuery.textScalerOf(shellCtx3).scale(1.0),
+          closeTo(2.0 * 1.15, 0.001),
+        );
+
+        // Small OS scale (0.9) * 0.9 also multiplies purely without artificial 0.85 clamp.
+        await controller.setFontScale(0.9);
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(0.9)),
+            child: PeersBridgeApp(controller: controller),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final shellCtx4 = tester.element(find.byType(HomeShell));
+        expect(
+          MediaQuery.textScalerOf(shellCtx4).scale(1.0),
+          closeTo(0.9 * 0.9, 0.001),
+        );
+
+        // Resetting fontScale to 1.0 returns to exact ambient no-op.
+        await controller.setFontScale(1.0);
+        await tester.pumpAndSettle();
+
+        final shellCtx5 = tester.element(find.byType(HomeShell));
+        expect(
+          MediaQuery.textScalerOf(shellCtx5).scale(1.0),
+          closeTo(0.9, 0.001),
         );
       },
     );
