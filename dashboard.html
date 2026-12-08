@@ -1779,6 +1779,7 @@ function resolvedPeerAdapter(peer) {
 }
 function adapterUpdateCommand(peer) {
  const adapter = resolvedPeerAdapter(peer);
+ if (adapter === 'peers' || adapter.startsWith('peers-')) return 'peers self-update';
  return adapter === 'peers_client.py'
   ? 'python3 ~/.peers-bridge/peers_client.py update'
   : ('python3 ' + adapter + ' --self-update');
@@ -1787,7 +1788,9 @@ function peerUpdateMode(peer) {
  const explicit = text(peer && peer.update_mode).trim();
  if (explicit) return explicit;
  const adapter = resolvedPeerAdapter(peer);
- return (peer && (isHost(peer) || isAgent(peer))) || adapter !== 'peers_client.py' ? 'remote_bridge' : 'bot_chat';
+ if (peer && (isHost(peer) || isAgent(peer))) return 'remote_bridge';
+ if (adapter === 'peers' || adapter.startsWith('peers-')) return 'remote_bridge';
+ return adapter !== 'peers_client.py' ? 'remote_bridge' : 'bot_chat';
 }
 function peerRemoteUpdateStatus(peer) {
  return text(peer && peer.remote_update_status).trim().toLowerCase();
@@ -4252,7 +4255,72 @@ function buildGeminiAgyMcpSnippet(baseUrl, authVal) {
   agy,
  ].join('\n');
 }
+function buildUnifiedPeersLauncher(opts = {}, connectArgs = '') {
+ const origin = cleanSnippetLine(opts.origin || location.origin || 'http://127.0.0.1:7899').replace(/\/+$/, '');
+ const includeToken = !opts || opts.includeToken !== false;
+ const tok = snippetHubToken(includeToken);
+ const envLines = ['CLAUDE_PEERS_BROKER_URL=' + origin];
+ if (tok) envLines.push('CLAUDE_PEERS_BROKER_AUTH=' + tok);
+ const envPrintf = "printf '%s\\n' " + envLines.map(shQuote).join(' ') + ' > ~/.peers-bridge/hub.env';
+ const lines = [
+  '# 1) chmod hub.env before writing credentials; never pass a token on curl argv',
+ ];
+ if (tok === '<YOUR_HUB_TOKEN>') {
+  lines.push('# Replace <YOUR_HUB_TOKEN> in the printf line below with your real hub token before running.');
+ } else if (!tok) {
+  lines.push('# Hub auth is off: CLAUDE_PEERS_BROKER_AUTH is intentionally omitted.');
+ }
+ lines.push(
+  '# 2) Install the unified peers Go binary (install.sh reads hub.env or falls back to SHA-256-verified GitHub Releases)',
+  '# 3) Every stage is chained with && so any failure stops before launch',
+  'mkdir -p ~/.peers-bridge &&',
+  'touch ~/.peers-bridge/hub.env &&',
+  'chmod 600 ~/.peers-bridge/hub.env &&',
+  envPrintf + ' &&',
+  'curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh &&',
+  'PEERS_BIN="$(command -v peers || echo "$HOME/.local/bin/peers")" &&',
+  '"$PEERS_BIN" ' + cleanSnippetLine(connectArgs),
+ );
+ return lines.join('\n');
+}
 function buildCliBotAgentSnippet(opts = {}) {
+ const cliNames = ['auto', 'claude', 'codex', 'gemini', 'agy', 'pi', 'opencode'];
+ const requestedCli = cleanSnippetLine(opts.cli || 'auto').toLowerCase();
+ const cli = cliNames.includes(requestedCli) ? requestedCli : 'auto';
+ const label = cleanSnippetLine(opts.label || 'Coding-CLI-Bot') || 'Coding-CLI-Bot';
+ return buildUnifiedPeersLauncher(opts, 'connect --env-file ~/.peers-bridge/hub.env --cli ' + cli + ' --name ' + shQuote(label) + ' --setup-mcp');
+}
+function buildPeersOpenBotSnippet(opts = {}) {
+ const label = cleanSnippetLine(opts.label || 'OpenBot-Host') || 'OpenBot-Host';
+ return buildUnifiedPeersLauncher(opts, 'connect --env-file ~/.peers-bridge/hub.env --openbot --name ' + shQuote(label));
+}
+function buildPeersHerdrSnippet(opts = {}) {
+ const label = cleanSnippetLine(opts.label || 'Herdr-Host') || 'Herdr-Host';
+ return buildUnifiedPeersLauncher(opts, 'connect --env-file ~/.peers-bridge/hub.env --herdr --name ' + shQuote(label) + ' --config $HOME/.config/peers-bridge/herdr.json');
+}
+function buildPeersDoctorCommand() {
+ return [
+  '# `peers doctor` checks hub auth, CLI detection, CDP, version, and SHA-256 without printing tokens.',
+  'PEERS_BIN="$(command -v peers || echo "$HOME/.local/bin/peers")" && "$PEERS_BIN" doctor --env-file ~/.peers-bridge/hub.env',
+ ].join('\n');
+}
+function buildPeersHerdrLiveSessionCommand() {
+ return [
+  '# For existing live Herdr (hc) sessions, create the small session map first, then use `peers connect --herdr`.',
+  'mkdir -p ~/.config/peers-bridge',
+  "cat > ~/.config/peers-bridge/herdr.json <<'EOF'",
+  '{',
+  '  "host_name": "Herdr-PC",',
+  '  "sessions": [',
+  '    { "alias": "MyCLI", "terminal": "<hc-session-name>", "cli": "claude" }',
+  '  ]',
+  '}',
+  'EOF',
+  '',
+  'PEERS_BIN="$(command -v peers || echo "$HOME/.local/bin/peers")" && "$PEERS_BIN" connect --env-file ~/.peers-bridge/hub.env --herdr --config $HOME/.config/peers-bridge/herdr.json',
+ ].join('\n');
+}
+function buildLegacyCliBotAgentSnippet(opts = {}) {
  const origin = cleanSnippetLine(opts.origin || location.origin || 'http://127.0.0.1:7899').replace(/\/+$/, '');
  const cliNames = ['auto', 'claude', 'codex', 'gemini', 'agy', 'pi', 'opencode'];
  const requestedCli = cleanSnippetLine(opts.cli || 'auto').toLowerCase();
@@ -4265,7 +4333,8 @@ function buildCliBotAgentSnippet(opts = {}) {
  const pyDownload = `python3 -c "import pathlib,urllib.request; p=pathlib.Path.home()/'.peers-bridge'/'hub.env'; env={}; [env.__setitem__(*line.split('=',1)) for line in p.read_text(encoding='utf-8').splitlines() if '=' in line and not line.lstrip().startswith('#')]; url=env.get('CLAUDE_PEERS_BROKER_URL','').strip().rstrip('/')+'/api/bundle/cli_bridge.py'; auth=env.get('CLAUDE_PEERS_BROKER_AUTH','').strip(); headers={'Authorization':auth if auth.lower().startswith('bearer ') else 'Bearer '+auth} if auth else {}; data=urllib.request.urlopen(urllib.request.Request(url,headers=headers),timeout=30).read(); out=pathlib.Path.home()/'.peers-bridge'/'cli_bridge.py'; out.write_bytes(data); print('Downloaded '+str(out)+' ('+str(len(data))+' bytes)')"`;
  const envPrintf = "printf '%s\\n' " + envLines.map(shQuote).join(' ') + ' > ~/.peers-bridge/hub.env';
  const lines = [
-  '# 1) chmod hub.env before writing credentials; never pass a token on curl argv',
+  '# Legacy Python fallback: use only when the unified peers binary cannot run in this environment.',
+  '# chmod hub.env before writing credentials; never pass a token on curl argv',
  ];
  if (tok === '<YOUR_HUB_TOKEN>') {
   lines.push('# Replace <YOUR_HUB_TOKEN> in the printf line below with your real hub token before running.');
@@ -4273,8 +4342,6 @@ function buildCliBotAgentSnippet(opts = {}) {
   lines.push('# Hub auth is off: CLAUDE_PEERS_BROKER_AUTH is intentionally omitted.');
  }
  lines.push(
-  '# 2) Download the version-matched cli_bridge.py via Python stdlib (reads hub.env)',
-  '# 3) Every stage is chained with && so any failure stops before launch',
   'mkdir -p ~/.peers-bridge &&',
   'touch ~/.peers-bridge/hub.env &&',
   'chmod 600 ~/.peers-bridge/hub.env &&',
@@ -4803,8 +4870,8 @@ function renderMcpDialog() {
    if (roleExact === candidate || new RegExp('(^|[^a-z0-9])' + candidate + '($|[^a-z0-9])').test(roleAlias)) { cliKind = candidate; break; }
   }
   setTextIfChanged($('mcpWhereHint'), t(
-   '🤖 봇 에이전트 연결(cli_bridge.py): 채팅방에서 말을 걸면 Claude Code · Codex · Gemini · agy · Pi · OpenCode가 OpenBot처럼 상시 자동 응답합니다(SSE 깨우기 · 방별 메모리 · 원격 업데이트).\n🔌 MCP 도구만 연결: 다른 MCP 탭은 사람이 터미널에서 작업하다가 필요할 때만 다른 봇을 호출하는 도구입니다.\n1. 아래 안전한 1-커맨드를 코딩 CLI가 설치된 컴퓨터의 터미널에 붙여넣으세요.\n2. hub.env(chmod 600)를 먼저 만들고 Python stdlib으로 cli_bridge.py를 받은 뒤 --setup-mcp까지 실행합니다.',
-   '🤖 Bot agent connection (cli_bridge.py): Claude Code, Codex, Gemini, agy, Pi, or OpenCode stays online and auto-replies when anyone messages its room (SSE wakeup, per-room memory, remote update).\n🔌 MCP-only connection: the other MCP tabs only let a human-driven terminal call other bots while you work.\n1. Paste the safe one-command block below on the machine where your coding CLI is installed.\n2. It writes hub.env (chmod 600) first, downloads cli_bridge.py with Python stdlib, then runs it with --setup-mcp.'
+   '🤖 봇 에이전트 연결(peers): 채팅방에서 말을 걸면 Claude Code · Codex · Gemini · agy · Pi · OpenCode가 OpenBot처럼 상시 자동 응답합니다(SSE 깨우기 · 방별 메모리 · 원격 업데이트).\n🔌 MCP 도구만 연결: 다른 MCP 탭은 사람이 터미널에서 작업하다가 필요할 때만 다른 봇을 호출하는 도구입니다.\n1. 아래 안전한 1-커맨드를 코딩 CLI가 설치된 컴퓨터의 터미널에 붙여넣으세요.\n2. hub.env(chmod 600)를 먼저 만들고 Python 설치 없이 단일 peers 바이너리를 설치한 뒤 connect --cli와 --setup-mcp까지 실행합니다. 레거시 cli_bridge.py 경로는 사이드바 마법사의 접이식 안내에 남아 있습니다.',
+   '🤖 Bot agent connection (peers): Claude Code, Codex, Gemini, agy, Pi, or OpenCode stays online and auto-replies when anyone messages its room (SSE wakeup, per-room memory, remote update).\n🔌 MCP-only connection: the other MCP tabs only let a human-driven terminal call other bots while you work.\n1. Paste the safe one-command block below on the machine where your coding CLI is installed.\n2. It writes hub.env (chmod 600) first, installs the single Python-free peers binary, then runs connect --cli with --setup-mcp. The legacy cli_bridge.py path remains in the sidebar wizard details.'
   ));
   setTextIfChanged($('mcpSnippetTitle'), t('코딩 CLI를 상시 자동응답 봇으로 실행하는 안전한 1-커맨드', 'Safe one-command launcher for an always-on coding CLI bot'));
   setTextIfChanged($('mcpSnippetBox'), buildCliBotAgentSnippet({ cli: cliKind, label: peer ? label : 'Coding-CLI-Bot', includeToken: includeTokChecked, origin: location.origin }));
@@ -5105,11 +5172,13 @@ function buildInstallWizardSteps(target, includeTok) {
  }
  if (target === 'herdr') {
   const cliBotCmd = buildCliBotAgentSnippet({ cli: 'auto', label: 'Coding-CLI-Bot', includeToken: includeTok, origin });
-  const doctorCmd = 'python3 ~/.peers-bridge/cli_bridge.py --env-file ~/.peers-bridge/hub.env --doctor';
+  const doctorCmd = buildPeersDoctorCommand();
   const cliChoiceCmd = [
    '# auto 대신 사용할 CLI를 하나만 골라 --cli 값을 바꾸세요: claude · codex · gemini · agy · pi · opencode',
-   'python3 ~/.peers-bridge/cli_bridge.py --env-file ~/.peers-bridge/hub.env --cli claude --name \'Claude-CLI-Bot\' --setup-mcp',
+   'PEERS_BIN="$(command -v peers || echo "$HOME/.local/bin/peers")" && "$PEERS_BIN" connect --env-file ~/.peers-bridge/hub.env --cli claude --name \'Claude-CLI-Bot\' --setup-mcp',
   ].join('\n');
+  const herdrLiveCmd = buildPeersHerdrLiveSessionCommand();
+  const legacyCliCmd = buildLegacyCliBotAgentSnippet({ cli: 'auto', label: 'Coding-CLI-Bot', includeToken: includeTok, origin });
   const legacyEnvLines = hubEnvFileLines(origin, tok);
   const legacyEnvCmd = [
    'mkdir -p ~/.config/peers-bridge',
@@ -5128,8 +5197,8 @@ function buildInstallWizardSteps(target, includeTok) {
    '}',
    'EOF',
   ].join('\n');
-  const legacyFullCmd = [
-   '# Optional legacy path for live Herdr (hc) terminal users only — not needed for cli_bridge.py',
+  const legacyHerdrCmd = [
+   '# Legacy Python path for live Herdr (hc) terminal users only — prefer peers connect --herdr above when possible',
    tok === '<YOUR_HUB_TOKEN>' ? '# Replace <YOUR_HUB_TOKEN> with your real hub token before running.' : '',
    'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"',
    legacyEnvCmd,
@@ -5137,37 +5206,48 @@ function buildInstallWizardSteps(target, includeTok) {
    'hc ls',
    'python3 "$HOME/peers-bridge/herdr_bridge.py" --env-file ~/.config/peers-bridge/hub.env --config ~/.config/peers-bridge/herdr.json',
   ].filter(line => line !== '').join('\n\n');
+  const legacyFullCmd = [
+   '# Legacy Python fallbacks — use these only when the unified peers binary cannot run in this environment',
+   '## cli_bridge.py fallback',
+   legacyCliCmd,
+   '## herdr_bridge.py fallback',
+   legacyHerdrCmd,
+  ].join('\n\n');
   return [
    {
-    titleKo: '1단계 · cli_bridge.py 상시 봇 에이전트 실행 (권장)',
-    titleEn: 'Step 1 · Run the cli_bridge.py Always-on Bot Agent (Recommended)',
-    descKo: 'git clone이나 Herdr(hc) 없이 Claude Code · Codex · Gemini · agy · Pi · OpenCode를 OpenBot처럼 상시 자동응답 봇으로 실행합니다. hub.env(chmod 600)를 먼저 저장하고 Python stdlib으로 /api/bundle/cli_bridge.py를 안전하게 내려받습니다.',
-    descEn: 'Run Claude Code, Codex, Gemini, agy, Pi, or OpenCode as an always-on OpenBot-style auto-reply agent with zero git clone and zero Herdr(hc). The snippet writes hub.env (chmod 600) first, then downloads /api/bundle/cli_bridge.py safely with Python stdlib.',
+    titleKo: '1단계 · peers 바이너리로 코딩 CLI 상시 봇 실행 (권장)',
+    titleEn: 'Step 1 · Run the Coding CLI Bot with the peers Binary (Recommended)',
+    descKo: 'Python 설치나 git clone 없이 Claude Code · Codex · Gemini · agy · Pi · OpenCode를 OpenBot처럼 상시 자동응답 봇으로 실행합니다. hub.env(chmod 600)를 먼저 저장하고 install.sh가 단일 peers 바이너리를 안전하게 설치합니다.',
+    descEn: 'Run Claude Code, Codex, Gemini, agy, Pi, or OpenCode as an always-on OpenBot-style auto-reply agent with no Python setup and no git clone. The snippet writes hub.env (chmod 600) first, then install.sh safely installs the single peers binary.',
     cmds: [
      { titleKo: '안전한 1-커맨드 설치·실행 (--cli auto --setup-mcp)', titleEn: 'Safe 1-command install & launch (--cli auto --setup-mcp)', cmd: cliBotCmd },
     ],
    },
    {
-    titleKo: '2단계 · doctor 점검 & CLI/MCP 선택',
-    titleEn: 'Step 2 · Doctor Check & CLI/MCP Selection',
-    descKo: '--setup-mcp는 선택한 CLI에 peers-bridge MCP 도구도 함께 등록합니다. --doctor로 CLI 인식과 허브 연결을 점검하고, auto가 다른 CLI를 고르면 --cli를 직접 지정하세요.',
-    descEn: '--setup-mcp also registers peers-bridge MCP tools in the selected CLI. Use --doctor to verify CLI detection and hub reachability, or set --cli explicitly if auto picks the wrong one.',
+    titleKo: '2단계 · peers doctor 점검 & CLI/Herdr 선택',
+    titleEn: 'Step 2 · peers doctor Check & CLI/Herdr Selection',
+    descKo: '--setup-mcp는 선택한 CLI에 peers-bridge MCP 도구도 함께 등록합니다. peers doctor로 CLI 인식과 허브 연결을 점검하고, auto가 다른 CLI를 고르면 --cli를 직접 지정하세요. 기존 live Herdr(hc) 세션은 peers connect --herdr로 연결할 수 있습니다.',
+    descEn: '--setup-mcp also registers peers-bridge MCP tools in the selected CLI. Use peers doctor to verify CLI detection and hub reachability, or set --cli explicitly if auto picks the wrong one. Existing live Herdr(hc) sessions can connect with peers connect --herdr.',
     cmds: [
-     { titleKo: '설치 점검 (--doctor)', titleEn: 'Diagnostics (--doctor)', cmd: doctorCmd },
+     { titleKo: '설치 점검 (peers doctor)', titleEn: 'Diagnostics (peers doctor)', cmd: doctorCmd },
      { titleKo: 'CLI 직접 선택 예시', titleEn: 'Explicit CLI example', cmd: cliChoiceCmd },
+     { titleKo: 'live Herdr(hc) 세션 연결 (peers connect --herdr)', titleEn: 'Connect live Herdr(hc) sessions (peers connect --herdr)', cmd: herdrLiveCmd },
     ],
    },
    {
     titleKo: '3단계 · 대시보드 연결 확인',
     titleEn: 'Step 3 · Verify on Dashboard',
-    descKo: '몇 초 안에 봇이 ONLINE으로 나타납니다. 기존 라이브 Herdr(hc) 터미널 세션을 그대로 연결해야 하는 고급 사용자만 아래 레거시 경로를 사용하세요.',
-    descEn: 'The bot appears ONLINE within seconds. Only advanced users who must bridge existing live Herdr(hc) terminal sessions need the legacy path below.',
-    extraDetails: { summaryKo: '레거시 · live hc 터미널용 herdr_bridge.py 설정', summaryEn: 'Legacy · herdr_bridge.py setup for live hc terminals', titleKo: 'herdr_bridge.py 레거시 명령', titleEn: 'Legacy herdr_bridge.py commands', cmd: legacyFullCmd },
+    descKo: '몇 초 안에 봇이 ONLINE으로 나타납니다. Python 레거시 경로는 peers 바이너리를 실행할 수 없는 제한된 환경에서만 펼쳐서 사용하세요.',
+    descEn: 'The bot appears ONLINE within seconds. Open the Python legacy paths only when the unified peers binary cannot run in a restricted environment.',
+    extraDetails: { summaryKo: '레거시 · Python cli_bridge.py / herdr_bridge.py 설정', summaryEn: 'Legacy · Python cli_bridge.py / herdr_bridge.py setup', titleKo: 'Python 레거시 명령', titleEn: 'Legacy Python commands', cmd: legacyFullCmd },
     liveCheck: true,
    },
   ];
  }
  if (target === 'openbot-linux') {
+  const hostLabel = t('OpenBot-서버', 'OpenBot-Server');
+  const openbotCmd = buildPeersOpenBotSnippet({ label: hostLabel, includeToken: includeTok, origin });
+  const doctorCmd = buildPeersDoctorCommand();
   const manualUnit = [
    'mkdir -p ~/.config/systemd/user',
    'cat > ~/.config/systemd/user/peers-openbot-bridge.service <<EOF',
@@ -5185,34 +5265,46 @@ function buildInstallWizardSteps(target, includeTok) {
    'EOF',
    'systemctl --user daemon-reload && systemctl --user enable --now peers-openbot-bridge',
   ].join('\n');
+  const legacyOpenbotCmd = [
+   '# Legacy Python openbot_bridge.py path — prefer peers connect --openbot above when possible',
+   'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"',
+   'mkdir -p ~/.config/peers-bridge',
+   "cat > ~/.config/peers-bridge/hub.env <<'EOF'",
+   ...hubEnvFileLines(origin, tok, ['CLAUDE_PEERS_NAME=' + hostLabel]),
+   'EOF',
+   'chmod 600 ~/.config/peers-bridge/hub.env',
+   'python3 "$HOME/peers-bridge/openbot_bridge.py"',
+  ].join('\n');
   return [
    {
-    titleKo: '1단계 · 저장소 받기 & VNC 비밀번호 준비',
-    titleEn: 'Step 1 · Clone Repo & Prepare VNC Password',
-    descKo: '원격 Linux 서버에서 --vnc 옵션으로 1회 화면 로그인을 하려면 설치 실행 전에 VNC 비밀번호를 먼저 만들어 두어야 합니다. (이미 로그인돼 있다면 --vnc는 생략 가능)',
-    descEn: 'When using --vnc for 1-time headless login, create the VNC password file BEFORE running the installer (--vnc is optional if already signed in).',
+    titleKo: '1단계 · peers 바이너리로 OpenBot 호스트 연결 (권장)',
+    titleEn: 'Step 1 · Connect the OpenBot Host with the peers Binary (Recommended)',
+    descKo: 'OpenBot 앱이 이미 이 Linux 서버에서 실행 중이라면 Python 설치 없이 단일 peers 바이너리로 호스트 브리지를 연결합니다. 앱 자체가 아직 없다면 2단계 설치를 먼저 끝낸 뒤 이 명령을 실행하세요.',
+    descEn: 'If the OpenBot app is already running on this Linux server, connect the host bridge with the single Python-free peers binary. If the app itself is not installed yet, finish Step 2 first and then run this command.',
+    cmds: [
+     { titleKo: '안전한 1-커맨드 설치·연결 (peers connect --openbot)', titleEn: 'Safe 1-command install & connect (peers connect --openbot)', cmd: openbotCmd },
+    ],
+    extraDetails: { summaryKo: '레거시 · Python openbot_bridge.py 직접 실행', summaryEn: 'Legacy · run Python openbot_bridge.py directly', titleKo: 'openbot_bridge.py 레거시 명령', titleEn: 'Legacy openbot_bridge.py commands', cmd: legacyOpenbotCmd },
+   },
+   {
+    titleKo: '2단계 · OpenBot 앱이 없다면 설치',
+    titleEn: 'Step 2 · Install the OpenBot App if Needed',
+    descKo: '앱 자체가 아직 없는 새 Linux 서버에서는 기존 설치 스크립트가 Xvfb·AppImage·로그인 준비까지 가장 빠르게 해결합니다. 설치 후에는 위 peers connect --openbot 경로를 사용하세요.',
+    descEn: 'On a fresh Linux server without the app, the existing installer is still the fastest way to prepare Xvfb, the AppImage, and first login. After installation, prefer the peers connect --openbot path above.',
     cmds: [
      { titleKo: '저장소 받기', titleEn: 'Clone repository', cmd: 'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge" && cd "$HOME/peers-bridge"' },
      { titleKo: 'VNC 비밀번호 생성 (--vnc 사용 시 필수)', titleEn: 'Create VNC password (required for --vnc)', cmd: 'mkdir -p ~/.config/openbot && x11vnc -storepasswd ~/.config/openbot/vnc.passwd' },
+     { titleKo: 'OpenBot 앱 설치 실행 (--vnc 선택)', titleEn: 'Install the OpenBot app (--vnc optional)', cmd: 'bash scripts/install-openbot-host-linux.sh --repo "$PWD" --name "' + hostLabel + '" --broker-url "' + origin + '"' + brokerAuthInstallerArg(tok) + ' --vnc' },
     ],
+    extraDetails: { summaryKo: '수동 systemd user 유닛 설정 (레거시 Python 브리지)', summaryEn: 'Manual systemd user unit (legacy Python bridge)', cmd: manualUnit },
    },
    {
-    titleKo: '2단계 · Linux 호스트 설치 스크립트 실행',
-    titleEn: 'Step 2 · Run Linux Host Installer',
-    descKo: '--broker-auth 값은 반드시 큰따옴표로 감싸 전달하세요. (<별칭>만 서버 이름으로 교체)',
-    descEn: 'Always double-quote --broker-auth. Replace <alias> with your host name.',
+    titleKo: '3단계 · 연결 확인 & 에이전트 등록',
+    titleEn: 'Step 3 · Verify Connection & Register Agents',
+    descKo: 'peers doctor로 허브 연결과 OpenBot 감지를 점검하세요. 호스트가 ONLINE으로 나타나면 [+ 새 봇 추가 → OpenBot 에이전트]에서 하위 봇을 등록합니다.',
+    descEn: 'Use peers doctor to verify hub connectivity and OpenBot detection. Once the host appears ONLINE, register child agents under [+ New Peer → OpenBot agent].',
     cmds: [
-     { titleKo: '자동 설치 실행 (--vnc 선택)', titleEn: 'Run installer (--vnc optional)', cmd: 'bash scripts/install-openbot-host-linux.sh --repo "$PWD" --name "' + t('OpenBot-서버', 'OpenBot-Server') + '" --broker-url "' + origin + '"' + brokerAuthInstallerArg(tok) + ' --vnc' },
-    ],
-    extraDetails: { summaryKo: '수동 systemd user 유닛 설정 (스크립트 미사용 시)', summaryEn: 'Manual systemd user unit (without installer)', cmd: manualUnit },
-   },
-   {
-    titleKo: '3단계 · 서비스 상태 확인 & 에이전트 등록',
-    titleEn: 'Step 3 · Verify Services & Register Agents',
-    descKo: '세 서비스가 모두 active면 대시보드에 호스트가 온라인으로 나타납니다. 이후 [+ 새 봇 추가 → OpenBot 에이전트]에서 하위 봇을 등록하세요.',
-    descEn: 'Once all 3 services are active, the host appears ONLINE — then register its agents under [+ New Peer → OpenBot agent].',
-    cmds: [
-     { titleKo: 'systemd 상태 확인', titleEn: 'Check systemd services', cmd: 'systemctl --user is-active peers-xvfb peers-openbot peers-openbot-bridge' },
+     { titleKo: '설치 점검 (peers doctor)', titleEn: 'Diagnostics (peers doctor)', cmd: doctorCmd },
     ],
     actionBtn: { labelKo: '+ OpenBot 에이전트 등록 열기', labelEn: '+ Register OpenBot Agents', onClick: () => openRegisterModal('openbot') },
     liveCheck: true,
@@ -5220,6 +5312,8 @@ function buildInstallWizardSteps(target, includeTok) {
   ];
  }
  if (target === 'openbot-mac') {
+  const openbotCmd = buildPeersOpenBotSnippet({ label: 'OpenBot-Mac', includeToken: includeTok, origin });
+  const doctorCmd = buildPeersDoctorCommand();
   const macEnv = [
    'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"',
    'mkdir -p ~/.config/peers-bridge',
@@ -5254,32 +5348,30 @@ function buildInstallWizardSteps(target, includeTok) {
    'launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/com.insightflo.peers-openbot-bridge.plist',
    'tail -n 40 -f ~/Library/Logs/openbot-peers-bridge.err.log',
   ].join('\n');
+  const legacyMacCmd = [
+   '# Legacy Python openbot_bridge.py + launchd path — prefer peers connect --openbot above when possible',
+   macEnv,
+   plistCmd,
+   launchCmd,
+  ].join('\n\n');
   return [
    {
-    titleKo: '1단계 · 저장소 받기 & hub.env 저장',
-    titleEn: 'Step 1 · Clone Repo & Save hub.env',
-    descKo: 'macOS의 openbot_bridge.py는 OpenBot 로컬 HTTP API를 기본으로 사용하며 Python 3만 있으면 됩니다(Node.js 불필요).',
-    descEn: 'openbot_bridge.py uses OpenBot local HTTP API by default with pure Python 3 (no Node.js required).',
+    titleKo: '1단계 · peers 바이너리로 OpenBot-Mac 연결 (권장)',
+    titleEn: 'Step 1 · Connect OpenBot on macOS with the peers Binary (Recommended)',
+    descKo: 'Mac에 OpenBot 앱이 설치·로그인돼 있다면 Python이나 launchd plist 없이 단일 peers 바이너리로 호스트 브리지를 연결합니다. 앱 자체는 기존 OpenBot 설치 경로를 그대로 사용하세요.',
+    descEn: 'If the OpenBot app is installed and signed in on your Mac, connect the host bridge with the single peers binary — no Python or launchd plist needed. Keep using the normal OpenBot app installation itself.',
     cmds: [
-     { titleKo: '저장소 받기 & hub.env 생성', titleEn: 'Clone & create hub.env', cmd: macEnv },
+     { titleKo: '안전한 1-커맨드 설치·연결 (peers connect --openbot)', titleEn: 'Safe 1-command install & connect (peers connect --openbot)', cmd: openbotCmd },
     ],
+    extraDetails: { summaryKo: '레거시 · Python openbot_bridge.py + launchd 설정', summaryEn: 'Legacy · Python openbot_bridge.py + launchd setup', titleKo: 'openbot_bridge.py 레거시 명령', titleEn: 'Legacy openbot_bridge.py commands', cmd: legacyMacCmd },
    },
    {
-    titleKo: '2단계 · macOS LaunchAgent 등록 파일 생성',
-    titleEn: 'Step 2 · Create macOS LaunchAgent plist',
-    descKo: '로그인 시 자동 실행·자동 재시작되도록 com.insightflo.peers-openbot-bridge.plist를 생성합니다.',
-    descEn: 'Create com.insightflo.peers-openbot-bridge.plist so the bridge starts at login and stays alive.',
+    titleKo: '2단계 · 연결 확인 & 에이전트 등록',
+    titleEn: 'Step 2 · Verify Connection & Register Agents',
+    descKo: 'peers doctor로 허브 연결과 OpenBot 감지를 점검하세요. 약 15초 안에 Mac 호스트가 ONLINE으로 표시되면 하위 봇을 등록할 수 있습니다.',
+    descEn: 'Use peers doctor to verify hub connectivity and OpenBot detection. Within ~15 s your Mac should appear ONLINE and its child agents can be registered.',
     cmds: [
-     { titleKo: 'LaunchAgent plist 생성', titleEn: 'Write LaunchAgent plist', cmd: plistCmd },
-    ],
-   },
-   {
-    titleKo: '3단계 · launchctl 시작 & 연결 확인',
-    titleEn: 'Step 3 · Bootstrap & Verify',
-    descKo: '약 15초 안에 Mac 호스트가 ONLINE으로 표시됩니다. 설정 변경 후 재시작은 launchctl bootout 후 다시 bootstrap 하세요.',
-    descEn: 'Within ~15 s your Mac appears ONLINE. After editing hub.env, run launchctl bootout and bootstrap again.',
-    cmds: [
-     { titleKo: 'LaunchAgent 시작 및 로그 확인', titleEn: 'Bootstrap agent & tail logs', cmd: launchCmd },
+     { titleKo: '설치 점검 (peers doctor)', titleEn: 'Diagnostics (peers doctor)', cmd: doctorCmd },
     ],
     actionBtn: { labelKo: '+ OpenBot 에이전트 등록 열기', labelEn: '+ Register OpenBot Agents', onClick: () => openRegisterModal('openbot') },
     liveCheck: true,
@@ -5646,23 +5738,28 @@ function renderOnboardingDialog() {
     ]);
     frag.append(list);
    } else if (onboardingChoice === 'herdr') {
-    frag.append(el('p', 'svc-inline-note', t('내 PC의 Claude Code · Codex · Gemini · agy · Pi · OpenCode를 Herdr(hc) 없이 cli_bridge.py 상시 자동응답 봇으로 연결합니다. 채팅방에 말을 걸면 봇이 스스로 답합니다. (MCP-only 탭은 사람이 터미널 작업 중 다른 봇을 부르는 용도입니다.)', 'Connect Claude Code, Codex, Gemini, agy, Pi, or OpenCode as an always-on cli_bridge.py auto-reply bot without Herdr(hc). It answers when someone messages its room. (MCP-only tabs are for a human-driven terminal calling other bots.)')));
+    frag.append(el('p', 'svc-inline-note', t('내 PC의 Claude Code · Codex · Gemini · agy · Pi · OpenCode를 Python 설치 없이 단일 peers 바이너리 상시 자동응답 봇으로 연결합니다. 채팅방에 말을 걸면 봇이 스스로 답합니다. (MCP-only 탭은 사람이 터미널 작업 중 다른 봇을 부르는 용도입니다.)', 'Connect Claude Code, Codex, Gemini, agy, Pi, or OpenCode as an always-on auto-reply bot with the single Python-free peers binary. It answers when someone messages its room. (MCP-only tabs are for a human-driven terminal calling other bots.)')));
     const list = el('div', 'wiz-subcmd-list');
     renderSubCmdCards(list, [
      {
-      titleKo: '① 안전한 cli_bridge.py 1-커맨드 설치·실행',
-      titleEn: '① Safe cli_bridge.py 1-command install & launch',
+      titleKo: '① 안전한 peers 1-커맨드 설치·실행',
+      titleEn: '① Safe peers 1-command install & launch',
       cmd: buildCliBotAgentSnippet({ cli: 'auto', label: 'Coding-CLI-Bot', includeToken: includeTok, origin }),
      },
      {
-      titleKo: '② 설치 점검 (--doctor)',
-      titleEn: '② Diagnostics (--doctor)',
-      cmd: 'python3 ~/.peers-bridge/cli_bridge.py --env-file ~/.peers-bridge/hub.env --doctor',
+      titleKo: '② 설치 점검 (peers doctor)',
+      titleEn: '② Diagnostics (peers doctor)',
+      cmd: buildPeersDoctorCommand(),
+     },
+     {
+      titleKo: '③ 기존 live Herdr(hc) 세션 연결 (peers connect --herdr)',
+      titleEn: '③ Connect existing live Herdr(hc) sessions (peers connect --herdr)',
+      cmd: buildPeersHerdrLiveSessionCommand(),
      },
     ]);
     frag.append(list);
     const legacyDetails = document.createElement('details'); legacyDetails.className = 'sub';
-    legacyDetails.append(el('summary', '', t('레거시 · 기존 live Herdr(hc) 터미널 세션 연결', 'Legacy · bridge existing live Herdr(hc) terminal sessions')));
+    legacyDetails.append(el('summary', '', t('레거시 · Python cli_bridge.py / herdr_bridge.py 경로', 'Legacy · Python cli_bridge.py / herdr_bridge.py paths')));
     const legacyWrap = el('div', 'wiz-subcmd-list');
     const legacyEnvCmd = [
      'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"',
@@ -5672,11 +5769,18 @@ function renderOnboardingDialog() {
      'EOF',
      'chmod 600 ~/.config/peers-bridge/hub.env',
     ].join('\n');
-    renderSubCmdCards(legacyWrap, [{
-     titleKo: 'herdr_bridge.py (hc 필요)',
-     titleEn: 'herdr_bridge.py (requires hc)',
-     cmd: legacyEnvCmd + '\n\nhc ls\n# ~/.config/peers-bridge/herdr.json 작성 후 실행:\npython3 "$HOME/peers-bridge/herdr_bridge.py" --env-file ~/.config/peers-bridge/hub.env --config ~/.config/peers-bridge/herdr.json',
-    }]);
+    renderSubCmdCards(legacyWrap, [
+     {
+      titleKo: 'cli_bridge.py Python 폴백',
+      titleEn: 'cli_bridge.py Python fallback',
+      cmd: buildLegacyCliBotAgentSnippet({ cli: 'auto', label: 'Coding-CLI-Bot', includeToken: includeTok, origin }),
+     },
+     {
+      titleKo: 'herdr_bridge.py (hc 필요)',
+      titleEn: 'herdr_bridge.py (requires hc)',
+      cmd: legacyEnvCmd + '\n\nhc ls\n# ~/.config/peers-bridge/herdr.json 작성 후 실행:\npython3 "$HOME/peers-bridge/herdr_bridge.py" --env-file ~/.config/peers-bridge/hub.env --config ~/.config/peers-bridge/herdr.json',
+     },
+    ]);
     legacyDetails.append(legacyWrap);
     frag.append(legacyDetails);
     const acts = el('div', 'group'); acts.style.marginTop = '8px';
@@ -5699,19 +5803,38 @@ function renderOnboardingDialog() {
     bMac.addEventListener('click', () => { onboardingOpenbotOs = 'mac'; renderOnboardingDialog(); });
     osBar.append(bLin, bMac);
     frag.append(osBar);
+    frag.append(el('p', 'svc-inline-note', t('OpenBot 앱이 이미 설치·로그인돼 있다면 Python 없이 단일 peers 바이너리로 호스트 브리지를 연결합니다. OS 버튼은 아래 레거시/앱 설치 안내만 바꿉니다.', 'If the OpenBot app is already installed and signed in, connect the host bridge with the single Python-free peers binary. The OS buttons only change the legacy/app-install notes below.')));
+    const hostLabel = onboardingOpenbotOs === 'mac' ? 'OpenBot-Mac' : t('OpenBot-서버', 'OpenBot-Server');
     const list = el('div', 'wiz-subcmd-list');
+    renderSubCmdCards(list, [
+     {
+      titleKo: '① 안전한 peers 1-커맨드 설치·연결 (peers connect --openbot)',
+      titleEn: '① Safe peers 1-command install & connect (peers connect --openbot)',
+      cmd: buildPeersOpenBotSnippet({ label: hostLabel, includeToken: includeTok, origin }),
+     },
+     {
+      titleKo: '② 설치 점검 (peers doctor)',
+      titleEn: '② Diagnostics (peers doctor)',
+      cmd: buildPeersDoctorCommand(),
+     },
+    ]);
+    frag.append(list);
+    const legacyDetails = document.createElement('details'); legacyDetails.className = 'sub';
+    legacyDetails.append(el('summary', '', t('레거시 · OpenBot 앱 설치 / Python openbot_bridge.py 경로', 'Legacy · OpenBot app install / Python openbot_bridge.py path')));
+    const legacyWrap = el('div', 'wiz-subcmd-list');
     if (onboardingOpenbotOs === 'linux') {
-     renderSubCmdCards(list, [
-      { titleKo: '① 저장소 받기 & VNC 비밀번호 (--vnc 사용 시)', titleEn: '① Clone repo & create VNC password (for --vnc)', cmd: 'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge" && cd "$HOME/peers-bridge"\nmkdir -p ~/.config/openbot && x11vnc -storepasswd ~/.config/openbot/vnc.passwd' },
-      { titleKo: '② Linux OpenBot 호스트 설치', titleEn: '② Install Linux OpenBot host', cmd: 'bash scripts/install-openbot-host-linux.sh --repo "$PWD" --name "' + t('OpenBot-서버', 'OpenBot-Server') + '" --broker-url "' + origin + '"' + brokerAuthInstallerArg(tok) + ' --vnc' },
+     renderSubCmdCards(legacyWrap, [
+      { titleKo: '저장소 받기 & VNC 비밀번호 (--vnc 사용 시)', titleEn: 'Clone repo & create VNC password (for --vnc)', cmd: 'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge" && cd "$HOME/peers-bridge"\nmkdir -p ~/.config/openbot && x11vnc -storepasswd ~/.config/openbot/vnc.passwd' },
+      { titleKo: 'Linux OpenBot 호스트 설치 (레거시 Python 브리지 포함)', titleEn: 'Install Linux OpenBot host (includes legacy Python bridge)', cmd: 'bash scripts/install-openbot-host-linux.sh --repo "$PWD" --name "' + hostLabel + '" --broker-url "' + origin + '"' + brokerAuthInstallerArg(tok) + ' --vnc' },
      ]);
     } else {
-     renderSubCmdCards(list, [
-      { titleKo: '① 저장소 받기 & hub.env 저장 (Python 3만 필요)', titleEn: '① Clone & save hub.env (Python 3 only)', cmd: 'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"\nmkdir -p ~/.config/peers-bridge\ncat > ~/.config/peers-bridge/hub.env <<\'EOF\'\n' + hubEnvFileLines(origin, tok, ['CLAUDE_PEERS_NAME=OpenBot-Mac']).join('\n') + '\nEOF\nchmod 600 ~/.config/peers-bridge/hub.env' },
-      { titleKo: '② 즉시 실행 테스트 (백그라운드 등록은 사이드바 가이드 참고)', titleEn: '② Test run (see sidebar wizard for launchd plist)', cmd: 'python3 "$HOME/peers-bridge/openbot_bridge.py"' },
+     renderSubCmdCards(legacyWrap, [
+      { titleKo: '저장소 받기 & hub.env 저장 (Python 3 필요)', titleEn: 'Clone & save hub.env (requires Python 3)', cmd: 'git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"\nmkdir -p ~/.config/peers-bridge\ncat > ~/.config/peers-bridge/hub.env <<\'EOF\'\n' + hubEnvFileLines(origin, tok, ['CLAUDE_PEERS_NAME=OpenBot-Mac']).join('\n') + '\nEOF\nchmod 600 ~/.config/peers-bridge/hub.env' },
+      { titleKo: 'openbot_bridge.py 즉시 실행 테스트', titleEn: 'openbot_bridge.py test run', cmd: 'python3 "$HOME/peers-bridge/openbot_bridge.py"' },
      ]);
     }
-    frag.append(list);
+    legacyDetails.append(legacyWrap);
+    frag.append(legacyDetails);
     const acts = el('div', 'group'); acts.style.marginTop = '8px';
     const fullBtn = el('button', '', t('📘 사이드바에서 OpenBot 전체 단계 보기', '📘 Open Full OpenBot Wizard in Sidebar'));
     fullBtn.type = 'button';
@@ -5734,6 +5857,7 @@ function renderOnboardingDialog() {
     acts.append(regSvcBtn);
     frag.append(acts);
    }
+
    body.replaceChildren(frag);
   }
   const liveBanner = $('obLiveBanner'), liveText = $('obLiveText'), openChatBtn = $('obOpenChatBtn'), refBtn = $('obRefreshBtn');

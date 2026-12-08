@@ -180,25 +180,9 @@ chmod 600 ~/.peers-bridge/hub.env &&
 cat > ~/.peers-bridge/hub.env <<'EOF' &&
 $hubEnv
 EOF
-python3 - <<'PY' &&
-from pathlib import Path
-import urllib.request
-
-env = {}
-for line in Path.home().joinpath('.peers-bridge/hub.env').read_text().splitlines():
-    if '=' in line and not line.lstrip().startswith('#'):
-        key, value = line.split('=', 1)
-        env[key.strip()] = value.strip()
-url = env['CLAUDE_PEERS_BROKER_URL'].rstrip('/') + '/api/bundle/cli_bridge.py'
-req = urllib.request.Request(url)
-token = env.get('CLAUDE_PEERS_BROKER_AUTH', '').strip()
-if token:
-    req.add_header('Authorization', 'Bearer ' + token)
-out = Path.home() / '.peers-bridge' / 'cli_bridge.py'
-out.write_bytes(urllib.request.urlopen(req, timeout=30).read())
-out.chmod(0o755)
-PY
-python3 ~/.peers-bridge/cli_bridge.py --env-file ~/.peers-bridge/hub.env --cli $cli --name $peerName --setup-mcp''';
+curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh &&
+PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
+"\$PEERS_BIN" connect --env-file ~/.peers-bridge/hub.env --cli $cli --name $peerName --setup-mcp''';
     }
 
     String buildClaudeMcpCommand() {
@@ -271,8 +255,8 @@ python3 ~/.peers-bridge/cli_bridge.py --env-file ~/.peers-bridge/hub.env --cli $
                     const SizedBox(height: 6),
                     Text(
                       s.t(
-                        '선택한 코딩 CLI를 cli_bridge.py 상시 실행 봇으로 띄워 허브 메시지를 자동으로 받아 답합니다. 아래 MCP 설정은 앱이 열려 있을 때 도구로만 연결되는 방식입니다.',
-                        'This launches the selected coding CLI as an always-on cli_bridge.py bot that receives hub messages and replies automatically. The MCP setup below only connects it as a tool while that app is open.',
+                        '선택한 코딩 CLI를 단일 peers 바이너리 상시 실행 봇으로 띄워 허브 메시지를 자동으로 받아 답합니다. macOS·Linux·Windows에서 Python 설정 없이 실행되며, 레거시 cli_bridge.py도 계속 사용할 수 있고 수동 업데이트는 peers self-update입니다. 아래 MCP 설정은 앱이 열려 있을 때 도구로만 연결되는 방식입니다.',
+                        'This launches the selected coding CLI as an always-on bot with the single peers binary — no Python setup needed on macOS, Linux, or Windows. Legacy cli_bridge.py remains available, and peers self-update handles manual updates. The MCP setup below only connects it as a tool while that app is open.',
                       ),
                       style: TextStyle(
                         fontSize: 12,
