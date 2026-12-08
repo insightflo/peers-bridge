@@ -861,6 +861,7 @@ class BotAgent:
         self._processes: dict[subprocess.Popen[str], str] = {}
         self._interrupted_processes: set[subprocess.Popen[str]] = set()
         self._interrupt_pending = False
+        self._last_interrupt_seq = 0
         self._in_flight_ids: set[int] = set()
         self._activity = "idle"
         self._activity_detail = ""
@@ -1043,10 +1044,17 @@ class BotAgent:
                     parsed = loaded
             except Exception:
                 parsed = None
-        if parsed and str(parsed.get("type") or "").strip().lower() == "interrupt":
-            target = str(parsed.get("peer_id") or "").strip()
+        is_interrupt_event = event_name == "interrupt" or (
+            parsed is not None and str(parsed.get("type") or "").strip().lower() == "interrupt"
+        )
+        if is_interrupt_event:
+            target = str((parsed or {}).get("peer_id") or "").strip()
             if not target or target == listener_peer_id or target == self.peer_id:
-                self.interrupt(reason="hub")
+                raw_seq = (parsed or {}).get("seq")
+                if raw_seq is not None:
+                    self._maybe_handle_interrupt_seq(raw_seq, reason="hub")
+                else:
+                    self.interrupt(reason="hub")
         if event_name == "peer_update_requested":
             if self.update_callback:
                 self.update_callback()
@@ -1112,12 +1120,27 @@ class BotAgent:
         self._sse_thread = threading.Thread(target=self._sse_loop, name=f"cli-sse-{self.alias}", daemon=True)
         self._sse_thread.start()
 
+    def _maybe_handle_interrupt_seq(self, raw_seq: Any, *, reason: str) -> bool:
+        try:
+            seq = int(raw_seq)
+        except (TypeError, ValueError):
+            return False
+        if seq <= 0:
+            return False
+        with self._lock:
+            if seq <= self._last_interrupt_seq:
+                return False
+            self._last_interrupt_seq = seq
+        self.interrupt(reason=reason)
+        return True
+
     def interrupt(self, *, reason: str = "command") -> None:
         del reason
         with self._lock:
             processes = list(self._processes)
             if not processes:
-                self._interrupt_pending = True
+                if self._active_work > 0:
+                    self._interrupt_pending = True
                 return
             for proc in processes:
                 self._interrupted_processes.add(proc)
@@ -1140,7 +1163,9 @@ class BotAgent:
                         except Exception:
                             pass
 
-            threading.Timer(2.0, force_kill).start()
+            timer = threading.Timer(2.0, force_kill)
+            timer.daemon = True
+            timer.start()
 
     def _mark_done(self, ids: Iterable[Any]) -> None:
         for raw in ids:
@@ -1217,6 +1242,7 @@ class BotAgent:
         stdin_spec = subprocess.PIPE if inv.stdin_text is not None else subprocess.DEVNULL
         with self._lock:
             if self._interrupt_pending:
+                self._interrupt_pending = False
                 return -15, "", "interrupted", True
         proc = subprocess.Popen(
             inv.argv,
@@ -1328,7 +1354,7 @@ class BotAgent:
                 self._send_reply(msg, "중단했습니다.")
                 return
             result = parse_cli_output(self.cli, stdout, output_file_text=output_file_text)
-            if result.session_id:
+            if code == 0 and not result.is_error and result.session_id:
                 self.state.set_session(self.agent_key, room_id, {"session_id": result.session_id})
             if code != 0 and not result.text:
                 detail = self._redact((stderr or stdout or f"exit {code}").strip())[:700]
@@ -1351,7 +1377,12 @@ class BotAgent:
             try:
                 first = work_queue.get(timeout=0.5)
             except queue.Empty:
-                return
+                with self._lock:
+                    if work_queue.empty():
+                        if self._room_threads.get(room_id) is threading.current_thread():
+                            self._room_threads.pop(room_id, None)
+                        return
+                continue
             batch = [first]
             while True:
                 try:
@@ -1391,6 +1422,11 @@ class BotAgent:
     def _handle_reset(self, msg: dict[str, Any]) -> None:
         room_id = room_key_for_message(msg)
         self.state.reset_session(self.agent_key, room_id)
+        if self.cli == "pi":
+            try:
+                self._session_file_for_room(room_id).unlink(missing_ok=True)
+            except OSError:
+                pass
         self._send_reply(msg, "이 방의 CLI 세션을 초기화했습니다.")
         self._mark_done(list(msg.get("ids") or []))
 
@@ -1404,13 +1440,14 @@ class BotAgent:
         if payload.get("reregister"):
             with self._lock:
                 self.peer_id = ""
+                self._last_interrupt_seq = 0
             self.ensure_registered()
             return 0
         if payload.get("interrupt_seq") is not None:
-            self.interrupt(reason="poll")
+            self._maybe_handle_interrupt_seq(payload.get("interrupt_seq"), reason="poll")
         interrupts = payload.get("interrupts")
-        if isinstance(interrupts, dict) and interrupts:
-            self.interrupt(reason="poll")
+        if isinstance(interrupts, dict) and peer_id in interrupts:
+            self._maybe_handle_interrupt_seq(interrupts.get(peer_id), reason="poll")
         messages = payload.get("messages") or []
         if not isinstance(messages, list):
             return 0
@@ -1770,7 +1807,29 @@ def _upsert_codex_mcp(config_path: Path, url: str, auth: str) -> None:
             f'Authorization = "{_toml_escape(auth)}"',
         ]
     text = "\n".join(output + ([""] if output else []) + block) + "\n"
-    config_path.write_text(text, encoding="utf-8")
+    existing_mode: int | None = None
+    if config_path.exists():
+        try:
+            existing_mode = config_path.stat().st_mode & 0o777
+        except OSError:
+            existing_mode = None
+    fd, tmp_name = tempfile.mkstemp(prefix=".config-", suffix=".toml.tmp", dir=str(config_path.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        target_mode = existing_mode if existing_mode is not None else (0o600 if auth else 0o644)
+        try:
+            os.chmod(tmp_path, target_mode)
+        except OSError:
+            pass
+        os.replace(tmp_path, config_path)
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
 
 
 def _redact_secret(text: str, secrets: Iterable[str]) -> str:

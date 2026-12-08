@@ -324,6 +324,92 @@ class CliBridgeUnitTests(unittest.TestCase):
             self.assertTrue(cli_bridge.is_interrupt_command("!중단"))
             self.assertTrue(cli_bridge.is_interrupt_command("/stop"))
 
+    def test_idle_interrupt_does_not_latch_and_seq_deduplicates(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td).resolve()
+            hub = cli_bridge.HubClient("http://127.0.0.1:1", "")
+            state = cli_bridge.StateStore(root / "state")
+            agent = cli_bridge.BotAgent(hub=hub, state=state, alias="TestBot", cli="claude", cwd=str(root))
+            # Idle interrupt must never latch _interrupt_pending
+            agent.interrupt(reason="idle")
+            self.assertFalse(agent._interrupt_pending)
+            # interrupt_seq deduplication
+            calls: list[str] = []
+            orig_interrupt = agent.interrupt
+            def spy_interrupt(*, reason: str = "command") -> None:
+                calls.append(reason)
+                orig_interrupt(reason=reason)
+            agent.interrupt = spy_interrupt  # type: ignore[method-assign]
+            self.assertTrue(agent._maybe_handle_interrupt_seq(1, reason="poll"))
+            self.assertFalse(agent._maybe_handle_interrupt_seq(1, reason="poll"))
+            self.assertFalse(agent._maybe_handle_interrupt_seq(0, reason="poll"))
+            self.assertTrue(agent._maybe_handle_interrupt_seq(2, reason="hub"))
+            self.assertEqual(calls, ["poll", "hub"])
+            # Pre-spawn latch clears inside _run_cli so subsequent turns recover
+            agent._active_work = 1
+            orig_interrupt(reason="mid-start")
+            self.assertTrue(agent._interrupt_pending)
+            inv = cli_bridge.CliInvocation(argv=[sys.executable, "-c", "print('ok')"], cwd=str(root))
+            code, _, _, interrupted = agent._run_cli(inv, "grp:test")
+            self.assertEqual(code, -15)
+            self.assertTrue(interrupted)
+            self.assertFalse(agent._interrupt_pending)
+            code2, out2, _, interrupted2 = agent._run_cli(inv, "grp:test")
+            self.assertEqual(code2, 0)
+            self.assertFalse(interrupted2)
+            self.assertIn("ok", out2)
+
+    def test_pi_reset_deletes_session_jsonl_file(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td).resolve()
+            hub = cli_bridge.HubClient("http://127.0.0.1:1", "")
+            state = cli_bridge.StateStore(root / "state")
+            agent = cli_bridge.BotAgent(hub=hub, state=state, alias="PiBot", cli="pi", cwd=str(root))
+            session_file = agent._session_file_for_room("grp:pi-room")
+            session_file.write_text('{"type":"turn"}\n', encoding="utf-8")
+            self.assertTrue(session_file.exists())
+            sent: list[str] = []
+            agent._send_reply = lambda msg, text: sent.append(text)  # type: ignore[method-assign]
+            agent._mark_done = lambda ids: None  # type: ignore[method-assign]
+            agent._handle_reset({"room_id": "grp:pi-room", "from_id": "human", "ids": [1]})
+            self.assertFalse(session_file.exists())
+            self.assertTrue(sent and "초기화" in sent[0])
+
+    def test_nonzero_cli_exit_does_not_persist_session_id(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td).resolve()
+            hub = cli_bridge.HubClient("http://127.0.0.1:1", "")
+            state = cli_bridge.StateStore(root / "state")
+            agent = cli_bridge.BotAgent(hub=hub, state=state, alias="CodexBot", cli="codex", cwd=str(root))
+            agent._post_activity = lambda activity, detail="": None  # type: ignore[method-assign]
+            agent._send_reply = lambda msg, text: None  # type: ignore[method-assign]
+            codex_stdout = json.dumps({"type": "thread.started", "thread_id": "bad-thread-1"}) + "\n"
+            agent._run_cli = lambda inv, room_id: (1, codex_stdout, "auth failed", False)  # type: ignore[method-assign]
+            agent._process_message({"id": 9, "from_id": "human", "room_id": "grp:c", "text": "hi"})
+            self.assertEqual(state.get_session(agent.agent_key, "grp:c"), {})
+
+    def test_sanitize_attachment_name_and_codex_toml_atomic_upsert(self) -> None:
+        for hostile in ("../../../etc/passwd", "..\\..\\secret.txt", "/abs/path/file.pdf", "a\x00b.txt", ""):
+            clean = cli_bridge.sanitize_attachment_name(hostile)
+            self.assertNotIn("..", clean)
+            self.assertNotIn("/", clean)
+            self.assertNotIn("\\", clean)
+            self.assertNotIn("\x00", clean)
+            self.assertTrue(len(clean) > 0)
+        with tempfile.TemporaryDirectory() as td:
+            cfg = Path(td) / "config.toml"
+            cli_bridge._upsert_codex_mcp(cfg, "https://hub.example/mcp", "Bearer tok-123")
+            mode = cfg.stat().st_mode & 0o777
+            self.assertEqual(mode, 0o600)
+            # Prepend unrelated section and re-upsert without auth
+            cfg.write_text('[other]\nflag = true\n\n' + cfg.read_text(encoding="utf-8"), encoding="utf-8")
+            cli_bridge._upsert_codex_mcp(cfg, "https://hub.example/mcp", "")
+            updated = cfg.read_text(encoding="utf-8")
+            self.assertIn("[other]\nflag = true", updated)
+            self.assertIn("[mcp_servers.peers-bridge]", updated)
+            self.assertNotIn("http_headers", updated)
+            self.assertNotIn("tok-123", updated)
+
 
 class CliBridgeLiveBrokerTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -769,6 +855,79 @@ print(json.dumps({
             self.assertIn(child["agent_id"], {"claude-lead", "claude-review"})
             self.assertEqual(child["client_adapter"], "cli_bridge.py")
         self.assertEqual(len(children), 2)
+
+    def test_idle_interrupt_and_hub_interrupt_api_recover_cleanly(self) -> None:
+        home = self.root / "home"
+        state_dir = self.root / "state"
+        workdir = self.root / "work"
+        for path in (home, state_dir, workdir):
+            path.mkdir(parents=True, exist_ok=True)
+        log_path = self.root / "mock-cli.jsonl"
+        bin_dir = self._write_mock_claude(self.root, log_path)
+        env_file = self.root / "hub.env"
+        self._write_hub_env(env_file)
+        bridge_copy = self.root / "cli_bridge.py"
+        shutil.copy2(REPO_ROOT / "cli_bridge.py", bridge_copy)
+
+        proc = self._start_daemon(
+            [
+                str(bridge_copy),
+                "--env-file",
+                str(env_file),
+                "--cli",
+                "claude",
+                "--name",
+                "Recover-Bot",
+                "--cwd",
+                str(workdir),
+                "--state-dir",
+                str(state_dir),
+                "--poll-interval",
+                "0.3",
+                "--heartbeat-interval",
+                "0.4",
+            ],
+            home=home,
+            bin_dir=bin_dir,
+            log_path=log_path,
+        )
+        self.assertIsNone(proc.poll())
+        peer = _wait_for(lambda: self._find_peer("Recover-Bot"), description="recover bot registration")
+        _, human = self._req("POST", "/api/peers", {"alias": "CEO", "role": "human"}, expected=201)
+
+        # 1. Idle !중단 must not brick subsequent turns
+        self._req(
+            "POST",
+            "/api/messages",
+            {"from_id": human["id"], "to_id": peer["id"], "text": "!중단", "room_id": "grp:rec", "auto_task": False},
+            expected=201,
+        )
+        time.sleep(0.6)
+        self._req(
+            "POST",
+            "/api/messages",
+            {"from_id": human["id"], "to_id": peer["id"], "text": "after idle stop", "room_id": "grp:rec", "auto_task": False},
+            expected=201,
+        )
+        _wait_for(lambda: len(_read_jsonl(log_path)) >= 1, timeout=7.0, description="reply after idle stop")
+        def reply_with(substr: str):
+            _, msgs = self._req("GET", "/api/messages", expected=200)
+            for msg in msgs.get("messages", []):
+                if msg.get("from_id") == peer["id"] and substr in msg.get("text", ""):
+                    return msg
+            return None
+        _wait_for(lambda: reply_with("after idle stop"), timeout=7.0, description="bot reply 1 after idle stop")
+
+        # 2. Dashboard POST /api/peers/:id/interrupt must deduplicate interrupt_seq and not brick next turn
+        self._req("POST", f"/api/peers/{peer['id']}/interrupt", {"room_id": "grp:rec"}, expected=200)
+        time.sleep(0.8)  # allow multiple polls with sticky interrupt_seq=1
+        self._req(
+            "POST",
+            "/api/messages",
+            {"from_id": human["id"], "to_id": peer["id"], "text": "after hub interrupt", "room_id": "grp:rec", "auto_task": False},
+            expected=201,
+        )
+        _wait_for(lambda: reply_with("after hub interrupt"), timeout=7.0, description="bot reply 2 after hub interrupt")
 
 
 if __name__ == "__main__":
