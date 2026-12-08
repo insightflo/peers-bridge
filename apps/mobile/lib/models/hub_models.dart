@@ -224,6 +224,14 @@ class PeerInfo {
   final String? effectiveVoiceProvider;
   final bool hasWakeHook;
 
+  static const Set<String> _remoteBridgeAdapters = {
+    'openbot_bridge.py',
+    'herdr_bridge.py',
+    'grokbot_bridge.py',
+    'service_bridge.py',
+    'cli_bridge.py',
+  };
+
   bool get isOnline => status.toLowerCase() == 'online';
   bool get isHuman => (role ?? '').toLowerCase() == 'human';
   bool get isHost => (kind ?? '').toLowerCase() == 'openbot-host';
@@ -245,7 +253,10 @@ class PeerInfo {
     if (explicit != null && explicit.isNotEmpty) return explicit;
     final k = (kind ?? '').toLowerCase();
     final adapter = (clientAdapter ?? '').toLowerCase();
-    if (isHost || k == 'openbot' || adapter.contains('bridge')) {
+    if (isHost ||
+        k == 'openbot' ||
+        _remoteBridgeAdapters.contains(adapter) ||
+        adapter.contains('bridge')) {
       return 'remote_bridge';
     }
     if (isHuman) return 'manual';
@@ -263,6 +274,8 @@ class PeerInfo {
     }
     return 'python3 $adapter --self-update';
   }
+
+  String get manualUpdateCommand => adapterUpdateCommand;
 
   String get label {
     if (aliasCustom) {
