@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/insightflo/peers-bridge/internal/config"
 	"github.com/insightflo/peers-bridge/internal/hub"
 	"github.com/insightflo/peers-bridge/internal/textutil"
 )
@@ -136,8 +137,11 @@ func NewOpenBotClient(cliPath, nodeBin, automationDir, transport string) *OpenBo
 	if automationDir == "" {
 		automationDir = DefaultAutomationDir()
 	}
+	if strings.TrimSpace(transport) == "" {
+		transport = os.Getenv("OPENBOT_TRANSPORT")
+	}
 	transport = strings.ToLower(strings.TrimSpace(transport))
-	if transport != "api" && transport != "cli" {
+	if transport != "api" && transport != "cli" && transport != "auto" {
 		transport = "auto"
 	}
 	c := &OpenBotClient{CLIPath: cliPath, NodeBin: nodeBin, AutomationDir: automationDir, Transport: transport, HTTP: &http.Client{Timeout: 20 * time.Second}}
@@ -442,6 +446,13 @@ func FormatOpenBotPeerPrompt(m hub.Message, selfAlias string) string {
 	if m.ReplyToID != 0 {
 		b.WriteString("reply_to_id: " + strconv.FormatInt(m.ReplyToID, 10) + "\n")
 	}
+	fromDisplayName := strings.TrimSpace(m.FromDisplayName)
+	if fromDisplayName != "" && fromDisplayName != fromAlias {
+		if hostAlias := strings.TrimSpace(m.FromHostAlias); hostAlias != "" {
+			fromDisplayName += " (" + hostAlias + ")"
+		}
+		b.WriteString("from_name: " + fromDisplayName + "\n")
+	}
 	b.WriteString("from_alias: " + fromAlias + "\n")
 	b.WriteString("from_id: " + fromID + "\n")
 	b.WriteString("from_kind: " + fromKind + "\n")
@@ -621,13 +632,31 @@ type DynamicOpenBotHost struct {
 	Alias  string
 	Logger func(string)
 
-	mu     sync.RWMutex
-	agents []openBotAgentInfo
-	served map[string]hub.ServedPeer
+	AgentsRefreshInterval time.Duration
+	RoutineStatePath      string
+	ReportRoutines        bool
+	ReportQuietRoutines   bool
+	RoutineMaxChars       int
+
+	mu                      sync.RWMutex
+	agents                  []openBotAgentInfo
+	served                  map[string]hub.ServedPeer
+	lastAgentsRefresh       time.Time
+	routineMu               sync.Mutex
+	routineStateInitialized bool
+	reportedRoutineOrder    []string
+	reportedRoutineSet      map[string]bool
 }
 
 func NewDynamicOpenBotHost(hc *hub.Client, client *OpenBotClient, alias string) *DynamicOpenBotHost {
-	return &DynamicOpenBotHost{Hub: hc, Client: client, Alias: alias, served: map[string]hub.ServedPeer{}, Logger: func(string) {}}
+	return &DynamicOpenBotHost{
+		Hub: hc, Client: client, Alias: alias, served: map[string]hub.ServedPeer{}, Logger: func(string) {},
+		AgentsRefreshInterval: openBotAgentsRefreshInterval(),
+		ReportRoutines:        config.ParseBoolEnv("OPENBOT_REPORT_ROUTINES", true),
+		ReportQuietRoutines:   config.ParseBoolEnv("OPENBOT_REPORT_QUIET_ROUTINES", false),
+		RoutineMaxChars:       defaultRoutineMaxChars,
+		reportedRoutineSet:    map[string]bool{},
+	}
 }
 
 func (h *DynamicOpenBotHost) Interrupt(reason string) {}
@@ -661,7 +690,37 @@ func openBotAgentInfos(raw []map[string]string) ([]openBotAgentInfo, []hub.Agent
 	return infos, specs
 }
 
+func openBotAgentsRefreshInterval() time.Duration {
+	const defaultSeconds = 300
+	raw := strings.TrimSpace(os.Getenv("OPENBOT_AGENTS_REFRESH_SECONDS"))
+	if raw == "" {
+		return defaultSeconds * time.Second
+	}
+	seconds, err := strconv.Atoi(raw)
+	if err != nil || seconds <= 0 {
+		return defaultSeconds * time.Second
+	}
+	return time.Duration(seconds) * time.Second
+}
+
+func (h *DynamicOpenBotHost) refreshAgentsDue(ctx context.Context) error {
+	interval := h.AgentsRefreshInterval
+	if interval <= 0 {
+		interval = 300 * time.Second
+	}
+	h.mu.RLock()
+	last := h.lastAgentsRefresh
+	h.mu.RUnlock()
+	if !last.IsZero() && time.Since(last) < interval {
+		return nil
+	}
+	return h.RefreshAgents(ctx)
+}
+
 func (h *DynamicOpenBotHost) RefreshAgents(ctx context.Context) error {
+	h.mu.Lock()
+	h.lastAgentsRefresh = time.Now()
+	h.mu.Unlock()
 	raw, err := h.Client.ListAgents(ctx)
 	if err != nil {
 		return err
@@ -810,7 +869,7 @@ func RunDynamicOpenBotHost(ctx context.Context, base *hub.Client, clientTemplate
 }
 
 func dynamicOpenBotHeartbeat(ctx context.Context, d *Daemon, dyn *DynamicOpenBotHost) error {
-	if err := dyn.RefreshAgents(ctx); err != nil {
+	if err := dyn.refreshAgentsDue(ctx); err != nil {
 		dyn.log("OpenBot agent list refresh failed: " + err.Error())
 	}
 	hb, err := d.Hub.Heartbeat(ctx, d.Hub.PeerID(), "", "")
@@ -828,6 +887,15 @@ func dynamicOpenBotHeartbeat(ctx context.Context, d *Daemon, dyn *DynamicOpenBot
 		}
 	}
 	return nil
+}
+
+func pollDynamicRoutineResults(ctx context.Context, dyn *DynamicOpenBotHost) {
+	if dyn == nil || dyn.Client == nil || !openBotRoutineDBExists(dyn.Client.AutomationDir) {
+		return
+	}
+	if sent := dyn.PollRoutineResults(ctx); sent > 0 {
+		dyn.log(fmt.Sprintf("proactively reported %d OpenBot routine result(s)", sent))
+	}
 }
 
 func runDynamicOpenBotDaemon(ctx context.Context, d *Daemon, dyn *DynamicOpenBotHost) error {
@@ -863,6 +931,7 @@ func runDynamicOpenBotDaemon(ctx context.Context, d *Daemon, dyn *DynamicOpenBot
 		d.log("initial heartbeat error: " + err.Error())
 	}
 	_ = d.pollOnceMode(runCtx, true)
+	pollDynamicRoutineResults(runCtx, dyn)
 	for {
 		if runCtx.Err() != nil {
 			return nil
@@ -879,10 +948,12 @@ func runDynamicOpenBotDaemon(ctx context.Context, d *Daemon, dyn *DynamicOpenBot
 			if err := d.pollOnceMode(runCtx, true); err != nil && runCtx.Err() == nil {
 				d.log("wake poll error: " + err.Error())
 			}
+			pollDynamicRoutineResults(runCtx, dyn)
 		case <-poll.C:
 			if err := d.pollOnceMode(runCtx, true); err != nil && runCtx.Err() == nil {
 				d.log("poll error: " + err.Error())
 			}
+			pollDynamicRoutineResults(runCtx, dyn)
 		case <-hb.C:
 			if err := dynamicOpenBotHeartbeat(runCtx, d, dyn); err != nil && runCtx.Err() == nil {
 				d.log("heartbeat error: " + err.Error())

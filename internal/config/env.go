@@ -106,7 +106,7 @@ func DiscoverEnvFile(explicit string, environ map[string]string, home string) st
 	return ""
 }
 
-func expand(p string) string {
+func ExpandPath(p string) string {
 	if strings.HasPrefix(p, "~/") || p == "~" {
 		h, _ := os.UserHomeDir()
 		if p == "~" {
@@ -115,6 +115,19 @@ func expand(p string) string {
 		return filepath.Join(h, p[2:])
 	}
 	return os.ExpandEnv(p)
+}
+
+func expand(p string) string { return ExpandPath(p) }
+
+func ParseBoolEnv(name string, defaultValue bool) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(name))) {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return defaultValue
+	}
 }
 
 type Options struct {

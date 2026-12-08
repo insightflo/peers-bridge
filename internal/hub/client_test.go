@@ -327,3 +327,200 @@ func TestBundleManifestRejectsInvalidPlatformsShape(t *testing.T) {
 		t.Fatal("scalar platforms shape unexpectedly decoded")
 	}
 }
+
+func TestRegisterOpenBotHost409AdoptsWithoutUnregister(t *testing.T) {
+	var registerCalls, unregisterCalls, heartbeatCalls int32
+	var heartbeatID string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/register":
+			atomic.AddInt32(&registerCalls, 1)
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("decode register: %v", err)
+			}
+			if body["kind"] != "openbot-host" {
+				t.Errorf("register kind=%v", body["kind"])
+			}
+			w.WriteHeader(409)
+			fmt.Fprint(w, `{"error":"alias_conflict"}`)
+		case "/heartbeat":
+			atomic.AddInt32(&heartbeatCalls, 1)
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("decode heartbeat: %v", err)
+			}
+			heartbeatID, _ = body["id"].(string)
+			fmt.Fprint(w, `{"ok":true}`)
+		case "/unregister":
+			atomic.AddInt32(&unregisterCalls, 1)
+			fmt.Fprint(w, `{"ok":true}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer ts.Close()
+	c := testClient(ts.URL)
+	defer c.close()
+	c.Kind = "openbot-host"
+	c.Name = "OpenBot-Mac"
+	if err := c.SavePeerID("host-live"); err != nil {
+		t.Fatal(err)
+	}
+	id, err := c.Register(context.Background())
+	if err != nil || id != "host-live" {
+		t.Fatalf("id=%q err=%v", id, err)
+	}
+	if atomic.LoadInt32(&unregisterCalls) != 0 {
+		t.Fatal("openbot-host 409 destructively called /unregister")
+	}
+	if atomic.LoadInt32(&registerCalls) != 1 {
+		t.Fatalf("register calls=%d want 1", registerCalls)
+	}
+	if atomic.LoadInt32(&heartbeatCalls) != 1 || heartbeatID != "host-live" {
+		t.Fatalf("heartbeat calls=%d id=%q", heartbeatCalls, heartbeatID)
+	}
+}
+
+func TestAttachmentDirOverrideAtomicDownloadAndSizeCache(t *testing.T) {
+	override := t.TempDir()
+	t.Setenv("PEERS_BRIDGE_ATTACHMENT_DIR", override)
+	var downloads int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/attachments/a1" {
+			w.WriteHeader(404)
+			return
+		}
+		atomic.AddInt32(&downloads, 1)
+		fmt.Fprint(w, "hello")
+	}))
+	defer ts.Close()
+	c := testClient(ts.URL)
+	defer c.close()
+	msg := Message{ID: 77, Attachments: []Attachment{{ID: "a1", Name: "../report.txt", Size: 5}}}
+	paths, err := c.DownloadAttachments(context.Background(), msg)
+	if err != nil || len(paths) != 1 {
+		t.Fatalf("paths=%v err=%v", paths, err)
+	}
+	want := filepath.Join(override, "77", "report.txt")
+	if paths[0] != want {
+		t.Fatalf("download path=%q want %q", paths[0], want)
+	}
+	b, err := os.ReadFile(want)
+	if err != nil || string(b) != "hello" {
+		t.Fatalf("downloaded data=%q err=%v", b, err)
+	}
+	if _, err := os.Stat(want + ".part"); !os.IsNotExist(err) {
+		t.Fatalf(".part file left behind err=%v", err)
+	}
+	paths, err = c.DownloadAttachments(context.Background(), msg)
+	if err != nil || len(paths) != 1 || paths[0] != want {
+		t.Fatalf("cache paths=%v err=%v", paths, err)
+	}
+	if got := atomic.LoadInt32(&downloads); got != 1 {
+		t.Fatalf("size-cache did not skip re-download, downloads=%d", got)
+	}
+}
+
+func TestCleanupAttachmentDirsAndKeepHoursEnv(t *testing.T) {
+	base := t.TempDir()
+	oldDir := filepath.Join(base, "old")
+	newDir := filepath.Join(base, "new")
+	for _, dir := range []string{oldDir, newDir} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldTime := time.Now().Add(-48 * time.Hour)
+	if err := os.Chtimes(oldDir, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+	if err := CleanupAttachmentDirs(base, 24); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(oldDir); !os.IsNotExist(err) {
+		t.Fatalf("old attachment dir still exists err=%v", err)
+	}
+	if _, err := os.Stat(newDir); err != nil {
+		t.Fatalf("new attachment dir removed: %v", err)
+	}
+	if err := os.Chtimes(newDir, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+	if err := CleanupAttachmentDirs(base, -1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(newDir); err != nil {
+		t.Fatalf("negative keep-hours removed dir: %v", err)
+	}
+
+	t.Setenv("PEERS_BRIDGE_ATTACHMENT_KEEP_HOURS", "1.5")
+	if got := AttachmentKeepHours(); got != 1.5 {
+		t.Fatalf("custom keep hours=%v", got)
+	}
+	t.Setenv("PEERS_BRIDGE_ATTACHMENT_KEEP_HOURS", "invalid")
+	if got := AttachmentKeepHours(); got != 168.0 {
+		t.Fatalf("invalid keep hours=%v", got)
+	}
+	t.Setenv("PEERS_BRIDGE_ATTACHMENT_KEEP_HOURS", "-2")
+	if got := AttachmentKeepHours(); got != -2 {
+		t.Fatalf("negative keep hours=%v", got)
+	}
+}
+
+func TestSendMessageAsAndUploadAttachmentBytesAs(t *testing.T) {
+	var sendPayload map[string]any
+	var uploadFromID, uploadFilename, uploadMIME, uploadData string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/attachments":
+			if err := r.ParseMultipartForm(1024); err != nil {
+				t.Errorf("parse multipart: %v", err)
+			}
+			uploadFromID = r.FormValue("from_id")
+			file, header, err := r.FormFile("file")
+			if err != nil {
+				t.Errorf("form file: %v", err)
+				w.WriteHeader(400)
+				return
+			}
+			defer file.Close()
+			b, _ := io.ReadAll(file)
+			uploadFilename = header.Filename
+			uploadMIME = header.Header.Get("Content-Type")
+			uploadData = string(b)
+			fmt.Fprint(w, `{"id":"att-1"}`)
+		case "/send-message":
+			if err := json.NewDecoder(r.Body).Decode(&sendPayload); err != nil {
+				t.Errorf("decode send: %v", err)
+			}
+			fmt.Fprint(w, `{"ok":true,"id":44}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer ts.Close()
+	c := testClient(ts.URL)
+	defer c.close()
+	attID, err := c.UploadAttachmentBytesAs(context.Background(), "child-1", "notes.txt", "text/plain", []byte("abc"))
+	if err != nil || attID != "att-1" {
+		t.Fatalf("attID=%q err=%v", attID, err)
+	}
+	if uploadFromID != "child-1" || uploadFilename != "notes.txt" || uploadMIME != "text/plain" || uploadData != "abc" {
+		t.Fatalf("upload fields from=%q filename=%q mime=%q data=%q", uploadFromID, uploadFilename, uploadMIME, uploadData)
+	}
+	res, err := c.SendMessageAs(context.Background(), "child-1", "human", "direct:child-1", "hello", true, []string{"att-1"})
+	if err != nil || res["ok"] != true {
+		t.Fatalf("send res=%v err=%v", res, err)
+	}
+	if sendPayload["from_id"] != "child-1" || sendPayload["to_id"] != "human" || sendPayload["room_id"] != "direct:child-1" || sendPayload["text"] != "hello" || sendPayload["proactive"] != true {
+		t.Fatalf("send payload=%v", sendPayload)
+	}
+	atts, ok := sendPayload["attachments"].([]any)
+	if !ok || len(atts) != 1 || atts[0] != "att-1" {
+		t.Fatalf("send attachments=%v", sendPayload["attachments"])
+	}
+	if _, present := sendPayload["from_pid"]; present {
+		t.Fatalf("SendMessageAs unexpectedly includes from_pid: %v", sendPayload)
+	}
+}

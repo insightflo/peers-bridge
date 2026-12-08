@@ -10,6 +10,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -63,25 +64,38 @@ type Attachment struct {
 	Size int64  `json:"size"`
 }
 
+type SendMessageRequest struct {
+	FromID      string   `json:"from_id"`
+	FromPID     int      `json:"from_pid,omitempty"`
+	ToID        string   `json:"to_id"`
+	RoomID      string   `json:"room_id,omitempty"`
+	Text        string   `json:"text"`
+	BridgeMode  string   `json:"bridge_mode,omitempty"`
+	ReplyToID   int64    `json:"reply_to_id,omitempty"`
+	Attachments []string `json:"attachments,omitempty"`
+	Proactive   bool     `json:"proactive,omitempty"`
+}
+
 type Message struct {
-	ID             int64             `json:"id"`
-	FromID         string            `json:"from_id"`
-	FromAlias      string            `json:"from_alias"`
-	FromRole       string            `json:"from_role"`
-	FromKind       string            `json:"from_kind"`
-	FromHostAlias  string            `json:"from_host_alias"`
-	ToID           string            `json:"to_id"`
-	RoomID         string            `json:"room_id"`
-	Text           string            `json:"text"`
-	SentAt         string            `json:"sent_at"`
-	ReplyToID      int64             `json:"reply_to_id"`
-	ReplyToText    string            `json:"reply_to_text"`
-	ReplyToAlias   string            `json:"reply_to_alias"`
-	Attachments    []Attachment      `json:"attachments"`
-	LocalFiles     []string          `json:"local_files,omitempty"`
-	LocalFileError string            `json:"local_files_error,omitempty"`
-	CoalescedIDs   []int64           `json:"coalesced_ids,omitempty"`
-	Extra          map[string]string `json:"-"`
+	ID              int64             `json:"id"`
+	FromID          string            `json:"from_id"`
+	FromAlias       string            `json:"from_alias"`
+	FromDisplayName string            `json:"from_display_name"`
+	FromRole        string            `json:"from_role"`
+	FromKind        string            `json:"from_kind"`
+	FromHostAlias   string            `json:"from_host_alias"`
+	ToID            string            `json:"to_id"`
+	RoomID          string            `json:"room_id"`
+	Text            string            `json:"text"`
+	SentAt          string            `json:"sent_at"`
+	ReplyToID       int64             `json:"reply_to_id"`
+	ReplyToText     string            `json:"reply_to_text"`
+	ReplyToAlias    string            `json:"reply_to_alias"`
+	Attachments     []Attachment      `json:"attachments"`
+	LocalFiles      []string          `json:"local_files,omitempty"`
+	LocalFileError  string            `json:"local_files_error,omitempty"`
+	CoalescedIDs    []int64           `json:"coalesced_ids,omitempty"`
+	Extra           map[string]string `json:"-"`
 }
 
 type HeartbeatResponse struct {
@@ -463,13 +477,19 @@ func (c *Client) Register(ctx context.Context) (string, error) {
 	}
 	err := c.JSON(ctx, "POST", "/register", payload, &res)
 	if err != nil && IsHTTPStatus(err, 409) {
-		if saved != "" {
-			_, _ = c.Unregister(ctx, saved)
-		}
-		err = c.JSON(ctx, "POST", "/register", payload, &res)
-		if err != nil && IsHTTPStatus(err, 409) {
-			if adopted := c.AdoptPeerByAlias(ctx); adopted != "" {
+		if c.Kind == "openbot-host" {
+			if adopted := c.adoptOpenBotHostAfterConflict(ctx, saved); adopted != "" {
 				res.ID, err = adopted, nil
+			}
+		} else {
+			if saved != "" {
+				_, _ = c.Unregister(ctx, saved)
+			}
+			err = c.JSON(ctx, "POST", "/register", payload, &res)
+			if err != nil && IsHTTPStatus(err, 409) {
+				if adopted := c.AdoptPeerByAlias(ctx); adopted != "" {
+					res.ID, err = adopted, nil
+				}
 			}
 		}
 	}
@@ -483,6 +503,15 @@ func (c *Client) Register(ctx context.Context) (string, error) {
 		return "", err
 	}
 	return res.ID, nil
+}
+
+func (c *Client) adoptOpenBotHostAfterConflict(ctx context.Context, saved string) string {
+	if saved != "" {
+		if hb, err := c.Heartbeat(ctx, saved, "", ""); err == nil && hb != nil && !hb.Reregister {
+			return saved
+		}
+	}
+	return c.AdoptPeerByAlias(ctx)
 }
 
 func (c *Client) AdoptPeerByAlias(ctx context.Context) string {
@@ -628,6 +657,9 @@ func (c *Client) PollInbox(ctx context.Context, peek, noDownload, coalesce bool)
 		}
 		return nil, err
 	}
+	if !noDownload {
+		_ = CleanupAttachmentDirs(c.attachmentBaseDir(), AttachmentKeepHours())
+	}
 	routes := c.loadRoutes()
 	for i := range out.Messages {
 		m := &out.Messages[i]
@@ -735,11 +767,81 @@ func SanitizeAttachmentName(raw string) string {
 	return out
 }
 
+func (c *Client) attachmentBaseDir() string {
+	if override := strings.TrimSpace(os.Getenv("PEERS_BRIDGE_ATTACHMENT_DIR")); override != "" {
+		return config.ExpandPath(override)
+	}
+	return filepath.Join(c.StateDir, "attachments")
+}
+
+func AttachmentKeepHours() float64 {
+	const defaultKeepHours = 168.0
+	raw := strings.TrimSpace(os.Getenv("PEERS_BRIDGE_ATTACHMENT_KEEP_HOURS"))
+	if raw == "" {
+		return defaultKeepHours
+	}
+	v, err := strconv.ParseFloat(raw, 64)
+	if err != nil {
+		return defaultKeepHours
+	}
+	return v
+}
+
+func CleanupAttachmentDirs(baseDir string, keepHours float64) error {
+	if keepHours < 0 || strings.TrimSpace(baseDir) == "" {
+		return nil
+	}
+	entries, err := os.ReadDir(baseDir)
+	if err != nil {
+		return nil
+	}
+	cutoff := time.Now().Add(-time.Duration(keepHours * float64(time.Hour)))
+	var firstErr error
+	for _, entry := range entries {
+		if entry.Type()&os.ModeSymlink != 0 {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || !info.IsDir() || info.ModTime().After(cutoff) {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(baseDir, entry.Name())); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+func writeAttachmentAtomic(dest string, data []byte) error {
+	part := dest + ".part"
+	f, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
+	if err != nil {
+		return err
+	}
+	n, writeErr := f.Write(data)
+	closeErr := f.Close()
+	if writeErr == nil && n != len(data) {
+		writeErr = io.ErrShortWrite
+	}
+	if writeErr == nil {
+		writeErr = closeErr
+	}
+	if writeErr != nil {
+		_ = os.Remove(part)
+		return writeErr
+	}
+	if err := os.Rename(part, dest); err != nil {
+		_ = os.Remove(part)
+		return err
+	}
+	return nil
+}
+
 func (c *Client) DownloadAttachments(ctx context.Context, msg Message) ([]string, error) {
 	if len(msg.Attachments) == 0 {
 		return nil, nil
 	}
-	dir := filepath.Join(c.StateDir, "attachments", strconv.FormatInt(msg.ID, 10))
+	dir := filepath.Join(c.attachmentBaseDir(), strconv.FormatInt(msg.ID, 10))
 	if err := config.SecureDir(dir); err != nil {
 		return nil, err
 	}
@@ -750,7 +852,7 @@ func (c *Client) DownloadAttachments(ctx context.Context, msg Message) ([]string
 		}
 		name := SanitizeAttachmentName(att.Name)
 		dest := filepath.Join(dir, name)
-		if _, err := os.Stat(dest); err == nil {
+		if st, err := os.Stat(dest); err == nil && att.Size > 0 && st.Size() == att.Size {
 			paths = append(paths, dest)
 			continue
 		}
@@ -771,7 +873,7 @@ func (c *Client) DownloadAttachments(ctx context.Context, msg Message) ([]string
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			return paths, &HTTPError{StatusCode: resp.StatusCode, Status: resp.Status, Body: string(b)}
 		}
-		if err := os.WriteFile(dest, b, 0600); err != nil {
+		if err := writeAttachmentAtomic(dest, b); err != nil {
 			return paths, err
 		}
 		paths = append(paths, dest)
@@ -783,22 +885,28 @@ func (c *Client) MarkMessageDelivered(ctx context.Context, id int64) error {
 	return c.JSON(ctx, "POST", "/mark-message-delivered", map[string]any{"id": id}, nil)
 }
 
-func (c *Client) UploadAttachment(ctx context.Context, path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
+func (c *Client) uploadAttachmentStream(ctx context.Context, fromID, filename, mimeType string, r io.Reader) (string, error) {
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
-	if c.PeerID() != "" {
-		_ = mw.WriteField("from_id", c.PeerID())
+	if strings.TrimSpace(fromID) != "" {
+		_ = mw.WriteField("from_id", strings.TrimSpace(fromID))
 	}
-	fw, err := mw.CreateFormFile("file", strings.ReplaceAll(filepath.Base(path), "\"", "_"))
+	safeName := filepath.Base(strings.ReplaceAll(filename, "\\", "/"))
+	safeName = strings.NewReplacer("\"", "_", "\r", "_", "\n", "_").Replace(safeName)
+	if safeName == "" || safeName == "." || safeName == string(filepath.Separator) {
+		safeName = "attachment"
+	}
+	header := make(textproto.MIMEHeader)
+	header.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="%s"`, safeName))
+	if strings.TrimSpace(mimeType) == "" {
+		mimeType = "application/octet-stream"
+	}
+	header.Set("Content-Type", strings.TrimSpace(mimeType))
+	fw, err := mw.CreatePart(header)
 	if err != nil {
 		return "", err
 	}
-	if _, err := io.Copy(fw, f); err != nil {
+	if _, err := io.Copy(fw, r); err != nil {
 		return "", err
 	}
 	if err := mw.Close(); err != nil {
@@ -834,6 +942,33 @@ func (c *Client) UploadAttachment(ctx context.Context, path string) (string, err
 	return out.ID, nil
 }
 
+func (c *Client) UploadAttachment(ctx context.Context, path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	return c.uploadAttachmentStream(ctx, c.PeerID(), filepath.Base(path), "", f)
+}
+
+func (c *Client) UploadAttachmentBytesAs(ctx context.Context, fromID, filename, mimeType string, data []byte) (string, error) {
+	return c.uploadAttachmentStream(ctx, fromID, filename, mimeType, bytes.NewReader(data))
+}
+
+func (c *Client) postSendMessage(ctx context.Context, body SendMessageRequest) (map[string]any, error) {
+	var out map[string]any
+	err := c.JSON(ctx, "POST", "/send-message", body, &out)
+	return out, err
+}
+
+func (c *Client) SendMessageAs(ctx context.Context, fromID, toID, roomID, text string, proactive bool, attachments []string) (map[string]any, error) {
+	body := SendMessageRequest{FromID: strings.TrimSpace(fromID), ToID: toID, RoomID: roomID, Text: text, Proactive: proactive}
+	if len(attachments) > 0 {
+		body.Attachments = append([]string(nil), attachments...)
+	}
+	return c.postSendMessage(ctx, body)
+}
+
 func (c *Client) SendMessage(ctx context.Context, to, text, roomID string, replyToID int64, proactive bool, files []string) (map[string]any, error) {
 	if _, err := c.EnsureOnline(ctx); err != nil {
 		return nil, err
@@ -846,22 +981,14 @@ func (c *Client) SendMessage(ctx context.Context, to, text, roomID string, reply
 		}
 		atts = append(atts, id)
 	}
-	body := map[string]any{"from_id": c.PeerID(), "from_pid": os.Getpid(), "to_id": to, "text": text, "bridge_mode": "cloud"}
-	if roomID != "" {
-		body["room_id"] = roomID
-	}
-	if replyToID != 0 {
-		body["reply_to_id"] = replyToID
+	body := SendMessageRequest{
+		FromID: c.PeerID(), FromPID: os.Getpid(), ToID: to, Text: text, BridgeMode: "cloud",
+		RoomID: roomID, ReplyToID: replyToID, Proactive: proactive,
 	}
 	if len(atts) > 0 {
-		body["attachments"] = atts
+		body.Attachments = atts
 	}
-	if proactive {
-		body["proactive"] = true
-	}
-	var out map[string]any
-	err := c.JSON(ctx, "POST", "/send-message", body, &out)
-	return out, err
+	return c.postSendMessage(ctx, body)
 }
 
 func (c *Client) NotifyHuman(ctx context.Context, to, text, roomID string, files []string) (map[string]any, error) {
