@@ -264,6 +264,37 @@ func TestFetchMediaBytesDataURIAndSandMediaProtocol(t *testing.T) {
 	}
 }
 
+func TestFetchMediaBytesMalformedURLUsesFallbackFilename(t *testing.T) {
+	malformed := "http://example.com/%zz"
+	var loadURL string
+	rpc := &scriptedCDP{handler: func(method string, params json.RawMessage) (json.RawMessage, error) {
+		switch method {
+		case "Page.getFrameTree":
+			return json.RawMessage(`{"frameTree":{"frame":{"id":"frame-1"}}}`), nil
+		case "Network.loadNetworkResource":
+			loadURL = fmt.Sprint(cdpParamsMap(t, params)["url"])
+			return json.RawMessage(`{"resource":{"success":true,"stream":"stream-1","headers":{}}}`), nil
+		case "IO.read":
+			return json.RawMessage(`{"data":"media-bytes","eof":true}`), nil
+		case "IO.close":
+			return json.RawMessage(`{}`), nil
+		default:
+			return json.RawMessage(`{}`), nil
+		}
+	}}
+	driver := NewGrokBotCDPClientWithRPC(rpc, 60*time.Second)
+	data, filename, mimeType, err := driver.FetchMediaBytes(context.Background(), malformed, "image")
+	if err != nil {
+		t.Fatalf("malformed media URL fetch err=%v", err)
+	}
+	if loadURL != malformed {
+		t.Fatalf("load url=%q want %q", loadURL, malformed)
+	}
+	if string(data) != "media-bytes" || mimeType != "image/png" || !strings.HasPrefix(filename, "grokbot-") || !strings.HasSuffix(filename, ".png") {
+		t.Fatalf("malformed URL fallback data=%q file=%q mime=%q", data, filename, mimeType)
+	}
+}
+
 func TestInterruptClicksStopOrEscapeFallback(t *testing.T) {
 	rpc := &scriptedCDP{handler: func(method string, params json.RawMessage) (json.RawMessage, error) {
 		if method == "Runtime.evaluate" {
@@ -663,5 +694,41 @@ func TestReconnectingCDPReconnectsAfterConnectionDrop(t *testing.T) {
 	}
 	if mock.connections() != 2 {
 		t.Fatalf("connections=%d", mock.connections())
+	}
+}
+
+func TestReconnectingCDPProtocolErrorDoesNotCloseOrBackoff(t *testing.T) {
+	var mu sync.Mutex
+	rpcCalls := 0
+	mock := newMockCDPWSServer(t, func(connID int, method string, params json.RawMessage) (json.RawMessage, string, bool) {
+		if method != "Runtime.evaluate" {
+			return json.RawMessage(`{}`), "", false
+		}
+		mu.Lock()
+		rpcCalls++
+		call := rpcCalls
+		mu.Unlock()
+		if call == 1 {
+			return nil, "DOM.setFileInputFiles failed", false
+		}
+		return evalValue("ok"), "", false
+	})
+	rc := NewReconnectingCDP(mock.server.URL)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var first string
+	err := evalCDPJSON(ctx, rc, &first, `1+1`)
+	if err == nil || !strings.Contains(err.Error(), "DOM.setFileInputFiles failed") {
+		t.Fatalf("first eval err=%v value=%q", err, first)
+	}
+	var second string
+	if err := evalCDPJSON(ctx, rc, &second, `1+1`); err != nil || second != "ok" {
+		t.Fatalf("protocol error armed reconnect/backoff: second=%q err=%v", second, err)
+	}
+	if mock.connections() != 1 {
+		t.Fatalf("protocol error closed healthy websocket; connections=%d", mock.connections())
+	}
+	if last := rc.LastError(); last != nil {
+		t.Fatalf("protocol error recorded as reconnect failure: %v", last)
 	}
 }

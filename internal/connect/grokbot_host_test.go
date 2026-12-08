@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -46,6 +47,8 @@ type fakeGrokDriver struct {
 	snapshotBusy bool
 	snapshotErr  error
 	fetchFn      func(ctx context.Context, src, fallbackKind string) ([]byte, string, string, error)
+	sendBlock    chan struct{}
+	sendStarted  chan struct{}
 }
 
 func (f *fakeGrokDriver) ListBots(ctx context.Context) ([]hub.AgentSpec, error) {
@@ -86,7 +89,22 @@ func (f *fakeGrokDriver) SendAndWait(ctx context.Context, botName, prompt string
 	f.sendCalls = append(f.sendCalls, fakeGrokSendCall{BotName: botName, Prompt: prompt, FilePaths: append([]string(nil), opts.FilePaths...)})
 	res := f.sendResult
 	err := f.sendErr
+	block := f.sendBlock
+	started := f.sendStarted
 	f.mu.Unlock()
+	if started != nil {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+	}
+	if block != nil {
+		select {
+		case <-block:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -199,10 +217,23 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_, _ = w.Write(b)
 }
 
+func (m *grokHubMock) assertRegisterPID(body map[string]any) {
+	raw, ok := body["pid"]
+	if !ok {
+		m.t.Errorf("register payload missing required pid: %v", body)
+		return
+	}
+	pid, ok := raw.(float64)
+	if !ok || math.Trunc(pid) != pid || pid != 0 {
+		m.t.Errorf("register payload pid must be integer 0, got %#v", raw)
+	}
+}
+
 func (m *grokHubMock) handle(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == "/register":
 		body := decodeBodyMap(m.t, r)
+		m.assertRegisterPID(body)
 		m.mu.Lock()
 		m.registerCount++
 		count := m.registerCount
@@ -715,6 +746,56 @@ func TestSeedActiveBotAndFollowupDeliverLateRowOnce(t *testing.T) {
 	}
 }
 
+func TestRunHeartbeatContinuesWhileSendAndWaitBlocks(t *testing.T) {
+	mock := newGrokHubMock(t)
+	mock.setPeers(legacyMachinePeers())
+	dir := t.TempDir()
+	hc := hub.New(config.Config{BrokerURL: mock.server.URL, BrokerAuth: "tok", Name: "GrokBot", StateDir: dir})
+	block := make(chan struct{})
+	driver := &fakeGrokDriver{
+		bots:        []hub.AgentSpec{{ID: "grokbot-Grok-Bot", Name: "Grok Bot"}},
+		sendBlock:   block,
+		sendStarted: make(chan struct{}, 1),
+	}
+	h := NewDynamicGrokBotHost(hc, driver, "GrokBot")
+	mock.setMessages(false, hub.Message{ID: 701, FromID: "human-1", FromKind: "human", ToID: testGrokChildID, RoomID: "room-human", Text: "slow turn"})
+	ctx, cancel := context.WithCancel(context.Background())
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(block) }) }
+	defer cancel()
+	defer release()
+	done := make(chan error, 1)
+	go func() { done <- h.Run(ctx, 25*time.Millisecond, 10*time.Millisecond) }()
+	select {
+	case <-driver.sendStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("blocking SendAndWait did not start")
+	}
+	_, baselineHeartbeats, _, _, _, _, _ := mock.snapshot()
+	wantHeartbeats := baselineHeartbeats + 2
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		_, heartbeats, _, _, _, _, _ := mock.snapshot()
+		if heartbeats >= wantHeartbeats {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("heartbeats starved while SendAndWait blocked: baseline=%d current=%d", baselineHeartbeats, heartbeats)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	release()
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("run error=%v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("run did not stop")
+	}
+}
+
 func TestRunRegistersPollsAndUnregistersOnShutdown(t *testing.T) {
 	mock := newGrokHubMock(t)
 	mock.setPeers(legacyMachinePeers())
@@ -727,8 +808,7 @@ func TestRunRegistersPollsAndUnregistersOnShutdown(t *testing.T) {
 	go func() { done <- h.Run(ctx, 20*time.Millisecond, 20*time.Millisecond) }()
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		registers, _, _, _, _, _, _ := mock.snapshot()
-		if registers > 0 || h.PeerID() != "" {
+		if h.PeerID() != "" {
 			break
 		}
 		if time.Now().After(deadline) {

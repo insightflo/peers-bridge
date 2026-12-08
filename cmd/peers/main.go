@@ -896,6 +896,9 @@ func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []s
 		globalArgs, _ := extractGlobalArgs(os.Args[1:])
 		globalSet := map[string]bool{}
 		for _, arg := range globalArgs {
+			if !strings.HasPrefix(arg, "-") {
+				continue
+			}
 			nameval := strings.TrimLeft(arg, "-")
 			globalSet[strings.SplitN(nameval, "=", 2)[0]] = true
 		}
@@ -926,8 +929,13 @@ func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []s
 		hostClient.Kind = "openbot-host"
 		hostClient.Role = "grokbot"
 		hostClient.PID = 0
-		driver := connect.NewGrokBotCDPClient(endpoint, timeoutDur)
-		if err := connect.RunDynamicGrokBotHost(ctx, hostClient, driver, pollDur, hbDur, hooks); err != nil {
+		grokDriver := connect.NewGrokBotCDPClient(endpoint, timeoutDur)
+		grokDriver.Logger = func(msg string) { fmt.Fprintln(os.Stderr, msg) }
+		grokHost := connect.NewDynamicGrokBotHost(hostClient, grokDriver, hostClient.Name)
+		grokHost.Logger = func(msg string) { fmt.Fprintln(os.Stderr, msg) }
+		grokHost.UpdateRequest = hooks.UpdateRequest
+		grokHost.UpdateRequestWithClient = hooks.UpdateRequestWithClient
+		if err := grokHost.Run(ctx, pollDur, hbDur); err != nil {
 			fatalf("connect grokbot: %v", err)
 		}
 		return 0

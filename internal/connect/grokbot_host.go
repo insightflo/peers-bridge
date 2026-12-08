@@ -539,6 +539,10 @@ func (h *DynamicGrokBotHost) findExistingHostByAlias(ctx context.Context) string
 }
 
 func (h *DynamicGrokBotHost) Register(ctx context.Context) error {
+	return h.register(ctx, true)
+}
+
+func (h *DynamicGrokBotHost) register(ctx context.Context, refreshAgents bool) error {
 	if h.Hub == nil {
 		return errors.New("hub client is required")
 	}
@@ -548,8 +552,10 @@ func (h *DynamicGrokBotHost) Register(ctx context.Context) error {
 	if err := config.SecureDir(h.Hub.StateDir); err != nil {
 		return err
 	}
-	if err := h.RefreshAgents(ctx); err != nil {
-		h.log("grokbot CDP unavailable at startup; retaining saved bot roster and retrying lazily: " + err.Error())
+	if refreshAgents {
+		if err := h.RefreshAgents(ctx); err != nil {
+			h.log("grokbot CDP unavailable at startup; retaining saved bot roster and retrying lazily: " + err.Error())
+		}
 	}
 	savedID := h.PeerID()
 	if savedID != "" {
@@ -564,6 +570,7 @@ func (h *DynamicGrokBotHost) Register(ctx context.Context) error {
 		"role":         "grokbot",
 		"bridge_mode":  "cloud",
 		"agents":       agents,
+		"pid":          0,
 		"cwd":          h.Hub.StateDir,
 		"summary":      fmt.Sprintf("Grok Bot synced terminal host (%d bots)", len(agents)),
 	}
@@ -1397,7 +1404,7 @@ func (h *DynamicGrokBotHost) Heartbeat(ctx context.Context) error {
 		return err
 	}
 	if resp.Reregister {
-		return h.Register(ctx)
+		return h.register(ctx, false)
 	}
 	if resp.UpdateRequested {
 		h.triggerUpdate()
@@ -1476,7 +1483,6 @@ func (h *DynamicGrokBotHost) Run(ctx context.Context, poll, hbInterval time.Dura
 	}
 	h.SeedActiveBot(ctx)
 	runCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	sseErr := make(chan error, 1)
 	go func() {
 		err := h.Hub.StreamEvents(runCtx, h.PeerID(), func(ev hub.Event) {
@@ -1502,16 +1508,60 @@ func (h *DynamicGrokBotHost) Run(ctx context.Context, poll, hbInterval time.Dura
 	defer pollTicker.Stop()
 	defer hbTicker.Stop()
 	defer followTicker.Stop()
+	heartbeatErr := make(chan error, 1)
+	heartbeatErrOrNil := func() error {
+		select {
+		case err := <-heartbeatErr:
+			return err
+		default:
+			return nil
+		}
+	}
+	var heartbeatWG sync.WaitGroup
+	heartbeatWG.Add(1)
+	go func() {
+		defer heartbeatWG.Done()
+		for {
+			select {
+			case <-runCtx.Done():
+				return
+			case <-hbTicker.C:
+				if err := h.Heartbeat(runCtx); err != nil && runCtx.Err() == nil {
+					if hub.IsHTTPStatus(err, 410) {
+						select {
+						case heartbeatErr <- err:
+						default:
+						}
+						cancel()
+						return
+					}
+					h.log("heartbeat error: " + err.Error())
+				}
+			}
+		}
+	}()
+	defer func() {
+		cancel()
+		heartbeatWG.Wait()
+	}()
 	if _, err := h.PollOnce(runCtx); err != nil && runCtx.Err() == nil {
 		h.log("initial grokbot poll error: " + err.Error())
 	}
 	for {
 		if runCtx.Err() != nil {
+			if err := heartbeatErrOrNil(); err != nil {
+				return err
+			}
 			return nil
 		}
 		select {
 		case <-runCtx.Done():
+			if err := heartbeatErrOrNil(); err != nil {
+				return err
+			}
 			return nil
+		case err := <-heartbeatErr:
+			return err
 		case err := <-sseErr:
 			if hub.IsHTTPStatus(err, 410) || strings.Contains(err.Error(), "410") {
 				return err
@@ -1526,14 +1576,6 @@ func (h *DynamicGrokBotHost) Run(ctx context.Context, poll, hbInterval time.Dura
 			}
 		case <-followTicker.C:
 			h.PollFollowups(runCtx, 2200*time.Millisecond)
-		case <-hbTicker.C:
-			if err := h.Heartbeat(runCtx); err != nil && runCtx.Err() == nil {
-				if hub.IsHTTPStatus(err, 410) {
-					cancel()
-					return err
-				}
-				h.log("heartbeat error: " + err.Error())
-			}
 		}
 	}
 }

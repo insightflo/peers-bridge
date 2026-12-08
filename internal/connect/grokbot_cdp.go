@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
+	"net"
 	"net/url"
 	"path"
 	"path/filepath"
@@ -110,6 +112,45 @@ func (r *ReconnectingCDP) resetLocked(err error) {
 	r.lastErr = err
 }
 
+func isCDPTransportError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) {
+		return true
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		return true
+	}
+	msg := strings.ToLower(strings.TrimSpace(err.Error()))
+	if msg == "eof" || strings.HasPrefix(msg, "eof:") {
+		return true
+	}
+	for _, needle := range []string{
+		"cdp connection closed",
+		"use of closed network connection",
+		"connection reset by peer",
+		"broken pipe",
+		"unexpected eof",
+		"read tcp ",
+		"write tcp ",
+		"websocket frame too large",
+		"connection refused",
+		"network is unreachable",
+		"no route to host",
+		"i/o timeout",
+	} {
+		if strings.Contains(msg, needle) {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *ReconnectingCDP) Call(ctx context.Context, method string, params any) (json.RawMessage, error) {
 	r.mu.Lock()
 	client, err := r.connectLocked(ctx)
@@ -121,11 +162,13 @@ func (r *ReconnectingCDP) Call(ctx context.Context, method string, params any) (
 	if err == nil {
 		return res, nil
 	}
-	r.mu.Lock()
-	if r.client == client {
-		r.resetLocked(err)
+	if isCDPTransportError(err) {
+		r.mu.Lock()
+		if r.client == client {
+			r.resetLocked(err)
+		}
+		r.mu.Unlock()
 	}
-	r.mu.Unlock()
 	return nil, err
 }
 
@@ -1432,10 +1475,12 @@ func (c *GrokBotCDPClient) FetchMediaBytes(ctx context.Context, src, fallbackKin
 	for _, chunk := range chunks {
 		data = append(data, chunk...)
 	}
-	parsed, _ := url.Parse(src)
-	base := path.Base(strings.TrimSuffix(parsed.Path, "/"))
-	if base == "." || base == "/" {
-		base = ""
+	base := ""
+	if parsed, parseErr := url.Parse(src); parseErr == nil && parsed != nil {
+		base = path.Base(strings.TrimSuffix(parsed.Path, "/"))
+		if base == "." || base == "/" {
+			base = ""
+		}
 	}
 	if mimeType == "" {
 		mimeType = mime.TypeByExtension(path.Ext(base))
