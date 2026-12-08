@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import si.insightflo.peers_bridge_mobile.stt.LocalSttBridge
 
 class MainActivity : FlutterActivity() {
     companion object {
@@ -178,6 +179,8 @@ class MainActivity : FlutterActivity() {
 
         val voiceChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, VOICE_CHANNEL)
         val vb = VoiceBridge(this, voiceChannel)
+        val localSttBridge = LocalSttBridge(this, voiceChannel, vb)
+        vb.attachLocalSttBridge(localSttBridge)
         voiceBridge = vb
         voiceChannel.setMethodCallHandler { call, result ->
             when (call.method) {
@@ -199,6 +202,29 @@ class MainActivity : FlutterActivity() {
                     vb.stopAudioRecording { path ->
                         result.success(path)
                     }
+                }
+                "localModelStatus" -> {
+                    result.success(localSttBridge.localModelStatus())
+                }
+                "downloadLocalModel" -> {
+                    result.success(localSttBridge.downloadLocalModel())
+                }
+                "cancelLocalModelDownload" -> {
+                    result.success(localSttBridge.cancelLocalModelDownload())
+                }
+                "deleteLocalModel" -> {
+                    result.success(localSttBridge.deleteLocalModel())
+                }
+                "startLocalStt" -> {
+                    result.success(
+                        localSttBridge.startLocalStt(
+                            language = call.argument<String>("language") ?: "ko-KR",
+                            mode = call.argument<String>("mode") ?: "verbatim",
+                        ),
+                    )
+                }
+                "stopLocalStt" -> {
+                    result.success(localSttBridge.stopLocalStt())
                 }
                 "stopStt" -> {
                     vb.stopStt()
