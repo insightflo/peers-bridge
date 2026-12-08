@@ -250,7 +250,9 @@ class ChatsTab extends StatelessWidget {
                           TextButton(
                             style: TextButton.styleFrom(
                               visualDensity: VisualDensity.compact,
-                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
                             ),
                             onPressed: () {
                               setModalState(() {
@@ -382,9 +384,7 @@ class ChatsTab extends StatelessWidget {
     );
     if (created == true && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(s.t('새 그룹방이 생성되었습니다.', 'Group room created.')),
-        ),
+        SnackBar(content: Text(s.t('새 그룹방이 생성되었습니다.', 'Group room created.'))),
       );
     }
   }
@@ -424,8 +424,13 @@ class ChatsTab extends StatelessWidget {
 
     final botPairRooms = controller.botToBotRooms;
     final hasBotPairSection = botPairRooms.isNotEmpty;
+    final pendingApprovals = controller.pendingApprovals;
+    final hasPendingApprovalBanner = pendingApprovals.isNotEmpty;
+    final approvalBannerCount = hasPendingApprovalBanner ? 1 : 0;
     final totalItemCount =
-        roomIds.length + (hasBotPairSection ? 1 + botPairRooms.length : 0);
+        roomIds.length +
+        approvalBannerCount +
+        (hasBotPairSection ? 1 + botPairRooms.length : 0);
 
     return Scaffold(
       backgroundColor: isDark ? AppColors.darkChrome : Colors.white,
@@ -446,8 +451,13 @@ class ChatsTab extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(0, 4, 0, 88),
                 itemCount: totalItemCount,
                 separatorBuilder: (_, idx) {
+                  if (hasPendingApprovalBanner && idx == 0) {
+                    return const SizedBox.shrink();
+                  }
+                  final itemIdx = idx - approvalBannerCount;
                   if (hasBotPairSection &&
-                      (idx == roomIds.length - 1 || idx == roomIds.length)) {
+                      (itemIdx == roomIds.length - 1 ||
+                          itemIdx == roomIds.length)) {
                     return const SizedBox.shrink();
                   }
                   return Divider(
@@ -461,7 +471,72 @@ class ChatsTab extends StatelessWidget {
                   );
                 },
                 itemBuilder: (context, index) {
-                  if (hasBotPairSection && index == roomIds.length) {
+                  if (hasPendingApprovalBanner && index == 0) {
+                    final approval = pendingApprovals.first;
+                    final targetRoomId = 'direct:${approval.requesterId}';
+                    return Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 7),
+                      child: Material(
+                        key: const ValueKey('chats-pending-approvals-banner'),
+                        color: Colors.transparent,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => ChatRoomScreen(
+                                  controller: controller,
+                                  roomId: targetRoomId,
+                                ),
+                              ),
+                            );
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 13,
+                              vertical: 11,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.amber.withValues(alpha: 0.13),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: AppColors.amber.withValues(alpha: 0.38),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.verified_user_outlined,
+                                  size: 19,
+                                  color: AppColors.amber,
+                                ),
+                                const SizedBox(width: 9),
+                                Expanded(
+                                  child: Text(
+                                    s.t(
+                                      '🔔 승인 대기 ${pendingApprovals.length}건 · ${approval.requesterAlias}: ${approval.title}',
+                                      '🔔 ${pendingApprovals.length} pending approval(s) · ${approval.requesterAlias}: ${approval.title}',
+                                    ),
+                                    style: const TextStyle(
+                                      fontSize: 12.8,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                const Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 20,
+                                  color: AppColors.amber,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }
+                  final itemIndex = index - approvalBannerCount;
+                  if (hasBotPairSection && itemIndex == roomIds.length) {
                     return Container(
                       margin: EdgeInsets.only(top: roomIds.isNotEmpty ? 8 : 0),
                       padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
@@ -516,15 +591,16 @@ class ChatsTab extends StatelessWidget {
                     );
                   }
 
-                  if (hasBotPairSection && index > roomIds.length) {
-                    final pair = botPairRooms[index - roomIds.length - 1];
+                  if (hasBotPairSection && itemIndex > roomIds.length) {
+                    final pair = botPairRooms[itemIndex - roomIds.length - 1];
                     final latest = pair.latestMessage;
                     final title = controller.roomTitle(pair.id);
                     final peerA = controller.peerById(pair.peerAId);
                     final peerB = controller.peerById(pair.peerBId);
                     final bothOffline =
                         (peerA?.isOnline != true) && (peerB?.isOnline != true);
-                    final senderPrefix = '${controller.senderLabelFor(latest)}: ';
+                    final senderPrefix =
+                        '${controller.senderLabelFor(latest)}: ';
                     final preview = latest.text.trim().isNotEmpty
                         ? '$senderPrefix${latest.text.trim()}'
                         : '$senderPrefix${s.t('📎 첨부파일 ${latest.attachments.length}개', '📎 ${latest.attachments.length} attachment(s)')}';
@@ -608,7 +684,7 @@ class ChatsTab extends StatelessWidget {
                     );
                   }
 
-                  final roomId = roomIds[index];
+                  final roomId = roomIds[itemIndex];
                   final title = controller.roomTitle(roomId);
                   final memberCount = controller.roomMemberCount(roomId);
                   final latest = controller.latestMessageForRoom(roomId);
@@ -661,14 +737,26 @@ class ChatsTab extends StatelessWidget {
                               )
                             : isDirect
                             ? (peer?.muted == true
-                                  ? s.t('⏸ 일시정지됨 · 송수신 차단', '⏸ Paused · Messaging blocked')
+                                  ? s.t(
+                                      '⏸ 일시정지됨 · 송수신 차단',
+                                      '⏸ Paused · Messaging blocked',
+                                    )
                                   : peer?.summary.isNotEmpty == true
                                   ? peer!.summary
                                   : peer?.isOnline == true
-                                  ? s.t('온라인 · 1:1 대화 가능', 'Online · Ready for 1:1 chat')
-                                  : s.t('오프라인 · 메시지 큐 대기', 'Offline · Queued for delivery'))
+                                  ? s.t(
+                                      '온라인 · 1:1 대화 가능',
+                                      'Online · Ready for 1:1 chat',
+                                    )
+                                  : s.t(
+                                      '오프라인 · 메시지 큐 대기',
+                                      'Offline · Queued for delivery',
+                                    ))
                             : isTaskTopic
-                            ? s.t('업무 주제방 · 대화를 시작해 보세요', 'Task topic · Start a conversation')
+                            ? s.t(
+                                '업무 주제방 · 대화를 시작해 보세요',
+                                'Task topic · Start a conversation',
+                              )
                             : s.t('초대된 그룹 대화방', 'Group chat room'));
 
                   Widget? typingPreview;
@@ -687,7 +775,10 @@ class ChatsTab extends StatelessWidget {
                             _ => s.t('답변 입력 중…', 'Typing…'),
                           }
                         : (typing.length == 1
-                              ? s.t('${first.name} 입력 중…', '${first.name} is typing…')
+                              ? s.t(
+                                  '${first.name} 입력 중…',
+                                  '${first.name} is typing…',
+                                )
                               : s.t(
                                   '${first.name} 외 ${typing.length - 1}명 입력 중…',
                                   '${first.name} +${typing.length - 1} typing…',
@@ -732,7 +823,9 @@ class ChatsTab extends StatelessWidget {
                       ? (peer.muted
                             ? AppColors.rose
                             : !peer.isOnline
-                            ? (isDark ? AppColors.darkMuted : AppColors.lightMuted)
+                            ? (isDark
+                                  ? AppColors.darkMuted
+                                  : AppColors.lightMuted)
                             : peer.isWaiting
                             ? AppColors.amber
                             : AppColors.cyan)
@@ -744,7 +837,9 @@ class ChatsTab extends StatelessWidget {
                       : [accent, Color.lerp(accent, Colors.black, 0.16)!];
 
                   return InkWell(
-                    key: isTaskTopic ? ValueKey('task-topic-row-$roomId') : null,
+                    key: isTaskTopic
+                        ? ValueKey('task-topic-row-$roomId')
+                        : null,
                     onTap: () {
                       Navigator.of(context).push(
                         MaterialPageRoute(
@@ -771,7 +866,11 @@ class ChatsTab extends StatelessWidget {
                                     !isAll &&
                                     !isHistory &&
                                     !isTaskTopic)
-                                  _buildGroupMosaicAvatar(roomId, isDark, accent)
+                                  _buildGroupMosaicAvatar(
+                                    roomId,
+                                    isDark,
+                                    accent,
+                                  )
                                 else
                                   Container(
                                     width: 50,
@@ -860,7 +959,8 @@ class ChatsTab extends StatelessWidget {
                                                               ? AppColors.amber
                                                               : peer.isWorking
                                                               ? AppColors.cyan
-                                                              : AppColors.emerald)
+                                                              : AppColors
+                                                                    .emerald)
                                                           .withValues(
                                                             alpha: 0.55,
                                                           ),

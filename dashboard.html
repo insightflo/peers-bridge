@@ -455,6 +455,51 @@ dialog.media-lightbox.html-mode{width:min(94vw,1240px);height:min(90dvh,860px)}
 .kt-choice-btn:hover:not(:disabled){background:var(--cyan);color:#04121d;border-color:var(--cyan)}
 .kt-choice-btn:active:not(:disabled){transform:translateY(1px)}
 .kt-choice-btn:disabled{opacity:.5;cursor:default}
+.kt-approval-card{display:grid;gap:8px;margin-top:8px;padding:10px;border-radius:12px;border:1px solid var(--warn-border);background:color-mix(in srgb,var(--inspector-bg) 88%,transparent);color:var(--text);box-shadow:0 2px 10px rgba(0,0,0,.12)}
+.kt-approval-card.is-approved{border-color:var(--ok-border)}
+.kt-approval-card.is-rejected{border-color:var(--danger-border)}
+.kt-approval-card.is-revised{border-color:var(--cyan)}
+.kt-approval-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.kt-approval-pill{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:800;border:1px solid var(--warn-border);background:var(--notice-bg);color:var(--notice-text);white-space:nowrap}
+.kt-approval-pill.is-approved{border-color:var(--ok-border);background:var(--success-bg);color:var(--success-text)}
+.kt-approval-pill.is-rejected{border-color:var(--danger-border);background:var(--error-bg);color:var(--error-text)}
+.kt-approval-pill.is-revised{border-color:var(--cyan);background:var(--btn-active-bg);color:var(--cyan)}
+.kt-approval-id{font:700 10.5px ui-monospace,SFMono-Regular,monospace;color:var(--muted)}
+.kt-approval-source{display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;border:1px solid rgba(56,189,248,.36);background:rgba(56,189,248,.12);color:var(--cyan);font-size:10px;font-weight:700}
+.kt-approval-body{display:grid;gap:4px;min-width:0}
+.kt-approval-title{font-size:12.5px;line-height:1.35;overflow-wrap:anywhere}
+.kt-approval-summary{font-size:12px;line-height:1.45;color:var(--soft);white-space:pre-wrap;overflow-wrap:anywhere}
+.kt-approval-actions{display:flex;flex-wrap:wrap;gap:6px}
+.kt-approval-actions button{padding:6px 10px;font-size:11.5px;font-weight:700;border-radius:8px}
+.kt-approval-actions button:disabled{opacity:.55;cursor:default}
+.kt-approval-note-editor{display:flex;gap:6px;align-items:center}
+.kt-approval-note-editor[hidden]{display:none!important}
+.kt-approval-note-input{flex:1;min-width:150px;padding:7px 9px;border-radius:8px;border:1px solid var(--border);background:var(--input-bg);color:var(--ink);font-size:12px}
+.kt-approval-note-send{padding:7px 10px;font-size:11.5px;font-weight:700;border-radius:8px}
+.kt-approval-resolution{padding-top:6px;border-top:1px dashed var(--border);font-size:11.5px;line-height:1.45;color:var(--soft);white-space:pre-wrap}
+.ktm-approval-banner{flex-shrink:0;display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--warn-border);background:linear-gradient(90deg,var(--notice-bg),transparent);color:var(--notice-text)}
+.ktm-approval-banner[hidden]{display:none!important}
+.ktm-approval-banner-label{font-size:12px;font-weight:800;white-space:nowrap}
+.ktm-approval-banner-text{flex:1;min-width:0;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ktm-approval-open{flex-shrink:0;padding:4px 9px;font-size:11px;font-weight:800;border-radius:7px;border-color:var(--warn-border)}
+.telephony-companion-guide{padding:9px 10px;border:1px solid var(--btn-active-border);border-radius:10px;background:var(--panel-card-head);line-height:1.5}
+#linkSafetyDialog{width:min(560px,calc(100vw - 24px));max-height:min(92dvh,760px);overflow-y:auto;overscroll-behavior:contain}
+.link-safety-body{display:grid;gap:10px;margin-top:8px}
+.link-safety-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.link-safety-badge{display:inline-flex;align-items:center;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:800;border:1px solid var(--ok-border);background:var(--success-bg);color:var(--success-text)}
+.link-safety-badge.is-caution{border-color:var(--warn-border);background:var(--notice-bg);color:var(--notice-text)}
+.link-safety-badge.is-danger{border-color:var(--danger-border);background:var(--error-bg);color:var(--error-text)}
+.link-safety-host{font:700 12px ui-monospace,SFMono-Regular,monospace;color:var(--text);overflow-wrap:anywhere}
+.link-safety-field{display:grid;gap:4px}
+.link-safety-field[hidden]{display:none!important}
+.link-safety-label{font-size:11px;font-weight:800;color:var(--soft)}
+.link-safety-value{padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--input-bg);font:11.5px/1.45 ui-monospace,SFMono-Regular,monospace;color:var(--text);overflow-wrap:anywhere;user-select:all}
+.link-safety-meta{font-size:11px;color:var(--muted)}
+.link-safety-meta[hidden]{display:none!important}
+.link-safety-reasons{margin:0;padding-left:19px;display:grid;gap:4px;font-size:12px;line-height:1.45;color:var(--soft)}
+#linkSafetyChecking{font-size:11.5px}
+#linkSafetyOpenBtn.link-open-danger{border-color:var(--danger-border);background:var(--error-bg);color:var(--error-text);font-weight:800}
+
 .ktm-mention-pill{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;background:var(--work-bg);color:var(--work-text);border:1px solid var(--work-stroke);font-size:10px;font-weight:700;margin-right:4px}
 .ktm-reply-pill{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;background:rgba(56,189,248,.14);color:var(--cyan);border:1px solid rgba(56,189,248,.4);font-size:10px;font-weight:700;margin-right:4px}
 .mute-active{background:var(--notice-bg) !important;border-color:var(--warn-border) !important;color:var(--amber) !important;font-weight:700}
@@ -1300,6 +1345,7 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
    <div class="svc-step-head"><span id="telephonyConnTitle">연결 정보</span><span class="badge" id="telephonySecretStateBadge">키 숨김</span></div>
    <p class="svc-inline-note" id="telephonySetupGuide1">안드로이드 전화 에이전트 설정의 알림 주소와 연결 키 칸에 위 값을 붙여넣으면 완료됩니다.</p>
    <p class="svc-inline-note" id="telephonySetupGuide2">저장 후 테스트 알림으로 연결을 바로 확인할 수 있습니다.</p>
+   <p class="svc-inline-note telephony-companion-guide" id="telephonyCompanionGuide">peers-bridge는 Google Play 정책상 직접 전화·문자 권한 없이 요약 알림을 받아 채팅방에 보여주는 수신 허브입니다. 실제 010 번호를 연동하려면 010 유심 폰에 별도의 010 연동 앱(android-call-agent, Tasker, MacroDroid 등 웹훅 전송 앱)을 설치한 뒤, 아래 웹훅 주소와 연결 키를 그 앱의 웹훅 입력칸에 붙여넣으세요.</p>
    <div class="telephony-field-row">
     <span class="telephony-field-label" id="telephonyWebhookLabel">알림 주소</span>
     <div class="telephony-value-row"><div id="telephonyWebhookUrl" class="telephony-value">확인 중…</div><button type="button" id="telephonyCopyUrlBtn">📋 주소 복사</button></div>
@@ -1423,6 +1469,7 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
     <button type="button" id="ktmSumSend" class="primary">✨ 정리 요청</button>
    </div>
   </div>
+  <div id="ktmApprovalBanner" class="ktm-approval-banner" hidden></div>
   <div class="ktm-log-wrap">
    <div id="ktmLog" class="ktm-log kt-chat"></div>
    <button type="button" id="ktmScrollBottomBtn" class="ktm-scroll-bottom-btn" aria-label="최신 메시지로 이동" title="최신 메시지로 이동" hidden>↓<span id="ktmScrollBottomBadge" class="ktm-scroll-bottom-badge" hidden></span></button>
@@ -1472,6 +1519,25 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
  <div class="ktm-resize-r" data-resize="e" aria-hidden="true"></div>
  <div class="ktm-resize-b" data-resize="s" aria-hidden="true"></div>
  <div class="ktm-resize-se" data-resize="se" title="드래그하여 크기 조절 (헤더 더블클릭 시 위치·크기 초기화)" aria-hidden="true"></div>
+</dialog>
+<dialog id="linkSafetyDialog" class="svc-guide-dialog link-safety-dialog" aria-labelledby="linkSafetyTitle">
+ <div class="svc-guide-head">
+  <div><h2 id="linkSafetyTitle">🔗 링크 안전 검사</h2><p class="form-note" id="linkSafetyDesc">채팅 링크를 열기 전에 주소와 연결 결과를 확인합니다.</p></div>
+  <button type="button" id="linkSafetyCloseX" aria-label="Close">×</button>
+ </div>
+ <div class="link-safety-body">
+  <div class="link-safety-top"><span id="linkSafetyBadge" class="link-safety-badge is-safe">🟢 안전</span><span id="linkSafetyHost" class="link-safety-host"></span></div>
+  <div class="link-safety-field"><span class="link-safety-label" id="linkSafetyUrlLabel">원래 주소</span><div id="linkSafetyUrl" class="link-safety-value"></div></div>
+  <div class="link-safety-field" id="linkSafetyFinalRow" hidden><span class="link-safety-label" id="linkSafetyFinalLabel">최종 연결 주소</span><div id="linkSafetyFinalUrl" class="link-safety-value"></div></div>
+  <div id="linkSafetyProbeMeta" class="link-safety-meta" hidden></div>
+  <div id="linkSafetyChecking" class="inline-status" role="status" hidden>🔄 실제 연결 결과를 확인하는 중…</div>
+  <ul id="linkSafetyReasons" class="link-safety-reasons"></ul>
+ </div>
+ <div class="svc-guide-foot">
+  <button type="button" id="linkSafetyOpenBtn" class="primary">🔗 열기</button>
+  <button type="button" id="linkSafetyCopyBtn">📋 주소 복사</button>
+  <button type="button" id="linkSafetyCancelBtn">취소</button>
+ </div>
 </dialog>
 <dialog id="mediaLightbox" class="media-lightbox" aria-labelledby="mlbTitle">
  <header class="mlb-head"><strong id="mlbTitle">이미지</strong><div class="group"><a id="mlbDownload" class="attachment" href="#" download>⬇ 다운로드</a><button type="button" id="mlbClose" aria-label="Close">×</button></div></header>
@@ -2539,7 +2605,146 @@ let peerColors = loadColors();
 const FLOW_LIFETIME = 12000, BUBBLE_LIFETIME = 60000, BUBBLE_FADE = 15000;
 const peers = () => displayed ? displayed.peers : [];
 function filtered() { return orderedPeers().filter(peer => filter === 'all' || (filter === 'online' && online(peer)) || (filter === 'offline' && !online(peer)) || (filter === 'managed' && managed(peer))); }
-function normalize(data) { if (!data || typeof data !== 'object' || !Array.isArray(data.peers)) throw new Error('Invalid broker snapshot'); return {...data, peers: data.peers.filter(p => p && typeof p.id === 'string'), deleted_peers: Array.isArray(data.deleted_peers) ? data.deleted_peers.filter(p => p && typeof p.id === 'string') : [], rooms: Array.isArray(data.rooms) ? data.rooms.filter(r => r && typeof r.id === 'string' && Array.isArray(r.members)).map(r => ({id:text(r.id),name:text(r.name),members:r.members.map(text).filter(Boolean),bot_relay:Boolean(r.bot_relay)})) : null, tasks: Array.isArray(data.tasks) ? data.tasks.filter(x => x && typeof x === 'object') : [], task_counts: data.task_counts && typeof data.task_counts === 'object' ? data.task_counts : null, auto_task_enabled: data.auto_task_enabled === true, recent_messages: Array.isArray(data.recent_messages) ? data.recent_messages.filter(m => m && typeof m === 'object') : [], topology_edges: Array.isArray(data.topology_edges) ? data.topology_edges.filter(e => e && typeof e === 'object') : []}; }
+function normalize(data) {
+ if (!data || typeof data !== 'object' || !Array.isArray(data.peers)) throw new Error('Invalid broker snapshot');
+ const normalizedApprovals = Array.isArray(data.approvals) ? data.approvals : [];
+ return {
+  ...data,
+  peers: data.peers.filter(p => p && typeof p.id === 'string'),
+  deleted_peers: Array.isArray(data.deleted_peers) ? data.deleted_peers.filter(p => p && typeof p.id === 'string') : [],
+  rooms: Array.isArray(data.rooms) ? data.rooms.filter(r => r && typeof r.id === 'string' && Array.isArray(r.members)).map(r => ({id:text(r.id),name:text(r.name),members:r.members.map(text).filter(Boolean),bot_relay:Boolean(r.bot_relay)})) : null,
+  tasks: Array.isArray(data.tasks) ? data.tasks.filter(x => x && typeof x === 'object') : [],
+  task_counts: data.task_counts && typeof data.task_counts === 'object' ? data.task_counts : null,
+  auto_task_enabled: data.auto_task_enabled === true,
+  recent_messages: Array.isArray(data.recent_messages) ? data.recent_messages.filter(m => m && typeof m === 'object') : [],
+  topology_edges: Array.isArray(data.topology_edges) ? data.topology_edges.filter(e => e && typeof e === 'object') : [],
+  approvals: Array.isArray(data.approvals) ? data.approvals : [],
+  pending_approvals_count: data.pending_approvals_count != null && Number.isFinite(Number(data.pending_approvals_count)) ? Number(data.pending_approvals_count) : normalizedApprovals.filter(a => a && a.status === 'pending').length,
+ };
+}
+function approvalForMessage(item) {
+ if (!item || !displayed || !Array.isArray(displayed.approvals)) return null;
+ const body = text(item.text);
+ const requestMatch = /\[승인요청 #(\d+)\]/.exec(body);
+ const requestId = requestMatch ? Number(requestMatch[1]) : null;
+ return displayed.approvals.find(a => {
+  if (!a || typeof a !== 'object') return false;
+  const directRelayMatch = item.id != null && a.relay_message_id != null && Number(a.relay_message_id) === Number(item.id);
+  const groupedRelayMatch = Array.isArray(item.ids) && item.ids.some(id => a.relay_message_id != null && Number(a.relay_message_id) === Number(id));
+  const requestMatchById = requestId != null && Number(a.id) === requestId;
+  return directRelayMatch || groupedRelayMatch || requestMatchById;
+ }) || null;
+}
+function approvalStatusInfo(status) {
+ const key = text(status).toLowerCase();
+ if (key === 'approved') return {key, label:t('✅ 승인됨','✅ Approved')};
+ if (key === 'rejected') return {key, label:t('❌ 거절됨','❌ Rejected')};
+ if (key === 'revised') return {key, label:t('💬 수정 지시','💬 Revision Requested')};
+ return {key:'pending', label:t('⏳ 승인 대기','⏳ Pending Approval')};
+}
+function renderKtmApprovalBanner() {
+ const banner = $('ktmApprovalBanner');
+ if (!banner) return;
+ const pending = (displayed && Array.isArray(displayed.approvals) ? displayed.approvals : []).filter(a => a && a.status === 'pending');
+ banner.replaceChildren();
+ if (!pending.length) { banner.hidden = true; return; }
+ const first = pending[0];
+ const requesterId = text(first.requester_id || first.requester_peer_id || first.from_id || '');
+ const requesterAlias = requesterId ? displayName(requesterId, first.requester_alias) : text(first.requester_alias || first.requester_name || '');
+ const title = clipText(text(first.title || first.summary || t('승인 요청','Approval request')), 48);
+ const label = el('span','ktm-approval-banner-label','🔔 ' + t('승인 대기','Pending approvals') + ' (' + pending.length + ')');
+ const summary = el('span','ktm-approval-banner-text',(requesterAlias ? requesterAlias + ' · ' : '') + title);
+ summary.title = text(first.title || first.summary || '');
+ const openBtn = el('button','ktm-approval-open',t('열기','Open'));
+ openBtn.type = 'button';
+ openBtn.disabled = !requesterId;
+ openBtn.addEventListener('click',event => {
+  event.stopPropagation();
+  if (requesterId) openMessengerRoom('direct:' + requesterId);
+ });
+ banner.append(label,summary,openBtn);
+ banner.hidden = false;
+}
+async function submitApprovalDecision(ap, decision, note = '', card = null) {
+ if (!ap || ap.id == null) return;
+ const buttons = card ? [...card.querySelectorAll('button')] : [];
+ const inputs = card ? [...card.querySelectorAll('.kt-approval-note-input')] : [];
+ for (const btn of buttons) btn.disabled = true;
+ for (const inp of inputs) inp.disabled = true;
+ try {
+  if (decision === 'revised') {
+   await api('/api/approvals/' + ap.id + '/decide', { method: 'POST', body: JSON.stringify({ decision: 'revised', note, decided_by: (mePeer() && mePeer().id) || 'dashboard' }) });
+  } else {
+   await api('/api/approvals/' + ap.id + '/decide', { method: 'POST', body: JSON.stringify({ decision, decided_by: (mePeer() && mePeer().id) || 'dashboard' }) });
+  }
+ } catch (error) {
+  if (error && error.status === 409) {
+   try { await refresh(); } catch {}
+   return;
+  }
+  status('ktmStatus', error && error.message ? error.message : String(error));
+  for (const btn of buttons) btn.disabled = false;
+  for (const inp of inputs) inp.disabled = false;
+  return;
+ }
+ try { await refresh(); } catch (error) { status('ktmStatus', error && error.message ? error.message : String(error)); }
+}
+function renderApprovalCard(ap) {
+ if (!ap || typeof ap !== 'object') return null;
+ const info = approvalStatusInfo(ap.status);
+ const card = el('div','kt-approval-card is-' + info.key);
+ card.dataset.approvalId = text(ap.id);
+ const head = el('div','kt-approval-head');
+ head.append(el('span','kt-approval-pill is-' + info.key,info.label),el('span','kt-approval-id','#' + text(ap.id)));
+ if (text(ap.source_room_id).startsWith('peer:')) head.append(el('span','kt-approval-source',t('🤖 봇 대화방에서 자동 전달됨','🤖 Auto-forwarded from bot chat')));
+ const body = el('div','kt-approval-body');
+ if (text(ap.title).trim()) body.append(el('strong','kt-approval-title',ap.title));
+ if (text(ap.summary).trim()) body.append(el('div','kt-approval-summary',ap.summary));
+ card.append(head,body);
+ if (info.key === 'pending') {
+  const actions = el('div','kt-approval-actions');
+  const approveBtn = el('button','kt-approval-approve',t('✅ 승인','✅ Approve'));
+  const rejectBtn = el('button','kt-approval-reject',t('❌ 거절','❌ Reject'));
+  const reviseBtn = el('button','kt-approval-revise',t('💬 수정 지시','💬 Revise'));
+  for (const btn of [approveBtn,rejectBtn,reviseBtn]) btn.type = 'button';
+  approveBtn.addEventListener('click',event => { event.stopPropagation(); void submitApprovalDecision(ap,'approved','',card); });
+  rejectBtn.addEventListener('click',event => { event.stopPropagation(); void submitApprovalDecision(ap,'rejected','',card); });
+  const noteWrap = el('div','kt-approval-note-editor');
+  noteWrap.hidden = true;
+  const noteInput = document.createElement('input');
+  noteInput.className = 'kt-approval-note-input';
+  noteInput.type = 'text';
+  noteInput.maxLength = 500;
+  noteInput.placeholder = t('수정 지시 내용을 입력…','Describe the requested revision…');
+  const noteSend = el('button','kt-approval-note-send',t('지시 보내기','Send instructions'));
+  noteSend.type = 'button';
+  const submitRevision = () => {
+   const note = noteInput.value.trim();
+   if (!note) {
+    status('ktmStatus',t('수정 지시 내용을 입력해 주세요.','Enter revision instructions.'));
+    noteInput.focus();
+    return;
+   }
+   void submitApprovalDecision(ap,'revised',note,card);
+  };
+  reviseBtn.addEventListener('click',event => {
+   event.stopPropagation();
+   noteWrap.hidden = !noteWrap.hidden;
+   if (!noteWrap.hidden) noteInput.focus();
+  });
+  noteSend.addEventListener('click',event => { event.stopPropagation(); submitRevision(); });
+  noteInput.addEventListener('click',event => event.stopPropagation());
+  noteInput.addEventListener('keydown',event => {
+   if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); submitRevision(); }
+  });
+  noteWrap.append(noteInput,noteSend);
+  actions.append(approveBtn,rejectBtn,reviseBtn);
+  card.append(actions,noteWrap);
+ } else if (text(ap.decision_note).trim()) {
+  card.append(el('div','kt-approval-resolution','💬 ' + text(ap.decision_note)));
+ }
+ return card;
+}
 let tokenDialogRequired = false, tokenFlowSeq = 0;
 let tokenFlowState = { active: false, candidate: '', clearMode: false, phase: 'idle', peerCount: 0, errorCode: '', errorHttp: 0, errorDetail: '', showCfReauth: false };
 function setConnection(connected, label) { live = connected; $('sseDot').classList.toggle('off', !connected); $('sseDot').setAttribute('aria-label', connected ? 'Stream connected' : 'Stream disconnected'); $('connection').textContent = label || (connected ? 'LIVE STREAM' : 'RECONNECTING'); const ring = document.getElementById('hubRing'); if (ring) ring.classList.toggle('live', live); if ($('tokenDialog') && $('tokenDialog').open && !tokenFlowState.active) renderTokenDialogMeta(); }
@@ -5867,6 +6072,13 @@ function applyStaticLang() {
  setTxt('#voiceSettingsClearBtn', '초기화', 'Reset');
  setTxt('#voiceSettingsCloseBtn', '닫기', 'Close');
  setTxt('#voiceSettingsSaveBtn', '저장', 'Save');
+ setTxt('#linkSafetyTitle', '🔗 링크 안전 검사', '🔗 Link Safety Check');
+ setTxt('#linkSafetyDesc', '채팅 링크를 열기 전에 주소와 연결 결과를 확인합니다.', 'Check the address and live connection result before opening a chat link.');
+ setTxt('#linkSafetyUrlLabel', '원래 주소', 'Original URL');
+ setTxt('#linkSafetyFinalLabel', '최종 연결 주소', 'Expanded final URL');
+ setTxt('#linkSafetyOpenBtn', '🔗 열기', '🔗 Open');
+ setTxt('#linkSafetyCopyBtn', '📋 주소 복사', '📋 Copy URL');
+ setTxt('#linkSafetyCancelBtn', '취소', 'Cancel');
  setTxt('#telephonyAppBtnLabel', '📞 전화·문자', '📞 Phone · SMS');
  setTitle('telephonyAppBtn', '전화·문자(010) 연동 설정', 'Phone & SMS (010) bridge settings');
  setTxt('#openTelephonySettingsFromToken', '📞 전화·문자(010) 연동', '📞 Phone · SMS (010) Bridge');
@@ -5878,6 +6090,7 @@ function applyStaticLang() {
  setTxt('#telephonyConnTitle', '연결 정보', 'Connection Info');
  setTxt('#telephonySetupGuide1', '안드로이드 전화 에이전트 설정의 알림 주소와 연결 키 칸에 위 값을 붙여넣으면 완료됩니다.', 'Paste the values below into the alert address and connection key fields in your Android phone agent settings.');
  setTxt('#telephonySetupGuide2', '저장 후 테스트 알림으로 연결을 바로 확인할 수 있습니다.', 'After saving, send a test alert to confirm the connection right away.');
+ setTxt('#telephonyCompanionGuide', 'peers-bridge는 Google Play 정책상 직접 전화·문자 권한 없이 요약 알림을 받아 채팅방에 보여주는 수신 허브입니다. 실제 010 번호를 연동하려면 010 유심 폰에 별도의 010 연동 앱(android-call-agent, Tasker, MacroDroid 등 웹훅 전송 앱)을 설치한 뒤, 아래 웹훅 주소와 연결 키를 그 앱의 웹훅 입력칸에 붙여넣으세요.', 'peers-bridge is a receiving hub that shows summary alerts in chat without direct phone or SMS permissions because of Google Play policy. To connect a real 010 number, install a separate 010 companion app (android-call-agent, Tasker, MacroDroid, or another webhook-sending app) on the 010 SIM phone, then paste the webhook address and connection key below into that app webhook fields.');
  setTxt('#telephonyWebhookLabel', '알림 주소', 'Alert address');
  setTxt('#telephonyCopyUrlBtn', '📋 주소 복사', '📋 Copy address');
  setTxt('#telephonySecretLabel', '연결 키', 'Connection key');
@@ -5896,6 +6109,7 @@ function applyStaticLang() {
  setTxt('#telephonySaveBtn', '저장', 'Save');
  renderTelephonyPeerOptions();
  renderTelephonyIfOpen();
+ renderLinkSafetyIfOpen();
  if (typeof syncInstrumentsToggle === 'function') syncInstrumentsToggle();
  syncThemeButton();
  renderInstallWizard();
@@ -7085,12 +7299,14 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
  const typingPeers = isHistory ? [] : roomTypingPeers(cfg, raw);
  renderMessengerTypingBar(cfg, raw);
  renderMessengerQueueBar(cfg, raw);
+ renderKtmApprovalBanner();
  const msgSig = [
   cfg.id,
   lang,
   canUseTts() ? 'tts' : 'notts',
   histTopState,
   !timeline.length && !typingPeers.length ? 'empty' : 'has',
+  (displayed?.approvals || []).map(a => a.id + ':' + a.status + ':' + a.relay_message_id + ':' + text(a.decision_note)).join(','),
   ...timeline.map(it => text(it.id) + ':' + (it.ids ? it.ids.join(',') : '') + ':' + it.undelivered),
  ].join('|');
  const prevScrollHeight = log.scrollHeight, prevScrollTop = log.scrollTop;
@@ -7200,7 +7416,8 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
    } else if (item.recipients.length > 1) {
     bubble.title = item.recipients.map(r => displayName(r.id) + ': ' + (r.delivered ? t('전달됨','Delivered') : t('대기중','Queued'))).join(' · ');
    }
-   const parsedChoices = (!item.fromMe && !isHistory) ? extractMessageChoices(item.text) : {bodyText: item.text, choices: []};
+   const ap = !item.fromMe ? approvalForMessage(item) : null;
+   const parsedChoices = (!item.fromMe && (!isHistory || Boolean(ap))) ? extractMessageChoices(item.text) : { bodyText: item.text, choices: [] };
    const displayBody = parsedChoices.choices.length ? parsedChoices.bodyText : item.text;
    const sumSplit = item.fromMe ? /^([\s\S]*?)\n\n(--- (?:모인 의견|Collected opinions) \((\d+)[^)]*\) ---\n[\s\S]*)$/.exec(text(displayBody)) : null;
    if (sumSplit) {
@@ -7214,7 +7431,7 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
    } else if (text(displayBody).trim()) {
     bubble.append(renderMentionParagraph(displayBody, bubble));
    }
-   if (parsedChoices.choices.length) {
+   if (!item.fromMe && !isHistory && !ap && parsedChoices.choices.length) {
     const choiceBox = el('div','kt-choices');
     choiceBox.setAttribute('role','group');
     choiceBox.setAttribute('aria-label', t('선택지','Choices'));
@@ -7237,6 +7454,7 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
     }
     bubble.append(choiceBox);
    }
+   if (ap) bubble.append(renderApprovalCard(ap));
    const files = attachmentList(item,true);
    if (files) bubble.append(files);
    const ytCards = renderYouTubeCards(item.text);
@@ -7802,9 +8020,189 @@ function jumpToMessageBubble(msgId) {
 }
 $('ktmReplyCancel').addEventListener('click',() => { clearKtmReply(); $('ktmInput').focus(); });
 let mentionState = {open:false,start:0,end:0,items:[],index:0};
+function assessLinkSafetyLocal(rawUrl, label = '') {
+ const input = String(rawUrl ?? '').trim();
+ const labelText = String(label ?? '').trim();
+ const reasons = [];
+ const addReason = (severity, code, ko, en) => { if (!reasons.some(r => r.code === code)) reasons.push({severity, code, ko, en}); };
+ let parsed = null;
+ try { parsed = new URL(input); } catch { parsed = null; }
+ const protocol = parsed ? parsed.protocol.toLowerCase() : '';
+ const host = parsed ? parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '') : '';
+ const hostNoWww = host.replace(/^www\./, '');
+ const ipv4Parts = (() => {
+  if (!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return null;
+  const parts = host.split('.').map(part => Number(part));
+  return parts.every(part => part >= 0 && part <= 255) ? parts : null;
+ })();
+ const isIpv4 = !!ipv4Parts;
+ const isIpv6 = host.includes(':');
+ const isPrivateIpv4 = !!(ipv4Parts && (
+  ipv4Parts[0] === 0 || ipv4Parts[0] === 10 || ipv4Parts[0] === 127 ||
+  (ipv4Parts[0] === 100 && ipv4Parts[1] >= 64 && ipv4Parts[1] <= 127) ||
+  (ipv4Parts[0] === 169 && ipv4Parts[1] === 254) ||
+  (ipv4Parts[0] === 172 && ipv4Parts[1] >= 16 && ipv4Parts[1] <= 31) ||
+  (ipv4Parts[0] === 192 && ipv4Parts[1] === 168)
+ ));
+ const isLocalhost = host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal');
+ const isPrivateIpv6 = host === '::1' || host === '::' || host === '0:0:0:0:0:0:0:1' || (isIpv6 && (/^f[cd]/i.test(host) || /^fe[89ab]/i.test(host) || /^ff/i.test(host))) || (host.startsWith('::ffff:') && /^(::ffff:)(0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(host));
+ if (!parsed || (protocol !== 'http:' && protocol !== 'https:')) {
+  addReason('danger','unsafe_scheme','http 또는 https 주소가 아닙니다. 실행형 주소일 수 있어 열지 않습니다.','This is not an http or https URL. It may be an executable scheme and will not be opened.');
+ } else {
+  if (parsed.username || parsed.password) addReason('danger','embedded_credentials','주소에 사용자 정보가 포함되어 있습니다. 로그인 정보를 가장한 주소일 수 있습니다.','The URL contains embedded user information, which is often used to disguise the real destination.');
+  if (isLocalhost || isPrivateIpv4 || isPrivateIpv6) addReason('danger','private_host','내부망 또는 이 기기만 가리키는 주소입니다. 외부 메시지의 링크로는 위험할 수 있습니다.','This points at localhost or a private network address, which is risky in an external message.');
+  if (host.includes('xn--')) addReason('caution','punycode_domain','유사 문자 도메인(퓨니코드) 가능성이 있습니다. 표시된 글자와 실제 도메인을 비교해 보세요.','This domain uses punycode and may imitate another name. Compare the visible label with the real domain.');
+  const benignExts = new Set(['md','pdf','txt','py','ts','tsx','js','jsx','json','dart','png','jpg','jpeg','gif','webp','svg','zip','tar','gz','csv','xlsx','docx','pptx','html','htm','xml','yaml','yml','toml','log','mp4','mp3','wav','apk','exe','dmg','pkg','sh','bat','cmd','ps1','msi','scr','vbs','jar']);
+  const extractLabelHost = value => {
+   const raw = String(value ?? '').trim();
+   if (!raw) return '';
+   if (/^https?:\/\//i.test(raw)) {
+    try { return new URL(raw).hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/^www\./, ''); } catch { return ''; }
+   }
+   const domainMatch = /^(?:www\.)?((?:[a-z0-9-]+\.)+([a-z]{2,}))(?::\d{1,5})?(?:[/?#]\S*)?$/i.exec(raw);
+   if (!domainMatch) return '';
+   if (benignExts.has(domainMatch[2].toLowerCase())) return '';
+   return domainMatch[1].toLowerCase().replace(/^www\./, '');
+  };
+  const labelHost = extractLabelHost(labelText);
+  const sameFamily = labelHost && hostNoWww && (labelHost === hostNoWww || hostNoWww.endsWith('.' + labelHost) || labelHost.endsWith('.' + hostNoWww));
+  if (labelHost && hostNoWww && !sameFamily) addReason('danger','label_mismatch','표시된 글자의 도메인과 실제 이동 도메인이 다릅니다.','The visible label domain does not match the actual destination domain.');
+  if (protocol === 'http:') addReason('caution','insecure_http','암호화되지 않은 http 주소입니다.','This destination uses unencrypted http.');
+  if (isIpv4 || isIpv6) addReason('caution','raw_ip_host','도메인 이름 대신 숫자 IP 주소를 사용합니다.','This destination uses a raw IP address instead of a domain name.');
+  const shorteners = new Set(['bit.ly','tinyurl.com','t.co','goo.gl','is.gd','buff.ly','ow.ly','rb.gy','cutt.ly','shorturl.at','rebrand.ly','han.gl','me2.do','vo.la','s.id','tiny.cc','bitly.com','naver.me']);
+  if (shorteners.has(hostNoWww)) addReason('caution','url_shortener','단축 주소라 실제 목적지가 숨겨져 있습니다. 연결 확장 결과를 확인하세요.','This is a URL shortener, so the real destination is hidden. Check the expanded result.');
+  const pathName = parsed.pathname.toLowerCase();
+  if (/\.(apk|exe|dmg|pkg|sh|bat|cmd|ps1|msi|scr|vbs|jar)$/.test(pathName)) addReason('danger','executable_download','실행 파일 또는 설치 파일로 바로 연결되는 주소입니다.','This URL links directly to an executable or installer file.');
+ }
+ const hasDanger = reasons.some(reason => reason.severity === 'danger');
+ const hasCaution = reasons.some(reason => reason.severity === 'caution');
+ return {url:input,label:labelText,verdict:hasDanger ? 'danger' : (hasCaution ? 'caution' : 'safe'),reasons,host,protocol};
+}
+function linkSafetyRank(verdict) {
+ const key = text(verdict).toLowerCase();
+ return key === 'danger' ? 2 : (key === 'caution' ? 1 : 0);
+}
+function normalizeLinkSafetyReason(reason) {
+ if (!reason) return null;
+ if (typeof reason === 'string') return {severity:'caution',code:'server:' + reason,ko:reason,en:reason};
+ const code = text(reason.code || reason.reason || 'server');
+ const message = text(reason.message || reason.detail || reason.ko || reason.en || code);
+ const severity = text(reason.severity || reason.level || 'caution').toLowerCase();
+ return {severity:severity === 'danger' ? 'danger' : (severity === 'safe' ? 'safe' : 'caution'),code,ko:text(reason.ko || message),en:text(reason.en || message)};
+}
+function mergeLinkSafetyAssessment(local, remote) {
+ const merged = {...local,reasons:[]};
+ const seenCodes = new Set();
+ const addNormalized = rawReason => {
+  const reason = normalizeLinkSafetyReason(rawReason);
+  if (!reason) return;
+  const key = text(reason.code).toLowerCase() || (reason.severity + ':' + reason.ko);
+  if (seenCodes.has(key)) return;
+  seenCodes.add(key);
+  merged.reasons.push(reason);
+  if (linkSafetyRank(reason.severity) > linkSafetyRank(merged.verdict)) merged.verdict = reason.severity;
+ };
+ if (remote && typeof remote === 'object') {
+  const remoteVerdict = text(remote.risk || remote.verdict || remote.safety || remote.level || '').toLowerCase();
+  if (linkSafetyRank(remoteVerdict) > linkSafetyRank(merged.verdict)) merged.verdict = remoteVerdict;
+  for (const rawReason of (Array.isArray(remote.reasons) ? remote.reasons : [])) addNormalized(rawReason);
+ }
+ for (const localReason of (local && Array.isArray(local.reasons) ? local.reasons : [])) addNormalized(localReason);
+ return merged;
+}
+let linkSafetyState = {url:'',label:'',finalUrl:'',redirectCount:0,contentType:'',assessment:null,checking:false,seq:0};
+function renderLinkSafetyDialog() {
+ const state = linkSafetyState;
+ const assessment = state.assessment || assessLinkSafetyLocal(state.url,state.label);
+ const verdict = assessment.verdict || 'safe';
+ const badge = $('linkSafetyBadge');
+ if (badge) {
+  badge.className = 'link-safety-badge is-' + verdict;
+  badge.textContent = verdict === 'danger' ? t('🔴 위험','🔴 Danger') : (verdict === 'caution' ? t('🟡 주의','🟡 Caution') : t('🟢 안전','🟢 Safe'));
+ }
+ if ($('linkSafetyHost')) $('linkSafetyHost').textContent = assessment.host || t('호스트 확인 불가','Host unavailable');
+ if ($('linkSafetyUrl')) $('linkSafetyUrl').textContent = state.url;
+ const finalUrl = state.finalUrl && state.finalUrl !== state.url ? state.finalUrl : '';
+ const finalRow = $('linkSafetyFinalRow');
+ if (finalRow) finalRow.hidden = !finalUrl;
+ if ($('linkSafetyFinalUrl')) $('linkSafetyFinalUrl').textContent = finalUrl;
+ const meta = [];
+ if (state.redirectCount > 0) meta.push(t('리다이렉트 ' + state.redirectCount + '회',state.redirectCount + ' redirect(s)'));
+ if (state.contentType) meta.push(t('콘텐츠 형식: ' + state.contentType,'Content type: ' + state.contentType));
+ if ($('linkSafetyProbeMeta')) { $('linkSafetyProbeMeta').textContent = meta.join(' · '); $('linkSafetyProbeMeta').hidden = !meta.length; }
+ if ($('linkSafetyChecking')) { $('linkSafetyChecking').hidden = !state.checking; $('linkSafetyChecking').textContent = t('🔄 실제 연결 결과를 확인하는 중…','🔄 Checking the live destination…'); }
+ const list = $('linkSafetyReasons');
+ if (list) {
+  list.replaceChildren();
+  const reasons = Array.isArray(assessment.reasons) ? assessment.reasons : [];
+  if (!reasons.length) {
+   list.append(el('li','',t('즉시 확인되는 위험 신호가 없습니다. 그래도 열기 전에 주소를 한 번 더 확인하세요.','No immediate warning signs were detected. Still verify the address before opening it.')));
+  } else {
+   for (const reason of reasons) {
+    const prefix = reason.severity === 'danger' ? '🔴 ' : (reason.severity === 'caution' ? '🟡 ' : '🟢 ');
+    list.append(el('li','',prefix + t(reason.ko,reason.en)));
+   }
+  }
+ }
+ const openBtn = $('linkSafetyOpenBtn');
+ if (openBtn) {
+  const target = state.finalUrl || state.url;
+  const targetAssessment = assessLinkSafetyLocal(target,'');
+  openBtn.classList.toggle('link-open-danger',verdict === 'danger');
+  openBtn.disabled = targetAssessment.protocol !== 'http:' && targetAssessment.protocol !== 'https:';
+ }
+}
+function renderLinkSafetyIfOpen() {
+ const dlg = $('linkSafetyDialog');
+ if (dlg && dlg.open) renderLinkSafetyDialog();
+}
+function openLinkWithSafetyCheck(url, label = '') {
+ url = text(url).trim();
+ label = text(label).trim();
+ if (!url) return;
+ const localAssessment = assessLinkSafetyLocal(url, label);
+ linkSafetyState = {
+  url,
+  label,
+  finalUrl:'',
+  redirectCount:0,
+  contentType:'',
+  assessment:localAssessment,
+  checking:true,
+  seq:(linkSafetyState.seq || 0) + 1,
+ };
+ renderLinkSafetyDialog();
+ const dlg = $('linkSafetyDialog');
+ if (dlg && !dlg.open) dlg.showModal();
+ const seq = linkSafetyState.seq;
+ api('/api/link-safety?url=' + encodeURIComponent(url) + (label ? '&label=' + encodeURIComponent(label) : '')).then(remote => {
+  if (linkSafetyState.seq !== seq) return;
+  linkSafetyState.assessment = mergeLinkSafetyAssessment(localAssessment, remote);
+  linkSafetyState.finalUrl = text(remote && (remote.final_url || remote.finalUrl) || '');
+  linkSafetyState.redirectCount = Number(remote && (remote.redirect_count ?? remote.redirectCount) || 0) || 0;
+  linkSafetyState.contentType = text(remote && (remote.content_type || remote.contentType) || '');
+  linkSafetyState.checking = false;
+  renderLinkSafetyDialog();
+ }).catch(() => {
+  if (linkSafetyState.seq !== seq) return;
+  linkSafetyState.checking = false;
+  renderLinkSafetyDialog();
+ });
+}
+if ($('linkSafetyOpenBtn')) $('linkSafetyOpenBtn').addEventListener('click',() => {
+ const target = linkSafetyState.finalUrl || linkSafetyState.url;
+ const targetAssessment = assessLinkSafetyLocal(target,'');
+ if (targetAssessment.protocol !== 'http:' && targetAssessment.protocol !== 'https:') return;
+ window.open(target, '_blank', 'noopener,noreferrer');
+ $('linkSafetyDialog')?.close();
+});
+if ($('linkSafetyCopyBtn')) $('linkSafetyCopyBtn').addEventListener('click',() => copyPlainText(linkSafetyState.finalUrl || linkSafetyState.url, $('linkSafetyCopyBtn')));
+if ($('linkSafetyCancelBtn')) $('linkSafetyCancelBtn').addEventListener('click',() => $('linkSafetyDialog')?.close());
+if ($('linkSafetyCloseX')) $('linkSafetyCloseX').addEventListener('click',() => $('linkSafetyDialog')?.close());
+if ($('linkSafetyDialog')) $('linkSafetyDialog').addEventListener('click',event => { if (event.target === $('linkSafetyDialog')) $('linkSafetyDialog').close(); });
 function appendInlineRich(container, rawStr) {
  const str = text(rawStr);
- const re = /(`[^`\n]+`)|(\*\*[^*\n]+?\*\*)|(https?:\/\/[^\s<>"]+)|((?:^|\s)@[^\s@]+)/g;
+ const re = /(`[^`\n]+`)|(\*\*[^*\n]+?\*\*)|(\[([^\]\n]{1,200})\]\((https?:\/\/[^\s<>)"]+)\))|(https?:\/\/[^\s<>"]+)|((?:^|\s)@[^\s@]+)/g;
  let last = 0, m;
  while ((m = re.exec(str)) !== null) {
   if (m[1]) {
@@ -7818,17 +8216,26 @@ function appendInlineRich(container, rawStr) {
    container.append(strong);
    last = m.index + m[2].length;
   } else if (m[3]) {
-   let url = m[3], trail = '';
+   const label = text(m[4]).trim();
+   let url = text(m[5]).trim();
+   if (m.index > last) container.append(document.createTextNode(str.slice(last, m.index)));
+   const a = document.createElement('a');
+   a.className = 'kt-link'; a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = label || url;
+   a.addEventListener('click',event => { event.preventDefault(); event.stopPropagation(); openLinkWithSafetyCheck(url, label); });
+   container.append(a);
+   last = m.index + m[3].length;
+  } else if (m[6]) {
+   let url = m[6], trail = '';
    while (url.length > 8 && /[.,!?;:)\]}'"]$/.test(url)) { trail = url.slice(-1) + trail; url = url.slice(0,-1); }
    if (m.index > last) container.append(document.createTextNode(str.slice(last, m.index)));
    const a = document.createElement('a');
    a.className = 'kt-link'; a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = url;
-   a.addEventListener('click',event => event.stopPropagation());
+   a.addEventListener('click',event => { event.preventDefault(); event.stopPropagation(); openLinkWithSafetyCheck(url, url); });
    container.append(a);
    if (trail) container.append(document.createTextNode(trail));
-   last = m.index + m[3].length;
-  } else if (m[4]) {
-   const full = m[4], lead = /^\s/.test(full) ? full[0] : '', token = lead ? full.slice(1) : full;
+   last = m.index + m[6].length;
+  } else if (m[7]) {
+   const full = m[7], lead = /^\s/.test(full) ? full[0] : '', token = lead ? full.slice(1) : full;
    const idx = m.index + lead.length;
    if (idx > last) container.append(document.createTextNode(str.slice(last, idx)));
    container.append(el('span','kt-mention',token));
@@ -8206,7 +8613,7 @@ function buildOgCardElement(data, fallbackUrl) {
  a.className = 'kt-og-card';
  a.href = data.url || fallbackUrl;
  a.target = '_blank'; a.rel = 'noopener noreferrer';
- a.addEventListener('click',event => event.stopPropagation());
+ a.addEventListener('click',event => { event.preventDefault(); event.stopPropagation(); openLinkWithSafetyCheck(data.url || fallbackUrl, data.title || data.site_name || data.domain || fallbackUrl); });
  if (data.image) {
   const img = document.createElement('img');
   img.className = 'kt-og-img'; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer';

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import '../models/hub_models.dart';
+import '../widgets/link_safety_sheet.dart';
 import 'hub_api_client.dart';
 
 /// Reserved hub identifier for the built-in interactive Demo Mode sandbox.
@@ -99,6 +100,7 @@ class DemoHubApiClient extends HubApiClient {
   final List<ChatRoomInfo> _rooms = <ChatRoomInfo>[];
   final List<ChatMessage> _messages = <ChatMessage>[];
   final List<TaskItem> _tasks = <TaskItem>[];
+  final List<HumanApproval> _approvals = <HumanApproval>[];
   final Map<String, MessageAttachment> _attachmentsById =
       <String, MessageAttachment>{};
 
@@ -113,6 +115,7 @@ class DemoHubApiClient extends HubApiClient {
 
   int _nextMessageId = 1;
   int _nextTaskId = 1;
+  int _nextApprovalId = 1;
   int _nextRoomSeq = 1;
   int _nextPeerSeq = 1;
   int _nextAttachmentSeq = 1;
@@ -320,7 +323,7 @@ class DemoHubApiClient extends HubApiClient {
       sentAt: launchAskTime,
       delivered: true,
     );
-    _addSeedMessage(
+    final launchScoutMessage = _addSeedMessage(
       fromId: 'scout',
       toId: 'me',
       roomId: 'grp:launch',
@@ -341,6 +344,39 @@ class DemoHubApiClient extends HubApiClient {
       ),
       sentAt: _isoOffset(const Duration(minutes: -4)),
       delivered: true,
+    );
+
+    final approvalId = _nextApprovalId++;
+    final approvalCreatedAt = _isoOffset(const Duration(minutes: -3));
+    final approvalRelay = _addSeedMessage(
+      fromId: 'scout',
+      toId: 'me',
+      roomId: 'direct:scout',
+      text: _t(
+        '[승인요청 #$approvalId] 릴리스 태그 생성 승인\nLaunch Crew 협업 결과를 바탕으로 Scout가 v$kAppVersion 태그 생성을 요청했습니다.',
+        '[Approval Request #$approvalId] Approve release tag creation\nScout requested creation of the v$kAppVersion tag from the Launch Crew collaboration.',
+      ),
+      sentAt: approvalCreatedAt,
+      delivered: true,
+    );
+    _approvals.add(
+      HumanApproval(
+        id: approvalId,
+        requesterId: 'scout',
+        requesterAlias: 'Scout',
+        targetHumanId: 'me',
+        sourceRoomId: 'grp:launch',
+        sourceRoomLabel: 'Launch Crew',
+        sourceMessageId: launchScoutMessage.id,
+        relayMessageId: approvalRelay.id,
+        title: _t('릴리스 태그 생성 승인', 'Approve release tag creation'),
+        summary: _t(
+          'Scout가 정리한 릴리스 노트와 체크리스트를 바탕으로 v$kAppVersion 태그를 만들지 확인해 주세요.',
+          'Confirm whether Scout may create the v$kAppVersion tag using the prepared release notes and checklist.',
+        ),
+        status: 'pending',
+        createdAt: approvalCreatedAt,
+      ),
     );
 
     // 5) 1:1 direct:scout welcome message with quick-reply choice buttons
@@ -558,6 +594,8 @@ class DemoHubApiClient extends HubApiClient {
       tasks: List<TaskItem>.unmodifiable(_tasks),
       taskCounts: Map<String, int>.unmodifiable(_computeTaskCounts()),
       autoTaskEnabled: _autoTaskEnabled,
+      approvals: List<HumanApproval>.unmodifiable(_approvals),
+      pendingApprovalsCount: _approvals.where((a) => a.isPending).length,
     );
   }
 
@@ -656,6 +694,8 @@ class DemoHubApiClient extends HubApiClient {
       'tasks': snap.tasks.map(_taskToJson).toList(),
       'task_counts': snap.taskCounts,
       'auto_task_enabled': snap.autoTaskEnabled,
+      'approvals': snap.approvals.map((a) => a.toJson()).toList(),
+      'pending_approvals_count': snap.pendingApprovalsCount,
     };
   }
 
@@ -794,6 +834,81 @@ class DemoHubApiClient extends HubApiClient {
 
   @override
   Future<HubSnapshot> fetchSnapshot() async => _buildSnapshot();
+
+  @override
+  Future<List<HumanApproval>> fetchApprovals({String status = 'all'}) async {
+    final normalized = status.trim().toLowerCase();
+    if (normalized.isEmpty || normalized == 'all') {
+      return List<HumanApproval>.unmodifiable(_approvals);
+    }
+    return List<HumanApproval>.unmodifiable(
+      _approvals.where((a) {
+        final current = a.status.trim().toLowerCase();
+        if (normalized == 'pending') return a.isPending;
+        return current == normalized;
+      }),
+    );
+  }
+
+  @override
+  Future<HumanApproval> decideApproval(
+    int approvalId, {
+    required String decision,
+    String? note,
+    String? decidedBy,
+  }) async {
+    final idx = _approvals.indexWhere((a) => a.id == approvalId);
+    if (idx < 0) {
+      throw HubApiException('approval_not_found', statusCode: 404);
+    }
+    final current = _approvals[idx];
+    if (!current.isPending) {
+      throw HubApiException('approval_already_decided', statusCode: 409);
+    }
+    final normalized = decision.trim().toLowerCase();
+    final nextStatus = switch (normalized) {
+      'approve' || 'approved' => 'approved',
+      'reject' || 'rejected' => 'rejected',
+      'revise' || 'revised' || 'revision_requested' => 'revised',
+      _ => '',
+    };
+    if (nextStatus.isEmpty) {
+      throw HubApiException('invalid_decision', statusCode: 400);
+    }
+    final trimmedNote = note?.trim() ?? '';
+    if (nextStatus == 'revised' && trimmedNote.isEmpty) {
+      throw HubApiException('revision_note_required', statusCode: 400);
+    }
+    final updated = current.copyWith(
+      status: nextStatus,
+      decisionNote: trimmedNote.isNotEmpty ? trimmedNote : null,
+      decidedBy: decidedBy?.trim().isNotEmpty == true
+          ? decidedBy!.trim()
+          : 'me',
+      decidedAt: _nowIso(),
+    );
+    _approvals[idx] = updated;
+    _emitSnapshot();
+    return updated;
+  }
+
+  @override
+  Future<LinkSafetyResult> checkLinkSafety(String url, {String? label}) async {
+    final local = assessLinkSafetyLocally(url, linkLabel: label);
+    return LinkSafetyResult(
+      url: local.url,
+      finalUrl: local.finalUrl,
+      host: local.host,
+      finalHost: local.finalHost,
+      scheme: local.scheme,
+      risk: local.risk,
+      reasons: local.reasons,
+      redirectCount: local.redirectCount,
+      httpStatus: local.httpStatus,
+      contentType: local.contentType,
+      probeStatus: 'demo_local',
+    );
+  }
 
   @override
   Future<VersionInfo> fetchVersionInfo({

@@ -575,6 +575,25 @@ class PeersClient:
             proactive=True,
         )
 
+    def approval_request(
+        self,
+        title: str,
+        summary: str = "",
+        room_id: str = "",
+        requester_id: str = "",
+    ) -> dict[str, Any]:
+        """Create a human approval card through the hub approval API."""
+        pid = requester_id.strip() or self.ensure_online()
+        body: dict[str, Any] = {
+            "requester_id": pid,
+            "title": title,
+        }
+        if summary:
+            body["summary"] = summary
+        if room_id:
+            body["source_room_id"] = room_id
+        return self.request_json("POST", "/api/approvals", body)
+
     def list_tasks(self, status: str = "", assignee: str = "", limit: int = 100) -> dict[str, Any]:
         body: dict[str, Any] = {"limit": limit}
         if status:
@@ -839,6 +858,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_notify.add_argument("--room", default="", help="Optional target room_id (default: this bot's 1:1 direct room)")
     p_notify.add_argument("--file", action="append", default=[], help="Attach file path (repeatable)")
 
+    p_approval = sub.add_parser("approval-request", help="Create a human approval card on the hub")
+    p_approval.add_argument("--title", required=True, help="Short approval request title")
+    p_approval.add_argument("--summary", default="", help="Optional approval context/details")
+    p_approval.add_argument("--room", default="", help="Optional source room_id")
+    p_approval.add_argument("--from", dest="from_id", default="", help="Optional requester peer alias/ID (default: this client)")
+
     p_reply = sub.add_parser("reply", help="Reply to an inbox message ID in its original room")
     p_reply.add_argument("msg_id", type=int, help="Message ID from `inbox`")
     p_reply.add_argument("text", help="Reply text (pass '-' to read stdin)")
@@ -977,6 +1002,15 @@ def main(argv: list[str] | None = None) -> int:
             proactive=args.proactive,
         )
         print(json.dumps(res, ensure_ascii=False))
+        return 0
+    if args.cmd == "approval-request":
+        res = client.approval_request(
+            title=args.title,
+            summary=args.summary,
+            room_id=args.room,
+            requester_id=args.from_id,
+        )
+        print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0
     if args.cmd == "notify":
         text_val = sys.stdin.read() if args.text == "-" else args.text
