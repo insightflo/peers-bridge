@@ -10099,8 +10099,8 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
  const msgSig = [
   cfg.id,
   lang,
-  chatDensity,
-  bookmarksStore.sig(cfg.id),
+  typeof chatDensity !== 'undefined' ? chatDensity : '',
+  typeof bookmarksStore !== 'undefined' && bookmarksStore && typeof bookmarksStore.sig === 'function' ? bookmarksStore.sig(cfg.id) : '',
   canUseTts() ? 'tts' : 'notts',
   histTopState,
   !timeline.length && !typingPeers.length && !(typeof optimisticListForRoom === 'function' && typeof optimisticMessages !== 'undefined' && optimisticListForRoom(optimisticMessages, cfg.id).length) ? 'empty' : 'has',

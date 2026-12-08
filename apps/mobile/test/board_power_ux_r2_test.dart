@@ -637,7 +637,18 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(ChatRoomScreen), findsOneWidget);
-      expect(controller.takePendingJumpMessageId('direct:bot1'), 501);
+      // ChatRoomScreen consumes the pending jump target and highlights source message #501.
+      expect(controller.takePendingJumpMessageId('direct:bot1'), isNull);
+      final sourceBubble = find.byKey(const ValueKey('msg-bubble-501'));
+      expect(sourceBubble, findsOneWidget);
+      final sourceDeco =
+          tester.widget<AnimatedContainer>(sourceBubble).decoration!
+              as BoxDecoration;
+      expect(
+        sourceDeco.border,
+        Border.all(color: AppColors.lightTeal, width: 1.8),
+      );
+      await tester.pump(const Duration(milliseconds: 1300));
     });
 
     testWidgets('BoardTab R2 controls have >= 48x48 targets, WCAG AA contrast, and ZERO overflow at 360x640 @ 1.3x in light & dark', (tester) async {

@@ -835,6 +835,10 @@ void main() {
     testWidgets(
       'meets WCAG AA (>= 4.5:1), >= 48x48 dp targets, Tooltip+Semantics, and zero overflow at 360x640 @ 1.3x in BOTH light & dark themes',
       (tester) async {
+        tester.view.physicalSize = const Size(360, 640);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
         final overflowErrors = <FlutterErrorDetails>[];
         final prevOnError = FlutterError.onError;
         FlutterError.onError = (details) {
@@ -1053,6 +1057,65 @@ void main() {
           reason:
               'Expected zero RenderFlex overflows at 360x640 with 1.3x textScaler in light & dark',
         );
+      },
+    );
+  });
+
+  group('Board -> ChatRoom pending source-message jump seam', () {
+    testWidgets(
+      'setPendingJumpMessage jumps directly to target message on open, skips scroll-to-bottom, and highlights the bubble',
+      (tester) async {
+        final base = DateTime.utc(2026, 12, 9, 1, 0);
+        final msgs = List.generate(
+          55,
+          (i) => {
+            'id': i + 1,
+            'from_id': i.isEven ? 'b1' : 'me1',
+            'from_alias': i.isEven ? '운영봇' : 'CEO',
+            'to_id': i.isEven ? 'me1' : 'b1',
+            'room_id': 'all',
+            'text': '소스 점프 테스트 메시지 #${i + 1}',
+            'sent_at': base.add(Duration(minutes: i * 2)).toIso8601String(),
+            'delivered': 1,
+          },
+        );
+        final fake = _R2FakeHub(messages: msgs);
+        final controller = await _createController(fake);
+        addTearDown(() async {
+          controller.dispose();
+          await fake.dispose();
+        });
+
+        controller.setPendingJumpMessage('all', 25);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildLightTheme(),
+            home: ChatRoomScreen(controller: controller, roomId: 'all'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Pending jump was consumed and landed directly on msg 25 without yanking to bottom (msg 55).
+        expect(controller.takePendingJumpMessageId('all'), isNull);
+        final targetFinder = find.byKey(const ValueKey('msg-bubble-25'));
+        expect(targetFinder, findsOneWidget);
+        expect(find.byKey(const ValueKey('msg-bubble-55')), findsNothing);
+
+        // Target bubble is visibly highlighted with the lightTeal border.
+        final highlightedBubble = tester.widget<AnimatedContainer>(targetFinder);
+        final highlightedDeco = highlightedBubble.decoration! as BoxDecoration;
+        expect(
+          highlightedDeco.border,
+          Border.all(color: AppColors.lightTeal, width: 1.8),
+        );
+
+        // Highlight timer clears cleanly after 1.2s without pending timer leaks.
+        await tester.pump(const Duration(milliseconds: 1300));
+        await tester.pumpAndSettle();
+        final clearedBubble = tester.widget<AnimatedContainer>(targetFinder);
+        final clearedDeco = clearedBubble.decoration! as BoxDecoration;
+        expect(clearedDeco.border, isNull);
       },
     );
   });

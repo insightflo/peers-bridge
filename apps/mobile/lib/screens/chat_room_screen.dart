@@ -302,6 +302,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   int _searchMatchIndex = 0;
   final Map<int, GlobalKey> _messageItemKeys = {};
   int _jumpGeneration = 0;
+  int? _pendingJumpMessageId;
   int? _highlightedMessageId;
   Timer? _highlightTimer;
   final List<_OptimisticMessage> _optimisticMessages = [];
@@ -557,7 +558,24 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
+  void _jumpToMessageIdInRoom(int messageId) {
+    final timeline = widget.controller.timelineForRoom(widget.roomId);
+    if (timeline.isEmpty) return;
+    final leadingOffset = widget.controller.isLoadingRoom(widget.roomId) ? 1 : 0;
+    final totalItems =
+        leadingOffset + timeline.length + _optimisticMessages.length;
+    _jumpToMessageId(
+      messageId,
+      timeline,
+      leadingOffset: leadingOffset,
+      totalItems: totalItems,
+    );
+  }
+
   void _openAndLoadRoom(String targetRoomId) {
+    _pendingJumpMessageId ??= widget.controller.takePendingJumpMessageId(
+      targetRoomId,
+    );
     Future<void>.microtask(() {
       if (!mounted || widget.roomId != targetRoomId) return;
       widget.controller.setOpenRoom(targetRoomId);
@@ -568,6 +586,25 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         _pendingInitialUnreadCapture = false;
         if (msgs.isNotEmpty) {
           _lastSeenLatestMsgId = msgs.last.id;
+        }
+        final jumpId =
+            _pendingJumpMessageId ??
+            widget.controller.takePendingJumpMessageId(targetRoomId);
+        _pendingJumpMessageId = null;
+        final timeline = widget.controller.timelineForRoom(targetRoomId);
+        final hasJumpTarget =
+            jumpId != null &&
+            timeline.any(
+              (item) => item.primary.id == jumpId || item.ids.contains(jumpId),
+            );
+        if (hasJumpTarget) {
+          _initialScrollDone = true;
+          setState(() {});
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || widget.roomId != targetRoomId) return;
+            _jumpToMessageIdInRoom(jumpId);
+          });
+          return;
         }
         setState(() {});
         _scrollToBottom(animate: false, settlePasses: 4, markInitialDone: true);
@@ -589,9 +626,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     unawaited(_loadSlashMacros());
     unawaited(_loadChatDensity());
     unawaited(_loadStarredMessages());
+    _pendingJumpMessageId = widget.controller.takePendingJumpMessageId(
+      widget.roomId,
+    );
     if (cachedMsgs.isNotEmpty) {
       _lastSeenLatestMsgId = cachedMsgs.last.id;
-      _scrollToBottom(animate: false, settlePasses: 4);
+      if (_pendingJumpMessageId == null) {
+        _scrollToBottom(animate: false, settlePasses: 4);
+      }
     }
     _openAndLoadRoom(widget.roomId);
   }
@@ -968,12 +1010,25 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       _snapshotInitialUnreadWatermark(widget.roomId);
       unawaited(_restoreDraft());
       unawaited(_loadStarredMessages());
+      _pendingJumpMessageId = widget.controller.takePendingJumpMessageId(
+        widget.roomId,
+      );
       final cachedMsgs = widget.controller.messagesForRoom(widget.roomId);
       if (cachedMsgs.isNotEmpty) {
         _lastSeenLatestMsgId = cachedMsgs.last.id;
-        _scrollToBottom(animate: false, settlePasses: 4);
+        if (_pendingJumpMessageId == null) {
+          _scrollToBottom(animate: false, settlePasses: 4);
+        }
       }
       _openAndLoadRoom(widget.roomId);
+    } else {
+      final jumpId = widget.controller.takePendingJumpMessageId(widget.roomId);
+      if (jumpId != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          _jumpToMessageIdInRoom(jumpId);
+        });
+      }
     }
   }
 
@@ -1661,7 +1716,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         final newMsgs = msgs.where((m) => m.id > _lastSeenLatestMsgId).toList();
         if (_showScrollToBottom) {
           _pendingNewCount += newMsgs.isNotEmpty ? newMsgs.length : 1;
-        } else {
+        } else if (_pendingJumpMessageId == null) {
           _scrollToBottom();
         }
         if (widget.controller.autoReadTts) {
