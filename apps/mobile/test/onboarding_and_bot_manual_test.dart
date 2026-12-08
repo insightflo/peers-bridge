@@ -296,7 +296,7 @@ void main() {
     );
 
     test(
-      'uses <HUB_TOKEN> placeholder when no active hub is configured',
+      'uses <HUB_TOKEN> placeholder in MCP JSON but keeps HTTP prompt token-free with Vault ID/PW instructions',
       () async {
         final controller = HubController(
           enableNotifications: false,
@@ -317,13 +317,25 @@ void main() {
         );
 
         final promptKo = controller.buildHttpPrompt(samplePeer);
-        expect(promptKo, contains('Authorization: Bearer <HUB_TOKEN>'));
+        expect(promptKo, isNot(contains('Bearer <HUB_TOKEN>')));
+        expect(promptKo, contains('Vault'));
+        expect(promptKo, contains('ID'));
+        expect(promptKo, contains('PW'));
+        expect(promptKo, contains('PEERS_BRIDGE_TOKEN'));
+        expect(promptKo, contains(samplePeer.id));
+        expect(promptKo, contains('/list-peers'));
         expect(promptKo, contains('/create-task'));
         expect(promptKo, contains('/update-task'));
 
         await controller.setAppLanguage(AppLanguage.en);
         final promptEn = controller.buildHttpPrompt(samplePeer);
-        expect(promptEn, contains('Authorization: Bearer <HUB_TOKEN>'));
+        expect(promptEn, isNot(contains('Bearer <HUB_TOKEN>')));
+        expect(promptEn, contains('Vault'));
+        expect(promptEn, contains('ID'));
+        expect(promptEn, contains('PW'));
+        expect(promptEn, contains('PEERS_BRIDGE_TOKEN'));
+        expect(promptEn, contains(samplePeer.id));
+        expect(promptEn, contains('/list-peers'));
         expect(promptEn, contains('/create-task'));
         expect(promptEn, contains('/update-task'));
       },
@@ -370,38 +382,48 @@ void main() {
       },
     );
 
-    test('includes Bearer token when active hub has non-empty token', () async {
-      final fake = _FakeManualHub();
-      addTearDown(fake.dispose);
-      final controller = HubController(
-        enableNotifications: false,
-        clientFactory: fake.buildClient,
-        standaloneUpdateFetcher: (_) async => null,
-      );
-      await controller.init();
-      await controller.addAndActivateHub(
-        url: 'https://hub.example.test',
-        token: 'strong-secret-99',
-        name: 'Auth Hub',
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+    test(
+      'keeps Bearer token in MCP JSON but never embeds it in the HTTP prompt',
+      () async {
+        final fake = _FakeManualHub();
+        addTearDown(fake.dispose);
+        final controller = HubController(
+          enableNotifications: false,
+          clientFactory: fake.buildClient,
+          standaloneUpdateFetcher: (_) async => null,
+        );
+        await controller.init();
+        await controller.addAndActivateHub(
+          url: 'https://hub.example.test',
+          token: 'strong-secret-99',
+          name: 'Auth Hub',
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 20));
 
-      final mcpMap =
-          jsonDecode(controller.buildMcpConfigJson(samplePeer.id))
-              as Map<String, dynamic>;
-      final srv =
-          (mcpMap['mcpServers'] as Map<String, dynamic>)['peers-bridge']
-              as Map<String, dynamic>;
-      expect(
-        (srv['headers'] as Map<String, dynamic>)['Authorization'],
-        'Bearer strong-secret-99',
-      );
+        final mcpMap =
+            jsonDecode(controller.buildMcpConfigJson(samplePeer.id))
+                as Map<String, dynamic>;
+        final srv =
+            (mcpMap['mcpServers'] as Map<String, dynamic>)['peers-bridge']
+                as Map<String, dynamic>;
+        expect(
+          (srv['headers'] as Map<String, dynamic>)['Authorization'],
+          'Bearer strong-secret-99',
+        );
 
-      final prompt = controller.buildHttpPrompt(samplePeer);
-      expect(prompt, contains('Authorization: Bearer strong-secret-99'));
+        final prompt = controller.buildHttpPrompt(samplePeer);
+        expect(prompt, isNot(contains('strong-secret-99')));
+        expect(prompt, isNot(contains('Bearer strong-secret-99')));
+        expect(prompt, contains('Vault'));
+        expect(prompt, contains('ID'));
+        expect(prompt, contains('PW'));
+        expect(prompt, contains('PEERS_BRIDGE_TOKEN'));
+        expect(prompt, contains('Authorization: Bearer'));
+        expect(prompt, contains('/list-peers'));
 
-      controller.dispose();
-    });
+        controller.dispose();
+      },
+    );
 
     testWidgets(
       'PeersTab adapter update sheet keeps PEERS_AUTO_UPDATE=1 inside collapsed Advanced in KO and EN',
@@ -574,12 +596,36 @@ void main() {
           find.text('사용 중인 AI 앱에 아래 내용을 복사해 붙여넣기만 하면 바로 연결됩니다.'),
           findsOneWidget,
         );
-        expect(find.text('1 · 대화창에 붙여넣기 (피클 등)'), findsOneWidget);
         expect(
-          find.text('2 · 앱 설정에 주소 입력하기 (Claude · Cursor · GUI 앱)'),
+          find.byKey(const ValueKey('connect-mode-chip-desktop')),
           findsOneWidget,
         );
-        expect(find.text('3 · 연결 확인하기'), findsOneWidget);
+        expect(find.text('1 · 앱 설정에 주소 또는 JSON 입력'), findsOneWidget);
+        expect(find.text('2 · 연결 확인하기'), findsOneWidget);
+        expect(
+          find.text('설정을 저장한 뒤 앱에서 "연결된 봇 목록 보여줘"라고 말해보세요. 성공하면 바로 온라인이 됩니다.'),
+          findsOneWidget,
+        );
+        expect(find.text('주소 복사'), findsOneWidget);
+        expect(find.text('JSON 복사'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('connect-appbot-prompt-copy-btn')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('connect-cloud-prompt-copy-btn')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('connect-cli-bot-command')),
+          findsNothing,
+        );
+        expect(find.text('1 · 대화창에 붙여넣기 (피클 등)'), findsNothing);
+        expect(
+          find.text('2 · 앱 설정에 주소 입력하기 (Claude · Cursor · GUI 앱)'),
+          findsNothing,
+        );
+        expect(find.text('3 · 연결 확인하기'), findsNothing);
 
         Navigator.of(tester.element(find.textContaining('Scout 연결하기'))).pop();
         await tester.pumpAndSettle();
@@ -597,16 +643,45 @@ void main() {
           findsOneWidget,
         );
         expect(
-          find.text('1 · Paste in chat (Pickle and similar apps)'),
+          find.byKey(const ValueKey('connect-mode-chip-desktop')),
           findsOneWidget,
+        );
+        expect(
+          find.text('1 · Enter the URL or JSON in app settings'),
+          findsOneWidget,
+        );
+        expect(find.text('2 · Check the connection'), findsOneWidget);
+        expect(
+          find.text(
+            'After saving the settings, ask the app to "Show the connected bots." If it succeeds, the bot comes online right away.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Copy URL'), findsOneWidget);
+        expect(find.text('Copy JSON'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('connect-appbot-prompt-copy-btn')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('connect-cloud-prompt-copy-btn')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('connect-cli-bot-command')),
+          findsNothing,
+        );
+        expect(
+          find.text('1 · Paste in chat (Pickle and similar apps)'),
+          findsNothing,
         );
         expect(
           find.text(
             '2 · Enter the address in app settings (Claude · Cursor · GUI apps)',
           ),
-          findsOneWidget,
+          findsNothing,
         );
-        expect(find.text('3 · Check the connection'), findsOneWidget);
+        expect(find.text('3 · Check the connection'), findsNothing);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();
