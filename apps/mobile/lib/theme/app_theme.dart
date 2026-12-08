@@ -34,6 +34,8 @@ class AppColors {
   static const peerBubbleLight = Color(0xFFFFFFFF);
   static const chatUnreadDark = Color(0xFF5EEAD4);
   static const chatUnreadLight = Color(0xFF0F766E);
+  static const unreadBadgeDarkBg = Color(0xFF9F1239);
+  static const unreadBadgeDarkFg = Colors.white;
 
   static const teal = Color(0xFF2DD4BF);
   static const cyan = Color(0xFF38BDF8);
@@ -186,6 +188,7 @@ ThemeData buildDarkTheme() {
     surface: AppColors.darkPanel,
     onSurface: AppColors.darkText,
     error: AppColors.rose,
+    onError: AppColors.darkBg,
     outline: AppColors.darkBorder,
     outlineVariant: AppColors.darkBorderSubtle,
   );
@@ -267,8 +270,8 @@ ThemeData buildDarkTheme() {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
-      backgroundColor: AppColors.actionTealDark,
-      foregroundColor: Colors.white,
+      backgroundColor: AppColors.teal,
+      foregroundColor: AppColors.darkBg,
       elevation: 3,
       highlightElevation: 5,
       shape: RoundedRectangleBorder(
@@ -462,7 +465,7 @@ ThemeData buildLightTheme() {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
-      backgroundColor: AppColors.lightTeal,
+      backgroundColor: AppColors.chatUnreadLight,
       foregroundColor: Colors.white,
       elevation: 2.5,
       highlightElevation: 4,

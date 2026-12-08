@@ -345,6 +345,32 @@ class _HomeShellState extends State<HomeShell> {
     hdrValCtrl.dispose();
   }
 
+  Future<void> _openGlobalSearchSheet() async {
+    final action = await showModalBottomSheet<_GlobalSearchAction>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _GlobalSearchSheet(controller: widget.controller),
+    );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case _OpenRoomSearchAction(:final roomId, :final jumpMessageId):
+        if (jumpMessageId != null && jumpMessageId > 0) {
+          widget.controller.setPendingJumpMessage(roomId, jumpMessageId);
+        }
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => ChatRoomScreen(
+              controller: widget.controller,
+              roomId: roomId,
+            ),
+          ),
+        );
+      case _OpenBoardSearchAction():
+        setState(() => _tabIndex = 1);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
@@ -494,6 +520,20 @@ class _HomeShellState extends State<HomeShell> {
           ],
         ),
         actions: [
+          Semantics(
+            button: true,
+            label: s.t('전체 검색', 'Global search'),
+            child: IconButton(
+              key: const Key('home-global-search-btn'),
+              style: IconButton.styleFrom(
+                minimumSize: const Size(48, 48),
+                visualDensity: VisualDensity.standard,
+              ),
+              tooltip: s.t('전체 검색', 'Global search'),
+              icon: const Icon(Icons.search_rounded),
+              onPressed: _openGlobalSearchSheet,
+            ),
+          ),
           if (c.connectionState == HubConnectionState.error)
             IconButton(
               tooltip: s.t('다시 연결', 'Reconnect'),
@@ -759,13 +799,19 @@ class _HomeShellState extends State<HomeShell> {
             NavigationDestination(
               icon: Badge(
                 isLabelVisible: c.totalUnreadCount > 0,
-                backgroundColor: AppColors.rose,
+                backgroundColor: isDark
+                    ? AppColors.unreadBadgeDarkBg
+                    : AppColors.roseLightText,
+                textColor: AppColors.unreadBadgeDarkFg,
                 label: Text('${c.totalUnreadCount}'),
                 child: const Icon(Icons.chat_bubble_outline_rounded),
               ),
               selectedIcon: Badge(
                 isLabelVisible: c.totalUnreadCount > 0,
-                backgroundColor: AppColors.rose,
+                backgroundColor: isDark
+                    ? AppColors.unreadBadgeDarkBg
+                    : AppColors.roseLightText,
+                textColor: AppColors.unreadBadgeDarkFg,
                 label: Text('${c.totalUnreadCount}'),
                 child: const Icon(Icons.chat_bubble_rounded),
               ),
@@ -774,11 +820,19 @@ class _HomeShellState extends State<HomeShell> {
             NavigationDestination(
               icon: Badge(
                 isLabelVisible: c.reviewTaskCount > 0,
+                backgroundColor: isDark
+                    ? AppColors.unreadBadgeDarkBg
+                    : AppColors.roseLightText,
+                textColor: AppColors.unreadBadgeDarkFg,
                 label: Text('${c.reviewTaskCount}'),
                 child: const Icon(Icons.view_kanban_outlined),
               ),
               selectedIcon: Badge(
                 isLabelVisible: c.reviewTaskCount > 0,
+                backgroundColor: isDark
+                    ? AppColors.unreadBadgeDarkBg
+                    : AppColors.roseLightText,
+                textColor: AppColors.unreadBadgeDarkFg,
                 label: Text('${c.reviewTaskCount}'),
                 child: const Icon(Icons.view_kanban),
               ),
@@ -787,7 +841,10 @@ class _HomeShellState extends State<HomeShell> {
             NavigationDestination(
               icon: Badge(
                 isLabelVisible: c.onlineBots.isNotEmpty,
-                backgroundColor: AppColors.emerald,
+                backgroundColor: isDark
+                    ? AppColors.emerald
+                    : AppColors.emeraldLightText,
+                textColor: isDark ? AppColors.darkBg : Colors.white,
                 label: Text('${c.onlineBots.length}'),
                 child: const Icon(Icons.smart_toy_outlined),
               ),
@@ -1329,6 +1386,629 @@ class _ConnectionErrorBanner extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+sealed class _GlobalSearchAction {
+  const _GlobalSearchAction();
+}
+
+class _OpenRoomSearchAction extends _GlobalSearchAction {
+  const _OpenRoomSearchAction(this.roomId, {this.jumpMessageId});
+
+  final String roomId;
+  final int? jumpMessageId;
+}
+
+class _OpenBoardSearchAction extends _GlobalSearchAction {
+  const _OpenBoardSearchAction(this.taskId);
+
+  final int taskId;
+}
+
+class _GlobalMessageHit {
+  const _GlobalMessageHit({required this.roomId, required this.message});
+
+  final String roomId;
+  final ChatMessage message;
+}
+
+class _GlobalSearchSheet extends StatefulWidget {
+  const _GlobalSearchSheet({required this.controller});
+
+  final HubController controller;
+
+  @override
+  State<_GlobalSearchSheet> createState() => _GlobalSearchSheetState();
+}
+
+class _GlobalSearchSheetState extends State<_GlobalSearchSheet> {
+  final TextEditingController _queryCtrl = TextEditingController();
+  String _typeFilter = 'all';
+
+  @override
+  void dispose() {
+    _queryCtrl.dispose();
+    super.dispose();
+  }
+
+  List<String> _matchingRooms(String query) {
+    final c = widget.controller;
+    final roomIds = <String>[...c.allRoomIds];
+    for (final pair in c.botToBotRooms) {
+      if (!roomIds.contains(pair.id)) roomIds.add(pair.id);
+    }
+    return roomIds.where((rid) {
+      if (rid == 'history') return false;
+      if (query.isEmpty) return true;
+      final title = c.roomTitle(rid).toLowerCase();
+      if (title.contains(query) || rid.toLowerCase().contains(query)) {
+        return true;
+      }
+      final latest = c.latestMessageForRoom(rid);
+      if (latest != null && latest.text.toLowerCase().contains(query)) {
+        return true;
+      }
+      return false;
+    }).toList();
+  }
+
+  List<_GlobalMessageHit> _matchingMessages(String query) {
+    final c = widget.controller;
+    final cached = c.messages;
+    final seenIds = <int>{};
+    final hits = <_GlobalMessageHit>[];
+
+    void scanRoom(String roomId, List<ChatMessage> list) {
+      for (final msg in list) {
+        if (msg.id > 0 && !seenIds.add(msg.id)) continue;
+        if (query.isEmpty) {
+          hits.add(_GlobalMessageHit(roomId: roomId, message: msg));
+          continue;
+        }
+        final sender = c.senderLabelFor(msg).toLowerCase();
+        final text = msg.text.toLowerCase();
+        final attachments = msg.attachments
+            .map((a) => a.name.toLowerCase())
+            .join(' ');
+        if (text.contains(query) ||
+            sender.contains(query) ||
+            attachments.contains(query)) {
+          hits.add(_GlobalMessageHit(roomId: roomId, message: msg));
+        }
+      }
+    }
+
+    for (final entry in cached.entries) {
+      if (entry.key == 'history') continue;
+      scanRoom(entry.key, entry.value);
+    }
+    final historyMsgs = cached['history'];
+    if (historyMsgs != null) {
+      scanRoom('history', historyMsgs);
+    }
+
+    hits.sort((a, b) {
+      final ta =
+          DateTime.tryParse(a.message.sentAt)?.millisecondsSinceEpoch ?? 0;
+      final tb =
+          DateTime.tryParse(b.message.sentAt)?.millisecondsSinceEpoch ?? 0;
+      if (ta != tb) return tb.compareTo(ta);
+      return b.message.id.compareTo(a.message.id);
+    });
+    return hits;
+  }
+
+  List<TaskItem> _matchingTasks(String query) {
+    final c = widget.controller;
+    return c.tasks.where((t) {
+      if (query.isEmpty) return true;
+      final assignees = t.assignees
+          .map((id) => '${c.peerLabelById(id)} $id')
+          .join(' ');
+      final hay =
+          '#${t.id} ${t.title} ${t.description} ${t.latestUpdate} ${t.status} ${t.priority} $assignees'
+              .toLowerCase();
+      return hay.contains(query);
+    }).toList();
+  }
+
+  List<PeerInfo> _matchingPeers(String query) {
+    final c = widget.controller;
+    return c.peers.where((p) {
+      if (p.isHuman || p.isHost) return false;
+      if (query.isEmpty) return true;
+      final hay =
+          '${p.label} ${p.id} ${p.alias ?? ''} ${p.displayName ?? ''} ${p.agentName ?? ''} ${p.summary} ${p.role ?? ''} ${p.status}'
+              .toLowerCase();
+      return hay.contains(query);
+    }).toList();
+  }
+
+  Widget _buildSectionLabel(
+    BuildContext context,
+    String title,
+    int count,
+    Color accent,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+      child: Row(
+        children: [
+          Flexible(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: accent,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              '$count',
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                fontFeatures: const [FontFeature.tabularFigures()],
+                color: accent,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    final s = AppStrings.of(context, c);
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accentFg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final mutedColor = cs.onSurface.withValues(alpha: isDark ? 0.76 : 0.72);
+    final query = _queryCtrl.text.trim().toLowerCase();
+
+    final roomHits = _matchingRooms(query);
+    final msgHits = _matchingMessages(query);
+    final taskHits = _matchingTasks(query);
+    final peerHits = _matchingPeers(query);
+    final totalHits =
+        roomHits.length + msgHits.length + taskHits.length + peerHits.length;
+
+    final filterChips = <(String, String)>[
+      ('all', s.t('전체 ($totalHits)', 'All ($totalHits)')),
+      ('rooms', s.t('대화방 (${roomHits.length})', 'Rooms (${roomHits.length})')),
+      (
+        'messages',
+        s.t('메시지 (${msgHits.length})', 'Messages (${msgHits.length})'),
+      ),
+      ('tasks', s.t('업무 (${taskHits.length})', 'Tasks (${taskHits.length})')),
+      ('bots', s.t('봇 (${peerHits.length})', 'Bots (${peerHits.length})')),
+    ];
+
+    final showRooms = _typeFilter == 'all' || _typeFilter == 'rooms';
+    final showMessages = _typeFilter == 'all' || _typeFilter == 'messages';
+    final showTasks = _typeFilter == 'all' || _typeFilter == 'tasks';
+    final showBots = _typeFilter == 'all' || _typeFilter == 'bots';
+
+    final visibleRooms = showRooms ? roomHits : const <String>[];
+    final visibleMessages = showMessages
+        ? msgHits.take(_typeFilter == 'all' ? 20 : 50).toList()
+        : const <_GlobalMessageHit>[];
+    final visibleTasks = showTasks ? taskHits : const <TaskItem>[];
+    final visiblePeers = showBots ? peerHits : const <PeerInfo>[];
+    final hasVisibleHits =
+        visibleRooms.isNotEmpty ||
+        visibleMessages.isNotEmpty ||
+        visibleTasks.isNotEmpty ||
+        visiblePeers.isNotEmpty;
+
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.84;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SizedBox(
+        key: const Key('global-search-sheet'),
+        height: maxHeight,
+        child: SafeArea(
+          top: false,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 6, 4),
+                child: Row(
+                  children: [
+                    Icon(Icons.search_rounded, size: 20, color: accentFg),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        s.t('전체 검색', 'Global Search'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    Semantics(
+                      button: true,
+                      label: s.t('닫기', 'Close'),
+                      child: IconButton(
+                        key: const Key('global-search-close-btn'),
+                        style: IconButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          visualDensity: VisualDensity.standard,
+                        ),
+                        tooltip: s.t('닫기', 'Close'),
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+                child: TextField(
+                  key: const Key('global-search-input'),
+                  controller: _queryCtrl,
+                  onChanged: (_) => setState(() {}),
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    hintText: s.t(
+                      '대화방, 메시지, 업무, 봇 검색…',
+                      'Search rooms, messages, tasks, bots…',
+                    ),
+                    prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    suffixIcon: _queryCtrl.text.isNotEmpty
+                        ? IconButton(
+                            key: const Key('global-search-clear-btn'),
+                            style: IconButton.styleFrom(
+                              minimumSize: const Size(48, 48),
+                              visualDensity: VisualDensity.standard,
+                            ),
+                            tooltip: s.t('검색어 지우기', 'Clear search'),
+                            icon: const Icon(Icons.clear_rounded, size: 18),
+                            onPressed: () {
+                              _queryCtrl.clear();
+                              setState(() {});
+                            },
+                          )
+                        : null,
+                  ),
+                ),
+              ),
+              SizedBox(
+                height: 44,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  children: [
+                    for (final chip in filterChips)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ChoiceChip(
+                          key: ValueKey('global-search-filter-${chip.$1}'),
+                          visualDensity: VisualDensity.compact,
+                          showCheckmark: false,
+                          shape: const StadiumBorder(),
+                          label: Text(
+                            chip.$2,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                          selected: _typeFilter == chip.$1,
+                          onSelected: (_) =>
+                              setState(() => _typeFilter = chip.$1),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: !hasVisibleHits
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.search_off_rounded,
+                                size: 32,
+                                color: mutedColor,
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                query.isEmpty
+                                    ? s.t(
+                                        '표시할 검색 결과가 없습니다.',
+                                        'No items available to search.',
+                                      )
+                                    : s.t(
+                                        '"${_queryCtrl.text.trim()}"에 대한 검색 결과가 없습니다.',
+                                        'No results for "${_queryCtrl.text.trim()}".',
+                                      ),
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  color: mutedColor,
+                                ),
+                              ),
+                              if (query.isNotEmpty) ...[
+                                const SizedBox(height: 12),
+                                OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    minimumSize: const Size(48, 48),
+                                    visualDensity: VisualDensity.standard,
+                                  ),
+                                  onPressed: () {
+                                    _queryCtrl.clear();
+                                    setState(() => _typeFilter = 'all');
+                                  },
+                                  icon: const Icon(Icons.clear_rounded, size: 17),
+                                  label: Text(
+                                    s.t('검색 초기화', 'Clear search'),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      )
+                    : ListView(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        children: [
+                          if (visibleRooms.isNotEmpty) ...[
+                            _buildSectionLabel(
+                              context,
+                              s.t('대화방', 'Rooms'),
+                              roomHits.length,
+                              accentFg,
+                            ),
+                            for (final rid in visibleRooms)
+                              ListTile(
+                                key: ValueKey('global-search-room-$rid'),
+                                minTileHeight: 52,
+                                leading: Icon(
+                                  rid.startsWith('direct:')
+                                      ? Icons.chat_bubble_outline_rounded
+                                      : (rid.startsWith('task:')
+                                            ? Icons.assignment_outlined
+                                            : Icons.forum_outlined),
+                                  color: accentFg,
+                                  size: 20,
+                                ),
+                                title: Text(
+                                  c.roomTitle(rid),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  c.latestMessageForRoom(rid)?.text.trim() ??
+                                      rid,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: mutedColor,
+                                  ),
+                                ),
+                                trailing: Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 18,
+                                  color: mutedColor,
+                                ),
+                                onTap: () => Navigator.of(context).pop(
+                                  _OpenRoomSearchAction(rid),
+                                ),
+                              ),
+                          ],
+                          if (visibleMessages.isNotEmpty) ...[
+                            _buildSectionLabel(
+                              context,
+                              s.t('메시지', 'Messages'),
+                              msgHits.length,
+                              isDark ? AppColors.cyan : AppColors.cyanLightText,
+                            ),
+                            for (final hit in visibleMessages)
+                              ListTile(
+                                key: ValueKey(
+                                  'global-search-msg-${hit.roomId}-${hit.message.id}',
+                                ),
+                                minTileHeight: 52,
+                                leading: Icon(
+                                  Icons.mark_chat_unread_outlined,
+                                  color: isDark
+                                      ? AppColors.cyan
+                                      : AppColors.cyanLightText,
+                                  size: 20,
+                                ),
+                                title: Text(
+                                  hit.message.text.trim().isNotEmpty
+                                      ? hit.message.text.trim()
+                                      : s.t(
+                                          '📎 첨부파일 ${hit.message.attachments.length}개',
+                                          '📎 ${hit.message.attachments.length} attachment(s)',
+                                        ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  '${c.senderLabelFor(hit.message)} · ${c.roomTitle(hit.roomId)}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: mutedColor,
+                                  ),
+                                ),
+                                trailing: Icon(
+                                  Icons.subdirectory_arrow_right_rounded,
+                                  size: 18,
+                                  color: mutedColor,
+                                ),
+                                onTap: () => Navigator.of(context).pop(
+                                  _OpenRoomSearchAction(
+                                    hit.roomId,
+                                    jumpMessageId: hit.message.id,
+                                  ),
+                                ),
+                              ),
+                          ],
+                          if (visibleTasks.isNotEmpty) ...[
+                            _buildSectionLabel(
+                              context,
+                              s.t('업무', 'Tasks'),
+                              taskHits.length,
+                              AppColors.amberTextFor(
+                                Theme.of(context).brightness,
+                              ),
+                            ),
+                            for (final task in visibleTasks)
+                              ListTile(
+                                key: ValueKey('global-search-task-${task.id}'),
+                                minTileHeight: 52,
+                                leading: Icon(
+                                  task.status == 'done'
+                                      ? Icons.check_circle_outline_rounded
+                                      : Icons.view_kanban_outlined,
+                                  color: task.status == 'done'
+                                      ? (isDark
+                                            ? AppColors.emerald
+                                            : AppColors.emeraldLightText)
+                                      : AppColors.amberTextFor(
+                                          Theme.of(context).brightness,
+                                        ),
+                                  size: 20,
+                                ),
+                                title: Text(
+                                  '#${task.id} ${task.title}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  [
+                                    task.status,
+                                    if (task.priority.toLowerCase() == 'high')
+                                      s.t('🔥 긴급', '🔥 High'),
+                                    if (task.assignees.isNotEmpty)
+                                      task.assignees
+                                          .map((id) => '@${c.peerLabelById(id)}')
+                                          .join(', '),
+                                  ].join(' · '),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: mutedColor,
+                                  ),
+                                ),
+                                trailing: Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 18,
+                                  color: mutedColor,
+                                ),
+                                onTap: () => Navigator.of(context).pop(
+                                  _OpenBoardSearchAction(task.id),
+                                ),
+                              ),
+                          ],
+                          if (visiblePeers.isNotEmpty) ...[
+                            _buildSectionLabel(
+                              context,
+                              s.t('봇', 'Bots'),
+                              peerHits.length,
+                              isDark
+                                  ? AppColors.emerald
+                                  : AppColors.emeraldLightText,
+                            ),
+                            for (final peer in visiblePeers)
+                              ListTile(
+                                key: ValueKey('global-search-bot-${peer.id}'),
+                                minTileHeight: 52,
+                                leading: Icon(
+                                  Icons.smart_toy_outlined,
+                                  color: peer.isOnline
+                                      ? (isDark
+                                            ? AppColors.emerald
+                                            : AppColors.emeraldLightText)
+                                      : mutedColor,
+                                  size: 20,
+                                ),
+                                title: Text(
+                                  peer.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  peer.summary.trim().isNotEmpty
+                                      ? peer.summary.trim()
+                                      : (peer.isOnline
+                                            ? s.t('온라인', 'Online')
+                                            : s.t('오프라인', 'Offline')),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: mutedColor,
+                                  ),
+                                ),
+                                trailing: Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 18,
+                                  color: mutedColor,
+                                ),
+                                onTap: () => Navigator.of(context).pop(
+                                  _OpenRoomSearchAction('direct:${peer.id}'),
+                                ),
+                              ),
+                          ],
+                        ],
+                      ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
