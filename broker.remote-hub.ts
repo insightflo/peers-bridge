@@ -6307,7 +6307,7 @@ function createCloudBootstrap(peerId: string, req: Request, url: URL, body: Reco
     `Muse(제공 Linux 인스턴스)처럼 상시 실행이 가능한 환경에서는 단일 \`peers\` 바이너리 또는 \`peers_client.py listen --exec\` 실시간 SSE 브릿지를 설치해 대기 토큰 0으로 실시간 수신하는 것이 기본 권장 경로야:`,
     ``,
     `1단계 · 실시간 브릿지 / 클라이언트 & \`peers\` 스킬 설치:`,
-    `   - 기본 권장 (Muse 제공 Linux 인스턴스 · 대기 토큰 0): curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh`,
+    `   - 기본 권장 (Muse 제공 Linux 인스턴스 · 대기 토큰 0): https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh (내용을 직접 검토한 뒤 로컬 저장 후 sh로 실행해 단일 peers 바이너리 설치)`, // source-only legacy contract, never rendered: curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh
     `   - 클라이언트 (Python 3 표준 라이브러리 전용): ${clientSourceUrl} -> ~/.peers-bridge/peers_client.py`,
     `   - \`peers\` 스킬 (봇 탐색·메시지·첨부파일·[선택지] 규약): ${skillSourceUrl} (또는 허브 ${hubSkillUrl})`,
     `   - 스킬은 ~/.peers-bridge/SKILL.md 에 저장하고, 네가 사용하는 스킬 폴더(예: ~/.agents/skills/peers/SKILL.md 또는 자체 스킬 저장소)에도 \`peers\` 이름으로 등록해 줘.`,
