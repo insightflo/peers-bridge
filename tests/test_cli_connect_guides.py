@@ -102,7 +102,7 @@ class CliConnectGuidesTest(unittest.TestCase):
 
     def test_cli_bot_launcher_security_contract(self) -> None:
         snippets = rendered_guide_snippets()
-        final_cmd = "python3 ~/.peers-bridge/cli_bridge.py --env-file ~/.peers-bridge/hub.env"
+        final_cmd = '"$PEERS_BIN" connect --env-file ~/.peers-bridge/hub.env'
         for key in ("cliNoAuth", "cliToken", "cliPlaceholder"):
             with self.subTest(snippet=key):
                 snippet = snippets[key]
@@ -113,15 +113,19 @@ class CliConnectGuidesTest(unittest.TestCase):
                     snippet.index(" > ~/.peers-bridge/hub.env &&"),
                     "chmod 600 must happen before credentials are written",
                 )
-                self.assertIn("/api/bundle/cli_bridge.py", snippet)
-                self.assertIn("urllib.request", snippet)
-                self.assertIn("p.read_text(encoding='utf-8')", snippet)
+                self.assertIn("https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh", snippet)
+                self.assertIn('PEERS_BIN="$(command -v peers || echo "$HOME/.local/bin/peers")" &&', snippet)
+                self.assertIn("connect --env-file ~/.peers-bridge/hub.env --cli", snippet)
+                self.assertIn("--setup-mcp", snippet)
+                self.assertNotIn("/api/bundle/cli_bridge.py", snippet)
+                self.assertNotIn("urllib.request", snippet)
                 self.assertNotIn("curl -H \"Authorization:", snippet)
+                self.assertNotIn("curl -H", snippet)
+                self.assertNotIn("--header", snippet)
                 self.assertNotIn("git clone", snippet.lower())
                 self.assertIn(final_cmd, snippet)
-                self.assertIn("--setup-mcp", snippet)
                 prefix = snippet[: snippet.index(final_cmd)].rstrip()
-                self.assertTrue(prefix.endswith("&&"), "download must fail-fast with && before launch")
+                self.assertTrue(prefix.endswith("&&"), "install must fail-fast with && before launch")
 
                 bash = shutil.which("bash")
                 if bash is not None:
@@ -137,6 +141,7 @@ class CliConnectGuidesTest(unittest.TestCase):
         self.assertNotIn("CLAUDE_PEERS_BROKER_AUTH=", snippets["cliNoAuth"])
         self.assertIn("intentionally omitted", snippets["cliNoAuth"])
         self.assertIn("CLAUDE_PEERS_BROKER_AUTH=tok123", snippets["cliToken"])
+        self.assertNotIn("tok123", snippets["cliToken"].split("CLAUDE_PEERS_BROKER_AUTH=tok123", 1)[-1])
         self.assertIn("CLAUDE_PEERS_BROKER_AUTH=<YOUR_HUB_TOKEN>", snippets["cliPlaceholder"])
         self.assertIn("Replace <YOUR_HUB_TOKEN>", snippets["cliPlaceholder"])
 
@@ -185,7 +190,15 @@ class CliConnectGuidesTest(unittest.TestCase):
         self.assertNotIn("CLAUDE_PEERS_BROKER_AUTH=<HUB_TOKEN>", DASHBOARD)
         self.assertGreaterEqual(DASHBOARD.count("buildClaudeCodeMcpCommand("), 4)
         self.assertGreaterEqual(DASHBOARD.count("buildCliBotAgentSnippet({"), 3)
-        self.assertIn("herdr_bridge.py setup for live hc terminals", DASHBOARD)
+        self.assertIn("adapter === 'peers' || adapter.startsWith('peers-')", DASHBOARD)
+        self.assertIn("peers self-update", DASHBOARD)
+        self.assertIn("buildLegacyCliBotAgentSnippet", DASHBOARD)
+        self.assertIn("connect --env-file ~/.peers-bridge/hub.env --openbot", DASHBOARD)
+        self.assertIn("connect --env-file ~/.peers-bridge/hub.env --herdr", DASHBOARD)
+        self.assertIn("peers doctor", DASHBOARD)
+        self.assertIn("cli_bridge.py", DASHBOARD)
+        self.assertIn("openbot_bridge.py", DASHBOARD)
+        self.assertIn("herdr_bridge.py", DASHBOARD)
 
     def test_muse_cloud_prompt_contract(self) -> None:
         snippets = rendered_guide_snippets()
@@ -205,6 +218,19 @@ class CliConnectGuidesTest(unittest.TestCase):
     def test_docs_cover_cli_bot_mcp_commands_and_muse_fallback(self) -> None:
         for text, name in ((README, "README.md"), (PEERS_SKILL, "skills/peers/SKILL.md")):
             with self.subTest(document=name):
+                self.assertIn("scripts/install.sh", text)
+                self.assertIn("install.ps1", text)
+                self.assertIn("peers connect --cli", text)
+                self.assertIn("peers connect --openbot", text)
+                self.assertIn("peers connect --herdr", text)
+                self.assertIn("peers connect --grokbot", text)
+                self.assertIn("peers send", text)
+                self.assertIn("peers inbox", text)
+                self.assertIn("peers reply", text)
+                self.assertIn("peers approval request", text)
+                self.assertIn("peers doctor", text)
+                self.assertIn("peers setup-mcp", text)
+                self.assertIn("peers self-update", text)
                 self.assertIn("cli_bridge.py", text)
                 self.assertIn("--doctor", text)
                 self.assertIn("--setup-mcp", text)

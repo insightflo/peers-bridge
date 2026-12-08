@@ -96,7 +96,24 @@ void main() {
   });
 
   test(
-    'cli_bridge.py derives remote bridge update mode and manual update command',
+    'peers and peers-* adapters derive remote bridge update mode and manual update command',
+    () {
+      for (final adapter in ['peers', 'peers-linux-arm64']) {
+        final peer = PeerInfo(
+          id: 'go-peer-$adapter',
+          status: 'online',
+          clientAdapter: adapter,
+        );
+
+        expect(peer.updateMode, 'remote_bridge');
+        expect(peer.manualUpdateCommand, 'peers self-update');
+        expect(peer.adapterUpdateCommand, peer.manualUpdateCommand);
+      }
+    },
+  );
+
+  test(
+    'cli_bridge.py keeps remote bridge update mode and legacy manual update command',
     () {
       const peer = PeerInfo(
         id: 'cli-bot',
@@ -150,12 +167,26 @@ void main() {
         contains('CLAUDE_PEERS_BROKER_URL=https://hub.example.test'),
       );
       expect(launcher, contains('CLAUDE_PEERS_BROKER_AUTH=strong-secret-99'));
-      expect(launcher, contains('/api/bundle/cli_bridge.py'));
-      expect(launcher, contains('--env-file ~/.peers-bridge/hub.env'));
+      expect(
+        launcher,
+        contains(
+          'https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh',
+        ),
+      );
+      expect(launcher, contains('connect --env-file ~/.peers-bridge/hub.env --cli codex'));
       expect(launcher, contains("--name 'CLI Guide Bot'"));
       expect(launcher, contains('--setup-mcp'));
-      expect(launcher, isNot(contains('curl')));
+      expect(launcher, contains('PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")"'));
+      expect(launcher, isNot(contains('/api/bundle/cli_bridge.py')));
+      expect(launcher, isNot(contains('python3 -')));
+      expect(launcher, isNot(contains('curl -H')));
+      expect(launcher, isNot(contains('--header')));
       expect(launcher, isNot(contains('curl -H "Authorization:')));
+      final withoutHubEnvToken = launcher.replaceAll(
+        'CLAUDE_PEERS_BROKER_AUTH=strong-secret-99',
+        '',
+      );
+      expect(withoutHubEnvToken, isNot(contains('strong-secret-99')));
 
       await _tapCopyButton(tester, const ValueKey('connect-cli-bot-copy-btn'));
       expect(copies.last, launcher);
@@ -189,7 +220,16 @@ void main() {
       expect(launcher, contains("mkdir -p ~/.peers-bridge &&\n"));
       expect(launcher, contains("chmod 600 ~/.peers-bridge/hub.env &&\n"));
       expect(launcher, contains("cat > ~/.peers-bridge/hub.env <<'EOF' &&\n"));
-      expect(launcher, contains("python3 - <<'PY' &&\n"));
+      expect(
+        launcher,
+        contains(
+          'curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh &&\n',
+        ),
+      );
+      expect(launcher, contains('PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")"'));
+      expect(launcher, contains('connect --env-file ~/.peers-bridge/hub.env --cli'));
+      expect(launcher, isNot(contains('curl -H')));
+      expect(launcher, isNot(contains('--header')));
       final envMarker = "<<'EOF' &&\n";
       final envStart = launcher.indexOf(envMarker) + envMarker.length;
       final envEnd = launcher.indexOf('\nEOF', envStart);

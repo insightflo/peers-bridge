@@ -230,6 +230,7 @@ class PeerInfo {
     'grokbot_bridge.py',
     'service_bridge.py',
     'cli_bridge.py',
+    'peers',
   };
 
   bool get isOnline => status.toLowerCase() == 'online';
@@ -255,6 +256,8 @@ class PeerInfo {
     final adapter = (clientAdapter ?? '').toLowerCase();
     if (isHost ||
         k == 'openbot' ||
+        adapter == 'peers' ||
+        adapter.startsWith('peers-') ||
         _remoteBridgeAdapters.contains(adapter) ||
         adapter.contains('bridge')) {
       return 'remote_bridge';
@@ -269,6 +272,9 @@ class PeerInfo {
         : ((isHost || (kind ?? '').toLowerCase() == 'openbot')
               ? 'openbot_bridge.py'
               : 'peers_client.py');
+    if (adapter == 'peers' || adapter.startsWith('peers-')) {
+      return 'peers self-update';
+    }
     if (adapter == 'peers_client.py') {
       return 'python3 ~/.peers-bridge/peers_client.py update';
     }
