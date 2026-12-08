@@ -382,6 +382,56 @@ func TestRegisterOpenBotHost409AdoptsWithoutUnregister(t *testing.T) {
 	}
 }
 
+func TestRegisterOpenBotHost409RejectsReregisterAliasAdoption(t *testing.T) {
+	var registerCalls, unregisterCalls, heartbeatCalls int32
+	var heartbeatID string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/register":
+			atomic.AddInt32(&registerCalls, 1)
+			w.WriteHeader(409)
+			fmt.Fprint(w, `{"error":"alias_conflict"}`)
+		case "/list-peers":
+			fmt.Fprint(w, `[{"id":"host-conflict","alias":"OpenBot-Mac"}]`)
+		case "/heartbeat":
+			atomic.AddInt32(&heartbeatCalls, 1)
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("decode heartbeat: %v", err)
+			}
+			heartbeatID, _ = body["id"].(string)
+			fmt.Fprint(w, `{"ok":true,"reregister":true}`)
+		case "/unregister":
+			atomic.AddInt32(&unregisterCalls, 1)
+			fmt.Fprint(w, `{"ok":true}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer ts.Close()
+	c := testClient(ts.URL)
+	defer c.close()
+	c.Kind = "openbot-host"
+	c.Name = "OpenBot-Mac"
+
+	id, err := c.Register(context.Background())
+	if err == nil || !IsHTTPStatus(err, 409) {
+		t.Fatalf("err=%v want HTTP 409", err)
+	}
+	if id != "" {
+		t.Fatalf("id=%q want empty rejected adoption", id)
+	}
+	if atomic.LoadInt32(&unregisterCalls) != 0 {
+		t.Fatal("openbot-host cold-start 409 destructively called /unregister")
+	}
+	if atomic.LoadInt32(&registerCalls) != 1 {
+		t.Fatalf("register calls=%d want 1", registerCalls)
+	}
+	if atomic.LoadInt32(&heartbeatCalls) != 1 || heartbeatID != "host-conflict" {
+		t.Fatalf("heartbeat calls=%d id=%q", heartbeatCalls, heartbeatID)
+	}
+}
+
 func TestAttachmentDirOverrideAtomicDownloadAndSizeCache(t *testing.T) {
 	override := t.TempDir()
 	t.Setenv("PEERS_BRIDGE_ATTACHMENT_DIR", override)
@@ -465,6 +515,17 @@ func TestCleanupAttachmentDirsAndKeepHoursEnv(t *testing.T) {
 	t.Setenv("PEERS_BRIDGE_ATTACHMENT_KEEP_HOURS", "-2")
 	if got := AttachmentKeepHours(); got != -2 {
 		t.Fatalf("negative keep hours=%v", got)
+	}
+}
+
+func TestAttachmentKeepHoursRejectsNonFiniteValues(t *testing.T) {
+	for _, raw := range []string{"NaN", "Inf", "-Inf"} {
+		t.Run(raw, func(t *testing.T) {
+			t.Setenv("PEERS_BRIDGE_ATTACHMENT_KEEP_HOURS", raw)
+			if got := AttachmentKeepHours(); got != 168.0 {
+				t.Fatalf("non-finite keep hours %q=%v want default 168", raw, got)
+			}
+		})
 	}
 }
 

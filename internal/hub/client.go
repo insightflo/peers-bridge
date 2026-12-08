@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
@@ -528,7 +529,7 @@ func (c *Client) AdoptPeerByAlias(ctx context.Context) string {
 		if c.Kind == "openbot" && (p.HostID != c.HostID || p.AgentID != c.AgentID) {
 			continue
 		}
-		if _, err := c.Heartbeat(ctx, p.ID, "", ""); err == nil {
+		if hb, err := c.Heartbeat(ctx, p.ID, "", ""); err == nil && hb != nil && hb.OK && !hb.Reregister {
 			return p.ID
 		}
 	}
@@ -781,7 +782,7 @@ func AttachmentKeepHours() float64 {
 		return defaultKeepHours
 	}
 	v, err := strconv.ParseFloat(raw, 64)
-	if err != nil {
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
 		return defaultKeepHours
 	}
 	return v
