@@ -464,6 +464,11 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
     final deleteBorder = isDark
         ? const Color(0xFF9F1239)
         : const Color(0xFFFDA4AF);
+    final primaryBtnStyle = FilledButton.styleFrom(
+      backgroundColor: isDark ? AppColors.teal : AppColors.chatUnreadLight,
+      foregroundColor: isDark ? AppColors.darkBg : Colors.white,
+      iconColor: isDark ? AppColors.darkBg : Colors.white,
+    );
 
     final bool isBusyState = status.isBusy;
     final bool isErrorState =
@@ -697,6 +702,7 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                 else
                   FilledButton.icon(
                     key: const Key('local-stt-use-default-btn'),
+                    style: primaryBtnStyle,
                     onPressed: disabled ? null : () => _enableLocalDefault(s),
                     icon: const Icon(Icons.bolt_rounded, size: 16),
                     label: Text(
@@ -764,6 +770,7 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
               width: double.infinity,
               child: FilledButton.icon(
                 key: const Key('local-stt-retry-btn'),
+                style: primaryBtnStyle,
                 onPressed: disabled ? null : _startLocalModelDownload,
                 icon: const Icon(Icons.refresh_rounded, size: 16),
                 label: Text(s.t('다시 시도', 'Retry')),
@@ -774,6 +781,7 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
               width: double.infinity,
               child: FilledButton.icon(
                 key: const Key('local-stt-download-btn'),
+                style: primaryBtnStyle,
                 onPressed: disabled ? null : _startLocalModelDownload,
                 icon: const Icon(Icons.download_rounded, size: 16),
                 label: Text(

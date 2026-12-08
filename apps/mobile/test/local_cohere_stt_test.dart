@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -591,6 +592,178 @@ void main() {
         expect(find.text('Installed · Ready offline'), findsOneWidget);
         expect(find.text('Use as Default Engine'), findsOneWidget);
         expect(tester.takeException(), isNull);
+      },
+    );
+
+    double contrastRatio(Color a, Color b) {
+      final l1 = a.computeLuminance();
+      final l2 = b.computeLuminance();
+      return (math.max(l1, l2) + 0.05) / (math.min(l1, l2) + 0.05);
+    }
+
+    void expectFilledButtonWcagAaContrast(
+      WidgetTester tester,
+      Key buttonKey, {
+      required Color expectedBg,
+      required Color expectedFg,
+      required double minContrast,
+    }) {
+      final finder = find.byKey(buttonKey);
+      expect(finder, findsOneWidget);
+
+      final button = tester.widget<FilledButton>(finder);
+      final bg = button.style?.backgroundColor?.resolve(<WidgetState>{});
+      final fg = button.style?.foregroundColor?.resolve(<WidgetState>{});
+      expect(bg, expectedBg);
+      expect(fg, expectedFg);
+
+      final material = tester.widget<Material>(
+        find.descendant(of: finder, matching: find.byType(Material)).first,
+      );
+      final labelContext = tester.element(
+        find.descendant(of: finder, matching: find.byType(Text)).first,
+      );
+      final renderedBg = material.color;
+      final renderedFg = DefaultTextStyle.of(labelContext).style.color;
+      expect(renderedBg, expectedBg);
+      expect(renderedFg, expectedFg);
+      expect(
+        contrastRatio(renderedBg!, renderedFg!),
+        greaterThanOrEqualTo(minContrast),
+      );
+    }
+
+    testWidgets(
+      'local STT card primary FilledButtons meet WCAG AA contrast (>= 4.5:1) in both light and dark themes',
+      (tester) async {
+        for (final entry in <({
+          String name,
+          ThemeData theme,
+          Color expectedBg,
+          Color expectedFg,
+          double minContrast,
+        })>[
+          (
+            name: 'light',
+            theme: buildLightTheme(),
+            expectedBg: AppColors.chatUnreadLight,
+            expectedFg: Colors.white,
+            minContrast: 4.5,
+          ),
+          (
+            name: 'dark',
+            theme: buildDarkTheme(),
+            expectedBg: AppColors.teal,
+            expectedFg: AppColors.darkBg,
+            minContrast: 8.0,
+          ),
+        ]) {
+          final channel = MethodChannel(
+            'si.insightflo.peers_bridge/voice_sheet_contrast_${entry.name}',
+          );
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            channel,
+            (call) async {
+              if (call.method == 'localModelStatus') {
+                return <String, dynamic>{
+                  'installed': false,
+                  'downloading': false,
+                  'phase': 'idle',
+                  'progress': 0.0,
+                  'bytesDownloaded': 0,
+                  'bytesTotal': 0,
+                  'diskBytes': 0,
+                  'modelId': 'cohere-transcribe-2.0-nano',
+                };
+              }
+              return true;
+            },
+          );
+          addTearDown(() {
+            tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+              channel,
+              null,
+            );
+          });
+
+          final voiceService = VoiceService(
+            channel: channel,
+            isAndroidOverride: true,
+          );
+          final controller = HubController(
+            enableNotifications: false,
+            defaultLanguage: AppLanguage.en,
+            voiceService: voiceService,
+            clientFactory: (_) => DemoHubApiClient(korean: false),
+          );
+          addTearDown(controller.dispose);
+          await controller.enterDemoMode();
+
+          await openSheet(
+            tester,
+            controller: controller,
+            theme: entry.theme,
+            surfaceSize: const Size(360, 640),
+          );
+
+          // 1) Download Model button (uninstalled idle state)
+          expectFilledButtonWcagAaContrast(
+            tester,
+            const Key('local-stt-download-btn'),
+            expectedBg: entry.expectedBg,
+            expectedFg: entry.expectedFg,
+            minContrast: entry.minContrast,
+          );
+
+          // 2) Use as Default Engine button (installed ready state)
+          voiceService.emitLocalModelProgressForTest(
+            const LocalSttModelStatus(
+              installed: true,
+              downloading: false,
+              phase: 'ready',
+              progress: 1.0,
+              bytesDownloaded: 297795584,
+              bytesTotal: 297795584,
+              diskBytes: 297795584,
+            ),
+          );
+          await tester.pumpAndSettle();
+          expectFilledButtonWcagAaContrast(
+            tester,
+            const Key('local-stt-use-default-btn'),
+            expectedBg: entry.expectedBg,
+            expectedFg: entry.expectedFg,
+            minContrast: entry.minContrast,
+          );
+
+          // 3) Retry button (error state)
+          voiceService.emitLocalModelProgressForTest(
+            const LocalSttModelStatus(
+              installed: false,
+              downloading: false,
+              phase: 'error',
+              progress: 0.0,
+              bytesDownloaded: 0,
+              bytesTotal: 0,
+              diskBytes: 0,
+              error: 'Download interrupted',
+            ),
+          );
+          await tester.pumpAndSettle();
+          expectFilledButtonWcagAaContrast(
+            tester,
+            const Key('local-stt-retry-btn'),
+            expectedBg: entry.expectedBg,
+            expectedFg: entry.expectedFg,
+            minContrast: entry.minContrast,
+          );
+
+          // Close bottom sheet cleanly before next theme iteration.
+          Navigator.of(
+            tester.element(find.byKey(const Key('local-cohere-stt-card'))),
+          ).pop();
+          await tester.pumpAndSettle();
+        }
       },
     );
   });
