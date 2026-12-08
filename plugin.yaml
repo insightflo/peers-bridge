@@ -1,5 +1,5 @@
 name: claude-peers-bridge
-version: 0.5.14
+version: 0.6.0
 description: Hermes bridge for the claude-peers broker with background inbox polling and message injection.
 author: InsightFlo
 provides_tools:
