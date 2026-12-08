@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import socketserver
+import sqlite3
 import subprocess
 import tempfile
 import threading
@@ -259,6 +260,37 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         th = threading.Thread(target=httpd.serve_forever, daemon=True)
         th.start()
         return httpd, f"http://127.0.0.1:{port}"
+
+    def _patch_peer(self, peer_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        req = urllib.request.Request(
+            f"{self.base}/api/peers/{urllib.parse.quote(peer_id, safe='')}",
+            data=json.dumps(payload).encode("utf-8"),
+            method="PATCH",
+            headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def _peer_db_row(self, peer_id: str) -> dict[str, Any]:
+        with sqlite3.connect(self.tmp / "peers.db") as conn:
+            row = conn.execute(
+                "SELECT id, alias, alias_key, alias_history, managed, status, summary FROM peers WHERE id = ?",
+                (peer_id,),
+            ).fetchone()
+        self.assertIsNotNone(row)
+        return {
+            "id": row[0],
+            "alias": row[1],
+            "alias_key": row[2],
+            "alias_history": json.loads(row[3] or "[]"),
+            "managed": row[4],
+            "status": row[5],
+            "summary": row[6],
+        }
+
+    def _peer_count(self) -> int:
+        with sqlite3.connect(self.tmp / "peers.db") as conn:
+            return int(conn.execute("SELECT COUNT(*) FROM peers").fetchone()[0])
 
     def test_api_adapter_roundtrip_memory_and_401_waiting(self) -> None:
         seen_payloads: list[dict[str, Any]] = []
@@ -548,6 +580,129 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         finally:
             httpd.shutdown()
             httpd.server_close()
+
+    def test_managed_cloud_bot_rename_alias_history_adoption(self) -> None:
+        muse = self.hub.post_json("/api/peers", {
+            "kind": "service",
+            "alias": "뮤즈",
+            "role": "muse",
+            "summary": "Managed Muse cloud bot",
+            "service_config": {"adapter": "web", "provider": "muse", "endpoint": "https://muse.ai/", "driver": "auto"},
+        })
+        self.assertEqual(muse["status"], "offline")
+
+        renamed = self._patch_peer(muse["id"], {"alias": "뮤즈2"})
+        self.assertEqual(renamed["alias"], "뮤즈2")
+        row = self._peer_db_row(muse["id"])
+        self.assertEqual(row["alias_history"], ["뮤즈"])
+
+        stateless_payload = {
+            "logical_name": "뮤즈",
+            "pid": 9101,
+            "cwd": "/tmp/stateless-cron",
+            "summary": "ephemeral container summary",
+            "bridge_mode": "cloud",
+        }
+        adopted_offline = self.hub.post_json("/register", stateless_payload)
+        self.assertEqual(adopted_offline["id"], muse["id"])
+        self.assertEqual(adopted_offline["alias"], "뮤즈2")
+        self.assertEqual(self._peer_count(), 1)
+        row = self._peer_db_row(muse["id"])
+        self.assertEqual(row["alias"], "뮤즈2")
+        self.assertEqual(row["summary"], "Managed Muse cloud bot")
+        self.assertEqual(row["status"], "online")
+
+        adopted_online = self.hub.post_json("/register", {
+            **stateless_payload,
+            "pid": 9102,
+            "cwd": "/tmp/stateless-cron-reset",
+        })
+        self.assertEqual(adopted_online["id"], muse["id"])
+        self.assertEqual(adopted_online["alias"], "뮤즈2")
+        self.assertEqual(self._peer_count(), 1)
+        self.assertEqual(self._peer_db_row(muse["id"])["alias_history"], ["뮤즈"])
+
+        renamed_back = self.hub.post_json("/set-alias", {"id": muse["id"], "alias": "뮤즈"})
+        self.assertEqual(renamed_back["alias"], "뮤즈")
+        row = self._peer_db_row(muse["id"])
+        self.assertEqual(row["alias_history"], ["뮤즈2"])
+        self.assertNotIn(row["alias_key"], row["alias_history"])
+
+    def test_alias_history_ambiguity_does_not_adopt_a_managed_peer(self) -> None:
+        first = self.hub.post_json("/api/peers", {
+            "kind": "service",
+            "alias": "SharedOld",
+            "role": "muse",
+            "service_config": {"adapter": "web", "provider": "muse", "endpoint": "https://muse.ai/", "driver": "auto"},
+        })
+        self._patch_peer(first["id"], {"alias": "SharedNewA"})
+        second = self.hub.post_json("/api/peers", {
+            "kind": "service",
+            "alias": "SharedOld",
+            "role": "muse",
+            "service_config": {"adapter": "web", "provider": "muse", "endpoint": "https://muse.ai/", "driver": "auto"},
+        })
+        self._patch_peer(second["id"], {"alias": "SharedNewB"})
+        self.assertEqual(self._peer_db_row(first["id"])["alias_history"], ["sharedold"])
+        self.assertEqual(self._peer_db_row(second["id"])["alias_history"], ["sharedold"])
+
+        registered = self.hub.post_json("/register", {
+            "logical_name": "SharedOld",
+            "pid": 9201,
+            "cwd": "/tmp/ambiguous-stateless",
+            "bridge_mode": "cloud",
+        })
+        self.assertNotIn(registered["id"], {first["id"], second["id"]})
+        self.assertEqual(registered["alias"], "SharedOld")
+        self.assertEqual(self._peer_db_row(registered["id"])["managed"], 0)
+        self.assertEqual(self._peer_count(), 3)
+
+    def test_online_non_cloud_alias_conflict_still_returns_409(self) -> None:
+        bot = self.hub.post_json("/api/peers", {
+            "kind": "service",
+            "alias": "OnlineConflictBot",
+            "role": "muse",
+            "service_config": {"adapter": "web", "provider": "muse", "endpoint": "https://muse.ai/", "driver": "auto"},
+        })
+        adopted = self.hub.post_json("/register", {
+            "logical_name": "OnlineConflictBot",
+            "pid": 9301,
+            "cwd": "/tmp/cloud-online",
+            "bridge_mode": "cloud",
+        })
+        self.assertEqual(adopted["id"], bot["id"])
+        self.assertEqual(self._peer_db_row(bot["id"])["status"], "online")
+
+        with self.assertRaises(urllib.error.HTTPError) as raised:
+            self.hub.post_json("/register", {
+                "logical_name": "OnlineConflictBot",
+                "pid": 9302,
+                "cwd": "/tmp/local-other-process",
+            })
+        self.assertEqual(raised.exception.code, 409)
+        self.assertEqual(self._peer_count(), 1)
+
+    def test_peers_client_env_peer_id_fallback_seeds_stateless_register(self) -> None:
+        from unittest import mock
+
+        import peers_client
+
+        state_dir = self.tmp / "empty-state"
+        with mock.patch.dict(os.environ, {"PEERS_BRIDGE_PEER_ID": "la63xwiw"}):
+            client = peers_client.PeersClient(self.base, self.token, name="뮤즈", state_dir=state_dir)
+        self.assertEqual(client.peer_id, "la63xwiw")
+        sent_payloads: list[dict[str, Any]] = []
+        client.request_json = lambda _method, _path, payload=None: (sent_payloads.append(payload or {}) or {"id": "la63xwiw"})
+        self.assertEqual(client.register(), "la63xwiw")
+        self.assertEqual(sent_payloads[0]["peer_id"], "la63xwiw")
+
+        args = peers_client.build_parser().parse_args([
+            "--name", "뮤즈",
+            "--state-dir", str(state_dir),
+            "--peer-id", "clipeer1",
+            "register",
+        ])
+        self.assertEqual(args.peer_id, "clipeer1")
 
     def test_cloud_agent_peers_client_inbox_reply_attachments_and_reclaim(self) -> None:
         from peers_client import PeersClient

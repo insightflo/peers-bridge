@@ -198,6 +198,7 @@ class PeersClient:
         is_host: bool = False,
         agents: list[str] | None = None,
         retry_delays: tuple[float, ...] = (0.4, 1.0),
+        peer_id: str = "",
     ) -> None:
         self.broker_url = broker_url.rstrip("/")
         auth = broker_auth.strip()
@@ -222,6 +223,9 @@ class PeersClient:
         self.state_file = self.state_dir / "state.json"
         self.attachments_dir = self.state_dir / "attachments"
         self.state: dict[str, Any] = self._load_state()
+        fallback_peer_id = (peer_id or os.environ.get("PEERS_BRIDGE_PEER_ID") or "").strip()
+        if fallback_peer_id and not str(self.state.get("peer_id") or "").strip():
+            self.state["peer_id"] = fallback_peer_id
         self.last_poll_meta: dict[str, Any] = {}
 
     def _load_state(self) -> dict[str, Any]:
@@ -925,6 +929,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--name", default="", help="Peer alias (or CLAUDE_PEERS_NAME)")
     p.add_argument("--summary", default="", help="Peer summary")
     p.add_argument("--state-dir", default="", help="Persistent state directory")
+    p.add_argument("--peer-id", default="", help="Durable peer ID fallback (or PEERS_BRIDGE_PEER_ID)")
     p.add_argument("--host", action="store_true", help="Register as a multi-agent workspace host (e.g. GrokBot)")
     p.add_argument("--agents", default="", help="Comma-separated sub-agent names for --host (e.g. Sales,Research,Ops)")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -1022,6 +1027,7 @@ def main(argv: list[str] | None = None) -> int:
             broker_auth=broker_auth,
             name=name or "updater",
             state_dir=Path(args.state_dir).expanduser() if args.state_dir else None,
+            peer_id=args.peer_id,
         )
         res = client.self_update(force=args.force, sync_skill=not args.no_skill)
         print(json.dumps(res, ensure_ascii=False, indent=2))
@@ -1032,6 +1038,7 @@ def main(argv: list[str] | None = None) -> int:
             broker_auth=broker_auth,
             name=name or "operator",
             state_dir=Path(args.state_dir).expanduser() if args.state_dir else None,
+            peer_id=args.peer_id,
         )
         res = client.interrupt_peer(args.target, room_id=args.room, reason=args.reason)
         print(json.dumps(res, ensure_ascii=False))
@@ -1048,6 +1055,7 @@ def main(argv: list[str] | None = None) -> int:
         state_dir=Path(args.state_dir).expanduser() if args.state_dir else None,
         is_host=args.host or bool(raw_agents),
         agents=raw_agents,
+        peer_id=args.peer_id,
     )
 
     if args.cmd == "register":

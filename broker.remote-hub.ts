@@ -1992,6 +1992,7 @@ for (const [column, definition] of [
   ["managed", "INTEGER NOT NULL DEFAULT 0"],
   ["role", "TEXT NOT NULL DEFAULT 'peer'"],
   ["status", "TEXT NOT NULL DEFAULT 'online'"],
+  ["alias_history", "TEXT NOT NULL DEFAULT '[]'"],
 ]) {
   if (!hasColumn("peers", column)) {
     db.run(`ALTER TABLE peers ADD COLUMN ${column} ${definition}`);
@@ -4138,6 +4139,7 @@ function applyActivityPayload(peer: PeerWithAlias, body: Record<string, unknown>
 
 type PeerWithAlias = Peer & {
   alias: string | null;
+  alias_history?: string | null;
   unanswered_count?: number;
   oldest_unanswered_at?: string | null;
   managed: number;
@@ -4325,6 +4327,40 @@ function isValidAlias(alias: string): boolean {
 
 function aliasKey(alias: string): string {
   return alias.normalize("NFKC").toLowerCase();
+}
+
+function parseAliasHistory(raw: unknown): string[] {
+  if (typeof raw !== "string" || !raw.trim()) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const history: string[] = [];
+    for (const entry of parsed) {
+      if (typeof entry !== "string") continue;
+      const key = aliasKey(entry.trim());
+      if (key && !history.includes(key)) history.push(key);
+    }
+    return history;
+  } catch {
+    return [];
+  }
+}
+
+function recordAliasHistory(
+  peerId: string,
+  previousAliasKey: string | null | undefined,
+  nextAliasKey: string | null | undefined,
+): void {
+  const previousKey = previousAliasKey?.trim() ?? "";
+  const nextKey = nextAliasKey?.trim() ?? "";
+  if (!previousKey || previousKey === nextKey) return;
+  const row = db.query("SELECT alias_history FROM peers WHERE id = ?").get(peerId) as
+    { alias_history?: unknown } | null;
+  if (!row) return;
+  const history = parseAliasHistory(row.alias_history)
+    .filter((key) => key !== nextKey && key !== previousKey);
+  history.push(previousKey);
+  db.run("UPDATE peers SET alias_history = ? WHERE id = ?", [JSON.stringify(history.slice(-12)), peerId]);
 }
 
 function findAliasConflict(alias: string, excludeId?: string): { id: string } | null {
@@ -5059,18 +5095,29 @@ function handleRegister(body: RegisterWithAliasRequest): RegisterResponse & { al
       return { id: peerById.id, alias: peerById.alias };
     }
   }
-  const namedPeer = alias ? db.query("SELECT * FROM peers WHERE alias_key = ?")
+  let namedPeer = alias ? db.query("SELECT * FROM peers WHERE alias_key = ?")
     .get(aliasKey(alias)) as PeerWithAlias | null : null;
+  if (!namedPeer && alias) {
+    const wantedKey = aliasKey(alias);
+    const historyRows = db.query("SELECT * FROM peers WHERE managed = 1 AND alias_history <> '[]'")
+      .all() as PeerWithAlias[];
+    const matches = historyRows.filter((row) => parseAliasHistory(row.alias_history).includes(wantedKey));
+    if (matches.length === 1) namedPeer = matches[0];
+  }
   // A host may also adopt an offline legacy "peer" entry: that is the migration
   // path when a machine switches from OPENBOT_AGENT mode to host mode. The
   // reverse is refused so children are never left without their host.
-  const adoptable = namedPeer?.managed && namedPeer.status === "offline" &&
+  const adoptable = namedPeer?.managed &&
+    (namedPeer.status === "offline" || body.bridge_mode === "cloud") &&
     (namedPeer.kind === kind || (namedPeer.kind === "peer" && kind === "openbot-host"));
   if (adoptable) {
+    const nextSummary = body.bridge_mode === "cloud" && namedPeer.summary
+      ? namedPeer.summary
+      : (body.summary ?? "");
     db.run(`UPDATE peers SET status = 'online', pid = ?, cwd = ?, git_root = ?,
       tty = ?, summary = ?, last_seen = ?, kind = ?, host_id = ?, agent_id = ? WHERE id = ?`, [
       body.pid, body.cwd, body.git_root ?? null, body.tty ?? null,
-      body.summary ?? "", now, kind, hostId, agentId, namedPeer.id,
+      nextSummary, now, kind, hostId, agentId, namedPeer.id,
     ]);
     if (kind === "openbot-host") {
       if (agents) replaceHostAgents(namedPeer.id, agents);
@@ -5213,14 +5260,17 @@ function handleSetAlias(body: SetAliasRequest): { ok: true; alias: string } {
   if (!alias) {
     throw new AliasValidationError("Alias must not be empty");
   }
-  const peer = db.query("SELECT id FROM peers WHERE id = ?").get(body.id) as { id: string } | null;
+  const peer = db.query("SELECT id, alias_key FROM peers WHERE id = ?").get(body.id) as
+    { id: string; alias_key: string | null } | null;
   if (!peer) {
     throw new PeerNotFoundError(`Peer ${body.id} not found`);
   }
   if (findAliasConflict(alias, body.id)) {
     throw new AliasConflictError(alias);
   }
-  updateAlias.run(alias, aliasKey(alias), body.id);
+  const nextAliasKey = aliasKey(alias);
+  updateAlias.run(alias, nextAliasKey, body.id);
+  recordAliasHistory(body.id, peer.alias_key, nextAliasKey);
   broadcastSnapshot();
   return { ok: true, alias };
 }
@@ -6732,10 +6782,12 @@ function patchPeer(id: string, body: Record<string, unknown>) {
   const aliasExplicitlyRenamed = "alias" in body && Boolean(alias)
     && (alias !== peer.alias || (currentAgentRow !== null && alias !== currentAgentRow.name));
   const nextAliasCustom = aliasExplicitlyRenamed ? 1 : (peer.alias_custom ? 1 : 0);
+  const nextAliasKey = alias ? aliasKey(alias) : null;
   db.run(`UPDATE peers SET alias = ?, alias_key = ?, alias_custom = ?, summary = ?, role = ?, cwd = ?,
-    managed = ? WHERE id = ?`, [alias, alias ? aliasKey(alias) : null, nextAliasCustom,
+    managed = ? WHERE id = ?`, [alias, nextAliasKey, nextAliasCustom,
     body.summary as string ?? peer.summary, role,
     body.cwd as string ?? peer.cwd, "managed" in body ? Number(body.managed) : peer.managed, id]);
+  recordAliasHistory(id, peer.alias_key, nextAliasKey);
   if (nextAliasCustom && alias && peer.host_id && peer.agent_id) {
     db.run("UPDATE host_agents SET name = ? WHERE host_id = ? AND agent_id = ?", [alias, peer.host_id, peer.agent_id]);
   }
