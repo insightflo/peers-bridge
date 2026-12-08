@@ -1,0 +1,1038 @@
+package hub
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/insightflo/peers-bridge/internal/config"
+	"github.com/insightflo/peers-bridge/internal/textutil"
+	"github.com/insightflo/peers-bridge/internal/version"
+)
+
+type HTTPError struct {
+	StatusCode int
+	Status     string
+	Body       string
+}
+
+func (e *HTTPError) Error() string {
+	return fmt.Sprintf("hub HTTP %d %s: %s", e.StatusCode, e.Status, e.Body)
+}
+
+func IsHTTPStatus(err error, code int) bool {
+	var he *HTTPError
+	return errors.As(err, &he) && he.StatusCode == code
+}
+
+type AgentSpec struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type Peer struct {
+	ID          string `json:"id"`
+	Alias       string `json:"alias"`
+	LogicalName string `json:"logical_name"`
+	DisplayName string `json:"display_name"`
+	AgentName   string `json:"agent_name"`
+	Kind        string `json:"kind"`
+	Role        string `json:"role"`
+	HostID      string `json:"host_id"`
+	AgentID     string `json:"agent_id"`
+	Status      string `json:"status"`
+}
+
+type Attachment struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Mime string `json:"mime"`
+	Size int64  `json:"size"`
+}
+
+type Message struct {
+	ID             int64             `json:"id"`
+	FromID         string            `json:"from_id"`
+	FromAlias      string            `json:"from_alias"`
+	FromRole       string            `json:"from_role"`
+	FromKind       string            `json:"from_kind"`
+	FromHostAlias  string            `json:"from_host_alias"`
+	ToID           string            `json:"to_id"`
+	RoomID         string            `json:"room_id"`
+	Text           string            `json:"text"`
+	SentAt         string            `json:"sent_at"`
+	ReplyToID      int64             `json:"reply_to_id"`
+	ReplyToText    string            `json:"reply_to_text"`
+	ReplyToAlias   string            `json:"reply_to_alias"`
+	Attachments    []Attachment      `json:"attachments"`
+	LocalFiles     []string          `json:"local_files,omitempty"`
+	LocalFileError string            `json:"local_files_error,omitempty"`
+	CoalescedIDs   []int64           `json:"coalesced_ids,omitempty"`
+	Extra          map[string]string `json:"-"`
+}
+
+type HeartbeatResponse struct {
+	OK              bool         `json:"ok"`
+	Reregister      bool         `json:"reregister"`
+	BundleVersion   string       `json:"bundle_version"`
+	UpdateRequested bool         `json:"update_requested"`
+	ServedPeers     []ServedPeer `json:"served_peers"`
+}
+
+type ServedPeer struct {
+	ID      string `json:"id"`
+	Alias   string `json:"alias"`
+	AgentID string `json:"agent_id"`
+}
+
+type PollResponse struct {
+	Messages             []Message        `json:"messages"`
+	Reregister           bool             `json:"reregister"`
+	InterruptSeq         int64            `json:"interrupt_seq"`
+	InterruptRequestedAt string           `json:"interrupt_requested_at"`
+	Interrupts           map[string]int64 `json:"interrupts"`
+}
+
+type Task struct {
+	ID           int64    `json:"id"`
+	Title        string   `json:"title"`
+	Description  string   `json:"description"`
+	Status       string   `json:"status"`
+	Priority     string   `json:"priority"`
+	Assignees    []string `json:"assignees"`
+	RoomID       string   `json:"room_id"`
+	LatestUpdate string   `json:"latest_update"`
+}
+
+type BundleFile struct {
+	SHA256 string `json:"sha256"`
+	Size   int64  `json:"size"`
+	URL    string `json:"url"`
+}
+
+type BundleManifest struct {
+	Version  string                `json:"version"`
+	Files    map[string]BundleFile `json:"files"`
+	Binaries *BinaryManifest       `json:"binaries"`
+}
+
+type BinaryManifest struct {
+	Version        string                           `json:"version"`
+	ReleaseBaseURL string                           `json:"release_base_url"`
+	ChecksumsURL   string                           `json:"checksums_url"`
+	Platforms      map[string]map[string]BundleFile `json:"platforms"`
+}
+
+type Event struct {
+	Name string
+	Data string
+}
+
+func (e Event) InterruptPayload() (peerID string, seq int64, typ string) {
+	var obj struct {
+		PeerID string `json:"peer_id"`
+		Seq    int64  `json:"seq"`
+		Type   string `json:"type"`
+	}
+	if json.Unmarshal([]byte(e.Data), &obj) == nil {
+		return obj.PeerID, obj.Seq, strings.ToLower(obj.Type)
+	}
+	return "", 0, ""
+}
+
+type Client struct {
+	BaseURL  string
+	Auth     string
+	Name     string
+	Summary  string
+	StateDir string
+	Kind     string
+	Role     string
+	HostID   string
+	AgentID  string
+	Agents   []AgentSpec
+	PID      int
+	HTTP     *http.Client
+	mu       sync.RWMutex
+	peerID   string
+}
+
+func New(cfg config.Config) *Client {
+	name := strings.TrimSpace(cfg.Name)
+	if name == "" {
+		name = "peers"
+	}
+	return &Client{
+		BaseURL: strings.TrimRight(cfg.BrokerURL, "/"), Auth: config.NormalizeAuth(cfg.BrokerAuth),
+		Name: name, Summary: cfg.Summary, StateDir: cfg.StateDir, Kind: "peer", PID: os.Getpid(),
+		HTTP: &http.Client{Timeout: 20 * time.Second},
+	}
+}
+
+func (c *Client) headers(jsonBody bool) http.Header {
+	h := http.Header{}
+	h.Set("User-Agent", "peers-go/"+version.Version)
+	if jsonBody {
+		h.Set("Content-Type", "application/json")
+	}
+	if c.Auth != "" {
+		h.Set("Authorization", c.Auth)
+	}
+	return h
+}
+
+func (c *Client) url(path string) string {
+	if strings.HasPrefix(path, "http://") || strings.HasPrefix(path, "https://") {
+		return path
+	}
+	return c.BaseURL + path
+}
+
+func sleepContext(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
+func (c *Client) do(ctx context.Context, method, path string, body any, headers http.Header) ([]byte, error) {
+	var rdr io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		rdr = bytes.NewReader(b)
+	}
+	var last error
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 && rdr != nil {
+			if rb, ok := rdr.(*bytes.Reader); ok {
+				_, _ = rb.Seek(0, io.SeekStart)
+			}
+		}
+		req, err := http.NewRequestWithContext(ctx, method, c.url(path), rdr)
+		if err != nil {
+			return nil, err
+		}
+		for k, vs := range headers {
+			for _, v := range vs {
+				req.Header.Add(k, v)
+			}
+		}
+		if len(req.Header) == 0 {
+			req.Header = c.headers(body != nil)
+		}
+		resp, err := c.http().Do(req)
+		if err != nil {
+			last = err
+			if attempt < 2 {
+				if !sleepContext(ctx, time.Duration(400*(attempt+1))*time.Millisecond) {
+					return nil, ctx.Err()
+				}
+				continue
+			}
+			return nil, err
+		}
+		b, rerr := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if rerr != nil {
+			return nil, rerr
+		}
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			return b, nil
+		}
+		he := &HTTPError{StatusCode: resp.StatusCode, Status: resp.Status, Body: strings.TrimSpace(string(b))}
+		last = he
+		if (resp.StatusCode == 502 || resp.StatusCode == 503 || resp.StatusCode == 504) && attempt < 2 {
+			if !sleepContext(ctx, time.Duration(400*(attempt+1))*time.Millisecond) {
+				return nil, ctx.Err()
+			}
+			continue
+		}
+		return nil, he
+	}
+	return nil, last
+}
+
+func (c *Client) http() *http.Client {
+	if c.HTTP != nil {
+		return c.HTTP
+	}
+	return http.DefaultClient
+}
+
+func (c *Client) JSON(ctx context.Context, method, path string, body any, out any) error {
+	b, err := c.do(ctx, method, path, body, c.headers(body != nil))
+	if err != nil {
+		return err
+	}
+	if out == nil || len(bytes.TrimSpace(b)) == 0 {
+		return nil
+	}
+	return json.Unmarshal(b, out)
+}
+
+func (c *Client) statePath() string  { return filepath.Join(c.StateDir, "state.json") }
+func (c *Client) routesPath() string { return filepath.Join(c.StateDir, "inbox_routes.json") }
+
+func (c *Client) loadState() map[string]any {
+	out := map[string]any{"sessions": map[string]any{}, "inbox_index": map[string]any{}}
+	b, err := os.ReadFile(c.statePath())
+	if err != nil {
+		return out
+	}
+	var v map[string]any
+	if json.Unmarshal(b, &v) == nil && v != nil {
+		return v
+	}
+	return out
+}
+
+func (c *Client) loadPeerID() string {
+	c.mu.RLock()
+	if c.peerID != "" {
+		id := c.peerID
+		c.mu.RUnlock()
+		return id
+	}
+	c.mu.RUnlock()
+	st := c.loadState()
+	if s, ok := st["peer_id"].(string); ok {
+		c.mu.Lock()
+		c.peerID = s
+		c.mu.Unlock()
+	}
+	c.mu.RLock()
+	id := c.peerID
+	c.mu.RUnlock()
+	return id
+}
+
+// Clone copies the immutable connection/identity configuration without
+// copying locks or the persisted runtime peer ID.
+func (c *Client) Clone() *Client {
+	return &Client{
+		BaseURL: c.BaseURL, Auth: c.Auth, Name: c.Name, Summary: c.Summary,
+		StateDir: c.StateDir, Kind: c.Kind, Role: c.Role, HostID: c.HostID,
+		AgentID: c.AgentID, Agents: append([]AgentSpec(nil), c.Agents...), PID: c.PID, HTTP: c.HTTP,
+	}
+}
+
+func (c *Client) SavePeerID(id string) error {
+	c.mu.Lock()
+	c.peerID = id
+	c.mu.Unlock()
+	st := c.loadState()
+	st["peer_id"] = id
+	st["alias"] = c.Name
+	st["updated_at"] = time.Now().UTC().Format(time.RFC3339)
+	return config.WriteJSONAtomic(c.statePath(), st, 0600)
+}
+
+func (c *Client) ClearPeerID() error { return c.SavePeerID("") }
+func (c *Client) PeerID() string     { return c.loadPeerID() }
+
+func clientMeta() map[string]string {
+	return map[string]string{"client_version": version.Version, "client_adapter": version.ClientAdapter(), "client_sha256": version.ExecutableSHA256()}
+}
+
+func merge(dst map[string]any, src map[string]string) {
+	for k, v := range src {
+		if v != "" {
+			dst[k] = v
+		}
+	}
+}
+
+func (c *Client) registerPayload(saved string) map[string]any {
+	pid := c.PID
+	if c.Kind == "openbot" || c.Kind == "openbot-host" {
+		pid = 0
+	}
+	p := map[string]any{"logical_name": c.Name, "pid": pid, "cwd": c.StateDir, "summary": c.Summary, "bridge_mode": "cloud", "kind": c.Kind}
+	if c.Role != "" {
+		p["role"] = c.Role
+	}
+	if c.HostID != "" {
+		p["host_id"] = c.HostID
+	}
+	if c.AgentID != "" {
+		p["agent_id"] = c.AgentID
+	}
+	if len(c.Agents) > 0 {
+		p["agents"] = c.Agents
+	}
+	if saved != "" {
+		p["peer_id"] = saved
+	}
+	merge(p, clientMeta())
+	return p
+}
+
+func (c *Client) Register(ctx context.Context) (string, error) {
+	saved := c.loadPeerID()
+	payload := c.registerPayload(saved)
+	var res struct {
+		ID string `json:"id"`
+	}
+	err := c.JSON(ctx, "POST", "/register", payload, &res)
+	if err != nil && IsHTTPStatus(err, 409) {
+		if saved != "" {
+			_, _ = c.Unregister(ctx, saved)
+		}
+		err = c.JSON(ctx, "POST", "/register", payload, &res)
+		if err != nil && IsHTTPStatus(err, 409) {
+			if adopted := c.AdoptPeerByAlias(ctx); adopted != "" {
+				res.ID, err = adopted, nil
+			}
+		}
+	}
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(res.ID) == "" {
+		return "", errors.New("register returned no peer id")
+	}
+	if err := c.SavePeerID(res.ID); err != nil {
+		return "", err
+	}
+	return res.ID, nil
+}
+
+func (c *Client) AdoptPeerByAlias(ctx context.Context) string {
+	peers, err := c.ListPeers(ctx)
+	if err != nil {
+		return ""
+	}
+	want := strings.ToLower(strings.TrimSpace(c.Name))
+	for _, p := range peers {
+		alias := strings.ToLower(strings.TrimSpace(firstNonEmpty(p.Alias, p.LogicalName, p.DisplayName, p.AgentName)))
+		if alias != want || p.ID == "" {
+			continue
+		}
+		if c.Kind == "openbot" && (p.HostID != c.HostID || p.AgentID != c.AgentID) {
+			continue
+		}
+		if _, err := c.Heartbeat(ctx, p.ID, "", ""); err == nil {
+			return p.ID
+		}
+	}
+	return ""
+}
+
+func firstNonEmpty(v ...string) string {
+	for _, x := range v {
+		if x != "" {
+			return x
+		}
+	}
+	return ""
+}
+
+func (c *Client) EnsureOnline(ctx context.Context) (string, error) {
+	if id := c.loadPeerID(); id != "" {
+		if hb, err := c.Heartbeat(ctx, id, "", ""); err == nil && hb.OK && !hb.Reregister {
+			return id, nil
+		}
+	}
+	return c.Register(ctx)
+}
+
+func (c *Client) Heartbeat(ctx context.Context, id, updateStatus, updateDetail string) (*HeartbeatResponse, error) {
+	if id == "" {
+		id = c.PeerID()
+	}
+	body := map[string]any{"id": id, "bridge_mode": "cloud"}
+	merge(body, clientMeta())
+	if len(c.Agents) > 0 {
+		body["agents"] = c.Agents
+	}
+	if updateStatus != "" {
+		body["update_status"] = updateStatus
+	}
+	if updateDetail != "" {
+		body["update_detail"] = updateDetail
+	}
+	var out HeartbeatResponse
+	if err := c.JSON(ctx, "POST", "/heartbeat", body, &out); err != nil {
+		if IsHTTPStatus(err, 410) {
+			_ = c.ClearPeerID()
+		}
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) Unregister(ctx context.Context, id string) (map[string]any, error) {
+	if id == "" {
+		id = c.PeerID()
+	}
+	var out map[string]any
+	err := c.JSON(ctx, "POST", "/unregister", map[string]any{"id": id, "bridge_mode": "cloud"}, &out)
+	return out, err
+}
+
+func (c *Client) SetActivity(ctx context.Context, state, detail string) (map[string]any, error) {
+	detail = textutil.TruncateRunes(detail, 120)
+	if _, err := c.EnsureOnline(ctx); err != nil {
+		return nil, err
+	}
+	var out map[string]any
+	err := c.JSON(ctx, "POST", "/activity", map[string]any{"id": c.PeerID(), "activity": state, "activity_detail": detail}, &out)
+	return out, err
+}
+
+func (c *Client) ListPeers(ctx context.Context) ([]Peer, error) {
+	b, err := c.do(ctx, "POST", "/list-peers", map[string]any{"scope": "machine", "cwd": "/"}, c.headers(true))
+	if err != nil {
+		return nil, err
+	}
+	var arr []Peer
+	if json.Unmarshal(b, &arr) == nil {
+		return arr, nil
+	}
+	var obj struct {
+		Peers []Peer `json:"peers"`
+		Value []Peer `json:"value"`
+	}
+	if err := json.Unmarshal(b, &obj); err != nil {
+		return nil, err
+	}
+	if obj.Peers != nil {
+		return obj.Peers, nil
+	}
+	return obj.Value, nil
+}
+
+func (c *Client) ResolvePeerID(ctx context.Context, target string) string {
+	clean := strings.TrimSpace(target)
+	if clean == "" {
+		return ""
+	}
+	peers, err := c.ListPeers(ctx)
+	if err != nil {
+		return clean
+	}
+	for _, p := range peers {
+		if p.ID == clean {
+			return clean
+		}
+	}
+	want := strings.ToLower(clean)
+	for _, p := range peers {
+		for _, f := range []string{p.Alias, p.LogicalName, p.DisplayName, p.AgentName} {
+			if strings.ToLower(strings.TrimSpace(f)) == want && p.ID != "" {
+				return p.ID
+			}
+		}
+	}
+	return clean
+}
+
+func (c *Client) PollInbox(ctx context.Context, peek, noDownload, coalesce bool) (*PollResponse, error) {
+	if _, err := c.EnsureOnline(ctx); err != nil {
+		return nil, err
+	}
+	body := map[string]any{"id": c.PeerID(), "mark_delivered": !peek, "bridge_mode": "cloud"}
+	var out PollResponse
+	if err := c.JSON(ctx, "POST", "/poll-messages", body, &out); err != nil {
+		if IsHTTPStatus(err, 410) {
+			_ = c.ClearPeerID()
+		}
+		return nil, err
+	}
+	routes := c.loadRoutes()
+	for i := range out.Messages {
+		m := &out.Messages[i]
+		if !noDownload && len(m.Attachments) > 0 {
+			files, err := c.DownloadAttachments(ctx, *m)
+			if err != nil {
+				m.LocalFileError = err.Error()
+			} else {
+				m.LocalFiles = files
+			}
+		}
+		routes[strconv.FormatInt(m.ID, 10)] = map[string]string{"from_id": m.FromID, "from_alias": m.FromAlias, "room_id": m.RoomID, "sent_at": m.SentAt}
+	}
+	if len(out.Messages) > 0 {
+		_ = config.WriteJSONAtomic(c.routesPath(), routes, 0600)
+	}
+	if coalesce {
+		out.Messages = CoalesceMessages(out.Messages)
+	}
+	return &out, nil
+}
+
+func (c *Client) loadRoutes() map[string]any {
+	out := map[string]any{}
+	b, err := os.ReadFile(c.routesPath())
+	if err != nil {
+		return out
+	}
+	_ = json.Unmarshal(b, &out)
+	if out == nil {
+		out = map[string]any{}
+	}
+	return out
+}
+
+func CoalesceMessages(messages []Message) []Message {
+	var out []Message
+	for _, m := range messages {
+		if len(out) == 0 || IsInterruptText(m.Text) || IsInterruptText(out[len(out)-1].Text) {
+			if m.ID != 0 && len(m.CoalescedIDs) == 0 {
+				m.CoalescedIDs = []int64{m.ID}
+			}
+			out = append(out, m)
+			continue
+		}
+		p := &out[len(out)-1]
+		if p.FromID == m.FromID && p.RoomID == m.RoomID {
+			p.Text = strings.TrimSpace(p.Text + "\n\n" + m.Text)
+			p.Attachments = append(p.Attachments, m.Attachments...)
+			p.LocalFiles = append(p.LocalFiles, m.LocalFiles...)
+			ids := append([]int64{}, p.CoalescedIDs...)
+			if len(ids) == 0 && p.ID != 0 {
+				ids = append(ids, p.ID)
+			}
+			if m.ID != 0 {
+				ids = append(ids, m.ID)
+				p.ID = m.ID
+			}
+			p.CoalescedIDs = ids
+			if m.SentAt != "" {
+				p.SentAt = m.SentAt
+			}
+			continue
+		}
+		if m.ID != 0 {
+			m.CoalescedIDs = []int64{m.ID}
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+func IsInterruptText(text string) bool {
+	s := strings.ToLower(strings.TrimSpace(text))
+	return s == "!중단" || s == "!멈춰" || s == "!stop" || s == "/stop" || s == "/cancel" || s == "/interrupt"
+}
+
+func IsResetText(text string) bool {
+	s := strings.ToLower(strings.TrimSpace(text))
+	return s == "!초기화" || s == "!reset" || s == "/new"
+}
+
+func SanitizeAttachmentName(raw string) string {
+	name := filepath.Base(strings.ReplaceAll(raw, "\\", "/"))
+	var b strings.Builder
+	for _, r := range name {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || strings.ContainsRune("._-()[] +", r) || r >= 128 {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	out := strings.Trim(strings.Trim(b.String(), " "), ".")
+	if out == "" || out == "." || out == ".." {
+		out = "attachment"
+	}
+	if len([]rune(out)) > 120 {
+		ext := filepath.Ext(out)
+		keep := 120 - len([]rune(ext))
+		if keep < 1 {
+			keep = 1
+		}
+		out = textutil.TruncateRunes(out, keep) + ext
+	}
+	return out
+}
+
+func (c *Client) DownloadAttachments(ctx context.Context, msg Message) ([]string, error) {
+	if len(msg.Attachments) == 0 {
+		return nil, nil
+	}
+	dir := filepath.Join(c.StateDir, "attachments", strconv.FormatInt(msg.ID, 10))
+	if err := config.SecureDir(dir); err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, att := range msg.Attachments {
+		if att.ID == "" {
+			continue
+		}
+		name := SanitizeAttachmentName(att.Name)
+		dest := filepath.Join(dir, name)
+		if _, err := os.Stat(dest); err == nil {
+			paths = append(paths, dest)
+			continue
+		}
+		req, err := http.NewRequestWithContext(ctx, "GET", c.url("/attachments/"+url.PathEscape(att.ID)), nil)
+		if err != nil {
+			return paths, err
+		}
+		req.Header = c.headers(false)
+		resp, err := c.http().Do(req)
+		if err != nil {
+			return paths, err
+		}
+		b, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			return paths, err
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return paths, &HTTPError{StatusCode: resp.StatusCode, Status: resp.Status, Body: string(b)}
+		}
+		if err := os.WriteFile(dest, b, 0600); err != nil {
+			return paths, err
+		}
+		paths = append(paths, dest)
+	}
+	return paths, nil
+}
+
+func (c *Client) MarkMessageDelivered(ctx context.Context, id int64) error {
+	return c.JSON(ctx, "POST", "/mark-message-delivered", map[string]any{"id": id}, nil)
+}
+
+func (c *Client) UploadAttachment(ctx context.Context, path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	if c.PeerID() != "" {
+		_ = mw.WriteField("from_id", c.PeerID())
+	}
+	fw, err := mw.CreateFormFile("file", strings.ReplaceAll(filepath.Base(path), "\"", "_"))
+	if err != nil {
+		return "", err
+	}
+	if _, err := io.Copy(fw, f); err != nil {
+		return "", err
+	}
+	if err := mw.Close(); err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", c.url("/attachments"), &buf)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", "peers-go/"+version.Version)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	if c.Auth != "" {
+		req.Header.Set("Authorization", c.Auth)
+	}
+	resp, err := c.http().Do(req)
+	if err != nil {
+		return "", err
+	}
+	b, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", &HTTPError{StatusCode: resp.StatusCode, Status: resp.Status, Body: string(b)}
+	}
+	var out struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(b, &out); err != nil {
+		return "", err
+	}
+	return out.ID, nil
+}
+
+func (c *Client) SendMessage(ctx context.Context, to, text, roomID string, replyToID int64, proactive bool, files []string) (map[string]any, error) {
+	if _, err := c.EnsureOnline(ctx); err != nil {
+		return nil, err
+	}
+	atts := []string{}
+	for _, f := range files {
+		id, err := c.UploadAttachment(ctx, f)
+		if err != nil {
+			return nil, err
+		}
+		atts = append(atts, id)
+	}
+	body := map[string]any{"from_id": c.PeerID(), "from_pid": os.Getpid(), "to_id": to, "text": text, "bridge_mode": "cloud"}
+	if roomID != "" {
+		body["room_id"] = roomID
+	}
+	if replyToID != 0 {
+		body["reply_to_id"] = replyToID
+	}
+	if len(atts) > 0 {
+		body["attachments"] = atts
+	}
+	if proactive {
+		body["proactive"] = true
+	}
+	var out map[string]any
+	err := c.JSON(ctx, "POST", "/send-message", body, &out)
+	return out, err
+}
+
+func (c *Client) NotifyHuman(ctx context.Context, to, text, roomID string, files []string) (map[string]any, error) {
+	if to == "" {
+		to = "human"
+	}
+	return c.SendMessage(ctx, to, text, roomID, 0, true, files)
+}
+
+func (c *Client) ReplyTo(ctx context.Context, msgID int64, text string, files []string) (map[string]any, error) {
+	routes := c.loadRoutes()
+	rv, ok := routes[strconv.FormatInt(msgID, 10)]
+	if !ok {
+		return nil, fmt.Errorf("message ID %d not found in local inbox index; run inbox first", msgID)
+	}
+	m, _ := rv.(map[string]any)
+	from, _ := m["from_id"].(string)
+	if from == "" {
+		if mm, ok2 := rv.(map[string]string); ok2 {
+			from = mm["from_id"]
+		}
+	}
+	room, _ := m["room_id"].(string)
+	if from == "" {
+		return nil, fmt.Errorf("message ID %d has no sender route", msgID)
+	}
+	return c.SendMessage(ctx, from, text, room, msgID, false, files)
+}
+
+func (c *Client) RequestApproval(ctx context.Context, title, summary, sourceRoomID, requesterID string) (map[string]any, error) {
+	if strings.TrimSpace(requesterID) == "" {
+		if _, err := c.EnsureOnline(ctx); err != nil {
+			return nil, err
+		}
+		requesterID = c.PeerID()
+	}
+	body := map[string]any{"requester_id": requesterID, "title": title}
+	if summary != "" {
+		body["summary"] = summary
+	}
+	if sourceRoomID != "" {
+		body["source_room_id"] = sourceRoomID
+	}
+	var out map[string]any
+	err := c.JSON(ctx, "POST", "/api/approvals", body, &out)
+	return out, err
+}
+
+func (c *Client) InterruptPeer(ctx context.Context, target, roomID, reason string) (map[string]any, error) {
+	resolved := c.ResolvePeerID(ctx, target)
+	if resolved == "" {
+		return nil, errors.New("target peer ID or alias is required")
+	}
+	if reason == "" {
+		reason = "user_stop"
+	}
+	body := map[string]any{"reason": reason}
+	if roomID != "" {
+		body["room_id"] = roomID
+	}
+	var out map[string]any
+	err := c.JSON(ctx, "POST", "/api/peers/"+url.PathEscape(resolved)+"/interrupt", body, &out)
+	return out, err
+}
+
+func (c *Client) ListTasks(ctx context.Context, status, assignee string, limit int) (map[string]any, error) {
+	body := map[string]any{"limit": limit}
+	if status != "" {
+		body["status"] = status
+	}
+	if assignee != "" {
+		body["assignee"] = assignee
+	}
+	var out map[string]any
+	err := c.JSON(ctx, "POST", "/list-tasks", body, &out)
+	if err != nil && IsHTTPStatus(err, 404) {
+		q := url.Values{}
+		q.Set("limit", strconv.Itoa(limit))
+		if status != "" {
+			q.Set("status", status)
+		}
+		if assignee != "" {
+			q.Set("assignee", assignee)
+		}
+		err = c.JSON(ctx, "GET", "/api/tasks?"+q.Encode(), nil, &out)
+	}
+	return out, err
+}
+
+func (c *Client) CreateTask(ctx context.Context, title, description string, assignees []string, status, priority, roomID, latestUpdate string) (map[string]any, error) {
+	if status == "" {
+		status = "in_progress"
+	}
+	if priority == "" {
+		priority = "normal"
+	}
+	if _, err := c.EnsureOnline(ctx); err != nil {
+		return nil, err
+	}
+	body := map[string]any{"from_id": c.PeerID(), "created_by": c.PeerID(), "title": title, "description": description, "status": status, "priority": priority}
+	if len(assignees) > 0 {
+		body["assignees"] = assignees
+	}
+	if roomID != "" {
+		body["room_id"] = roomID
+	}
+	if latestUpdate != "" {
+		body["latest_update"] = latestUpdate
+	}
+	var out map[string]any
+	err := c.JSON(ctx, "POST", "/create-task", body, &out)
+	return out, err
+}
+
+func (c *Client) UpdateTask(ctx context.Context, id int64, fields map[string]string) (map[string]any, error) {
+	return c.UpdateTaskWithAssignees(ctx, id, fields, nil)
+}
+
+func (c *Client) UpdateTaskWithAssignees(ctx context.Context, id int64, fields map[string]string, assignees []string) (map[string]any, error) {
+	body := map[string]any{"id": id}
+	for k, v := range fields {
+		if v != "" {
+			body[k] = v
+		}
+	}
+	if len(assignees) != 0 {
+		body["assignees"] = assignees
+	}
+	var out map[string]any
+	err := c.JSON(ctx, "POST", "/update-task", body, &out)
+	return out, err
+}
+
+func (c *Client) StreamEvents(ctx context.Context, peerID string, onEvent func(Event)) error {
+	backoff := time.Second
+	hint := peerID
+	for {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		current := c.PeerID()
+		if current != "" {
+			hint = current
+		}
+		id := current
+		if id == "" {
+			id = hint
+		}
+		u := c.url("/events?id=" + url.QueryEscape(id))
+		req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
+		if err != nil {
+			return err
+		}
+		req.Header = c.headers(false)
+		req.Header.Set("Accept", "text/event-stream")
+		hc := &http.Client{}
+		resp, err := hc.Do(req)
+		if err == nil && resp.StatusCode == 410 {
+			resp.Body.Close()
+			_ = c.ClearPeerID()
+			return &HTTPError{StatusCode: 410, Status: resp.Status, Body: "peer_revoked"}
+		}
+		if err == nil && resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			backoff = time.Second
+			err = readSSE(ctx, resp.Body, onEvent)
+			resp.Body.Close()
+		} else if err == nil {
+			b, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			err = &HTTPError{StatusCode: resp.StatusCode, Status: resp.Status, Body: string(b)}
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		t := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return ctx.Err()
+		case <-t.C:
+		}
+		if backoff < 30*time.Second {
+			backoff *= 2
+			if backoff > 30*time.Second {
+				backoff = 30 * time.Second
+			}
+		}
+	}
+}
+
+func readSSE(ctx context.Context, r io.Reader, onEvent func(Event)) error {
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 4096), 1024*1024)
+	name, data := "", []string{}
+	flush := func() {
+		if name != "" || len(data) > 0 {
+			onEvent(Event{Name: name, Data: strings.Join(data, "\n")})
+		}
+		name, data = "", nil
+	}
+	for sc.Scan() {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		line := strings.TrimRight(sc.Text(), "\r")
+		if line == "" {
+			flush()
+			continue
+		}
+		if strings.HasPrefix(line, ":") {
+			continue
+		}
+		if strings.HasPrefix(line, "event:") {
+			name = strings.TrimSpace(line[6:])
+			continue
+		}
+		if strings.HasPrefix(line, "data:") {
+			data = append(data, strings.TrimSpace(line[5:]))
+		}
+	}
+	flush()
+	return sc.Err()
+}
+
+func (c *Client) FetchBundleManifest(ctx context.Context) (*BundleManifest, error) {
+	var out BundleManifest
+	if err := c.JSON(ctx, "GET", "/api/bundle/manifest", nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) FetchBundleFile(ctx context.Context, name string) ([]byte, error) {
+	return c.do(ctx, "GET", "/api/bundle/"+url.PathEscape(name), nil, c.headers(false))
+}
+
+func (c *Client) Health(ctx context.Context) error {
+	_, err := c.do(ctx, "GET", "/health", nil, c.headers(false))
+	if err != nil && IsHTTPStatus(err, 404) {
+		_, err = c.do(ctx, "GET", "/api/version", nil, c.headers(false))
+	}
+	return err
+}

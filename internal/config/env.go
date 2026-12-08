@@ -1,0 +1,227 @@
+package config
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+const DefaultBrokerURL = "http://127.0.0.1:7899"
+
+type Config struct {
+	BrokerURL  string
+	BrokerAuth string
+	Name       string
+	Summary    string
+	StateDir   string
+	EnvFile    string
+}
+
+func NormalizeAuth(value string) string {
+	v := strings.TrimSpace(value)
+	if v == "" {
+		return ""
+	}
+	if strings.HasPrefix(strings.ToLower(v), "bearer ") {
+		tok := strings.TrimSpace(v[7:])
+		if tok == "" {
+			return ""
+		}
+		return "Bearer " + tok
+	}
+	return "Bearer " + v
+}
+
+func ParseEnvText(text string) map[string]string {
+	out := map[string]string{}
+	s := bufio.NewScanner(strings.NewReader(text))
+	for s.Scan() {
+		line := strings.TrimSpace(s.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		line = strings.TrimPrefix(line, "export ")
+		i := strings.IndexByte(line, '=')
+		if i <= 0 {
+			continue
+		}
+		k := strings.TrimSpace(line[:i])
+		v := strings.TrimSpace(line[i+1:])
+		if len(v) >= 2 && ((v[0] == '"' && v[len(v)-1] == '"') || (v[0] == '\'' && v[len(v)-1] == '\'')) {
+			v = v[1 : len(v)-1]
+		}
+		if k != "" {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func LoadEnvFile(path string) (map[string]string, error) {
+	if strings.TrimSpace(path) == "" {
+		return map[string]string{}, nil
+	}
+	b, err := os.ReadFile(expand(path))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return map[string]string{}, nil
+		}
+		return nil, err
+	}
+	return ParseEnvText(string(b)), nil
+}
+
+func homeDir(home string) string {
+	if home != "" {
+		return home
+	}
+	h, _ := os.UserHomeDir()
+	return h
+}
+
+func DiscoverEnvFile(explicit string, environ map[string]string, home string) string {
+	if strings.TrimSpace(explicit) != "" {
+		return expand(explicit)
+	}
+	for _, key := range []string{"PEERS_ENV_FILE", "PEERS_BRIDGE_ENV_FILE"} {
+		if v := strings.TrimSpace(environ[key]); v != "" {
+			return expand(v)
+		}
+	}
+	h := homeDir(home)
+	for _, p := range []string{
+		filepath.Join(h, ".peers-bridge", "hub.env"),
+		filepath.Join(h, ".config", "peers-bridge", "hub.env"),
+		filepath.Join(h, ".peers-bridge", "client.env"),
+		".env",
+	} {
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p
+		}
+	}
+	return ""
+}
+
+func expand(p string) string {
+	if strings.HasPrefix(p, "~/") || p == "~" {
+		h, _ := os.UserHomeDir()
+		if p == "~" {
+			return h
+		}
+		return filepath.Join(h, p[2:])
+	}
+	return os.ExpandEnv(p)
+}
+
+type Options struct {
+	EnvFile, BrokerURL, BrokerAuth, Name, Summary, StateDir string
+}
+
+func Resolve(opts Options) (Config, error) {
+	env := map[string]string{}
+	for _, e := range os.Environ() {
+		if i := strings.IndexByte(e, '='); i >= 0 {
+			env[e[:i]] = e[i+1:]
+		}
+	}
+	envPath := DiscoverEnvFile(opts.EnvFile, env, "")
+	vals, err := LoadEnvFile(envPath)
+	if err != nil {
+		return Config{}, err
+	}
+	get := func(flag, key string) string {
+		if strings.TrimSpace(flag) != "" {
+			return strings.TrimSpace(flag)
+		}
+		if v := strings.TrimSpace(env[key]); v != "" {
+			return v
+		}
+		return strings.TrimSpace(vals[key])
+	}
+	auth := get(opts.BrokerAuth, "CLAUDE_PEERS_BROKER_AUTH")
+	if auth == "" {
+		auth = get("", "CLAUDE_PEERS_HUB_TOKEN")
+	}
+	stateDir := strings.TrimSpace(opts.StateDir)
+	if stateDir == "" {
+		stateDir = strings.TrimSpace(env["PEERS_STATE_DIR"])
+	}
+	if stateDir == "" {
+		stateDir = strings.TrimSpace(env["CLAUDE_PEERS_STATE_DIR"])
+	}
+	if stateDir == "" {
+		stateDir = strings.TrimSpace(vals["PEERS_STATE_DIR"])
+	}
+	if stateDir == "" {
+		stateDir = strings.TrimSpace(vals["CLAUDE_PEERS_STATE_DIR"])
+	}
+	name := get(opts.Name, "CLAUDE_PEERS_NAME")
+	if stateDir == "" && name != "" {
+		stateDir = filepath.Join(homeDir(""), ".peers-bridge", "client", slugify(name))
+	}
+	if stateDir == "" {
+		stateDir = filepath.Join(homeDir(""), ".peers-bridge", "client")
+	}
+	cfg := Config{
+		BrokerURL:  strings.TrimRight(get(opts.BrokerURL, "CLAUDE_PEERS_BROKER_URL"), "/"),
+		BrokerAuth: NormalizeAuth(auth),
+		Name:       name,
+		Summary:    strings.TrimSpace(opts.Summary),
+		StateDir:   expand(stateDir),
+		EnvFile:    envPath,
+	}
+	if cfg.BrokerURL == "" {
+		cfg.BrokerURL = DefaultBrokerURL
+	}
+	return cfg, nil
+}
+
+func slugify(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	var b strings.Builder
+	lastDash := false
+	for _, r := range s {
+		ok := (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '.' || r == '_' || r == '-'
+		if ok {
+			b.WriteRune(r)
+			lastDash = false
+		} else if !lastDash {
+			b.WriteByte('-')
+			lastDash = true
+		}
+	}
+	out := strings.Trim(b.String(), "-")
+	if out == "" {
+		return "agent"
+	}
+	return out
+}
+
+func SecureDir(path string) error {
+	if err := os.MkdirAll(path, 0700); err != nil {
+		return err
+	}
+	return os.Chmod(path, 0700)
+}
+
+func WriteJSONAtomic(path string, value any, perm os.FileMode) error {
+	if err := SecureDir(filepath.Dir(path)); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := fmt.Sprintf("%s.tmp.%d", path, os.Getpid())
+	if err := os.WriteFile(tmp, append(b, '\n'), perm); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, perm); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, path)
+}
