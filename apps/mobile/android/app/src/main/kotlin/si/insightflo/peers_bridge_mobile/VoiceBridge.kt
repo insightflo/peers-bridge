@@ -19,6 +19,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import si.insightflo.peers_bridge_mobile.stt.LocalSttBridge
 import java.util.Locale
 
 /**
@@ -55,6 +56,7 @@ class VoiceBridge(
     private var recordedAudioFile: File? = null
     private var mediaPlayer: MediaPlayer? = null
     private var playingAudioFile: File? = null
+    private var localSttBridge: LocalSttBridge? = null
 
     private fun extractRecognitionText(bundle: Bundle?): String {
         if (bundle == null) return ""
@@ -102,6 +104,25 @@ class VoiceBridge(
             arrayOf(Manifest.permission.RECORD_AUDIO),
             REQ_RECORD_AUDIO,
         )
+    }
+
+    fun attachLocalSttBridge(bridge: LocalSttBridge) {
+        localSttBridge = bridge
+    }
+
+    internal fun withRecordAudioPermission(onGranted: () -> Unit) {
+        ensureRecordAudioPermission(onGranted)
+    }
+
+    internal fun activateLocalEngine() {
+        stopSttInternal(emitIdle = false, forceCancel = true)
+        activeEngine = "local"
+    }
+
+    internal fun deactivateLocalEngine() {
+        if (activeEngine == "local") {
+            activeEngine = null
+        }
     }
 
     fun requestMicPermission(onResult: (Boolean) -> Unit) {
@@ -359,7 +380,15 @@ class VoiceBridge(
             return
         }
 
-        val prevEngine = activeEngine ?: "device"
+        val localWasActive = activeEngine == "local" || localSttBridge?.isActive() == true
+        if (localWasActive) {
+            localSttBridge?.abort()
+            if (activeEngine == "local") {
+                activeEngine = null
+            }
+        }
+
+        val prevEngine = if (localWasActive) "local" else activeEngine ?: "device"
         activeEngine = null
         deviceFinishing = false
         deviceLastPartial = ""
@@ -588,6 +617,7 @@ class VoiceBridge(
 
     fun dispose() {
         stopSttInternal(emitIdle = false)
+        localSttBridge?.dispose()
         stopAudioPlaybackInternal()
         try {
             tts?.stop()

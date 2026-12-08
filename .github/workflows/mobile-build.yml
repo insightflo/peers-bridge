@@ -68,7 +68,22 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           APP_VER="$(tr -d '[:space:]' < ../../VERSION)"
-          flutter build apk --release --dart-define="APP_VERSION=${APP_VER}"
+          flutter build apk --release --target-platform android-arm64,android-x64 --dart-define="APP_VERSION=${APP_VER}"
+
+      - name: Verify APK size below 200 MB
+        shell: bash
+        run: |
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          MAX_BYTES=$((200 * 1024 * 1024))
+          SIZE_BYTES=$(stat -c%s "$APK")
+          echo "APK size: ${SIZE_BYTES} bytes (limit ${MAX_BYTES})"
+          if [ "$SIZE_BYTES" -ge "$MAX_BYTES" ]; then
+            echo "::error::APK is too large for Play distribution: ${SIZE_BYTES} bytes"
+            exit 1
+          fi
+
+      - name: Run Android Kotlin unit tests
+        run: cd android && ./gradlew testDebugUnitTest --no-daemon
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -152,10 +167,10 @@ jobs:
         run: |
           APP_VER="$(tr -d '[:space:]' < ../../VERSION)"
           if [ "${HAS_RELEASE_KEYSTORE}" = "true" ]; then
-            REQUIRE_RELEASE_SIGNING=true flutter build appbundle --release --dart-define=DISTRIBUTION=play --dart-define="APP_VERSION=${APP_VER}"
+            REQUIRE_RELEASE_SIGNING=true flutter build appbundle --release --target-platform android-arm64,android-x64 --dart-define=DISTRIBUTION=play --dart-define="APP_VERSION=${APP_VER}"
           else
             echo "::notice::Building unsigned Play Store AAB on PR (no keystore secret available)."
-            flutter build appbundle --release --dart-define=DISTRIBUTION=play --dart-define="APP_VERSION=${APP_VER}"
+            flutter build appbundle --release --target-platform android-arm64,android-x64 --dart-define=DISTRIBUTION=play --dart-define="APP_VERSION=${APP_VER}"
           fi
           cp build/app/outputs/bundle/release/app-release.aab build/app/outputs/bundle/release/peers-bridge-android-play.aab
 
@@ -166,9 +181,20 @@ jobs:
           AAB="build/app/outputs/bundle/release/peers-bridge-android-play.aab"
           TMP_DIR="$(mktemp -d)"
           trap 'rm -rf "$TMP_DIR"' EXIT
-          unzip -q -o "$AAB" 'base/lib/arm64-v8a/*.so' 'base/lib/x86_64/*.so' -d "$TMP_DIR" || true
+          unzip -q -o "$AAB" 'base/lib/*/*.so' -d "$TMP_DIR" || true
           TOTAL=0
           UNALIGNED=0
+          UNEXPECTED_ABI=0
+          while IFS= read -r ABI_DIR; do
+            [ -z "$ABI_DIR" ] && continue
+            case "$ABI_DIR" in
+              arm64-v8a|x86_64) ;;
+              *)
+                echo "::error::Unexpected ABI directory in AAB: base/lib/$ABI_DIR"
+                UNEXPECTED_ABI=$((UNEXPECTED_ABI + 1))
+                ;;
+            esac
+          done < <(unzip -Z1 "$AAB" | awk -F/ '/^base\/lib\/[^/]+\/.+\.so$/ { print $3 }' | sort -u)
           while IFS= read -r -d '' SO_FILE; do
             TOTAL=$((TOTAL + 1))
             REL_PATH="${SO_FILE#"$TMP_DIR/"}"
@@ -187,11 +213,36 @@ jobs:
             if [ "$OK" -eq 1 ]; then
               echo "PASS (16 KB aligned, min=${MIN_ALIGN:-unknown}B): $REL_PATH"
             else
-              echo "::warning::UNALIGNED (<16384B, min=${MIN_ALIGN}B): $REL_PATH"
+              echo "::error::UNALIGNED (<16384B, min=${MIN_ALIGN}B): $REL_PATH"
               UNALIGNED=$((UNALIGNED + 1))
             fi
           done < <(find "$TMP_DIR" -type f -name '*.so' -print0 | sort -z)
-          echo "16 KB ELF alignment summary: checked=${TOTAL} unaligned=${UNALIGNED}"
+          echo "16 KB ELF alignment summary: checked=${TOTAL} unaligned=${UNALIGNED} unexpectedAbi=${UNEXPECTED_ABI}"
+          if [ "$TOTAL" -eq 0 ]; then
+            echo "::error::No native libraries found in AAB; alignment gate cannot be verified."
+            exit 1
+          fi
+          if [ "$UNALIGNED" -gt 0 ]; then
+            echo "::error::${UNALIGNED} native libraries are not 16 KB page-size aligned."
+            exit 1
+          fi
+          if [ "$UNEXPECTED_ABI" -gt 0 ]; then
+            echo "::error::Unexpected ABI directories found in AAB."
+            exit 1
+          fi
+
+      - name: Verify AAB size below 200 MB
+        if: env.HAS_RELEASE_KEYSTORE == 'true' || github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          AAB="build/app/outputs/bundle/release/peers-bridge-android-play.aab"
+          MAX_BYTES=$((200 * 1024 * 1024))
+          SIZE_BYTES=$(stat -c%s "$AAB")
+          echo "AAB size: ${SIZE_BYTES} bytes (limit ${MAX_BYTES})"
+          if [ "$SIZE_BYTES" -ge "$MAX_BYTES" ]; then
+            echo "::error::AAB is too large for Play distribution: ${SIZE_BYTES} bytes"
+            exit 1
+          fi
 
       - name: Upload Play Store AAB artifact
         if: env.HAS_RELEASE_KEYSTORE == 'true' || github.event_name == 'pull_request'
