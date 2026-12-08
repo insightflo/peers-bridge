@@ -893,7 +893,8 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
 .kt-bubble.kt-search-hit.kt-search-current{outline:2px solid var(--cyan);box-shadow:0 0 0 4px color-mix(in srgb,var(--cyan) 26%,transparent)}
 .kt-unread-divider{display:flex;align-items:center;gap:10px;margin:10px 4px;color:var(--rose);font-size:11px;font-weight:700}
 .kt-unread-divider::before,.kt-unread-divider::after{content:"";flex:1;height:1px;background:color-mix(in srgb,var(--rose) 55%,transparent)}
-:root[data-theme="light"] .kt-unread-divider{color:#be123c}
+:root[data-theme="light"] .kt-unread-divider{color:#881337}
+:root[data-theme="light"] .kt-unread-divider span{background:#fff1f2;color:#881337;border:1px solid rgba(136,19,55,0.22);padding:2px 9px;border-radius:999px}
 .kt-code-card{display:flex;flex-direction:column;border-radius:9px;border:1px solid var(--kt-left-attach-border);background:rgba(0,0,0,.22);overflow:hidden;max-width:100%}
 :root[data-theme="light"] .kt-row.left .kt-code-card{background:#f1f5f9;border-color:#d7e0ea;color:#0f172a}
 .kt-row.right .kt-code-card{background:rgba(0,0,0,.08);border-color:rgba(0,0,0,.16);color:#191919}
@@ -911,7 +912,7 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
 .kt-row.failed .kt-bubble{border:1px solid var(--danger-border)!important}
 .kt-opt-meta{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:10.5px;color:var(--muted)}
 .kt-opt-err{color:var(--rose);font-weight:600}
-:root[data-theme="light"] .kt-opt-err{color:#be123c}
+:root[data-theme="light"] .kt-opt-err{color:#881337;background:rgba(255,241,242,0.92);padding:2px 6px;border-radius:6px}
 .kt-opt-btn{padding:2px 7px;font-size:10.5px;border-radius:6px;border:1px solid var(--border);background:var(--btn-bg);color:var(--text)}
 .kt-opt-btn.retry{border-color:var(--primary-border);background:var(--primary-bg);color:var(--primary-text);font-weight:600}
 .kt-opt-btn.discard{border-color:var(--danger-border);color:var(--rose)}
@@ -9765,6 +9766,7 @@ $('ktmDeleteRoomBtn').addEventListener('click',async () => {
  const targetId = activeRoomId;
  customRooms = customRooms.filter(r => r.id !== targetId);
  draftStore.remove(targetId);
+ if (ktmDraftRoomId === targetId) { ktmDraftRoomId = null; if ($('ktmInput')) $('ktmInput').value = ''; }
  saveCustomRooms(); selectMessengerRoom('all');
  if (targetId && (targetId.startsWith('grp:') || targetId.startsWith('task:'))) {
   try {

@@ -209,6 +209,69 @@ class DashboardUxR1StaticAndA11yTests(unittest.TestCase):
         self.assertIn("resetSidebarFilters", self.html)
         self.assertIn("resetBoardFilters", self.html)
 
+    def test_w4_light_theme_unread_divider_and_opt_err_wcag_aa_contrast(self) -> None:
+        def _parse_rgb(color_str: str, under: tuple[int, int, int] | None = None) -> tuple[int, int, int]:
+            c = color_str.strip().lower()
+            m_hex = re.fullmatch(r"#([0-9a-f]{6})", c)
+            if m_hex:
+                h = m_hex.group(1)
+                return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
+            m_rgba = re.fullmatch(r"rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([0-9.]+)\s*\)", c)
+            if m_rgba:
+                assert under is not None, "underlay RGB required to composite rgba()"
+                r, g, b, a = int(m_rgba.group(1)), int(m_rgba.group(2)), int(m_rgba.group(3)), float(m_rgba.group(4))
+                return (
+                    round(r * a + under[0] * (1.0 - a)),
+                    round(g * a + under[1] * (1.0 - a)),
+                    round(b * a + under[2] * (1.0 - a)),
+                )
+            raise AssertionError(f"Unsupported color syntax: {color_str!r}")
+
+        def _rel_lum(rgb: tuple[int, int, int]) -> float:
+            def _chan(v: int) -> float:
+                s = v / 255.0
+                return s / 12.92 if s <= 0.03928 else ((s + 0.055) / 1.055) ** 2.4
+            return 0.2126 * _chan(rgb[0]) + 0.7152 * _chan(rgb[1]) + 0.0722 * _chan(rgb[2])
+
+        def _contrast(fg: tuple[int, int, int], bg: tuple[int, int, int]) -> float:
+            l1, l2 = _rel_lum(fg), _rel_lum(bg)
+            hi, lo = max(l1, l2), min(l1, l2)
+            return (hi + 0.05) / (lo + 0.05)
+
+        def _decl(rule_body: str, prop: str) -> str:
+            m = re.search(rf"(?:^|;)\s*{re.escape(prop)}\s*:\s*([^;}}]+)", rule_body)
+            self.assertIsNotNone(m, f"Missing CSS property {prop!r} in {rule_body!r}")
+            assert m is not None
+            return m.group(1).strip()
+
+        m_dark_root = re.search(r":root\{([^}]+)\}", self.html)
+        m_light_root = re.search(r':root\[data-theme="light"\]\{([^}]+)\}', self.html)
+        self.assertIsNotNone(m_dark_root)
+        self.assertIsNotNone(m_light_root)
+        assert m_dark_root is not None and m_light_root is not None
+
+        light_kt_bg = _parse_rgb(_decl(m_light_root.group(1), "--kt-bg"))
+        dark_kt_bg = _parse_rgb(_decl(m_dark_root.group(1), "--kt-bg"))
+        dark_rose = _parse_rgb(_decl(m_dark_root.group(1), "--rose"))
+        self.assertEqual(light_kt_bg, (0xB2, 0xC7, 0xD9))
+        self.assertGreaterEqual(_contrast(dark_rose, dark_kt_bg), 4.5)
+
+        m_unread_span = re.search(r':root\[data-theme="light"\]\s+\.kt-unread-divider\s+span\{([^}]+)\}', self.html)
+        self.assertIsNotNone(m_unread_span, "Missing light-theme pill rule for .kt-unread-divider span")
+        assert m_unread_span is not None
+        unread_fg = _parse_rgb(_decl(m_unread_span.group(1), "color"))
+        unread_bg = _parse_rgb(_decl(m_unread_span.group(1), "background"), under=light_kt_bg)
+        self.assertGreaterEqual(_contrast(unread_fg, unread_bg), 4.5)
+        self.assertGreaterEqual(_contrast(unread_fg, light_kt_bg), 4.5)
+
+        m_opt_err = re.search(r':root\[data-theme="light"\]\s+\.kt-opt-err\{([^}]+)\}', self.html)
+        self.assertIsNotNone(m_opt_err, "Missing light-theme rule for .kt-opt-err")
+        assert m_opt_err is not None
+        opt_err_fg = _parse_rgb(_decl(m_opt_err.group(1), "color"))
+        opt_err_bg = _parse_rgb(_decl(m_opt_err.group(1), "background"), under=light_kt_bg)
+        self.assertGreaterEqual(_contrast(opt_err_fg, opt_err_bg), 4.5)
+        self.assertGreaterEqual(_contrast(opt_err_fg, light_kt_bg), 4.5)
+
 
 class DashboardUxR1NodeLogicTests(unittest.TestCase):
     @classmethod
@@ -383,6 +446,90 @@ console.log(JSON.stringify({ sigSending, sigFailed, failedStatus: failedItem.sta
         self.assertTrue(res["removed"])
         self.assertEqual(res["sigDone"], "")
         self.assertEqual(res["otherRoomCount"], 1)
+
+    def test_w4_deleted_room_draft_not_resurrected_on_switch(self) -> None:
+        sync_start = self.html.index("function syncRoomDraftOnSwitch(")
+        sync_end = self.html.index("function selectMessengerRoom(", sync_start)
+        sync_fn_src = self.html[sync_start:sync_end]
+
+        del_start = self.html.index("$('ktmDeleteRoomBtn').addEventListener('click',")
+        del_end = self.html.index("\n});", del_start) + 4
+        del_handler_src = self.html[del_start:del_end]
+
+        res = _run_node_json(
+            self.helpers
+            + "\n"
+            + sync_fn_src
+            + r"""
+const mem = new Map();
+const fakeStorage = {
+ getItem: k => mem.has(k) ? mem.get(k) : null,
+ setItem: (k, v) => mem.set(k, String(v)),
+};
+const draftStore = createDraftStore(fakeStorage, 'peers_bridge.drafts');
+const ktmInput = { value: 'unsent draft for deleted room' };
+let deleteClickHandler = null;
+const elems = {
+ ktmInput,
+ ktmDeleteRoomBtn: { addEventListener: (ev, fn) => { if (ev === 'click') deleteClickHandler = fn; } },
+};
+function $(id) { return elems[id] || null; }
+function updateKtmTargetSummary() {}
+function saveCustomRooms() {}
+let apiCalls = [];
+async function api(path, opts) { apiCalls.push({ path, method: opts && opts.method }); return {}; }
+function status() {}
+let customRooms = [{ id: 'grp:temp', name: 'Temp Room' }, { id: 'grp:keep', name: 'Keep Room' }];
+let activeRoomId = 'grp:temp';
+let ktmDraftRoomId = 'grp:temp';
+function selectMessengerRoom(nextRoomId) {
+ activeRoomId = nextRoomId;
+ syncRoomDraftOnSwitch(activeRoomId);
+}
+draftStore.set('grp:temp', ktmInput.value);
+draftStore.set('all', 'existing all-room draft');
+"""
+            + "\n"
+            + del_handler_src
+            + r"""
+(async () => {
+ await deleteClickHandler();
+ const persistedAfterWithAllDraft = JSON.parse(mem.get('peers_bridge.drafts') || '{}');
+ const inputAfterWithAllDraft = ktmInput.value;
+ const activeAfterFirst = activeRoomId;
+ const draftRoomAfterFirst = ktmDraftRoomId;
+
+ // Also test deleting a room when 'all' has no draft
+ draftStore.remove('all');
+ activeRoomId = 'grp:keep';
+ ktmDraftRoomId = 'grp:keep';
+ ktmInput.value = 'another unsent draft';
+ draftStore.set('grp:keep', ktmInput.value);
+ await deleteClickHandler();
+ const persistedAfterEmptyAll = JSON.parse(mem.get('peers_bridge.drafts') || '{}');
+ console.log(JSON.stringify({
+  persistedAfterWithAllDraft,
+  inputAfterWithAllDraft,
+  activeAfterFirst,
+  draftRoomAfterFirst,
+  persistedAfterEmptyAll,
+  inputAfterEmptyAll: ktmInput.value,
+  remainingRooms: customRooms.map(r => r.id),
+  apiCalls,
+ }));
+})();
+"""
+        )
+        self.assertNotIn("grp:temp", res["persistedAfterWithAllDraft"])
+        self.assertEqual(res["persistedAfterWithAllDraft"].get("all"), "existing all-room draft")
+        self.assertEqual(res["inputAfterWithAllDraft"], "existing all-room draft")
+        self.assertEqual(res["activeAfterFirst"], "all")
+        self.assertEqual(res["draftRoomAfterFirst"], "all")
+        self.assertNotIn("grp:keep", res["persistedAfterEmptyAll"])
+        self.assertEqual(res["persistedAfterEmptyAll"], {})
+        self.assertEqual(res["inputAfterEmptyAll"], "")
+        self.assertEqual(res["remainingRooms"], [])
+        self.assertEqual(len(res["apiCalls"]), 2)
 
 
 if __name__ == "__main__":
