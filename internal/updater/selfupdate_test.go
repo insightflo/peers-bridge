@@ -172,3 +172,45 @@ func TestChecksumFromLegacyNestedPlatformsObject(t *testing.T) {
 		t.Fatalf("legacy nested checksum sha=%q url=%q", sha, u)
 	}
 }
+
+func TestChecksumFromManifestDefaultsToDirectBundleURL(t *testing.T) {
+	asset := BinaryName()
+	sum := strings.Repeat("ab", 32)
+	m := &hub.BundleManifest{Files: map[string]hub.BundleFile{
+		asset: {SHA256: sum, Size: 1},
+	}}
+	sha, u, err := checksumFromManifest(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sha != sum || u != "/bundle/"+asset {
+		t.Fatalf("sha=%q url=%q", sha, u)
+	}
+}
+
+func TestFetchURLHandlesDirectAndAPIBundlePrefixes(t *testing.T) {
+	asset := BinaryName()
+	payload := []byte("bundle-bytes")
+	for _, input := range []string{"/bundle/" + asset, "/api/bundle/" + asset} {
+		t.Run(input, func(t *testing.T) {
+			var sawAPIFallback bool
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/bundle/"+asset {
+					sawAPIFallback = true
+					w.Write(payload)
+					return
+				}
+				w.WriteHeader(404)
+			}))
+			defer ts.Close()
+			hc := hub.New(config.Config{BrokerURL: ts.URL, Name: "t", StateDir: t.TempDir()})
+			got, err := fetchURL(context.Background(), hc, input)
+			if err != nil || string(got) != string(payload) {
+				t.Fatalf("got=%q err=%v", got, err)
+			}
+			if !sawAPIFallback {
+				t.Fatal("legacy /api/bundle fallback was not used")
+			}
+		})
+	}
+}

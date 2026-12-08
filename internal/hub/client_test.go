@@ -585,3 +585,113 @@ func TestSendMessageAsAndUploadAttachmentBytesAs(t *testing.T) {
 		t.Fatalf("SendMessageAs unexpectedly includes from_pid: %v", sendPayload)
 	}
 }
+
+func TestClientPrefersDirectCFAccessCompatibleRoutes(t *testing.T) {
+	var paths []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.Method+" "+r.URL.Path)
+		switch r.URL.Path {
+		case "/approvals":
+			fmt.Fprint(w, `{"ok":true,"approval":{"id":2}}`)
+		case "/list-peers":
+			fmt.Fprint(w, `[]`)
+		case "/peers/p2/interrupt":
+			fmt.Fprint(w, `{"ok":true}`)
+		case "/tasks":
+			if r.URL.Query().Get("status") != "queued" || r.URL.Query().Get("assignee") != "bot" || r.URL.Query().Get("limit") != "7" {
+				t.Errorf("bad tasks query %q", r.URL.RawQuery)
+			}
+			fmt.Fprint(w, `{"tasks":[],"counts":{}}`)
+		case "/bundle/manifest":
+			fmt.Fprint(w, `{"version":"1","files":{"peers-test":{"sha256":"abc","size":3,"url":"/bundle/peers-test"}}}`)
+		case "/bundle/peers-test":
+			fmt.Fprint(w, "bin")
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer ts.Close()
+	c := testClient(ts.URL)
+	defer c.close()
+
+	if _, err := c.RequestApproval(context.Background(), "title", "summary", "", "me"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.InterruptPeer(context.Background(), "p2", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ListTasks(context.Background(), "queued", "bot", 7); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.FetchBundleManifest(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := c.FetchBundleFile(context.Background(), "peers-test"); err != nil || string(b) != "bin" {
+		t.Fatalf("bundle=%q err=%v", b, err)
+	}
+	joined := strings.Join(paths, "\n")
+	for _, want := range []string{"POST /approvals", "POST /peers/p2/interrupt", "GET /tasks", "GET /bundle/manifest", "GET /bundle/peers-test"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("missing direct route %q in:\n%s", want, joined)
+		}
+	}
+	if strings.Contains(joined, "/api/approvals") || strings.Contains(joined, "/api/peers/") || strings.Contains(joined, "/api/tasks") || strings.Contains(joined, "/api/bundle/") {
+		t.Fatalf("modern routes unexpectedly fell back to /api:\n%s", joined)
+	}
+}
+
+func TestClientFallsBackToAPIRoutesOn404(t *testing.T) {
+	var paths []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.Method+" "+r.URL.Path)
+		switch r.URL.Path {
+		case "/api/approvals":
+			fmt.Fprint(w, `{"ok":true,"approval":{"id":2}}`)
+		case "/list-peers":
+			fmt.Fprint(w, `[]`)
+		case "/api/peers/p2/interrupt":
+			fmt.Fprint(w, `{"ok":true}`)
+		case "/api/tasks":
+			fmt.Fprint(w, `{"tasks":[],"counts":{}}`)
+		case "/api/bundle/manifest":
+			fmt.Fprint(w, `{"version":"1","files":{"peers-test":{"sha256":"abc","size":3,"url":"/api/bundle/peers-test"}}}`)
+		case "/api/bundle/peers-test":
+			fmt.Fprint(w, "bin")
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer ts.Close()
+	c := testClient(ts.URL)
+	defer c.close()
+
+	if _, err := c.RequestApproval(context.Background(), "title", "summary", "", "me"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.InterruptPeer(context.Background(), "p2", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ListTasks(context.Background(), "", "", 100); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.FetchBundleManifest(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := c.FetchBundleFile(context.Background(), "peers-test"); err != nil || string(b) != "bin" {
+		t.Fatalf("bundle=%q err=%v", b, err)
+	}
+	joined := strings.Join(paths, "\n")
+	for _, pair := range [][2]string{
+		{"POST /approvals", "POST /api/approvals"},
+		{"POST /peers/p2/interrupt", "POST /api/peers/p2/interrupt"},
+		{"GET /tasks", "GET /api/tasks"},
+		{"GET /bundle/manifest", "GET /api/bundle/manifest"},
+		{"GET /bundle/peers-test", "GET /api/bundle/peers-test"},
+	} {
+		direct := strings.Index(joined, pair[0])
+		api := strings.Index(joined, pair[1])
+		if direct < 0 || api < 0 || direct > api {
+			t.Fatalf("fallback order for %q -> %q wrong in:\n%s", pair[0], pair[1], joined)
+		}
+	}
+}

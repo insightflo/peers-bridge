@@ -43,6 +43,10 @@ from typing import Any
 DEFAULT_BROKER_URL = "http://127.0.0.1:7899"
 CLIENT_VERSION = "0.6.0"
 CLIENT_ADAPTER = "peers_client.py"
+GITHUB_RAW_BUNDLE_URLS = {
+    CLIENT_ADAPTER: "https://raw.githubusercontent.com/insightflo/peers-bridge/main/peers_client.py",
+    "SKILL.md": "https://raw.githubusercontent.com/insightflo/peers-bridge/main/skills/peers/SKILL.md",
+}
 INTERRUPT_CMD_RE = re.compile(r"^\s*(?:!중단|!멈춰|!stop|/stop|/cancel|/interrupt)\s*$", re.IGNORECASE)
 
 
@@ -293,6 +297,20 @@ class PeersClient:
                 raise
         raise RuntimeError("unreachable retry state")
 
+    def _request_json_with_fallback(
+        self,
+        method: str,
+        primary_path: str,
+        fallback_path: str,
+        payload: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        try:
+            return self.request_json(method, primary_path, payload)
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                raise
+        return self.request_json(method, fallback_path, payload)
+
     def upload_file(self, file_path: Path) -> str:
         if not file_path.is_file():
             raise FileNotFoundError(f"Attachment not found: {file_path}")
@@ -489,8 +507,13 @@ class PeersClient:
         body: dict[str, Any] = {"reason": reason or "user_stop"}
         if room_id:
             body["room_id"] = room_id
-        path = f"/api/peers/{urllib.parse.quote(resolved_id, safe='')}/interrupt"
-        return self.request_json("POST", path, body)
+        quoted_id = urllib.parse.quote(resolved_id, safe="")
+        return self._request_json_with_fallback(
+            "POST",
+            f"/peers/{quoted_id}/interrupt",
+            f"/api/peers/{quoted_id}/interrupt",
+            body,
+        )
 
     def poll_inbox(
         self,
@@ -592,7 +615,7 @@ class PeersClient:
             body["summary"] = summary
         if room_id:
             body["source_room_id"] = room_id
-        return self.request_json("POST", "/api/approvals", body)
+        return self._request_json_with_fallback("POST", "/approvals", "/api/approvals", body)
 
     def list_tasks(self, status: str = "", assignee: str = "", limit: int = 100) -> dict[str, Any]:
         body: dict[str, Any] = {"limit": limit}
@@ -669,7 +692,24 @@ class PeersClient:
         skill_paths: list[Path] | None = None,
     ) -> dict[str, Any]:
         """Pull latest peers_client.py and SKILL.md from the hub with SHA-256 + syntax checks."""
-        manifest = self.request_json("GET", "/api/bundle/manifest")
+        bundle_url_base = "/api/bundle"
+        try:
+            try:
+                manifest = self.request_json("GET", "/bundle/manifest")
+                bundle_url_base = "/bundle"
+            except urllib.error.HTTPError as exc:
+                if exc.code != 404:
+                    raise
+                manifest = self.request_json("GET", "/api/bundle/manifest")
+        except json.JSONDecodeError:
+            manifest = {
+                "version": "",
+                "files": {
+                    name: {"sha256": "", "size": 0, "url": url}
+                    for name, url in GITHUB_RAW_BUNDLE_URLS.items()
+                },
+            }
+            bundle_url_base = "github-raw"
         hub_version = str(manifest.get("version") or "")
         files = manifest.get("files") if isinstance(manifest.get("files"), dict) else {}
         result: dict[str, Any] = {
@@ -681,11 +721,27 @@ class PeersClient:
         }
 
         def _fetch_bytes(bundle_name: str) -> bytes:
-            req = urllib.request.Request(
-                f"{self.broker_url}/api/bundle/{urllib.parse.quote(bundle_name, safe='')}",
-                headers=self._headers(json_body=False),
-                method="GET",
-            )
+            entry = files.get(bundle_name)
+            entry_url = str(entry.get("url") or "") if isinstance(entry, dict) else ""
+            quoted_name = urllib.parse.quote(bundle_name, safe="")
+            headers = self._headers(json_body=False)
+            if entry_url.startswith("https://raw.githubusercontent.com/"):
+                fetch_url = entry_url
+                headers = {"User-Agent": "peers-client/1.0"}
+            else:
+                if bundle_url_base == "/bundle":
+                    if entry_url.startswith("/bundle/"):
+                        bundle_path = entry_url
+                    elif entry_url.startswith("/api/bundle/"):
+                        bundle_path = "/bundle/" + entry_url[len("/api/bundle/"):]
+                    else:
+                        bundle_path = f"/bundle/{quoted_name}"
+                elif entry_url.startswith(("/bundle/", "/api/bundle/")):
+                    bundle_path = entry_url
+                else:
+                    bundle_path = f"/api/bundle/{quoted_name}"
+                fetch_url = f"{self.broker_url}{bundle_path}"
+            req = urllib.request.Request(fetch_url, headers=headers, method="GET")
             with urllib.request.urlopen(req, timeout=20.0) as resp:
                 return resp.read()
 

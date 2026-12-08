@@ -347,6 +347,22 @@ func (c *Client) JSON(ctx context.Context, method, path string, body any, out an
 	return json.Unmarshal(b, out)
 }
 
+func (c *Client) jsonWithAPIFallback(ctx context.Context, method, primaryPath, fallbackPath string, body any, out any) error {
+	err := c.JSON(ctx, method, primaryPath, body, out)
+	if err != nil && IsHTTPStatus(err, 404) {
+		err = c.JSON(ctx, method, fallbackPath, body, out)
+	}
+	return err
+}
+
+func (c *Client) doWithAPIFallback(ctx context.Context, method, primaryPath, fallbackPath string, body any, headers http.Header) ([]byte, error) {
+	b, err := c.do(ctx, method, primaryPath, body, headers)
+	if err != nil && IsHTTPStatus(err, 404) {
+		b, err = c.do(ctx, method, fallbackPath, body, headers)
+	}
+	return b, err
+}
+
 func (c *Client) statePath() string  { return filepath.Join(c.StateDir, "state.json") }
 func (c *Client) routesPath() string { return filepath.Join(c.StateDir, "inbox_routes.json") }
 
@@ -1034,7 +1050,7 @@ func (c *Client) RequestApproval(ctx context.Context, title, summary, sourceRoom
 		body["source_room_id"] = sourceRoomID
 	}
 	var out map[string]any
-	err := c.JSON(ctx, "POST", "/api/approvals", body, &out)
+	err := c.jsonWithAPIFallback(ctx, "POST", "/approvals", "/api/approvals", body, &out)
 	return out, err
 }
 
@@ -1051,30 +1067,32 @@ func (c *Client) InterruptPeer(ctx context.Context, target, roomID, reason strin
 		body["room_id"] = roomID
 	}
 	var out map[string]any
-	err := c.JSON(ctx, "POST", "/api/peers/"+url.PathEscape(resolved)+"/interrupt", body, &out)
+	escaped := url.PathEscape(resolved)
+	err := c.jsonWithAPIFallback(ctx, "POST", "/peers/"+escaped+"/interrupt", "/api/peers/"+escaped+"/interrupt", body, &out)
 	return out, err
 }
 
 func (c *Client) ListTasks(ctx context.Context, status, assignee string, limit int) (map[string]any, error) {
-	body := map[string]any{"limit": limit}
+	q := url.Values{}
+	q.Set("limit", strconv.Itoa(limit))
 	if status != "" {
-		body["status"] = status
+		q.Set("status", status)
 	}
 	if assignee != "" {
-		body["assignee"] = assignee
+		q.Set("assignee", assignee)
 	}
+	query := q.Encode()
 	var out map[string]any
-	err := c.JSON(ctx, "POST", "/list-tasks", body, &out)
+	err := c.jsonWithAPIFallback(ctx, "GET", "/tasks?"+query, "/api/tasks?"+query, nil, &out)
 	if err != nil && IsHTTPStatus(err, 404) {
-		q := url.Values{}
-		q.Set("limit", strconv.Itoa(limit))
+		body := map[string]any{"limit": limit}
 		if status != "" {
-			q.Set("status", status)
+			body["status"] = status
 		}
 		if assignee != "" {
-			q.Set("assignee", assignee)
+			body["assignee"] = assignee
 		}
-		err = c.JSON(ctx, "GET", "/api/tasks?"+q.Encode(), nil, &out)
+		err = c.JSON(ctx, "POST", "/list-tasks", body, &out)
 	}
 	return out, err
 }
@@ -1216,14 +1234,15 @@ func readSSE(ctx context.Context, r io.Reader, onEvent func(Event)) error {
 
 func (c *Client) FetchBundleManifest(ctx context.Context) (*BundleManifest, error) {
 	var out BundleManifest
-	if err := c.JSON(ctx, "GET", "/api/bundle/manifest", nil, &out); err != nil {
+	if err := c.jsonWithAPIFallback(ctx, "GET", "/bundle/manifest", "/api/bundle/manifest", nil, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
 func (c *Client) FetchBundleFile(ctx context.Context, name string) ([]byte, error) {
-	return c.do(ctx, "GET", "/api/bundle/"+url.PathEscape(name), nil, c.headers(false))
+	escaped := url.PathEscape(name)
+	return c.doWithAPIFallback(ctx, "GET", "/bundle/"+escaped, "/api/bundle/"+escaped, nil, c.headers(false))
 }
 
 func (c *Client) Health(ctx context.Context) error {
