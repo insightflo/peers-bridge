@@ -122,10 +122,21 @@ class CohereNanoSession(
         val env = OrtEnvironment.getEnvironment()
         runCatching { env.setTelemetry(false) }
         ortEnvironment = env
-        encoderSession = createSession(env, File(modelDir, "encoder/model.onnx"), isDecoder = false)
-        cacheInitSession = createSession(env, File(modelDir, "cache_init/model.onnx"), isDecoder = false)
-        decoderSession = createSession(env, File(modelDir, "decoder/model.onnx"), isDecoder = true)
-        loaded = true
+        try {
+            encoderSession = createSession(env, File(modelDir, "encoder/model.onnx"), isDecoder = false)
+            cacheInitSession = createSession(env, File(modelDir, "cache_init/model.onnx"), isDecoder = false)
+            decoderSession = createSession(env, File(modelDir, "decoder/model.onnx"), isDecoder = true)
+            loaded = true
+        } catch (error: Throwable) {
+            runCatching { encoderSession?.close() }
+            runCatching { cacheInitSession?.close() }
+            runCatching { decoderSession?.close() }
+            encoderSession = null
+            cacheInitSession = null
+            decoderSession = null
+            ortEnvironment = null
+            throw error
+        }
     }
 
     private fun createSession(env: OrtEnvironment, file: File, isDecoder: Boolean): OrtSession {
@@ -306,44 +317,61 @@ class CohereNanoSession(
             var position = 0
             val generationLimit = maxOf(0, config.maxLength - prompt.size)
             for (step in 0 until generationLimit) {
-                val inputIdsTensor = createTokenTensor(env, tokens)
-                val positions = IntArray(tokens.size) { position + it }
-                val positionTensor = createTokenTensor(env, positions)
-                values["input_ids"] = inputIdsTensor
-                values["position_ids"] = positionTensor
-
+                if (closed.get()) throw IllegalStateException("local_stt_closed")
+                var inputIdsTensor: OnnxTensor? = null
+                var positionTensor: OnnxTensor? = null
                 var nextToken = -1
                 val newSelfCaches = LinkedHashMap<String, OnnxTensor>()
                 var result: OrtSession.Result? = null
                 try {
+                    inputIdsTensor = createTokenTensor(env, tokens)
+                    val positions = IntArray(tokens.size) { position + it }
+                    positionTensor = createTokenTensor(env, positions)
+                    values["input_ids"] = inputIdsTensor
+                    values["position_ids"] = positionTensor
+
                     result = runCanonical(decoder, values)
+                    val presentOutputs = ArrayList<Pair<String, OnnxValue>>()
                     for ((outputName, outputValue) in result) {
                         val outputCanonical = canonical(outputName)
                         if (outputCanonical == "logits") {
                             nextToken = argmaxLastToken(outputValue)
                         } else if (outputCanonical.startsWith("present.")) {
-                            val cacheName = "past_key_values." + outputCanonical.removePrefix("present.")
-                            newSelfCaches[cacheName] = copyFloatTensor(env, outputValue)
+                            presentOutputs.add(outputCanonical to outputValue)
                         }
+                    }
+                    if (nextToken < 0) throw IllegalStateException("missing_decoder_logits")
+
+                    if (nextToken != config.eosTokenId) {
+                        try {
+                            for ((outputCanonical, outputValue) in presentOutputs) {
+                                val cacheName = "past_key_values." + outputCanonical.removePrefix("present.")
+                                val copied = copyFloatTensor(env, outputValue)
+                                newSelfCaches.put(cacheName, copied)?.let { replaced ->
+                                    runCatching { replaced.close() }
+                                }
+                            }
+                        } catch (error: Throwable) {
+                            newSelfCaches.values.forEach { tensor -> runCatching { tensor.close() } }
+                            newSelfCaches.clear()
+                            throw error
+                        }
+                        adoptCacheTensors(newSelfCaches, selfCacheTensors, values)
                     }
                 } catch (error: Throwable) {
                     newSelfCaches.values.forEach { tensor -> runCatching { tensor.close() } }
+                    newSelfCaches.clear()
                     throw error
                 } finally {
                     runCatching { result?.close() }
-                    runCatching { inputIdsTensor.close() }
-                    runCatching { positionTensor.close() }
+                    runCatching { inputIdsTensor?.close() }
+                    runCatching { positionTensor?.close() }
                 }
 
-                if (nextToken < 0) throw IllegalStateException("missing_decoder_logits")
                 if (nextToken == config.eosTokenId) break
                 generated.add(nextToken)
                 position += tokens.size
                 tokens = intArrayOf(nextToken)
-                for ((cacheName, tensor) in newSelfCaches) {
-                    selfCacheTensors.put(cacheName, tensor)?.let { old -> runCatching { old.close() } }
-                    values[cacheName] = tensor
-                }
             }
             return generated.toIntArray()
         } finally {
@@ -377,51 +405,87 @@ class CohereNanoSession(
                 values[canonicalInput] = zeroTensor
             }
 
-            fun step(token: Int): Int {
-                val tokenTensor = createTokenTensor(env, intArrayOf(token))
-                values["decoder_input_ids"] = tokenTensor
+            fun step(token: Int, copyCachesOnEos: Boolean): Int {
+                if (closed.get()) throw IllegalStateException("local_stt_closed")
+                var tokenTensor: OnnxTensor? = null
                 val newCaches = LinkedHashMap<String, OnnxTensor>()
                 var result: OrtSession.Result? = null
                 try {
+                    tokenTensor = createTokenTensor(env, intArrayOf(token))
+                    values["decoder_input_ids"] = tokenTensor
                     result = runCanonical(decoder, values)
+
                     var nextToken = -1
+                    val cacheOutputs = ArrayList<Pair<String, OnnxValue>>()
                     for ((outputName, outputValue) in result) {
                         val outputCanonical = canonical(outputName)
                         if (outputCanonical == "logits") {
                             nextToken = argmaxFlat(outputValue)
                         } else if (outputCanonical.startsWith("cache.")) {
-                            newCaches[outputCanonical] = copyFloatTensor(env, outputValue)
+                            cacheOutputs.add(outputCanonical to outputValue)
                         }
                     }
-                    for ((cacheName, tensor) in newCaches) {
-                        ownedCaches.put(cacheName, tensor)?.let { old -> runCatching { old.close() } }
-                        values[cacheName] = tensor
-                    }
                     if (nextToken < 0) throw IllegalStateException("missing_decoder_logits")
+
+                    if (nextToken != config.eosTokenId || copyCachesOnEos) {
+                        try {
+                            for ((outputCanonical, outputValue) in cacheOutputs) {
+                                val copied = copyFloatTensor(env, outputValue)
+                                newCaches.put(outputCanonical, copied)?.let { replaced ->
+                                    runCatching { replaced.close() }
+                                }
+                            }
+                        } catch (error: Throwable) {
+                            newCaches.values.forEach { tensor -> runCatching { tensor.close() } }
+                            newCaches.clear()
+                            throw error
+                        }
+                        adoptCacheTensors(newCaches, ownedCaches, values)
+                    }
                     return nextToken
                 } catch (error: Throwable) {
                     newCaches.values.forEach { tensor -> runCatching { tensor.close() } }
+                    newCaches.clear()
                     throw error
                 } finally {
                     runCatching { result?.close() }
-                    runCatching { tokenTensor.close() }
+                    runCatching { tokenTensor?.close() }
                 }
             }
 
             var nextToken = -1
             for (token in prompt) {
-                nextToken = step(token)
+                if (closed.get()) throw IllegalStateException("local_stt_closed")
+                nextToken = step(token, copyCachesOnEos = true)
             }
             val generated = ArrayList<Int>()
             val generationLimit = maxOf(0, config.maxLength - prompt.size)
             for (ignored in 0 until generationLimit) {
+                if (closed.get()) throw IllegalStateException("local_stt_closed")
                 if (nextToken == config.eosTokenId) break
                 generated.add(nextToken)
-                nextToken = step(nextToken)
+                nextToken = step(nextToken, copyCachesOnEos = false)
             }
             return generated.toIntArray()
         } finally {
             ownedCaches.values.forEach { tensor -> runCatching { tensor.close() } }
+        }
+    }
+
+    private fun adoptCacheTensors(
+        newCaches: LinkedHashMap<String, OnnxTensor>,
+        ownedCaches: LinkedHashMap<String, OnnxTensor>,
+        values: LinkedHashMap<String, OnnxTensor>,
+    ) {
+        val cacheNames = ArrayList(newCaches.keys)
+        for (cacheName in cacheNames) {
+            val tensor = newCaches.getValue(cacheName)
+            values[cacheName] = tensor
+            val replaced = ownedCaches.put(cacheName, tensor)
+            newCaches.remove(cacheName)
+            if (replaced !== tensor) {
+                runCatching { replaced?.close() }
+            }
         }
     }
 

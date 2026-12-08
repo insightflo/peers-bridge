@@ -47,7 +47,7 @@ class VoiceBridge(
     private var pendingSpeakLang: String = "ko"
     private var pendingPermissionAction: (() -> Unit)? = null
     private var pendingPermissionCallback: ((Boolean) -> Unit)? = null
-    private var activeEngine: String? = null
+    @Volatile private var activeEngine: String? = null
     private var deviceLastPartial: String = ""
     private var deviceEmittedFinal: Boolean = false
     private var deviceFinishing: Boolean = false

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Handler
 import android.os.Looper
 import io.flutter.plugin.common.MethodChannel
+import java.lang.ref.WeakReference
 import si.insightflo.peers_bridge_mobile.VoiceBridge
 
 class LocalSttBridge(
@@ -19,6 +20,7 @@ class LocalSttBridge(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val modelStore = ModelStore(activity.applicationContext)
+    private val modelProgressDispatcher = ProgressDispatcher(this)
     private val stateLock = Any()
     private val sessionLock = Any()
 
@@ -33,9 +35,7 @@ class LocalSttBridge(
 
     fun downloadLocalModel(): Boolean {
         closeSession()
-        return modelStore.download { status ->
-            emitVoice("onLocalModelProgress", status)
-        }
+        return modelStore.download(modelProgressDispatcher)
     }
 
     fun cancelLocalModelDownload(): Boolean {
@@ -140,6 +140,8 @@ class LocalSttBridge(
     }
 
     fun dispose() {
+        modelProgressDispatcher.detach()
+        modelStore.cancel()
         abort()
         closeSession()
     }
@@ -254,6 +256,23 @@ class LocalSttBridge(
                 channel.invokeMethod(method, args)
             } catch (_: Throwable) {
             }
+        }
+    }
+
+    private class ProgressDispatcher(
+        bridge: LocalSttBridge,
+    ) : (Map<String, Any?>) -> Unit {
+        private val bridgeReference = WeakReference(bridge)
+        @Volatile private var attached = true
+
+        override fun invoke(status: Map<String, Any?>) {
+            if (!attached) return
+            bridgeReference.get()?.emitVoice("onLocalModelProgress", status)
+        }
+
+        fun detach() {
+            attached = false
+            bridgeReference.clear()
         }
     }
 }

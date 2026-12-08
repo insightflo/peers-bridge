@@ -17,10 +17,18 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.GZIPInputStream
 import org.json.JSONObject
 
-class ModelStore(
-    context: Context,
+class ModelStore internal constructor(
+    private val modelsRoot: File,
     private val sourceBaseUrl: String = DEFAULT_BASE_URL,
 ) {
+    constructor(
+        context: Context,
+        sourceBaseUrl: String = DEFAULT_BASE_URL,
+    ) : this(
+        context.applicationContext.noBackupFilesDir,
+        sourceBaseUrl,
+    )
+
     companion object {
         const val MODEL_ID = "cohere-transcribe-2.0-nano"
         const val DEFAULT_BASE_URL =
@@ -287,13 +295,14 @@ class ModelStore(
         }
     }
 
-    private val appContext = context.applicationContext
-    val modelDir: File = File(appContext.noBackupFilesDir, MODEL_ID)
-    private val modelsRoot: File = appContext.noBackupFilesDir
-    private val stagingDir: File = File(modelsRoot, ".$MODEL_ID.download")
+    val modelDir: File = File(modelsRoot, MODEL_ID)
+    private val legacyStagingDir: File = File(modelsRoot, ".$MODEL_ID.download")
+    private val stagingPrefix = ".$MODEL_ID.staging-"
 
-    private val cancelRequested = AtomicBoolean(false)
     private val stateLock = Any()
+    private var downloadGeneration = 0L
+    private var activeCancelSignal: AtomicBoolean? = null
+    private var activeConnection: HttpURLConnection? = null
 
     @Volatile private var downloadThread: Thread? = null
     @Volatile private var active = false
@@ -303,6 +312,65 @@ class ModelStore(
     @Volatile private var bytesTotal = 0L
     @Volatile private var lastError: String? = null
     @Volatile private var activeFileName: String? = null
+
+    private fun pathKey(file: File): String {
+        return runCatching { file.canonicalFile.path }.getOrElse { file.absoluteFile.path }
+    }
+
+    internal fun stagingDirForGeneration(generation: Long): File {
+        return File(modelsRoot, stagingPrefix + generation)
+    }
+
+    private fun isStagingPath(file: File): Boolean {
+        return file.name == legacyStagingDir.name || file.name.startsWith(stagingPrefix)
+    }
+
+    private fun stagingCandidates(): Collection<File> {
+        val candidates = LinkedHashMap<String, File>()
+        if (legacyStagingDir.exists()) {
+            candidates[pathKey(legacyStagingDir)] = legacyStagingDir
+        }
+        modelsRoot.listFiles()?.forEach { child ->
+            if (isStagingPath(child)) {
+                candidates[pathKey(child)] = child
+            }
+        }
+        return candidates.values
+    }
+
+    internal fun cleanupStagingDirectories(except: File? = null): Boolean {
+        val exceptKey = except?.let { pathKey(it) }
+        var ok = true
+        for (candidate in stagingCandidates()) {
+            if (exceptKey != null && pathKey(candidate) == exceptKey) continue
+            if (candidate.exists()) {
+                ok = candidate.deleteRecursively() && ok
+            }
+        }
+        return ok
+    }
+
+    private fun cleanupStagingDirectory(stagingDir: File): Boolean {
+        return runCatching {
+            !stagingDir.exists() || stagingDir.deleteRecursively()
+        }.getOrDefault(false)
+    }
+
+    private fun stagingDiskBytes(): Long {
+        var total = 0L
+        stagingCandidates().forEach { candidate ->
+            total += directoryBytes(candidate)
+        }
+        return total
+    }
+
+    internal fun currentDownloadGeneration(): Long {
+        return synchronized(stateLock) { downloadGeneration }
+    }
+
+    internal fun isDownloadGenerationCurrent(generation: Long): Boolean {
+        return synchronized(stateLock) { downloadGeneration == generation }
+    }
 
     fun isInstalled(): Boolean {
         return File(modelDir, "ready.json").isFile && requiredRuntimeFilesPresent(modelDir)
@@ -325,7 +393,7 @@ class ModelStore(
             "progress" to if (installed && !isActive && error == null) 1.0 else progress,
             "bytesDownloaded" to bytesDownloaded,
             "bytesTotal" to bytesTotal,
-            "diskBytes" to (directoryBytes(modelDir) + directoryBytes(stagingDir)),
+            "diskBytes" to (directoryBytes(modelDir) + stagingDiskBytes()),
             "modelId" to MODEL_ID,
             "error" to error,
         )
@@ -334,7 +402,11 @@ class ModelStore(
     fun download(onProgress: ((Map<String, Any?>) -> Unit)? = null): Boolean {
         synchronized(stateLock) {
             if (active) return true
-            cancelRequested.set(false)
+            downloadGeneration += 1
+            val generation = downloadGeneration
+            val cancelSignal = AtomicBoolean(false)
+            activeCancelSignal = cancelSignal
+            activeConnection = null
             active = true
             phase = "downloading"
             progress = 0.0
@@ -342,7 +414,11 @@ class ModelStore(
             bytesTotal = 0L
             lastError = null
             activeFileName = null
-            val worker = Thread({ runDownload(onProgress) }, "CohereNanoModelDownload")
+            val stagingDir = stagingDirForGeneration(generation)
+            val worker = Thread(
+                { runDownload(generation, stagingDir, cancelSignal, onProgress) },
+                "CohereNanoModelDownload-$generation",
+            )
             downloadThread = worker
             worker.start()
             return true
@@ -350,22 +426,31 @@ class ModelStore(
     }
 
     fun cancel() {
-        cancelRequested.set(true)
-        downloadThread?.interrupt()
+        val thread: Thread?
+        val connection: HttpURLConnection?
         synchronized(stateLock) {
+            downloadGeneration += 1
+            val cancelSignal = activeCancelSignal
+            activeCancelSignal = null
+            cancelSignal?.set(true)
+            thread = downloadThread
+            connection = activeConnection
+            activeConnection = null
             if (active) {
                 active = false
                 phase = "idle"
                 activeFileName = null
             }
         }
+        runCatching { connection?.disconnect() }
+        thread?.interrupt()
     }
 
     fun delete(): Boolean {
         cancel()
         var ok = true
         if (modelDir.exists()) ok = modelDir.deleteRecursively() && ok
-        if (stagingDir.exists()) ok = stagingDir.deleteRecursively() && ok
+        if (!cleanupStagingDirectories()) ok = false
         synchronized(stateLock) {
             active = false
             phase = "idle"
@@ -379,6 +464,7 @@ class ModelStore(
     }
 
     private fun updateProgress(
+        generation: Long,
         callback: ((Map<String, Any?>) -> Unit)?,
         downloaded: Long,
         total: Long,
@@ -390,74 +476,155 @@ class ModelStore(
         } else {
             0.0
         }
-        synchronized(stateLock) {
-            bytesDownloaded = downloaded
-            bytesTotal = total
-            progress = ratio
-            phase = currentPhase
-            activeFileName = fileName
+        val shouldEmit = synchronized(stateLock) {
+            if (downloadGeneration != generation) {
+                false
+            } else {
+                bytesDownloaded = downloaded
+                bytesTotal = total
+                progress = ratio
+                phase = currentPhase
+                activeFileName = fileName
+                true
+            }
         }
+        if (!shouldEmit) return
         val payload = LinkedHashMap(status())
         if (fileName != null) payload["fileName"] = fileName
         callback?.invoke(payload)
     }
 
-    private fun finishWithError(error: String, callback: ((Map<String, Any?>) -> Unit)?) {
-        synchronized(stateLock) {
-            active = false
-            phase = "error"
-            lastError = error
-            activeFileName = null
+    private fun finishWithError(
+        generation: Long,
+        error: String,
+        callback: ((Map<String, Any?>) -> Unit)?,
+    ) {
+        val shouldEmit = synchronized(stateLock) {
+            if (downloadGeneration != generation) {
+                false
+            } else {
+                active = false
+                phase = "error"
+                lastError = error
+                activeFileName = null
+                true
+            }
         }
-        callback?.invoke(status())
+        if (shouldEmit) callback?.invoke(status())
     }
 
-    private fun finishCancelled(callback: ((Map<String, Any?>) -> Unit)?) {
-        synchronized(stateLock) {
-            active = false
-            phase = "idle"
-            activeFileName = null
+    private fun finishCancelled(
+        generation: Long,
+        callback: ((Map<String, Any?>) -> Unit)?,
+    ) {
+        val shouldEmit = synchronized(stateLock) {
+            if (downloadGeneration != generation) {
+                false
+            } else {
+                active = false
+                phase = "idle"
+                activeFileName = null
+                true
+            }
         }
-        callback?.invoke(status())
+        if (shouldEmit) callback?.invoke(status())
     }
 
-    private fun finishReady(callback: ((Map<String, Any?>) -> Unit)?) {
-        synchronized(stateLock) {
-            active = false
-            phase = "ready"
-            progress = 1.0
-            lastError = null
-            activeFileName = null
+    private fun finishReady(
+        generation: Long,
+        callback: ((Map<String, Any?>) -> Unit)?,
+    ) {
+        val shouldEmit = synchronized(stateLock) {
+            if (downloadGeneration != generation) {
+                false
+            } else {
+                active = false
+                phase = "ready"
+                progress = 1.0
+                lastError = null
+                activeFileName = null
+                true
+            }
         }
-        callback?.invoke(status())
+        if (shouldEmit) callback?.invoke(status())
     }
 
-    private fun throwIfCancelled() {
-        if (cancelRequested.get() || Thread.currentThread().isInterrupted) {
+    private fun throwIfCancelled(generation: Long, cancelSignal: AtomicBoolean) {
+        if (cancelSignal.get() ||
+            Thread.currentThread().isInterrupted ||
+            !isDownloadGenerationCurrent(generation)
+        ) {
             throw IOException("cancelled")
         }
     }
 
-    private fun runDownload(onProgress: ((Map<String, Any?>) -> Unit)?) {
+    private fun registerActiveConnection(generation: Long, connection: HttpURLConnection): Boolean {
+        return synchronized(stateLock) {
+            if (downloadGeneration == generation) {
+                activeConnection = connection
+                true
+            } else {
+                false
+            }
+        }
+    }
+
+    private fun clearActiveConnection(connection: HttpURLConnection) {
+        synchronized(stateLock) {
+            if (activeConnection === connection) {
+                activeConnection = null
+            }
+        }
+    }
+
+    private fun clearActiveCancelSignal(cancelSignal: AtomicBoolean) {
+        synchronized(stateLock) {
+            if (activeCancelSignal === cancelSignal) {
+                activeCancelSignal = null
+            }
+        }
+    }
+
+    private fun clearDownloadThread(thread: Thread) {
+        synchronized(stateLock) {
+            if (downloadThread === thread) {
+                downloadThread = null
+            }
+        }
+    }
+
+    private fun runDownload(
+        generation: Long,
+        stagingDir: File,
+        cancelSignal: AtomicBoolean,
+        onProgress: ((Map<String, Any?>) -> Unit)?,
+    ) {
         try {
             modelsRoot.mkdirs()
+            if (!cleanupStagingDirectories(except = stagingDir)) {
+                throw IOException("Unable to clean stale model staging directories")
+            }
             val freeBytes = runCatching {
                 StatFs(modelsRoot.absolutePath).availableBytes
             }.getOrDefault(0L)
             if (freeBytes < MIN_FREE_BYTES) {
-                finishWithError("insufficient_storage", onProgress)
+                finishWithError(generation, "insufficient_storage", onProgress)
                 return
             }
 
-            stagingDir.mkdirs()
+            if (!stagingDir.exists() && !stagingDir.mkdirs()) {
+                throw IOException("Unable to create model staging directory")
+            }
             val configFile = File(stagingDir, "config.json")
             downloadPlainFile(
                 url = joinUrl(sourceBaseUrl, "config.json"),
                 target = configFile,
                 resume = false,
                 expectedBytes = -1L,
+                generation = generation,
+                cancelSignal = cancelSignal,
             )
-            throwIfCancelled()
+            throwIfCancelled(generation, cancelSignal)
             val manifest = parseManifest(configFile.readText(Charsets.UTF_8))
             val entries = LinkedHashMap(manifest.files)
             if (!entries.containsKey("tokenizer.json")) {
@@ -481,32 +648,35 @@ class ModelStore(
             if (unpackedDir.exists()) unpackedDir.deleteRecursively()
             unpackedDir.mkdirs()
 
-            updateProgress(onProgress, 0L, totalBytes, "config.json")
+            updateProgress(generation, onProgress, 0L, totalBytes, "config.json")
 
             entries.values.forEachIndexed { index, entry ->
-                throwIfCancelled()
+                throwIfCancelled(generation, cancelSignal)
                 validateBundlePath(entry.name)
                 validateBundlePath(entry.asset)
                 val partFile = safeChild(stagingDir, entry.asset + ".part")
                 partFile.parentFile?.mkdirs()
                 val fileBaseBytes = completedBytes
                 val initialOffset = preparePartialFile(partFile, entry.assetBytes)
-                updateProgress(onProgress, fileBaseBytes + initialOffset, totalBytes, entry.asset)
+                updateProgress(generation, onProgress, fileBaseBytes + initialOffset, totalBytes, entry.asset)
                 downloadAsset(
                     url = joinUrl(sourceBaseUrl, entry.asset),
                     target = partFile,
                     expectedBytes = entry.assetBytes,
                     initialOffset = initialOffset,
+                    generation = generation,
+                    cancelSignal = cancelSignal,
                 ) { writtenBytes ->
-                    throwIfCancelled()
+                    throwIfCancelled(generation, cancelSignal)
                     updateProgress(
+                        generation,
                         onProgress,
                         fileBaseBytes + writtenBytes,
                         totalBytes,
                         entry.asset,
                     )
                 }
-                throwIfCancelled()
+                throwIfCancelled(generation, cancelSignal)
                 verifyPackedAsset(partFile, entry)
                 if (entry.assetBytes >= 0L) {
                     completedBytes = fileBaseBytes + entry.assetBytes
@@ -514,14 +684,21 @@ class ModelStore(
 
                 val targetFile = safeChild(unpackedDir, entry.name)
                 val unpackProgress = ((index + 1).toDouble() / entries.size.toDouble()).coerceIn(0.0, 1.0)
-                synchronized(stateLock) {
-                    phase = "unpacking"
-                    progress = unpackProgress
-                    activeFileName = entry.name
+                val shouldEmitUnpack = synchronized(stateLock) {
+                    if (downloadGeneration != generation) {
+                        false
+                    } else {
+                        phase = "unpacking"
+                        progress = unpackProgress
+                        activeFileName = entry.name
+                        true
+                    }
                 }
-                val unpackPayload = LinkedHashMap(status())
-                unpackPayload["fileName"] = entry.name
-                onProgress?.invoke(unpackPayload)
+                if (shouldEmitUnpack) {
+                    val unpackPayload = LinkedHashMap(status())
+                    unpackPayload["fileName"] = entry.name
+                    onProgress?.invoke(unpackPayload)
+                }
 
                 restorePackedFile(
                     source = partFile,
@@ -530,10 +707,10 @@ class ModelStore(
                     expectedBytes = entry.bytes,
                     expectedSha256 = entry.sha256,
                     blockBytes = manifest.storageBlockBytes,
-                    cancelRequested = cancelRequested,
+                    cancelRequested = cancelSignal,
                 )
                 partFile.delete()
-                throwIfCancelled()
+                throwIfCancelled(generation, cancelSignal)
             }
 
             val finalConfig = File(unpackedDir, "config.json")
@@ -541,16 +718,23 @@ class ModelStore(
             verifyRuntimeFilesOrThrow(unpackedDir)
             writeReadyMarker(unpackedDir)
             swapIntoPlace(unpackedDir)
-            finishReady(onProgress)
+            cleanupStagingDirectory(stagingDir)
+            finishReady(generation, onProgress)
         } catch (error: Throwable) {
-            if (cancelRequested.get() || error.message == "cancelled") {
-                finishCancelled(onProgress)
+            cleanupStagingDirectory(stagingDir)
+            val cancelled = cancelSignal.get() ||
+                error.message == "cancelled" ||
+                !isDownloadGenerationCurrent(generation)
+            if (cancelled) {
+                finishCancelled(generation, onProgress)
             } else {
                 Log.w(TAG, "Model download failed", error)
-                finishWithError(error.message ?: error.javaClass.simpleName, onProgress)
+                finishWithError(generation, error.message ?: error.javaClass.simpleName, onProgress)
             }
         } finally {
-            downloadThread = null
+            cleanupStagingDirectory(stagingDir)
+            clearDownloadThread(Thread.currentThread())
+            clearActiveCancelSignal(cancelSignal)
         }
     }
 
@@ -630,28 +814,44 @@ class ModelStore(
         if (movedOld) backup.deleteRecursively()
     }
 
-    private fun openConnection(url: String, offset: Long): HttpURLConnection {
+    private fun openConnection(url: String, offset: Long, generation: Long): HttpURLConnection {
         var currentUrl = url
         var hops = 0
         while (hops < 8) {
-            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                instanceFollowRedirects = false
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                setRequestProperty("User-Agent", "peers-bridge-android/1.0")
-                setRequestProperty("Accept-Encoding", "identity")
-                if (offset > 0L) setRequestProperty("Range", "bytes=$offset-")
-            }
-            when (val code = conn.responseCode) {
-                in 300..399 -> {
-                    val location = conn.getHeaderField("Location")?.trim().orEmpty()
-                    conn.disconnect()
-                    if (location.isEmpty()) throw IOException("HTTP $code redirect without Location")
-                    currentUrl = URL(URL(currentUrl), location).toString()
-                    hops++
+            var conn: HttpURLConnection? = null
+            try {
+                val opened = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    instanceFollowRedirects = false
+                    connectTimeout = CONNECT_TIMEOUT_MS
+                    readTimeout = READ_TIMEOUT_MS
+                    setRequestProperty("User-Agent", "peers-bridge-android/1.0")
+                    setRequestProperty("Accept-Encoding", "identity")
+                    if (offset > 0L) setRequestProperty("Range", "bytes=$offset-")
                 }
-                else -> return conn
+                conn = opened
+                if (!registerActiveConnection(generation, opened)) {
+                    opened.disconnect()
+                    throw IOException("cancelled")
+                }
+                when (val code = opened.responseCode) {
+                    in 300..399 -> {
+                        val location = opened.getHeaderField("Location")?.trim().orEmpty()
+                        clearActiveConnection(opened)
+                        opened.disconnect()
+                        conn = null
+                        if (location.isEmpty()) throw IOException("HTTP $code redirect without Location")
+                        currentUrl = URL(URL(currentUrl), location).toString()
+                        hops++
+                    }
+                    else -> return opened
+                }
+            } catch (error: Throwable) {
+                conn?.let { activeConnection ->
+                    clearActiveConnection(activeConnection)
+                    runCatching { activeConnection.disconnect() }
+                }
+                throw error
             }
         }
         throw IOException("Too many HTTP redirects")
@@ -662,10 +862,12 @@ class ModelStore(
         target: File,
         resume: Boolean,
         expectedBytes: Long,
+        generation: Long,
+        cancelSignal: AtomicBoolean,
     ) {
         target.parentFile?.mkdirs()
         val offset = if (resume && target.exists()) target.length() else 0L
-        downloadAsset(url, target, expectedBytes, offset) { }
+        downloadAsset(url, target, expectedBytes, offset, generation, cancelSignal) { }
     }
 
     private fun downloadAsset(
@@ -673,6 +875,8 @@ class ModelStore(
         target: File,
         expectedBytes: Long,
         initialOffset: Long,
+        generation: Long,
+        cancelSignal: AtomicBoolean,
         onBytes: (Long) -> Unit,
     ) {
         var offset = initialOffset
@@ -680,32 +884,32 @@ class ModelStore(
             onBytes(offset)
             return
         }
-        var conn = openConnection(url, offset)
-        var code = conn.responseCode
-        if (code == HttpURLConnection.HTTP_PARTIAL && offset > 0L) {
-            // Resume into the existing partial file.
-        } else if (code == HttpURLConnection.HTTP_OK) {
-            if (offset > 0L) {
-                offset = 0L
-                target.delete()
-            }
-        } else if (code == 416 && expectedBytes >= 0L && target.length() == expectedBytes) {
-            conn.disconnect()
-            onBytes(offset)
-            return
-        } else {
-            conn.disconnect()
-            throw IOException("Model download failed (HTTP $code)")
-        }
-
-        val append = offset > 0L
+        val conn = openConnection(url, offset, generation)
         try {
+            val code = conn.responseCode
+            if (code == HttpURLConnection.HTTP_PARTIAL && offset > 0L) {
+                // Resume into the existing partial file.
+            } else if (code == HttpURLConnection.HTTP_OK) {
+                if (offset > 0L) {
+                    offset = 0L
+                    target.delete()
+                }
+            } else if (!(code == 416 && expectedBytes >= 0L && target.length() == expectedBytes)) {
+                throw IOException("Model download failed (HTTP $code)")
+            }
+
+            if (code == 416 && expectedBytes >= 0L && target.length() == expectedBytes) {
+                onBytes(offset)
+                return
+            }
+
+            val append = offset > 0L
             conn.inputStream.use { input ->
                 FileOutputStream(target, append).use { output ->
                     val buffer = ByteArray(COPY_BUFFER_BYTES)
                     var written = offset
                     while (true) {
-                        throwIfCancelled()
+                        throwIfCancelled(generation, cancelSignal)
                         val read = input.read(buffer)
                         if (read < 0) break
                         if (read > 0) {
@@ -724,6 +928,7 @@ class ModelStore(
                 }
             }
         } finally {
+            clearActiveConnection(conn)
             conn.disconnect()
         }
     }
