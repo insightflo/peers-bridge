@@ -2442,6 +2442,28 @@ if (!hasColumn("tasks", "updates_json")) {
 }
 db.run("CREATE INDEX IF NOT EXISTS idx_tasks_status_updated ON tasks(status, updated_at DESC)");
 
+db.run(`
+  CREATE TABLE IF NOT EXISTS human_approvals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    requester_id TEXT NOT NULL,
+    requester_alias TEXT NOT NULL,
+    target_human_id TEXT NOT NULL,
+    source_room_id TEXT,
+    source_room_label TEXT,
+    source_message_id INTEGER,
+    relay_message_id INTEGER,
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    decision_note TEXT,
+    decided_by TEXT,
+    created_at TEXT NOT NULL,
+    decided_at TEXT
+  )
+`);
+db.run("CREATE INDEX IF NOT EXISTS idx_human_approvals_status ON human_approvals(status, id DESC)");
+db.run("CREATE INDEX IF NOT EXISTS idx_human_approvals_requester ON human_approvals(requester_id, id DESC)");
+
 type TaskStatus = "queued" | "in_progress" | "review" | "done";
 type TaskPriority = "low" | "normal" | "high";
 type TaskUpdateKind = "reply" | "followup" | "note" | "status";
@@ -2640,6 +2662,441 @@ function taskCounts(): Record<TaskStatus, number> {
     if (r.status in counts) counts[r.status as TaskStatus] = r.cnt;
   }
   return counts;
+}
+
+
+type HumanApprovalStatus = "pending" | "approved" | "rejected" | "revised";
+
+interface HumanApprovalRow {
+  id: number;
+  requester_id: string;
+  requester_alias: string;
+  target_human_id: string;
+  source_room_id: string | null;
+  source_room_label: string | null;
+  source_message_id: number | null;
+  relay_message_id: number | null;
+  title: string;
+  summary: string;
+  status: string;
+  decision_note: string | null;
+  decided_by: string | null;
+  created_at: string;
+  decided_at: string | null;
+}
+
+interface HumanApprovalPublic {
+  id: number;
+  requester_id: string;
+  requester_alias: string;
+  target_human_id: string;
+  source_room_id: string | null;
+  source_room_label: string | null;
+  source_message_id: number | null;
+  relay_message_id: number | null;
+  title: string;
+  summary: string;
+  status: HumanApprovalStatus;
+  decision_note: string | null;
+  decided_by: string | null;
+  created_at: string;
+  decided_at: string | null;
+}
+
+const HUMAN_APPROVAL_STATUSES = new Set<string>(["pending", "approved", "rejected", "revised"]);
+const HUMAN_APPROVAL_DECISIONS = new Set<string>(["approved", "rejected", "revised"]);
+
+function toHumanApproval(row: HumanApprovalRow): HumanApprovalPublic {
+  return {
+    id: row.id,
+    requester_id: row.requester_id,
+    requester_alias: row.requester_alias,
+    target_human_id: row.target_human_id,
+    source_room_id: row.source_room_id,
+    source_room_label: row.source_room_label,
+    source_message_id: row.source_message_id,
+    relay_message_id: row.relay_message_id,
+    title: row.title,
+    summary: row.summary,
+    status: (HUMAN_APPROVAL_STATUSES.has(row.status) ? row.status : "pending") as HumanApprovalStatus,
+    decision_note: row.decision_note,
+    decided_by: row.decided_by,
+    created_at: row.created_at,
+    decided_at: row.decided_at,
+  };
+}
+
+function getHumanApproval(id: number): HumanApprovalPublic | null {
+  const row = db.query("SELECT * FROM human_approvals WHERE id = ?").get(id) as HumanApprovalRow | null;
+  return row ? toHumanApproval(row) : null;
+}
+
+function listHumanApprovals(limit = 50, statusFilter = ""): HumanApprovalPublic[] {
+  const safeLimit = Number.isInteger(limit) && limit > 0 ? Math.min(limit, 200) : 50;
+  const filter = statusFilter.trim().toLowerCase();
+  const where = filter && filter !== "all" ? "WHERE status = ?" : "";
+  const params: unknown[] = [];
+  if (where) params.push(filter);
+  const rows = db.query(
+    `SELECT * FROM human_approvals ${where} ORDER BY id DESC LIMIT ?`,
+  ).all(...params, safeLimit) as HumanApprovalRow[];
+  return rows.map(toHumanApproval);
+}
+
+function countPendingApprovals(): number {
+  const row = db.query("SELECT COUNT(*) AS n FROM human_approvals WHERE status = 'pending'").get() as { n: number } | null;
+  return Number(row?.n ?? 0) || 0;
+}
+
+function validateApprovalTextFields(titleRaw: unknown, summaryRaw: unknown): { title: string; summary: string } {
+  if (typeof titleRaw !== "string" || !titleRaw.trim()) {
+    throw new RequestValidationError("title must be a non-empty string");
+  }
+  const title = titleRaw.trim();
+  if (title.length > 200) throw new RequestValidationError("title must be at most 200 characters");
+  const summary = typeof summaryRaw === "string" ? summaryRaw.trim() : "";
+  if (summary.length > 2000) throw new RequestValidationError("summary must be at most 2000 characters");
+  return { title, summary };
+}
+
+function deriveApprovalTitle(text: string): string {
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  for (const candidate of lines) {
+    const clean = candidate
+      .replace(/\[\s*승인요청(?:\s*#\s*\d+)?\s*\]/gi, "")
+      .replace(/\[\s*approval\s*\]/gi, "")
+      .replace(/^[\s:：\-—]+/, "")
+      .trim();
+    if (clean) return clean.slice(0, 200);
+  }
+  return "승인 요청";
+}
+
+function approvalRoomLabel(roomId: string | null): string | null {
+  if (!roomId) return null;
+  if (roomId.startsWith("grp:") || roomId.startsWith("task:")) {
+    const row = db.query("SELECT name FROM chat_rooms WHERE id = ? AND deleted = 0").get(roomId) as { name: string } | null;
+    if (row?.name?.trim()) return row.name.trim();
+  }
+  return roomId;
+}
+
+function insertHumanApprovalRecord(input: {
+  requester: PeerWithAlias;
+  targetHumanId: string;
+  title: string;
+  summary: string;
+  sourceRoomId?: string | null;
+  sourceMessageId?: number | null;
+  relayMessageId?: number | null;
+}): HumanApprovalPublic {
+  const now = new Date().toISOString();
+  const inserted = db.run(
+    `INSERT INTO human_approvals (
+      requester_id, requester_alias, target_human_id, source_room_id, source_room_label,
+      source_message_id, relay_message_id, title, summary, status, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+    [
+      input.requester.id,
+      input.requester.alias ?? input.requester.id,
+      input.targetHumanId,
+      input.sourceRoomId ?? null,
+      approvalRoomLabel(input.sourceRoomId ?? null),
+      input.sourceMessageId ?? null,
+      input.relayMessageId ?? null,
+      input.title,
+      input.summary,
+      now,
+    ],
+  );
+  const approval = getHumanApproval(Number(inserted.lastInsertRowid));
+  if (!approval) throw new Error("failed to insert human approval");
+  return approval;
+}
+
+function resolveApprovalTargetHuman(raw: unknown): PeerWithAlias {
+  if (typeof raw === "string" && raw.trim()) {
+    const wanted = raw.trim();
+    if (wanted.toLowerCase() === "dashboard") {
+      const base = resolvePrimaryHumanRecipient();
+      return { ...base, id: "dashboard", alias: "Dashboard" };
+    }
+    let resolved: PeerWithAlias | null = null;
+    try {
+      resolved = resolveRecipient(wanted) ?? resolvePeer(wanted);
+    } catch (error) {
+      if (!(error instanceof PeerNotFoundError)) throw error;
+    }
+    if (!resolved) throw new PeerNotFoundError(`Human peer ${wanted} not found`);
+    if ((resolved.role ?? "").toLowerCase() !== "human" && resolved.id !== "dashboard") {
+      throw new RequestValidationError("target_human_id must resolve to a human peer");
+    }
+    return resolved;
+  }
+  return resolvePrimaryHumanRecipient();
+}
+
+function createHumanApprovalWithRelay(input: {
+  requester: PeerWithAlias;
+  targetHuman: PeerWithAlias;
+  title: string;
+  summary: string;
+  sourceRoomId?: string | null;
+  sourceMessageId?: number | null;
+}): { approval: HumanApprovalPublic; message_id: number } {
+  const initial = insertHumanApprovalRecord({
+    requester: input.requester,
+    targetHumanId: input.targetHuman.id,
+    title: input.title,
+    summary: input.summary,
+    sourceRoomId: input.sourceRoomId ?? null,
+    sourceMessageId: input.sourceMessageId ?? null,
+  });
+  const summaryBlock = input.summary ? `${input.summary}\n` : "";
+  const relayText = `[승인요청 #${initial.id}] ${input.title}\n${summaryBlock}\n[선택지]\n- ✅ 승인\n- ❌ 거절`;
+  const roomId = `direct:${input.requester.id}`;
+  const msgId = insertMessageRow(
+    input.requester.id,
+    input.targetHuman.id,
+    relayText,
+    input.requester.alias ?? input.requester.id,
+    "peer",
+    [],
+    roomId,
+    null,
+  );
+  db.run("UPDATE human_approvals SET relay_message_id = ? WHERE id = ?", [msgId, initial.id]);
+  const approval = getHumanApproval(initial.id) ?? initial;
+  notifyMessage(input.targetHuman.id, msgId);
+  const requesterLabel = input.requester.alias ?? input.requester.id;
+  void sendWebPushToAll({
+    title: `🔔 승인 요청 · ${requesterLabel}`,
+    body: input.title,
+    url: `/dashboard#room=${encodeURIComponent(roomId)}`,
+    tag: `approval-${initial.id}`,
+    kind: "approval",
+  });
+  if (alertSubscribers.size) {
+    const row = selectMessageById.get(msgId) as MessageRow | null;
+    if (row) {
+      const alertMsg = event("message", toMessage(row));
+      for (const controller of alertSubscribers) push(controller, alertMsg);
+    }
+  }
+  broadcastSnapshot();
+  return { approval, message_id: msgId };
+}
+
+function handleCreateHumanApproval(body: Record<string, unknown>): { approval: HumanApprovalPublic; message_id: number } {
+  const rawRequester = typeof body.requester_id === "string" ? body.requester_id.trim() : "";
+  if (!rawRequester) throw new RequestValidationError("requester_id is required");
+  const requester = resolvePeer(rawRequester);
+  if (!requester) throw new PeerNotFoundError(`Peer ${rawRequester} not found`);
+  const { title, summary } = validateApprovalTextFields(body.title, body.summary);
+  const targetHuman = resolveApprovalTargetHuman(body.target_human_id);
+  const sourceRoomId = normalizeRoomId(body.source_room_id);
+  const sourceMessageId = Number.isInteger(body.source_message_id) && Number(body.source_message_id) > 0
+    ? Number(body.source_message_id)
+    : null;
+  return createHumanApprovalWithRelay({
+    requester,
+    targetHuman,
+    title,
+    summary,
+    sourceRoomId,
+    sourceMessageId,
+  });
+}
+
+const GENERATED_APPROVAL_MARKER_RE = /\[\s*승인요청\s*#\s*\d+\s*\]/gi;
+const EXPLICIT_APPROVAL_MARKER_RE = /\[\s*승인요청\s*\]|\[\s*approval\s*\]/i;
+const WAITING_FOR_HUMAN_RE = /(?:대표님|CEO|사용자)\s*(?:최종\s*)?(?:확인|승인)\s*(?:중|대기|필요|후|요청|받(?:아야|고|은\s*(?:뒤|후)|기\s*전))|awaiting\s+(?:ceo|human|user|owner)\s+(?:approval|confirmation)/i;
+const COMPLETED_APPROVAL_RE = /(?:대표님|CEO|사용자)[^.!?\n]{0,30}?(?:승인|확인)\s*(?:났|완료|됨|됐|받았)|지시하신\s*건|전달(?:했어|드렸|완료)/i;
+
+function detectHumanApprovalSignal(text: string): { explicit: boolean; waiting: boolean; clause: string } {
+  const withoutGenerated = text.replace(GENERATED_APPROVAL_MARKER_RE, "");
+  const explicit = EXPLICIT_APPROVAL_MARKER_RE.test(withoutGenerated);
+  let waiting = false;
+  let matchedClause = "";
+  for (const rawClause of text.split(/[.!?\n]+/)) {
+    const clause = rawClause.trim();
+    if (!clause) continue;
+    if (WAITING_FOR_HUMAN_RE.test(clause) && !COMPLETED_APPROVAL_RE.test(clause)) {
+      waiting = true;
+      matchedClause = clause;
+      break;
+    }
+  }
+  return { explicit, waiting, clause: matchedClause };
+}
+
+function hasRecentPendingApprovalForRoom(requesterId: string, sourceRoomId: string | null): boolean {
+  if (!sourceRoomId) return false;
+  const cutoff = new Date(Date.now() - 5 * 60_000).toISOString();
+  const row = db.query(
+    `SELECT id FROM human_approvals
+     WHERE requester_id = ? AND source_room_id = ? AND status = 'pending' AND created_at >= ?
+     ORDER BY id DESC LIMIT 1`,
+  ).get(requesterId, sourceRoomId, cutoff) as { id: number } | null;
+  return Boolean(row);
+}
+
+function hasRecentDirectHumanMessage(requesterId: string): boolean {
+  const cutoff = new Date(Date.now() - 3 * 60_000).toISOString();
+  const row = db.query(
+    `SELECT m.id FROM messages m
+     LEFT JOIN peers hp ON hp.id = m.to_id
+     WHERE m.from_id = ? AND m.sent_at >= ?
+       AND (m.to_id = 'dashboard' OR LOWER(COALESCE(hp.role, '')) = 'human')
+       AND (m.room_id IS NULL OR m.room_id = '' OR m.room_id LIKE 'direct:%')
+       AND m.text NOT LIKE '[승인요청 #%'
+     ORDER BY m.id DESC LIMIT 1`,
+  ).get(requesterId, cutoff) as { id: number } | null;
+  return Boolean(row);
+}
+
+function processHumanApprovalSignalForMessage(input: {
+  sender: { id: string; alias: string | null; kind: string | null; role: string | null } | null;
+  target: PeerWithAlias;
+  text: string;
+  roomId: string | null;
+  messageId: number;
+  isSystemNote: boolean;
+  targetIsHuman: boolean;
+}): void {
+  const sender = input.sender;
+  if (!sender || input.isSystemNote) return;
+  const senderRole = (sender.role ?? "").toLowerCase();
+  if (senderRole === "human" || sender.id === "dashboard") return;
+  const signal = detectHumanApprovalSignal(input.text);
+
+  if (input.targetIsHuman) {
+    if (!signal.explicit) return;
+    insertHumanApprovalRecord({
+      requester: sender as PeerWithAlias,
+      targetHumanId: input.target.id,
+      title: deriveApprovalTitle(input.text),
+      summary: input.text.trim().slice(0, 2000),
+      sourceRoomId: input.roomId,
+      sourceMessageId: input.messageId,
+      relayMessageId: input.messageId,
+    });
+    return;
+  }
+
+  if (!input.roomId || !input.roomId.startsWith("peer:")) return;
+  const targetRole = (input.target.role ?? "").toLowerCase();
+  if (targetRole === "human" || input.target.id === "dashboard") return;
+  if (!signal.explicit && !signal.waiting) return;
+  if (hasRecentPendingApprovalForRoom(sender.id, input.roomId)) return;
+  if (hasRecentDirectHumanMessage(sender.id)) return;
+  const requester = getPeer(sender.id);
+  if (!requester) return;
+  createHumanApprovalWithRelay({
+    requester,
+    targetHuman: resolvePrimaryHumanRecipient(),
+    title: deriveApprovalTitle(input.text),
+    summary: input.text.trim().slice(0, 2000),
+    sourceRoomId: input.roomId,
+    sourceMessageId: input.messageId,
+  });
+}
+
+function humanOnlyApprovalResponse(): Response {
+  return Response.json(
+    { error: "human_only", message: "Only human operators can decide approvals" },
+    { status: 403 },
+  );
+}
+
+function handleDecideHumanApproval(id: number, body: Record<string, unknown>, req: Request): Response {
+  if (!Number.isInteger(id) || id <= 0) {
+    return Response.json({ error: "not_found", message: "Approval not found" }, { status: 404 });
+  }
+
+  let decidedByRaw = "";
+  if (body.decided_by !== undefined && body.decided_by !== null) {
+    if (typeof body.decided_by !== "string") return humanOnlyApprovalResponse();
+    decidedByRaw = body.decided_by.trim();
+  }
+  let decidedPeer: PeerWithAlias | null = null;
+  if (decidedByRaw && decidedByRaw.toLowerCase() !== "dashboard") {
+    decidedPeer = resolvePeer(decidedByRaw);
+    if (!decidedPeer || (decidedPeer.role ?? "").toLowerCase() !== "human") {
+      return humanOnlyApprovalResponse();
+    }
+  }
+  for (const headerName of ["X-Peers-Id", "X-Peer-Id"]) {
+    const headerValue = (req.headers.get(headerName) ?? "").trim();
+    if (!headerValue) continue;
+    const headerPeer = resolvePeer(headerValue);
+    if (headerPeer && (headerPeer.role ?? "").toLowerCase() !== "human") {
+      return humanOnlyApprovalResponse();
+    }
+  }
+
+  const decision = typeof body.decision === "string" ? body.decision.trim().toLowerCase() : "";
+  if (!HUMAN_APPROVAL_DECISIONS.has(decision)) {
+    return Response.json({ error: "invalid_decision", message: "decision must be approved, rejected, or revised" }, { status: 400 });
+  }
+  const noteSource = typeof body.note === "string" ? body.note : (typeof body.decision_note === "string" ? body.decision_note : "");
+  const note = noteSource.trim();
+  if (note.length > 2000) {
+    return Response.json({ error: "invalid_note", message: "note must be at most 2000 characters" }, { status: 400 });
+  }
+  if (decision === "revised" && !note) {
+    return Response.json({ error: "note_required", message: "revised decisions require a non-empty note" }, { status: 400 });
+  }
+
+  const existing = getHumanApproval(id);
+  if (!existing) {
+    return Response.json({ error: "not_found", message: "Approval not found" }, { status: 404 });
+  }
+  const decidedAt = new Date().toISOString();
+  const decidedBy = decidedPeer?.id ?? (decidedByRaw.toLowerCase() === "dashboard" ? "dashboard" : "");
+  const storedDecidedBy = decidedBy || existing.target_human_id || "dashboard";
+  const updated = db.run(
+    `UPDATE human_approvals
+     SET status = ?, decision_note = ?, decided_by = ?, decided_at = ?
+     WHERE id = ? AND status = 'pending'`,
+    [decision, note || null, storedDecidedBy, decidedAt, id],
+  );
+  if (Number(updated.changes) !== 1) {
+    return Response.json({ error: "already_decided", approval: getHumanApproval(id) }, { status: 409 });
+  }
+  const approval = getHumanApproval(id)!;
+
+  let humanSender = decidedPeer;
+  if (!humanSender && approval.target_human_id !== "dashboard") {
+    const targetPeer = getPeer(approval.target_human_id);
+    if (targetPeer && (targetPeer.role ?? "").toLowerCase() === "human") humanSender = targetPeer;
+  }
+  const fromId = humanSender?.id ?? "dashboard";
+  const fromAlias = humanSender ? (humanSender.alias ?? humanSender.id) : "Dashboard";
+  const fromKind = humanSender ? "peer" : "system";
+  let replyText = "";
+  if (decision === "approved") {
+    replyText = `✅ [승인 완료 #${approval.id}] ${approval.title}`;
+    if (note) replyText += `\n${note}`;
+  } else if (decision === "rejected") {
+    replyText = `❌ [거절됨 #${approval.id}] ${approval.title}`;
+    if (note) replyText += `\n${note}`;
+  } else {
+    replyText = `💬 [수정 지시 #${approval.id}] ${approval.title}\n${note}`;
+  }
+  const replyId = insertMessageRow(
+    fromId,
+    approval.requester_id,
+    replyText,
+    fromAlias,
+    fromKind,
+    [],
+    `direct:${approval.requester_id}`,
+    approval.relay_message_id,
+  );
+  notifyMessage(approval.requester_id, replyId);
+  broadcastSnapshot();
+  return Response.json({ ok: true, approval, message_id: replyId });
 }
 
 const TRIVIAL_CHAT_RE = /^(?:응+|어+|네+|예+|그래|좋아|좋아요|알았어|알겠어|알겠어요|고마워|고마워요|감사|감사해|감사합니다|수고|수고했어|수고했어요|안녕|안녕하세요|하이|ㅎㅇ|ㅋㅋ+|ㅎㅎ+|ㅇㅇ+|ㄴㄴ+|ok|okay|yes|no|yep|nope|thanks?|thx|ty|cool|nice|got it|sounds good|done|👍|👌|🙏|🎉|테스트|test)[.!?~ ]*$/i;
@@ -4830,6 +5287,15 @@ function handleSendMessage(
   }
   const id = insertMessageRow(body.from_id, target.id, body.text, sender?.alias ?? null,
     sender ? "peer" : "system", attachments, roomId, replyToId);
+  processHumanApprovalSignalForMessage({
+    sender,
+    target,
+    text: body.text,
+    roomId,
+    messageId: id,
+    isSystemNote,
+    targetIsHuman,
+  });
   if ((senderRole === "human" || body.from_id === "dashboard") && !targetIsHuman && parseTaskRoomId(roomId) !== null) {
     recordAutoTaskForHumanMessage({
       fromId: body.from_id,
@@ -5249,6 +5715,8 @@ function snapshot() {
     tasks: listTasks(120),
     task_counts: taskCounts(),
     auto_task_enabled: isAutoTaskEnabled(),
+    approvals: listHumanApprovals(50),
+    pending_approvals_count: countPendingApprovals(),
     recent_messages: recentMessages(100),
     topology_edges: db.query(`SELECT m.from_id, m.to_id,
       COALESCE(sender.alias, m.from_alias) AS from_alias, target.alias AS to_alias,
@@ -6688,6 +7156,266 @@ async function assertPublicHttpUrl(rawUrl: string): Promise<URL> {
   return parsed;
 }
 
+type LinkSafetyRisk = "safe" | "caution" | "danger";
+type LinkSafetySeverity = "caution" | "danger";
+interface LinkSafetyReason {
+  code: string;
+  severity: LinkSafetySeverity;
+  ko: string;
+  en: string;
+}
+
+const LINK_SAFETY_REASON_TEXT: Record<string, { ko: string; en: string }> = {
+  unsafe_scheme: { ko: "http/https가 아닌 위험한 URL 스킴입니다.", en: "The URL uses an unsafe non-HTTP(S) scheme." },
+  embedded_credentials: { ko: "URL에 사용자명/비밀번호가 포함되어 있습니다.", en: "The URL embeds a username or password." },
+  private_host: { ko: "사설망·루프백·내부 호스트를 가리킵니다.", en: "The host is private, loopback, internal, or link-local." },
+  punycode_domain: { ko: "유사 문자 도메인 가능성이 있는 퓨니코드 도메인입니다.", en: "The hostname uses punycode/IDN encoding." },
+  label_mismatch: { ko: "표시 텍스트의 주소와 실제 링크 주소가 다릅니다.", en: "The visible label hostname differs from the actual URL hostname." },
+  insecure_http: { ko: "암호화되지 않은 HTTP 링크입니다.", en: "The link uses unencrypted HTTP." },
+  raw_ip_host: { ko: "도메인 대신 원시 IP 주소를 사용합니다.", en: "The URL uses a raw IP address instead of a hostname." },
+  url_shortener: { ko: "최종 목적지가 숨겨지는 단축 URL 서비스입니다.", en: "The URL uses a known link-shortening service." },
+  executable_download: { ko: "실행 파일·설치 파일을 바로 내려받을 수 있는 링크입니다.", en: "The link appears to download an executable or installer." },
+  unsafe_redirect: { ko: "리다이렉트 대상이 비공개 주소이거나 안전하지 않습니다.", en: "A redirect target is private or unsafe." },
+  invalid_url: { ko: "URL 형식이 올바르지 않습니다.", en: "The URL is malformed." },
+};
+
+function makeLinkSafetyReason(code: string, severity: LinkSafetySeverity): LinkSafetyReason {
+  const text = LINK_SAFETY_REASON_TEXT[code] ?? { ko: "추가 확인이 필요한 링크입니다.", en: "This link needs additional review." };
+  return { code, severity, ko: text.ko, en: text.en };
+}
+
+function addLinkReason(map: Map<string, LinkSafetyReason>, code: string, severity: LinkSafetySeverity): void {
+  const existing = map.get(code);
+  if (!existing || (existing.severity !== "danger" && severity === "danger")) {
+    map.set(code, makeLinkSafetyReason(code, severity));
+  }
+}
+
+const URL_SHORTENER_HOSTS = new Set([
+  "bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd", "buff.ly", "cutt.ly",
+  "rb.gy", "rebrand.ly", "han.gl", "me2.do", "vo.la", "shorturl.at", "s.id",
+]);
+const EXECUTABLE_EXTENSIONS = [".apk", ".exe", ".msi", ".dmg", ".pkg", ".sh", ".bat", ".cmd", ".ps1", ".scr", ".vbs", ".jar"];
+const EXECUTABLE_CONTENT_TYPES = new Set([
+  "application/vnd.android.package-archive",
+  "application/x-msdownload",
+  "application/x-dosexec",
+  "application/x-sh",
+]);
+
+function hostLooksLikeIpLiteral(host: string): boolean {
+  return /^[\d.]+$/.test(host) || host.includes(":");
+}
+
+function collectStaticLinkSafetyReasons(rawUrl: string, label = ""): {
+  parsed: URL | null;
+  reasons: Map<string, LinkSafetyReason>;
+} {
+  const reasons = new Map<string, LinkSafetyReason>();
+  let parsed: URL | null = null;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    addLinkReason(reasons, "invalid_url", "danger");
+    addLinkReason(reasons, "unsafe_scheme", "danger");
+    return { parsed: null, reasons };
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    addLinkReason(reasons, "unsafe_scheme", "danger");
+    return { parsed, reasons };
+  }
+  if (parsed.username || parsed.password) {
+    addLinkReason(reasons, "embedded_credentials", "danger");
+  }
+  const host = parsed.hostname.toLowerCase();
+  const ipLiteral = hostLooksLikeIpLiteral(host);
+  const privateHost = !host || host === "localhost" || host.endsWith(".local") || host.endsWith(".internal") ||
+    (ipLiteral && isPrivateIp(host));
+  if (privateHost) addLinkReason(reasons, "private_host", "danger");
+  if (host.split(".").some((part) => part.startsWith("xn--"))) {
+    addLinkReason(reasons, "punycode_domain", "caution");
+  }
+  const cleanLabel = label.trim();
+  if (cleanLabel && host) {
+    try {
+      const labelUrl = new URL(cleanLabel);
+      if ((labelUrl.protocol === "http:" || labelUrl.protocol === "https:") &&
+          labelUrl.hostname.toLowerCase() !== host) {
+        addLinkReason(reasons, "label_mismatch", "danger");
+      }
+    } catch { /* Non-URL labels are ordinary text and do not mismatch. */ }
+  }
+  if (parsed.protocol === "http:") addLinkReason(reasons, "insecure_http", "caution");
+  if (ipLiteral && !privateHost) addLinkReason(reasons, "raw_ip_host", "caution");
+  for (const shortener of URL_SHORTENER_HOSTS) {
+    if (host === shortener || host.endsWith(`.${shortener}`)) {
+      addLinkReason(reasons, "url_shortener", "caution");
+      break;
+    }
+  }
+  const pathLower = parsed.pathname.toLowerCase();
+  if (EXECUTABLE_EXTENSIONS.some((ext) => pathLower.endsWith(ext))) {
+    addLinkReason(reasons, "executable_download", "danger");
+  }
+  return { parsed, reasons };
+}
+
+function mergeLinkReasons(target: Map<string, LinkSafetyReason>, source: Map<string, LinkSafetyReason>): void {
+  for (const reason of source.values()) addLinkReason(target, reason.code, reason.severity);
+}
+
+function hasBlockingStaticLinkReason(reasons: Map<string, LinkSafetyReason>): boolean {
+  return Boolean(reasons.get("unsafe_scheme") || reasons.get("embedded_credentials") || reasons.get("private_host"));
+}
+
+async function assertLinkSafetyPublicUrl(rawUrl: string): Promise<URL> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new RequestValidationError("Invalid URL");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new RequestValidationError("Only http and https URLs are allowed");
+  }
+  if (parsed.username || parsed.password) {
+    throw new RequestValidationError("Credentials in URL are not allowed");
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!host || host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) {
+    throw new RequestValidationError("Private hosts are not allowed");
+  }
+  if (/^[\d.]+$/.test(host) || host.includes(":")) {
+    if (isPrivateIp(host)) throw new RequestValidationError("Private IP not allowed");
+    try {
+      await assertPublicHttpUrl(rawUrl);
+    } catch {
+      throw new RequestValidationError("Host resolved to unknown address");
+    }
+    return parsed;
+  }
+  const addrs = await dnsLookup(host, { all: true }).catch(() => []);
+  if (!addrs.length) throw new RequestValidationError("Host resolved to unknown address");
+  if (addrs.some((entry) => isPrivateIp(entry.address))) {
+    throw new RequestValidationError("Host resolved to private address");
+  }
+  try {
+    await assertPublicHttpUrl(rawUrl);
+  } catch {
+    throw new RequestValidationError("Host resolved to unknown address");
+  }
+  return parsed;
+}
+
+function classifyPublicUrlAssertionError(error: unknown): "private" | "invalid" | "unknown" {
+  const msg = error instanceof Error ? error.message : String(error);
+  if (/private|loopback|internal/i.test(msg)) return "private";
+  if (/invalid url|only http|credentials/i.test(msg)) return "invalid";
+  return "unknown";
+}
+
+function isTimeoutFetchError(error: unknown): boolean {
+  const err = error as { name?: string; message?: string } | null;
+  return /timeout|abort/i.test(err?.name ?? "") || /timed?\s*out|timeout/i.test(err?.message ?? "");
+}
+
+async function inspectLinkSafety(rawUrl: string, label = ""): Promise<Record<string, unknown>> {
+  const initial = collectStaticLinkSafetyReasons(rawUrl, label);
+  const reasons = new Map(initial.reasons);
+  const parsed = initial.parsed;
+  const originalHost = parsed?.hostname.toLowerCase() ?? "";
+  const scheme = parsed ? parsed.protocol.replace(/:$/, "") : "";
+  let finalUrl = parsed ? parsed.toString() : rawUrl;
+  let redirectCount = 0;
+  let httpStatus: number | null = null;
+  let contentType: string | null = null;
+  let probeStatus = "not_probed";
+
+  if (parsed && !hasBlockingStaticLinkReason(reasons)) {
+    let current = parsed.toString();
+    while (true) {
+      try {
+        await assertLinkSafetyPublicUrl(current);
+      } catch (error) {
+        const kind = classifyPublicUrlAssertionError(error);
+        if (kind === "private") {
+          addLinkReason(reasons, redirectCount > 0 ? "unsafe_redirect" : "private_host", "danger");
+        } else if (kind === "unknown") {
+          probeStatus = "unreachable";
+        }
+        break;
+      }
+      let resp: Response;
+      try {
+        resp = await fetch(current, {
+          method: "HEAD",
+          redirect: "manual",
+          signal: AbortSignal.timeout(3000),
+          headers: { "User-Agent": "peers-bridge-link-safety/1.0", "Accept": "*/*" },
+        });
+        probeStatus = "ok";
+        httpStatus = resp.status;
+        contentType = resp.headers.get("content-type");
+        finalUrl = current;
+      } catch (error) {
+        probeStatus = isTimeoutFetchError(error) ? "timeout" : "unreachable";
+        break;
+      }
+      const isRedirect = [301, 302, 303, 307, 308].includes(resp.status);
+      const location = resp.headers.get("location");
+      if (!isRedirect || !location) break;
+      if (redirectCount >= 3) break;
+      let nextUrl = "";
+      try {
+        nextUrl = new URL(location, current).toString();
+      } catch {
+        addLinkReason(reasons, "unsafe_redirect", "danger");
+        break;
+      }
+      const nextStatic = collectStaticLinkSafetyReasons(nextUrl, label);
+      if (hasBlockingStaticLinkReason(nextStatic.reasons)) {
+        addLinkReason(reasons, "unsafe_redirect", "danger");
+        finalUrl = nextUrl;
+        break;
+      }
+      current = nextUrl;
+      redirectCount += 1;
+      finalUrl = current;
+    }
+  }
+
+  const finalStatic = collectStaticLinkSafetyReasons(finalUrl, label);
+  mergeLinkReasons(reasons, finalStatic.reasons);
+  const contentTypeMain = (contentType ?? "").split(";")[0].trim().toLowerCase();
+  if (contentTypeMain && EXECUTABLE_CONTENT_TYPES.has(contentTypeMain)) {
+    addLinkReason(reasons, "executable_download", "danger");
+  }
+
+  const reasonList = Array.from(reasons.values());
+  const risk: LinkSafetyRisk = reasonList.some((r) => r.severity === "danger")
+    ? "danger"
+    : (reasonList.length ? "caution" : "safe");
+  let finalHost = "";
+  try {
+    finalHost = new URL(finalUrl).hostname.toLowerCase();
+  } catch { /* Keep empty for malformed URLs. */ }
+  return {
+    ok: true,
+    url: rawUrl,
+    final_url: finalUrl,
+    host: originalHost,
+    final_host: finalHost,
+    scheme,
+    risk,
+    reasons: reasonList,
+    redirect_count: redirectCount,
+    http_status: httpStatus,
+    content_type: contentType,
+    probe_status: probeStatus,
+    checked_at: new Date().toISOString(),
+  };
+}
+
 function decodeHtmlEntities(input: string): string {
   return input
     .replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos|nbsp);/g, (_, entity: string) => {
@@ -6989,6 +7717,20 @@ const MCP_TOOLS = [
     },
   },
   {
+    name: "request_approval",
+    description: "Create a human approval card for a decision that requires the human operator. The hub relays a clickable [승인요청] message with approve/reject choices and wakes you with the decision reply.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "Short approval request title (required, max 200 chars)." },
+        summary: { type: "string", description: "Optional context or decision details (max 2000 chars)." },
+        source_room_id: { type: "string", description: "Optional originating chat room ID." },
+      },
+      required: ["title"],
+      additionalProperties: false,
+    },
+  },
+  {
     name: "check_inbox",
     description: "Fetch undelivered messages addressed to this bot on the peers-bridge hub.",
     inputSchema: {
@@ -7182,6 +7924,22 @@ function executeMcpTool(name: string, args: Record<string, unknown>, boundPeerId
         room_id: typeof args.room_id === "string" ? args.room_id : undefined,
         proactive: true,
       });
+    }
+    case "request_approval": {
+      if (!boundPeerId) {
+        throw new RequestValidationError("Sender peer not bound. Connect with `/mcp?peer=<your-peer-id>` or `?alias=<name>`.");
+      }
+      const requester = resolvePeer(boundPeerId);
+      if (!requester) throw new PeerNotFoundError(`Peer ${boundPeerId} not found.`);
+      const { title, summary } = validateApprovalTextFields(args.title, args.summary);
+      const result = createHumanApprovalWithRelay({
+        requester,
+        targetHuman: resolvePrimaryHumanRecipient(),
+        title,
+        summary,
+        sourceRoomId: normalizeRoomId(args.source_room_id),
+      });
+      return { ok: true, approval: result.approval };
     }
     case "check_inbox": {
       const pid = resolveSender(args.peer_id);
@@ -9311,6 +10069,25 @@ async function route(req: Request, url: URL): Promise<Response> {
             auto_task_enabled: isAutoTaskEnabled(),
           });
         }
+        case "/api/approvals": {
+          const requested = Number(url.searchParams.get("limit") ?? "50");
+          const statusFilter = (url.searchParams.get("status") ?? "all").trim().toLowerCase();
+          if (statusFilter && statusFilter !== "all" && statusFilter !== "pending") {
+            throw new RequestValidationError("status must be pending or all");
+          }
+          return Response.json({
+            ok: true,
+            approvals: listHumanApprovals(requested, statusFilter),
+            pending_count: countPendingApprovals(),
+          });
+        }
+        case "/api/link-safety": {
+          const targetUrl = (url.searchParams.get("url") ?? "").trim();
+          if (!targetUrl) throw new RequestValidationError("url query parameter is required");
+          if (targetUrl.length > 2048) throw new RequestValidationError("url must be at most 2048 characters");
+          const label = (url.searchParams.get("label") ?? "").slice(0, 2048);
+          return Response.json(await inspectLinkSafety(targetUrl, label));
+        }
         case "/api/snapshot":
           cleanStalePeers();
           return Response.json(snapshot());
@@ -9530,6 +10307,10 @@ async function route(req: Request, url: URL): Promise<Response> {
       if (!body || typeof body !== "object" || Array.isArray(body)) {
         throw new RequestValidationError("Expected a JSON object");
       }
+      const approvalDecideRoute = /^\/api\/approvals\/(\d+)\/decide$/.exec(path);
+      if (method === "POST" && approvalDecideRoute) {
+        return handleDecideHumanApproval(Number(approvalDecideRoute[1]), body, req);
+      }
       if (method === "POST" && taskFollowupRoute) {
         return Response.json(handleTaskFollowup(Number(taskFollowupRoute[1]), body), { status: 201 });
       }
@@ -9555,6 +10336,10 @@ async function route(req: Request, url: URL): Promise<Response> {
           return Response.json(createOrUpsertChatRoom(body), { status: 201 });
         case "/api/tasks":
           return Response.json(handleCreateTask(body), { status: 201 });
+        case "/api/approvals": {
+          const result = handleCreateHumanApproval(body);
+          return Response.json({ ok: true, approval: result.approval }, { status: 201 });
+        }
         case "/api/push/subscribe":
           return Response.json(await savePushSubscription(body), { status: 201 });
         case "/api/push/test": {

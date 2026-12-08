@@ -1508,10 +1508,10 @@ class GrokBotBridgeDaemon:
         # For bot-to-bot messages (non-human sender), always prefix who sent it so Grok Bot
         # clearly distinguishes replies when asking multiple agents in parallel.
         is_human_sender = from_role == "human" or from_id == "dashboard"
-        if not is_human_sender and from_id and (from_role != "" or not room_id):
+        if not is_human_sender and from_id and (from_role != "" or not room_id or str(room_id).startswith("peer:")):
             host_part = f" · {from_host}" if (from_host and from_host.lower() != from_display.lower()) else ""
             lines.append(f"[발신: {from_display}{host_part} (ID: {from_id})]")
-            if not room_id:
+            if (not room_id) or str(room_id).startswith("peer:"):
                 lines.append("(이 대화창의 답장은 사용자(대시보드)에게 전달됩니다. 발신 봇에게 회신이 필요하면 peers 스킬로 직접 보내세요.)")
         reply_txt = str(msg.get("reply_to_text") or "").strip()
         if reply_txt:
@@ -1633,7 +1633,7 @@ class GrokBotBridgeDaemon:
 
             # Anti-loop guard for automated bot-to-bot messages (no room_id):
             # never forward repeated/quota/error notices from another bot back into Grok Bot.
-            if not room_id and from_id and not is_human_sender:
+            if ((not room_id) or str(room_id).startswith("peer:")) and from_id and not is_human_sender:
                 raw_txt = str(msg.get("text") or "").strip()
                 norm_txt = re.sub(r"\s+", " ", raw_txt).lower()
                 is_alert = bool(
@@ -1655,7 +1655,7 @@ class GrokBotBridgeDaemon:
                     self._save_state()
                     continue
 
-            is_bot_peer_dm = (not room_id) and (not is_human_sender) and (
+            is_bot_peer_dm = ((not room_id) or str(room_id).startswith("peer:")) and (not is_human_sender) and (
                 from_kind in ("openbot", "openbot-host", "service") or from_role != "human"
             )
             # Determine where Grok Bot's chat-window bubbles should be delivered:
@@ -1671,6 +1671,10 @@ class GrokBotBridgeDaemon:
                 if h_to:
                     target_to_id = h_to
                     target_room_id = h_room
+                    attach_reply_to = None
+                else:
+                    target_to_id = "human"
+                    target_room_id = f"direct:{reply_from_id}"
                     attach_reply_to = None
 
             streamed_count = 0

@@ -771,6 +771,7 @@ def build_agent_persona(alias: str, cli: str, extra_persona: str = "") -> str:
         "When choices are useful, offer them as [선택지] items. "
         "Inspect downloaded attachments when paths are provided. "
         "You may collaborate with other peers through the peers-bridge MCP/skill when it is available. "
+        "If human confirmation or approval is needed, call MCP request_approval or run `peers_client.py approval-request`, or send `[승인요청]` directly to the human operator. "
         f"Your local execution CLI is {cli}."
     )
     extra = (extra_persona or "").strip()
@@ -1216,6 +1217,10 @@ class BotAgent:
         sender = str(msg.get("from_alias") or msg.get("from_display_name") or msg.get("from_id") or "peer")
         text = str(msg.get("text") or "").strip()
         parts = [f"[peers-bridge message from {sender}]", text]
+        room_id = str(msg.get("room_id") or "").strip()
+        from_role = str(msg.get("from_role") or "").strip().lower()
+        if room_id.startswith("peer:") or (from_role and from_role != "human"):
+            parts.append("If human confirmation or approval is needed, call MCP request_approval or run `peers_client.py approval-request`, or send `[승인요청]` directly to the human operator.")
         reply_text = str(msg.get("reply_to_text") or "").strip()
         if reply_text:
             parts.insert(1, f"[replying to] {reply_text[:800]}")
