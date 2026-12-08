@@ -409,6 +409,58 @@ class HubApiClient {
     return HubSnapshot.fromJson(data);
   }
 
+  Future<List<HumanApproval>> fetchApprovals({String status = 'all'}) async {
+    final data = await _requestJson(
+      'GET',
+      '/api/approvals',
+      query: {'status': status},
+    );
+    return (data['approvals'] as List? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(HumanApproval.fromJson)
+        .toList();
+  }
+
+  Future<HumanApproval> decideApproval(
+    int approvalId, {
+    required String decision,
+    String? note,
+    String? decidedBy,
+  }) async {
+    final data = await _requestJson(
+      'POST',
+      '/api/approvals/$approvalId/decide',
+      body: {
+        'decision': decision,
+        if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+        if (decidedBy != null && decidedBy.trim().isNotEmpty)
+          'decided_by': decidedBy.trim(),
+      },
+    );
+    final rawApproval = data['approval'];
+    if (rawApproval is Map<String, dynamic>) {
+      return HumanApproval.fromJson(rawApproval);
+    }
+    return HumanApproval.fromJson(data);
+  }
+
+  Future<LinkSafetyResult> checkLinkSafety(String url, {String? label}) async {
+    final data = await _requestJson(
+      'GET',
+      '/api/link-safety',
+      query: {
+        'url': url,
+        if (label != null && label.trim().isNotEmpty) 'label': label.trim(),
+      },
+      timeout: const Duration(seconds: 10),
+    );
+    final rawResult = data['result'];
+    if (rawResult is Map<String, dynamic>) {
+      return LinkSafetyResult.fromJson(rawResult);
+    }
+    return LinkSafetyResult.fromJson(data);
+  }
+
   /// Fetches the hub's version/update status (`GET /api/version`).
   ///
   /// [appVersion] is sent as `app_version` so the hub can decide

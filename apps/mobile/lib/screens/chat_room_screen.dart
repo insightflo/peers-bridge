@@ -18,6 +18,7 @@ import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/bot_voice_picker_sheet.dart';
 import '../widgets/hub_auth_sheet.dart';
+import '../widgets/link_safety_sheet.dart';
 import '../widgets/rich_message_body.dart';
 import '../widgets/typing_dots.dart';
 import '../widgets/voice_settings_sheet.dart';
@@ -35,7 +36,9 @@ List<String> splitChatTextForTts(
   int chunkMax = 240,
 }) {
   var s = rawText.replaceAll(RegExp(r'```[\s\S]*?```'), ' ');
-  s = s.split(RegExp(r'\n\s*\[(?:선택지|Choices)\]\s*\n', caseSensitive: false)).first;
+  s = s
+      .split(RegExp(r'\n\s*\[(?:선택지|Choices)\]\s*\n', caseSensitive: false))
+      .first;
   s = s.replaceAllMapped(
     RegExp(r'\[([^\]]+)\]\((?:https?|file)://[^)]+\)'),
     (m) => m.group(1) ?? '',
@@ -130,6 +133,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final List<PendingAttachment> _pendingAttachments = [];
   final Map<String, FileDownloadResult> _downloadedFiles = {};
   final Set<int> _consumedChoiceMsgIds = {};
+  final Set<int> _submittingApprovalIds = {};
   StreamSubscription<VoiceEvent>? _voiceSub;
   lk.Room? _lkSttRoom;
   lk.EventsListener<lk.RoomEvent>? _lkSttListener;
@@ -290,8 +294,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               if (mounted) {
                 if (transcript.isNotEmpty) {
                   final prefix = _voiceBaseText;
-                  final sep =
-                      prefix.isNotEmpty && !prefix.endsWith(' ') ? ' ' : '';
+                  final sep = prefix.isNotEmpty && !prefix.endsWith(' ')
+                      ? ' '
+                      : '';
                   final combined = '$prefix$sep$transcript';
                   _voiceBaseText = combined;
                   _textCtrl.value = TextEditingValue(
@@ -318,9 +323,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(
-                s.t('음성 변환 실패: $e', 'Transcription failed: $e'),
-              ),
+              content: Text(s.t('음성 변환 실패: $e', 'Transcription failed: $e')),
             ),
           );
         }
@@ -517,7 +520,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       _voiceActiveEngine = 'livekit';
       setState(() {
         _voiceActive = true;
-        _voiceStatus = s.t('LiveKit Nova-3 연결 중…', 'Connecting LiveKit Nova-3…');
+        _voiceStatus = s.t(
+          'LiveKit Nova-3 연결 중…',
+          'Connecting LiveKit Nova-3…',
+        );
       });
       try {
         final tok = await widget.controller.requestLiveKitVoiceToken(
@@ -673,15 +679,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           // Prefetch the next sentence immediately while current chunk plays.
           Future<({Uint8List? bytes, Object? err})>? nextFuture;
           if (i + 1 < chunks.length) {
-            nextFuture = _fetchTtsChunkCached(
-              chunks[i + 1],
-              language: ttsLang,
-              peerId: m.fromId,
-            ).then<({Uint8List? bytes, Object? err})>(
-              (b) => (bytes: b, err: null),
-            ).catchError(
-              (Object e) => (bytes: null, err: e),
-            );
+            nextFuture =
+                _fetchTtsChunkCached(
+                      chunks[i + 1],
+                      language: ttsLang,
+                      peerId: m.fromId,
+                    )
+                    .then<({Uint8List? bytes, Object? err})>(
+                      (b) => (bytes: b, err: null),
+                    )
+                    .catchError((Object e) => (bytes: null, err: e));
           }
 
           final tmpFile = File(
@@ -712,7 +719,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           if (!mounted || seq != _ttsPlaySeq || _speakingMsgId != m.id) return;
           if (nextFuture != null) {
             final prefetched = await nextFuture;
-            if (!mounted || seq != _ttsPlaySeq || _speakingMsgId != m.id) return;
+            if (!mounted || seq != _ttsPlaySeq || _speakingMsgId != m.id) {
+              return;
+            }
             if (prefetched.err != null) throw prefetched.err!;
             curFuture = Future.value(prefetched.bytes!);
           }
@@ -759,9 +768,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final latestId = msgs.isNotEmpty ? msgs.last.id : 0;
     if (latestId > _lastSeenLatestMsgId) {
       if (_lastSeenLatestMsgId > 0) {
-        final newMsgs = msgs
-            .where((m) => m.id > _lastSeenLatestMsgId)
-            .toList();
+        final newMsgs = msgs.where((m) => m.id > _lastSeenLatestMsgId).toList();
         if (_showScrollToBottom) {
           _pendingNewCount += newMsgs.isNotEmpty ? newMsgs.length : 1;
         } else {
@@ -881,9 +888,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            s.t('파일을 열 수 없습니다: $e', 'Could not open file: $e'),
-          ),
+          content: Text(s.t('파일을 열 수 없습니다: $e', 'Could not open file: $e')),
         ),
       );
       return;
@@ -1023,10 +1028,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                 ),
                               ),
                               Text(
-                                s.t(
-                                  'Downloads에 저장됨',
-                                  'Saved to Downloads',
-                                ),
+                                s.t('Downloads에 저장됨', 'Saved to Downloads'),
                                 style: TextStyle(
                                   fontSize: 11,
                                   color: theme.colorScheme.onSurfaceVariant,
@@ -1329,7 +1331,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          s.t('첨부파일을 열 수 없습니다: ${att.name}', 'Could not open attachment: ${att.name}'),
+          s.t(
+            '첨부파일을 열 수 없습니다: ${att.name}',
+            'Could not open attachment: ${att.name}',
+          ),
         ),
       ),
     );
@@ -1391,7 +1396,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   )
                 : s.t('전송 실패: $e', 'Send failed: $e'),
           ),
-          action: isAuthErr && activeHub != null && !widget.controller.isDemoMode
+          action:
+              isAuthErr && activeHub != null && !widget.controller.isDemoMode
               ? SnackBarAction(
                   label: s.t('다시 로그인', 'Sign In'),
                   onPressed: () {
@@ -1414,18 +1420,258 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       if (ok || !mounted) return;
     }
     if (!mounted) return;
-    await showHubAuthSheet(
-      context,
-      widget.controller,
-      hub,
-      detectedGate: gate,
-    );
+    await showHubAuthSheet(context, widget.controller, hub, detectedGate: gate);
   }
 
   Future<void> _sendQuickChoice(ChatMessage sourceMsg, String choice) async {
     if (_sending || _consumedChoiceMsgIds.contains(sourceMsg.id)) return;
     setState(() => _consumedChoiceMsgIds.add(sourceMsg.id));
     await _send(overrideText: choice, overrideReplyToId: sourceMsg.id);
+  }
+
+  HumanApproval? _approvalForMessage(ChatMessage m) {
+    for (final approval in widget.controller.approvals) {
+      if (approval.relayMessageId == m.id) return approval;
+    }
+    final match =
+        RegExp(r'\[승인요청\s*#(\d+)\]').firstMatch(m.text) ??
+        RegExp(
+          r'\[Approval Request\s*#(\d+)\]',
+          caseSensitive: false,
+        ).firstMatch(m.text);
+    if (match == null) return null;
+    final id = int.tryParse(match.group(1) ?? '');
+    if (id == null) return null;
+    for (final approval in widget.controller.approvals) {
+      if (approval.id == id) return approval;
+    }
+    return null;
+  }
+
+  Future<void> _decideApproval(
+    HumanApproval approval,
+    String decision, {
+    String? note,
+  }) async {
+    if (_submittingApprovalIds.contains(approval.id)) return;
+    setState(() => _submittingApprovalIds.add(approval.id));
+    try {
+      await widget.controller.decideApproval(
+        approval.id,
+        decision: decision,
+        note: note,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      final s = AppStrings.of(context, widget.controller);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(s.t('승인 처리 실패: $e', 'Approval failed: $e'))),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _submittingApprovalIds.remove(approval.id));
+      }
+    }
+  }
+
+  Future<void> _showReviseApprovalDialog(HumanApproval approval) async {
+    final s = AppStrings.of(context, widget.controller);
+    final confirmedNote = await showDialog<String>(
+      context: context,
+      builder: (_) => _ReviseApprovalDialog(
+        approvalId: approval.id,
+        title: s.t('수정 요청', 'Request revision'),
+        labelText: s.t('수정 메모', 'Revision note'),
+        hintText: s.t(
+          '어떻게 바꿔야 하는지 적어 주세요.',
+          'Describe what should change.',
+        ),
+        emptyErrorText: s.t(
+          '수정 내용을 입력해 주세요.',
+          'Please enter a revision note.',
+        ),
+        cancelLabel: s.t('취소', 'Cancel'),
+        sendLabel: s.t('보내기', 'Send'),
+      ),
+    );
+    if (confirmedNote == null || confirmedNote.isEmpty || !mounted) return;
+    await _decideApproval(approval, 'revised', note: confirmedNote);
+  }
+
+  String _approvalStatusLabel(AppStrings s, String status) {
+    return switch (status.trim().toLowerCase()) {
+      'pending' => s.t('승인 대기', 'Pending'),
+      'approved' || 'approve' => s.t('승인됨', 'Approved'),
+      'rejected' || 'reject' => s.t('거절됨', 'Rejected'),
+      'revision_requested' ||
+      'revise' ||
+      'revised' => s.t('수정 요청됨', 'Revision requested'),
+      _ => status,
+    };
+  }
+
+  Color _approvalStatusColor(HumanApproval approval) {
+    if (approval.isPending) return AppColors.amber;
+    return switch (approval.status.trim().toLowerCase()) {
+      'approved' || 'approve' => AppColors.emerald,
+      'rejected' || 'reject' => AppColors.rose,
+      _ => AppColors.violet,
+    };
+  }
+
+  Widget _buildApprovalCard(AppStrings s, HumanApproval approval, bool isDark) {
+    final color = _approvalStatusColor(approval);
+    final submitting = _submittingApprovalIds.contains(approval.id);
+    final fromBotRoom =
+        approval.sourceRoomId.trim().isNotEmpty &&
+        !approval.sourceRoomId.startsWith('direct:');
+    return Container(
+      key: ValueKey('approval-card-${approval.id}'),
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: isDark
+            ? Colors.black.withValues(alpha: 0.20)
+            : Colors.white.withValues(alpha: 0.78),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.42), width: 0.9),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 6,
+            runSpacing: 5,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  _approvalStatusLabel(s, approval.status),
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    color: color,
+                  ),
+                ),
+              ),
+              if (fromBotRoom)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.violet.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    s.t('🤖 봇 대화방에서 전달됨', '🤖 Relayed from bot room'),
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.violet,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 7),
+          Text(
+            approval.title,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+          ),
+          if (approval.summary.trim().isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              approval.summary,
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.34,
+                color: isDark ? AppColors.darkSoft : AppColors.lightMuted,
+              ),
+            ),
+          ],
+          if (approval.decisionNote?.trim().isNotEmpty == true) ...[
+            const SizedBox(height: 6),
+            Text(
+              s.t(
+                '메모: ${approval.decisionNote}',
+                'Note: ${approval.decisionNote}',
+              ),
+              style: const TextStyle(fontSize: 11.5, height: 1.3),
+            ),
+          ],
+          if (approval.isPending) ...[
+            const SizedBox(height: 9),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                FilledButton(
+                  key: ValueKey('approval-approve-${approval.id}'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.emerald,
+                    minimumSize: const Size(0, 32),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                  ),
+                  onPressed: submitting
+                      ? null
+                      : () => _decideApproval(approval, 'approved'),
+                  child: Text(
+                    s.t('승인', 'Approve'),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+                OutlinedButton(
+                  key: ValueKey('approval-reject-${approval.id}'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.rose,
+                    minimumSize: const Size(0, 32),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                  ),
+                  onPressed: submitting
+                      ? null
+                      : () => _decideApproval(approval, 'rejected'),
+                  child: Text(
+                    s.t('거절', 'Reject'),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+                OutlinedButton(
+                  key: ValueKey('approval-revise-${approval.id}'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 32),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                  ),
+                  onPressed: submitting
+                      ? null
+                      : () => _showReviseApprovalDialog(approval),
+                  child: Text(
+                    s.t('수정 요청', 'Revise'),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   String _formatClock(String iso, AppStrings s) {
@@ -1495,10 +1741,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     return '${m.fromId}$target';
   }
 
-  void _openMarkdownLink(String rawUrl) {
-    final uri = Uri.tryParse(rawUrl);
-    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) return;
-    unawaited(launchUrl(uri, mode: LaunchMode.externalApplication));
+  void _openMarkdownLink(String rawUrl, {String? label}) {
+    unawaited(
+      showLinkSafetySheet(
+        context,
+        widget.controller,
+        url: rawUrl,
+        linkLabel: label,
+        urlLauncher: widget.attachmentLauncher,
+      ),
+    );
   }
 
   void _syncMentionAutocomplete() {
@@ -1645,9 +1897,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(s.t('방 이름을 변경했습니다.', 'Room name updated.')),
-        ),
+        SnackBar(content: Text(s.t('방 이름을 변경했습니다.', 'Room name updated.'))),
       );
     } catch (e) {
       if (!mounted) return;
@@ -1789,10 +2039,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       builder: (ctx) => AlertDialog(
         title: Text(s.t('그룹방 삭제', 'Delete Group Room')),
         content: Text(
-          s.t(
-            '"$title" 그룹방을 삭제하시겠습니까?',
-            'Delete group room "$title"?',
-          ),
+          s.t('"$title" 그룹방을 삭제하시겠습니까?', 'Delete group room "$title"?'),
         ),
         actions: [
           TextButton(
@@ -1821,7 +2068,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
-  Future<void> _showInviteToGroupSheet(AppStrings s, PeerInfo directPeer) async {
+  Future<void> _showInviteToGroupSheet(
+    AppStrings s,
+    PeerInfo directPeer,
+  ) async {
     final nameCtrl = TextEditingController();
     final selected = <String>{directPeer.id};
     final bots = widget.controller.botPeers;
@@ -1975,9 +2225,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
-          SnackBar(
-            content: Text(s.t('중단 요청 실패: $e', 'Stop failed: $e')),
-          ),
+          SnackBar(content: Text(s.t('중단 요청 실패: $e', 'Stop failed: $e'))),
         );
     } finally {
       if (mounted) setState(() => _interrupting = false);
@@ -2010,9 +2258,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
-          SnackBar(
-            content: Text(s.t('전송 취소 실패: $e', 'Cancel failed: $e')),
-          ),
+          SnackBar(content: Text(s.t('전송 취소 실패: $e', 'Cancel failed: $e'))),
         );
     } finally {
       if (mounted) setState(() => _cancellingMsgIds.remove(msg.id));
@@ -2048,7 +2294,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       final first = workingMembers.first;
       statusLabel = workingMembers.length == 1
           ? (first.isWaiting
-                ? s.t('${first.label} 승인 대기 중…', '${first.label} awaiting approval…')
+                ? s.t(
+                    '${first.label} 승인 대기 중…',
+                    '${first.label} awaiting approval…',
+                  )
                 : s.t('${first.label} 작업 중…', '${first.label} working…'))
           : s.t(
               '${first.label} 외 ${workingMembers.length - 1}명 작업 중…',
@@ -2082,10 +2331,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           Container(
             width: 7,
             height: 7,
-            decoration: BoxDecoration(
-              color: accent,
-              shape: BoxShape.circle,
-            ),
+            decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
           ),
           const SizedBox(width: 7),
           Expanded(
@@ -2109,11 +2355,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               borderRadius: BorderRadius.circular(999),
               onTap: _interrupting ? null : () => _interruptWorkingBots(s),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(999),
                   border: Border.all(
-                    color: AppColors.rose.withValues(alpha: isDark ? 0.55 : 0.45),
+                    color: AppColors.rose.withValues(
+                      alpha: isDark ? 0.55 : 0.45,
+                    ),
                   ),
                 ),
                 child: Text(
@@ -2121,7 +2372,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w700,
-                    color: isDark ? const Color(0xFFFDA4AF) : const Color(0xFFBE123C),
+                    color: isDark
+                        ? const Color(0xFFFDA4AF)
+                        : const Color(0xFFBE123C),
                   ),
                 ),
               ),
@@ -2141,9 +2394,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     required List<ChatMessage> pendingOutgoing,
   }) {
     final badgeBg = AppColors.amber.withValues(alpha: isDark ? 0.16 : 0.14);
-    final chipBg = isDark
-        ? const Color(0xFF261E10)
-        : const Color(0xFFFFFBEB);
+    final chipBg = isDark ? const Color(0xFF261E10) : const Color(0xFFFFFBEB);
     final chipBorder = AppColors.amber.withValues(alpha: isDark ? 0.45 : 0.42);
     final textColor = isDark
         ? const Color(0xFFF6C87C)
@@ -2216,7 +2467,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 155),
+                                constraints: const BoxConstraints(
+                                  maxWidth: 155,
+                                ),
                                 child: Text(
                                   '$targetLabel$preview',
                                   maxLines: 1,
@@ -2232,7 +2485,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                               Tooltip(
                                 message: s.t('전송 취소', 'Cancel queued message'),
                                 child: InkWell(
-                                  key: ValueKey('chat-cancel-pending-${msg.id}'),
+                                  key: ValueKey(
+                                    'chat-cancel-pending-${msg.id}',
+                                  ),
                                   borderRadius: BorderRadius.circular(999),
                                   onTap: cancelling
                                       ? null
@@ -2287,7 +2542,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       return valid.length <= 30 ? valid : valid.sublist(valid.length - 30);
     }
     final botOnly = valid.where((it) => !it.fromMe).toList();
-    return botOnly.length <= 20 ? botOnly : botOnly.sublist(botOnly.length - 20);
+    return botOnly.length <= 20
+        ? botOnly
+        : botOnly.sublist(botOnly.length - 20);
   }
 
   Future<void> _showSummarizeSheet(
@@ -2571,7 +2828,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       if (directPeer.muted) {
         subtitleText = s.t('⏸ 일시정지됨', '⏸ Paused');
         subtitleColor = AppColors.rose;
-      } else if (directPeer.isWaiting || directPeer.isWorking || directPeer.isOnline) {
+      } else if (directPeer.isWaiting ||
+          directPeer.isWorking ||
+          directPeer.isOnline) {
         subtitleText = s.t('● 온라인', '● Online');
         subtitleColor = AppColors.livePillText;
       } else {
@@ -2599,10 +2858,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final liveWorkItems = _collectLiveWorkItems(widget.controller, members);
     final hasWorkingMember = members.any(
       (b) =>
-          b.isOnline &&
-          !b.isHuman &&
-          !b.muted &&
-          (b.isWorking || b.isWaiting),
+          b.isOnline && !b.isHuman && !b.muted && (b.isWorking || b.isWaiting),
     );
     final hasInterruptibleBot =
         !isHistory && (hasWorkingMember || typingPeers.isNotEmpty);
@@ -2669,7 +2925,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       boxShadow: directPeer.isOnline && !directPeer.muted
                           ? [
                               BoxShadow(
-                                color: AppColors.emerald.withValues(alpha: 0.55),
+                                color: AppColors.emerald.withValues(
+                                  alpha: 0.55,
+                                ),
                                 blurRadius: 5,
                               ),
                             ]
@@ -2902,16 +3160,19 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               itemBuilder: (_) {
                 final curVoice =
                     (directPeer.voiceLabel?.trim().isNotEmpty == true
-                            ? directPeer.voiceLabel!.trim()
-                            : directPeer.effectiveVoiceLabel?.trim()) ??
-                        '';
+                        ? directPeer.voiceLabel!.trim()
+                        : directPeer.effectiveVoiceLabel?.trim()) ??
+                    '';
                 return [
                   PopupMenuItem(
                     key: const ValueKey('chat-room-bot-voice-item'),
                     value: 'voice',
                     child: Text(
                       curVoice.isNotEmpty
-                          ? s.t('🎙️ 봇 목소리 설정 ($curVoice)', '🎙️ Bot Voice ($curVoice)')
+                          ? s.t(
+                              '🎙️ 봇 목소리 설정 ($curVoice)',
+                              '🎙️ Bot Voice ($curVoice)',
+                            )
                           : s.t('🎙️ 봇 목소리 설정', '🎙️ Bot Voice'),
                     ),
                   ),
@@ -3537,350 +3798,359 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ),
             )
           else ...[
-          _LiveWorkStatusBar(
-            controller: widget.controller,
-            roomId: widget.roomId,
-            members: members,
-            interrupting: _interrupting,
-            onInterrupt: () => _interruptWorkingBots(s),
-          ),
-          if (hasInterruptibleBot && liveWorkItems.isEmpty)
-            _buildInterruptBar(
-              context,
-              s: s,
-              isDark: isDark,
-              cs: cs,
+            _LiveWorkStatusBar(
+              controller: widget.controller,
+              roomId: widget.roomId,
               members: members,
-              typingPeers: typingPeers,
+              interrupting: _interrupting,
+              onInterrupt: () => _interruptWorkingBots(s),
             ),
-          if (pendingOutgoing.isNotEmpty)
-            _buildPendingQueueBar(
-              context,
-              s: s,
-              isDark: isDark,
-              cs: cs,
-              isMulti: isMulti,
-              pendingOutgoing: pendingOutgoing,
-            ),
-          if (mentionCandidates.isNotEmpty)
-            Container(
-              key: const ValueKey('chat-mention-menu'),
-              constraints: const BoxConstraints(maxHeight: 168),
-              decoration: BoxDecoration(
-                color: isDark ? AppColors.darkCard : cs.surface,
-                border: Border(
-                  top: BorderSide(
-                    color: isDark
-                        ? AppColors.darkBorder
-                        : AppColors.lightBorder,
+            if (hasInterruptibleBot && liveWorkItems.isEmpty)
+              _buildInterruptBar(
+                context,
+                s: s,
+                isDark: isDark,
+                cs: cs,
+                members: members,
+                typingPeers: typingPeers,
+              ),
+            if (pendingOutgoing.isNotEmpty)
+              _buildPendingQueueBar(
+                context,
+                s: s,
+                isDark: isDark,
+                cs: cs,
+                isMulti: isMulti,
+                pendingOutgoing: pendingOutgoing,
+              ),
+            if (mentionCandidates.isNotEmpty)
+              Container(
+                key: const ValueKey('chat-mention-menu'),
+                constraints: const BoxConstraints(maxHeight: 168),
+                decoration: BoxDecoration(
+                  color: isDark ? AppColors.darkCard : cs.surface,
+                  border: Border(
+                    top: BorderSide(
+                      color: isDark
+                          ? AppColors.darkBorder
+                          : AppColors.lightBorder,
+                    ),
                   ),
                 ),
-              ),
-              child: ListView.separated(
-                shrinkWrap: true,
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                itemCount: mentionCandidates.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
-                itemBuilder: (ctx, i) {
-                  final cand = mentionCandidates[i];
-                  return ListTile(
-                    dense: true,
-                    visualDensity: VisualDensity.compact,
-                    leading: CircleAvatar(
-                      radius: 13,
-                      backgroundColor: cand.isAll
-                          ? AppColors.amber.withValues(alpha: 0.22)
-                          : AppColors.avatarColorFor(
-                              cand.peer?.id ?? cand.label,
-                            ).withValues(alpha: 0.22),
-                      child: Text(
-                        cand.isAll ? '📢' : _monogram(cand.label),
-                        style: const TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    title: Text(
-                      '@${cand.label}',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    trailing: Text(
-                      cand.subtitle,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: cand.isAll
-                            ? AppColors.amber
-                            : (cand.peer?.isOnline == true
-                                  ? AppColors.emerald
-                                  : AppColors.darkMuted),
-                      ),
-                    ),
-                    onTap: () => _insertMention(cand),
-                  );
-                },
-              ),
-            ),
-          if (_replyTo != null)
-            Container(
-              decoration: BoxDecoration(
-                color: isDark ? AppColors.darkCard : cs.surface,
-                border: Border(
-                  top: BorderSide(
-                    color: isDark
-                        ? AppColors.darkBorderSubtle
-                        : AppColors.lightBorder,
-                  ),
-                ),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              child: Row(
-                children: [
-                  const Icon(Icons.reply, size: 16, color: AppColors.teal),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      '${widget.controller.senderLabelFor(_replyTo!)}: ${_replyTo!.text}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                  ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.close, size: 16),
-                    onPressed: () => setState(() => _replyTo = null),
-                  ),
-                ],
-              ),
-            ),
-          SafeArea(
-            top: false,
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
-              decoration: BoxDecoration(
-                color: isDark ? AppColors.darkChrome : AppColors.lightCard,
-                border: Border(
-                  top: BorderSide(
-                    color: isDark
-                        ? AppColors.darkBorder
-                        : AppColors.lightBorder,
-                  ),
-                ),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (_pendingAttachments.isNotEmpty)
-                    SizedBox(
-                      height: 42,
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Row(
-                          children: [
-                            for (
-                              var index = 0;
-                              index < _pendingAttachments.length;
-                              index++
-                            )
-                              Padding(
-                                padding: const EdgeInsets.only(right: 6),
-                                child: InputChip(
-                                  visualDensity: VisualDensity.compact,
-                                  avatar: const Icon(
-                                    Icons.insert_drive_file_outlined,
-                                    size: 16,
-                                  ),
-                                  label: ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      maxWidth: 150,
-                                    ),
-                                    child: Text(
-                                      _pendingAttachments[index].name,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                  deleteIcon: const Icon(Icons.close, size: 16),
-                                  onDeleted: _sending
-                                      ? null
-                                      : () => setState(
-                                          () => _pendingAttachments.removeAt(
-                                            index,
-                                          ),
-                                        ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      IconButton(
-                        tooltip: s.t('사진·파일 첨부', 'Attach files'),
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.all(6),
-                        constraints: const BoxConstraints(
-                          minWidth: 34,
-                          minHeight: 34,
-                        ),
-                        onPressed: _sending ? null : _addAttachments,
-                        icon: Icon(
-                          Icons.add_rounded,
-                          size: 24,
-                          color: cs.onSurface.withValues(alpha: 0.72),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: s.t(
-                          '업무 현황판에 자동 등록(📌)',
-                          'Auto-create task on board (📌)',
-                        ),
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.all(5),
-                        constraints: const BoxConstraints(
-                          minWidth: 30,
-                          minHeight: 34,
-                        ),
-                        onPressed: () =>
-                            setState(() => _createTask = !_createTask),
-                        icon: Icon(
-                          _createTask
-                              ? Icons.push_pin
-                              : Icons.push_pin_outlined,
-                          size: 18,
-                          color: _createTask
-                              ? AppColors.amber
-                              : cs.onSurface.withValues(alpha: 0.56),
-                        ),
-                      ),
-                      const SizedBox(width: 2),
-                      Expanded(
-                        child: TextField(
-                          controller: _textCtrl,
-                          minLines: 1,
-                          maxLines: 4,
-                          textInputAction: TextInputAction.send,
-                          onChanged: (_) => _syncMentionAutocomplete(),
-                          onSubmitted: (_) => _send(),
-                          decoration: InputDecoration(
-                            hintText: _createTask
-                                ? s.t(
-                                    '📌 업무로 보낼 지시 입력…',
-                                    '📌 Enter task instruction…',
-                                  )
-                                : _mentionIds.isNotEmpty
-                                ? s.t(
-                                    '${_mentionIds.map(widget.controller.peerLabelById).join(', ')}에게 전송…',
-                                    'Send to ${_mentionIds.map(widget.controller.peerLabelById).join(', ')}…',
-                                  )
-                                : isTaskTopic
-                                ? s.t(
-                                    '주제 대화방에 메시지 입력…',
-                                    'Message task topic…',
-                                  )
-                                : isBotPair
-                                ? s.t(
-                                    '두 봇에게 개입/메시지 보내기…',
-                                    'Message both bots…',
-                                  )
-                                : s.t('메시지 입력…', 'Type a message…'),
-                            filled: true,
-                            fillColor: isDark
-                                ? const Color(0xFF1A2230)
-                                : const Color(0xFFF1F5F6),
-                            suffixIcon: IconButton(
-                              key: const ValueKey('voice-mic-btn'),
-                              tooltip: s.t(
-                                '음성 입력 (입력창 확인 후 전송)',
-                                'Voice input (review before sending)',
-                              ),
-                              visualDensity: VisualDensity.compact,
-                              onPressed: _sending ? null : _toggleVoiceInput,
-                              icon: Icon(
-                                _voiceActive
-                                    ? Icons.stop_circle_rounded
-                                    : Icons.mic_none_rounded,
-                                size: 21,
-                                color: _voiceActive
-                                    ? AppColors.rose
-                                    : cs.onSurface.withValues(alpha: 0.62),
-                              ),
-                            ),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(23),
-                              borderSide: BorderSide(
-                                color: isDark
-                                    ? Colors.white.withValues(alpha: 0.08)
-                                    : Colors.black.withValues(alpha: 0.07),
-                              ),
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(23),
-                              borderSide: BorderSide(
-                                color: isDark
-                                    ? Colors.white.withValues(alpha: 0.08)
-                                    : Colors.black.withValues(alpha: 0.07),
-                              ),
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(23),
-                              borderSide: BorderSide(
-                                color: isDark
-                                    ? AppColors.teal
-                                    : AppColors.lightTeal,
-                                width: 1.3,
-                              ),
-                            ),
-                            contentPadding: const EdgeInsets.fromLTRB(
-                              16,
-                              10,
-                              6,
-                              10,
-                            ),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  itemCount: mentionCandidates.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (ctx, i) {
+                    final cand = mentionCandidates[i];
+                    return ListTile(
+                      dense: true,
+                      visualDensity: VisualDensity.compact,
+                      leading: CircleAvatar(
+                        radius: 13,
+                        backgroundColor: cand.isAll
+                            ? AppColors.amber.withValues(alpha: 0.22)
+                            : AppColors.avatarColorFor(
+                                cand.peer?.id ?? cand.label,
+                              ).withValues(alpha: 0.22),
+                        child: Text(
+                          cand.isAll ? '📢' : _monogram(cand.label),
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      FilledButton(
-                        onPressed: canSend ? _send : null,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: isDark
-                              ? AppColors.actionTealDark
-                              : AppColors.lightTeal,
-                          foregroundColor: Colors.white,
-                          disabledBackgroundColor: isDark
-                              ? AppColors.darkCard
-                              : const Color(0xFFE2E8F0),
-                          disabledForegroundColor: isDark
-                              ? AppColors.darkMuted
-                              : const Color(0xFF94A3B8),
-                          shape: const CircleBorder(),
-                          padding: const EdgeInsets.all(11),
-                          minimumSize: const Size(42, 42),
+                      title: Text(
+                        '@${cand.label}',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
                         ),
-                        child: _sending
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.arrow_upward_rounded, size: 20),
                       ),
-                    ],
+                      trailing: Text(
+                        cand.subtitle,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: cand.isAll
+                              ? AppColors.amber
+                              : (cand.peer?.isOnline == true
+                                    ? AppColors.emerald
+                                    : AppColors.darkMuted),
+                        ),
+                      ),
+                      onTap: () => _insertMention(cand),
+                    );
+                  },
+                ),
+              ),
+            if (_replyTo != null)
+              Container(
+                decoration: BoxDecoration(
+                  color: isDark ? AppColors.darkCard : cs.surface,
+                  border: Border(
+                    top: BorderSide(
+                      color: isDark
+                          ? AppColors.darkBorderSubtle
+                          : AppColors.lightBorder,
+                    ),
                   ),
-                ],
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 6,
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.reply, size: 16, color: AppColors.teal),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${widget.controller.senderLabelFor(_replyTo!)}: ${_replyTo!.text}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.close, size: 16),
+                      onPressed: () => setState(() => _replyTo = null),
+                    ),
+                  ],
+                ),
+              ),
+            SafeArea(
+              top: false,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+                decoration: BoxDecoration(
+                  color: isDark ? AppColors.darkChrome : AppColors.lightCard,
+                  border: Border(
+                    top: BorderSide(
+                      color: isDark
+                          ? AppColors.darkBorder
+                          : AppColors.lightBorder,
+                    ),
+                  ),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_pendingAttachments.isNotEmpty)
+                      SizedBox(
+                        height: 42,
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Row(
+                            children: [
+                              for (
+                                var index = 0;
+                                index < _pendingAttachments.length;
+                                index++
+                              )
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: InputChip(
+                                    visualDensity: VisualDensity.compact,
+                                    avatar: const Icon(
+                                      Icons.insert_drive_file_outlined,
+                                      size: 16,
+                                    ),
+                                    label: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 150,
+                                      ),
+                                      child: Text(
+                                        _pendingAttachments[index].name,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    deleteIcon: const Icon(
+                                      Icons.close,
+                                      size: 16,
+                                    ),
+                                    onDeleted: _sending
+                                        ? null
+                                        : () => setState(
+                                            () => _pendingAttachments.removeAt(
+                                              index,
+                                            ),
+                                          ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        IconButton(
+                          tooltip: s.t('사진·파일 첨부', 'Attach files'),
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.all(6),
+                          constraints: const BoxConstraints(
+                            minWidth: 34,
+                            minHeight: 34,
+                          ),
+                          onPressed: _sending ? null : _addAttachments,
+                          icon: Icon(
+                            Icons.add_rounded,
+                            size: 24,
+                            color: cs.onSurface.withValues(alpha: 0.72),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: s.t(
+                            '업무 현황판에 자동 등록(📌)',
+                            'Auto-create task on board (📌)',
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.all(5),
+                          constraints: const BoxConstraints(
+                            minWidth: 30,
+                            minHeight: 34,
+                          ),
+                          onPressed: () =>
+                              setState(() => _createTask = !_createTask),
+                          icon: Icon(
+                            _createTask
+                                ? Icons.push_pin
+                                : Icons.push_pin_outlined,
+                            size: 18,
+                            color: _createTask
+                                ? AppColors.amber
+                                : cs.onSurface.withValues(alpha: 0.56),
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        Expanded(
+                          child: TextField(
+                            controller: _textCtrl,
+                            minLines: 1,
+                            maxLines: 4,
+                            textInputAction: TextInputAction.send,
+                            onChanged: (_) => _syncMentionAutocomplete(),
+                            onSubmitted: (_) => _send(),
+                            decoration: InputDecoration(
+                              hintText: _createTask
+                                  ? s.t(
+                                      '📌 업무로 보낼 지시 입력…',
+                                      '📌 Enter task instruction…',
+                                    )
+                                  : _mentionIds.isNotEmpty
+                                  ? s.t(
+                                      '${_mentionIds.map(widget.controller.peerLabelById).join(', ')}에게 전송…',
+                                      'Send to ${_mentionIds.map(widget.controller.peerLabelById).join(', ')}…',
+                                    )
+                                  : isTaskTopic
+                                  ? s.t(
+                                      '주제 대화방에 메시지 입력…',
+                                      'Message task topic…',
+                                    )
+                                  : isBotPair
+                                  ? s.t(
+                                      '두 봇에게 개입/메시지 보내기…',
+                                      'Message both bots…',
+                                    )
+                                  : s.t('메시지 입력…', 'Type a message…'),
+                              filled: true,
+                              fillColor: isDark
+                                  ? const Color(0xFF1A2230)
+                                  : const Color(0xFFF1F5F6),
+                              suffixIcon: IconButton(
+                                key: const ValueKey('voice-mic-btn'),
+                                tooltip: s.t(
+                                  '음성 입력 (입력창 확인 후 전송)',
+                                  'Voice input (review before sending)',
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: _sending ? null : _toggleVoiceInput,
+                                icon: Icon(
+                                  _voiceActive
+                                      ? Icons.stop_circle_rounded
+                                      : Icons.mic_none_rounded,
+                                  size: 21,
+                                  color: _voiceActive
+                                      ? AppColors.rose
+                                      : cs.onSurface.withValues(alpha: 0.62),
+                                ),
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(23),
+                                borderSide: BorderSide(
+                                  color: isDark
+                                      ? Colors.white.withValues(alpha: 0.08)
+                                      : Colors.black.withValues(alpha: 0.07),
+                                ),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(23),
+                                borderSide: BorderSide(
+                                  color: isDark
+                                      ? Colors.white.withValues(alpha: 0.08)
+                                      : Colors.black.withValues(alpha: 0.07),
+                                ),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(23),
+                                borderSide: BorderSide(
+                                  color: isDark
+                                      ? AppColors.teal
+                                      : AppColors.lightTeal,
+                                  width: 1.3,
+                                ),
+                              ),
+                              contentPadding: const EdgeInsets.fromLTRB(
+                                16,
+                                10,
+                                6,
+                                10,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        FilledButton(
+                          onPressed: canSend ? _send : null,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: isDark
+                                ? AppColors.actionTealDark
+                                : AppColors.lightTeal,
+                            foregroundColor: Colors.white,
+                            disabledBackgroundColor: isDark
+                                ? AppColors.darkCard
+                                : const Color(0xFFE2E8F0),
+                            disabledForegroundColor: isDark
+                                ? AppColors.darkMuted
+                                : const Color(0xFF94A3B8),
+                            shape: const CircleBorder(),
+                            padding: const EdgeInsets.all(11),
+                            minimumSize: const Size(42, 42),
+                          ),
+                          child: _sending
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.arrow_upward_rounded,
+                                  size: 20,
+                                ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
           ],
         ],
       ),
@@ -3945,8 +4215,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             !widget.controller.isMySender(m.toId))
         ? ' → ${widget.controller.peerLabelById(m.toId)}'
         : '';
-    final singleTargetRoute =
-        (isMine && isGroup && item.recipients.length == 1)
+    final singleTargetRoute = (isMine && isGroup && item.recipients.length == 1)
         ? '→ ${widget.controller.peerLabelById(item.recipients.first.peerId)}'
         : null;
 
@@ -3976,6 +4245,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           : s.t('원본 메시지', 'Original message');
     }
 
+    final approval = _approvalForMessage(m);
     final parsedChoices = !isMine
         ? extractMessageChoices(m.text)
         : ParsedMessageChoices(bodyText: m.text, choices: const []);
@@ -3996,9 +4266,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         : (isDark ? const Color(0xFFEEF3FB) : const Color(0xFF111827));
     final peerBBorder = isPeerB
         ? Border.all(
-            color: isDark
-                ? const Color(0xFF434873)
-                : const Color(0xFFC7D2FE),
+            color: isDark ? const Color(0xFF434873) : const Color(0xFFC7D2FE),
             width: 0.8,
           )
         : null;
@@ -4165,10 +4433,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 : MainAxisAlignment.start,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (!alignRight) ...[
-                buildPeerAvatar(),
-                const SizedBox(width: 8),
-              ],
+              if (!alignRight) ...[buildPeerAvatar(), const SizedBox(width: 8)],
               Flexible(
                 child: Column(
                   crossAxisAlignment: alignRight
@@ -4265,201 +4530,248 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                       bottomRight: const Radius.circular(14),
                                     ),
                                   ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  if (quoteWho != null && quoteBody != null)
-                                    Container(
-                                      width: double.infinity,
-                                      margin: const EdgeInsets.only(bottom: 6),
-                                      padding: const EdgeInsets.only(bottom: 6),
-                                      decoration: BoxDecoration(
-                                        border: Border(
-                                          bottom: BorderSide(
-                                            color: bubbleFg.withValues(
-                                              alpha: isMine ? 0.16 : 0.14,
-                                            ),
-                                            width: 0.8,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      if (quoteWho != null && quoteBody != null)
+                                        Container(
+                                          width: double.infinity,
+                                          margin: const EdgeInsets.only(
+                                            bottom: 6,
                                           ),
-                                        ),
-                                      ),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            s.t('$quoteWho에게 답장', 'Reply to $quoteWho'),
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w700,
-                                              color: isMine
-                                                  ? const Color(0xFF0A4F48)
-                                                  : AppColors.teal,
-                                            ),
+                                          padding: const EdgeInsets.only(
+                                            bottom: 6,
                                           ),
-                                          const SizedBox(height: 1),
-                                          Text(
-                                            quoteBody,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 11.5,
-                                              color: bubbleFg.withValues(
-                                                alpha: 0.72,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  if (displayText.trim().isNotEmpty) ...[
-                                    if (_shouldCollapseLongMessage(displayText)) ...[
-                                      RichMessageBody(
-                                        text: _buildLongMessagePreview(displayText),
-                                        baseStyle: TextStyle(
-                                          fontSize: 13.5,
-                                          height: 1.44,
-                                          color: bubbleFg,
-                                        ),
-                                        isDark: isDark,
-                                        isMine: isMine,
-                                        maxLines: 12,
-                                        onOpenUrl: _openMarkdownLink,
-                                      ),
-                                      const SizedBox(height: 8),
-                                      InkWell(
-                                        key: ValueKey('msg-view-all-${m.id}'),
-                                        borderRadius: BorderRadius.circular(8),
-                                        onTap: () => _openFullMessageViewer(
-                                          context,
-                                          sender: isMine
-                                              ? s.t('나', 'Me')
-                                              : widget.controller
-                                                    .senderLabelFor(m),
-                                          timeLabel: _formatClock(m.sentAt, s),
-                                          text: displayText,
-                                          isMine: isMine,
-                                        ),
-                                        child: Container(
-                                          padding: const EdgeInsets.only(top: 7),
                                           decoration: BoxDecoration(
                                             border: Border(
-                                              top: BorderSide(
+                                              bottom: BorderSide(
                                                 color: bubbleFg.withValues(
-                                                  alpha: isMine ? 0.16 : 0.12,
+                                                  alpha: isMine ? 0.16 : 0.14,
                                                 ),
-                                                width: 0.7,
+                                                width: 0.8,
                                               ),
                                             ),
                                           ),
-                                          child: Row(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
                                             children: [
                                               Text(
-                                                s.t('전체보기', 'View all'),
+                                                s.t(
+                                                  '$quoteWho에게 답장',
+                                                  'Reply to $quoteWho',
+                                                ),
                                                 style: TextStyle(
-                                                  fontSize: 12.5,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: bubbleFg.withValues(
-                                                    alpha: 0.9,
-                                                  ),
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: isMine
+                                                      ? const Color(0xFF0A4F48)
+                                                      : AppColors.teal,
                                                 ),
                                               ),
-                                              const Spacer(),
-                                              Icon(
-                                                Icons.chevron_right_rounded,
-                                                size: 17,
-                                                color: bubbleFg.withValues(
-                                                  alpha: 0.72,
+                                              const SizedBox(height: 1),
+                                              Text(
+                                                quoteBody,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  color: bubbleFg.withValues(
+                                                    alpha: 0.72,
+                                                  ),
                                                 ),
                                               ),
                                             ],
                                           ),
                                         ),
-                                      ),
-                                    ] else
-                                      RichMessageBody(
-                                        text: displayText,
-                                        baseStyle: TextStyle(
-                                          fontSize: 13.5,
-                                          height: 1.44,
-                                          color: bubbleFg,
-                                        ),
-                                        isDark: isDark,
-                                        isMine: isMine,
-                                        onOpenUrl: _openMarkdownLink,
-                                      ),
-                                  ],
-                                  if (parsedChoices.choices.isNotEmpty)
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: 8),
-                                      child: Wrap(
-                                        spacing: 6,
-                                        runSpacing: 6,
-                                        children: [
-                                          for (final choice
-                                              in parsedChoices.choices)
-                                            OutlinedButton(
-                                              style: OutlinedButton.styleFrom(
-                                                foregroundColor: isDark
-                                                    ? AppColors.primaryText
-                                                    : AppColors.lightTeal,
-                                                backgroundColor: isDark
-                                                    ? AppColors.primaryBg
-                                                    : AppColors.lightTeal
-                                                          .withValues(
-                                                            alpha: 0.08,
-                                                          ),
-                                                side: BorderSide(
-                                                  color: isDark
-                                                      ? AppColors.primaryBorder
-                                                      : AppColors.lightTeal
-                                                            .withValues(
-                                                              alpha: 0.45,
-                                                            ),
+                                      if (displayText.trim().isNotEmpty) ...[
+                                        if (_shouldCollapseLongMessage(
+                                          displayText,
+                                        )) ...[
+                                          RichMessageBody(
+                                            text: _buildLongMessagePreview(
+                                              displayText,
+                                            ),
+                                            baseStyle: TextStyle(
+                                              fontSize: 13.5,
+                                              height: 1.44,
+                                              color: bubbleFg,
+                                            ),
+                                            isDark: isDark,
+                                            isMine: isMine,
+                                            maxLines: 12,
+                                            onOpenLink: (url, label) =>
+                                                _openMarkdownLink(
+                                                  url,
+                                                  label: label,
                                                 ),
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 11,
-                                                      vertical: 6,
+                                          ),
+                                          const SizedBox(height: 8),
+                                          InkWell(
+                                            key: ValueKey(
+                                              'msg-view-all-${m.id}',
+                                            ),
+                                            borderRadius: BorderRadius.circular(
+                                              8,
+                                            ),
+                                            onTap: () => _openFullMessageViewer(
+                                              context,
+                                              sender: isMine
+                                                  ? s.t('나', 'Me')
+                                                  : widget.controller
+                                                        .senderLabelFor(m),
+                                              timeLabel: _formatClock(
+                                                m.sentAt,
+                                                s,
+                                              ),
+                                              text: displayText,
+                                              isMine: isMine,
+                                            ),
+                                            child: Container(
+                                              padding: const EdgeInsets.only(
+                                                top: 7,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                border: Border(
+                                                  top: BorderSide(
+                                                    color: bubbleFg.withValues(
+                                                      alpha: isMine
+                                                          ? 0.16
+                                                          : 0.12,
                                                     ),
-                                                minimumSize: const Size(0, 32),
-                                                tapTargetSize:
-                                                    MaterialTapTargetSize
-                                                        .shrinkWrap,
-                                                shape: RoundedRectangleBorder(
-                                                  borderRadius:
-                                                      BorderRadius.circular(10),
+                                                    width: 0.7,
+                                                  ),
                                                 ),
                                               ),
-                                              onPressed: choicesDisabled
-                                                  ? null
-                                                  : () => _sendQuickChoice(
-                                                      m,
-                                                      choice,
+                                              child: Row(
+                                                children: [
+                                                  Text(
+                                                    s.t('전체보기', 'View all'),
+                                                    style: TextStyle(
+                                                      fontSize: 12.5,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      color: bubbleFg
+                                                          .withValues(
+                                                            alpha: 0.9,
+                                                          ),
                                                     ),
-                                              child: Text(
-                                                choice,
-                                                style: const TextStyle(
-                                                  fontSize: 12.5,
-                                                  fontWeight: FontWeight.w600,
-                                                ),
+                                                  ),
+                                                  const Spacer(),
+                                                  Icon(
+                                                    Icons.chevron_right_rounded,
+                                                    size: 17,
+                                                    color: bubbleFg.withValues(
+                                                      alpha: 0.72,
+                                                    ),
+                                                  ),
+                                                ],
                                               ),
                                             ),
-                                        ],
-                                      ),
-                                    ),
-                                  for (final att in m.attachments)
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: 6),
-                                      child: _buildAttachment(
-                                        context,
-                                        att,
-                                        bubbleFg,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
+                                          ),
+                                        ] else
+                                          RichMessageBody(
+                                            text: displayText,
+                                            baseStyle: TextStyle(
+                                              fontSize: 13.5,
+                                              height: 1.44,
+                                              color: bubbleFg,
+                                            ),
+                                            isDark: isDark,
+                                            isMine: isMine,
+                                            onOpenLink: (url, label) =>
+                                                _openMarkdownLink(
+                                                  url,
+                                                  label: label,
+                                                ),
+                                          ),
+                                      ],
+                                      if (approval != null)
+                                        _buildApprovalCard(s, approval, isDark),
+                                      if (parsedChoices.choices.isNotEmpty &&
+                                          approval == null)
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            top: 8,
+                                          ),
+                                          child: Wrap(
+                                            spacing: 6,
+                                            runSpacing: 6,
+                                            children: [
+                                              for (final choice
+                                                  in parsedChoices.choices)
+                                                OutlinedButton(
+                                                  style: OutlinedButton.styleFrom(
+                                                    foregroundColor: isDark
+                                                        ? AppColors.primaryText
+                                                        : AppColors.lightTeal,
+                                                    backgroundColor: isDark
+                                                        ? AppColors.primaryBg
+                                                        : AppColors.lightTeal
+                                                              .withValues(
+                                                                alpha: 0.08,
+                                                              ),
+                                                    side: BorderSide(
+                                                      color: isDark
+                                                          ? AppColors
+                                                                .primaryBorder
+                                                          : AppColors.lightTeal
+                                                                .withValues(
+                                                                  alpha: 0.45,
+                                                                ),
+                                                    ),
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal: 11,
+                                                          vertical: 6,
+                                                        ),
+                                                    minimumSize: const Size(
+                                                      0,
+                                                      32,
+                                                    ),
+                                                    tapTargetSize:
+                                                        MaterialTapTargetSize
+                                                            .shrinkWrap,
+                                                    shape: RoundedRectangleBorder(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            10,
+                                                          ),
+                                                    ),
+                                                  ),
+                                                  onPressed: choicesDisabled
+                                                      ? null
+                                                      : () => _sendQuickChoice(
+                                                          m,
+                                                          choice,
+                                                        ),
+                                                  child: Text(
+                                                    choice,
+                                                    style: const TextStyle(
+                                                      fontSize: 12.5,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                    ),
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                      for (final att in m.attachments)
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            top: 6,
+                                          ),
+                                          child: _buildAttachment(
+                                            context,
+                                            att,
+                                            bubbleFg,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
                               ],
                             ),
                           ),
@@ -4470,10 +4782,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   ],
                 ),
               ),
-              if (isPeerB) ...[
-                const SizedBox(width: 8),
-                buildPeerAvatar(),
-              ],
+              if (isPeerB) ...[const SizedBox(width: 8), buildPeerAvatar()],
             ],
           ),
         ],
@@ -5001,7 +5310,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       ),
                       isDark: isDark,
                       isMine: false,
-                      onOpenUrl: _openMarkdownLink,
+                      onOpenLink: (url, label) =>
+                          _openMarkdownLink(url, label: label),
                     ),
                   ),
                 ),
@@ -5027,12 +5337,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       ),
       builder: (ctx) {
         final maxHeight = MediaQuery.of(ctx).size.height * 0.78;
-        final textColor = isDark
-            ? AppColors.darkText
-            : const Color(0xFF0F172A);
-        final hintColor = isDark
-            ? AppColors.darkSoft
-            : const Color(0xFF475569);
+        final textColor = isDark ? AppColors.darkText : const Color(0xFF0F172A);
+        final hintColor = isDark ? AppColors.darkSoft : const Color(0xFF475569);
         final boxBg = isDark ? AppColors.darkCard : AppColors.lightBg;
         final boxBorder = isDark ? AppColors.darkBorder : AppColors.lightBorder;
         final accent = isDark ? AppColors.teal : AppColors.lightTeal;
@@ -5393,7 +5699,9 @@ List<_LiveWorkItem> _collectLiveWorkItems(
       final aname = meta.name.trim().isNotEmpty ? meta.name.trim() : aid;
       if (aid.isEmpty && aname.isEmpty) continue;
       final idKey = aid.isNotEmpty ? '$hid:id:${aid.toLowerCase()}' : '';
-      final nameKey = aname.isNotEmpty ? '$hid:name:${aname.toLowerCase()}' : '';
+      final nameKey = aname.isNotEmpty
+          ? '$hid:name:${aname.toLowerCase()}'
+          : '';
       if ((idKey.isNotEmpty && seenAgentKeys.contains(idKey)) ||
           (nameKey.isNotEmpty && seenAgentKeys.contains(nameKey))) {
         continue;
@@ -5478,13 +5786,17 @@ class _LiveWorkStatusBarState extends State<_LiveWorkStatusBar>
       vsync: this,
       duration: const Duration(milliseconds: 1200),
     );
-    _syncTimers(_collectLiveWorkItems(widget.controller, widget.members).isNotEmpty);
+    _syncTimers(
+      _collectLiveWorkItems(widget.controller, widget.members).isNotEmpty,
+    );
   }
 
   @override
   void didUpdateWidget(covariant _LiveWorkStatusBar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _syncTimers(_collectLiveWorkItems(widget.controller, widget.members).isNotEmpty);
+    _syncTimers(
+      _collectLiveWorkItems(widget.controller, widget.members).isNotEmpty,
+    );
   }
 
   void _syncTimers(bool active) {
@@ -5720,10 +6032,7 @@ class _LiveWorkStatusBarState extends State<_LiveWorkStatusBar>
 }
 
 class _LiveWorkDetailSheet extends StatefulWidget {
-  const _LiveWorkDetailSheet({
-    required this.controller,
-    required this.roomId,
-  });
+  const _LiveWorkDetailSheet({required this.controller, required this.roomId});
 
   final HubController controller;
   final String roomId;
@@ -6015,12 +6324,22 @@ class _BubbleTailPainter extends CustomPainter {
     if (isRight) {
       path.moveTo(0, 0);
       path.lineTo(size.width, 0);
-      path.quadraticBezierTo(size.width * 0.35, size.height * 0.35, 0, size.height);
+      path.quadraticBezierTo(
+        size.width * 0.35,
+        size.height * 0.35,
+        0,
+        size.height,
+      );
       path.close();
     } else {
       path.moveTo(size.width, 0);
       path.lineTo(0, 0);
-      path.quadraticBezierTo(size.width * 0.65, size.height * 0.35, size.width, size.height);
+      path.quadraticBezierTo(
+        size.width * 0.65,
+        size.height * 0.35,
+        size.width,
+        size.height,
+      );
       path.close();
     }
     canvas.drawPath(path, paint);
@@ -6029,4 +6348,83 @@ class _BubbleTailPainter extends CustomPainter {
   @override
   bool shouldRepaint(_BubbleTailPainter oldDelegate) =>
       oldDelegate.color != color || oldDelegate.isRight != isRight;
+}
+
+class _ReviseApprovalDialog extends StatefulWidget {
+  const _ReviseApprovalDialog({
+    required this.approvalId,
+    required this.title,
+    required this.labelText,
+    required this.hintText,
+    required this.emptyErrorText,
+    required this.cancelLabel,
+    required this.sendLabel,
+  });
+
+  final int approvalId;
+  final String title;
+  final String labelText;
+  final String hintText;
+  final String emptyErrorText;
+  final String cancelLabel;
+  final String sendLabel;
+
+  @override
+  State<_ReviseApprovalDialog> createState() => _ReviseApprovalDialogState();
+}
+
+class _ReviseApprovalDialogState extends State<_ReviseApprovalDialog> {
+  final TextEditingController _noteCtrl = TextEditingController();
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final trimmed = _noteCtrl.text.trim();
+    if (trimmed.isEmpty) {
+      setState(() => _errorText = widget.emptyErrorText);
+      return;
+    }
+    Navigator.of(context).pop(trimmed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        key: ValueKey('approval-revise-note-${widget.approvalId}'),
+        controller: _noteCtrl,
+        autofocus: true,
+        minLines: 2,
+        maxLines: 4,
+        onChanged: (_) {
+          if (_errorText != null) {
+            setState(() => _errorText = null);
+          }
+        },
+        decoration: InputDecoration(
+          labelText: widget.labelText,
+          hintText: widget.hintText,
+          errorText: _errorText,
+        ),
+        onSubmitted: (_) => _submit(),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(null),
+          child: Text(widget.cancelLabel),
+        ),
+        FilledButton(
+          key: ValueKey('approval-revise-submit-${widget.approvalId}'),
+          onPressed: _submit,
+          child: Text(widget.sendLabel),
+        ),
+      ],
+    );
+  }
 }

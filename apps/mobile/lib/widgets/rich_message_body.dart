@@ -47,7 +47,7 @@ final RegExp _kHeadingRe = RegExp(r'^(#{1,4})\s+(.+)$');
 final RegExp _kRuleRe = RegExp(r'^\s*(?:[-*_]\s*){3,}$');
 final RegExp _kFenceOpenRe = RegExp(r'^```([^\s`]*)\s*$');
 final RegExp _kInlineTokenRe = RegExp(
-  r'(`[^`\n]+`|\*\*[^*\n]+?\*\*|~~[^~\n]+?~~|\[([^\]\n]+)\]\((https?://[^\s)]+)\)|@[A-Za-z0-9가-힣._-]+)',
+  r'(`[^`\n]+`|\*\*[^*\n]+?\*\*|~~[^~\n]+?~~|\[([^\]\n]+)\]\((https?://[^\s)]+)\)|(https?://[^\s<>()\[\]{}]+)|@[A-Za-z0-9가-힣._-]+)',
 );
 
 /// Splits a Markdown pipe-table row into trimmed cell strings.
@@ -160,7 +160,9 @@ String buildSmartMessagePreview(
     return joined.endsWith('…') ? joined : '$joined…';
   }
 
-  var clipped = lines.length > maxLines ? lines.take(maxLines).join('\n') : trimmed;
+  var clipped = lines.length > maxLines
+      ? lines.take(maxLines).join('\n')
+      : trimmed;
   final runes = clipped.runes.toList();
   if (runes.length > maxChars) {
     clipped = String.fromCharCodes(runes.take(maxChars)).trimRight();
@@ -171,7 +173,10 @@ String buildSmartMessagePreview(
 }
 
 List<_MdBlock> _parseMarkdownBlocks(String text) {
-  final lines = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n');
+  final lines = text
+      .replaceAll('\r\n', '\n')
+      .replaceAll('\r', '\n')
+      .split('\n');
   final blocks = <_MdBlock>[];
   final paraBuf = <String>[];
 
@@ -211,7 +216,9 @@ List<_MdBlock> _parseMarkdownBlocks(String text) {
     // 2) GFM Pipe Table (header + separator + 0..N rows)
     if (i + 1 < lines.length) {
       final headerCells = _parsePipeCells(line);
-      final sepAligns = headerCells != null ? _parseTableSeparator(lines[i + 1]) : null;
+      final sepAligns = headerCells != null
+          ? _parseTableSeparator(lines[i + 1])
+          : null;
       if (headerCells != null && sepAligns != null) {
         flushParagraph();
         final colCount = headerCells.length > sepAligns.length
@@ -255,7 +262,9 @@ List<_MdBlock> _parseMarkdownBlocks(String text) {
     final headMatch = _kHeadingRe.firstMatch(line.trim());
     if (headMatch != null) {
       flushParagraph();
-      blocks.add(_MdHeadingBlock(headMatch.group(1)!.length, headMatch.group(2)!.trim()));
+      blocks.add(
+        _MdHeadingBlock(headMatch.group(1)!.length, headMatch.group(2)!.trim()),
+      );
       i++;
       continue;
     }
@@ -283,6 +292,7 @@ List<InlineSpan> buildRichMarkdownInlineSpans(
   required bool isDark,
   required bool isMine,
   void Function(String url)? onOpenUrl,
+  void Function(String url, String? label)? onOpenLink,
 }) {
   final matches = _kInlineTokenRe.allMatches(text);
   if (matches.isEmpty) {
@@ -301,10 +311,25 @@ List<InlineSpan> buildRichMarkdownInlineSpans(
       : (isDark ? AppColors.teal : AppColors.lightTeal);
 
   final spans = <InlineSpan>[];
+  void openLink(String url, String? label) {
+    if (onOpenLink != null) {
+      onOpenLink(url, label);
+    } else {
+      onOpenUrl?.call(url);
+    }
+  }
+
+  TapGestureRecognizer? linkRecognizer(String url, String? label) {
+    if (onOpenUrl == null && onOpenLink == null) return null;
+    return TapGestureRecognizer()..onTap = () => openLink(url, label);
+  }
+
   var cursor = 0;
   for (final m in matches) {
     if (m.start > cursor) {
-      spans.add(TextSpan(text: text.substring(cursor, m.start), style: baseStyle));
+      spans.add(
+        TextSpan(text: text.substring(cursor, m.start), style: baseStyle),
+      );
     }
     final tok = m.group(0)!;
     if (tok.startsWith('`') && tok.endsWith('`') && tok.length >= 2) {
@@ -332,7 +357,9 @@ List<InlineSpan> buildRichMarkdownInlineSpans(
           style: baseStyle.copyWith(decoration: TextDecoration.lineThrough),
         ),
       );
-    } else if (tok.startsWith('[') && m.group(2) != null && m.group(3) != null) {
+    } else if (tok.startsWith('[') &&
+        m.group(2) != null &&
+        m.group(3) != null) {
       final label = m.group(2)!;
       final url = m.group(3)!;
       spans.add(
@@ -343,11 +370,30 @@ List<InlineSpan> buildRichMarkdownInlineSpans(
             decoration: TextDecoration.underline,
             fontWeight: FontWeight.w600,
           ),
-          recognizer: onOpenUrl == null
-              ? null
-              : (TapGestureRecognizer()..onTap = () => onOpenUrl(url)),
+          recognizer: linkRecognizer(url, label),
         ),
       );
+    } else if (m.group(4) != null) {
+      final rawUrl = m.group(4)!;
+      final cleanUrl = rawUrl.replaceFirst(
+        RegExp(r'[.,!?;:…\u0027\u0022]+$'),
+        '',
+      );
+      final trailing = rawUrl.substring(cleanUrl.length);
+      spans.add(
+        TextSpan(
+          text: cleanUrl,
+          style: baseStyle.copyWith(
+            color: linkColor,
+            decoration: TextDecoration.underline,
+            fontWeight: FontWeight.w600,
+          ),
+          recognizer: linkRecognizer(cleanUrl, null),
+        ),
+      );
+      if (trailing.isNotEmpty) {
+        spans.add(TextSpan(text: trailing, style: baseStyle));
+      }
     } else if (tok.startsWith('@')) {
       spans.add(
         TextSpan(
@@ -380,6 +426,7 @@ class RichMessageBody extends StatelessWidget {
     required this.isMine,
     this.maxLines,
     this.onOpenUrl,
+    this.onOpenLink,
   });
 
   final String text;
@@ -388,6 +435,7 @@ class RichMessageBody extends StatelessWidget {
   final bool isMine;
   final int? maxLines;
   final void Function(String url)? onOpenUrl;
+  final void Function(String url, String? label)? onOpenLink;
 
   @override
   Widget build(BuildContext context) {
@@ -405,6 +453,7 @@ class RichMessageBody extends StatelessWidget {
             isDark: isDark,
             isMine: isMine,
             onOpenUrl: onOpenUrl,
+            onOpenLink: onOpenLink,
           ),
         ),
         maxLines: maxLines,
@@ -429,13 +478,19 @@ class RichMessageBody extends StatelessWidget {
                   isDark: isDark,
                   isMine: isMine,
                   onOpenUrl: onOpenUrl,
+                  onOpenLink: onOpenLink,
                 ),
               ),
             ),
           );
         case _MdHeadingBlock(:final level, :final text):
-          final fontSize = (baseStyle.fontSize ?? 13.5) +
-              (level == 1 ? 2.5 : level == 2 ? 1.5 : 0.5);
+          final fontSize =
+              (baseStyle.fontSize ?? 13.5) +
+              (level == 1
+                  ? 2.5
+                  : level == 2
+                  ? 1.5
+                  : 0.5);
           children.add(
             Text.rich(
               TextSpan(
@@ -449,6 +504,7 @@ class RichMessageBody extends StatelessWidget {
                   isDark: isDark,
                   isMine: isMine,
                   onOpenUrl: onOpenUrl,
+                  onOpenLink: onOpenLink,
                 ),
               ),
             ),
@@ -500,7 +556,9 @@ class RichMessageBody extends StatelessWidget {
                 style: baseStyle.copyWith(
                   fontSize: 10.5,
                   fontWeight: FontWeight.w600,
-                  color: (baseStyle.color ?? Colors.grey).withValues(alpha: 0.65),
+                  color: (baseStyle.color ?? Colors.grey).withValues(
+                    alpha: 0.65,
+                  ),
                 ),
               ),
             ),
@@ -526,7 +584,8 @@ class RichMessageBody extends StatelessWidget {
     List<_TableAlign> alignments,
     List<List<String>> rows,
   ) {
-    final fg = baseStyle.color ?? (isDark ? AppColors.darkText : AppColors.lightText);
+    final fg =
+        baseStyle.color ?? (isDark ? AppColors.darkText : AppColors.lightText);
     final borderColor = fg.withValues(alpha: isDark ? 0.18 : 0.15);
     final headerBg = isMine
         ? Colors.black.withValues(alpha: 0.09)
@@ -569,7 +628,10 @@ class RichMessageBody extends StatelessWidget {
               children: [
                 for (var c = 0; c < headers.length; c++)
                   ConstrainedBox(
-                    constraints: const BoxConstraints(minWidth: 52, maxWidth: 220),
+                    constraints: const BoxConstraints(
+                      minWidth: 52,
+                      maxWidth: 220,
+                    ),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
@@ -583,6 +645,7 @@ class RichMessageBody extends StatelessWidget {
                             isDark: isDark,
                             isMine: isMine,
                             onOpenUrl: onOpenUrl,
+                            onOpenLink: onOpenLink,
                           ),
                         ),
                         textAlign: toTextAlign(alignments[c]),
@@ -597,7 +660,10 @@ class RichMessageBody extends StatelessWidget {
                 children: [
                   for (var c = 0; c < headers.length; c++)
                     ConstrainedBox(
-                      constraints: const BoxConstraints(minWidth: 52, maxWidth: 240),
+                      constraints: const BoxConstraints(
+                        minWidth: 52,
+                        maxWidth: 240,
+                      ),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 10,
@@ -611,6 +677,7 @@ class RichMessageBody extends StatelessWidget {
                               isDark: isDark,
                               isMine: isMine,
                               onOpenUrl: onOpenUrl,
+                              onOpenLink: onOpenLink,
                             ),
                           ),
                           textAlign: toTextAlign(alignments[c]),

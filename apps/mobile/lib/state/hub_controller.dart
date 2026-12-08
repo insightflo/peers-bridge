@@ -248,6 +248,13 @@ class HubController extends ChangeNotifier {
   List<TaskItem> _tasks = const [];
   List<TaskItem> get tasks => _tasks;
 
+  List<HumanApproval> _approvals = const [];
+  List<HumanApproval> get approvals => _approvals;
+
+  List<HumanApproval> get pendingApprovals => _approvals
+      .where((approval) => approval.isPending)
+      .toList(growable: false);
+
   Map<String, int> _taskCounts = const {};
   Map<String, int> get taskCounts => _taskCounts;
 
@@ -1247,6 +1254,7 @@ class HubController extends ChangeNotifier {
     _peers = const [];
     _rooms = const [];
     _tasks = const [];
+    _approvals = const [];
     _taskCounts = const {};
     _roomMessages.clear();
     _roomHasMore.clear();
@@ -1892,6 +1900,7 @@ class HubController extends ChangeNotifier {
     _highestNotifiedMsgId = 0;
     _resetUpdateState();
     _telephonyConfig = const TelephonyConfig.empty();
+    _approvals = const [];
     notifyListeners();
 
     try {
@@ -2071,6 +2080,7 @@ class HubController extends ChangeNotifier {
     _peers = snap.peers;
     _rooms = snap.rooms;
     _tasks = snap.tasks;
+    _approvals = snap.approvals;
     _taskCounts = snap.taskCounts;
     _autoTaskEnabled = snap.autoTaskEnabled;
 
@@ -2399,6 +2409,52 @@ class HubController extends ChangeNotifier {
 
     if (resolved.isNotEmpty) return resolved;
     return pool.where((b) => poolIds.contains(b.id)).map((b) => b.id).toList();
+  }
+
+  Future<HumanApproval> decideApproval(
+    int approvalId, {
+    required String decision,
+    String? note,
+  }) async {
+    final c = _client;
+    if (c == null) throw HubApiException('허브에 연결되지 않았습니다.');
+    final HumanApproval updated;
+    try {
+      updated = await c.decideApproval(
+        approvalId,
+        decision: decision,
+        note: note,
+        decidedBy: mePeer?.id,
+      );
+    } on HubApiException catch (e) {
+      if (e.statusCode == 409) {
+        unawaited(refresh());
+      }
+      rethrow;
+    }
+    final next = <HumanApproval>[];
+    var replaced = false;
+    for (final approval in _approvals) {
+      if (approval.id == updated.id) {
+        next.add(updated);
+        replaced = true;
+      } else {
+        next.add(approval);
+      }
+    }
+    if (!replaced) next.add(updated);
+    _approvals = List<HumanApproval>.unmodifiable(next);
+    notifyListeners();
+    await refresh();
+    return updated;
+  }
+
+  Future<LinkSafetyResult?> checkLinkSafety(String url, {String? label}) async {
+    try {
+      return await _client?.checkLinkSafety(url, label: label);
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> sendRoomMessage({
