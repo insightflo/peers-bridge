@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/app_strings.dart';
@@ -22,6 +25,7 @@ import '../widgets/link_safety_sheet.dart';
 import '../widgets/rich_message_body.dart';
 import '../widgets/typing_dots.dart';
 import '../widgets/voice_settings_sheet.dart';
+import 'board_tab.dart';
 import 'voice_call_screen.dart';
 
 typedef PendingAttachmentPicker = Future<List<PendingAttachment>> Function();
@@ -105,6 +109,7 @@ class ChatRoomScreen extends StatefulWidget {
     this.attachmentLauncher,
     this.voiceService,
     this.mediaViewerService,
+    this.onOpenBoard,
   });
 
   final HubController controller;
@@ -113,14 +118,41 @@ class ChatRoomScreen extends StatefulWidget {
   final AttachmentLauncher? attachmentLauncher;
   final VoiceService? voiceService;
   final MediaViewerService? mediaViewerService;
+  final VoidCallback? onOpenBoard;
 
   @override
   State<ChatRoomScreen> createState() => _ChatRoomScreenState();
 }
 
+enum _OptimisticSendStatus { sending, failed }
+
+class _OptimisticMessage {
+  _OptimisticMessage({
+    required this.localId,
+    required this.text,
+    required this.createdAt,
+    required this.replyToId,
+    required this.createTask,
+    required this.mentionPeerIds,
+    required this.includeOfflineInAll,
+  });
+
+  final String localId;
+  final String text;
+  final DateTime createdAt;
+  final int? replyToId;
+  final bool createTask;
+  final List<String>? mentionPeerIds;
+  final bool includeOfflineInAll;
+  _OptimisticSendStatus status = _OptimisticSendStatus.sending;
+  String? errorText;
+}
+
 class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final _textCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
+  final _searchCtrl = TextEditingController();
+  final _searchFocusNode = FocusNode();
 
   static const int _maxAttachments = 5;
 
@@ -155,35 +187,510 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   int _mentionEnd = -1;
   String _mentionQuery = '';
 
+  // Round-1 UX state: per-room draft persistence, unread divider watermark,
+  // in-room search, jump-to-message highlight, and optimistic outbound overlay.
+  Timer? _draftSaveTimer;
+  bool _userTypedBeforeDraftLoad = false;
+  bool _suppressDraftListener = false;
+  String _lastPersistedDraft = '';
+  int? _firstUnreadMsgId;
+  bool _pendingInitialUnreadCapture = false;
+  bool _searchOpen = false;
+  String _searchQuery = '';
+  int _searchMatchIndex = 0;
+  final Map<int, GlobalKey> _messageItemKeys = {};
+  int _jumpGeneration = 0;
+  int? _highlightedMessageId;
+  Timer? _highlightTimer;
+  final List<_OptimisticMessage> _optimisticMessages = [];
+  int _optimisticSeq = 0;
+
   VoiceService get _voice => widget.voiceService ?? VoiceService.instance;
 
-  @override
-  void initState() {
-    super.initState();
-    widget.controller.addListener(_onStateChanged);
-    _scrollCtrl.addListener(_onScroll);
-    _voiceSub = _voice.events.listen(_onVoiceEvent);
-    final cachedMsgs = widget.controller.messagesForRoom(widget.roomId);
-    if (cachedMsgs.isNotEmpty) {
-      _lastSeenLatestMsgId = cachedMsgs.last.id;
-      _scrollToBottom(animate: false, settlePasses: 4);
+  String get _draftStorageKey =>
+      'peers_bridge.draft.${widget.controller.activeHub?.id ?? 'default'}.${widget.roomId}';
+
+  void _snapshotInitialUnreadWatermark(String roomId) {
+    _firstUnreadMsgId = null;
+    _pendingInitialUnreadCapture = false;
+    if (roomId.startsWith('peer:') || roomId == 'history') return;
+    final cachedMsgs = widget.controller.messagesForRoom(roomId);
+    if (cachedMsgs.isEmpty) {
+      // Room wasn't pre-cached in snapshot; capture earliest unread incoming
+      // message when loadRoomInitial populates messages before read-ack settles.
+      _pendingInitialUnreadCapture = true;
+      return;
     }
+    final preOpenUnread = widget.controller.unreadCountForRoom(roomId);
+    if (preOpenUnread <= 0) return;
+    final myId = widget.controller.mePeer?.id;
+    final unreadIncoming = cachedMsgs.where((m) {
+      if (m.fromId == myId || m.fromId == 'dashboard') return false;
+      if (widget.controller.isMySender(m.fromId)) return false;
+      if (widget.controller.isBotToBotMessage(
+        m,
+        classifiedRoomId: roomId,
+      )) {
+        return false;
+      }
+      if (!widget.controller.isMySender(m.toId)) return false;
+      if (m.delivered) return false;
+      return true;
+    }).toList();
+    if (unreadIncoming.isNotEmpty) {
+      final firstUnreadIdx = (unreadIncoming.length - preOpenUnread).clamp(
+        0,
+        unreadIncoming.length - 1,
+      );
+      _firstUnreadMsgId = unreadIncoming[firstUnreadIdx].id;
+    }
+  }
+
+  void _captureInitialUnreadIfPending(String roomId, List<ChatMessage> msgs) {
+    if (!_pendingInitialUnreadCapture || msgs.isEmpty) return;
+    _pendingInitialUnreadCapture = false;
+    if (_firstUnreadMsgId != null) return;
+    if (roomId.startsWith('peer:') || roomId == 'history') return;
+    final myId = widget.controller.mePeer?.id;
+    for (final m in msgs) {
+      if (m.fromId == myId || m.fromId == 'dashboard') continue;
+      if (widget.controller.isMySender(m.fromId)) continue;
+      if (widget.controller.isBotToBotMessage(
+        m,
+        classifiedRoomId: roomId,
+      )) {
+        continue;
+      }
+      if (!widget.controller.isMySender(m.toId)) continue;
+      if (m.delivered) continue;
+      _firstUnreadMsgId = m.id;
+      break;
+    }
+  }
+
+  void _openAndLoadRoom(String targetRoomId) {
     Future<void>.microtask(() {
-      if (!mounted) return;
-      widget.controller.setOpenRoom(widget.roomId);
-      widget.controller.loadRoomInitial(widget.roomId).then((_) {
-        if (!mounted) return;
-        final msgs = widget.controller.messagesForRoom(widget.roomId);
+      if (!mounted || widget.roomId != targetRoomId) return;
+      widget.controller.setOpenRoom(targetRoomId);
+      widget.controller.loadRoomInitial(targetRoomId).then((_) {
+        if (!mounted || widget.roomId != targetRoomId) return;
+        final msgs = widget.controller.messagesForRoom(targetRoomId);
+        _captureInitialUnreadIfPending(targetRoomId, msgs);
+        _pendingInitialUnreadCapture = false;
         if (msgs.isNotEmpty) {
           _lastSeenLatestMsgId = msgs.last.id;
         }
+        setState(() {});
         _scrollToBottom(animate: false, settlePasses: 4, markInitialDone: true);
       });
     });
   }
 
   @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onStateChanged);
+    _scrollCtrl.addListener(_onScroll);
+    _textCtrl.addListener(_onComposerTextChanged);
+    _voiceSub = _voice.events.listen(_onVoiceEvent);
+    final cachedMsgs = widget.controller.messagesForRoom(widget.roomId);
+    // Snapshot exact unread incoming watermark BEFORE setOpenRoom clears it.
+    _snapshotInitialUnreadWatermark(widget.roomId);
+    unawaited(_restoreDraft());
+    if (cachedMsgs.isNotEmpty) {
+      _lastSeenLatestMsgId = cachedMsgs.last.id;
+      _scrollToBottom(animate: false, settlePasses: 4);
+    }
+    _openAndLoadRoom(widget.roomId);
+  }
+
+  void _onComposerTextChanged() {
+    if (_suppressDraftListener) return;
+    _userTypedBeforeDraftLoad = true;
+    _scheduleDraftSave();
+  }
+
+  Future<void> _restoreDraft() async {
+    final targetRoomId = widget.roomId;
+    final key = _draftStorageKey;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(key) ?? '';
+      if (!mounted || widget.roomId != targetRoomId || saved.isEmpty) return;
+      if (_userTypedBeforeDraftLoad || _textCtrl.text.isNotEmpty) return;
+      _lastPersistedDraft = saved;
+      _suppressDraftListener = true;
+      _textCtrl.value = TextEditingValue(
+        text: saved,
+        selection: TextSelection.collapsed(offset: saved.length),
+      );
+      _suppressDraftListener = false;
+      setState(() {});
+    } catch (_) {
+      _suppressDraftListener = false;
+    }
+  }
+
+  void _scheduleDraftSave() {
+    _draftSaveTimer?.cancel();
+    final draftText = _textCtrl.text;
+    _draftSaveTimer = Timer(const Duration(milliseconds: 250), () {
+      unawaited(_persistDraftNow(draftText));
+    });
+  }
+
+  Future<void> _persistDraftNow(String value, {String? storageKey}) async {
+    final key = storageKey ?? _draftStorageKey;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (value.trim().isEmpty) {
+        if (_lastPersistedDraft.isNotEmpty || prefs.containsKey(key)) {
+          await prefs.remove(key);
+        }
+        if (storageKey == null) _lastPersistedDraft = '';
+      } else {
+        await prefs.setString(key, value);
+        if (storageKey == null) _lastPersistedDraft = value;
+      }
+    } catch (_) {}
+  }
+
+  void _clearDraftImmediately() {
+    _draftSaveTimer?.cancel();
+    _draftSaveTimer = null;
+    _lastPersistedDraft = '';
+    unawaited(_persistDraftNow(''));
+  }
+
+  GlobalKey _keyForMessage(int msgId) {
+    return _messageItemKeys.putIfAbsent(msgId, () => GlobalKey());
+  }
+
+  List<int> _computeSearchMatches(List<TimelineMessage> timeline) {
+    final q = _searchQuery.trim().toLowerCase();
+    if (q.isEmpty) return const [];
+    final out = <int>[];
+    for (var i = 0; i < timeline.length; i++) {
+      final m = timeline[i].primary;
+      if (m.text.toLowerCase().contains(q) ||
+          widget.controller.senderLabelFor(m).toLowerCase().contains(q)) {
+        out.add(i);
+      }
+    }
+    return out;
+  }
+
+  void _toggleSearch() {
+    setState(() {
+      _searchOpen = !_searchOpen;
+      if (!_searchOpen) {
+        _searchCtrl.clear();
+        _searchQuery = '';
+        _searchMatchIndex = 0;
+      }
+    });
+    if (_searchOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _searchFocusNode.requestFocus();
+      });
+    }
+  }
+
+  void _closeSearch() {
+    if (!_searchOpen) return;
+    setState(() {
+      _searchOpen = false;
+      _searchCtrl.clear();
+      _searchQuery = '';
+      _searchMatchIndex = 0;
+    });
+  }
+
+  void _stepSearchMatch(
+    int delta,
+    List<TimelineMessage> timeline, {
+    required int leadingOffset,
+    required int totalItems,
+  }) {
+    final matches = _computeSearchMatches(timeline);
+    if (matches.isEmpty) return;
+    final nextIdx =
+        ((_searchMatchIndex + delta) % matches.length + matches.length) %
+        matches.length;
+    setState(() => _searchMatchIndex = nextIdx);
+    final targetMsgId = timeline[matches[nextIdx]].primary.id;
+    _jumpToMessageId(
+      targetMsgId,
+      timeline,
+      leadingOffset: leadingOffset,
+      totalItems: totalItems,
+    );
+  }
+
+  void _jumpToMessageId(
+    int messageId,
+    List<TimelineMessage> timeline, {
+    required int leadingOffset,
+    required int totalItems,
+  }) {
+    var targetTimelineIdx = -1;
+    for (var i = 0; i < timeline.length; i++) {
+      if (timeline[i].primary.id == messageId ||
+          timeline[i].ids.contains(messageId)) {
+        targetTimelineIdx = i;
+        break;
+      }
+    }
+    if (targetTimelineIdx < 0) return;
+    final primaryId = timeline[targetTimelineIdx].primary.id;
+    final gen = ++_jumpGeneration;
+    _highlightTimer?.cancel();
+    setState(() => _highlightedMessageId = primaryId);
+    _highlightTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (mounted && _highlightedMessageId == primaryId) {
+        setState(() => _highlightedMessageId = null);
+      }
+    });
+
+    final ctx = _messageItemKeys[primaryId]?.currentContext;
+    if (ctx != null) {
+      unawaited(
+        Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+          alignment: 0.35,
+        ),
+      );
+      return;
+    }
+
+    // Offscreen lazy ListView.builder fallback: bounded iterative binary/step
+    // seek across post-frame callbacks so variable-height lists converge cleanly.
+    if (!_scrollCtrl.hasClients) return;
+    if (_scrollCtrl.position.maxScrollExtent <= 0) return;
+
+    const maxIterations = 12;
+    var lowPx = 0.0;
+    var highPx = _scrollCtrl.position.maxScrollExtent;
+
+    void seekStep(int step) {
+      if (!mounted || gen != _jumpGeneration || !_scrollCtrl.hasClients) {
+        return;
+      }
+      final mountedCtx = _messageItemKeys[primaryId]?.currentContext;
+      if (mountedCtx != null) {
+        unawaited(
+          Scrollable.ensureVisible(
+            mountedCtx,
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            alignment: 0.35,
+          ),
+        );
+        return;
+      }
+      if (step >= maxIterations) return;
+
+      final pos = _scrollCtrl.position;
+      final currentOffset = pos.pixels;
+      final maxExtent = pos.maxScrollExtent;
+      final viewport = pos.viewportDimension;
+      if (maxExtent <= 0) return;
+
+      lowPx = lowPx.clamp(0.0, maxExtent);
+      highPx = highPx.clamp(0.0, maxExtent);
+
+      final vpObj = pos.context.notificationContext?.findRenderObject();
+      final vpBox = vpObj is RenderBox && vpObj.hasSize ? vpObj : null;
+
+      var visibleMinIdx = -1;
+      var visibleMaxIdx = -1;
+      var mountedCount = 0;
+      var mountedHeightSum = 0.0;
+      for (var i = 0; i < timeline.length; i++) {
+        final itemCtx =
+            _messageItemKeys[timeline[i].primary.id]?.currentContext;
+        if (itemCtx == null) continue;
+        final ro = itemCtx.findRenderObject();
+        if (ro is! RenderBox || !ro.hasSize || ro.size.height <= 0) continue;
+        var keptAliveOffscreen = false;
+        RenderObject? cursor = ro;
+        while (cursor != null && cursor != vpBox) {
+          final pd = cursor.parentData;
+          if (pd is SliverMultiBoxAdaptorParentData) {
+            keptAliveOffscreen = pd.keptAlive;
+            break;
+          }
+          cursor = cursor.parent;
+        }
+        if (keptAliveOffscreen) continue;
+        if (vpBox != null) {
+          final top = ro.localToGlobal(Offset.zero, ancestor: vpBox).dy;
+          final bottom = top + ro.size.height;
+          if (bottom < -viewport || top > vpBox.size.height + viewport) {
+            continue;
+          }
+        }
+        if (visibleMinIdx == -1) visibleMinIdx = i;
+        visibleMaxIdx = i;
+        mountedHeightSum += ro.size.height;
+        mountedCount++;
+      }
+
+      final avgItemHeight = mountedCount > 0
+          ? (mountedHeightSum / mountedCount)
+          : (viewport > 0 ? viewport / 6.0 : 80.0);
+
+      double nextOffset;
+      if (visibleMinIdx == -1) {
+        final listIdx = leadingOffset + targetTimelineIdx;
+        final denom = (totalItems - 1).clamp(1, 1000000);
+        nextOffset = ((listIdx / denom) * maxExtent).clamp(0.0, maxExtent);
+      } else if (targetTimelineIdx < visibleMinIdx) {
+        highPx = math.min(highPx, currentOffset);
+        if (highPx <= lowPx + 1.0) {
+          lowPx = 0.0;
+        }
+        final itemsAway = visibleMinIdx - targetTimelineIdx;
+        if (step == 0 && visibleMinIdx > 0) {
+          nextOffset = ((targetTimelineIdx / visibleMinIdx) * currentOffset)
+              .clamp(lowPx, highPx);
+        } else if (itemsAway <= math.max(mountedCount, 4)) {
+          final stepPx = math.max(viewport * 0.7, itemsAway * avgItemHeight);
+          nextOffset = (currentOffset - stepPx).clamp(lowPx, highPx);
+        } else if (highPx - lowPx < viewport * 0.5) {
+          lowPx = 0.0;
+          final stepPx = math.max(viewport * 0.85, itemsAway * avgItemHeight);
+          nextOffset = (currentOffset - stepPx).clamp(0.0, maxExtent);
+        } else {
+          nextOffset = (lowPx + highPx) / 2.0;
+        }
+        if ((nextOffset - currentOffset).abs() < 1.0) {
+          lowPx = 0.0;
+          final stepPx = math.max(viewport * 0.85, avgItemHeight);
+          nextOffset = (currentOffset - stepPx).clamp(0.0, maxExtent);
+        }
+      } else if (targetTimelineIdx > visibleMaxIdx) {
+        lowPx = math.max(lowPx, currentOffset);
+        if (lowPx >= highPx - 1.0) {
+          highPx = maxExtent;
+        }
+        final itemsAway = targetTimelineIdx - visibleMaxIdx;
+        if (step == 0 && visibleMaxIdx < timeline.length - 1) {
+          final frac =
+              (targetTimelineIdx - visibleMaxIdx) /
+              (timeline.length - 1 - visibleMaxIdx);
+          nextOffset = (currentOffset + frac * (maxExtent - currentOffset))
+              .clamp(lowPx, highPx);
+        } else if (itemsAway <= math.max(mountedCount, 4)) {
+          final stepPx = math.max(viewport * 0.7, itemsAway * avgItemHeight);
+          nextOffset = (currentOffset + stepPx).clamp(lowPx, highPx);
+        } else if (highPx - lowPx < viewport * 0.5) {
+          highPx = maxExtent;
+          final stepPx = math.max(viewport * 0.85, itemsAway * avgItemHeight);
+          nextOffset = (currentOffset + stepPx).clamp(0.0, maxExtent);
+        } else {
+          nextOffset = (lowPx + highPx) / 2.0;
+        }
+        if ((nextOffset - currentOffset).abs() < 1.0) {
+          highPx = maxExtent;
+          final stepPx = math.max(viewport * 0.85, avgItemHeight);
+          nextOffset = (currentOffset + stepPx).clamp(0.0, maxExtent);
+        }
+      } else {
+        return;
+      }
+
+      if ((nextOffset - currentOffset).abs() < 0.5) return;
+      _scrollCtrl.jumpTo(nextOffset);
+      WidgetsBinding.instance.addPostFrameCallback((_) => seekStep(step + 1));
+    }
+
+    seekStep(0);
+  }
+
+  Future<void> _retryConnection() async {
+    if (widget.controller.activeHub != null) {
+      await widget.controller.connectActiveHub();
+      if (mounted) {
+        await widget.controller.loadRoomInitial(widget.roomId);
+      }
+    } else {
+      await widget.controller.refresh();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant ChatRoomScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onStateChanged);
+      if (oldWidget.controller.currentlyOpenRoomId == oldWidget.roomId) {
+        Future<void>.microtask(() {
+          if (oldWidget.controller.currentlyOpenRoomId == oldWidget.roomId) {
+            oldWidget.controller.setOpenRoom(null);
+          }
+        });
+      }
+      widget.controller.addListener(_onStateChanged);
+    }
+    if (oldWidget.roomId != widget.roomId ||
+        oldWidget.controller != widget.controller) {
+      _draftSaveTimer?.cancel();
+      _draftSaveTimer = null;
+      final oldKey =
+          'peers_bridge.draft.${oldWidget.controller.activeHub?.id ?? 'default'}.${oldWidget.roomId}';
+      unawaited(_persistDraftNow(_textCtrl.text, storageKey: oldKey));
+      _suppressDraftListener = true;
+      _textCtrl.clear();
+      _suppressDraftListener = false;
+      _userTypedBeforeDraftLoad = false;
+      _lastPersistedDraft = '';
+      _optimisticMessages.clear();
+      _replyTo = null;
+      _mentionIds.clear();
+      _mentionStart = -1;
+      _mentionEnd = -1;
+      _mentionQuery = '';
+      _searchOpen = false;
+      _searchCtrl.clear();
+      _searchQuery = '';
+      _searchMatchIndex = 0;
+      _highlightTimer?.cancel();
+      _highlightTimer = null;
+      _highlightedMessageId = null;
+      _jumpGeneration++;
+      _messageItemKeys.clear();
+      _showScrollToBottom = false;
+      _pendingNewCount = 0;
+      _initialScrollDone = false;
+      _lastSeenLatestMsgId = 0;
+
+      // Snapshot new room's unread watermark BEFORE setOpenRoom clears it.
+      _snapshotInitialUnreadWatermark(widget.roomId);
+      unawaited(_restoreDraft());
+      final cachedMsgs = widget.controller.messagesForRoom(widget.roomId);
+      if (cachedMsgs.isNotEmpty) {
+        _lastSeenLatestMsgId = cachedMsgs.last.id;
+        _scrollToBottom(animate: false, settlePasses: 4);
+      }
+      _openAndLoadRoom(widget.roomId);
+    }
+  }
+
+  @override
   void dispose() {
+    _jumpGeneration++;
+    _draftSaveTimer?.cancel();
+    _draftSaveTimer = null;
+    _highlightTimer?.cancel();
+    _highlightTimer = null;
+    _textCtrl.removeListener(_onComposerTextChanged);
+    final finalDraft = _textCtrl.text;
+    if (finalDraft != _lastPersistedDraft) {
+      unawaited(_persistDraftNow(finalDraft));
+    }
     _ttsPlaySeq++;
     if (_ttsSegmentDone != null && !_ttsSegmentDone!.isCompleted) {
       _ttsSegmentDone!.complete();
@@ -195,6 +702,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     if (_speakingMsgId != null) unawaited(_voice.stopSpeak());
     widget.controller.removeListener(_onStateChanged);
     widget.controller.setOpenRoom(null);
+    _searchFocusNode.dispose();
+    _searchCtrl.dispose();
     _scrollCtrl.dispose();
     _textCtrl.dispose();
     super.dispose();
@@ -843,6 +1352,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   void _onStateChanged() {
     if (!mounted) return;
     final msgs = widget.controller.messagesForRoom(widget.roomId);
+    _captureInitialUnreadIfPending(widget.roomId, msgs);
     final latestId = msgs.isNotEmpty ? msgs.last.id : 0;
     if (latestId > _lastSeenLatestMsgId) {
       if (_lastSeenLatestMsgId > 0) {
@@ -1426,8 +1936,48 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final attachments = overrideText != null
         ? const <PendingAttachment>[]
         : List<PendingAttachment>.unmodifiable(_pendingAttachments);
-    if ((text.isEmpty && attachments.isEmpty) || _sending) return;
-    setState(() => _sending = true);
+    if (text.isEmpty && attachments.isEmpty) return;
+
+    // Attachment uploads keep pending chips in the composer on failure so the
+    // user can retry upload directly; text-only messages use optimistic overlay.
+    if (attachments.isEmpty) {
+      final opt = _OptimisticMessage(
+        localId: 'opt-${++_optimisticSeq}',
+        text: text,
+        createdAt: DateTime.now(),
+        replyToId: overrideReplyToId ?? _replyTo?.id,
+        createTask: overrideText != null ? false : _createTask,
+        mentionPeerIds: _mentionIds.isEmpty ? null : _mentionIds.toList(),
+        includeOfflineInAll: _allIncludeOffline,
+      );
+      if (overrideText == null) {
+        _suppressDraftListener = true;
+        _textCtrl.clear();
+        _suppressDraftListener = false;
+        _clearDraftImmediately();
+      }
+      setState(() {
+        _firstUnreadMsgId = null;
+        if (overrideText == null) {
+          _replyTo = null;
+          _createTask = false;
+          _mentionIds.clear();
+          _mentionStart = -1;
+          _mentionEnd = -1;
+          _mentionQuery = '';
+        }
+        _optimisticMessages.add(opt);
+      });
+      _scrollToBottom();
+      await _dispatchOptimisticMessage(opt);
+      return;
+    }
+
+    if (_sending) return;
+    setState(() {
+      _sending = true;
+      _firstUnreadMsgId = null;
+    });
     try {
       await widget.controller.sendRoomMessage(
         roomId: widget.roomId,
@@ -1435,11 +1985,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         replyToId: overrideReplyToId ?? _replyTo?.id,
         createTask: overrideText != null ? false : _createTask,
         mentionPeerIds: _mentionIds.isEmpty ? null : _mentionIds.toList(),
-        attachments: attachments.isEmpty ? null : attachments,
+        attachments: attachments,
         includeOfflineInAll: _allIncludeOffline,
       );
       if (overrideText == null) {
+        _suppressDraftListener = true;
         _textCtrl.clear();
+        _suppressDraftListener = false;
+        _clearDraftImmediately();
         setState(() {
           _replyTo = null;
           _createTask = false;
@@ -1453,41 +2006,88 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       _scrollToBottom();
     } catch (e) {
       if (!mounted) return;
-      final s = AppStrings.of(context, widget.controller);
-      final isAuthErr =
-          e is HubApiException &&
-          (e.authGate != AuthGateType.none ||
-              e.statusCode == 401 ||
-              e.statusCode == 403);
-      if (isAuthErr) {
-        widget.controller.recordApiAuthFailure(e);
-      }
-      final activeHub = widget.controller.activeHub;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          duration: Duration(seconds: isAuthErr ? 6 : 4),
-          content: Text(
-            isAuthErr
-                ? s.t(
-                    '인증이 만료되어 전송하지 못했습니다. 다시 로그인해 주세요.',
-                    'Authentication expired — sign in again to send.',
-                  )
-                : s.t('전송 실패: $e', 'Send failed: $e'),
-          ),
-          action:
-              isAuthErr && activeHub != null && !widget.controller.isDemoMode
-              ? SnackBarAction(
-                  label: s.t('다시 로그인', 'Sign In'),
-                  onPressed: () {
-                    unawaited(_openReauthFromChat(activeHub, e.authGate));
-                  },
-                )
-              : null,
-        ),
-      );
+      _handleSendError(e, showGenericSnackBar: true);
     } finally {
       if (mounted) setState(() => _sending = false);
     }
+  }
+
+  Future<void> _dispatchOptimisticMessage(_OptimisticMessage opt) async {
+    try {
+      await widget.controller.sendRoomMessage(
+        roomId: widget.roomId,
+        text: opt.text,
+        replyToId: opt.replyToId,
+        createTask: opt.createTask,
+        mentionPeerIds: opt.mentionPeerIds,
+        includeOfflineInAll: opt.includeOfflineInAll,
+      );
+      if (!mounted) return;
+      setState(() {
+        _optimisticMessages.removeWhere((e) => e.localId == opt.localId);
+      });
+      _scrollToBottom();
+    } catch (e) {
+      if (!mounted) return;
+      final isAuthErr = _handleSendError(e, showGenericSnackBar: false);
+      setState(() {
+        opt.status = _OptimisticSendStatus.failed;
+        opt.errorText = isAuthErr
+            ? null
+            : (e is HubApiException ? e.message : e.toString());
+      });
+    }
+  }
+
+  Future<void> _retryOptimisticMessage(_OptimisticMessage opt) async {
+    if (opt.status == _OptimisticSendStatus.sending) return;
+    setState(() {
+      opt.status = _OptimisticSendStatus.sending;
+      opt.errorText = null;
+    });
+    await _dispatchOptimisticMessage(opt);
+  }
+
+  void _discardOptimisticMessage(_OptimisticMessage opt) {
+    setState(() {
+      _optimisticMessages.removeWhere((e) => e.localId == opt.localId);
+    });
+  }
+
+  bool _handleSendError(Object e, {required bool showGenericSnackBar}) {
+    final s = AppStrings.of(context, widget.controller);
+    final isAuthErr =
+        e is HubApiException &&
+        (e.authGate != AuthGateType.none ||
+            e.statusCode == 401 ||
+            e.statusCode == 403);
+    if (isAuthErr) {
+      widget.controller.recordApiAuthFailure(e);
+    }
+    if (!isAuthErr && !showGenericSnackBar) return false;
+    final activeHub = widget.controller.activeHub;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: Duration(seconds: isAuthErr ? 6 : 4),
+        content: Text(
+          isAuthErr
+              ? s.t(
+                  '인증이 만료되어 전송하지 못했습니다. 다시 로그인해 주세요.',
+                  'Authentication expired — sign in again to send.',
+                )
+              : s.t('전송 실패: $e', 'Send failed: $e'),
+        ),
+        action: isAuthErr && activeHub != null && !widget.controller.isDemoMode
+            ? SnackBarAction(
+                label: s.t('다시 로그인', 'Sign In'),
+                onPressed: () {
+                  unawaited(_openReauthFromChat(activeHub, e.authGate));
+                },
+              )
+            : null,
+      ),
+    );
+    return isAuthErr;
   }
 
   Future<void> _openReauthFromChat(HubProfile hub, AuthGateType gate) async {
@@ -2824,11 +3424,469 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
+  Future<void> _toggleNotifyMute(AppStrings s, PeerInfo directPeer) async {
+    final next = !directPeer.notifyMuted;
+    final ok = await widget.controller.setPeerNotifyMuted(directPeer.id, next);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(
+            ok
+                ? (next
+                      ? s.t(
+                          '${directPeer.label} 알림을 껐습니다',
+                          'Muted alerts for ${directPeer.label}',
+                        )
+                      : s.t(
+                          '${directPeer.label} 알림을 켰습니다',
+                          'Unmuted alerts for ${directPeer.label}',
+                        ))
+                : s.t(
+                    '알림 설정을 변경하지 못했습니다.',
+                    'Failed to update alert setting.',
+                  ),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _toggleAutoReadTts(AppStrings s) async {
+    final next = !widget.controller.autoReadTts;
+    await widget.controller.setAutoReadTts(next);
+    if (!next && _speakingMsgId != null) {
+      await _voice.stopSpeak();
+      if (mounted) setState(() => _speakingMsgId = null);
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(
+            next
+                ? s.t(
+                    '새 봇 답장을 자동으로 읽어줍니다.',
+                    'Auto-Read enabled for new bot replies.',
+                  )
+                : s.t('자동 읽기가 꺼졌습니다.', 'Auto-Read disabled.'),
+          ),
+        ),
+      );
+  }
+
+  Widget _buildConnectionBanner(
+    BuildContext context, {
+    required AppStrings s,
+    required bool isDark,
+    required HubConnectionState connState,
+  }) {
+    final isConnecting = connState == HubConnectionState.connecting;
+    final isReconnecting = connState == HubConnectionState.reconnecting;
+    final isWarning = isConnecting || isReconnecting;
+    final bgColor = isWarning
+        ? (isDark
+              ? AppColors.amber.withValues(alpha: 0.16)
+              : const Color(0xFFFFFBEB))
+        : (isDark
+              ? AppColors.rose.withValues(alpha: 0.16)
+              : const Color(0xFFFFF1F2));
+    final fgColor = isWarning
+        ? (isDark ? const Color(0xFFFCD34D) : const Color(0xFFB45309))
+        : (isDark ? const Color(0xFFFDA4AF) : const Color(0xFFBE123C));
+    final borderColor = fgColor.withValues(alpha: isDark ? 0.35 : 0.28);
+    final label = isConnecting
+        ? s.t('연결 중…', 'Connecting…')
+        : isReconnecting
+        ? s.t('재연결 중…', 'Reconnecting…')
+        : s.t('오프라인 · 연결 끊김', 'Offline · Disconnected');
+
+    return Semantics(
+      liveRegion: true,
+      container: true,
+      child: Container(
+        key: const ValueKey('chat-connection-banner'),
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        decoration: BoxDecoration(
+          color: bgColor,
+          border: Border(bottom: BorderSide(color: borderColor, width: 0.8)),
+        ),
+        child: Row(
+          children: [
+            if (isWarning)
+              SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: fgColor,
+                ),
+              )
+            else
+              Icon(Icons.cloud_off_rounded, size: 16, color: fgColor),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: fgColor,
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            TextButton(
+              key: const ValueKey('chat-connection-retry-btn'),
+              style: TextButton.styleFrom(
+                foregroundColor: fgColor,
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                minimumSize: const Size(0, 30),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: () => unawaited(_retryConnection()),
+              child: Text(
+                s.t('다시 연결', 'Retry'),
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSearchBar(
+    BuildContext context, {
+    required AppStrings s,
+    required bool isDark,
+    required ColorScheme cs,
+    required List<TimelineMessage> timeline,
+    required List<int> searchMatches,
+    required int activeSearchIdx,
+    required int leadingOffset,
+    required int totalListItems,
+  }) {
+    final mutedFg = cs.onSurface.withValues(alpha: isDark ? 0.78 : 0.74);
+    final countText = searchMatches.isEmpty
+        ? '0 / 0'
+        : '${activeSearchIdx + 1} / ${searchMatches.length}';
+    return Container(
+      key: const Key('chat-search-bar'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.chatHeaderDark : AppColors.lightCard,
+        border: Border(
+          bottom: BorderSide(
+            color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+            width: 0.8,
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              key: const Key('chat-search-input'),
+              controller: _searchCtrl,
+              focusNode: _searchFocusNode,
+              textInputAction: TextInputAction.search,
+              onChanged: (val) {
+                setState(() {
+                  _searchQuery = val;
+                  _searchMatchIndex = 0;
+                });
+                final nextMatches = _computeSearchMatches(timeline);
+                if (nextMatches.isNotEmpty) {
+                  _jumpToMessageId(
+                    timeline[nextMatches.first].primary.id,
+                    timeline,
+                    leadingOffset: leadingOffset,
+                    totalItems: totalListItems,
+                  );
+                }
+              },
+              onSubmitted: (_) => _stepSearchMatch(
+                1,
+                timeline,
+                leadingOffset: leadingOffset,
+                totalItems: totalListItems,
+              ),
+              style: const TextStyle(fontSize: 13.5),
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: s.t('대화 내용 검색…', 'Search messages…'),
+                prefixIcon: Icon(
+                  Icons.search_rounded,
+                  size: 18,
+                  color: mutedFg,
+                ),
+                prefixIconConstraints: const BoxConstraints(
+                  minWidth: 32,
+                  minHeight: 32,
+                ),
+                filled: true,
+                fillColor: isDark
+                    ? const Color(0xFF1A2230)
+                    : const Color(0xFFF1F5F6),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            countText,
+            key: const Key('chat-search-count'),
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: mutedFg,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          Semantics(
+            button: true,
+            label: s.t('이전 검색 결과', 'Previous match'),
+            child: IconButton(
+              key: const Key('chat-search-prev'),
+              tooltip: s.t('이전 결과', 'Previous match'),
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.all(4),
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              icon: const Icon(Icons.keyboard_arrow_up_rounded, size: 20),
+              onPressed: searchMatches.isEmpty
+                  ? null
+                  : () => _stepSearchMatch(
+                      -1,
+                      timeline,
+                      leadingOffset: leadingOffset,
+                      totalItems: totalListItems,
+                    ),
+            ),
+          ),
+          Semantics(
+            button: true,
+            label: s.t('다음 검색 결과', 'Next match'),
+            child: IconButton(
+              key: const Key('chat-search-next'),
+              tooltip: s.t('다음 결과', 'Next match'),
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.all(4),
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
+              onPressed: searchMatches.isEmpty
+                  ? null
+                  : () => _stepSearchMatch(
+                      1,
+                      timeline,
+                      leadingOffset: leadingOffset,
+                      totalItems: totalListItems,
+                    ),
+            ),
+          ),
+          Semantics(
+            button: true,
+            label: s.t('검색 닫기', 'Close search'),
+            child: IconButton(
+              key: const Key('chat-search-close'),
+              tooltip: s.t('검색 닫기', 'Close search'),
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.all(4),
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              icon: const Icon(Icons.close_rounded, size: 18),
+              onPressed: _closeSearch,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOptimisticBubble(
+    BuildContext context, {
+    required AppStrings s,
+    required _OptimisticMessage opt,
+    required bool isDark,
+  }) {
+    final isFailed = opt.status == _OptimisticSendStatus.failed;
+    final bubbleBg = isDark ? AppColors.myBubbleDark : AppColors.myBubbleLight;
+    final bubbleFg = AppColors.myBubbleText;
+    final statusColor = isFailed
+        ? (isDark ? const Color(0xFFFDA4AF) : const Color(0xFFBE123C))
+        : (isDark ? const Color(0xFFA9B8CF) : const Color(0xFF334948));
+
+    return Padding(
+      key: ValueKey('optimistic-msg-${opt.localId}'),
+      padding: const EdgeInsets.only(top: 8.5, bottom: 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(right: 6, bottom: 2),
+                child: isFailed
+                    ? Icon(Icons.error_outline_rounded, size: 15, color: statusColor)
+                    : SizedBox(
+                        width: 12,
+                        height: 12,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 1.8,
+                          color: statusColor,
+                        ),
+                      ),
+              ),
+              Flexible(
+                child: Opacity(
+                  opacity: isFailed ? 0.92 : 0.78,
+                  child: Container(
+                    constraints: BoxConstraints(
+                      maxWidth: MediaQuery.sizeOf(context).width * 0.78,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11.5,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: bubbleBg,
+                      border: isFailed
+                          ? Border.all(
+                              color: isDark
+                                  ? const Color(0xFFFDA4AF)
+                                  : const Color(0xFFBE123C),
+                              width: 1.4,
+                            )
+                          : null,
+                      borderRadius: const BorderRadius.only(
+                        topLeft: Radius.circular(14),
+                        topRight: Radius.circular(3),
+                        bottomLeft: Radius.circular(14),
+                        bottomRight: Radius.circular(14),
+                      ),
+                    ),
+                    child: Text(
+                      opt.text,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        height: 1.44,
+                        color: bubbleFg,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 3, right: 2),
+            child: isFailed
+                ? Wrap(
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 4,
+                    runSpacing: 2,
+                    children: [
+                      Text(
+                        s.t('전송 실패', 'Failed to send'),
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: statusColor,
+                        ),
+                      ),
+                      TextButton.icon(
+                        key: ValueKey('optimistic-retry-${opt.localId}'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: isDark
+                              ? AppColors.teal
+                              : const Color(0xFF0D5C55),
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          minimumSize: const Size(0, 28),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () =>
+                            unawaited(_retryOptimisticMessage(opt)),
+                        icon: const Icon(Icons.refresh_rounded, size: 14),
+                        label: Text(
+                          s.t('재시도', 'Retry'),
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      TextButton.icon(
+                        key: ValueKey('optimistic-discard-${opt.localId}'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: statusColor,
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          minimumSize: const Size(0, 28),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () => _discardOptimisticMessage(opt),
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 14,
+                        ),
+                        label: Text(
+                          s.t('삭제', 'Discard'),
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                : Text(
+                    s.t('전송 중…', 'Sending…'),
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      color: statusColor,
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final s = AppStrings.of(context, widget.controller);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isNarrow = MediaQuery.sizeOf(context).width < 400;
+    final mutedTextAlpha = isDark ? 0.78 : 0.74;
     final rawMessages = widget.controller.messagesForRoom(widget.roomId);
     final timeline = widget.controller.timelineForRoom(widget.roomId);
     final typingPeers = widget.controller.typingPeersForRoom(widget.roomId);
@@ -2866,10 +3924,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         '모든 대화방 통합 기록 (읽기 전용)',
         'Unified feed across all rooms (read-only)',
       );
-      subtitleColor = cs.onSurface.withValues(alpha: 0.58);
+      subtitleColor = cs.onSurface.withValues(alpha: mutedTextAlpha);
     } else if (isBotPair) {
       subtitleText = s.t('🤖 봇끼리 대화', '🤖 Bot-to-Bot Chat');
-      subtitleColor = AppColors.violet;
+      subtitleColor = isDark ? AppColors.violet : const Color(0xFF5B21B6);
     } else if (isTaskTopic) {
       final onlineMembers = members.where((p) => p.isOnline && !p.muted).length;
       final busyMembers = members
@@ -2886,7 +3944,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           : ' · ${s.t('담당 봇 ${members.length}명 (온라인 $onlineMembers)', '${members.length} assigned ($onlineMembers online)')}';
       subtitleText = '$topicTag$statusPart';
       subtitleColor = busyMembers > 0
-          ? AppColors.cyan
+          ? (isDark ? AppColors.cyan : const Color(0xFF075985))
           : (isDark ? AppColors.amber : const Color(0xFFB45309));
     } else if (isAll) {
       final activeCount = widget.controller.workingBots.length;
@@ -2900,20 +3958,22 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               '${widget.controller.onlineBots.length} online bot(s)',
             );
       subtitleColor = activeCount > 0
-          ? AppColors.cyan
-          : cs.onSurface.withValues(alpha: 0.58);
+          ? (isDark ? AppColors.cyan : const Color(0xFF075985))
+          : cs.onSurface.withValues(alpha: mutedTextAlpha);
     } else if (directPeer != null) {
       if (directPeer.muted) {
         subtitleText = s.t('⏸ 일시정지됨', '⏸ Paused');
-        subtitleColor = AppColors.rose;
+        subtitleColor = isDark ? AppColors.rose : const Color(0xFFBE123C);
       } else if (directPeer.isWaiting ||
           directPeer.isWorking ||
           directPeer.isOnline) {
         subtitleText = s.t('● 온라인', '● Online');
-        subtitleColor = AppColors.livePillText;
+        subtitleColor = isDark
+            ? AppColors.livePillText
+            : const Color(0xFF065F46);
       } else {
         subtitleText = s.t('○ 오프라인 · 메시지 큐 대기', '○ Offline · Queued');
-        subtitleColor = cs.onSurface.withValues(alpha: 0.55);
+        subtitleColor = cs.onSurface.withValues(alpha: mutedTextAlpha);
       }
     } else {
       final onlineMembers = members.where((p) => p.isOnline && !p.muted).length;
@@ -2927,10 +3987,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           ? '$botRelayPrefix${s.t('온라인 $onlineMembers명 · 활동중 $busyMembers명', '$onlineMembers online · $busyMembers active')}'
           : '$botRelayPrefix${s.t('온라인 $onlineMembers / ${members.length}명', '$onlineMembers / ${members.length} online')}';
       subtitleColor = busyMembers > 0
-          ? AppColors.cyan
+          ? (isDark ? AppColors.cyan : const Color(0xFF075985))
           : (isBotRelayGroup
-                ? AppColors.violet
-                : cs.onSurface.withValues(alpha: 0.58));
+                ? (isDark ? AppColors.violet : const Color(0xFF5B21B6))
+                : cs.onSurface.withValues(alpha: mutedTextAlpha));
     }
 
     final liveWorkItems = _collectLiveWorkItems(widget.controller, members);
@@ -2957,13 +4017,38 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         : typingPeers;
     final visibleTyping = filteredTyping.take(4).toList();
     final extraTypingCount = filteredTyping.length - visibleTyping.length;
-    final hasTimelineOrTyping = timeline.isNotEmpty || visibleTyping.isNotEmpty;
+    final hasTimelineOrTyping =
+        timeline.isNotEmpty ||
+        _optimisticMessages.isNotEmpty ||
+        visibleTyping.isNotEmpty;
 
     final totalListItems =
         (loading ? 1 : 0) +
         timeline.length +
+        _optimisticMessages.length +
         visibleTyping.length +
         (extraTypingCount > 0 ? 1 : 0);
+
+    final searchMatches = _searchOpen
+        ? _computeSearchMatches(timeline)
+        : const <int>[];
+    final activeSearchIdx = searchMatches.isEmpty
+        ? 0
+        : _searchMatchIndex.clamp(0, searchMatches.length - 1);
+    final activeSearchMsgId = searchMatches.isNotEmpty
+        ? timeline[searchMatches[activeSearchIdx]].primary.id
+        : null;
+    final showReauthBanner =
+        widget.controller.needsReauth &&
+        widget.controller.activeHub != null &&
+        !widget.controller.isDemoMode;
+    final connState = widget.controller.connectionState;
+    final showConnectionBanner =
+        !showReauthBanner && connState != HubConnectionState.live;
+    final showOverflowMenu = isGroup || directPeer != null || isNarrow;
+    final compactActionConstraints = isNarrow
+        ? const BoxConstraints(minWidth: 36, minHeight: 36)
+        : null;
 
     return Scaffold(
       backgroundColor: isDark ? AppColors.chatBgDark : AppColors.chatBgLight,
@@ -2981,6 +4066,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           ),
         ),
         title: Column(
+          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
@@ -3031,7 +4117,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       fontWeight: FontWeight.w700,
                       letterSpacing: -0.2,
                       color: directPeer != null && !directPeer.isOnline
-                          ? cs.onSurface.withValues(alpha: 0.55)
+                          ? cs.onSurface.withValues(alpha: mutedTextAlpha)
                           : null,
                     ),
                   ),
@@ -3043,7 +4129,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: cs.onSurface.withValues(alpha: 0.5),
+                      color: cs.onSurface.withValues(alpha: mutedTextAlpha),
                     ),
                   ),
                 ],
@@ -3062,7 +4148,30 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           ],
         ),
         actions: [
-          if (directPeer != null && !directPeer.isHuman)
+          Semantics(
+            button: true,
+            label: _searchOpen
+                ? s.t('검색 닫기', 'Close search')
+                : s.t('대화 검색', 'Search messages'),
+            child: IconButton(
+              key: const Key('chat-search-toggle'),
+              visualDensity: VisualDensity.compact,
+              constraints: compactActionConstraints,
+              padding: isNarrow ? const EdgeInsets.all(6) : null,
+              tooltip: _searchOpen
+                  ? s.t('검색 닫기', 'Close search')
+                  : s.t('대화 검색', 'Search messages'),
+              icon: Icon(
+                _searchOpen ? Icons.search_off_rounded : Icons.search_rounded,
+                size: 20,
+                color: _searchOpen
+                    ? (isDark ? AppColors.teal : AppColors.lightTeal)
+                    : null,
+              ),
+              onPressed: _toggleSearch,
+            ),
+          ),
+          if (!isNarrow && directPeer != null && !directPeer.isHuman)
             IconButton(
               key: const ValueKey('chat-notify-mute-btn'),
               visualDensity: VisualDensity.compact,
@@ -3078,41 +4187,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     ? (isDark ? AppColors.amber : const Color(0xFFB45309))
                     : null,
               ),
-              onPressed: () async {
-                final next = !directPeer.notifyMuted;
-                final ok = await widget.controller.setPeerNotifyMuted(
-                  directPeer.id,
-                  next,
-                );
-                if (!context.mounted) return;
-                ScaffoldMessenger.of(context)
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(
-                    SnackBar(
-                      duration: const Duration(seconds: 2),
-                      content: Text(
-                        ok
-                            ? (next
-                                  ? s.t(
-                                      '${directPeer.label} 알림을 껐습니다',
-                                      'Muted alerts for ${directPeer.label}',
-                                    )
-                                  : s.t(
-                                      '${directPeer.label} 알림을 켰습니다',
-                                      'Unmuted alerts for ${directPeer.label}',
-                                    ))
-                            : s.t(
-                                '알림 설정을 변경하지 못했습니다.',
-                                'Failed to update alert setting.',
-                              ),
-                      ),
-                    ),
-                  );
-              },
+              onPressed: () => _toggleNotifyMute(s, directPeer),
             ),
           if (directPeer != null)
             IconButton(
               key: const ValueKey('chat-voice-call-btn'),
+              visualDensity: isNarrow ? VisualDensity.compact : null,
+              constraints: compactActionConstraints,
+              padding: isNarrow ? const EdgeInsets.all(6) : null,
               tooltip: s.t('음성 통화', 'Voice Call'),
               icon: const Icon(Icons.call_rounded, size: 20),
               onPressed: () {
@@ -3128,7 +4210,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 );
               },
             ),
-          if (!isHistory)
+          if (!isNarrow && !isHistory)
             IconButton(
               key: const ValueKey('chat-auto-read-tts-btn'),
               tooltip: widget.controller.autoReadTts
@@ -3143,155 +4225,200 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     ? (isDark ? AppColors.teal : AppColors.lightTeal)
                     : null,
               ),
-              onPressed: () async {
-                final next = !widget.controller.autoReadTts;
-                await widget.controller.setAutoReadTts(next);
-                if (!next && _speakingMsgId != null) {
-                  await _voice.stopSpeak();
-                  if (mounted) setState(() => _speakingMsgId = null);
-                }
-                if (!context.mounted) return;
-                ScaffoldMessenger.of(context)
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(
-                    SnackBar(
-                      duration: const Duration(seconds: 2),
-                      content: Text(
-                        next
-                            ? s.t(
-                                '새 봇 답장을 자동으로 읽어줍니다.',
-                                'Auto-Read enabled for new bot replies.',
-                              )
-                            : s.t('자동 읽기가 꺼졌습니다.', 'Auto-Read disabled.'),
-                      ),
-                    ),
-                  );
-              },
+              onPressed: () => _toggleAutoReadTts(s),
             ),
-          if (isMulti)
+          if (!isNarrow && isMulti)
             IconButton(
               key: const ValueKey('chat-summarize-btn'),
               tooltip: s.t('의견 정리', 'Summarize'),
               icon: const Icon(Icons.summarize_outlined, size: 20),
               onPressed: () => _showSummarizeSheet(s, members, timeline),
             ),
-          IconButton(
-            tooltip: s.t('새로고침', 'Refresh'),
-            icon: const Icon(Icons.refresh, size: 20),
-            onPressed: () => widget.controller.loadRoomInitial(widget.roomId),
-          ),
-          if (isGroup)
+          if (!isNarrow)
+            IconButton(
+              tooltip: s.t('새로고침', 'Refresh'),
+              icon: const Icon(Icons.refresh, size: 20),
+              onPressed: () => widget.controller.loadRoomInitial(widget.roomId),
+            ),
+          if (showOverflowMenu)
             PopupMenuButton<String>(
               key: const ValueKey('chat-room-menu-btn'),
-              tooltip: s.t('방 설정', 'Room options'),
+              tooltip: isGroup
+                  ? s.t('방 설정', 'Room options')
+                  : directPeer != null
+                  ? s.t('봇 도구', 'Bot tools')
+                  : s.t('더보기', 'More options'),
               onSelected: (value) {
                 switch (value) {
+                  case 'notify_mute':
+                    if (directPeer != null) {
+                      unawaited(_toggleNotifyMute(s, directPeer));
+                    }
+                  case 'auto_read_tts':
+                    unawaited(_toggleAutoReadTts(s));
+                  case 'summarize':
+                    _showSummarizeSheet(s, members, timeline);
+                  case 'refresh':
+                    unawaited(widget.controller.loadRoomInitial(widget.roomId));
                   case 'rename':
                     _showRenameRoomDialog(s);
                   case 'members':
                     _showEditMembersSheet(s);
                   case 'delete':
                     _confirmDeleteRoom(s);
-                }
-              },
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                  value: 'rename',
-                  child: Text(s.t('✏️ 방 이름 변경', '✏️ Rename room')),
-                ),
-                PopupMenuItem(
-                  value: 'members',
-                  child: Text(s.t('👥 멤버 편집', '👥 Edit members')),
-                ),
-                PopupMenuItem(
-                  value: 'delete',
-                  child: Text(
-                    s.t('🗑️ 방 삭제', '🗑️ Delete room'),
-                    style: const TextStyle(color: AppColors.rose),
-                  ),
-                ),
-              ],
-            )
-          else if (directPeer != null)
-            PopupMenuButton<String>(
-              key: const ValueKey('chat-room-menu-btn'),
-              tooltip: s.t('봇 도구', 'Bot tools'),
-              onSelected: (value) {
-                switch (value) {
                   case 'voice':
-                    unawaited(
-                      showBotVoicePickerSheet(
-                        context,
-                        widget.controller,
-                        directPeer,
-                        voiceService: _voice,
-                      ),
-                    );
+                    if (directPeer != null) {
+                      unawaited(
+                        showBotVoicePickerSheet(
+                          context,
+                          widget.controller,
+                          directPeer,
+                          voiceService: _voice,
+                        ),
+                      );
+                    }
                   case 'mute':
-                    widget.controller.togglePeerMute(directPeer);
+                    if (directPeer != null) {
+                      widget.controller.togglePeerMute(directPeer);
+                    }
                   case 'invite':
-                    _showInviteToGroupSheet(s, directPeer);
+                    if (directPeer != null) {
+                      _showInviteToGroupSheet(s, directPeer);
+                    }
                   case 'wake':
-                    _wakePeer(s, directPeer);
+                    if (directPeer != null) {
+                      _wakePeer(s, directPeer);
+                    }
                 }
               },
               itemBuilder: (_) {
-                final curVoice =
-                    (directPeer.voiceLabel?.trim().isNotEmpty == true
-                        ? directPeer.voiceLabel!.trim()
-                        : directPeer.effectiveVoiceLabel?.trim()) ??
-                    '';
-                return [
-                  PopupMenuItem(
-                    key: const ValueKey('chat-room-bot-voice-item'),
-                    value: 'voice',
-                    child: Text(
-                      curVoice.isNotEmpty
-                          ? s.t(
-                              '🎙️ 봇 목소리 설정 ($curVoice)',
-                              '🎙️ Bot Voice ($curVoice)',
-                            )
-                          : s.t('🎙️ 봇 목소리 설정', '🎙️ Bot Voice'),
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 'mute',
-                    child: Text(
-                      directPeer.muted
-                          ? s.t('▶ 일시정지 해제', '▶ Resume bot')
-                          : s.t('⏸ 봇 일시정지', '⏸ Pause bot'),
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 'invite',
-                    child: Text(s.t('👥 + 그룹 초대', '👥 + Invite to Group')),
-                  ),
-                  if (!directPeer.isOnline && directPeer.hasWakeHook)
+                final items = <PopupMenuEntry<String>>[];
+                if (isNarrow) {
+                  if (directPeer != null && !directPeer.isHuman) {
+                    items.add(
+                      PopupMenuItem(
+                        value: 'notify_mute',
+                        child: Text(
+                          directPeer.notifyMuted
+                              ? s.t('🔔 알림 켜기', '🔔 Unmute alerts')
+                              : s.t('🔕 알림 끄기', '🔕 Mute alerts'),
+                        ),
+                      ),
+                    );
+                  }
+                  if (!isHistory) {
+                    items.add(
+                      PopupMenuItem(
+                        value: 'auto_read_tts',
+                        child: Text(
+                          widget.controller.autoReadTts
+                              ? s.t('🔇 자동 읽기 끄기', '🔇 Disable Auto-Read')
+                              : s.t('🔊 자동 읽기 켜기', '🔊 Enable Auto-Read'),
+                        ),
+                      ),
+                    );
+                  }
+                  if (isMulti) {
+                    items.add(
+                      PopupMenuItem(
+                        value: 'summarize',
+                        child: Text(s.t('📝 의견 정리', '📝 Summarize')),
+                      ),
+                    );
+                  }
+                  items.add(
                     PopupMenuItem(
-                      value: 'wake',
-                      child: Text(s.t('⚡ 봇 깨우기', '⚡ Wake bot')),
+                      value: 'refresh',
+                      child: Text(s.t('🔄 새로고침', '🔄 Refresh')),
                     ),
-                ];
+                  );
+                  if (isGroup || directPeer != null) {
+                    items.add(const PopupMenuDivider());
+                  }
+                }
+                if (isGroup) {
+                  items.addAll([
+                    PopupMenuItem(
+                      value: 'rename',
+                      child: Text(s.t('✏️ 방 이름 변경', '✏️ Rename room')),
+                    ),
+                    PopupMenuItem(
+                      value: 'members',
+                      child: Text(s.t('👥 멤버 편집', '👥 Edit members')),
+                    ),
+                    PopupMenuItem(
+                      value: 'delete',
+                      child: Text(
+                        s.t('🗑️ 방 삭제', '🗑️ Delete room'),
+                        style: TextStyle(
+                          color: isDark
+                              ? AppColors.rose
+                              : const Color(0xFFBE123C),
+                        ),
+                      ),
+                    ),
+                  ]);
+                } else if (directPeer != null) {
+                  final curVoice =
+                      (directPeer.voiceLabel?.trim().isNotEmpty == true
+                          ? directPeer.voiceLabel!.trim()
+                          : directPeer.effectiveVoiceLabel?.trim()) ??
+                      '';
+                  items.addAll([
+                    PopupMenuItem(
+                      key: const ValueKey('chat-room-bot-voice-item'),
+                      value: 'voice',
+                      child: Text(
+                        curVoice.isNotEmpty
+                            ? s.t(
+                                '🎙️ 봇 목소리 설정 ($curVoice)',
+                                '🎙️ Bot Voice ($curVoice)',
+                              )
+                            : s.t('🎙️ 봇 목소리 설정', '🎙️ Bot Voice'),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'mute',
+                      child: Text(
+                        directPeer.muted
+                            ? s.t('▶ 일시정지 해제', '▶ Resume bot')
+                            : s.t('⏸ 봇 일시정지', '⏸ Pause bot'),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'invite',
+                      child: Text(s.t('👥 + 그룹 초대', '👥 + Invite to Group')),
+                    ),
+                    if (!directPeer.isOnline && directPeer.hasWakeHook)
+                      PopupMenuItem(
+                        value: 'wake',
+                        child: Text(s.t('⚡ 봇 깨우기', '⚡ Wake bot')),
+                      ),
+                  ]);
+                }
+                return items;
               },
             ),
         ],
       ),
       body: Column(
         children: [
-          if (widget.controller.needsReauth &&
-              widget.controller.activeHub != null &&
-              !widget.controller.isDemoMode)
+          if (showReauthBanner)
             Container(
               key: const ValueKey('chat-auth-expired-banner'),
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              color: AppColors.amber.withValues(alpha: isDark ? 0.18 : 0.14),
+              color: isDark
+                  ? AppColors.amber.withValues(alpha: 0.18)
+                  : const Color(0xFFFFFBEB),
               child: Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.lock_clock_outlined,
                     size: 16,
-                    color: AppColors.amber,
+                    color: isDark
+                        ? AppColors.amber
+                        : const Color(0xFFB45309),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -3300,15 +4427,21 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         '허브 인증이 만료되었습니다. 다시 로그인하면 바로 전송됩니다.',
                         'Hub authentication expired. Sign in again to send.',
                       ),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
+                        color: isDark
+                            ? AppColors.darkText
+                            : const Color(0xFF92400E),
                       ),
                     ),
                   ),
                   TextButton(
                     key: const ValueKey('chat-auth-relogin-btn'),
                     style: TextButton.styleFrom(
+                      foregroundColor: isDark
+                          ? AppColors.amber
+                          : const Color(0xFFB45309),
                       visualDensity: VisualDensity.compact,
                       padding: const EdgeInsets.symmetric(horizontal: 10),
                     ),
@@ -3320,6 +4453,25 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   ),
                 ],
               ),
+            ),
+          if (showConnectionBanner)
+            _buildConnectionBanner(
+              context,
+              s: s,
+              isDark: isDark,
+              connState: connState,
+            ),
+          if (_searchOpen)
+            _buildSearchBar(
+              context,
+              s: s,
+              isDark: isDark,
+              cs: cs,
+              timeline: timeline,
+              searchMatches: searchMatches,
+              activeSearchIdx: activeSearchIdx,
+              leadingOffset: loading ? 1 : 0,
+              totalListItems: totalListItems,
             ),
           if (loading && timeline.isEmpty)
             const LinearProgressIndicator(minHeight: 2),
@@ -3379,7 +4531,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           // Group / All-room live member status strip (tap chip to @mention)
           if (isMulti && members.isNotEmpty)
             Container(
-              height: 34,
+              height: (34 * MediaQuery.textScalerOf(context).scale(1.0)).clamp(
+                34.0,
+                48.0,
+              ),
               decoration: BoxDecoration(
                 color: isDark
                     ? AppColors.darkChrome.withValues(alpha: 0.85)
@@ -3421,7 +4576,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           borderRadius: BorderRadius.circular(999),
                           border: Border.all(
                             color: _allIncludeOffline
-                                ? AppColors.amber
+                                ? (isDark
+                                      ? AppColors.amber
+                                      : const Color(0xFFB45309))
                                 : AppColors.teal.withValues(alpha: 0.6),
                           ),
                         ),
@@ -3433,8 +4590,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
                             color: _allIncludeOffline
-                                ? AppColors.amber
-                                : AppColors.teal,
+                                ? (isDark
+                                      ? AppColors.amber
+                                      : const Color(0xFFB45309))
+                                : (isDark
+                                      ? AppColors.teal
+                                      : const Color(0xFF0D5C55)),
                           ),
                         ),
                       ),
@@ -3514,9 +4675,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                               color: selected
                                   ? (isDark
                                         ? AppColors.primaryText
-                                        : AppColors.lightTeal)
+                                        : const Color(0xFF0D5C55))
                                   : (!bot.isOnline || bot.muted)
-                                  ? cs.onSurface.withValues(alpha: 0.5)
+                                  ? cs.onSurface.withValues(
+                                      alpha: mutedTextAlpha,
+                                    )
                                   : cs.onSurface.withValues(alpha: 0.88),
                             ),
                           ),
@@ -3537,7 +4700,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       ),
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        color: cs.onSurface.withValues(alpha: 0.6),
+                        color: cs.onSurface.withValues(alpha: mutedTextAlpha),
                       ),
                     ),
                   )
@@ -3576,9 +4739,22 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                               msgById: msgById,
                               isDark: isDark,
                               isGroup: isGroup || isTaskTopic,
+                              leadingOffset: loading ? 1 : 0,
+                              totalListItems: totalListItems,
+                              activeSearchMsgId: activeSearchMsgId,
                             );
                           }
                           cursor -= timeline.length;
+
+                          if (cursor < _optimisticMessages.length) {
+                            return _buildOptimisticBubble(
+                              context,
+                              s: s,
+                              opt: _optimisticMessages[cursor],
+                              isDark: isDark,
+                            );
+                          }
+                          cursor -= _optimisticMessages.length;
 
                           if (cursor < visibleTyping.length) {
                             return _TypingIndicatorRow(
@@ -3614,7 +4790,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                 ),
                                 style: TextStyle(
                                   fontSize: 11,
-                                  color: cs.onSurface.withValues(alpha: 0.65),
+                                  color: cs.onSurface.withValues(
+                                    alpha: isDark ? 0.80 : 0.78,
+                                  ),
                                 ),
                               ),
                             ),
@@ -3635,39 +4813,54 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                               child: Stack(
                                 clipBehavior: Clip.none,
                                 children: [
-                                  Material(
-                                    color: isDark
-                                        ? AppColors.darkCard
-                                        : Colors.white,
-                                    elevation: 4,
-                                    shadowColor: Colors.black.withValues(
-                                      alpha: isDark ? 0.55 : 0.22,
-                                    ),
-                                    shape: CircleBorder(
-                                      side: BorderSide(
+                                  Semantics(
+                                    button: true,
+                                    label: _pendingNewCount > 0
+                                        ? s.t(
+                                            '새 메시지 $_pendingNewCount개 · 맨 아래로 이동',
+                                            '$_pendingNewCount new messages · Scroll to bottom',
+                                          )
+                                        : s.t('맨 아래로 이동', 'Scroll to bottom'),
+                                    child: Tooltip(
+                                      message: s.t(
+                                        '맨 아래로 이동',
+                                        'Scroll to bottom',
+                                      ),
+                                      child: Material(
                                         color: isDark
-                                            ? AppColors.teal.withValues(
-                                                alpha: 0.45,
-                                              )
-                                            : AppColors.lightBorder,
-                                      ),
-                                    ),
-                                    child: InkWell(
-                                      key: const ValueKey(
-                                        'chat-scroll-to-bottom-btn',
-                                      ),
-                                      customBorder: const CircleBorder(),
-                                      onTap: () =>
-                                          _scrollToBottom(animate: true),
-                                      child: SizedBox(
-                                        width: 42,
-                                        height: 42,
-                                        child: Icon(
-                                          Icons.keyboard_arrow_down_rounded,
-                                          size: 26,
-                                          color: isDark
-                                              ? AppColors.teal
-                                              : AppColors.lightTeal,
+                                            ? AppColors.darkCard
+                                            : Colors.white,
+                                        elevation: 4,
+                                        shadowColor: Colors.black.withValues(
+                                          alpha: isDark ? 0.55 : 0.22,
+                                        ),
+                                        shape: CircleBorder(
+                                          side: BorderSide(
+                                            color: isDark
+                                                ? AppColors.teal.withValues(
+                                                    alpha: 0.45,
+                                                  )
+                                                : AppColors.lightBorder,
+                                          ),
+                                        ),
+                                        child: InkWell(
+                                          key: const ValueKey(
+                                            'chat-scroll-to-bottom-btn',
+                                          ),
+                                          customBorder: const CircleBorder(),
+                                          onTap: () =>
+                                              _scrollToBottom(animate: true),
+                                          child: SizedBox(
+                                            width: 42,
+                                            height: 42,
+                                            child: Icon(
+                                              Icons.keyboard_arrow_down_rounded,
+                                              size: 26,
+                                              color: isDark
+                                                  ? AppColors.teal
+                                                  : AppColors.chatUnreadLight,
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -4212,35 +5405,62 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           ),
                         ),
                         const SizedBox(width: 6),
-                        FilledButton(
-                          onPressed: canSend ? _send : null,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: isDark
-                                ? AppColors.actionTealDark
-                                : AppColors.lightTeal,
-                            foregroundColor: Colors.white,
-                            disabledBackgroundColor: isDark
-                                ? AppColors.darkCard
-                                : const Color(0xFFE2E8F0),
-                            disabledForegroundColor: isDark
-                                ? AppColors.darkMuted
-                                : const Color(0xFF94A3B8),
-                            shape: const CircleBorder(),
-                            padding: const EdgeInsets.all(11),
-                            minimumSize: const Size(42, 42),
-                          ),
-                          child: _sending
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
+                        Builder(
+                          builder: (context) {
+                            final sendBg = isDark
+                                ? AppColors.teal
+                                : AppColors.chatUnreadLight;
+                            final sendFg = isDark
+                                ? AppColors.darkBg
+                                : Colors.white;
+                            return Semantics(
+                              button: true,
+                              enabled: canSend,
+                              label: s.t('메시지 전송', 'Send message'),
+                              child: Tooltip(
+                                message: s.t('메시지 전송', 'Send message'),
+                                child: FilledButton(
+                                  key: const ValueKey('chat-send-btn'),
+                                  onPressed: canSend ? _send : null,
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: sendBg,
+                                    foregroundColor: sendFg,
+                                    disabledBackgroundColor: _sending
+                                        ? sendBg
+                                        : (isDark
+                                              ? AppColors.darkCard
+                                              : const Color(0xFFE2E8F0)),
+                                    disabledForegroundColor: _sending
+                                        ? sendFg
+                                        : (isDark
+                                              ? AppColors.darkMuted
+                                              : const Color(0xFF94A3B8)),
+                                    shape: const CircleBorder(),
+                                    padding: const EdgeInsets.all(11),
+                                    minimumSize: const Size(42, 42),
                                   ),
-                                )
-                              : const Icon(
-                                  Icons.arrow_upward_rounded,
-                                  size: 20,
+                                  child: _sending
+                                      ? SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: sendFg,
+                                            valueColor:
+                                                AlwaysStoppedAnimation<Color>(
+                                                  sendFg,
+                                                ),
+                                          ),
+                                        )
+                                      : Icon(
+                                          Icons.arrow_upward_rounded,
+                                          size: 20,
+                                          color: canSend ? sendFg : null,
+                                        ),
                                 ),
+                              ),
+                            );
+                          },
                         ),
                       ],
                     ),
@@ -4262,6 +5482,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     required Map<int, ChatMessage> msgById,
     required bool isDark,
     required bool isGroup,
+    required int leadingOffset,
+    required int totalListItems,
+    required int? activeSearchMsgId,
   }) {
     final item = timeline[index];
     final m = item.primary;
@@ -4479,8 +5702,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   fontSize: 10,
                   height: 1.2,
                   color: isDark
-                      ? const Color(0xFF8C9DB5)
-                      : const Color(0xFF4B6160),
+                      ? const Color(0xFF9EB0C8)
+                      : const Color(0xFF334948),
                 ),
               ),
           ],
@@ -4488,200 +5711,313 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       );
     }
 
-    return Padding(
-      padding: EdgeInsets.only(
-        top: showDatePill ? 8 : (isFirstInGroup ? 8.5 : 2.5),
-        bottom: 1,
-      ),
-      child: Column(
-        crossAxisAlignment: alignRight
-            ? CrossAxisAlignment.end
-            : CrossAxisAlignment.start,
-        children: [
-          if (showDatePill)
-            Center(
-              child: Container(
-                margin: const EdgeInsets.only(top: 4, bottom: 12),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 13,
-                  vertical: 4.5,
-                ),
-                decoration: BoxDecoration(
-                  color: isDark
-                      ? Colors.white.withValues(alpha: 0.08)
-                      : Colors.black.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  _formatDateBadge(m.sentAt, s),
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
+    final showUnreadDivider =
+        _firstUnreadMsgId != null && item.ids.contains(_firstUnreadMsgId);
+    final isHighlighted =
+        (_highlightedMessageId != null &&
+            item.ids.contains(_highlightedMessageId)) ||
+        (activeSearchMsgId != null && item.ids.contains(activeSearchMsgId));
+    final highlightColor = isDark ? AppColors.teal : AppColors.lightTeal;
+    final unreadDividerColor = isDark
+        ? AppColors.teal
+        : const Color(0xFF0D5C55);
+
+    return KeyedSubtree(
+      key: _keyForMessage(m.id),
+      child: Padding(
+        padding: EdgeInsets.only(
+          top: showDatePill ? 8 : (isFirstInGroup ? 8.5 : 2.5),
+          bottom: 1,
+        ),
+        child: Column(
+          crossAxisAlignment: alignRight
+              ? CrossAxisAlignment.end
+              : CrossAxisAlignment.start,
+          children: [
+            if (showDatePill)
+              Center(
+                child: Container(
+                  margin: const EdgeInsets.only(top: 4, bottom: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 13,
+                    vertical: 4.5,
+                  ),
+                  decoration: BoxDecoration(
                     color: isDark
-                        ? const Color(0xFFCBD5E1)
-                        : const Color(0xFF283C3B),
+                        ? Colors.white.withValues(alpha: 0.08)
+                        : Colors.black.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    _formatDateBadge(m.sentAt, s),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: isDark
+                          ? const Color(0xFFCBD5E1)
+                          : const Color(0xFF283C3B),
+                    ),
                   ),
                 ),
               ),
-            ),
-          Row(
-            mainAxisAlignment: alignRight
-                ? MainAxisAlignment.end
-                : MainAxisAlignment.start,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (!alignRight) ...[buildPeerAvatar(), const SizedBox(width: 8)],
-              Flexible(
-                child: Column(
-                  crossAxisAlignment: alignRight
-                      ? CrossAxisAlignment.end
-                      : CrossAxisAlignment.start,
+            if (showUnreadDivider)
+              Padding(
+                key: const Key('chat-unread-divider'),
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Row(
                   children: [
-                    if (!isMine && isFirstInGroup)
-                      Padding(
-                        padding: EdgeInsets.only(
-                          left: alignRight ? 0 : 2,
-                          right: alignRight ? 2 : 0,
-                          bottom: 4,
-                        ),
-                        child: Text(
-                          '$senderName$botToBotSuffix',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: isDark
-                                ? const Color(0xFFB8C7DC)
-                                : const Color(0xFF2A3E3D),
-                          ),
+                    Expanded(
+                      child: Divider(
+                        height: 1,
+                        thickness: 1,
+                        color: unreadDividerColor.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      child: Text(
+                        s.t('여기까지 읽었습니다', 'New messages'),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: unreadDividerColor,
                         ),
                       ),
-                    if (singleTargetRoute != null && isFirstInGroup)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 4, bottom: 3),
-                        child: Text(
-                          singleTargetRoute,
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w600,
-                            color: isDark
-                                ? AppColors.teal.withValues(alpha: 0.9)
-                                : AppColors.lightTeal,
+                    ),
+                    Expanded(
+                      child: Divider(
+                        height: 1,
+                        thickness: 1,
+                        color: unreadDividerColor.withValues(alpha: 0.45),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            Row(
+              mainAxisAlignment: alignRight
+                  ? MainAxisAlignment.end
+                  : MainAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (!alignRight) ...[buildPeerAvatar(), const SizedBox(width: 8)],
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: alignRight
+                        ? CrossAxisAlignment.end
+                        : CrossAxisAlignment.start,
+                    children: [
+                      if (!isMine && isFirstInGroup)
+                        Padding(
+                          padding: EdgeInsets.only(
+                            left: alignRight ? 0 : 2,
+                            right: alignRight ? 2 : 0,
+                            bottom: 4,
+                          ),
+                          child: Text(
+                            '$senderName$botToBotSuffix',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: isDark
+                                  ? const Color(0xFFB8C7DC)
+                                  : const Color(0xFF2A3E3D),
+                            ),
                           ),
                         ),
-                      ),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        if (alignRight) buildMetaColumn(alignRight: true),
-                        Flexible(
-                          child: GestureDetector(
-                            onLongPress: () =>
-                                _showMessageActions(context, item),
-                            child: Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                if (isFirstInGroup)
-                                  Positioned(
-                                    top: 0,
-                                    left: alignRight ? null : -5,
-                                    right: alignRight ? -5 : null,
-                                    child: CustomPaint(
-                                      size: const Size(8, 10),
-                                      painter: _BubbleTailPainter(
-                                        color: bubbleBg,
-                                        isRight: alignRight,
-                                      ),
-                                    ),
-                                  ),
-                                Container(
-                                  constraints: BoxConstraints(
-                                    maxWidth:
-                                        MediaQuery.of(context).size.width *
-                                        0.78,
-                                  ),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 11.5,
-                                    vertical: 8,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: bubbleBg,
-                                    border: peerBBorder,
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Colors.black.withValues(
-                                          alpha: isDark ? 0.24 : 0.07,
+                      if (singleTargetRoute != null && isFirstInGroup)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 4, bottom: 3),
+                          child: Text(
+                            singleTargetRoute,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: isDark
+                                  ? AppColors.teal.withValues(alpha: 0.9)
+                                  : const Color(0xFF0D5C55),
+                            ),
+                          ),
+                        ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          if (alignRight) buildMetaColumn(alignRight: true),
+                          Flexible(
+                            child: GestureDetector(
+                              onLongPress: () =>
+                                  _showMessageActions(context, item),
+                              child: Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  if (isFirstInGroup)
+                                    Positioned(
+                                      top: 0,
+                                      left: alignRight ? null : -5,
+                                      right: alignRight ? -5 : null,
+                                      child: CustomPaint(
+                                        size: const Size(8, 10),
+                                        painter: _BubbleTailPainter(
+                                          color: bubbleBg,
+                                          isRight: alignRight,
                                         ),
-                                        blurRadius: 3,
-                                        offset: const Offset(0, 1),
                                       ),
-                                    ],
-                                    borderRadius: BorderRadius.only(
-                                      topLeft: Radius.circular(
-                                        !alignRight && isFirstInGroup ? 3 : 14,
-                                      ),
-                                      topRight: Radius.circular(
-                                        alignRight && isFirstInGroup ? 3 : 14,
-                                      ),
-                                      bottomLeft: const Radius.circular(14),
-                                      bottomRight: const Radius.circular(14),
                                     ),
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      if (quoteWho != null && quoteBody != null)
-                                        Container(
-                                          width: double.infinity,
-                                          margin: const EdgeInsets.only(
-                                            bottom: 6,
+                                  AnimatedContainer(
+                                    key: ValueKey('msg-bubble-${m.id}'),
+                                    duration: const Duration(milliseconds: 180),
+                                    curve: Curves.easeOut,
+                                    constraints: BoxConstraints(
+                                      maxWidth:
+                                          MediaQuery.of(context).size.width *
+                                          0.78,
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 11.5,
+                                      vertical: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isHighlighted
+                                          ? Color.lerp(
+                                              bubbleBg,
+                                              highlightColor,
+                                              isDark ? 0.22 : 0.16,
+                                            )
+                                          : bubbleBg,
+                                      border: isHighlighted
+                                          ? Border.all(
+                                              color: highlightColor,
+                                              width: 1.8,
+                                            )
+                                          : peerBBorder,
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: Colors.black.withValues(
+                                            alpha: isDark ? 0.24 : 0.07,
                                           ),
-                                          padding: const EdgeInsets.only(
-                                            bottom: 6,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            border: Border(
-                                              bottom: BorderSide(
-                                                color: bubbleFg.withValues(
-                                                  alpha: isMine ? 0.16 : 0.14,
-                                                ),
-                                                width: 0.8,
-                                              ),
+                                          blurRadius: 3,
+                                          offset: const Offset(0, 1),
+                                        ),
+                                      ],
+                                      borderRadius: BorderRadius.only(
+                                        topLeft: Radius.circular(
+                                          !alignRight && isFirstInGroup
+                                              ? 3
+                                              : 14,
+                                        ),
+                                        topRight: Radius.circular(
+                                          alignRight && isFirstInGroup ? 3 : 14,
+                                        ),
+                                        bottomLeft: const Radius.circular(14),
+                                        bottomRight: const Radius.circular(14),
+                                      ),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        if (quoteWho != null &&
+                                            quoteBody != null)
+                                          Semantics(
+                                            button: true,
+                                            label: s.t(
+                                              '원본 메시지로 이동: $quoteWho',
+                                              'Jump to quoted message from $quoteWho',
                                             ),
-                                          ),
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                s.t(
-                                                  '$quoteWho에게 답장',
-                                                  'Reply to $quoteWho',
-                                                ),
-                                                style: TextStyle(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: isMine
-                                                      ? const Color(0xFF0A4F48)
-                                                      : AppColors.teal,
-                                                ),
+                                            child: Tooltip(
+                                              message: s.t(
+                                                '원본 메시지로 이동',
+                                                'Jump to original message',
                                               ),
-                                              const SizedBox(height: 1),
-                                              Text(
-                                                quoteBody,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  fontSize: 11.5,
-                                                  color: bubbleFg.withValues(
-                                                    alpha: 0.72,
+                                              child: Material(
+                                                color: Colors.transparent,
+                                                child: InkWell(
+                                                  key: ValueKey(
+                                                    'msg-quote-jump-${m.id}',
+                                                  ),
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                  onTap: m.replyToId != null
+                                                      ? () => _jumpToMessageId(
+                                                          m.replyToId!,
+                                                          timeline,
+                                                          leadingOffset:
+                                                              leadingOffset,
+                                                          totalItems:
+                                                              totalListItems,
+                                                        )
+                                                      : null,
+                                                  child: Container(
+                                                    width: double.infinity,
+                                                    margin:
+                                                        const EdgeInsets.only(
+                                                          bottom: 6,
+                                                        ),
+                                                    padding:
+                                                        const EdgeInsets.only(
+                                                          bottom: 6,
+                                                        ),
+                                                    decoration: BoxDecoration(
+                                                      border: Border(
+                                                        bottom: BorderSide(
+                                                          color: bubbleFg
+                                                              .withValues(
+                                                                alpha: isMine
+                                                                    ? 0.16
+                                                                    : 0.14,
+                                                              ),
+                                                          width: 0.8,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    child: Column(
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .start,
+                                                      children: [
+                                                        Text(
+                                                          s.t(
+                                                            '$quoteWho에게 답장',
+                                                          'Reply to $quoteWho',
+                                                        ),
+                                                        style: TextStyle(
+                                                          fontSize: 11,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                          color: isMine
+                                                              ? const Color(
+                                                                  0xFF0A4F48,
+                                                                )
+                                                              : (isDark
+                                                                    ? AppColors
+                                                                          .teal
+                                                                    : const Color(
+                                                                        0xFF0F766E,
+                                                                      )),
+                                                        ),
+                                                      ),
+                                                      const SizedBox(height: 1),
+                                                      Text(
+                                                        quoteBody,
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: TextStyle(
+                                                          fontSize: 11.5,
+                                                          color: bubbleFg
+                                                              .withValues(
+                                                                alpha: 0.78,
+                                                              ),
+                                                        ),
+                                                      ),
+                                                      ],
+                                                    ),
                                                   ),
                                                 ),
                                               ),
-                                            ],
+                                            ),
                                           ),
-                                        ),
                                       if (displayText.trim().isNotEmpty) ...[
                                         if (_shouldCollapseLongMessage(
                                           displayText,
@@ -4884,6 +6220,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           ),
         ],
       ),
+    ),
     );
   }
 
@@ -5263,30 +6600,85 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 },
               ),
             ListTile(
+              key: const ValueKey('msg-action-add-task'),
               leading: const Icon(Icons.push_pin_outlined),
               title: Text(s.t('업무 현황판에 등록', 'Add to Task Board')),
-              onTap: () async {
+              onTap: () {
                 Navigator.of(ctx).pop();
-                await widget.controller.createTask(
-                  title: m.text.trim().isNotEmpty
-                      ? m.text.trim()
-                      : s.t('메시지 업무', 'Message Task'),
-                  dispatch: false,
-                );
-                if (!context.mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      s.t('업무 현황판에 등록했습니다.', 'Added to task board.'),
-                    ),
-                  ),
-                );
+                unawaited(_showCreateTaskFromMessageSheet(m));
               },
             ),
           ],
         ),
       ),
     );
+  }
+
+  String _extractMessageTaskTitle(String rawText, AppStrings s) {
+    for (final line in rawText.split(RegExp(r'\r?\n'))) {
+      final trimmed = line.trim();
+      if (trimmed.isNotEmpty) {
+        if (trimmed.length <= 80) return trimmed;
+        return trimmed.substring(0, 80).trimRight();
+      }
+    }
+    return s.t('메시지 업무', 'Message Task');
+  }
+
+  Future<void> _showCreateTaskFromMessageSheet(ChatMessage m) async {
+    final s = AppStrings.of(context, widget.controller);
+    final initialTitle = _extractMessageTaskTitle(m.text, s);
+    final initialDesc = m.text.trim();
+    final initialAssignees = <String>{};
+    if (widget.roomId.startsWith('direct:')) {
+      final peerId = widget.roomId.substring(7);
+      if (widget.controller.botPeers.any((b) => b.id == peerId)) {
+        initialAssignees.add(peerId);
+      }
+    }
+    final created = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => _CreateTaskFromMessageSheet(
+        controller: widget.controller,
+        initialTitle: initialTitle,
+        initialDescription: initialDesc,
+        initialAssignees: initialAssignees,
+        roomId: widget.roomId,
+        sourceMessageId: m.id > 0 ? m.id : null,
+      ),
+    );
+    if (created != true || !mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(s.t('업무 등록됨', 'Task created')),
+          action: SnackBarAction(
+            label: s.t('현황판 보기', 'View Board'),
+            onPressed: () {
+              final cb = widget.onOpenBoard;
+              if (cb != null) {
+                cb();
+                return;
+              }
+              if (!mounted) return;
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => Scaffold(
+                    appBar: AppBar(
+                      title: Text(s.t('업무 현황판', 'Task Board')),
+                    ),
+                    body: BoardTab(controller: widget.controller),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
   }
 
   static const int _kCollapseCharLimit = 420;
@@ -5599,10 +6991,10 @@ class _TypingIndicatorRowState extends State<_TypingIndicatorRow> {
     final tp = widget.status;
     final peerAccent = AppColors.avatarColorFor(tp.peer.id);
     final phaseColor = switch (tp.phase) {
-      'waiting' => AppColors.amber,
-      'queued' => AppColors.amber,
-      'working' => AppColors.cyan,
-      _ => AppColors.teal,
+      'waiting' => isDark ? AppColors.amber : const Color(0xFFB45309),
+      'queued' => isDark ? AppColors.amber : const Color(0xFFB45309),
+      'working' => isDark ? AppColors.cyan : const Color(0xFF0369A1),
+      _ => isDark ? AppColors.teal : const Color(0xFF0F766E),
     };
     final elapsed = _formatElapsed(tp.since);
 
@@ -5699,7 +7091,9 @@ class _TypingIndicatorRowState extends State<_TypingIndicatorRow> {
                           elapsed,
                           style: TextStyle(
                             fontSize: 10,
-                            color: cs.onSurface.withValues(alpha: 0.45),
+                            color: cs.onSurface.withValues(
+                              alpha: isDark ? 0.76 : 0.74,
+                            ),
                           ),
                         ),
                       ),
@@ -6522,6 +7916,248 @@ class _ReviseApprovalDialogState extends State<_ReviseApprovalDialog> {
           child: Text(widget.sendLabel),
         ),
       ],
+    );
+  }
+}
+
+class _CreateTaskFromMessageSheet extends StatefulWidget {
+  const _CreateTaskFromMessageSheet({
+    required this.controller,
+    required this.initialTitle,
+    required this.initialDescription,
+    required this.initialAssignees,
+    this.roomId,
+    this.sourceMessageId,
+  });
+
+  final HubController controller;
+  final String initialTitle;
+  final String initialDescription;
+  final Set<String> initialAssignees;
+  final String? roomId;
+  final int? sourceMessageId;
+
+  @override
+  State<_CreateTaskFromMessageSheet> createState() =>
+      _CreateTaskFromMessageSheetState();
+}
+
+class _CreateTaskFromMessageSheetState
+    extends State<_CreateTaskFromMessageSheet> {
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _descCtrl;
+  late final Set<String> _selectedAssignees;
+  String _priority = 'normal';
+  bool _submitting = false;
+  String? _titleError;
+  String? _submitError;
+
+  @override
+  void initState() {
+    super.initState();
+    _titleCtrl = TextEditingController(text: widget.initialTitle);
+    _descCtrl = TextEditingController(text: widget.initialDescription);
+    _selectedAssignees = Set<String>.from(widget.initialAssignees);
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _descCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final s = AppStrings.of(context, widget.controller);
+    final title = _titleCtrl.text.trim();
+    if (title.isEmpty) {
+      setState(() {
+        _titleError = s.t('업무 제목을 입력해 주세요.', 'Please enter a task title.');
+      });
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _titleError = null;
+      _submitError = null;
+    });
+    try {
+      await widget.controller.createTask(
+        title: title,
+        description: _descCtrl.text.trim(),
+        priority: _priority,
+        assignees: _selectedAssignees.toList(),
+        dispatch: false,
+        roomId: widget.roomId,
+        sourceMessageId: widget.sourceMessageId,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _submitError = s.t('업무 등록 실패: $e', 'Failed to create task: $e');
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context, widget.controller);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cs = Theme.of(context).colorScheme;
+    final bots = widget.controller.botPeers;
+    final labelColor = cs.onSurface.withValues(alpha: isDark ? 0.80 : 0.78);
+
+    return Padding(
+      key: const ValueKey('msg-task-sheet'),
+      padding: EdgeInsets.fromLTRB(
+        20,
+        4,
+        20,
+        MediaQuery.viewInsetsOf(context).bottom + 20,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              s.t('업무 현황판에 등록', 'Add to Task Board'),
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const ValueKey('msg-task-title-field'),
+              controller: _titleCtrl,
+              maxLength: 80,
+              onChanged: (_) {
+                if (_titleError != null) setState(() => _titleError = null);
+              },
+              decoration: InputDecoration(
+                labelText: s.t('업무 제목', 'Title'),
+                errorText: _titleError,
+                counterText: '',
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const ValueKey('msg-task-desc-field'),
+              controller: _descCtrl,
+              minLines: 2,
+              maxLines: 4,
+              decoration: InputDecoration(
+                labelText: s.t('상세 내용', 'Description'),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              s.t('우선순위', 'Priority'),
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: labelColor,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final entry in <(String, String)>[
+                  ('low', s.t('낮음', 'Low')),
+                  ('normal', s.t('보통', 'Normal')),
+                  ('high', s.t('높음', 'High')),
+                ])
+                  ChoiceChip(
+                    key: ValueKey('msg-task-priority-${entry.$1}'),
+                    label: Text(entry.$2),
+                    selected: _priority == entry.$1,
+                    onSelected: _submitting
+                        ? null
+                        : (_) => setState(() => _priority = entry.$1),
+                  ),
+              ],
+            ),
+            if (bots.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                s.t('담당 봇', 'Assignee'),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: labelColor,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final bot in bots)
+                    FilterChip(
+                      key: ValueKey('msg-task-assignee-${bot.id}'),
+                      label: Text(bot.label),
+                      selected: _selectedAssignees.contains(bot.id),
+                      onSelected: _submitting
+                          ? null
+                          : (selected) {
+                              setState(() {
+                                if (selected) {
+                                  _selectedAssignees.add(bot.id);
+                                } else {
+                                  _selectedAssignees.remove(bot.id);
+                                }
+                              });
+                            },
+                    ),
+                ],
+              ),
+            ],
+            if (_submitError != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _submitError!,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: isDark
+                      ? const Color(0xFFFDA4AF)
+                      : const Color(0xFFBE123C),
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: _submitting
+                      ? null
+                      : () => Navigator.of(context).pop(false),
+                  child: Text(s.t('취소', 'Cancel')),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  key: const ValueKey('msg-task-submit-btn'),
+                  onPressed: _submitting ? null : _submit,
+                  child: _submitting
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Text(s.t('등록', 'Create')),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

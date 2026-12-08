@@ -72,7 +72,14 @@ class _TrackingHubApiClient extends HubApiClient {
   Future<VoiceSttConfig> fetchVoiceConfig() async => const VoiceSttConfig();
 
   @override
-  Stream<SseEvent> connectSse() {
+  Future<Map<String, dynamic>> probeHealth({
+    Duration timeout = const Duration(seconds: 6),
+  }) async => const {'status': 'ok'};
+
+  @override
+  Stream<SseEvent> connectSse({
+    Duration idleTimeout = const Duration(seconds: 45),
+  }) {
     sseConnectCalls++;
     activeSseStreams++;
     late final StreamController<SseEvent> sc;

@@ -17,6 +17,8 @@ class BoardTab extends StatefulWidget {
 
 class _BoardTabState extends State<BoardTab> {
   String _statusFilter = 'all';
+  bool _highPriorityOnly = false;
+  String? _assigneeFilter;
   final _searchCtrl = TextEditingController();
 
   @override
@@ -26,19 +28,51 @@ class _BoardTabState extends State<BoardTab> {
   }
 
   String _statusLabel(AppStrings s, String status) => switch (status) {
-        'queued' => s.t('⏳ 대기', '⏳ Queued'),
+        'queued' || 'todo' => s.t('⏳ 대기', '⏳ Queued'),
         'in_progress' => s.t('⚡ 진행중', '⚡ In Progress'),
         'review' => s.t('👀 확인필요', '👀 Review'),
         'done' => s.t('✅ 완료', '✅ Done'),
         _ => status,
       };
 
-  Color _statusColor(String s) => switch (s) {
-        'queued' => AppColors.darkMuted,
-        'in_progress' => AppColors.cyan,
-        'review' => AppColors.amber,
-        'done' => AppColors.emerald,
-        _ => AppColors.teal,
+  Color _statusColor(String status, bool isDark) => switch (status) {
+        'queued' || 'todo' =>
+          isDark ? AppColors.darkSoft : AppColors.slateLightText,
+        'in_progress' => isDark ? AppColors.cyan : AppColors.cyanLightText,
+        'review' => isDark ? AppColors.amber : AppColors.amberLightText,
+        'done' => isDark ? AppColors.emerald : AppColors.emeraldLightText,
+        _ => isDark ? AppColors.teal : AppColors.lightTeal,
+      };
+
+  (String nextStatus, String label, IconData icon) _nextStatusAction(
+    AppStrings s,
+    String status,
+  ) => switch (status) {
+        'queued' || 'todo' => (
+          'in_progress',
+          s.t('시작', 'Start'),
+          Icons.play_arrow_rounded,
+        ),
+        'in_progress' => (
+          'review',
+          s.t('검토', 'Review'),
+          Icons.rate_review_outlined,
+        ),
+        'review' => (
+          'done',
+          s.t('완료', 'Done'),
+          Icons.check_rounded,
+        ),
+        'done' => (
+          'queued',
+          s.t('다시 열기', 'Reopen'),
+          Icons.replay_rounded,
+        ),
+        _ => (
+          'in_progress',
+          s.t('시작', 'Start'),
+          Icons.play_arrow_rounded,
+        ),
       };
 
   Future<void> _showCreateTaskSheet() async {
@@ -176,16 +210,56 @@ class _BoardTabState extends State<BoardTab> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final s = AppStrings.of(context, widget.controller);
     final query = _searchCtrl.text.trim().toLowerCase();
+
+    // Collect assignee filter candidates (online bots first, then any assigned bots).
+    final assigneeIds = <String>[];
+    for (final b in widget.controller.onlineBots) {
+      if (!assigneeIds.contains(b.id)) assigneeIds.add(b.id);
+    }
+    for (final t in widget.controller.tasks) {
+      for (final aid in t.assignees) {
+        if (!assigneeIds.contains(aid)) assigneeIds.add(aid);
+      }
+    }
+    if (_assigneeFilter != null && !assigneeIds.contains(_assigneeFilter)) {
+      _assigneeFilter = null;
+    }
+
+    final hasActiveFilter =
+        _statusFilter != 'all' ||
+        _highPriorityOnly ||
+        _assigneeFilter != null ||
+        query.isNotEmpty;
+
     final filtered = widget.controller.tasks.where((t) {
-      if (_statusFilter != 'all' && t.status != _statusFilter) return false;
+      if (_statusFilter != 'all') {
+        final normalizedStatus = t.status == 'todo' ? 'queued' : t.status;
+        if (normalizedStatus != _statusFilter) return false;
+      }
+      if (_highPriorityOnly && t.priority.toLowerCase() != 'high') {
+        return false;
+      }
+      if (_assigneeFilter != null && !t.assignees.contains(_assigneeFilter)) {
+        return false;
+      }
       if (query.isNotEmpty) {
-        final hay = '${t.title} ${t.description} ${t.latestUpdate}'.toLowerCase();
+        final assigneeText = t.assignees
+            .map((id) => '${widget.controller.peerLabelById(id)} $id')
+            .join(' ');
+        final hay =
+            '${t.title} ${t.description} ${t.latestUpdate} $assigneeText'
+                .toLowerCase();
         if (!hay.contains(query)) return false;
       }
       return true;
     }).toList();
+
+    final highCount = widget.controller.tasks
+        .where((t) => t.priority.toLowerCase() == 'high')
+        .length;
 
     final counts = widget.controller.taskCounts;
     final filters = [
@@ -226,6 +300,7 @@ class _BoardTabState extends State<BoardTab> {
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
             child: TextField(
+              key: const Key('board-search-field'),
               controller: _searchCtrl,
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
@@ -238,7 +313,7 @@ class _BoardTabState extends State<BoardTab> {
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(22),
                   borderSide: BorderSide(
-                    color: Theme.of(context).brightness == Brightness.dark
+                    color: isDark
                         ? AppColors.darkBorderSubtle
                         : AppColors.lightBorder,
                   ),
@@ -252,6 +327,7 @@ class _BoardTabState extends State<BoardTab> {
                 ),
                 suffixIcon: _searchCtrl.text.isNotEmpty
                     ? IconButton(
+                        tooltip: s.t('검색어 지우기', 'Clear search'),
                         icon: const Icon(Icons.clear, size: 18),
                         onPressed: () {
                           _searchCtrl.clear();
@@ -272,6 +348,7 @@ class _BoardTabState extends State<BoardTab> {
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
                     child: ChoiceChip(
+                      key: ValueKey('board-filter-status-${f.$1}'),
                       showCheckmark: false,
                       shape: const StadiumBorder(),
                       label: Text(
@@ -288,25 +365,100 @@ class _BoardTabState extends State<BoardTab> {
               ],
             ),
           ),
+          SizedBox(
+            height: 40,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    key: const ValueKey('board-filter-high'),
+                    showCheckmark: false,
+                    shape: const StadiumBorder(),
+                    label: Text(
+                      s.t('🔥 긴급 ($highCount)', '🔥 High ($highCount)'),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: _highPriorityOnly
+                            ? (isDark ? AppColors.rose : AppColors.roseLightText)
+                            : null,
+                      ),
+                    ),
+                    selected: _highPriorityOnly,
+                    onSelected: (v) => setState(() => _highPriorityOnly = v),
+                  ),
+                ),
+                for (final aid in assigneeIds)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      key: ValueKey('board-filter-assignee-$aid'),
+                      showCheckmark: false,
+                      shape: const StadiumBorder(),
+                      label: Text(
+                        '@${widget.controller.peerLabelById(aid)}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      selected: _assigneeFilter == aid,
+                      onSelected: (_) => setState(() {
+                        _assigneeFilter = _assigneeFilter == aid ? null : aid;
+                      }),
+                    ),
+                  ),
+              ],
+            ),
+          ),
           Expanded(
             child: RefreshIndicator(
               onRefresh: widget.controller.refresh,
               child: filtered.isEmpty
                   ? ListView(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
                       children: [
-                        const SizedBox(height: 110),
+                        const SizedBox(height: 80),
                         Center(
                           child: Text(
-                            s.t(
-                              '표시할 업무가 없습니다.\n채팅에서 📌 버튼이나 "+ 새 업무"로 등록해 보세요.',
-                              'No tasks to display.\nUse 📌 in chat or tap "+ New Task" to add one.',
-                            ),
+                            hasActiveFilter
+                                ? s.t(
+                                    '선택한 조건에 맞는 업무가 없습니다.',
+                                    'No tasks match the active filters.',
+                                  )
+                                : s.t(
+                                    '표시할 업무가 없습니다.\n채팅에서 📌 버튼이나 "+ 새 업무"로 등록해 보세요.',
+                                    'No tasks to display.\nUse 📌 in chat or tap "+ New Task" to add one.',
+                                  ),
                             textAlign: TextAlign.center,
                             style: TextStyle(
-                              color: cs.onSurface.withValues(alpha: 0.6),
+                              color: cs.onSurface.withValues(
+                                alpha: isDark ? 0.76 : 0.72,
+                              ),
                             ),
                           ),
                         ),
+                        if (hasActiveFilter) ...[
+                          const SizedBox(height: 14),
+                          Center(
+                            child: OutlinedButton.icon(
+                              key: const ValueKey('board-reset-filters-btn'),
+                              onPressed: () {
+                                _searchCtrl.clear();
+                                setState(() {
+                                  _statusFilter = 'all';
+                                  _highPriorityOnly = false;
+                                  _assigneeFilter = null;
+                                });
+                              },
+                              icon: const Icon(Icons.filter_alt_off, size: 17),
+                              label: Text(s.t('필터 초기화', 'Reset filters')),
+                            ),
+                          ),
+                        ],
                       ],
                     )
                   : ListView.builder(
@@ -330,8 +482,13 @@ class _BoardTabState extends State<BoardTab> {
 
   Widget _buildTaskCard(BuildContext context, AppStrings s, TaskItem task) {
     final cs = Theme.of(context).colorScheme;
-    final stColor = _statusColor(task.status);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final stColor = _statusColor(task.status, isDark);
+    final mutedColor = cs.onSurface.withValues(alpha: isDark ? 0.76 : 0.72);
+    final highColor = isDark ? AppColors.rose : AppColors.roseLightText;
+    final nextAction = _nextStatusAction(s, task.status);
     return Card(
+      key: ValueKey('task-card-${task.id}'),
       margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -339,53 +496,63 @@ class _BoardTabState extends State<BoardTab> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: stColor.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    _statusLabel(s, task.status),
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: stColor,
-                    ),
+                Expanded(
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: stColor.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          _statusLabel(s, task.status),
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: stColor,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '#${task.id}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontFamily: 'monospace',
+                          color: mutedColor,
+                        ),
+                      ),
+                      if (task.priority == 'high')
+                        Text(
+                          s.t('🔥 높음', '🔥 High'),
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: highColor,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 8),
-                Text(
-                  '#${task.id}',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontFamily: 'monospace',
-                    color: cs.onSurface.withValues(alpha: 0.55),
-                  ),
-                ),
-                if (task.priority == 'high') ...[
-                  const SizedBox(width: 6),
-                  Text(
-                    s.t('🔥 높음', '🔥 High'),
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.rose,
-                    ),
-                  ),
-                ],
-                const Spacer(),
                 PopupMenuButton<String>(
+                  tooltip: s.t('업무 상태 변경', 'Task actions'),
                   iconSize: 18,
                   onSelected: (value) async {
                     if (value == 'delete') {
                       await _confirmDeleteTask(task);
                     } else {
-                      await widget.controller.updateTaskStatus(task.id, value);
+                      await widget.controller.updateTask(
+                        task.id,
+                        status: value,
+                      );
                     }
                   },
                   itemBuilder: (_) => [
@@ -410,7 +577,7 @@ class _BoardTabState extends State<BoardTab> {
                       value: 'delete',
                       child: Text(
                         s.t('삭제', 'Delete'),
-                        style: const TextStyle(color: AppColors.rose),
+                        style: TextStyle(color: highColor),
                       ),
                     ),
                   ],
@@ -438,7 +605,7 @@ class _BoardTabState extends State<BoardTab> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 12.5,
-                    color: cs.onSurface.withValues(alpha: 0.8),
+                    color: cs.onSurface.withValues(alpha: 0.84),
                   ),
                 ),
               ),
@@ -471,7 +638,7 @@ class _BoardTabState extends State<BoardTab> {
                   ),
                   style: TextStyle(
                     fontSize: 12,
-                    color: cs.onSurface.withValues(alpha: 0.7),
+                    color: mutedColor,
                   ),
                 ),
                 children: [
@@ -484,7 +651,7 @@ class _BoardTabState extends State<BoardTab> {
                           '• [${u.by}] ${u.text}',
                           style: TextStyle(
                             fontSize: 12,
-                            color: cs.onSurface.withValues(alpha: 0.78),
+                            color: cs.onSurface.withValues(alpha: 0.82),
                           ),
                         ),
                       ),
@@ -496,30 +663,42 @@ class _BoardTabState extends State<BoardTab> {
               spacing: 8,
               runSpacing: 6,
               children: [
-                if (task.status != 'done')
-                  FilledButton.tonalIcon(
+                Semantics(
+                  button: true,
+                  label: s.t(
+                    '${task.title} 상태 변경: ${nextAction.$2}',
+                    'Move ${task.title} to ${nextAction.$2}',
+                  ),
+                  child: FilledButton.tonalIcon(
+                    key: ValueKey('task-cycle-status-btn-${task.id}'),
                     style: FilledButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
+                      minimumSize: const Size(48, 48),
+                      tapTargetSize: MaterialTapTargetSize.padded,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,
-                        vertical: 6,
+                        vertical: 8,
                       ),
                     ),
-                    onPressed: () =>
-                        widget.controller.updateTaskStatus(task.id, 'done'),
-                    icon: const Icon(Icons.check_rounded, size: 15),
+                    onPressed: () => widget.controller.updateTask(
+                      task.id,
+                      status: nextAction.$1,
+                    ),
+                    icon: Icon(nextAction.$3, size: 15),
                     label: Text(
-                      s.t('완료', 'Done'),
+                      nextAction.$2,
                       style: const TextStyle(fontSize: 12),
                     ),
                   ),
+                ),
                 if (task.assignees.isNotEmpty)
                   OutlinedButton.icon(
+                    key: ValueKey('task-followup-btn-${task.id}'),
                     style: OutlinedButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
+                      minimumSize: const Size(48, 48),
+                      tapTargetSize: MaterialTapTargetSize.padded,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
-                        vertical: 6,
+                        vertical: 8,
                       ),
                     ),
                     onPressed: () => _showFollowupDialog(task),
@@ -532,10 +711,11 @@ class _BoardTabState extends State<BoardTab> {
                 OutlinedButton(
                   key: ValueKey('task-topic-chat-btn-${task.id}'),
                   style: OutlinedButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
+                    minimumSize: const Size(48, 48),
+                    tapTargetSize: MaterialTapTargetSize.padded,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
-                      vertical: 6,
+                      vertical: 8,
                     ),
                   ),
                   onPressed: () => _openTaskTopicChat(task),
@@ -619,10 +799,12 @@ class _CreateTaskSheetState extends State<_CreateTaskSheet> {
               ),
             ),
             const SizedBox(height: 10),
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Text(s.t('우선순위: ', 'Priority: ')),
-                const SizedBox(width: 8),
+                Text(s.t('우선순위:', 'Priority:')),
                 SegmentedButton<String>(
                   segments: [
                     ButtonSegment(

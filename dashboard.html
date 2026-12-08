@@ -554,7 +554,7 @@ dialog.media-lightbox.html-mode{width:min(94vw,1240px);height:min(90dvh,860px)}
 .ktm-send-btn:hover:not(:disabled){background:#f5dc00;border-color:#d4be00;color:#191919}
 .ktm-send-btn:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:760px){
- dialog.kt-messenger[open]{position:fixed;inset:0!important;left:0!important;top:0!important;width:100vw!important;max-width:100vw!important;height:100dvh!important;max-height:100dvh!important;margin:0!important;border:0;border-radius:0;box-shadow:none;grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
+ dialog.kt-messenger[open]{position:fixed;inset:0!important;left:0!important;top:0!important;width:100vw!important;max-width:100vw!important;height:var(--ktm-vvh,100dvh)!important;max-height:var(--ktm-vvh,100dvh)!important;margin:0!important;border:0;border-radius:0;box-shadow:none;grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
  .ktm-resize-r,.ktm-resize-b,.ktm-resize-se{display:none!important}
  .ktm-sidebar{border-right:0;border-bottom:1px solid var(--border);display:flex;flex-direction:row;align-items:center;gap:6px;padding:calc(4px + env(safe-area-inset-top,0px)) 8px 5px;min-height:0;overflow:hidden}
  .ktm-sidebar:has(#ktmGroupEditor:not([hidden])),.ktm-sidebar:has(#ktmMeBanner:not([hidden])){flex-direction:column;align-items:stretch;max-height:58dvh;overflow-y:auto}
@@ -648,7 +648,9 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
 .board-mobile-tabs{display:none;gap:5px;padding:8px 12px;border-bottom:1px solid var(--border-subtle);background:var(--panel);overflow-x:auto;flex-shrink:0;scrollbar-width:none}
 .board-mobile-tabs::-webkit-scrollbar{display:none}
 .board-mobile-tabs button{flex:1;min-width:max-content;padding:6px 10px;font-size:11.5px;font-weight:600;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;gap:5px}
-.board-columns{flex:1;min-height:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;padding:14px 20px 20px;overflow-x:auto;overflow-y:hidden}
+.board-columns{flex:1;min-height:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;padding:14px 20px max(20px,env(safe-area-inset-bottom,0px));overflow-x:auto;overflow-y:hidden}
+.board-columns.hide-done{grid-template-columns:repeat(3,minmax(0,1fr))}
+.board-columns.hide-done .board-col[data-status="done"]{display:none}
 .board-col{display:flex;flex-direction:column;min-height:0;border:1px solid var(--border);border-radius:12px;background:var(--panel);overflow:hidden}
 .board-col-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 13px;border-bottom:1px solid var(--border-subtle);background:var(--panel-card-head);flex-shrink:0}
 .board-col-title{font-size:12.5px;font-weight:700;display:flex;align-items:center;gap:6px}
@@ -696,7 +698,7 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
  .board-search{width:100%;order:3}
  .board-filters{padding:7px 12px}
  .board-mobile-tabs{display:flex}
- .board-columns{display:block;padding:10px 12px 24px;overflow-y:auto}
+ .board-columns{display:block;padding:10px 12px max(24px,env(safe-area-inset-bottom,0px));overflow-y:auto}
  .board-col{display:none;max-height:none}
  .board-col.mobile-active{display:flex}
  .board-col-body{overflow:visible}
@@ -831,6 +833,106 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
 .telephony-key-actions{display:flex;gap:6px;flex-wrap:wrap;flex:0 0 auto}
 .telephony-key-actions button,.telephony-value-row>button{white-space:nowrap;padding:7px 9px;font-size:11px}
 @media(max-width:560px){#telephonySettingsDialog{width:calc(100vw - 18px);padding:16px 14px}.telephony-value-row{flex-direction:column}.telephony-key-actions,.telephony-value-row>button{width:100%}.telephony-key-actions button,.telephony-value-row>button{flex:1;min-height:40px}.telephony-toggle-row{align-items:flex-start}.telephony-switch{width:58px;height:34px}.telephony-switch-track::after{width:26px;height:26px}.telephony-switch input:checked + .telephony-switch-track::after{transform:translateX(24px)}}
+/* --- R1 UX Polish: W1 Command Palette & Shortcuts, W2 Triage Sidebar, W3 Board Quick-Add, W4 Search/Divider/Code-Copy, W5 Optimistic/Empty/Toast --- */
+.unread-dot,.board-col-cnt,.ktm-room-cnt,.ktm-room-search-count,.ktm-room-sec-triage{font-variant-numeric:tabular-nums}
+.toast-notice{display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center}
+.toast-notice[hidden]{display:none!important}
+.toast-notice.ktm-toast{position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:60}
+.toast-action{padding:4px 10px;border-radius:7px;font-size:11.5px;font-weight:700;border:1px solid currentColor;background:rgba(255,255,255,.12);color:inherit;cursor:pointer;white-space:nowrap}
+.toast-action:hover{background:rgba(255,255,255,.22)}
+:root[data-theme="light"] .toast-action{background:rgba(15,23,42,.08)}
+:root[data-theme="light"] .toast-action:hover{background:rgba(15,23,42,.15)}
+.cmd-palette-btn{display:inline-flex;align-items:center;gap:4px;font:600 11.5px ui-monospace,SFMono-Regular,Menlo,monospace;padding:5px 9px;color:var(--soft)}
+.cmd-palette-dialog{width:min(560px,calc(100vw - 24px));max-height:min(76dvh,560px);padding:0;border-radius:14px;border:1px solid var(--dialog-border);background:var(--dialog-bg);color:var(--text);box-shadow:var(--dialog-shadow);overflow:hidden;margin:min(12dvh,88px) auto auto;display:none;flex-direction:column}
+.cmd-palette-dialog[open]{display:flex}
+.cmd-palette-dialog::backdrop{background:var(--dialog-backdrop);backdrop-filter:blur(4px)}
+.cmd-palette-head{display:flex;align-items:center;gap:8px;padding:11px 14px;border-bottom:1px solid var(--border);background:var(--panel-card-head);flex-shrink:0}
+.cmd-palette-ico{font:700 14px ui-monospace,SFMono-Regular,monospace;color:var(--cyan);flex-shrink:0}
+.cmd-palette-input{flex:1;min-width:0;border:0!important;background:transparent!important;padding:4px 2px!important;font-size:14px;color:var(--text);outline:none!important;box-shadow:none!important}
+.cmd-kbd{display:inline-flex;align-items:center;justify-content:center;padding:2px 6px;border-radius:5px;border:1px solid var(--border);background:var(--pills-bg);color:var(--soft);font:600 10.5px ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap;flex-shrink:0}
+.cmd-palette-list{flex:1;min-height:120px;max-height:380px;overflow-y:auto;overscroll-behavior:contain;padding:6px;display:flex;flex-direction:column;gap:2px}
+.cmd-palette-sec{font:700 10px ui-monospace,SFMono-Regular,monospace;text-transform:uppercase;color:var(--muted);padding:8px 8px 3px}
+.cmd-palette-item{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:9px;border:1px solid transparent;background:transparent;color:var(--text);text-align:left;font-size:12.5px;cursor:pointer;transition:opacity .12s ease}
+.cmd-palette-item:hover,.cmd-palette-item.active{background:var(--btn-active-bg);border-color:var(--btn-active-border);color:var(--text)}
+.cmd-palette-item:active{transform:none}
+.cmd-palette-item-left{display:flex;align-items:center;gap:9px;min-width:0;flex:1}
+.cmd-palette-item-ico{width:22px;text-align:center;flex-shrink:0;font-size:14px}
+.cmd-palette-item-text{display:flex;flex-direction:column;min-width:0;flex:1}
+.cmd-palette-item-title{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmd-palette-item-sub{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmd-palette-item-meta{font:600 10.5px ui-monospace,SFMono-Regular,monospace;color:var(--soft);white-space:nowrap;flex-shrink:0}
+.cmd-palette-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 14px;border-top:1px solid var(--border-subtle);background:var(--panel-card-head);font-size:11px;color:var(--muted);flex-shrink:0}
+.shortcut-dialog{width:min(480px,calc(100vw - 24px));max-height:min(82dvh,620px);padding:0;border-radius:14px;border:1px solid var(--dialog-border);background:var(--dialog-bg);color:var(--text);box-shadow:var(--dialog-shadow);overflow:hidden;display:none;flex-direction:column}
+.shortcut-dialog[open]{display:flex}
+.shortcut-dialog::backdrop{background:var(--dialog-backdrop);backdrop-filter:blur(4px)}
+.shortcut-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 16px;border-bottom:1px solid var(--border);background:var(--panel-card-head)}
+.shortcut-head h2{margin:0;font-size:15px}
+.shortcut-list{margin:0;padding:12px 16px 16px;overflow-y:auto;display:grid;gap:8px}
+.shortcut-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 10px;border-radius:9px;border:1px solid var(--border-subtle);background:var(--panel-card-head);font-size:12.5px}
+.shortcut-keys{display:inline-flex;align-items:center;gap:4px;flex-shrink:0}
+.ktm-side-tools{padding:8px 8px 6px;border-bottom:1px solid var(--border-subtle);display:grid;gap:6px;flex-shrink:0}
+.ktm-side-search-wrap{position:relative;display:flex;align-items:center}
+.ktm-side-search{width:100%;padding:6px 26px 6px 9px;font-size:12px;border-radius:8px;border:1px solid var(--border);background:var(--input-bg);color:var(--text)}
+.ktm-side-search-clear{position:absolute;right:4px;width:20px;height:20px;padding:0;border:0;border-radius:999px;background:transparent;color:var(--muted);font-size:14px;line-height:1;display:inline-flex;align-items:center;justify-content:center}
+.ktm-side-search-clear:hover{background:var(--pills-bg);color:var(--text)}
+.ktm-side-search-clear[hidden]{display:none}
+.ktm-side-filters{display:flex;align-items:center;gap:4px;overflow-x:auto;scrollbar-width:none}
+.ktm-side-filters::-webkit-scrollbar{display:none}
+.ktm-filter-pill{padding:3px 8px;border-radius:999px;font-size:10.5px;font-weight:600;border:1px solid var(--border);background:var(--btn-bg);color:var(--soft);white-space:nowrap;flex-shrink:0}
+.ktm-filter-pill[aria-pressed="true"]{background:var(--btn-active-bg);border-color:var(--btn-active-border);color:var(--btn-active-text)}
+.ktm-room-sec-triage{color:var(--amber)}
+:root[data-theme="light"] .ktm-room-sec-triage{color:#b45309}
+.ktm-draft-badge{display:inline-flex;align-items:center;padding:1px 5px;border-radius:4px;font-size:9.5px;font-weight:700;line-height:1.25;flex-shrink:0;background:var(--notice-bg);color:var(--notice-text);border:1px solid var(--warn-border);vertical-align:middle}
+.ktm-approval-pill{display:inline-flex;align-items:center;padding:1px 5px;border-radius:999px;font-size:9.5px;font-weight:700;line-height:1.2;flex-shrink:0;background:var(--wait-bg);color:var(--wait-text);border:1px solid var(--wait-stroke);vertical-align:middle}
+.ktm-room-search{display:flex;align-items:center;gap:6px;padding:7px 14px;border-bottom:1px solid var(--border);background:var(--panel-card-head);flex-shrink:0}
+.ktm-room-search[hidden]{display:none}
+.ktm-room-search-input{flex:1;min-width:0;padding:5px 9px;font-size:12px;border-radius:7px;border:1px solid var(--border);background:var(--input-bg);color:var(--text)}
+.ktm-room-search-count{font:600 11px ui-monospace,SFMono-Regular,monospace;color:var(--soft);white-space:nowrap;min-width:44px;text-align:center}
+.ktm-room-search button{padding:4px 8px;font-size:11.5px;border-radius:7px}
+.kt-bubble.kt-search-hit{outline:2px solid var(--amber);outline-offset:1px}
+.kt-bubble.kt-search-hit.kt-search-current{outline:2px solid var(--cyan);box-shadow:0 0 0 4px color-mix(in srgb,var(--cyan) 26%,transparent)}
+.kt-unread-divider{display:flex;align-items:center;gap:10px;margin:10px 4px;color:var(--rose);font-size:11px;font-weight:700}
+.kt-unread-divider::before,.kt-unread-divider::after{content:"";flex:1;height:1px;background:color-mix(in srgb,var(--rose) 55%,transparent)}
+:root[data-theme="light"] .kt-unread-divider{color:#881337}
+:root[data-theme="light"] .kt-unread-divider span{background:#fff1f2;color:#881337;border:1px solid rgba(136,19,55,0.22);padding:2px 9px;border-radius:999px}
+.kt-code-card{display:flex;flex-direction:column;border-radius:9px;border:1px solid var(--kt-left-attach-border);background:rgba(0,0,0,.22);overflow:hidden;max-width:100%}
+:root[data-theme="light"] .kt-row.left .kt-code-card{background:#f1f5f9;border-color:#d7e0ea;color:#0f172a}
+.kt-row.right .kt-code-card{background:rgba(0,0,0,.08);border-color:rgba(0,0,0,.16);color:#191919}
+.kt-row.right.peer-b .kt-code-card{background:rgba(0,0,0,.22);border-color:var(--kt-left-attach-border);color:inherit}
+:root[data-theme="light"] .kt-row.right.peer-b .kt-code-card{background:#f1f5f9;border-color:#cbd5e1;color:#0f172a}
+.kt-code-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 9px;border-bottom:1px solid var(--kt-left-attach-border);background:rgba(128,128,128,.11);font:600 10.5px ui-monospace,SFMono-Regular,Menlo,monospace}
+.kt-row.right .kt-code-head{border-bottom-color:rgba(0,0,0,.12);background:rgba(0,0,0,.07)}
+.kt-code-lang{text-transform:lowercase;color:var(--soft)}
+.kt-row.right .kt-code-lang{color:#333}
+.kt-code-copy{padding:2px 7px;font-size:10.5px;border-radius:6px;border:1px solid var(--kt-left-attach-border);background:transparent;color:inherit;cursor:pointer}
+.kt-code-copy:hover{border-color:var(--cyan)}
+.kt-row.right .kt-code-copy{border-color:rgba(0,0,0,.22)}
+.kt-code-card .kt-code-block{border:0;border-radius:0;background:transparent}
+.kt-row.pending .kt-bubble{opacity:.78}
+.kt-row.failed .kt-bubble{border:1px solid var(--danger-border)!important}
+.kt-opt-meta{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:10.5px;color:var(--muted)}
+.kt-opt-err{color:var(--rose);font-weight:600}
+:root[data-theme="light"] .kt-opt-err{color:#881337;background:rgba(255,241,242,0.92);padding:2px 6px;border-radius:6px}
+.kt-opt-btn{padding:2px 7px;font-size:10.5px;border-radius:6px;border:1px solid var(--border);background:var(--btn-bg);color:var(--text)}
+.kt-opt-btn.retry{border-color:var(--primary-border);background:var(--primary-bg);color:var(--primary-text);font-weight:600}
+.kt-opt-btn.discard{border-color:var(--danger-border);color:var(--rose)}
+.board-filter-sep{width:1px;height:18px;background:var(--border);flex-shrink:0;margin:0 2px}
+.board-quick-add{display:flex;align-items:center;gap:8px;padding:9px 24px;border-bottom:1px solid var(--border-subtle);background:var(--panel-card-head);flex-shrink:0}
+.board-quick-add-input{flex:1;min-width:0;padding:7px 11px;font-size:12.5px;border-radius:8px;border:1px solid var(--border);background:var(--input-bg);color:var(--text)}
+.board-quick-add button{flex-shrink:0}
+.board-quick-prio[aria-pressed="true"]{border-color:var(--danger-border);background:var(--error-bg);color:var(--error-text)}
+.empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:18px 14px;text-align:center}
+.empty-state .empty{margin:0;text-wrap:pretty}
+.empty-state-acts{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}
+.empty-state-cta{padding:6px 12px;font-size:12px;font-weight:600;border-radius:8px}
+@media(max-width:760px){
+ .ktm-side-tools{display:none}
+ .ktm-sidebar:has(#ktmGroupEditor:not([hidden])),.ktm-sidebar:has(#ktmMeBanner:not([hidden])){max-height:58dvh}
+ .board-quick-add{padding:8px 12px;gap:6px}
+}
+@media(max-width:860px){
+ .board-quick-add{padding:8px 12px}
+}
 </style>
 </head>
 <body>
@@ -839,7 +941,7 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
  <div class="topline">
   <div class="brand"><svg class="brandmark" viewBox="0 0 32 32" aria-hidden="true"><path d="M6 9 16 16 26 9M6 23 16 16 26 23M16 3V29" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="16" cy="16" r="4" fill="var(--bg)" stroke="currentColor"/><circle cx="6" cy="9" r="2" fill="currentColor"/><circle cx="26" cy="23" r="2" fill="currentColor"/></svg><div><b>peers-bridge</b><small>Live Signal Hub</small></div><span class="dot off" id="sseDot" role="status" aria-label="Stream disconnected"></span></div>
   <nav class="pills group" aria-label="Peer visibility" id="viewFilters"><button type="button" data-filter="all" aria-pressed="true">All</button><button type="button" data-filter="online" aria-pressed="false">Online</button><button type="button" data-filter="offline" aria-pressed="false">Offline</button><button type="button" data-filter="managed" aria-pressed="false">Managed</button></nav>
-  <div class="group top-actions"><button type="button" id="openMessenger" class="chat-launch mob-primary" data-tip-ko="💬 대화방" data-tip-en="💬 Chat"><span class="btn-ico" aria-hidden="true">💬</span><span id="openMessengerLabel" class="btn-lbl">대화방</span><span id="messengerUnread" class="unread-dot" hidden>0</span></button><button type="button" id="toggleBoard" class="board-launch mob-primary" aria-pressed="false" title="업무 현황판 열기" data-tip-ko="📋 업무 현황판" data-tip-en="📋 Task Board"><span class="btn-ico" aria-hidden="true">📋</span><span id="toggleBoardLabel" class="btn-lbl">현황판</span><span id="boardReviewBadge" class="unread-dot" hidden>0</span></button><button type="button" id="newPeer" class="primary mob-primary" data-tip-ko="＋ 새 봇 추가" data-tip-en="+ Add Bot"><span class="btn-ico" aria-hidden="true">＋</span><span id="newPeerLabel" class="btn-lbl">새 봇</span></button><button type="button" id="openOnboardingBtn" class="mob-secondary" title="처음 설치자 빠른 시작 가이드" data-tip-ko="🧭 시작 가이드" data-tip-en="🧭 Quick Start">🧭 시작</button><button type="button" id="toggleInstruments" class="mob-secondary" aria-pressed="true" aria-expanded="true" aria-controls="instrumentsBar" title="상단 지표 바 접기">지표 ▴</button><button type="button" id="toggleInspector" class="mob-secondary" aria-pressed="false" title="우측 봇 관리 패널 열기">봇 관리</button><button type="button" id="pause" class="mob-secondary" aria-pressed="false">Pause</button><button type="button" id="telephonyAppBtn" class="mob-secondary" title="전화·문자(010) 연동 설정" data-tip-ko="📞 전화·문자" data-tip-en="📞 Phone · SMS"><span id="telephonyAppBtnLabel">📞 전화·문자</span><span id="telephonyActiveDot" class="unread-dot" hidden></span></button><button type="button" id="installAppBtn" class="mob-secondary" title="스마트폰·PC에 앱처럼 설치하기">📲 앱 설치</button><button type="button" id="updateAppBtn" class="mob-secondary" title="서버·모바일 앱 버전 확인 및 업데이트"><span id="updateAppBtnLabel">⬆️ 버전</span><span id="updateAppBadge" class="unread-dot" hidden>!</span></button><button type="button" id="pushToggle" class="mob-primary" aria-pressed="false" title="모바일·브라우저 푸시 알림 켜기" data-tip-ko="🔔 푸시 알림" data-tip-en="🔔 Push Alerts"><span class="btn-ico" aria-hidden="true">🔔</span><span id="pushToggleLabel" class="btn-lbl">알림</span></button><button type="button" id="tokenButton" class="mob-secondary">Token</button><button type="button" id="langToggle" class="lang-btn mob-secondary" data-lang-toggle aria-label="Switch language">🌐 <span id="langLabel">EN</span></button><button type="button" id="themeToggle" class="theme-btn mob-secondary" data-theme-toggle aria-label="Switch to light theme"><svg class="theme-icon theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg><svg class="theme-icon theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span id="themeLabel">Light</span></button><button type="button" id="mobileMenuBtn" class="mob-only mob-primary" aria-label="전체 메뉴 열기" data-tip-ko="☰ 전체 메뉴" data-tip-en="☰ All Menu"><span class="btn-ico" aria-hidden="true">☰</span></button></div>
+  <div class="group top-actions"><button type="button" id="cmdPaletteBtn" class="cmd-palette-btn mob-secondary" aria-label="명령 팔레트 열기 (⌘K)" title="명령 팔레트 (⌘K / Ctrl+K)" data-tip-ko="⌘K 빠른 이동" data-tip-en="⌘K Command Palette"><span id="cmdPaletteBtnLabel">⌘K</span></button><button type="button" id="openMessenger" class="chat-launch mob-primary" aria-label="대화방 열기" data-tip-ko="💬 대화방" data-tip-en="💬 Chat"><span class="btn-ico" aria-hidden="true">💬</span><span id="openMessengerLabel" class="btn-lbl">대화방</span><span id="messengerUnread" class="unread-dot" hidden>0</span></button><button type="button" id="toggleBoard" class="board-launch mob-primary" aria-pressed="false" aria-label="업무 현황판 열기" title="업무 현황판 열기" data-tip-ko="📋 업무 현황판" data-tip-en="📋 Task Board"><span class="btn-ico" aria-hidden="true">📋</span><span id="toggleBoardLabel" class="btn-lbl">현황판</span><span id="boardReviewBadge" class="unread-dot" hidden>0</span></button><button type="button" id="newPeer" class="primary mob-primary" aria-label="새 봇 추가" data-tip-ko="＋ 새 봇 추가" data-tip-en="+ Add Bot"><span class="btn-ico" aria-hidden="true">＋</span><span id="newPeerLabel" class="btn-lbl">새 봇</span></button><button type="button" id="openOnboardingBtn" class="mob-secondary" title="처음 설치자 빠른 시작 가이드" data-tip-ko="🧭 시작 가이드" data-tip-en="🧭 Quick Start">🧭 시작</button><button type="button" id="toggleInstruments" class="mob-secondary" aria-pressed="true" aria-expanded="true" aria-controls="instrumentsBar" title="상단 지표 바 접기">지표 ▴</button><button type="button" id="toggleInspector" class="mob-secondary" aria-pressed="false" title="우측 봇 관리 패널 열기">봇 관리</button><button type="button" id="pause" class="mob-secondary" aria-pressed="false">Pause</button><button type="button" id="telephonyAppBtn" class="mob-secondary" title="전화·문자(010) 연동 설정" data-tip-ko="📞 전화·문자" data-tip-en="📞 Phone · SMS"><span id="telephonyAppBtnLabel">📞 전화·문자</span><span id="telephonyActiveDot" class="unread-dot" hidden></span></button><button type="button" id="installAppBtn" class="mob-secondary" title="스마트폰·PC에 앱처럼 설치하기">📲 앱 설치</button><button type="button" id="updateAppBtn" class="mob-secondary" title="서버·모바일 앱 버전 확인 및 업데이트"><span id="updateAppBtnLabel">⬆️ 버전</span><span id="updateAppBadge" class="unread-dot" hidden>!</span></button><button type="button" id="pushToggle" class="mob-primary" aria-pressed="false" aria-label="푸시 알림 설정" title="모바일·브라우저 푸시 알림 켜기" data-tip-ko="🔔 푸시 알림" data-tip-en="🔔 Push Alerts"><span class="btn-ico" aria-hidden="true">🔔</span><span id="pushToggleLabel" class="btn-lbl">알림</span></button><button type="button" id="tokenButton" class="mob-secondary">Token</button><button type="button" id="langToggle" class="lang-btn mob-secondary" data-lang-toggle aria-label="Switch language">🌐 <span id="langLabel">EN</span></button><button type="button" id="themeToggle" class="theme-btn mob-secondary" data-theme-toggle aria-label="Switch to light theme"><svg class="theme-icon theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg><svg class="theme-icon theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span id="themeLabel">Light</span></button><button type="button" id="mobileMenuBtn" class="mob-only mob-primary" aria-label="전체 메뉴 열기" data-tip-ko="☰ 전체 메뉴" data-tip-en="☰ All Menu"><span class="btn-ico" aria-hidden="true">☰</span></button></div>
  </div>
  <div class="instruments" id="instrumentsBar">
   <div class="instruments-mob-head"><strong id="instrumentsMobTitle">📊 실시간 지표 · 표시 설정</strong><button type="button" id="mobileInstrumentsClose" class="inspector-close" aria-label="Close metrics">×</button></div>
@@ -970,11 +1072,16 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
   </div>
   <div class="board-head-right">
    <label class="board-auto-toggle" title="끄면 /일, /task, 📌 접두사 또는 📌 버튼으로만 등록됩니다"><input type="checkbox" id="boardAutoToggle"><span id="boardAutoLabel">모든 대화 자동 등록 (끄면 /일·📌만)</span></label>
-   <input type="search" id="boardSearch" class="board-search" placeholder="업무 검색…" autocomplete="off">
+   <input type="search" id="boardSearch" class="board-search" placeholder="업무 검색…" aria-label="업무 검색" autocomplete="off">
    <button type="button" id="boardNewBtn" class="primary">+ 새 업무</button>
   </div>
  </header>
  <div id="boardFilters" class="board-filters" role="group" aria-label="Filter by bot"></div>
+ <form id="boardQuickAddForm" class="board-quick-add" autocomplete="off">
+  <input type="text" id="boardQuickAddInput" class="board-quick-add-input" maxlength="140" placeholder="빠른 업무 추가… (제목 입력 후 Enter)" aria-label="빠른 업무 추가">
+  <button type="button" id="boardQuickAddPriority" class="board-chip board-quick-prio" aria-pressed="false" aria-label="긴급 우선순위 토글" title="긴급 우선순위 토글">🔥 긴급</button>
+  <button type="submit" id="boardQuickAddSubmit" class="primary">+ 추가</button>
+ </form>
  <div id="boardMobileTabs" class="board-mobile-tabs" role="tablist" aria-label="Task status tabs"></div>
  <div id="boardColumns" class="board-columns">
   <section class="board-col" data-status="queued"><header class="board-col-head"><span class="board-col-title" id="colTitleQueued">⏳ 대기</span><span class="board-col-cnt" id="colCntQueued">0</span></header><div class="board-col-body" id="colBodyQueued"></div></section>
@@ -1445,6 +1552,18 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
 <dialog id="messengerDialog" class="kt-messenger" aria-labelledby="ktmRoomTitle">
  <aside class="ktm-sidebar" aria-label="Chat rooms">
   <header class="ktm-side-head"><strong>💬 대화방</strong><button type="button" id="ktmNewGroup">+ 그룹 초대</button></header>
+  <div id="ktmSideTools" class="ktm-side-tools">
+   <div class="ktm-side-search-wrap">
+    <input type="search" id="ktmSidebarSearch" class="ktm-side-search" autocomplete="off" placeholder="대화방 검색…" aria-label="대화방 검색">
+    <button type="button" id="ktmSidebarSearchClear" class="ktm-side-search-clear" aria-label="검색어 지우기" hidden>×</button>
+   </div>
+   <div id="ktmSidebarFilters" class="ktm-side-filters" role="group" aria-label="대화방 필터">
+    <button type="button" class="ktm-filter-pill" data-filter="all" aria-pressed="true">전체</button>
+    <button type="button" class="ktm-filter-pill" data-filter="needs_you" aria-pressed="false">확인 필요</button>
+    <button type="button" class="ktm-filter-pill" data-filter="unread" aria-pressed="false">안 읽음</button>
+    <button type="button" class="ktm-filter-pill" data-filter="online" aria-pressed="false">온라인</button>
+   </div>
+  </div>
   <div id="ktmMeBanner" class="ktm-me-banner" hidden><span>"나" 피어를 등록하면 봇들이 이 대화방으로 직접 답장할 수 있습니다.</span><button type="button" id="ktmCreateMe" class="primary">+ "나" 피어 등록</button></div>
   <div id="ktmGroupEditor" class="ktm-group-editor" hidden>
    <h4 id="ktmGroupEditorTitle">새 초대 대화방</h4>
@@ -1481,9 +1600,17 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
     <button type="button" id="ktmSummarizeBtn" hidden title="이 방에 모인 에이전트 의견을 한 에이전트에게 정리 요청">📋 의견 정리</button>
     <button type="button" id="ktmInviteBtn" hidden>멤버 편집</button>
     <button type="button" id="ktmDeleteRoomBtn" hidden>방 삭제</button>
+    <button type="button" id="ktmRoomSearchToggle" aria-label="대화방 내 검색" aria-expanded="false" aria-controls="ktmRoomSearchBar" title="대화방 내 검색 (Ctrl+F / ⌘F)">🔍</button>
     <button type="button" id="ktmClose" aria-label="Close">×</button>
    </div>
   </header>
+  <div id="ktmRoomSearchBar" class="ktm-room-search" hidden>
+   <input type="search" id="ktmRoomSearchInput" class="ktm-room-search-input" autocomplete="off" placeholder="이 대화방에서 검색…" aria-label="이 대화방에서 검색">
+   <span id="ktmRoomSearchCount" class="ktm-room-search-count" aria-live="polite">0 / 0</span>
+   <button type="button" id="ktmRoomSearchPrev" aria-label="이전 검색 결과" title="이전 (Shift+Enter)">↑</button>
+   <button type="button" id="ktmRoomSearchNext" aria-label="다음 검색 결과" title="다음 (Enter)">↓</button>
+   <button type="button" id="ktmRoomSearchClose" aria-label="검색 닫기" title="닫기 (Esc)">×</button>
+  </div>
   <div id="ktmOfflineSvcBanner" class="ktm-svc-banner" hidden><span id="ktmOfflineSvcText">이 봇은 아직 연결 설정이 완료되지 않았습니다</span><button type="button" id="ktmOfflineSvcGuide" class="primary">🧭 설정 마법사 열기</button></div>
   <div id="ktmMutedBanner" class="ktm-svc-banner" hidden><span id="ktmMutedText"></span><button type="button" id="ktmMutedResumeBtn" class="primary">▶ 지금 재개</button></div>
   <div id="ktmSummaryPanel" class="ktm-summary-panel" hidden>
@@ -1535,7 +1662,7 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
     <div class="v-left"><span class="v-dot"></span><span id="ktmVoiceStatusText">듣는 중… (입력창 확인 후 전송)</span></div>
     <div class="v-right">
      <button type="button" id="ktmVoiceEngineToggle" class="ktm-voice-eng" title="음성 인식 엔진 전환 (클라우드 STT · 디바이스 기본)">기본</button>
-     <button type="button" id="ktmVoiceCfgBtn" class="ktm-voice-eng" title="음성 (STT · TTS · 통화) 설정">⚙️</button>
+     <button type="button" id="ktmVoiceCfgBtn" class="ktm-voice-eng" aria-label="음성 설정" title="음성 (STT · TTS · 통화) 설정">⚙️</button>
      <button type="button" id="ktmVoiceStopBtn" class="ktm-voice-eng">완료</button>
     </div>
    </div>
@@ -1544,12 +1671,13 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
     <button type="button" id="ktmAttachBtn" class="ktm-attach-btn" title="파일·이미지·영상 첨부 (최대 5개 · 각 100MB · 드래그앤드롭 / ⌘V 지원)" aria-label="Attach files">📎</button>
     <button type="button" id="ktmTaskToggle" class="ktm-attach-btn" aria-pressed="false" title="켜고 보내면 업무 현황판에 함께 등록 (/일, 📌 접두사로도 가능)" aria-label="Register as task">📌</button>
     <button type="button" id="ktmVoiceBtn" class="ktm-attach-btn ktm-voice-btn" aria-pressed="false" title="음성 입력 (클라우드 STT · 디바이스 기본 · 입력창 확인 후 전송)" aria-label="Voice input">🎙️</button>
-    <textarea id="ktmInput" rows="2" placeholder="메시지 입력… (Enter 전송 · Shift+Enter 줄바꿈)"></textarea>
+    <textarea id="ktmInput" rows="2" aria-label="메시지 입력" placeholder="메시지 입력… (Enter 전송 · Shift+Enter 줄바꿈)"></textarea>
     <button type="submit" id="ktmSend" class="ktm-send-btn">전송</button>
    </div>
   </form>
   <div id="ktmHistoryFoot" class="ktm-history-foot" hidden><span id="ktmHistoryFootText" data-i18n="chat.history.footer"></span><button type="button" id="ktmGoAll" class="chat-launch" style="padding:5px 11px;font-size:11px" data-i18n="chat.history.open_all_room"></button></div>
  </section>
+ <div id="ktmToast" class="toast-notice ktm-toast" role="status" aria-live="polite" hidden></div>
  <div class="ktm-resize-r" data-resize="e" aria-hidden="true"></div>
  <div class="ktm-resize-b" data-resize="s" aria-hidden="true"></div>
  <div class="ktm-resize-se" data-resize="se" title="드래그하여 크기 조절 (헤더 더블클릭 시 위치·크기 초기화)" aria-hidden="true"></div>
@@ -1705,15 +1833,15 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
  <div id="vcCaptions" class="vc-captions" aria-live="polite"></div>
  <div class="vc-controls">
   <div class="vc-ctrl-item">
-   <button type="button" id="vcMuteBtn" class="vc-circle-btn" aria-pressed="false" title="음소거/해제">🎙️</button>
+   <button type="button" id="vcMuteBtn" class="vc-circle-btn" aria-pressed="false" aria-label="음소거" title="음소거/해제">🎙️</button>
    <span id="vcMuteLabel" class="vc-ctrl-label">음소거</span>
   </div>
   <div class="vc-ctrl-item">
-   <button type="button" id="vcBargeBtn" class="vc-circle-btn barge" title="봇 말 끊기 (Barge-in)">✋</button>
+   <button type="button" id="vcBargeBtn" class="vc-circle-btn barge" aria-label="말 끊기" title="봇 말 끊기 (Barge-in)">✋</button>
    <span id="vcBargeLabel" class="vc-ctrl-label">말 끊기</span>
   </div>
   <div class="vc-ctrl-item">
-   <button type="button" id="vcHangupBtn" class="vc-circle-btn hangup" title="통화 종료">📞</button>
+   <button type="button" id="vcHangupBtn" class="vc-circle-btn hangup" aria-label="통화 종료" title="통화 종료">📞</button>
    <span id="vcHangupLabel" class="vc-ctrl-label">통화 종료</span>
   </div>
  </div>
@@ -1733,6 +1861,25 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
   </div>
  </header>
  <pre id="pwaFilePreviewBody" class="pwa-file-body"></pre>
+</dialog>
+<dialog id="cmdPaletteDialog" class="cmd-palette-dialog" aria-label="Command Palette">
+ <div class="cmd-palette-head">
+  <span class="cmd-palette-ico" aria-hidden="true">⌘</span>
+  <input type="search" id="cmdPaletteInput" class="cmd-palette-input" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="cmdPaletteList" aria-autocomplete="list" aria-label="명령·대화방·업무 검색" placeholder="대화방, 봇, 업무, 명령 검색…">
+  <kbd class="cmd-kbd">ESC</kbd>
+ </div>
+ <div id="cmdPaletteList" class="cmd-palette-list" role="listbox" aria-label="Command Palette results"></div>
+ <footer class="cmd-palette-foot">
+  <span id="cmdPaletteHint">↑↓ 이동 · Enter 실행 · Esc 닫기</span>
+  <span id="cmdPaletteCount"></span>
+ </footer>
+</dialog>
+<dialog id="shortcutCheatsheetDialog" class="shortcut-dialog" aria-labelledby="shortcutDialogTitle">
+ <header class="shortcut-head">
+  <h2 id="shortcutDialogTitle">⌨️ 키보드 단축키</h2>
+  <button type="button" id="shortcutDialogClose" aria-label="닫기">×</button>
+ </header>
+ <div id="shortcutCheatsheetList" class="shortcut-list"></div>
 </dialog>
 <script>
 (() => {
@@ -2005,15 +2152,290 @@ if ($('peerUpdateOpenChatBtn')) $('peerUpdateOpenChatBtn').addEventListener('cli
  openMessengerRoom(roomId);
 });
 let toastTimer = 0;
-function showToast(message, kind = 'success') {
- const node = $('toastNotice');
- if (!node) return;
- node.textContent = text(message);
- node.classList.toggle('warn', kind === 'warn');
- node.hidden = !message;
+function clearToasts() {
+ for (const id of ['toastNotice', 'ktmToast']) {
+  const n = $(id);
+  if (n) { n.hidden = true; n.replaceChildren(); }
+ }
  clearTimeout(toastTimer);
- if (message) toastTimer = setTimeout(() => { node.hidden = true; }, 3200);
 }
+function showToast(message, kind = 'success', action = null) {
+ const msg = text(message);
+ const messengerOpen = Boolean($('messengerDialog') && $('messengerDialog').open);
+ const node = (messengerOpen && $('ktmToast')) ? $('ktmToast') : $('toastNotice');
+ const other = node === $('ktmToast') ? $('toastNotice') : $('ktmToast');
+ if (other) { other.hidden = true; other.replaceChildren(); }
+ if (!node) return;
+ clearTimeout(toastTimer);
+ node.replaceChildren();
+ node.classList.toggle('warn', kind === 'warn');
+ if (!msg) { node.hidden = true; return; }
+ node.append(el('span', 'toast-msg', msg));
+ if (action && action.label && typeof action.onClick === 'function') {
+  const btn = el('button', 'toast-action', action.label);
+  btn.type = 'button';
+  btn.addEventListener('click', ev => {
+   ev.stopPropagation();
+   clearToasts();
+   action.onClick();
+  });
+  node.append(btn);
+ }
+ node.hidden = false;
+ const duration = (action && typeof action.onClick === 'function') ? 5200 : 3200;
+ toastTimer = setTimeout(() => { node.hidden = true; node.replaceChildren(); }, duration);
+}
+// --- R1 UX Pure Helpers ---
+function fuzzyMatchScore(haystack, query) {
+ const q = String(query == null ? '' : query).trim().toLowerCase();
+ if (!q) return 1;
+ const hay = String(haystack == null ? '' : haystack).toLowerCase();
+ if (!hay) return -1;
+ const idx = hay.indexOf(q);
+ if (idx === 0) return 1200 - hay.length * 0.01;
+ if (idx > 0) return 900 - idx * 2 - hay.length * 0.01;
+ const tokens = q.split(/\s+/).filter(Boolean);
+ if (tokens.length > 1 && tokens.every(tok => hay.includes(tok))) return 750 - hay.length * 0.01;
+ let qi = 0, streak = 0, score = 0;
+ for (let hi = 0; hi < hay.length && qi < q.length; hi++) {
+  if (hay[hi] === q[qi]) {
+   streak += 1;
+   score += 10 + streak * 4 + (hi === 0 || /[\s:_\-/]/.test(hay[hi - 1]) ? 8 : 0);
+   qi += 1;
+  } else {
+   streak = 0;
+  }
+ }
+ return qi === q.length ? score : -1;
+}
+function filterCommandPaletteItems(items, query) {
+ const list = Array.isArray(items) ? items : [];
+ const q = String(query == null ? '' : query).trim();
+ if (!q) return list.slice();
+ const scored = [];
+ for (let i = 0; i < list.length; i++) {
+  const it = list[i];
+  if (!it) continue;
+  const titleScore = fuzzyMatchScore(it.title || '', q);
+  const subScore = fuzzyMatchScore((it.subtitle || '') + ' ' + (it.keywords || ''), q);
+  const best = Math.max(titleScore >= 0 ? titleScore + 200 : -1, subScore);
+  if (best >= 0) scored.push({ item: it, score: best, order: i });
+ }
+ scored.sort((a, b) => (b.score - a.score) || (a.order - b.order));
+ return scored.map(x => x.item);
+}
+function computeRoomTriageScore(meta) {
+ const m = meta || {};
+ const pendingApprovals = Math.max(0, Number(m.pendingApprovals) || 0);
+ const unansweredCount = Math.max(0, Number(m.unansweredCount) || 0);
+ const unreadCount = Math.max(0, Number(m.unreadCount) || 0);
+ const act = String(m.activity || '').toLowerCase();
+ const isWaiting = act === 'waiting';
+ const isWorking = act === 'working';
+ const isOnline = m.isOnline === true;
+ const needsYou = pendingApprovals > 0 || isWaiting || unansweredCount > 0 || unreadCount > 0;
+ let tier = 0;
+ let score = 0;
+ if (pendingApprovals > 0) {
+  tier = 5;
+  score = 500000 + Math.min(999, pendingApprovals) * 100 + Math.min(999, unansweredCount) * 10 + Math.min(999, unreadCount);
+ } else if (isWaiting || unansweredCount > 0) {
+  tier = 4;
+  score = 400000 + (isWaiting ? 5000 : 0) + Math.min(999, unansweredCount) * 50 + Math.min(999, unreadCount);
+ } else if (unreadCount > 0) {
+  tier = 3;
+  score = 300000 + Math.min(9999, unreadCount) * 10;
+ } else if (isWorking) {
+  tier = 2;
+  score = 200000;
+ } else if (isOnline) {
+  tier = 1;
+  score = 100000;
+ }
+ return { score, tier, needsYou };
+}
+function sortRoomsByTriage(entries) {
+ return (Array.isArray(entries) ? entries : []).slice().sort((a, b) => {
+  const ta = computeRoomTriageScore(a);
+  const tb = computeRoomTriageScore(b);
+  if (tb.score !== ta.score) return tb.score - ta.score;
+  const tsDiff = (Number(b && b.lastTs) || 0) - (Number(a && a.lastTs) || 0);
+  if (tsDiff !== 0) return tsDiff;
+  return String((a && a.id) || '').localeCompare(String((b && b.id) || ''));
+ });
+}
+function extractTaskTitleFromMessage(rawText, maxLen = 80) {
+ const limit = Math.max(12, Number(maxLen) || 80);
+ const lines = String(rawText == null ? '' : rawText).replace(/\r\n?/g, '\n').split('\n');
+ let chosen = '';
+ for (const rawLine of lines) {
+  let line = rawLine.trim();
+  if (!line || /^```/.test(line)) continue;
+  line = line
+   .replace(/^(?:[#>\-*+]+\s+|\d+[.)]\s+)/g, '')
+   .replace(/^\[\s*[xX ]?\s*\]\s*/g, '')
+   .replace(/^📌\s*/u, '')
+   .replace(/`([^`]+)`/g, '$1')
+   .replace(/\*\*([^*]+)\*\*/g, '$1')
+   .replace(/__([^_]+)__/g, '$1')
+   .replace(/\*([^*]+)\*/g, '$1')
+   .replace(/\s+/g, ' ')
+   .trim();
+  if (line) { chosen = line; break; }
+ }
+ if (!chosen) return '';
+ if (chosen.length <= limit) return chosen;
+ return chosen.slice(0, Math.max(1, limit - 1)).trimEnd() + '…';
+}
+function filterBoardTasks(tasks, opts = {}) {
+ const list = Array.isArray(tasks) ? tasks : [];
+ const assigneeFilter = String(opts.assigneeFilter || '').trim();
+ const highOnly = Boolean(opts.highOnly);
+ const unassignedOnly = Boolean(opts.unassignedOnly);
+ const hideDone = Boolean(opts.hideDone);
+ const q = String(opts.query || '').trim().toLowerCase();
+ const resolveName = typeof opts.resolveName === 'function' ? opts.resolveName : (id => String(id || ''));
+ return list.filter(tk => {
+  if (!tk || typeof tk !== 'object') return false;
+  const assignees = Array.isArray(tk.assignees) ? tk.assignees.filter(Boolean) : [];
+  if (hideDone && tk.status === 'done') return false;
+  if (highOnly && String(tk.priority || '').toLowerCase() !== 'high') return false;
+  if (unassignedOnly && assignees.length > 0) return false;
+  if (assigneeFilter && !assignees.includes(assigneeFilter)) return false;
+  if (q) {
+   const hay = (
+    String(tk.title || '') + ' ' +
+    String(tk.description || '') + ' ' +
+    String(tk.latest_update || '') + ' ' +
+    assignees.map(id => resolveName(id)).join(' ')
+   ).toLowerCase();
+   if (!hay.includes(q)) return false;
+  }
+  return true;
+ });
+}
+function createDraftStore(storage, storageKey = 'peers_bridge.drafts') {
+ const readMap = () => {
+  const out = Object.create(null);
+  try {
+   if (!storage || typeof storage.getItem !== 'function') return out;
+   const parsed = JSON.parse(storage.getItem(storageKey) || '{}');
+   if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    for (const [k, v] of Object.entries(parsed)) {
+     if (typeof k === 'string' && typeof v === 'string' && v.trim()) out[k] = v;
+    }
+   }
+  } catch {}
+  return out;
+ };
+ const writeMap = map => {
+  try {
+   if (!storage || typeof storage.setItem !== 'function') return;
+   const clean = {};
+   for (const [k, v] of Object.entries(map || {})) {
+    if (typeof k === 'string' && typeof v === 'string' && v.trim()) clean[k] = v;
+   }
+   storage.setItem(storageKey, JSON.stringify(clean));
+  } catch {}
+ };
+ return {
+  get(roomId) {
+   if (!roomId) return '';
+   const map = readMap();
+   return typeof map[roomId] === 'string' ? map[roomId] : '';
+  },
+  set(roomId, value) {
+   if (!roomId || roomId === 'history') return false;
+   const map = readMap();
+   const next = String(value == null ? '' : value);
+   const had = Boolean(map[roomId]);
+   if (next.trim()) map[roomId] = next;
+   else delete map[roomId];
+   writeMap(map);
+   return had !== Boolean(map[roomId]);
+  },
+  remove(roomId) {
+   if (!roomId) return false;
+   const map = readMap();
+   if (!(roomId in map)) return false;
+   delete map[roomId];
+   writeMap(map);
+   return true;
+  },
+  has(roomId) {
+   if (!roomId) return false;
+   const map = readMap();
+   return Boolean(map[roomId] && map[roomId].trim());
+  },
+  keys() {
+   return Object.keys(readMap()).sort();
+  },
+ };
+}
+function computeFirstUnreadMessageId(rawMessages, meId, isDeliveredFn, endpointFn) {
+ if (!meId || !Array.isArray(rawMessages) || !rawMessages.length) return null;
+ const isDel = typeof isDeliveredFn === 'function' ? isDeliveredFn : (m => Boolean(m && (m.delivered === true || m.delivered === 1)));
+ const ep = typeof endpointFn === 'function' ? endpointFn : (v => String(v == null ? '' : v));
+ for (const m of rawMessages) {
+  if (!m || isDel(m)) continue;
+  if (ep(m.to_id) === meId && m.id != null) return m.id;
+ }
+ return null;
+}
+function optimisticAdd(store, entry) {
+ if (!store || !entry || !entry.roomId || !entry.clientId) return entry;
+ const list = Array.isArray(store[entry.roomId]) ? store[entry.roomId] : [];
+ const rec = {
+  ...entry,
+  status: entry.status === 'failed' ? 'failed' : 'sending',
+  error: String(entry.error || ''),
+  createdAt: entry.createdAt || new Date().toISOString(),
+ };
+ store[entry.roomId] = [...list.filter(x => x && x.clientId !== rec.clientId), rec];
+ return rec;
+}
+function optimisticMarkFailed(store, roomId, clientId, errorMsg) {
+ if (!store || !roomId || !Array.isArray(store[roomId])) return null;
+ let updated = null;
+ store[roomId] = store[roomId].map(x => {
+  if (x && x.clientId === clientId) {
+   updated = { ...x, status: 'failed', error: String(errorMsg || 'Send failed') };
+   return updated;
+  }
+  return x;
+ });
+ return updated;
+}
+function optimisticMarkSending(store, roomId, clientId) {
+ if (!store || !roomId || !Array.isArray(store[roomId])) return null;
+ let updated = null;
+ store[roomId] = store[roomId].map(x => {
+  if (x && x.clientId === clientId) {
+   updated = { ...x, status: 'sending', error: '' };
+   return updated;
+  }
+  return x;
+ });
+ return updated;
+}
+function optimisticRemove(store, roomId, clientId) {
+ if (!store || !roomId || !Array.isArray(store[roomId])) return false;
+ const before = store[roomId].length;
+ const next = store[roomId].filter(x => x && x.clientId !== clientId);
+ if (next.length) store[roomId] = next;
+ else delete store[roomId];
+ return next.length !== before;
+}
+function optimisticListForRoom(store, roomId) {
+ if (!store || !roomId || !Array.isArray(store[roomId])) return [];
+ return store[roomId].slice();
+}
+function optimisticSigForRoom(store, roomId) {
+ const list = optimisticListForRoom(store, roomId);
+ if (!list.length) return '';
+ return list.map(x => String(x.clientId) + ':' + String(x.status) + ':' + String(x.error || '')).join(',');
+}
+// --- End R1 UX Pure Helpers ---
 function mePeer() { return peers().find(isHuman) || null; }
 function botPeers() { return orderedPeers().filter(p => !isHost(p) && !isHuman(p)); }
 function peerLabel(peer) {
@@ -6580,6 +7002,51 @@ function applyStaticLang() {
  setTxt('#telephonyClearBtn', '초기화', 'Reset');
  setTxt('#telephonyCloseBtn', '닫기', 'Close');
  setTxt('#telephonySaveBtn', '저장', 'Save');
+ const setAria = (id, ko, en) => { const n = $(id); if (n) n.setAttribute('aria-label', t(ko, en)); };
+ setAria('cmdPaletteBtn', '명령 팔레트 열기 (⌘K)', 'Open Command Palette (⌘K)');
+ setTitle('cmdPaletteBtn', '명령 팔레트 (⌘K / Ctrl+K)', 'Command Palette (⌘K / Ctrl+K)');
+ setAria('openMessenger', '대화방 열기', 'Open Chat Rooms');
+ setAria('toggleBoard', boardOpen ? '토폴로지로 돌아가기' : '업무 현황판 열기', boardOpen ? 'Back to Topology' : 'Open Task Board');
+ setAria('newPeer', '새 봇 추가', 'Add New Bot');
+ setAria('pushToggle', pushOn ? '푸시 알림 끄기' : '푸시 알림 켜기', pushOn ? 'Disable push alerts' : 'Enable push alerts');
+ setAria('mobileMenuBtn', '전체 메뉴 열기', 'Open full menu');
+ setAria('ktmVoiceCfgBtn', '음성 설정', 'Voice settings');
+ setAria('vcMuteBtn', '음소거', 'Mute microphone');
+ setAria('vcBargeBtn', '말 끊기', 'Interrupt bot');
+ setAria('vcHangupBtn', '통화 종료', 'End call');
+ setAria('ktmRoomSearchToggle', '대화방 내 검색', 'Search in room');
+ setTitle('ktmRoomSearchToggle', '대화방 내 검색 (Ctrl+F / ⌘F)', 'Search in room (Ctrl+F / ⌘F)');
+ setPh('ktmSidebarSearch', '대화방 검색…', 'Search rooms…');
+ setAria('ktmSidebarSearch', '대화방 검색', 'Search rooms');
+ setAria('ktmSidebarSearchClear', '검색어 지우기', 'Clear room search');
+ if ($('ktmSidebarFilters')) {
+  $('ktmSidebarFilters').setAttribute('aria-label', t('대화방 필터', 'Room filters'));
+  const sideFilterLabels = { all: ['전체', 'All'], needs_you: ['확인 필요', 'Needs You'], unread: ['안 읽음', 'Unread'], online: ['온라인', 'Online'] };
+  for (const b of $('ktmSidebarFilters').querySelectorAll('button[data-filter]')) {
+   const pair = sideFilterLabels[b.dataset.filter];
+   if (pair) b.textContent = t(pair[0], pair[1]);
+  }
+ }
+ setAria('boardSearch', '업무 검색', 'Search tasks');
+ setPh('boardQuickAddInput', '빠른 업무 추가… (제목 입력 후 Enter)', 'Quick-add task… (type title & press Enter)');
+ setAria('boardQuickAddInput', '빠른 업무 추가', 'Quick-add task');
+ setTxt('#boardQuickAddPriority', '🔥 긴급', '🔥 High');
+ setAria('boardQuickAddPriority', '긴급 우선순위 토글', 'Toggle high priority');
+ setTitle('boardQuickAddPriority', '긴급 우선순위 토글', 'Toggle high priority');
+ setTxt('#boardQuickAddSubmit', '+ 추가', '+ Add');
+ setPh('ktmRoomSearchInput', '이 대화방에서 검색…', 'Search in this room…');
+ setAria('ktmRoomSearchInput', '이 대화방에서 검색', 'Search in this room');
+ setAria('ktmRoomSearchPrev', '이전 검색 결과', 'Previous match');
+ setAria('ktmRoomSearchNext', '다음 검색 결과', 'Next match');
+ setAria('ktmRoomSearchClose', '검색 닫기', 'Close search');
+ setAria('cmdPaletteDialog', '명령 팔레트', 'Command Palette');
+ setPh('cmdPaletteInput', '대화방, 봇, 업무, 명령 검색…', 'Search rooms, bots, tasks, actions…');
+ setAria('cmdPaletteInput', '명령·대화방·업무 검색', 'Search commands, rooms, and tasks');
+ setTxt('#cmdPaletteHint', '↑↓ 이동 · Enter 실행 · Esc 닫기', '↑↓ Navigate · Enter Run · Esc Close');
+ setTxt('#shortcutDialogTitle', '⌨️ 키보드 단축키', '⌨️ Keyboard Shortcuts');
+ setAria('shortcutDialogClose', '닫기', 'Close');
+ if (typeof renderShortcutCheatsheet === 'function' && $('shortcutCheatsheetDialog') && $('shortcutCheatsheetDialog').open) renderShortcutCheatsheet();
+ if (typeof renderCommandPalette === 'function' && $('cmdPaletteDialog') && $('cmdPaletteDialog').open) renderCommandPalette();
  renderTelephonyPeerOptions();
  renderTelephonyIfOpen();
  renderLinkSafetyIfOpen();
@@ -6659,8 +7126,445 @@ document.addEventListener('pointerdown',event => {
  const hp = $('hostPopover');
  if (hp && !hp.hidden && !hp.contains(event.target) && !event.target.closest('[data-theme-toggle],[data-lang-toggle]')) closeHostPopover(false);
 });
+function isTypingElement(node) {
+ if (!node || node === document.body || node === document.documentElement) return false;
+ const tag = (node.tagName || '').toUpperCase();
+ if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+ if (node.isContentEditable) return true;
+ return Boolean(node.closest && node.closest('[contenteditable]:not([contenteditable="false"])'));
+}
+// --- W1: Command Palette (Cmd+K / Ctrl+K) & Shortcut Cheatsheet (?) ---
+let cmdPaletteActiveIdx = 0;
+let cmdPaletteItems = [];
+let cmdPalettePrevFocus = null;
+let cmdPaletteSuppressFocusRestore = false;
+let shortcutPrevFocus = null;
+function closeMessengerIfOpenForNav() {
+ const mDlg = $('messengerDialog');
+ if (mDlg && mDlg.open) mDlg.close();
+}
+function buildCommandPaletteCatalog() {
+ const items = [];
+ const me = mePeer();
+ const bots = botPeers();
+ const allMsgs = messengerMessagePool();
+ const roomIdx = buildRoomIndex(allMsgs);
+ const pendingApprovals = (displayed && Array.isArray(displayed.approvals) ? displayed.approvals : []).filter(a => a && a.status === 'pending');
+ // 1) Pending approvals
+ for (const ap of pendingApprovals) {
+  const reqId = text(ap.requester_id || ap.requester_peer_id || ap.from_id || '');
+  const reqName = reqId ? displayName(reqId, ap.requester_alias) : text(ap.requester_alias || ap.requester_name || '');
+  const targetRoom = text(ap.source_room_id).trim() || (reqId ? ('direct:' + reqId) : 'all');
+  items.push({
+   id: 'approval:' + text(ap.id),
+   group: t('🔔 승인 대기', '🔔 Pending Approvals'),
+   icon: '⏳',
+   title: '#' + text(ap.id) + ' ' + clipText(text(ap.title || ap.summary || t('승인 요청', 'Approval request')), 56),
+   subtitle: reqName ? (reqName + ' · ' + t('승인 요청 열기', 'Open approval room')) : t('승인 요청 열기', 'Open approval room'),
+   meta: t('승인', 'Approval'),
+   keywords: 'approval 승인 ' + reqName + ' ' + text(ap.summary),
+   run: () => { openMessengerRoom(targetRoom); },
+  });
+ }
+ // 2) Rooms & Direct Bots
+ const allUnread = unreadForMe(roomRawMessages(roomConfig('all'), roomIdx)).length;
+ items.push({
+  id: 'room:all',
+  group: t('💬 대화방 · 봇', '💬 Rooms & Bots'),
+  icon: '📢',
+  title: t('전체 대화방', 'All Room'),
+  subtitle: t('전체 봇 브로드캐스트 대화방', 'Broadcast room for all bots'),
+  meta: allUnread > 0 ? t(allUnread + ' 안읽음', allUnread + ' unread') : t('대화방', 'Room'),
+  keywords: 'all broadcast room 전체 대화방',
+  run: () => { openMessengerRoom('all'); },
+ });
+ for (const grp of customRooms) {
+  const cfg = roomConfig(grp.id);
+  const unreadCnt = unreadForMe(roomRawMessages(cfg, roomIdx)).length;
+  items.push({
+   id: 'room:' + grp.id,
+   group: t('💬 대화방 · 봇', '💬 Rooms & Bots'),
+   icon: cfg.isTaskRoom ? '📋' : '👥',
+   title: cfg.name,
+   subtitle: cfg.members.map(id => displayName(id)).join(', ') || t('그룹 대화방', 'Group room'),
+   meta: unreadCnt > 0 ? t(unreadCnt + ' 안읽음', unreadCnt + ' unread') : (cfg.isTaskRoom ? t('업무방', 'Task') : t('그룹', 'Group')),
+   keywords: 'room group task ' + grp.id + ' ' + cfg.members.map(id => displayName(id)).join(' '),
+   run: () => { openMessengerRoom(grp.id); },
+  });
+ }
+ for (const bot of bots) {
+  const rid = 'direct:' + bot.id;
+  const cfg = roomConfig(rid);
+  const unreadCnt = unreadForMe(roomRawMessages(cfg, roomIdx)).length;
+  const act = peerActivity(bot);
+  const isLive = online(bot);
+  items.push({
+   id: 'room:' + rid,
+   group: t('💬 대화방 · 봇', '💬 Rooms & Bots'),
+   icon: isLive ? '🟢' : '⚪',
+   title: peerLabel(bot),
+   subtitle: text(bot.role || '') + (act.state === 'waiting' ? (' · ' + t('승인대기', 'Waiting')) : (act.state === 'working' ? (' · ' + t('작업중', 'Working')) : (isLive ? (' · ' + t('온라인', 'Online')) : (' · ' + t('오프라인', 'Offline'))))),
+   meta: unreadCnt > 0 ? t(unreadCnt + ' 안읽음', unreadCnt + ' unread') : '1:1',
+   keywords: 'bot direct dm peer ' + bot.id + ' ' + text(bot.alias) + ' ' + text(bot.role),
+   run: () => { openMessengerRoom(rid); },
+  });
+ }
+ // 3) Board tasks
+ for (const tk of boardTasks()) {
+  const assigneeNames = (Array.isArray(tk.assignees) ? tk.assignees : []).map(id => displayName(id)).join(', ');
+  items.push({
+   id: 'task:' + text(tk.id),
+   group: t('📋 업무 현황판', '📋 Board Tasks'),
+   icon: taskStatusIcon(tk.status),
+   title: '#' + text(tk.id) + ' ' + text(tk.title),
+   subtitle: (assigneeNames ? assigneeNames + ' · ' : '') + taskStatusLabel(tk.status) + (tk.priority === 'high' ? (' · ' + t('긴급', 'High')) : ''),
+   meta: tk.priority === 'high' ? t('긴급', 'HIGH') : taskStatusLabel(tk.status),
+   keywords: 'task board 업무 ' + text(tk.description) + ' ' + assigneeNames,
+   run: () => {
+    closeMessengerIfOpenForNav();
+    focusBoardTask(tk.id);
+   },
+  });
+ }
+ // 4) Quick Actions
+ const quickActions = [
+  {
+   id: 'act:new-task',
+   icon: '📝',
+   title: t('새 업무 등록', 'New Task'),
+   subtitle: t('업무 현황판에 새 업무 만들기', 'Create a new task on the Task Board'),
+   keywords: 'new task create 업무 등록 추가',
+   run: () => { closeMessengerIfOpenForNav(); setBoardMode(true); openTaskDialog(null); },
+  },
+  {
+   id: 'act:new-group',
+   icon: '👥',
+   title: t('새 그룹 대화방 만들기', 'New Group Room'),
+   subtitle: t('여러 봇을 초대해 그룹 대화 시작', 'Invite multiple bots into a group chat'),
+   keywords: 'new group room invite 그룹 초대 대화방',
+   run: () => { openMessengerRoom(activeRoomId); showGroupEditor(null, []); },
+  },
+  {
+   id: 'act:open-messenger',
+   icon: '💬',
+   title: t('대화방 열기', 'Open Messenger'),
+   subtitle: t('읽지 않은 대화방 또는 최근 방 열기', 'Open unread or most recent chat room'),
+   keywords: 'messenger chat open 대화방 메신저',
+   run: () => { openMessengerRoom(firstUnreadRoomId() || activeRoomId); },
+  },
+  {
+   id: 'act:switch-board',
+   icon: '📋',
+   title: t('업무 현황판 보기', 'Switch to Task Board'),
+   subtitle: t('칸반 업무 현황판으로 이동', 'Open Kanban Task Board view'),
+   keywords: 'board kanban tasks 업무 현황판',
+   run: () => { closeMessengerIfOpenForNav(); setBoardMode(true); },
+  },
+  {
+   id: 'act:switch-map',
+   icon: '🕸️',
+   title: t('토폴로지 맵 보기', 'Switch to Topology Map'),
+   subtitle: t('실시간 봇 네트워크 맵으로 돌아가기', 'Return to live bot topology map'),
+   keywords: 'topology map network 토폴로지 맵 네트워크',
+   run: () => { closeMessengerIfOpenForNav(); setBoardMode(false); },
+  },
+  {
+   id: 'act:toggle-theme',
+   icon: theme === 'light' ? '🌙' : '☀️',
+   title: theme === 'light' ? t('다크 테마로 전환', 'Switch to Dark Theme') : t('라이트 테마로 전환', 'Switch to Light Theme'),
+   subtitle: t('화면 색상 테마 전환', 'Toggle dark / light appearance'),
+   keywords: 'theme dark light 테마 다크 라이트',
+   run: () => {
+    const btn = $('themeToggle');
+    const r = btn ? btn.getBoundingClientRect() : { left: window.innerWidth / 2, top: 24, width: 0, height: 0 };
+    revealThemeChange({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+   },
+  },
+  {
+   id: 'act:connect-bot',
+   icon: '🔌',
+   title: t('새 봇 연결', 'Connect Bot'),
+   subtitle: t('앱봇 · 클라우드 봇 · MCP 봇 추가 등록', 'Register and connect a new bot'),
+   keywords: 'connect bot register add 봇 연결 추가 등록',
+   run: () => { closeMessengerIfOpenForNav(); openRegisterModal('service'); },
+  },
+  {
+   id: 'act:refresh',
+   icon: '🔄',
+   title: t('새로고침', 'Refresh'),
+   subtitle: t('최신 허브 스냅샷 즉시 다시 불러오기', 'Fetch latest hub snapshot now'),
+   keywords: 'refresh reload sync 새로고침 동기화',
+   run: () => { void refresh(); showToast(t('최신 상태로 새로고침했습니다', 'Refreshed latest snapshot'), 'success'); },
+  },
+  {
+   id: 'act:shortcuts',
+   icon: '⌨️',
+   title: t('키보드 단축키 보기', 'Keyboard Shortcuts'),
+   subtitle: t('사용 가능한 키보드 단축키 안내 열기', 'Open keyboard shortcut cheatsheet'),
+   keywords: 'shortcuts help keyboard 단축키 도움말',
+   run: () => { openShortcutCheatsheet(); },
+  },
+ ];
+ for (const qa of quickActions) {
+  items.push({ ...qa, group: t('⚡ 빠른 실행', '⚡ Quick Actions'), meta: '' });
+ }
+ return items;
+}
+function syncCommandPaletteActiveDom() {
+ const list = $('cmdPaletteList'), input = $('cmdPaletteInput');
+ if (!list || !input) return;
+ const opts = [...list.querySelectorAll('.cmd-palette-item')];
+ if (!opts.length) {
+  input.removeAttribute('aria-activedescendant');
+  return;
+ }
+ cmdPaletteActiveIdx = Math.max(0, Math.min(cmdPaletteActiveIdx, opts.length - 1));
+ opts.forEach((btn, idx) => {
+  const isAct = idx === cmdPaletteActiveIdx;
+  btn.classList.toggle('active', isAct);
+  btn.setAttribute('aria-selected', String(isAct));
+  if (isAct) {
+   input.setAttribute('aria-activedescendant', btn.id);
+   if (typeof btn.scrollIntoView === 'function') btn.scrollIntoView({ block: 'nearest' });
+  }
+ });
+}
+function executeCommandPaletteItem(item) {
+ if (!item || typeof item.run !== 'function') return;
+ cmdPaletteSuppressFocusRestore = true;
+ const dlg = $('cmdPaletteDialog');
+ if (dlg && dlg.open) dlg.close();
+ item.run();
+}
+function renderCommandPalette() {
+ const list = $('cmdPaletteList'), input = $('cmdPaletteInput'), cnt = $('cmdPaletteCount');
+ if (!list || !input) return;
+ const query = input.value || '';
+ const catalog = buildCommandPaletteCatalog();
+ cmdPaletteItems = filterCommandPaletteItems(catalog, query);
+ if (cnt) cnt.textContent = String(cmdPaletteItems.length) + t('건', ' items');
+ list.replaceChildren();
+ if (!cmdPaletteItems.length) {
+  input.removeAttribute('aria-activedescendant');
+  const box = el('div', 'empty-state');
+  box.append(el('p', 'empty', t('일치하는 대화방, 업무 또는 명령이 없습니다.', 'No matching rooms, tasks, or actions.')));
+  const resetBtn = el('button', 'empty-state-cta', t('검색어 지우기', 'Clear search'));
+  resetBtn.type = 'button';
+  resetBtn.addEventListener('click', () => {
+   input.value = '';
+   renderCommandPalette();
+   input.focus();
+  });
+  box.append(resetBtn);
+  list.append(box);
+  return;
+ }
+ cmdPaletteActiveIdx = Math.max(0, Math.min(cmdPaletteActiveIdx, cmdPaletteItems.length - 1));
+ let lastGroup = '';
+ cmdPaletteItems.forEach((item, idx) => {
+  if (!query.trim() && item.group && item.group !== lastGroup) {
+   lastGroup = item.group;
+   list.append(el('div', 'cmd-palette-sec', item.group));
+  }
+  const btn = el('button', 'cmd-palette-item' + (idx === cmdPaletteActiveIdx ? ' active' : ''));
+  btn.type = 'button';
+  btn.id = 'cmdOpt-' + idx;
+  btn.setAttribute('role', 'option');
+  btn.setAttribute('aria-selected', String(idx === cmdPaletteActiveIdx));
+  const left = el('span', 'cmd-palette-item-left');
+  const ico = el('span', 'cmd-palette-item-ico', item.icon || '›');
+  ico.setAttribute('aria-hidden', 'true');
+  const txt = el('span', 'cmd-palette-item-text');
+  txt.append(el('span', 'cmd-palette-item-title', item.title));
+  if (item.subtitle) txt.append(el('span', 'cmd-palette-item-sub', item.subtitle));
+  left.append(ico, txt);
+  btn.append(left);
+  if (item.meta) btn.append(el('span', 'cmd-palette-item-meta', item.meta));
+  btn.addEventListener('mousemove', () => {
+   if (cmdPaletteActiveIdx !== idx) { cmdPaletteActiveIdx = idx; syncCommandPaletteActiveDom(); }
+  });
+  btn.addEventListener('click', () => executeCommandPaletteItem(item));
+  list.append(btn);
+ });
+ syncCommandPaletteActiveDom();
+}
+function openCommandPalette() {
+ const dlg = $('cmdPaletteDialog'), input = $('cmdPaletteInput');
+ if (!dlg || !input) return;
+ if (dlg.open) { input.focus(); input.select(); return; }
+ cmdPalettePrevFocus = document.activeElement;
+ cmdPaletteSuppressFocusRestore = false;
+ cmdPaletteActiveIdx = 0;
+ input.value = '';
+ renderCommandPalette();
+ dlg.showModal();
+ input.focus();
+}
+function closeCommandPalette(restoreFocus = true) {
+ const dlg = $('cmdPaletteDialog');
+ if (!dlg || !dlg.open) return;
+ if (!restoreFocus) cmdPaletteSuppressFocusRestore = true;
+ dlg.close();
+}
+function renderShortcutCheatsheet() {
+ const list = $('shortcutCheatsheetList');
+ if (!list) return;
+ const rows = [
+  { keys: ['⌘K', 'Ctrl+K'], desc: t('명령 팔레트 열기 / 닫기', 'Open / toggle Command Palette') },
+  { keys: ['?'], desc: t('키보드 단축키 안내 열기', 'Open Keyboard Shortcuts') },
+  { keys: ['/'], desc: t('활성 검색창 포커스 (대화방 / 현황판 / 팔레트)', 'Focus active search (Rooms / Board / Palette)') },
+  { keys: ['⌘F', 'Ctrl+F'], desc: t('대화방 내 메시지 검색 (대화방 열림 시)', 'In-room message search (when Chat is open)') },
+  { keys: ['Alt+↑', 'Alt+↓'], desc: t('대화방 위/아래 이동 (대화방 열림 시)', 'Step through visible rooms (when Chat is open)') },
+  { keys: ['Enter'], desc: t('메시지 전송 / 선택 실행 (Shift+Enter 줄바꿈)', 'Send message / run selection (Shift+Enter newline)') },
+  { keys: ['Esc'], desc: t('현재 열린 팔레트 · 검색 · 대화창 닫기', 'Close topmost dialog or search bar') },
+ ];
+ list.replaceChildren();
+ for (const row of rows) {
+  const item = el('div', 'shortcut-row');
+  item.append(el('span', '', row.desc));
+  const keysWrap = el('span', 'shortcut-keys');
+  for (const k of row.keys) keysWrap.append(el('kbd', 'cmd-kbd', k));
+  item.append(keysWrap);
+  list.append(item);
+ }
+}
+function openShortcutCheatsheet() {
+ const dlg = $('shortcutCheatsheetDialog');
+ if (!dlg) return;
+ if (dlg.open) return;
+ shortcutPrevFocus = document.activeElement;
+ renderShortcutCheatsheet();
+ dlg.showModal();
+ if ($('shortcutDialogClose')) $('shortcutDialogClose').focus();
+}
+function closeShortcutCheatsheet() {
+ const dlg = $('shortcutCheatsheetDialog');
+ if (dlg && dlg.open) dlg.close();
+}
+if ($('cmdPaletteBtn')) $('cmdPaletteBtn').addEventListener('click', () => openCommandPalette());
+if ($('cmdPaletteInput')) {
+ $('cmdPaletteInput').addEventListener('input', () => { cmdPaletteActiveIdx = 0; renderCommandPalette(); });
+ $('cmdPaletteInput').addEventListener('keydown', event => {
+  if (event.key === 'ArrowDown') {
+   event.preventDefault();
+   if (cmdPaletteItems.length) { cmdPaletteActiveIdx = (cmdPaletteActiveIdx + 1) % cmdPaletteItems.length; syncCommandPaletteActiveDom(); }
+  } else if (event.key === 'ArrowUp') {
+   event.preventDefault();
+   if (cmdPaletteItems.length) { cmdPaletteActiveIdx = (cmdPaletteActiveIdx + cmdPaletteItems.length - 1) % cmdPaletteItems.length; syncCommandPaletteActiveDom(); }
+  } else if (event.key === 'Enter' && !event.isComposing) {
+   event.preventDefault();
+   if (cmdPaletteItems[cmdPaletteActiveIdx]) executeCommandPaletteItem(cmdPaletteItems[cmdPaletteActiveIdx]);
+  } else if (event.key === 'Escape') {
+   event.preventDefault();
+   event.stopPropagation();
+   closeCommandPalette(true);
+  }
+ });
+}
+if ($('cmdPaletteDialog')) {
+ $('cmdPaletteDialog').addEventListener('click', event => { if (event.target === $('cmdPaletteDialog')) closeCommandPalette(true); });
+ $('cmdPaletteDialog').addEventListener('cancel', event => { event.preventDefault(); closeCommandPalette(true); });
+ $('cmdPaletteDialog').addEventListener('close', () => {
+  const prev = cmdPalettePrevFocus;
+  const suppress = cmdPaletteSuppressFocusRestore;
+  cmdPalettePrevFocus = null;
+  cmdPaletteSuppressFocusRestore = false;
+  if (!suppress && prev && prev.isConnected && typeof prev.focus === 'function') {
+   requestAnimationFrame(() => { try { prev.focus(); } catch {} });
+  }
+ });
+}
+if ($('shortcutDialogClose')) $('shortcutDialogClose').addEventListener('click', closeShortcutCheatsheet);
+if ($('shortcutCheatsheetDialog')) {
+ $('shortcutCheatsheetDialog').addEventListener('click', event => { if (event.target === $('shortcutCheatsheetDialog')) closeShortcutCheatsheet(); });
+ $('shortcutCheatsheetDialog').addEventListener('cancel', event => { event.preventDefault(); closeShortcutCheatsheet(); });
+ $('shortcutCheatsheetDialog').addEventListener('close', () => {
+  const prev = shortcutPrevFocus;
+  shortcutPrevFocus = null;
+  if (prev && prev.isConnected && typeof prev.focus === 'function') {
+   requestAnimationFrame(() => { try { prev.focus(); } catch {} });
+  }
+ });
+}
+// --- W2: Mobile VisualViewport Height Sync (--ktm-vvh) ---
+function syncVisualViewportHeight() {
+ try {
+  if (!window.visualViewport) return;
+  const vh = Math.round(window.visualViewport.height);
+  if (vh > 180) document.documentElement.style.setProperty('--ktm-vvh', vh + 'px');
+ } catch {}
+}
+if (typeof window !== 'undefined' && window.visualViewport) {
+ syncVisualViewportHeight();
+ window.visualViewport.addEventListener('resize', syncVisualViewportHeight, { passive: true });
+ window.visualViewport.addEventListener('scroll', syncVisualViewportHeight, { passive: true });
+}
 document.addEventListener('keydown',event => {
+ const keyLower = (event.key || '').toLowerCase();
+ // 1) Global Cmd+K / Ctrl+K -> toggle Command Palette
+ if ((event.metaKey || event.ctrlKey) && !event.altKey && keyLower === 'k') {
+  event.preventDefault();
+  const dlg = $('cmdPaletteDialog');
+  if (dlg && dlg.open) closeCommandPalette(true);
+  else openCommandPalette();
+  return;
+ }
+ // 2) Ctrl+F / Cmd+F inside Messenger -> open in-room message search
+ if ((event.metaKey || event.ctrlKey) && !event.altKey && keyLower === 'f') {
+  const mDlg = $('messengerDialog'), cmdDlg = $('cmdPaletteDialog');
+  if (mDlg && mDlg.open && !(cmdDlg && cmdDlg.open) && typeof openKtmRoomSearch === 'function') {
+   event.preventDefault();
+   openKtmRoomSearch();
+   return;
+  }
+ }
+ // 3) Alt+ArrowUp / Alt+ArrowDown inside Messenger -> step through visible rooms
+ if (event.altKey && !event.ctrlKey && !event.metaKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+  const mDlg = $('messengerDialog'), cmdDlg = $('cmdPaletteDialog'), scDlg = $('shortcutCheatsheetDialog');
+  if (mDlg && mDlg.open && !(cmdDlg && cmdDlg.open) && !(scDlg && scDlg.open)) {
+   const roomButtons = [...($('ktmRoomList') ? $('ktmRoomList').querySelectorAll('.ktm-room-item[data-room-id]') : [])];
+   if (roomButtons.length > 1) {
+    event.preventDefault();
+    const curIdx = roomButtons.findIndex(b => b.dataset.roomId === activeRoomId);
+    const delta = event.key === 'ArrowDown' ? 1 : -1;
+    const nextIdx = curIdx >= 0 ? (curIdx + delta + roomButtons.length) % roomButtons.length : 0;
+    const nextId = roomButtons[nextIdx] && roomButtons[nextIdx].dataset.roomId;
+    if (nextId && typeof selectMessengerRoom === 'function') selectMessengerRoom(nextId);
+    return;
+   }
+  }
+ }
+ // 4) '?' shortcut cheatsheet (only when not typing)
+ if (event.key === '?' && !event.ctrlKey && !event.metaKey && !event.altKey && !isTypingElement(document.activeElement)) {
+  event.preventDefault();
+  const scDlg = $('shortcutCheatsheetDialog');
+  if (scDlg && scDlg.open) closeShortcutCheatsheet();
+  else openShortcutCheatsheet();
+  return;
+ }
+ // 5) '/' focus active search (only when not typing)
+ if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !isTypingElement(document.activeElement)) {
+  event.preventDefault();
+  const mDlg = $('messengerDialog');
+  if (mDlg && mDlg.open && $('ktmSidebarSearch') && $('ktmSidebarSearch').offsetParent !== null) {
+   $('ktmSidebarSearch').focus();
+   $('ktmSidebarSearch').select();
+  } else if (boardOpen && $('boardSearch')) {
+   $('boardSearch').focus();
+   $('boardSearch').select();
+  } else {
+   openCommandPalette();
+  }
+  return;
+ }
  if (event.key !== 'Escape') return;
+ if ($('cmdPaletteDialog') && $('cmdPaletteDialog').open) { event.preventDefault(); closeCommandPalette(true); return; }
+ if ($('shortcutCheatsheetDialog') && $('shortcutCheatsheetDialog').open) { event.preventDefault(); closeShortcutCheatsheet(); return; }
+ if ($('ktmRoomSearchBar') && !$('ktmRoomSearchBar').hidden && $('messengerDialog') && $('messengerDialog').open) {
+  event.preventDefault();
+  if (typeof closeKtmRoomSearch === 'function') closeKtmRoomSearch(true);
+  return;
+ }
  const popover = $('pairPopover');
  if (popover && !popover.hidden) { event.preventDefault(); closePairPopover(); return; }
  const hp = $('hostPopover');
@@ -7373,10 +8277,21 @@ function syncOsAppBadge(count) {
 }
 function updateUnreadBadge() {
  const badge = $('messengerUnread');
- const count = unreadForMe(displayed ? displayed.recent_messages : []).length;
+ const unreadCount = unreadForMe(displayed ? displayed.recent_messages : []).length;
+ const pendingApprovals = (displayed && Array.isArray(displayed.approvals) ? displayed.approvals : []).filter(a => a && a.status === 'pending').length;
+ const count = unreadCount + pendingApprovals;
  if (badge) {
   badge.hidden = count === 0;
   badge.textContent = count > 99 ? '99+' : String(count);
+  badge.title = pendingApprovals > 0
+   ? t('안 읽은 메시지 ' + unreadCount + '건 · 승인 대기 ' + pendingApprovals + '건', unreadCount + ' unread · ' + pendingApprovals + ' pending approvals')
+   : (unreadCount > 0 ? t('안 읽은 메시지 ' + unreadCount + '건', unreadCount + ' unread messages') : '');
+ }
+ const openBtn = $('openMessenger');
+ if (openBtn) {
+  openBtn.setAttribute('aria-label', count > 0
+   ? t('대화방 열기 (확인 필요 ' + count + '건)', 'Open Chat Rooms (' + count + ' need attention)')
+   : t('대화방 열기', 'Open Chat Rooms'));
  }
  syncOsAppBadge(count);
 }
@@ -7488,11 +8403,114 @@ function firstUnreadRoomId() {
  }
  return '';
 }
+const draftStore = createDraftStore(typeof localStorage !== 'undefined' ? localStorage : null, 'peers_bridge.drafts');
+let ktmDraftRoomId = '';
+let ktmSidebarQuery = '';
+let ktmSidebarFilter = 'all';
+const roomUnreadDividerId = Object.create(null);
+const roomUnreadDividerSnapshotted = new Set();
+const optimisticMessages = Object.create(null);
+let optimisticSeq = 0;
+const ktmRoomSearchState = { open: false, query: '', index: 0, matchIds: [] };
+function clearRoomUnreadDivider(roomId) {
+ if (!roomId) return;
+ delete roomUnreadDividerId[roomId];
+ roomUnreadDividerSnapshotted.delete(roomId);
+}
+function syncRoomDraftOnSwitch(nextRoomId) {
+ const input = $('ktmInput');
+ if (!input) { ktmDraftRoomId = nextRoomId || ''; return; }
+ if (ktmDraftRoomId === nextRoomId) return;
+ if (ktmDraftRoomId && ktmDraftRoomId !== 'history') {
+  draftStore.set(ktmDraftRoomId, input.value);
+ }
+ ktmDraftRoomId = nextRoomId || '';
+ input.value = (ktmDraftRoomId && ktmDraftRoomId !== 'history') ? draftStore.get(ktmDraftRoomId) : '';
+ updateKtmTargetSummary();
+}
+function selectMessengerRoom(nextRoomId, opts = {}) {
+ if (!nextRoomId) return;
+ if (activeRoomId && activeRoomId !== nextRoomId) {
+  clearRoomUnreadDivider(activeRoomId);
+ }
+ activeRoomId = nextRoomId;
+ syncRoomDraftOnSwitch(activeRoomId);
+ ktmRoomSearchState.index = 0;
+ hideGroupEditor();
+ hideSummaryPanel();
+ cancelInlineRename();
+ closeMentionMenu();
+ clearKtmReply();
+ renderMessenger(true);
+ const activeItem = $('ktmRoomList') && $('ktmRoomList').querySelector('.ktm-room-item.active');
+ if (activeItem && typeof activeItem.scrollIntoView === 'function') activeItem.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+ if (!opts.skipFocus && roomConfig(activeRoomId).type !== 'history' && !isMobileViewport() && $('ktmInput')) $('ktmInput').focus();
+}
+function resetSidebarFilters() {
+ ktmSidebarQuery = '';
+ ktmSidebarFilter = 'all';
+ if ($('ktmSidebarSearch')) $('ktmSidebarSearch').value = '';
+ if ($('ktmSidebarSearchClear')) $('ktmSidebarSearchClear').hidden = true;
+ if ($('ktmSidebarFilters')) {
+  for (const b of $('ktmSidebarFilters').querySelectorAll('button[data-filter]')) {
+   b.setAttribute('aria-pressed', String(b.dataset.filter === 'all'));
+  }
+ }
+ renderMessengerSidebar();
+}
+if ($('ktmSidebarSearch')) {
+ $('ktmSidebarSearch').addEventListener('input', () => {
+  ktmSidebarQuery = $('ktmSidebarSearch').value;
+  if ($('ktmSidebarSearchClear')) $('ktmSidebarSearchClear').hidden = !ktmSidebarQuery;
+  renderMessengerSidebar();
+ });
+ $('ktmSidebarSearch').addEventListener('keydown', event => {
+  if (event.key === 'Escape' && $('ktmSidebarSearch').value) {
+   event.preventDefault();
+   event.stopPropagation();
+   ktmSidebarQuery = '';
+   $('ktmSidebarSearch').value = '';
+   if ($('ktmSidebarSearchClear')) $('ktmSidebarSearchClear').hidden = true;
+   renderMessengerSidebar();
+  }
+ });
+}
+if ($('ktmSidebarSearchClear')) {
+ $('ktmSidebarSearchClear').addEventListener('click', () => {
+  ktmSidebarQuery = '';
+  if ($('ktmSidebarSearch')) { $('ktmSidebarSearch').value = ''; $('ktmSidebarSearch').focus(); }
+  $('ktmSidebarSearchClear').hidden = true;
+  renderMessengerSidebar();
+ });
+}
+if ($('ktmSidebarFilters')) {
+ for (const btn of $('ktmSidebarFilters').querySelectorAll('button[data-filter]')) {
+  btn.addEventListener('click', () => {
+   ktmSidebarFilter = btn.dataset.filter || 'all';
+   for (const b of $('ktmSidebarFilters').querySelectorAll('button[data-filter]')) {
+    b.setAttribute('aria-pressed', String(b === btn));
+   }
+   renderMessengerSidebar();
+  });
+ }
+}
 function renderMessengerSidebar() {
  const me = mePeer(), bots = botPeers(), list = $('ktmRoomList');
  $('ktmMeBanner').hidden = !!me;
  const allMsgs = messengerMessagePool();
  const roomIdx = buildRoomIndex(allMsgs);
+ const peerById = new Map(peers().map(p => [p.id, p]));
+ const pendingApprovals = (displayed && Array.isArray(displayed.approvals) ? displayed.approvals : []).filter(a => a && a.status === 'pending');
+ const pendingApprovalsByRoom = new Map();
+ for (const ap of pendingApprovals) {
+  const srcRoom = text(ap.source_room_id).trim();
+  const reqId = text(ap.requester_id || ap.requester_peer_id || ap.from_id || '').trim();
+  if (srcRoom) pendingApprovalsByRoom.set(srcRoom, (pendingApprovalsByRoom.get(srcRoom) || 0) + 1);
+  if (reqId) {
+   const directId = 'direct:' + reqId;
+   if (directId !== srcRoom) pendingApprovalsByRoom.set(directId, (pendingApprovalsByRoom.get(directId) || 0) + 1);
+  }
+ }
  const peerRoomLatest = new Map();
  for (const [m, rid] of roomIdx.map.entries()) {
   if (!rid || !rid.startsWith('peer:')) continue;
@@ -7518,9 +8536,14 @@ function renderMessengerSidebar() {
   if (tsb !== tsa) return tsb - tsa;
   return (taskIdFromRoomId(b.id) || 0) - (taskIdFromRoomId(a.id) || 0);
  });
+ const draftKeysSig = draftStore.keys().join(',');
  const sidebarSig = [
   activeRoomId,
   lang,
+  ktmSidebarFilter,
+  ktmSidebarQuery.trim().toLowerCase(),
+  draftKeysSig,
+  pendingApprovals.map(a => text(a.id) + ':' + text(a.source_room_id) + ':' + text(a.requester_id)).join(','),
   me ? me.id : '',
   allMsgs.length,
   allMsgs[0] ? (text(allMsgs[0].id) + ':' + allMsgs[0].delivered) : '',
@@ -7533,15 +8556,17 @@ function renderMessengerSidebar() {
   ...peerRoomIds.map(rid => rid + ':' + text(peerRoomLatest.get(rid) && peerRoomLatest.get(rid).msg && peerRoomLatest.get(rid).msg.id)),
   ...bots.map(b => {
    const a = peerActivity(b);
-   return b.id + ':' + peerLabel(b) + ':' + (online(b) ? 1 : 0) + ':' + (isMuted(b) ? 1 : 0) + ':' + (isNotifyMuted(b) ? 1 : 0) + ':' + a.state + ':' + a.detail;
+   return b.id + ':' + peerLabel(b) + ':' + (online(b) ? 1 : 0) + ':' + (isMuted(b) ? 1 : 0) + ':' + (isNotifyMuted(b) ? 1 : 0) + ':' + Math.floor(Number(b.unanswered_count) || 0) + ':' + a.state + ':' + a.detail;
   }),
  ].join('|');
  if (list.dataset.renderSig === sidebarSig) return;
  list.dataset.renderSig = sidebarSig;
  list.replaceChildren();
- const addRoomItem = (cfg, avKind, avLabel, avColor, isOnline, unreadCnt, subtitle, lastTime, activityState = '', typingList = null, notifyMuted = false) => {
+ const renderRoomRow = entry => {
+  const { cfg, avKind, avLabel, avColor, isOnline, unreadCnt, subtitle, lastTime, activityState, typingList, notifyMuted, bot, pendingApprovals: apCnt, hasDraft } = entry;
   const btn = el('button','ktm-room-item' + (activeRoomId === cfg.id ? ' active' : '') + (isOnline === false ? ' offline' : ''));
   btn.type = 'button';
+  btn.dataset.roomId = cfg.id;
   const av = el('div','ktm-room-av ' + avKind,avLabel);
   if (avColor) { av.style.background = avColor; av.style.color = contrastTextForHex(avColor); }
   if (isOnline !== null) av.append(el('i','ktm-av-dot' + (isOnline ? '' : ' off')));
@@ -7563,10 +8588,24 @@ function renderMessengerSidebar() {
   if (cfg.type === 'group' && cfg.bot_relay) {
    nameWrap.append(document.createTextNode(' '),el('span','ktm-bot-relay-badge',t('봇 단톡','Bot Group')));
   }
+  if (apCnt > 0) {
+   const apBadge = el('span','ktm-approval-pill',t('승인 ' + apCnt,'Approve ' + apCnt));
+   apBadge.title = t('승인 대기 요청 ' + apCnt + '건', apCnt + ' pending approvals');
+   nameWrap.append(document.createTextNode(' '), apBadge);
+  }
   if (activityState === 'working' || activityState === 'waiting') {
    nameWrap.append(document.createTextNode(' '),el('span','act-badge ' + activityState,activityState === 'waiting' ? t('승인대기','Waiting') : t('작업중','Working')));
   } else if (isOnline === false) {
    nameWrap.append(document.createTextNode(' '),el('span','ktm-off-badge',t('오프라인','OFF')));
+  }
+  if (bot) {
+   const unansBadge = peerUnansweredBadge(bot);
+   if (unansBadge) nameWrap.append(document.createTextNode(' '), unansBadge);
+  }
+  if (hasDraft) {
+   const db = el('span','ktm-draft-badge',t('임시저장','Draft'));
+   db.title = t('작성 중인 초안 있음','Unsent draft saved');
+   nameWrap.append(document.createTextNode(' '), db);
   }
   top.append(nameWrap,el('span','ktm-room-time',lastTime));
   const sub = el('div','ktm-room-sub');
@@ -7575,72 +8614,231 @@ function renderMessengerSidebar() {
   if (unreadCnt > 0) sub.append(el('span','unread-dot',unreadCnt > 99 ? '99+' : String(unreadCnt)));
   info.append(top,sub);
   btn.append(av,info);
-  btn.addEventListener('click',() => { activeRoomId = cfg.id; hideGroupEditor(); hideSummaryPanel(); cancelInlineRename(); closeMentionMenu(); clearKtmReply(); renderMessenger(true); });
+  btn.addEventListener('click',() => selectMessengerRoom(cfg.id));
   list.append(btn);
  };
+
+ const entries = [];
+ const pushEntry = rawEntry => {
+  const triage = computeRoomTriageScore({
+   pendingApprovals: rawEntry.pendingApprovals || 0,
+   unansweredCount: rawEntry.unansweredCount || 0,
+   unreadCount: rawEntry.unreadCnt || 0,
+   activity: rawEntry.activityState || '',
+   isOnline: rawEntry.filterOnline === true,
+  });
+  entries.push({ ...rawEntry, triage });
+ };
+
+ const memberActivity = memberIds => {
+  let hasWorking = false;
+  for (const id of memberIds) {
+   const p = peerById.get(id);
+   if (!p) continue;
+   const st = peerActivity(p).state;
+   if (st === 'waiting') return 'waiting';
+   if (st === 'working') hasWorking = true;
+  }
+  return hasWorking ? 'working' : '';
+ };
+
  // 1) All-bot broadcast room (전체 대화방)
  const allCfg = roomConfig('all'), allRaw = roomRawMessages(allCfg,roomIdx), allTimeline = groupRoomTimeline(allRaw,allCfg,roomIdx.map);
  const allLast = allTimeline[allTimeline.length - 1];
  const allUnread = unreadForMe(allRaw).length;
  const allTyping = roomTypingPeers(allCfg, allRaw);
  const onlineBotsCount = bots.filter(online).length;
- addRoomItem(allCfg,'all-av','📢','',null,allUnread,allLast ? clipText(allLast.text,26) : t('전체 봇 동시 지시 · 온라인 ' + onlineBotsCount + '/' + bots.length, 'Broadcast to bots · ' + onlineBotsCount + '/' + bots.length + ' online'),allLast ? (localHourMinute(allLast.sent_at) || relative(allLast.sent_at)) : '','',allTyping);
+ const allSub = allLast ? clipText(allLast.text,26) : t('전체 봇 동시 지시 · 온라인 ' + onlineBotsCount + '/' + bots.length, 'Broadcast to bots · ' + onlineBotsCount + '/' + bots.length + ' online');
+ pushEntry({
+  id: allCfg.id, section: 'pinned', cfg: allCfg, avKind: 'all-av', avLabel: '📢', avColor: '',
+  isOnline: null, filterOnline: onlineBotsCount > 0, unreadCnt: allUnread, subtitle: allSub,
+  lastTime: allLast ? (localHourMinute(allLast.sent_at) || relative(allLast.sent_at)) : '',
+  lastTs: allLast ? (Date.parse(allLast.sent_at) || 0) : 0,
+  activityState: '', typingList: allTyping, notifyMuted: false, bot: null,
+  pendingApprovals: pendingApprovalsByRoom.get('all') || 0, unansweredCount: 0,
+  hasDraft: draftStore.has('all'),
+  haystack: (allCfg.name + ' all broadcast 전체 ' + allSub).toLowerCase(),
+ });
+
  // 2) Complete conversation log (전체 대화기록)
  const histCfg = roomConfig('history'), histRaw = roomRawMessages(histCfg,roomIdx), histTimeline = groupRoomTimeline(histRaw,histCfg,roomIdx.map);
  const histLast = histTimeline[histTimeline.length - 1];
- addRoomItem(histCfg,'hist-av','🗂️','',null,0,histLast ? clipText(histLast.text,26) : t('모든 방 통합 기록 (' + histRaw.length + '건)', 'Full archive (' + histRaw.length + ' msgs)'),histLast ? (localHourMinute(histLast.sent_at) || relative(histLast.sent_at)) : '');
+ const histSub = histLast ? clipText(histLast.text,26) : t('모든 방 통합 기록 (' + histRaw.length + '건)', 'Full archive (' + histRaw.length + ' msgs)');
+ pushEntry({
+  id: histCfg.id, section: 'pinned', cfg: histCfg, avKind: 'hist-av', avLabel: '🗂️', avColor: '',
+  isOnline: null, filterOnline: false, unreadCnt: 0, subtitle: histSub,
+  lastTime: histLast ? (localHourMinute(histLast.sent_at) || relative(histLast.sent_at)) : '',
+  lastTs: histLast ? (Date.parse(histLast.sent_at) || 0) : 0,
+  activityState: '', typingList: null, notifyMuted: false, bot: null,
+  pendingApprovals: 0, unansweredCount: 0, hasDraft: false,
+  haystack: (histCfg.name + ' history archive 기록 ' + histSub).toLowerCase(),
+ });
+
  // 3a) Dedicated Task Topic Rooms (task:<id>)
- if (taskRoomSorted.length) {
-  list.append(el('div','ktm-room-sec',t('📋 업무 주제방','📋 Task Topic Rooms')));
-  for (const tr of taskRoomSorted) {
-   ensureRoomHistory(tr.id, {previewOnly: true});
-   const cfg = roomConfig(tr.id), raw = roomRawMessages(cfg,roomIdx), tl = groupRoomTimeline(raw,cfg,roomIdx.map), last = tl[tl.length - 1];
-   const unreadCnt = unreadForMe(raw).length;
-   const trTyping = roomTypingPeers(cfg, raw);
-   const taskSub = last
-    ? clipText(last.text, 26)
-    : (cfg.task && text(cfg.task.latest_update).trim()
-      ? clipText(cfg.task.latest_update, 26)
-      : (cfg.members.length ? cfg.members.map(id => displayName(id)).join(', ') : t('업무 전용 대화방','Task topic room')));
-   const lastTime = last
-    ? (localHourMinute(last.sent_at) || relative(last.sent_at))
-    : (cfg.task ? relative(cfg.task.updated_at || cfg.task.created_at) : '');
-   addRoomItem(cfg,'task-av','📋','',null,unreadCnt,taskSub,lastTime,'',trTyping);
-  }
+ for (const tr of taskRoomSorted) {
+  ensureRoomHistory(tr.id, {previewOnly: true});
+  const cfg = roomConfig(tr.id), raw = roomRawMessages(cfg,roomIdx), tl = groupRoomTimeline(raw,cfg,roomIdx.map), last = tl[tl.length - 1];
+  const unreadCnt = unreadForMe(raw).length;
+  const trTyping = roomTypingPeers(cfg, raw);
+  const taskSub = last
+   ? clipText(last.text, 26)
+   : (cfg.task && text(cfg.task.latest_update).trim()
+     ? clipText(cfg.task.latest_update, 26)
+     : (cfg.members.length ? cfg.members.map(id => displayName(id)).join(', ') : t('업무 전용 대화방','Task topic room')));
+  const lastTime = last
+   ? (localHourMinute(last.sent_at) || relative(last.sent_at))
+   : (cfg.task ? relative(cfg.task.updated_at || cfg.task.created_at) : '');
+  const lastTs = Math.max(Date.parse(last && last.sent_at) || 0, Date.parse(cfg.task && (cfg.task.updated_at || cfg.task.created_at)) || 0);
+  const anyOnline = cfg.members.some(id => { const p = peerById.get(id); return p && online(p); });
+  pushEntry({
+   id: cfg.id, section: 'task', cfg, avKind: 'task-av', avLabel: '📋', avColor: '',
+   isOnline: null, filterOnline: anyOnline, unreadCnt, subtitle: taskSub, lastTime, lastTs,
+   activityState: memberActivity(cfg.members), typingList: trTyping, notifyMuted: false, bot: null,
+   pendingApprovals: pendingApprovalsByRoom.get(cfg.id) || 0, unansweredCount: 0,
+   hasDraft: draftStore.has(cfg.id),
+   haystack: (cfg.name + ' ' + cfg.members.map(id => displayName(id)).join(' ') + ' ' + taskSub).toLowerCase(),
+  });
  }
+
  // 3b) Custom invited group rooms
- if (invitedGroupRooms.length) {
-  list.append(el('div','ktm-room-sec',t('초대 그룹 대화방','Invited Group Rooms')));
-  for (const grp of invitedGroupRooms) {
-   ensureRoomHistory(grp.id, {previewOnly: true});
-   const cfg = roomConfig(grp.id), raw = roomRawMessages(cfg,roomIdx), tl = groupRoomTimeline(raw,cfg,roomIdx.map), last = tl[tl.length - 1];
-   const unreadCnt = unreadForMe(raw).length;
-   const grpTyping = roomTypingPeers(cfg, raw);
-   addRoomItem(cfg,'grp-av',String(cfg.members.length),'',null,unreadCnt,last ? clipText(last.text,26) : cfg.members.map(id => displayName(id)).join(', '),last ? (localHourMinute(last.sent_at) || relative(last.sent_at)) : '','',grpTyping);
-  }
+ for (const grp of invitedGroupRooms) {
+  ensureRoomHistory(grp.id, {previewOnly: true});
+  const cfg = roomConfig(grp.id), raw = roomRawMessages(cfg,roomIdx), tl = groupRoomTimeline(raw,cfg,roomIdx.map), last = tl[tl.length - 1];
+  const unreadCnt = unreadForMe(raw).length;
+  const grpTyping = roomTypingPeers(cfg, raw);
+  const grpSub = last ? clipText(last.text,26) : cfg.members.map(id => displayName(id)).join(', ');
+  const anyOnline = cfg.members.some(id => { const p = peerById.get(id); return p && online(p); });
+  pushEntry({
+   id: cfg.id, section: 'group', cfg, avKind: 'grp-av', avLabel: String(cfg.members.length), avColor: '',
+   isOnline: null, filterOnline: anyOnline, unreadCnt, subtitle: grpSub,
+   lastTime: last ? (localHourMinute(last.sent_at) || relative(last.sent_at)) : '',
+   lastTs: last ? (Date.parse(last.sent_at) || 0) : 0,
+   activityState: memberActivity(cfg.members), typingList: grpTyping, notifyMuted: false, bot: null,
+   pendingApprovals: pendingApprovalsByRoom.get(cfg.id) || 0, unansweredCount: 0,
+   hasDraft: draftStore.has(cfg.id),
+   haystack: (cfg.name + ' ' + cfg.members.map(id => displayName(id)).join(' ') + ' ' + grpSub).toLowerCase(),
+  });
  }
+
  // 4) Direct 1:1 bot rooms
- list.append(el('div','ktm-room-sec',t('개별 봇 1:1 대화방','Direct 1:1 Bot Chats')));
  const sortedBots = sortedDirectBots(bots, roomIdx);
- if (!sortedBots.length) list.append(el('p','empty',t('등록된 봇이 없습니다.','No registered bots yet.')));
  for (const bot of sortedBots) {
   const cfg = roomConfig('direct:' + bot.id), raw = roomRawMessages(cfg,roomIdx), tl = groupRoomTimeline(raw,cfg,roomIdx.map), last = tl[tl.length - 1];
   const unreadCnt = unreadForMe(raw).length;
   const label = peerLabel(bot), color = colorForEndpoint(bot.id), act = peerActivity(bot);
   const directTyping = roomTypingPeers(cfg, raw);
-  const sub = isMuted(bot) ? t('⏸ 일시정지됨 · 송수신 차단','⏸ Paused · traffic blocked') : (last ? clipText(last.text,26) : (act.state === 'working' || act.state === 'waiting' ? act.detail : (online(bot) ? t('온라인 · 1:1 지시 가능','Online · ready for 1:1') : t('오프라인 · 큐 대기','Offline · queued'))));
-  addRoomItem(cfg,'',peerInitials(label),color,online(bot),unreadCnt,sub,last ? (localHourMinute(last.sent_at) || relative(last.sent_at)) : '',isMuted(bot) ? 'waiting' : act.state,directTyping,isNotifyMuted(bot));
+  const isLive = online(bot);
+  const sub = isMuted(bot) ? t('⏸ 일시정지됨 · 송수신 차단','⏸ Paused · traffic blocked') : (last ? clipText(last.text,26) : (act.state === 'working' || act.state === 'waiting' ? act.detail : (isLive ? t('온라인 · 1:1 지시 가능','Online · ready for 1:1') : t('오프라인 · 큐 대기','Offline · queued'))));
+  const actState = isMuted(bot) ? 'waiting' : act.state;
+  const unansCnt = Math.floor(Number(bot.unanswered_count) || 0);
+  pushEntry({
+   id: cfg.id, section: 'direct', cfg, avKind: '', avLabel: peerInitials(label), avColor: color,
+   isOnline: isLive, filterOnline: isLive, unreadCnt, subtitle: sub,
+   lastTime: last ? (localHourMinute(last.sent_at) || relative(last.sent_at)) : '',
+   lastTs: last ? (Date.parse(last.sent_at) || 0) : 0,
+   activityState: actState, typingList: directTyping, notifyMuted: isNotifyMuted(bot), bot,
+   pendingApprovals: pendingApprovalsByRoom.get(cfg.id) || 0, unansweredCount: unansCnt,
+   hasDraft: draftStore.has(cfg.id),
+   haystack: (label + ' ' + text(bot.role) + ' ' + bot.id + ' ' + sub).toLowerCase(),
+  });
  }
- // 5) Dedicated Bot-to-Bot pair rooms (peer:<sortedA>:<sortedB>)
- if (peerRoomIds.length) {
-  list.append(el('div','ktm-room-sec',t('🤖 봇끼리 대화','🤖 Bot-to-Bot')));
-  for (const rid of peerRoomIds) {
-   const cfg = roomConfig(rid), raw = roomRawMessages(cfg,roomIdx), tl = groupRoomTimeline(raw,cfg,roomIdx.map), last = tl[tl.length - 1];
-   const unreadCnt = unreadForMe(raw).length;
-   const peerTyping = roomTypingPeers(cfg, raw);
-   const sub = last ? (displayName(last.fromId, last.fromAlias) + ': ' + clipText(last.text, 22)) : t('봇 간 1:1 대화','Bot-to-Bot chat');
-   addRoomItem(cfg,'peer-av','🤖','',null,unreadCnt,sub,last ? (localHourMinute(last.sent_at) || relative(last.sent_at)) : '','',peerTyping);
+
+ // 5) Dedicated Bot-to-Bot pair rooms
+ for (const rid of peerRoomIds) {
+  const cfg = roomConfig(rid), raw = roomRawMessages(cfg,roomIdx), tl = groupRoomTimeline(raw,cfg,roomIdx.map), last = tl[tl.length - 1];
+  const unreadCnt = unreadForMe(raw).length;
+  const peerTyping = roomTypingPeers(cfg, raw);
+  const sub = last ? (displayName(last.fromId, last.fromAlias) + ': ' + clipText(last.text, 22)) : t('봇 간 1:1 대화','Bot-to-Bot chat');
+  const anyOnline = cfg.members.some(id => { const p = peerById.get(id); return p && online(p); });
+  pushEntry({
+   id: cfg.id, section: 'peer', cfg, avKind: 'peer-av', avLabel: '🤖', avColor: '',
+   isOnline: null, filterOnline: anyOnline, unreadCnt, subtitle: sub,
+   lastTime: last ? (localHourMinute(last.sent_at) || relative(last.sent_at)) : '',
+   lastTs: last ? (Date.parse(last.sent_at) || 0) : 0,
+   activityState: memberActivity(cfg.members), typingList: peerTyping, notifyMuted: false, bot: null,
+   pendingApprovals: pendingApprovalsByRoom.get(cfg.id) || 0, unansweredCount: 0,
+   hasDraft: draftStore.has(cfg.id),
+   haystack: (cfg.name + ' ' + sub).toLowerCase(),
+  });
+ }
+
+ const q = ktmSidebarQuery.trim().toLowerCase();
+ const matchesFilter = e => {
+  if (q && !e.haystack.includes(q)) return false;
+  if (ktmSidebarFilter === 'needs_you') return e.triage.needsYou;
+  if (ktmSidebarFilter === 'unread') return e.unreadCnt > 0;
+  if (ktmSidebarFilter === 'online') return e.filterOnline === true;
+  return true;
+ };
+ const filteredEntries = entries.filter(matchesFilter);
+
+ if (!filteredEntries.length) {
+  const emptyBox = el('div', 'empty-state');
+  emptyBox.append(el('p', 'empty', t('조건에 맞는 대화방이 없습니다.', 'No rooms match the current filter.')));
+  const acts = el('div', 'empty-state-acts');
+  if (q || ktmSidebarFilter !== 'all') {
+   const resetBtn = el('button', 'empty-state-cta primary', t('필터 초기화', 'Reset filters'));
+   resetBtn.type = 'button';
+   resetBtn.addEventListener('click', resetSidebarFilters);
+   acts.append(resetBtn);
+  } else {
+   const addBotBtn = el('button', 'empty-state-cta primary', t('+ 새 봇 연결', '+ Connect Bot'));
+   addBotBtn.type = 'button';
+   addBotBtn.addEventListener('click', () => { closeMessengerIfOpenForNav(); openRegisterModal('service'); });
+   acts.append(addBotBtn);
   }
+  emptyBox.append(acts);
+  list.append(emptyBox);
+  return;
+ }
+
+ const hoistedIds = new Set();
+ const needsYouEntries = sortRoomsByTriage(filteredEntries.filter(e => e.triage.needsYou));
+ if ((ktmSidebarFilter === 'all' || ktmSidebarFilter === 'needs_you') && needsYouEntries.length) {
+  list.append(el('div', 'ktm-room-sec ktm-room-sec-triage', t('🔔 확인 필요 (' + needsYouEntries.length + ')', '🔔 Needs You (' + needsYouEntries.length + ')')));
+  for (const e of needsYouEntries) {
+   hoistedIds.add(e.id);
+   renderRoomRow(e);
+  }
+ }
+
+ if (ktmSidebarFilter === 'needs_you') return;
+ if (ktmSidebarFilter === 'unread' || ktmSidebarFilter === 'online') {
+  for (const e of sortRoomsByTriage(filteredEntries)) renderRoomRow(e);
+  return;
+ }
+
+ const bySection = sec => filteredEntries.filter(e => e.section === sec && !hoistedIds.has(e.id));
+ for (const e of bySection('pinned')) renderRoomRow(e);
+ const taskItems = bySection('task');
+ if (taskItems.length) {
+  list.append(el('div','ktm-room-sec',t('📋 업무 주제방','📋 Task Topic Rooms')));
+  for (const e of taskItems) renderRoomRow(e);
+ }
+ const groupItems = bySection('group');
+ if (groupItems.length) {
+  list.append(el('div','ktm-room-sec',t('초대 그룹 대화방','Invited Group Rooms')));
+  for (const e of groupItems) renderRoomRow(e);
+ }
+ const directItems = sortRoomsByTriage(bySection('direct'));
+ if (directItems.length || (!bots.length && !q)) {
+  list.append(el('div','ktm-room-sec',t('개별 봇 1:1 대화방','Direct 1:1 Bot Chats')));
+  if (!bots.length && !q) {
+   const emptyBox = el('div', 'empty-state');
+   emptyBox.append(el('p','empty',t('등록된 봇이 없습니다.','No registered bots yet.')));
+   const addBtn = el('button', 'empty-state-cta primary', t('+ 새 봇 연결', '+ Connect Bot'));
+   addBtn.type = 'button';
+   addBtn.addEventListener('click', () => { closeMessengerIfOpenForNav(); openRegisterModal('service'); });
+   emptyBox.append(addBtn);
+   list.append(emptyBox);
+  } else {
+   for (const e of directItems) renderRoomRow(e);
+  }
+ }
+ const peerItems = bySection('peer');
+ if (peerItems.length) {
+  list.append(el('div','ktm-room-sec',t('🤖 봇끼리 대화','🤖 Bot-to-Bot')));
+  for (const e of peerItems) renderRoomRow(e);
  }
 }
 function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
@@ -7766,10 +8964,18 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
   : 'none';
  const roomIdx = buildRoomIndex(messengerMessagePool(cfg.id));
  const raw = roomRawMessages(cfg,roomIdx);
+ if (!isHistory && !roomUnreadDividerSnapshotted.has(cfg.id)) {
+  roomUnreadDividerSnapshotted.add(cfg.id);
+  const meNow = mePeer();
+  const firstUnreadId = meNow ? computeFirstUnreadMessageId(raw, meNow.id, delivered, linkEndpointId) : null;
+  if (firstUnreadId != null) roomUnreadDividerId[cfg.id] = firstUnreadId;
+  else delete roomUnreadDividerId[cfg.id];
+ }
  if (!isHistory) markIncomingRead(raw);
  const timeline = groupRoomTimeline(raw,cfg,roomIdx.map);
  const isAutoReadBaselineInit = ensureAutoReadBaseline(cfg, timeline);
  const typingPeers = isHistory ? [] : roomTypingPeers(cfg, raw);
+ const pendingOptimistic = isHistory ? [] : optimisticListForRoom(optimisticMessages, cfg.id);
  renderMessengerTypingBar(cfg, raw);
  renderMessengerQueueBar(cfg, raw);
  renderKtmApprovalBanner();
@@ -7778,7 +8984,10 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
   lang,
   canUseTts() ? 'tts' : 'notts',
   histTopState,
-  !timeline.length && !typingPeers.length ? 'empty' : 'has',
+  !timeline.length && !typingPeers.length && !(typeof optimisticListForRoom === 'function' && typeof optimisticMessages !== 'undefined' && optimisticListForRoom(optimisticMessages, cfg.id).length) ? 'empty' : 'has',
+  typeof roomUnreadDividerId !== 'undefined' ? text(roomUnreadDividerId[cfg.id]) : '',
+  typeof ktmRoomSearchState !== 'undefined' && ktmRoomSearchState.open ? (text(ktmRoomSearchState.query) + ':' + text(ktmRoomSearchState.index)) : '',
+  typeof optimisticSigForRoom === 'function' && typeof optimisticMessages !== 'undefined' ? optimisticSigForRoom(optimisticMessages, cfg.id) : '',
   (displayed?.approvals || []).map(a => a.id + ':' + a.status + ':' + a.relay_message_id + ':' + text(a.decision_note)).join(','),
   ...timeline.map(it => text(it.id) + ':' + (it.ids ? it.ids.join(',') : '') + ':' + it.undelivered + ':' + (it.recipients || []).map(r => text(r.replied_at || '')).join(',') + ':' + unansweredMinutesForMsg(it)),
  ].join('|');
@@ -7808,16 +9017,45 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
   }
   log.append(topRow);
  }
- if (!timeline.length && !typingPeers.length) {
+ if (!timeline.length && !typingPeers.length && !pendingOptimistic.length) {
   const emptyText = cfg.type === 'all' ? t('전체 봇 대상 대화가 아직 없습니다. 아래에 전체 지시를 입력해 보세요. (개별 1:1 지시는 전체 대화기록에서 볼 수 있습니다)', 'No broadcast messages yet. Send a command below (1:1 messages appear in All History).')
    : (isHistory ? t('아직 기록된 대화가 없습니다.','No recorded messages yet.')
     : (isPeerPair ? t(cfg.name + ' 봇 간 대화가 아직 없습니다.','No bot-to-bot messages between ' + cfg.name + ' yet.')
      : (cfg.isTaskRoom ? t(cfg.name + ' 업무 전용 주제 대화방입니다. 이 업무에 대한 지시나 질문을 보내보세요.', 'Dedicated topic room for ' + cfg.name + '. Send instructions or follow-ups for this task below.')
       : (isGroup && cfg.bot_relay ? t(cfg.name + ' 봇 단톡방에 아직 메시지가 없습니다. 첫 주제를 던져 봇 간 대화를 시작해 보세요.','No messages in ' + cfg.name + ' yet. Drop a topic below to start bot-to-bot discussion.')
        : t(cfg.name + ' 대화방에 아직 메시지가 없습니다. 첫 지시를 보내보세요.', 'No messages in ' + cfg.name + ' yet. Send the first command below.')))));
-  log.append(el('p','empty',emptyText));
+  const emptyBox = el('div', 'empty-state');
+  emptyBox.append(el('p','empty',emptyText));
+  const emptyActs = el('div', 'empty-state-acts');
+  if (isHistory) {
+   const goAllBtn = el('button', 'empty-state-cta primary', t('📢 전체 대화방 열기', '📢 Open All Room'));
+   goAllBtn.type = 'button';
+   goAllBtn.addEventListener('click', () => selectMessengerRoom('all'));
+   emptyActs.append(goAllBtn);
+  } else {
+   const starterText = t('현재 진행 상황 요약해줘', 'Give me a quick status update');
+   const starterBtn = el('button', 'empty-state-cta primary', t('✨ "' + starterText + '" 입력', '✨ Fill "' + starterText + '"'));
+   starterBtn.type = 'button';
+   starterBtn.addEventListener('click', () => {
+    const inp = $('ktmInput');
+    if (inp) {
+     inp.value = starterText;
+     draftStore.set(cfg.id, starterText);
+     updateKtmTargetSummary(cfg);
+     inp.focus();
+    }
+   });
+   const focusBtn = el('button', 'empty-state-cta', t('💬 직접 입력하기', '💬 Start typing'));
+   focusBtn.type = 'button';
+   focusBtn.addEventListener('click', () => { if ($('ktmInput')) $('ktmInput').focus(); });
+   emptyActs.append(starterBtn, focusBtn);
+  }
+  emptyBox.append(emptyActs);
+  log.append(emptyBox);
  } else {
   const peerRightId = isPeerPair ? (cfg.members[1] || '') : '';
+  const unreadDividerTargetId = !isHistory ? roomUnreadDividerId[cfg.id] : null;
+  let unreadDividerInserted = false;
   let prevDay = '', prevSender = '', prevMinute = '';
   for (let index = 0; index < timeline.length; index++) {
    const item = timeline[index], next = timeline[index + 1];
@@ -7825,6 +9063,17 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
    if (dayKey && dayKey !== prevDay) {
     const div = el('div','kt-date-row'); div.append(el('span','kt-date',chatDayLabel(item.sent_at))); log.append(div);
     prevDay = dayKey; prevSender = ''; prevMinute = '';
+   }
+   if (unreadDividerTargetId != null && !unreadDividerInserted) {
+    const matchesUnread = item.id === unreadDividerTargetId || (Array.isArray(item.ids) && item.ids.includes(unreadDividerTargetId));
+    if (matchesUnread) {
+     unreadDividerInserted = true;
+     const uDiv = el('div', 'kt-unread-divider');
+     uDiv.setAttribute('role', 'separator');
+     uDiv.append(el('span', 'kt-unread-divider-label', t('여기까지 읽었습니다', 'New messages')));
+     log.append(uDiv);
+     prevSender = ''; prevMinute = '';
+    }
    }
    const isPeerRightBot = isPeerPair && !item.fromMe && !!peerRightId && item.fromId === peerRightId;
    const isRight = item.fromMe || isPeerRightBot;
@@ -7885,7 +9134,7 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
    }
    if (isHistory && item.room) {
     bubble.title = t('클릭하여 해당 대화방으로 이동','Click to open this room');
-    bubble.addEventListener('click',() => { activeRoomId = item.room; clearKtmReply(); renderMessenger(true); });
+    bubble.addEventListener('click',() => selectMessengerRoom(item.room));
    } else if (item.recipients.length > 1) {
     bubble.title = item.recipients.map(r => displayName(r.id) + ': ' + (r.delivered ? t('전달됨','Delivered') : t('대기중','Queued'))).join(' · ');
    }
@@ -7981,7 +9230,10 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
    }
    if (item.id != null && text(item.text).trim()) {
     const pinBtn = el('button','kt-act-btn','📌');
-    pinBtn.type = 'button'; pinBtn.title = t('업무 현황판에 등록', 'Add to Task Board');
+    pinBtn.type = 'button';
+    const pinLabel = t('업무로 등록', 'Create task from message');
+    pinBtn.title = pinLabel;
+    pinBtn.setAttribute('aria-label', pinLabel);
     pinBtn.addEventListener('click',async event => {
      event.stopPropagation();
      pinBtn.disabled = true;
@@ -7989,14 +9241,29 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
       const assignees = item.fromMe
        ? item.recipients.map(r => r.id).filter(Boolean)
        : (item.fromId ? [item.fromId] : []);
-      await api('/api/tasks',{method:'POST',body:JSON.stringify({
+      const cleanTitle = extractTaskTitleFromMessage(item.text, 80);
+      const created = await api('/api/tasks',{method:'POST',body:JSON.stringify({
+       ...(cleanTitle ? { title: cleanTitle } : {}),
        description: item.text,
        assignees,
        room_id: cfg.type === 'history' ? (item.room || null) : cfg.id,
        source_message_id: item.id,
        status: item.fromMe ? 'in_progress' : 'review',
       })});
+      const createdId = created && created.task ? created.task.id : null;
       pinBtn.textContent = '✓';
+      showToast(
+       createdId ? t('📌 업무 #' + createdId + ' 등록됨', '📌 Task #' + createdId + ' created') : t('📌 업무가 등록되었습니다', '📌 Task created'),
+       'success',
+       {
+        label: t('현황판 보기', 'View on Board'),
+        onClick: () => {
+         closeMessengerIfOpenForNav();
+         if (createdId) focusBoardTask(createdId);
+         else setBoardMode(true);
+        },
+       }
+      );
       setTimeout(() => { pinBtn.textContent = '📌'; pinBtn.disabled = false; }, 1400);
      } catch (error) {
       status('ktmStatus', error.message);
@@ -8016,9 +9283,45 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
    log.append(row);
    prevSender = senderKey; prevMinute = minuteKey;
   }
+  for (const opt of pendingOptimistic) {
+   const isFailed = opt.status === 'failed';
+   const optRow = el('div', 'kt-row right first ' + (isFailed ? 'failed' : 'pending'));
+   optRow.dataset.clientId = opt.clientId;
+   const col = el('div', 'kt-col');
+   const wrap = el('div', 'kt-bubble-wrap');
+   const bubble = el('article', 'kt-bubble');
+   if (text(opt.text).trim()) bubble.append(renderMentionParagraph(opt.text, bubble));
+   if (Array.isArray(opt.files) && opt.files.length) {
+    bubble.append(el('div', 'kt-meta', '📎 ' + opt.files.map(f => f.name).join(', ')));
+   }
+   const meta = el('div', 'kt-meta kt-opt-meta');
+   if (isFailed) {
+    meta.append(el('span', 'kt-opt-err', t('전송 실패: ', 'Failed: ') + clipText(opt.error || t('오류', 'Error'), 64)));
+    const retryBtn = el('button', 'kt-opt-btn retry', t('재시도', 'Retry'));
+    retryBtn.type = 'button';
+    retryBtn.addEventListener('click', ev => {
+     ev.stopPropagation();
+     retryOptimisticMessage(opt.roomId, opt.clientId);
+    });
+    const discardBtn = el('button', 'kt-opt-btn discard', t('삭제', 'Discard'));
+    discardBtn.type = 'button';
+    discardBtn.addEventListener('click', ev => {
+     ev.stopPropagation();
+     discardOptimisticMessage(opt.roomId, opt.clientId);
+    });
+    meta.append(retryBtn, discardBtn);
+   } else {
+    meta.append(el('span', '', t('전송 중…', 'Sending…')));
+   }
+   wrap.append(bubble, meta);
+   col.append(wrap);
+   optRow.append(col);
+   log.append(optRow);
+  }
  }
  if (existingTypingHost) log.append(existingTypingHost);
  syncTypingHost(log, typingPeers);
+ if (typeof syncKtmRoomSearchHighlights === 'function') syncKtmRoomSearchHighlights(false);
  if (preserveScroll) log.scrollTop = Math.max(0, prevScrollTop + (log.scrollHeight - prevScrollHeight));
  else if (wasNearBottom) log.scrollTop = log.scrollHeight;
  const latestItemId = timeline.length ? Number(timeline[timeline.length - 1].id || 0) : 0;
@@ -8200,7 +9503,12 @@ function openMessengerRoom(roomId) {
  const dlg = $('messengerDialog'); if (!dlg) return;
  closePairPopover(false);
  closeHostPopover(false);
- if (roomId) activeRoomId = roomId;
+ const nextRoom = roomId || activeRoomId;
+ if (activeRoomId && nextRoom && activeRoomId !== nextRoom) {
+  clearRoomUnreadDivider(activeRoomId);
+ }
+ if (nextRoom) activeRoomId = nextRoom;
+ syncRoomDraftOnSwitch(activeRoomId);
  hideGroupEditor(); closeMentionMenu(); clearKtmReply();
  if (!dlg.open) dlg.showModal();
  if (messengerGeom) applyMessengerGeom(messengerGeom);
@@ -8292,7 +9600,7 @@ $('openDirectChat').addEventListener('click',() => {
 $('ktmClose').addEventListener('click',() => { cancelInlineRename(); $('messengerDialog').close(); });
 $('ktmStopBtn').addEventListener('click',() => { void interruptWorkingBotsInActiveRoom(); });
 $('ktmWorkToggle').addEventListener('click',() => { ktmWorkExpanded = !ktmWorkExpanded; renderMessengerWorkBar(roomConfig(activeRoomId)); });
-$('ktmGoAll').addEventListener('click',() => { cancelInlineRename(); activeRoomId = 'all'; renderMessenger(true); $('ktmInput').focus(); });
+$('ktmGoAll').addEventListener('click',() => selectMessengerRoom('all'));
 $('ktmRenameBtn').addEventListener('click',openInlineRename);
 $('ktmRoomTitle').addEventListener('click',() => { if (roomConfig(activeRoomId).type === 'group') openInlineRename(); });
 $('ktmRenameForm').addEventListener('submit',event => { event.preventDefault(); commitInlineRename(); });
@@ -8301,7 +9609,111 @@ $('ktmRenameInput').addEventListener('keydown',event => {
  if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelInlineRename(); }
 });
 $('messengerDialog').addEventListener('click',event => { if (Date.now() < suppressDialogBackdropUntil) return; if (event.target === $('messengerDialog')) $('messengerDialog').close(); });
-$('messengerDialog').addEventListener('close',() => { resetAutoReadBaseline(); if (voiceCallState.active) void endVoiceCall({ silent: true }); });
+$('messengerDialog').addEventListener('close',() => {
+ if (ktmDraftRoomId && ktmDraftRoomId !== 'history' && $('ktmInput')) {
+  draftStore.set(ktmDraftRoomId, $('ktmInput').value);
+ }
+ clearRoomUnreadDivider(activeRoomId);
+ ktmDraftRoomId = '';
+ if ($('ktmToast')) { $('ktmToast').hidden = true; $('ktmToast').replaceChildren(); }
+ if (typeof closeKtmRoomSearch === 'function') closeKtmRoomSearch(false);
+ resetAutoReadBaseline();
+ if (voiceCallState.active) void endVoiceCall({ silent: true });
+});
+// --- W4: Collapsible In-Room Message Search ---
+function syncKtmRoomSearchHighlights(shouldScroll = false) {
+ const log = $('ktmLog'), cnt = $('ktmRoomSearchCount');
+ if (!log) return;
+ const bubbles = [...log.querySelectorAll('.kt-bubble')];
+ for (const b of bubbles) b.classList.remove('kt-search-hit', 'kt-search-current');
+ const q = ktmRoomSearchState.open ? ktmRoomSearchState.query.trim().toLowerCase() : '';
+ if (!q) {
+  ktmRoomSearchState.matchIds = [];
+  ktmRoomSearchState.index = 0;
+  if (cnt) cnt.textContent = '0 / 0';
+  return;
+ }
+ const hits = [];
+ for (const b of bubbles) {
+  if (text(b.textContent).toLowerCase().includes(q)) {
+   b.classList.add('kt-search-hit');
+   hits.push(b);
+  }
+ }
+ ktmRoomSearchState.matchIds = hits.map((b, i) => b.dataset.msgId || ('hit-' + i));
+ if (!hits.length) {
+  ktmRoomSearchState.index = 0;
+  if (cnt) cnt.textContent = '0 / 0';
+  return;
+ }
+ ktmRoomSearchState.index = ((ktmRoomSearchState.index % hits.length) + hits.length) % hits.length;
+ const cur = hits[ktmRoomSearchState.index];
+ if (cur) {
+  cur.classList.add('kt-search-current');
+  if (shouldScroll && typeof cur.scrollIntoView === 'function') {
+   cur.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+ }
+ if (cnt) cnt.textContent = (ktmRoomSearchState.index + 1) + ' / ' + hits.length;
+}
+function openKtmRoomSearch() {
+ const bar = $('ktmRoomSearchBar'), input = $('ktmRoomSearchInput'), toggle = $('ktmRoomSearchToggle');
+ if (!bar || !input) return;
+ ktmRoomSearchState.open = true;
+ bar.hidden = false;
+ if (toggle) toggle.setAttribute('aria-expanded', 'true');
+ syncKtmRoomSearchHighlights(true);
+ input.focus();
+ input.select();
+}
+function closeKtmRoomSearch(restoreFocus = true) {
+ const bar = $('ktmRoomSearchBar'), input = $('ktmRoomSearchInput'), toggle = $('ktmRoomSearchToggle');
+ ktmRoomSearchState.open = false;
+ ktmRoomSearchState.query = '';
+ ktmRoomSearchState.index = 0;
+ ktmRoomSearchState.matchIds = [];
+ if (input) input.value = '';
+ if (bar) bar.hidden = true;
+ if (toggle) toggle.setAttribute('aria-expanded', 'false');
+ syncKtmRoomSearchHighlights(false);
+ if (restoreFocus && $('ktmInput') && $('messengerDialog') && $('messengerDialog').open && roomConfig(activeRoomId).type !== 'history') {
+  $('ktmInput').focus();
+ }
+}
+function stepKtmRoomSearch(delta) {
+ const log = $('ktmLog');
+ if (!log || !ktmRoomSearchState.open) return;
+ const hits = [...log.querySelectorAll('.kt-bubble.kt-search-hit')];
+ if (!hits.length) { syncKtmRoomSearchHighlights(false); return; }
+ ktmRoomSearchState.index = (ktmRoomSearchState.index + delta + hits.length) % hits.length;
+ syncKtmRoomSearchHighlights(true);
+}
+if ($('ktmRoomSearchToggle')) {
+ $('ktmRoomSearchToggle').addEventListener('click', () => {
+  if (ktmRoomSearchState.open) closeKtmRoomSearch(true);
+  else openKtmRoomSearch();
+ });
+}
+if ($('ktmRoomSearchInput')) {
+ $('ktmRoomSearchInput').addEventListener('input', () => {
+  ktmRoomSearchState.query = $('ktmRoomSearchInput').value;
+  ktmRoomSearchState.index = 0;
+  syncKtmRoomSearchHighlights(true);
+ });
+ $('ktmRoomSearchInput').addEventListener('keydown', event => {
+  if (event.key === 'Enter' && !event.isComposing) {
+   event.preventDefault();
+   stepKtmRoomSearch(event.shiftKey ? -1 : 1);
+  } else if (event.key === 'Escape') {
+   event.preventDefault();
+   event.stopPropagation();
+   closeKtmRoomSearch(true);
+  }
+ });
+}
+if ($('ktmRoomSearchPrev')) $('ktmRoomSearchPrev').addEventListener('click', () => stepKtmRoomSearch(-1));
+if ($('ktmRoomSearchNext')) $('ktmRoomSearchNext').addEventListener('click', () => stepKtmRoomSearch(1));
+if ($('ktmRoomSearchClose')) $('ktmRoomSearchClose').addEventListener('click', () => closeKtmRoomSearch(true));
 $('ktmNewGroup').addEventListener('click',() => showGroupEditor(null,[]));
 $('ktmGroupCancel').addEventListener('click',hideGroupEditor);
 $('ktmPickOnline').addEventListener('click',() => {
@@ -8315,7 +9727,7 @@ $('ktmGroupSave').addEventListener('click',async () => {
  if (bot_relay && members.length < 2) { status('ktmStatus',t('봇끼리 단톡방은 최소 2개 이상의 봇을 선택하세요.','Select at least 2 bots for a Bot-to-Bot Group.')); return; }
  status('ktmStatus','');
  const name = $('ktmGroupName').value.trim();
- if (members.length === 1 && !editingGroupId) { activeRoomId = 'direct:' + members[0]; hideGroupEditor(); renderMessenger(true); return; }
+ if (members.length === 1 && !editingGroupId) { selectMessengerRoom('direct:' + members[0]); return; }
  const targetEditId = editingGroupId;
  const roomId = targetEditId || ('grp:' + Date.now().toString(36));
  const existsInCustom = Boolean(targetEditId && customRooms.some(r => r.id === targetEditId));
@@ -8326,7 +9738,7 @@ $('ktmGroupSave').addEventListener('click',async () => {
   customRooms = [{id:roomId,name,members,bot_relay},...customRooms];
   activeRoomId = roomId;
  }
- saveCustomRooms(); hideGroupEditor(); renderMessenger(true);
+ saveCustomRooms(); syncRoomDraftOnSwitch(activeRoomId); hideGroupEditor(); renderMessenger(true);
  try {
   if (existsInCustom) {
    await api('/api/rooms/' + encodeURIComponent(targetEditId), {method:'PATCH', body:JSON.stringify({name,members,bot_relay})});
@@ -8341,30 +9753,9 @@ $('ktmTaskBoardBtn').addEventListener('click',() => {
  const cfg = roomConfig(activeRoomId);
  if (!cfg || !cfg.isTaskRoom || !cfg.taskId) return;
  const tid = cfg.taskId;
- const tk = cfg.task || taskForRoomId(cfg.id);
  cancelInlineRename();
- const dlg = $('messengerDialog');
- if (dlg && dlg.open) dlg.close();
- if (tk) {
-  if (boardAssigneeFilter && !(tk.assignees || []).includes(boardAssigneeFilter)) boardAssigneeFilter = '';
-  if (boardSearchQuery) {
-   boardSearchQuery = '';
-   if ($('boardSearch')) $('boardSearch').value = '';
-  }
-  boardMobileStatus = tk.status || 'in_progress';
-  boardMobilePicked = true;
- }
- setBoardMode(true);
- requestAnimationFrame(() => {
-  const card = $('boardColumns') && $('boardColumns').querySelector('.task-card[data-task-id="' + tid + '"]');
-  if (card) {
-   card.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
-   card.classList.remove('board-focus-highlight');
-   void card.offsetWidth;
-   card.classList.add('board-focus-highlight');
-   setTimeout(() => card.classList.remove('board-focus-highlight'), 2200);
-  }
- });
+ closeMessengerIfOpenForNav();
+ focusBoardTask(tid);
 });
 $('ktmInviteBtn').addEventListener('click',() => {
  const cfg = roomConfig(activeRoomId);
@@ -8374,7 +9765,9 @@ $('ktmInviteBtn').addEventListener('click',() => {
 $('ktmDeleteRoomBtn').addEventListener('click',async () => {
  const targetId = activeRoomId;
  customRooms = customRooms.filter(r => r.id !== targetId);
- saveCustomRooms(); activeRoomId = 'all'; renderMessenger(true);
+ draftStore.remove(targetId);
+ if (ktmDraftRoomId === targetId) { ktmDraftRoomId = null; if ($('ktmInput')) $('ktmInput').value = ''; }
+ saveCustomRooms(); selectMessengerRoom('all');
  if (targetId && (targetId.startsWith('grp:') || targetId.startsWith('task:'))) {
   try {
    await api('/api/rooms/' + encodeURIComponent(targetId), {method:'DELETE'});
@@ -8458,6 +9851,7 @@ async function copyPlainText(value, btn) {
   clearTimeout(btn._copyTimer);
   btn._copyTimer = setTimeout(() => { btn.textContent = prev; btn.classList.remove('copied'); }, 1200);
  }
+ showToast(ok ? t('복사됨', 'Copied') : t('복사 실패', 'Copy failed'), ok ? 'success' : 'warn');
  return ok;
 }
 function setKtmReply(target) {
@@ -8916,7 +10310,7 @@ function renderMentionParagraph(rawText, bubbleEl = null) {
    } else if (fenceLang === 'svg' || ((fenceLang === '' || fenceLang === 'xml' || fenceLang === 'html') && /^<svg[\s>]/i.test(trimmedContent) && /<\/svg>\s*$/i.test(trimmedContent))) {
     blocks.push({type:'svg', content:trimmedContent});
    } else {
-    blocks.push({type:'code', content});
+    blocks.push({type:'code', lang: fenceLang || 'code', content});
    }
    continue;
   }
@@ -8973,9 +10367,19 @@ function renderMentionParagraph(rawText, bubbleEl = null) {
    root.append(p);
   } else if (blk.type === 'code') {
    hasRichBlock = true;
+   const card = el('div', 'kt-code-card');
+   const head = el('div', 'kt-code-head');
+   head.append(el('span', 'kt-code-lang', blk.lang || 'code'));
+   const copyCodeBtn = el('button', 'kt-code-copy', t('복사', 'Copy'));
+   copyCodeBtn.type = 'button';
+   copyCodeBtn.setAttribute('aria-label', t('코드 복사', 'Copy code'));
+   copyCodeBtn.title = t('코드 복사', 'Copy code');
+   copyCodeBtn.addEventListener('click', ev => { ev.stopPropagation(); copyPlainText(blk.content, copyCodeBtn); });
+   head.append(copyCodeBtn);
    const pre = el('pre','kt-code-block');
    pre.append(el('code','',blk.content));
-   root.append(pre);
+   card.append(head, pre);
+   root.append(card);
   } else if (blk.type === 'svg' || blk.type === 'mermaid') {
    hasRichBlock = true;
    root.append(renderDiagramCard(blk.type, blk.content));
@@ -9445,7 +10849,15 @@ function syncMentionFromInput() {
  mentionState = {open:true,start,end:pos,items,index:Math.max(0, prevIdx)};
  renderMentionMenu();
 }
-$('ktmInput').addEventListener('input',syncMentionFromInput);
+$('ktmInput').addEventListener('input',() => {
+ syncMentionFromInput();
+ const roomId = activeRoomId;
+ if (roomId && roomId !== 'history') {
+  ktmDraftRoomId = roomId;
+  const presenceChanged = draftStore.set(roomId, $('ktmInput').value);
+  if (presenceChanged) renderMessengerSidebar();
+ }
+});
 $('ktmInput').addEventListener('click',syncMentionFromInput);
 $('ktmInput').addEventListener('blur',() => setTimeout(closeMentionMenu, 120));
 $('ktmInput').addEventListener('keydown',event => {
@@ -9458,6 +10870,45 @@ $('ktmInput').addEventListener('keydown',event => {
  if (event.key === 'Escape' && ktmReplyTo) { event.preventDefault(); event.stopPropagation(); clearKtmReply(); return; }
  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); $('ktmForm').requestSubmit(); }
 });
+async function dispatchOptimisticMessage(entry) {
+ if (!entry) return;
+ try {
+  const attIds = Array.isArray(entry.files) && entry.files.length ? await uploadFiles(entry.files, 'ktmStatus') : [];
+  const me = mePeer();
+  const body = { text: entry.text, room_id: entry.roomId };
+  if (me) body.from_id = me.id;
+  if (entry.replyToId != null && Number.isInteger(entry.replyToId)) body.reply_to_id = entry.replyToId;
+  if (entry.createTask) body.create_task = true;
+  if (attIds.length) body.attachments = attIds;
+  if (entry.sendTargets.length === 1) body.to_id = entry.sendTargets[0];
+  else body.to_ids = entry.sendTargets;
+  await api('/api/messages', { method: 'POST', body: JSON.stringify(body) });
+  optimisticRemove(optimisticMessages, entry.roomId, entry.clientId);
+  status('ktmStatus', '');
+  const fromId = me ? me.id : 'dashboard';
+  for (const tid of entry.sendTargets) pulse({ from_id: fromId, to_id: tid });
+  await refresh();
+  renderMessenger(true);
+ } catch (error) {
+  const errMsg = error && error.message ? error.message : t('메시지 전송 실패', 'Failed to send message');
+  optimisticMarkFailed(optimisticMessages, entry.roomId, entry.clientId, errMsg);
+  status('ktmStatus', errMsg);
+  renderMessenger(false);
+ }
+}
+function retryOptimisticMessage(roomId, clientId) {
+ const updated = optimisticMarkSending(optimisticMessages, roomId, clientId);
+ if (!updated) return;
+ status('ktmStatus', '');
+ renderMessenger(false);
+ void dispatchOptimisticMessage(updated);
+}
+function discardOptimisticMessage(roomId, clientId) {
+ if (optimisticRemove(optimisticMessages, roomId, clientId)) {
+  status('ktmStatus', '');
+  renderMessenger(false);
+ }
+}
 $('ktmForm').addEventListener('submit',async event => {
  event.preventDefault();
  closeMentionMenu();
@@ -9465,24 +10916,32 @@ $('ktmForm').addEventListener('submit',async event => {
  if (!textVal && !ktmPendingFiles.length) return;
  const resolved = resolveEffectiveTargets(textVal, cfg), sendTargets = resolved.targets;
  if (!sendTargets.length) { status('ktmStatus',t('전송할 대상 봇이 없습니다.','No target bots available.')); return; }
- const sendBtn = $('ktmSend'); sendBtn.disabled = true; status('ktmStatus','');
- try {
-  const attIds = ktmPendingFiles.length ? await uploadFiles(ktmPendingFiles,'ktmStatus') : [];
-  const me = mePeer();
-  const body = {text:textVal,room_id:cfg.id};
-  if (me) body.from_id = me.id;
-  if (ktmReplyTo && Number.isInteger(ktmReplyTo.id)) body.reply_to_id = ktmReplyTo.id;
-  if ($('ktmTaskToggle') && $('ktmTaskToggle').getAttribute('aria-pressed') === 'true') body.create_task = true;
-  if (attIds.length) body.attachments = attIds;
-  if (sendTargets.length === 1) body.to_id = sendTargets[0];
-  else body.to_ids = sendTargets;
-  await api('/api/messages',{method:'POST',body:JSON.stringify(body)});
-  input.value = ''; ktmPendingFiles = []; renderKtmFiles(); clearKtmReply(); status('ktmStatus','');
-  if ($('ktmTaskToggle')) $('ktmTaskToggle').setAttribute('aria-pressed','false');
-  const fromId = me ? me.id : 'dashboard';
-  for (const tid of sendTargets) pulse({from_id:fromId,to_id:tid});
-  await refresh(); renderMessenger(true);
- } catch (error) { status('ktmStatus',error.message); } finally { updateKtmTargetSummary(); input.focus(); }
+ status('ktmStatus','');
+ const replyToId = ktmReplyTo && Number.isInteger(ktmReplyTo.id) ? ktmReplyTo.id : null;
+ const createTask = Boolean($('ktmTaskToggle') && $('ktmTaskToggle').getAttribute('aria-pressed') === 'true');
+ const filesSnapshot = ktmPendingFiles.slice();
+ const entry = optimisticAdd(optimisticMessages, {
+  clientId: 'opt-' + Date.now() + '-' + (++optimisticSeq),
+  roomId: cfg.id,
+  text: textVal,
+  replyToId,
+  createTask,
+  sendTargets: sendTargets.slice(),
+  files: filesSnapshot,
+  status: 'sending',
+  error: '',
+ });
+ clearRoomUnreadDivider(cfg.id);
+ input.value = '';
+ draftStore.remove(cfg.id);
+ ktmPendingFiles = [];
+ renderKtmFiles();
+ clearKtmReply();
+ if ($('ktmTaskToggle')) $('ktmTaskToggle').setAttribute('aria-pressed','false');
+ updateKtmTargetSummary(cfg);
+ renderMessenger(true);
+ input.focus();
+ void dispatchOptimisticMessage(entry);
 });
 function refreshTopologyActivityInPlace() {
  const root = $('topology'); if (!root) return;
@@ -9511,6 +10970,10 @@ setInterval(() => {
 let boardOpen = location.pathname.startsWith('/board') || location.hash === '#board';
 let boardAssigneeFilter = '';
 let boardSearchQuery = '';
+let boardHighOnly = false;
+let boardUnassignedOnly = false;
+let boardHideDone = false;
+let boardQuickAddHigh = false;
 let boardMobileStatus = 'review';
 let boardMobilePicked = false;
 const expandedTaskLogs = new Set();
@@ -9524,12 +10987,60 @@ const BOARD_STATUSES = [
 function boardTasks() {
  return displayed && Array.isArray(displayed.tasks) ? displayed.tasks : [];
 }
+function resetBoardFilters() {
+ boardAssigneeFilter = '';
+ boardSearchQuery = '';
+ boardHighOnly = false;
+ boardUnassignedOnly = false;
+ boardHideDone = false;
+ if ($('boardSearch')) $('boardSearch').value = '';
+ renderBoard();
+}
+function focusBoardTask(taskId) {
+ const tid = Number(taskId);
+ const tk = Number.isInteger(tid) && tid > 0 ? boardTasks().find(x => Number(x.id) === tid) : null;
+ if (tk) {
+  if (boardAssigneeFilter && !(tk.assignees || []).includes(boardAssigneeFilter)) boardAssigneeFilter = '';
+  if (boardHighOnly && tk.priority !== 'high') boardHighOnly = false;
+  if (boardUnassignedOnly && Array.isArray(tk.assignees) && tk.assignees.length) boardUnassignedOnly = false;
+  if (boardHideDone && tk.status === 'done') boardHideDone = false;
+  if (boardSearchQuery) {
+   boardSearchQuery = '';
+   if ($('boardSearch')) $('boardSearch').value = '';
+  }
+  boardMobileStatus = tk.status || 'in_progress';
+  boardMobilePicked = true;
+ }
+ setBoardMode(true);
+ if (Number.isInteger(tid) && tid > 0) {
+  requestAnimationFrame(() => {
+   const card = $('boardColumns') && $('boardColumns').querySelector('.task-card[data-task-id="' + tid + '"]');
+   if (card) {
+    card.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+    card.classList.remove('board-focus-highlight');
+    void card.offsetWidth;
+    card.classList.add('board-focus-highlight');
+    setTimeout(() => card.classList.remove('board-focus-highlight'), 2200);
+   }
+  });
+ }
+}
 function updateBoardBadge() {
  const badge = $('boardReviewBadge'); if (!badge) return;
  const counts = displayed && displayed.task_counts ? displayed.task_counts : null;
  const reviewCnt = counts ? num(counts.review) : boardTasks().filter(x => x.status === 'review').length;
- badge.hidden = reviewCnt === 0;
- badge.textContent = reviewCnt > 99 ? '99+' : String(reviewCnt);
+ const pendingApprovalsCnt = (displayed && Array.isArray(displayed.approvals) ? displayed.approvals : []).filter(a => a && a.status === 'pending').length;
+ const total = reviewCnt + pendingApprovalsCnt;
+ badge.hidden = total === 0;
+ badge.textContent = total > 99 ? '99+' : String(total);
+ badge.title = pendingApprovalsCnt > 0
+  ? t('확인 필요 업무 ' + reviewCnt + '건 · 승인 대기 ' + pendingApprovalsCnt + '건', reviewCnt + ' review tasks · ' + pendingApprovalsCnt + ' pending approvals')
+  : (reviewCnt > 0 ? t('확인 필요 업무 ' + reviewCnt + '건', reviewCnt + ' tasks need review') : '');
+ const toggleBtn = $('toggleBoard');
+ if (toggleBtn) {
+  const base = boardOpen ? t('토폴로지로 돌아가기', 'Back to topology') : t('업무 현황판 열기', 'Open task board');
+  toggleBtn.setAttribute('aria-label', total > 0 ? (base + ' (' + total + ')') : base);
+ }
 }
 function setBoardMode(open, pushUrl = true) {
  boardOpen = !!open;
@@ -9539,6 +11050,7 @@ function setBoardMode(open, pushUrl = true) {
  if (btn) {
   btn.setAttribute('aria-pressed', String(boardOpen));
   btn.title = boardOpen ? t('토폴로지로 돌아가기', 'Back to topology') : t('업무 현황판 열기', 'Open task board');
+  updateBoardBadge();
  }
  if (pushUrl && typeof history !== 'undefined' && history.replaceState) {
   try {
@@ -9569,23 +11081,45 @@ function renderBoard() {
  const autoCb = $('boardAutoToggle');
  if (autoCb && displayed) autoCb.checked = displayed.auto_task_enabled === true;
 
- // Assignee filter chips
+ // Quick filters + Assignee filter chips
  const filtersEl = $('boardFilters');
  if (filtersEl) {
   filtersEl.replaceChildren();
   const bots = botPeers();
   const activeCountByBot = new Map();
+  let highCnt = 0, unassignedCnt = 0;
   for (const tk of allTasks) {
-   if (tk.status === 'done') continue;
-   for (const aid of (tk.assignees || [])) activeCountByBot.set(aid, (activeCountByBot.get(aid) || 0) + 1);
+   const assignees = Array.isArray(tk.assignees) ? tk.assignees.filter(Boolean) : [];
+   if (tk.status !== 'done') {
+    for (const aid of assignees) activeCountByBot.set(aid, (activeCountByBot.get(aid) || 0) + 1);
+    if (tk.priority === 'high') highCnt += 1;
+    if (!assignees.length) unassignedCnt += 1;
+   }
   }
+  const addQuickChip = (key, label, active, cnt, onClick) => {
+   const b = el('button', 'board-chip');
+   b.type = 'button';
+   b.dataset.quickFilter = key;
+   b.setAttribute('aria-pressed', String(Boolean(active)));
+   b.append(document.createTextNode(label + (cnt != null && cnt > 0 ? ' · ' + cnt : '')));
+   b.addEventListener('click', onClick);
+   filtersEl.append(b);
+  };
+  addQuickChip('high', t('🔥 긴급', '🔥 High'), boardHighOnly, highCnt, () => { boardHighOnly = !boardHighOnly; renderBoard(); });
+  addQuickChip('unassigned', t('👤 미배정', '👤 Unassigned'), boardUnassignedOnly, unassignedCnt, () => {
+   boardUnassignedOnly = !boardUnassignedOnly;
+   if (boardUnassignedOnly) boardAssigneeFilter = '';
+   renderBoard();
+  });
+  addQuickChip('hide_done', t('🙈 완료 숨김', '🙈 Hide Done'), boardHideDone, null, () => { boardHideDone = !boardHideDone; renderBoard(); });
+  filtersEl.append(el('span', 'board-filter-sep'));
   const addChip = (id, label, color, cnt) => {
    const b = el('button','board-chip');
    b.type = 'button';
-   b.setAttribute('aria-pressed', String(boardAssigneeFilter === id));
+   b.setAttribute('aria-pressed', String(boardAssigneeFilter === id && !boardUnassignedOnly));
    if (color) { const d = el('i'); d.style.background = color; b.append(d); }
    b.append(document.createTextNode(label + (cnt > 0 ? ' · ' + cnt : '')));
-   b.addEventListener('click',() => { boardAssigneeFilter = id; renderBoard(); });
+   b.addEventListener('click',() => { boardAssigneeFilter = id; boardUnassignedOnly = false; renderBoard(); });
    filtersEl.append(b);
   };
   const openTotal = allTasks.filter(x => x.status !== 'done').length;
@@ -9595,15 +11129,16 @@ function renderBoard() {
   }
  }
 
- const q = boardSearchQuery.trim().toLowerCase();
- const visible = allTasks.filter(tk => {
-  if (boardAssigneeFilter && !(tk.assignees || []).includes(boardAssigneeFilter)) return false;
-  if (q) {
-   const hay = (text(tk.title) + ' ' + text(tk.description) + ' ' + text(tk.latest_update) + ' ' + (tk.assignees || []).map(id => displayName(id)).join(' ')).toLowerCase();
-   if (!hay.includes(q)) return false;
-  }
-  return true;
+ const visible = filterBoardTasks(allTasks, {
+  assigneeFilter: boardAssigneeFilter,
+  highOnly: boardHighOnly,
+  unassignedOnly: boardUnassignedOnly,
+  hideDone: boardHideDone,
+  query: boardSearchQuery,
+  resolveName: displayName,
  });
+ const colsWrap = $('boardColumns');
+ if (colsWrap) colsWrap.classList.toggle('hide-done', boardHideDone);
 
  const grouped = {queued:[], in_progress:[], review:[], done:[]};
  for (const tk of visible) {
@@ -9648,7 +11183,24 @@ function renderBoard() {
   if (!bodyEl) continue;
   bodyEl.replaceChildren();
   if (!list.length) {
-   bodyEl.append(el('p','empty',t('항목이 없습니다.','No tasks here.')));
+   const hasActiveFilter = Boolean(boardAssigneeFilter || boardSearchQuery.trim() || boardHighOnly || boardUnassignedOnly || boardHideDone);
+   const emptyBox = el('div', 'empty-state');
+   emptyBox.append(el('p','empty', hasActiveFilter && allTasks.length ? t('필터 조건에 맞는 업무가 없습니다.','No tasks match active filters.') : t('항목이 없습니다.','No tasks here.')));
+   if (hasActiveFilter && allTasks.length) {
+    const resetBtn = el('button', 'empty-state-cta', t('필터 초기화', 'Reset filters'));
+    resetBtn.type = 'button';
+    resetBtn.addEventListener('click', resetBoardFilters);
+    emptyBox.append(resetBtn);
+   } else {
+    const addBtn = el('button', 'empty-state-cta', t('+ 새 업무 추가', '+ New task'));
+    addBtn.type = 'button';
+    addBtn.addEventListener('click', () => {
+     if ($('boardQuickAddInput')) $('boardQuickAddInput').focus();
+     else openTaskDialog(null);
+    });
+    emptyBox.append(addBtn);
+   }
+   bodyEl.append(emptyBox);
    continue;
   }
   for (const tk of list) {
@@ -9791,7 +11343,9 @@ function renderBoard() {
    }
    acts.append(el('span','task-spacer'));
    const editBtn = el('button','','✎');
-   editBtn.type = 'button'; editBtn.title = t('편집','Edit');
+   editBtn.type = 'button';
+   editBtn.title = t('업무 편집','Edit task');
+   editBtn.setAttribute('aria-label', editBtn.title);
    editBtn.addEventListener('click',() => openTaskDialog(tk));
    const delBtn = el('button','danger','🗑️');
    delBtn.type = 'button';
@@ -9940,6 +11494,45 @@ $('ktmTaskToggle').addEventListener('click',() => {
 $('boardBackBtn').addEventListener('click',() => setBoardMode(false));
 $('boardNewBtn').addEventListener('click',() => openTaskDialog(null));
 $('boardSearch').addEventListener('input',() => { boardSearchQuery = $('boardSearch').value; renderBoard(); });
+if ($('boardQuickAddPriority')) {
+ $('boardQuickAddPriority').addEventListener('click', () => {
+  boardQuickAddHigh = !boardQuickAddHigh;
+  $('boardQuickAddPriority').setAttribute('aria-pressed', String(boardQuickAddHigh));
+ });
+}
+if ($('boardQuickAddForm')) {
+ $('boardQuickAddForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const inp = $('boardQuickAddInput'), submitBtn = $('boardQuickAddSubmit');
+  if (!inp) return;
+  const title = inp.value.trim();
+  if (!title) { inp.focus(); return; }
+  const priority = boardQuickAddHigh ? 'high' : 'normal';
+  if (submitBtn) submitBtn.disabled = true;
+  try {
+   const me = mePeer();
+   const payload = {
+    title,
+    status: 'queued',
+    priority,
+    dispatch: false,
+    ...(me ? { from_id: me.id } : {}),
+   };
+   await api('/api/tasks', { method: 'POST', body: JSON.stringify(payload) });
+   inp.value = '';
+   boardQuickAddHigh = false;
+   if ($('boardQuickAddPriority')) $('boardQuickAddPriority').setAttribute('aria-pressed', 'false');
+   await refresh();
+   renderBoard();
+   showToast(t('업무가 추가되었습니다: ' + clipText(title, 48), 'Task added: ' + clipText(title, 48)), 'success');
+  } catch (error) {
+   showToast((error && error.message) ? error.message : t('업무 추가 실패', 'Failed to add task'), 'warn');
+  } finally {
+   if (submitBtn) submitBtn.disabled = false;
+   inp.focus();
+  }
+ });
+}
 $('boardAutoToggle').addEventListener('change',async () => {
  const enabled = $('boardAutoToggle').checked;
  try { await api('/api/settings', {method:'PATCH', body:JSON.stringify({auto_task_enabled: enabled})}); await refresh(); }
@@ -10000,6 +11593,7 @@ function setPushButtonState(active) {
  btn.title = active
   ? t('푸시 알림이 켜져 있습니다 (클릭 시 해제)', 'Push notifications active (click to disable)')
   : t('모바일·브라우저 푸시 알림 켜기', 'Enable mobile & browser push notifications');
+ btn.setAttribute('aria-label', active ? t('푸시 알림 끄기', 'Disable push alerts') : t('푸시 알림 켜기', 'Enable push alerts'));
 }
 function openUrlTargetFromPush(rawUrl) {
  try {
@@ -10258,6 +11852,7 @@ function renderMobileMenuSheet() {
  const unreadTxt = !$('messengerUnread')?.hidden ? $('messengerUnread').textContent : '';
  const reviewTxt = !$('boardReviewBadge')?.hidden ? $('boardReviewBadge').textContent : '';
  const items = [
+  { ico: '⌘', label: t('명령 팔레트 (빠른 이동)', 'Command Palette'), meta: '⌘K', action: () => { openCommandPalette(); } },
   { ico: '💬', label: t('대화방 열기', 'Open Messenger'), meta: unreadTxt ? t(`미읽음 ${unreadTxt}`, `${unreadTxt} unread`) : '', target: 'openMessenger' },
   { ico: '📋', label: t('업무 현황판', 'Task Board'), meta: reviewTxt ? t(`확인필요 ${reviewTxt}`, `${reviewTxt} review`) : (boardOpen ? t('열림', 'Open') : ''), target: 'toggleBoard' },
   { ico: '＋', label: t('새 봇 추가', 'Add New Bot'), meta: '', target: 'newPeer' },

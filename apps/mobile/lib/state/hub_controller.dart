@@ -355,6 +355,7 @@ class HubController extends ChangeNotifier {
   int _connectionEpoch = 0;
   bool _foregroundPaused = false;
   bool get isForegroundPaused => _foregroundPaused;
+  bool _resumeProbeInFlight = false;
   int _highestNotifiedMsgId = 0;
   final Set<int> _notifiedReviewTaskIds = {};
   bool _hasSeededNotifBaseline = false;
@@ -893,6 +894,44 @@ class HubController extends ChangeNotifier {
       if (m.id > seen) {
         count++;
       }
+    }
+    return count;
+  }
+
+  /// Counts trailing messages from non-operator senders after the operator's
+  /// last message that have not yet been opened/read in [roomId].
+  int unansweredCountForRoom(String roomId) {
+    final normalized = normalizeRoomId(roomId);
+    if (normalized == 'all' ||
+        normalized == 'history' ||
+        normalized.startsWith('peer:')) {
+      return 0;
+    }
+    final list = _roomMessages[normalized];
+    if (list == null || list.isEmpty) return 0;
+    final seen = _readWatermarks[normalized] ?? 0;
+    var count = 0;
+    for (var i = list.length - 1; i >= 0; i--) {
+      final m = list[i];
+      if (isMySender(m.fromId) || m.fromId == 'dashboard') break;
+      if (isBotToBotMessage(m, classifiedRoomId: normalized)) continue;
+      if (m.id > seen) {
+        count++;
+      } else {
+        break;
+      }
+    }
+    return count;
+  }
+
+  /// Counts pending human approvals targeting [roomId].
+  int pendingApprovalCountForRoom(String roomId) {
+    final normalized = normalizeRoomId(roomId);
+    if (!normalized.startsWith('direct:')) return 0;
+    final requesterId = normalized.substring(7);
+    var count = 0;
+    for (final a in pendingApprovals) {
+      if (a.requesterId == requesterId) count++;
     }
     return count;
   }
@@ -2052,23 +2091,45 @@ class HubController extends ChangeNotifier {
     }
   }
 
+  Future<void> reconnect() => connectActiveHub();
+
   Future<void> refresh() async {
     final c = _client;
     if (c == null) {
       await connectActiveHub();
       return;
     }
+    final epoch = _connectionEpoch;
     try {
       final snap = await c.fetchSnapshot();
+      if (epoch != _connectionEpoch) return;
       _applySnapshot(snap);
       _lastError = null;
-      if (_connectionState == HubConnectionState.error) {
+      if (_connectionState == HubConnectionState.error ||
+          _connectionState == HubConnectionState.disconnected) {
         _connectionState = HubConnectionState.live;
       }
       notifyListeners();
       unawaited(refreshTelephonyConfig());
     } catch (e) {
-      _lastError = e.toString();
+      if (epoch != _connectionEpoch) return;
+      _lastError = e is HubApiException ? e.message : e.toString();
+      if (!isDemoMode && _connectionState == HubConnectionState.live) {
+        _lastAuthGate = e is HubApiException ? e.authGate : AuthGateType.none;
+        if (e is HubApiException && e.isAuthGate) {
+          _authExpired = true;
+          _reconnectTimer?.cancel();
+          _sseSub?.cancel();
+          _sseSub = null;
+          _connectionState = HubConnectionState.error;
+          notifyListeners();
+          return;
+        }
+        _sseSub?.cancel();
+        _sseSub = null;
+        _scheduleReconnect(epoch);
+        return;
+      }
       notifyListeners();
     }
   }
@@ -2087,15 +2148,70 @@ class HubController extends ChangeNotifier {
     }
   }
 
-  /// Resumes the foreground SSE stream and triggers an immediate catch-up
-  /// snapshot refresh when the app returns to the foreground.
-  void resumeForegroundStream() {
-    if (!_foregroundPaused) return;
-    _foregroundPaused = false;
-    if (_client != null && !isDemoMode && activeHub != null) {
-      _reconnectAttempt = 0;
-      _startSse(_connectionEpoch);
-      unawaited(refresh());
+  /// Resumes the foreground SSE stream and runs a guarded `/health` + `refresh()`
+  /// liveness probe when the app returns to the foreground.
+  ///
+  /// Both the normal paused-to-resumed path (`_foregroundPaused == true`) and
+  /// the active-resumed path (`probeIfActive: true`) run the same liveness probe
+  /// (guarded against Demo Mode and overlapping in-flight probes), catching
+  /// half-open TCP drops after sleep/network switches.
+  void resumeForegroundStream({bool probeIfActive = false}) {
+    if (_foregroundPaused) {
+      _foregroundPaused = false;
+      if (_client != null && !isDemoMode && activeHub != null) {
+        _reconnectAttempt = 0;
+        _startSse(_connectionEpoch);
+        if (!_resumeProbeInFlight) {
+          unawaited(_runResumeLivenessProbe(_connectionEpoch));
+        }
+      }
+      return;
+    }
+    if (!probeIfActive) return;
+    if (_client == null || isDemoMode || activeHub == null) return;
+    if (_resumeProbeInFlight) return;
+    unawaited(_runResumeLivenessProbe(_connectionEpoch));
+  }
+
+  Future<void> _runResumeLivenessProbe(int epoch) async {
+    final c = _client;
+    if (c == null || isDemoMode || activeHub == null) return;
+    if (_resumeProbeInFlight) return;
+    _resumeProbeInFlight = true;
+    try {
+      await c.probeHealth();
+      if (epoch != _connectionEpoch || _foregroundPaused) return;
+      await refresh();
+      if (epoch != _connectionEpoch || _foregroundPaused) return;
+      if (_connectionState == HubConnectionState.live && _sseSub == null) {
+        _startSse(epoch);
+      }
+    } catch (e) {
+      if (epoch != _connectionEpoch || _foregroundPaused) return;
+      _lastError = e is HubApiException ? e.message : e.toString();
+      _lastAuthGate = e is HubApiException ? e.authGate : AuthGateType.none;
+      if (e is HubApiException && e.isAuthGate) {
+        _authExpired = true;
+        _reconnectTimer?.cancel();
+        _sseSub?.cancel();
+        _sseSub = null;
+        _connectionState = HubConnectionState.error;
+        notifyListeners();
+        return;
+      }
+      if (_connectionState == HubConnectionState.live ||
+          _connectionState == HubConnectionState.disconnected ||
+          _connectionState == HubConnectionState.connecting ||
+          (_connectionState == HubConnectionState.reconnecting &&
+              _reconnectTimer == null)) {
+        _sseSub?.cancel();
+        _sseSub = null;
+        _scheduleReconnect(epoch);
+      } else {
+        notifyListeners();
+      }
+    } finally {
+      _resumeProbeInFlight = false;
     }
   }
 
@@ -2851,6 +2967,8 @@ class HubController extends ChangeNotifier {
     String priority = 'normal',
     List<String> assignees = const [],
     bool dispatch = true,
+    String? roomId,
+    int? sourceMessageId,
   }) async {
     final c = _client;
     if (c == null) throw HubApiException('허브에 연결되지 않았습니다.');
@@ -2861,16 +2979,35 @@ class HubController extends ChangeNotifier {
       assignees: assignees,
       dispatch: dispatch && assignees.isNotEmpty,
       fromId: mePeer?.id,
+      roomId: roomId,
+      sourceMessageId: sourceMessageId,
     );
     await refresh();
   }
 
-  Future<void> updateTaskStatus(int taskId, String status) async {
+  Future<void> updateTask(
+    int taskId, {
+    String? status,
+    String? title,
+    String? description,
+    String? priority,
+    String? latestUpdate,
+  }) async {
     final c = _client;
     if (c == null) return;
-    await c.updateTask(taskId, status: status);
+    await c.updateTask(
+      taskId,
+      status: status,
+      title: title,
+      description: description,
+      priority: priority,
+      latestUpdate: latestUpdate,
+    );
     await refresh();
   }
+
+  Future<void> updateTaskStatus(int taskId, String status) =>
+      updateTask(taskId, status: status);
 
   Future<void> followupTask(int taskId, String text) async {
     final c = _client;
