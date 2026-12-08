@@ -2629,7 +2629,7 @@ function approvalForMessage(item) {
  const requestId = requestMatch ? Number(requestMatch[1]) : null;
  return displayed.approvals.find(a => {
   if (!a || typeof a !== 'object') return false;
-  const directRelayMatch = item.id != null && Number(a.relay_message_id) === Number(item.id);
+  const directRelayMatch = item.id != null && a.relay_message_id != null && Number(a.relay_message_id) === Number(item.id);
   const groupedRelayMatch = Array.isArray(item.ids) && item.ids.some(id => a.relay_message_id != null && Number(a.relay_message_id) === Number(id));
   const requestMatchById = requestId != null && Number(a.id) === requestId;
   return directRelayMatch || groupedRelayMatch || requestMatchById;
@@ -2668,7 +2668,9 @@ function renderKtmApprovalBanner() {
 async function submitApprovalDecision(ap, decision, note = '', card = null) {
  if (!ap || ap.id == null) return;
  const buttons = card ? [...card.querySelectorAll('button')] : [];
+ const inputs = card ? [...card.querySelectorAll('.kt-approval-note-input')] : [];
  for (const btn of buttons) btn.disabled = true;
+ for (const inp of inputs) inp.disabled = true;
  try {
   if (decision === 'revised') {
    await api('/api/approvals/' + ap.id + '/decide', { method: 'POST', body: JSON.stringify({ decision: 'revised', note, decided_by: (mePeer() && mePeer().id) || 'dashboard' }) });
@@ -2682,6 +2684,7 @@ async function submitApprovalDecision(ap, decision, note = '', card = null) {
   }
   status('ktmStatus', error && error.message ? error.message : String(error));
   for (const btn of buttons) btn.disabled = false;
+  for (const inp of inputs) inp.disabled = false;
   return;
  }
  try { await refresh(); } catch (error) { status('ktmStatus', error && error.message ? error.message : String(error)); }
@@ -7413,9 +7416,9 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
    } else if (item.recipients.length > 1) {
     bubble.title = item.recipients.map(r => displayName(r.id) + ': ' + (r.delivered ? t('전달됨','Delivered') : t('대기중','Queued'))).join(' · ');
    }
-   const parsedChoices = extractMessageChoices(item.text);
-   const displayBody = parsedChoices.choices.length ? parsedChoices.bodyText : item.text;
    const ap = !item.fromMe ? approvalForMessage(item) : null;
+   const parsedChoices = (!item.fromMe && (!isHistory || Boolean(ap))) ? extractMessageChoices(item.text) : { bodyText: item.text, choices: [] };
+   const displayBody = parsedChoices.choices.length ? parsedChoices.bodyText : item.text;
    const sumSplit = item.fromMe ? /^([\s\S]*?)\n\n(--- (?:모인 의견|Collected opinions) \((\d+)[^)]*\) ---\n[\s\S]*)$/.exec(text(displayBody)) : null;
    if (sumSplit) {
     if (sumSplit[1].trim()) bubble.append(renderMentionParagraph(sumSplit[1].trim(), bubble));
@@ -7428,7 +7431,7 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
    } else if (text(displayBody).trim()) {
     bubble.append(renderMentionParagraph(displayBody, bubble));
    }
-   if (parsedChoices.choices.length && !ap) {
+   if (!item.fromMe && !isHistory && !ap && parsedChoices.choices.length) {
     const choiceBox = el('div','kt-choices');
     choiceBox.setAttribute('role','group');
     choiceBox.setAttribute('aria-label', t('선택지','Choices'));

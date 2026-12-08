@@ -2883,7 +2883,6 @@ function createHumanApprovalWithRelay(input: {
       for (const controller of alertSubscribers) push(controller, alertMsg);
     }
   }
-  broadcastSnapshot();
   return { approval, message_id: msgId };
 }
 
@@ -7240,7 +7239,7 @@ function collectStaticLinkSafetyReasons(rawUrl: string, label = ""): {
     try {
       const labelUrl = new URL(cleanLabel);
       if ((labelUrl.protocol === "http:" || labelUrl.protocol === "https:") &&
-          labelUrl.hostname.toLowerCase() !== host) {
+          labelUrl.hostname.toLowerCase().replace(/\.+$/, "") !== host) {
         addLinkReason(reasons, "label_mismatch", "danger");
       }
     } catch { /* Non-URL labels are ordinary text and do not mismatch. */ }
