@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
 
@@ -532,50 +535,12 @@ class RichMessageBody extends StatelessWidget {
   }
 
   Widget _buildCodeCard(String code, String language) {
-    final bg = isMine
-        ? Colors.black.withValues(alpha: 0.08)
-        : (isDark
-              ? Colors.black.withValues(alpha: 0.28)
-              : const Color(0xFFF1F5F9));
-    final border = (baseStyle.color ?? Colors.grey).withValues(alpha: 0.16);
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: border, width: 0.8),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (language.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 6, 10, 2),
-              child: Text(
-                language,
-                style: baseStyle.copyWith(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w600,
-                  color: (baseStyle.color ?? Colors.grey).withValues(
-                    alpha: 0.65,
-                  ),
-                ),
-              ),
-            ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
-            child: Text(
-              code,
-              style: baseStyle.copyWith(
-                fontFamily: 'monospace',
-                fontSize: (baseStyle.fontSize ?? 13.5) - 1.2,
-                height: 1.42,
-              ),
-            ),
-          ),
-        ],
-      ),
+    return _CopyableCodeCard(
+      code: code,
+      language: language,
+      baseStyle: baseStyle,
+      isDark: isDark,
+      isMine: isMine,
     );
   }
 
@@ -688,6 +653,156 @@ class RichMessageBody extends StatelessWidget {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _CopyableCodeCard extends StatefulWidget {
+  const _CopyableCodeCard({
+    required this.code,
+    required this.language,
+    required this.baseStyle,
+    required this.isDark,
+    required this.isMine,
+  });
+
+  final String code;
+  final String language;
+  final TextStyle baseStyle;
+  final bool isDark;
+  final bool isMine;
+
+  @override
+  State<_CopyableCodeCard> createState() => _CopyableCodeCardState();
+}
+
+class _CopyableCodeCardState extends State<_CopyableCodeCard> {
+  bool _copied = false;
+  Timer? _resetTimer;
+
+  @override
+  void dispose() {
+    _resetTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _copyCode() async {
+    await Clipboard.setData(ClipboardData(text: widget.code));
+    if (!mounted) return;
+    _resetTimer?.cancel();
+    setState(() => _copied = true);
+    _resetTimer = Timer(const Duration(milliseconds: 1500), () {
+      if (mounted) {
+        setState(() => _copied = false);
+      }
+    });
+    final isKo = Localizations.maybeLocaleOf(context)?.languageCode == 'ko';
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(milliseconds: 1600),
+          content: Text(isKo ? '복사됨' : 'Copied'),
+        ),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = widget.isMine
+        ? Colors.black.withValues(alpha: 0.08)
+        : (widget.isDark
+              ? Colors.black.withValues(alpha: 0.28)
+              : const Color(0xFFF1F5F9));
+    final fg =
+        widget.baseStyle.color ??
+        (widget.isDark ? AppColors.darkText : AppColors.lightText);
+    final mutedFg = fg.withValues(alpha: widget.isDark ? 0.78 : 0.72);
+    final border = fg.withValues(alpha: 0.16);
+    final isKo = Localizations.maybeLocaleOf(context)?.languageCode == 'ko';
+    final copyTooltip = _copied
+        ? (isKo ? '복사됨' : 'Copied')
+        : (isKo ? '코드 복사' : 'Copy code');
+
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: border, width: 0.8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(10, 0, 2, 0),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: fg.withValues(alpha: 0.10), width: 0.7),
+              ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.language.isNotEmpty ? widget.language : 'code',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: widget.baseStyle.copyWith(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      color: mutedFg,
+                    ),
+                  ),
+                ),
+                Semantics(
+                  button: true,
+                  label: copyTooltip,
+                  child: Tooltip(
+                    message: copyTooltip,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 40,
+                      ),
+                      child: InkWell(
+                        key: const ValueKey('code-block-copy-btn'),
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: _copyCode,
+                        child: Center(
+                          widthFactor: 1.0,
+                          heightFactor: 1.0,
+                          child: Icon(
+                            _copied ? Icons.check_rounded : Icons.copy_rounded,
+                            size: 15,
+                            color: _copied
+                                ? (widget.isDark
+                                      ? AppColors.emerald
+                                      : AppColors.emeraldLightText)
+                                : mutedFg,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
+            child: Text(
+              widget.code,
+              style: widget.baseStyle.copyWith(
+                fontFamily: 'monospace',
+                fontSize: (widget.baseStyle.fontSize ?? 13.5) - 1.2,
+                height: 1.42,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

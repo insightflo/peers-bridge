@@ -46,7 +46,7 @@ class _PeersBridgeAppState extends State<PeersBridgeApp>
       case AppLifecycleState.detached:
         widget.controller.pauseForegroundStream();
       case AppLifecycleState.resumed:
-        widget.controller.resumeForegroundStream();
+        widget.controller.resumeForegroundStream(probeIfActive: true);
       case AppLifecycleState.inactive:
         break;
     }

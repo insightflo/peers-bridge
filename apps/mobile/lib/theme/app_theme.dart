@@ -38,9 +38,18 @@ class AppColors {
   static const teal = Color(0xFF2DD4BF);
   static const cyan = Color(0xFF38BDF8);
   static const amber = Color(0xFFF59E0B);
+  static const amberLightText = Color(0xFFB45309);
   static const rose = Color(0xFFFB7185);
+  static const roseLightText = Color(0xFFBE123C);
   static const emerald = Color(0xFF10B981);
+  static const emeraldLightText = Color(0xFF047857);
+  static const cyanLightText = Color(0xFF0369A1);
   static const violet = Color(0xFFA78BFA);
+  static const violetLightText = Color(0xFF6D28D9);
+  static const slateLightText = Color(0xFF475569);
+
+  static Color amberTextFor(Brightness brightness) =>
+      brightness == Brightness.dark ? amber : amberLightText;
 
   static const lightBg = Color(0xFFF3F6FA);
   static const lightCard = Color(0xFFFFFFFF);
