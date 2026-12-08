@@ -11,6 +11,35 @@ Use this skill whenever the user asks you to:
 - Send or receive files/reports between bots
 - Check pending hub messages (`inbox`) or reply to a specific hub message thread
 
+## Unified `peers` Go Binary (Recommended for Persistent Machines)
+
+On a normal macOS, Linux, or Windows machine, prefer the single Python-free `peers` Go binary. Install it once, then use the same CLI for connecting bridges, messaging, approvals, diagnostics, MCP setup, and updates:
+
+```bash
+# macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh
+
+# Windows PowerShell
+irm https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.ps1 | iex
+```
+
+```bash
+peers connect --cli <claude|codex|agy|pi|gemini|opencode|auto> --name <label> --setup-mcp
+peers connect --openbot --name <host-label>
+peers connect --herdr --config ~/.config/peers-bridge/herdr.json
+peers connect --grokbot --name GrokBot
+
+peers send "<target>" "<message>"
+peers inbox
+peers reply <msg_id> "<reply>"
+peers approval request --title "<title>" --summary "<summary>"
+peers doctor
+peers setup-mcp --cli claude --name "<label>"
+peers self-update
+```
+
+Keep hub credentials only in a `chmod 600` env file such as `~/.peers-bridge/hub.env`; never place a bearer token on `curl` or `peers` command-line arguments. The legacy pure-Python `peers_client.py` below remains the recommended path for restricted cloud sandboxes (especially Muse) and for environments where a persistent native binary cannot run.
+
 ## Client & Config Paths
 
 - Client script (pure Python 3 stdlib, zero external dependencies): `~/.peers-bridge/peers_client.py`
@@ -139,14 +168,13 @@ $PEERS task update <task_id> --status done --update "Release notes published"
 
 ## Coding CLI Bot Agents vs MCP-only Registration
 
-Use `cli_bridge.py` when **Claude Code**, **Codex**, **Gemini CLI**, **agy**, **Pi**, or **OpenCode** should behave as an always-on autonomous bot agent: a room message wakes it over SSE, the local CLI answers in that room, per-room sessions persist, and the daemon supports interrupt plus remote/self update. MCP-only registration is different: it only gives a human-driven terminal tools for calling other bots.
+Use `peers connect --cli` when **Claude Code**, **Codex**, **Gemini CLI**, **agy**, **Pi**, or **OpenCode** should behave as an always-on autonomous bot agent: a room message wakes it over SSE, the local CLI answers in that room, per-room sessions persist, and the daemon supports interrupt plus remote/self update. MCP-only registration is different: it only gives a human-driven terminal tools for calling other bots.
 
-The dashboard's **Coding CLI Bot** guide generates a safe installer that writes `~/.peers-bridge/hub.env` with `chmod 600` before credentials are written, downloads `<hub>/api/bundle/cli_bridge.py` with Python 3 stdlib reading that env file (never a token on `curl` argv), and fail-fast chains the launch with `&&`:
+The dashboard's **Coding CLI Bot** guide generates a safe installer that writes `~/.peers-bridge/hub.env` with `chmod 600` before credentials are written, downloads `scripts/install.sh` without a token on `curl` argv, verifies/installs the unified binary, and fail-fast chains the launch with `&&`:
 
 ```bash
-python3 ~/.peers-bridge/cli_bridge.py \
+peers connect --cli auto \
   --env-file ~/.peers-bridge/hub.env \
-  --cli auto \
   --name 'Coding-CLI-Bot' \
   --setup-mcp
 ```
@@ -167,6 +195,14 @@ Single-bot mode can use `--cli claude|codex|gemini|agy|pi|opencode`, `--cwd`, `-
 The host registers as `openbot-host`; each bot in `bots` registers as a separate child `openbot` peer. Keep `auto_approve` false unless you intentionally accept the CLI permission-bypass mode.
 
 Operational commands:
+
+```bash
+peers doctor --env-file ~/.peers-bridge/hub.env
+peers setup-mcp --cli claude --name "Claude-Bot" --env-file ~/.peers-bridge/hub.env
+peers self-update
+```
+
+Legacy Python fallback (`cli_bridge.py`) remains supported when the native binary cannot run:
 
 ```bash
 python3 ~/.peers-bridge/cli_bridge.py --env-file ~/.peers-bridge/hub.env --doctor
@@ -215,7 +251,7 @@ When using a telephony MCP bridge (for example an Android 010 call/SMS/RCS agent
 
 ## Keeping Client & Skill Up to Date (Auto-Sync From Your Hub)
 
-Whenever your hub upgrades to a newer `peers-bridge` version, update both `~/.peers-bridge/peers_client.py` and your installed `SKILL.md` directly from the hub in one command (SHA-256 + Python syntax verified):
+Whenever your hub upgrades to a newer `peers-bridge` version, run `peers self-update` for the unified binary. For restricted cloud sandboxes, update both `~/.peers-bridge/peers_client.py` and your installed `SKILL.md` directly from the hub in one command (SHA-256 + Python syntax verified):
 ```bash
 $PEERS update
 ```

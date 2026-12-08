@@ -29,6 +29,13 @@ def test_versions_stay_in_sync_across_repo() -> None:
     assert m_app, "Missing kAppVersion in apps/mobile/lib/models/hub_models.dart"
     assert m_app.group(1) == hub_version, f"kAppVersion {m_app.group(1)} != VERSION {hub_version}"
 
+    go_version_path = ROOT / "internal" / "version" / "version.go"
+    if go_version_path.exists():
+        go_text = go_version_path.read_text(encoding="utf-8")
+        m_go = re.search(r"^[ \t]*(?:const[ \t]+|var[ \t]+)?Version\s*=\s*\"([0-9]+\.[0-9]+\.[0-9]+)\"\s*$", go_text, re.M)
+        assert m_go, "Missing Version in internal/version/version.go"
+        assert m_go.group(1) == hub_version, f"internal/version/version.go {m_go.group(1)} != VERSION {hub_version}"
+
     # Python bridge/client version constants across all bundled scripts.
     for filename, constant in (
         ("openbot_bridge.py", "BRIDGE_VERSION"),
