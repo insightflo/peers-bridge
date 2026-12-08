@@ -9,6 +9,7 @@ import tempfile
 import time
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from unittest import mock
@@ -403,6 +404,97 @@ class LiveBrokerTestCase(unittest.TestCase):
             "checked_at",
         ):
             self.assertIn(key, clean)
+
+        # Trailing-dot private hosts must still classify as danger + not_probed
+        for raw in ("http://localhost./", "https://printer.local./", "https://metadata.google.internal./"):
+            trailing = inspect(raw)
+            self.assertEqual(trailing["risk"], "danger")
+            self.assertIn("private_host", codes(trailing))
+            self.assertEqual(trailing["probe_status"], "not_probed")
+
+        # Raw public IPv4 must be caution (raw_ip_host), not private_host
+        raw_ip = inspect("https://1.2.3.4/path")
+        self.assertIn("raw_ip_host", codes(raw_ip))
+        self.assertNotIn("private_host", codes(raw_ip))
+
+        # Unauthenticated requests to /api/approvals and /api/link-safety must be rejected (401)
+        for unauth_path in ("/api/approvals", "/api/link-safety?url=https%3A%2F%2Fexample.com"):
+            req = urllib.request.Request(f"{self.base}{unauth_path}", method="GET")
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(req, timeout=5.0)
+            self.assertEqual(ctx.exception.code, 401)
+
+    def test_unknown_header_rejected_and_dashboard_decider_allowed_and_system_note_suppressed(self) -> None:
+        _, bot_a = self._req("POST", "/api/peers", {"alias": "BotAlpha", "role": "openbot"}, expected=201)
+        _, bot_b = self._req("POST", "/api/peers", {"alias": "BotBeta", "role": "openbot"}, expected=201)
+        _, human = self._req("POST", "/api/peers", {"alias": "CEO", "role": "human"}, expected=201)
+
+        # system_note=true in peer:* must NOT trigger auto-escalation
+        self._req(
+            "POST",
+            "/send-message",
+            {
+                "from_id": bot_b["id"],
+                "to_id": bot_a["id"],
+                "room_id": f"peer:{min(bot_a['id'], bot_b['id'])}:{max(bot_a['id'], bot_b['id'])}",
+                "text": "지금 대표님 확인 중이야.",
+                "system_note": True,
+            },
+            expected=200,
+        )
+        _, listed = self._req("GET", "/api/approvals", expected=200)
+        self.assertEqual(listed["pending_count"], 0)
+
+        # 3-minute direct-human-message dedupe suppresses redundant peer:* auto-escalation
+        self._req(
+            "POST",
+            "/send-message",
+            {
+                "from_id": bot_b["id"],
+                "to_id": human["id"],
+                "room_id": f"direct:{bot_b['id']}",
+                "text": "대표님, 39호 공개 등록할까요?",
+            },
+            expected=200,
+        )
+        self._req(
+            "POST",
+            "/send-message",
+            {
+                "from_id": bot_b["id"],
+                "to_id": bot_a["id"],
+                "room_id": f"peer:{min(bot_a['id'], bot_b['id'])}:{max(bot_a['id'], bot_b['id'])}",
+                "text": "대표님 확인 중이야.",
+            },
+            expected=200,
+        )
+        _, listed2 = self._req("GET", "/api/approvals", expected=200)
+        self.assertEqual(listed2["pending_count"], 0)
+
+        # Create explicit approval; unknown X-Peers-Id header must 403, dashboard decider must 200
+        _, created = self._req(
+            "POST",
+            "/api/approvals",
+            {"requester_id": bot_a["id"], "title": "배포 승인", "summary": "확인 부탁"},
+            expected=201,
+        )
+        ap_id = created["approval"]["id"]
+        _, bad_hdr = self._req(
+            "POST",
+            f"/api/approvals/{ap_id}/decide",
+            {"decision": "approved"},
+            headers={"X-Peers-Id": "deleted-ghost-bot"},
+            expected=403,
+        )
+        self.assertEqual(bad_hdr["error"], "human_only")
+
+        _, ok_dash = self._req(
+            "POST",
+            f"/api/approvals/{ap_id}/decide",
+            {"decision": "approved", "decided_by": "dashboard"},
+            expected=200,
+        )
+        self.assertEqual(ok_dash["approval"]["status"], "approved")
 
 
 class BridgeAndClientUnitTests(unittest.TestCase):

@@ -3029,8 +3029,9 @@ function handleDecideHumanApproval(id: number, body: Record<string, unknown>, re
   for (const headerName of ["X-Peers-Id", "X-Peer-Id"]) {
     const headerValue = (req.headers.get(headerName) ?? "").trim();
     if (!headerValue) continue;
+    if (headerValue.toLowerCase() === "dashboard") continue;
     const headerPeer = resolvePeer(headerValue);
-    if (headerPeer && (headerPeer.role ?? "").toLowerCase() !== "human") {
+    if (!headerPeer || (headerPeer.role ?? "").toLowerCase() !== "human") {
       return humanOnlyApprovalResponse();
     }
   }
@@ -3095,7 +3096,6 @@ function handleDecideHumanApproval(id: number, body: Record<string, unknown>, re
     approval.relay_message_id,
   );
   notifyMessage(approval.requester_id, replyId);
-  broadcastSnapshot();
   return Response.json({ ok: true, approval, message_id: replyId });
 }
 
@@ -7227,9 +7227,9 @@ function collectStaticLinkSafetyReasons(rawUrl: string, label = ""): {
   if (parsed.username || parsed.password) {
     addLinkReason(reasons, "embedded_credentials", "danger");
   }
-  const host = parsed.hostname.toLowerCase();
+  const host = parsed.hostname.toLowerCase().replace(/\.+$/, "");
   const ipLiteral = hostLooksLikeIpLiteral(host);
-  const privateHost = !host || host === "localhost" || host.endsWith(".local") || host.endsWith(".internal") ||
+  const privateHost = !host || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") ||
     (ipLiteral && isPrivateIp(host));
   if (privateHost) addLinkReason(reasons, "private_host", "danger");
   if (host.split(".").some((part) => part.startsWith("xn--"))) {
@@ -7281,17 +7281,13 @@ async function assertLinkSafetyPublicUrl(rawUrl: string): Promise<URL> {
   if (parsed.username || parsed.password) {
     throw new RequestValidationError("Credentials in URL are not allowed");
   }
-  const host = parsed.hostname.toLowerCase();
-  if (!host || host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) {
+  const host = parsed.hostname.toLowerCase().replace(/\.+$/, "");
+  if (!host || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) {
     throw new RequestValidationError("Private hosts are not allowed");
   }
   if (/^[\d.]+$/.test(host) || host.includes(":")) {
     if (isPrivateIp(host)) throw new RequestValidationError("Private IP not allowed");
-    try {
-      await assertPublicHttpUrl(rawUrl);
-    } catch {
-      throw new RequestValidationError("Host resolved to unknown address");
-    }
+    await assertPublicHttpUrl(rawUrl);
     return parsed;
   }
   const addrs = await dnsLookup(host, { all: true }).catch(() => []);
@@ -7299,11 +7295,7 @@ async function assertLinkSafetyPublicUrl(rawUrl: string): Promise<URL> {
   if (addrs.some((entry) => isPrivateIp(entry.address))) {
     throw new RequestValidationError("Host resolved to private address");
   }
-  try {
-    await assertPublicHttpUrl(rawUrl);
-  } catch {
-    throw new RequestValidationError("Host resolved to unknown address");
-  }
+  await assertPublicHttpUrl(rawUrl);
   return parsed;
 }
 
@@ -7372,7 +7364,7 @@ async function inspectLinkSafety(rawUrl: string, label = ""): Promise<Record<str
         addLinkReason(reasons, "unsafe_redirect", "danger");
         break;
       }
-      const nextStatic = collectStaticLinkSafetyReasons(nextUrl, label);
+      const nextStatic = collectStaticLinkSafetyReasons(nextUrl);
       if (hasBlockingStaticLinkReason(nextStatic.reasons)) {
         addLinkReason(reasons, "unsafe_redirect", "danger");
         finalUrl = nextUrl;
@@ -7384,7 +7376,7 @@ async function inspectLinkSafety(rawUrl: string, label = ""): Promise<Record<str
     }
   }
 
-  const finalStatic = collectStaticLinkSafetyReasons(finalUrl, label);
+  const finalStatic = collectStaticLinkSafetyReasons(finalUrl);
   mergeLinkReasons(reasons, finalStatic.reasons);
   const contentTypeMain = (contentType ?? "").split(";")[0].trim().toLowerCase();
   if (contentTypeMain && EXECUTABLE_CONTENT_TYPES.has(contentTypeMain)) {
