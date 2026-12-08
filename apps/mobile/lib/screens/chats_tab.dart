@@ -306,201 +306,27 @@ class _ChatsTabState extends State<ChatsTab> {
 
   Future<void> _showCreateGroupDialog(BuildContext context) async {
     final s = AppStrings.of(context, controller);
-    final nameCtrl = TextEditingController();
-    final selected = <String>{};
-    var botRelay = false;
-    final bots = controller.botPeers;
 
     if (mounted) setState(() => _sheetOpen = true);
-    bool? created;
+    ChatRoomInfo? createdRoom;
     try {
-      created = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setModalState) {
-            return Padding(
-              padding: EdgeInsets.fromLTRB(
-                20,
-                20,
-                20,
-                MediaQuery.of(ctx).viewInsets.bottom + 20,
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      s.t('새 그룹방 만들기', 'Create Group Room'),
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: nameCtrl,
-                      decoration: InputDecoration(
-                        labelText: s.t('그룹방 이름', 'Group Name'),
-                        hintText: s.t(
-                          '비우면 멤버 이름으로 자동 표시',
-                          'Leave blank to use member names',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Text(
-                          s.t('초대할 봇 선택', 'Select Bots to Invite'),
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const Spacer(),
-                        if (bots.any((b) => b.isOnline))
-                          TextButton(
-                            style: TextButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                              ),
-                            ),
-                            onPressed: () {
-                              setModalState(() {
-                                selected
-                                  ..clear()
-                                  ..addAll(
-                                    bots
-                                        .where((b) => b.isOnline)
-                                        .map((b) => b.id),
-                                  );
-                              });
-                            },
-                            child: Text(
-                              s.t('온라인만 선택', 'Select online'),
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    if (bots.isEmpty)
-                      Text(s.t('등록된 봇이 없습니다.', 'No bots registered.'))
-                    else
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          for (final b in bots)
-                            Opacity(
-                              opacity: b.isOnline ? 1.0 : 0.48,
-                              child: FilterChip(
-                                avatar: Container(
-                                  width: 8,
-                                  height: 8,
-                                  decoration: BoxDecoration(
-                                    color: b.isOnline
-                                        ? AppColors.emerald
-                                        : Colors.transparent,
-                                    shape: BoxShape.circle,
-                                    border: b.isOnline
-                                        ? null
-                                        : Border.all(
-                                            color: AppColors.darkMuted,
-                                            width: 1.6,
-                                          ),
-                                  ),
-                                ),
-                                label: Text(
-                                  b.isOnline
-                                      ? b.label
-                                      : '${b.label} (${s.t('오프라인', 'Off')})',
-                                ),
-                                selected: selected.contains(b.id),
-                                onSelected: (v) {
-                                  setModalState(() {
-                                    if (v) {
-                                      selected.add(b.id);
-                                    } else {
-                                      selected.remove(b.id);
-                                    }
-                                  });
-                                },
-                              ),
-                            ),
-                        ],
-                      ),
-                    const SizedBox(height: 8),
-                    SwitchListTile(
-                      key: const ValueKey('create-room-bot-relay-switch'),
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      value: botRelay,
-                      onChanged: (v) => setModalState(() => botRelay = v),
-                      title: Text(
-                        s.t(
-                          '🤖 봇끼리 단톡방 (자동 릴레이)',
-                          '🤖 Bot-to-Bot Group (Auto-Relay)',
-                        ),
-                        style: const TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      subtitle: Text(
-                        s.t(
-                          '봇들이 이 방에서 서로 대화하며 협업합니다',
-                          'Bots see and reply to each other here',
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 11.5),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                        onPressed: selected.isEmpty
-                            ? null
-                            : () async {
-                                final name = nameCtrl.text.trim();
-                                final room = await controller.createGroupRoom(
-                                  name: name,
-                                  memberIds: selected.toList(),
-                                  botRelay: botRelay,
-                                );
-                                if (!ctx.mounted) return;
-                                Navigator.of(ctx).pop(true);
-                                if (!context.mounted) return;
-                                Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) => ChatRoomScreen(
-                                      controller: controller,
-                                      roomId: room.id,
-                                    ),
-                                  ),
-                                );
-                              },
-                        child: Text(s.t('그룹방 생성', 'Create Group')),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
+      createdRoom = await showModalBottomSheet<ChatRoomInfo>(
+        context: context,
+        isScrollControlled: true,
+        builder: (ctx) => _CreateGroupRoomSheet(controller: controller),
+      );
     } finally {
       if (mounted) setState(() => _sheetOpen = false);
     }
-    if (created == true && context.mounted) {
+    if (createdRoom != null && context.mounted) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => ChatRoomScreen(
+            controller: controller,
+            roomId: createdRoom!.id,
+          ),
+        ),
+      );
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(s.t('새 그룹방이 생성되었습니다.', 'Group room created.'))),
       );
@@ -1553,6 +1379,190 @@ class _ChatsTabState extends State<ChatsTab> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CreateGroupRoomSheet extends StatefulWidget {
+  const _CreateGroupRoomSheet({required this.controller});
+
+  final HubController controller;
+
+  @override
+  State<_CreateGroupRoomSheet> createState() => _CreateGroupRoomSheetState();
+}
+
+class _CreateGroupRoomSheetState extends State<_CreateGroupRoomSheet> {
+  final TextEditingController _nameCtrl = TextEditingController();
+  final Set<String> _selected = <String>{};
+  bool _botRelay = false;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context, widget.controller);
+    final bots = widget.controller.botPeers;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        20,
+        20,
+        MediaQuery.of(context).viewInsets.bottom + 20,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              s.t('새 그룹방 만들기', 'Create Group Room'),
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _nameCtrl,
+              decoration: InputDecoration(
+                labelText: s.t('그룹방 이름', 'Group Name'),
+                hintText: s.t(
+                  '비우면 멤버 이름으로 자동 표시',
+                  'Leave blank to use member names',
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Text(
+                  s.t('초대할 봇 선택', 'Select Bots to Invite'),
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const Spacer(),
+                if (bots.any((b) => b.isOnline))
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    onPressed: () {
+                      setState(() {
+                        _selected
+                          ..clear()
+                          ..addAll(
+                            bots.where((b) => b.isOnline).map((b) => b.id),
+                          );
+                      });
+                    },
+                    child: Text(
+                      s.t('온라인만 선택', 'Select online'),
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (bots.isEmpty)
+              Text(s.t('등록된 봇이 없습니다.', 'No bots registered.'))
+            else
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  for (final b in bots)
+                    FilterChip(
+                      avatar: Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: b.isOnline
+                              ? AppColors.emerald
+                              : Colors.transparent,
+                          shape: BoxShape.circle,
+                          border: b.isOnline
+                              ? null
+                              : Border.all(
+                                  color: AppColors.slateLightText,
+                                  width: 1.6,
+                                ),
+                        ),
+                      ),
+                      label: Text(
+                        b.isOnline
+                            ? b.label
+                            : '${b.label} (${s.t('오프라인', 'Off')})',
+                      ),
+                      selected: _selected.contains(b.id),
+                      onSelected: (v) {
+                        setState(() {
+                          if (v) {
+                            _selected.add(b.id);
+                          } else {
+                            _selected.remove(b.id);
+                          }
+                        });
+                      },
+                    ),
+                ],
+              ),
+            const SizedBox(height: 8),
+            SwitchListTile(
+              key: const ValueKey('create-room-bot-relay-switch'),
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              value: _botRelay,
+              onChanged: (v) => setState(() => _botRelay = v),
+              title: Text(
+                s.t(
+                  '🤖 봇끼리 단톡방 (자동 릴레이)',
+                  '🤖 Bot-to-Bot Group (Auto-Relay)',
+                ),
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              subtitle: Text(
+                s.t(
+                  '봇들이 이 방에서 서로 대화하며 협업합니다',
+                  'Bots see and reply to each other here',
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 11.5),
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: _selected.isEmpty
+                    ? null
+                    : () async {
+                        final name = _nameCtrl.text.trim();
+                        final room = await widget.controller.createGroupRoom(
+                          name: name,
+                          memberIds: _selected.toList(),
+                          botRelay: _botRelay,
+                        );
+                        if (!context.mounted) return;
+                        Navigator.of(context).pop(room);
+                      },
+                child: Text(s.t('그룹방 생성', 'Create Group')),
+              ),
+            ),
+          ],
         ),
       ),
     );

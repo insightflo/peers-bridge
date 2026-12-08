@@ -1800,6 +1800,8 @@ class DemoHubApiClient extends HubApiClient {
     List<String> assignees = const [],
     bool dispatch = false,
     String? fromId,
+    String? roomId,
+    int? sourceMessageId,
   }) async {
     final now = _nowIso();
     final author = _peerById(fromId ?? 'me')?.label ?? 'Operator';
@@ -1808,6 +1810,7 @@ class DemoHubApiClient extends HubApiClient {
         .where((a) => a.isNotEmpty)
         .toSet()
         .toList();
+    final trimmedRoomId = roomId?.trim();
     final task = TaskItem(
       id: _nextTaskId++,
       title: title.trim(),
@@ -1815,9 +1818,11 @@ class DemoHubApiClient extends HubApiClient {
       status: status.trim().isEmpty ? 'queued' : status.trim(),
       priority: priority.trim().isEmpty ? 'normal' : priority.trim(),
       assignees: List<String>.unmodifiable(cleanAssignees),
-      roomId: cleanAssignees.length == 1
-          ? 'direct:${cleanAssignees.first}'
-          : 'grp:launch',
+      roomId: (trimmedRoomId != null && trimmedRoomId.isNotEmpty)
+          ? trimmedRoomId
+          : (cleanAssignees.length == 1
+                ? 'direct:${cleanAssignees.first}'
+                : 'grp:launch'),
       latestUpdate: dispatch && cleanAssignees.isNotEmpty
           ? _t('담당 봇에게 지시 전송됨', 'Dispatched to assigned bots')
           : _t('새 업무 등록됨', 'Task created'),
@@ -2227,7 +2232,9 @@ class DemoHubApiClient extends HubApiClient {
   /// Emits an initial `snapshot` event followed by all live `message` and
   /// `snapshot` events until [close] is called.
   @override
-  Stream<SseEvent> connectSse() {
+  Stream<SseEvent> connectSse({
+    Duration idleTimeout = const Duration(seconds: 45),
+  }) {
     return Stream<SseEvent>.multi((controller) {
       if (_closed) {
         controller.close();

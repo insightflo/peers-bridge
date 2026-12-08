@@ -2148,43 +2148,35 @@ class HubController extends ChangeNotifier {
     }
   }
 
-  /// Resumes the foreground SSE stream and triggers an immediate catch-up
-  /// snapshot refresh when the app returns to the foreground.
+  /// Resumes the foreground SSE stream and runs a guarded `/health` + `refresh()`
+  /// liveness probe when the app returns to the foreground.
   ///
-  /// When [probeIfActive] is true (used on every `AppLifecycleState.resumed`),
-  /// also probes `/health` + `refresh()` even if the stream was not explicitly
-  /// paused first, catching half-open TCP drops after sleep/network switches.
+  /// Both the normal paused-to-resumed path (`_foregroundPaused == true`) and
+  /// the active-resumed path (`probeIfActive: true`) run the same liveness probe
+  /// (guarded against Demo Mode and overlapping in-flight probes), catching
+  /// half-open TCP drops after sleep/network switches.
   void resumeForegroundStream({bool probeIfActive = false}) {
     if (_foregroundPaused) {
       _foregroundPaused = false;
       if (_client != null && !isDemoMode && activeHub != null) {
         _reconnectAttempt = 0;
         _startSse(_connectionEpoch);
-        unawaited(_runPausedResumeCatchup(_connectionEpoch));
+        if (!_resumeProbeInFlight) {
+          unawaited(_runResumeLivenessProbe(_connectionEpoch));
+        }
       }
       return;
     }
     if (!probeIfActive) return;
     if (_client == null || isDemoMode || activeHub == null) return;
     if (_resumeProbeInFlight) return;
-    unawaited(_runActiveResumeProbe(_connectionEpoch));
+    unawaited(_runResumeLivenessProbe(_connectionEpoch));
   }
 
-  Future<void> _runPausedResumeCatchup(int epoch) async {
-    if (_resumeProbeInFlight) return;
-    _resumeProbeInFlight = true;
-    try {
-      await refresh();
-    } finally {
-      if (epoch == _connectionEpoch || _resumeProbeInFlight) {
-        _resumeProbeInFlight = false;
-      }
-    }
-  }
-
-  Future<void> _runActiveResumeProbe(int epoch) async {
+  Future<void> _runResumeLivenessProbe(int epoch) async {
     final c = _client;
     if (c == null || isDemoMode || activeHub == null) return;
+    if (_resumeProbeInFlight) return;
     _resumeProbeInFlight = true;
     try {
       await c.probeHealth();
@@ -2208,7 +2200,10 @@ class HubController extends ChangeNotifier {
         return;
       }
       if (_connectionState == HubConnectionState.live ||
-          _connectionState == HubConnectionState.disconnected) {
+          _connectionState == HubConnectionState.disconnected ||
+          _connectionState == HubConnectionState.connecting ||
+          (_connectionState == HubConnectionState.reconnecting &&
+              _reconnectTimer == null)) {
         _sseSub?.cancel();
         _sseSub = null;
         _scheduleReconnect(epoch);
@@ -2977,29 +2972,16 @@ class HubController extends ChangeNotifier {
   }) async {
     final c = _client;
     if (c == null) throw HubApiException('허브에 연결되지 않았습니다.');
-    final hasSourceMeta =
-        (roomId != null && roomId.trim().isNotEmpty) || sourceMessageId != null;
-    if (hasSourceMeta && !isDemoMode) {
-      await c.createTaskWithContext(
-        title: title,
-        description: description,
-        priority: priority,
-        assignees: assignees,
-        dispatch: dispatch && assignees.isNotEmpty,
-        fromId: mePeer?.id,
-        roomId: roomId,
-        sourceMessageId: sourceMessageId,
-      );
-    } else {
-      await c.createTask(
-        title: title,
-        description: description,
-        priority: priority,
-        assignees: assignees,
-        dispatch: dispatch && assignees.isNotEmpty,
-        fromId: mePeer?.id,
-      );
-    }
+    await c.createTask(
+      title: title,
+      description: description,
+      priority: priority,
+      assignees: assignees,
+      dispatch: dispatch && assignees.isNotEmpty,
+      fromId: mePeer?.id,
+      roomId: roomId,
+      sourceMessageId: sourceMessageId,
+    );
     await refresh();
   }
 

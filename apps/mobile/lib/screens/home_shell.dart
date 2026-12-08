@@ -1138,7 +1138,6 @@ class _ConnectionProgressStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isReconnecting = connectionState == HubConnectionState.reconnecting;
     final isDisconnected = connectionState == HubConnectionState.disconnected;
     final amberFg = AppColors.amberTextFor(Theme.of(context).brightness);
     final fgColor = isDisconnected
@@ -1184,7 +1183,7 @@ class _ConnectionProgressStrip extends StatelessWidget {
           Container(
             width: double.infinity,
             color: bgColor,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
             child: Row(
               children: [
                 Icon(icon, size: 16, color: fgColor),
@@ -1201,24 +1200,23 @@ class _ConnectionProgressStrip extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (isReconnecting || isDisconnected)
-                  TextButton(
-                    key: const ValueKey('home-connection-retry-btn'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: fgColor,
-                      visualDensity: VisualDensity.compact,
-                      minimumSize: const Size(48, 36),
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                    ),
-                    onPressed: onRetryNow,
-                    child: Text(
-                      retryLabel,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                      ),
+                TextButton(
+                  key: const ValueKey('home-connection-retry-btn'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: fgColor,
+                    minimumSize: const Size(48, 48),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  onPressed: onRetryNow,
+                  child: Text(
+                    retryLabel,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
+                ),
               ],
             ),
           ),

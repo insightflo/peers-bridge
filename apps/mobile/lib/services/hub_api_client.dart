@@ -1216,24 +1216,6 @@ class HubApiClient {
     List<String> assignees = const [],
     bool dispatch = false,
     String? fromId,
-  }) => createTaskWithContext(
-    title: title,
-    description: description,
-    status: status,
-    priority: priority,
-    assignees: assignees,
-    dispatch: dispatch,
-    fromId: fromId,
-  );
-
-  Future<TaskItem> createTaskWithContext({
-    required String title,
-    String description = '',
-    String status = 'queued',
-    String priority = 'normal',
-    List<String> assignees = const [],
-    bool dispatch = false,
-    String? fromId,
     String? roomId,
     int? sourceMessageId,
   }) async {
@@ -1447,18 +1429,17 @@ class HubApiClient {
     );
   }
 
-  /// Opens a persistent Server-Sent Events stream against `/api/stream`.
-  Stream<SseEvent> connectSse() =>
-      connectSseStream(idleTimeout: sseIdleTimeout);
-
-  /// Opens a persistent SSE stream with an explicit [idleTimeout] watchdog.
+  /// Opens a persistent Server-Sent Events stream against `/api/stream` with
+  /// an explicit [idleTimeout] watchdog.
   ///
   /// The idle timeout is attached to the decoded line stream BEFORE filtering
   /// `: keepalive` comment lines so healthy hubs emitting 20s keepalives stay
   /// connected while half-open silent sockets time out cleanly.
-  Stream<SseEvent> connectSseStream({
+  Stream<SseEvent> connectSse({
     Duration idleTimeout = const Duration(seconds: 45),
   }) {
+    final effectiveIdleTimeout =
+        idleTimeout == const Duration(seconds: 45) ? sseIdleTimeout : idleTimeout;
     late final StreamController<SseEvent> controller;
     StreamSubscription<String>? linesSub;
     Timer? idleTimer;
@@ -1473,13 +1454,13 @@ class HubApiClient {
     void resetIdleTimer() {
       cancelIdleTimer();
       if (cancelled || controller.isClosed) return;
-      idleTimer = Zone.root.createTimer(idleTimeout, () {
+      idleTimer = Zone.root.createTimer(effectiveIdleTimeout, () {
         callerZone.run(() {
           if (cancelled || controller.isClosed) return;
           controller.addError(
             TimeoutException(
-              'SSE stream idle timeout after ${idleTimeout.inMilliseconds}ms',
-              idleTimeout,
+              'SSE stream idle timeout after ${effectiveIdleTimeout.inMilliseconds}ms',
+              effectiveIdleTimeout,
             ),
           );
           cancelled = true;

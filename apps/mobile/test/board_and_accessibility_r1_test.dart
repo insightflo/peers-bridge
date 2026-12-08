@@ -12,6 +12,7 @@ import 'package:peers_bridge_mobile/screens/board_tab.dart';
 import 'package:peers_bridge_mobile/screens/chats_tab.dart';
 import 'package:peers_bridge_mobile/screens/home_shell.dart';
 import 'package:peers_bridge_mobile/screens/peers_tab.dart';
+import 'package:peers_bridge_mobile/services/demo_hub_client.dart';
 import 'package:peers_bridge_mobile/services/hub_api_client.dart';
 import 'package:peers_bridge_mobile/state/hub_controller.dart';
 import 'package:peers_bridge_mobile/theme/app_theme.dart';
@@ -117,6 +118,32 @@ void main() {
         expect(postedPayloads.length, 2);
         expect(postedPayloads.last.containsKey('room_id'), isFalse);
         expect(postedPayloads.last.containsKey('source_message_id'), isFalse);
+
+        // 3) HubApiClient.createTask accepts roomId & sourceMessageId directly
+        final api = HubApiClient(
+          baseUrl: 'https://hub.example.test',
+          token: 'tok',
+          httpClient: mock,
+        );
+        addTearDown(api.close);
+        await api.createTask(
+          title: 'Direct client task',
+          roomId: 'grp:eng',
+          sourceMessageId: 77,
+        );
+        expect(postedPayloads.length, 3);
+        expect(postedPayloads.last['room_id'], 'grp:eng');
+        expect(postedPayloads.last['source_message_id'], 77);
+
+        // 4) DemoHubApiClient.createTask accepts matching optional params
+        final demo = DemoHubApiClient(replyDelay: Duration.zero);
+        addTearDown(demo.close);
+        final demoTask = await demo.createTask(
+          title: 'Demo source task',
+          roomId: 'direct:bot1',
+          sourceMessageId: 12,
+        );
+        expect(demoTask.roomId, 'direct:bot1');
       },
     );
 
@@ -320,7 +347,228 @@ void main() {
       final size = tester.getSize(editTarget);
       expect(size.width, greaterThanOrEqualTo(48.0));
       expect(size.height, greaterThanOrEqualTo(48.0));
+
+      final chatTarget = find.byKey(ValueKey('peer-chat-${firstBot.id}'));
+      expect(chatTarget, findsOneWidget);
+      final chatSize = tester.getSize(chatTarget);
+      expect(chatSize.width, greaterThanOrEqualTo(48.0));
+      expect(chatSize.height, greaterThanOrEqualTo(48.0));
     });
+
+    testWidgets(
+      'BoardTab action buttons have >= 48x48 dp touch targets',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final controller = HubController(
+          enableNotifications: false,
+          defaultLanguage: AppLanguage.en,
+        );
+        addTearDown(controller.dispose);
+        await controller.init();
+        await controller.enterDemoMode();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildLightTheme(),
+            home: BoardTab(controller: controller),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final firstTask = controller.tasks.firstWhere(
+          (t) => t.assignees.isNotEmpty,
+        );
+        for (final key in [
+          ValueKey('task-cycle-status-btn-${firstTask.id}'),
+          ValueKey('task-followup-btn-${firstTask.id}'),
+          ValueKey('task-topic-chat-btn-${firstTask.id}'),
+        ]) {
+          final finder = find.byKey(key);
+          expect(finder, findsOneWidget);
+          final btnSize = tester.getSize(finder);
+          expect(btnSize.width, greaterThanOrEqualTo(48.0));
+          expect(btnSize.height, greaterThanOrEqualTo(48.0));
+        }
+      },
+    );
+
+    testWidgets(
+      'PeersTab light-mode waiting amber, update-sheet version & offline peer text meet WCAG AA (>= 4.5:1) without dimming Opacity',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final mock = MockClient((req) async {
+          if (req.url.path.endsWith('/api/snapshot')) {
+            return http.Response(
+              jsonEncode({
+                'peers': [
+                  {
+                    'id': 'me1',
+                    'alias': 'CEO',
+                    'role': 'human',
+                    'status': 'online',
+                  },
+                  {
+                    'id': 'wait1',
+                    'alias': 'WaitingBot',
+                    'role': 'openbot',
+                    'status': 'online',
+                    'activity': 'waiting',
+                    'activity_detail': 'Waiting for approval',
+                    'client_version': '0.1.0',
+                    'client_adapter': 'peers_client.py',
+                    'update_available': true,
+                    'update_mode': 'remote_bridge',
+                  },
+                  {
+                    'id': 'off1',
+                    'alias': 'OfflineBot',
+                    'role': 'openbot',
+                    'status': 'offline',
+                    'activity_detail': 'Last synced 10m ago',
+                  },
+                ],
+                'rooms': [],
+                'recent_messages': [],
+                'tasks': [],
+                'task_counts': {},
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          if (req.url.path.endsWith('/api/version')) {
+            return http.Response(
+              jsonEncode({
+                'server_version': '0.2.0',
+                'app_version': '0.2.0',
+                'repo': 'insightflo/peers-bridge',
+                'update_available': false,
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response('{}', 200, headers: {'content-type': 'application/json'});
+        });
+
+        final controller = HubController(
+          enableNotifications: false,
+          defaultLanguage: AppLanguage.en,
+          clientFactory: (profile) => HubApiClient(
+            baseUrl: profile.url,
+            token: profile.token,
+            httpClient: mock,
+          ),
+        );
+        addTearDown(controller.dispose);
+        await controller.init();
+        await controller.addAndActivateHub(
+          url: 'https://hub.example.test',
+          token: 'tok',
+          name: 'Contrast Hub',
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildLightTheme(),
+            home: PeersTab(controller: controller),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1) Waiting peer amber badge meets >= 4.5:1 on light card & pill tint
+        final waitingText = tester.widget<Text>(
+          find.byKey(const ValueKey('peer-state-text-wait1')),
+        );
+        final waitingColor = waitingText.style!.color!;
+        expect(waitingColor, AppColors.amberLightText);
+        expect(
+          _contrastRatio(waitingColor, AppColors.lightCard),
+          greaterThanOrEqualTo(4.5),
+        );
+        expect(
+          _contrastRatio(
+            waitingColor,
+            Color.alphaBlend(
+              waitingColor.withValues(alpha: 0.08),
+              AppColors.lightCard,
+            ),
+          ),
+          greaterThanOrEqualTo(4.5),
+        );
+
+        // 2) Offline peer text has NO dimmed Opacity(< 1.0) ancestor and meets >= 4.5:1
+        final offlineCardBg = Color.alphaBlend(
+          AppColors.lightCard.withValues(alpha: 0.52),
+          AppColors.lightBg,
+        );
+        for (final key in const [
+          ValueKey('peer-label-off1'),
+          ValueKey('peer-state-text-off1'),
+          ValueKey('peer-activity-off1'),
+        ]) {
+          final finder = find.byKey(key);
+          expect(finder, findsOneWidget);
+          final opacities = tester.widgetList<Opacity>(
+            find.ancestor(of: finder, matching: find.byType(Opacity)),
+          );
+          for (final op in opacities) {
+            expect(op.opacity, 1.0);
+          }
+          final textColor = tester.widget<Text>(finder).style!.color!;
+          expect(
+            _contrastRatio(textColor, offlineCardBg),
+            greaterThanOrEqualTo(4.5),
+          );
+        }
+
+        // 3) Update sheet version text uses amberLightText (>= 4.5:1 on light sheet)
+        await tester.tap(find.byKey(const ValueKey('peer-update-wait1')));
+        await tester.pumpAndSettle();
+        final versionText = tester.widget<Text>(
+          find.byKey(const ValueKey('peer-update-version-text')),
+        );
+        expect(versionText.style!.color, AppColors.amberLightText);
+        expect(
+          _contrastRatio(versionText.style!.color!, AppColors.lightCard),
+          greaterThanOrEqualTo(4.5),
+        );
+      },
+    );
+
+    testWidgets(
+      'ChatsTab create-group sheet disposes TextEditingController cleanly on dismiss',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final controller = HubController(
+          enableNotifications: false,
+          defaultLanguage: AppLanguage.en,
+        );
+        addTearDown(controller.dispose);
+        await controller.init();
+        await controller.enterDemoMode();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildLightTheme(),
+            home: ChatsTab(controller: controller),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Open and dismiss Create Group bottom sheet cleanly.
+        await tester.tap(find.text('New Group'));
+        await tester.pumpAndSettle();
+        expect(find.text('Create Group Room'), findsOneWidget);
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Group Name'),
+          'Temp Room',
+        );
+        Navigator.of(tester.element(find.text('Create Group Room'))).pop();
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     testWidgets(
       'HomeShell, ChatsTab, PeersTab, BoardTab & CreateTaskSheet have ZERO RenderFlex overflow at 360x640 textScale 1.3 in light & dark (KO & EN)',

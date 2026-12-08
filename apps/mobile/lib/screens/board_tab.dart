@@ -672,11 +672,11 @@ class _BoardTabState extends State<BoardTab> {
                   child: FilledButton.tonalIcon(
                     key: ValueKey('task-cycle-status-btn-${task.id}'),
                     style: FilledButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      minimumSize: const Size(48, 36),
+                      minimumSize: const Size(48, 48),
+                      tapTargetSize: MaterialTapTargetSize.padded,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,
-                        vertical: 6,
+                        vertical: 8,
                       ),
                     ),
                     onPressed: () => widget.controller.updateTask(
@@ -692,12 +692,13 @@ class _BoardTabState extends State<BoardTab> {
                 ),
                 if (task.assignees.isNotEmpty)
                   OutlinedButton.icon(
+                    key: ValueKey('task-followup-btn-${task.id}'),
                     style: OutlinedButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      minimumSize: const Size(48, 36),
+                      minimumSize: const Size(48, 48),
+                      tapTargetSize: MaterialTapTargetSize.padded,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
-                        vertical: 6,
+                        vertical: 8,
                       ),
                     ),
                     onPressed: () => _showFollowupDialog(task),
@@ -710,11 +711,11 @@ class _BoardTabState extends State<BoardTab> {
                 OutlinedButton(
                   key: ValueKey('task-topic-chat-btn-${task.id}'),
                   style: OutlinedButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    minimumSize: const Size(48, 36),
+                    minimumSize: const Size(48, 48),
+                    tapTargetSize: MaterialTapTargetSize.padded,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
-                      vertical: 6,
+                      vertical: 8,
                     ),
                   ),
                   onPressed: () => _openTaskTopicChat(task),
