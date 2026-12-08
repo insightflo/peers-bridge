@@ -1,6 +1,8 @@
 package config
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -73,5 +75,48 @@ func TestR2WriteJSONAtomicConcurrent(t *testing.T) {
 		if strings.HasPrefix(entry.Name(), tmpPrefix) {
 			t.Fatalf("temporary state file remained: %s", entry.Name())
 		}
+	}
+}
+
+func TestR2SlugifyNonASCIISuffixPreventsCollisions(t *testing.T) {
+	for input, want := range map[string]string{
+		"My-Bot_1":        "my-bot_1",
+		"  spaced name  ": "spaced-name",
+		"agent":           "agent",
+	} {
+		if got := slugify(input); got != want {
+			t.Fatalf("ASCII slugify(%q)=%q want %q", input, got, want)
+		}
+	}
+
+	names := []string{"맥비서", "돌쇠", "리서처", "bot-맥비서", "bot-돌쇠"}
+	seen := map[string]string{}
+	for _, name := range names {
+		got := slugify(name)
+		sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(name))))
+		suffix := hex.EncodeToString(sum[:4])
+		if len(suffix) != 8 || !strings.HasSuffix(got, "-"+suffix) {
+			t.Fatalf("slugify(%q)=%q does not end with deterministic sha256 suffix %q", name, got, suffix)
+		}
+		if prev, exists := seen[got]; exists {
+			t.Fatalf("slug collision for %q and %q: %q", prev, name, got)
+		}
+		seen[got] = name
+		if again := slugify(name); again != got {
+			t.Fatalf("slugify(%q) is not deterministic: %q then %q", name, got, again)
+		}
+	}
+	for _, name := range []string{"맥비서", "돌쇠", "리서처"} {
+		if got := slugify(name); !strings.HasPrefix(got, "agent-") {
+			t.Fatalf("pure non-ASCII slugify(%q)=%q does not use agent prefix", name, got)
+		}
+	}
+	for _, name := range []string{"bot-맥비서", "bot-돌쇠"} {
+		if got := slugify(name); !strings.HasPrefix(got, "bot-") {
+			t.Fatalf("mixed non-ASCII slugify(%q)=%q does not preserve ASCII prefix", name, got)
+		}
+	}
+	if slugify("맥비서") == slugify("돌쇠") || slugify("bot-맥비서") == slugify("bot-돌쇠") {
+		t.Fatal("non-ASCII slugs collided")
 	}
 }

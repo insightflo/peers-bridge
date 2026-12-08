@@ -358,9 +358,13 @@ func (c *Client) loadPeerID() string {
 	c.mu.RUnlock()
 	st := c.loadState()
 	if s, ok := st["peer_id"].(string); ok {
-		c.mu.Lock()
-		c.peerID = s
-		c.mu.Unlock()
+		alias, _ := st["alias"].(string)
+		mismatchedAlias := strings.TrimSpace(alias) != "" && strings.TrimSpace(c.Name) != "" && !strings.EqualFold(strings.TrimSpace(alias), strings.TrimSpace(c.Name))
+		if !mismatchedAlias {
+			c.mu.Lock()
+			c.peerID = s
+			c.mu.Unlock()
+		}
 	}
 	c.mu.RLock()
 	id := c.peerID
@@ -378,15 +382,24 @@ func (c *Client) Clone() *Client {
 	}
 }
 
+func cloneAgentSpecs(agents []AgentSpec) []AgentSpec {
+	if agents == nil {
+		return nil
+	}
+	out := make([]AgentSpec, len(agents))
+	copy(out, agents)
+	return out
+}
+
 func (c *Client) AgentsSnapshot() []AgentSpec {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return append([]AgentSpec(nil), c.Agents...)
+	return cloneAgentSpecs(c.Agents)
 }
 
 func (c *Client) SetAgents(agents []AgentSpec) {
 	c.mu.Lock()
-	c.Agents = append([]AgentSpec(nil), agents...)
+	c.Agents = cloneAgentSpecs(agents)
 	c.mu.Unlock()
 }
 
@@ -518,7 +531,7 @@ func (c *Client) Heartbeat(ctx context.Context, id, updateStatus, updateDetail s
 	body := map[string]any{"id": id, "bridge_mode": "cloud"}
 	merge(body, clientMeta())
 	agents := c.AgentsSnapshot()
-	if len(agents) > 0 || c.Kind == "openbot-host" {
+	if agents != nil {
 		body["agents"] = agents
 	}
 	if updateStatus != "" {

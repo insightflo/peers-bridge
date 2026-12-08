@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -187,5 +189,109 @@ func TestR2ActivityDetailRuneSafe(t *testing.T) {
 		if r != '한' {
 			t.Fatalf("invalid utf8 truncation produced replacement/other rune: %q", detail)
 		}
+	}
+}
+
+func TestR2LoadPeerIDValidatesStateAlias(t *testing.T) {
+	writeState := func(t *testing.T, dir, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	peerIDWithState := func(t *testing.T, body string) string {
+		t.Helper()
+		c := testClient("http://example.invalid")
+		defer c.close()
+		writeState(t, c.dir, body)
+		return c.PeerID()
+	}
+
+	if got := peerIDWithState(t, `{"peer_id":"shared-peer","alias":"other-bot"}`); got != "" {
+		t.Fatalf("mismatched state alias loaded peer id %q", got)
+	}
+	if got := peerIDWithState(t, `{"peer_id":"matching-peer","alias":"TESTER"}`); got != "matching-peer" {
+		t.Fatalf("case-insensitive matching state alias got %q", got)
+	}
+	if got := peerIDWithState(t, `{"peer_id":"legacy-peer"}`); got != "legacy-peer" {
+		t.Fatalf("legacy state without alias got %q", got)
+	}
+
+	c := testClient("http://example.invalid")
+	defer c.close()
+	if err := c.SavePeerID("saved-peer"); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(c.dir, "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var state map[string]any
+	if err := json.Unmarshal(b, &state); err != nil {
+		t.Fatal(err)
+	}
+	if state["alias"] != "tester" {
+		t.Fatalf("saved state alias=%v", state["alias"])
+	}
+}
+
+func TestR2HeartbeatPreservesExplicitEmptyAgents(t *testing.T) {
+	var mu sync.Mutex
+	var bodies []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/heartbeat" {
+			w.WriteHeader(404)
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		bodies = append(bodies, string(b))
+		mu.Unlock()
+		fmt.Fprint(w, `{"ok":true}`)
+	}))
+	defer ts.Close()
+	c := testClient(ts.URL)
+	defer c.close()
+
+	c.SetAgents(nil)
+	if _, err := c.Heartbeat(context.Background(), "peer-1", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	c.SetAgents([]AgentSpec{})
+	if snapshot := c.AgentsSnapshot(); snapshot == nil {
+		t.Fatal("AgentsSnapshot turned an explicitly empty agents slice into nil")
+	}
+	if _, err := c.Heartbeat(context.Background(), "peer-1", "", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	mu.Lock()
+	if len(bodies) != 2 {
+		mu.Unlock()
+		t.Fatalf("heartbeat body count=%d", len(bodies))
+	}
+	nilBody, emptyBody := bodies[0], bodies[1]
+	mu.Unlock()
+
+	var nilPayload map[string]any
+	if err := json.Unmarshal([]byte(nilBody), &nilPayload); err != nil {
+		t.Fatal(err)
+	}
+	if value, exists := nilPayload["agents"]; exists {
+		t.Fatalf("nil agents should omit heartbeat agents field, got %v in %s", value, nilBody)
+	}
+	if !strings.Contains(emptyBody, `"agents":[]`) {
+		t.Fatalf("explicit empty agents should marshal as agents:[], body=%s", emptyBody)
+	}
+	if strings.Contains(emptyBody, `"agents":null`) {
+		t.Fatalf("explicit empty agents marshaled as null, body=%s", emptyBody)
+	}
+	var emptyPayload map[string]any
+	if err := json.Unmarshal([]byte(emptyBody), &emptyPayload); err != nil {
+		t.Fatal(err)
+	}
+	agents, exists := emptyPayload["agents"].([]any)
+	if !exists || len(agents) != 0 {
+		t.Fatalf("heartbeat agents payload=%v body=%s", emptyPayload["agents"], emptyBody)
 	}
 }

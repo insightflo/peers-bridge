@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,12 +39,82 @@ type OpenBotClient struct {
 
 func DefaultAutomationDir() string {
 	h, _ := os.UserHomeDir()
-	for _, p := range []string{filepath.Join(h, ".openbot", "automation"), filepath.Join(h, ".config", "openclaw", "automation"), filepath.Join(h, ".openclaw", "automation")} {
+	return defaultAutomationDirFor(runtime.GOOS, h, os.Getenv)
+}
+
+func defaultAutomationDirFor(goos, home string, envLookup func(string) string) string {
+	if envLookup == nil {
+		envLookup = os.Getenv
+	}
+	var primary string
+	switch goos {
+	case "darwin":
+		primary = filepath.Join(home, "Library", "Application Support", "OpenBot", "automation")
+	case "windows":
+		base := envLookup("APPDATA")
+		if base == "" {
+			base = filepath.Join(home, "AppData", "Roaming")
+		}
+		primary = filepath.Join(base, "OpenBot", "automation")
+	default:
+		base := envLookup("XDG_CONFIG_HOME")
+		if base == "" {
+			base = filepath.Join(home, ".config")
+		}
+		primary = filepath.Join(base, "OpenBot", "automation")
+	}
+	candidates := []string{
+		primary,
+		filepath.Join(home, ".openbot", "automation"),
+		filepath.Join(home, ".config", "openclaw", "automation"),
+		filepath.Join(home, ".openclaw", "automation"),
+	}
+	for _, p := range candidates {
 		if st, err := os.Stat(p); err == nil && st.IsDir() {
 			return p
 		}
 	}
-	return filepath.Join(h, ".openbot", "automation")
+	return primary
+}
+
+func DefaultOpenBotCLIPath() string {
+	h, _ := os.UserHomeDir()
+	return defaultCLIPathFor(runtime.GOOS, h, openBotCLIFileExists)
+}
+
+func openBotCLIFileExists(path string) bool {
+	st, err := os.Stat(path)
+	return err == nil && !st.IsDir()
+}
+
+func defaultCLIPathFor(goos, home string, existsFn func(string) bool) string {
+	if existsFn == nil {
+		existsFn = openBotCLIFileExists
+	}
+	legacy := filepath.Join(home, ".local", "share", "openclaw", "openbot-cli.mjs")
+	var candidates []string
+	switch goos {
+	case "darwin":
+		candidates = []string{"/Applications/OpenBot.app/Contents/Resources/cli/openbot-cli.mjs", legacy}
+	case "windows":
+		localAppData := os.Getenv("LOCALAPPDATA")
+		if localAppData == "" {
+			localAppData = filepath.Join(home, "AppData", "Local")
+		}
+		candidates = []string{filepath.Join(localAppData, "Programs", "OpenBot", "resources", "cli", "openbot-cli.mjs")}
+		if programFiles := os.Getenv("ProgramFiles"); programFiles != "" {
+			candidates = append(candidates, filepath.Join(programFiles, "OpenBot", "resources", "cli", "openbot-cli.mjs"))
+		}
+		candidates = append(candidates, legacy)
+	default:
+		candidates = []string{"/opt/OpenBot/app/resources/cli/openbot-cli.mjs", legacy}
+	}
+	for _, p := range candidates {
+		if existsFn(p) {
+			return p
+		}
+	}
+	return candidates[0]
 }
 
 func NewOpenBotClient(cliPath, nodeBin, automationDir, transport string) *OpenBotClient {
@@ -51,8 +122,7 @@ func NewOpenBotClient(cliPath, nodeBin, automationDir, transport string) *OpenBo
 		cliPath = os.Getenv("OPENBOT_CLI_PATH")
 	}
 	if cliPath == "" {
-		h, _ := os.UserHomeDir()
-		cliPath = filepath.Join(h, ".local", "share", "openclaw", "openbot-cli.mjs")
+		cliPath = DefaultOpenBotCLIPath()
 	}
 	if nodeBin == "" {
 		nodeBin = os.Getenv("OPENBOT_NODE_BIN")

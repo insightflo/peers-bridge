@@ -239,3 +239,104 @@ func TestDynamicOpenBotHostRegistrationServedDispatchAndEnvelope(t *testing.T) {
 		t.Fatalf("unknown-target fallback delivery=%+v text=%s", unknownPost, unknownPost.text)
 	}
 }
+
+func TestDefaultAutomationDirForPerOSPriority(t *testing.T) {
+	lookup := func(values map[string]string) func(string) string {
+		return func(key string) string { return values[key] }
+	}
+	assertPriority := func(t *testing.T, goos, home string, env map[string]string, primary string) {
+		t.Helper()
+		if got := defaultAutomationDirFor(goos, home, lookup(env)); got != primary {
+			t.Fatalf("absent automation dir got=%q want primary %q", got, primary)
+		}
+		legacy := filepath.Join(home, ".openbot", "automation")
+		if err := os.MkdirAll(legacy, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if got := defaultAutomationDirFor(goos, home, lookup(env)); got != legacy {
+			t.Fatalf("legacy fallback got=%q want %q", got, legacy)
+		}
+		if err := os.MkdirAll(primary, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if got := defaultAutomationDirFor(goos, home, lookup(env)); got != primary {
+			t.Fatalf("primary priority got=%q want %q", got, primary)
+		}
+	}
+
+	t.Run("darwin", func(t *testing.T) {
+		home := t.TempDir()
+		assertPriority(t, "darwin", home, map[string]string{}, filepath.Join(home, "Library", "Application Support", "OpenBot", "automation"))
+	})
+	t.Run("windows APPDATA set", func(t *testing.T) {
+		home := t.TempDir()
+		appdata := filepath.Join(home, "custom-roaming")
+		assertPriority(t, "windows", home, map[string]string{"APPDATA": appdata}, filepath.Join(appdata, "OpenBot", "automation"))
+	})
+	t.Run("windows APPDATA unset", func(t *testing.T) {
+		home := t.TempDir()
+		assertPriority(t, "windows", home, map[string]string{}, filepath.Join(home, "AppData", "Roaming", "OpenBot", "automation"))
+	})
+	t.Run("linux XDG set", func(t *testing.T) {
+		home := t.TempDir()
+		xdg := filepath.Join(home, "xdg-config")
+		assertPriority(t, "linux", home, map[string]string{"XDG_CONFIG_HOME": xdg}, filepath.Join(xdg, "OpenBot", "automation"))
+	})
+	t.Run("linux XDG unset", func(t *testing.T) {
+		home := t.TempDir()
+		assertPriority(t, "linux", home, map[string]string{}, filepath.Join(home, ".config", "OpenBot", "automation"))
+	})
+}
+
+func TestDefaultCLIPathForPerOSPriority(t *testing.T) {
+	home := t.TempDir()
+	legacy := filepath.Join(home, ".local", "share", "openclaw", "openbot-cli.mjs")
+	exists := func(paths ...string) func(string) bool {
+		set := map[string]bool{}
+		for _, path := range paths {
+			set[path] = true
+		}
+		return func(path string) bool { return set[path] }
+	}
+
+	macCLI := "/Applications/OpenBot.app/Contents/Resources/cli/openbot-cli.mjs"
+	if got := defaultCLIPathFor("darwin", home, exists(macCLI, legacy)); got != macCLI {
+		t.Fatalf("darwin bundled CLI got=%q want %q", got, macCLI)
+	}
+	if got := defaultCLIPathFor("darwin", home, exists(legacy)); got != legacy {
+		t.Fatalf("darwin legacy fallback got=%q want %q", got, legacy)
+	}
+	if got := defaultCLIPathFor("darwin", home, exists()); got != macCLI {
+		t.Fatalf("darwin absent CLI got=%q want bundled default %q", got, macCLI)
+	}
+
+	linuxCLI := "/opt/OpenBot/app/resources/cli/openbot-cli.mjs"
+	if got := defaultCLIPathFor("linux", home, exists(linuxCLI, legacy)); got != linuxCLI {
+		t.Fatalf("linux bundled CLI got=%q want %q", got, linuxCLI)
+	}
+	if got := defaultCLIPathFor("linux", home, exists(legacy)); got != legacy {
+		t.Fatalf("linux legacy fallback got=%q want %q", got, legacy)
+	}
+	if got := defaultCLIPathFor("linux", home, exists()); got != linuxCLI {
+		t.Fatalf("linux absent CLI got=%q want bundled default %q", got, linuxCLI)
+	}
+
+	localAppData := filepath.Join(home, "local-appdata")
+	programFiles := filepath.Join(home, "program-files")
+	t.Setenv("LOCALAPPDATA", localAppData)
+	t.Setenv("ProgramFiles", programFiles)
+	localCLI := filepath.Join(localAppData, "Programs", "OpenBot", "resources", "cli", "openbot-cli.mjs")
+	programCLI := filepath.Join(programFiles, "OpenBot", "resources", "cli", "openbot-cli.mjs")
+	if got := defaultCLIPathFor("windows", home, exists(localCLI, programCLI, legacy)); got != localCLI {
+		t.Fatalf("windows local CLI got=%q want %q", got, localCLI)
+	}
+	if got := defaultCLIPathFor("windows", home, exists(programCLI, legacy)); got != programCLI {
+		t.Fatalf("windows program-files CLI got=%q want %q", got, programCLI)
+	}
+	if got := defaultCLIPathFor("windows", home, exists(legacy)); got != legacy {
+		t.Fatalf("windows legacy fallback got=%q want %q", got, legacy)
+	}
+	if got := defaultCLIPathFor("windows", home, exists()); got != localCLI {
+		t.Fatalf("windows absent CLI got=%q want local default %q", got, localCLI)
+	}
+}

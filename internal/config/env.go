@@ -2,6 +2,8 @@ package config
 
 import (
 	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -179,10 +181,17 @@ func Resolve(opts Options) (Config, error) {
 }
 
 func slugify(s string) string {
-	s = strings.ToLower(strings.TrimSpace(s))
+	normalized := strings.ToLower(strings.TrimSpace(s))
+	hasNonASCII := false
+	for _, r := range normalized {
+		if r > 127 {
+			hasNonASCII = true
+			break
+		}
+	}
 	var b strings.Builder
 	lastDash := false
-	for _, r := range s {
+	for _, r := range normalized {
 		ok := (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '.' || r == '_' || r == '-'
 		if ok {
 			b.WriteRune(r)
@@ -194,7 +203,11 @@ func slugify(s string) string {
 	}
 	out := strings.Trim(b.String(), "-")
 	if out == "" {
-		return "agent"
+		out = "agent"
+	}
+	if hasNonASCII {
+		sum := sha256.Sum256([]byte(normalized))
+		out += "-" + hex.EncodeToString(sum[:4])
 	}
 	return out
 }
