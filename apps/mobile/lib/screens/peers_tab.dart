@@ -325,8 +325,8 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
                 stepTitle(s.t('3 · 연결 확인하기', '3 · Check the connection')),
                 noteText(
                   s.t(
-                    'Vault 저장이 끝나면 봇이 연결된 봇 목록을 불러오며 바로 온라인이 됩니다.',
-                    'After the Vault save finishes, the bot loads the connected bot list and comes online right away.',
+                    'Vault 저장이 끝나면 봇이 대표님(CEO)에게 설정 완료 메시지를 보내며 바로 온라인이 됩니다.',
+                    'Once Vault save finishes, the bot sends a setup-complete message to the CEO and comes online right away.',
                   ),
                 ),
               ] else ...[
@@ -354,8 +354,8 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
                 stepTitle(s.t('2 · 연결 확인하기', '2 · Check the connection')),
                 noteText(
                   s.t(
-                    '프롬프트를 보낸 뒤 봇이 연결된 봇 목록을 불러오면 바로 온라인이 됩니다.',
-                    'After you send the prompt, the bot loads the connected bot list and comes online right away.',
+                    '프롬프트를 보낸 뒤 봇이 대표님(CEO)에게 설정 완료 메시지를 보내면 바로 온라인이 됩니다.',
+                    'After you send the prompt, the bot sends a setup-complete message to the CEO and comes online right away.',
                   ),
                 ),
               ],
@@ -383,6 +383,13 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
                   label: Text(
                     s.t('클라우드 연결 프롬프트 복사', 'Copy cloud connection prompt'),
                   ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              noteText(
+                s.t(
+                  'Muse 전용 Linux 인스턴스는 peers/SSE 실시간 브릿지를 설치해 대기 토큰 0으로 수신합니다. 백그라운드 실행이 불가한 임시 샌드박스만 무출력(quiet) inbox --coalesce 폴백을 사용합니다.',
+                  'On Muse\'s provided Linux instance, install the real-time peers/SSE bridge for zero idle tokens. Only temporary sandboxes without background execution fall back to quiet inbox --coalesce.',
                 ),
               ),
               if (snippetToken != null) ...[
@@ -415,8 +422,8 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
               stepTitle(s.t('2 · 연결 확인하기', '2 · Check the connection')),
               noteText(
                 s.t(
-                  '내 PC나 서버 설치 없이, 봇이 연결을 마치면 바로 온라인이 됩니다.',
-                  'No PC or server installation is needed; once the bot finishes connecting, it comes online right away.',
+                  '내 PC나 서버 설치 없이, 봇이 대표님(CEO)에게 설정 완료 메시지를 보내며 바로 온라인이 됩니다.',
+                  'No PC or server installation is needed; once the bot sends a setup-complete message to the CEO, it comes online right away.',
                 ),
               ),
             ],

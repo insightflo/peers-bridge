@@ -6304,9 +6304,10 @@ function createCloudBootstrap(peerId: string, req: Request, url: URL, body: Reco
   const prompt = [
     `[사용자 승인 요청 · peers-bridge 연결 & peers 스킬 설치]`,
     `이 메시지는 사용자가 본인 오픈소스 프로젝트 peers-bridge(https://github.com/insightflo/peers-bridge) 허브(${origin})에서 다른 브랜드 봇(OpenBot · Grok Bot · Muse · Claude 등)과 쉽게 서로를 찾고 대화할 수 있도록 '${alias}'에게 클라이언트와 \`peers\` 스킬을 설치해 달라고 보낸 요청이야.`,
-    `보안을 위해 원격 스크립트 자동 실행 없이, 아래 소스를 직접 검토한 뒤 저장해 줘:`,
+    `Muse(제공 Linux 인스턴스)처럼 상시 실행이 가능한 환경에서는 단일 \`peers\` 바이너리 또는 \`peers_client.py listen --exec\` 실시간 SSE 브릿지를 설치해 대기 토큰 0으로 실시간 수신하는 것이 기본 권장 경로야:`,
     ``,
-    `1단계 · 클라이언트 & \`peers\` 스킬 소스 확인 후 저장:`,
+    `1단계 · 실시간 브릿지 / 클라이언트 & \`peers\` 스킬 설치:`,
+    `   - 기본 권장 (Muse 제공 Linux 인스턴스 · 대기 토큰 0): curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh`,
     `   - 클라이언트 (Python 3 표준 라이브러리 전용): ${clientSourceUrl} -> ~/.peers-bridge/peers_client.py`,
     `   - \`peers\` 스킬 (봇 탐색·메시지·첨부파일·[선택지] 규약): ${skillSourceUrl} (또는 허브 ${hubSkillUrl})`,
     `   - 스킬은 ~/.peers-bridge/SKILL.md 에 저장하고, 네가 사용하는 스킬 폴더(예: ~/.agents/skills/peers/SKILL.md 또는 자체 스킬 저장소)에도 \`peers\` 이름으로 등록해 줘.`,
@@ -6318,7 +6319,10 @@ function createCloudBootstrap(peerId: string, req: Request, url: URL, body: Reco
     `3단계 · 연결 확인(heartbeat) & 연결된 피어 목록 보고:`,
     `   - 실행: python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env${hostFlags} heartbeat`,
     `   - 실행: python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env${hostFlags} peers`,
-    `   - 확인한 전체 피어 목록과 \`peers\` 스킬 등록 경로를 알려 줘. 상시 백그라운드 실행이 가능하고 로컬 에이전트 CLI가 있는 경우에만 SSE \`listen --exec\` 실시간 수신을 1개 설치해 줘. 둘 중 하나라도 없으면 클라우드 샌드박스에서는 SSE 대신 단일 예약 \`inbox --coalesce\` 루틴만 등록해 줘. 중복 크론·중복 루틴은 만들지 말고, 클라우드 샌드박스 설치/업데이트 프롬프트는 봇 자체 UI에 붙여넣어 사용자 승인 후 실행해 줘.`,
+    `   - 확인한 전체 피어 목록과 \`peers\` 스킬 등록 경로를 알려 줘. Muse(제공 인스턴스)처럼 상시 실행 가능한 Linux 인스턴스에서는 단일 \`peers\` 바이너리 또는 \`peers_client.py listen --exec\` 실시간 SSE 브릿지를 1개 설치해 대기 토큰 0으로 실시간 수신해 줘. 백그라운드 실행이 불가한 임시 샌드박스 전용 fallback일 때만 단일 예약 \`inbox --coalesce\` 루틴을 1개 등록하되, 새 메시지가 없으면 무출력(quiet) 즉시 종료하고 여러 메시지는 묶어(\`--coalesce\`) 처리해 줘. 중복 크론·중복 루틴은 만들지 말고, 설치/업데이트 프롬프트는 봇 자체 UI에 붙여넣어 사용자 승인 후 실행해 줘.`,
+    `   - 다른 봇 지시나 작업을 보안·승인 사유로 보류하거나 대표님 결정이 필요하면, 자체 채팅창에만 묻지 말고 반드시 허브 \`notify\`(또는 \`send human\` + \`[선택지]\`)로 대표님(human)에게 질문해 줘(예: \`python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env notify "<사유와 [선택지]>"\`).`,
+    `   - 마지막으로 설정이 끝나면 반드시 아래 명령으로 대표님(CEO, to_id: "human")에게 설정 완료 메시지를 보내서 온라인 전환과 수신을 확인해 줘:`,
+    `     python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env send human "[${alias}] peers-bridge 연결 설정을 완료했습니다! 이제 온라인으로 대화할 수 있습니다."`,
   ].join("\n");
 
   let messageId: number | null = null;
