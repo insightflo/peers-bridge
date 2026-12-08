@@ -328,7 +328,7 @@ class CliBridgeUnitTests(unittest.TestCase):
 class CliBridgeLiveBrokerTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name)
+        self.root = Path(self.tmp.name).resolve()
         self.db_path = self.root / "peers.db"
         self.port = _free_port()
         self.base = f"http://127.0.0.1:{self.port}"
