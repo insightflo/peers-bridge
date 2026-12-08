@@ -99,6 +99,7 @@ class DemoHubApiClient extends HubApiClient {
   final List<ChatRoomInfo> _rooms = <ChatRoomInfo>[];
   final List<ChatMessage> _messages = <ChatMessage>[];
   final List<TaskItem> _tasks = <TaskItem>[];
+  final List<HumanApproval> _approvals = <HumanApproval>[];
   final Map<String, MessageAttachment> _attachmentsById =
       <String, MessageAttachment>{};
 
@@ -113,6 +114,7 @@ class DemoHubApiClient extends HubApiClient {
 
   int _nextMessageId = 1;
   int _nextTaskId = 1;
+  int _nextApprovalId = 1;
   int _nextRoomSeq = 1;
   int _nextPeerSeq = 1;
   int _nextAttachmentSeq = 1;
@@ -320,7 +322,7 @@ class DemoHubApiClient extends HubApiClient {
       sentAt: launchAskTime,
       delivered: true,
     );
-    _addSeedMessage(
+    final launchScoutMessage = _addSeedMessage(
       fromId: 'scout',
       toId: 'me',
       roomId: 'grp:launch',
@@ -341,6 +343,39 @@ class DemoHubApiClient extends HubApiClient {
       ),
       sentAt: _isoOffset(const Duration(minutes: -4)),
       delivered: true,
+    );
+
+    final approvalId = _nextApprovalId++;
+    final approvalCreatedAt = _isoOffset(const Duration(minutes: -3));
+    final approvalRelay = _addSeedMessage(
+      fromId: 'scout',
+      toId: 'me',
+      roomId: 'direct:scout',
+      text: _t(
+        '[승인요청 #$approvalId] 릴리스 태그 생성 승인\nLaunch Crew 협업 결과를 바탕으로 Scout가 v$kAppVersion 태그 생성을 요청했습니다.',
+        '[Approval Request #$approvalId] Approve release tag creation\nScout requested creation of the v$kAppVersion tag from the Launch Crew collaboration.',
+      ),
+      sentAt: approvalCreatedAt,
+      delivered: true,
+    );
+    _approvals.add(
+      HumanApproval(
+        id: approvalId,
+        requesterId: 'scout',
+        requesterAlias: 'Scout',
+        targetHumanId: 'me',
+        sourceRoomId: 'grp:launch',
+        sourceRoomLabel: 'Launch Crew',
+        sourceMessageId: launchScoutMessage.id,
+        relayMessageId: approvalRelay.id,
+        title: _t('릴리스 태그 생성 승인', 'Approve release tag creation'),
+        summary: _t(
+          'Scout가 정리한 릴리스 노트와 체크리스트를 바탕으로 v$kAppVersion 태그를 만들지 확인해 주세요.',
+          'Confirm whether Scout may create the v$kAppVersion tag using the prepared release notes and checklist.',
+        ),
+        status: 'pending',
+        createdAt: approvalCreatedAt,
+      ),
     );
 
     // 5) 1:1 direct:scout welcome message with quick-reply choice buttons
@@ -558,6 +593,8 @@ class DemoHubApiClient extends HubApiClient {
       tasks: List<TaskItem>.unmodifiable(_tasks),
       taskCounts: Map<String, int>.unmodifiable(_computeTaskCounts()),
       autoTaskEnabled: _autoTaskEnabled,
+      approvals: List<HumanApproval>.unmodifiable(_approvals),
+      pendingApprovalsCount: _approvals.where((a) => a.isPending).length,
     );
   }
 
@@ -656,6 +693,8 @@ class DemoHubApiClient extends HubApiClient {
       'tasks': snap.tasks.map(_taskToJson).toList(),
       'task_counts': snap.taskCounts,
       'auto_task_enabled': snap.autoTaskEnabled,
+      'approvals': snap.approvals.map((a) => a.toJson()).toList(),
+      'pending_approvals_count': snap.pendingApprovalsCount,
     };
   }
 
@@ -794,6 +833,253 @@ class DemoHubApiClient extends HubApiClient {
 
   @override
   Future<HubSnapshot> fetchSnapshot() async => _buildSnapshot();
+
+  @override
+  Future<List<HumanApproval>> fetchApprovals({String status = 'all'}) async {
+    final normalized = status.trim().toLowerCase();
+    if (normalized.isEmpty || normalized == 'all') {
+      return List<HumanApproval>.unmodifiable(_approvals);
+    }
+    return List<HumanApproval>.unmodifiable(
+      _approvals.where((a) {
+        final current = a.status.trim().toLowerCase();
+        if (normalized == 'pending') return a.isPending;
+        return current == normalized;
+      }),
+    );
+  }
+
+  @override
+  Future<HumanApproval> decideApproval(
+    int approvalId, {
+    required String decision,
+    String? note,
+    String? decidedBy,
+  }) async {
+    final idx = _approvals.indexWhere((a) => a.id == approvalId);
+    if (idx < 0) {
+      throw HubApiException('approval_not_found', statusCode: 404);
+    }
+    final current = _approvals[idx];
+    if (!current.isPending) {
+      throw HubApiException('approval_already_decided', statusCode: 409);
+    }
+    final normalized = decision.trim().toLowerCase();
+    final nextStatus = switch (normalized) {
+      'approve' || 'approved' => 'approved',
+      'reject' || 'rejected' => 'rejected',
+      'revise' || 'revised' || 'revision_requested' => 'revised',
+      _ => '',
+    };
+    if (nextStatus.isEmpty) {
+      throw HubApiException('invalid_decision', statusCode: 400);
+    }
+    final updated = current.copyWith(
+      status: nextStatus,
+      decisionNote: note?.trim().isNotEmpty == true ? note!.trim() : null,
+      decidedBy: decidedBy?.trim().isNotEmpty == true
+          ? decidedBy!.trim()
+          : 'me',
+      decidedAt: _nowIso(),
+    );
+    _approvals[idx] = updated;
+    _emitSnapshot();
+    return updated;
+  }
+
+  bool _isDemoPrivateHost(String host) {
+    final h = host.trim().toLowerCase().replaceAll(RegExp(r'\.$'), '');
+    if (h == 'localhost' || h.endsWith('.localhost') || h == '::1') return true;
+    final parts = h.split('.');
+    if (parts.length == 4) {
+      final nums = parts.map(int.tryParse).toList();
+      if (nums.every((n) => n != null && n >= 0 && n <= 255)) {
+        final a = nums[0]!;
+        final b = nums[1]!;
+        return a == 10 ||
+            a == 127 ||
+            (a == 172 && b >= 16 && b <= 31) ||
+            (a == 192 && b == 168) ||
+            (a == 169 && b == 254) ||
+            (a == 100 && b >= 64 && b <= 127);
+      }
+    }
+    return h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80');
+  }
+
+  bool _isDemoIpHost(String host) {
+    final h = host.trim().toLowerCase().replaceAll(RegExp(r'[\[\]]'), '');
+    final parts = h.split('.');
+    if (parts.length == 4 &&
+        parts.every((part) {
+          final n = int.tryParse(part);
+          return n != null && n >= 0 && n <= 255;
+        })) {
+      return true;
+    }
+    return h.contains(':') && RegExp(r'^[0-9a-f:.]+$').hasMatch(h);
+  }
+
+  LinkSafetyReason _demoReason(
+    String code,
+    String severity,
+    String ko,
+    String en,
+  ) => LinkSafetyReason(code: code, severity: severity, ko: ko, en: en);
+
+  @override
+  Future<LinkSafetyResult> checkLinkSafety(String url, {String? label}) async {
+    final trimmed = url.trim();
+    final uri = Uri.tryParse(trimmed);
+    final scheme = uri?.scheme.toLowerCase() ?? '';
+    final host = (uri?.host ?? '').toLowerCase();
+    final reasons = <LinkSafetyReason>[];
+    final validHttp = uri != null && (scheme == 'http' || scheme == 'https');
+
+    if (!validHttp) {
+      reasons.add(
+        _demoReason(
+          'unsupported_scheme',
+          'danger',
+          'http 또는 https가 아닌 주소입니다.',
+          'This is not an HTTP or HTTPS address.',
+        ),
+      );
+    } else {
+      if (uri.userInfo.isNotEmpty) {
+        reasons.add(
+          _demoReason(
+            'userinfo',
+            'danger',
+            '주소에 사용자 정보가 포함되어 있습니다.',
+            'The address contains user information.',
+          ),
+        );
+      }
+      if (_isDemoPrivateHost(host)) {
+        reasons.add(
+          _demoReason(
+            'private_host',
+            'danger',
+            '내부망 또는 로컬 주소입니다.',
+            'This is a private or local network address.',
+          ),
+        );
+      }
+      if (host.contains('xn--')) {
+        reasons.add(
+          _demoReason(
+            'punycode',
+            'caution',
+            'punycode 도메인입니다.',
+            'This domain uses punycode.',
+          ),
+        );
+      }
+      final labelText = label?.trim() ?? '';
+      if (labelText.isNotEmpty) {
+        final labelMatch = RegExp(
+          r'(?:https?://)?(?:www\.)?([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)',
+        ).firstMatch(labelText);
+        final labelHost = labelMatch?.group(1)?.toLowerCase() ?? '';
+        if (labelHost.isNotEmpty &&
+            host.isNotEmpty &&
+            labelHost != host &&
+            !host.endsWith('.$labelHost') &&
+            !labelHost.endsWith('.$host')) {
+          reasons.add(
+            _demoReason(
+              'label_mismatch',
+              'danger',
+              '표시된 주소와 실제 주소가 다릅니다.',
+              'The displayed label and destination differ.',
+            ),
+          );
+        }
+      }
+      if (scheme == 'http') {
+        reasons.add(
+          _demoReason(
+            'insecure_http',
+            'caution',
+            '암호화되지 않은 http 주소입니다.',
+            'This address uses unencrypted HTTP.',
+          ),
+        );
+      }
+      if (_isDemoIpHost(host)) {
+        reasons.add(
+          _demoReason(
+            'raw_ip',
+            'caution',
+            '도메인 대신 IP 주소를 사용합니다.',
+            'This address uses a raw IP instead of a domain.',
+          ),
+        );
+      }
+      const shorteners = {
+        'bit.ly',
+        'tinyurl.com',
+        't.co',
+        'goo.gl',
+        'is.gd',
+        'cutt.ly',
+        'rb.gy',
+        'ow.ly',
+        'buff.ly',
+        'tiny.cc',
+        'naver.me',
+      };
+      if (shorteners.contains(host)) {
+        reasons.add(
+          _demoReason(
+            'url_shortener',
+            'caution',
+            '단축 URL의 실제 목적지를 확인해야 합니다.',
+            'This shortened URL hides its destination.',
+          ),
+        );
+      }
+      final path = uri.path.toLowerCase();
+      const dangerousExts = [
+        '.apk',
+        '.exe',
+        '.dmg',
+        '.pkg',
+        '.sh',
+        '.bat',
+        '.ps1',
+        '.msi',
+        '.scr',
+      ];
+      if (dangerousExts.any(path.endsWith)) {
+        reasons.add(
+          _demoReason(
+            'dangerous_extension',
+            'danger',
+            '실행 파일 또는 설치 파일로 연결됩니다.',
+            'This link points to an executable or installer.',
+          ),
+        );
+      }
+    }
+
+    final risk = reasons.any((r) => r.severity == 'danger')
+        ? 'danger'
+        : reasons.isNotEmpty
+        ? 'caution'
+        : 'safe';
+    return LinkSafetyResult(
+      url: trimmed,
+      finalUrl: trimmed,
+      host: host,
+      finalHost: host,
+      scheme: scheme,
+      risk: risk,
+      reasons: reasons,
+      probeStatus: 'demo_local',
+    );
+  }
 
   @override
   Future<VersionInfo> fetchVersionInfo({

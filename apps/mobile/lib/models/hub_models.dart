@@ -935,6 +935,210 @@ class DeletedPeerInfo {
       );
 }
 
+class HumanApproval {
+  const HumanApproval({
+    required this.id,
+    required this.requesterId,
+    this.requesterAlias = '',
+    this.targetHumanId = '',
+    this.sourceRoomId = '',
+    this.sourceRoomLabel = '',
+    this.sourceMessageId,
+    this.relayMessageId,
+    this.title = '',
+    this.summary = '',
+    this.status = 'pending',
+    this.decisionNote,
+    this.decidedBy,
+    this.createdAt = '',
+    this.decidedAt,
+  });
+
+  final int id;
+  final String requesterId;
+  final String requesterAlias;
+  final String targetHumanId;
+  final String sourceRoomId;
+  final String sourceRoomLabel;
+  final int? sourceMessageId;
+  final int? relayMessageId;
+  final String title;
+  final String summary;
+  final String status;
+  final String? decisionNote;
+  final String? decidedBy;
+  final String createdAt;
+  final String? decidedAt;
+
+  bool get isPending => status.trim().toLowerCase() == 'pending';
+
+  HumanApproval copyWith({
+    String? status,
+    String? decisionNote,
+    String? decidedBy,
+    String? decidedAt,
+  }) => HumanApproval(
+    id: id,
+    requesterId: requesterId,
+    requesterAlias: requesterAlias,
+    targetHumanId: targetHumanId,
+    sourceRoomId: sourceRoomId,
+    sourceRoomLabel: sourceRoomLabel,
+    sourceMessageId: sourceMessageId,
+    relayMessageId: relayMessageId,
+    title: title,
+    summary: summary,
+    status: status ?? this.status,
+    decisionNote: decisionNote ?? this.decisionNote,
+    decidedBy: decidedBy ?? this.decidedBy,
+    createdAt: createdAt,
+    decidedAt: decidedAt ?? this.decidedAt,
+  );
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'requester_id': requesterId,
+    'requester_alias': requesterAlias,
+    'target_human_id': targetHumanId,
+    'source_room_id': sourceRoomId,
+    'source_room_label': sourceRoomLabel,
+    'source_message_id': sourceMessageId,
+    'relay_message_id': relayMessageId,
+    'title': title,
+    'summary': summary,
+    'status': status,
+    'decision_note': decisionNote,
+    'decided_by': decidedBy,
+    'created_at': createdAt,
+    'decided_at': decidedAt,
+  };
+
+  factory HumanApproval.fromJson(Map<String, dynamic> json) => HumanApproval(
+    id: (json['id'] as num?)?.toInt() ?? 0,
+    requesterId: (json['requester_id'] ?? '').toString(),
+    requesterAlias: (json['requester_alias'] ?? '').toString(),
+    targetHumanId: (json['target_human_id'] ?? '').toString(),
+    sourceRoomId: (json['source_room_id'] ?? '').toString(),
+    sourceRoomLabel: (json['source_room_label'] ?? '').toString(),
+    sourceMessageId: (json['source_message_id'] as num?)?.toInt(),
+    relayMessageId: (json['relay_message_id'] as num?)?.toInt(),
+    title: (json['title'] ?? '').toString(),
+    summary: (json['summary'] ?? '').toString(),
+    status: (json['status'] ?? 'pending').toString(),
+    decisionNote: json['decision_note']?.toString(),
+    decidedBy: json['decided_by']?.toString(),
+    createdAt: (json['created_at'] ?? '').toString(),
+    decidedAt: json['decided_at']?.toString(),
+  );
+}
+
+class LinkSafetyReason {
+  const LinkSafetyReason({
+    required this.code,
+    required this.severity,
+    required this.ko,
+    required this.en,
+  });
+
+  final String code;
+  final String severity;
+  final String ko;
+  final String en;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'code': code,
+    'severity': severity,
+    'ko': ko,
+    'en': en,
+  };
+
+  factory LinkSafetyReason.fromJson(Map<String, dynamic> json) =>
+      LinkSafetyReason(
+        code: (json['code'] ?? '').toString(),
+        severity: (json['severity'] ?? 'caution').toString(),
+        ko: (json['ko'] ?? '').toString(),
+        en: (json['en'] ?? '').toString(),
+      );
+}
+
+class LinkSafetyResult {
+  const LinkSafetyResult({
+    required this.url,
+    required this.finalUrl,
+    required this.host,
+    required this.finalHost,
+    required this.scheme,
+    required this.risk,
+    this.reasons = const [],
+    this.redirectCount = 0,
+    this.httpStatus = 0,
+    this.contentType = '',
+    this.probeStatus = 'local',
+  });
+
+  final String url;
+  final String finalUrl;
+  final String host;
+  final String finalHost;
+  final String scheme;
+  final String risk;
+  final List<LinkSafetyReason> reasons;
+  final int redirectCount;
+  final int httpStatus;
+  final String contentType;
+  final String probeStatus;
+
+  LinkSafetyResult copyWith({
+    String? finalUrl,
+    String? finalHost,
+    String? risk,
+    List<LinkSafetyReason>? reasons,
+    int? redirectCount,
+    int? httpStatus,
+    String? contentType,
+    String? probeStatus,
+  }) => LinkSafetyResult(
+    url: url,
+    finalUrl: finalUrl ?? this.finalUrl,
+    host: host,
+    finalHost: finalHost ?? this.finalHost,
+    scheme: scheme,
+    risk: risk ?? this.risk,
+    reasons: reasons ?? this.reasons,
+    redirectCount: redirectCount ?? this.redirectCount,
+    httpStatus: httpStatus ?? this.httpStatus,
+    contentType: contentType ?? this.contentType,
+    probeStatus: probeStatus ?? this.probeStatus,
+  );
+
+  factory LinkSafetyResult.fromJson(Map<String, dynamic> json) {
+    final rawReasons = json['reasons'];
+    final reasons = <LinkSafetyReason>[];
+    if (rawReasons is List) {
+      for (final item in rawReasons) {
+        if (item is Map<String, dynamic>) {
+          reasons.add(LinkSafetyReason.fromJson(item));
+        }
+      }
+    }
+    final url = (json['url'] ?? '').toString();
+    final host = (json['host'] ?? '').toString();
+    return LinkSafetyResult(
+      url: url,
+      finalUrl: (json['final_url'] ?? url).toString(),
+      host: host,
+      finalHost: (json['final_host'] ?? host).toString(),
+      scheme: (json['scheme'] ?? '').toString(),
+      risk: (json['risk'] ?? 'safe').toString(),
+      reasons: reasons,
+      redirectCount: (json['redirect_count'] as num?)?.toInt() ?? 0,
+      httpStatus: (json['http_status'] as num?)?.toInt() ?? 0,
+      contentType: (json['content_type'] ?? '').toString(),
+      probeStatus: (json['probe_status'] ?? 'local').toString(),
+    );
+  }
+}
+
 class HubSnapshot {
   const HubSnapshot({
     required this.peers,
@@ -943,6 +1147,8 @@ class HubSnapshot {
     required this.tasks,
     required this.taskCounts,
     required this.autoTaskEnabled,
+    this.approvals = const [],
+    this.pendingApprovalsCount = 0,
   });
 
   final List<PeerInfo> peers;
@@ -951,6 +1157,8 @@ class HubSnapshot {
   final List<TaskItem> tasks;
   final Map<String, int> taskCounts;
   final bool autoTaskEnabled;
+  final List<HumanApproval> approvals;
+  final int pendingApprovalsCount;
 
   factory HubSnapshot.fromJson(Map<String, dynamic> json) {
     final rawPeers = (json['peers'] as List? ?? const [])
@@ -989,6 +1197,11 @@ class HubSnapshot {
         taskCounts[entry.key.toString()] = (entry.value as num?)?.toInt() ?? 0;
       }
     }
+    final approvals = (json['approvals'] as List? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(HumanApproval.fromJson)
+        .toList();
+    final pendingFromJson = (json['pending_approvals_count'] as num?)?.toInt();
     return HubSnapshot(
       peers: peers,
       recentMessages: recentMessages,
@@ -996,6 +1209,9 @@ class HubSnapshot {
       tasks: tasks,
       taskCounts: taskCounts,
       autoTaskEnabled: json['auto_task_enabled'] == true,
+      approvals: approvals,
+      pendingApprovalsCount:
+          pendingFromJson ?? approvals.where((a) => a.isPending).length,
     );
   }
 }

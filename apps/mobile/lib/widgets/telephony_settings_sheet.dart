@@ -638,6 +638,39 @@ class _TelephonySettingsSheetBodyState
                 ),
               ),
               const SizedBox(height: 12),
+              Container(
+                key: const ValueKey('telephony-companion-guide'),
+                width: double.infinity,
+                padding: const EdgeInsets.all(11),
+                decoration: BoxDecoration(
+                  color: AppColors.teal.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: AppColors.teal.withValues(alpha: 0.32),
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.phonelink_setup_outlined,
+                      size: 18,
+                      color: AppColors.teal,
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Text(
+                        s.t(
+                          'peers-bridge는 Google Play 전화·문자 권한 정책 때문에 요약을 받는 허브 역할만 합니다. 010 폰에는 android-call-agent, Tasker, MacroDroid 같은 별도 보조 앱을 설치한 뒤 Webhook URL과 연결 키를 붙여 넣어 주세요.',
+                          'peers-bridge only receives summaries because of Google Play call/SMS permission rules. Install a separate companion app such as android-call-agent, Tasker, or MacroDroid on the 010 phone, then paste the Webhook URL and connection key there.',
+                        ),
+                        style: const TextStyle(fontSize: 11.8, height: 1.36),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
               SwitchListTile(
                 key: const ValueKey('telephony-enabled-switch'),
                 contentPadding: EdgeInsets.zero,
