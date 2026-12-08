@@ -1,10 +1,72 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/hub_models.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
 import 'chat_room_screen.dart';
+
+const String _kBoardViewPrefKey = 'peers_bridge.boardView';
+const String _kBoardSavedViewsPrefKey = 'peers_bridge.boardSavedViews';
+
+enum _BoardSort { newest, priority, status }
+
+class _SavedBoardPreset {
+  const _SavedBoardPreset({
+    required this.id,
+    required this.name,
+    this.status = 'all',
+    this.highOnly = false,
+    this.assignee,
+    this.query = '',
+    this.sort = _BoardSort.newest,
+  });
+
+  final String id;
+  final String name;
+  final String status;
+  final bool highOnly;
+  final String? assignee;
+  final String query;
+  final _BoardSort sort;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'name': name,
+    'status': status,
+    'highOnly': highOnly,
+    'assignee': assignee,
+    'query': query,
+    'sort': sort.name,
+  };
+
+  static _SavedBoardPreset? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final id = (raw['id'] ?? '').toString().trim();
+    final name = (raw['name'] ?? '').toString().trim();
+    if (id.isEmpty || name.isEmpty) return null;
+    final sortRaw = (raw['sort'] ?? 'newest').toString();
+    final sort = _BoardSort.values.firstWhere(
+      (e) => e.name == sortRaw,
+      orElse: () => _BoardSort.newest,
+    );
+    final assigneeRaw = raw['assignee']?.toString().trim();
+    return _SavedBoardPreset(
+      id: id,
+      name: name,
+      status: (raw['status'] ?? 'all').toString(),
+      highOnly: raw['highOnly'] == true,
+      assignee: (assigneeRaw != null && assigneeRaw.isNotEmpty)
+          ? assigneeRaw
+          : null,
+      query: (raw['query'] ?? '').toString(),
+      sort: sort,
+    );
+  }
+}
 
 class BoardTab extends StatefulWidget {
   const BoardTab({super.key, required this.controller});
@@ -19,13 +81,226 @@ class _BoardTabState extends State<BoardTab> {
   String _statusFilter = 'all';
   bool _highPriorityOnly = false;
   String? _assigneeFilter;
+  String _viewMode = 'board';
+  _BoardSort _sortBy = _BoardSort.newest;
+  List<_SavedBoardPreset> _savedPresets = const [];
+  String? _activePresetId;
+  bool _sheetOpen = false;
+  bool _quickAdding = false;
   final _searchCtrl = TextEditingController();
+  final _quickAddCtrl = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadBoardPrefs();
+  }
 
   @override
   void dispose() {
     _searchCtrl.dispose();
+    _quickAddCtrl.dispose();
     super.dispose();
   }
+
+  Future<void> _loadBoardPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedView = prefs.getString(_kBoardViewPrefKey);
+      final rawPresets = prefs.getString(_kBoardSavedViewsPrefKey);
+      final loadedPresets = <_SavedBoardPreset>[];
+      if (rawPresets != null && rawPresets.trim().isNotEmpty) {
+        final decoded = jsonDecode(rawPresets);
+        if (decoded is List) {
+          for (final item in decoded) {
+            final preset = _SavedBoardPreset.fromJson(item);
+            if (preset != null) loadedPresets.add(preset);
+          }
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        if (savedView == 'board' || savedView == 'list') {
+          _viewMode = savedView!;
+        }
+        _savedPresets = loadedPresets;
+      });
+    } catch (_) {
+      // Ignore storage read errors in constrained environments.
+    }
+  }
+
+  Future<void> _toggleViewMode() async {
+    final next = _viewMode == 'board' ? 'list' : 'board';
+    setState(() => _viewMode = next);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kBoardViewPrefKey, next);
+    } catch (_) {}
+  }
+
+  Future<void> _persistSavedPresets(List<_SavedBoardPreset> next) async {
+    setState(() => _savedPresets = next);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _kBoardSavedViewsPrefKey,
+        jsonEncode(next.map((p) => p.toJson()).toList()),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _submitQuickAdd() async {
+    final title = _quickAddCtrl.text.trim();
+    if (title.isEmpty || _quickAdding) return;
+    final s = AppStrings.of(context, widget.controller);
+    setState(() => _quickAdding = true);
+    try {
+      await widget.controller.createTask(
+        title: title,
+        status: 'queued',
+        dispatch: false,
+      );
+      if (!mounted) return;
+      _quickAddCtrl.clear();
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 2),
+            content: Text(s.t('업무를 빠르게 등록했습니다.', 'Task added to queue.')),
+          ),
+        );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(s.t('업무 등록 실패: $e', 'Failed to add task: $e'))),
+      );
+    } finally {
+      if (mounted) setState(() => _quickAdding = false);
+    }
+  }
+
+  Future<void> _promptSavePreset() async {
+    final s = AppStrings.of(context, widget.controller);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (_) => _SaveBoardPresetDialog(s: s),
+    );
+    if (name == null || name.trim().isEmpty || !mounted) return;
+    final preset = _SavedBoardPreset(
+      id: 'preset_${DateTime.now().microsecondsSinceEpoch}',
+      name: name.trim(),
+      status: _statusFilter,
+      highOnly: _highPriorityOnly,
+      assignee: _assigneeFilter,
+      query: _searchCtrl.text.trim(),
+      sort: _sortBy,
+    );
+    await _persistSavedPresets([..._savedPresets, preset]);
+    if (!mounted) return;
+    setState(() => _activePresetId = preset.id);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(
+            s.t(
+              '필터 프리셋 "${preset.name}" 저장됨',
+              'Saved filter preset "${preset.name}".',
+            ),
+          ),
+        ),
+      );
+  }
+
+  void _applyPreset(_SavedBoardPreset preset) {
+    _searchCtrl.text = preset.query;
+    setState(() {
+      _statusFilter = preset.status;
+      _highPriorityOnly = preset.highOnly;
+      _assigneeFilter = preset.assignee;
+      _sortBy = preset.sort;
+      _activePresetId = preset.id;
+    });
+  }
+
+  Future<void> _deletePreset(_SavedBoardPreset preset) async {
+    final next = _savedPresets.where((p) => p.id != preset.id).toList();
+    if (_activePresetId == preset.id) {
+      _activePresetId = null;
+    }
+    await _persistSavedPresets(next);
+  }
+
+  int _statusRank(String status) => switch (status) {
+    'queued' || 'todo' => 0,
+    'in_progress' => 1,
+    'review' => 2,
+    'done' => 3,
+    _ => 4,
+  };
+
+  int _priorityRank(String priority) => switch (priority.toLowerCase()) {
+    'high' => 0,
+    'normal' => 1,
+    'low' => 2,
+    _ => 3,
+  };
+
+  DateTime? _parseTaskTime(TaskItem t) {
+    final raw = t.updatedAt.trim().isNotEmpty
+        ? t.updatedAt.trim()
+        : t.createdAt.trim();
+    if (raw.isEmpty) return null;
+    return DateTime.tryParse(raw);
+  }
+
+  List<TaskItem> _sortTasks(List<TaskItem> items) {
+    final indexMap = <int, int>{
+      for (var i = 0; i < items.length; i++) items[i].id: i,
+    };
+    int compareNewest(TaskItem a, TaskItem b) {
+      final ta = _parseTaskTime(a);
+      final tb = _parseTaskTime(b);
+      if (ta != null && tb != null) {
+        final cmp = tb.compareTo(ta);
+        if (cmp != 0) return cmp;
+      } else if (ta != null) {
+        return -1;
+      } else if (tb != null) {
+        return 1;
+      }
+      return (indexMap[a.id] ?? 0).compareTo(indexMap[b.id] ?? 0);
+    }
+
+    final sorted = List<TaskItem>.from(items);
+    sorted.sort((a, b) {
+      return switch (_sortBy) {
+        _BoardSort.newest => compareNewest(a, b),
+        _BoardSort.priority => () {
+          final p = _priorityRank(a.priority).compareTo(_priorityRank(b.priority));
+          if (p != 0) return p;
+          return compareNewest(a, b);
+        }(),
+        _BoardSort.status => () {
+          final st = _statusRank(a.status).compareTo(_statusRank(b.status));
+          if (st != 0) return st;
+          final p = _priorityRank(a.priority).compareTo(_priorityRank(b.priority));
+          if (p != 0) return p;
+          return compareNewest(a, b);
+        }(),
+      };
+    });
+    return sorted;
+  }
+
+  String _sortLabel(AppStrings s, _BoardSort sort) => switch (sort) {
+    _BoardSort.newest => s.t('최신순', 'Newest'),
+    _BoardSort.priority => s.t('우선순위순', 'Priority'),
+    _BoardSort.status => s.t('상태순', 'Status'),
+  };
 
   String _statusLabel(AppStrings s, String status) => switch (status) {
         'queued' || 'todo' => s.t('⏳ 대기', '⏳ Queued'),
@@ -41,7 +316,7 @@ class _BoardTabState extends State<BoardTab> {
         'in_progress' => isDark ? AppColors.cyan : AppColors.cyanLightText,
         'review' => isDark ? AppColors.amber : AppColors.amberLightText,
         'done' => isDark ? AppColors.emerald : AppColors.emeraldLightText,
-        _ => isDark ? AppColors.teal : AppColors.lightTeal,
+        _ => isDark ? AppColors.teal : AppColors.chatUnreadLight,
       };
 
   (String nextStatus, String label, IconData icon) _nextStatusAction(
@@ -76,49 +351,56 @@ class _BoardTabState extends State<BoardTab> {
       };
 
   Future<void> _showCreateTaskSheet() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => _CreateTaskSheet(controller: widget.controller),
-    );
+    if (mounted) setState(() => _sheetOpen = true);
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        builder: (_) => _CreateTaskSheet(controller: widget.controller),
+      );
+    } finally {
+      if (mounted) setState(() => _sheetOpen = false);
+    }
+  }
+
+  Future<void> _showTaskDetailSheet(TaskItem task) async {
+    if (mounted) setState(() => _sheetOpen = true);
+    String? jumpRoomId;
+    try {
+      jumpRoomId = await showModalBottomSheet<String>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (_) => _TaskDetailSheet(
+          controller: widget.controller,
+          initialTask: task,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _sheetOpen = false);
+    }
+    if (jumpRoomId != null && jumpRoomId.trim().isNotEmpty && mounted) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => ChatRoomScreen(
+            controller: widget.controller,
+            roomId: jumpRoomId!.trim(),
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _showFollowupDialog(TaskItem task) async {
     final s = AppStrings.of(context, widget.controller);
-    final ctrl = TextEditingController();
     final sent = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(s.t('↪ 이어서 지시 · #${task.id}', '↪ Follow Up · #${task.id}')),
-        content: TextField(
-          controller: ctrl,
-          maxLines: 3,
-          autofocus: true,
-          decoration: InputDecoration(
-            hintText: s.t(
-              '담당 봇에게 보낼 추가 지시를 입력하세요…',
-              'Enter follow-up instructions for the assigned bot…',
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(s.t('취소', 'Cancel')),
-          ),
-          FilledButton(
-            onPressed: () async {
-              if (ctrl.text.trim().isEmpty) return;
-              await widget.controller.followupTask(task.id, ctrl.text.trim());
-              if (!ctx.mounted) return;
-              Navigator.of(ctx).pop(true);
-            },
-            child: Text(s.t('전송', 'Send')),
-          ),
-        ],
+      builder: (_) => _TaskFollowupDialog(
+        controller: widget.controller,
+        task: task,
+        s: s,
       ),
     );
-    ctrl.dispose();
     if (sent == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -257,6 +539,8 @@ class _BoardTabState extends State<BoardTab> {
       return true;
     }).toList();
 
+    final sortedTasks = _sortTasks(filtered);
+
     final highCount = widget.controller.tasks
         .where((t) => t.priority.toLowerCase() == 'high')
         .length;
@@ -294,52 +578,216 @@ class _BoardTabState extends State<BoardTab> {
       ),
     ];
 
+    final urgentPresetSelected =
+        _activePresetId == 'builtin_urgent' ||
+        (_statusFilter == 'all' &&
+            _highPriorityOnly &&
+            _assigneeFilter == null &&
+            query.isEmpty);
+    final reviewPresetSelected =
+        _activePresetId == 'builtin_review' ||
+        (_statusFilter == 'review' &&
+            !_highPriorityOnly &&
+            _assigneeFilter == null &&
+            query.isEmpty);
+    final accentFg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+
     return Scaffold(
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
-            child: TextField(
-              key: const Key('board-search-field'),
-              controller: _searchCtrl,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                hintText: s.t('업무 검색…', 'Search tasks…'),
-                prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                isDense: true,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(22),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(22),
-                  borderSide: BorderSide(
-                    color: isDark
-                        ? AppColors.darkBorderSubtle
-                        : AppColors.lightBorder,
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    key: const Key('board-search-field'),
+                    controller: _searchCtrl,
+                    onChanged: (_) => setState(() => _activePresetId = null),
+                    decoration: InputDecoration(
+                      hintText: s.t('업무 검색…', 'Search tasks…'),
+                      prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(22),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(22),
+                        borderSide: BorderSide(
+                          color: isDark
+                              ? AppColors.darkBorderSubtle
+                              : AppColors.lightBorder,
+                        ),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(22),
+                        borderSide: const BorderSide(
+                          color: AppColors.teal,
+                          width: 1.4,
+                        ),
+                      ),
+                      suffixIcon: _searchCtrl.text.isNotEmpty
+                          ? IconButton(
+                              tooltip: s.t('검색어 지우기', 'Clear search'),
+                              icon: const Icon(Icons.clear, size: 18),
+                              onPressed: () {
+                                _searchCtrl.clear();
+                                setState(() => _activePresetId = null);
+                              },
+                            )
+                          : null,
+                    ),
                   ),
                 ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(22),
-                  borderSide: const BorderSide(
-                    color: AppColors.teal,
-                    width: 1.4,
+                const SizedBox(width: 4),
+                Semantics(
+                  button: true,
+                  label: _viewMode == 'board'
+                      ? s.t('컴팩트 리스트 보기로 전환', 'Switch to compact list view')
+                      : s.t('보드 보기로 전환', 'Switch to board view'),
+                  child: IconButton(
+                    key: const Key('board-view-toggle'),
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      visualDensity: VisualDensity.standard,
+                    ),
+                    tooltip: _viewMode == 'board'
+                        ? s.t('리스트 보기', 'Compact list')
+                        : s.t('보드 보기', 'Board view'),
+                    icon: Icon(
+                      _viewMode == 'board'
+                          ? Icons.view_list_rounded
+                          : Icons.view_agenda_outlined,
+                      color: accentFg,
+                    ),
+                    onPressed: _toggleViewMode,
                   ),
                 ),
-                suffixIcon: _searchCtrl.text.isNotEmpty
-                    ? IconButton(
-                        tooltip: s.t('검색어 지우기', 'Clear search'),
-                        icon: const Icon(Icons.clear, size: 18),
-                        onPressed: () {
-                          _searchCtrl.clear();
-                          setState(() {});
-                        },
-                      )
-                    : null,
-              ),
+                Semantics(
+                  button: true,
+                  label: s.t(
+                    '정렬: ${_sortLabel(s, _sortBy)}',
+                    'Sort: ${_sortLabel(s, _sortBy)}',
+                  ),
+                  child: PopupMenuButton<_BoardSort>(
+                    key: const Key('board-sort-btn'),
+                    tooltip: s.t(
+                      '정렬 (${_sortLabel(s, _sortBy)})',
+                      'Sort (${_sortLabel(s, _sortBy)})',
+                    ),
+                    onSelected: (value) => setState(() {
+                      _sortBy = value;
+                      _activePresetId = null;
+                    }),
+                    itemBuilder: (_) => [
+                      for (final option in _BoardSort.values)
+                        PopupMenuItem<_BoardSort>(
+                          key: ValueKey('board-sort-option-${option.name}'),
+                          value: option,
+                          child: Row(
+                            children: [
+                              Icon(
+                                _sortBy == option
+                                    ? Icons.check_rounded
+                                    : Icons.sort_rounded,
+                                size: 17,
+                                color: _sortBy == option ? accentFg : null,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(_sortLabel(s, option)),
+                            ],
+                          ),
+                        ),
+                    ],
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 48,
+                      ),
+                      child: Center(
+                        child: Icon(
+                          Icons.sort_rounded,
+                          size: 22,
+                          color: accentFg,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
+            child: _sheetOpen
+                ? const SizedBox(height: 48)
+                : Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          key: const Key('board-quick-add-field'),
+                          controller: _quickAddCtrl,
+                          textInputAction: TextInputAction.done,
+                          onSubmitted: (_) => _submitQuickAdd(),
+                          decoration: InputDecoration(
+                            hintText: s.t(
+                              '빠른 업무 추가 후 Enter…',
+                              'Quick add task title…',
+                            ),
+                            prefixIcon: const Icon(
+                              Icons.bolt_rounded,
+                              size: 18,
+                            ),
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide(
+                                color: isDark
+                                    ? AppColors.darkBorderSubtle
+                                    : AppColors.lightBorder,
+                              ),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: const BorderSide(
+                                color: AppColors.teal,
+                                width: 1.4,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.tonalIcon(
+                        key: const Key('board-quick-add-btn'),
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          visualDensity: VisualDensity.standard,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                        ),
+                        onPressed: _quickAdding ? null : _submitQuickAdd,
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: Text(s.t('추가', 'Add')),
+                      ),
+                    ],
+                  ),
+          ),
           SizedBox(
-            height: 44,
+            height: 40,
             child: ListView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -349,6 +797,7 @@ class _BoardTabState extends State<BoardTab> {
                     padding: const EdgeInsets.only(right: 6),
                     child: ChoiceChip(
                       key: ValueKey('board-filter-status-${f.$1}'),
+                      visualDensity: VisualDensity.compact,
                       showCheckmark: false,
                       shape: const StadiumBorder(),
                       label: Text(
@@ -359,7 +808,10 @@ class _BoardTabState extends State<BoardTab> {
                         ),
                       ),
                       selected: _statusFilter == f.$1,
-                      onSelected: (_) => setState(() => _statusFilter = f.$1),
+                      onSelected: (_) => setState(() {
+                        _statusFilter = f.$1;
+                        _activePresetId = null;
+                      }),
                     ),
                   ),
               ],
@@ -374,7 +826,116 @@ class _BoardTabState extends State<BoardTab> {
                 Padding(
                   padding: const EdgeInsets.only(right: 6),
                   child: ChoiceChip(
+                    key: const ValueKey('board-preset-builtin-urgent'),
+                    visualDensity: VisualDensity.compact,
+                    showCheckmark: false,
+                    shape: const StadiumBorder(),
+                    label: Text(
+                      s.t('🔥 긴급 프리셋', '🔥 Urgent'),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: urgentPresetSelected
+                            ? (isDark ? AppColors.rose : AppColors.roseLightText)
+                            : null,
+                      ),
+                    ),
+                    selected: urgentPresetSelected,
+                    onSelected: (selected) {
+                      _searchCtrl.clear();
+                      setState(() {
+                        if (selected) {
+                          _statusFilter = 'all';
+                          _highPriorityOnly = true;
+                          _assigneeFilter = null;
+                          _activePresetId = 'builtin_urgent';
+                        } else {
+                          _highPriorityOnly = false;
+                          _activePresetId = null;
+                        }
+                      });
+                    },
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    key: const ValueKey('board-preset-builtin-review'),
+                    visualDensity: VisualDensity.compact,
+                    showCheckmark: false,
+                    shape: const StadiumBorder(),
+                    label: Text(
+                      s.t('👀 검토 프리셋', '👀 Review'),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: reviewPresetSelected
+                            ? AppColors.amberTextFor(
+                                Theme.of(context).brightness,
+                              )
+                            : null,
+                      ),
+                    ),
+                    selected: reviewPresetSelected,
+                    onSelected: (selected) {
+                      _searchCtrl.clear();
+                      setState(() {
+                        if (selected) {
+                          _statusFilter = 'review';
+                          _highPriorityOnly = false;
+                          _assigneeFilter = null;
+                          _activePresetId = 'builtin_review';
+                        } else {
+                          _statusFilter = 'all';
+                          _activePresetId = null;
+                        }
+                      });
+                    },
+                  ),
+                ),
+                for (final preset in _savedPresets)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: InputChip(
+                      key: ValueKey('board-preset-custom-${preset.id}'),
+                      visualDensity: VisualDensity.compact,
+                      showCheckmark: false,
+                      shape: const StadiumBorder(),
+                      label: Text(
+                        preset.name,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      selected: _activePresetId == preset.id,
+                      onSelected: (_) => _applyPreset(preset),
+                      deleteButtonTooltipMessage: s.t('프리셋 삭제', 'Delete preset'),
+                      onDeleted: () => _deletePreset(preset),
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ActionChip(
+                    key: const ValueKey('board-save-preset-btn'),
+                    visualDensity: VisualDensity.compact,
+                    shape: const StadiumBorder(),
+                    label: Text(
+                      s.t('+ 저장', '+ Save'),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: accentFg,
+                      ),
+                    ),
+                    onPressed: _promptSavePreset,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
                     key: const ValueKey('board-filter-high'),
+                    visualDensity: VisualDensity.compact,
                     showCheckmark: false,
                     shape: const StadiumBorder(),
                     label: Text(
@@ -388,7 +949,10 @@ class _BoardTabState extends State<BoardTab> {
                       ),
                     ),
                     selected: _highPriorityOnly,
-                    onSelected: (v) => setState(() => _highPriorityOnly = v),
+                    onSelected: (v) => setState(() {
+                      _highPriorityOnly = v;
+                      _activePresetId = null;
+                    }),
                   ),
                 ),
                 for (final aid in assigneeIds)
@@ -396,6 +960,7 @@ class _BoardTabState extends State<BoardTab> {
                     padding: const EdgeInsets.only(right: 6),
                     child: ChoiceChip(
                       key: ValueKey('board-filter-assignee-$aid'),
+                      visualDensity: VisualDensity.compact,
                       showCheckmark: false,
                       shape: const StadiumBorder(),
                       label: Text(
@@ -408,6 +973,7 @@ class _BoardTabState extends State<BoardTab> {
                       selected: _assigneeFilter == aid,
                       onSelected: (_) => setState(() {
                         _assigneeFilter = _assigneeFilter == aid ? null : aid;
+                        _activePresetId = null;
                       }),
                     ),
                   ),
@@ -417,7 +983,7 @@ class _BoardTabState extends State<BoardTab> {
           Expanded(
             child: RefreshIndicator(
               onRefresh: widget.controller.refresh,
-              child: filtered.isEmpty
+              child: sortedTasks.isEmpty
                   ? ListView(
                       padding: const EdgeInsets.symmetric(horizontal: 20),
                       children: [
@@ -446,12 +1012,17 @@ class _BoardTabState extends State<BoardTab> {
                           Center(
                             child: OutlinedButton.icon(
                               key: const ValueKey('board-reset-filters-btn'),
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(48, 48),
+                                visualDensity: VisualDensity.standard,
+                              ),
                               onPressed: () {
                                 _searchCtrl.clear();
                                 setState(() {
                                   _statusFilter = 'all';
                                   _highPriorityOnly = false;
                                   _assigneeFilter = null;
+                                  _activePresetId = null;
                                 });
                               },
                               icon: const Icon(Icons.filter_alt_off, size: 17),
@@ -461,12 +1032,16 @@ class _BoardTabState extends State<BoardTab> {
                         ],
                       ],
                     )
-                  : ListView.builder(
+                  : _viewMode == 'list'
+                  ? ListView.separated(
+                      key: const ValueKey('board-compact-list'),
                       padding: const EdgeInsets.fromLTRB(14, 6, 14, 90),
-                      itemCount: filtered.length,
+                      itemCount: sortedTasks.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 6),
                       itemBuilder: (context, idx) =>
-                          _buildTaskCard(context, s, filtered[idx]),
-                    ),
+                          _buildCompactTaskRow(context, s, sortedTasks[idx]),
+                    )
+                  : _buildGroupedBoardView(context, s, sortedTasks),
             ),
           ),
         ],
@@ -476,6 +1051,242 @@ class _BoardTabState extends State<BoardTab> {
         onPressed: _showCreateTaskSheet,
         icon: const Icon(Icons.add_task),
         label: Text(s.t('새 업무', 'New Task')),
+      ),
+    );
+  }
+
+  Widget _buildSectionHeader(
+    BuildContext context,
+    AppStrings s,
+    String statusKey,
+    int count,
+  ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final stColor = _statusColor(statusKey, isDark);
+    return Padding(
+      key: ValueKey('board-section-header-$statusKey'),
+      padding: const EdgeInsets.fromLTRB(2, 6, 2, 6),
+      child: Row(
+        children: [
+          Flexible(
+            child: Text(
+              _statusLabel(s, statusKey),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: stColor,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+            decoration: BoxDecoration(
+              color: stColor.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              '$count',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: stColor,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGroupedBoardView(
+    BuildContext context,
+    AppStrings s,
+    List<TaskItem> sortedTasks,
+  ) {
+    const order = ['queued', 'in_progress', 'review', 'done'];
+    final buckets = <String, List<TaskItem>>{
+      for (final st in order) st: <TaskItem>[],
+    };
+    for (final t in sortedTasks) {
+      final normalized = t.status == 'todo' ? 'queued' : t.status;
+      final bucket = buckets.containsKey(normalized) ? normalized : 'queued';
+      buckets[bucket]!.add(t);
+    }
+    final activeStatuses = order
+        .where((st) => buckets[st]!.isNotEmpty)
+        .toList();
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final useKanbanColumns =
+            constraints.maxWidth >= 720 && activeStatuses.length > 1;
+        if (useKanbanColumns) {
+          return SingleChildScrollView(
+            key: const ValueKey('board-grouped-view'),
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(14, 4, 14, 90),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = 0; i < activeStatuses.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _buildSectionHeader(
+                          context,
+                          s,
+                          activeStatuses[i],
+                          buckets[activeStatuses[i]]!.length,
+                        ),
+                        for (final t in buckets[activeStatuses[i]]!)
+                          _buildTaskCard(context, s, t),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          );
+        }
+
+        final children = <Widget>[];
+        for (final st in activeStatuses) {
+          children.add(_buildSectionHeader(context, s, st, buckets[st]!.length));
+          for (final t in buckets[st]!) {
+            children.add(_buildTaskCard(context, s, t));
+          }
+        }
+        return ListView(
+          key: const ValueKey('board-grouped-view'),
+          padding: const EdgeInsets.fromLTRB(14, 4, 14, 90),
+          children: children,
+        );
+      },
+    );
+  }
+
+  Widget _buildCompactTaskRow(
+    BuildContext context,
+    AppStrings s,
+    TaskItem task,
+  ) {
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final stColor = _statusColor(task.status, isDark);
+    final mutedColor = cs.onSurface.withValues(alpha: isDark ? 0.76 : 0.72);
+    final highColor = isDark ? AppColors.rose : AppColors.roseLightText;
+    final nextAction = _nextStatusAction(s, task.status);
+
+    return Card(
+      key: ValueKey('task-compact-row-${task.id}'),
+      margin: EdgeInsets.zero,
+      child: InkWell(
+        key: ValueKey('task-compact-tap-${task.id}'),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        onTap: () => _showTaskDetailSheet(task),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: stColor.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            _statusLabel(s, task.status),
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: stColor,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '#${task.id}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontFamily: 'monospace',
+                            color: mutedColor,
+                          ),
+                        ),
+                        if (task.priority.toLowerCase() == 'high')
+                          Text(
+                            s.t('🔥 높음', '🔥 High'),
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: highColor,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      task.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (task.assignees.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        task.assignees
+                            .map((id) => '@${widget.controller.peerLabelById(id)}')
+                            .join(', '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11.5, color: mutedColor),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              Semantics(
+                button: true,
+                label: s.t(
+                  '${task.title} 상태 변경: ${nextAction.$2}',
+                  'Move ${task.title} to ${nextAction.$2}',
+                ),
+                child: IconButton(
+                  key: ValueKey('task-cycle-status-btn-${task.id}'),
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    visualDensity: VisualDensity.standard,
+                  ),
+                  tooltip: nextAction.$2,
+                  icon: Icon(nextAction.$3, color: stColor),
+                  onPressed: () => widget.controller.updateTask(
+                    task.id,
+                    status: nextAction.$1,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -490,209 +1301,230 @@ class _BoardTabState extends State<BoardTab> {
     return Card(
       key: ValueKey('task-card-${task.id}'),
       margin: const EdgeInsets.only(bottom: 10),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(
-                  child: Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: stColor.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          _statusLabel(s, task.status),
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: stColor,
+      child: InkWell(
+        key: ValueKey('task-card-tap-${task.id}'),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        onTap: () => _showTaskDetailSheet(task),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: stColor.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            _statusLabel(s, task.status),
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: stColor,
+                            ),
                           ),
                         ),
-                      ),
-                      Text(
-                        '#${task.id}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontFamily: 'monospace',
-                          color: mutedColor,
-                        ),
-                      ),
-                      if (task.priority == 'high')
                         Text(
-                          s.t('🔥 높음', '🔥 High'),
+                          '#${task.id}',
                           style: TextStyle(
                             fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: highColor,
+                            fontFamily: 'monospace',
+                            color: mutedColor,
                           ),
                         ),
+                        if (task.priority == 'high')
+                          Text(
+                            s.t('🔥 높음', '🔥 High'),
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: highColor,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: s.t('업무 상태 변경', 'Task actions'),
+                    iconSize: 18,
+                    onSelected: (value) async {
+                      if (value == 'delete') {
+                        await _confirmDeleteTask(task);
+                      } else {
+                        await widget.controller.updateTask(
+                          task.id,
+                          status: value,
+                        );
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: 'queued',
+                        child: Text(s.t('⏳ 대기로 이동', '⏳ Move to Queued')),
+                      ),
+                      PopupMenuItem(
+                        value: 'in_progress',
+                        child: Text(s.t('⚡ 진행중으로 이동', '⚡ Move to In Progress')),
+                      ),
+                      PopupMenuItem(
+                        value: 'review',
+                        child: Text(s.t('👀 확인필요로 이동', '👀 Move to Review')),
+                      ),
+                      PopupMenuItem(
+                        value: 'done',
+                        child: Text(s.t('✅ 완료 처리', '✅ Mark as Done')),
+                      ),
+                      const PopupMenuDivider(),
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: Text(
+                          s.t('삭제', 'Delete'),
+                          style: TextStyle(color: highColor),
+                        ),
+                      ),
                     ],
                   ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                task.title,
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              ),
+              if (task.latestUpdate.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(9),
+                  decoration: BoxDecoration(
+                    color: cs.surface.withValues(alpha: 0.7),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: cs.outline.withValues(alpha: 0.4)),
+                  ),
+                  child: Text(
+                    task.latestUpdate,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: cs.onSurface.withValues(alpha: 0.84),
+                    ),
+                  ),
                 ),
-                PopupMenuButton<String>(
-                  tooltip: s.t('업무 상태 변경', 'Task actions'),
-                  iconSize: 18,
-                  onSelected: (value) async {
-                    if (value == 'delete') {
-                      await _confirmDeleteTask(task);
-                    } else {
-                      await widget.controller.updateTask(
-                        task.id,
-                        status: value,
-                      );
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      value: 'queued',
-                      child: Text(s.t('⏳ 대기로 이동', '⏳ Move to Queued')),
-                    ),
-                    PopupMenuItem(
-                      value: 'in_progress',
-                      child: Text(s.t('⚡ 진행중으로 이동', '⚡ Move to In Progress')),
-                    ),
-                    PopupMenuItem(
-                      value: 'review',
-                      child: Text(s.t('👀 확인필요로 이동', '👀 Move to Review')),
-                    ),
-                    PopupMenuItem(
-                      value: 'done',
-                      child: Text(s.t('✅ 완료 처리', '✅ Mark as Done')),
-                    ),
-                    const PopupMenuDivider(),
-                    PopupMenuItem(
-                      value: 'delete',
-                      child: Text(
-                        s.t('삭제', 'Delete'),
-                        style: TextStyle(color: highColor),
+              ],
+              if (task.assignees.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    for (final aid in task.assignees)
+                      Chip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text(
+                          '${task.responded.contains(aid) ? '✓ ' : ''}${widget.controller.peerLabelById(aid)}',
+                          style: const TextStyle(fontSize: 11),
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              task.title,
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-            ),
-            if (task.latestUpdate.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(9),
-                decoration: BoxDecoration(
-                  color: cs.surface.withValues(alpha: 0.7),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: cs.outline.withValues(alpha: 0.4)),
-                ),
-                child: Text(
-                  task.latestUpdate,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: cs.onSurface.withValues(alpha: 0.84),
-                  ),
-                ),
-              ),
-            ],
-            if (task.assignees.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 4,
-                children: [
-                  for (final aid in task.assignees)
-                    Chip(
-                      visualDensity: VisualDensity.compact,
-                      label: Text(
-                        '${task.responded.contains(aid) ? '✓ ' : ''}${widget.controller.peerLabelById(aid)}',
-                        style: const TextStyle(fontSize: 11),
-                      ),
+              if (task.updates.isNotEmpty)
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: const EdgeInsets.only(bottom: 6),
+                  title: Text(
+                    s.t(
+                      '📝 진행 기록 ${task.updates.length}건',
+                      '📝 ${task.updates.length} update(s)',
                     ),
-                ],
-              ),
-            ],
-            if (task.updates.isNotEmpty)
-              ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                childrenPadding: const EdgeInsets.only(bottom: 6),
-                title: Text(
-                  s.t(
-                    '📝 진행 기록 ${task.updates.length}건',
-                    '📝 ${task.updates.length} update(s)',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: mutedColor,
+                    ),
                   ),
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: mutedColor,
-                  ),
-                ),
-                children: [
-                  for (final u in task.updates)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Text(
-                          '• [${u.by}] ${u.text}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: cs.onSurface.withValues(alpha: 0.82),
+                  children: [
+                    for (final u in task.updates)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Text(
+                            '• [${u.by}] ${u.text}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: cs.onSurface.withValues(alpha: 0.82),
+                            ),
                           ),
                         ),
                       ),
+                  ],
+                ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  Semantics(
+                    button: true,
+                    label: s.t(
+                      '${task.title} 상태 변경: ${nextAction.$2}',
+                      'Move ${task.title} to ${nextAction.$2}',
                     ),
-                ],
-              ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                Semantics(
-                  button: true,
-                  label: s.t(
-                    '${task.title} 상태 변경: ${nextAction.$2}',
-                    'Move ${task.title} to ${nextAction.$2}',
-                  ),
-                  child: FilledButton.tonalIcon(
-                    key: ValueKey('task-cycle-status-btn-${task.id}'),
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                      tapTargetSize: MaterialTapTargetSize.padded,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
+                    child: FilledButton.tonalIcon(
+                      key: ValueKey('task-cycle-status-btn-${task.id}'),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                      ),
+                      onPressed: () => widget.controller.updateTask(
+                        task.id,
+                        status: nextAction.$1,
+                      ),
+                      icon: Icon(nextAction.$3, size: 15),
+                      label: Text(
+                        nextAction.$2,
+                        style: const TextStyle(fontSize: 12),
                       ),
                     ),
-                    onPressed: () => widget.controller.updateTask(
-                      task.id,
-                      status: nextAction.$1,
-                    ),
-                    icon: Icon(nextAction.$3, size: 15),
-                    label: Text(
-                      nextAction.$2,
-                      style: const TextStyle(fontSize: 12),
-                    ),
                   ),
-                ),
-                if (task.assignees.isNotEmpty)
-                  OutlinedButton.icon(
-                    key: ValueKey('task-followup-btn-${task.id}'),
+                  if (task.assignees.isNotEmpty)
+                    OutlinedButton.icon(
+                      key: ValueKey('task-followup-btn-${task.id}'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                      ),
+                      onPressed: () => _showFollowupDialog(task),
+                      icon: const Icon(Icons.reply_rounded, size: 15),
+                      label: Text(
+                        s.t('이어서', 'Follow Up'),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  OutlinedButton(
+                    key: ValueKey('task-topic-chat-btn-${task.id}'),
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size(48, 48),
                       tapTargetSize: MaterialTapTargetSize.padded,
@@ -701,34 +1533,630 @@ class _BoardTabState extends State<BoardTab> {
                         vertical: 8,
                       ),
                     ),
-                    onPressed: () => _showFollowupDialog(task),
-                    icon: const Icon(Icons.reply_rounded, size: 15),
-                    label: Text(
-                      s.t('이어서', 'Follow Up'),
+                    onPressed: () => _openTaskTopicChat(task),
+                    child: Text(
+                      s.t('💬 주제 대화방', '💬 Topic Chat'),
                       style: const TextStyle(fontSize: 12),
                     ),
                   ),
-                OutlinedButton(
-                  key: ValueKey('task-topic-chat-btn-${task.id}'),
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(48, 48),
-                    tapTargetSize: MaterialTapTargetSize.padded,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SaveBoardPresetDialog extends StatefulWidget {
+  const _SaveBoardPresetDialog({required this.s});
+
+  final AppStrings s;
+
+  @override
+  State<_SaveBoardPresetDialog> createState() => _SaveBoardPresetDialogState();
+}
+
+class _SaveBoardPresetDialogState extends State<_SaveBoardPresetDialog> {
+  final _nameCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.s;
+    return AlertDialog(
+      title: Text(s.t('필터 프리셋 저장', 'Save Filter Preset')),
+      content: TextField(
+        key: const Key('board-save-preset-name-field'),
+        controller: _nameCtrl,
+        autofocus: true,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (v) {
+          if (v.trim().isNotEmpty) Navigator.of(context).pop(v.trim());
+        },
+        decoration: InputDecoration(
+          labelText: s.t('프리셋 이름', 'Preset Name'),
+          hintText: s.t('예: 내 긴급 검토', 'e.g. My Urgent Review'),
+        ),
+      ),
+      actions: [
+        TextButton(
+          style: TextButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            visualDensity: VisualDensity.standard,
+          ),
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(s.t('취소', 'Cancel')),
+        ),
+        FilledButton(
+          key: const Key('board-save-preset-confirm-btn'),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            visualDensity: VisualDensity.standard,
+          ),
+          onPressed: () {
+            final trimmed = _nameCtrl.text.trim();
+            if (trimmed.isEmpty) return;
+            Navigator.of(context).pop(trimmed);
+          },
+          child: Text(s.t('저장', 'Save')),
+        ),
+      ],
+    );
+  }
+}
+
+class _TaskFollowupDialog extends StatefulWidget {
+  const _TaskFollowupDialog({
+    required this.controller,
+    required this.task,
+    required this.s,
+  });
+
+  final HubController controller;
+  final TaskItem task;
+  final AppStrings s;
+
+  @override
+  State<_TaskFollowupDialog> createState() => _TaskFollowupDialogState();
+}
+
+class _TaskFollowupDialogState extends State<_TaskFollowupDialog> {
+  final _ctrl = TextEditingController();
+  bool _sending = false;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.s;
+    return AlertDialog(
+      title: Text(
+        s.t('↪ 이어서 지시 · #${widget.task.id}', '↪ Follow Up · #${widget.task.id}'),
+      ),
+      content: TextField(
+        controller: _ctrl,
+        maxLines: 3,
+        autofocus: true,
+        decoration: InputDecoration(
+          hintText: s.t(
+            '담당 봇에게 보낼 추가 지시를 입력하세요…',
+            'Enter follow-up instructions for the assigned bot…',
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          style: TextButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            visualDensity: VisualDensity.standard,
+          ),
+          onPressed: () => Navigator.of(context).pop(false),
+          child: Text(s.t('취소', 'Cancel')),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            visualDensity: VisualDensity.standard,
+          ),
+          onPressed: _sending
+              ? null
+              : () async {
+                  final text = _ctrl.text.trim();
+                  if (text.isEmpty) return;
+                  setState(() => _sending = true);
+                  try {
+                    await widget.controller.followupTask(widget.task.id, text);
+                    if (!context.mounted) return;
+                    Navigator.of(context).pop(true);
+                  } finally {
+                    if (mounted) setState(() => _sending = false);
+                  }
+                },
+          child: Text(s.t('전송', 'Send')),
+        ),
+      ],
+    );
+  }
+}
+
+class _TaskDetailSheet extends StatefulWidget {
+  const _TaskDetailSheet({
+    required this.controller,
+    required this.initialTask,
+  });
+
+  final HubController controller;
+  final TaskItem initialTask;
+
+  @override
+  State<_TaskDetailSheet> createState() => _TaskDetailSheetState();
+}
+
+class _TaskDetailSheetState extends State<_TaskDetailSheet> {
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _descCtrl;
+  final _followupCtrl = TextEditingController();
+  late String _status;
+  late String _priority;
+  late Set<String> _assignees;
+  bool _saving = false;
+  bool _sendingFollowup = false;
+  String? _errorText;
+
+  @override
+  void initState() {
+    super.initState();
+    final t = widget.initialTask;
+    _titleCtrl = TextEditingController(text: t.title);
+    _descCtrl = TextEditingController(text: t.description);
+    _status = t.status == 'todo' ? 'queued' : t.status;
+    _priority = t.priority.isEmpty ? 'normal' : t.priority;
+    _assignees = Set<String>.from(t.assignees);
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _descCtrl.dispose();
+    _followupCtrl.dispose();
+    super.dispose();
+  }
+
+  TaskItem _resolveLiveTask() {
+    for (final t in widget.controller.tasks) {
+      if (t.id == widget.initialTask.id) return t;
+    }
+    return widget.initialTask;
+  }
+
+  Future<void> _saveChanges(TaskItem liveTask, AppStrings s) async {
+    final title = _titleCtrl.text.trim();
+    if (title.isEmpty || _saving) return;
+    setState(() {
+      _saving = true;
+      _errorText = null;
+    });
+    try {
+      await widget.controller.updateTask(
+        liveTask.id,
+        title: title,
+        description: _descCtrl.text.trim(),
+        status: _status,
+        priority: _priority,
+        assignees: _assignees.toList(),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 2),
+            content: Text(s.t('업무 변경사항을 저장했습니다.', 'Task changes saved.')),
+          ),
+        );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _errorText = '$e');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _sendFollowup(TaskItem liveTask, AppStrings s) async {
+    final text = _followupCtrl.text.trim();
+    if (text.isEmpty || _sendingFollowup) return;
+    setState(() {
+      _sendingFollowup = true;
+      _errorText = null;
+    });
+    try {
+      await widget.controller.followupTask(liveTask.id, text);
+      if (!mounted) return;
+      _followupCtrl.clear();
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 2),
+            content: Text(s.t('추가 지시를 전송했습니다.', 'Follow-up sent.')),
+          ),
+        );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _errorText = '$e');
+    } finally {
+      if (mounted) setState(() => _sendingFollowup = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context, widget.controller);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cs = Theme.of(context).colorScheme;
+    final mutedColor = cs.onSurface.withValues(alpha: isDark ? 0.76 : 0.72);
+    final amberFg = AppColors.amberTextFor(Theme.of(context).brightness);
+    final accentFg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+
+    return AnimatedBuilder(
+      animation: widget.controller,
+      builder: (context, _) {
+        final liveTask = _resolveLiveTask();
+        final bots = widget.controller.botPeers;
+        final savedAssignees = liveTask.assignees;
+        final activeSavedAssignees = savedAssignees.where((id) {
+          final p = widget.controller.peerById(id);
+          return p == null || !p.muted;
+        }).toList();
+        final canFollowup =
+            savedAssignees.isNotEmpty && activeSavedAssignees.isNotEmpty;
+        final sourceRoomId = liveTask.roomId?.trim() ?? '';
+
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.85,
+          minChildSize: 0.5,
+          maxChildSize: 0.95,
+          builder: (context, scrollController) => Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.of(context).viewInsets.bottom,
+            ),
+            child: ListView(
+              key: ValueKey('task-detail-sheet-${liveTask.id}'),
+              controller: scrollController,
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        s.t(
+                          '업무 상세 · #${liveTask.id}',
+                          'Task Detail · #${liveTask.id}',
+                        ),
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        visualDensity: VisualDensity.standard,
+                      ),
+                      tooltip: s.t('닫기', 'Close'),
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+                if (_errorText != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    _errorText!,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: isDark ? AppColors.rose : AppColors.roseLightText,
                     ),
                   ),
-                  onPressed: () => _openTaskTopicChat(task),
-                  child: Text(
-                    s.t('💬 주제 대화방', '💬 Topic Chat'),
-                    style: const TextStyle(fontSize: 12),
+                ],
+                const SizedBox(height: 10),
+                TextField(
+                  key: const Key('task-detail-title-field'),
+                  controller: _titleCtrl,
+                  decoration: InputDecoration(
+                    labelText: s.t('업무 제목', 'Title'),
                   ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const Key('task-detail-desc-field'),
+                  controller: _descCtrl,
+                  maxLines: 3,
+                  decoration: InputDecoration(
+                    labelText: s.t('상세 설명', 'Description'),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  s.t('상태', 'Status'),
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    for (final item in [
+                      ('queued', s.t('⏳ 대기', '⏳ Queued')),
+                      ('in_progress', s.t('⚡ 진행중', '⚡ In Progress')),
+                      ('review', s.t('👀 확인필요', '👀 Review')),
+                      ('done', s.t('✅ 완료', '✅ Done')),
+                    ])
+                      ChoiceChip(
+                        key: ValueKey('task-detail-status-${item.$1}'),
+                        showCheckmark: false,
+                        shape: const StadiumBorder(),
+                        label: Text(item.$2),
+                        selected: _status == item.$1,
+                        onSelected: (_) => setState(() => _status = item.$1),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  s.t('우선순위', 'Priority'),
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    for (final pr in [
+                      ('low', s.t('낮음', 'Low')),
+                      ('normal', s.t('보통', 'Normal')),
+                      ('high', s.t('🔥 높음', '🔥 High')),
+                    ])
+                      ChoiceChip(
+                        key: ValueKey('task-detail-priority-${pr.$1}'),
+                        showCheckmark: false,
+                        shape: const StadiumBorder(),
+                        label: Text(pr.$2),
+                        selected: _priority == pr.$1,
+                        onSelected: (_) => setState(() => _priority = pr.$1),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  s.t('담당 봇', 'Assignees'),
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                if (bots.isEmpty)
+                  Text(
+                    s.t('등록된 봇이 없습니다.', 'No bots registered.'),
+                    style: TextStyle(fontSize: 12.5, color: mutedColor),
+                  )
+                else
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      for (final b in bots)
+                        FilterChip(
+                          key: ValueKey('task-detail-assignee-${b.id}'),
+                          selected: _assignees.contains(b.id),
+                          label: Text(
+                            b.muted
+                                ? '${b.label} (${s.t('일시정지', 'Paused')})'
+                                : b.label,
+                          ),
+                          onSelected: (sel) => setState(() {
+                            if (sel) {
+                              _assignees.add(b.id);
+                            } else {
+                              _assignees.remove(b.id);
+                            }
+                          }),
+                        ),
+                    ],
+                  ),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton.icon(
+                      key: const Key('task-detail-save-btn'),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        visualDensity: VisualDensity.standard,
+                      ),
+                      onPressed: _saving
+                          ? null
+                          : () => _saveChanges(liveTask, s),
+                      icon: const Icon(Icons.save_outlined, size: 18),
+                      label: Text(s.t('변경사항 저장', 'Save Changes')),
+                    ),
+                    if (sourceRoomId.isNotEmpty)
+                      OutlinedButton.icon(
+                        key: const Key('task-detail-jump-source-btn'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          visualDensity: VisualDensity.standard,
+                        ),
+                        onPressed: () {
+                          if (liveTask.sourceMessageId != null) {
+                            widget.controller.setPendingJumpMessage(
+                              sourceRoomId,
+                              liveTask.sourceMessageId!,
+                            );
+                          }
+                          Navigator.of(context).pop(sourceRoomId);
+                        },
+                        icon: Icon(
+                          Icons.open_in_new_rounded,
+                          size: 17,
+                          color: accentFg,
+                        ),
+                        label: Text(
+                          s.t('원본 방으로 이동', 'Jump to Source Room'),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                const Divider(),
+                const SizedBox(height: 12),
+                Text(
+                  s.t(
+                    '진행 타임라인 (${liveTask.updates.length})',
+                    'Progress Timeline (${liveTask.updates.length})',
+                  ),
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                if (liveTask.updates.isEmpty)
+                  Text(
+                    s.t('아직 기록된 진행 내역이 없습니다.', 'No progress updates yet.'),
+                    style: TextStyle(fontSize: 12.5, color: mutedColor),
+                  )
+                else
+                  for (final u in liveTask.updates)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: cs.surface.withValues(alpha: 0.7),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: cs.outline.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 2,
+                              children: [
+                                Text(
+                                  u.by.isNotEmpty ? u.by : 'System',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Text(
+                                  u.kind,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: accentFg,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              u.text,
+                              style: const TextStyle(fontSize: 12.8),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                const SizedBox(height: 12),
+                Text(
+                  s.t('이어서 지시 보내기', 'Send Follow-up'),
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                if (!canFollowup) ...[
+                  Text(
+                    s.t(
+                      '담당 봇이 없거나 모두 일시정지 상태라 이어서 지시를 보낼 수 없습니다. 활성 담당 봇을 지정하고 저장해 주세요.',
+                      'Assign at least one active (non-paused) bot and save before sending a follow-up.',
+                    ),
+                    key: const Key('task-detail-followup-disabled-hint'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: amberFg,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                ],
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const Key('task-detail-followup-field'),
+                        controller: _followupCtrl,
+                        enabled: canFollowup && !_sendingFollowup,
+                        maxLines: 2,
+                        minLines: 1,
+                        decoration: InputDecoration(
+                          hintText: s.t(
+                            '담당 봇에게 추가 지시 입력…',
+                            'Enter follow-up instruction…',
+                          ),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton.tonalIcon(
+                      key: const Key('task-detail-followup-btn'),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        visualDensity: VisualDensity.standard,
+                      ),
+                      onPressed: (!canFollowup || _sendingFollowup)
+                          ? null
+                          : () => _sendFollowup(liveTask, s),
+                      icon: const Icon(Icons.send_rounded, size: 17),
+                      label: Text(s.t('전송', 'Send')),
+                    ),
+                  ],
                 ),
               ],
             ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }
