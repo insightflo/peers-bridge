@@ -515,6 +515,25 @@ class PeersClient:
             body,
         )
 
+    def ack_messages(self, ids: list[int]) -> dict[str, Any]:
+        pid = self.ensure_online()
+        clean_ids: list[int] = []
+        for raw in ids:
+            try:
+                msg_id = int(raw)
+            except (TypeError, ValueError):
+                raise ValueError(f"Invalid message id: {raw!r}") from None
+            if msg_id <= 0:
+                raise ValueError(f"Invalid message id: {raw!r}")
+            if msg_id not in clean_ids:
+                clean_ids.append(msg_id)
+        return self._request_json_with_fallback(
+            "POST",
+            "/ack-messages",
+            "/api/ack-messages",
+            {"peer_id": pid, "ids": clean_ids},
+        )
+
     def poll_inbox(
         self,
         peek: bool = False,
@@ -950,6 +969,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_reply.add_argument("text", help="Reply text (pass '-' to read stdin)")
     p_reply.add_argument("--file", action="append", default=[], help="Attach file path (repeatable)")
 
+    p_ack = sub.add_parser("ack", help="Mark inbox message IDs as delivered after a --peek poll")
+    p_ack.add_argument("msg_ids", nargs="+", type=int, help="Message IDs to acknowledge")
+
     p_act = sub.add_parser("activity", help="Report working/waiting/idle indicator")
     p_act.add_argument("state", choices=("idle", "working", "waiting"))
     p_act.add_argument("detail", nargs="?", default="")
@@ -1101,6 +1123,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "reply":
         text_val = sys.stdin.read() if args.text == "-" else args.text
         res = client.reply_to(args.msg_id, text_val, files=args.file)
+        print(json.dumps(res, ensure_ascii=False))
+        return 0
+    if args.cmd == "ack":
+        res = client.ack_messages(args.msg_ids)
         print(json.dumps(res, ensure_ascii=False))
         return 0
     if args.cmd == "activity":
