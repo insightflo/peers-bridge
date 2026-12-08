@@ -1,19 +1,23 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/material.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/hub_models.dart';
+import '../services/voice_service.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
 import 'bot_voice_picker_sheet.dart';
 
-/// Opens a modal bottom sheet allowing the user to configure and test cloud STT
-/// (Deepgram Nova-3, Groq Whisper, OpenAI Whisper, or legacy LiveKit) and
-/// custom Cloud TTS (OpenAI TTS, ElevenLabs, Google Cloud TTS, Deepgram Aura).
+/// Opens a modal bottom sheet allowing the user to configure and test on-device
+/// local STT (Cohere Transcribe 2.0 Nano), cloud STT (Deepgram Nova-3, Groq
+/// Whisper, OpenAI Whisper, or legacy LiveKit), and custom Cloud TTS.
 Future<void> showVoiceSettingsSheet(
   BuildContext context,
   HubController controller,
 ) async {
   await controller.refreshVoiceConfig();
+  unawaited(controller.refreshLocalSttStatus(preserveOnUnavailable: true));
   if (!context.mounted) return;
   await showModalBottomSheet<void>(
     context: context,
@@ -59,6 +63,8 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
   bool _testing = false;
   bool _testingTts = false;
   bool _testingLiveKit = false;
+  bool _localActionBusy = false;
+  bool _showLocalDownloadHint = false;
   String? _errorMsg;
   VoiceTestResult? _testResult;
   VoiceTestResult? _ttsTestResult;
@@ -136,9 +142,12 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
     _language = const ['ko', 'multi', 'en'].contains(cfg.language)
         ? cfg.language
         : 'ko';
-    _enginePref = widget.controller.voiceEnginePref == 'device'
-        ? 'device'
-        : 'auto';
+    _enginePref = switch (widget.controller.voiceEnginePref) {
+      'device' => 'device',
+      'local' => 'local',
+      _ => 'auto',
+    };
+    widget.controller.addListener(_onControllerChanged);
 
     const validTts = ['device', 'openai', 'elevenlabs', 'google', 'deepgram'];
     _ttsProvider = validTts.contains(cfg.ttsProvider)
@@ -157,8 +166,23 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
     );
   }
 
+  void _onControllerChanged() {
+    if (!mounted) return;
+    setState(() {
+      if (widget.controller.voiceEnginePref == 'local' &&
+          widget.controller.isLocalSttReady) {
+        _enginePref = 'local';
+        _showLocalDownloadHint = false;
+      }
+      if (widget.controller.localSttStatus.isBusy) {
+        _showLocalDownloadHint = false;
+      }
+    });
+  }
+
   @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     _directKeyCtrl.dispose();
     _directModelCtrl.dispose();
     _urlCtrl.dispose();
@@ -302,21 +326,503 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
     );
   }
 
+  static String _formatMb(int bytes) {
+    final mb = bytes / (1024 * 1024);
+    if (mb >= 100) return '${mb.toStringAsFixed(0)} MB';
+    return '${mb.toStringAsFixed(1)} MB';
+  }
+
+  Future<void> _startLocalModelDownload() async {
+    setState(() {
+      _localActionBusy = true;
+      _showLocalDownloadHint = false;
+    });
+    try {
+      await widget.controller.downloadLocalSttModel();
+    } finally {
+      if (mounted) setState(() => _localActionBusy = false);
+    }
+  }
+
+  Future<void> _cancelLocalModelDownload() async {
+    setState(() => _localActionBusy = true);
+    try {
+      await widget.controller.cancelLocalSttDownload();
+    } finally {
+      if (mounted) setState(() => _localActionBusy = false);
+    }
+  }
+
+  Future<void> _enableLocalDefault(AppStrings s) async {
+    setState(() => _localActionBusy = true);
+    try {
+      final ok = await widget.controller.enableLocalSttAsDefault();
+      if (!mounted) return;
+      if (ok) {
+        setState(() {
+          _enginePref = 'local';
+          _showLocalDownloadHint = false;
+        });
+        widget.hostMessenger?.showSnackBar(
+          SnackBar(
+            content: Text(
+              s.t(
+                '로컬 AI (Cohere Transcribe 2.0 Nano)를 기본 음성 입력 엔진으로 설정했습니다.',
+                'Local AI (Cohere Transcribe 2.0 Nano) set as default STT engine.',
+              ),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _localActionBusy = false);
+    }
+  }
+
+  Future<void> _confirmDeleteLocalModel(
+    BuildContext context,
+    AppStrings s,
+    LocalSttModelStatus status,
+  ) async {
+    final sizeLabel = status.diskBytes > 0
+        ? _formatMb(status.diskBytes)
+        : '284 MB';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: Text(
+          s.t('로컬 STT 모델 삭제', 'Delete Local STT Model'),
+        ),
+        content: Text(
+          s.t(
+            '기기에 저장된 Cohere Transcribe 2.0 Nano 모델($sizeLabel)을 삭제하시겠습니까? 오프라인 음성 인식을 다시 쓰려면 재다운로드가 필요합니다.',
+            'Delete the on-device Cohere Transcribe 2.0 Nano model ($sizeLabel)? You will need to download it again to use offline STT.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: Text(s.t('취소', 'Cancel')),
+          ),
+          FilledButton(
+            key: const Key('local-stt-delete-confirm-btn'),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFBE123C),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: Text(s.t('삭제', 'Delete')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _localActionBusy = true);
+    try {
+      await widget.controller.deleteLocalSttModel();
+      if (!mounted) return;
+      if (_enginePref == 'local' && !widget.controller.isLocalSttReady) {
+        setState(() => _enginePref = 'auto');
+      }
+    } finally {
+      if (mounted) setState(() => _localActionBusy = false);
+    }
+  }
+
+  Widget _buildLocalCohereSttCard({
+    required BuildContext context,
+    required AppStrings s,
+    required LocalSttModelStatus status,
+    required bool isDark,
+    required bool disabled,
+  }) {
+    final cardBg = isDark ? AppColors.darkCard : const Color(0xFFF8FAFC);
+    final cardBorder = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final titleColor = isDark ? AppColors.darkText : AppColors.lightText;
+    final subtitleColor = isDark ? AppColors.darkSoft : const Color(0xFF475569);
+    final accentColor = isDark ? AppColors.teal : AppColors.lightTeal;
+
+    final readyBg = isDark ? AppColors.livePillBg : const Color(0xFFDCFCE7);
+    final readyBorder = isDark
+        ? AppColors.primaryBorder
+        : const Color(0xFF15803D).withValues(alpha: 0.35);
+    final readyFg = isDark ? const Color(0xFF6EE7B7) : const Color(0xFF065F46);
+
+    final activeBg = isDark ? AppColors.primaryBg : const Color(0xFFD8F3EE);
+    final activeBorder = isDark
+        ? AppColors.primaryBorder
+        : AppColors.lightTeal.withValues(alpha: 0.45);
+    final activeFg = isDark ? AppColors.primaryText : const Color(0xFF0A4F48);
+
+    final errorBg = isDark ? const Color(0xFF2C131B) : const Color(0xFFFFF1F2);
+    final errorBorder = isDark
+        ? const Color(0xFF9F1239)
+        : const Color(0xFFFDA4AF);
+    final errorFg = isDark ? const Color(0xFFFDA4AF) : const Color(0xFF9F1239);
+
+    final deleteFg = isDark ? const Color(0xFFFDA4AF) : const Color(0xFFBE123C);
+    final deleteBorder = isDark
+        ? const Color(0xFF9F1239)
+        : const Color(0xFFFDA4AF);
+    final primaryBtnStyle = FilledButton.styleFrom(
+      backgroundColor: isDark ? AppColors.teal : AppColors.chatUnreadLight,
+      foregroundColor: isDark ? AppColors.darkBg : Colors.white,
+      iconColor: isDark ? AppColors.darkBg : Colors.white,
+    );
+
+    final bool isBusyState = status.isBusy;
+    final bool isErrorState =
+        !isBusyState &&
+        !status.installed &&
+        (status.phase == 'error' || status.error != null);
+
+    final int pct = (status.progress.clamp(0.0, 1.0) * 100).round();
+    final String progressDetail;
+    if (status.phase == 'unpacking') {
+      progressDetail = s.t(
+        '압축 해제 · 무결성 검증 중...',
+        'Unpacking · verifying integrity…',
+      );
+    } else if (status.bytesTotal > 0) {
+      progressDetail =
+          '${_formatMb(status.bytesDownloaded)} / ${_formatMb(status.bytesTotal)}';
+    } else if (status.bytesDownloaded > 0) {
+      progressDetail = _formatMb(status.bytesDownloaded);
+    } else {
+      progressDetail = s.t('모델 다운로드 중…', 'Downloading model…');
+    }
+
+    final String diskLabel = status.diskBytes > 0
+        ? _formatMb(status.diskBytes)
+        : '~284 MB';
+
+    return Container(
+      key: const Key('local-cohere-stt-card'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: cardBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ExcludeSemantics(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Icon(
+                    Icons.memory_rounded,
+                    size: 18,
+                    color: accentColor,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  s.t(
+                    '온디바이스 로컬 STT (Cohere Transcribe 2.0 Nano)',
+                    'On-Device Local STT (Cohere Transcribe 2.0 Nano)',
+                  ),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    height: 1.3,
+                    color: titleColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Text(
+            s.t(
+              '휴대폰 내 오프라인 음성인식 · 한국어 포함 14개국 · 1회 다운로드(약 284 MB)',
+              'Offline on-device speech recognition · 14 languages incl. Korean · one-time download (~284 MB)',
+            ),
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.4,
+              color: subtitleColor,
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (isBusyState) ...[
+            Semantics(
+              label: s.t('로컬 STT 모델 다운로드 진행률', 'Local STT model download progress'),
+              value: '$pct%',
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: LinearProgressIndicator(
+                  value: status.progress.clamp(0.0, 1.0),
+                  minHeight: 7,
+                  color: accentColor,
+                  backgroundColor: isDark
+                      ? AppColors.darkBorder
+                      : const Color(0xFFE2E8F0),
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    progressDetail,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: subtitleColor,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '$pct%',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: titleColor,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                key: const Key('local-stt-cancel-btn'),
+                onPressed: disabled ? null : _cancelLocalModelDownload,
+                icon: const Icon(Icons.close_rounded, size: 16),
+                label: Text(s.t('다운로드 취소', 'Cancel')),
+              ),
+            ),
+          ] else if (status.installed) ...[
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: readyBg,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: readyBorder),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ExcludeSemantics(
+                        child: Icon(
+                          Icons.check_circle_rounded,
+                          size: 13,
+                          color: readyFg,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Flexible(
+                        child: Text(
+                          s.t(
+                            '설치 완료 · 오프라인 준비됨',
+                            'Installed · Ready offline',
+                          ),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: readyFg,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Text(
+                  diskLabel,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: subtitleColor,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (_enginePref == 'local')
+                  Container(
+                    key: const Key('local-stt-active-indicator'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: activeBg,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: activeBorder),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ExcludeSemantics(
+                          child: Icon(
+                            Icons.verified_rounded,
+                            size: 15,
+                            color: activeFg,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          s.t('로컬 기본 엔진 사용 중', 'Active Default Engine'),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: activeFg,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  FilledButton.icon(
+                    key: const Key('local-stt-use-default-btn'),
+                    style: primaryBtnStyle,
+                    onPressed: disabled ? null : () => _enableLocalDefault(s),
+                    icon: const Icon(Icons.bolt_rounded, size: 16),
+                    label: Text(
+                      s.t('로컬 기본 엔진으로 사용', 'Use as Default Engine'),
+                    ),
+                  ),
+                OutlinedButton.icon(
+                  key: const Key('local-stt-delete-btn'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: deleteFg,
+                    side: BorderSide(color: deleteBorder),
+                  ),
+                  onPressed: disabled
+                      ? null
+                      : () => _confirmDeleteLocalModel(context, s, status),
+                  icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                  label: Text(s.t('삭제', 'Delete')),
+                ),
+              ],
+            ),
+          ] else if (isErrorState) ...[
+            Semantics(
+              liveRegion: true,
+              child: Container(
+                key: const Key('local-stt-error-banner'),
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: errorBg,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: errorBorder),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ExcludeSemantics(
+                      child: Icon(
+                        Icons.error_outline_rounded,
+                        size: 16,
+                        color: errorFg,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        status.error ??
+                            s.t(
+                              '모델 다운로드 중 오류가 발생했습니다.',
+                              'Failed to download the model.',
+                            ),
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 1.35,
+                          fontWeight: FontWeight.w500,
+                          color: errorFg,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                key: const Key('local-stt-retry-btn'),
+                style: primaryBtnStyle,
+                onPressed: disabled ? null : _startLocalModelDownload,
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: Text(s.t('다시 시도', 'Retry')),
+              ),
+            ),
+          ] else ...[
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                key: const Key('local-stt-download-btn'),
+                style: primaryBtnStyle,
+                onPressed: disabled ? null : _startLocalModelDownload,
+                icon: const Icon(Icons.download_rounded, size: 16),
+                label: Text(
+                  s.t('모델 다운로드 (284 MB)', 'Download Model (284 MB)'),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context, widget.controller);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final cur = widget.controller.voiceConfig;
+    final localStatus = widget.controller.localSttStatus;
     final busy = _saving || _testing || _testingTts || _testingLiveKit;
     final isLiveKit = _provider == 'livekit';
     final isCloudTts = _ttsProvider != 'device';
 
+    final bool localActive = widget.controller.effectiveVoiceEngine == 'local';
     final bool directReady = cur.directSttEnabled && cur.provider != 'livekit';
-    final badgeColor = directReady
+    final Color emeraldReadable = isDark
         ? AppColors.emerald
+        : const Color(0xFF047857);
+    final Color mutedReadable = isDark
+        ? AppColors.darkSoft
+        : const Color(0xFF475569);
+    final badgeColor = localActive
+        ? emeraldReadable
+        : directReady
+        ? emeraldReadable
         : (cur.livekitEnabled
-              ? (cur.workerOnline ? AppColors.emerald : AppColors.amber)
-              : AppColors.darkMuted);
-    final badgeLabel = directReady
+              ? (cur.workerOnline ? emeraldReadable : AppColors.amber)
+              : mutedReadable);
+    final badgeLabel = localActive
+        ? s.t('로컬 AI 준비됨', 'Local AI Ready')
+        : directReady
         ? '${cur.shortLabel} ${s.t('준비됨', 'Ready')}'
         : (cur.livekitEnabled
               ? (cur.workerOnline
@@ -544,21 +1050,31 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                       flex: 2,
                       child: DropdownButtonFormField<String>(
                         initialValue: _language,
+                        isExpanded: true,
                         decoration: InputDecoration(
                           labelText: s.t('언어', 'Language'),
                         ),
                         items: [
                           DropdownMenuItem(
                             value: 'ko',
-                            child: Text(s.t('한국어', 'Korean')),
+                            child: Text(
+                              s.t('한국어', 'Korean'),
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                           DropdownMenuItem(
                             value: 'multi',
-                            child: Text(s.t('다국어', 'Multi')),
+                            child: Text(
+                              s.t('다국어', 'Multi'),
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                           DropdownMenuItem(
                             value: 'en',
-                            child: Text(s.t('영어', 'English')),
+                            child: Text(
+                              s.t('영어', 'English'),
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         ],
                         onChanged: (v) {
@@ -605,26 +1121,121 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                 ),
               ],
               const SizedBox(height: 12),
-              SegmentedButton<String>(
-                segments: [
-                  ButtonSegment(
-                    value: 'auto',
-                    label: Text(
-                      s.t('자동 (클라우드 STT 우선)', 'Auto (Cloud STT first)'),
-                      style: const TextStyle(fontSize: 12),
+              Semantics(
+                label: s.t('음성 입력 엔진 선택', 'Select speech recognition engine'),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<String>(
+                    key: const Key('voice-engine-selector'),
+                    showSelectedIcon: false,
+                    style: const ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                      padding: WidgetStatePropertyAll(
+                        EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                      ),
+                    ),
+                    segments: [
+                      ButtonSegment(
+                        value: 'auto',
+                        label: Text(
+                          s.t('자동', 'Auto'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      ButtonSegment(
+                        value: 'local',
+                        label: Text(
+                          s.t('로컬 AI', 'Local AI'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      ButtonSegment(
+                        value: 'device',
+                        label: Text(
+                          s.t('기기 기본', 'Device'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                    selected: {_enginePref},
+                    onSelectionChanged: (sel) {
+                      final next = sel.first;
+                      if (next == 'local' && !localStatus.installed) {
+                        setState(() {
+                          _showLocalDownloadHint = true;
+                        });
+                        return;
+                      }
+                      setState(() {
+                        _enginePref = next;
+                        _showLocalDownloadHint = false;
+                      });
+                    },
+                  ),
+                ),
+              ),
+              if (_showLocalDownloadHint ||
+                  (_enginePref == 'local' && !localStatus.installed)) ...[
+                const SizedBox(height: 8),
+                Semantics(
+                  liveRegion: true,
+                  child: Container(
+                    key: const Key('local-stt-download-hint'),
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? const Color(0xFF282112)
+                          : const Color(0xFFFFFBEB),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: isDark
+                            ? const Color(0xFF854D0E)
+                            : const Color(0xFFF59E0B),
+                      ),
+                    ),
+                    child: Text(
+                      s.t(
+                        '로컬 AI를 사용하려면 아래에서 Cohere Transcribe 2.0 Nano 모델을 먼저 다운로드해 주세요.',
+                        'Download the Cohere Transcribe 2.0 Nano model below to use Local AI.',
+                      ),
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.35,
+                        fontWeight: FontWeight.w500,
+                        color: isDark
+                            ? const Color(0xFFFDE68A)
+                            : const Color(0xFF92400E),
+                      ),
                     ),
                   ),
-                  ButtonSegment(
-                    value: 'device',
-                    label: Text(
-                      s.t('디바이스 기본만', 'Device STT only'),
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                  ),
-                ],
-                selected: {_enginePref},
-                onSelectionChanged: (sel) =>
-                    setState(() => _enginePref = sel.first),
+                ),
+              ],
+              const SizedBox(height: 12),
+              _buildLocalCohereSttCard(
+                context: context,
+                s: s,
+                status: localStatus,
+                isDark: isDark,
+                disabled: busy || _localActionBusy,
               ),
               const SizedBox(height: 10),
               SizedBox(

@@ -191,7 +191,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     _ttsSegmentDone = null;
     _voiceSub?.cancel();
     unawaited(_cleanupLiveKitStt());
-    if (_voiceActive) unawaited(_voice.stopStt());
+    if (_voiceActive || _voiceTranscribing) unawaited(_voice.stopStt());
     if (_speakingMsgId != null) unawaited(_voice.stopSpeak());
     widget.controller.removeListener(_onStateChanged);
     widget.controller.setOpenRoom(null);
@@ -213,12 +213,31 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           setState(() => _speakingMsgId = null);
           break;
         }
+        if (ev.state == 'processing') {
+          final s = AppStrings.of(context, widget.controller);
+          setState(() {
+            _voiceActive = false;
+            _voiceTranscribing = true;
+            _voiceStatus = ev.message.isNotEmpty
+                ? ev.message
+                : s.t('음성 변환 중…', 'Transcribing…');
+          });
+          break;
+        }
+        if (ev.state == 'idle') {
+          setState(() {
+            _voiceActive = false;
+            _voiceTranscribing = false;
+            _voiceActiveEngine = '';
+            _voiceStatus = '';
+          });
+          break;
+        }
         setState(() {
-          _voiceActive = ev.state != 'idle';
+          _voiceActive = true;
+          _voiceTranscribing = false;
           if (ev.message.isNotEmpty) {
             _voiceStatus = ev.message;
-          } else if (!_voiceActive) {
-            _voiceStatus = '';
           }
         });
         break;
@@ -233,12 +252,20 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         );
         if (ev.isFinal) {
           _voiceBaseText = combined;
+          if (ev.engine == 'local' && _voiceTranscribing) {
+            setState(() {
+              _voiceTranscribing = false;
+              if (!_voiceActive) _voiceStatus = '';
+            });
+          }
         }
         _syncMentionAutocomplete();
         break;
       case VoiceEventKind.error:
         setState(() {
           _voiceActive = false;
+          _voiceTranscribing = false;
+          _voiceActiveEngine = '';
           _voiceStatus = '';
         });
         if (ev.message.isNotEmpty) {
@@ -266,6 +293,22 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   Future<void> _stopVoiceInput() async {
     final activeEng = _voiceActiveEngine;
     _voiceActiveEngine = '';
+    if (activeEng == 'local') {
+      final s = AppStrings.of(context, widget.controller);
+      setState(() {
+        _voiceActive = false;
+        _voiceTranscribing = true;
+        _voiceStatus = s.t('음성 변환 중…', 'Transcribing…');
+      });
+      final ok = await _voice.stopLocalStt();
+      if (!ok && mounted) {
+        setState(() {
+          _voiceTranscribing = false;
+          _voiceStatus = '';
+        });
+      }
+      return;
+    }
     if (activeEng == 'cloud') {
       final s = AppStrings.of(context, widget.controller);
       setState(() {
@@ -503,7 +546,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       );
       return;
     }
-    if (!widget.controller.voiceConfig.hasCloudStt &&
+    if (widget.controller.effectiveVoiceEngine != 'local' &&
+        !widget.controller.voiceConfig.hasCloudStt &&
         widget.controller.client != null) {
       try {
         await widget.controller.refreshVoiceConfig();
@@ -512,6 +556,39 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
     _voiceBaseText = _textCtrl.text.trimRight();
     final engine = widget.controller.effectiveVoiceEngine;
+    if (engine == 'local') {
+      _voiceActiveEngine = 'local';
+      setState(() {
+        _voiceActive = true;
+        _voiceTranscribing = false;
+        _voiceStatus = s.t(
+          '듣는 중 · 로컬 AI (말한 뒤 완료 클릭)',
+          'Listening · Local AI (tap Done)',
+        );
+      });
+      final cfgLang = widget.controller.voiceConfig.language.trim();
+      final localLang = cfgLang.contains('-')
+          ? cfgLang
+          : (cfgLang == 'en' || (cfgLang != 'ko' && s.languageCode == 'en')
+                ? 'en-US'
+                : 'ko-KR');
+      final ok = await _voice.startLocalStt(language: localLang);
+      if (!ok && mounted) {
+        _voiceActiveEngine = 'device';
+        setState(() {
+          _voiceStatus = s.t('마이크 준비 중…', 'Preparing microphone…');
+        });
+        final devOk = await _voice.startDeviceStt(language: s.languageCode);
+        if (!devOk && mounted) {
+          _voiceActiveEngine = '';
+          setState(() {
+            _voiceActive = false;
+            _voiceStatus = '';
+          });
+        }
+      }
+      return;
+    }
     if (engine == 'cloud') {
       await _startCloudAudioRecording(s);
       return;
@@ -602,13 +679,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   Future<void> _switchVoiceEngine() async {
-    if (!widget.controller.voiceConfig.hasCloudStt) {
+    final hasCloud = widget.controller.voiceConfig.hasCloudStt;
+    final hasLocal = widget.controller.isLocalSttReady;
+    if (!hasCloud && !hasLocal) {
       await showVoiceSettingsSheet(context, widget.controller);
       return;
     }
-    final next = widget.controller.effectiveVoiceEngine == 'device'
-        ? 'auto'
-        : 'device';
+    final cur = widget.controller.effectiveVoiceEngine;
+    final next = cur == 'device' ? (hasCloud ? 'auto' : 'local') : 'device';
     final wasActive = _voiceActive;
     if (wasActive) await _stopVoiceInput();
     await widget.controller.setVoiceEnginePref(next);
@@ -3642,30 +3720,45 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 color: isDark ? AppColors.darkCard : cs.surface,
                 border: Border(
                   top: BorderSide(
-                    color: AppColors.rose.withValues(alpha: 0.45),
+                    color: _voiceTranscribing
+                        ? (isDark ? AppColors.teal : AppColors.lightTeal)
+                            .withValues(alpha: 0.45)
+                        : AppColors.rose.withValues(alpha: 0.45),
                   ),
                 ),
               ),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
               child: Row(
                 children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    decoration: const BoxDecoration(
-                      color: AppColors.rose,
-                      shape: BoxShape.circle,
+                  if (_voiceTranscribing)
+                    SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: isDark ? AppColors.teal : AppColors.lightTeal,
+                      ),
+                    )
+                  else
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: const BoxDecoration(
+                        color: AppColors.rose,
+                        shape: BoxShape.circle,
+                      ),
                     ),
-                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       _voiceStatus.isNotEmpty
                           ? _voiceStatus
-                          : s.t(
-                              '듣는 중… (입력창 확인 후 전송)',
-                              'Listening… (review and send)',
-                            ),
+                          : (_voiceTranscribing
+                                ? s.t('음성 변환 중…', 'Transcribing…')
+                                : s.t(
+                                    '듣는 중… (입력창 확인 후 전송)',
+                                    'Listening… (review and send)',
+                                  )),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -3679,6 +3772,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     borderRadius: BorderRadius.circular(999),
                     onTap: _switchVoiceEngine,
                     child: Container(
+                      key: const Key('chat-voice-engine-badge'),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
                         vertical: 3,
@@ -3699,9 +3793,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         ),
                       ),
                       child: Text(
-                        widget.controller.effectiveVoiceEngine != 'device'
-                            ? widget.controller.voiceConfig.shortLabel
-                            : s.t('기본', 'Device'),
+                        widget.controller.effectiveVoiceEngine == 'local'
+                            ? s.t('로컬 AI', 'Local AI')
+                            : (widget.controller.effectiveVoiceEngine !=
+                                      'device'
+                                  ? widget.controller.voiceConfig.shortLabel
+                                  : s.t('기본', 'Device')),
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
@@ -3715,7 +3812,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   ),
                   const SizedBox(width: 4),
                   IconButton(
-                    tooltip: s.t('LiveKit 키 설정', 'LiveKit Key Settings'),
+                    tooltip: s.t('음성 설정', 'Voice Settings'),
                     visualDensity: VisualDensity.compact,
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(
@@ -3733,7 +3830,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       minimumSize: const Size(0, 26),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
-                    onPressed: _stopVoiceInput,
+                    onPressed: _voiceTranscribing ? null : _stopVoiceInput,
                     child: Text(
                       s.t('완료', 'Done'),
                       style: const TextStyle(
