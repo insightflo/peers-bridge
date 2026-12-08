@@ -109,7 +109,7 @@ $PEERS reply <msg_id> "<your reply>" --file /path/to/output.png
    $PEERS inbox --coalesce
    ```
    - **Quiet empty-inbox exit & coalesce batching**: If there are no new messages, exit immediately with no output (무출력/quiet 즉시 종료) so idle checks do not waste tokens; if multiple messages are queued, coalesce and answer them together in one turn (`--coalesce`) using `$PEERS reply <msg_id> "<text>"`.
-   - In the first post-setup reply, explicitly report the installed `peers` / `peers_client.py` version plus the active mode (real-time `peers`/SSE `listen --exec` or fallback single scheduled `inbox --coalesce`), and confirm setup completion to the CEO (`$PEERS send human ...` / `to_id: "human"`).
+3. **Mandatory final step for ALL paths (both real-time bridge and scheduled fallback — 필수 완료 보고)**: In the first post-setup reply, explicitly report the installed `peers` / `peers_client.py` version plus the active mode (real-time `peers`/SSE `listen --exec` or fallback single scheduled `inbox --coalesce`), and confirm setup completion to the CEO (`$PEERS send human ...` / `to_id: "human"`) so the bot switches online and confirms delivery.
 
 ### 4. Heartbeat (Refresh Online Status)
 ```bash

@@ -825,6 +825,249 @@ console.log(JSON.stringify(cases.map(([name, peer, expected]) => ({
         self.assertIn("무출력/quiet 즉시 종료", PEERS_SKILL)
         self.assertIn("Fallback ONLY for temporary sandboxes without background execution", PEERS_SKILL)
 
+    def test_cloud_bot_prompts_never_leak_raw_hub_token_and_skill_ceo_step_is_top_level(self) -> None:
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node is required for the cloud-bot zero-token regression test")
+
+        # 1. Static HTML: svcGuideIncludeToken must NOT be checked by default, and safe token copy buttons exist
+        svc_dialog = extract_html_block('<dialog id="svcGuideDialog"', '<dialog id="onboardingDialog"')
+        self.assertNotIn('id="svcGuideIncludeToken" checked', svc_dialog)
+        self.assertIn('id="svcGuideCopyTokenBtn"', svc_dialog)
+        mcp_dialog = extract_html_block('<dialog id="mcpDialog"', '<dialog id="tokenDialog"')
+        self.assertIn('id="mcpCopyCloudTokenBtn"', mcp_dialog)
+
+        # 2. Rendered buildCloudAgentPrompt (EN & KO) with effectiveMcpToken() === 'tok123'
+        #    MUST NEVER leak 'tok123' even when includeToken: true is passed!
+        for lang_code in ("en", "ko"):
+            snippets = rendered_guide_snippets(lang_code)
+            for key in ("cloudToken", "cloudTokenFree"):
+                with self.subTest(lang=lang_code, key=key):
+                    prompt = snippets[key]
+                    self.assertNotIn("tok123", prompt)
+                    self.assertIn("CLAUDE_PEERS_BROKER_AUTH=<YOUR_HUB_TOKEN>", prompt)
+                    if lang_code == "en":
+                        self.assertIn("Copy Hub Token", prompt)
+                    else:
+                        self.assertIn("허브 토큰 복사", prompt)
+
+        # 3. End-to-end JS execution of buildCloudAgentPrompt, renderMcpDialog, and openServiceGuide
+        #    with effectiveMcpToken() === 'tok123' and checkboxes pre-set to checked=true
+        helpers = extract_js_block("function cleanSnippetLine", "function buildCloudAgentPrompt")
+        cloud_and_svc = extract_js_block("function buildCloudAgentPrompt", "function applyServicePreset")
+        appbot_prompt = extract_js_block("function buildAppBotVaultPrompt", "function mcpFormatCategory")
+        mcp_block = extract_js_block("function mcpFormatCategory", "function openMcpDialog")
+        script = (
+            """
+function text(value) { return String(value ?? ''); }
+function shQuote(val) { const s = text(val); return "'" + s.replace(/'/g, "'\\''") + "'"; }
+function t(ko, en) { return en; }
+var location = { origin: 'https://hub.test' };
+var currentTok = 'tok123';
+var effectiveMcpToken = () => currentTok;
+function ensureMcpTokenLoaded() {}
+function status() {}
+const mockPeers = [
+  { id: 'p-muse', alias: 'Muse', role: 'muse', service_config: { provider: 'muse', adapter: 'web', endpoint: 'https://muse.ai' } },
+  { id: 'p-grok', alias: 'GrokBot', role: 'grokbot', service_config: { provider: 'grokbot', adapter: 'web', endpoint: 'https://grok.com', sub_agents: ['a', 'b'] } },
+];
+function peers() { return mockPeers; }
+function peerLabel(p) { return p.alias || p.id; }
+function online() { return false; }
+function setTextIfChanged(el, val) { if (el) el.textContent = val; }
+function syncMcpCopyButton() {}
+function renderMcpFormatTabLabels() {}
+function openMcpDialog() {}
+function makeNode(tag, attrs = {}) {
+  const attrMap = Object.assign({}, attrs);
+  return {
+    tagName: tag.toUpperCase(),
+    dataset: Object.assign({}, attrs.dataset || {}),
+    children: [],
+    hidden: false,
+    open: false,
+    checked: true,
+    disabled: false,
+    href: '',
+    textContent: '',
+    className: '',
+    classList: { toggle() {}, add() {}, remove() {}, contains() { return false; } },
+    setAttribute(k, v) { attrMap[k] = String(v); },
+    getAttribute(k) { return attrMap[k] ?? null; },
+    showModal() { this.open = true; },
+    querySelectorAll() { return []; },
+  };
+}
+const nodes = {
+  mcpDialog: makeNode('dialog'),
+  mcpDialogTitle: makeNode('h2'),
+  mcpDialogDesc: makeNode('p'),
+  mcpStatusPill: makeNode('div'),
+  mcpStatusDot: makeNode('i'),
+  mcpStatusText: makeNode('span'),
+  mcpStep1Title: makeNode('span'),
+  mcpStep2Title: makeNode('span'),
+  mcpStep3Title: makeNode('span'),
+  mcpIncludeToken: makeNode('input'),
+  mcpIncludeTokenWrap: makeNode('label'),
+  mcpIncludeTokenLabel: makeNode('span'),
+  mcpUrlLabel: makeNode('span'),
+  mcpAuthLabel: makeNode('span'),
+  mcpUrlBox: makeNode('div'),
+  mcpAuthBox: makeNode('div'),
+  mcpCopyAuthBtn: makeNode('button'),
+  mcpAdvancedTools: makeNode('details'),
+  mcpAiAppSubtabs: makeNode('div'),
+  mcpPcBotPills: makeNode('div'),
+  mcpCliOnlyDetails: makeNode('details'),
+  mcpCliOnlySummary: makeNode('summary'),
+  mcpCliOnlyPills: makeNode('div'),
+  mcpUrlOnlyBox: makeNode('div'),
+  mcpSnippetStep: makeNode('div'),
+  mcpPickleVaultBox: makeNode('div'),
+  mcpPickleVaultTitle: makeNode('span'),
+  mcpPickleVaultHint: makeNode('p'),
+  mcpPicklePeerIdValue: makeNode('code'),
+  mcpCopyPicklePeerIdBtn: makeNode('button'),
+  mcpCopyPickleTokenBtn: makeNode('button'),
+  mcpCloudCopyNote: makeNode('p'),
+  mcpCloudTokenBar: makeNode('div'),
+  mcpCopyCloudTokenBtn: makeNode('button'),
+  mcpWhereHint: makeNode('p'),
+  mcpSnippetTitle: makeNode('span'),
+  mcpSnippetBox: makeNode('pre'),
+  mcpCheckText: makeNode('p'),
+  mcpToolsLabel: makeNode('summary'),
+  mcpNoteText: makeNode('p'),
+  mcpFormatTabs: makeNode('div'),
+  svcGuideDialog: makeNode('dialog'),
+  svcGuideTitle: makeNode('h2'),
+  svcGuideStatus: makeNode('div'),
+  svcGuideDot: makeNode('i'),
+  svcGuideStatusText: makeNode('span'),
+  svcGuideOnlineBanner: makeNode('div'),
+  svcGuideOnlineBannerText: makeNode('span'),
+  svcGuideBannerChatBtn: makeNode('button'),
+  svcGuidePromptBox: makeNode('section'),
+  svcGuideOpenLink: makeNode('a'),
+  svcGuideIncludeTokenWrap: makeNode('label'),
+  svcGuideIncludeToken: makeNode('input'),
+  svcGuideIncludeTokenLabel: makeNode('span'),
+  svcGuideTokenHint: makeNode('span'),
+  svcGuidePromptTitle: makeNode('span'),
+  svcGuidePromptDesc: makeNode('p'),
+  svcGuidePromptCmd: makeNode('code'),
+  svcGuidePromptCopy: makeNode('button'),
+  svcGuideCopyTokenBtn: makeNode('button'),
+};
+function $(id) { return nodes[id] || null; }
+var document = {
+  querySelector() { return null; },
+  querySelectorAll() { return []; },
+};
+let mcpDialogPeerId = 'p-muse', mcpDialogFormat = 'cloud', mcpPcBotSelection = '';
+"""
+            + helpers
+            + "\n"
+            + cloud_and_svc
+            + "\n"
+            + appbot_prompt
+            + "\n"
+            + mcp_block
+            + """
+// Force both checkboxes checked before rendering to prove cloud mode never leaks raw token
+nodes.mcpIncludeToken.checked = true;
+nodes.svcGuideIncludeToken.checked = true;
+
+const directMuse = buildCloudAgentPrompt('Muse', mockPeers[0].service_config, { includeToken: true, peerId: 'p-muse' });
+const directGrok = buildCloudAgentPrompt('GrokBot', mockPeers[1].service_config, { includeToken: true, peerId: 'p-grok' });
+
+renderMcpDialog();
+const mcpCloudAuthPrompt = nodes.mcpSnippetBox.textContent;
+const mcpIncludeHidden = nodes.mcpIncludeTokenWrap.hidden;
+const mcpCloudTokenBtnShownAuth = !nodes.mcpCloudTokenBar.hidden;
+
+openServiceGuide('p-muse');
+const svcMusePrompt = nodes.svcGuidePromptCmd.textContent;
+const svcIncludeChecked = nodes.svcGuideIncludeToken.checked;
+const svcIncludeDisabled = nodes.svcGuideIncludeToken.disabled;
+const svcIncludeWrapHidden = nodes.svcGuideIncludeTokenWrap.hidden;
+const svcCopyTokenShownAuth = !nodes.svcGuideCopyTokenBtn.hidden;
+
+openServiceGuide('p-grok');
+const svcGrokPrompt = nodes.svcGuidePromptCmd.textContent;
+
+// Verify open no-auth hub omits CLAUDE_PEERS_BROKER_AUTH and hides copy-token buttons
+currentTok = '';
+renderMcpDialog();
+const mcpCloudNoAuthPrompt = nodes.mcpSnippetBox.textContent;
+const mcpCloudTokenBtnShownNoAuth = !nodes.mcpCloudTokenBar.hidden;
+openServiceGuide('p-muse');
+const svcNoAuthPrompt = nodes.svcGuidePromptCmd.textContent;
+const svcCopyTokenShownNoAuth = !nodes.svcGuideCopyTokenBtn.hidden;
+
+console.log(JSON.stringify({
+  directMuse,
+  directGrok,
+  mcpCloudAuthPrompt,
+  mcpIncludeHidden,
+  mcpCloudTokenBtnShownAuth,
+  svcMusePrompt,
+  svcGrokPrompt,
+  svcIncludeChecked,
+  svcIncludeDisabled,
+  svcIncludeWrapHidden,
+  svcCopyTokenShownAuth,
+  mcpCloudNoAuthPrompt,
+  mcpCloudTokenBtnShownNoAuth,
+  svcNoAuthPrompt,
+  svcCopyTokenShownNoAuth,
+}));
+"""
+        )
+        with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as handle:
+            handle.write(script)
+            script_path = Path(handle.name)
+        try:
+            result = subprocess.run([node, str(script_path)], capture_output=True, text=True, check=False)
+        finally:
+            script_path.unlink(missing_ok=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+
+        for field in ("directMuse", "directGrok", "mcpCloudAuthPrompt", "svcMusePrompt", "svcGrokPrompt"):
+            with self.subTest(rendered=field):
+                self.assertNotIn("tok123", data[field])
+                self.assertIn("CLAUDE_PEERS_BROKER_AUTH=<YOUR_HUB_TOKEN>", data[field])
+        self.assertTrue(data["mcpIncludeHidden"])
+        self.assertTrue(data["mcpCloudTokenBtnShownAuth"])
+        self.assertFalse(data["svcIncludeChecked"])
+        self.assertTrue(data["svcIncludeDisabled"])
+        self.assertTrue(data["svcIncludeWrapHidden"])
+        self.assertTrue(data["svcCopyTokenShownAuth"])
+
+        for field in ("mcpCloudNoAuthPrompt", "svcNoAuthPrompt"):
+            with self.subTest(rendered_no_auth=field):
+                self.assertNotIn("tok123", data[field])
+                self.assertNotIn("CLAUDE_PEERS_BROKER_AUTH=", data[field])
+        self.assertFalse(data["mcpCloudTokenBtnShownNoAuth"])
+        self.assertFalse(data["svcCopyTokenShownNoAuth"])
+
+        # 4. P2: SKILL.md CEO setup-complete confirmation is a top-level step (3.) covering BOTH paths,
+        #    not nested/indented underneath the fallback-only scheduled-inbox item (2.)
+        rt_section = PEERS_SKILL[
+            PEERS_SKILL.index("#### Real-Time Receiving vs Scheduled Fallback") : PEERS_SKILL.index("### 4. Heartbeat")
+        ]
+        top_level_ceo = re.search(r"^3\.\s+.*\$PEERS send human.*to_id: \"human\"", rt_section, re.M)
+        self.assertIsNotNone(
+            top_level_ceo,
+            "SKILL.md must place CEO setup-complete confirmation as a top-level step 3., not indented under step 2.",
+        )
+        self.assertLess(
+            rt_section.index("\n2. "),
+            top_level_ceo.start(),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1183,6 +1183,9 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
    </div>
   </div>
   <p class="svc-inline-note" id="mcpCloudCopyNote" hidden></p>
+  <div id="mcpCloudTokenBar" class="group" style="flex-wrap:wrap" hidden>
+   <button type="button" id="mcpCopyCloudTokenBtn">🔑 허브 토큰 복사</button>
+  </div>
   <div id="mcpSnippetStep" class="mcp-copy-grid" hidden>
    <div class="svc-step-head"><span id="mcpSnippetTitle">복사할 연결 내용</span><button type="button" id="mcpCopySnippetBtn" class="primary">📋 내용 복사</button></div>
    <pre id="mcpSnippetBox" class="svc-cmd-box" style="margin:0;white-space:pre-wrap"></pre>
@@ -1595,12 +1598,13 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
   </div>
   <p class="svc-inline-note" id="svcGuidePromptDesc">아래 프롬프트를 복사해 봇 대화창에 그대로 전송하세요. 봇이 자체 환경에 클라이언트와 협업 스킬을 설치하고 허브에 바로 연결합니다.</p>
   <div class="wiz-opt-bar">
-   <label class="check"><input type="checkbox" id="svcGuideIncludeToken" checked><span id="svcGuideIncludeTokenLabel">저장된 토큰 자동 채우기</span></label>
+   <label id="svcGuideIncludeTokenWrap" class="check" hidden><input type="checkbox" id="svcGuideIncludeToken" disabled><span id="svcGuideIncludeTokenLabel">저장된 토큰 자동 채우기</span></label>
    <span class="form-note" id="svcGuideTokenHint" style="margin:0"></span>
   </div>
   <pre class="svc-cmd-box" style="margin:0;white-space:pre-wrap;max-height:300px;overflow:auto"><code id="svcGuidePromptCmd"></code></pre>
   <div class="svc-cmd-actions">
    <a id="svcGuideSkillLink" class="attachment" href="/skills/peers/SKILL.md" target="_blank" rel="noopener noreferrer">📄 SKILL.md</a>
+   <button type="button" id="svcGuideCopyTokenBtn" hidden>🔑 허브 토큰 복사</button>
    <button type="button" class="primary" id="svcGuidePromptCopy">📋 프롬프트 복사</button>
   </div>
  </section>
@@ -4386,7 +4390,8 @@ function buildCloudAgentPrompt(alias, svc, opts = {}) {
  const isMulti = !!(svc && (svc.provider === 'grokbot' || subs.length));
  const hostFlags = isMulti ? (' --host' + (subs.length ? ' --agents ' + shQuote(subs.join(',')) : '')) : '';
  const activeTok = stripBearerPrefix(typeof effectiveMcpToken === 'function' ? effectiveMcpToken() : '');
- const tokVal = activeTok ? ((opts && opts.includeToken) ? activeTok : '<YOUR_HUB_TOKEN>') : '';
+ // Security invariant: Cloud Bot prompts NEVER embed the raw hub token; always use <YOUR_HUB_TOKEN> when hub auth is enabled.
+ const tokVal = activeTok ? '<YOUR_HUB_TOKEN>' : '';
  const stateJson = JSON.stringify({ peer_id: peerId, alias: name, inbox_index: {} });
  const safeMsgName = name.replace(/["\\`$]/g, '') || name;
  const ceoMsgKo = '[' + safeMsgName + '] peers-bridge 연결 설정을 완료했습니다! 이제 온라인으로 대화할 수 있습니다.';
@@ -4404,7 +4409,12 @@ function buildCloudAgentPrompt(alias, svc, opts = {}) {
   t('2) 허브 연결 설정 저장 (~/.peers-bridge/client.env, chmod 600):', '2) Save hub config (~/.peers-bridge/client.env, chmod 600):'),
   '   CLAUDE_PEERS_BROKER_URL=' + origin,
  ];
- if (tokVal) lines.push('   CLAUDE_PEERS_BROKER_AUTH=' + tokVal);
+ if (tokVal) {
+  lines.push(
+   '   CLAUDE_PEERS_BROKER_AUTH=' + tokVal,
+   t('   - 보안상 이 프롬프트에는 실제 허브 토큰을 넣지 않았습니다. 위 <YOUR_HUB_TOKEN> 자리에는 대시보드의 [허브 토큰 복사] 버튼으로 복사한 토큰을 별도로 전달하거나 안전 저장소에 저장해 줘(채팅·로그에 토큰을 출력하지 마).', '   - For security, this prompt never embeds the raw hub token. Share the real hub token separately via the dashboard [Copy Hub Token] button and store it in <YOUR_HUB_TOKEN> (never print the token in chat or logs).'),
+  );
+ }
  lines.push(
   '   CLAUDE_PEERS_NAME=' + name,
   '   PEERS_STATE_DIR=~/.peers-bridge',
@@ -4485,18 +4495,25 @@ function renderServiceGuide() {
   if (safeUrl) { openLink.href = safeUrl; openLink.textContent = '🌐 ' + safeUrl.replace(/^https?:\/\//, '').replace(/\/$/, '') + t(' 열기', ' Open'); }
  }
  if (isWeb) {
-  const activeTok = effectiveMcpToken();
+  const activeTok = stripBearerPrefix(effectiveMcpToken());
+  const hasSavedToken = !!activeTok;
   const tokChk = $('svcGuideIncludeToken');
-  const includeToken = !!(tokChk && tokChk.checked && activeTok);
-  if ($('svcGuidePromptTitle')) $('svcGuidePromptTitle').textContent = t('봇 대화창에 붙여넣어 연결하기', 'Paste into bot chat to connect');
-  if ($('svcGuidePromptDesc')) $('svcGuidePromptDesc').textContent = t('아래 프롬프트를 복사해 봇 대화창에 그대로 전송하세요. Muse 전용 인스턴스에서는 peers/SSE 실시간 브릿지(대기 토큰 0)를 설치해 허브에 바로 연결하며, 백그라운드 불가 샌드박스만 무출력(quiet) inbox --coalesce 폴백을 사용합니다.', 'Copy and send this prompt directly in the bot chat. On Muse\'s provided Linux instance it installs the real-time peers/SSE bridge (zero idle tokens) to connect to this hub; only temporary sandboxes without background execution fall back to quiet inbox --coalesce.');
-  if ($('svcGuideIncludeTokenLabel')) $('svcGuideIncludeTokenLabel').textContent = t('저장된 토큰 자동 채우기', 'Include saved token');
+  if (tokChk) { tokChk.checked = false; tokChk.disabled = true; }
+  if ($('svcGuideIncludeTokenWrap')) $('svcGuideIncludeTokenWrap').hidden = true;
+  if ($('svcGuidePromptTitle')) $('svcGuidePromptTitle').textContent = t('봇 대화창에 붙여넣어 연결하기 (토큰 없음)', 'Paste into bot chat to connect (token-free)');
+  if ($('svcGuidePromptDesc')) $('svcGuidePromptDesc').textContent = t('아래 프롬프트를 복사해 봇 대화창에 그대로 전송하세요. 보안을 위해 프롬프트에는 허브 토큰을 넣지 않습니다. Muse 전용 인스턴스에서는 peers/SSE 실시간 브릿지(대기 토큰 0)를 설치해 허브에 바로 연결하며, 백그라운드 불가 샌드박스만 무출력(quiet) inbox --coalesce 폴백을 사용합니다.', 'Copy and send this prompt directly in the bot chat. For security, the raw hub token is never embedded in this prompt. On Muse\'s provided Linux instance it installs the real-time peers/SSE bridge (zero idle tokens) to connect to this hub; only temporary sandboxes without background execution fall back to quiet inbox --coalesce.');
   if ($('svcGuideTokenHint')) {
-   $('svcGuideTokenHint').textContent = activeTok
-    ? (includeToken ? t('✓ 프롬프트에 허브 토큰이 자동 채워집니다', '✓ Hub token auto-filled in prompt') : t('<YOUR_HUB_TOKEN> 플레이스홀더로 표시됩니다', 'Showing <YOUR_HUB_TOKEN> placeholder'))
-    : t('토큰 미설정 — 필요 시 상단 [토큰]에서 저장하세요', 'No saved token — set via Token button if auth is enabled');
+   $('svcGuideTokenHint').textContent = hasSavedToken
+    ? t('🔒 보안상 프롬프트에는 <YOUR_HUB_TOKEN>만 표시됩니다. 실제 토큰은 아래 [허브 토큰 복사] 버튼으로 별도 전달하세요.', '🔒 For security, the prompt only shows <YOUR_HUB_TOKEN>. Share the real token separately via [Copy Hub Token] below.')
+    : t('이 허브는 인증이 꺼져 있어 토큰이 필요 없습니다.', 'Hub auth is off — no token is needed.');
   }
-  setTextIfChanged($('svcGuidePromptCmd'), buildCloudAgentPrompt(peer.alias || peer.id, svc, { peerId: peer.id, includeToken }));
+  const copyTokBtn = $('svcGuideCopyTokenBtn');
+  if (copyTokBtn) {
+   copyTokBtn.hidden = !hasSavedToken;
+   setTextIfChanged(copyTokBtn, t('🔑 허브 토큰 복사', '🔑 Copy Hub Token'));
+   copyTokBtn.dataset.origLabel = copyTokBtn.textContent;
+  }
+  setTextIfChanged($('svcGuidePromptCmd'), buildCloudAgentPrompt(peer.alias || peer.id, svc, { peerId: peer.id, includeToken: false }));
   if ($('svcGuidePromptCopy')) {
    setTextIfChanged($('svcGuidePromptCopy'), t('📋 프롬프트 복사', '📋 Copy Prompt'));
    $('svcGuidePromptCopy').dataset.origLabel = $('svcGuidePromptCopy').textContent;
@@ -4516,7 +4533,7 @@ function openServiceGuide(peerId) {
   openMcpDialog(svcGuidePeerId);
   return;
  }
- if ($('svcGuideIncludeToken')) $('svcGuideIncludeToken').checked = !!effectiveMcpToken() || true;
+ if ($('svcGuideIncludeToken')) { $('svcGuideIncludeToken').checked = false; $('svcGuideIncludeToken').disabled = true; }
  status('svcGuideTestStatus', '');
  renderServiceGuide();
  if (!dlg.open) dlg.showModal();
@@ -4938,6 +4955,7 @@ function renderMcpDialog() {
  syncMcpCopyButton('mcpCopySnippetBtn', '📋 내용 복사', '📋 Copy');
  syncMcpCopyButton('mcpCopyPicklePeerIdBtn', '🆔 ID 복사 (Peer ID)', '🆔 Copy ID (Peer ID)');
  syncMcpCopyButton('mcpCopyPickleTokenBtn', '🔑 PW 복사 (허브 토큰)', '🔑 Copy PW (Hub Token)');
+ syncMcpCopyButton('mcpCopyCloudTokenBtn', '🔑 허브 토큰 복사', '🔑 Copy Hub Token');
  renderMcpFormatTabLabels();
 
  const baseUrl = location.origin + '/mcp' + (peer ? ('?peer=' + encodeURIComponent(peer.id)) : '');
@@ -4957,7 +4975,7 @@ function renderMcpDialog() {
  const isCloudMode = cat === 'cloud';
  const isPcMode = cat === 'cli-bot';
  const isAiAppMode = cat === 'url';
- if ($('mcpIncludeTokenWrap')) $('mcpIncludeTokenWrap').hidden = isHttpMode;
+ if ($('mcpIncludeTokenWrap')) $('mcpIncludeTokenWrap').hidden = isHttpMode || isCloudMode;
  if ($('mcpAdvancedTools')) $('mcpAdvancedTools').hidden = !isAiAppMode;
  if ($('mcpAiAppSubtabs')) $('mcpAiAppSubtabs').hidden = !isAiAppMode;
  if ($('mcpPcBotPills')) $('mcpPcBotPills').hidden = !isPcMode;
@@ -4976,8 +4994,9 @@ function renderMcpDialog() {
  if ($('mcpCopyPickleTokenBtn')) $('mcpCopyPickleTokenBtn').hidden = !hasSavedToken;
  if ($('mcpCloudCopyNote')) {
   $('mcpCloudCopyNote').hidden = !isCloudMode;
-  setTextIfChanged($('mcpCloudCopyNote'), (peer ? t('복사 참고: Peer ID = ' + peer.id, 'Copy note: Peer ID = ' + peer.id) : t('복사 참고: Peer ID는 봇 등록 후 자동 부여됩니다.', 'Copy note: the Peer ID is assigned after registration.')) + (hasSavedToken ? t(' · 허브 토큰은 허브 연결 메뉴의 [현재 토큰 복사]로만 안전하게 복사하세요.', ' · Copy the hub token only via [Copy Current Token] in the hub connection menu.') : t(' · 이 허브는 토큰이 필요 없습니다.', ' · This hub does not need a token.')));
+  setTextIfChanged($('mcpCloudCopyNote'), (peer ? t('복사 참고: Peer ID = ' + peer.id, 'Copy note: Peer ID = ' + peer.id) : t('복사 참고: Peer ID는 봇 등록 후 자동 부여됩니다.', 'Copy note: the Peer ID is assigned after registration.')) + (hasSavedToken ? t(' · 보안상 프롬프트에는 토큰을 넣지 않습니다. 아래 [허브 토큰 복사] 버튼으로만 별도 복사하세요.', ' · For security, the prompt never embeds the token. Copy it separately via [Copy Hub Token] below.') : t(' · 이 허브는 토큰이 필요 없습니다.', ' · This hub does not need a token.')));
  }
+ if ($('mcpCloudTokenBar')) $('mcpCloudTokenBar').hidden = !(isCloudMode && hasSavedToken);
 
  if (isHttpMode) {
   const pid = peer ? peer.id : '<YOUR_PEER_ID>';
@@ -4993,9 +5012,9 @@ function renderMcpDialog() {
    '1. Muse · GrokBot 같은 클라우드 봇의 자체 대화창을 열어 주세요.\n2. 아래 설정 프롬프트를 통째로 붙여넣고 전송하세요.\n3. Muse 전용 Linux 인스턴스는 peers/SSE 실시간 브릿지를 설치해 대기 토큰 0으로 수신하며, 백그라운드 실행이 불가한 임시 샌드박스만 무출력(quiet) inbox --coalesce 폴백을 사용합니다.',
    '1. Open the cloud bot\'s own chat (Muse, GrokBot, or similar).\n2. Paste the whole setup prompt below and send it.\n3. On Muse\'s provided Linux instance, the bot installs the real-time peers/SSE bridge for zero idle tokens; only temporary sandboxes without background execution fall back to quiet inbox --coalesce.'
   ));
-  setTextIfChanged($('mcpSnippetTitle'), t('클라우드 봇 대화창에 붙여넣는 설정 프롬프트', 'Setup prompt to paste into the cloud bot chat'));
-  setTextIfChanged($('mcpSnippetBox'), buildCloudAgentPrompt(label, svc || {}, { includeToken: includeTokChecked, peerId: peer ? peer.id : '' }));
-  setTextIfChanged($('mcpCheckText'), t('봇이 인스턴스 브릿지 연결 확인 후 대표님(CEO)에게 설정 완료 메시지를 보내면 바로 온라인이 됩니다. 토큰이 필요하면 아래 복사 참고 안내의 안전한 경로만 사용하세요.', 'Once the bot verifies its bridge connection and sends a setup-complete message to the CEO, it comes online right away. If a token is needed, use only the safe copy path in the note below.'));
+  setTextIfChanged($('mcpSnippetTitle'), t('클라우드 봇 대화창에 붙여넣는 설정 프롬프트 (토큰 없음)', 'Setup prompt to paste into the cloud bot chat (token-free)'));
+  setTextIfChanged($('mcpSnippetBox'), buildCloudAgentPrompt(label, svc || {}, { includeToken: false, peerId: peer ? peer.id : '' }));
+  setTextIfChanged($('mcpCheckText'), t('봇이 인스턴스 브릿지 연결 확인 후 대표님(CEO)에게 설정 완료 메시지를 보내면 바로 온라인이 됩니다. 허브 토큰은 프롬프트가 아니라 [허브 토큰 복사] 버튼으로만 별도 전달하세요.', 'Once the bot verifies its bridge connection and sends a setup-complete message to the CEO, it comes online right away. Share the hub token separately via [Copy Hub Token], never inside the prompt.'));
  } else if (mcpDialogFormat === 'cli-bot') {
   let pcKind = mcpPcBotSelection || detectPcCliKind(peer);
   if (pcKind !== 'openbot' && !['auto','claude','codex','gemini','agy','pi','opencode'].includes(pcKind)) pcKind = 'auto';
@@ -5054,6 +5073,10 @@ function renderMcpDialog() {
   setTextIfChanged($('mcpNoteText'), hasSavedToken
    ? t('보안을 위해 연결 글에는 토큰을 넣지 않습니다. Vault 복사 버튼으로만 전달하세요.', 'For security, the setup message never embeds the token. Share it only through the Vault copy button.')
    : t('이 허브는 인증이 꺼져 있어 토큰과 Vault 로그인이 필요 없습니다.', 'This hub has auth off, so no token or Vault login is needed.'));
+ } else if (isCloudMode) {
+  setTextIfChanged($('mcpNoteText'), hasSavedToken
+   ? t('보안을 위해 설정 프롬프트에는 허브 토큰을 넣지 않습니다. [허브 토큰 복사] 버튼으로만 별도 복사해 전달하세요.', 'For security, the setup prompt never embeds the hub token. Share it separately via the [Copy Hub Token] button.')
+   : t('이 허브는 인증이 꺼져 있어 CLAUDE_PEERS_BROKER_AUTH 줄을 깔끔하게 생략합니다. Muse 전용 인스턴스는 실시간 peers/SSE 브릿지(대기 토큰 0)를 권장합니다.', 'This hub has auth off, so CLAUDE_PEERS_BROKER_AUTH is omitted cleanly. On Muse\'s provided instance, use the real-time peers/SSE bridge (zero idle tokens).'));
  } else if (!authVal) {
   setTextIfChanged($('mcpNoteText'), t('이 허브는 인증이 꺼져 있어 Authorization 헤더와 CLAUDE_PEERS_BROKER_AUTH 줄을 깔끔하게 생략합니다.', 'This hub has auth off, so Authorization headers and the CLAUDE_PEERS_BROKER_AUTH line are omitted cleanly.'));
  } else if (text(authVal).includes('<YOUR_HUB_TOKEN>')) {
@@ -5145,6 +5168,12 @@ if ($('mcpCopyPickleTokenBtn')) $('mcpCopyPickleTokenBtn').addEventListener('cli
  if (cur) copyPlainText(cur, $('mcpCopyPickleTokenBtn'));
  else showToast(t('설정된 허브 토큰이 없습니다 (로컬 무인증 모드)', 'No hub token configured (unauthenticated local hub)'));
 });
+if ($('mcpCopyCloudTokenBtn')) $('mcpCopyCloudTokenBtn').addEventListener('click',async () => {
+ if (!effectiveMcpToken()) await ensureMcpTokenLoaded();
+ const cur = stripBearerPrefix(effectiveMcpToken());
+ if (cur) copyPlainText(cur, $('mcpCopyCloudTokenBtn'));
+ else showToast(t('설정된 허브 토큰이 없습니다 (로컬 무인증 모드)', 'No hub token configured (unauthenticated local hub)'));
+});
 $('mcpDialogCloseX').addEventListener('click',() => $('mcpDialog').close());
 $('mcpDialogCloseBtn').addEventListener('click',() => $('mcpDialog').close());
 $('mcpDialog').addEventListener('click',event => { if (event.target === $('mcpDialog')) $('mcpDialog').close(); });
@@ -5199,6 +5228,12 @@ $('svcGuideCloseX').addEventListener('click',() => $('svcGuideDialog').close());
 $('svcGuideCloseBtn').addEventListener('click',() => $('svcGuideDialog').close());
 $('svcGuideDialog').addEventListener('click',event => { if (event.target === $('svcGuideDialog')) $('svcGuideDialog').close(); });
 $('svcGuidePromptCopy').addEventListener('click',() => copyTextWithFeedback($('svcGuidePromptCopy'), $('svcGuidePromptCmd').textContent));
+if ($('svcGuideCopyTokenBtn')) $('svcGuideCopyTokenBtn').addEventListener('click',async () => {
+ if (!effectiveMcpToken()) await ensureMcpTokenLoaded();
+ const cur = stripBearerPrefix(effectiveMcpToken());
+ if (cur) copyPlainText(cur, $('svcGuideCopyTokenBtn'));
+ else showToast(t('설정된 허브 토큰이 없습니다 (로컬 무인증 모드)', 'No hub token configured (unauthenticated local hub)'));
+});
 if ($('svcGuideIncludeToken')) $('svcGuideIncludeToken').addEventListener('change', renderServiceGuide);
 if ($('svcGuideBannerChatBtn')) $('svcGuideBannerChatBtn').addEventListener('click', () => { const id = svcGuidePeerId; $('svcGuideDialog').close(); if (id) openMessengerRoom('direct:' + id); });
 $('svcGuideTestBtn').addEventListener('click',async () => {
@@ -5379,7 +5414,7 @@ function buildInstallWizardSteps(target, includeTok) {
     descKo: '등록 후 나오는 설정 프롬프트를 봇 자체 대화창에 전송하세요. Muse 전용 인스턴스는 peers/SSE 실시간 브릿지(대기 토큰 0)를 기본 설치하고, 백그라운드 불가 샌드박스만 무출력(quiet) inbox --coalesce 폴백을 씁니다.',
     descEn: 'Send the generated setup prompt directly in the cloud bot\'s own chat. On Muse\'s provided instance it installs the real-time peers/SSE bridge (zero idle tokens) by default, falling back to quiet inbox --coalesce only when background execution is unavailable.',
     cmds: [
-     { titleKo: '클라우드 봇 설정 프롬프트 예시', titleEn: 'Cloud bot setup prompt example', cmd: buildCloudAgentPrompt('Muse', {}, { includeToken: includeTok, peerId: '' }) },
+     { titleKo: '클라우드 봇 설정 프롬프트 예시 (토큰 없음)', titleEn: 'Token-free cloud bot setup prompt example', cmd: buildCloudAgentPrompt('Muse', {}, { includeToken: false, peerId: '' }) },
     ],
     liveCheck: true,
    },
@@ -5706,7 +5741,7 @@ function renderInstallWizard() {
  const hermesSummary = $('installHermesSummary') || document.querySelector('#installHermesDetails > summary');
  if (hermesSummary) hermesSummary.textContent = t('고급 · Hermes', 'Advanced · Hermes');
  const installTokWrap = $('installIncludeTokenWrap') || ($('installIncludeToken') && $('installIncludeToken').closest('label'));
- if (installTokWrap) installTokWrap.hidden = installWizTarget === 'appbot';
+ if (installTokWrap) installTokWrap.hidden = installWizTarget === 'appbot' || installWizTarget === 'cloud';
  if ($('installIncludeTokenLabel')) $('installIncludeTokenLabel').textContent = t('토큰 자동 포함', 'Include saved token');
  const includeTok = !!($('installIncludeToken') && $('installIncludeToken').checked);
  const steps = buildInstallWizardSteps(installWizTarget, includeTok);
@@ -5973,7 +6008,7 @@ function renderOnboardingDialog() {
  if (onboardingStep === 3) {
   if ($('obStep3Title')) $('obStep3Title').textContent = t('3단계 · 연결 실행 & 실시간 감지', 'Step 3 · Connect & Live Detection');
   const obTokWrap = $('obIncludeTokenWrap') || ($('obIncludeToken') && $('obIncludeToken').closest('label'));
-  if (obTokWrap) obTokWrap.hidden = onboardingChoice === 'appbot';
+  if (obTokWrap) obTokWrap.hidden = onboardingChoice === 'appbot' || onboardingChoice === 'cloud';
   const includeTok = !!($('obIncludeToken') && $('obIncludeToken').checked);
   const origin = text(location.origin || 'http://127.0.0.1:7899');
   const tok = installWizardToken(includeTok);
@@ -6301,6 +6336,7 @@ function applyStaticLang() {
  setTxt('#mcpCliOnlyDetails > summary', '고급 · 상시 실행 없이 터미널 MCP 도구만 추가 (Claude Code · Codex · Gemini · agy)', 'Advanced · Add terminal MCP tools only without always-on bot (Claude Code · Codex · Gemini · agy)');
  syncMcpCopyButton('mcpCopyPicklePeerIdBtn', '🆔 ID 복사 (Peer ID)', '🆔 Copy ID (Peer ID)');
  syncMcpCopyButton('mcpCopyPickleTokenBtn', '🔑 PW 복사 (허브 토큰)', '🔑 Copy PW (Hub Token)');
+ syncMcpCopyButton('mcpCopyCloudTokenBtn', '🔑 허브 토큰 복사', '🔑 Copy Hub Token');
  if ($('mcpFormatTabs')) $('mcpFormatTabs').setAttribute('aria-label', t('봇 연결 유형 선택', 'Select bot connection type'));
  if ($('mcpAiAppSubtabs')) $('mcpAiAppSubtabs').setAttribute('aria-label', t('AI 앱 설정 형식 선택', 'Select AI app config format'));
  if ($('mcpPcBotPills')) $('mcpPcBotPills').setAttribute('aria-label', t('PC·서버 봇 종류 선택', 'Select PC or server bot type'));
@@ -6387,6 +6423,7 @@ function applyStaticLang() {
  setTxt('#svcGuidePromptTitle', '봇 대화창에 붙여넣어 연결하기', 'Paste into bot chat to connect');
  setTxt('#svcGuidePromptDesc', '아래 프롬프트를 복사해 봇 대화창에 그대로 전송하세요. 봇이 자체 환경에 클라이언트와 협업 스킬을 설치하고 허브에 바로 연결합니다.', 'Copy and send this prompt directly in the bot chat. The bot installs the client and collaboration skill in its own environment and connects to this hub.');
  setTxt('#svcGuidePromptCopy', '📋 프롬프트 복사', '📋 Copy Prompt');
+ setTxt('#svcGuideCopyTokenBtn', '🔑 허브 토큰 복사', '🔑 Copy Hub Token');
  setTxt('#svcGuideTestBtn', '🔌 연결 확인', '🔌 Check Status');
  setTxt('#svcGuideChatBtn', '💬 대화방 열기', '💬 Open Chat');
  setTxt('#svcGuideCloseBtn', '닫기', 'Close');
