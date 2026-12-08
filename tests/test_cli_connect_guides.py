@@ -366,6 +366,299 @@ class CliConnectGuidesTest(unittest.TestCase):
         self.assertIn("directly into Muse's own chat UI", README)
         self.assertIn("Paste initial setup and later update prompts directly into Muse's own chat UI", PEERS_SKILL)
 
+    def test_mcp_pc_bot_pills_exit_mcp_only_mode_and_sync_aria_pressed(self) -> None:
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node is required for the connect modal interaction test")
+
+        cat_and_render = extract_js_block("function mcpFormatCategory", "function openMcpDialog")
+        listener_block = extract_js_block(
+            "for (const b of document.querySelectorAll('#mcpFormatTabs button[data-fmt]",
+            "$('mcpIncludeToken').addEventListener",
+        )
+        helpers = extract_js_block("function cleanSnippetLine", "function buildCloudAgentPrompt")
+        cloud_prompt = extract_js_block("function buildCloudAgentPrompt", "let svcGuidePeerId")
+        appbot_prompt = extract_js_block("function buildAppBotVaultPrompt", "function mcpFormatCategory")
+        script = (
+            """
+function text(value) { return String(value ?? ''); }
+function shQuote(val) { const s = text(val); return "'" + s.replace(/'/g, "'\\''") + "'"; }
+function t(ko, en) { return en; }
+var location = { origin: 'https://hub.test' };
+var effectiveMcpToken = () => 'tok123';
+function peers() { return [{ id: 'p-cli', alias: 'Claude-Code', role: 'claude-code', client_adapter: 'peers' }]; }
+function peerLabel(p) { return p.alias || p.id; }
+function online() { return false; }
+function setTextIfChanged(el, val) { if (el) el.textContent = val; }
+function syncMcpCopyButton() {}
+function renderMcpFormatTabLabels() {}
+function makeNode(tag, attrs = {}) {
+  const listeners = {};
+  const attrMap = Object.assign({}, attrs);
+  const node = {
+    tagName: tag.toUpperCase(),
+    dataset: Object.assign({}, attrs.dataset || {}),
+    children: [],
+    hidden: false,
+    open: false,
+    checked: true,
+    disabled: false,
+    textContent: '',
+    className: '',
+    classList: { toggle() {}, add() {}, remove() {}, contains() { return false; } },
+    setAttribute(k, v) { attrMap[k] = String(v); },
+    getAttribute(k) { return attrMap[k] ?? null; },
+    addEventListener(ev, fn) { (listeners[ev] ||= []).push(fn); },
+    click() { for (const fn of (listeners.click || [])) fn(); },
+    querySelectorAll(sel) {
+      if (sel === 'button') return node.children;
+      return [];
+    },
+  };
+  return node;
+}
+const formatTabs = makeNode('div');
+for (const fmt of ['http', 'cloud', 'cli-bot', 'url']) formatTabs.children.push(makeNode('button', { dataset: { fmt } }));
+const aiSubtabs = makeNode('div');
+for (const fmt of ['url', 'json']) aiSubtabs.children.push(makeNode('button', { dataset: { fmt } }));
+const pcPills = makeNode('div');
+for (const pcBot of ['openbot', 'auto', 'claude', 'codex', 'gemini', 'agy', 'pi', 'opencode']) {
+  pcPills.children.push(makeNode('button', { dataset: { pcBot } }));
+}
+const cliOnlyDetails = makeNode('details');
+for (const fmt of ['claude', 'codex', 'gemini']) cliOnlyDetails.children.push(makeNode('button', { dataset: { fmt } }));
+const nodes = {
+  mcpDialog: makeNode('dialog'),
+  mcpDialogTitle: makeNode('h2'),
+  mcpDialogDesc: makeNode('p'),
+  mcpStatusPill: makeNode('div'),
+  mcpStatusDot: makeNode('i'),
+  mcpStatusText: makeNode('span'),
+  mcpStep1Title: makeNode('span'),
+  mcpStep2Title: makeNode('span'),
+  mcpStep3Title: makeNode('span'),
+  mcpIncludeToken: makeNode('input'),
+  mcpIncludeTokenWrap: makeNode('label'),
+  mcpIncludeTokenLabel: makeNode('span'),
+  mcpUrlLabel: makeNode('span'),
+  mcpAuthLabel: makeNode('span'),
+  mcpUrlBox: makeNode('div'),
+  mcpAuthBox: makeNode('div'),
+  mcpCopyAuthBtn: makeNode('button'),
+  mcpAdvancedTools: makeNode('details'),
+  mcpAiAppSubtabs: aiSubtabs,
+  mcpPcBotPills: pcPills,
+  mcpCliOnlyDetails: cliOnlyDetails,
+  mcpCliOnlySummary: makeNode('summary'),
+  mcpCliOnlyPills: makeNode('div'),
+  mcpUrlOnlyBox: makeNode('div'),
+  mcpSnippetStep: makeNode('div'),
+  mcpPickleVaultBox: makeNode('div'),
+  mcpPickleVaultTitle: makeNode('span'),
+  mcpPickleVaultHint: makeNode('p'),
+  mcpPicklePeerIdValue: makeNode('code'),
+  mcpCopyPicklePeerIdBtn: makeNode('button'),
+  mcpCopyPickleTokenBtn: makeNode('button'),
+  mcpCloudCopyNote: makeNode('p'),
+  mcpWhereHint: makeNode('p'),
+  mcpSnippetTitle: makeNode('span'),
+  mcpSnippetBox: makeNode('pre'),
+  mcpCheckText: makeNode('p'),
+  mcpToolsLabel: makeNode('summary'),
+  mcpNoteText: makeNode('p'),
+  mcpFormatTabs: formatTabs,
+};
+function $(id) { return nodes[id] || null; }
+var document = {
+  querySelector(sel) {
+    if (sel === '#mcpCliOnlyDetails > summary') return nodes.mcpCliOnlySummary;
+    if (sel === '#mcpCliOnlyDetails .pills.group') return nodes.mcpCliOnlyPills;
+    return null;
+  },
+  querySelectorAll(sel) {
+    if (sel.includes('#mcpFormatTabs')) return [...formatTabs.children, ...aiSubtabs.children, ...cliOnlyDetails.children];
+    if (sel.includes('#mcpPcBotPills')) return pcPills.children;
+    return [];
+  },
+};
+let mcpDialogPeerId = 'p-cli', mcpDialogFormat = 'cli-bot', mcpPcBotSelection = '';
+"""
+            + helpers
+            + "\n"
+            + cloud_prompt
+            + "\n"
+            + appbot_prompt
+            + "\n"
+            + cat_and_render
+            + "\n"
+            + listener_block
+            + """
+const states = [];
+renderMcpDialog();
+for (const mcpOnlyFmt of ['claude', 'codex', 'gemini']) {
+  const mcpBtn = cliOnlyDetails.children.find(b => b.dataset.fmt === mcpOnlyFmt);
+  mcpBtn.click();
+  states.push({
+    step: 'mcp-only:' + mcpOnlyFmt,
+    fmt: mcpDialogFormat,
+    pcPressed: pcPills.children.filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.pcBot),
+    mcpPressed: cliOnlyDetails.children.filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.fmt),
+  });
+  const pcBtn = pcPills.children.find(b => b.dataset.pcBot === 'openbot');
+  pcBtn.click();
+  states.push({
+    step: 'return-from:' + mcpOnlyFmt,
+    fmt: mcpDialogFormat,
+    pcSelection: mcpPcBotSelection,
+    pcPressed: pcPills.children.filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.pcBot),
+    mcpPressed: cliOnlyDetails.children.filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.fmt),
+  });
+}
+console.log(JSON.stringify({
+  states,
+  vaultTitleEn: nodes.mcpPickleVaultTitle.textContent,
+  vaultHintEn: nodes.mcpPickleVaultHint.textContent,
+  cliOnlySummaryEn: nodes.mcpCliOnlySummary.textContent,
+  ariaLabels: {
+    tabs: formatTabs.getAttribute('aria-label'),
+    subs: aiSubtabs.getAttribute('aria-label'),
+    pc: pcPills.getAttribute('aria-label'),
+    cliOnly: nodes.mcpCliOnlyPills.getAttribute('aria-label'),
+  },
+}));
+"""
+        )
+        with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as handle:
+            handle.write(script)
+            script_path = Path(handle.name)
+        try:
+            result = subprocess.run([node, str(script_path)], capture_output=True, text=True, check=False)
+        finally:
+            script_path.unlink(missing_ok=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+
+        for entry in data["states"]:
+            if entry["step"].startswith("mcp-only:"):
+                expected = entry["step"].split(":", 1)[1]
+                self.assertEqual(entry["fmt"], expected)
+                self.assertEqual(entry["pcPressed"], [], "PC bot pills must not stay pressed in MCP-only mode")
+                self.assertEqual(entry["mcpPressed"], [expected])
+            else:
+                self.assertEqual(entry["fmt"], "cli-bot", "Clicking a PC bot pill must exit MCP-only mode")
+                self.assertEqual(entry["pcSelection"], "openbot")
+                self.assertEqual(entry["pcPressed"], ["openbot"])
+                self.assertEqual(entry["mcpPressed"], [])
+
+        hangul = re.compile(r"[\uac00-\ud7a3\u3130-\u318f]")
+        self.assertFalse(hangul.search(data["vaultTitleEn"]))
+        self.assertFalse(hangul.search(data["vaultHintEn"]))
+        self.assertFalse(hangul.search(data["cliOnlySummaryEn"]))
+        for k, v in data["ariaLabels"].items():
+            with self.subTest(aria_label=k):
+                self.assertTrue(v)
+                self.assertFalse(hangul.search(v))
+
+    def test_default_mcp_format_for_peer_word_boundary_and_claude_code_routing(self) -> None:
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node is required to evaluate defaultMcpFormatForPeer")
+
+        fn_block = extract_js_block("function defaultMcpFormatForPeer", "function openMcpDialog")
+        script = (
+            "function text(value) { return String(value ?? ''); }\n"
+            + fn_block
+            + """
+const cases = [
+  ['builder', { id: 'p1', alias: 'Builder', role: 'builder' }, 'url'],
+  ['buildbot', { id: 'p2', alias: 'BuildBot', role: 'agent' }, 'url'],
+  ['ui-builder', { id: 'p3', alias: 'ui-builder', role: 'dev' }, 'url'],
+  ['bui-exact', { id: 'p4', alias: 'Bui', role: 'agent' }, 'http'],
+  ['bui-hyphen', { id: 'p5', alias: 'my-bui-bot', role: 'agent' }, 'http'],
+  ['bui-ko', { id: 'p6', alias: '부이', role: '' }, 'http'],
+  ['pickle-ko', { id: 'p7', alias: '피클', role: '' }, 'http'],
+  ['appbot-ko', { id: 'p8', alias: '앱봇', role: '' }, 'http'],
+  ['claude-code-hyphen', { id: 'p9', alias: 'Claude-Code', role: 'claude-code' }, 'cli-bot'],
+  ['claude-code-space', { id: 'p10', alias: 'Claude Code', role: 'assistant' }, 'cli-bot'],
+  ['adapter-peers', { id: 'p11', alias: 'Claude', role: 'claude', client_adapter: 'peers' }, 'cli-bot'],
+  ['adapter-cli-bridge', { id: 'p12', alias: 'Claude', role: 'claude', client_adapter: 'cli_bridge.py' }, 'cli-bot'],
+  ['adapter-openbot', { id: 'p13', alias: 'Host', role: 'host', client_adapter: 'openbot' }, 'cli-bot'],
+  ['adapter-openbot-host', { id: 'p14', alias: 'Host', role: 'openbot-host', client_adapter: 'openbot-host' }, 'cli-bot'],
+  ['claude-desktop', { id: 'p15', alias: 'Claude Desktop', role: 'mcp' }, 'url'],
+  ['claude-generic', { id: 'p16', alias: 'Claude', role: 'assistant' }, 'url'],
+  ['muse-cloud', { id: 'p17', alias: 'Muse', role: 'muse', service_config: { provider: 'muse' } }, 'cloud'],
+];
+console.log(JSON.stringify(cases.map(([name, peer, expected]) => ({
+  name,
+  expected,
+  actual: defaultMcpFormatForPeer(peer),
+}))));
+"""
+        )
+        with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as handle:
+            handle.write(script)
+            script_path = Path(handle.name)
+        try:
+            result = subprocess.run([node, str(script_path)], capture_output=True, text=True, check=False)
+        finally:
+            script_path.unlink(missing_ok=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for row in json.loads(result.stdout):
+            with self.subTest(case=row["name"]):
+                self.assertEqual(row["actual"], row["expected"])
+
+    def test_appbot_en_prompt_has_zero_korean_and_english_placeholders(self) -> None:
+        snippets = rendered_guide_snippets()
+        hangul = re.compile(r"[\uac00-\ud7a3\u3130-\u318f]")
+        for key in ("appbotAuth", "appbotNoAuth"):
+            with self.subTest(snippet=key):
+                prompt = snippets[key]
+                self.assertFalse(hangul.search(prompt), f"Unexpected Korean text in EN prompt {key}: {prompt}")
+                self.assertIn("<target alias or ID>", prompt)
+                self.assertIn("<message>", prompt)
+                self.assertIn("/create-task or /update-task", prompt)
+
+    def test_pill_wrapping_onboarding_openbot_cta_and_aria_contracts(self) -> None:
+        # P1 #2: flex-wrap:wrap on all connect modal pill groups + flex:0 1 auto CSS
+        mcp_dialog = extract_html_block('<dialog id="mcpDialog"', '<dialog id="tokenDialog"')
+        for group_id in ("mcpFormatTabs", "mcpAiAppSubtabs", "mcpPcBotPills", "mcpCliOnlyPills"):
+            with self.subTest(group_id=group_id):
+                tag_match = re.search(rf'<div[^>]*id="{group_id}"[^>]*>', mcp_dialog)
+                self.assertIsNotNone(tag_match)
+                tag = tag_match.group(0)
+                self.assertIn("flex-wrap:wrap", tag)
+                self.assertIn('role="group"', tag)
+                self.assertIn('aria-label="', tag)
+        self.assertIn("dialog.svc-guide-dialog .pills.group{flex-wrap:wrap", DASHBOARD)
+        self.assertIn("dialog.svc-guide-dialog .pills.group button{flex:0 1 auto", DASHBOARD)
+
+        # P1 #3: onboarding Step 3 'herdr' includes BOTH OpenBot and Coding CLI, dead 'openbot' branch removed
+        ob_herdr = extract_js_block("} else if (onboardingChoice === 'herdr') {", "} else {")
+        self.assertIn("buildPeersOpenBotSnippet", ob_herdr)
+        self.assertIn("buildCliBotAgentSnippet", ob_herdr)
+        self.assertNotIn("onboardingChoice === 'openbot'", DASHBOARD)
+        self.assertNotIn("onboardingOpenbotOs", DASHBOARD)
+
+        # P2 #1: EN i18n coverage in applyStaticLang() and renderInstallWizard()
+        self.assertIn("setTxt('#mcpPickleVaultTitle'", DASHBOARD)
+        self.assertIn("setTxt('#mcpPickleVaultHint'", DASHBOARD)
+        self.assertIn("setTxt('#mcpCliOnlyDetails > summary'", DASHBOARD)
+        self.assertIn("setTxt('#installHermesDetails > summary'", DASHBOARD)
+
+        # P2 #2: AppBot register CTA & status avoid MCP wording; token checkbox hidden for appbot; stripBearerPrefix used
+        self.assertIn("Register & Open Connect Guide", DASHBOARD)
+        self.assertIn("등록하고 연결 안내 열기", DASHBOARD)
+        self.assertIn("preset.provider === 'pickle'", DASHBOARD)
+        self.assertIn("installTokWrap.hidden = installWizTarget === 'appbot'", DASHBOARD)
+        self.assertIn("obTokWrap.hidden = onboardingChoice === 'appbot'", DASHBOARD)
+        ob_appbot = extract_js_block("} else if (onboardingChoice === 'appbot') {", "} else if (onboardingChoice === 'cloud') {")
+        self.assertIn("stripBearerPrefix(effectiveMcpToken())", ob_appbot)
+
+        # P2 #3: ARIA on onboarding choice cards
+        self.assertIn('id="obChoiceGrid" class="ob-cards" role="group"', DASHBOARD)
+        ob_step2 = extract_js_block("if (onboardingStep === 2) {", "// Step 3:")
+        self.assertIn("btn.setAttribute('aria-pressed', String(isSelected));", ob_step2)
+
 
 if __name__ == "__main__":
     unittest.main()
