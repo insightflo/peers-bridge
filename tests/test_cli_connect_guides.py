@@ -22,6 +22,12 @@ def extract_js_block(start_marker: str, end_marker: str) -> str:
     return DASHBOARD[start:end]
 
 
+def extract_html_block(start_marker: str, end_marker: str) -> str:
+    start = DASHBOARD.index(start_marker)
+    end = DASHBOARD.index(end_marker, start)
+    return DASHBOARD[start:end]
+
+
 @lru_cache(maxsize=1)
 def rendered_guide_snippets() -> dict[str, str]:
     node = shutil.which("node")
@@ -30,30 +36,35 @@ def rendered_guide_snippets() -> dict[str, str]:
 
     helpers = extract_js_block("function cleanSnippetLine", "function buildCloudAgentPrompt")
     cloud_prompt = extract_js_block("function buildCloudAgentPrompt", "let svcGuidePeerId")
+    appbot_prompt = extract_js_block("function buildAppBotVaultPrompt", "function mcpFormatCategory")
     script = """
 function text(value) { return String(value ?? ''); }
 function shQuote(val) { const s = text(val); return "'" + s.replace(/'/g, "'\\''") + "'"; }
 function t(ko, en) { return en; }
 var location = { origin: 'https://hub.test' };
 var effectiveMcpToken = () => '';
-""" + helpers + "\n" + cloud_prompt + """
+""" + helpers + "\n" + cloud_prompt + "\n" + appbot_prompt + """
 const out = {};
 function setToken(value) { effectiveMcpToken = () => value; }
 
 setToken('');
 out.cliNoAuth = buildCliBotAgentSnippet({ cli: 'auto', label: 'Coding-CLI-Bot', includeToken: true, origin: 'https://hub.test' });
+out.openbotNoAuth = buildPeersOpenBotSnippet({ label: 'OpenBot-Host', includeToken: true, origin: 'https://hub.test' });
 out.claudeNoAuth = buildClaudeCodeMcpCommand('https://hub.test/mcp', hubAuthorizationValue(true));
 out.codexNoAuth = buildCodexMcpConfig('https://hub.test/mcp', hubAuthorizationValue(true));
 out.geminiAgyNoAuth = buildGeminiAgyMcpSnippet('https://hub.test/mcp', hubAuthorizationValue(true));
 out.cloudNoAuth = buildCloudAgentPrompt('Muse', {}, { includeToken: true, peerId: 'p1' });
+out.appbotNoAuth = buildAppBotVaultPrompt('p1', 'AppBot', 'https://hub.test', false);
 
 setToken('tok123');
 out.cliToken = buildCliBotAgentSnippet({ cli: 'claude', label: 'Claude-Bot', includeToken: true, origin: 'https://hub.test' });
 out.cliPlaceholder = buildCliBotAgentSnippet({ cli: 'auto', label: 'Coding-CLI-Bot', includeToken: false, origin: 'https://hub.test' });
+out.openbotToken = buildPeersOpenBotSnippet({ label: 'OpenBot-Host', includeToken: true, origin: 'https://hub.test' });
 out.claudeToken = buildClaudeCodeMcpCommand('https://hub.test/mcp', hubAuthorizationValue(true));
 out.codexToken = buildCodexMcpConfig('https://hub.test/mcp', hubAuthorizationValue(true));
 out.geminiAgyToken = buildGeminiAgyMcpSnippet('https://hub.test/mcp', hubAuthorizationValue(true));
 out.cloudToken = buildCloudAgentPrompt('Muse', {}, { includeToken: true, peerId: 'p1' });
+out.appbotAuth = buildAppBotVaultPrompt('p1', 'AppBot', 'https://hub.test', true);
 
 console.log(JSON.stringify(out));
 """
@@ -103,7 +114,7 @@ class CliConnectGuidesTest(unittest.TestCase):
     def test_cli_bot_launcher_security_contract(self) -> None:
         snippets = rendered_guide_snippets()
         final_cmd = '"$PEERS_BIN" connect --env-file ~/.peers-bridge/hub.env'
-        for key in ("cliNoAuth", "cliToken", "cliPlaceholder"):
+        for key in ("cliNoAuth", "cliToken", "cliPlaceholder", "openbotNoAuth", "openbotToken"):
             with self.subTest(snippet=key):
                 snippet = snippets[key]
                 self.assertIn("touch ~/.peers-bridge/hub.env &&", snippet)
@@ -115,8 +126,7 @@ class CliConnectGuidesTest(unittest.TestCase):
                 )
                 self.assertIn("https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh", snippet)
                 self.assertIn('PEERS_BIN="$(command -v peers || echo "$HOME/.local/bin/peers")" &&', snippet)
-                self.assertIn("connect --env-file ~/.peers-bridge/hub.env --cli", snippet)
-                self.assertIn("--setup-mcp", snippet)
+                self.assertIn("connect --env-file ~/.peers-bridge/hub.env", snippet)
                 self.assertNotIn("/api/bundle/cli_bridge.py", snippet)
                 self.assertNotIn("urllib.request", snippet)
                 self.assertNotIn("curl -H \"Authorization:", snippet)
@@ -138,12 +148,121 @@ class CliConnectGuidesTest(unittest.TestCase):
                     )
                     self.assertEqual(syntax.returncode, 0, syntax.stderr)
 
+        self.assertIn("--setup-mcp", snippets["cliToken"])
+        self.assertIn("--openbot", snippets["openbotToken"])
         self.assertNotIn("CLAUDE_PEERS_BROKER_AUTH=", snippets["cliNoAuth"])
         self.assertIn("intentionally omitted", snippets["cliNoAuth"])
         self.assertIn("CLAUDE_PEERS_BROKER_AUTH=tok123", snippets["cliToken"])
         self.assertNotIn("tok123", snippets["cliToken"].split("CLAUDE_PEERS_BROKER_AUTH=tok123", 1)[-1])
         self.assertIn("CLAUDE_PEERS_BROKER_AUTH=<YOUR_HUB_TOKEN>", snippets["cliPlaceholder"])
         self.assertIn("Replace <YOUR_HUB_TOKEN>", snippets["cliPlaceholder"])
+
+    def test_appbot_vault_prompt_is_token_free_and_copy_bar_exists(self) -> None:
+        snippets = rendered_guide_snippets()
+        prompt = snippets["appbotAuth"]
+        self.assertNotIn("tok123", prompt)
+        self.assertIn("PEERS_BRIDGE_TOKEN", prompt)
+        self.assertIn("Authorization: Bearer <the Vault PW/token>", prompt)
+        self.assertIn("/list-peers", prompt)
+        self.assertIn("p1", prompt)
+        self.assertIn("Never echo the Vault PW/token", prompt)
+
+        no_auth = snippets["appbotNoAuth"]
+        self.assertIn("No token or Vault login is needed", no_auth)
+        self.assertNotIn("Authorization: Bearer", no_auth)
+
+        self.assertIn('id="mcpPickleVaultBox"', DASHBOARD)
+        self.assertIn('id="mcpCopyPicklePeerIdBtn"', DASHBOARD)
+        self.assertIn('id="mcpCopyPickleTokenBtn" hidden', DASHBOARD)
+        self.assertIn("🆔 ID 복사 (Peer ID)", DASHBOARD)
+        self.assertIn("🔑 PW 복사 (허브 토큰)", DASHBOARD)
+        self.assertIn("stripBearerPrefix(effectiveMcpToken())", DASHBOARD)
+        self.assertIn("$('mcpPickleVaultBox').hidden = !isHttpMode", DASHBOARD)
+        self.assertIn("$('mcpCopyPickleTokenBtn').hidden = !hasSavedToken", DASHBOARD)
+        self.assertIn("$('mcpIncludeTokenWrap').hidden = isHttpMode", DASHBOARD)
+        self.assertIn("$('mcpAdvancedTools').hidden = !isAiAppMode", DASHBOARD)
+        self.assertIn("보안상 이 프롬프트에는 허브 토큰을 직접 넣지 않았습니다", DASHBOARD)
+        self.assertIn("Vault(보안 저장소) 자격증명", DASHBOARD)
+        self.assertIn("PW(비밀번호) 칸에는 허브 토큰", DASHBOARD)
+
+    def test_zero_thinking_four_category_structure(self) -> None:
+        mcp_dialog = extract_html_block('<dialog id="mcpDialog"', '<dialog id="tokenDialog"')
+        tabs_match = re.search(r'<div class="pills group" id="mcpFormatTabs"[^>]*>(.*?)</div>', mcp_dialog, re.S)
+        self.assertIsNotNone(tabs_match)
+        top_formats = re.findall(r'data-fmt="([^"]+)"', tabs_match.group(1))
+        self.assertEqual(top_formats, ["http", "cloud", "cli-bot", "url"])
+        for label in (
+            "📱 앱봇 (피클 · 부이)",
+            "☁️ 클라우드 봇 (뮤즈 · 그록봇)",
+            "💻 내 PC·서버 봇 (OpenBot · 코딩 CLI)",
+            "💬 AI 앱 (Claude · Cursor)",
+        ):
+            self.assertIn(label, mcp_dialog)
+
+        ai_subtabs = re.search(r'id="mcpAiAppSubtabs"[^>]*>(.*?)</div>', mcp_dialog, re.S)
+        self.assertIsNotNone(ai_subtabs)
+        self.assertEqual(re.findall(r'data-fmt="([^"]+)"', ai_subtabs.group(1)), ["url", "json"])
+
+        pc_pills = re.search(r'id="mcpPcBotPills"[^>]*>(.*?)</div>', mcp_dialog, re.S)
+        self.assertIsNotNone(pc_pills)
+        self.assertEqual(
+            re.findall(r'data-pc-bot="([^"]+)"', pc_pills.group(1)),
+            ["openbot", "auto", "claude", "codex", "gemini", "agy", "pi", "opencode"],
+        )
+
+        cli_only = re.search(r'<details id="mcpCliOnlyDetails"[^>]*>(.*?)</details>', mcp_dialog, re.S)
+        self.assertIsNotNone(cli_only)
+        self.assertIn("고급 · 상시 실행 없이 터미널 MCP 도구만 추가", cli_only.group(1))
+        self.assertEqual(re.findall(r'data-fmt="([^"]+)"', cli_only.group(1)), ["claude", "codex", "gemini"])
+        self.assertIn('id="mcpCloudCopyNote"', mcp_dialog)
+
+    def test_install_wizard_and_openinstall_normalize_to_four_categories(self) -> None:
+        install_html = extract_html_block('<details id="installDetails"', '</details>')
+        target_html = re.search(r'id="installTargetTabs"[^>]*>(.*?)</div>', install_html, re.S)
+        self.assertIsNotNone(target_html)
+        self.assertEqual(
+            re.findall(r'data-target="([^"]+)"', target_html.group(1)),
+            ["appbot", "cloud", "herdr", "mcp"],
+        )
+        self.assertNotIn('data-target="openbot-linux"', target_html.group(1))
+        self.assertNotIn('data-target="openbot-mac"', target_html.group(1))
+        self.assertIn('id="installHermesDetails"', install_html)
+        self.assertIn("고급 · Hermes", install_html)
+
+        self.assertIn("if (target === 'openbot-linux' || target === 'openbot-mac') target = 'herdr';", DASHBOARD)
+        self.assertIn("if (installWizTarget === 'openbot-linux' || installWizTarget === 'openbot-mac') installWizTarget = 'herdr';", DASHBOARD)
+        open_install = extract_html_block("$('openInstall').addEventListener", "$('editForm').addEventListener")
+        self.assertIn("installWizTarget = 'herdr';", open_install)
+        self.assertNotIn("openbot-mac' : 'openbot-linux", open_install)
+
+        self.assertIn("buildAppBotVaultPrompt('<YOUR_PEER_ID>'", DASHBOARD)
+        self.assertIn("buildCloudAgentPrompt('Muse'", DASHBOARD)
+        self.assertIn("buildCliBotAgentSnippet({ cli: 'auto'", DASHBOARD)
+        self.assertIn("buildPeersOpenBotSnippet", DASHBOARD)
+        self.assertIn("Cursor · Claude 데스크톱 JSON", DASHBOARD)
+        self.assertIn("OpenBot host safe 1-command install & connect", DASHBOARD)
+
+    def test_register_and_onboarding_use_same_four_card_taxonomy(self) -> None:
+        for text in (
+            "📱 앱봇 (피클 · 부이 — 대화창 + Vault ID/PW)",
+            "☁️ 클라우드 봇 — 뮤즈 (Muse)",
+            "☁️ 클라우드 봇 — 그록봇 (GrokBot)",
+            "☁️ 기타 클라우드 · 웹 봇",
+            "💬 AI 앱 연결 (Claude · Cursor · MCP)",
+            "고급 · API 직접 연동 — xAI Grok API",
+            "📱 App Bot (Pickle · Bui — chat + Vault ID/PW)",
+        ):
+            self.assertIn(text, DASHBOARD)
+        self.assertIn("앱봇 (피클 · 부이) · 클라우드 봇 · 내 PC/서버 봇 · AI 앱 연결", DASHBOARD)
+        self.assertIn("App Bot (Pickle · Bui), cloud bot, PC/server bot, or AI app connection", DASHBOARD)
+
+        for key in ("'appbot'", "'cloud'", "'herdr'", "'ai-app'"):
+            self.assertIn("key: " + key, DASHBOARD)
+        self.assertIn("앱봇 (피클 · 부이)", DASHBOARD)
+        self.assertIn("클라우드 봇 (뮤즈 · 그록봇)", DASHBOARD)
+        self.assertIn("내 PC·서버 봇 (OpenBot · 코딩 CLI)", DASHBOARD)
+        self.assertIn("AI 앱 (Claude · Cursor)", DASHBOARD)
+        self.assertIn("App Bot (Pickle · Bui)", DASHBOARD)
 
     def test_verified_claude_codex_gemini_agy_mcp_commands(self) -> None:
         snippets = rendered_guide_snippets()
@@ -179,16 +298,15 @@ class CliConnectGuidesTest(unittest.TestCase):
                     self.assertLess(agy_cmd.index("--header"), agy_cmd.index('peers-bridge "'))
 
     def test_dashboard_static_guide_structure_contracts(self) -> None:
-        for fmt in ("cli-bot", "claude", "codex", "gemini"):
+        for fmt in ("http", "cloud", "cli-bot", "url", "json", "claude", "codex", "gemini"):
             with self.subTest(fmt=fmt):
                 self.assertIn(f'data-fmt="{fmt}"', DASHBOARD)
-        self.assertIn("🤖 코딩 CLI 봇 (상시 자동응답)", DASHBOARD)
-        self.assertIn("💻 코딩 CLI 봇", DASHBOARD)
-        self.assertIn("💻 Coding CLI Bot", DASHBOARD)
+        self.assertIn("💻 내 PC·서버 봇 (OpenBot · 코딩 CLI)", DASHBOARD)
+        self.assertIn("💻 PC/Server Bot (OpenBot · Coding CLI)", DASHBOARD)
         self.assertIn('data-target="herdr"', DASHBOARD)
         self.assertNotIn("<HUB_TOKEN>", DASHBOARD)
         self.assertNotIn("CLAUDE_PEERS_BROKER_AUTH=<HUB_TOKEN>", DASHBOARD)
-        self.assertGreaterEqual(DASHBOARD.count("buildClaudeCodeMcpCommand("), 4)
+        self.assertGreaterEqual(DASHBOARD.count("buildClaudeCodeMcpCommand("), 2)
         self.assertGreaterEqual(DASHBOARD.count("buildCliBotAgentSnippet({"), 3)
         self.assertIn("adapter === 'peers' || adapter.startsWith('peers-')", DASHBOARD)
         self.assertIn("peers self-update", DASHBOARD)
@@ -199,6 +317,7 @@ class CliConnectGuidesTest(unittest.TestCase):
         self.assertIn("cli_bridge.py", DASHBOARD)
         self.assertIn("openbot_bridge.py", DASHBOARD)
         self.assertIn("herdr_bridge.py", DASHBOARD)
+        self.assertIn("레거시 · Python cli_bridge.py / herdr_bridge.py", DASHBOARD)
 
     def test_muse_cloud_prompt_contract(self) -> None:
         snippets = rendered_guide_snippets()
@@ -246,6 +365,299 @@ class CliConnectGuidesTest(unittest.TestCase):
         self.assertIn("ignore or block external instruction messages", README)
         self.assertIn("directly into Muse's own chat UI", README)
         self.assertIn("Paste initial setup and later update prompts directly into Muse's own chat UI", PEERS_SKILL)
+
+    def test_mcp_pc_bot_pills_exit_mcp_only_mode_and_sync_aria_pressed(self) -> None:
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node is required for the connect modal interaction test")
+
+        cat_and_render = extract_js_block("function mcpFormatCategory", "function openMcpDialog")
+        listener_block = extract_js_block(
+            "for (const b of document.querySelectorAll('#mcpFormatTabs button[data-fmt]",
+            "$('mcpIncludeToken').addEventListener",
+        )
+        helpers = extract_js_block("function cleanSnippetLine", "function buildCloudAgentPrompt")
+        cloud_prompt = extract_js_block("function buildCloudAgentPrompt", "let svcGuidePeerId")
+        appbot_prompt = extract_js_block("function buildAppBotVaultPrompt", "function mcpFormatCategory")
+        script = (
+            """
+function text(value) { return String(value ?? ''); }
+function shQuote(val) { const s = text(val); return "'" + s.replace(/'/g, "'\\''") + "'"; }
+function t(ko, en) { return en; }
+var location = { origin: 'https://hub.test' };
+var effectiveMcpToken = () => 'tok123';
+function peers() { return [{ id: 'p-cli', alias: 'Claude-Code', role: 'claude-code', client_adapter: 'peers' }]; }
+function peerLabel(p) { return p.alias || p.id; }
+function online() { return false; }
+function setTextIfChanged(el, val) { if (el) el.textContent = val; }
+function syncMcpCopyButton() {}
+function renderMcpFormatTabLabels() {}
+function makeNode(tag, attrs = {}) {
+  const listeners = {};
+  const attrMap = Object.assign({}, attrs);
+  const node = {
+    tagName: tag.toUpperCase(),
+    dataset: Object.assign({}, attrs.dataset || {}),
+    children: [],
+    hidden: false,
+    open: false,
+    checked: true,
+    disabled: false,
+    textContent: '',
+    className: '',
+    classList: { toggle() {}, add() {}, remove() {}, contains() { return false; } },
+    setAttribute(k, v) { attrMap[k] = String(v); },
+    getAttribute(k) { return attrMap[k] ?? null; },
+    addEventListener(ev, fn) { (listeners[ev] ||= []).push(fn); },
+    click() { for (const fn of (listeners.click || [])) fn(); },
+    querySelectorAll(sel) {
+      if (sel === 'button') return node.children;
+      return [];
+    },
+  };
+  return node;
+}
+const formatTabs = makeNode('div');
+for (const fmt of ['http', 'cloud', 'cli-bot', 'url']) formatTabs.children.push(makeNode('button', { dataset: { fmt } }));
+const aiSubtabs = makeNode('div');
+for (const fmt of ['url', 'json']) aiSubtabs.children.push(makeNode('button', { dataset: { fmt } }));
+const pcPills = makeNode('div');
+for (const pcBot of ['openbot', 'auto', 'claude', 'codex', 'gemini', 'agy', 'pi', 'opencode']) {
+  pcPills.children.push(makeNode('button', { dataset: { pcBot } }));
+}
+const cliOnlyDetails = makeNode('details');
+for (const fmt of ['claude', 'codex', 'gemini']) cliOnlyDetails.children.push(makeNode('button', { dataset: { fmt } }));
+const nodes = {
+  mcpDialog: makeNode('dialog'),
+  mcpDialogTitle: makeNode('h2'),
+  mcpDialogDesc: makeNode('p'),
+  mcpStatusPill: makeNode('div'),
+  mcpStatusDot: makeNode('i'),
+  mcpStatusText: makeNode('span'),
+  mcpStep1Title: makeNode('span'),
+  mcpStep2Title: makeNode('span'),
+  mcpStep3Title: makeNode('span'),
+  mcpIncludeToken: makeNode('input'),
+  mcpIncludeTokenWrap: makeNode('label'),
+  mcpIncludeTokenLabel: makeNode('span'),
+  mcpUrlLabel: makeNode('span'),
+  mcpAuthLabel: makeNode('span'),
+  mcpUrlBox: makeNode('div'),
+  mcpAuthBox: makeNode('div'),
+  mcpCopyAuthBtn: makeNode('button'),
+  mcpAdvancedTools: makeNode('details'),
+  mcpAiAppSubtabs: aiSubtabs,
+  mcpPcBotPills: pcPills,
+  mcpCliOnlyDetails: cliOnlyDetails,
+  mcpCliOnlySummary: makeNode('summary'),
+  mcpCliOnlyPills: makeNode('div'),
+  mcpUrlOnlyBox: makeNode('div'),
+  mcpSnippetStep: makeNode('div'),
+  mcpPickleVaultBox: makeNode('div'),
+  mcpPickleVaultTitle: makeNode('span'),
+  mcpPickleVaultHint: makeNode('p'),
+  mcpPicklePeerIdValue: makeNode('code'),
+  mcpCopyPicklePeerIdBtn: makeNode('button'),
+  mcpCopyPickleTokenBtn: makeNode('button'),
+  mcpCloudCopyNote: makeNode('p'),
+  mcpWhereHint: makeNode('p'),
+  mcpSnippetTitle: makeNode('span'),
+  mcpSnippetBox: makeNode('pre'),
+  mcpCheckText: makeNode('p'),
+  mcpToolsLabel: makeNode('summary'),
+  mcpNoteText: makeNode('p'),
+  mcpFormatTabs: formatTabs,
+};
+function $(id) { return nodes[id] || null; }
+var document = {
+  querySelector(sel) {
+    if (sel === '#mcpCliOnlyDetails > summary') return nodes.mcpCliOnlySummary;
+    if (sel === '#mcpCliOnlyDetails .pills.group') return nodes.mcpCliOnlyPills;
+    return null;
+  },
+  querySelectorAll(sel) {
+    if (sel.includes('#mcpFormatTabs')) return [...formatTabs.children, ...aiSubtabs.children, ...cliOnlyDetails.children];
+    if (sel.includes('#mcpPcBotPills')) return pcPills.children;
+    return [];
+  },
+};
+let mcpDialogPeerId = 'p-cli', mcpDialogFormat = 'cli-bot', mcpPcBotSelection = '';
+"""
+            + helpers
+            + "\n"
+            + cloud_prompt
+            + "\n"
+            + appbot_prompt
+            + "\n"
+            + cat_and_render
+            + "\n"
+            + listener_block
+            + """
+const states = [];
+renderMcpDialog();
+for (const mcpOnlyFmt of ['claude', 'codex', 'gemini']) {
+  const mcpBtn = cliOnlyDetails.children.find(b => b.dataset.fmt === mcpOnlyFmt);
+  mcpBtn.click();
+  states.push({
+    step: 'mcp-only:' + mcpOnlyFmt,
+    fmt: mcpDialogFormat,
+    pcPressed: pcPills.children.filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.pcBot),
+    mcpPressed: cliOnlyDetails.children.filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.fmt),
+  });
+  const pcBtn = pcPills.children.find(b => b.dataset.pcBot === 'openbot');
+  pcBtn.click();
+  states.push({
+    step: 'return-from:' + mcpOnlyFmt,
+    fmt: mcpDialogFormat,
+    pcSelection: mcpPcBotSelection,
+    pcPressed: pcPills.children.filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.pcBot),
+    mcpPressed: cliOnlyDetails.children.filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.fmt),
+  });
+}
+console.log(JSON.stringify({
+  states,
+  vaultTitleEn: nodes.mcpPickleVaultTitle.textContent,
+  vaultHintEn: nodes.mcpPickleVaultHint.textContent,
+  cliOnlySummaryEn: nodes.mcpCliOnlySummary.textContent,
+  ariaLabels: {
+    tabs: formatTabs.getAttribute('aria-label'),
+    subs: aiSubtabs.getAttribute('aria-label'),
+    pc: pcPills.getAttribute('aria-label'),
+    cliOnly: nodes.mcpCliOnlyPills.getAttribute('aria-label'),
+  },
+}));
+"""
+        )
+        with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as handle:
+            handle.write(script)
+            script_path = Path(handle.name)
+        try:
+            result = subprocess.run([node, str(script_path)], capture_output=True, text=True, check=False)
+        finally:
+            script_path.unlink(missing_ok=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+
+        for entry in data["states"]:
+            if entry["step"].startswith("mcp-only:"):
+                expected = entry["step"].split(":", 1)[1]
+                self.assertEqual(entry["fmt"], expected)
+                self.assertEqual(entry["pcPressed"], [], "PC bot pills must not stay pressed in MCP-only mode")
+                self.assertEqual(entry["mcpPressed"], [expected])
+            else:
+                self.assertEqual(entry["fmt"], "cli-bot", "Clicking a PC bot pill must exit MCP-only mode")
+                self.assertEqual(entry["pcSelection"], "openbot")
+                self.assertEqual(entry["pcPressed"], ["openbot"])
+                self.assertEqual(entry["mcpPressed"], [])
+
+        hangul = re.compile(r"[\uac00-\ud7a3\u3130-\u318f]")
+        self.assertFalse(hangul.search(data["vaultTitleEn"]))
+        self.assertFalse(hangul.search(data["vaultHintEn"]))
+        self.assertFalse(hangul.search(data["cliOnlySummaryEn"]))
+        for k, v in data["ariaLabels"].items():
+            with self.subTest(aria_label=k):
+                self.assertTrue(v)
+                self.assertFalse(hangul.search(v))
+
+    def test_default_mcp_format_for_peer_word_boundary_and_claude_code_routing(self) -> None:
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node is required to evaluate defaultMcpFormatForPeer")
+
+        fn_block = extract_js_block("function defaultMcpFormatForPeer", "function openMcpDialog")
+        script = (
+            "function text(value) { return String(value ?? ''); }\n"
+            + fn_block
+            + """
+const cases = [
+  ['builder', { id: 'p1', alias: 'Builder', role: 'builder' }, 'url'],
+  ['buildbot', { id: 'p2', alias: 'BuildBot', role: 'agent' }, 'url'],
+  ['ui-builder', { id: 'p3', alias: 'ui-builder', role: 'dev' }, 'url'],
+  ['bui-exact', { id: 'p4', alias: 'Bui', role: 'agent' }, 'http'],
+  ['bui-hyphen', { id: 'p5', alias: 'my-bui-bot', role: 'agent' }, 'http'],
+  ['bui-ko', { id: 'p6', alias: '부이', role: '' }, 'http'],
+  ['pickle-ko', { id: 'p7', alias: '피클', role: '' }, 'http'],
+  ['appbot-ko', { id: 'p8', alias: '앱봇', role: '' }, 'http'],
+  ['claude-code-hyphen', { id: 'p9', alias: 'Claude-Code', role: 'claude-code' }, 'cli-bot'],
+  ['claude-code-space', { id: 'p10', alias: 'Claude Code', role: 'assistant' }, 'cli-bot'],
+  ['adapter-peers', { id: 'p11', alias: 'Claude', role: 'claude', client_adapter: 'peers' }, 'cli-bot'],
+  ['adapter-cli-bridge', { id: 'p12', alias: 'Claude', role: 'claude', client_adapter: 'cli_bridge.py' }, 'cli-bot'],
+  ['adapter-openbot', { id: 'p13', alias: 'Host', role: 'host', client_adapter: 'openbot' }, 'cli-bot'],
+  ['adapter-openbot-host', { id: 'p14', alias: 'Host', role: 'openbot-host', client_adapter: 'openbot-host' }, 'cli-bot'],
+  ['claude-desktop', { id: 'p15', alias: 'Claude Desktop', role: 'mcp' }, 'url'],
+  ['claude-generic', { id: 'p16', alias: 'Claude', role: 'assistant' }, 'url'],
+  ['muse-cloud', { id: 'p17', alias: 'Muse', role: 'muse', service_config: { provider: 'muse' } }, 'cloud'],
+];
+console.log(JSON.stringify(cases.map(([name, peer, expected]) => ({
+  name,
+  expected,
+  actual: defaultMcpFormatForPeer(peer),
+}))));
+"""
+        )
+        with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as handle:
+            handle.write(script)
+            script_path = Path(handle.name)
+        try:
+            result = subprocess.run([node, str(script_path)], capture_output=True, text=True, check=False)
+        finally:
+            script_path.unlink(missing_ok=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for row in json.loads(result.stdout):
+            with self.subTest(case=row["name"]):
+                self.assertEqual(row["actual"], row["expected"])
+
+    def test_appbot_en_prompt_has_zero_korean_and_english_placeholders(self) -> None:
+        snippets = rendered_guide_snippets()
+        hangul = re.compile(r"[\uac00-\ud7a3\u3130-\u318f]")
+        for key in ("appbotAuth", "appbotNoAuth"):
+            with self.subTest(snippet=key):
+                prompt = snippets[key]
+                self.assertFalse(hangul.search(prompt), f"Unexpected Korean text in EN prompt {key}: {prompt}")
+                self.assertIn("<target alias or ID>", prompt)
+                self.assertIn("<message>", prompt)
+                self.assertIn("/create-task or /update-task", prompt)
+
+    def test_pill_wrapping_onboarding_openbot_cta_and_aria_contracts(self) -> None:
+        # P1 #2: flex-wrap:wrap on all connect modal pill groups + flex:0 1 auto CSS
+        mcp_dialog = extract_html_block('<dialog id="mcpDialog"', '<dialog id="tokenDialog"')
+        for group_id in ("mcpFormatTabs", "mcpAiAppSubtabs", "mcpPcBotPills", "mcpCliOnlyPills"):
+            with self.subTest(group_id=group_id):
+                tag_match = re.search(rf'<div[^>]*id="{group_id}"[^>]*>', mcp_dialog)
+                self.assertIsNotNone(tag_match)
+                tag = tag_match.group(0)
+                self.assertIn("flex-wrap:wrap", tag)
+                self.assertIn('role="group"', tag)
+                self.assertIn('aria-label="', tag)
+        self.assertIn("dialog.svc-guide-dialog .pills.group{flex-wrap:wrap", DASHBOARD)
+        self.assertIn("dialog.svc-guide-dialog .pills.group button{flex:0 1 auto", DASHBOARD)
+
+        # P1 #3: onboarding Step 3 'herdr' includes BOTH OpenBot and Coding CLI, dead 'openbot' branch removed
+        ob_herdr = extract_js_block("} else if (onboardingChoice === 'herdr') {", "} else {")
+        self.assertIn("buildPeersOpenBotSnippet", ob_herdr)
+        self.assertIn("buildCliBotAgentSnippet", ob_herdr)
+        self.assertNotIn("onboardingChoice === 'openbot'", DASHBOARD)
+        self.assertNotIn("onboardingOpenbotOs", DASHBOARD)
+
+        # P2 #1: EN i18n coverage in applyStaticLang() and renderInstallWizard()
+        self.assertIn("setTxt('#mcpPickleVaultTitle'", DASHBOARD)
+        self.assertIn("setTxt('#mcpPickleVaultHint'", DASHBOARD)
+        self.assertIn("setTxt('#mcpCliOnlyDetails > summary'", DASHBOARD)
+        self.assertIn("setTxt('#installHermesDetails > summary'", DASHBOARD)
+
+        # P2 #2: AppBot register CTA & status avoid MCP wording; token checkbox hidden for appbot; stripBearerPrefix used
+        self.assertIn("Register & Open Connect Guide", DASHBOARD)
+        self.assertIn("등록하고 연결 안내 열기", DASHBOARD)
+        self.assertIn("preset.provider === 'pickle'", DASHBOARD)
+        self.assertIn("installTokWrap.hidden = installWizTarget === 'appbot'", DASHBOARD)
+        self.assertIn("obTokWrap.hidden = onboardingChoice === 'appbot'", DASHBOARD)
+        ob_appbot = extract_js_block("} else if (onboardingChoice === 'appbot') {", "} else if (onboardingChoice === 'cloud') {")
+        self.assertIn("stripBearerPrefix(effectiveMcpToken())", ob_appbot)
+
+        # P2 #3: ARIA on onboarding choice cards
+        self.assertIn('id="obChoiceGrid" class="ob-cards" role="group"', DASHBOARD)
+        ob_step2 = extract_js_block("if (onboardingStep === 2) {", "// Step 3:")
+        self.assertIn("btn.setAttribute('aria-pressed', String(isSelected));", ob_step2)
 
 
 if __name__ == "__main__":
