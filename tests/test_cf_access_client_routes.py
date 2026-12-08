@@ -20,7 +20,11 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+import cli_bridge
+import herdr_bridge
+import openbot_bridge
 import peers_client
+import service_bridge
 
 BROKER_PATH = REPO_ROOT / "broker.remote-hub.ts"
 TOKEN = "test-cf-access-client-routes-token"
@@ -421,6 +425,184 @@ class PeersClientRouteSelectionTests(unittest.TestCase):
         self.assertEqual(client_raw, hub.client_bytes)
         self.assertEqual(skill_raw, hub.skill_bytes)
         self.assertTrue(all(row["authorization"] == f"Bearer {TOKEN}" for row in hub.requests))
+
+
+class LegacyPlainTextBundleHub:
+    """Older broker shape: every non-/api GET is a 200 text/plain broker stub."""
+
+    STUB = b"claude-peers broker"
+
+    def __init__(self) -> None:
+        self.payloads = {
+            "peers_client.py": b"# updated peers client\n",
+            "cli_bridge.py": b"# updated cli bridge\n",
+            "herdr_bridge.py": b"# updated herdr bridge\n",
+            "openbot_bridge.py": b"# updated openbot bridge\n",
+            "service_bridge.py": b"# updated service bridge\n",
+            "SKILL.md": b"# updated peers skill\n",
+        }
+        self.requests: list[dict[str, object]] = []
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, fmt: str, *args) -> None:
+                return
+
+            def do_GET(self) -> None:
+                outer._handle(self)
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+        host, port = self.httpd.server_address[:2]
+        self.url = f"http://{host}:{port}"
+
+    def close(self) -> None:
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.thread.join(timeout=2)
+
+    def paths(self) -> list[str]:
+        return [str(row["path"]) for row in self.requests]
+
+    def _manifest(self) -> dict:
+        return {
+            "version": "legacy-test-version",
+            "files": {
+                name: {
+                    "sha256": hashlib.sha256(raw).hexdigest(),
+                    "size": len(raw),
+                    # Deliberately point at direct bundle URLs even in the API manifest so
+                    # peers_client exercises the direct-file legacy fallback too.
+                    "url": "/bundle/" + urllib.parse.quote(name, safe=""),
+                }
+                for name, raw in self.payloads.items()
+            },
+        }
+
+    def _send_json(self, handler: BaseHTTPRequestHandler, payload: object) -> None:
+        raw = json.dumps(payload).encode("utf-8")
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/json")
+        handler.send_header("Content-Length", str(len(raw)))
+        handler.end_headers()
+        handler.wfile.write(raw)
+
+    def _send_bytes(self, handler: BaseHTTPRequestHandler, raw: bytes) -> None:
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/octet-stream")
+        handler.send_header("Content-Length", str(len(raw)))
+        handler.end_headers()
+        handler.wfile.write(raw)
+
+    def _send_legacy_stub(self, handler: BaseHTTPRequestHandler) -> None:
+        handler.send_response(200)
+        handler.send_header("Content-Type", "text/plain; charset=utf-8")
+        handler.send_header("Content-Length", str(len(self.STUB)))
+        handler.end_headers()
+        handler.wfile.write(self.STUB)
+
+    def _handle(self, handler: BaseHTTPRequestHandler) -> None:
+        path = urllib.parse.urlsplit(handler.path).path
+        self.requests.append(
+            {
+                "method": handler.command,
+                "path": path,
+                "authorization": handler.headers.get("Authorization"),
+            }
+        )
+        if handler.command == "GET" and path.startswith("/bundle/"):
+            self._send_legacy_stub(handler)
+            return
+        if handler.command == "GET" and path == "/api/bundle/manifest":
+            self._send_json(handler, self._manifest())
+            return
+        if handler.command == "GET" and path.startswith("/api/bundle/"):
+            name = urllib.parse.unquote(path[len("/api/bundle/"):])
+            raw = self.payloads.get(name)
+            if raw is not None:
+                self._send_bytes(handler, raw)
+                return
+        raw = json.dumps({"error": "not found"}).encode("utf-8")
+        handler.send_response(404)
+        handler.send_header("Content-Type", "application/json")
+        handler.send_header("Content-Length", str(len(raw)))
+        handler.end_headers()
+        handler.wfile.write(raw)
+
+
+class LegacyPlainTextBundleFallbackTests(unittest.TestCase):
+    def _write_old_targets(self, root: Path, adapter: str) -> tuple[Path, Path]:
+        script_target = root / adapter
+        script_target.write_text("# old adapter\n", encoding="utf-8")
+        skill_target = root / "skills" / "peers" / "SKILL.md"
+        skill_target.parent.mkdir(parents=True)
+        skill_target.write_text("# old skill\n", encoding="utf-8")
+        return script_target, skill_target
+
+    def _assert_legacy_fallback_paths(self, paths: list[str], adapter: str) -> None:
+        self.assertEqual(
+            paths,
+            [
+                "/bundle/manifest",
+                "/api/bundle/manifest",
+                f"/bundle/{adapter}",
+                f"/api/bundle/{adapter}",
+                "/bundle/SKILL.md",
+                "/api/bundle/SKILL.md",
+            ],
+        )
+
+    def test_peers_client_falls_back_when_legacy_gets_are_plain_text(self) -> None:
+        hub = LegacyPlainTextBundleHub()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                script_target, skill_target = self._write_old_targets(root, "peers_client.py")
+                client = peers_client.PeersClient(
+                    broker_url=hub.url,
+                    broker_auth=f"Bearer {TOKEN}",
+                    name="LegacyRouteTestClient",
+                    state_dir=root / "state",
+                    retry_delays=(),
+                )
+                result = client.self_update(force=True, target_path=script_target, skill_paths=[skill_target])
+                self.assertTrue(result["ok"])
+                self.assertEqual(script_target.read_bytes(), hub.payloads["peers_client.py"])
+                self.assertEqual(skill_target.read_bytes(), hub.payloads["SKILL.md"])
+                self._assert_legacy_fallback_paths(hub.paths(), "peers_client.py")
+                self.assertTrue(all(row["authorization"] == f"Bearer {TOKEN}" for row in hub.requests))
+        finally:
+            hub.close()
+
+    def test_bridges_fall_back_when_legacy_gets_are_plain_text(self) -> None:
+        cases = [
+            ("cli", cli_bridge.self_update_from_hub, "cli_bridge.py"),
+            ("herdr", herdr_bridge.self_update_from_hub, "herdr_bridge.py"),
+            ("openbot", openbot_bridge.self_update_from_hub, "openbot_bridge.py"),
+            ("service", service_bridge.self_update_from_hub, "service_bridge.py"),
+        ]
+        for label, update_func, adapter in cases:
+            with self.subTest(label=label):
+                hub = LegacyPlainTextBundleHub()
+                try:
+                    with tempfile.TemporaryDirectory() as tmp:
+                        root = Path(tmp)
+                        script_target, skill_target = self._write_old_targets(root, adapter)
+                        result = update_func(
+                            hub.url,
+                            f"Bearer {TOKEN}",
+                            force=True,
+                            target_path=script_target,
+                            skill_paths=[skill_target],
+                        )
+                        self.assertTrue(result["ok"])
+                        self.assertEqual(script_target.read_bytes(), hub.payloads[adapter])
+                        self.assertEqual(skill_target.read_bytes(), hub.payloads["SKILL.md"])
+                        self._assert_legacy_fallback_paths(hub.paths(), adapter)
+                        self.assertTrue(all(row["authorization"] == f"Bearer {TOKEN}" for row in hub.requests))
+                finally:
+                    hub.close()
 
 
 if __name__ == "__main__":

@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -341,23 +342,53 @@ func (c *Client) JSON(ctx context.Context, method, path string, body any, out an
 	if err != nil {
 		return err
 	}
+	return decodeJSONBody(b, out)
+}
+
+func decodeJSONBody(b []byte, out any) error {
 	if out == nil || len(bytes.TrimSpace(b)) == 0 {
 		return nil
 	}
 	return json.Unmarshal(b, out)
 }
 
-func (c *Client) jsonWithAPIFallback(ctx context.Context, method, primaryPath, fallbackPath string, body any, out any) error {
-	err := c.JSON(ctx, method, primaryPath, body, out)
-	if err != nil && IsHTTPStatus(err, 404) {
-		err = c.JSON(ctx, method, fallbackPath, body, out)
+func zeroJSONTarget(out any) {
+	if out == nil {
+		return
 	}
-	return err
+	v := reflect.ValueOf(out)
+	if v.Kind() == reflect.Pointer && !v.IsNil() {
+		v.Elem().Set(reflect.Zero(v.Elem().Type()))
+	}
+}
+
+func (c *Client) jsonWithAPIFallback(ctx context.Context, method, primaryPath, fallbackPath string, body any, out any) error {
+	headers := c.headers(body != nil)
+	b, err := c.do(ctx, method, primaryPath, body, headers)
+	if err == nil {
+		err = decodeJSONBody(b, out)
+		if err == nil {
+			return nil
+		}
+		if method != "GET" {
+			return err
+		}
+		zeroJSONTarget(out)
+	} else if !IsHTTPStatus(err, 404) {
+		return err
+	}
+	b, err = c.do(ctx, method, fallbackPath, body, headers)
+	if err != nil {
+		return err
+	}
+	return decodeJSONBody(b, out)
 }
 
 func (c *Client) doWithAPIFallback(ctx context.Context, method, primaryPath, fallbackPath string, body any, headers http.Header) ([]byte, error) {
 	b, err := c.do(ctx, method, primaryPath, body, headers)
-	if err != nil && IsHTTPStatus(err, 404) {
+	if err == nil && bytes.Equal(bytes.TrimSpace(b), []byte("claude-peers broker")) {
+		b, err = c.do(ctx, method, fallbackPath, body, headers)
+	} else if err != nil && IsHTTPStatus(err, 404) {
 		b, err = c.do(ctx, method, fallbackPath, body, headers)
 	}
 	return b, err

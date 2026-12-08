@@ -377,13 +377,32 @@ def self_update_from_hub(
         if direct_path == path:
             return _fetch(path)
         try:
-            return _fetch(direct_path)
+            raw = _fetch(direct_path)
         except urllib.error.HTTPError as exc:
             if exc.code != 404:
                 raise
-        return _fetch(path)
+            return _fetch(path)
+        if raw.strip() == b"claude-peers broker":
+            return _fetch(path)
+        return raw
 
-    manifest = json.loads(_fetch_bundle("/api/bundle/manifest").decode("utf-8"))
+    def _fetch_manifest() -> dict[str, Any]:
+        manifest_error: Exception | None = None
+        for path in ("/bundle/manifest", "/api/bundle/manifest"):
+            try:
+                value = json.loads(_fetch(path).decode("utf-8"))
+                if not isinstance(value, dict):
+                    raise ValueError(f"bundle manifest at {path} is not a JSON object")
+                return value
+            except urllib.error.HTTPError as exc:
+                if exc.code != 404:
+                    raise
+                manifest_error = exc
+            except ValueError as exc:
+                manifest_error = exc
+        raise ValueError("bundle manifest unavailable from direct and API routes") from manifest_error
+
+    manifest = _fetch_manifest()
     hub_version = str(manifest.get("version") or "")
     files = manifest.get("files") if isinstance(manifest.get("files"), dict) else {}
     result: dict[str, Any] = {

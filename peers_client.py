@@ -692,16 +692,25 @@ class PeersClient:
         skill_paths: list[Path] | None = None,
     ) -> dict[str, Any]:
         """Pull latest peers_client.py and SKILL.md from the hub with SHA-256 + syntax checks."""
+        def _request_manifest(path: str) -> dict[str, Any]:
+            value = self.request_json("GET", path)
+            if not isinstance(value, dict):
+                raise ValueError(f"bundle manifest at {path} is not a JSON object")
+            return value
+
         bundle_url_base = "/api/bundle"
-        try:
+        manifest: dict[str, Any] | None = None
+        for path, base in (("/bundle/manifest", "/bundle"), ("/api/bundle/manifest", "/api/bundle")):
             try:
-                manifest = self.request_json("GET", "/bundle/manifest")
-                bundle_url_base = "/bundle"
+                manifest = _request_manifest(path)
+                bundle_url_base = base
+                break
             except urllib.error.HTTPError as exc:
                 if exc.code != 404:
                     raise
-                manifest = self.request_json("GET", "/api/bundle/manifest")
-        except json.JSONDecodeError:
+            except ValueError:
+                pass
+        if manifest is None:
             manifest = {
                 "version": "",
                 "files": {
@@ -741,9 +750,25 @@ class PeersClient:
                 else:
                     bundle_path = f"/api/bundle/{quoted_name}"
                 fetch_url = f"{self.broker_url}{bundle_path}"
-            req = urllib.request.Request(fetch_url, headers=headers, method="GET")
-            with urllib.request.urlopen(req, timeout=20.0) as resp:
-                return resp.read()
+            if entry_url.startswith("https://raw.githubusercontent.com/"):
+                req = urllib.request.Request(fetch_url, headers=headers, method="GET")
+                with urllib.request.urlopen(req, timeout=20.0) as resp:
+                    return resp.read()
+
+            def _read_path(path: str) -> bytes:
+                req = urllib.request.Request(f"{self.broker_url}{path}", headers=headers, method="GET")
+                with urllib.request.urlopen(req, timeout=20.0) as resp:
+                    return resp.read()
+
+            try:
+                raw = _read_path(bundle_path)
+            except urllib.error.HTTPError as exc:
+                if exc.code != 404 or not bundle_path.startswith("/bundle/"):
+                    raise
+                raw = _read_path("/api/bundle/" + bundle_path[len("/bundle/"):])
+            if bundle_path.startswith("/bundle/") and raw.strip() == b"claude-peers broker":
+                raw = _read_path("/api/bundle/" + bundle_path[len("/bundle/"):])
+            return raw
 
         script_target = (target_path or Path(__file__)).expanduser().resolve()
         client_entry = files.get(CLIENT_ADAPTER)

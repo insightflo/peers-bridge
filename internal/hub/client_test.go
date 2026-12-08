@@ -695,3 +695,56 @@ func TestClientFallsBackToAPIRoutesOn404(t *testing.T) {
 		}
 	}
 }
+
+func TestClientFallsBackToAPIRoutesOnLegacyPlainTextGET(t *testing.T) {
+	var paths []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.Method+" "+r.URL.Path)
+		switch r.URL.Path {
+		case "/tasks", "/bundle/manifest", "/bundle/peers-test":
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			fmt.Fprint(w, "claude-peers broker")
+		case "/api/tasks":
+			if r.URL.Query().Get("status") != "queued" || r.URL.Query().Get("assignee") != "bot" || r.URL.Query().Get("limit") != "7" {
+				t.Errorf("bad fallback tasks query %q", r.URL.RawQuery)
+			}
+			fmt.Fprint(w, `{"tasks":[{"id":1}],"counts":{"queued":1},"source":"api"}`)
+		case "/api/bundle/manifest":
+			fmt.Fprint(w, `{"version":"1","files":{"peers-test":{"sha256":"abc","size":3,"url":"/api/bundle/peers-test"}}}`)
+		case "/api/bundle/peers-test":
+			fmt.Fprint(w, "bin")
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer ts.Close()
+	c := testClient(ts.URL)
+	defer c.close()
+
+	tasks, err := c.ListTasks(context.Background(), "queued", "bot", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tasks["source"] != "api" {
+		t.Fatalf("tasks did not come from API fallback: %v", tasks)
+	}
+	m, err := c.FetchBundleManifest(context.Background())
+	if err != nil || m.Files["peers-test"].SHA256 != "abc" {
+		t.Fatalf("manifest=%+v err=%v", m, err)
+	}
+	if b, err := c.FetchBundleFile(context.Background(), "peers-test"); err != nil || string(b) != "bin" {
+		t.Fatalf("bundle=%q err=%v", b, err)
+	}
+	joined := strings.Join(paths, "\n")
+	for _, pair := range [][2]string{
+		{"GET /tasks", "GET /api/tasks"},
+		{"GET /bundle/manifest", "GET /api/bundle/manifest"},
+		{"GET /bundle/peers-test", "GET /api/bundle/peers-test"},
+	} {
+		direct := strings.Index(joined, pair[0])
+		api := strings.Index(joined, pair[1])
+		if direct < 0 || api < 0 || direct > api {
+			t.Fatalf("legacy plain-text fallback order for %q -> %q wrong in:\n%s", pair[0], pair[1], joined)
+		}
+	}
+}
