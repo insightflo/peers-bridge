@@ -4845,7 +4845,7 @@ const BUNDLE_FILES: Record<string, { rel: string; contentType: string }> = {
 
 const bundleHashCache = new Map<string, { mtimeMs: number; size: number; sha256: string }>();
 
-async function computeBundleEntry(name: string): Promise<{ sha256: string; size: number; url: string } | null> {
+async function computeBundleEntry(name: string, urlBase = "/api/bundle"): Promise<{ sha256: string; size: number; url: string } | null> {
   const spec = BUNDLE_FILES[name];
   if (!spec) return null;
   const fileUrl = new URL(spec.rel, import.meta.url);
@@ -4854,12 +4854,12 @@ async function computeBundleEntry(name: string): Promise<{ sha256: string; size:
   const stat = statSync(fileUrl);
   const cached = bundleHashCache.get(name);
   if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
-    return { sha256: cached.sha256, size: cached.size, url: `/api/bundle/${encodeURIComponent(name)}` };
+    return { sha256: cached.sha256, size: cached.size, url: `${urlBase}/${encodeURIComponent(name)}` };
   }
   const bytes = await file.arrayBuffer();
   const sha256 = createHash("sha256").update(new Uint8Array(bytes)).digest("hex");
   bundleHashCache.set(name, { mtimeMs: stat.mtimeMs, size: stat.size, sha256 });
-  return { sha256, size: stat.size, url: `/api/bundle/${encodeURIComponent(name)}` };
+  return { sha256, size: stat.size, url: `${urlBase}/${encodeURIComponent(name)}` };
 }
 
 function getPeersBinaryInfoSync(name: string): { sha256: string; size: number } | null {
@@ -4885,10 +4885,10 @@ function getPeersBinarySha256Sync(name: string): string | null {
   return getPeersBinaryInfoSync(name)?.sha256 ?? null;
 }
 
-async function computePeersBinaryEntry(name: string): Promise<{ sha256: string; size: number; url: string } | null> {
+async function computePeersBinaryEntry(name: string, urlBase = "/api/bundle"): Promise<{ sha256: string; size: number; url: string } | null> {
   const info = getPeersBinaryInfoSync(name);
   if (!info) return null;
-  return { sha256: info.sha256, size: info.size, url: `/api/bundle/${encodeURIComponent(name)}` };
+  return { sha256: info.sha256, size: info.size, url: `${urlBase}/${encodeURIComponent(name)}` };
 }
 
 function getBundleFileSha256Sync(name: string): string | null {
@@ -4919,7 +4919,7 @@ function getBundleFileSha256Sync(name: string): string | null {
   }
 }
 
-async function getBundleManifest(): Promise<{
+async function getBundleManifest(urlBase = "/api/bundle"): Promise<{
   version: string;
   files: Record<string, { sha256: string; size: number; url: string }>;
   binaries: {
@@ -4931,11 +4931,11 @@ async function getBundleManifest(): Promise<{
 }> {
   const files: Record<string, { sha256: string; size: number; url: string }> = {};
   for (const name of Object.keys(BUNDLE_FILES)) {
-    const entry = await computeBundleEntry(name);
+    const entry = await computeBundleEntry(name, urlBase);
     if (entry) files[name] = entry;
   }
   for (const platform of PEERS_BINARY_PLATFORMS) {
-    const entry = await computePeersBinaryEntry(platform);
+    const entry = await computePeersBinaryEntry(platform, urlBase);
     if (entry) files[platform] = entry;
   }
   return {
@@ -6240,7 +6240,7 @@ function handlePeerUpdateRequest(peerId: string, req: Request, url: URL): Respon
       `허브 ${origin} 기준으로 너의 peers_client.py 와 peers SKILL.md 가 오래됐어.`,
       "",
       "아래 순서로 업데이트해 줘:",
-      "1. 현재 허브의 /api/bundle/manifest 를 확인해 peers_client.py 와 SKILL.md 를 내려받는다.",
+      "1. 현재 허브의 /bundle/manifest 를 확인해 peers_client.py 와 SKILL.md 를 내려받는다.",
       "2. 각 파일의 SHA-256을 검증하고, peers_client.py는 Python 문법 검사(py_compile)까지 통과한 뒤에만 교체한다.",
       "3. git 저장소 안의 개발 체크아웃 파일은 덮어쓰지 않는다.",
       "4. 완료 후 이 방에 업데이트 결과를 답장해 줘.",
@@ -9755,7 +9755,7 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/events") || url.pathname.startsWith("/attachments") || url.pathname.startsWith("/mcp")) return;
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/events") || url.pathname.startsWith("/attachments") || url.pathname.startsWith("/mcp") || url.pathname.startsWith("/bundle/") || url.pathname === "/bundle/manifest" || url.pathname === "/approvals" || url.pathname.startsWith("/peers/") || url.pathname === "/tasks") return;
   const cacheable = req.mode === "navigate" || SHELL_URLS.includes(url.pathname);
   if (!cacheable) return;
   event.respondWith(
@@ -9854,6 +9854,23 @@ async function route(req: Request, url: URL): Promise<Response> {
     : (rawPath.startsWith("/board/api/") ? rawPath.slice("/board".length) : rawPath);
   if (path === "/api/attachments" || path.startsWith("/api/attachments/")) path = path.slice(4);
   const method = req.method;
+  const clientDirectAlias = (
+    (method === "GET" && (path === "/bundle/manifest" || /^\/bundle\/[^/]+$/.test(path))) ||
+    ((method === "GET" || method === "POST") && path === "/approvals") ||
+    (method === "POST" && /^\/peers\/[^/]+\/interrupt$/.test(path)) ||
+    (method === "GET" && path === "/tasks")
+  ) ? path : null;
+  if (clientDirectAlias) {
+    if (path === "/bundle/manifest" || path.startsWith("/bundle/")) {
+      path = `/api/bundle/${path.slice("/bundle/".length)}`;
+    } else if (path === "/approvals") {
+      path = "/api/approvals";
+    } else if (path === "/tasks") {
+      path = "/api/tasks";
+    } else if (path.startsWith("/peers/")) {
+      path = `/api/peers/${path.slice("/peers/".length)}`;
+    }
+  }
   // Same-origin checks and no-store headers apply to the dashboard-facing API surface.
   const api = path.startsWith("/api/") || path.startsWith("/attachments");
   const bootstrapRoute = method === "GET" ? /^\/bootstrap\/([A-Za-z0-9_-]{16,80})$/.exec(path) : null;
@@ -9882,6 +9899,9 @@ async function route(req: Request, url: URL): Promise<Response> {
     // Downloads also accept the SSE-style query token so the dashboard can embed them.
     const tokenOk = validToken(bearer) || ((sse || attachmentDownload) && validToken(url.searchParams.get("token") ?? ""));
     if (!tokenOk && !telephonyWebhookSecretBypass) {
+      if (clientDirectAlias) {
+        return Response.json({ error: "unauthorized" }, { status: 401 });
+      }
       const cfUser = api ? await verifyCloudflareAccess(req) : null;
       if (!cfUser) {
         return Response.json({ error: "unauthorized" }, { status: 401 });
@@ -10240,7 +10260,7 @@ async function route(req: Request, url: URL): Promise<Response> {
           return Response.json(await getVersionStatus(appVer, refresh));
         }
         case "/api/bundle/manifest": {
-          return Response.json(await getBundleManifest());
+          return Response.json(await getBundleManifest(clientDirectAlias === "/bundle/manifest" ? "/bundle" : "/api/bundle"));
         }
         case "/api/voice/config": {
           return Response.json(publicVoiceSttConfig());

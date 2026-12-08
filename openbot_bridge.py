@@ -163,7 +163,16 @@ def self_update_from_hub(
     skill_paths: list[Path] | None = None,
 ) -> dict[str, Any]:
     """Download latest openbot_bridge.py and SKILL.md from the hub with SHA-256 + syntax verification."""
-    manifest = _api_request(broker_url, broker_auth, "GET", "/api/bundle/manifest", None, timeout=15.0)
+    manifest = _api_request(
+        broker_url,
+        broker_auth,
+        "GET",
+        "/bundle/manifest",
+        None,
+        timeout=15.0,
+        fallback_path="/api/bundle/manifest",
+        require_dict=True,
+    )
     hub_version = str(manifest.get("version") or "")
     files = manifest.get("files") if isinstance(manifest.get("files"), dict) else {}
     headers = {"User-Agent": USER_AGENT}
@@ -171,13 +180,28 @@ def self_update_from_hub(
         headers["Authorization"] = broker_auth
 
     def _fetch(name: str) -> bytes:
-        req = urllib.request.Request(
-            f"{broker_url.rstrip('/')}/api/bundle/{urllib.parse.quote(name, safe='')}",
-            headers=headers,
-            method="GET",
-        )
-        with urllib.request.urlopen(req, timeout=20.0) as resp:
-            return resp.read()
+        quoted = urllib.parse.quote(name, safe="")
+
+        def _fetch_path(path: str) -> bytes:
+            req = urllib.request.Request(
+                f"{broker_url.rstrip('/')}{path}",
+                headers=headers,
+                method="GET",
+            )
+            with urllib.request.urlopen(req, timeout=20.0) as resp:
+                return resp.read()
+
+        direct_path = f"/bundle/{quoted}"
+        fallback_path = f"/api/bundle/{quoted}"
+        try:
+            raw = _fetch_path(direct_path)
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                raise
+            return _fetch_path(fallback_path)
+        if raw.strip() == b"claude-peers broker":
+            return _fetch_path(fallback_path)
+        return raw
 
     result: dict[str, Any] = {
         "ok": True,
@@ -2515,6 +2539,8 @@ def _api_request(
     path: str,
     body: dict[str, Any] | None = None,
     timeout: float = 8.0,
+    fallback_path: str | None = None,
+    require_dict: bool = False,
 ) -> dict[str, Any]:
     headers = {"User-Agent": USER_AGENT}
     if broker_auth:
@@ -2531,8 +2557,45 @@ def _api_request(
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+            raw = resp.read().decode("utf-8")
+        try:
+            value = json.loads(raw)
+        except ValueError:
+            if fallback_path is not None:
+                return _api_request(
+                    broker_url,
+                    broker_auth,
+                    method,
+                    fallback_path,
+                    body,
+                    timeout=timeout,
+                    require_dict=require_dict,
+                )
+            raise
+        if require_dict and not isinstance(value, dict):
+            if fallback_path is not None:
+                return _api_request(
+                    broker_url,
+                    broker_auth,
+                    method,
+                    fallback_path,
+                    body,
+                    timeout=timeout,
+                    require_dict=require_dict,
+                )
+            raise ValueError(f"broker {path} did not return a JSON object")
+        return value
     except urllib.error.HTTPError as exc:
+        if exc.code == 404 and fallback_path is not None:
+            return _api_request(
+                broker_url,
+                broker_auth,
+                method,
+                fallback_path,
+                body,
+                timeout=timeout,
+                require_dict=require_dict,
+            )
         detail = exc.read().decode("utf-8", errors="replace")
         raise RuntimeError(f"broker {path} failed: HTTP {exc.code} {detail}") from exc
 

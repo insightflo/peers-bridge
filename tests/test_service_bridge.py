@@ -2571,7 +2571,7 @@ class TestMidWorkCoalescingAndInterrupt(unittest.TestCase):
                         {"id": "peer-pickle-99", "alias": "Pickle"},
                     ]
                 }
-            if path == "/api/peers/peer-muse-42/interrupt":
+            if path == "/peers/peer-muse-42/interrupt":
                 return {"ok": True, "peer_id": "peer-muse-42", "seq": 5}
             raise AssertionError(f"Unexpected call: {method} {path}")
 
@@ -2619,7 +2619,7 @@ class TestMidWorkCoalescingAndInterrupt(unittest.TestCase):
             int_out = json.loads(buf_int.getvalue())
             self.assertTrue(int_out["ok"])
             self.assertEqual(int_out["peer_id"], "peer-muse-42")
-            int_calls = [c for c in calls if c[1] == "/api/peers/peer-muse-42/interrupt"]
+            int_calls = [c for c in calls if c[1] == "/peers/peer-muse-42/interrupt"]
             self.assertEqual(len(int_calls), 1)
             self.assertEqual(int_calls[0][0], "POST")
             self.assertEqual(int_calls[0][2], {"reason": "user_stop", "room_id": "grp:x"})

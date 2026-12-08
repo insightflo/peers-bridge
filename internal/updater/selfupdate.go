@@ -55,7 +55,7 @@ func checksumFromManifest(m *hub.BundleManifest) (string, string, error) {
 		if f, ok := m.Files[asset]; ok && f.SHA256 != "" {
 			u := f.URL
 			if u == "" {
-				u = "/api/bundle/" + asset
+				u = "/bundle/" + asset
 			}
 			return f.SHA256, u, nil
 		}
@@ -271,7 +271,9 @@ func selfUpdateTo(ctx context.Context, hc *hub.Client, exe string, force bool, r
 
 func fetchURL(ctx context.Context, hc *hub.Client, url string) ([]byte, error) {
 	if strings.HasPrefix(url, "/") {
-		return hc.FetchBundleFile(ctx, strings.TrimPrefix(url, "/api/bundle/"))
+		asset := strings.TrimPrefix(url, "/bundle/")
+		asset = strings.TrimPrefix(asset, "/api/bundle/")
+		return hc.FetchBundleFile(ctx, asset)
 	}
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {

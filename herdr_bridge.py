@@ -152,7 +152,39 @@ def self_update_from_hub(
         with urllib.request.urlopen(req, timeout=20.0) as resp:
             return resp.read()
 
-    manifest = json.loads(_fetch("/api/bundle/manifest").decode("utf-8"))
+    def _fetch_bundle(path: str) -> bytes:
+        direct_path = path
+        if path.startswith("/api/bundle/"):
+            direct_path = "/bundle/" + path[len("/api/bundle/"):]
+        if direct_path == path:
+            return _fetch(path)
+        try:
+            raw = _fetch(direct_path)
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                raise
+            return _fetch(path)
+        if raw.strip() == b"claude-peers broker":
+            return _fetch(path)
+        return raw
+
+    def _fetch_manifest() -> dict[str, Any]:
+        manifest_error: Exception | None = None
+        for path in ("/bundle/manifest", "/api/bundle/manifest"):
+            try:
+                value = json.loads(_fetch(path).decode("utf-8"))
+                if not isinstance(value, dict):
+                    raise ValueError(f"bundle manifest at {path} is not a JSON object")
+                return value
+            except urllib.error.HTTPError as exc:
+                if exc.code != 404:
+                    raise
+                manifest_error = exc
+            except ValueError as exc:
+                manifest_error = exc
+        raise ValueError("bundle manifest unavailable from direct and API routes") from manifest_error
+
+    manifest = _fetch_manifest()
     hub_version = str(manifest.get("version") or "")
     files = manifest.get("files") if isinstance(manifest.get("files"), dict) else {}
     result: dict[str, Any] = {
@@ -172,7 +204,7 @@ def self_update_from_hub(
         elif want_sha and _file_sha256(script_target) == want_sha and not force:
             result["skipped"].append({"path": str(script_target), "file": BRIDGE_ADAPTER, "reason": "up_to_date"})
         else:
-            raw = _fetch(f"/api/bundle/{urllib.parse.quote(BRIDGE_ADAPTER, safe='')}")
+            raw = _fetch_bundle(f"/api/bundle/{urllib.parse.quote(BRIDGE_ADAPTER, safe='')}")
             _atomic_write_verified(script_target, raw, expected_sha256=want_sha, verify_python=True)
             result["script_updated"] = True
             result["updated"].append({"path": str(script_target), "file": BRIDGE_ADAPTER, "sha256": want_sha})
@@ -190,7 +222,7 @@ def self_update_from_hub(
                 result["skipped"].append({"path": str(sp_res), "file": "SKILL.md", "reason": "up_to_date"})
                 continue
             if raw_skill is None:
-                raw_skill = _fetch("/api/bundle/SKILL.md")
+                raw_skill = _fetch_bundle("/api/bundle/SKILL.md")
             _atomic_write_verified(sp_res, raw_skill, expected_sha256=want_sha, verify_python=False)
             result["updated"].append({"path": str(sp_res), "file": "SKILL.md", "sha256": want_sha})
 
