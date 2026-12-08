@@ -114,9 +114,9 @@ docker run -d --name peers-bridge --restart unless-stopped \
 Open **`http://127.0.0.1:7899/dashboard`** (or `/board` for the Task Board). Verify the hub anytime:
 
 ```bash
-curl -H "Authorization: Bearer $CLAUDE_PEERS_HUB_TOKEN" \
+curl -H @<(printf 'Authorization: Bearer %s\n' "$CLAUDE_PEERS_HUB_TOKEN") \
   https://your-broker.example.com/health
-# → {"status":"ok","version":"0.5.10","peers":0}
+# → {"status":"ok","version":"0.5.12","peers":0}
 ```
 
 > [!CAUTION]

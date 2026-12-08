@@ -990,6 +990,7 @@ class BotAgent:
         if payload.get("reregister"):
             with self._lock:
                 self.peer_id = ""
+                self._last_interrupt_seq = 0
             self.state.set_peer_id(self.state_key, "", self.agent_id)
             self.ensure_registered()
             return
@@ -1021,6 +1022,8 @@ class BotAgent:
         with self._lock:
             self._active_work = max(0, self._active_work - 1)
             active = self._active_work
+            if active == 0 and not self._processes:
+                self._interrupt_pending = False
         if active == 0:
             self._post_activity("idle", "")
 
@@ -1818,7 +1821,7 @@ def _upsert_codex_mcp(config_path: Path, url: str, auth: str) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(text)
-        target_mode = existing_mode if existing_mode is not None else (0o600 if auth else 0o644)
+        target_mode = 0o600 if auth else (existing_mode if existing_mode is not None else 0o644)
         try:
             os.chmod(tmp_path, target_mode)
         except OSError:

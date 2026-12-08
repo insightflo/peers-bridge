@@ -168,7 +168,7 @@ void main() {
         copies.last,
         'claude mcp add --scope user --transport http peers-bridge '
         '"https://hub.example.test/mcp?peer=cli-guide" '
-        '--header "Authorization: Bearer strong-secret-99"',
+        "--header 'Authorization: Bearer strong-secret-99'",
       );
     },
   );
@@ -202,7 +202,7 @@ void main() {
         const ValueKey('connect-claude-mcp-copy-btn'),
       );
       expect(copies.last, contains('--scope user'));
-      expect(copies.last, isNot(contains('--header "Authorization:')));
+      expect(copies.last, isNot(contains('--header')));
       expect(copies.last, isNot(contains('Bearer ')));
       expect(
         copies.last,

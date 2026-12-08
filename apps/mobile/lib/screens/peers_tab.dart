@@ -177,7 +177,7 @@ chmod 600 ~/.peers-bridge/hub.env
 cat > ~/.peers-bridge/hub.env <<'EOF'
 $hubEnv
 EOF
-python3 - <<'PY'
+python3 - <<'PY' &&
 from pathlib import Path
 import urllib.request
 
@@ -203,7 +203,8 @@ python3 ~/.peers-bridge/cli_bridge.py --env-file ~/.peers-bridge/hub.env --cli $
         'claude mcp add --scope user --transport http peers-bridge "$mcpUrl"',
       );
       if (snippetToken != null) {
-        command.write(' --header "Authorization: Bearer $snippetToken"');
+        final authHeader = shellSingleQuote('Authorization: Bearer $snippetToken');
+        command.write(' --header $authHeader');
       }
       return command.toString();
     }

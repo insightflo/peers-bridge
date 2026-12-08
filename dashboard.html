@@ -2730,7 +2730,30 @@ async function api(path, options = {}, epoch = generation) {
  if (!response.ok) { if (response.status === 401) { if (source) source.close(); source = null; setConnection(false, 'TOKEN REQUIRED'); openToken(true); } throw new ApiError(response.status, body || {}); }
  return body;
 }
-function accept(data) { latest = normalize(data); if (Array.isArray(latest.rooms)) syncServerRooms(latest.rooms); if (!paused) { displayed = latest; render(); } }
+function syncRecentMessagesIntoRoomCache(recent) {
+ if (!Array.isArray(recent) || !recent.length || !roomHistoryCache.size) return;
+ const byId = new Map();
+ for (const m of recent) {
+  if (m && m.id != null) byId.set(m.id, m);
+ }
+ if (!byId.size) return;
+ for (const [k, list] of roomHistoryCache.entries()) {
+  if (!Array.isArray(list) || !list.length) continue;
+  let changed = false;
+  const next = list.map(m => {
+   if (!m || m.id == null) return m;
+   const fresh = byId.get(m.id);
+   if (!fresh) return m;
+   if (Boolean(m.delivered) !== Boolean(fresh.delivered) || m.text !== fresh.text) {
+    changed = true;
+    return {...m, ...fresh};
+   }
+   return m;
+  });
+  if (changed) roomHistoryCache.set(k, next);
+ }
+}
+function accept(data) { latest = normalize(data); syncRecentMessagesIntoRoomCache(latest.recent_messages); if (Array.isArray(latest.rooms)) syncServerRooms(latest.rooms); if (!paused) { displayed = latest; render(); } }
 async function refresh(epoch = generation) { const snapshot = await api('/api/snapshot', {}, epoch); if (epoch === generation) accept(snapshot); }
 const ROOM_PAGE_SIZE = 50, ROOM_PREVIEW_SIZE = 10;
 const roomHistoryCache = new Map(), roomHistoryMeta = new Map(), roomHistoryInFlight = new Map();
@@ -4569,9 +4592,10 @@ function renderMcpDialog() {
   setTextIfChanged($('mcpSnippetBox'), pickleLines.join('\n'));
  } else if (mcpDialogFormat === 'cli-bot') {
   const roleAlias = peer ? (text(peer.role) + ' ' + text(peer.alias) + ' ' + text(peer.id)).toLowerCase() : '';
+  const roleExact = peer ? text(peer.role).trim().toLowerCase() : '';
   let cliKind = 'auto';
   for (const candidate of ['claude', 'codex', 'gemini', 'agy', 'pi', 'opencode']) {
-   if (roleAlias.includes(candidate)) { cliKind = candidate; break; }
+   if (roleExact === candidate || new RegExp('(^|[^a-z0-9])' + candidate + '($|[^a-z0-9])').test(roleAlias)) { cliKind = candidate; break; }
   }
   setTextIfChanged($('mcpWhereHint'), t(
    '🤖 봇 에이전트 연결(cli_bridge.py): 채팅방에서 말을 걸면 Claude Code · Codex · Gemini · agy · Pi · OpenCode가 OpenBot처럼 상시 자동 응답합니다(SSE 깨우기 · 방별 메모리 · 원격 업데이트).\n🔌 MCP 도구만 연결: 다른 MCP 탭은 사람이 터미널에서 작업하다가 필요할 때만 다른 봇을 호출하는 도구입니다.\n1. 아래 안전한 1-커맨드를 코딩 CLI가 설치된 컴퓨터의 터미널에 붙여넣으세요.\n2. hub.env(chmod 600)를 먼저 만들고 Python stdlib으로 cli_bridge.py를 받은 뒤 --setup-mcp까지 실행합니다.',
