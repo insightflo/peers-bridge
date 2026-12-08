@@ -80,9 +80,13 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
   StreamSubscription<VoiceEvent>? _voiceSub;
   bool _turnRecordingCloud = false;
   bool _turnRecordingDevice = false;
+  bool _turnRecordingLocal = false;
   bool _turnTranscribing = false;
   bool _awaitingBotReply = false;
   int _lastSeenBotMsgId = 0;
+
+  bool get _isTurnRecording =>
+      _turnRecordingCloud || _turnRecordingDevice || _turnRecordingLocal;
 
   VoiceService get _voice => widget.voiceService ?? VoiceService.instance;
   String get _effectiveRoomId =>
@@ -138,7 +142,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
     _pulseCtrl.dispose();
     widget.controller.removeListener(_onHubChanged);
     _voiceSub?.cancel();
-    if (_turnRecordingDevice || _turnRecordingCloud) {
+    if (_isTurnRecording || _turnTranscribing) {
       unawaited(_voice.stopStt());
     }
     unawaited(_voice.stopSpeak());
@@ -670,10 +674,24 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
           if (_phase == _CallPhase.speaking) {
             setState(() => _phase = _CallPhase.idle);
           }
-        } else if (ev.state == 'idle' && _turnRecordingDevice) {
+        } else if (ev.state == 'processing' &&
+            (_turnRecordingLocal || ev.engine == 'local')) {
+          setState(() {
+            _turnRecordingLocal = false;
+            _turnTranscribing = true;
+            _phase = _CallPhase.thinking;
+          });
+        } else if (ev.state == 'idle' &&
+            (_turnRecordingDevice ||
+                _turnRecordingLocal ||
+                (_turnTranscribing && ev.engine == 'local'))) {
           setState(() {
             _turnRecordingDevice = false;
-            if (!_awaitingBotReply && _phase == _CallPhase.listening) {
+            _turnRecordingLocal = false;
+            if (ev.engine == 'local') _turnTranscribing = false;
+            if (!_awaitingBotReply &&
+                (_phase == _CallPhase.listening ||
+                    (_phase == _CallPhase.thinking && ev.engine == 'local'))) {
               _phase = _CallPhase.idle;
             }
           });
@@ -690,6 +708,8 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
         });
         if (ev.isFinal) {
           _turnRecordingDevice = false;
+          _turnRecordingLocal = false;
+          _turnTranscribing = false;
           unawaited(_sendTurnUtterance(seg));
         }
         break;
@@ -697,8 +717,11 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
         setState(() {
           _turnRecordingDevice = false;
           _turnRecordingCloud = false;
+          _turnRecordingLocal = false;
+          _turnTranscribing = false;
           _errorText = ev.message.trim().isNotEmpty ? ev.message.trim() : null;
-          if (_phase == _CallPhase.listening) {
+          if (_phase == _CallPhase.listening ||
+              (_phase == _CallPhase.thinking && !_awaitingBotReply)) {
             _phase = _CallPhase.idle;
           }
         });
@@ -797,6 +820,22 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
       return;
     }
 
+    if (_turnRecordingLocal) {
+      setState(() {
+        _turnRecordingLocal = false;
+        _turnTranscribing = true;
+        _phase = _CallPhase.thinking;
+      });
+      final ok = await _voice.stopLocalStt();
+      if (!ok && mounted && !_hangingUp) {
+        setState(() {
+          _turnTranscribing = false;
+          if (!_awaitingBotReply) _phase = _CallPhase.idle;
+        });
+      }
+      return;
+    }
+
     if (_turnRecordingDevice) {
       setState(() {
         _turnRecordingDevice = false;
@@ -816,8 +855,28 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
       return;
     }
 
-    if (widget.controller.voiceConfig.directSttEnabled &&
-        widget.controller.effectiveVoiceEngine == 'cloud') {
+    final engine = widget.controller.effectiveVoiceEngine;
+    if (engine == 'local') {
+      setState(() {
+        _turnRecordingLocal = true;
+        _phase = _CallPhase.listening;
+        _errorText = null;
+      });
+      final cfgLang = widget.controller.voiceConfig.language.trim();
+      final localLang = cfgLang.contains('-')
+          ? cfgLang
+          : (cfgLang == 'en' || (cfgLang != 'ko' && s.languageCode == 'en')
+                ? 'en-US'
+                : 'ko-KR');
+      final ok = await _voice.startLocalStt(language: localLang);
+      if (ok) return;
+      if (!mounted || _hangingUp) return;
+      setState(() {
+        _turnRecordingLocal = false;
+      });
+      // Fall back to built-in device STT when local STT start returns false.
+    } else if (widget.controller.voiceConfig.directSttEnabled &&
+        engine == 'cloud') {
       setState(() {
         _turnRecordingCloud = true;
         _phase = _CallPhase.listening;
@@ -855,9 +914,10 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
         await _room?.localParticipant?.setMicrophoneEnabled(!nextMuted);
       } catch (_) {}
     } else if (_isTurnMode && nextMuted) {
-      if (_turnRecordingDevice || _turnRecordingCloud) {
+      if (_isTurnRecording) {
         _turnRecordingDevice = false;
         _turnRecordingCloud = false;
+        _turnRecordingLocal = false;
         await _voice.stopStt();
         if (mounted && _phase == _CallPhase.listening) {
           setState(() => _phase = _CallPhase.idle);
@@ -888,7 +948,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
     _hangingUp = true;
     _elapsedTimer?.cancel();
     _pttMuteTimer?.cancel();
-    if (_turnRecordingDevice || _turnRecordingCloud) {
+    if (_isTurnRecording || _turnTranscribing) {
       unawaited(_voice.stopStt());
     }
     unawaited(_voice.stopSpeak());
@@ -1352,8 +1412,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
                           FilledButton.icon(
                             key: const ValueKey('voice-call-turn-speak-btn'),
                             style: FilledButton.styleFrom(
-                              backgroundColor:
-                                  (_turnRecordingCloud || _turnRecordingDevice)
+                              backgroundColor: _isTurnRecording
                                   ? AppColors.rose
                                   : (isDark
                                         ? AppColors.actionTealDark
@@ -1369,7 +1428,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
                                 ? null
                                 : _toggleTurnSpeak,
                             icon: Icon(
-                              (_turnRecordingCloud || _turnRecordingDevice)
+                              _isTurnRecording
                                   ? Icons.stop_rounded
                                   : Icons.mic_rounded,
                               size: 18,
@@ -1377,8 +1436,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
                             label: Text(
                               _turnTranscribing
                                   ? s.t('변환 중…', 'Transcribing…')
-                                  : (_turnRecordingCloud ||
-                                        _turnRecordingDevice)
+                                  : _isTurnRecording
                                   ? s.t('말하기 완료', 'Finish Speaking')
                                   : s.t('눌러서 말하기', 'Tap to Speak'),
                             ),
