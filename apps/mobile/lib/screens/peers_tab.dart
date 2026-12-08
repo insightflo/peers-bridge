@@ -12,6 +12,8 @@ import '../theme/app_theme.dart';
 import '../widgets/bot_voice_picker_sheet.dart';
 import 'chat_room_screen.dart';
 
+enum _PeerSort { status, name, queued, activity }
+
 class PeersTab extends StatefulWidget {
   const PeersTab({super.key, required this.controller});
 
@@ -24,6 +26,7 @@ class PeersTab extends StatefulWidget {
 class _PeersTabState extends State<PeersTab> {
   final _searchCtrl = TextEditingController();
   String _metricFilter = 'total';
+  _PeerSort _sortBy = _PeerSort.status;
   bool _sheetOpen = false;
 
   HubController get controller => widget.controller;
@@ -32,6 +35,162 @@ class _PeersTabState extends State<PeersTab> {
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  int _peerStatusRank(PeerInfo p) {
+    if (p.muted) return 2;
+    if (!p.isOnline) return 3;
+    if (p.isWaiting || p.isWorking) return 0;
+    return 1;
+  }
+
+  DateTime? _peerActivityTime(PeerInfo p) {
+    final raw = (p.activityUpdatedAt ?? '').trim().isNotEmpty
+        ? p.activityUpdatedAt!.trim()
+        : (p.lastSeen ?? '').trim();
+    if (raw.isEmpty) return null;
+    return DateTime.tryParse(raw);
+  }
+
+  int _comparePeers(PeerInfo a, PeerInfo b) {
+    int cmpName() {
+      final byLabel = a.label.toLowerCase().compareTo(b.label.toLowerCase());
+      if (byLabel != 0) return byLabel;
+      return a.id.compareTo(b.id);
+    }
+
+    return switch (_sortBy) {
+      _PeerSort.status => () {
+        final st = _peerStatusRank(a).compareTo(_peerStatusRank(b));
+        if (st != 0) return st;
+        return cmpName();
+      }(),
+      _PeerSort.name => cmpName(),
+      _PeerSort.queued => () {
+        final q = b.undeliveredCount.compareTo(a.undeliveredCount);
+        if (q != 0) return q;
+        final st = _peerStatusRank(a).compareTo(_peerStatusRank(b));
+        if (st != 0) return st;
+        return cmpName();
+      }(),
+      _PeerSort.activity => () {
+        final ta = _peerActivityTime(a);
+        final tb = _peerActivityTime(b);
+        if (ta != null && tb != null) {
+          final cmp = tb.compareTo(ta);
+          if (cmp != 0) return cmp;
+        } else if (ta != null) {
+          return -1;
+        } else if (tb != null) {
+          return 1;
+        }
+        final st = _peerStatusRank(a).compareTo(_peerStatusRank(b));
+        if (st != 0) return st;
+        return cmpName();
+      }(),
+    };
+  }
+
+  String _peerSortLabel(AppStrings s, _PeerSort sort) => switch (sort) {
+    _PeerSort.status => s.t('상태순', 'Status'),
+    _PeerSort.name => s.t('이름순', 'Name'),
+    _PeerSort.queued => s.t('대기순', 'Queued'),
+    _PeerSort.activity => s.t('활동순', 'Activity'),
+  };
+
+  Future<void> _showPeerQuickActionSheet(
+    BuildContext context,
+    PeerInfo peer,
+  ) async {
+    final s = AppStrings.of(context, controller);
+    final parentContext = context;
+    if (mounted) setState(() => _sheetOpen = true);
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (sheetCtx) => _PeerQuickActionSheet(
+          controller: controller,
+          peer: peer,
+          s: s,
+          onOpenChat: () {
+            Navigator.of(sheetCtx).pop();
+            if (!parentContext.mounted) return;
+            Navigator.of(parentContext).push(
+              MaterialPageRoute(
+                builder: (_) => ChatRoomScreen(
+                  controller: controller,
+                  roomId: 'direct:${peer.id}',
+                ),
+              ),
+            );
+          },
+          onToggleNotifyMute: () async {
+            Navigator.of(sheetCtx).pop();
+            final next = !peer.notifyMuted;
+            final ok = await controller.setPeerNotifyMuted(peer.id, next);
+            if (!parentContext.mounted) return;
+            ScaffoldMessenger.of(parentContext)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                SnackBar(
+                  duration: const Duration(seconds: 2),
+                  content: Text(
+                    ok
+                        ? (next
+                              ? s.t(
+                                  '${peer.label} 알림을 껐습니다',
+                                  'Muted alerts for ${peer.label}',
+                                )
+                              : s.t(
+                                  '${peer.label} 알림을 켰습니다',
+                                  'Unmuted alerts for ${peer.label}',
+                                ))
+                        : s.t(
+                            '알림 설정을 변경하지 못했습니다.',
+                            'Failed to update alert setting.',
+                          ),
+                  ),
+                ),
+              );
+          },
+          onOpenVoice: () {
+            Navigator.of(sheetCtx).pop();
+            if (!parentContext.mounted) return;
+            showBotVoicePickerSheet(parentContext, controller, peer);
+          },
+          onTogglePause: () async {
+            Navigator.of(sheetCtx).pop();
+            await controller.togglePeerMute(peer);
+          },
+          onWake: () async {
+            Navigator.of(sheetCtx).pop();
+            try {
+              final msg = await controller.wakePeer(peer.id);
+              if (!parentContext.mounted) return;
+              ScaffoldMessenger.of(parentContext)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(SnackBar(content: Text(msg)));
+            } catch (e) {
+              if (!parentContext.mounted) return;
+              ScaffoldMessenger.of(parentContext).showSnackBar(
+                SnackBar(
+                  content: Text(s.t('깨우기 실패: $e', 'Wake failed: $e')),
+                ),
+              );
+            }
+          },
+          onEdit: () {
+            Navigator.of(sheetCtx).pop();
+            if (!parentContext.mounted) return;
+            _showEditPeerSheet(parentContext, peer);
+          },
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _sheetOpen = false);
+    }
   }
 
   bool _matchesMetric(PeerInfo bot) => switch (_metricFilter) {
@@ -1191,7 +1350,8 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
     };
     final filteredBots = bots
         .where((b) => _matchesMetric(b) && _matchesSearch(b, query, hostLabels))
-        .toList();
+        .toList()
+      ..sort(_comparePeers);
 
     final hostIds = hosts.map((h) => h.id).toSet();
     final groupedBots = <String, List<PeerInfo>>{};
@@ -1204,6 +1364,10 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
         standaloneBots.add(bot);
       }
     }
+    for (final list in groupedBots.values) {
+      list.sort(_comparePeers);
+    }
+    standaloneBots.sort(_comparePeers);
     final visibleHosts = hosts.where((h) {
       if ((groupedBots[h.id]?.isNotEmpty ?? false)) return true;
       if (_metricFilter == 'total' && _matchesSearch(h, query, hostLabels)) {
@@ -1351,7 +1515,82 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
                     ),
                   ),
                 ),
+                Semantics(
+                  button: true,
+                  label: s.t(
+                    '봇 정렬: ${_peerSortLabel(s, _sortBy)}',
+                    'Sort bots: ${_peerSortLabel(s, _sortBy)}',
+                  ),
+                  child: PopupMenuButton<_PeerSort>(
+                    key: const Key('peers-sort-btn'),
+                    tooltip: s.t(
+                      '정렬 (${_peerSortLabel(s, _sortBy)})',
+                      'Sort (${_peerSortLabel(s, _sortBy)})',
+                    ),
+                    onSelected: (value) => setState(() => _sortBy = value),
+                    itemBuilder: (_) => [
+                      for (final opt in _PeerSort.values)
+                        PopupMenuItem<_PeerSort>(
+                          key: ValueKey('peers-sort-option-${opt.name}'),
+                          value: opt,
+                          child: Row(
+                            children: [
+                              Icon(
+                                _sortBy == opt
+                                    ? Icons.check_rounded
+                                    : Icons.sort_rounded,
+                                size: 17,
+                                color: _sortBy == opt
+                                    ? (isDark
+                                          ? AppColors.teal
+                                          : AppColors.chatUnreadLight)
+                                    : null,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(_peerSortLabel(s, opt)),
+                            ],
+                          ),
+                        ),
+                    ],
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 48,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.sort_rounded,
+                              size: 17,
+                              color: isDark
+                                  ? AppColors.teal
+                                  : AppColors.chatUnreadLight,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              _peerSortLabel(s, _sortBy),
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: isDark
+                                    ? AppColors.teal
+                                    : AppColors.chatUnreadLight,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
                 TextButton.icon(
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    visualDensity: VisualDensity.standard,
+                  ),
                   onPressed: () => _showDeletedPeersSheet(context),
                   icon: const Icon(Icons.restore_from_trash, size: 17),
                   label: Text(s.t('복구', 'Restore')),
@@ -1710,9 +1949,13 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
               alpha: 0.52,
             )
           : null,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
+      child: InkWell(
+        key: ValueKey('peer-card-${peer.id}'),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        onTap: () => _showPeerQuickActionSheet(context, peer),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
@@ -2060,6 +2303,7 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
               ),
           ],
         ),
+        ),
       ),
     );
   }
@@ -2103,6 +2347,190 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PeerQuickActionSheet extends StatelessWidget {
+  const _PeerQuickActionSheet({
+    required this.controller,
+    required this.peer,
+    required this.s,
+    required this.onOpenChat,
+    required this.onToggleNotifyMute,
+    required this.onOpenVoice,
+    required this.onTogglePause,
+    required this.onWake,
+    required this.onEdit,
+  });
+
+  final HubController controller;
+  final PeerInfo peer;
+  final AppStrings s;
+  final VoidCallback onOpenChat;
+  final VoidCallback onToggleNotifyMute;
+  final VoidCallback onOpenVoice;
+  final VoidCallback onTogglePause;
+  final VoidCallback onWake;
+  final VoidCallback onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cs = Theme.of(context).colorScheme;
+    final accentFg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final amberFg = AppColors.amberTextFor(Theme.of(context).brightness);
+    final mutedColor = cs.onSurface.withValues(alpha: isDark ? 0.76 : 0.72);
+
+    return SafeArea(
+      child: SingleChildScrollView(
+        key: ValueKey('peer-quick-action-sheet-${peer.id}'),
+        padding: const EdgeInsets.fromLTRB(8, 12, 8, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 4, 8, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          peer.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'ID: ${peer.id}${peer.hostAlias != null ? ' · ${peer.hostAlias}' : ''}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontFamily: 'monospace',
+                            color: mutedColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      visualDensity: VisualDensity.standard,
+                    ),
+                    tooltip: s.t('닫기', 'Close'),
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Semantics(
+              button: true,
+              label: s.t('${peer.label}와 대화하기', 'Chat with ${peer.label}'),
+              child: ListTile(
+                key: ValueKey('peer-quick-chat-${peer.id}'),
+                minTileHeight: 52,
+                leading: Icon(
+                  Icons.chat_bubble_outline_rounded,
+                  color: accentFg,
+                ),
+                title: Text(s.t('대화', 'Chat')),
+                onTap: onOpenChat,
+              ),
+            ),
+            Semantics(
+              button: true,
+              label: peer.notifyMuted
+                  ? s.t('알림 켜기', 'Unmute Alerts')
+                  : s.t('알림 끄기', 'Mute Alerts'),
+              child: ListTile(
+                key: ValueKey('peer-quick-notify-${peer.id}'),
+                minTileHeight: 52,
+                leading: Icon(
+                  peer.notifyMuted
+                      ? Icons.notifications_active_outlined
+                      : Icons.notifications_off_outlined,
+                  color: amberFg,
+                ),
+                title: Text(
+                  peer.notifyMuted
+                      ? s.t('알림 켜기', 'Unmute Alerts')
+                      : s.t('알림 끄기', 'Mute Alerts'),
+                ),
+                onTap: onToggleNotifyMute,
+              ),
+            ),
+            Semantics(
+              button: true,
+              label: s.t('목소리 설정', 'Voice Settings'),
+              child: ListTile(
+                key: ValueKey('peer-quick-voice-${peer.id}'),
+                minTileHeight: 52,
+                leading: Icon(
+                  Icons.record_voice_over_outlined,
+                  color: accentFg,
+                ),
+                title: Text(s.t('목소리 설정', 'Voice Settings')),
+                onTap: onOpenVoice,
+              ),
+            ),
+            Semantics(
+              button: true,
+              label: peer.muted ? s.t('재개', 'Resume') : s.t('일시정지', 'Pause'),
+              child: ListTile(
+                key: ValueKey('peer-quick-pause-${peer.id}'),
+                minTileHeight: 52,
+                leading: Icon(
+                  peer.muted ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                  color: isDark ? AppColors.cyan : AppColors.cyanLightText,
+                ),
+                title: Text(
+                  peer.muted ? s.t('재개', 'Resume') : s.t('일시정지', 'Pause'),
+                ),
+                onTap: onTogglePause,
+              ),
+            ),
+            if (!peer.isOnline)
+              Semantics(
+                button: true,
+                label: s.t('봇 깨우기', 'Wake Bot'),
+                child: ListTile(
+                  key: ValueKey('peer-quick-wake-${peer.id}'),
+                  minTileHeight: 52,
+                  leading: Icon(
+                    Icons.power_settings_new_rounded,
+                    color: isDark
+                        ? AppColors.emerald
+                        : AppColors.emeraldLightText,
+                  ),
+                  title: Text(s.t('깨우기', 'Wake')),
+                  onTap: onWake,
+                ),
+              ),
+            Semantics(
+              button: true,
+              label: s.t('봇 정보 수정', 'Edit Bot'),
+              child: ListTile(
+                key: ValueKey('peer-quick-edit-${peer.id}'),
+                minTileHeight: 52,
+                leading: Icon(Icons.edit_outlined, color: mutedColor),
+                title: Text(s.t('수정', 'Edit')),
+                onTap: onEdit,
+              ),
+            ),
+          ],
         ),
       ),
     );

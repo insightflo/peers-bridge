@@ -680,6 +680,8 @@ class DemoHubApiClient extends HubApiClient {
         )
         .toList(),
     'room_id': t.roomId,
+    'source_message_id': t.sourceMessageId,
+    'latest_message_id': t.latestMessageId,
     'latest_update': t.latestUpdate,
     'created_at': t.createdAt,
     'updated_at': t.updatedAt,
@@ -790,6 +792,8 @@ class DemoHubApiClient extends HubApiClient {
     List<String>? responded,
     List<TaskUpdateEntry>? updates,
     String? roomId,
+    int? sourceMessageId,
+    int? latestMessageId,
     String? latestUpdate,
     String? updatedAt,
   }) => TaskItem(
@@ -802,6 +806,8 @@ class DemoHubApiClient extends HubApiClient {
     responded: responded ?? t.responded,
     updates: updates ?? t.updates,
     roomId: roomId ?? t.roomId,
+    sourceMessageId: sourceMessageId ?? t.sourceMessageId,
+    latestMessageId: latestMessageId ?? t.latestMessageId,
     latestUpdate: latestUpdate ?? t.latestUpdate,
     createdAt: t.createdAt,
     updatedAt: updatedAt ?? t.updatedAt,
@@ -1823,6 +1829,8 @@ class DemoHubApiClient extends HubApiClient {
           : (cleanAssignees.length == 1
                 ? 'direct:${cleanAssignees.first}'
                 : 'grp:launch'),
+      sourceMessageId: sourceMessageId,
+      latestMessageId: sourceMessageId,
       latestUpdate: dispatch && cleanAssignees.isNotEmpty
           ? _t('담당 봇에게 지시 전송됨', 'Dispatched to assigned bots')
           : _t('새 업무 등록됨', 'Task created'),
@@ -1851,6 +1859,7 @@ class DemoHubApiClient extends HubApiClient {
     String? title,
     String? description,
     String? priority,
+    List<String>? assignees,
     String? latestUpdate,
   }) async {
     final idx = _tasks.indexWhere((t) => t.id == taskId);
@@ -1862,6 +1871,15 @@ class DemoHubApiClient extends HubApiClient {
     final nextStatus = status?.trim().isNotEmpty == true
         ? status!.trim()
         : current.status;
+    final List<String>? nextAssignees = assignees != null
+        ? List<String>.unmodifiable(
+            assignees
+                .map((a) => a.trim())
+                .where((a) => a.isNotEmpty)
+                .toSet()
+                .toList(),
+          )
+        : null;
     final nextUpdates = List<TaskUpdateEntry>.from(current.updates);
     String nextLatest = current.latestUpdate;
     if (latestUpdate != null && latestUpdate.trim().isNotEmpty) {
@@ -1893,6 +1911,7 @@ class DemoHubApiClient extends HubApiClient {
           : current.description,
       status: nextStatus,
       priority: priority != null ? priority.trim() : current.priority,
+      assignees: nextAssignees ?? current.assignees,
       latestUpdate: nextLatest,
       updates: List<TaskUpdateEntry>.unmodifiable(nextUpdates),
       updatedAt: now,
@@ -1913,6 +1932,16 @@ class DemoHubApiClient extends HubApiClient {
       throw HubApiException('Task not found: $taskId', statusCode: 404);
     }
     final current = _tasks[idx];
+    final activeAssignees = current.assignees.where((id) {
+      final p = _peerById(id);
+      return p == null || !p.muted;
+    }).toList();
+    if (activeAssignees.isEmpty) {
+      throw HubApiException(
+        'No active assignees available for follow-up',
+        statusCode: 400,
+      );
+    }
     final now = _nowIso();
     final author = _peerById(fromId ?? 'me')?.label ?? 'Operator';
     final cleanText = text.trim();

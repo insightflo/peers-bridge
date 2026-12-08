@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/hub_models.dart';
@@ -7,6 +8,8 @@ import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/typing_dots.dart';
 import 'chat_room_screen.dart';
+
+const String _kPinnedRoomsPrefKey = 'peers_bridge.pinnedRooms';
 
 class ChatsTab extends StatefulWidget {
   const ChatsTab({super.key, required this.controller});
@@ -58,13 +61,264 @@ class _ChatsTabState extends State<ChatsTab> {
   final _searchCtrl = TextEditingController();
   String _filter = 'all';
   bool _sheetOpen = false;
+  Set<String> _userPinnedRooms = <String>{};
 
   HubController get controller => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPinnedRooms();
+  }
 
   @override
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadPinnedRooms() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getStringList(_kPinnedRoomsPrefKey) ?? const [];
+      final cleaned = saved
+          .map((id) => id.trim())
+          .where((id) => id.isNotEmpty && id != 'all' && id != 'history')
+          .toSet();
+      if (!mounted) return;
+      setState(() => _userPinnedRooms = cleaned);
+    } catch (_) {}
+  }
+
+  Future<void> _togglePinRoom(String roomId) async {
+    if (roomId == 'all' || roomId == 'history') return;
+    final s = AppStrings.of(context, controller);
+    final next = Set<String>.from(_userPinnedRooms);
+    final pinned = next.add(roomId);
+    if (!pinned) {
+      next.remove(roomId);
+    }
+    setState(() => _userPinnedRooms = next);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_kPinnedRoomsPrefKey, next.toList());
+    } catch (_) {}
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(
+            pinned
+                ? s.t(
+                    '${controller.roomTitle(roomId)} 방을 고정했습니다.',
+                    'Pinned ${controller.roomTitle(roomId)}.',
+                  )
+                : s.t(
+                    '${controller.roomTitle(roomId)} 고정을 해제했습니다.',
+                    'Unpinned ${controller.roomTitle(roomId)}.',
+                  ),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _handleEndToStartRoomAction(String roomId) async {
+    final s = AppStrings.of(context, controller);
+    final unread = controller.unreadCountForRoom(roomId);
+    if (unread > 0) {
+      controller.markRoomRead(roomId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 2),
+            content: Text(
+              s.t(
+                '${controller.roomTitle(roomId)} 읽음 처리됨',
+                'Marked ${controller.roomTitle(roomId)} as read.',
+              ),
+            ),
+          ),
+        );
+      return;
+    }
+    if (roomId.startsWith('direct:')) {
+      final peer = controller.peerById(roomId.substring(7));
+      if (peer != null && !peer.isHuman) {
+        final next = !peer.notifyMuted;
+        final ok = await controller.setPeerNotifyMuted(peer.id, next);
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              duration: const Duration(seconds: 2),
+              content: Text(
+                ok
+                    ? (next
+                          ? s.t(
+                              '${peer.label} 알림을 껐습니다.',
+                              'Muted alerts for ${peer.label}.',
+                            )
+                          : s.t(
+                              '${peer.label} 알림을 켰습니다.',
+                              'Unmuted alerts for ${peer.label}.',
+                            ))
+                    : s.t(
+                        '알림 설정 변경에 실패했습니다.',
+                        'Failed to update alert setting.',
+                      ),
+              ),
+            ),
+          );
+        return;
+      }
+    }
+    controller.markRoomRead(roomId);
+  }
+
+  Future<void> _showRoomQuickActionsSheet(
+    BuildContext context,
+    String roomId,
+  ) async {
+    if (roomId == 'all' || roomId == 'history') return;
+    final s = AppStrings.of(context, controller);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accentFg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final isPinned = _userPinnedRooms.contains(roomId);
+    final unread = controller.unreadCountForRoom(roomId);
+    final peer = roomId.startsWith('direct:')
+        ? controller.peerById(roomId.substring(7))
+        : null;
+    final canMute = peer != null && !peer.isHuman;
+
+    if (mounted) setState(() => _sheetOpen = true);
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        builder: (ctx) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                  child: Text(
+                    controller.roomTitle(roomId),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Semantics(
+                  button: true,
+                  label: isPinned
+                      ? s.t('방 고정 해제', 'Unpin room')
+                      : s.t('방 상단 고정', 'Pin room'),
+                  child: ListTile(
+                    key: ValueKey('room-action-pin-$roomId'),
+                    minTileHeight: 52,
+                    leading: Icon(
+                      isPinned
+                          ? Icons.push_pin_outlined
+                          : Icons.push_pin_rounded,
+                      color: accentFg,
+                    ),
+                    title: Text(
+                      isPinned
+                          ? s.t('고정 해제', 'Unpin room')
+                          : s.t('상단에 고정', 'Pin to top'),
+                    ),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      _togglePinRoom(roomId);
+                    },
+                  ),
+                ),
+                Semantics(
+                  button: true,
+                  label: s.t('읽음 처리', 'Mark as read'),
+                  child: ListTile(
+                    key: ValueKey('room-action-read-$roomId'),
+                    minTileHeight: 52,
+                    leading: Icon(
+                      Icons.mark_chat_read_outlined,
+                      color: isDark
+                          ? AppColors.emerald
+                          : AppColors.emeraldLightText,
+                    ),
+                    title: Text(
+                      unread > 0
+                          ? s.t('읽음 처리 ($unread건)', 'Mark as read ($unread)')
+                          : s.t('읽음 처리', 'Mark as read'),
+                    ),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      controller.markRoomRead(roomId);
+                    },
+                  ),
+                ),
+                if (canMute)
+                  Semantics(
+                    button: true,
+                    label: peer.notifyMuted
+                        ? s.t('알림 켜기', 'Unmute alerts')
+                        : s.t('알림 끄기', 'Mute alerts'),
+                    child: ListTile(
+                      key: ValueKey('room-action-mute-$roomId'),
+                      minTileHeight: 52,
+                      leading: Icon(
+                        peer.notifyMuted
+                            ? Icons.notifications_active_outlined
+                            : Icons.notifications_off_outlined,
+                        color: AppColors.amberTextFor(
+                          Theme.of(ctx).brightness,
+                        ),
+                      ),
+                      title: Text(
+                        peer.notifyMuted
+                            ? s.t('알림 켜기', 'Unmute alerts')
+                            : s.t('알림 끄기', 'Mute alerts'),
+                      ),
+                      onTap: () {
+                        Navigator.of(ctx).pop();
+                        controller.setPeerNotifyMuted(
+                          peer.id,
+                          !peer.notifyMuted,
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _sheetOpen = false);
+    }
+  }
+
+  Future<void> _showApprovalBatchTriageSheet(BuildContext context) async {
+    if (mounted) setState(() => _sheetOpen = true);
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (_) => _ApprovalBatchTriageSheet(controller: controller),
+      );
+    } finally {
+      if (mounted) setState(() => _sheetOpen = false);
+    }
   }
 
   int _needsYouPriority(String roomId) {
@@ -379,11 +633,14 @@ class _ChatsTabState extends State<ChatsTab> {
         .toList();
 
     final pinnedRooms = <String>[];
+    final userPinnedRooms = <String>[];
     final needsYouRooms = <String>[];
     final quietRooms = <String>[];
     for (final id in filteredRoomIds) {
       if (id == 'all' || id == 'history') {
         pinnedRooms.add(id);
+      } else if (_userPinnedRooms.contains(id)) {
+        userPinnedRooms.add(id);
       } else if (_needsYouPriority(id) > 0) {
         needsYouRooms.add(id);
       } else {
@@ -391,6 +648,15 @@ class _ChatsTabState extends State<ChatsTab> {
       }
     }
     pinnedRooms.sort((a, b) => a == 'all' ? -1 : (b == 'all' ? 1 : a.compareTo(b)));
+    userPinnedRooms.sort((a, b) {
+      final pa = _needsYouPriority(a);
+      final pb = _needsYouPriority(b);
+      if (pa != pb) return pb.compareTo(pa);
+      final ma = controller.latestMessageForRoom(a)?.id ?? 0;
+      final mb = controller.latestMessageForRoom(b)?.id ?? 0;
+      if (ma != mb) return mb.compareTo(ma);
+      return a.compareTo(b);
+    });
     needsYouRooms.sort((a, b) {
       final pa = _needsYouPriority(a);
       final pb = _needsYouPriority(b);
@@ -430,6 +696,15 @@ class _ChatsTabState extends State<ChatsTab> {
     final entries = <_ChatListEntry>[
       if (showPendingApprovalBanner) const _ApprovalBannerEntry(),
       for (final id in pinnedRooms) _RoomEntry(id),
+      if (userPinnedRooms.isNotEmpty) ...[
+        _SectionHeaderEntry(
+          headerKey: const ValueKey('chats-pinned-header'),
+          title: s.t('📌 고정됨', '📌 Pinned'),
+          count: userPinnedRooms.length,
+          isAttention: false,
+        ),
+        for (final id in userPinnedRooms) _RoomEntry(id),
+      ],
       if (needsYouRooms.isNotEmpty) ...[
         _SectionHeaderEntry(
           headerKey: const ValueKey('chats-needs-you-header'),
@@ -620,6 +895,7 @@ class _ChatsTabState extends State<ChatsTab> {
                         switch (entry) {
                           case _ApprovalBannerEntry():
                             final approval = pendingApprovals.first;
+                            final isMulti = pendingApprovals.length > 1;
                             final targetRoomId =
                                 'direct:${approval.requesterId}';
                             final bannerText = s.t(
@@ -639,14 +915,18 @@ class _ChatsTabState extends State<ChatsTab> {
                                   child: InkWell(
                                     borderRadius: BorderRadius.circular(14),
                                     onTap: () {
-                                      Navigator.of(context).push(
-                                        MaterialPageRoute(
-                                          builder: (_) => ChatRoomScreen(
-                                            controller: controller,
-                                            roomId: targetRoomId,
+                                      if (isMulti) {
+                                        _showApprovalBatchTriageSheet(context);
+                                      } else {
+                                        Navigator.of(context).push(
+                                          MaterialPageRoute(
+                                            builder: (_) => ChatRoomScreen(
+                                              controller: controller,
+                                              roomId: targetRoomId,
+                                            ),
                                           ),
-                                        ),
-                                      );
+                                        );
+                                      }
                                     },
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(
@@ -664,28 +944,71 @@ class _ChatsTabState extends State<ChatsTab> {
                                           ),
                                         ),
                                       ),
-                                      child: Row(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
                                         children: [
-                                          Icon(
-                                            Icons.verified_user_outlined,
-                                            size: 19,
-                                            color: amberFg,
-                                          ),
-                                          const SizedBox(width: 9),
-                                          Expanded(
-                                            child: Text(
-                                              bannerText,
-                                              style: const TextStyle(
-                                                fontSize: 12.8,
-                                                fontWeight: FontWeight.w700,
+                                          Row(
+                                            children: [
+                                              Icon(
+                                                Icons.verified_user_outlined,
+                                                size: 19,
+                                                color: amberFg,
                                               ),
+                                              const SizedBox(width: 9),
+                                              Expanded(
+                                                child: Text(
+                                                  bannerText,
+                                                  style: const TextStyle(
+                                                    fontSize: 12.8,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                              ),
+                                              Icon(
+                                                Icons.chevron_right_rounded,
+                                                size: 20,
+                                                color: amberFg,
+                                              ),
+                                            ],
+                                          ),
+                                          if (isMulti) ...[
+                                            const SizedBox(height: 8),
+                                            Wrap(
+                                              spacing: 8,
+                                              runSpacing: 6,
+                                              children: [
+                                                FilledButton.tonalIcon(
+                                                  key: const ValueKey(
+                                                    'chats-triage-all-approvals-btn',
+                                                  ),
+                                                  style: FilledButton.styleFrom(
+                                                    minimumSize: const Size(
+                                                      48,
+                                                      48,
+                                                    ),
+                                                    visualDensity:
+                                                        VisualDensity.standard,
+                                                    foregroundColor: amberFg,
+                                                  ),
+                                                  onPressed: () =>
+                                                      _showApprovalBatchTriageSheet(
+                                                        context,
+                                                      ),
+                                                  icon: const Icon(
+                                                    Icons.checklist_rounded,
+                                                    size: 17,
+                                                  ),
+                                                  label: Text(
+                                                    s.t(
+                                                      '전체 처리 (${pendingApprovals.length})',
+                                                      'Triage All (${pendingApprovals.length})',
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
                                             ),
-                                          ),
-                                          Icon(
-                                            Icons.chevron_right_rounded,
-                                            size: 20,
-                                            color: amberFg,
-                                          ),
+                                          ],
                                         ],
                                       ),
                                     ),
@@ -1080,14 +1403,18 @@ class _ChatsTabState extends State<ChatsTab> {
               : const [Color(0xFFCBD5E1), Color(0xFF94A3B8)])
         : [accent, Color.lerp(accent, Colors.black, 0.16)!];
 
+    final isUserPinned =
+        !isAll && !isHistory && _userPinnedRooms.contains(roomId);
+    final pinColor = isDark ? AppColors.teal : AppColors.chatUnreadLight;
     final semanticsParts = <String>[
       title,
+      if (isUserPinned) s.t('고정됨', 'Pinned'),
       ?badgeLabel,
       if (unread > 0) s.t('읽지 않은 메시지 $unread건', '$unread unread'),
       preview,
     ];
 
-    return Semantics(
+    final rowWidget = Semantics(
       button: true,
       label: semanticsParts.join(', '),
       child: InkWell(
@@ -1102,6 +1429,9 @@ class _ChatsTabState extends State<ChatsTab> {
             ),
           );
         },
+        onLongPress: (isAll || isHistory)
+            ? null
+            : () => _showRoomQuickActionsSheet(context, roomId),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
           child: Row(
@@ -1239,6 +1569,18 @@ class _ChatsTabState extends State<ChatsTab> {
                                   ),
                                 ),
                               ),
+                              if (isUserPinned) ...[
+                                const SizedBox(width: 5),
+                                Semantics(
+                                  label: s.t('고정됨', 'Pinned'),
+                                  child: Icon(
+                                    Icons.push_pin_rounded,
+                                    key: ValueKey('chat-pinned-badge-$roomId'),
+                                    size: 14,
+                                    color: pinColor,
+                                  ),
+                                ),
+                              ],
                               if (peer != null &&
                                   !peer.isHuman &&
                                   peer.notifyMuted) ...[
@@ -1381,6 +1723,474 @@ class _ChatsTabState extends State<ChatsTab> {
           ),
         ),
       ),
+    );
+
+    if (isAll || isHistory) {
+      return rowWidget;
+    }
+
+    final endToStartIsMute =
+        unread == 0 && isDirect && peer != null && !peer.isHuman;
+    final endToStartLabel = unread > 0
+        ? s.t('읽음', 'Mark read')
+        : endToStartIsMute
+        ? (peer.notifyMuted
+              ? s.t('알림 켜기', 'Unmute')
+              : s.t('알림 끄기', 'Mute'))
+        : s.t('읽음', 'Read');
+    final endToStartIcon = unread > 0
+        ? Icons.mark_chat_read_outlined
+        : endToStartIsMute
+        ? (peer.notifyMuted
+              ? Icons.notifications_active_outlined
+              : Icons.notifications_off_outlined)
+        : Icons.done_all_rounded;
+
+    return Dismissible(
+      key: ValueKey('chat-room-dismissible-$roomId'),
+      direction: DismissDirection.horizontal,
+      confirmDismiss: (direction) async {
+        if (direction == DismissDirection.startToEnd) {
+          await _togglePinRoom(roomId);
+        } else if (direction == DismissDirection.endToStart) {
+          await _handleEndToStartRoomAction(roomId);
+        }
+        return false;
+      },
+      background: Container(
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        color: isDark ? AppColors.primaryBg : AppColors.chatUnreadLight,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              isUserPinned ? Icons.push_pin_outlined : Icons.push_pin_rounded,
+              color: isDark ? AppColors.primaryText : Colors.white,
+              size: 20,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              isUserPinned ? s.t('고정 해제', 'Unpin') : s.t('고정', 'Pin'),
+              style: TextStyle(
+                color: isDark ? AppColors.primaryText : Colors.white,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ),
+      secondaryBackground: Container(
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        color: endToStartIsMute
+            ? (isDark ? AppColors.darkCard : AppColors.amberLightText)
+            : (isDark ? AppColors.primaryBg : AppColors.emeraldLightText),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              endToStartLabel,
+              style: TextStyle(
+                color: isDark ? AppColors.darkText : Colors.white,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Icon(
+              endToStartIcon,
+              color: isDark ? AppColors.darkText : Colors.white,
+              size: 20,
+            ),
+          ],
+        ),
+      ),
+      child: rowWidget,
+    );
+  }
+}
+
+class _ApprovalBatchTriageSheet extends StatefulWidget {
+  const _ApprovalBatchTriageSheet({required this.controller});
+
+  final HubController controller;
+
+  @override
+  State<_ApprovalBatchTriageSheet> createState() =>
+      _ApprovalBatchTriageSheetState();
+}
+
+class _ApprovalBatchTriageSheetState extends State<_ApprovalBatchTriageSheet> {
+  final Map<int, TextEditingController> _noteControllers =
+      <int, TextEditingController>{};
+  final Set<int> _busyIds = <int>{};
+  final Map<int, String> _errors = <int, String>{};
+
+  TextEditingController _noteCtrlFor(int approvalId) =>
+      _noteControllers.putIfAbsent(approvalId, TextEditingController.new);
+
+  @override
+  void dispose() {
+    for (final ctrl in _noteControllers.values) {
+      ctrl.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _decide(
+    HumanApproval approval,
+    String decision,
+    AppStrings s,
+  ) async {
+    if (_busyIds.contains(approval.id)) return;
+    final note = _noteCtrlFor(approval.id).text.trim();
+    if (decision == 'revised' && note.isEmpty) {
+      setState(() {
+        _errors[approval.id] = s.t(
+          '수정 지시에는 메모를 입력해야 합니다.',
+          'A note is required when requesting revisions.',
+        );
+      });
+      return;
+    }
+    setState(() {
+      _busyIds.add(approval.id);
+      _errors.remove(approval.id);
+    });
+    try {
+      await widget.controller.decideApproval(
+        approval.id,
+        decision: decision,
+        note: note.isEmpty ? null : note,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 2),
+            content: Text(
+              switch (decision) {
+                'approved' => s.t(
+                  '#${approval.id} 승인 완료',
+                  'Approved #${approval.id}.',
+                ),
+                'rejected' => s.t(
+                  '#${approval.id} 거절 완료',
+                  'Rejected #${approval.id}.',
+                ),
+                _ => s.t(
+                  '#${approval.id} 수정 지시 전송됨',
+                  'Requested revision for #${approval.id}.',
+                ),
+              },
+            ),
+          ),
+        );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _errors[approval.id] = '$e');
+    } finally {
+      if (mounted) setState(() => _busyIds.remove(approval.id));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context, widget.controller);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cs = Theme.of(context).colorScheme;
+    final mutedColor = cs.onSurface.withValues(alpha: isDark ? 0.76 : 0.72);
+    final amberFg = AppColors.amberTextFor(Theme.of(context).brightness);
+    final roseFg = isDark ? AppColors.rose : AppColors.roseLightText;
+    final approveBg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final approveFg = isDark ? AppColors.darkBg : Colors.white;
+
+    return AnimatedBuilder(
+      animation: widget.controller,
+      builder: (context, _) {
+        final pending = widget.controller.pendingApprovals;
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.82,
+          minChildSize: 0.45,
+          maxChildSize: 0.95,
+          builder: (context, scrollController) => Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.of(context).viewInsets.bottom,
+            ),
+            child: ListView(
+              key: const ValueKey('approval-batch-triage-sheet'),
+              controller: scrollController,
+              padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.verified_user_outlined,
+                      size: 20,
+                      color: amberFg,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        s.t(
+                          '승인 대기 일괄 처리 (${pending.length})',
+                          'Batch Approval Triage (${pending.length})',
+                        ),
+                        style: const TextStyle(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        visualDensity: VisualDensity.standard,
+                      ),
+                      tooltip: s.t('닫기', 'Close'),
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (pending.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 32),
+                    child: Column(
+                      children: [
+                        Icon(
+                          Icons.check_circle_outline_rounded,
+                          size: 36,
+                          color: isDark
+                              ? AppColors.emerald
+                              : AppColors.emeraldLightText,
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          s.t(
+                            '대기 중인 승인 요청을 모두 처리했습니다.',
+                            'All pending approvals have been resolved.',
+                          ),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: mutedColor),
+                        ),
+                        const SizedBox(height: 14),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            visualDensity: VisualDensity.standard,
+                          ),
+                          onPressed: () => Navigator.of(context).pop(),
+                          child: Text(s.t('닫기', 'Done')),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  for (final approval in pending) ...[
+                    Builder(
+                      builder: (context) {
+                        final noteCtrl = _noteCtrlFor(approval.id);
+                        final hasNote = noteCtrl.text.trim().isNotEmpty;
+                        final isBusy = _busyIds.contains(approval.id);
+                        final err = _errors[approval.id];
+                        return Card(
+                          key: ValueKey('batch-approval-card-${approval.id}'),
+                          margin: const EdgeInsets.only(bottom: 12),
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.amber.withValues(
+                                          alpha: 0.14,
+                                        ),
+                                        borderRadius: BorderRadius.circular(
+                                          999,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        approval.requesterAlias.isNotEmpty
+                                            ? approval.requesterAlias
+                                            : approval.requesterId,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: amberFg,
+                                        ),
+                                      ),
+                                    ),
+                                    Text(
+                                      '#${approval.id}',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontFamily: 'monospace',
+                                        color: mutedColor,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  approval.title,
+                                  style: const TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                if (approval.summary.trim().isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    approval.summary,
+                                    style: TextStyle(
+                                      fontSize: 12.8,
+                                      color: mutedColor,
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 10),
+                                TextField(
+                                  key: ValueKey(
+                                    'batch-approval-note-${approval.id}',
+                                  ),
+                                  controller: noteCtrl,
+                                  enabled: !isBusy,
+                                  onChanged: (_) => setState(() {}),
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    labelText: s.t(
+                                      '메모 (수정 지시 시 필수)',
+                                      'Note (required for Revise)',
+                                    ),
+                                  ),
+                                ),
+                                if (!hasNote) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    s.t(
+                                      '수정 지시 버튼을 활성화하려면 메모를 입력하세요.',
+                                      'Enter a note to enable Revise.',
+                                    ),
+                                    key: ValueKey(
+                                      'batch-approval-revise-hint-${approval.id}',
+                                    ),
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: mutedColor,
+                                    ),
+                                  ),
+                                ],
+                                if (err != null) ...[
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    err,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: roseFg,
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 10),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    FilledButton.icon(
+                                      key: ValueKey(
+                                        'batch-approval-approve-${approval.id}',
+                                      ),
+                                      style: FilledButton.styleFrom(
+                                        minimumSize: const Size(48, 48),
+                                        visualDensity: VisualDensity.standard,
+                                        backgroundColor: approveBg,
+                                        foregroundColor: approveFg,
+                                      ),
+                                      onPressed: isBusy
+                                          ? null
+                                          : () => _decide(
+                                              approval,
+                                              'approved',
+                                              s,
+                                            ),
+                                      icon: const Icon(
+                                        Icons.check_rounded,
+                                        size: 17,
+                                      ),
+                                      label: Text(s.t('승인', 'Approve')),
+                                    ),
+                                    OutlinedButton.icon(
+                                      key: ValueKey(
+                                        'batch-approval-reject-${approval.id}',
+                                      ),
+                                      style: OutlinedButton.styleFrom(
+                                        minimumSize: const Size(48, 48),
+                                        visualDensity: VisualDensity.standard,
+                                        foregroundColor: roseFg,
+                                      ),
+                                      onPressed: isBusy
+                                          ? null
+                                          : () => _decide(
+                                              approval,
+                                              'rejected',
+                                              s,
+                                            ),
+                                      icon: const Icon(
+                                        Icons.close_rounded,
+                                        size: 17,
+                                      ),
+                                      label: Text(s.t('거절', 'Reject')),
+                                    ),
+                                    OutlinedButton.icon(
+                                      key: ValueKey(
+                                        'batch-approval-revise-${approval.id}',
+                                      ),
+                                      style: OutlinedButton.styleFrom(
+                                        minimumSize: const Size(48, 48),
+                                        visualDensity: VisualDensity.standard,
+                                        foregroundColor: amberFg,
+                                      ),
+                                      onPressed: (isBusy || !hasNote)
+                                          ? null
+                                          : () => _decide(
+                                              approval,
+                                              'revised',
+                                              s,
+                                            ),
+                                      icon: const Icon(
+                                        Icons.edit_note_rounded,
+                                        size: 17,
+                                      ),
+                                      label: Text(s.t('수정 지시', 'Revise')),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

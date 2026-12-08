@@ -148,6 +148,69 @@ class _OptimisticMessage {
   String? errorText;
 }
 
+enum _ChatDensity { comfortable, compact }
+
+class _SlashMacro {
+  const _SlashMacro({
+    required this.id,
+    required this.command,
+    required this.prompt,
+    this.altCommand,
+    this.altPrompt,
+    this.isBuiltIn = false,
+  });
+
+  final String id;
+  final String command;
+  final String prompt;
+  final String? altCommand;
+  final String? altPrompt;
+  final bool isBuiltIn;
+
+  String displayCommand(AppStrings s) =>
+      isBuiltIn && s.isEnglish && altCommand != null
+      ? '/$altCommand'
+      : '/$command';
+
+  String displayPrompt(AppStrings s) =>
+      isBuiltIn && s.isEnglish && altPrompt != null ? altPrompt! : prompt;
+
+  bool matchesQuery(String rawQuery) {
+    final q = rawQuery.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    if (command.toLowerCase().contains(q)) return true;
+    if (altCommand != null && altCommand!.toLowerCase().contains(q)) {
+      return true;
+    }
+    if (prompt.toLowerCase().contains(q)) return true;
+    if (altPrompt != null && altPrompt!.toLowerCase().contains(q)) {
+      return true;
+    }
+    return false;
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'command': command,
+    'prompt': prompt,
+  };
+
+  static _SlashMacro? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final cmd = (raw['command']?.toString() ?? '')
+        .trim()
+        .replaceFirst(RegExp(r'^/+'), '');
+    final prompt = (raw['prompt']?.toString() ?? '').trim();
+    if (cmd.isEmpty || prompt.isEmpty) return null;
+    final id = (raw['id']?.toString() ?? '').trim();
+    return _SlashMacro(
+      id: id.isNotEmpty ? id : 'custom_${cmd.hashCode}',
+      command: cmd,
+      prompt: prompt,
+    );
+  }
+}
+
 class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final _textCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
@@ -155,6 +218,45 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final _searchFocusNode = FocusNode();
 
   static const int _maxAttachments = 5;
+  static const String _slashMacrosStorageKey = 'peers_bridge.slashMacros';
+  static const String _chatDensityStorageKey = 'peers_bridge.chatDensity';
+  static final RegExp _slashTriggerRe = RegExp(
+    r'(?:^|\n)(?:@\S+\s+)*(\/[^\s/]*)$',
+  );
+  static const List<_SlashMacro> _builtInSlashMacros = [
+    _SlashMacro(
+      id: 'builtin_summary',
+      command: '요약',
+      altCommand: 'summary',
+      prompt: '핵심 내용 3줄로 요약해 줘.',
+      altPrompt: 'Summarize the key points in 3 bullets.',
+      isBuiltIn: true,
+    ),
+    _SlashMacro(
+      id: 'builtin_status',
+      command: '진행상황',
+      altCommand: 'status',
+      prompt: '현재 진행 상황과 남은 작업 알려줘.',
+      altPrompt: 'Share current status and next steps.',
+      isBuiltIn: true,
+    ),
+    _SlashMacro(
+      id: 'builtin_approve',
+      command: '승인요청',
+      altCommand: 'approve',
+      prompt: '진행 전 확인이 필요한 사항 정리해 줘.',
+      altPrompt: 'List decisions needing approval before proceeding.',
+      isBuiltIn: true,
+    ),
+    _SlashMacro(
+      id: 'builtin_bug',
+      command: '버그체크',
+      altCommand: 'bug',
+      prompt: '원인, 재현 경로, 수정 방안을 정리해 줘.',
+      altPrompt: 'Summarize root cause, repro steps, and fix.',
+      isBuiltIn: true,
+    ),
+  ];
 
   bool _sending = false;
   bool _interrupting = false;
@@ -200,15 +302,203 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   int _searchMatchIndex = 0;
   final Map<int, GlobalKey> _messageItemKeys = {};
   int _jumpGeneration = 0;
+  int? _pendingJumpMessageId;
   int? _highlightedMessageId;
   Timer? _highlightTimer;
   final List<_OptimisticMessage> _optimisticMessages = [];
   int _optimisticSeq = 0;
 
+  // Round-2 UX state: slash prompt macros, per-room starred bookmarks, and density.
+  int _slashStart = -1;
+  int _slashEnd = -1;
+  String _slashQuery = '';
+  bool _slashManualOpen = false;
+  List<_SlashMacro> _customSlashMacros = const [];
+  Set<int> _starredMsgIds = {};
+  String _loadedStarredStorageKey = '';
+  int _starredLoadSeq = 0;
+  _ChatDensity _chatDensity = _ChatDensity.comfortable;
+
   VoiceService get _voice => widget.voiceService ?? VoiceService.instance;
 
   String get _draftStorageKey =>
       'peers_bridge.draft.${widget.controller.activeHub?.id ?? 'default'}.${widget.roomId}';
+
+  String get _starredStorageKey =>
+      'peers_bridge.starred.${widget.controller.activeHub?.id ?? 'default'}.${widget.roomId}';
+
+  List<_SlashMacro> get _allSlashMacros => [
+    ..._builtInSlashMacros,
+    ..._customSlashMacros,
+  ];
+
+  bool _isTimelineItemStarred(TimelineMessage item) {
+    return _starredMsgIds.contains(item.primary.id) ||
+        item.ids.any(_starredMsgIds.contains);
+  }
+
+  Future<void> _loadSlashMacros() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_slashMacrosStorageKey);
+      if (raw == null || raw.trim().isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return;
+      final loaded = <_SlashMacro>[];
+      for (final entry in decoded) {
+        final macro = _SlashMacro.fromJson(entry);
+        if (macro != null) loaded.add(macro);
+      }
+      if (!mounted) return;
+      setState(() => _customSlashMacros = loaded);
+    } catch (_) {}
+  }
+
+  Future<void> _saveCustomSlashMacros(List<_SlashMacro> next) async {
+    if (mounted) {
+      setState(() => _customSlashMacros = List<_SlashMacro>.unmodifiable(next));
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (next.isEmpty) {
+        await prefs.remove(_slashMacrosStorageKey);
+      } else {
+        await prefs.setString(
+          _slashMacrosStorageKey,
+          jsonEncode(next.map((m) => m.toJson()).toList()),
+        );
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _loadChatDensity() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(_chatDensityStorageKey);
+      if (!mounted || saved == null) return;
+      final next = saved == 'compact'
+          ? _ChatDensity.compact
+          : _ChatDensity.comfortable;
+      if (next != _chatDensity) {
+        setState(() => _chatDensity = next);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _toggleChatDensity() async {
+    final next = _chatDensity == _ChatDensity.compact
+        ? _ChatDensity.comfortable
+        : _ChatDensity.compact;
+    setState(() => _chatDensity = next);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _chatDensityStorageKey,
+        next == _ChatDensity.compact ? 'compact' : 'comfortable',
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _loadStarredMessages() async {
+    final targetKey = _starredStorageKey;
+    final seq = ++_starredLoadSeq;
+    _loadedStarredStorageKey = targetKey;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getStringList(targetKey) ?? const <String>[];
+      final parsed = <int>{};
+      for (final item in raw) {
+        final id = int.tryParse(item);
+        if (id != null) parsed.add(id);
+      }
+      if (!mounted ||
+          seq != _starredLoadSeq ||
+          _starredStorageKey != targetKey) {
+        return;
+      }
+      setState(() => _starredMsgIds = parsed);
+    } catch (_) {}
+  }
+
+  Future<void> _toggleStarMessageItem(TimelineMessage item) async {
+    final targetKey = _starredStorageKey;
+    final next = Set<int>.from(_starredMsgIds);
+    final currentlyStarred = _isTimelineItemStarred(item);
+    if (currentlyStarred) {
+      next.remove(item.primary.id);
+      for (final id in item.ids) {
+        next.remove(id);
+      }
+    } else {
+      next.add(item.primary.id);
+    }
+    setState(() => _starredMsgIds = next);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (next.isEmpty) {
+        await prefs.remove(targetKey);
+      } else {
+        final sorted = next.toList()..sort();
+        await prefs.setStringList(
+          targetKey,
+          sorted.map((id) => id.toString()).toList(),
+        );
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _openStarredMessagesSheet(
+    AppStrings s,
+    List<TimelineMessage> timeline, {
+    required int leadingOffset,
+    required int totalItems,
+  }) async {
+    final starredItems = timeline
+        .where(_isTimelineItemStarred)
+        .toList()
+        .reversed
+        .toList();
+    final selectedId = await showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => _StarredMessagesSheet(
+        controller: widget.controller,
+        items: starredItems,
+        onUnstar: _toggleStarMessageItem,
+      ),
+    );
+    if (selectedId != null && mounted) {
+      _jumpToMessageId(
+        selectedId,
+        timeline,
+        leadingOffset: leadingOffset,
+        totalItems: totalItems,
+      );
+    }
+  }
+
+  Future<void> _openManageSlashMacrosSheet() async {
+    setState(() {
+      _slashManualOpen = false;
+      _slashStart = -1;
+      _slashEnd = -1;
+      _slashQuery = '';
+    });
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => _ManageSlashMacrosSheet(
+        controller: widget.controller,
+        builtInMacros: _builtInSlashMacros,
+        initialCustomMacros: _customSlashMacros,
+        onChanged: _saveCustomSlashMacros,
+      ),
+    );
+  }
 
   void _snapshotInitialUnreadWatermark(String roomId) {
     _firstUnreadMsgId = null;
@@ -268,7 +558,24 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
+  void _jumpToMessageIdInRoom(int messageId) {
+    final timeline = widget.controller.timelineForRoom(widget.roomId);
+    if (timeline.isEmpty) return;
+    final leadingOffset = widget.controller.isLoadingRoom(widget.roomId) ? 1 : 0;
+    final totalItems =
+        leadingOffset + timeline.length + _optimisticMessages.length;
+    _jumpToMessageId(
+      messageId,
+      timeline,
+      leadingOffset: leadingOffset,
+      totalItems: totalItems,
+    );
+  }
+
   void _openAndLoadRoom(String targetRoomId) {
+    _pendingJumpMessageId ??= widget.controller.takePendingJumpMessageId(
+      targetRoomId,
+    );
     Future<void>.microtask(() {
       if (!mounted || widget.roomId != targetRoomId) return;
       widget.controller.setOpenRoom(targetRoomId);
@@ -279,6 +586,25 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         _pendingInitialUnreadCapture = false;
         if (msgs.isNotEmpty) {
           _lastSeenLatestMsgId = msgs.last.id;
+        }
+        final jumpId =
+            _pendingJumpMessageId ??
+            widget.controller.takePendingJumpMessageId(targetRoomId);
+        _pendingJumpMessageId = null;
+        final timeline = widget.controller.timelineForRoom(targetRoomId);
+        final hasJumpTarget =
+            jumpId != null &&
+            timeline.any(
+              (item) => item.primary.id == jumpId || item.ids.contains(jumpId),
+            );
+        if (hasJumpTarget) {
+          _initialScrollDone = true;
+          setState(() {});
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || widget.roomId != targetRoomId) return;
+            _jumpToMessageIdInRoom(jumpId);
+          });
+          return;
         }
         setState(() {});
         _scrollToBottom(animate: false, settlePasses: 4, markInitialDone: true);
@@ -297,9 +623,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     // Snapshot exact unread incoming watermark BEFORE setOpenRoom clears it.
     _snapshotInitialUnreadWatermark(widget.roomId);
     unawaited(_restoreDraft());
+    unawaited(_loadSlashMacros());
+    unawaited(_loadChatDensity());
+    unawaited(_loadStarredMessages());
+    _pendingJumpMessageId = widget.controller.takePendingJumpMessageId(
+      widget.roomId,
+    );
     if (cachedMsgs.isNotEmpty) {
       _lastSeenLatestMsgId = cachedMsgs.last.id;
-      _scrollToBottom(animate: false, settlePasses: 4);
+      if (_pendingJumpMessageId == null) {
+        _scrollToBottom(animate: false, settlePasses: 4);
+      }
     }
     _openAndLoadRoom(widget.roomId);
   }
@@ -653,6 +987,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       _mentionStart = -1;
       _mentionEnd = -1;
       _mentionQuery = '';
+      _slashStart = -1;
+      _slashEnd = -1;
+      _slashQuery = '';
+      _slashManualOpen = false;
+      _starredMsgIds = {};
       _searchOpen = false;
       _searchCtrl.clear();
       _searchQuery = '';
@@ -670,12 +1009,26 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       // Snapshot new room's unread watermark BEFORE setOpenRoom clears it.
       _snapshotInitialUnreadWatermark(widget.roomId);
       unawaited(_restoreDraft());
+      unawaited(_loadStarredMessages());
+      _pendingJumpMessageId = widget.controller.takePendingJumpMessageId(
+        widget.roomId,
+      );
       final cachedMsgs = widget.controller.messagesForRoom(widget.roomId);
       if (cachedMsgs.isNotEmpty) {
         _lastSeenLatestMsgId = cachedMsgs.last.id;
-        _scrollToBottom(animate: false, settlePasses: 4);
+        if (_pendingJumpMessageId == null) {
+          _scrollToBottom(animate: false, settlePasses: 4);
+        }
       }
       _openAndLoadRoom(widget.roomId);
+    } else {
+      final jumpId = widget.controller.takePendingJumpMessageId(widget.roomId);
+      if (jumpId != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          _jumpToMessageIdInRoom(jumpId);
+        });
+      }
     }
   }
 
@@ -768,7 +1121,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             });
           }
         }
-        _syncMentionAutocomplete();
+        _syncComposerAutocompletes();
         break;
       case VoiceEventKind.error:
         setState(() {
@@ -1351,6 +1704,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   void _onStateChanged() {
     if (!mounted) return;
+    if (_starredStorageKey != _loadedStarredStorageKey) {
+      _starredMsgIds = {};
+      unawaited(_loadStarredMessages());
+    }
     final msgs = widget.controller.messagesForRoom(widget.roomId);
     _captureInitialUnreadIfPending(widget.roomId, msgs);
     final latestId = msgs.isNotEmpty ? msgs.last.id : 0;
@@ -1359,7 +1716,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         final newMsgs = msgs.where((m) => m.id > _lastSeenLatestMsgId).toList();
         if (_showScrollToBottom) {
           _pendingNewCount += newMsgs.isNotEmpty ? newMsgs.length : 1;
-        } else {
+        } else if (_pendingJumpMessageId == null) {
           _scrollToBottom();
         }
         if (widget.controller.autoReadTts) {
@@ -1965,6 +2322,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           _mentionStart = -1;
           _mentionEnd = -1;
           _mentionQuery = '';
+          _slashStart = -1;
+          _slashEnd = -1;
+          _slashQuery = '';
+          _slashManualOpen = false;
         }
         _optimisticMessages.add(opt);
       });
@@ -2001,6 +2362,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           _mentionStart = -1;
           _mentionEnd = -1;
           _mentionQuery = '';
+          _slashStart = -1;
+          _slashEnd = -1;
+          _slashQuery = '';
+          _slashManualOpen = false;
         });
       }
       _scrollToBottom();
@@ -2374,13 +2739,32 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
-  String _minuteKey(String iso) {
+  DateTime? _parseMessageTime(String iso) {
     try {
-      final dt = DateTime.parse(iso).toLocal();
-      return '${dt.year}-${dt.month}-${dt.day} ${dt.hour}:${dt.minute}';
+      return DateTime.parse(iso).toLocal();
     } catch (_) {
-      return '';
+      return null;
     }
+  }
+
+  bool _withinGroupWindow(
+    DateTime? prevTime,
+    DateTime? curTime, [
+    Duration window = const Duration(minutes: 5),
+  ]) {
+    if (prevTime == null || curTime == null) return false;
+    final diff = curTime.difference(prevTime);
+    if (diff.isNegative) return false;
+    return diff <= window;
+  }
+
+  bool _isTimeGap(DateTime? prevTime, DateTime? curTime) {
+    if (prevTime == null || curTime == null) return false;
+    return curTime.difference(prevTime) >= const Duration(minutes: 30);
+  }
+
+  String _formatTimeGapClock(DateTime dt) {
+    return DateFormat('HH:mm').format(dt);
   }
 
   String _formatDateBadge(String iso, AppStrings s) {
@@ -2431,19 +2815,25 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     );
   }
 
-  void _syncMentionAutocomplete() {
+  void _syncComposerAutocompletes() {
+    setState(() {
+      if (!_syncMentionAutocomplete()) {
+        _syncSlashAutocomplete();
+      }
+    });
+  }
+
+  bool _syncMentionAutocomplete() {
     final isMulti =
         widget.roomId == 'all' ||
         widget.roomId.startsWith('grp:') ||
         widget.roomId.startsWith('task:') ||
         widget.roomId.startsWith('peer:');
     if (!isMulti) {
-      setState(() {
-        _mentionStart = -1;
-        _mentionEnd = -1;
-        _mentionQuery = '';
-      });
-      return;
+      _mentionStart = -1;
+      _mentionEnd = -1;
+      _mentionQuery = '';
+      return false;
     }
     final text = _textCtrl.text;
     final sel = _textCtrl.selection;
@@ -2453,20 +2843,124 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final before = text.substring(0, pos);
     final match = RegExp(r'(^|\s)(@[^\s@]*)$').firstMatch(before);
     if (match == null) {
-      setState(() {
-        _mentionStart = -1;
-        _mentionEnd = -1;
-        _mentionQuery = '';
-      });
-      return;
+      _mentionStart = -1;
+      _mentionEnd = -1;
+      _mentionQuery = '';
+      return false;
     }
     final token = match.group(2)!;
     final start = pos - token.length;
     final query = token.substring(1);
+    _mentionStart = start;
+    _mentionEnd = pos;
+    _mentionQuery = query;
+    _slashStart = -1;
+    _slashEnd = -1;
+    _slashQuery = '';
+    _slashManualOpen = false;
+    return true;
+  }
+
+  void _syncSlashAutocomplete() {
+    if (widget.roomId == 'history' || _mentionStart >= 0) {
+      _slashStart = -1;
+      _slashEnd = -1;
+      _slashQuery = '';
+      _slashManualOpen = false;
+      return;
+    }
+    final val = _textCtrl.value;
+    if (val.composing.isValid && !val.composing.isCollapsed) {
+      return;
+    }
+    final text = val.text;
+    final sel = val.selection;
+    final pos = sel.isValid && sel.baseOffset >= 0
+        ? sel.baseOffset.clamp(0, text.length)
+        : text.length;
+    final before = text.substring(0, pos);
+    final match = _slashTriggerRe.firstMatch(before);
+    if (match == null) {
+      _slashStart = -1;
+      _slashEnd = -1;
+      _slashQuery = '';
+      _slashManualOpen = false;
+      return;
+    }
+    final token = match.group(1)!;
+    final start = pos - token.length;
+    final query = token.substring(1);
+    _slashStart = start;
+    _slashEnd = pos;
+    _slashQuery = query;
+    _slashManualOpen = false;
+    _mentionStart = -1;
+    _mentionEnd = -1;
+    _mentionQuery = '';
+  }
+
+  void _toggleSlashMenu() {
+    if (widget.roomId == 'history') return;
+    final isOpen = _mentionStart < 0 && (_slashStart >= 0 || _slashManualOpen);
     setState(() {
-      _mentionStart = start;
-      _mentionEnd = pos;
-      _mentionQuery = query;
+      if (isOpen) {
+        _slashManualOpen = false;
+        _slashStart = -1;
+        _slashEnd = -1;
+        _slashQuery = '';
+      } else {
+        _slashManualOpen = true;
+        _slashStart = -1;
+        _slashEnd = -1;
+        _slashQuery = '';
+        _mentionStart = -1;
+        _mentionEnd = -1;
+        _mentionQuery = '';
+      }
+    });
+  }
+
+  List<_SlashMacro> _filteredSlashMacros() {
+    if (_slashStart < 0 && !_slashManualOpen) return const [];
+    final q = _slashManualOpen ? '' : _slashQuery;
+    return _allSlashMacros.where((m) => m.matchesQuery(q)).toList();
+  }
+
+  void _insertSlashMacro(_SlashMacro macro, AppStrings s) {
+    final val = _textCtrl.value;
+    if (val.composing.isValid && !val.composing.isCollapsed) {
+      return;
+    }
+    final prompt = macro.displayPrompt(s);
+    final text = val.text;
+    String nextText;
+    int caret;
+    if (_slashStart >= 0 && _slashEnd >= _slashStart) {
+      final start = _slashStart.clamp(0, text.length);
+      final end = _slashEnd.clamp(start, text.length);
+      nextText = text.replaceRange(start, end, prompt);
+      caret = start + prompt.length;
+    } else {
+      final sel = val.selection;
+      final insertAt = sel.isValid && sel.baseOffset >= 0
+          ? sel.baseOffset.clamp(0, text.length)
+          : text.length;
+      final needsLeadingSpace =
+          insertAt > 0 && !RegExp(r'\s').hasMatch(text[insertAt - 1]);
+      final insertion = needsLeadingSpace ? ' $prompt' : prompt;
+      nextText = text.replaceRange(insertAt, insertAt, insertion);
+      caret = insertAt + insertion.length;
+    }
+    _textCtrl.value = TextEditingValue(
+      text: nextText,
+      selection: TextSelection.collapsed(offset: caret),
+      composing: TextRange.empty,
+    );
+    setState(() {
+      _slashStart = -1;
+      _slashEnd = -1;
+      _slashQuery = '';
+      _slashManualOpen = false;
     });
   }
 
@@ -3916,6 +4410,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         ? widget.controller.peerById(widget.roomId.substring(7))
         : null;
     final mentionCandidates = _buildMentionCandidates(s, members);
+    final showSlashPopup =
+        !isHistory &&
+        mentionCandidates.isEmpty &&
+        (_slashStart >= 0 || _slashManualOpen);
+    final slashCandidates = showSlashPopup
+        ? _filteredSlashMacros()
+        : const <_SlashMacro>[];
 
     final String subtitleText;
     final Color subtitleColor;
@@ -4045,7 +4546,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final connState = widget.controller.connectionState;
     final showConnectionBanner =
         !showReauthBanner && connState != HubConnectionState.live;
-    final showOverflowMenu = isGroup || directPeer != null || isNarrow;
+    const showOverflowMenu = true;
     final compactActionConstraints = isNarrow
         ? const BoxConstraints(minWidth: 36, minHeight: 36)
         : null;
@@ -4250,6 +4751,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   : s.t('더보기', 'More options'),
               onSelected: (value) {
                 switch (value) {
+                  case 'starred':
+                    unawaited(
+                      _openStarredMessagesSheet(
+                        s,
+                        timeline,
+                        leadingOffset: loading ? 1 : 0,
+                        totalItems: totalListItems,
+                      ),
+                    );
+                  case 'toggle_density':
+                    unawaited(_toggleChatDensity());
                   case 'notify_mute':
                     if (directPeer != null) {
                       unawaited(_toggleNotifyMute(s, directPeer));
@@ -4293,6 +4805,79 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               },
               itemBuilder: (_) {
                 final items = <PopupMenuEntry<String>>[];
+                final isCompact = _chatDensity == _ChatDensity.compact;
+                items.add(
+                  PopupMenuItem(
+                    key: const ValueKey('chat-menu-starred'),
+                    value: 'starred',
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            s.t('⭐ 저장된 메시지', '⭐ Saved Messages'),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (_starredMsgIds.isNotEmpty) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            key: const ValueKey('chat-menu-starred-badge'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? AppColors.amber
+                                  : AppColors.amberLightText,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '${_starredMsgIds.length}',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                                color: isDark ? AppColors.darkBg : Colors.white,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                );
+                items.add(
+                  PopupMenuItem(
+                    key: const ValueKey('chat-menu-density'),
+                    value: 'toggle_density',
+                    child: Row(
+                      children: [
+                        Icon(
+                          isCompact
+                              ? Icons.view_agenda_outlined
+                              : Icons.view_stream_outlined,
+                          size: 18,
+                          color: isDark ? AppColors.teal : AppColors.chatUnreadLight,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            isCompact
+                                ? s.t('보통 보기', 'Comfortable')
+                                : s.t('촘촘히 보기', 'Compact'),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+                if (isNarrow || isGroup || directPeer != null) {
+                  items.add(const PopupMenuDivider());
+                }
                 if (isNarrow) {
                   if (directPeer != null && !directPeer.isHuman) {
                     items.add(
@@ -5176,6 +5761,207 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   },
                 ),
               ),
+            if (showSlashPopup)
+              Container(
+                key: const ValueKey('chat-slash-menu'),
+                constraints: const BoxConstraints(maxHeight: 240),
+                decoration: BoxDecoration(
+                  color: isDark ? AppColors.darkCard : AppColors.lightCard,
+                  border: Border(
+                    top: BorderSide(
+                      color: isDark
+                          ? AppColors.darkBorder
+                          : AppColors.lightBorder,
+                    ),
+                  ),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              s.t('빠른 매크로', 'Quick Macros'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: isDark
+                                    ? AppColors.darkSoft
+                                    : AppColors.slateLightText,
+                              ),
+                            ),
+                          ),
+                          Semantics(
+                            button: true,
+                            label: s.t('매크로 관리', 'Manage Macros'),
+                            child: TextButton(
+                              key: const Key('chat-slash-manage-btn'),
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(48, 48),
+                                visualDensity: VisualDensity.standard,
+                                tapTargetSize: MaterialTapTargetSize.padded,
+                                foregroundColor: isDark
+                                    ? AppColors.teal
+                                    : AppColors.chatUnreadLight,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                ),
+                              ),
+                              onPressed: _openManageSlashMacrosSheet,
+                              child: Text(
+                                s.t('매크로 관리', 'Manage Macros'),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    if (slashCandidates.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                s.t(
+                                  '일치하는 매크로가 없습니다.',
+                                  'No matching macros found.',
+                                ),
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: isDark
+                                      ? AppColors.darkSoft
+                                      : AppColors.slateLightText,
+                                ),
+                              ),
+                            ),
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(48, 48),
+                                visualDensity: VisualDensity.standard,
+                                foregroundColor: isDark
+                                    ? AppColors.teal
+                                    : AppColors.chatUnreadLight,
+                              ),
+                              onPressed: _openManageSlashMacrosSheet,
+                              child: Text(s.t('새 매크로', 'New Macro')),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      Flexible(
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          itemCount: slashCandidates.length,
+                          separatorBuilder: (_, _) => const Divider(height: 1),
+                          itemBuilder: (ctx, i) {
+                            final macro = slashCandidates[i];
+                            final cmdLabel = macro.displayCommand(s);
+                            final promptPreview = macro.displayPrompt(s);
+                            return Semantics(
+                              button: true,
+                              label: '$cmdLabel $promptPreview',
+                              child: InkWell(
+                                key: ValueKey('slash-macro-${macro.id}'),
+                                onTap: () => _insertSlashMacro(macro, s),
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    minHeight: 48,
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 8,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Text(
+                                          cmdLabel,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                            color: isDark
+                                                ? AppColors.teal
+                                                : AppColors.chatUnreadLight,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Text(
+                                            promptPreview,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              color: isDark
+                                                  ? AppColors.darkSoft
+                                                  : AppColors.slateLightText,
+                                            ),
+                                          ),
+                                        ),
+                                        if (!macro.isBuiltIn) ...[
+                                          const SizedBox(width: 6),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: isDark
+                                                  ? AppColors.darkBg
+                                                  : const Color(0xFFFFFBEB),
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                              border: Border.all(
+                                                color:
+                                                    (isDark
+                                                            ? AppColors.amber
+                                                            : AppColors
+                                                                  .amberLightText)
+                                                        .withValues(
+                                                          alpha: 0.45,
+                                                        ),
+                                              ),
+                                            ),
+                                            child: Text(
+                                              s.t('사용자', 'Custom'),
+                                              style: TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: isDark
+                                                    ? AppColors.amber
+                                                    : AppColors.amberLightText,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             if (_replyTo != null)
               Container(
                 decoration: BoxDecoration(
@@ -5317,6 +6103,55 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                 : cs.onSurface.withValues(alpha: 0.56),
                           ),
                         ),
+                        Semantics(
+                          button: true,
+                          label: s.t('빠른 매크로 (/)', 'Quick macros (/)'),
+                          child: IconButton(
+                            key: const Key('chat-slash-btn'),
+                            tooltip: s.t('빠른 매크로 (/)', 'Quick macros (/)'),
+                            visualDensity: VisualDensity.standard,
+                            constraints: const BoxConstraints(
+                              minWidth: 48,
+                              minHeight: 48,
+                            ),
+                            style: IconButton.styleFrom(
+                              minimumSize: const Size(48, 48),
+                              tapTargetSize: MaterialTapTargetSize.padded,
+                              padding: EdgeInsets.zero,
+                            ),
+                            onPressed: _sending ? null : _toggleSlashMenu,
+                            icon: Container(
+                              width: 28,
+                              height: 28,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: showSlashPopup
+                                    ? (isDark
+                                          ? AppColors.teal
+                                          : AppColors.chatUnreadLight)
+                                    : (isDark
+                                          ? Colors.white.withValues(alpha: 0.08)
+                                          : const Color(0xFFE2E8F0)),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                '/',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                  height: 1.0,
+                                  color: showSlashPopup
+                                      ? (isDark
+                                            ? AppColors.darkBg
+                                            : Colors.white)
+                                      : (isDark
+                                            ? AppColors.darkText
+                                            : AppColors.lightText),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                         const SizedBox(width: 2),
                         Expanded(
                           child: TextField(
@@ -5324,7 +6159,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                             minLines: 1,
                             maxLines: 4,
                             textInputAction: TextInputAction.send,
-                            onChanged: (_) => _syncMentionAutocomplete(),
+                            onChanged: (_) => _syncComposerAutocompletes(),
                             onSubmitted: (_) => _send(),
                             decoration: InputDecoration(
                               hintText: _createTask
@@ -5504,28 +6339,45 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final nextDate = next != null ? _dateKey(next.primary.sentAt) : '';
     final showDatePill = curDate.isNotEmpty && curDate != prevDate;
 
-    final curMin = _minuteKey(m.sentAt);
-    final prevMin = prev != null ? _minuteKey(prev.primary.sentAt) : '';
-    final nextMin = next != null ? _minuteKey(next.primary.sentAt) : '';
+    final curTime = _parseMessageTime(m.sentAt);
+    final prevTime = prev != null ? _parseMessageTime(prev.primary.sentAt) : null;
+    final nextTime = next != null ? _parseMessageTime(next.primary.sentAt) : null;
 
     final curKey = _senderGroupKey(item, isGroup);
     final prevKey = prev != null ? _senderGroupKey(prev, isGroup) : '';
     final nextKey = next != null ? _senderGroupKey(next, isGroup) : '';
 
+    final showUnreadDivider =
+        _firstUnreadMsgId != null && item.ids.contains(_firstUnreadMsgId);
+    final nextHasUnreadDivider =
+        next != null &&
+        _firstUnreadMsgId != null &&
+        next.ids.contains(_firstUnreadMsgId);
+
+    final showTimeGapPill =
+        prev != null && !showDatePill && _isTimeGap(prevTime, curTime);
+    final nextHasTimeGap =
+        next != null && curDate == nextDate && _isTimeGap(curTime, nextTime);
+
     final isSameGroupAsPrev =
         prev != null &&
         !showDatePill &&
+        !showUnreadDivider &&
+        !showTimeGapPill &&
         curKey == prevKey &&
-        curMin.isNotEmpty &&
-        curMin == prevMin;
+        _withinGroupWindow(prevTime, curTime, const Duration(minutes: 5));
     final isFirstInGroup = !isSameGroupAsPrev;
 
-    final nextSameMinute =
+    final nextInSameGroup =
         next != null &&
         curKey == nextKey &&
         curDate == nextDate &&
-        curMin.isNotEmpty &&
-        curMin == nextMin;
+        !nextHasUnreadDivider &&
+        !nextHasTimeGap &&
+        _withinGroupWindow(curTime, nextTime, const Duration(minutes: 5));
+
+    final isCompact = _chatDensity == _ChatDensity.compact;
+    final isStarred = _isTimelineItemStarred(item);
 
     final senderName = widget.controller.senderLabelFor(m);
     final botToBotSuffix =
@@ -5591,19 +6443,21 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           )
         : null;
     final peerAccent = AppColors.avatarColorFor(m.fromId);
-    final showTime = !nextSameMinute;
+    final showTime = !nextInSameGroup;
     final showUnread = item.undeliveredCount > 0;
 
     final showQuickSpeak = !isMine && displayText.trim().isNotEmpty;
     final isSpeakingThis = _speakingMsgId == m.id;
+    final avatarSize = isCompact ? 28.0 : 36.0;
 
     Widget buildPeerAvatar() {
       return SizedBox(
-        width: 36,
+        width: avatarSize,
         child: isFirstInGroup
             ? Container(
-                width: 36,
-                height: 36,
+                key: ValueKey('msg-avatar-${m.id}'),
+                width: avatarSize,
+                height: avatarSize,
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topLeft,
@@ -5613,7 +6467,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       Color.lerp(peerAccent, Colors.black, 0.16)!,
                     ],
                   ),
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(isCompact ? 11 : 14),
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withValues(
@@ -5627,8 +6481,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 alignment: Alignment.center,
                 child: Text(
                   _monogram(senderName),
-                  style: const TextStyle(
-                    fontSize: 12,
+                  style: TextStyle(
+                    fontSize: isCompact ? 10.5 : 12,
                     fontWeight: FontWeight.w700,
                     color: Colors.white,
                   ),
@@ -5639,7 +6493,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
 
     Widget buildMetaColumn({required bool alignRight}) {
-      if (!showUnread && !showTime && !showQuickSpeak) {
+      if (!showUnread && !showTime && !showQuickSpeak && !isStarred) {
         return const SizedBox.shrink();
       }
       return Padding(
@@ -5654,6 +6508,46 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ? CrossAxisAlignment.end
               : CrossAxisAlignment.start,
           children: [
+            if (isStarred)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 3),
+                child: Semantics(
+                  label: s.t('즐겨찾기된 메시지', 'Starred message'),
+                  child: Tooltip(
+                    message: s.t('즐겨찾기됨', 'Starred'),
+                    child: Container(
+                      key: ValueKey('msg-star-indicator-${m.id}'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isDark ? AppColors.darkCard : Colors.white,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color:
+                              (isDark
+                                      ? AppColors.amber
+                                      : AppColors.amberLightText)
+                                  .withValues(alpha: 0.45),
+                          width: 0.8,
+                        ),
+                      ),
+                      child: Text(
+                        '★',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          height: 1.0,
+                          color: isDark
+                              ? AppColors.amber
+                              : AppColors.amberLightText,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             if (showQuickSpeak)
               Padding(
                 padding: const EdgeInsets.only(bottom: 3),
@@ -5711,8 +6605,6 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       );
     }
 
-    final showUnreadDivider =
-        _firstUnreadMsgId != null && item.ids.contains(_firstUnreadMsgId);
     final isHighlighted =
         (_highlightedMessageId != null &&
             item.ids.contains(_highlightedMessageId)) ||
@@ -5726,8 +6618,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       key: _keyForMessage(m.id),
       child: Padding(
         padding: EdgeInsets.only(
-          top: showDatePill ? 8 : (isFirstInGroup ? 8.5 : 2.5),
-          bottom: 1,
+          top: showDatePill
+              ? (isCompact ? 5 : 8)
+              : (isFirstInGroup
+                    ? (isCompact ? 5.5 : 8.5)
+                    : (isCompact ? 1.5 : 2.5)),
+          bottom: isCompact ? 0.5 : 1,
         ),
         child: Column(
           crossAxisAlignment: alignRight
@@ -5756,6 +6652,46 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       color: isDark
                           ? const Color(0xFFCBD5E1)
                           : const Color(0xFF283C3B),
+                    ),
+                  ),
+                ),
+              ),
+            if (showTimeGapPill && curTime != null)
+              Center(
+                child: Semantics(
+                  label: s.t(
+                    '시간 간격 ${_formatTimeGapClock(curTime)}',
+                    'Time gap ${_formatTimeGapClock(curTime)}',
+                  ),
+                  child: Container(
+                    key: ValueKey('time-gap-${m.id}'),
+                    margin: EdgeInsets.only(
+                      top: isCompact ? 4 : 6,
+                      bottom: isCompact ? 6 : 10,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 3.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isDark ? AppColors.darkCard : AppColors.lightCard,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: isDark
+                            ? AppColors.darkBorder
+                            : AppColors.lightBorder,
+                      ),
+                    ),
+                    child: Text(
+                      _formatTimeGapClock(curTime),
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                        color: isDark
+                            ? AppColors.darkSoft
+                            : AppColors.slateLightText,
+                      ),
                     ),
                   ),
                 ),
@@ -5800,7 +6736,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   : MainAxisAlignment.start,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (!alignRight) ...[buildPeerAvatar(), const SizedBox(width: 8)],
+                if (!alignRight) ...[
+                  buildPeerAvatar(),
+                  SizedBox(width: isCompact ? 6 : 8),
+                ],
                 Flexible(
                   child: Column(
                     crossAxisAlignment: alignRight
@@ -5812,10 +6751,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           padding: EdgeInsets.only(
                             left: alignRight ? 0 : 2,
                             right: alignRight ? 2 : 0,
-                            bottom: 4,
+                            bottom: isCompact ? 2 : 4,
                           ),
                           child: Text(
                             '$senderName$botToBotSuffix',
+                            key: ValueKey('msg-sender-${m.id}'),
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
@@ -5873,10 +6813,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                           MediaQuery.of(context).size.width *
                                           0.78,
                                     ),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 11.5,
-                                      vertical: 8,
-                                    ),
+                                    padding: isCompact
+                                        ? const EdgeInsets.symmetric(
+                                            horizontal: 9,
+                                            vertical: 5.5,
+                                          )
+                                        : const EdgeInsets.symmetric(
+                                            horizontal: 11.5,
+                                            vertical: 8,
+                                          ),
                                     decoration: BoxDecoration(
                                       color: isHighlighted
                                           ? Color.lerp(
@@ -6479,13 +7424,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   void _showMessageActions(BuildContext context, TimelineMessage item) {
     final s = AppStrings.of(context, widget.controller);
     final m = item.primary;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isStarred = _isTimelineItemStarred(item);
     showModalBottomSheet<void>(
       context: context,
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
             if (item.fromMe && item.recipients.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
@@ -6553,6 +7501,24 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 setState(() => _replyTo = m);
               },
             ),
+            ListTile(
+              key: const ValueKey('msg-action-star'),
+              minTileHeight: 48,
+              visualDensity: VisualDensity.standard,
+              leading: Icon(
+                isStarred ? Icons.star_rounded : Icons.star_outline_rounded,
+                color: isDark ? AppColors.amber : AppColors.amberLightText,
+              ),
+              title: Text(
+                isStarred
+                    ? s.t('즐겨찾기 해제', 'Unstar')
+                    : s.t('⭐ 즐겨찾기', '⭐ Star'),
+              ),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                unawaited(_toggleStarMessageItem(item));
+              },
+            ),
             if (m.text.trim().isNotEmpty)
               ListTile(
                 leading: Icon(
@@ -6609,6 +7575,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               },
             ),
           ],
+          ),
         ),
       ),
     );
@@ -8155,6 +9122,685 @@ class _CreateTaskFromMessageSheetState
                 ),
               ],
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ManageSlashMacrosSheet extends StatefulWidget {
+  const _ManageSlashMacrosSheet({
+    required this.controller,
+    required this.builtInMacros,
+    required this.initialCustomMacros,
+    required this.onChanged,
+  });
+
+  final HubController controller;
+  final List<_SlashMacro> builtInMacros;
+  final List<_SlashMacro> initialCustomMacros;
+  final Future<void> Function(List<_SlashMacro> next) onChanged;
+
+  @override
+  State<_ManageSlashMacrosSheet> createState() =>
+      _ManageSlashMacrosSheetState();
+}
+
+class _ManageSlashMacrosSheetState extends State<_ManageSlashMacrosSheet> {
+  final TextEditingController _cmdCtrl = TextEditingController();
+  final TextEditingController _promptCtrl = TextEditingController();
+
+  late List<_SlashMacro> _customMacros;
+  String? _editingId;
+  String? _cmdError;
+  String? _promptError;
+  int _idSeq = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _customMacros = List<_SlashMacro>.from(widget.initialCustomMacros);
+  }
+
+  @override
+  void dispose() {
+    _cmdCtrl.dispose();
+    _promptCtrl.dispose();
+    super.dispose();
+  }
+
+  void _startEdit(_SlashMacro macro) {
+    setState(() {
+      _editingId = macro.id;
+      _cmdCtrl.text = macro.command;
+      _promptCtrl.text = macro.prompt;
+      _cmdError = null;
+      _promptError = null;
+    });
+  }
+
+  void _cancelEdit() {
+    setState(() {
+      _editingId = null;
+      _cmdCtrl.clear();
+      _promptCtrl.clear();
+      _cmdError = null;
+      _promptError = null;
+    });
+  }
+
+  Future<void> _saveMacro(AppStrings s) async {
+    final normalizedCmd = _cmdCtrl.text
+        .trim()
+        .replaceFirst(RegExp(r'^/+'), '')
+        .trim();
+    final prompt = _promptCtrl.text.trim();
+
+    String? cmdErr;
+    String? promptErr;
+    if (normalizedCmd.isEmpty) {
+      cmdErr = s.t('명령어를 입력해 주세요.', 'Please enter a command.');
+    } else if (RegExp(r'[\s/]').hasMatch(normalizedCmd)) {
+      cmdErr = s.t(
+        '공백이나 / 없이 입력해 주세요.',
+        'Command cannot contain spaces or /.',
+      );
+    } else {
+      final lower = normalizedCmd.toLowerCase();
+      final conflictsBuiltIn = widget.builtInMacros.any(
+        (m) =>
+            m.command.toLowerCase() == lower ||
+            (m.altCommand?.toLowerCase() == lower),
+      );
+      final conflictsCustom = _customMacros.any(
+        (m) => m.id != _editingId && m.command.toLowerCase() == lower,
+      );
+      if (conflictsBuiltIn || conflictsCustom) {
+        cmdErr = s.t('이미 같은 이름의 매크로가 있습니다.', 'A macro with this name exists.');
+      }
+    }
+    if (prompt.isEmpty) {
+      promptErr = s.t('삽입할 문구를 입력해 주세요.', 'Please enter prompt text.');
+    }
+
+    if (cmdErr != null || promptErr != null) {
+      setState(() {
+        _cmdError = cmdErr;
+        _promptError = promptErr;
+      });
+      return;
+    }
+
+    final next = List<_SlashMacro>.from(_customMacros);
+    if (_editingId != null) {
+      final idx = next.indexWhere((m) => m.id == _editingId);
+      if (idx >= 0) {
+        next[idx] = _SlashMacro(
+          id: _editingId!,
+          command: normalizedCmd,
+          prompt: prompt,
+        );
+      }
+    } else {
+      final id =
+          'custom_${DateTime.now().microsecondsSinceEpoch}_${++_idSeq}';
+      next.add(
+        _SlashMacro(id: id, command: normalizedCmd, prompt: prompt),
+      );
+    }
+
+    setState(() {
+      _customMacros = next;
+      _editingId = null;
+      _cmdCtrl.clear();
+      _promptCtrl.clear();
+      _cmdError = null;
+      _promptError = null;
+    });
+    await widget.onChanged(next);
+  }
+
+  Future<void> _deleteMacro(_SlashMacro macro) async {
+    final next = _customMacros.where((m) => m.id != macro.id).toList();
+    setState(() {
+      _customMacros = next;
+      if (_editingId == macro.id) {
+        _editingId = null;
+        _cmdCtrl.clear();
+        _promptCtrl.clear();
+      }
+    });
+    await widget.onChanged(next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context, widget.controller);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accentFg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final subColor = isDark ? AppColors.darkSoft : AppColors.slateLightText;
+    final deleteColor = isDark ? AppColors.rose : AppColors.roseLightText;
+    final primaryBg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final primaryFg = isDark ? AppColors.darkBg : Colors.white;
+
+    return Padding(
+      key: const ValueKey('slash-macros-manage-sheet'),
+      padding: EdgeInsets.fromLTRB(
+        20,
+        0,
+        20,
+        MediaQuery.viewInsetsOf(context).bottom + 20,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    s.t('매크로 관리', 'Manage Macros'),
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Semantics(
+                  button: true,
+                  label: s.t('닫기', 'Close'),
+                  child: IconButton(
+                    tooltip: s.t('닫기', 'Close'),
+                    visualDensity: VisualDensity.standard,
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              key: const ValueKey('slash-macro-cmd-field'),
+              controller: _cmdCtrl,
+              maxLength: 24,
+              onChanged: (_) {
+                if (_cmdError != null) setState(() => _cmdError = null);
+              },
+              decoration: InputDecoration(
+                prefixText: '/',
+                labelText: s.t('명령어', 'Command'),
+                hintText: s.t('예: 배포체크', 'e.g. deploy'),
+                errorText: _cmdError,
+                counterText: '',
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const ValueKey('slash-macro-prompt-field'),
+              controller: _promptCtrl,
+              minLines: 2,
+              maxLines: 4,
+              onChanged: (_) {
+                if (_promptError != null) setState(() => _promptError = null);
+              },
+              decoration: InputDecoration(
+                labelText: s.t('삽입할 프롬프트', 'Prompt template'),
+                hintText: s.t(
+                  '예: 배포 전 체크리스트를 점검해 줘.',
+                  'e.g. Review the pre-deploy checklist.',
+                ),
+                errorText: _promptError,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (_editingId != null) ...[
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      visualDensity: VisualDensity.standard,
+                    ),
+                    onPressed: _cancelEdit,
+                    child: Text(s.t('취소', 'Cancel')),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                FilledButton(
+                  key: const ValueKey('slash-macro-save-btn'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    visualDensity: VisualDensity.standard,
+                    backgroundColor: primaryBg,
+                    foregroundColor: primaryFg,
+                  ),
+                  onPressed: () => unawaited(_saveMacro(s)),
+                  child: Text(
+                    _editingId != null
+                        ? s.t('수정 저장', 'Save Edit')
+                        : s.t('매크로 추가', 'Add Macro'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Text(
+              s.t('사용자 매크로', 'Custom Macros'),
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: subColor,
+              ),
+            ),
+            const SizedBox(height: 6),
+            if (_customMacros.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  s.t(
+                    '등록된 사용자 매크로가 없습니다. 위 입력란에서 새 매크로를 추가해 보세요.',
+                    'No custom macros yet. Add one using the form above.',
+                  ),
+                  style: TextStyle(fontSize: 12.5, color: subColor),
+                ),
+              )
+            else
+              for (final macro in _customMacros)
+                Container(
+                  key: ValueKey('slash-manage-row-${macro.id}'),
+                  margin: const EdgeInsets.only(bottom: 6),
+                  padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+                  decoration: BoxDecoration(
+                    color: isDark ? AppColors.darkCard : AppColors.lightBg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: isDark
+                          ? AppColors.darkBorder
+                          : AppColors.lightBorder,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '/${macro.command}',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: accentFg,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              macro.prompt,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12, color: subColor),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Semantics(
+                        button: true,
+                        label: s.t(
+                          '/${macro.command} 수정',
+                          'Edit /${macro.command}',
+                        ),
+                        child: IconButton(
+                          key: ValueKey('slash-macro-edit-${macro.id}'),
+                          tooltip: s.t('수정', 'Edit'),
+                          visualDensity: VisualDensity.standard,
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
+                          ),
+                          style: IconButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                          ),
+                          icon: Icon(
+                            Icons.edit_outlined,
+                            size: 20,
+                            color: accentFg,
+                          ),
+                          onPressed: () => _startEdit(macro),
+                        ),
+                      ),
+                      Semantics(
+                        button: true,
+                        label: s.t(
+                          '/${macro.command} 삭제',
+                          'Delete /${macro.command}',
+                        ),
+                        child: IconButton(
+                          key: ValueKey('slash-macro-delete-${macro.id}'),
+                          tooltip: s.t('삭제', 'Delete'),
+                          visualDensity: VisualDensity.standard,
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
+                          ),
+                          style: IconButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                          ),
+                          icon: Icon(
+                            Icons.delete_outline_rounded,
+                            size: 20,
+                            color: deleteColor,
+                          ),
+                          onPressed: () => unawaited(_deleteMacro(macro)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            const SizedBox(height: 10),
+            Text(
+              s.t('기본 매크로', 'Built-in Macros'),
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: subColor,
+              ),
+            ),
+            const SizedBox(height: 6),
+            for (final macro in widget.builtInMacros)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  children: [
+                    Text(
+                      macro.displayCommand(s),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: accentFg,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        macro.displayPrompt(s),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, color: subColor),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StarredMessagesSheet extends StatefulWidget {
+  const _StarredMessagesSheet({
+    required this.controller,
+    required this.items,
+    required this.onUnstar,
+  });
+
+  final HubController controller;
+  final List<TimelineMessage> items;
+  final Future<void> Function(TimelineMessage item) onUnstar;
+
+  @override
+  State<_StarredMessagesSheet> createState() => _StarredMessagesSheetState();
+}
+
+class _StarredMessagesSheetState extends State<_StarredMessagesSheet> {
+  late List<TimelineMessage> _items;
+
+  @override
+  void initState() {
+    super.initState();
+    _items = List<TimelineMessage>.from(widget.items);
+  }
+
+  String _formatItemTime(String iso, AppStrings s) {
+    try {
+      final dt = DateTime.parse(iso).toLocal();
+      return DateFormat(s.isEnglish ? 'MMM d, HH:mm' : 'M/d HH:mm').format(dt);
+    } catch (_) {
+      return '';
+    }
+  }
+
+  Future<void> _handleUnstar(TimelineMessage item) async {
+    setState(() {
+      _items.removeWhere((e) => e.primary.id == item.primary.id);
+    });
+    await widget.onUnstar(item);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context, widget.controller);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final starColor = isDark ? AppColors.amber : AppColors.amberLightText;
+    final subColor = isDark ? AppColors.darkSoft : AppColors.slateLightText;
+    final primaryBg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final primaryFg = isDark ? AppColors.darkBg : Colors.white;
+
+    return Padding(
+      key: const ValueKey('starred-messages-sheet'),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        0,
+        16,
+        MediaQuery.viewInsetsOf(context).bottom + 20,
+      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.72,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.star_rounded, size: 20, color: starColor),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _items.isEmpty
+                        ? s.t('저장된 메시지', 'Saved Messages')
+                        : s.t(
+                            '저장된 메시지 (${_items.length})',
+                            'Saved Messages (${_items.length})',
+                          ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Semantics(
+                  button: true,
+                  label: s.t('닫기', 'Close'),
+                  child: IconButton(
+                    tooltip: s.t('닫기', 'Close'),
+                    visualDensity: VisualDensity.standard,
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ),
+              ],
+            ),
+            const Divider(height: 1),
+            if (_items.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  vertical: 24,
+                  horizontal: 8,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.star_outline_rounded,
+                      size: 32,
+                      color: starColor,
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      s.t(
+                        '저장된 메시지가 없습니다.\n메시지를 길게 눌러 즐겨찾기할 수 있어요.',
+                        'No saved messages yet.\nLong-press any message to star it.',
+                      ),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 13, color: subColor),
+                    ),
+                    const SizedBox(height: 14),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        visualDensity: VisualDensity.standard,
+                        backgroundColor: primaryBg,
+                        foregroundColor: primaryFg,
+                      ),
+                      onPressed: () => Navigator.of(context).pop(),
+                      child: Text(s.t('확인', 'Got it')),
+                    ),
+                  ],
+                ),
+              )
+            else
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  itemCount: _items.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (ctx, i) {
+                    final item = _items[i];
+                    final m = item.primary;
+                    final sender = widget.controller.senderLabelFor(m);
+                    final timeStr = _formatItemTime(m.sentAt, s);
+                    final preview = m.text.trim().isNotEmpty
+                        ? m.text.trim()
+                        : (m.attachments.isNotEmpty
+                              ? s.t('📎 첨부파일', '📎 Attachment')
+                              : s.t('메시지', 'Message'));
+                    return Semantics(
+                      button: true,
+                      label: '$sender $preview',
+                      child: InkWell(
+                        key: ValueKey('starred-item-${m.id}'),
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () => Navigator.of(context).pop(m.id),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 48),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 8,
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              sender,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                          if (timeStr.isNotEmpty) ...[
+                                            const SizedBox(width: 8),
+                                            Text(
+                                              timeStr,
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontFeatures: const [
+                                                  FontFeature.tabularFigures(),
+                                                ],
+                                                color: subColor,
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        preview,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          color: subColor,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Semantics(
+                                  button: true,
+                                  label: s.t('즐겨찾기 해제', 'Unstar message'),
+                                  child: IconButton(
+                                    key: ValueKey('starred-unstar-${m.id}'),
+                                    tooltip: s.t('즐겨찾기 해제', 'Unstar'),
+                                    visualDensity: VisualDensity.standard,
+                                    constraints: const BoxConstraints(
+                                      minWidth: 48,
+                                      minHeight: 48,
+                                    ),
+                                    style: IconButton.styleFrom(
+                                      minimumSize: const Size(48, 48),
+                                    ),
+                                    icon: Icon(
+                                      Icons.star_rounded,
+                                      color: starColor,
+                                    ),
+                                    onPressed: () =>
+                                        unawaited(_handleUnstar(item)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
           ],
         ),
       ),

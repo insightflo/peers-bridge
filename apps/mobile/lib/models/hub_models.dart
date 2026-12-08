@@ -867,6 +867,8 @@ class TaskItem {
     this.responded = const [],
     this.updates = const [],
     this.roomId,
+    this.sourceMessageId,
+    this.latestMessageId,
     this.latestUpdate = '',
     this.createdAt = '',
     this.updatedAt = '',
@@ -881,13 +883,49 @@ class TaskItem {
   final List<String> responded;
   final List<TaskUpdateEntry> updates;
   final String? roomId;
+  final int? sourceMessageId;
+  final int? latestMessageId;
   final String latestUpdate;
   final String createdAt;
   final String updatedAt;
 
+  TaskItem copyWith({
+    int? id,
+    String? title,
+    String? description,
+    String? status,
+    String? priority,
+    List<String>? assignees,
+    List<String>? responded,
+    List<TaskUpdateEntry>? updates,
+    String? roomId,
+    int? sourceMessageId,
+    int? latestMessageId,
+    String? latestUpdate,
+    String? createdAt,
+    String? updatedAt,
+  }) => TaskItem(
+    id: id ?? this.id,
+    title: title ?? this.title,
+    description: description ?? this.description,
+    status: status ?? this.status,
+    priority: priority ?? this.priority,
+    assignees: assignees ?? this.assignees,
+    responded: responded ?? this.responded,
+    updates: updates ?? this.updates,
+    roomId: roomId ?? this.roomId,
+    sourceMessageId: sourceMessageId ?? this.sourceMessageId,
+    latestMessageId: latestMessageId ?? this.latestMessageId,
+    latestUpdate: latestUpdate ?? this.latestUpdate,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+
   factory TaskItem.fromJson(Map<String, dynamic> json) {
     List<String> strList(dynamic v) =>
         v is List ? v.map((e) => e.toString()).toList() : const [];
+    int? optInt(dynamic v) =>
+        v is num ? v.toInt() : (v is String ? int.tryParse(v.trim()) : null);
     final rawUpdates = json['updates'];
     final updates = <TaskUpdateEntry>[];
     if (rawUpdates is List) {
@@ -907,6 +945,8 @@ class TaskItem {
       responded: strList(json['responded']),
       updates: updates,
       roomId: json['room_id']?.toString(),
+      sourceMessageId: optInt(json['source_message_id']),
+      latestMessageId: optInt(json['latest_message_id']),
       latestUpdate: (json['latest_update'] ?? '').toString(),
       createdAt: (json['created_at'] ?? '').toString(),
       updatedAt: (json['updated_at'] ?? '').toString(),
