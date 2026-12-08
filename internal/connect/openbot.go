@@ -13,9 +13,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/insightflo/peers-bridge/internal/hub"
+	"github.com/insightflo/peers-bridge/internal/textutil"
 )
 
 type OpenBotApiError struct {
@@ -27,8 +29,10 @@ func (e *OpenBotApiError) Error() string { return e.Message }
 
 type OpenBotClient struct {
 	CLIPath, NodeBin, AutomationDir, Transport string
+	APIURL, APIToken                           string
 	HTTP                                       *http.Client
 	LastDeliveryID, LastDeliveryError          string
+	mu                                         sync.Mutex
 }
 
 func DefaultAutomationDir() string {
@@ -65,10 +69,22 @@ func NewOpenBotClient(cliPath, nodeBin, automationDir, transport string) *OpenBo
 	if transport != "api" && transport != "cli" {
 		transport = "auto"
 	}
-	return &OpenBotClient{CLIPath: cliPath, NodeBin: nodeBin, AutomationDir: automationDir, Transport: transport, HTTP: &http.Client{Timeout: 20 * time.Second}}
+	c := &OpenBotClient{CLIPath: cliPath, NodeBin: nodeBin, AutomationDir: automationDir, Transport: transport, HTTP: &http.Client{Timeout: 20 * time.Second}}
+	c.APIURL = strings.TrimSpace(os.Getenv("OPENBOT_API_URL"))
+	c.APIToken = strings.TrimSpace(os.Getenv("OPENBOT_API_TOKEN"))
+	return c
 }
 
 func (o *OpenBotClient) connection() (string, string, error) {
+	if strings.TrimSpace(o.APIURL) != "" {
+		token := strings.TrimSpace(o.APIToken)
+		if token == "" {
+			if tb, err := os.ReadFile(filepath.Join(o.AutomationDir, "token")); err == nil {
+				token = strings.TrimSpace(string(tb))
+			}
+		}
+		return strings.TrimRight(strings.TrimSpace(o.APIURL), "/"), token, nil
+	}
 	ub, err1 := os.ReadFile(filepath.Join(o.AutomationDir, "url"))
 	tb, err2 := os.ReadFile(filepath.Join(o.AutomationDir, "token"))
 	if err1 != nil || err2 != nil {
@@ -79,6 +95,10 @@ func (o *OpenBotClient) connection() (string, string, error) {
 		return "", "", &OpenBotApiError{Message: "OpenBot automation folder has no url/token yet"}
 	}
 	return u, t, nil
+}
+
+func (o *OpenBotClient) Clone() *OpenBotClient {
+	return &OpenBotClient{CLIPath: o.CLIPath, NodeBin: o.NodeBin, AutomationDir: o.AutomationDir, Transport: o.Transport, APIURL: o.APIURL, APIToken: o.APIToken, HTTP: o.HTTP}
 }
 
 func (o *OpenBotClient) requestOnce(ctx context.Context, base, token, method, path string, body any) (json.RawMessage, error) {
@@ -93,7 +113,9 @@ func (o *OpenBotClient) requestOnce(ctx context.Context, base, token, method, pa
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "peers-openbot-go")
-	req.Header.Set("Authorization", "Bearer "+token)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -173,12 +195,8 @@ func SanitiseAgents(raw json.RawMessage) []map[string]string {
 			continue
 		}
 		seen[id] = true
-		if len(id) > 128 {
-			id = id[:128]
-		}
-		if len(name) > 128 {
-			name = name[:128]
-		}
+		id = textutil.TruncateRunes(id, 128)
+		name = textutil.TruncateRunes(name, 128)
 		if name == "" {
 			name = id
 		}
@@ -267,7 +285,9 @@ func (o *OpenBotClient) Send(ctx context.Context, agentRef, text, clientMessageI
 				}
 				for _, d := range receipt.Deliveries {
 					if d.RecipientAgentID == agent["id"] {
+						o.mu.Lock()
 						o.LastDeliveryID = d.ID
+						o.mu.Unlock()
 						return agent["id"], nil
 					}
 				}
@@ -306,7 +326,9 @@ func (o *OpenBotClient) DeliveryStatus(ctx context.Context, agentID, deliveryID 
 	if json.Unmarshal(b, &obj) != nil {
 		return "", errors.New("invalid delivery payload")
 	}
+	o.mu.Lock()
 	o.LastDeliveryError = obj.Error
+	o.mu.Unlock()
 	return strings.ToLower(strings.TrimSpace(obj.Status)), nil
 }
 
@@ -314,20 +336,302 @@ type OpenBotAgent struct {
 	Hub             *hub.Client
 	Client          *OpenBotClient
 	AgentRef, Alias string
+	DeliveryTimeout time.Duration
 }
 
 func (a *OpenBotAgent) Interrupt(reason string) {}
+
+func findAgentInList(agents []map[string]string, ref string) (map[string]string, error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		if len(agents) == 1 {
+			return agents[0], nil
+		}
+		return nil, errors.New("agent reference is empty")
+	}
+	for _, agent := range agents {
+		if agent["id"] == ref {
+			return agent, nil
+		}
+	}
+	low := strings.ToLower(ref)
+	var found map[string]string
+	for _, agent := range agents {
+		if strings.ToLower(agent["name"]) == low {
+			if found != nil {
+				return nil, fmt.Errorf("agent name %q is ambiguous", ref)
+			}
+			found = agent
+		}
+	}
+	if found != nil {
+		return found, nil
+	}
+	return nil, fmt.Errorf("OpenBot agent %q not found", ref)
+}
+
+func terminalDeliveryStatus(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "completed", "complete", "done", "succeeded", "success", "failed", "failure", "error", "cancelled", "canceled":
+		return true
+	default:
+		return false
+	}
+}
+
+func failedDeliveryStatus(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "failed", "failure", "error", "cancelled", "canceled":
+		return true
+	default:
+		return false
+	}
+}
+
+func (a *OpenBotAgent) waitForDelivery(ctx context.Context, agentID string) (string, error) {
+	a.Client.mu.Lock()
+	deliveryID := a.Client.LastDeliveryID
+	a.Client.mu.Unlock()
+	if deliveryID == "" {
+		return "", nil
+	}
+	timeout := a.DeliveryTimeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	deadline := time.Now().Add(timeout)
+	for {
+		status, err := a.Client.DeliveryStatus(ctx, agentID, deliveryID)
+		if err != nil {
+			return "", err
+		}
+		if terminalDeliveryStatus(status) {
+			return status, nil
+		}
+		if time.Now().After(deadline) {
+			return status, nil
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
+
 func (a *OpenBotAgent) HandleMessages(ctx context.Context, msgs []hub.Message) error {
 	for _, m := range msgs {
-		text := m.Text
 		_, _ = a.Hub.SetActivity(ctx, "working", "OpenBot agent로 전달중")
-		id, err := a.Client.Send(ctx, a.AgentRef, text, fmt.Sprintf("peers-%d", m.ID))
+		agentRef := a.AgentRef
+		agents, listErr := a.Client.ListAgents(ctx)
+		if listErr == nil {
+			if agent, err := findAgentInList(agents, agentRef); err == nil {
+				agentRef = agent["id"]
+			} else if a.AgentRef != "" {
+				_, _ = a.Hub.SetActivity(ctx, "idle", "")
+				return err
+			}
+		}
+		agentID, err := a.Client.Send(ctx, agentRef, m.Text, fmt.Sprintf("peers-%d", m.ID))
 		if err != nil {
 			_, _ = a.Hub.SendMessage(ctx, m.FromID, "OpenBot 전달에 실패했습니다: "+err.Error(), m.RoomID, m.ID, false, nil)
+			_, _ = a.Hub.SetActivity(ctx, "idle", "")
 			continue
 		}
-		_ = id
 		_, _ = a.Hub.SetActivity(ctx, "waiting", "OpenBot 응답 대기중")
+		status, waitErr := a.waitForDelivery(ctx, agentID)
+		if waitErr != nil {
+			_, _ = a.Hub.SendMessage(ctx, m.FromID, "OpenBot 배달 상태 확인에 실패했습니다: "+waitErr.Error(), m.RoomID, m.ID, false, nil)
+		} else if failedDeliveryStatus(status) {
+			detail := strings.TrimSpace(a.Client.LastDeliveryError)
+			if detail == "" {
+				detail = status
+			}
+			_, _ = a.Hub.SendMessage(ctx, m.FromID, "OpenBot 배달에 실패했습니다: "+detail, m.RoomID, m.ID, false, nil)
+		}
+		_, _ = a.Hub.SetActivity(ctx, "idle", "")
+	}
+	return nil
+}
+
+type OpenBotHostAgentConfig struct {
+	Alias   string `json:"alias"`
+	Agent   string `json:"agent"`
+	Summary string `json:"summary"`
+}
+
+type OpenBotHostConfig struct {
+	HostName    string                   `json:"host_name"`
+	HostSummary string                   `json:"host_summary"`
+	Agents      []OpenBotHostAgentConfig `json:"agents"`
+}
+
+func parseOpenBotAgentEntry(raw json.RawMessage, idx int) (OpenBotHostAgentConfig, error) {
+	var asString string
+	if json.Unmarshal(raw, &asString) == nil {
+		asString = strings.TrimSpace(asString)
+		if asString == "" {
+			return OpenBotHostAgentConfig{}, fmt.Errorf("agents[%d] is empty", idx)
+		}
+		return OpenBotHostAgentConfig{Alias: asString, Agent: asString}, nil
+	}
+	var obj OpenBotHostAgentConfig
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return OpenBotHostAgentConfig{}, fmt.Errorf("agents[%d]: %w", idx, err)
+	}
+	if obj.Alias == "" {
+		obj.Alias = obj.Agent
+	}
+	if obj.Agent == "" {
+		obj.Agent = obj.Alias
+	}
+	if obj.Alias == "" || obj.Agent == "" {
+		return OpenBotHostAgentConfig{}, fmt.Errorf("agents[%d] requires alias/agent", idx)
+	}
+	return obj, nil
+}
+
+func LoadOpenBotHostConfig(path string) (*OpenBotHostConfig, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var wire struct {
+		HostName    string            `json:"host_name"`
+		HostSummary string            `json:"host_summary"`
+		Agents      []json.RawMessage `json:"agents"`
+	}
+	if err := json.Unmarshal(b, &wire); err != nil {
+		var arr []json.RawMessage
+		if err2 := json.Unmarshal(b, &arr); err2 != nil {
+			return nil, err
+		}
+		wire.Agents = arr
+	}
+	cfg := &OpenBotHostConfig{HostName: wire.HostName, HostSummary: wire.HostSummary}
+	for i, raw := range wire.Agents {
+		ag, err := parseOpenBotAgentEntry(raw, i)
+		if err != nil {
+			return nil, err
+		}
+		cfg.Agents = append(cfg.Agents, ag)
+	}
+	if len(cfg.Agents) == 0 {
+		return nil, errors.New("openbot config must contain a non-empty agents array")
+	}
+	if cfg.HostName == "" {
+		cfg.HostName = "OpenBot-Host"
+	}
+	return cfg, nil
+}
+
+func OpenBotConfigFromAgentsCSV(hostName, csv string) (*OpenBotHostConfig, error) {
+	cfg := &OpenBotHostConfig{HostName: firstNonEmptyString(hostName, "OpenBot-Host")}
+	for i, item := range splitCommaList(csv) {
+		cfg.Agents = append(cfg.Agents, OpenBotHostAgentConfig{Alias: item, Agent: item})
+		_ = i
+	}
+	if len(cfg.Agents) == 0 {
+		return nil, errors.New("--agents must contain at least one agent")
+	}
+	return cfg, nil
+}
+
+func splitCommaList(s string) []string {
+	out := []string{}
+	for _, x := range strings.Split(s, ",") {
+		x = strings.TrimSpace(x)
+		if x != "" {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+func RunOpenBotHost(ctx context.Context, base *hub.Client, cfg *OpenBotHostConfig, clientTemplate *OpenBotClient, poll, hb time.Duration, hooks HostHooks) error {
+	if cfg == nil || len(cfg.Agents) == 0 {
+		return errors.New("openbot host config is empty")
+	}
+	if base.StateDir == "" {
+		return errors.New("state dir is required")
+	}
+	specs := []hub.AgentSpec{}
+	used := map[string]bool{}
+	for i, ag := range cfg.Agents {
+		id := slug(ag.Alias, fmt.Sprintf("agent-%d", i+1))
+		baseID := id
+		for n := 2; used[id]; n++ {
+			id = fmt.Sprintf("%s-%d", baseID, n)
+		}
+		used[id] = true
+		specs = append(specs, hub.AgentSpec{ID: id, Name: ag.Alias})
+	}
+	host := base.Clone()
+	host.Name = cfg.HostName
+	host.Kind = "openbot-host"
+	host.Role = ""
+	host.Summary = firstNonEmptyString(cfg.HostSummary, base.Summary)
+	host.Agents = specs
+	host.PID = 0
+	hostID, err := host.Register(ctx)
+	if err != nil {
+		return fmt.Errorf("register openbot host: %w", err)
+	}
+	errCh := make(chan error, len(cfg.Agents)+1)
+	go func() {
+		t := time.NewTicker(hb)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				errCh <- nil
+				return
+			case <-t.C:
+				resp, err := host.Heartbeat(ctx, hostID, "", "")
+				if err != nil {
+					continue
+				}
+				if resp.Reregister {
+					_ = host.ClearPeerID()
+					if id, err := host.Register(ctx); err == nil && id != "" {
+						hostID = id
+					}
+				}
+				if resp.UpdateRequested {
+					if hooks.UpdateRequestWithClient != nil {
+						hooks.UpdateRequestWithClient(host)
+					} else if hooks.UpdateRequest != nil {
+						hooks.UpdateRequest()
+					}
+				}
+			}
+		}
+	}()
+	for idx, specCfg := range cfg.Agents {
+		spec := specs[idx]
+		child := base.Clone()
+		child.Name = specCfg.Alias
+		child.Kind = "openbot"
+		child.Role = "openbot"
+		child.HostID = hostID
+		child.AgentID = spec.ID
+		child.PID = 0
+		child.Summary = specCfg.Summary
+		child.StateDir = filepath.Join(base.StateDir, "children", spec.ID)
+		client := clientTemplate.Clone()
+		ag := &OpenBotAgent{Hub: child, Client: client, AgentRef: firstNonEmptyString(specCfg.Agent, specCfg.Alias), Alias: specCfg.Alias}
+		d := NewDaemon(child, ag)
+		if hooks.WireDaemon != nil {
+			hooks.WireDaemon(child, d)
+		}
+		d.PollInterval = poll
+		d.HeartbeatInterval = hb
+		go func() { errCh <- d.Run(ctx) }()
+	}
+	for i := 0; i < len(cfg.Agents)+1; i++ {
+		if err := <-errCh; err != nil && !errors.Is(err, context.Canceled) {
+			return err
+		}
 	}
 	return nil
 }

@@ -3,6 +3,7 @@ package connect
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/insightflo/peers-bridge/internal/hub"
 	"github.com/insightflo/peers-bridge/internal/proc"
+	"github.com/insightflo/peers-bridge/internal/textutil"
 )
 
 type CliInvocation struct {
@@ -31,8 +33,24 @@ type CliResult struct {
 	Raw       any
 }
 
-func BuildCLIInvocation(cli, prompt, cwd, persona, model, sessionID string, autoApprove bool, outputPath, sessionFile string) (CliInvocation, error) {
+func ResolveCLITool(cli string) (string, error) {
 	kind := strings.ToLower(strings.TrimSpace(cli))
+	if kind != "auto" {
+		return kind, nil
+	}
+	for _, candidate := range []string{"claude", "codex", "agy", "pi", "gemini", "opencode"} {
+		if _, err := exec.LookPath(candidate); err == nil {
+			return candidate, nil
+		}
+	}
+	return "", errors.New("no supported CLI found in PATH (tried claude, codex, agy, pi, gemini, opencode)")
+}
+
+func BuildCLIInvocation(cli, prompt, cwd, persona, model, sessionID string, autoApprove bool, outputPath, sessionFile string) (CliInvocation, error) {
+	kind, err := ResolveCLITool(cli)
+	if err != nil {
+		return CliInvocation{}, err
+	}
 	inv := CliInvocation{Cwd: cwd, Env: map[string]string{}, StdinDevNull: true}
 	switch kind {
 	case "claude":
@@ -378,19 +396,17 @@ func (a *CLIAgent) Interrupt(reason string) {}
 
 func (a *CLIAgent) sessionFile(room string) string {
 	safe := slug(strings.ReplaceAll(room, ":", "-"), "room")
-	if len(safe) > 80 {
-		safe = safe[:80]
-	}
+	safe = textutil.TruncateRunes(safe, 80)
 	dir := filepath.Join(a.State.Dir, "sessions")
 	_ = os.MkdirAll(dir, 0700)
-	sum := fmt.Sprintf("%x", len(room))
+	sum := fmt.Sprintf("%x", sha256.Sum256([]byte(room)))[:16]
 	return filepath.Join(dir, fmt.Sprintf("%s-%s-%s.jsonl", slug(a.Alias, "bot"), safe, sum))
 }
 
 func (a *CLIAgent) composePrompt(m hub.Message) string {
 	parts := []string{m.Text}
 	if m.ReplyToText != "" {
-		parts = append([]string{"[replying to] " + truncate(m.ReplyToText, 800), m.Text})
+		parts = append([]string{"[replying to] " + truncate(m.ReplyToText, 800)}, parts...)
 	}
 	if len(m.LocalFiles) > 0 {
 		parts = append(parts, "\nDownloaded attachments:")
@@ -402,12 +418,7 @@ func (a *CLIAgent) composePrompt(m hub.Message) string {
 	return strings.TrimSpace(strings.Join(parts, "\n"))
 }
 
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n]
-}
+func truncate(s string, n int) string { return textutil.TruncateRunes(s, n) }
 
 func (a *CLIAgent) HandleMessages(ctx context.Context, msgs []hub.Message) error {
 	for _, m := range msgs {
@@ -430,22 +441,26 @@ func (a *CLIAgent) HandleMessages(ctx context.Context, msgs []hub.Message) error
 func (a *CLIAgent) process(ctx context.Context, m hub.Message, room string) error {
 	_, _ = a.Hub.SetActivity(ctx, "working", "peers 메시지 처리중")
 	defer a.Hub.SetActivity(context.Background(), "idle", "")
-	persona := BuildAgentPersona(a.Alias, a.CLI, a.Persona)
+	cliKind, err := ResolveCLITool(a.CLI)
+	if err != nil {
+		return err
+	}
+	persona := BuildAgentPersona(a.Alias, cliKind, a.Persona)
 	prompt := a.composePrompt(m)
 	personaArg := ""
-	if a.CLI == "claude" || a.CLI == "pi" {
+	if cliKind == "claude" || cliKind == "pi" {
 		personaArg = persona
 	} else {
 		prompt = "[system persona]\n" + persona + "\n\n" + prompt
 	}
 	sess := a.State.Session(slug(a.Alias, "bot"), room)
 	outputPath := ""
-	if a.CLI == "codex" {
+	if cliKind == "codex" {
 		dir := filepath.Join(a.State.Dir, "tmp")
 		_ = os.MkdirAll(dir, 0700)
 		outputPath = filepath.Join(dir, fmt.Sprintf("codex-%d.txt", time.Now().UnixNano()))
 	}
-	inv, err := BuildCLIInvocation(a.CLI, prompt, a.Cwd, personaArg, a.Model, sess["session_id"], a.AutoApprove, outputPath, mapBool(a.CLI == "pi", a.sessionFile(room), ""))
+	inv, err := BuildCLIInvocation(cliKind, prompt, a.Cwd, personaArg, a.Model, sess["session_id"], a.AutoApprove, outputPath, mapBool(cliKind == "pi", a.sessionFile(room), ""))
 	if err != nil {
 		return err
 	}
@@ -460,7 +475,7 @@ func (a *CLIAgent) process(ctx context.Context, m hub.Message, room string) erro
 		outfile = string(b)
 		_ = os.Remove(outputPath)
 	}
-	res := ParseCLIOutput(a.CLI, stdout, outfile)
+	res := ParseCLIOutput(cliKind, stdout, outfile)
 	if code == 0 && !res.IsError && res.SessionID != "" {
 		a.State.SetSession(slug(a.Alias, "bot"), room, map[string]string{"session_id": res.SessionID})
 	}
@@ -492,7 +507,7 @@ func (a *CLIAgent) runCLI(parent context.Context, inv CliInvocation) (int, strin
 	cmd := exec.CommandContext(ctx, inv.Argv[0], inv.Argv[1:]...)
 	cmd.Dir = inv.Cwd
 	env := os.Environ()
-	for _, k := range []string{"CLAUDE_PEERS_BROKER_AUTH", "PEERS_BROKER_AUTH", "BROKER_AUTH"} {
+	for _, k := range []string{"CLAUDE_PEERS_BROKER_AUTH", "CLAUDE_PEERS_HUB_TOKEN", "PEERS_BROKER_AUTH", "BROKER_AUTH"} {
 		env = removeEnv(env, k)
 	}
 	for k, v := range inv.Env {
@@ -570,7 +585,17 @@ func LoadHostConfig(path string) (*HostConfig, error) {
 	return &c, nil
 }
 
+type HostHooks struct {
+	WireDaemon              func(*hub.Client, *Daemon)
+	UpdateRequest           func()
+	UpdateRequestWithClient func(*hub.Client)
+}
+
 func RunCLIHost(ctx context.Context, base *hub.Client, configPath, defaultCwd string, autoApprove bool, timeout, poll, hb time.Duration) error {
+	return RunCLIHostWithHooks(ctx, base, configPath, defaultCwd, autoApprove, timeout, poll, hb, HostHooks{})
+}
+
+func RunCLIHostWithHooks(ctx context.Context, base *hub.Client, configPath, defaultCwd string, autoApprove bool, timeout, poll, hb time.Duration, hooks HostHooks) error {
 	cfg, err := LoadHostConfig(configPath)
 	if err != nil {
 		return err
@@ -598,7 +623,7 @@ func RunCLIHost(ctx context.Context, base *hub.Client, configPath, defaultCwd st
 		cfg.Bots[i].Persona = b.Persona
 		specs = append(specs, hub.AgentSpec{ID: slugv, Name: b.Alias})
 	}
-	host := *base
+	host := base.Clone()
 	host.Name = cfg.HostName
 	host.Kind = "openbot-host"
 	host.Role = ""
@@ -618,13 +643,29 @@ func RunCLIHost(ctx context.Context, base *hub.Client, configPath, defaultCwd st
 				errCh <- nil
 				return
 			case <-t.C:
-				_, _ = host.Heartbeat(ctx, hostID, "", "")
+				resp, err := host.Heartbeat(ctx, hostID, "", "")
+				if err != nil {
+					continue
+				}
+				if resp.Reregister {
+					_ = host.ClearPeerID()
+					if id, err := host.Register(ctx); err == nil && id != "" {
+						hostID = id
+					}
+				}
+				if resp.UpdateRequested {
+					if hooks.UpdateRequestWithClient != nil {
+						hooks.UpdateRequestWithClient(host)
+					} else if hooks.UpdateRequest != nil {
+						hooks.UpdateRequest()
+					}
+				}
 			}
 		}
 	}()
 	for idx, b := range cfg.Bots {
 		spec := specs[idx]
-		child := *base
+		child := base.Clone()
 		child.Name = b.Alias
 		child.Kind = "openbot"
 		child.Role = firstNonEmptyString(b.CLI, "claude")
@@ -636,9 +677,12 @@ func RunCLIHost(ctx context.Context, base *hub.Client, configPath, defaultCwd st
 		if cwd == "" {
 			cwd, _ = os.Getwd()
 		}
-		ag := &CLIAgent{Hub: &child, CLI: firstNonEmptyString(b.CLI, "claude"), Alias: b.Alias, Cwd: cwd, Model: b.Model, Persona: b.Persona, AutoApprove: autoApprove || b.AutoApprove, Timeout: timeout, State: NewStateStore(child.StateDir)}
-		d := NewDaemon(&child, ag)
+		ag := &CLIAgent{Hub: child, CLI: firstNonEmptyString(b.CLI, "claude"), Alias: b.Alias, Cwd: cwd, Model: b.Model, Persona: b.Persona, AutoApprove: autoApprove || b.AutoApprove, Timeout: timeout, State: NewStateStore(child.StateDir)}
+		d := NewDaemon(child, ag)
 		ag.Daemon = d
+		if hooks.WireDaemon != nil {
+			hooks.WireDaemon(child, d)
+		}
 		d.PollInterval = poll
 		d.HeartbeatInterval = hb
 		go func() { errCh <- d.Run(ctx) }()

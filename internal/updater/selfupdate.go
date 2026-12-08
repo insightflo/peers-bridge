@@ -80,6 +80,84 @@ func parseChecksums(text, asset string) string {
 	return ""
 }
 
+type checksumSource struct {
+	checksumsURL string
+	baseURL      string
+}
+
+func firstReleaseURL(values []string) string {
+	if len(values) == 0 {
+		return ""
+	}
+	return strings.TrimSpace(values[0])
+}
+
+func checksumURLBase(u string) string {
+	u = strings.TrimRight(u, "/")
+	if i := strings.LastIndex(u, "/"); i >= 0 {
+		return u[:i]
+	}
+	return u
+}
+
+func fallbackChecksumSources(m *hub.BundleManifest, releaseURL string) []checksumSource {
+	seen := map[string]bool{}
+	var out []checksumSource
+	add := func(checksums, base string) {
+		checksums = strings.TrimSpace(checksums)
+		if checksums == "" || seen[checksums] {
+			return
+		}
+		seen[checksums] = true
+		out = append(out, checksumSource{checksumsURL: checksums, baseURL: strings.TrimRight(base, "/")})
+	}
+	if m != nil && m.Binaries != nil {
+		base := m.Binaries.ReleaseBaseURL
+		if base == "" {
+			base = checksumURLBase(m.Binaries.ChecksumsURL)
+		}
+		add(m.Binaries.ChecksumsURL, base)
+	}
+	if releaseURL != "" {
+		r := strings.TrimRight(releaseURL, "/")
+		if strings.HasSuffix(r, ".txt") || strings.Contains(strings.ToLower(r), "checksum") {
+			add(r, checksumURLBase(r))
+		} else {
+			add(r+"/peers-checksums.txt", r)
+		}
+	}
+	const githubBase = "https://github.com/insightflo/peers-bridge/releases/latest/download"
+	add(githubBase+"/peers-checksums.txt", githubBase)
+	return out
+}
+
+func resolveChecksum(ctx context.Context, hc *hub.Client, m *hub.BundleManifest, releaseURL string) (sha, downloadURL string, err error) {
+	sha, downloadURL, err = checksumFromManifest(m)
+	if err == nil {
+		return sha, downloadURL, nil
+	}
+	asset := BinaryName()
+	var fetchErr error
+	for _, src := range fallbackChecksumSources(m, releaseURL) {
+		b, e := fetchURL(ctx, hc, src.checksumsURL)
+		if e != nil {
+			fetchErr = e
+			continue
+		}
+		if parsed := parseChecksums(string(b), asset); parsed != "" {
+			base := src.baseURL
+			if base == "" {
+				base = checksumURLBase(src.checksumsURL)
+			}
+			return parsed, strings.TrimRight(base, "/") + "/" + asset, nil
+		}
+	}
+	if fetchErr != nil {
+		return "", "", fmt.Errorf("checksum missing for %s; fallback fetch failed: %w", asset, fetchErr)
+	}
+	return "", "", errors.New("checksum missing for " + asset)
+}
+
 func verifyExecutable(path string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -94,7 +172,7 @@ func verifyExecutable(path string) error {
 	return nil
 }
 
-func CheckUpdate(ctx context.Context, hc *hub.Client) (Result, error) {
+func CheckUpdate(ctx context.Context, hc *hub.Client, releaseURLOpt ...string) (Result, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return Result{}, err
@@ -103,7 +181,7 @@ func CheckUpdate(ctx context.Context, hc *hub.Client) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	sha, _, err := checksumFromManifest(m)
+	sha, _, err := resolveChecksum(ctx, hc, m, firstReleaseURL(releaseURLOpt))
 	if err != nil {
 		return Result{}, err
 	}
@@ -111,46 +189,23 @@ func CheckUpdate(ctx context.Context, hc *hub.Client) (Result, error) {
 	return Result{Updated: false, Version: version.Version, Asset: BinaryName(), SHA256: sha, Detail: map[bool]string{true: "update available", false: "already up to date"}[!strings.EqualFold(cur, sha)]}, nil
 }
 
-func SelfUpdate(ctx context.Context, hc *hub.Client, force bool) (Result, error) {
+func SelfUpdate(ctx context.Context, hc *hub.Client, force bool, releaseURLOpt ...string) (Result, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return Result{}, err
 	}
-	return selfUpdateTo(ctx, hc, exe, force)
+	return selfUpdateTo(ctx, hc, exe, force, releaseURLOpt...)
 }
 
-func selfUpdateTo(ctx context.Context, hc *hub.Client, exe string, force bool) (Result, error) {
+func selfUpdateTo(ctx context.Context, hc *hub.Client, exe string, force bool, releaseURLOpt ...string) (Result, error) {
 	asset := BinaryName()
 	m, err := hc.FetchBundleManifest(ctx)
 	if err != nil {
 		return Result{}, err
 	}
-	sha, url, err := checksumFromManifest(m)
+	sha, url, err := resolveChecksum(ctx, hc, m, firstReleaseURL(releaseURLOpt))
 	if err != nil {
-		checksumsURL := ""
-		baseURL := ""
-		if m != nil && m.Binaries != nil {
-			checksumsURL = m.Binaries.ChecksumsURL
-			baseURL = m.Binaries.ReleaseBaseURL
-		}
-		if checksumsURL == "" {
-			checksumsURL = "https://github.com/insightflo/peers-bridge/releases/latest/download/peers-checksums.txt"
-			baseURL = "https://github.com/insightflo/peers-bridge/releases/latest/download"
-		}
-		if checksumsURL != "" {
-			b, e := fetchURL(ctx, hc, checksumsURL)
-			if e != nil {
-				return Result{}, err
-			}
-			sha = parseChecksums(string(b), asset)
-			if sha != "" {
-				url = strings.TrimRight(baseURL, "/") + "/" + asset
-			} else {
-				return Result{}, errors.New("checksum missing for " + asset)
-			}
-		} else {
-			return Result{}, err
-		}
+		return Result{}, err
 	}
 	cur, _ := sha256File(exe)
 	if strings.EqualFold(cur, sha) && !force {

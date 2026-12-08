@@ -15,9 +15,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/insightflo/peers-bridge/internal/config"
+	"github.com/insightflo/peers-bridge/internal/textutil"
 	"github.com/insightflo/peers-bridge/internal/version"
 )
 
@@ -164,6 +166,7 @@ type Client struct {
 	Agents   []AgentSpec
 	PID      int
 	HTTP     *http.Client
+	mu       sync.RWMutex
 	peerID   string
 }
 
@@ -198,6 +201,17 @@ func (c *Client) url(path string) string {
 	return c.BaseURL + path
 }
 
+func sleepContext(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
 func (c *Client) do(ctx context.Context, method, path string, body any, headers http.Header) ([]byte, error) {
 	var rdr io.Reader
 	if body != nil {
@@ -230,7 +244,9 @@ func (c *Client) do(ctx context.Context, method, path string, body any, headers 
 		if err != nil {
 			last = err
 			if attempt < 2 {
-				time.Sleep(time.Duration(400*(attempt+1)) * time.Millisecond)
+				if !sleepContext(ctx, time.Duration(400*(attempt+1))*time.Millisecond) {
+					return nil, ctx.Err()
+				}
 				continue
 			}
 			return nil, err
@@ -246,7 +262,9 @@ func (c *Client) do(ctx context.Context, method, path string, body any, headers 
 		he := &HTTPError{StatusCode: resp.StatusCode, Status: resp.Status, Body: strings.TrimSpace(string(b))}
 		last = he
 		if (resp.StatusCode == 502 || resp.StatusCode == 503 || resp.StatusCode == 504) && attempt < 2 {
-			time.Sleep(time.Duration(400*(attempt+1)) * time.Millisecond)
+			if !sleepContext(ctx, time.Duration(400*(attempt+1))*time.Millisecond) {
+				return nil, ctx.Err()
+			}
 			continue
 		}
 		return nil, he
@@ -289,18 +307,39 @@ func (c *Client) loadState() map[string]any {
 }
 
 func (c *Client) loadPeerID() string {
+	c.mu.RLock()
 	if c.peerID != "" {
-		return c.peerID
+		id := c.peerID
+		c.mu.RUnlock()
+		return id
 	}
+	c.mu.RUnlock()
 	st := c.loadState()
 	if s, ok := st["peer_id"].(string); ok {
+		c.mu.Lock()
 		c.peerID = s
+		c.mu.Unlock()
 	}
-	return c.peerID
+	c.mu.RLock()
+	id := c.peerID
+	c.mu.RUnlock()
+	return id
+}
+
+// Clone copies the immutable connection/identity configuration without
+// copying locks or the persisted runtime peer ID.
+func (c *Client) Clone() *Client {
+	return &Client{
+		BaseURL: c.BaseURL, Auth: c.Auth, Name: c.Name, Summary: c.Summary,
+		StateDir: c.StateDir, Kind: c.Kind, Role: c.Role, HostID: c.HostID,
+		AgentID: c.AgentID, Agents: append([]AgentSpec(nil), c.Agents...), PID: c.PID, HTTP: c.HTTP,
+	}
 }
 
 func (c *Client) SavePeerID(id string) error {
+	c.mu.Lock()
 	c.peerID = id
+	c.mu.Unlock()
 	st := c.loadState()
 	st["peer_id"] = id
 	st["alias"] = c.Name
@@ -325,7 +364,7 @@ func merge(dst map[string]any, src map[string]string) {
 
 func (c *Client) registerPayload(saved string) map[string]any {
 	pid := c.PID
-	if c.Kind == "openbot" {
+	if c.Kind == "openbot" || c.Kind == "openbot-host" {
 		pid = 0
 	}
 	p := map[string]any{"logical_name": c.Name, "pid": pid, "cwd": c.StateDir, "summary": c.Summary, "bridge_mode": "cloud", "kind": c.Kind}
@@ -434,6 +473,9 @@ func (c *Client) Heartbeat(ctx context.Context, id, updateStatus, updateDetail s
 	}
 	var out HeartbeatResponse
 	if err := c.JSON(ctx, "POST", "/heartbeat", body, &out); err != nil {
+		if IsHTTPStatus(err, 410) {
+			_ = c.ClearPeerID()
+		}
 		return nil, err
 	}
 	return &out, nil
@@ -449,9 +491,7 @@ func (c *Client) Unregister(ctx context.Context, id string) (map[string]any, err
 }
 
 func (c *Client) SetActivity(ctx context.Context, state, detail string) (map[string]any, error) {
-	if len(detail) > 120 {
-		detail = detail[:120]
-	}
+	detail = textutil.TruncateRunes(detail, 120)
 	if _, err := c.EnsureOnline(ctx); err != nil {
 		return nil, err
 	}
@@ -514,6 +554,9 @@ func (c *Client) PollInbox(ctx context.Context, peek, noDownload, coalesce bool)
 	body := map[string]any{"id": c.PeerID(), "mark_delivered": !peek, "bridge_mode": "cloud"}
 	var out PollResponse
 	if err := c.JSON(ctx, "POST", "/poll-messages", body, &out); err != nil {
+		if IsHTTPStatus(err, 410) {
+			_ = c.ClearPeerID()
+		}
 		return nil, err
 	}
 	routes := c.loadRoutes()
@@ -612,13 +655,13 @@ func SanitizeAttachmentName(raw string) string {
 	if out == "" || out == "." || out == ".." {
 		out = "attachment"
 	}
-	if len(out) > 120 {
+	if len([]rune(out)) > 120 {
 		ext := filepath.Ext(out)
-		keep := 120 - len(ext)
+		keep := 120 - len([]rune(ext))
 		if keep < 1 {
 			keep = 1
 		}
-		out = out[:keep] + ext
+		out = textutil.TruncateRunes(out, keep) + ext
 	}
 	return out
 }
@@ -865,11 +908,18 @@ func (c *Client) CreateTask(ctx context.Context, title, description string, assi
 }
 
 func (c *Client) UpdateTask(ctx context.Context, id int64, fields map[string]string) (map[string]any, error) {
+	return c.UpdateTaskWithAssignees(ctx, id, fields, nil)
+}
+
+func (c *Client) UpdateTaskWithAssignees(ctx context.Context, id int64, fields map[string]string, assignees []string) (map[string]any, error) {
 	body := map[string]any{"id": id}
 	for k, v := range fields {
 		if v != "" {
 			body[k] = v
 		}
+	}
+	if len(assignees) != 0 {
+		body["assignees"] = assignees
 	}
 	var out map[string]any
 	err := c.JSON(ctx, "POST", "/update-task", body, &out)
@@ -878,14 +928,20 @@ func (c *Client) UpdateTask(ctx context.Context, id int64, fields map[string]str
 
 func (c *Client) StreamEvents(ctx context.Context, peerID string, onEvent func(Event)) error {
 	backoff := time.Second
+	hint := peerID
 	for {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if peerID == "" {
-			peerID = c.PeerID()
+		current := c.PeerID()
+		if current != "" {
+			hint = current
 		}
-		u := c.url("/events?id=" + url.QueryEscape(peerID))
+		id := current
+		if id == "" {
+			id = hint
+		}
+		u := c.url("/events?id=" + url.QueryEscape(id))
 		req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 		if err != nil {
 			return err
@@ -896,6 +952,7 @@ func (c *Client) StreamEvents(ctx context.Context, peerID string, onEvent func(E
 		resp, err := hc.Do(req)
 		if err == nil && resp.StatusCode == 410 {
 			resp.Body.Close()
+			_ = c.ClearPeerID()
 			return &HTTPError{StatusCode: 410, Status: resp.Status, Body: "peer_revoked"}
 		}
 		if err == nil && resp.StatusCode >= 200 && resp.StatusCode < 300 {

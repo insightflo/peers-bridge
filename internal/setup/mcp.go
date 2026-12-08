@@ -35,6 +35,34 @@ func runCLI(ctx context.Context, auth string, args ...string) (string, error) {
 	return red, nil
 }
 
+// stripTOMLSections removes exactly the named TOML tables and any content up
+// to the next table header. It is deliberately line-oriented: this file only
+// owns the peers-bridge table it writes and must not rewrite unrelated TOML.
+func stripTOMLSections(text string, names ...string) string {
+	want := map[string]bool{}
+	for _, n := range names {
+		want[n] = true
+	}
+	lines := strings.Split(text, "\n")
+	out := make([]string, 0, len(lines))
+	skipping := false
+	for _, line := range lines {
+		trim := strings.TrimSpace(line)
+		if strings.HasPrefix(trim, "[") && strings.HasSuffix(trim, "]") {
+			name := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(trim, "["), "]"))
+			if want[name] {
+				skipping = true
+				continue
+			}
+			skipping = false
+		}
+		if !skipping {
+			out = append(out, line)
+		}
+	}
+	return strings.TrimRight(strings.Join(out, "\n"), "\n") + "\n"
+}
+
 func ConfigureCodex(ctx context.Context, broker, auth, peerID, alias string) (string, error) {
 	h, err := os.UserHomeDir()
 	if err != nil {
@@ -46,24 +74,20 @@ func ConfigureCodex(ctx context.Context, broker, auth, peerID, alias string) (st
 	}
 	path := filepath.Join(dir, "config.toml")
 	b, _ := os.ReadFile(path)
-	text := string(b)
-	start := strings.Index(text, "[mcp_servers.peers-bridge]")
-	if start >= 0 {
-		end := strings.Index(text[start+1:], "\n[")
-		if end < 0 {
-			text = text[:start]
-		} else {
-			text = text[:start] + text[start+1+end:]
-		}
-		text = strings.TrimRight(text, "\n") + "\n"
-	}
+	text := stripTOMLSections(string(b), "mcp_servers.peers-bridge", "mcp_servers.peers-bridge.http_headers")
 	url := MCPURL(broker, peerID, alias)
 	block := fmt.Sprintf("[mcp_servers.peers-bridge]\nurl = %q\n", url)
 	if strings.TrimSpace(auth) != "" {
-		tok := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(auth), "Bearer "))
-		block += fmt.Sprintf("headers = { Authorization = \"Bearer %s\" }\n", tok)
+		tok := strings.TrimSpace(auth)
+		if strings.HasPrefix(strings.ToLower(tok), "bearer ") {
+			tok = strings.TrimSpace(tok[len("Bearer "):])
+		}
+		block += fmt.Sprintf("\n[mcp_servers.peers-bridge.http_headers]\nAuthorization = \"Bearer %s\"\n", tok)
 	}
-	text += "\n" + block
+	if strings.TrimSpace(text) != "" {
+		text = strings.TrimRight(text, "\n") + "\n\n"
+	}
+	text += block
 	if err := os.WriteFile(path, []byte(text), 0600); err != nil {
 		return "", err
 	}
@@ -105,11 +129,17 @@ func SetupMCP(ctx context.Context, target, broker, auth, peerID, alias string) (
 	if target == "" {
 		target = "auto"
 	}
+	valid := map[string]bool{"auto": true, "codex": true, "claude": true, "gemini": true, "agy": true, "pi": true, "opencode": true}
 	out := map[string]string{}
+	if !valid[target] {
+		return out, fmt.Errorf("unsupported MCP target %q", target)
+	}
+	var errs []string
 	do := func(name string, fn func() (string, error)) {
 		res, err := fn()
 		if err != nil {
 			out[name] = "error: " + err.Error()
+			errs = append(errs, name+": "+err.Error())
 		} else {
 			out[name] = strings.TrimSpace(res)
 		}
@@ -131,6 +161,9 @@ func SetupMCP(ctx context.Context, target, broker, auth, peerID, alias string) (
 	}
 	if target == "auto" || target == "opencode" {
 		out["opencode"] = "skipped: opencode has no supported HTTP MCP setup in this binary"
+	}
+	if len(errs) != 0 && target != "auto" {
+		return out, fmt.Errorf("MCP setup failed: %s", strings.Join(errs, "; "))
 	}
 	return out, nil
 }

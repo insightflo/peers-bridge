@@ -30,11 +30,44 @@ var boolFlags = map[string]bool{
 	"force": true, "sync-skill": true, "openbot": true, "herdr": true, "grokbot": true, "service": true, "setup-mcp-only": true, "check": true, "dangerously-skip-permissions": true, "yolo": true,
 }
 
-func normalizeArgs(args []string) []string {
+type stringSliceFlag []string
+
+func (s *stringSliceFlag) String() string { return strings.Join(*s, ",") }
+func (s *stringSliceFlag) Set(v string) error {
+	*s = append(*s, v)
+	return nil
+}
+
+type boolFlagValue interface{ IsBoolFlag() bool }
+
+func isBoolFlag(f *flag.Flag) bool {
+	bf, ok := f.Value.(boolFlagValue)
+	return ok && bf.IsBoolFlag()
+}
+
+func normalizeArgsForFlagSet(args []string, fs *flag.FlagSet) []string {
+	bools := map[string]bool{}
+	for k, v := range boolFlags {
+		bools[k] = v
+	}
+	if fs != nil {
+		fs.VisitAll(func(f *flag.Flag) {
+			if isBoolFlag(f) {
+				bools[f.Name] = true
+			} else {
+				delete(bools, f.Name)
+			}
+		})
+	}
+	return normalizeArgsWithBoolSet(args, bools)
+}
+
+func normalizeArgsWithBoolSet(args []string, bools map[string]bool) []string {
 	flags, pos := []string{}, []string{}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--" {
+			pos = append(pos, "--")
 			pos = append(pos, args[i+1:]...)
 			break
 		}
@@ -42,7 +75,10 @@ func normalizeArgs(args []string) []string {
 			flags = append(flags, a)
 			if !strings.Contains(a, "=") {
 				name := strings.TrimLeft(strings.SplitN(a, "=", 2)[0], "-")
-				if !boolFlags[name] && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				if !bools[name] && i+1 < len(args) && args[i+1] != "--" {
+					// Value flags may legitimately have dash-prefixed values
+					// (for example --title "-urgent"); consume the next token
+					// based on flag metadata rather than its leading dash.
 					i++
 					flags = append(flags, args[i])
 				}
@@ -54,8 +90,11 @@ func normalizeArgs(args []string) []string {
 	return append(flags, pos...)
 }
 
+func normalizeArgs(args []string) []string { return normalizeArgsWithBoolSet(args, boolFlags) }
+
 func extractGlobalArgs(args []string) ([]string, []string) {
 	globals := map[string]bool{"env-file": true, "broker-url": true, "broker-auth": true, "name": true, "summary": true, "state-dir": true, "version": true, "help": true, "h": true}
+	boolGlobals := map[string]bool{"version": true, "help": true, "h": true}
 	var gv, rest []string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -63,12 +102,14 @@ func extractGlobalArgs(args []string) ([]string, []string) {
 			rest = append(rest, args[i:]...)
 			break
 		}
-		if strings.HasPrefix(a, "--") {
-			nameval := strings.TrimPrefix(a, "--")
+		if strings.HasPrefix(a, "-") && a != "-" {
+			nameval := strings.TrimLeft(a, "-")
 			name := strings.SplitN(nameval, "=", 2)[0]
-			if globals[name] {
+			// Accept the conventional double-dash spelling and the common
+			// single-dash aliases -h and -version.
+			if globals[name] && (strings.HasPrefix(a, "--") || name == "h" || name == "version") {
 				gv = append(gv, a)
-				if !strings.Contains(a, "=") && name != "version" && name != "help" && name != "h" && i+1 < len(args) {
+				if !strings.Contains(a, "=") && !boolGlobals[name] && i+1 < len(args) {
 					i++
 					gv = append(gv, args[i])
 				}
@@ -113,7 +154,7 @@ func main() {
 	stateDir := fs.String("state-dir", "", "state dir")
 	ver := fs.Bool("version", false, "print version")
 	help := fs.Bool("help", false, "help")
-	_ = fs.Bool("h", false, "help")
+	h := fs.Bool("h", false, "help")
 	if err := fs.Parse(globalArgs); err != nil {
 		fatalf("%v", err)
 	}
@@ -121,7 +162,7 @@ func main() {
 		fmt.Printf("peers %s\n", version.Version)
 		return
 	}
-	if *help || len(rest) == 0 {
+	if *help || *h || len(rest) == 0 {
 		usage()
 		return
 	}
@@ -209,22 +250,24 @@ func parseFlags(name string, args []string, defs func(*flag.FlagSet)) (*flag.Fla
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	defs(fs)
-	if err := fs.Parse(normalizeArgs(args)); err != nil {
+	if err := fs.Parse(normalizeArgsForFlagSet(args, fs)); err != nil {
 		fatalf("%v", err)
 	}
 	return fs, fs.Args()
 }
 
 func cmdInbox(ctx context.Context, hc *hub.Client, args []string) int {
-	var peek, nodl, nocoal, js *bool
+	var peek, nodl, nocoal, coal, js *bool
 	_, pos := parseFlags("inbox", args, func(f *flag.FlagSet) {
 		peek = f.Bool("peek", false, "peek")
 		nodl = f.Bool("no-download", false, "no download")
+		coal = f.Bool("coalesce", false, "coalesce")
 		nocoal = f.Bool("no-coalesce", false, "no coalesce")
 		js = f.Bool("json", false, "json")
 	})
 	_ = pos
-	res, err := hc.PollInbox(ctx, *peek, *nodl, !*nocoal)
+	coalesce := *coal && !*nocoal
+	res, err := hc.PollInbox(ctx, *peek, *nodl, coalesce)
 	if err != nil {
 		fatalf("inbox: %v", err)
 	}
@@ -250,12 +293,18 @@ func cmdInbox(ctx context.Context, hc *hub.Client, args []string) int {
 }
 
 func cmdSend(ctx context.Context, hc *hub.Client, args []string, notify bool) int {
-	var room, files *string
-	var roomLong *string
+	var room, roomLong, toFlag *string
+	var files stringSliceFlag
+	var replyTo *int64
+	var proactive *bool
 	_, pos := parseFlags("send", args, func(f *flag.FlagSet) {
 		room = f.String("room", "", "room")
 		roomLong = f.String("room-id", "", "room")
-		files = f.String("file", "", "attachments")
+		toFlag = f.String("to", "", "recipient")
+		f.Var(&files, "file", "attachment (repeatable)")
+		f.Var(&files, "f", "attachment (repeatable)")
+		replyTo = f.Int64("reply-to", 0, "reply to message id")
+		proactive = f.Bool("proactive", false, "proactive")
 	})
 	need := 2
 	if notify {
@@ -268,15 +317,16 @@ func cmdSend(ctx context.Context, hc *hub.Client, args []string, notify bool) in
 	to := ""
 	if notify {
 		text = stdinOr(pos[0])
+		to = *toFlag
 	} else {
 		to = pos[0]
 	}
 	var out map[string]any
 	var err error
 	if notify {
-		out, err = hc.NotifyHuman(ctx, to, text, firstv(*room, *roomLong), splitCSV(*files))
+		out, err = hc.NotifyHuman(ctx, to, text, firstv(*room, *roomLong), files)
 	} else {
-		out, err = hc.SendMessage(ctx, to, text, firstv(*room, *roomLong), 0, false, splitCSV(*files))
+		out, err = hc.SendMessage(ctx, to, text, firstv(*room, *roomLong), *replyTo, *proactive, files)
 	}
 	if err != nil {
 		fatalf("send: %v", err)
@@ -284,6 +334,7 @@ func cmdSend(ctx context.Context, hc *hub.Client, args []string, notify bool) in
 	printJSON(out)
 	return 0
 }
+
 func firstv(v ...string) string {
 	for _, x := range v {
 		if x != "" {
@@ -293,9 +344,26 @@ func firstv(v ...string) string {
 	return ""
 }
 
+func appendUnique(dst []string, values ...string) []string {
+	seen := map[string]bool{}
+	for _, x := range dst {
+		seen[x] = true
+	}
+	for _, x := range values {
+		if x != "" && !seen[x] {
+			seen[x] = true
+			dst = append(dst, x)
+		}
+	}
+	return dst
+}
+
 func cmdReply(ctx context.Context, hc *hub.Client, args []string) int {
-	var files *string
-	_, pos := parseFlags("reply", args, func(f *flag.FlagSet) { files = f.String("file", "", "attachments") })
+	var files stringSliceFlag
+	_, pos := parseFlags("reply", args, func(f *flag.FlagSet) {
+		f.Var(&files, "file", "attachment (repeatable)")
+		f.Var(&files, "f", "attachment (repeatable)")
+	})
 	if len(pos) < 2 {
 		fatalf("usage: peers reply <id> <text>")
 	}
@@ -303,7 +371,7 @@ func cmdReply(ctx context.Context, hc *hub.Client, args []string) int {
 	if _, err := fmt.Sscan(pos[0], &id); err != nil {
 		fatalf("invalid message id")
 	}
-	out, err := hc.ReplyTo(ctx, id, stdinOr(pos[1]), splitCSV(*files))
+	out, err := hc.ReplyTo(ctx, id, stdinOr(pos[1]), files)
 	if err != nil {
 		fatalf("reply: %v", err)
 	}
@@ -371,32 +439,47 @@ func cmdTask(ctx context.Context, hc *hub.Client, args []string) int {
 		printJSON(out)
 		return 0
 	case "create":
-		var desc, assignees, status, priority, room, latest *string
+		var desc, descShort, assignees, status, priority, room, latest, updateAlias, titleFlag *string
+		var assigneeList stringSliceFlag
 		_, pos := parseFlags("task create", args[1:], func(f *flag.FlagSet) {
+			titleFlag = f.String("title", "", "title")
 			desc = f.String("description", "", "description")
+			descShort = f.String("desc", "", "description")
 			assignees = f.String("assignees", "", "assignees")
+			f.Var(&assigneeList, "assignee", "assignee (repeatable)")
 			status = f.String("status", "in_progress", "status")
 			priority = f.String("priority", "normal", "priority")
 			room = f.String("room", "", "room")
 			latest = f.String("latest-update", "", "latest")
+			updateAlias = f.String("update", "", "latest update")
 		})
-		if len(pos) < 1 {
-			fatalf("usage: peers task create <title>")
+		title := *titleFlag
+		if title == "" {
+			if len(pos) < 1 {
+				fatalf("usage: peers task create <title>")
+			}
+			title = pos[0]
 		}
-		out, err := hc.CreateTask(ctx, pos[0], *desc, splitCSV(*assignees), *status, *priority, *room, *latest)
+		allAssignees := appendUnique(splitCSV(*assignees), assigneeList...)
+		latestText := firstv(*latest, *updateAlias)
+		out, err := hc.CreateTask(ctx, title, firstv(*desc, *descShort), allAssignees, *status, *priority, *room, latestText)
 		if err != nil {
 			fatalf("task create: %v", err)
 		}
 		printJSON(out)
 		return 0
 	case "update":
-		var status, priority, latest, title, desc *string
+		var status, priority, latest, updateAlias, title, desc, descShort *string
+		var assigneeList stringSliceFlag
 		_, pos := parseFlags("task update", args[1:], func(f *flag.FlagSet) {
 			status = f.String("status", "", "status")
 			priority = f.String("priority", "", "priority")
 			latest = f.String("latest-update", "", "latest")
+			updateAlias = f.String("update", "", "latest update")
 			title = f.String("title", "", "title")
 			desc = f.String("description", "", "description")
+			descShort = f.String("desc", "", "description")
+			f.Var(&assigneeList, "assignee", "assignee (repeatable)")
 		})
 		if len(pos) < 1 {
 			fatalf("usage: peers task update <id>")
@@ -405,7 +488,7 @@ func cmdTask(ctx context.Context, hc *hub.Client, args []string) int {
 		if _, err := fmt.Sscan(pos[0], &id); err != nil {
 			fatalf("invalid task id")
 		}
-		out, err := hc.UpdateTask(ctx, id, map[string]string{"status": *status, "priority": *priority, "latest_update": *latest, "title": *title, "description": *desc})
+		out, err := hc.UpdateTaskWithAssignees(ctx, id, map[string]string{"status": *status, "priority": *priority, "latest_update": firstv(*latest, *updateAlias), "title": *title, "description": firstv(*desc, *descShort)}, assigneeList)
 		if err != nil {
 			fatalf("task update: %v", err)
 		}
@@ -466,14 +549,18 @@ func cmdDoctor(ctx context.Context, cfg config.Config, args []string) int {
 }
 
 func cmdSetupMCP(ctx context.Context, hc *hub.Client, cfg config.Config, args []string) int {
-	var target *string
-	_, pos := parseFlags("setup-mcp", args, func(f *flag.FlagSet) { target = f.String("target", "auto", "target") })
+	var cliTarget, target *string
+	_, pos := parseFlags("setup-mcp", args, func(f *flag.FlagSet) {
+		cliTarget = f.String("cli", "", "target CLI")
+		target = f.String("target", "", "target CLI alias")
+	})
 	_ = pos
-	if *target == "" {
-		*target = "auto"
+	chosen := firstv(*cliTarget, *target, "auto")
+	id, err := hc.EnsureOnline(ctx)
+	if err != nil {
+		fatalf("setup-mcp ensure online: %v", err)
 	}
-	id, _ := hc.EnsureOnline(ctx)
-	out, err := setup.SetupMCP(ctx, *target, cfg.BrokerURL, cfg.BrokerAuth, id, cfg.Name)
+	out, err := setup.SetupMCP(ctx, chosen, cfg.BrokerURL, cfg.BrokerAuth, id, cfg.Name)
 	if err != nil {
 		fatalf("setup-mcp: %v", err)
 	}
@@ -483,20 +570,22 @@ func cmdSetupMCP(ctx context.Context, hc *hub.Client, cfg config.Config, args []
 
 func cmdSelfUpdate(ctx context.Context, hc *hub.Client, args []string) int {
 	var force, check *bool
+	var releaseURL *string
 	_, pos := parseFlags("self-update", args, func(f *flag.FlagSet) {
 		force = f.Bool("force", false, "force")
 		check = f.Bool("check", false, "check only")
+		releaseURL = f.String("release-url", "", "release base or checksums URL")
 	})
 	_ = pos
 	if *check {
-		res, err := updater.CheckUpdate(ctx, hc)
+		res, err := updater.CheckUpdate(ctx, hc, *releaseURL)
 		if err != nil {
 			fatalf("self-update check: %v", err)
 		}
 		printJSON(res)
 		return 0
 	}
-	res, err := updater.SelfUpdate(ctx, hc, *force)
+	res, err := updater.SelfUpdate(ctx, hc, *force, *releaseURL)
 	if err != nil {
 		fatalf("self-update: %v", err)
 	}
@@ -513,23 +602,43 @@ func cmdListen(ctx context.Context, hc *hub.Client, cfg config.Config, args []st
 		interval = f.Int("interval", 5, "interval")
 	})
 	_ = pos
-	for {
-		res, err := hc.PollInbox(ctx, false, false, true)
-		if err == nil {
-			for _, m := range res.Messages {
-				if *room != "" && m.RoomID != *room {
-					continue
-				}
-				fmt.Printf("[id=%d] from=%s room=%s\n%s\n", m.ID, m.FromID, m.RoomID, m.Text)
-				if *execCmd != "" {
-					runListenHook(*execCmd, m)
+	_, _ = hc.EnsureOnline(ctx)
+	wake := make(chan struct{}, 1)
+	go func() {
+		_ = hc.StreamEvents(ctx, hc.PeerID(), func(ev hub.Event) {
+			_, _, typ := ev.InterruptPayload()
+			if ev.Name == "wake" && typ != "interrupt" {
+				select {
+				case wake <- struct{}{}:
+				default:
 				}
 			}
+		})
+	}()
+	poll := func() {
+		res, err := hc.PollInbox(ctx, false, false, true)
+		if err != nil {
+			return
 		}
+		for _, m := range res.Messages {
+			if *room != "" && m.RoomID != *room {
+				continue
+			}
+			fmt.Printf("[id=%d] from=%s room=%s\n%s\n", m.ID, m.FromID, m.RoomID, m.Text)
+			if *execCmd != "" {
+				runListenHook(*execCmd, m)
+			}
+		}
+	}
+	poll()
+	for {
 		select {
 		case <-ctx.Done():
 			return 0
+		case <-wake:
+			poll()
 		case <-time.After(time.Duration(*interval) * time.Second):
+			poll()
 		}
 	}
 }
@@ -546,20 +655,33 @@ func runListenHook(command string, m hub.Message) {
 	_ = cmd.Run()
 }
 
+func performRemoteSelfUpdate(hc *hub.Client) {
+	_, _ = hc.Heartbeat(context.Background(), hc.PeerID(), "updating", "self-update requested")
+	res, err := updater.SelfUpdate(context.Background(), hc, false)
+	if err != nil {
+		_, _ = hc.Heartbeat(context.Background(), hc.PeerID(), "failed", err.Error())
+		return
+	}
+	if res.Updated {
+		_, _ = hc.Heartbeat(context.Background(), hc.PeerID(), "updated", "self-update complete")
+		updater.Restart()
+	} else {
+		_, _ = hc.Heartbeat(context.Background(), hc.PeerID(), "updated", res.Detail)
+	}
+}
+
 func wireDaemon(ctx context.Context, hc *hub.Client, d *connect.Daemon) {
-	d.UpdateRequest = func() {
-		_, _ = hc.Heartbeat(context.Background(), hc.PeerID(), "updating", "self-update requested")
-		res, err := updater.SelfUpdate(context.Background(), hc, false)
-		if err != nil {
-			_, _ = hc.Heartbeat(context.Background(), hc.PeerID(), "failed", err.Error())
-			return
-		}
-		if res.Updated {
-			_, _ = hc.Heartbeat(context.Background(), hc.PeerID(), "updated", "self-update complete")
-			updater.Restart()
-		} else {
-			_, _ = hc.Heartbeat(context.Background(), hc.PeerID(), "updated", res.Detail)
-		}
+	_ = ctx
+	d.UpdateRequest = func() { performRemoteSelfUpdate(hc) }
+}
+
+func connectHostHooks(ctx context.Context) connect.HostHooks {
+	_ = ctx
+	return connect.HostHooks{
+		WireDaemon: func(child *hub.Client, d *connect.Daemon) { wireDaemon(ctx, child, d) },
+		UpdateRequestWithClient: func(host *hub.Client) {
+			performRemoteSelfUpdate(host)
+		},
 	}
 }
 
@@ -583,7 +705,7 @@ func maybeSetupConnectMCP(ctx context.Context, hc *hub.Client, cfg config.Config
 }
 
 func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []string) int {
-	var cli, mode, agent, terminal, cdpEndpoint, endpoint, apiKey, model, systemPrompt, persona, cwd, configPath *string
+	var cli, mode, agent, terminal, sessionAlias, cdpEndpoint, cdpURL, endpoint, apiKey, model, systemPrompt, persona, cwd, configPath, openbotURLFlag, agentsCSV *string
 	var autoApprove, once, openbotMode, herdrMode, grokbotMode, serviceMode, setupMCP, setupMCPOnly *bool
 	var timeout, poll, hb *int
 	_, pos := parseFlags("connect", args, func(f *flag.FlagSet) {
@@ -591,7 +713,9 @@ func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []s
 		mode = f.String("mode", "cli", "mode")
 		agent = f.String("agent", "", "agent")
 		terminal = f.String("terminal", "", "terminal")
+		sessionAlias = f.String("session", "", "herdr terminal/session alias")
 		cdpEndpoint = f.String("cdp", "http://127.0.0.1:9222", "cdp")
+		cdpURL = f.String("cdp-url", "", "cdp URL alias")
 		endpoint = f.String("endpoint", "", "service endpoint")
 		apiKey = f.String("api-key", "", "api key")
 		model = f.String("model", "", "model")
@@ -599,6 +723,8 @@ func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []s
 		persona = f.String("persona", "", "persona")
 		cwd = f.String("cwd", "", "cwd")
 		configPath = f.String("config", "", "host config")
+		openbotURLFlag = f.String("openbot-url", "", "OpenBot API URL")
+		agentsCSV = f.String("agents", "", "comma-separated OpenBot agents")
 		autoApprove = f.Bool("auto-approve", false, "auto approve")
 		once = f.Bool("once", false, "once")
 		openbotMode = f.Bool("openbot", false, "openbot mode")
@@ -625,9 +751,33 @@ func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []s
 		*mode = "service"
 	}
 	_ = maybeSetupConnectMCP(ctx, hc, cfg, *cli, *setupMCP, *setupMCPOnly)
+	hooks := connectHostHooks(ctx)
+	pollDur := time.Duration(*poll) * time.Second
+	hbDur := time.Duration(*hb) * time.Second
 	if *configPath != "" {
-		if err := connect.RunCLIHost(ctx, hc, *configPath, *cwd, *autoApprove, time.Duration(*timeout)*time.Second, time.Duration(*poll)*time.Second, time.Duration(*hb)*time.Second); err != nil {
-			fatalf("connect multi: %v", err)
+		switch *mode {
+		case "openbot":
+			cfgHost, err := connect.LoadOpenBotHostConfig(*configPath)
+			if err != nil {
+				fatalf("connect openbot config: %v", err)
+			}
+			ob := connect.NewOpenBotClient("", "", "", "")
+			ob.APIURL = firstv(*openbotURLFlag, os.Getenv("OPENBOT_API_URL"), "http://127.0.0.1:18789")
+			if err := connect.RunOpenBotHost(ctx, hc, cfgHost, ob, pollDur, hbDur, hooks); err != nil {
+				fatalf("connect openbot host: %v", err)
+			}
+		case "herdr":
+			cfgHost, err := connect.LoadHerdrHostConfig(*configPath)
+			if err != nil {
+				fatalf("connect herdr config: %v", err)
+			}
+			if err := connect.RunHerdrHost(ctx, hc, cfgHost, connect.NewHcRunner(""), time.Duration(*timeout)*time.Second, pollDur, hbDur, hooks); err != nil {
+				fatalf("connect herdr host: %v", err)
+			}
+		default:
+			if err := connect.RunCLIHostWithHooks(ctx, hc, *configPath, *cwd, *autoApprove, time.Duration(*timeout)*time.Second, pollDur, hbDur, hooks); err != nil {
+				fatalf("connect multi: %v", err)
+			}
 		}
 		return 0
 	}
@@ -645,18 +795,29 @@ func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []s
 	}
 	if *mode == "openbot" {
 		ob := connect.NewOpenBotClient("", "", "", "")
+		ob.APIURL = firstv(*openbotURLFlag, os.Getenv("OPENBOT_API_URL"), "http://127.0.0.1:18789")
+		if strings.TrimSpace(*agentsCSV) != "" {
+			cfgHost, err := connect.OpenBotConfigFromAgentsCSV(cfg.Name+"-host", *agentsCSV)
+			if err != nil {
+				fatalf("connect openbot agents: %v", err)
+			}
+			if err := connect.RunOpenBotHost(ctx, hc, cfgHost, ob, pollDur, hbDur, hooks); err != nil {
+				fatalf("connect openbot host: %v", err)
+			}
+			return 0
+		}
 		ag := &connect.OpenBotAgent{Hub: hc, Client: ob, AgentRef: *agent, Alias: cfg.Name}
 		d := connect.NewDaemon(hc, ag)
 		wireDaemon(ctx, hc, d)
-		d.PollInterval = time.Duration(*poll) * time.Second
-		d.HeartbeatInterval = time.Duration(*hb) * time.Second
+		d.PollInterval = pollDur
+		d.HeartbeatInterval = hbDur
 		if err := d.Run(ctx); err != nil {
 			fatalf("connect openbot: %v", err)
 		}
 		return 0
 	}
 	if *mode == "herdr" {
-		ag := &connect.HerdrAgent{Hub: hc, Runner: connect.NewHcRunner(""), Terminal: *terminal, Alias: cfg.Name}
+		ag := &connect.HerdrAgent{Hub: hc, Runner: connect.NewHcRunner(""), Terminal: firstv(*sessionAlias, *terminal), Alias: cfg.Name}
 		d := connect.NewDaemon(hc, ag)
 		wireDaemon(ctx, hc, d)
 		d.PollInterval = time.Duration(*poll) * time.Second
@@ -667,7 +828,7 @@ func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []s
 		return 0
 	}
 	if *mode == "grokbot" {
-		cc, err := cdp.Connect(ctx, *cdpEndpoint)
+		cc, err := cdp.Connect(ctx, firstv(*cdpURL, *cdpEndpoint))
 		if err != nil {
 			fatalf("CDP connect: %v", err)
 		}
@@ -687,8 +848,9 @@ func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []s
 	ag := &connect.CLIAgent{Hub: hc, CLI: *cli, Alias: cfg.Name, Cwd: *cwd, Model: *model, Persona: *persona, AutoApprove: *autoApprove, Timeout: time.Duration(*timeout) * time.Second, State: connect.NewStateStore(cfg.StateDir)}
 	d := connect.NewDaemon(hc, ag)
 	ag.Daemon = d
-	d.PollInterval = time.Duration(*poll) * time.Second
-	d.HeartbeatInterval = time.Duration(*hb) * time.Second
+	wireDaemon(ctx, hc, d)
+	d.PollInterval = pollDur
+	d.HeartbeatInterval = hbDur
 	if *once {
 		if err := d.PollOncePublic(ctx); err != nil {
 			fatalf("connect once: %v", err)

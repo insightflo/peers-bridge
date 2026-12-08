@@ -28,15 +28,53 @@ type Daemon struct {
 	mu                sync.Mutex
 	processes         map[int]*processEntry
 	interruptPending  bool
+	wakeCh            chan struct{}
+	turnCh            chan hub.Message
+	inflight          map[int64]bool
 }
 
 type processEntry struct {
-	kill      func() error
-	terminate func() error
+	kill        func() error
+	terminate   func() error
+	mu          sync.Mutex
+	timer       *time.Timer
+	interrupted bool
+}
+
+func (e *processEntry) armKill(delay time.Duration) {
+	e.mu.Lock()
+	e.interrupted = true
+	if e.timer != nil {
+		e.timer.Stop()
+	}
+	e.timer = time.AfterFunc(delay, func() {
+		e.mu.Lock()
+		active := e.interrupted
+		kill := e.kill
+		e.mu.Unlock()
+		if active && kill != nil {
+			_ = kill()
+		}
+	})
+	e.mu.Unlock()
+}
+
+func (e *processEntry) cancelKill() {
+	e.mu.Lock()
+	e.interrupted = false
+	if e.timer != nil {
+		e.timer.Stop()
+		e.timer = nil
+	}
+	e.mu.Unlock()
 }
 
 func NewDaemon(h *hub.Client, handler Handler) *Daemon {
-	return &Daemon{Hub: h, Handler: handler, PollInterval: 5 * time.Second, HeartbeatInterval: 30 * time.Second, processes: map[int]*processEntry{}, Logger: func(s string) { fmt.Println(s) }}
+	return &Daemon{
+		Hub: h, Handler: handler, PollInterval: 5 * time.Second, HeartbeatInterval: 30 * time.Second,
+		processes: map[int]*processEntry{}, inflight: map[int64]bool{}, wakeCh: make(chan struct{}, 1), turnCh: make(chan hub.Message, 64),
+		Logger: func(s string) { fmt.Println(s) },
+	}
 }
 
 func (d *Daemon) log(s string) {
@@ -50,7 +88,16 @@ func (d *Daemon) RegisterProcess(pid int, terminate, kill func() error) {
 	d.processes[pid] = &processEntry{kill: kill, terminate: terminate}
 	d.mu.Unlock()
 }
-func (d *Daemon) UnregisterProcess(pid int) { d.mu.Lock(); delete(d.processes, pid); d.mu.Unlock() }
+
+func (d *Daemon) UnregisterProcess(pid int) {
+	d.mu.Lock()
+	e := d.processes[pid]
+	delete(d.processes, pid)
+	d.mu.Unlock()
+	if e != nil {
+		e.cancelKill()
+	}
+}
 
 func (d *Daemon) Interrupt(reason string) {
 	d.mu.Lock()
@@ -58,22 +105,16 @@ func (d *Daemon) Interrupt(reason string) {
 	for _, e := range d.processes {
 		entries = append(entries, e)
 	}
-	if len(entries) == 0 {
-		d.interruptPending = true
-	}
+	// Record the interrupt even when subprocesses were present. Their exit is
+	// an interrupted turn, not an ordinary CLI failure/success.
+	d.interruptPending = true
 	d.mu.Unlock()
 	for _, e := range entries {
 		if e.terminate != nil {
 			_ = e.terminate()
 		}
+		e.armKill(2 * time.Second)
 	}
-	time.AfterFunc(2*time.Second, func() {
-		for _, e := range entries {
-			if e.kill != nil {
-				_ = e.kill()
-			}
-		}
-	})
 	if d.Handler != nil {
 		d.Handler.Interrupt(reason)
 	}
@@ -104,6 +145,12 @@ func (d *Daemon) handleInterruptSeq(seq int64, reason string) bool {
 
 func (d *Daemon) handleEvent(ev hub.Event, peerID string) bool {
 	pid, seq, typ := ev.InterruptPayload()
+	if ev.Name == "wake" && typ != "interrupt" {
+		select {
+		case d.wakeCh <- struct{}{}:
+		default:
+		}
+	}
 	if ev.Name == "revoked" {
 		_ = d.Hub.ClearPeerID()
 		return false
@@ -118,12 +165,76 @@ func (d *Daemon) handleEvent(ev hub.Event, peerID string) bool {
 		}
 	}
 	if ev.Name == "peer_update_requested" && d.UpdateRequest != nil {
-		d.UpdateRequest()
+		go d.UpdateRequest()
 	}
 	return true
 }
 
-func (d *Daemon) pollOnce(ctx context.Context) error {
+func messageIDs(m hub.Message) []int64 {
+	ids := append([]int64(nil), m.CoalescedIDs...)
+	if len(ids) == 0 && m.ID != 0 {
+		ids = []int64{m.ID}
+	}
+	return ids
+}
+
+func (d *Daemon) claimMessage(m hub.Message) bool {
+	ids := messageIDs(m)
+	if len(ids) == 0 {
+		return true
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, id := range ids {
+		if d.inflight[id] {
+			return false
+		}
+	}
+	for _, id := range ids {
+		d.inflight[id] = true
+	}
+	return true
+}
+
+func (d *Daemon) releaseMessage(m hub.Message) {
+	ids := messageIDs(m)
+	if len(ids) == 0 {
+		return
+	}
+	d.mu.Lock()
+	for _, id := range ids {
+		delete(d.inflight, id)
+	}
+	d.mu.Unlock()
+}
+
+func (d *Daemon) processMessage(ctx context.Context, m hub.Message) {
+	defer d.releaseMessage(m)
+	if d.Handler != nil {
+		if err := d.Handler.HandleMessages(ctx, []hub.Message{m}); err != nil {
+			d.log("message handling error: " + err.Error())
+		}
+	}
+	// Crash safety comes from marking delivery only after the handler returns;
+	// the in-flight map prevents duplicate concurrent execution while the hub
+	// still reports the message as unread.
+	for _, id := range messageIDs(m) {
+		_ = d.Hub.MarkMessageDelivered(ctx, id)
+	}
+}
+
+func (d *Daemon) turnWorker(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case m := <-d.turnCh:
+			d.processMessage(ctx, m)
+		}
+	}
+}
+
+func (d *Daemon) pollOnceMode(ctx context.Context, asyncTurns bool) error {
 	res, err := d.Hub.PollInbox(ctx, true, false, true)
 	if err != nil {
 		return err
@@ -150,15 +261,27 @@ func (d *Daemon) pollOnce(ctx context.Context) error {
 			}
 			continue
 		}
-		if err := d.Handler.HandleMessages(ctx, []hub.Message{m}); err != nil {
-			d.log("message handling error: " + err.Error())
+		if !d.claimMessage(m) {
+			continue
 		}
-		for _, id := range m.CoalescedIDs {
-			_ = d.Hub.MarkMessageDelivered(ctx, id)
+		if asyncTurns {
+			select {
+			case d.turnCh <- m:
+			case <-ctx.Done():
+				d.releaseMessage(m)
+				return ctx.Err()
+			default:
+				d.releaseMessage(m)
+				d.log("message worker queue full; message left for next poll")
+			}
+			continue
 		}
+		d.processMessage(ctx, m)
 	}
 	return nil
 }
+
+func (d *Daemon) pollOnce(ctx context.Context) error { return d.pollOnceMode(ctx, false) }
 
 func (d *Daemon) PollOncePublic(ctx context.Context) error { return d.pollOnce(ctx) }
 
@@ -189,6 +312,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	go d.turnWorker(runCtx)
 	sseErr := make(chan error, 1)
 	go func() {
 		err := d.Hub.StreamEvents(runCtx, d.Hub.PeerID(), func(ev hub.Event) {
@@ -205,17 +329,25 @@ func (d *Daemon) Run(ctx context.Context) error {
 	hb := time.NewTicker(d.HeartbeatInterval)
 	defer poll.Stop()
 	defer hb.Stop()
-	_ = d.pollOnce(runCtx)
+	_ = d.pollOnceMode(runCtx, true)
 	for {
+		if runCtx.Err() != nil {
+			return nil
+		}
 		select {
 		case <-runCtx.Done():
 			return nil
 		case err := <-sseErr:
 			if strings.Contains(err.Error(), "410") {
+				_ = d.Hub.ClearPeerID()
 				return err
 			}
+		case <-d.wakeCh:
+			if err := d.pollOnceMode(runCtx, true); err != nil && runCtx.Err() == nil {
+				d.log("wake poll error: " + err.Error())
+			}
 		case <-poll.C:
-			if err := d.pollOnce(runCtx); err != nil && runCtx.Err() == nil {
+			if err := d.pollOnceMode(runCtx, true); err != nil && runCtx.Err() == nil {
 				d.log("poll error: " + err.Error())
 			}
 		case <-hb.C:

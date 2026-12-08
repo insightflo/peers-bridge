@@ -56,7 +56,13 @@ func DialWS(ctx context.Context, rawurl string) (*WSConn, error) {
 	if path == "" {
 		path = "/"
 	}
-	fmt.Fprintf(nc, "GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n", path, u.Host, key)
+	if deadline, ok := ctx.Deadline(); ok {
+		_ = nc.SetDeadline(deadline)
+	}
+	if _, err := fmt.Fprintf(nc, "GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n", path, u.Host, key); err != nil {
+		nc.Close()
+		return nil, err
+	}
 	br := bufio.NewReader(nc)
 	status, err := br.ReadString('\n')
 	if err != nil {
@@ -88,6 +94,9 @@ func DialWS(ctx context.Context, rawurl string) (*WSConn, error) {
 		nc.Close()
 		return nil, errors.New("websocket accept mismatch")
 	}
+	// The deadline is only for connect+handshake. CDP calls carry their own
+	// contexts and must not inherit a stale handshake deadline.
+	_ = nc.SetDeadline(time.Time{})
 	return &WSConn{conn: nc, r: br}, nil
 }
 
@@ -272,6 +281,9 @@ func (c *Client) Call(ctx context.Context, method string, params any) (json.RawM
 		}
 		return resp.Result, nil
 	case <-ctx.Done():
+		c.mu.Lock()
+		delete(c.pending, id)
+		c.mu.Unlock()
 		return nil, ctx.Err()
 	case <-c.done:
 		return nil, errors.New("cdp connection closed")

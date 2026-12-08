@@ -64,7 +64,7 @@ func LoadEnvFile(path string) (map[string]string, error) {
 	if strings.TrimSpace(path) == "" {
 		return map[string]string{}, nil
 	}
-	b, err := os.ReadFile(os.ExpandEnv(strings.Replace(path, "~", os.Getenv("HOME"), 1)))
+	b, err := os.ReadFile(expand(path))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return map[string]string{}, nil

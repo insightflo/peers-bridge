@@ -48,8 +48,15 @@ func (r Report) String() string {
 }
 
 func Redact(s, auth string) string {
+	auth = strings.TrimSpace(auth)
+	if auth == "" {
+		return s
+	}
 	out := strings.ReplaceAll(s, auth, "[REDACTED]")
-	tok := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(auth), "Bearer "))
+	tok := strings.TrimSpace(auth)
+	if strings.HasPrefix(strings.ToLower(tok), "bearer ") {
+		tok = strings.TrimSpace(tok[len("Bearer "):])
+	}
 	if tok != "" {
 		out = strings.ReplaceAll(out, tok, "[REDACTED]")
 	}
@@ -92,11 +99,13 @@ func Doctor(ctx context.Context, brokerURL, auth, cdpEndpoint string, jsonOut bo
 		}
 	}
 	status := "ok"
+	hubDetail := "broker reachable"
 	if !ok {
 		status = "error"
+		hubDetail = "broker unreachable or unhealthy"
 		rep.OK = false
 	}
-	rep.Checks = append(rep.Checks, Check{"hub", status, "broker reachable"})
+	rep.Checks = append(rep.Checks, Check{"hub", status, hubDetail})
 	for _, name := range CLINames {
 		path, err := exec.LookPath(name)
 		if err != nil {
@@ -105,8 +114,13 @@ func Doctor(ctx context.Context, brokerURL, auth, cdpEndpoint string, jsonOut bo
 			rep.Checks = append(rep.Checks, Check{name, "ok", path})
 		}
 	}
-	if cdpEndpoint != "" {
-		u := cdpEndpoint
+	cdpProbe := strings.TrimSpace(cdpEndpoint)
+	disabled := strings.EqualFold(cdpProbe, "off") || strings.EqualFold(cdpProbe, "none") || strings.EqualFold(cdpProbe, "false") || strings.EqualFold(cdpProbe, "disabled")
+	if cdpProbe == "" {
+		cdpProbe = "http://127.0.0.1:9222"
+	}
+	if !disabled {
+		u := cdpProbe
 		if !strings.HasPrefix(u, "http") {
 			u = "http://" + u
 		}

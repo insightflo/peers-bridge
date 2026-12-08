@@ -18,7 +18,7 @@ func TestNormalizeArgsInterspersed(t *testing.T) {
 
 func TestNormalizeArgsDashDashAndBool(t *testing.T) {
 	got := normalizeArgs([]string{"doctor", "--json", "pos", "--", "--literal"})
-	if strings.Join(got, " ") != "--json doctor pos --literal" {
+	if strings.Join(got, " ") != "--json doctor pos -- --literal" {
 		t.Fatalf("got=%v", got)
 	}
 }
