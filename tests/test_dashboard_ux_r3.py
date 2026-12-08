@@ -148,9 +148,11 @@ class DashboardUxR3StaticA11yContrastTests(unittest.TestCase):
             "globalSearchTotal",
         ):
             self.assertIn(f'id="{req_id}"', self.html)
-        for filt in ("all", "messages", "tasks", "bots"):
+        for filt in ("all", "rooms", "messages", "tasks", "bots"):
             self.assertIn(f'data-gs-filter="{filt}"', self.html)
             self.assertIn(f'data-gs-count="{filt}"', self.html)
+        self.assertIn("대화방·메시지·업무·봇 검색…", self.html)
+        self.assertIn("Search rooms, messages, tasks, and bots…", self.html)
 
         # Must open via showModal(), never .show()
         self.assertNotRegex(self.html, r"globalSearchDialog[^;]*\.show\(\)")
@@ -172,15 +174,20 @@ class DashboardUxR3StaticA11yContrastTests(unittest.TestCase):
         inroom_idx = kd_block.index("!event.shiftKey && !event.altKey && keyLower === 'f'")
         self.assertLess(gs_idx, inroom_idx)
 
-        # Closes globalSearchDialog FIRST before jumping to target
+        # Closes globalSearchDialog FIRST via closeGlobalSearch() before jumping to target
         jmp_start = self.html.index("function jumpToGlobalSearchHit(")
         jmp_end = self.html.index("function renderGlobalSearch()", jmp_start)
         jmp_block = self.html[jmp_start:jmp_end]
-        close_idx = jmp_block.index("dlg.close()")
-        open_room_idx = jmp_block.index("openMessengerRoom(")
+        close_idx = jmp_block.index("closeGlobalSearch(")
+        room_branch_idx = jmp_block.index("hit.type === 'room'")
+        open_room_idx = jmp_block.index("openMessengerRoom(hit.roomId)")
         open_insp_idx = jmp_block.index("openTaskInspector(")
-        self.assertLess(close_idx, open_room_idx)
+        self.assertLess(close_idx, room_branch_idx)
+        self.assertLess(room_branch_idx, open_room_idx)
         self.assertLess(close_idx, open_insp_idx)
+        close_fn_start = self.html.index("function closeGlobalSearch(")
+        close_fn_end = self.html.index("if ($('globalSearchBtn'))", close_fn_start)
+        self.assertIn("dlg.close()", self.html[close_fn_start:close_fn_end])
 
     def test_w2_board_analytics_strip_placement_persistence_and_workload(self) -> None:
         for req_id in (
@@ -452,13 +459,99 @@ console.log(JSON.stringify({
         self.assertEqual(res["mergedIds"], [11, 10, 9])
         self.assertEqual(res["mergedRooms"]["9"], "grp:ops")
         self.assertEqual(res["mergedRooms"]["10"], "grp:ops")
-        self.assertEqual(res["allCounts"], {"all": 4, "messages": 2, "tasks": 1, "bots": 1})
-        self.assertEqual(res["onlyTaskCounts"], {"all": 4, "messages": 2, "tasks": 1, "bots": 1})
+        self.assertEqual(res["allCounts"], {"all": 4, "rooms": 0, "messages": 2, "tasks": 1, "bots": 1})
+        self.assertEqual(res["onlyTaskCounts"], {"all": 4, "rooms": 0, "messages": 2, "tasks": 1, "bots": 1})
         self.assertEqual(res["onlyTaskIds"], [5])
         matched_segs = [s["text"].lower() for s in res["segs"] if s["match"]]
         self.assertEqual(matched_segs, ["deploy", "(v2)", "deploy"])
         self.assertTrue(res["snipContainsNeedle"])
         self.assertTrue(res["snipHasEllipsis"])
+
+    def test_w1_global_search_rooms_empty_messages_and_close_before_open(self) -> None:
+        jmp_start = self.html.index("function jumpToGlobalSearchHit(")
+        jmp_end = self.html.index("function renderGlobalSearch()", jmp_start)
+        jmp_src = self.html[jmp_start:jmp_end]
+        res = _run_node_json(
+            self.helpers
+            + "\n"
+            + jmp_src
+            + r"""
+const rooms = [
+ { id: 'grp:design-empty', name: 'Design War Room', members: ['bot1', 'bot2'], kind: 'group' },
+ { id: 'direct:bot3', name: 'QuietBot', members: ['bot3'], kind: 'direct' },
+ { id: 'task:42', name: '#42 Zero-Msg Launch', members: ['bot2'], kind: 'task' },
+ { id: 'grp:design-empty', name: 'Duplicate Should Dedup', members: ['bot1'], kind: 'group' },
+];
+const names = id => ({ bot1: 'Nova', bot2: 'Atlas', bot3: 'QuietBot' }[id] || id);
+const byNameRoomsOnly = buildGlobalSearchResults({
+ query: 'design',
+ filter: 'rooms',
+ rooms,
+ messages: [],
+ tasks: [],
+ peers: [],
+ resolveName: names,
+});
+const byAliasAll = buildGlobalSearchResults({
+ query: 'atlas',
+ filter: 'all',
+ rooms,
+ messages: [],
+ tasks: [],
+ peers: [],
+ resolveName: names,
+});
+const byRoomId = buildGlobalSearchResults({
+ query: 'direct:bot3',
+ filter: 'rooms',
+ rooms,
+ messages: [],
+ tasks: [],
+ peers: [],
+ resolveName: names,
+});
+const callOrder = [];
+function closeGlobalSearch(restoreFocus) { callOrder.push('closeGlobalSearch:' + String(restoreFocus)); }
+function openMessengerRoom(rid) { callOrder.push('openMessengerRoom:' + String(rid)); }
+function closeMessengerIfOpenForNav() {}
+function focusBoardTask() {}
+function openTaskInspector() {}
+function jumpToMessageBubble() {}
+function peers() { return []; }
+function isHuman() { return false; }
+function isHost() { return false; }
+function hostChildren() { return []; }
+jumpToGlobalSearchHit(byNameRoomsOnly.items[0]);
+console.log(JSON.stringify({
+ byNameRoomsOnly,
+ byAliasAll,
+ byRoomId,
+ callOrder,
+}));
+"""
+        )
+        # Empty-message room search via name (rooms filter)
+        self.assertEqual(res["byNameRoomsOnly"]["counts"], {"all": 1, "rooms": 1, "messages": 0, "tasks": 0, "bots": 0})
+        hit = res["byNameRoomsOnly"]["items"][0]
+        self.assertEqual(hit["type"], "room")
+        self.assertEqual(hit["roomId"], "grp:design-empty")
+        self.assertEqual(hit["title"], "Design War Room")
+        self.assertIn("Nova", hit["subtitle"])
+        self.assertIn("Atlas", hit["subtitle"])
+
+        # Empty-message room search via member alias (all filter)
+        self.assertEqual(res["byAliasAll"]["counts"]["rooms"], 2)
+        self.assertEqual(res["byAliasAll"]["counts"]["all"], 2)
+        self.assertEqual({x["roomId"] for x in res["byAliasAll"]["items"]}, {"grp:design-empty", "task:42"})
+        self.assertTrue(all(x["type"] == "room" for x in res["byAliasAll"]["items"]))
+
+        # Empty-message direct room search via room id
+        self.assertEqual(res["byRoomId"]["counts"]["rooms"], 1)
+        self.assertEqual(res["byRoomId"]["items"][0]["roomId"], "direct:bot3")
+        self.assertEqual(res["byRoomId"]["items"][0]["type"], "room")
+
+        # Clicking / pressing Enter calls closeGlobalSearch() strictly BEFORE openMessengerRoom(roomId)
+        self.assertEqual(res["callOrder"], ["closeGlobalSearch:false", "openMessengerRoom:grp:design-empty"])
 
     def test_w2_board_analytics_math_workload_and_open_default(self) -> None:
         res = _run_node_json(
@@ -610,6 +703,40 @@ console.log(JSON.stringify({
         self.assertEqual(res["countAfterAdd"], 3)
         self.assertEqual(res["latest2"], "210")
         self.assertNotEqual(res["sig1"], res["sig2"])
+
+    def test_w4_reply_threads_index_synthetic_overlapping_fanout_dedup(self) -> None:
+        res = _run_node_json(
+            self.helpers
+            + r"""
+const root = { id: 100, ids: [100, 101, 102], fromId: 'me', text: 'Root', sent_at: '2026-12-09T01:00:00Z', stamp: 1000 };
+// Forward order: collapsed fan-out item [201, 202] + coexisting individual id 202 entry + self-reply fanout id 101
+const idxForward = buildReplyThreadsIndex([
+ root,
+ { id: 201, ids: [201, 202], fromId: 'bot1', replyToId: 100, text: 'Collapsed reply', sent_at: '2026-12-09T01:02:00Z', stamp: 2000 },
+ { id: 202, ids: [202], fromId: 'bot1', replyToId: 101, text: 'Duplicate individual 202', sent_at: '2026-12-09T01:02:01Z', stamp: 2001 },
+ { id: 101, ids: [101], fromId: 'me', replyToId: 100, text: 'Self fanout duplicate', sent_at: '2026-12-09T01:00:01Z', stamp: 1001 },
+ { id: 203, ids: [203], fromId: 'bot2', replyToId: 102, text: 'Distinct reply', sent_at: '2026-12-09T01:03:00Z', stamp: 3000 },
+]);
+// Reverse order: individual id 202 first, then collapsed [201, 202], then individual id 201
+const idxReverse = buildReplyThreadsIndex([
+ root,
+ { id: 202, ids: [202], fromId: 'bot1', replyToId: 100, text: 'Individual 202 first', sent_at: '2026-12-09T01:02:00Z', stamp: 2000 },
+ { id: 201, ids: [201, 202], fromId: 'bot1', replyToId: 101, text: 'Collapsed [201,202]', sent_at: '2026-12-09T01:02:01Z', stamp: 2001 },
+ { id: 201, ids: [201], fromId: 'bot1', replyToId: 102, text: 'Individual 201 after', sent_at: '2026-12-09T01:02:02Z', stamp: 2002 },
+ { id: 203, ids: [203], fromId: 'bot2', replyToId: 100, text: 'Distinct reply', sent_at: '2026-12-09T01:03:00Z', stamp: 3000 },
+]);
+console.log(JSON.stringify({
+ forwardCount: idxForward.getCount(100),
+ forwardIds: idxForward.getReplies(100).map(r => r.id),
+ reverseCount: idxReverse.getCount(100),
+ reverseIds: idxReverse.getReplies(100).map(r => r.id),
+}));
+"""
+        )
+        self.assertEqual(res["forwardCount"], 2)
+        self.assertEqual(res["forwardIds"], [201, 203])
+        self.assertEqual(res["reverseCount"], 2)
+        self.assertEqual(res["reverseIds"], [202, 203])
 
     def test_w5_reduced_motion_store_persistence_and_defaults(self) -> None:
         res = _run_node_json(

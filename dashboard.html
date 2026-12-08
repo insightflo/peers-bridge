@@ -2336,12 +2336,13 @@ dialog.global-search-dialog[open]{display:flex;flex-direction:column}
 <dialog id="globalSearchDialog" class="global-search-dialog" aria-label="전체 검색">
  <div class="gs-head">
   <span class="gs-ico" aria-hidden="true">🔎</span>
-  <input type="search" id="globalSearchInput" class="gs-input" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="globalSearchList" aria-autocomplete="list" aria-label="전체 메시지·업무·봇 검색" placeholder="메시지, 업무, 봇 전체 검색…">
+  <input type="search" id="globalSearchInput" class="gs-input" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="globalSearchList" aria-autocomplete="list" aria-label="대화방·메시지·업무·봇 전체 검색" placeholder="대화방·메시지·업무·봇 검색…">
   <kbd class="gs-kbd">ESC</kbd>
   <button type="button" id="globalSearchClose" class="gs-close" aria-label="전체 검색 닫기">×</button>
  </div>
  <div id="globalSearchFilters" class="gs-filters" role="group" aria-label="검색 결과 유형 필터">
   <button type="button" class="gs-pill" data-gs-filter="all" aria-pressed="true"><span class="gs-pill-lbl">전체</span><span class="gs-pill-cnt" data-gs-count="all">0</span></button>
+  <button type="button" class="gs-pill" data-gs-filter="rooms" aria-pressed="false"><span class="gs-pill-lbl">대화방</span><span class="gs-pill-cnt" data-gs-count="rooms">0</span></button>
   <button type="button" class="gs-pill" data-gs-filter="messages" aria-pressed="false"><span class="gs-pill-lbl">메시지</span><span class="gs-pill-cnt" data-gs-count="messages">0</span></button>
   <button type="button" class="gs-pill" data-gs-filter="tasks" aria-pressed="false"><span class="gs-pill-lbl">업무</span><span class="gs-pill-cnt" data-gs-count="tasks">0</span></button>
   <button type="button" class="gs-pill" data-gs-filter="bots" aria-pressed="false"><span class="gs-pill-lbl">봇</span><span class="gs-pill-cnt" data-gs-count="bots">0</span></button>
@@ -3464,8 +3465,9 @@ function buildGlobalSearchResults(options = {}) {
  const query = String(options.query == null ? '' : options.query).trim();
  const qLower = query.toLowerCase();
  const qTokens = qLower ? qLower.split(/\s+/).filter(Boolean) : [];
- const filter = ['all', 'messages', 'tasks', 'bots'].includes(options.filter) ? options.filter : 'all';
+ const filter = ['all', 'rooms', 'messages', 'tasks', 'bots'].includes(options.filter) ? options.filter : 'all';
  const limit = Number.isFinite(options.limit) && options.limit > 0 ? options.limit : 60;
+ const roomsList = Array.isArray(options.rooms) ? options.rooms : [];
  const messages = Array.isArray(options.messages) ? options.messages : [];
  const tasks = Array.isArray(options.tasks) ? options.tasks : [];
  const peersList = Array.isArray(options.peers) ? options.peers : [];
@@ -3482,6 +3484,70 @@ function buildGlobalSearchResults(options = {}) {
   if (qTokens.length > 1 && qTokens.every(tok => h.includes(tok))) return 780 - h.length * 0.01;
   return -1;
  };
+ const roomHits = [];
+ const seenRoomIds = new Set();
+ for (const r of roomsList) {
+  if (!r) continue;
+  const roomId = String(r.id ?? r.roomId ?? r.room_id ?? '').trim();
+  if (!roomId || seenRoomIds.has(roomId)) continue;
+  seenRoomIds.add(roomId);
+  const title = String(r.name || r.title || resolveRoomName(roomId) || roomId).trim() || roomId;
+  const memberIds = [];
+  const memberNames = [];
+  const seenMemberName = new Set();
+  const pushMemberName = val => {
+   const s = String(val || '').trim();
+   if (!s) return;
+   const lk = s.toLowerCase();
+   if (seenMemberName.has(lk)) return;
+   seenMemberName.add(lk);
+   memberNames.push(s);
+  };
+  if (Array.isArray(r.memberAliases)) {
+   for (const alias of r.memberAliases) pushMemberName(alias);
+  }
+  if (Array.isArray(r.memberNames)) {
+   for (const alias of r.memberNames) pushMemberName(alias);
+  }
+  if (Array.isArray(r.members)) {
+   for (const m of r.members) {
+    if (!m) continue;
+    if (typeof m === 'string') {
+     memberIds.push(m);
+     pushMemberName(resolveName(m) || m);
+    } else if (typeof m === 'object') {
+     const mid = String(m.id || '').trim();
+     if (mid) memberIds.push(mid);
+     pushMemberName(m.alias || m.name || (mid ? resolveName(mid) : ''));
+    }
+   }
+  }
+  const explicitSub = String(r.subtitle || '').trim();
+  const membersSummary = memberNames.join(', ');
+  const subParts = [];
+  if (explicitSub) subParts.push(explicitSub);
+  else if (membersSummary) subParts.push(membersSummary);
+  if (roomId && roomId.toLowerCase() !== title.toLowerCase() && !subParts.join(' ').toLowerCase().includes(roomId.toLowerCase())) {
+   subParts.push(roomId);
+  }
+  const rawSubtitle = subParts.join(' · ');
+  const hay = [title, roomId, membersSummary, memberIds.join(' '), explicitSub, String(r.kind || r.type || '')].filter(Boolean).join(' ');
+  const sc = scoreText(hay);
+  if (sc < 0) continue;
+  const titleBoost = qLower && scoreText(title) >= 0 ? 35 : 0;
+  const subtitleText = buildHighlightSnippet(rawSubtitle, query, 140);
+  roomHits.push({
+   type: 'room',
+   id: 'room:' + roomId,
+   roomId,
+   roomKind: String(r.kind || r.type || ''),
+   title,
+   subtitle: subtitleText,
+   snippet: subtitleText,
+   sentAt: String(r.lastSentAt || r.sent_at || ''),
+   score: sc + titleBoost + (r.pinned ? 20 : 0),
+  });
+ }
  const msgHits = [];
  const seenMsgIds = new Set();
  for (const m of messages) {
@@ -3550,20 +3616,23 @@ function buildGlobalSearchResults(options = {}) {
   });
  }
  const byScore = (a, b) => b.score - a.score;
+ roomHits.sort(byScore);
  msgHits.sort(byScore);
  taskHits.sort(byScore);
  botHits.sort(byScore);
  const counts = {
-  all: msgHits.length + taskHits.length + botHits.length,
+  all: roomHits.length + msgHits.length + taskHits.length + botHits.length,
+  rooms: roomHits.length,
   messages: msgHits.length,
   tasks: taskHits.length,
   bots: botHits.length,
  };
  let items;
- if (filter === 'messages') items = msgHits.slice(0, limit);
+ if (filter === 'rooms') items = roomHits.slice(0, limit);
+ else if (filter === 'messages') items = msgHits.slice(0, limit);
  else if (filter === 'tasks') items = taskHits.slice(0, limit);
  else if (filter === 'bots') items = botHits.slice(0, limit);
- else items = [...botHits, ...taskHits, ...msgHits].sort(byScore).slice(0, limit);
+ else items = [...roomHits, ...botHits, ...taskHits, ...msgHits].sort(byScore).slice(0, limit);
  return { counts, items };
 }
 function computeBoardAnalytics(tasks, resolveName) {
@@ -3699,15 +3768,31 @@ function buildReplyThreadsIndex(timeline) {
  const items = Array.isArray(timeline) ? timeline : [];
  const idToCanon = new Map();
  const itemByCanon = new Map();
- for (const it of items) {
-  if (!it || it.id == null) continue;
-  const canon = String(it.id);
-  idToCanon.set(canon, canon);
-  itemByCanon.set(canon, it);
+ const collectItemIds = it => {
+  const out = [];
+  if (!it) return out;
+  if (it.id != null) out.push(String(it.id));
   if (Array.isArray(it.ids)) {
    for (const rawId of it.ids) {
-    if (rawId != null) idToCanon.set(String(rawId), canon);
+    if (rawId != null) {
+     const s = String(rawId);
+     if (!out.includes(s)) out.push(s);
+    }
    }
+  }
+  return out;
+ };
+ for (const it of items) {
+  const itemIds = collectItemIds(it);
+  if (!itemIds.length) continue;
+  let canon = '';
+  for (const rid of itemIds) {
+   if (idToCanon.has(rid)) { canon = idToCanon.get(rid); break; }
+  }
+  if (!canon) canon = itemIds[0];
+  if (!itemByCanon.has(canon)) itemByCanon.set(canon, it);
+  for (const rid of itemIds) {
+   idToCanon.set(rid, canon);
   }
  }
  const byRootId = Object.create(null);
@@ -3718,16 +3803,24 @@ function buildReplyThreadsIndex(timeline) {
   const parentNum = Number(parentRaw);
   if (!Number.isFinite(parentNum) || parentNum <= 0) continue;
   const parentCanon = idToCanon.get(String(parentNum)) || String(parentNum);
-  const childCanon = it.id != null ? String(it.id) : '';
-  if (childCanon && childCanon === parentCanon) continue;
-  let seen = seenPerRoot.get(parentCanon);
-  if (!seen) {
-   seen = new Set();
-   seenPerRoot.set(parentCanon, seen);
+  const itemIds = collectItemIds(it);
+  if (itemIds.some(rid => (idToCanon.get(rid) || rid) === parentCanon)) continue;
+  let seenReplyIds = seenPerRoot.get(parentCanon);
+  if (!seenReplyIds) {
+   seenReplyIds = new Set();
+   seenPerRoot.set(parentCanon, seenReplyIds);
   }
-  const dedupKey = childCanon || (String(it.fromId || it.from_id || '') + '|' + String(it.sent_at || '') + '|' + String(it.text || ''));
-  if (seen.has(dedupKey)) continue;
-  seen.add(dedupKey);
+  if (itemIds.length) {
+   if (itemIds.some(rid => seenReplyIds.has(rid))) {
+    for (const rid of itemIds) seenReplyIds.add(rid);
+    continue;
+   }
+   for (const rid of itemIds) seenReplyIds.add(rid);
+  } else {
+   const fallbackKey = 'noid:' + String(it.fromId || it.from_id || '') + '|' + String(it.sent_at || '') + '|' + String(it.text || '');
+   if (seenReplyIds.has(fallbackKey)) continue;
+   seenReplyIds.add(fallbackKey);
+  }
   if (!byRootId[parentCanon]) byRootId[parentCanon] = [];
   byRootId[parentCanon].push(it);
  }
@@ -8627,8 +8720,8 @@ function applyStaticLang() {
  setAria('globalSearchBtn', '전체 검색 열기 (⌘⇧F)', 'Open Global Search (⌘⇧F)');
  setTitle('globalSearchBtn', '전체 검색 (⌘⇧F / Ctrl+Shift+F)', 'Global Search (⌘⇧F / Ctrl+Shift+F)');
  setAria('globalSearchDialog', '전체 검색', 'Global Search');
- setPh('globalSearchInput', '메시지, 업무, 봇 전체 검색…', 'Search messages, tasks, and bots…');
- setAria('globalSearchInput', '전체 메시지·업무·봇 검색', 'Search all messages, tasks, and bots');
+ setPh('globalSearchInput', '대화방·메시지·업무·봇 검색…', 'Search rooms, messages, tasks, and bots…');
+ setAria('globalSearchInput', '대화방·메시지·업무·봇 전체 검색', 'Search all rooms, messages, tasks, and bots');
  setAria('globalSearchClose', '전체 검색 닫기', 'Close global search');
  setAria('globalSearchFilters', '검색 결과 유형 필터', 'Filter search result types');
  setTxt('#globalSearchHint', '↑↓ 이동 · Enter 열기 · Esc 닫기', '↑↓ Navigate · Enter Open · Esc Close');
@@ -17149,10 +17242,71 @@ function resolveSearchMessageRoomId(msg) {
  }
  return 'all';
 }
+function collectSearchableRooms() {
+ const out = [];
+ const seen = new Set();
+ const pinnedSet = new Set(typeof pinnedRoomsStore !== 'undefined' ? pinnedRoomsStore.list() : []);
+ const pushRoom = (rawId, seed) => {
+  const rid = text(rawId).trim();
+  if (!rid || rid === 'history' || seen.has(rid)) return;
+  seen.add(rid);
+  let cfg = null;
+  try { cfg = roomConfig(rid); } catch {}
+  const name = text((seed && seed.name) || (cfg && cfg.name) || rid).trim() || rid;
+  const members = Array.isArray(seed && seed.members) && seed.members.length
+   ? seed.members
+   : (cfg && Array.isArray(cfg.members) ? cfg.members : []);
+  const memberAliases = members.map(id => displayName(id)).filter(Boolean);
+  const kind = (seed && seed.kind)
+   || (rid === 'all' ? 'all'
+    : (rid.startsWith('direct:') ? 'direct'
+     : (rid.startsWith('peer:') ? 'peer_pair'
+      : (isTaskRoomId(rid) ? 'task' : 'group'))));
+  out.push({
+   id: rid,
+   name,
+   members,
+   memberAliases,
+   kind,
+   pinned: pinnedSet.has(rid),
+   subtitle: (seed && seed.subtitle) || '',
+  });
+ };
+ pushRoom('all', {
+  name: t('전체 대화방', 'All Room'),
+  kind: 'all',
+  subtitle: t('전체 봇 브로드캐스트 대화방', 'Broadcast room for all bots'),
+ });
+ const serverRooms = displayed && Array.isArray(displayed.rooms) ? displayed.rooms : [];
+ for (const r of [...customRooms, ...serverRooms]) {
+  if (!r || !r.id) continue;
+  let cfg = null;
+  try { cfg = roomConfig(r.id); } catch {}
+  pushRoom(r.id, {
+   name: (cfg && cfg.name) || r.name,
+   members: (cfg && cfg.members && cfg.members.length) ? cfg.members : (Array.isArray(r.members) ? r.members : []),
+   kind: isTaskRoomId(r.id) ? 'task' : 'group',
+  });
+ }
+ for (const bot of botPeers()) {
+  if (!bot || !bot.id) continue;
+  const rid = 'direct:' + bot.id;
+  pushRoom(rid, {
+   name: peerLabel(bot),
+   members: [bot.id],
+   kind: 'direct',
+   subtitle: text(bot.role || ''),
+  });
+ }
+ for (const rid of roomHistoryCache.keys()) {
+  if (rid && rid !== 'history') pushRoom(rid, null);
+ }
+ return out;
+}
 function syncGlobalSearchLang() {
  const filters = $('globalSearchFilters');
  if (filters) {
-  const labels = { all: ['전체', 'All'], messages: ['메시지', 'Messages'], tasks: ['업무', 'Tasks'], bots: ['봇', 'Bots'] };
+  const labels = { all: ['전체', 'All'], rooms: ['대화방', 'Rooms'], messages: ['메시지', 'Messages'], tasks: ['업무', 'Tasks'], bots: ['봇', 'Bots'] };
   for (const btn of filters.querySelectorAll('button[data-gs-filter]')) {
    const pair = labels[btn.dataset.gsFilter];
    const lblEl = btn.querySelector('.gs-pill-lbl');
@@ -17182,10 +17336,10 @@ function syncGlobalSearchActiveDom() {
 }
 function jumpToGlobalSearchHit(hit) {
  if (!hit) return;
- globalSearchSuppressFocusRestore = true;
- const dlg = $('globalSearchDialog');
- if (dlg && dlg.open) dlg.close();
- if (hit.type === 'messages') {
+ closeGlobalSearch(false);
+ if (hit.type === 'room') {
+  if (hit.roomId) openMessengerRoom(hit.roomId);
+ } else if (hit.type === 'messages') {
   const targetRoom = hit.roomId || 'all';
   openMessengerRoom(targetRoom);
   if (hit.msgId != null) {
@@ -17211,10 +17365,12 @@ function renderGlobalSearch() {
  const list = $('globalSearchList'), input = $('globalSearchInput'), totalEl = $('globalSearchTotal');
  if (!list || !input) return;
  const query = input.value || '';
+ const allRooms = collectSearchableRooms();
  const allMsgs = collectSearchableMessages(displayed ? displayed.recent_messages : [], roomHistoryCache);
  const res = buildGlobalSearchResults({
   query,
   filter: globalSearchFilter,
+  rooms: allRooms,
   messages: allMsgs,
   tasks: boardTasks(),
   peers: peers(),
@@ -17228,7 +17384,7 @@ function renderGlobalSearch() {
  globalSearchHits = res.items;
  const filters = $('globalSearchFilters');
  if (filters) {
-  for (const key of ['all', 'messages', 'tasks', 'bots']) {
+  for (const key of ['all', 'rooms', 'messages', 'tasks', 'bots']) {
    const cntNode = filters.querySelector('[data-gs-count="' + key + '"]');
    if (cntNode) cntNode.textContent = String(res.counts[key] || 0);
   }
@@ -17242,8 +17398,8 @@ function renderGlobalSearch() {
   input.removeAttribute('aria-activedescendant');
   const box = el('div', 'empty-state');
   box.append(el('p', 'empty', query.trim()
-   ? t('일치하는 메시지, 업무, 봇이 없습니다.', 'No matching messages, tasks, or bots.')
-   : t('검색어를 입력해 전체 대화방·업무·봇을 찾아보세요.', 'Type to search across rooms, tasks, and bots.')));
+   ? t('일치하는 대화방, 메시지, 업무, 봇이 없습니다.', 'No matching rooms, messages, tasks, or bots.')
+   : t('검색어를 입력해 전체 대화방·메시지·업무·봇을 찾아보세요.', 'Type to search across rooms, messages, tasks, and bots.')));
   if (query.trim() || globalSearchFilter !== 'all') {
    const clrBtn = el('button', 'empty-state-cta', t('필터·검색어 초기화', 'Reset search & filter'));
    clrBtn.type = 'button';
@@ -17261,6 +17417,7 @@ function renderGlobalSearch() {
  }
  globalSearchActiveIdx = Math.max(0, Math.min(globalSearchActiveIdx, globalSearchHits.length - 1));
  const typeLabels = {
+  room: t('대화방', 'ROOM'),
   messages: t('메시지', 'MSG'),
   tasks: t('업무', 'TASK'),
   bots: t('봇', 'BOT'),
@@ -17276,12 +17433,20 @@ function renderGlobalSearch() {
   const titleEl = el('span', 'gs-hit-title');
   appendHighlightedText(titleEl, hit.title, query);
   body.append(titleEl);
-  if (hit.snippet) {
+  const subText = hit.subtitle || hit.snippet || '';
+  if (subText) {
    const snipEl = el('span', 'gs-hit-snippet');
-   appendHighlightedText(snipEl, hit.snippet, query);
+   appendHighlightedText(snipEl, subText, query);
    body.append(snipEl);
   }
-  const metaTxt = hit.sentAt ? relative(hit.sentAt) : (hit.type === 'bots' ? (hit.role || 'bot') : '');
+  const roomKindMeta = hit.roomKind === 'task'
+   ? t('업무방', 'task')
+   : (hit.roomKind === 'direct'
+    ? '1:1'
+    : (hit.roomKind === 'all' ? t('전체', 'all') : (hit.roomKind === 'group' ? t('그룹', 'group') : t('대화방', 'room'))));
+  const metaTxt = hit.sentAt
+   ? relative(hit.sentAt)
+   : (hit.type === 'room' ? roomKindMeta : (hit.type === 'bots' ? (hit.role || 'bot') : ''));
   const metaEl = el('span', 'gs-hit-meta', metaTxt);
   btn.append(badge, body, metaEl);
   btn.addEventListener('mousemove', () => {
