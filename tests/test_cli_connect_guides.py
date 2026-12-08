@@ -808,9 +808,17 @@ console.log(JSON.stringify(cases.map(([name, peer, expected]) => ({
                 )
                 self.assertIn('대표님(CEO, to_id: "human")', prompt)
 
-        # Broker cloud bootstrap prompt guides Muse instance bridge first + quiet coalesce fallback + CEO greeting
-        broker_prompt = BROKER[BROKER.index("const prompt = [") : BROKER.index("let messageId: number | null = null;")]
-        self.assertIn(install_cmd, broker_prompt)
+        # Broker cloud bootstrap prompt guides safe inspect-before-run Muse bridge first (no curl|sh) + quiet coalesce fallback + CEO greeting
+        cloud_bootstrap = BROKER[
+            BROKER.index("function createCloudBootstrap(") : BROKER.index("let messageId: number | null = null;")
+        ]
+        broker_prompt = cloud_bootstrap[cloud_bootstrap.index("const prompt = [") :]
+        self.assertIn(
+            "https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh",
+            broker_prompt,
+        )
+        self.assertIn("내용을 직접 검토한 뒤 로컬 저장 후 sh로 실행해 단일 peers 바이너리 설치", broker_prompt)
+        self.assertNotIn("| sh", broker_prompt)
         self.assertIn("peers_client.py listen --exec", broker_prompt)
         self.assertIn("대기 토큰 0", broker_prompt)
         self.assertIn("백그라운드 실행이 불가한 임시 샌드박스 전용 fallback", broker_prompt)
