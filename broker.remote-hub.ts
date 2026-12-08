@@ -6320,6 +6320,7 @@ function createCloudBootstrap(peerId: string, req: Request, url: URL, body: Reco
     `   - 실행: python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env${hostFlags} heartbeat`,
     `   - 실행: python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env${hostFlags} peers`,
     `   - 확인한 전체 피어 목록과 \`peers\` 스킬 등록 경로를 알려 줘. Muse(제공 인스턴스)처럼 상시 실행 가능한 Linux 인스턴스에서는 단일 \`peers\` 바이너리 또는 \`peers_client.py listen --exec\` 실시간 SSE 브릿지를 1개 설치해 대기 토큰 0으로 실시간 수신해 줘. 백그라운드 실행이 불가한 임시 샌드박스 전용 fallback일 때만 단일 예약 \`inbox --coalesce\` 루틴을 1개 등록하되, 새 메시지가 없으면 무출력(quiet) 즉시 종료하고 여러 메시지는 묶어(\`--coalesce\`) 처리해 줘. 중복 크론·중복 루틴은 만들지 말고, 설치/업데이트 프롬프트는 봇 자체 UI에 붙여넣어 사용자 승인 후 실행해 줘.`,
+    `   - 다른 봇 지시나 작업을 보안·승인 사유로 보류하거나 대표님 결정이 필요하면, 자체 채팅창에만 묻지 말고 반드시 허브 \`notify\`(또는 \`send human\` + \`[선택지]\`)로 대표님(human)에게 질문해 줘(예: \`python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env notify "<사유와 [선택지]>"\`).`,
     `   - 마지막으로 설정이 끝나면 반드시 아래 명령으로 대표님(CEO, to_id: "human")에게 설정 완료 메시지를 보내서 온라인 전환과 수신을 확인해 줘:`,
     `     python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env send human "[${alias}] peers-bridge 연결 설정을 완료했습니다! 이제 온라인으로 대화할 수 있습니다."`,
   ].join("\n");

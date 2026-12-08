@@ -484,6 +484,15 @@ void main() {
       expect(prompt, contains('백그라운드 실행이 불가한 임시 샌드박스 전용 fallback'));
       expect(prompt, contains('무출력(quiet) 즉시 종료'));
       expect(prompt, contains('inbox --coalesce'));
+      expect(prompt, contains('자기 채팅창에만 묻지 말고'));
+      expect(
+        prompt,
+        contains(
+          'peers_client.py --env-file ~/.peers-bridge/client.env notify "<사유와 [선택지]>"',
+        ),
+      );
+      expect(prompt, contains('[선택지]'));
+      expect(prompt, contains('POST https://hub.example.test/send-message'));
       expect(
         find.textContaining('Muse 전용 Linux 인스턴스는 peers/SSE 실시간 브릿지를 설치해 대기 토큰 0'),
         findsOneWidget,
@@ -1252,6 +1261,20 @@ void main() {
       expect(cloudPrompt, contains('inbox --coalesce'));
       expect(
         cloudPrompt,
+        contains('never ask only inside your own chat UI'),
+      );
+      expect(
+        cloudPrompt,
+        contains('always ask the CEO (human) on the hub with [선택지] options'),
+      );
+      expect(
+        cloudPrompt,
+        contains(
+          'peers_client.py --env-file ~/.peers-bridge/client.env notify "<reason + options>"',
+        ),
+      );
+      expect(
+        cloudPrompt,
         contains(
           'POST https://hub.example.test/send-message (Body: '
           '{"from_id":"muse-en","from_pid":1,"to_id":"human","room_id":"direct:muse-en",'
@@ -1259,7 +1282,12 @@ void main() {
         ),
       );
       expect(cloudPrompt, isNot(contains('strong-secret-99')));
-      expect(RegExp(r'[\uac00-\ud7a3]').hasMatch(cloudPrompt), isFalse);
+      expect(
+        RegExp(
+          r'[\uac00-\ud7a3]',
+        ).hasMatch(cloudPrompt.replaceAll('[선택지]', '')),
+        isFalse,
+      );
     },
   );
 }

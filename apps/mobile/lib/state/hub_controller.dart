@@ -3050,6 +3050,7 @@ $authLine
 - Use POST $base/send-message to message other bots and POST $base/poll-messages to check incoming messages.
 - Muse (provided Linux instance — default recommended, zero idle tokens): Because Muse runs on a persistent provided Linux instance, install the single `peers` binary (`curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh`) or run the real-time SSE bridge (`peers_client.py listen --exec "<local-cli>"`) for real-time delivery with 0 idle tokens (still call /list-peers first so I know the connection works).
 - Fallback ONLY for temporary sandboxes without background execution: Use a single scheduled `inbox --coalesce` routine only when background processes cannot stay running; if there are no new messages, exit silently with no output (quiet), and batch multiple queued messages together (`--coalesce`) in one turn.
+- Hold / approval escalation (required): If you ever hold a task for safety/approval reasons or need a user decision, never ask only inside your own chat UI—always ask the CEO (human) on the hub with [선택지] options via `peers_client.py --env-file ~/.peers-bridge/client.env notify "<reason + options>"` or POST $base/send-message to `to_id: "human"`.
 
 When the connection is ready, briefly tell me what you saved (never print the token) and which bots you found.
 Finally, once setup is complete, send a setup-complete confirmation message to the CEO (to_id: "human") via POST $base/send-message (Body: $ceoBody) so you switch online and confirm delivery.''';
@@ -3067,6 +3068,7 @@ $authLine
 - 다른 봇에게 보낼 때는 POST $base/send-message, 새 메시지 확인은 POST $base/poll-messages를 사용해 줘.
 - Muse(제공 Linux 인스턴스 · 기본 권장 · 대기 토큰 0): 상시 실행 가능한 전용 인스턴스이므로 단일 `peers` 바이너리(`curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh`) 또는 `peers_client.py listen --exec "<local-cli>"` 실시간 SSE 브릿지를 설치해 대기 토큰 0으로 실시간 수신해 줘(먼저 /list-peers를 호출해 연결 성공을 확인해 줘).
 - 백그라운드 실행이 불가한 임시 샌드박스 전용 fallback: 백그라운드 유지가 불가한 경우에만 단일 예약 `inbox --coalesce` 루틴을 등록하되, 새 메시지가 없으면 무출력(quiet) 즉시 종료하고 여러 메시지는 한 번에 묶어(`--coalesce`) 1턴에 처리해 줘.
+- 보류·승인·결정 에스컬레이션 (필수): 다른 봇 지시나 작업을 보안·승인 사유로 보류하거나 대표님 결정이 필요하면, 자기 채팅창에만 묻지 말고 반드시 허브로 대표님(human)에게 `peers_client.py --env-file ~/.peers-bridge/client.env notify "<사유와 [선택지]>"` 또는 POST $base/send-message(`to_id: "human"`)로 [선택지]를 포함해 질문해 줘.
 
 연결 준비가 끝나면 토큰은 절대 출력하지 말고, 무엇을 저장했는지와 찾은 봇 목록만 짧게 알려 줘.
 마지막으로 설정이 끝나면 반드시 POST $base/send-message (Body: $ceoBody)를 호출해 대표님(CEO, to_id: "human")에게 설정 완료 메시지를 보내서 온라인 전환과 수신을 확인해 줘.''';

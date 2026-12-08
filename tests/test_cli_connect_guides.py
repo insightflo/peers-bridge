@@ -716,7 +716,7 @@ console.log(JSON.stringify(cases.map(([name, peer, expected]) => ({
         for key in ("cloudTokenFree", "cloudNoAuth", "cloudToken"):
             with self.subTest(prompt=f"en:{key}"):
                 prompt = snippets_en[key]
-                self.assertFalse(hangul.search(prompt))
+                self.assertFalse(hangul.search(prompt.replace("[선택지]", "")))
                 self.assertIn('to_id: "human"', prompt)
                 self.assertIn(
                     'send human "[Muse] peers-bridge setup is complete! I am now online and ready."',
@@ -1067,6 +1067,59 @@ console.log(JSON.stringify({
             rt_section.index("\n2. "),
             top_level_ceo.start(),
         )
+
+    def test_cloud_bot_notify_escalation_rule_and_bundle_manifest_hint(self) -> None:
+        snippets_en = rendered_guide_snippets("en")
+        snippets_ko = rendered_guide_snippets("ko")
+        hangul = re.compile(r"[\uac00-\ud7a3\u3130-\u318f]")
+
+        for key in ("cloudToken", "cloudTokenFree", "cloudNoAuth"):
+            with self.subTest(lang="en", key=key):
+                prompt = snippets_en[key]
+                self.assertNotIn("tok123", prompt)
+                self.assertFalse(hangul.search(prompt.replace("[선택지]", "")))
+                self.assertIn("/bundle/manifest", prompt)
+                self.assertIn("raw GitHub fallback", prompt)
+                self.assertIn("never ask only inside your own chat UI", prompt)
+                self.assertIn("always ask the CEO (human) on the hub with [선택지] options", prompt)
+                self.assertIn("via notify or send-message", prompt)
+                self.assertIn(
+                    'peers_client.py --env-file ~/.peers-bridge/client.env notify "<reason + options>"',
+                    prompt,
+                )
+
+            with self.subTest(lang="ko", key=key):
+                prompt = snippets_ko[key]
+                self.assertNotIn("tok123", prompt)
+                self.assertIn("/bundle/manifest", prompt)
+                self.assertIn("raw GitHub", prompt)
+                self.assertIn("자기 채팅창에만 묻지 말고", prompt)
+                self.assertIn("반드시 허브로 대표님(human)에게 notify 또는 send-message로 [선택지]를 포함해 질문해 줘", prompt)
+                self.assertIn(
+                    'peers_client.py --env-file ~/.peers-bridge/client.env notify "<사유와 [선택지]>"',
+                    prompt,
+                )
+
+        # Broker createCloudBootstrap prompt includes the notify + [선택지] escalation rule
+        broker_prompt = BROKER[BROKER.index("const prompt = [") : BROKER.index("let messageId: number | null = null;")]
+        self.assertIn("자체 채팅창에만 묻지 말고", broker_prompt)
+        self.assertIn(r"\`notify\`(또는 \`send human\` + \`[선택지]\`)", broker_prompt)
+        self.assertIn('notify "<사유와 [선택지]>"', broker_prompt)
+
+        # SKILL.md Cloud Bot / Muse section includes mandatory top-level escalation rule (4.)
+        rt_section = PEERS_SKILL[
+            PEERS_SKILL.index("#### Real-Time Receiving vs Scheduled Fallback") : PEERS_SKILL.index("### 4. Heartbeat")
+        ]
+        escalation_step = re.search(
+            r"^4\.\s+.*\$PEERS notify.*send-message.*\[선택지\].*\$PEERS approval-request",
+            rt_section,
+            re.M,
+        )
+        self.assertIsNotNone(
+            escalation_step,
+            "SKILL.md must include a top-level step 4. mandatory hub escalation rule with notify, send-message, [선택지], and approval-request.",
+        )
+        self.assertIn("CEO (`human`)", rt_section[escalation_step.start() :])
 
 
 if __name__ == "__main__":
