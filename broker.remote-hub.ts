@@ -4143,6 +4143,7 @@ const REMOTE_UPDATE_BRIDGE_ADAPTERS = new Set([
   "herdr_bridge.py",
   "grokbot_bridge.py",
   "service_bridge.py",
+  "cli_bridge.py",
 ]);
 const REMOTE_UPDATE_UPDATED_RETENTION_MS = 60_000;
 const REMOTE_UPDATE_STALE_MS = 10 * 60_000;
@@ -4323,18 +4324,28 @@ function sanitizeClientMetaField(value: unknown, maxLen: number): string | null 
   return trimmed;
 }
 
+function sanitizeRegisterRole(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 32 || /[\x00-\x1f\x7f]/.test(trimmed)) return null;
+  if (trimmed.toLowerCase() === "human") return null;
+  return trimmed;
+}
+
 function applyClientMeta(peerId: string, body: Record<string, unknown>): void {
   const ver = sanitizeClientMetaField(body.client_version, 32);
   const adapter = sanitizeClientMetaField(body.client_adapter, 64);
   const sha = sanitizeClientMetaField(body.client_sha256, 64);
-  if (ver === null && adapter === null && sha === null) return;
+  const role = sanitizeRegisterRole(body.role);
+  if (ver === null && adapter === null && sha === null && role === null) return;
   db.run(
     `UPDATE peers SET
        client_version = COALESCE(?, client_version),
        client_adapter = COALESCE(?, client_adapter),
-       client_sha256 = COALESCE(?, client_sha256)
+       client_sha256 = COALESCE(?, client_sha256),
+       role = COALESCE(?, role)
      WHERE id = ?`,
-    [ver, adapter, sha, peerId],
+    [ver, adapter, sha, role, peerId],
   );
 }
 
@@ -4344,6 +4355,7 @@ const BUNDLE_FILES: Record<string, { rel: string; contentType: string }> = {
   "herdr_bridge.py": { rel: "./herdr_bridge.py", contentType: "text/x-python; charset=utf-8" },
   "grokbot_bridge.py": { rel: "./grokbot_bridge.py", contentType: "text/x-python; charset=utf-8" },
   "service_bridge.py": { rel: "./service_bridge.py", contentType: "text/x-python; charset=utf-8" },
+  "cli_bridge.py": { rel: "./cli_bridge.py", contentType: "text/x-python; charset=utf-8" },
   "SKILL.md": { rel: "./skills/peers/SKILL.md", contentType: "text/markdown; charset=utf-8" },
 };
 
@@ -5557,7 +5569,7 @@ async function testServicePeer(peerId: string): Promise<Response> {
   }
 }
 
-const BOOTSTRAP_TTL_MS = 10 * 60_000;
+const BOOTSTRAP_TTL_MS = 30 * 60_000;
 const BOOTSTRAP_MAX_ENTRIES = 200;
 interface CloudBootstrapEntry {
   peerId: string;
@@ -5729,14 +5741,14 @@ function createCloudBootstrap(peerId: string, req: Request, url: URL, body: Reco
     `   - \`peers\` 스킬 (봇 탐색·메시지·첨부파일·[선택지] 규약): ${skillSourceUrl} (또는 허브 ${hubSkillUrl})`,
     `   - 스킬은 ~/.peers-bridge/SKILL.md 에 저장하고, 네가 사용하는 스킬 폴더(예: ~/.agents/skills/peers/SKILL.md 또는 자체 스킬 저장소)에도 \`peers\` 이름으로 등록해 줘.`,
     ``,
-    `2단계 · 1회용 설정 JSON 조회 (10분 만료 · 1회 열람 후 자동 폐기):`,
+    `2단계 · 1회용 설정 JSON 조회 (30분 만료 · 1회 열람 후 자동 폐기):`,
     `   - GET ${installUrl}`,
     `   - 반환된 JSON의 broker_url, broker_auth, alias 값(및 PEERS_STATE_DIR=~/.peers-bridge)을 ~/.peers-bridge/client.env (권한 600)에, peer_id·alias를 ~/.peers-bridge/state.json 에 저장해 줘.`,
     ``,
     `3단계 · 연결 확인(heartbeat) & 연결된 피어 목록 보고:`,
     `   - 실행: python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env${hostFlags} heartbeat`,
     `   - 실행: python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env${hostFlags} peers`,
-    `   - 확인한 전체 피어 목록과 \`peers\` 스킬 등록 경로를 알려 줘. (실시간 대화는 브릿지가 담당하므로 중복 수신 크론은 만들지 말고, 다른 봇을 찾거나 말 걸 때 \`peers\` 스킬을 사용해 줘.)`,
+    `   - 확인한 전체 피어 목록과 \`peers\` 스킬 등록 경로를 알려 줘. 상시 백그라운드 실행이 가능하고 로컬 에이전트 CLI가 있는 경우에만 SSE \`listen --exec\` 실시간 수신을 1개 설치해 줘. 둘 중 하나라도 없으면 클라우드 샌드박스에서는 SSE 대신 단일 예약 \`inbox --coalesce\` 루틴만 등록해 줘. 중복 크론·중복 루틴은 만들지 말고, 클라우드 샌드박스 설치/업데이트 프롬프트는 봇 자체 UI에 붙여넣어 사용자 승인 후 실행해 줘.`,
   ].join("\n");
 
   let messageId: number | null = null;

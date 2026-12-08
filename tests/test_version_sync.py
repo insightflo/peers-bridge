@@ -36,6 +36,7 @@ def test_versions_stay_in_sync_across_repo() -> None:
         ("grokbot_bridge.py", "BRIDGE_VERSION"),
         ("peers_client.py", "CLIENT_VERSION"),
         ("service_bridge.py", "BRIDGE_VERSION"),
+        ("cli_bridge.py", "BRIDGE_VERSION"),
     ):
         source = (ROOT / filename).read_text(encoding="utf-8")
         m_py = re.search(rf"^{constant}\s*=\s*\"([0-9]+\.[0-9]+\.[0-9]+)\"\s*$", source, re.M)
