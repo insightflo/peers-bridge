@@ -31,7 +31,7 @@ import {
 import { lookup as dnsLookup } from "node:dns/promises";
 import { isIPv6 } from "node:net";
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 const FALLBACK_HUB_VERSION = "0.3.11";
 function readHubVersion(): string {
@@ -4594,12 +4594,30 @@ type RemotePeerUpdateEntry = {
 };
 
 const remotePeerUpdates = new Map<string, RemotePeerUpdateEntry>();
-const REMOTE_UPDATE_BRIDGE_ADAPTERS = new Set([
+const PEERS_BINARY_PLATFORMS = [
+  "peers-darwin-arm64",
+  "peers-linux-arm64",
+  "peers-linux-amd64",
+  "peers-windows-amd64.exe",
+] as const;
+type PeersBinaryPlatform = (typeof PEERS_BINARY_PLATFORMS)[number];
+const PEERS_BINARY_PLATFORM_SET = new Set<string>(PEERS_BINARY_PLATFORMS);
+const configuredPeersBinDir = (process.env.CLAUDE_PEERS_BIN_DIR ?? "").trim();
+const PEERS_BIN_DIR = resolve(import.meta.dir, configuredPeersBinDir || "dist");
+const PEERS_RELEASE_BASE_URL = `https://github.com/insightflo/peers-bridge/releases/download/v${HUB_VERSION}`;
+
+function isPeersBinaryPlatform(name: string): name is PeersBinaryPlatform {
+  return PEERS_BINARY_PLATFORM_SET.has(name);
+}
+
+const REMOTE_UPDATE_BRIDGE_ADAPTERS = new Set<string>([
   "openbot_bridge.py",
   "herdr_bridge.py",
   "grokbot_bridge.py",
   "service_bridge.py",
   "cli_bridge.py",
+  "peers",
+  ...PEERS_BINARY_PLATFORMS,
 ]);
 const REMOTE_UPDATE_UPDATED_RETENTION_MS = 60_000;
 const REMOTE_UPDATE_STALE_MS = 10 * 60_000;
@@ -4640,6 +4658,12 @@ function peerMatchesBundleSha256(peer: PeerWithAlias, parentHost?: PeerWithAlias
   const adapter = effectiveClientAdapter(peer, parentHost);
   const sha = effectiveClientSha256(peer, parentHost);
   if (!adapter || !sha) return false;
+  if (adapter === "peers") {
+    return PEERS_BINARY_PLATFORMS.some((platform) => {
+      const bundleSha = getPeersBinarySha256Sync(platform);
+      return Boolean(bundleSha && bundleSha.toLowerCase() === sha);
+    });
+  }
   const bundleSha = getBundleFileSha256Sync(adapter);
   return Boolean(bundleSha && bundleSha.toLowerCase() === sha);
 }
@@ -4671,7 +4695,9 @@ function classifyPeerUpdateMode(peer: PeerWithAlias, parentHost?: PeerWithAlias 
   if (
     peer.kind === "openbot-host" ||
     parentHost?.kind === "openbot-host" ||
-    REMOTE_UPDATE_BRIDGE_ADAPTERS.has(effectiveAdapter)
+    REMOTE_UPDATE_BRIDGE_ADAPTERS.has(effectiveAdapter) ||
+    effectiveAdapter === "peers" ||
+    effectiveAdapter.startsWith("peers-")
   ) {
     return "remote_bridge";
   }
@@ -4812,6 +4838,8 @@ const BUNDLE_FILES: Record<string, { rel: string; contentType: string }> = {
   "grokbot_bridge.py": { rel: "./grokbot_bridge.py", contentType: "text/x-python; charset=utf-8" },
   "service_bridge.py": { rel: "./service_bridge.py", contentType: "text/x-python; charset=utf-8" },
   "cli_bridge.py": { rel: "./cli_bridge.py", contentType: "text/x-python; charset=utf-8" },
+  "install.sh": { rel: "./scripts/install.sh", contentType: "text/x-shellscript; charset=utf-8" },
+  "install.ps1": { rel: "./scripts/install.ps1", contentType: "text/plain; charset=utf-8" },
   "SKILL.md": { rel: "./skills/peers/SKILL.md", contentType: "text/markdown; charset=utf-8" },
 };
 
@@ -4834,7 +4862,46 @@ async function computeBundleEntry(name: string): Promise<{ sha256: string; size:
   return { sha256, size: stat.size, url: `/api/bundle/${encodeURIComponent(name)}` };
 }
 
+function getPeersBinaryInfoSync(name: string): { sha256: string; size: number } | null {
+  if (!isPeersBinaryPlatform(name)) return null;
+  try {
+    const filePath = join(PEERS_BIN_DIR, name);
+    const stat = statSync(filePath);
+    if (!stat.isFile()) return null;
+    const cacheKey = `binary:${name}`;
+    const cached = bundleHashCache.get(cacheKey);
+    if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+      return { sha256: cached.sha256, size: cached.size };
+    }
+    const sha256 = createHash("sha256").update(readFileSync(filePath)).digest("hex");
+    bundleHashCache.set(cacheKey, { mtimeMs: stat.mtimeMs, size: stat.size, sha256 });
+    return { sha256, size: stat.size };
+  } catch {
+    return null;
+  }
+}
+
+function getPeersBinarySha256Sync(name: string): string | null {
+  return getPeersBinaryInfoSync(name)?.sha256 ?? null;
+}
+
+async function computePeersBinaryEntry(name: string): Promise<{ sha256: string; size: number; url: string } | null> {
+  const info = getPeersBinaryInfoSync(name);
+  if (!info) return null;
+  return { sha256: info.sha256, size: info.size, url: `/api/bundle/${encodeURIComponent(name)}` };
+}
+
 function getBundleFileSha256Sync(name: string): string | null {
+  if (name === "peers") {
+    for (const platform of PEERS_BINARY_PLATFORMS) {
+      const sha256 = getPeersBinarySha256Sync(platform);
+      if (sha256) return sha256;
+    }
+    return null;
+  }
+  if (isPeersBinaryPlatform(name)) {
+    return getPeersBinarySha256Sync(name);
+  }
   const spec = BUNDLE_FILES[name];
   if (!spec) return null;
   try {
@@ -4855,16 +4922,52 @@ function getBundleFileSha256Sync(name: string): string | null {
 async function getBundleManifest(): Promise<{
   version: string;
   files: Record<string, { sha256: string; size: number; url: string }>;
+  binaries: {
+    version: string;
+    release_base_url: string;
+    checksums_url: string;
+    platforms: string[];
+  };
 }> {
   const files: Record<string, { sha256: string; size: number; url: string }> = {};
   for (const name of Object.keys(BUNDLE_FILES)) {
     const entry = await computeBundleEntry(name);
     if (entry) files[name] = entry;
   }
-  return { version: HUB_VERSION, files };
+  for (const platform of PEERS_BINARY_PLATFORMS) {
+    const entry = await computePeersBinaryEntry(platform);
+    if (entry) files[platform] = entry;
+  }
+  return {
+    version: HUB_VERSION,
+    files,
+    binaries: {
+      version: HUB_VERSION,
+      release_base_url: PEERS_RELEASE_BASE_URL,
+      checksums_url: `${PEERS_RELEASE_BASE_URL}/peers-checksums.txt`,
+      platforms: [...PEERS_BINARY_PLATFORMS],
+    },
+  };
 }
 
 async function serveBundleFile(name: string): Promise<Response> {
+  if (name.includes("..") || name.includes("/") || name.includes("\\")) {
+    return Response.json({ error: "bundle_file_not_found" }, { status: 404 });
+  }
+  if (isPeersBinaryPlatform(name)) {
+    const entry = await computePeersBinaryEntry(name);
+    if (!entry) return Response.json({ error: "bundle_file_unavailable" }, { status: 404 });
+    return new Response(Bun.file(join(PEERS_BIN_DIR, name)), {
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Disposition": `attachment; filename="${name}"`,
+        "X-Bundle-Version": HUB_VERSION,
+        "X-Bundle-Sha256": entry.sha256,
+      },
+    });
+  }
   const spec = BUNDLE_FILES[name];
   if (!spec) return Response.json({ error: "bundle_file_not_found" }, { status: 404 });
   const entry = await computeBundleEntry(name);
