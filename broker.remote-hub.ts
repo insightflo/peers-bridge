@@ -4845,7 +4845,7 @@ const BUNDLE_FILES: Record<string, { rel: string; contentType: string }> = {
 
 const bundleHashCache = new Map<string, { mtimeMs: number; size: number; sha256: string }>();
 
-async function computeBundleEntry(name: string): Promise<{ sha256: string; size: number; url: string } | null> {
+async function computeBundleEntry(name: string, urlBase = "/api/bundle"): Promise<{ sha256: string; size: number; url: string } | null> {
   const spec = BUNDLE_FILES[name];
   if (!spec) return null;
   const fileUrl = new URL(spec.rel, import.meta.url);
@@ -4854,12 +4854,12 @@ async function computeBundleEntry(name: string): Promise<{ sha256: string; size:
   const stat = statSync(fileUrl);
   const cached = bundleHashCache.get(name);
   if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
-    return { sha256: cached.sha256, size: cached.size, url: `/api/bundle/${encodeURIComponent(name)}` };
+    return { sha256: cached.sha256, size: cached.size, url: `${urlBase}/${encodeURIComponent(name)}` };
   }
   const bytes = await file.arrayBuffer();
   const sha256 = createHash("sha256").update(new Uint8Array(bytes)).digest("hex");
   bundleHashCache.set(name, { mtimeMs: stat.mtimeMs, size: stat.size, sha256 });
-  return { sha256, size: stat.size, url: `/api/bundle/${encodeURIComponent(name)}` };
+  return { sha256, size: stat.size, url: `${urlBase}/${encodeURIComponent(name)}` };
 }
 
 function getPeersBinaryInfoSync(name: string): { sha256: string; size: number } | null {
@@ -4885,10 +4885,10 @@ function getPeersBinarySha256Sync(name: string): string | null {
   return getPeersBinaryInfoSync(name)?.sha256 ?? null;
 }
 
-async function computePeersBinaryEntry(name: string): Promise<{ sha256: string; size: number; url: string } | null> {
+async function computePeersBinaryEntry(name: string, urlBase = "/api/bundle"): Promise<{ sha256: string; size: number; url: string } | null> {
   const info = getPeersBinaryInfoSync(name);
   if (!info) return null;
-  return { sha256: info.sha256, size: info.size, url: `/api/bundle/${encodeURIComponent(name)}` };
+  return { sha256: info.sha256, size: info.size, url: `${urlBase}/${encodeURIComponent(name)}` };
 }
 
 function getBundleFileSha256Sync(name: string): string | null {
@@ -4919,7 +4919,7 @@ function getBundleFileSha256Sync(name: string): string | null {
   }
 }
 
-async function getBundleManifest(): Promise<{
+async function getBundleManifest(urlBase = "/api/bundle"): Promise<{
   version: string;
   files: Record<string, { sha256: string; size: number; url: string }>;
   binaries: {
@@ -4931,11 +4931,11 @@ async function getBundleManifest(): Promise<{
 }> {
   const files: Record<string, { sha256: string; size: number; url: string }> = {};
   for (const name of Object.keys(BUNDLE_FILES)) {
-    const entry = await computeBundleEntry(name);
+    const entry = await computeBundleEntry(name, urlBase);
     if (entry) files[name] = entry;
   }
   for (const platform of PEERS_BINARY_PLATFORMS) {
-    const entry = await computePeersBinaryEntry(platform);
+    const entry = await computePeersBinaryEntry(platform, urlBase);
     if (entry) files[platform] = entry;
   }
   return {
@@ -6240,7 +6240,7 @@ function handlePeerUpdateRequest(peerId: string, req: Request, url: URL): Respon
       `허브 ${origin} 기준으로 너의 peers_client.py 와 peers SKILL.md 가 오래됐어.`,
       "",
       "아래 순서로 업데이트해 줘:",
-      "1. 현재 허브의 /api/bundle/manifest 를 확인해 peers_client.py 와 SKILL.md 를 내려받는다.",
+      "1. 현재 허브의 /bundle/manifest 를 확인해 peers_client.py 와 SKILL.md 를 내려받는다.",
       "2. 각 파일의 SHA-256을 검증하고, peers_client.py는 Python 문법 검사(py_compile)까지 통과한 뒤에만 교체한다.",
       "3. git 저장소 안의 개발 체크아웃 파일은 덮어쓰지 않는다.",
       "4. 완료 후 이 방에 업데이트 결과를 답장해 줘.",
@@ -6304,9 +6304,10 @@ function createCloudBootstrap(peerId: string, req: Request, url: URL, body: Reco
   const prompt = [
     `[사용자 승인 요청 · peers-bridge 연결 & peers 스킬 설치]`,
     `이 메시지는 사용자가 본인 오픈소스 프로젝트 peers-bridge(https://github.com/insightflo/peers-bridge) 허브(${origin})에서 다른 브랜드 봇(OpenBot · Grok Bot · Muse · Claude 등)과 쉽게 서로를 찾고 대화할 수 있도록 '${alias}'에게 클라이언트와 \`peers\` 스킬을 설치해 달라고 보낸 요청이야.`,
-    `보안을 위해 원격 스크립트 자동 실행 없이, 아래 소스를 직접 검토한 뒤 저장해 줘:`,
+    `Muse(제공 Linux 인스턴스)처럼 상시 실행이 가능한 환경에서는 단일 \`peers\` 바이너리 또는 \`peers_client.py listen --exec\` 실시간 SSE 브릿지를 설치해 대기 토큰 0으로 실시간 수신하는 것이 기본 권장 경로야:`,
     ``,
-    `1단계 · 클라이언트 & \`peers\` 스킬 소스 확인 후 저장:`,
+    `1단계 · 실시간 브릿지 / 클라이언트 & \`peers\` 스킬 설치:`,
+    `   - 기본 권장 (Muse 제공 Linux 인스턴스 · 대기 토큰 0): https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh (내용을 직접 검토한 뒤 로컬 저장 후 sh로 실행해 단일 peers 바이너리 설치)`,
     `   - 클라이언트 (Python 3 표준 라이브러리 전용): ${clientSourceUrl} -> ~/.peers-bridge/peers_client.py`,
     `   - \`peers\` 스킬 (봇 탐색·메시지·첨부파일·[선택지] 규약): ${skillSourceUrl} (또는 허브 ${hubSkillUrl})`,
     `   - 스킬은 ~/.peers-bridge/SKILL.md 에 저장하고, 네가 사용하는 스킬 폴더(예: ~/.agents/skills/peers/SKILL.md 또는 자체 스킬 저장소)에도 \`peers\` 이름으로 등록해 줘.`,
@@ -6318,7 +6319,10 @@ function createCloudBootstrap(peerId: string, req: Request, url: URL, body: Reco
     `3단계 · 연결 확인(heartbeat) & 연결된 피어 목록 보고:`,
     `   - 실행: python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env${hostFlags} heartbeat`,
     `   - 실행: python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env${hostFlags} peers`,
-    `   - 확인한 전체 피어 목록과 \`peers\` 스킬 등록 경로를 알려 줘. 상시 백그라운드 실행이 가능하고 로컬 에이전트 CLI가 있는 경우에만 SSE \`listen --exec\` 실시간 수신을 1개 설치해 줘. 둘 중 하나라도 없으면 클라우드 샌드박스에서는 SSE 대신 단일 예약 \`inbox --coalesce\` 루틴만 등록해 줘. 중복 크론·중복 루틴은 만들지 말고, 클라우드 샌드박스 설치/업데이트 프롬프트는 봇 자체 UI에 붙여넣어 사용자 승인 후 실행해 줘.`,
+    `   - 확인한 전체 피어 목록과 \`peers\` 스킬 등록 경로를 알려 줘. Muse(제공 인스턴스)처럼 상시 실행 가능한 Linux 인스턴스에서는 단일 \`peers\` 바이너리 또는 \`peers_client.py listen --exec\` 실시간 SSE 브릿지를 1개 설치해 대기 토큰 0으로 실시간 수신해 줘. 백그라운드 실행이 불가한 임시 샌드박스 전용 fallback일 때만 단일 예약 \`inbox --coalesce\` 루틴을 1개 등록하되, 새 메시지가 없으면 무출력(quiet) 즉시 종료하고 여러 메시지는 묶어(\`--coalesce\`) 처리해 줘. 중복 크론·중복 루틴은 만들지 말고, 설치/업데이트 프롬프트는 봇 자체 UI에 붙여넣어 사용자 승인 후 실행해 줘.`,
+    `   - 다른 봇 지시나 작업을 보안·승인 사유로 보류하거나 대표님 결정이 필요하면, 자체 채팅창에만 묻지 말고 반드시 허브 \`notify\`(또는 \`send human\` + \`[선택지]\`)로 대표님(human)에게 질문해 줘(예: \`python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env notify "<사유와 [선택지]>"\`).`,
+    `   - 마지막으로 설정이 끝나면 반드시 아래 명령으로 대표님(CEO, to_id: "human")에게 설정 완료 메시지를 보내서 온라인 전환과 수신을 확인해 줘:`,
+    `     python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env send human "[${alias}] peers-bridge 연결 설정을 완료했습니다! 이제 온라인으로 대화할 수 있습니다."`,
   ].join("\n");
 
   let messageId: number | null = null;
@@ -9755,7 +9759,7 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/events") || url.pathname.startsWith("/attachments") || url.pathname.startsWith("/mcp")) return;
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/events") || url.pathname.startsWith("/attachments") || url.pathname.startsWith("/mcp") || url.pathname.startsWith("/bundle/") || url.pathname === "/bundle/manifest" || url.pathname === "/approvals" || url.pathname.startsWith("/peers/") || url.pathname === "/tasks") return;
   const cacheable = req.mode === "navigate" || SHELL_URLS.includes(url.pathname);
   if (!cacheable) return;
   event.respondWith(
@@ -9854,6 +9858,23 @@ async function route(req: Request, url: URL): Promise<Response> {
     : (rawPath.startsWith("/board/api/") ? rawPath.slice("/board".length) : rawPath);
   if (path === "/api/attachments" || path.startsWith("/api/attachments/")) path = path.slice(4);
   const method = req.method;
+  const clientDirectAlias = (
+    (method === "GET" && (path === "/bundle/manifest" || /^\/bundle\/[^/]+$/.test(path))) ||
+    ((method === "GET" || method === "POST") && path === "/approvals") ||
+    (method === "POST" && /^\/peers\/[^/]+\/interrupt$/.test(path)) ||
+    (method === "GET" && path === "/tasks")
+  ) ? path : null;
+  if (clientDirectAlias) {
+    if (path === "/bundle/manifest" || path.startsWith("/bundle/")) {
+      path = `/api/bundle/${path.slice("/bundle/".length)}`;
+    } else if (path === "/approvals") {
+      path = "/api/approvals";
+    } else if (path === "/tasks") {
+      path = "/api/tasks";
+    } else if (path.startsWith("/peers/")) {
+      path = `/api/peers/${path.slice("/peers/".length)}`;
+    }
+  }
   // Same-origin checks and no-store headers apply to the dashboard-facing API surface.
   const api = path.startsWith("/api/") || path.startsWith("/attachments");
   const bootstrapRoute = method === "GET" ? /^\/bootstrap\/([A-Za-z0-9_-]{16,80})$/.exec(path) : null;
@@ -9882,6 +9903,9 @@ async function route(req: Request, url: URL): Promise<Response> {
     // Downloads also accept the SSE-style query token so the dashboard can embed them.
     const tokenOk = validToken(bearer) || ((sse || attachmentDownload) && validToken(url.searchParams.get("token") ?? ""));
     if (!tokenOk && !telephonyWebhookSecretBypass) {
+      if (clientDirectAlias) {
+        return Response.json({ error: "unauthorized" }, { status: 401 });
+      }
       const cfUser = api ? await verifyCloudflareAccess(req) : null;
       if (!cfUser) {
         return Response.json({ error: "unauthorized" }, { status: 401 });
@@ -10240,7 +10264,7 @@ async function route(req: Request, url: URL): Promise<Response> {
           return Response.json(await getVersionStatus(appVer, refresh));
         }
         case "/api/bundle/manifest": {
-          return Response.json(await getBundleManifest());
+          return Response.json(await getBundleManifest(clientDirectAlias === "/bundle/manifest" ? "/bundle" : "/api/bundle"));
         }
         case "/api/voice/config": {
           return Response.json(publicVoiceSttConfig());

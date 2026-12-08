@@ -634,7 +634,28 @@ def self_update_from_hub(
 ) -> dict[str, Any]:
     """Download this adapter (and optionally the peers skill) after SHA+syntax verification."""
     client = HubClient(broker_url, broker_auth)
-    manifest = client.request("GET", "/api/bundle/manifest", None, timeout=15.0)
+
+    def _request_manifest(path: str) -> dict[str, Any]:
+        raw = client.request_bytes("GET", path, None, timeout=15.0)
+        value = json.loads(raw.decode("utf-8"))
+        if not isinstance(value, dict):
+            raise ValueError(f"bundle manifest at {path} is not a JSON object")
+        return value
+
+    manifest: dict[str, Any] | None = None
+    manifest_error: Exception | None = None
+    for path in ("/bundle/manifest", "/api/bundle/manifest"):
+        try:
+            manifest = _request_manifest(path)
+            break
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                raise
+            manifest_error = exc
+        except ValueError as exc:
+            manifest_error = exc
+    if manifest is None:
+        raise ValueError("bundle manifest unavailable from direct and API routes") from manifest_error
     files = manifest.get("files") if isinstance(manifest.get("files"), dict) else {}
     result: dict[str, Any] = {
         "ok": True,
@@ -646,7 +667,18 @@ def self_update_from_hub(
     }
 
     def fetch(name: str) -> bytes:
-        return client.request_bytes("GET", f"/api/bundle/{urllib.parse.quote(name, safe='')}", None, timeout=20.0)
+        quoted = urllib.parse.quote(name, safe="")
+        direct_path = f"/bundle/{quoted}"
+        fallback_path = f"/api/bundle/{quoted}"
+        try:
+            raw = client.request_bytes("GET", direct_path, None, timeout=20.0)
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                raise
+            return client.request_bytes("GET", fallback_path, None, timeout=20.0)
+        if raw.strip() == b"claude-peers broker":
+            return client.request_bytes("GET", fallback_path, None, timeout=20.0)
+        return raw
 
     script_target = (target_path or Path(__file__)).expanduser().resolve()
     entry = files.get(BRIDGE_ADAPTER)

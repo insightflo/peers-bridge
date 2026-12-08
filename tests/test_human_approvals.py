@@ -622,7 +622,7 @@ class BridgeAndClientUnitTests(unittest.TestCase):
         self.assertEqual(result, {"ok": True})
         request_json.assert_called_once_with(
             "POST",
-            "/api/approvals",
+            "/approvals",
             {
                 "requester_id": "override-peer",
                 "title": "승인해주세요",

@@ -281,11 +281,15 @@ func grokRowsToMarkdown(rows []grokRow) string {
 }
 
 func (a *GrokBotAgent) snapshotGrokRows(ctx context.Context) ([]grokRow, error) {
-	v, err := a.CDP.Evaluate(ctx, grokSnapshotExpr)
-	if err != nil {
+	var raw []map[string]any
+	if err := evalCDPJSON(ctx, a.CDP, &raw, grokSnapshotExpr); err != nil {
 		return nil, err
 	}
-	return grokRowsFromValue(v), nil
+	values := make([]any, 0, len(raw))
+	for _, item := range raw {
+		values = append(values, item)
+	}
+	return grokRowsFromValue(values), nil
 }
 
 func (a *GrokBotAgent) sendToGrok(ctx context.Context, prompt string) (string, error) {
@@ -295,37 +299,13 @@ func (a *GrokBotAgent) sendToGrok(ctx context.Context, prompt string) (string, e
 	if a.CDP == nil {
 		return "", fmt.Errorf("CDP client unavailable")
 	}
-	beforeRows, err := a.snapshotGrokRows(ctx)
+	driver := NewGrokBotCDPClientWithRPC(a.CDP, 60*time.Second)
+	res, err := driver.SendAndWait(ctx, "Grok Bot", prompt, GrokSendOptions{})
 	if err != nil {
-		beforeRows = nil
-	}
-	beforeKeys := grokKeySet(beforeRows)
-	if err := a.CDP.InsertText(ctx, prompt); err != nil {
 		return "", err
 	}
-	_, _ = a.CDP.Evaluate(ctx, `(()=>{const b=[...document.querySelectorAll('button')].find(x=>/send/i.test(x.getAttribute('aria-label')||x.textContent||''));if(b){b.click();return true}return false})()`)
-	deadline := time.Now().Add(60 * time.Second)
-	last := ""
-	stable := false
-	for time.Now().Before(deadline) {
-		select {
-		case <-ctx.Done():
-			return "", ctx.Err()
-		case <-time.After(1200 * time.Millisecond):
-		}
-		rows, err := a.snapshotGrokRows(ctx)
-		if err != nil {
-			continue
-		}
-		text := grokRowsToMarkdown(filterNewGrokRows(rows, beforeKeys))
-		if text == "" {
-			continue
-		}
-		if text == last && stable {
-			return text, nil
-		}
-		stable = text == last
-		last = text
+	if res == nil {
+		return "", fmt.Errorf("timed out waiting for Grok response")
 	}
-	return "", fmt.Errorf("timed out waiting for Grok response")
+	return res.Text, nil
 }

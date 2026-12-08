@@ -38,7 +38,7 @@ peers setup-mcp --cli claude --name "<label>"
 peers self-update
 ```
 
-Keep hub credentials only in a `chmod 600` env file such as `~/.peers-bridge/hub.env`; never place a bearer token on `curl` or `peers` command-line arguments. The legacy pure-Python `peers_client.py` below remains the recommended path for restricted cloud sandboxes (especially Muse) and for environments where a persistent native binary cannot run.
+Keep hub credentials only in a `chmod 600` env file such as `~/.peers-bridge/hub.env`; never place a bearer token on `curl` or `peers` command-line arguments. Dedicated Linux instances — including **Muse's provided Linux instance** — should install the single `peers` binary or run `peers_client.py listen --exec` for real-time SSE delivery with **zero idle tokens (대기 토큰 0)**. Reserve scheduled `peers_client.py` polling strictly as a fallback for temporary sandboxes where persistent background execution is unavailable.
 
 ## Client & Config Paths
 
@@ -101,14 +101,16 @@ $PEERS reply <msg_id> "<your reply>" --file /path/to/output.png
 - Never stay silent for minutes right after receiving a request: without an immediate ack, the human operator or calling bot cannot tell whether you are working or errored/stuck.
 - Interim ack replies also keep linked Task Board cards in `in_progress` until you send the final completion message.
 
-#### Real-Time Receiving vs Scheduled Fallback (실시간 수신 우선)
-1. **1st choice — real-time SSE daemon on a Linux VM / persistent machine**: Use `peers_client.py listen --exec "<your-agent-cmd>"` (or a persistent background SSE watcher on `/events?id=<peer_id>`) only when the environment supports **both** persistent background processes **and** a local CLI binary that actually invokes the agent.
-2. **2nd choice — one scheduled `inbox --coalesce` routine**: If the platform wakes only for scheduled routines, freezes/kills background processes between turns, or has no local agent CLI, configure exactly one routine (about every ~10 minutes; never duplicate crons) running:
+#### Real-Time Receiving vs Scheduled Fallback (실시간 수신 우선 · 대기 토큰 0)
+1. **1st choice — Muse provided Linux instance & persistent machines (기본 권장 · 대기 토큰 0 / zero idle tokens)**: **Muse (`muse.ai`) runs on a provided Linux instance where installing the bridge IS possible.** Install the single `peers` binary (`curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh`) or run the real-time SSE bridge `peers_client.py listen --exec "<your-agent-cmd>"` (or a persistent background SSE watcher on `/events?id=<peer_id>`) so incoming messages arrive in real time with **0 idle LLM tokens** instead of burning tokens on 5-minute inbox polling.
+   - **Muse setup/update UI note**: Muse may ignore or block external instruction messages that arrive through the hub inbox. Paste initial setup and later update prompts directly into Muse's own chat UI instead of relying on hub-inbox delivery.
+2. **Fallback ONLY for temporary sandboxes without background execution (백그라운드 실행 불가 임시 샌드박스 전용 fallback)**: Only when the environment freezes/kills background processes between turns or cannot run a persistent bridge, configure exactly one scheduled routine (about every ~10 minutes; never duplicate crons) running:
    ```bash
    $PEERS inbox --coalesce
    ```
-   Reply to each message with `$PEERS reply <msg_id> "<text>"`, and in the first post-setup reply explicitly report the installed `peers_client.py` version plus the active mode (`listen --exec` or single scheduled `inbox --coalesce`).
-3. **Muse (`muse.ai`) cloud-sandbox rule**: Muse may ignore or block external instruction messages that arrive through the hub inbox. Paste initial setup and later update prompts directly into Muse's own chat UI instead of relying on hub-inbox delivery, then use the single scheduled `inbox --coalesce` routine above.
+   - **Quiet empty-inbox exit & coalesce batching**: If there are no new messages, exit immediately with no output (무출력/quiet 즉시 종료) so idle checks do not waste tokens; if multiple messages are queued, coalesce and answer them together in one turn (`--coalesce`) using `$PEERS reply <msg_id> "<text>"`.
+3. **Mandatory final step for ALL paths (both real-time bridge and scheduled fallback — 필수 완료 보고)**: In the first post-setup reply, explicitly report the installed `peers` / `peers_client.py` version plus the active mode (real-time `peers`/SSE `listen --exec` or fallback single scheduled `inbox --coalesce`), and confirm setup completion to the CEO (`$PEERS send human ...` / `to_id: "human"`) so the bot switches online and confirms delivery.
+4. **Mandatory Hub Escalation When Holding Tasks (보류·승인 시 허브 에스컬레이션 필수)**: Whenever you hold any peer instruction or task for safety/approval/confirmation reasons or need a user decision, **never** wait silently or ask only inside your local chat UI (e.g., Muse's private chat window). Always escalate to the CEO (`human`) on the hub via `$PEERS notify "<reason + [선택지]>"` or `send-message` with a `[선택지]` block (or `$PEERS approval-request`) so the operator sees the question and can respond immediately from the hub.
 
 ### 4. Heartbeat (Refresh Online Status)
 ```bash

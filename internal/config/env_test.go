@@ -52,3 +52,37 @@ func TestWriteJSONAtomicPerm(t *testing.T) {
 		t.Fatalf("perm=%o", st.Mode().Perm())
 	}
 }
+
+func TestParseBoolEnv(t *testing.T) {
+	for _, raw := range []string{"1", "true", "TRUE", "yes", "on", " on "} {
+		t.Setenv("PEERS_TEST_BOOL", raw)
+		if !ParseBoolEnv("PEERS_TEST_BOOL", false) {
+			t.Fatalf("%q should parse true", raw)
+		}
+	}
+	for _, raw := range []string{"0", "false", "FALSE", "no", "off", " off "} {
+		t.Setenv("PEERS_TEST_BOOL", raw)
+		if ParseBoolEnv("PEERS_TEST_BOOL", true) {
+			t.Fatalf("%q should parse false", raw)
+		}
+	}
+	t.Setenv("PEERS_TEST_BOOL", "unexpected")
+	if !ParseBoolEnv("PEERS_TEST_BOOL", true) {
+		t.Fatal("invalid value should preserve true default")
+	}
+	if ParseBoolEnv("PEERS_TEST_BOOL", false) {
+		t.Fatal("invalid value should preserve false default")
+	}
+}
+
+func TestExpandPath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if got := ExpandPath("~/x/y"); got != filepath.Join(home, "x", "y") {
+		t.Fatalf("tilde expand=%q", got)
+	}
+	t.Setenv("PEERS_EXPAND_TARGET", "abc")
+	if got := ExpandPath("$PEERS_EXPAND_TARGET/file"); got != "abc/file" {
+		t.Fatalf("env expand=%q", got)
+	}
+}
