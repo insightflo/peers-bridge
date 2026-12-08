@@ -12,6 +12,7 @@ import '../services/demo_hub_client.dart';
 import '../services/hub_api_client.dart';
 import '../services/notification_service.dart';
 import '../services/play_store_update_service.dart';
+import '../services/voice_service.dart';
 import '../services/web_auth_service.dart';
 
 enum HubConnectionState { disconnected, connecting, live, reconnecting, error }
@@ -25,6 +26,7 @@ class HubController extends ChangeNotifier {
     WebAuthService? webAuthService,
     AppUpdateService? appUpdateService,
     PlayStoreUpdateService? playStoreUpdateService,
+    VoiceService? voiceService,
     List<Duration>? reconnectDelays,
     this.maxReconnectAttempts = 5,
     Future<VersionInfo?> Function(String appVersion)? standaloneUpdateFetcher,
@@ -50,6 +52,7 @@ class HubController extends ChangeNotifier {
        _ownsPlayStoreUpdateService = playStoreUpdateService == null,
        _playStoreUpdateService =
            playStoreUpdateService ?? PlayStoreUpdateService(),
+       _voiceService = voiceService ?? VoiceService.instance,
        _standaloneUpdateFetcher =
            standaloneUpdateFetcher ??
            (clientFactory == null
@@ -76,6 +79,9 @@ class HubController extends ChangeNotifier {
             notifyListeners();
           });
     }
+    _localSttProgressSub = _voiceService.localModelProgress.listen(
+      updateLocalSttStatus,
+    );
   }
 
   static const _kHubsKey = 'peers_bridge.hubs.v1';
@@ -114,7 +120,9 @@ class HubController extends ChangeNotifier {
   final AppUpdateService _appUpdateService;
   final bool _ownsPlayStoreUpdateService;
   final PlayStoreUpdateService _playStoreUpdateService;
+  final VoiceService _voiceService;
   StreamSubscription<void>? _playUpdateDownloadedSub;
+  StreamSubscription<LocalSttModelStatus>? _localSttProgressSub;
   bool get supportsInteractiveWebLogin => _webAuthService.isSupported;
   bool get supportsInAppApkUpdate =>
       !isPlayStoreBuild && _appUpdateService.isSupported;
@@ -195,15 +203,26 @@ class HubController extends ChangeNotifier {
   TelephonyConfig _telephonyConfig = const TelephonyConfig.empty();
   TelephonyConfig get telephonyConfig => _telephonyConfig;
 
-  /// `'auto'` (LiveKit Nova-3 when hub enables it, else device), `'livekit'`, or `'device'`.
+  /// `'auto'` (cloud/LiveKit when hub enables it, else device), `'local'`
+  /// (on-device Cohere Transcribe 2.0 Nano when installed, else safe `'device'`
+  /// fallback), `'livekit'`, or `'device'`.
   String _voiceEnginePref = 'auto';
   String get voiceEnginePref => _voiceEnginePref;
+
+  LocalSttModelStatus _localSttStatus = LocalSttModelStatus.empty();
+  int _localSttStatusSeq = 0;
+  bool _disposed = false;
+  LocalSttModelStatus get localSttStatus => _localSttStatus;
+  bool get isLocalSttReady => _localSttStatus.installed;
 
   bool _autoReadTts = false;
   bool get autoReadTts => _autoReadTts;
 
   String get effectiveVoiceEngine {
     if (_voiceEnginePref == 'device') return 'device';
+    if (_voiceEnginePref == 'local') {
+      return _localSttStatus.installed ? 'local' : 'device';
+    }
     final p = _voiceConfig.provider.toLowerCase();
     final isDirectProvider =
         p == 'deepgram' ||
@@ -920,6 +939,7 @@ class HubController extends ChangeNotifier {
     _autoReadTts = prefs.getBool(_kAutoReadTtsKey) ?? false;
     _githubStarState = prefs.getString(_kGithubStarStateKey) ?? '';
     _githubStarSnoozeUntilMs = prefs.getInt(_kGithubStarSnoozeUntilKey) ?? 0;
+    unawaited(refreshLocalSttStatus(preserveOnUnavailable: true));
     _initialized = true;
     notifyListeners();
 
@@ -1287,12 +1307,103 @@ class HubController extends ChangeNotifier {
   /// must never disrupt chat/SSE. Pass [refresh] to force the hub to re-query
   /// GitHub instead of using its cached release lookup; an explicit refresh
   /// is never dropped even if a background check is still in flight.
+  static const Set<String> _validVoiceEnginePrefs = {
+    'auto',
+    'local',
+    'livekit',
+    'device',
+  };
+
   Future<void> setVoiceEnginePref(String pref) async {
-    if (pref != 'auto' && pref != 'livekit' && pref != 'device') return;
+    if (!_validVoiceEnginePrefs.contains(pref)) return;
     _voiceEnginePref = pref;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kVoiceEnginePrefKey, pref);
+  }
+
+  void updateLocalSttStatus(LocalSttModelStatus status) {
+    if (_disposed) return;
+    _localSttStatusSeq++;
+    if (_localSttStatus == status) return;
+    _localSttStatus = status;
+    notifyListeners();
+  }
+
+  Future<LocalSttModelStatus> refreshLocalSttStatus({
+    bool preserveOnUnavailable = false,
+  }) async {
+    final status = await _voiceService.localModelStatusOrNull();
+    if (status == null) {
+      if (preserveOnUnavailable) return _localSttStatus;
+      final empty = LocalSttModelStatus.empty();
+      updateLocalSttStatus(empty);
+      return empty;
+    }
+    updateLocalSttStatus(status);
+    return status;
+  }
+
+  Future<bool> downloadLocalSttModel() async {
+    final seqBefore = _localSttStatusSeq;
+    final ok = await _voiceService.downloadLocalModel();
+    if (ok && _localSttStatusSeq == seqBefore && !_localSttStatus.installed) {
+      updateLocalSttStatus(
+        LocalSttModelStatus(
+          installed: false,
+          downloading: true,
+          phase: 'downloading',
+          progress: 0.0,
+          bytesDownloaded: 0,
+          bytesTotal: 0,
+          diskBytes: _localSttStatus.diskBytes,
+          modelId: _localSttStatus.modelId,
+          error: null,
+        ),
+      );
+    }
+    return ok;
+  }
+
+  Future<bool> cancelLocalSttDownload() async {
+    final seqBefore = _localSttStatusSeq;
+    final ok = await _voiceService.cancelLocalModelDownload();
+    if (ok && _localSttStatusSeq == seqBefore) {
+      updateLocalSttStatus(
+        LocalSttModelStatus(
+          installed: _localSttStatus.installed,
+          downloading: false,
+          phase: _localSttStatus.installed ? 'ready' : 'idle',
+          progress: _localSttStatus.installed ? 1.0 : 0.0,
+          bytesDownloaded: 0,
+          bytesTotal: 0,
+          diskBytes: _localSttStatus.diskBytes,
+          modelId: _localSttStatus.modelId,
+          error: null,
+        ),
+      );
+    }
+    return ok;
+  }
+
+  Future<bool> deleteLocalSttModel() async {
+    final seqBefore = _localSttStatusSeq;
+    final ok = await _voiceService.deleteLocalModel();
+    if (ok) {
+      final refreshed = await _voiceService.localModelStatusOrNull();
+      if (refreshed != null) {
+        updateLocalSttStatus(refreshed);
+      } else if (_localSttStatusSeq == seqBefore) {
+        updateLocalSttStatus(LocalSttModelStatus.empty());
+      }
+    }
+    return ok;
+  }
+
+  Future<bool> enableLocalSttAsDefault() async {
+    if (!_localSttStatus.installed) return false;
+    await setVoiceEnginePref('local');
+    return true;
   }
 
   Future<void> setAutoReadTts(bool enabled) async {
@@ -3076,8 +3187,10 @@ $authLine
 
   @override
   void dispose() {
+    _disposed = true;
     _connectionEpoch++;
     _playUpdateDownloadedSub?.cancel();
+    _localSttProgressSub?.cancel();
     if (_ownsPlayStoreUpdateService) {
       _playStoreUpdateService.dispose();
     }

@@ -198,6 +198,7 @@ class PeersClient:
         is_host: bool = False,
         agents: list[str] | None = None,
         retry_delays: tuple[float, ...] = (0.4, 1.0),
+        peer_id: str = "",
     ) -> None:
         self.broker_url = broker_url.rstrip("/")
         auth = broker_auth.strip()
@@ -222,6 +223,9 @@ class PeersClient:
         self.state_file = self.state_dir / "state.json"
         self.attachments_dir = self.state_dir / "attachments"
         self.state: dict[str, Any] = self._load_state()
+        fallback_peer_id = (peer_id or os.environ.get("PEERS_BRIDGE_PEER_ID") or "").strip()
+        if fallback_peer_id and not str(self.state.get("peer_id") or "").strip():
+            self.state["peer_id"] = fallback_peer_id
         self.last_poll_meta: dict[str, Any] = {}
 
     def _load_state(self) -> dict[str, Any]:
@@ -513,6 +517,25 @@ class PeersClient:
             f"/peers/{quoted_id}/interrupt",
             f"/api/peers/{quoted_id}/interrupt",
             body,
+        )
+
+    def ack_messages(self, ids: list[int]) -> dict[str, Any]:
+        pid = self.ensure_online()
+        clean_ids: list[int] = []
+        for raw in ids:
+            try:
+                msg_id = int(raw)
+            except (TypeError, ValueError):
+                raise ValueError(f"Invalid message id: {raw!r}") from None
+            if msg_id <= 0:
+                raise ValueError(f"Invalid message id: {raw!r}")
+            if msg_id not in clean_ids:
+                clean_ids.append(msg_id)
+        return self._request_json_with_fallback(
+            "POST",
+            "/ack-messages",
+            "/api/ack-messages",
+            {"peer_id": pid, "ids": clean_ids},
         )
 
     def poll_inbox(
@@ -906,6 +929,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--name", default="", help="Peer alias (or CLAUDE_PEERS_NAME)")
     p.add_argument("--summary", default="", help="Peer summary")
     p.add_argument("--state-dir", default="", help="Persistent state directory")
+    p.add_argument("--peer-id", default="", help="Durable peer ID fallback (or PEERS_BRIDGE_PEER_ID)")
     p.add_argument("--host", action="store_true", help="Register as a multi-agent workspace host (e.g. GrokBot)")
     p.add_argument("--agents", default="", help="Comma-separated sub-agent names for --host (e.g. Sales,Research,Ops)")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -949,6 +973,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_reply.add_argument("msg_id", type=int, help="Message ID from `inbox`")
     p_reply.add_argument("text", help="Reply text (pass '-' to read stdin)")
     p_reply.add_argument("--file", action="append", default=[], help="Attach file path (repeatable)")
+
+    p_ack = sub.add_parser("ack", help="Mark inbox message IDs as delivered after a --peek poll")
+    p_ack.add_argument("msg_ids", nargs="+", type=int, help="Message IDs to acknowledge")
 
     p_act = sub.add_parser("activity", help="Report working/waiting/idle indicator")
     p_act.add_argument("state", choices=("idle", "working", "waiting"))
@@ -1000,6 +1027,7 @@ def main(argv: list[str] | None = None) -> int:
             broker_auth=broker_auth,
             name=name or "updater",
             state_dir=Path(args.state_dir).expanduser() if args.state_dir else None,
+            peer_id=args.peer_id,
         )
         res = client.self_update(force=args.force, sync_skill=not args.no_skill)
         print(json.dumps(res, ensure_ascii=False, indent=2))
@@ -1010,6 +1038,7 @@ def main(argv: list[str] | None = None) -> int:
             broker_auth=broker_auth,
             name=name or "operator",
             state_dir=Path(args.state_dir).expanduser() if args.state_dir else None,
+            peer_id=args.peer_id,
         )
         res = client.interrupt_peer(args.target, room_id=args.room, reason=args.reason)
         print(json.dumps(res, ensure_ascii=False))
@@ -1026,6 +1055,7 @@ def main(argv: list[str] | None = None) -> int:
         state_dir=Path(args.state_dir).expanduser() if args.state_dir else None,
         is_host=args.host or bool(raw_agents),
         agents=raw_agents,
+        peer_id=args.peer_id,
     )
 
     if args.cmd == "register":
@@ -1101,6 +1131,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "reply":
         text_val = sys.stdin.read() if args.text == "-" else args.text
         res = client.reply_to(args.msg_id, text_val, files=args.file)
+        print(json.dumps(res, ensure_ascii=False))
+        return 0
+    if args.cmd == "ack":
+        res = client.ack_messages(args.msg_ids)
         print(json.dumps(res, ensure_ascii=False))
         return 0
     if args.cmd == "activity":
