@@ -2,6 +2,7 @@ package si.insightflo.peers_bridge_mobile.stt
 
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.zip.GZIPOutputStream
@@ -9,6 +10,7 @@ import kotlin.math.abs
 import kotlin.math.sin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -86,6 +88,50 @@ class CohereNanoSttTest {
         assertPathRejected("encoder/../model.onnx")
         assertPathRejected("/tmp/model.onnx")
         assertPathRejected("encoder\\..\\model.onnx")
+    }
+
+    @Test
+    fun `model store staging cleanup removes stale generations and preserves current generation`() {
+        val root = temporaryFolder.newFolder("models")
+        val store = ModelStore(root)
+        val legacyStaging = File(root, ".${ModelStore.MODEL_ID}.download")
+        val staleGeneration = store.stagingDirForGeneration(41)
+        val currentGeneration = store.stagingDirForGeneration(42)
+        File(legacyStaging, "unpacked/encoder").mkdirs()
+        File(legacyStaging, "config.json").writeText("{}")
+        File(staleGeneration, "unpacked").mkdirs()
+        File(staleGeneration, "unpacked/stale.bin").writeBytes(ByteArray(32) { it.toByte() })
+        File(currentGeneration, "unpacked").mkdirs()
+        File(currentGeneration, "unpacked/current.bin").writeBytes(ByteArray(16) { it.toByte() })
+        val unrelated = File(root, "unrelated.txt")
+        unrelated.writeText("keep")
+
+        assertTrue(store.cleanupStagingDirectories(except = currentGeneration))
+
+        assertFalse(legacyStaging.exists())
+        assertFalse(staleGeneration.exists())
+        assertTrue(currentGeneration.isDirectory)
+        assertTrue(File(currentGeneration, "unpacked/current.bin").isFile)
+        assertTrue(unrelated.isFile)
+    }
+
+    @Test
+    fun `model store cancel invalidates older download generation and staging is generation scoped`() {
+        val root = temporaryFolder.newFolder("models")
+        val store = ModelStore(root)
+        val initialGeneration = store.currentDownloadGeneration()
+        assertTrue(store.isDownloadGenerationCurrent(initialGeneration))
+
+        store.cancel()
+
+        val nextGeneration = store.currentDownloadGeneration()
+        assertTrue(nextGeneration > initialGeneration)
+        assertFalse(store.isDownloadGenerationCurrent(initialGeneration))
+        assertTrue(store.isDownloadGenerationCurrent(nextGeneration))
+        assertNotEquals(
+            store.stagingDirForGeneration(initialGeneration).absolutePath,
+            store.stagingDirForGeneration(nextGeneration).absolutePath,
+        )
     }
 
     @Test
