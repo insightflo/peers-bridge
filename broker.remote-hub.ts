@@ -6319,6 +6319,8 @@ function createCloudBootstrap(peerId: string, req: Request, url: URL, body: Reco
     `   - 실행: python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env${hostFlags} heartbeat`,
     `   - 실행: python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env${hostFlags} peers`,
     `   - 확인한 전체 피어 목록과 \`peers\` 스킬 등록 경로를 알려 줘. 상시 백그라운드 실행이 가능하고 로컬 에이전트 CLI가 있는 경우에만 SSE \`listen --exec\` 실시간 수신을 1개 설치해 줘. 둘 중 하나라도 없으면 클라우드 샌드박스에서는 SSE 대신 단일 예약 \`inbox --coalesce\` 루틴만 등록해 줘. 중복 크론·중복 루틴은 만들지 말고, 클라우드 샌드박스 설치/업데이트 프롬프트는 봇 자체 UI에 붙여넣어 사용자 승인 후 실행해 줘.`,
+    `   - 마지막으로 설정이 끝나면 반드시 아래 명령으로 대표님(CEO, to_id: "human")에게 설정 완료 메시지를 보내서 온라인 전환과 수신을 확인해 줘:`,
+    `     python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env send human "[${alias}] peers-bridge 연결 설정을 완료했습니다! 이제 온라인으로 대화할 수 있습니다."`,
   ].join("\n");
 
   let messageId: number | null = null;

@@ -270,8 +270,17 @@ void main() {
       expect(prompt, contains('appbot-1'));
       expect(prompt, contains('/list-peers'));
       expect(prompt, contains('Authorization: Bearer'));
+      expect(prompt, contains('to_id: "human"'));
+      expect(prompt, contains('"to_id":"human"'));
+      expect(prompt, contains('"from_pid":1'));
+      expect(prompt, contains('"room_id":"direct:appbot-1"'));
+      expect(prompt, contains('peers-bridge 연결 설정을 완료했습니다!'));
       expect(prompt, isNot(contains('strong-secret-99')));
       expect(prompt, isNot(contains('Bearer <HUB_TOKEN>')));
+      expect(
+        find.textContaining('대표님(CEO)에게 설정 완료 메시지를 보내며 바로 온라인이 됩니다'),
+        findsOneWidget,
+      );
 
       await _tapCopyButton(
         tester,
@@ -410,6 +419,11 @@ void main() {
       expect(prompt, contains('peers_client.py'));
       expect(prompt, contains('listen'));
       expect(prompt, contains('/list-peers'));
+      expect(prompt, contains('to_id: "human"'));
+      expect(prompt, contains('"to_id":"human"'));
+      expect(prompt, contains('"from_pid":1'));
+      expect(prompt, contains('"room_id":"direct:cloud-1"'));
+      expect(prompt, contains('peers-bridge 연결 설정을 완료했습니다!'));
       expect(prompt, isNot(contains('strong-secret-99')));
       expect(prompt, isNot(contains('Bearer <HUB_TOKEN>')));
 
@@ -1052,6 +1066,93 @@ void main() {
         find.byKey(const ValueKey('connect-cli-bot-command')),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'EN AppBot and Cloud Bot prompts include CEO setup-complete greeting and omit raw hub token',
+    (tester) async {
+      _useCompactTestSurface(tester);
+      final copies = _installClipboardSpy(tester);
+
+      await _pumpPeersTab(
+        tester,
+        token: 'strong-secret-99',
+        language: AppLanguage.en,
+        peers: [
+          {
+            'id': 'bui-en',
+            'alias': 'Bui',
+            'role': 'pickle',
+            'kind': 'service',
+            'status': 'offline',
+          },
+          {
+            'id': 'muse-en',
+            'alias': 'Muse',
+            'role': 'muse',
+            'kind': 'service',
+            'status': 'offline',
+          },
+        ],
+      );
+
+      // AppBot EN
+      await _openConnectSheet(tester, 'bui-en');
+      expect(
+        find.textContaining(
+          'Once Vault save finishes, the bot sends a setup-complete message to the CEO',
+        ),
+        findsOneWidget,
+      );
+      await _tapCopyButton(
+        tester,
+        const ValueKey('connect-appbot-prompt-copy-btn'),
+      );
+      final appbotPrompt = copies.last;
+      expect(appbotPrompt, contains('to_id: "human"'));
+      expect(
+        appbotPrompt,
+        contains(
+          'POST https://hub.example.test/send-message (Body: '
+          '{"from_id":"bui-en","from_pid":1,"to_id":"human","room_id":"direct:bui-en",'
+          '"text":"[Bui] peers-bridge setup is complete! I am now online and ready."})',
+        ),
+      );
+      expect(appbotPrompt, isNot(contains('strong-secret-99')));
+      expect(RegExp(r'[\uac00-\ud7a3]').hasMatch(appbotPrompt), isFalse);
+
+      Navigator.of(
+        tester.element(
+          find.byKey(const ValueKey('connect-appbot-prompt-copy-btn')),
+        ),
+      ).pop();
+      await tester.pumpAndSettle();
+
+      // Cloud Bot EN
+      await _openConnectSheet(tester, 'muse-en');
+      expect(
+        find.textContaining(
+          'once the bot sends a setup-complete message to the CEO',
+        ),
+        findsOneWidget,
+      );
+      await _tapCopyButton(
+        tester,
+        const ValueKey('connect-cloud-prompt-copy-btn'),
+      );
+      final cloudPrompt = copies.last;
+      expect(cloudPrompt, contains('to_id: "human"'));
+      expect(
+        cloudPrompt,
+        contains(
+          'POST https://hub.example.test/send-message (Body: '
+          '{"from_id":"muse-en","from_pid":1,"to_id":"human","room_id":"direct:muse-en",'
+          '"text":"[Muse] peers-bridge setup is complete! I am now online and ready."})',
+        ),
+      );
+      expect(cloudPrompt, isNot(contains('strong-secret-99')));
+      expect(RegExp(r'[\uac00-\ud7a3]').hasMatch(cloudPrompt), isFalse);
     },
   );
 }

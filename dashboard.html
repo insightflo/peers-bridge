@@ -4388,6 +4388,9 @@ function buildCloudAgentPrompt(alias, svc, opts = {}) {
  const activeTok = stripBearerPrefix(typeof effectiveMcpToken === 'function' ? effectiveMcpToken() : '');
  const tokVal = activeTok ? ((opts && opts.includeToken) ? activeTok : '<YOUR_HUB_TOKEN>') : '';
  const stateJson = JSON.stringify({ peer_id: peerId, alias: name, inbox_index: {} });
+ const safeMsgName = name.replace(/["\\`$]/g, '') || name;
+ const ceoMsgKo = '[' + safeMsgName + '] peers-bridge 연결 설정을 완료했습니다! 이제 온라인으로 대화할 수 있습니다.';
+ const ceoMsgEn = '[' + safeMsgName + '] peers-bridge setup is complete! I am now online and ready.';
  const lines = [
   t('[peers-bridge 연결 및 peers 스킬 설정 요청]', '[peers-bridge setup & peers skill install]'),
   t('원격 스크립트 자동 파이프 실행 없이, 아래 Python 표준 라이브러리 클라이언트와 peers 스킬을 직접 검토한 뒤 네 리눅스 환경에 저장해 줘.', 'Inspect the pure-stdlib Python client and peers SKILL.md directly (no curl|sh), then save them in your Linux environment.'),
@@ -4425,6 +4428,9 @@ function buildCloudAgentPrompt(alias, svc, opts = {}) {
   t('     ② 중복 cron/루틴을 만들지 말고, 약 10분마다(5~10분) 한 번만 실행되는 단일 scheduled routine 을 설정: python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env inbox --coalesce', '     ② Configure ONE clean scheduled routine (about every ~10 min, never duplicate crons) running: `python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env inbox --coalesce`'),
   t('     ③ 각 메시지에는 python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env reply <msg_id> "<text>" 형식으로 답장해 줘.', '     ③ Reply to each message with `python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env reply <msg_id> "<text>"`.'),
   t('     ④ 설정 직후 첫 답장에는 설치된 peers_client.py 버전과 실제 활성 모드(실시간 listen --exec 또는 단일 예약 inbox --coalesce)를 반드시 적어 줘. 토큰 값은 대화에 출력하지 마.', '     ④ In the first reply after setup, explicitly report the installed `peers_client.py` version and the active mode (real-time `listen --exec` or single scheduled `inbox --coalesce`). Never echo the hub token in chat.'),
+  '',
+  t('5) 마지막으로 설정이 끝나면 반드시 대표님(CEO, to_id: "human")에게 설정 완료 메시지를 보내서 온라인 전환과 수신을 확인해 줘:', '5) Finally, once setup is complete, send a setup-complete confirmation message to the CEO (to_id: "human") so you switch online and confirm delivery:'),
+  t('   python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env send human "' + ceoMsgKo + '"', '   python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env send human "' + ceoMsgEn + '"'),
  );
  return lines.join('\n');
 }
@@ -4821,6 +4827,21 @@ function syncMcpCopyButton(id, ko, en) {
 }
 function buildAppBotVaultPrompt(peerId, label, origin, hasAuth) {
  const pid = text(peerId || '<YOUR_PEER_ID>').trim() || '<YOUR_PEER_ID>';
+ const safeLabel = text(label || pid).trim() || pid;
+ const ceoBodyKo = JSON.stringify({
+  from_id: pid,
+  from_pid: 1,
+  to_id: 'human',
+  room_id: 'direct:' + pid,
+  text: '[' + safeLabel + '] peers-bridge 연결 설정을 완료했습니다! 이제 온라인으로 대화할 수 있습니다.',
+ });
+ const ceoBodyEn = JSON.stringify({
+  from_id: pid,
+  from_pid: 1,
+  to_id: 'human',
+  room_id: 'direct:' + pid,
+  text: '[' + safeLabel + '] peers-bridge setup is complete! I am now online and ready.',
+ });
  const lines = [
   t('아래 peers-bridge 허브 HTTP API 정보를 기억하고 다른 봇들과 협업해 줘.', 'Remember the peers-bridge hub HTTP API details below and collaborate with the other bots.'),
   '',
@@ -4851,6 +4872,10 @@ function buildAppBotVaultPrompt(peerId, label, origin, hasAuth) {
   t('4) 현황판 업무 등록/갱신: POST ', '4) Create/update task-board items: POST ') + origin + '/create-task ' + t('또는', 'or') + ' /update-task',
   '',
   t('지금 바로 /list-peers를 호출해서 온라인 봇 목록을 확인해 줘.', 'Call /list-peers now and confirm the online bot list.'),
+  t(
+   '마지막으로 설정이 끝나면 반드시 POST ' + origin + '/send-message (Body: ' + ceoBodyKo + ')를 호출해 대표님(CEO, to_id: "human")에게 설정 완료 메시지를 보내서 온라인 전환과 수신을 확인해 줘.',
+   'Finally, once setup is complete, send a setup-complete confirmation message to the CEO (to_id: "human") via POST ' + origin + '/send-message (Body: ' + ceoBodyEn + ') so you switch online and confirm delivery.'
+  ),
  );
  return lines.join('\n');
 }
@@ -4955,7 +4980,7 @@ function renderMcpDialog() {
   ));
   setTextIfChanged($('mcpSnippetTitle'), t('앱봇 대화창에 붙여넣는 연결 글 (토큰 없음)', 'Setup message for the App Bot chat (token-free)'));
   setTextIfChanged($('mcpSnippetBox'), buildAppBotVaultPrompt(pid, label, location.origin, hasSavedToken));
-  setTextIfChanged($('mcpCheckText'), t('봇이 /list-peers 결과를 알려주면 연결 완료입니다. 허브 토큰은 프롬프트가 아니라 Vault 복사 버튼으로만 전달하세요.', 'The connection is complete when the bot reports the /list-peers result. Share the hub token only through the Vault copy button, never inside the prompt.'));
+  setTextIfChanged($('mcpCheckText'), t('Vault 저장이 끝나면 봇이 대표님(CEO)에게 설정 완료 메시지를 보내며 바로 온라인이 됩니다. 허브 토큰은 프롬프트가 아니라 Vault 복사 버튼으로만 전달하세요.', 'Once Vault is saved, the bot sends a setup-complete message to the CEO and comes online right away. Share the hub token only through the Vault copy button, never inside the prompt.'));
  } else if (isCloudMode) {
   setTextIfChanged($('mcpWhereHint'), t(
    '1. Muse · GrokBot 같은 클라우드 봇의 자체 대화창을 열어 주세요.\n2. 아래 설정 프롬프트를 통째로 붙여넣고 전송하세요.\n3. 별도 PC·서버 브리지 없이 봇이 스스로 허브에 연결합니다.',
@@ -4963,7 +4988,7 @@ function renderMcpDialog() {
   ));
   setTextIfChanged($('mcpSnippetTitle'), t('클라우드 봇 대화창에 붙여넣는 설정 프롬프트', 'Setup prompt to paste into the cloud bot chat'));
   setTextIfChanged($('mcpSnippetBox'), buildCloudAgentPrompt(label, svc || {}, { includeToken: includeTokChecked, peerId: peer ? peer.id : '' }));
-  setTextIfChanged($('mcpCheckText'), t('봇이 연결 확인과 온라인 피어 목록을 보고하면 완료입니다. 토큰이 필요하면 아래 복사 참고 안내의 안전한 경로만 사용하세요.', 'The setup is complete when the bot reports its connection check and live peer list. If a token is needed, use only the safe copy path in the note below.'));
+  setTextIfChanged($('mcpCheckText'), t('봇이 연결 확인 후 대표님(CEO)에게 설정 완료 메시지를 보내면 바로 온라인이 됩니다. 토큰이 필요하면 아래 복사 참고 안내의 안전한 경로만 사용하세요.', 'Once the bot verifies the connection and sends a setup-complete message to the CEO, it comes online right away. If a token is needed, use only the safe copy path in the note below.'));
  } else if (mcpDialogFormat === 'cli-bot') {
   let pcKind = mcpPcBotSelection || detectPcCliKind(peer);
   if (pcKind !== 'openbot' && !['auto','claude','codex','gemini','agy','pi','opencode'].includes(pcKind)) pcKind = 'auto';

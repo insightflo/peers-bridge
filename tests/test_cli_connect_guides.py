@@ -12,6 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DASHBOARD = (ROOT / "dashboard.html").read_text(encoding="utf-8")
+BROKER = (ROOT / "broker.remote-hub.ts").read_text(encoding="utf-8")
 README = (ROOT / "README.md").read_text(encoding="utf-8")
 PEERS_SKILL = (ROOT / "skills" / "peers" / "SKILL.md").read_text(encoding="utf-8")
 
@@ -28,8 +29,8 @@ def extract_html_block(start_marker: str, end_marker: str) -> str:
     return DASHBOARD[start:end]
 
 
-@lru_cache(maxsize=1)
-def rendered_guide_snippets() -> dict[str, str]:
+@lru_cache(maxsize=4)
+def rendered_guide_snippets(lang: str = "en") -> dict[str, str]:
     node = shutil.which("node")
     if node is None:
         raise unittest.SkipTest("node is required to render dashboard guide snippets")
@@ -37,10 +38,11 @@ def rendered_guide_snippets() -> dict[str, str]:
     helpers = extract_js_block("function cleanSnippetLine", "function buildCloudAgentPrompt")
     cloud_prompt = extract_js_block("function buildCloudAgentPrompt", "let svcGuidePeerId")
     appbot_prompt = extract_js_block("function buildAppBotVaultPrompt", "function mcpFormatCategory")
+    lang_fn = "function t(ko, en) { return ko; }" if lang == "ko" else "function t(ko, en) { return en; }"
     script = """
 function text(value) { return String(value ?? ''); }
 function shQuote(val) { const s = text(val); return "'" + s.replace(/'/g, "'\\''") + "'"; }
-function t(ko, en) { return en; }
+""" + lang_fn + """
 var location = { origin: 'https://hub.test' };
 var effectiveMcpToken = () => '';
 """ + helpers + "\n" + cloud_prompt + "\n" + appbot_prompt + """
@@ -64,6 +66,7 @@ out.claudeToken = buildClaudeCodeMcpCommand('https://hub.test/mcp', hubAuthoriza
 out.codexToken = buildCodexMcpConfig('https://hub.test/mcp', hubAuthorizationValue(true));
 out.geminiAgyToken = buildGeminiAgyMcpSnippet('https://hub.test/mcp', hubAuthorizationValue(true));
 out.cloudToken = buildCloudAgentPrompt('Muse', {}, { includeToken: true, peerId: 'p1' });
+out.cloudTokenFree = buildCloudAgentPrompt('Muse', {}, { includeToken: false, peerId: 'p1' });
 out.appbotAuth = buildAppBotVaultPrompt('p1', 'AppBot', 'https://hub.test', true);
 
 console.log(JSON.stringify(out));
@@ -658,6 +661,75 @@ console.log(JSON.stringify(cases.map(([name, peer, expected]) => ({
         self.assertIn('id="obChoiceGrid" class="ob-cards" role="group"', DASHBOARD)
         ob_step2 = extract_js_block("if (onboardingStep === 2) {", "// Step 3:")
         self.assertIn("btn.setAttribute('aria-pressed', String(isSelected));", ob_step2)
+
+    def test_ceo_setup_complete_greeting_across_appbot_cloud_and_broker_ko_en(self) -> None:
+        snippets_en = rendered_guide_snippets("en")
+        snippets_ko = rendered_guide_snippets("ko")
+        hangul = re.compile(r"[\uac00-\ud7a3\u3130-\u318f]")
+
+        # AppBot EN (auth & no-auth): CEO setup-complete POST /send-message, zero raw token, zero Hangul
+        for key in ("appbotAuth", "appbotNoAuth"):
+            with self.subTest(prompt=f"en:{key}"):
+                prompt = snippets_en[key]
+                self.assertNotIn("tok123", prompt)
+                self.assertFalse(hangul.search(prompt))
+                self.assertIn('to_id: "human"', prompt)
+                self.assertIn("POST https://hub.test/send-message", prompt)
+                self.assertIn(
+                    '{"from_id":"p1","from_pid":1,"to_id":"human","room_id":"direct:p1","text":"[AppBot] peers-bridge setup is complete! I am now online and ready."}',
+                    prompt,
+                )
+
+        # AppBot KO (auth & no-auth): CEO setup-complete POST /send-message, zero raw token
+        for key in ("appbotAuth", "appbotNoAuth"):
+            with self.subTest(prompt=f"ko:{key}"):
+                prompt = snippets_ko[key]
+                self.assertNotIn("tok123", prompt)
+                self.assertIn('대표님(CEO, to_id: "human")', prompt)
+                self.assertIn("POST https://hub.test/send-message", prompt)
+                self.assertIn(
+                    '{"from_id":"p1","from_pid":1,"to_id":"human","room_id":"direct:p1","text":"[AppBot] peers-bridge 연결 설정을 완료했습니다! 이제 온라인으로 대화할 수 있습니다."}',
+                    prompt,
+                )
+
+        # Cloud Bot EN & KO: CEO setup-complete confirmation step and token-free mode omits raw token
+        for key in ("cloudTokenFree", "cloudNoAuth", "cloudToken"):
+            with self.subTest(prompt=f"en:{key}"):
+                prompt = snippets_en[key]
+                self.assertFalse(hangul.search(prompt))
+                self.assertIn('to_id: "human"', prompt)
+                self.assertIn(
+                    'send human "[Muse] peers-bridge setup is complete! I am now online and ready."',
+                    prompt,
+                )
+            with self.subTest(prompt=f"ko:{key}"):
+                prompt = snippets_ko[key]
+                self.assertIn('대표님(CEO, to_id: "human")', prompt)
+                self.assertIn(
+                    'send human "[Muse] peers-bridge 연결 설정을 완료했습니다! 이제 온라인으로 대화할 수 있습니다."',
+                    prompt,
+                )
+        self.assertNotIn("tok123", snippets_en["cloudTokenFree"])
+        self.assertNotIn("tok123", snippets_ko["cloudTokenFree"])
+        self.assertNotIn("tok123", snippets_en["cloudNoAuth"])
+        self.assertNotIn("tok123", snippets_ko["cloudNoAuth"])
+
+        # Dashboard mcpCheckText copy mentions CEO setup-complete greeting in KO & EN
+        self.assertIn(
+            "Vault 저장이 끝나면 봇이 대표님(CEO)에게 설정 완료 메시지를 보내며 바로 온라인이 됩니다.",
+            DASHBOARD,
+        )
+        self.assertIn(
+            "Once Vault is saved, the bot sends a setup-complete message to the CEO and comes online right away.",
+            DASHBOARD,
+        )
+
+        # Broker cloud bootstrap prompt sends setup-complete greeting to CEO (human)
+        self.assertIn(
+            'python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env send human "[${alias}] peers-bridge 연결 설정을 완료했습니다! 이제 온라인으로 대화할 수 있습니다."',
+            BROKER,
+        )
+        self.assertIn('대표님(CEO, to_id: "human")', BROKER)
 
 
 if __name__ == "__main__":
