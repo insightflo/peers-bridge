@@ -1807,6 +1807,7 @@ interface Message {
   text: string;
   sent_at: string;
   delivered: boolean;
+  replied_at?: string | null;
 }
 
 interface RegisterRequest {
@@ -1931,6 +1932,7 @@ function envNumber(name: string, fallback: number): number {
   const value = Number(raw);
   return Number.isFinite(value) && value > 0 ? value : fallback;
 }
+const UNANSWERED_THRESHOLD_MS = envNumber("PEERS_UNANSWERED_THRESHOLD_MS", 120_000);
 const ATTACHMENT_MAX_BYTES = envNumber("CLAUDE_PEERS_ATTACHMENT_MAX_BYTES", 100 * 1024 * 1024);
 const ATTACHMENT_DIR = process.env.CLAUDE_PEERS_ATTACHMENT_DIR ?? join(dirname(DB_PATH), "attachments");
 const ATTACHMENT_RETENTION_HOURS = envNumber("CLAUDE_PEERS_ATTACHMENT_RETENTION_HOURS", 168);
@@ -2011,6 +2013,11 @@ if (!hasColumn("messages", "room_id")) {
 if (!hasColumn("messages", "reply_to_id")) {
   db.run("ALTER TABLE messages ADD COLUMN reply_to_id INTEGER");
 }
+if (!hasColumn("messages", "replied_at")) {
+  db.run("ALTER TABLE messages ADD COLUMN replied_at TEXT");
+  db.run("UPDATE messages SET replied_at = sent_at WHERE delivered = 1");
+}
+db.run("CREATE INDEX IF NOT EXISTS idx_messages_unanswered ON messages(to_id, sent_at) WHERE delivered = 1 AND replied_at IS NULL");
 for (const [column, definition] of [
   ["kind", "TEXT NOT NULL DEFAULT 'peer'"],
   ["host_id", "TEXT"],
@@ -3903,9 +3910,31 @@ function insertMessageRow(fromId: string, toId: string, text: string, fromAlias:
   fromKind: string, attachments: AttachmentRef[], roomId: string | null = null,
   replyToId: number | null = null): number {
   const normalizedText = normalizeLiteralNewlines(text);
-  const inserted = insertMessage.run(fromId, toId, normalizedText, new Date().toISOString(), fromAlias, fromKind,
+  const now = new Date().toISOString();
+  const inserted = insertMessage.run(fromId, toId, normalizedText, now, fromAlias, fromKind,
     attachments.length ? JSON.stringify(attachments) : null, roomId, replyToId);
-  return Number(inserted.lastInsertRowid);
+  const messageId = Number(inserted.lastInsertRowid);
+  if (fromKind !== "system") {
+    if (replyToId != null) {
+      db.run("UPDATE messages SET replied_at = ? WHERE id = ? AND to_id = ? AND replied_at IS NULL", [now, replyToId, fromId]);
+    }
+    if (!roomId || roomId === `direct:${fromId}`) {
+      db.run(
+        `UPDATE messages SET replied_at = ?
+         WHERE to_id = ? AND (room_id IS NULL OR room_id = ?)
+           AND delivered = 1 AND replied_at IS NULL AND id < ?`,
+        [now, fromId, `direct:${fromId}`, messageId],
+      );
+    } else {
+      db.run(
+        `UPDATE messages SET replied_at = ?
+         WHERE to_id = ? AND room_id = ?
+           AND delivered = 1 AND replied_at IS NULL AND id < ?`,
+        [now, fromId, roomId, messageId],
+      );
+    }
+  }
+  return messageId;
 }
 
 const markDelivered = db.prepare(`
@@ -4109,6 +4138,8 @@ function applyActivityPayload(peer: PeerWithAlias, body: Record<string, unknown>
 
 type PeerWithAlias = Peer & {
   alias: string | null;
+  unanswered_count?: number;
+  oldest_unanswered_at?: string | null;
   managed: number;
   role: string;
   status: "online" | "offline";
@@ -5232,6 +5263,7 @@ function handleListPeers(body: ListPeersRequest): PeerWithAlias[] {
   for (const row of db.query("SELECT host_id, agent_id, name FROM host_agents").all() as { host_id: string; agent_id: string; name: string }[]) {
     agentNameMap.set(`${row.host_id}\0${row.agent_id}`, row.name);
   }
+  applyUnansweredStats(peers);
   return peers.map((p) => {
     const agentName = p.host_id && p.agent_id ? (agentNameMap.get(`${p.host_id}\0${p.agent_id}`) ?? null) : null;
     const hostAlias = p.host_id ? (hostAliasMap.get(p.host_id) ?? null) : null;
@@ -5639,6 +5671,65 @@ function handlePollMessages(body: PollMessagesRequest & { mark_delivered?: boole
   return out;
 }
 
+function handleAckMessages(body: Record<string, unknown>): { ok: true; acked: number; ids: number[] } {
+  const rawPeerId = typeof body.peer_id === "string" && body.peer_id.trim()
+    ? body.peer_id.trim()
+    : (typeof body.id === "string" ? body.id.trim() : "");
+  if (!rawPeerId) throw new RequestValidationError("peer_id must be a non-empty string");
+  const peer = getPeer(rawPeerId);
+  if (!peer) throw new PeerNotFoundError(`Peer ${rawPeerId} not found`);
+  if (!Array.isArray(body.ids)) throw new RequestValidationError("ids must be an array of message IDs");
+  if (body.ids.length > 500) throw new RequestValidationError("ids must contain at most 500 message IDs");
+  const ids: number[] = [];
+  const seen = new Set<number>();
+  for (const rawId of body.ids) {
+    if (!Number.isInteger(rawId) || Number(rawId) <= 0) {
+      throw new RequestValidationError("each message id must be a positive integer");
+    }
+    const id = Number(rawId);
+    if (!seen.has(id)) {
+      seen.add(id);
+      ids.push(id);
+    }
+  }
+
+  let statusChanged = false;
+  const now = new Date().toISOString();
+  if (peer.status !== "online") {
+    db.run("UPDATE peers SET last_seen = ?, status = 'online' WHERE id = ?", [now, peer.id]);
+    if (peer.kind === "openbot-host") setHostChildrenStatus(peer.id, "online");
+    statusChanged = true;
+  } else {
+    db.run("UPDATE peers SET last_seen = ? WHERE id = ?", [now, peer.id]);
+  }
+
+  if (!ids.length) {
+    if (statusChanged) broadcastSnapshot();
+    return { ok: true, acked: 0, ids: [] };
+  }
+  const allowedIds = [peer.id];
+  if (peer.kind === "openbot-host") {
+    for (const child of hostChildren(peer.id)) allowedIds.push(child.id);
+  }
+  const idPh = ids.map(() => "?").join(", ");
+  const toPh = allowedIds.map(() => "?").join(", ");
+  const rows = db.query(
+    `SELECT id, to_id, delivered FROM messages WHERE id IN (${idPh}) AND to_id IN (${toPh}) ORDER BY id ASC`,
+  ).all(...ids, ...allowedIds) as { id: number; to_id: string; delivered: number }[];
+  let newlyAcked = 0;
+  for (const row of rows) {
+    if (Number(row.delivered) === 1) continue;
+    const res = db.run("UPDATE messages SET delivered = 1 WHERE id = ? AND to_id = ? AND delivered = 0", [row.id, row.to_id]);
+    if (res.changes > 0) {
+      newlyAcked += res.changes;
+      advanceTasksOnMessageDelivered(row.id);
+    }
+  }
+  if (newlyAcked || statusChanged) broadcastSnapshot();
+  const ackedIds = rows.map((row) => row.id);
+  return { ok: true, acked: ackedIds.length, ids: ackedIds };
+}
+
 function handleUnregister(body: { id: string; bridge_mode?: string }): void {
   const peer = getPeer(body.id);
   if (peer) {
@@ -5672,6 +5763,31 @@ const alertSubscribers = new Set<Controller>();
 const subscriberCleanup = new Map<Controller, () => void>();
 const encoder = new TextEncoder();
 
+type UnansweredStatsRow = { to_id: string; cnt: number; oldest: string | null };
+
+function unansweredStatsByPeer(): Map<string, { count: number; oldest: string | null }> {
+  const cutoff = new Date(Date.now() - UNANSWERED_THRESHOLD_MS).toISOString();
+  const rows = db.query(
+    `SELECT to_id, COUNT(*) AS cnt, MIN(sent_at) AS oldest
+     FROM messages
+     WHERE delivered = 1 AND replied_at IS NULL
+       AND COALESCE(from_kind, '') != 'system'
+       AND sent_at <= ?
+     GROUP BY to_id`,
+  ).all(cutoff) as UnansweredStatsRow[];
+  return new Map(rows.map((row) => [row.to_id, { count: Number(row.cnt) || 0, oldest: row.oldest ?? null }]));
+}
+
+function applyUnansweredStats<T extends { id: string; role?: string | null }>(peers: T[]): void {
+  const stats = unansweredStatsByPeer();
+  for (const peer of peers) {
+    const human = (peer.role ?? "").toLowerCase() === "human";
+    const stat = human ? undefined : stats.get(peer.id);
+    (peer as T & { unanswered_count: number; oldest_unanswered_at: string | null }).unanswered_count = human ? 0 : (stat?.count ?? 0);
+    (peer as T & { unanswered_count: number; oldest_unanswered_at: string | null }).oldest_unanswered_at = human ? null : (stat?.oldest ?? null);
+  }
+}
+
 function dashboardPeers() {
   pruneRemotePeerUpdates();
   const peers = db.query(`SELECT p.id, p.alias, p.alias_custom, p.pid, p.cwd, p.git_root, p.tty, p.summary,
@@ -5689,6 +5805,7 @@ function dashboardPeers() {
   for (const row of db.query("SELECT host_id, agent_id, name FROM host_agents").all() as { host_id: string; agent_id: string; name: string }[]) {
     agentNameMap.set(`${row.host_id}\0${row.agent_id}`, row.name);
   }
+  applyUnansweredStats(peers);
   const mutedHosts = new Set(peers.filter((p) => p.kind === "openbot-host" && Boolean(p.muted)).map((p) => p.id));
   const peerById = new Map(peers.map((p) => [p.id, p]));
   const voiceCfg = getVoiceSttConfig();
@@ -5769,7 +5886,7 @@ function dashboardPeers() {
 }
 
 const messageProjection = `SELECT m.id, m.from_id, m.from_alias, m.from_kind,
-  m.to_id, p.alias AS to_alias, m.text, m.sent_at, m.delivered, m.attachments, m.room_id,
+  m.to_id, p.alias AS to_alias, m.text, m.sent_at, m.delivered, m.replied_at, m.attachments, m.room_id,
   m.reply_to_id, r.from_id AS reply_to_from_id, COALESCE(rp.alias, r.from_alias) AS reply_to_alias,
   SUBSTR(r.text, 1, 200) AS reply_to_text
   FROM messages m
@@ -9862,7 +9979,8 @@ async function route(req: Request, url: URL): Promise<Response> {
     (method === "GET" && (path === "/bundle/manifest" || /^\/bundle\/[^/]+$/.test(path))) ||
     ((method === "GET" || method === "POST") && path === "/approvals") ||
     (method === "POST" && /^\/peers\/[^/]+\/interrupt$/.test(path)) ||
-    (method === "GET" && path === "/tasks")
+    (method === "GET" && path === "/tasks") ||
+    (method === "POST" && path === "/ack-messages")
   ) ? path : null;
   if (clientDirectAlias) {
     if (path === "/bundle/manifest" || path.startsWith("/bundle/")) {
@@ -9871,6 +9989,8 @@ async function route(req: Request, url: URL): Promise<Response> {
       path = "/api/approvals";
     } else if (path === "/tasks") {
       path = "/api/tasks";
+    } else if (path === "/ack-messages") {
+      path = "/api/ack-messages";
     } else if (path.startsWith("/peers/")) {
       path = `/api/peers/${path.slice("/peers/".length)}`;
     }
@@ -10570,6 +10690,8 @@ async function route(req: Request, url: URL): Promise<Response> {
           notifyMessage(target.id, id);
           return Response.json({ ok: true, id, from_id: fromId, from_alias: fromAlias, to_id: target.id, to_alias: target.alias, room_id: roomId, reply_to_id: replyToId }, { status: 201 });
         }
+        case "/api/ack-messages":
+          return Response.json(handleAckMessages(body));
         case "/api/messages/read": {
           if (!Array.isArray(body.ids) || body.ids.length > 100) {
             throw new RequestValidationError("ids must be an array of up to 100 message IDs");
