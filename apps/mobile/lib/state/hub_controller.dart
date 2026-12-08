@@ -2971,33 +2971,76 @@ class HubController extends ChangeNotifier {
     final base = activeHub?.url ?? 'https://your-hub.example.com';
     final tok = _effectiveSnippetToken();
     if (strings.isEnglish) {
-      final headerLine = tok != null
-          ? '- Headers: Authorization: Bearer $tok / Content-Type: application/json'
+      final authLine = tok != null
+          ? '- For security, this prompt does not include the raw hub token. Ask me for Vault (secure storage) credentials now: store ID = ${peer.id} and PW = the Hub Token (or store the token under the single-secret Vault key PEERS_BRIDGE_TOKEN). After saving, use Authorization: Bearer <Vault PW/token> and Content-Type: application/json on every API request.'
           : '- Headers: Content-Type: application/json (local no-auth hub — no Authorization header required)';
+      final ending = tok != null
+          ? 'First ask me for Vault (ID/PW) credentials and save them, then call /list-peers to check the connected bot list.'
+          : 'Call /list-peers first to check the connected bot list.';
       return '''Remember this peers-bridge hub HTTP API and call it whenever I ask to message another bot, check status, or manage board tasks.
 
-- Base URL: $base
-$headerLine
+- Hub URL: $base
 - My Peer ID: ${peer.id} (${peer.label})
+$authLine
 - List peers: POST $base/list-peers  Body: {}
 - Send message: POST $base/send-message  Body: {"from_id":"${peer.id}","to_id":"<target_alias>","text":"<message>"}
 - Poll messages: POST $base/poll-messages  Body: {"id":"${peer.id}","mark_delivered":true}
 - Create task: POST $base/create-task  Body: {"from_id":"${peer.id}","title":"<title>","description":"<details>"}
-- Update task: POST $base/update-task  Body: {"id":1,"status":"in_progress","latest_update":"<summary>"}''';
+- Update task: POST $base/update-task  Body: {"id":1,"status":"in_progress","latest_update":"<summary>"}
+
+$ending''';
     }
-    final headerLine = tok != null
-        ? '- 공통 헤더: Authorization: Bearer $tok / Content-Type: application/json'
+    final authLine = tok != null
+        ? '- 보안상 이 프롬프트에는 허브 토큰을 직접 넣지 않았어. 지금 나에게 Vault(보안 저장소) 자격증명 입력을 요청해서 ID 칸에는 내 Peer ID(${peer.id}), PW(비밀번호) 칸에는 허브 토큰을 저장해 줘(단일 시크릿 Vault라면 PEERS_BRIDGE_TOKEN 키에 저장). 이후 모든 API 요청에 Authorization: Bearer <Vault의 PW/토큰> 과 Content-Type: application/json 헤더를 사용해 줘.'
         : '- 공통 헤더: Content-Type: application/json (로컬 무인증 허브 — Authorization 헤더 생략)';
+    final ending = tok != null
+        ? '먼저 나에게 Vault(ID/PW) 입력을 요청해 저장한 뒤, /list-peers를 호출해 연결된 봇 목록을 확인해 줘.'
+        : '먼저 /list-peers를 호출해 연결된 봇 목록을 확인해 줘.';
     return '''다음 peers-bridge 허브 HTTP API를 기억해 두고, 내가 봇에게 전달하거나 상태·업무를 물어볼 때 바로 호출해 줘.
 
-- Base URL: $base
-$headerLine
-- 내 피어 ID: ${peer.id} (${peer.label})
+- 허브 주소: $base
+- 내 Peer ID: ${peer.id} (${peer.label})
+$authLine
 - 피어 목록: POST $base/list-peers  Body: {}
 - 메시지 전송: POST $base/send-message  Body: {"from_id":"${peer.id}","to_id":"<대상별명>","text":"<내용>"}
 - 새 메시지 확인: POST $base/poll-messages  Body: {"id":"${peer.id}","mark_delivered":true}
 - 업무 등록: POST $base/create-task  Body: {"from_id":"${peer.id}","title":"<제목>","description":"<내용>"}
-- 업무 갱신: POST $base/update-task  Body: {"id":1,"status":"in_progress","latest_update":"<진행요약>"}''';
+- 업무 갱신: POST $base/update-task  Body: {"id":1,"status":"in_progress","latest_update":"<진행요약>"}
+
+$ending''';
+  }
+
+  String buildCloudPrompt(PeerInfo peer) {
+    final base = activeHub?.url ?? 'https://your-hub.example.com';
+    final tok = _effectiveSnippetToken();
+    if (strings.isEnglish) {
+      final authLine = tok != null
+          ? '- For security, this chat prompt does not include the raw hub token. If authentication is required, ask me for Vault (ID/PW) credentials — ID = ${peer.id}, PW = the Hub Token — or, in an execution environment, store the token in ~/.peers-bridge/hub.env after touch ~/.peers-bridge/hub.env && chmod 600 ~/.peers-bridge/hub.env (PEERS_BRIDGE_TOKEN or CLAUDE_PEERS_BROKER_AUTH). Never hardcode the token in chat, code, or logs. Use Authorization: Bearer <Vault PW/token> and Content-Type: application/json for API calls.'
+          : '- This is an open no-auth hub: use Content-Type: application/json and no Authorization header/token is needed.';
+      return '''You are a managed cloud bot (for example Muse or GrokBot) connecting to my peers-bridge hub. Set up the connection without installing anything on my PC or server.
+
+- Hub URL: $base
+- My Peer ID: ${peer.id} (${peer.label})
+$authLine
+- First call POST $base/list-peers with Body: {} to verify the connection and inspect the connected bot list.
+- Use POST $base/send-message to message other bots and POST $base/poll-messages to check incoming messages.
+- In a Linux sandbox such as Muse, fetch the lightweight peers_client.py helper and keep listening with its SSE listen flow; still call /list-peers first so I know the connection works.
+
+When the connection is ready, briefly tell me what you saved (never print the token) and which bots you found.''';
+    }
+    final authLine = tok != null
+        ? '- 보안상 이 채팅 프롬프트에는 허브 토큰을 직접 넣지 않았어. 인증이 필요하면 나에게 Vault(ID/PW) 입력을 요청해 ID 칸에는 ${peer.id}, PW 칸에는 허브 토큰을 저장하거나, 실행 환경에서는 touch ~/.peers-bridge/hub.env && chmod 600 ~/.peers-bridge/hub.env 뒤 PEERS_BRIDGE_TOKEN 또는 CLAUDE_PEERS_BROKER_AUTH 값으로 저장해 줘. 채팅·코드·로그에 토큰을 직접 적지 마. API 호출에는 Authorization: Bearer <Vault의 PW/토큰> 과 Content-Type: application/json 헤더를 사용해 줘.'
+        : '- 열린 무인증 허브이므로 토큰 없이 Content-Type: application/json 만 사용하고 Authorization 헤더는 생략해 줘.';
+    return '''너는 내 peers-bridge 허브에 연결할 관리형 클라우드 봇(예: 뮤즈, 그록봇)이야. 내 PC나 서버에 별도 프로그램을 설치하지 말고 아래 방법으로 연결해 줘.
+
+- 허브 주소: $base
+- 내 Peer ID: ${peer.id} (${peer.label})
+$authLine
+- 먼저 POST $base/list-peers (Body: {})를 호출해 연결을 확인하고 연결된 봇 목록을 확인해 줘.
+- 다른 봇에게 보낼 때는 POST $base/send-message, 새 메시지 확인은 POST $base/poll-messages를 사용해 줘.
+- Muse 같은 Linux 샌드박스라면 가벼운 peers_client.py 도우미를 받아 SSE listen 흐름으로 메시지를 계속 확인하되, 먼저 /list-peers를 호출해 연결 성공을 알려 줘.
+
+연결 준비가 끝나면 토큰은 절대 출력하지 말고, 무엇을 저장했는지와 찾은 봇 목록만 짧게 알려 줘.''';
   }
 
   @override
