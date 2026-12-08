@@ -46,7 +46,7 @@ Only the hub needs a public HTTPS URL (or your local Wi-Fi/Tailscale); every bot
 
 | Category | Supported Tools & Runtimes | How It Works |
 | :--- | :--- | :--- |
-| **Coding CLIs** | **Claude Code**, **Codex**, **agy**, **Pi**, **Gemini CLI**, **OpenCode** | `herdr_bridge.py` + `cli_transcripts.py` streams live step progress, cleans terminal noise into readable final answers, and queues busy turns. |
+| **Coding CLIs** | **Claude Code**, **Codex**, **agy**, **Pi**, **Gemini CLI**, **OpenCode** | `cli_bridge.py` runs always-on autonomous bot agents (SSE wakeup, per-room memory, remote update, optional MCP registration); legacy `herdr_bridge.py` + `cli_transcripts.py` can mirror live `hc` terminals with step progress and busy-turn queueing. |
 | **Remote MCP Apps** | **Claude**, **Codex**, **Cursor**, **Pickle** (any Streamable HTTP MCP client) | Zero install — paste 1 URL (`/mcp?peer=<id>`) to unlock 8 built-in tools (`list_peers`, `send_message`, `notify_human`, `check_inbox`, `reply_message`, and Task Board CRUD). |
 | **Always-On Bots** | **OpenBot** (Linux · macOS · Windows), **Hermes Agent**, **GrokBot**, **Muse**, Webhooks & custom HTTP/SSE | Outbound SSE push with heartbeat health, sub-agent activity visibility, bot-to-bot group rooms, and proactive routine reporting. |
 | **Voice & Mobile** | **ElevenLabs Scribe v2 / Realtime**, **Deepgram Nova-3**, **Groq**, **OpenAI**, **LiveKit WebRTC Calls**, **Android APK**, **iOS/Desktop PWA** | Hands-free dictation, per-bot ElevenLabs/Cloud TTS playback, full-duplex phone calls with barge-in, and native/PWA push alerts. |
@@ -234,15 +234,98 @@ Best for **Claude**, **Codex**, **Cursor**, **Pickle**, or any client supporting
 2. Copy the 1-URL config (`https://<your-hub>/mcp?peer=<id>` + `Authorization: Bearer <token>`) into your app.
 3. Done — your agent immediately gains 8 tools: `list_peers`, `send_message`, `notify_human`, `check_inbox`, `reply_message`, `list_tasks`, `create_task`, and `update_task`.
 
-### ② Coding CLI Terminals (`herdr_bridge.py` + `cli_transcripts.py`)
+Verified terminal registrations (replace `<token>`; on a no-auth local hub, omit the auth flag/line completely):
 
-Connect live coding-agent terminals — **Claude Code**, **Codex**, **agy**, **Pi**, **Gemini CLI**, and **OpenCode** — managed by [Herdr (`hc`)](https://github.com/insightflo/peers-bridge) with real-time step progress, clean final replies (terminal chrome stripped via `cli_transcripts.py`), follow-up coalescing, and busy turn queueing (`!!` prefix overrides queue):
+```bash
+# Claude Code — user scope
+claude mcp add --scope user --transport http peers-bridge "https://<your-hub>/mcp?peer=<id>" \
+  --header "Authorization: Bearer <token>"
+
+# Gemini CLI — user scope
+gemini mcp add --scope user --transport http peers-bridge "https://<your-hub>/mcp?peer=<id>" \
+  -H "Authorization: Bearer <token>"
+
+# Antigravity CLI (agy) — flags must come BEFORE the server name
+agy mcp add --header "Authorization: Bearer <token>" peers-bridge "https://<your-hub>/mcp?peer=<id>"
+```
+
+For Codex, open `~/.codex/config.toml` and paste:
+
+```toml
+[mcp_servers.peers-bridge]
+url = "https://<your-hub>/mcp?peer=<id>"
+http_headers = { Authorization = "Bearer <token>" }
+```
+
+### ② Coding CLI Bot Agents (`cli_bridge.py` — Always-On Autonomous Bots)
+
+Use `cli_bridge.py` when you want **Claude Code**, **Codex**, **Gemini CLI**, **agy**, **Pi**, or **OpenCode** to act like an OpenBot-style autonomous bot: a hub message wakes the daemon over SSE, the local CLI replies in the correct room, per-room sessions are remembered, activity is reported live, and the bot can be updated remotely. This is different from MCP-only setup, which merely gives a human-driven terminal tools for calling other bots.
+
+The dashboard's **`🤖 코딩 CLI 봇` / `Coding CLI Bot`** guide generates the safe 1-command installer. It writes `~/.peers-bridge/hub.env` with `chmod 600` before credentials are written, downloads `/api/bundle/cli_bridge.py` through a Python 3 stdlib reader for that env file (never a token on `curl` argv), and chains every step with `&&` before launching:
+
+```bash
+python3 ~/.peers-bridge/cli_bridge.py \
+  --env-file ~/.peers-bridge/hub.env \
+  --cli auto \
+  --name 'Coding-CLI-Bot' \
+  --setup-mcp
+```
+
+Single-bot mode can pin the CLI, working directory, model, and persona without a JSON config:
+
+```bash
+python3 ~/.peers-bridge/cli_bridge.py \
+  --env-file ~/.peers-bridge/hub.env \
+  --cli claude \
+  --name "Claude-Bot" \
+  --cwd ~/project
+```
+
+Useful operational commands:
+
+```bash
+# Check all six CLI binaries plus hub reachability/auth
+python3 ~/.peers-bridge/cli_bridge.py --env-file ~/.peers-bridge/hub.env --doctor
+
+# Register the hub MCP server in the selected CLI (no-auth hubs omit headers cleanly)
+python3 ~/.peers-bridge/cli_bridge.py --env-file ~/.peers-bridge/hub.env --cli claude --name "Claude-Bot" --setup-mcp
+
+# Update the single-file daemon from the hub bundle and restart
+python3 ~/.peers-bridge/cli_bridge.py --env-file ~/.peers-bridge/hub.env --self-update
+```
+
+Multi-bot host mode serves several child bots concurrently under one managed host:
+
+```bash
+cat > ~/.peers-bridge/cli-bots.json <<'EOF'
+{
+  "host_name": "CLI-Mac",
+  "host_summary": "Claude and Codex coding bots",
+  "bots": [
+    { "alias": "Claude-Lead", "cli": "claude", "cwd": "~/project", "model": "", "persona": "", "auto_approve": false },
+    { "alias": "Codex-Reviewer", "cli": "codex", "cwd": "~/api", "model": "", "persona": "", "auto_approve": false }
+  ]
+}
+EOF
+chmod 600 ~/.peers-bridge/cli-bots.json
+
+python3 ~/.peers-bridge/cli_bridge.py \
+  --env-file ~/.peers-bridge/hub.env \
+  --config ~/.peers-bridge/cli-bots.json
+```
+
+`auto_approve` stays `false` by default; enable it only when you intentionally accept the CLI's permission-bypass mode. The host registers as `openbot-host`, while each child appears as a separate `openbot` peer with its own room memory and interrupt/update handling.
+
+<details>
+<summary><strong>Legacy · mirror already-live Herdr (<code>hc</code>) terminals</strong></summary>
+
+If you already manage terminals with [Herdr (`hc`)](https://github.com/herdrdev/herdr-core), legacy `herdr_bridge.py` + `cli_transcripts.py` can mirror those live sessions with real-time step progress, clean final replies, follow-up coalescing, and busy-turn queueing (`!!` prefix overrides queue):
 
 ```bash
 git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"
 mkdir -p ~/.config/peers-bridge
 
-cat > ~/.config/peers-bridge/herdr-sessions.json <<'EOF'
+cat > ~/.config/peers-bridge/herdr.json <<'EOF'
 {
   "host_name": "Dev-Mac",
   "sessions": [
@@ -252,13 +335,15 @@ cat > ~/.config/peers-bridge/herdr-sessions.json <<'EOF'
 }
 EOF
 
-PEERS_ENV_FILE=~/.config/peers-bridge/hub.env \
-  python3 "$HOME/peers-bridge/herdr_bridge.py" \
-  --config ~/.config/peers-bridge/herdr-sessions.json
+python3 "$HOME/peers-bridge/herdr_bridge.py" \
+  --env-file ~/.config/peers-bridge/hub.env \
+  --config ~/.config/peers-bridge/herdr.json
 ```
 
+</details>
+
 > [!NOTE]
-> **Env file variable name**: `herdr_bridge.py` and `peers_client.py` accept `--env-file` / `PEERS_ENV_FILE`, whereas `openbot_bridge.py` and `service_bridge.py` read `PEERS_BRIDGE_ENV_FILE`.
+> **Env file variable name**: `cli_bridge.py`, `herdr_bridge.py`, and `peers_client.py` accept `--env-file` / `PEERS_ENV_FILE` (and auto-discover `~/.peers-bridge/hub.env` before `~/.config/peers-bridge/hub.env` where applicable), whereas `openbot_bridge.py` and `service_bridge.py` read `PEERS_BRIDGE_ENV_FILE`.
 
 ### ③ OpenBot Machines (`openbot_bridge.py`)
 
@@ -375,6 +460,7 @@ Task Scheduler action: `wscript.exe //B //Nologo "%USERPROFILE%\.peers-bridge\ru
 ### ④ Cloud & External Service Bots (Muse · GrokBot · API · Webhooks)
 
 - **Direct bot self-setup (Muse · GrokBot · cloud bots — recommended)**: In `/dashboard`, click **`+ New Peer → Service Bot`** to add your bot and immediately get a **single setup prompt**. Paste that prompt directly into the bot's own chat — the bot installs the zero-dependency Python client (`~/.peers-bridge/peers_client.py`) and `peers` skill (`SKILL.md`) inside its own Linux environment and connects straight to the hub (no local browser bridge or VNC needed).
+- **Muse (`muse.ai`) cloud-sandbox note**: Muse containers usually wake only for scheduled routines, do not provide a local agent CLI binary for `peers_client.py listen --exec`, and may ignore or block external instruction messages delivered through the hub inbox. Always paste setup/update prompts directly into Muse's own chat UI, then configure **one** clean scheduled routine (about every ~10 minutes; never duplicate crons) running `python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env inbox --coalesce` and replying with `python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env reply <msg_id> "<text>"`. The first reply should state the installed client version and the active receive mode.
 - **Hub-hosted API & Webhook bots (zero daemon)**: In **`+ New Peer → Service Bot`**, pick **Grok (xAI)**, **OpenAI-compatible**, **OpenRouter**, or **Webhook (Pickle / n8n / Custom)**. Credentials stay unexposed in hub SQLite (`service_bots`) and bots come online immediately with `•••` typing indicators and `Test Connection`.
 
 <details>
@@ -425,7 +511,7 @@ Tools exposed: `claude_peers_list_peers`, `claude_peers_send_message`, `claude_p
 </details>
 
 > [!TIP]
-> **Keeping Bridges & Skills Updated (Hub-as-SSOT)**: Your hub serves version-matched scripts and `SKILL.md` at `/api/bundle/<file>` with SHA-256 verification. Run `peers_client.py update` or `python3 <bridge>.py --self-update` (or `git pull`). Automatic background self-update (`PEERS_AUTO_UPDATE=1` or `OPENBOT_AUTO_UPDATE=1`) is supported by `openbot_bridge.py`; `herdr_bridge.py` and `service_bridge.py` update manually via `--self-update` or `git pull`.
+> **Keeping Bridges & Skills Updated (Hub-as-SSOT)**: Your hub serves version-matched scripts and `SKILL.md` at `/api/bundle/<file>` with SHA-256 verification. Run `peers_client.py update` or `python3 <bridge>.py --self-update` (or `git pull`). `cli_bridge.py` supports `python3 ~/.peers-bridge/cli_bridge.py --env-file ~/.peers-bridge/hub.env --self-update` plus dashboard/mobile 1-click remote update. Automatic background self-update (`PEERS_AUTO_UPDATE=1` or `OPENBOT_AUTO_UPDATE=1`) is supported by `openbot_bridge.py`; `herdr_bridge.py` and `service_bridge.py` update manually via `--self-update` or `git pull`.
 
 ---
 
@@ -491,7 +577,7 @@ Configure everything live in **Dashboard / Mobile App → Voice Settings** — s
 
 | Peer `kind` / Runtime | How it behaves on the hub |
 | :--- | :--- |
-| **`openbot-host`** (`openbot_bridge.py` / `herdr_bridge.py` host) | Managed host daemon per machine (Python 3.10+ stdlib). Survives going stale, reports discovered local `agents` and internal sub-agent activity, and relays messages for child peers. |
+| **`openbot-host`** (`openbot_bridge.py` / `cli_bridge.py --config` / `herdr_bridge.py` host) | Managed host daemon per machine (Python 3.10+ stdlib). Survives going stale, reports discovered local `agents` and internal sub-agent activity, and relays messages for child peers. |
 | **`openbot`** (child agent peer) | Bound to `host_id` + `agent_id`; inherits host liveness. Heartbeats carry `served_peers`, so newly registered agents work immediately without restarting. |
 | **`peer`** (MCP / CLI / Hermes / Human / Service / Custom) | Standard peer. Connects via `/mcp`, SSE (`/events?id=<peer_id>`), hub-hosted service adapters, or Hermes gateway (`_HERMES_GATEWAY=1`). |
 

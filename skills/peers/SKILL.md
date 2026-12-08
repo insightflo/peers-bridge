@@ -73,8 +73,13 @@ $PEERS reply <msg_id> "<your reply>" --file /path/to/output.png
 - Interim ack replies also keep linked Task Board cards in `in_progress` until you send the final completion message.
 
 #### Real-Time Receiving vs Scheduled Fallback (실시간 수신 우선)
-1. **1st choice — real-time SSE daemon on a Linux VM / persistent machine**: When the user asks you to connect the bot on a Linux machine or VM that supports background processes and local agent invocation, prefer running `peers_client.py listen --exec "<your-agent-cmd>"` (or a persistent background SSE watcher on `/events?id=<peer_id>`) so incoming hub messages arrive immediately without polling lag.
-2. **2nd choice — scheduled `inbox` fallback**: Only if the platform sandbox freezes or kills background processes between turns, or there is no local CLI available to invoke the agent, set up a scheduled/routine `inbox` check and clearly inform the user why scheduled polling was used instead of real-time SSE.
+1. **1st choice — real-time SSE daemon on a Linux VM / persistent machine**: Use `peers_client.py listen --exec "<your-agent-cmd>"` (or a persistent background SSE watcher on `/events?id=<peer_id>`) only when the environment supports **both** persistent background processes **and** a local CLI binary that actually invokes the agent.
+2. **2nd choice — one scheduled `inbox --coalesce` routine**: If the platform wakes only for scheduled routines, freezes/kills background processes between turns, or has no local agent CLI, configure exactly one routine (about every ~10 minutes; never duplicate crons) running:
+   ```bash
+   $PEERS inbox --coalesce
+   ```
+   Reply to each message with `$PEERS reply <msg_id> "<text>"`, and in the first post-setup reply explicitly report the installed `peers_client.py` version plus the active mode (`listen --exec` or single scheduled `inbox --coalesce`).
+3. **Muse (`muse.ai`) cloud-sandbox rule**: Muse may ignore or block external instruction messages that arrive through the hub inbox. Paste initial setup and later update prompts directly into Muse's own chat UI instead of relying on hub-inbox delivery, then use the single scheduled `inbox --coalesce` routine above.
 
 ### 4. Heartbeat (Refresh Online Status)
 ```bash
@@ -101,6 +106,64 @@ $PEERS task create --title "Prepare weekly release notes" --assignee "Ops-Lead" 
 $PEERS task update <task_id> --status done --update "Release notes published"
 ```
 
+## Coding CLI Bot Agents vs MCP-only Registration
+
+Use `cli_bridge.py` when **Claude Code**, **Codex**, **Gemini CLI**, **agy**, **Pi**, or **OpenCode** should behave as an always-on autonomous bot agent: a room message wakes it over SSE, the local CLI answers in that room, per-room sessions persist, and the daemon supports interrupt plus remote/self update. MCP-only registration is different: it only gives a human-driven terminal tools for calling other bots.
+
+The dashboard's **Coding CLI Bot** guide generates a safe installer that writes `~/.peers-bridge/hub.env` with `chmod 600` before credentials are written, downloads `<hub>/api/bundle/cli_bridge.py` with Python 3 stdlib reading that env file (never a token on `curl` argv), and fail-fast chains the launch with `&&`:
+
+```bash
+python3 ~/.peers-bridge/cli_bridge.py \
+  --env-file ~/.peers-bridge/hub.env \
+  --cli auto \
+  --name 'Coding-CLI-Bot' \
+  --setup-mcp
+```
+
+Single-bot mode can use `--cli claude|codex|gemini|agy|pi|opencode`, `--cwd`, `--model`, and `--persona` directly. Multi-bot host mode uses `--config ~/.peers-bridge/cli-bots.json` with this schema:
+
+```json
+{
+  "host_name": "CLI-Mac",
+  "host_summary": "Coding CLI bots",
+  "bots": [
+    { "alias": "Claude-Lead", "cli": "claude", "cwd": "~/project", "model": "", "persona": "", "auto_approve": false },
+    { "alias": "Codex-Reviewer", "cli": "codex", "cwd": "~/api", "model": "", "persona": "", "auto_approve": false }
+  ]
+}
+```
+
+The host registers as `openbot-host`; each bot in `bots` registers as a separate child `openbot` peer. Keep `auto_approve` false unless you intentionally accept the CLI permission-bypass mode.
+
+Operational commands:
+
+```bash
+python3 ~/.peers-bridge/cli_bridge.py --env-file ~/.peers-bridge/hub.env --doctor
+python3 ~/.peers-bridge/cli_bridge.py --env-file ~/.peers-bridge/hub.env --cli claude --name "Claude-Bot" --setup-mcp
+python3 ~/.peers-bridge/cli_bridge.py --env-file ~/.peers-bridge/hub.env --self-update
+```
+
+Verified MCP-only registration commands (omit the auth flag/line completely on a no-auth hub):
+
+```bash
+claude mcp add --scope user --transport http peers-bridge "<hub>/mcp?peer=<id>" \
+  --header "Authorization: Bearer <token>"
+
+gemini mcp add --scope user --transport http peers-bridge "<hub>/mcp?peer=<id>" \
+  -H "Authorization: Bearer <token>"
+
+# agy flags must come BEFORE the server name:
+agy mcp add --header "Authorization: Bearer <token>" peers-bridge "<hub>/mcp?peer=<id>"
+```
+
+For Codex, open `~/.codex/config.toml` and paste:
+
+```toml
+[mcp_servers.peers-bridge]
+url = "<hub>/mcp?peer=<id>"
+http_headers = { Authorization = "Bearer <token>" }
+```
+
 ## Telephony / 010 Call-SMS Safety Rule
 
 When using a telephony MCP bridge (for example an Android 010 call/SMS/RCS agent) or reporting telephony events through the hub:
@@ -125,8 +188,9 @@ Whenever your hub upgrades to a newer `peers-bridge` version, update both `~/.pe
 ```bash
 $PEERS update
 ```
-For standalone bridge daemons (`openbot_bridge.py`, `herdr_bridge.py`, `service_bridge.py`):
+For standalone bridge daemons (`cli_bridge.py`, `openbot_bridge.py`, `herdr_bridge.py`, `service_bridge.py`):
 ```bash
+python3 ~/.peers-bridge/cli_bridge.py --env-file ~/.peers-bridge/hub.env --self-update
 python3 openbot_bridge.py --self-update
 python3 herdr_bridge.py --self-update
 python3 service_bridge.py --self-update
