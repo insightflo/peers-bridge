@@ -155,7 +155,7 @@ void main() {
 
       final approval = await api.decideApproval(
         42,
-        decision: 'approve',
+        decision: 'approved',
         note: 'ship it',
         decidedBy: 'me',
       );
@@ -166,7 +166,7 @@ void main() {
       expect(req.method, 'POST');
       expect(req.url.path, '/api/approvals/42/decide');
       expect(jsonDecode(req.body), {
-        'decision': 'approve',
+        'decision': 'approved',
         'note': 'ship it',
         'decided_by': 'me',
       });
@@ -241,9 +241,42 @@ void main() {
         assessLinkSafetyLocally('https://example.com/app.apk').risk,
         'danger',
       );
+      // Verify exact A1 reason-code parity and private/public host boundary cases
+      expect(
+        assessLinkSafetyLocally('javascript:alert(1)').reasons.map((r) => r.code),
+        contains('unsafe_scheme'),
+      );
+      expect(
+        assessLinkSafetyLocally('https://user@example.com').reasons.map((r) => r.code),
+        contains('embedded_credentials'),
+      );
+      expect(
+        assessLinkSafetyLocally('https://xn--80ak6aa92e.com').reasons.map((r) => r.code),
+        contains('punycode_domain'),
+      );
+      expect(
+        assessLinkSafetyLocally('https://1.2.3.4/a').reasons.map((r) => r.code),
+        contains('raw_ip_host'),
+      );
+      expect(
+        assessLinkSafetyLocally('https://example.com/run.jar').reasons.map((r) => r.code),
+        contains('executable_download'),
+      );
+      expect(
+        assessLinkSafetyLocally('https://metadata.google.internal/').risk,
+        'danger',
+      );
+      expect(assessLinkSafetyLocally('https://printer.local/').risk, 'danger');
+      expect(assessLinkSafetyLocally('https://100.64.1.2/').risk, 'danger');
+      expect(assessLinkSafetyLocally('https://[fc00::1]/').risk, 'danger');
+      expect(assessLinkSafetyLocally('https://[::ffff:127.0.0.1]/').risk, 'danger');
+      // Public domains starting with fc/fd must NEVER be flagged as IPv6 private
+      expect(assessLinkSafetyLocally('https://fcm.googleapis.com/fcm').risk, 'safe');
+      expect(assessLinkSafetyLocally('https://fdic.gov/').risk, 'safe');
+      expect(assessLinkSafetyLocally('https://fc2.com/').risk, 'safe');
     });
 
-    test('detects masked label mismatch but accepts matching host family', () {
+    test('detects masked label mismatch, ignores file/version labels, and deduplicates live merge by code', () {
       final mismatch = assessLinkSafetyLocally(
         'https://evil.example.net/login',
         linkLabel: 'https://example.com/login',
@@ -259,6 +292,48 @@ void main() {
         match.reasons.map((r) => r.code),
         isNot(contains('label_mismatch')),
       );
+
+      final benignReadme = assessLinkSafetyLocally(
+        'https://github.com/insightflo/peers-bridge',
+        linkLabel: 'README.md',
+      );
+      expect(benignReadme.risk, 'safe');
+
+      final benignVersion = assessLinkSafetyLocally(
+        'https://github.com/insightflo/peers-bridge/releases',
+        linkLabel: 'v0.9.5 release notes',
+      );
+      expect(benignVersion.risk, 'safe');
+
+      final local = assessLinkSafetyLocally('http://bit.ly/demo');
+      final live = LinkSafetyResult(
+        url: 'http://bit.ly/demo',
+        finalUrl: 'https://dest.example.com/page',
+        host: 'bit.ly',
+        finalHost: 'dest.example.com',
+        scheme: 'http',
+        risk: 'caution',
+        reasons: const [
+          LinkSafetyReason(
+            code: 'url_shortener',
+            severity: 'caution',
+            ko: '서버 단축 URL 감지',
+            en: 'Server shortener detected',
+          ),
+          LinkSafetyReason(
+            code: 'insecure_http',
+            severity: 'caution',
+            ko: '서버 HTTP 감지',
+            en: 'Server HTTP detected',
+          ),
+        ],
+        redirectCount: 1,
+        probeStatus: 'ok',
+      );
+      final merged = mergeLinkSafetyResults(local, live);
+      expect(merged.reasons.where((r) => r.code == 'url_shortener'), hasLength(1));
+      expect(merged.reasons.where((r) => r.code == 'insecure_http'), hasLength(1));
+      expect(merged.reasons.first.ko, '서버 단축 URL 감지');
     });
   });
 

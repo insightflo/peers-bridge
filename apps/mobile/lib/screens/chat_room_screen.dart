@@ -1476,41 +1476,26 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   Future<void> _showReviseApprovalDialog(HumanApproval approval) async {
     final s = AppStrings.of(context, widget.controller);
-    final noteCtrl = TextEditingController();
-    final confirmed = await showDialog<bool>(
+    final confirmedNote = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(s.t('수정 요청', 'Request revision')),
-        content: TextField(
-          key: ValueKey('approval-revise-note-${approval.id}'),
-          controller: noteCtrl,
-          autofocus: true,
-          minLines: 2,
-          maxLines: 4,
-          decoration: InputDecoration(
-            labelText: s.t('수정 메모', 'Revision note'),
-            hintText: s.t(
-              '어떻게 바꿔야 하는지 적어 주세요.',
-              'Describe what should change.',
-            ),
-          ),
-          onSubmitted: (_) => Navigator.of(ctx).pop(true),
+      builder: (_) => _ReviseApprovalDialog(
+        approvalId: approval.id,
+        title: s.t('수정 요청', 'Request revision'),
+        labelText: s.t('수정 메모', 'Revision note'),
+        hintText: s.t(
+          '어떻게 바꿔야 하는지 적어 주세요.',
+          'Describe what should change.',
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(s.t('취소', 'Cancel')),
-          ),
-          FilledButton(
-            key: ValueKey('approval-revise-submit-${approval.id}'),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(s.t('보내기', 'Send')),
-          ),
-        ],
+        emptyErrorText: s.t(
+          '수정 내용을 입력해 주세요.',
+          'Please enter a revision note.',
+        ),
+        cancelLabel: s.t('취소', 'Cancel'),
+        sendLabel: s.t('보내기', 'Send'),
       ),
     );
-    if (confirmed != true || !mounted) return;
-    await _decideApproval(approval, 'revised', note: noteCtrl.text.trim());
+    if (confirmedNote == null || confirmedNote.isEmpty || !mounted) return;
+    await _decideApproval(approval, 'revised', note: confirmedNote);
   }
 
   String _approvalStatusLabel(AppStrings s, String status) {
@@ -6363,4 +6348,83 @@ class _BubbleTailPainter extends CustomPainter {
   @override
   bool shouldRepaint(_BubbleTailPainter oldDelegate) =>
       oldDelegate.color != color || oldDelegate.isRight != isRight;
+}
+
+class _ReviseApprovalDialog extends StatefulWidget {
+  const _ReviseApprovalDialog({
+    required this.approvalId,
+    required this.title,
+    required this.labelText,
+    required this.hintText,
+    required this.emptyErrorText,
+    required this.cancelLabel,
+    required this.sendLabel,
+  });
+
+  final int approvalId;
+  final String title;
+  final String labelText;
+  final String hintText;
+  final String emptyErrorText;
+  final String cancelLabel;
+  final String sendLabel;
+
+  @override
+  State<_ReviseApprovalDialog> createState() => _ReviseApprovalDialogState();
+}
+
+class _ReviseApprovalDialogState extends State<_ReviseApprovalDialog> {
+  final TextEditingController _noteCtrl = TextEditingController();
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final trimmed = _noteCtrl.text.trim();
+    if (trimmed.isEmpty) {
+      setState(() => _errorText = widget.emptyErrorText);
+      return;
+    }
+    Navigator.of(context).pop(trimmed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        key: ValueKey('approval-revise-note-${widget.approvalId}'),
+        controller: _noteCtrl,
+        autofocus: true,
+        minLines: 2,
+        maxLines: 4,
+        onChanged: (_) {
+          if (_errorText != null) {
+            setState(() => _errorText = null);
+          }
+        },
+        decoration: InputDecoration(
+          labelText: widget.labelText,
+          hintText: widget.hintText,
+          errorText: _errorText,
+        ),
+        onSubmitted: (_) => _submit(),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(null),
+          child: Text(widget.cancelLabel),
+        ),
+        FilledButton(
+          key: ValueKey('approval-revise-submit-${widget.approvalId}'),
+          onPressed: _submit,
+          child: Text(widget.sendLabel),
+        ),
+      ],
+    );
+  }
 }

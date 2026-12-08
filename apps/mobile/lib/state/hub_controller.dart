@@ -2418,12 +2418,20 @@ class HubController extends ChangeNotifier {
   }) async {
     final c = _client;
     if (c == null) throw HubApiException('허브에 연결되지 않았습니다.');
-    final updated = await c.decideApproval(
-      approvalId,
-      decision: decision,
-      note: note,
-      decidedBy: mePeer?.id,
-    );
+    final HumanApproval updated;
+    try {
+      updated = await c.decideApproval(
+        approvalId,
+        decision: decision,
+        note: note,
+        decidedBy: mePeer?.id,
+      );
+    } on HubApiException catch (e) {
+      if (e.statusCode == 409) {
+        unawaited(refresh());
+      }
+      rethrow;
+    }
     final next = <HumanApproval>[];
     var replaced = false;
     for (final approval in _approvals) {

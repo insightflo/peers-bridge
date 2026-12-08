@@ -33,8 +33,17 @@ bool _isRawIpHost(String host) {
 
 bool _isPrivateOrLoopbackHost(String host) {
   final h = _cleanHost(host);
-  if (h == 'localhost' || h.endsWith('.localhost') || h == '::1') return true;
-  final parts = h.split('.');
+  if (h.isEmpty ||
+      h == 'localhost' ||
+      h.endsWith('.localhost') ||
+      h.endsWith('.local') ||
+      h.endsWith('.internal') ||
+      h == '::1' ||
+      h == '::') {
+    return true;
+  }
+  final v4Candidate = h.startsWith('::ffff:') ? h.substring(7) : h;
+  final parts = v4Candidate.split('.');
   if (parts.length == 4) {
     final nums = parts.map(int.tryParse).toList();
     if (nums.every((n) => n != null && n >= 0 && n <= 255)) {
@@ -46,17 +55,82 @@ bool _isPrivateOrLoopbackHost(String host) {
           (a == 100 && b >= 64 && b <= 127) ||
           (a == 169 && b == 254) ||
           (a == 172 && b >= 16 && b <= 31) ||
-          (a == 192 && b == 168);
+          (a == 192 && b == 168) ||
+          a >= 224;
     }
   }
-  return h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80');
+  if (h.contains(':')) {
+    return h.startsWith('fc') ||
+        h.startsWith('fd') ||
+        RegExp(r'^fe[89ab]').hasMatch(h) ||
+        h.startsWith('ff');
+  }
+  return false;
 }
 
+const _benignFileExtensions = {
+  'md',
+  'pdf',
+  'txt',
+  'py',
+  'ts',
+  'tsx',
+  'js',
+  'jsx',
+  'json',
+  'dart',
+  'png',
+  'jpg',
+  'jpeg',
+  'gif',
+  'webp',
+  'svg',
+  'zip',
+  'tar',
+  'gz',
+  'csv',
+  'xlsx',
+  'docx',
+  'pptx',
+  'html',
+  'htm',
+  'xml',
+  'yaml',
+  'yml',
+  'toml',
+  'log',
+  'mp4',
+  'mp3',
+  'wav',
+  'apk',
+  'exe',
+  'dmg',
+  'pkg',
+  'sh',
+  'bat',
+  'cmd',
+  'ps1',
+  'msi',
+  'scr',
+  'vbs',
+  'jar',
+};
+
 String? _hostLooksLikeLabel(String label) {
-  final match = RegExp(
-    r'(?:https?://)?(?:www\.)?([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)(?::\d+)?(?:/\S*)?',
-  ).firstMatch(label.trim());
-  return match == null ? null : _cleanHost(match.group(1) ?? '');
+  final trimmed = label.trim();
+  if (trimmed.isEmpty) return null;
+  if (RegExp(r'^https?://', caseSensitive: false).hasMatch(trimmed)) {
+    final uri = Uri.tryParse(trimmed);
+    final h = _cleanHost(uri?.host ?? '');
+    return h.isEmpty ? null : h;
+  }
+  final fullMatch = RegExp(
+    r'^(?:www\.)?([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.([A-Za-z]{2,}))(?::\d+)?(?:/\S*)?$',
+  ).firstMatch(trimmed);
+  if (fullMatch == null) return null;
+  final tld = (fullMatch.group(2) ?? '').toLowerCase();
+  if (_benignFileExtensions.contains(tld)) return null;
+  return _cleanHost(fullMatch.group(1) ?? '');
 }
 
 bool _sameHostFamily(String a, String b) =>
@@ -73,7 +147,7 @@ LinkSafetyResult assessLinkSafetyLocally(String rawUrl, {String? linkLabel}) {
   if (!isHttp) {
     reasons.add(
       _reason(
-        'unsupported_scheme',
+        'unsafe_scheme',
         'danger',
         'http 또는 https가 아닌 주소는 바로 열 수 없습니다.',
         'Only HTTP or HTTPS links can be opened safely.',
@@ -83,7 +157,7 @@ LinkSafetyResult assessLinkSafetyLocally(String rawUrl, {String? linkLabel}) {
     if (uri.userInfo.isNotEmpty) {
       reasons.add(
         _reason(
-          'userinfo',
+          'embedded_credentials',
           'danger',
           '주소에 사용자 정보가 숨겨져 있습니다.',
           'The URL contains embedded user information.',
@@ -103,7 +177,7 @@ LinkSafetyResult assessLinkSafetyLocally(String rawUrl, {String? linkLabel}) {
     if (host.contains('xn--')) {
       reasons.add(
         _reason(
-          'punycode',
+          'punycode_domain',
           'caution',
           '비슷한 문자를 이용한 punycode 도메인일 수 있습니다.',
           'This punycode domain may imitate another name.',
@@ -137,7 +211,7 @@ LinkSafetyResult assessLinkSafetyLocally(String rawUrl, {String? linkLabel}) {
     if (_isRawIpHost(host)) {
       reasons.add(
         _reason(
-          'raw_ip',
+          'raw_ip_host',
           'caution',
           '도메인 이름 대신 IP 주소를 사용합니다.',
           'This link uses a raw IP address instead of a domain.',
@@ -157,6 +231,10 @@ LinkSafetyResult assessLinkSafetyLocally(String rawUrl, {String? linkLabel}) {
       'tiny.cc',
       'shorturl.at',
       'rebrand.ly',
+      'han.gl',
+      'me2.do',
+      'vo.la',
+      's.id',
       'naver.me',
       'me2.kr',
       'lnkd.in',
@@ -178,15 +256,18 @@ LinkSafetyResult assessLinkSafetyLocally(String rawUrl, {String? linkLabel}) {
       '.pkg',
       '.sh',
       '.bat',
+      '.cmd',
       '.ps1',
       '.msi',
       '.scr',
+      '.vbs',
+      '.jar',
     ];
     final path = uri.path.toLowerCase();
     if (dangerousExts.any(path.endsWith)) {
       reasons.add(
         _reason(
-          'dangerous_extension',
+          'executable_download',
           'danger',
           '실행 파일 또는 설치 파일로 연결됩니다.',
           'This link points to an executable or installer file.',
@@ -218,15 +299,18 @@ int _riskRank(String risk) => switch (risk) {
   _ => 0,
 };
 
-LinkSafetyResult _mergeLinkSafety(
+LinkSafetyResult mergeLinkSafetyResults(
   LinkSafetyResult local,
   LinkSafetyResult live,
 ) {
   final mergedReasons = <LinkSafetyReason>[];
-  final seen = <String>{};
-  for (final reason in [...local.reasons, ...live.reasons]) {
-    final key = '${reason.code}:${reason.severity}:${reason.ko}:${reason.en}';
-    if (seen.add(key)) mergedReasons.add(reason);
+  final seenCodes = <String>{};
+  for (final reason in [...live.reasons, ...local.reasons]) {
+    final codeKey = reason.code.trim().toLowerCase();
+    final key = codeKey.isNotEmpty
+        ? codeKey
+        : '${reason.severity}:${reason.ko}:${reason.en}';
+    if (seenCodes.add(key)) mergedReasons.add(reason);
   }
   final risk = _riskRank(live.risk) > _riskRank(local.risk)
       ? live.risk
@@ -245,6 +329,11 @@ LinkSafetyResult _mergeLinkSafety(
     probeStatus: live.probeStatus,
   );
 }
+
+LinkSafetyResult _mergeLinkSafety(
+  LinkSafetyResult local,
+  LinkSafetyResult live,
+) => mergeLinkSafetyResults(local, live);
 
 Future<void> showLinkSafetySheet(
   BuildContext context,

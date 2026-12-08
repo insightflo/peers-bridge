@@ -451,8 +451,13 @@ class ChatsTab extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(0, 4, 0, 88),
                 itemCount: totalItemCount,
                 separatorBuilder: (_, idx) {
+                  if (hasPendingApprovalBanner && idx == 0) {
+                    return const SizedBox.shrink();
+                  }
+                  final itemIdx = idx - approvalBannerCount;
                   if (hasBotPairSection &&
-                      (idx == roomIds.length - 1 || idx == roomIds.length)) {
+                      (itemIdx == roomIds.length - 1 ||
+                          itemIdx == roomIds.length)) {
                     return const SizedBox.shrink();
                   }
                   return Divider(

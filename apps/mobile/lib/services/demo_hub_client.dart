@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import '../models/hub_models.dart';
+import '../widgets/link_safety_sheet.dart';
 import 'hub_api_client.dart';
 
 /// Reserved hub identifier for the built-in interactive Demo Mode sandbox.
@@ -874,9 +875,13 @@ class DemoHubApiClient extends HubApiClient {
     if (nextStatus.isEmpty) {
       throw HubApiException('invalid_decision', statusCode: 400);
     }
+    final trimmedNote = note?.trim() ?? '';
+    if (nextStatus == 'revised' && trimmedNote.isEmpty) {
+      throw HubApiException('revision_note_required', statusCode: 400);
+    }
     final updated = current.copyWith(
       status: nextStatus,
-      decisionNote: note?.trim().isNotEmpty == true ? note!.trim() : null,
+      decisionNote: trimmedNote.isNotEmpty ? trimmedNote : null,
       decidedBy: decidedBy?.trim().isNotEmpty == true
           ? decidedBy!.trim()
           : 'me',
@@ -887,196 +892,20 @@ class DemoHubApiClient extends HubApiClient {
     return updated;
   }
 
-  bool _isDemoPrivateHost(String host) {
-    final h = host.trim().toLowerCase().replaceAll(RegExp(r'\.$'), '');
-    if (h == 'localhost' || h.endsWith('.localhost') || h == '::1') return true;
-    final parts = h.split('.');
-    if (parts.length == 4) {
-      final nums = parts.map(int.tryParse).toList();
-      if (nums.every((n) => n != null && n >= 0 && n <= 255)) {
-        final a = nums[0]!;
-        final b = nums[1]!;
-        return a == 10 ||
-            a == 127 ||
-            (a == 172 && b >= 16 && b <= 31) ||
-            (a == 192 && b == 168) ||
-            (a == 169 && b == 254) ||
-            (a == 100 && b >= 64 && b <= 127);
-      }
-    }
-    return h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80');
-  }
-
-  bool _isDemoIpHost(String host) {
-    final h = host.trim().toLowerCase().replaceAll(RegExp(r'[\[\]]'), '');
-    final parts = h.split('.');
-    if (parts.length == 4 &&
-        parts.every((part) {
-          final n = int.tryParse(part);
-          return n != null && n >= 0 && n <= 255;
-        })) {
-      return true;
-    }
-    return h.contains(':') && RegExp(r'^[0-9a-f:.]+$').hasMatch(h);
-  }
-
-  LinkSafetyReason _demoReason(
-    String code,
-    String severity,
-    String ko,
-    String en,
-  ) => LinkSafetyReason(code: code, severity: severity, ko: ko, en: en);
-
   @override
   Future<LinkSafetyResult> checkLinkSafety(String url, {String? label}) async {
-    final trimmed = url.trim();
-    final uri = Uri.tryParse(trimmed);
-    final scheme = uri?.scheme.toLowerCase() ?? '';
-    final host = (uri?.host ?? '').toLowerCase();
-    final reasons = <LinkSafetyReason>[];
-    final validHttp = uri != null && (scheme == 'http' || scheme == 'https');
-
-    if (!validHttp) {
-      reasons.add(
-        _demoReason(
-          'unsupported_scheme',
-          'danger',
-          'http 또는 https가 아닌 주소입니다.',
-          'This is not an HTTP or HTTPS address.',
-        ),
-      );
-    } else {
-      if (uri.userInfo.isNotEmpty) {
-        reasons.add(
-          _demoReason(
-            'userinfo',
-            'danger',
-            '주소에 사용자 정보가 포함되어 있습니다.',
-            'The address contains user information.',
-          ),
-        );
-      }
-      if (_isDemoPrivateHost(host)) {
-        reasons.add(
-          _demoReason(
-            'private_host',
-            'danger',
-            '내부망 또는 로컬 주소입니다.',
-            'This is a private or local network address.',
-          ),
-        );
-      }
-      if (host.contains('xn--')) {
-        reasons.add(
-          _demoReason(
-            'punycode',
-            'caution',
-            'punycode 도메인입니다.',
-            'This domain uses punycode.',
-          ),
-        );
-      }
-      final labelText = label?.trim() ?? '';
-      if (labelText.isNotEmpty) {
-        final labelMatch = RegExp(
-          r'(?:https?://)?(?:www\.)?([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)',
-        ).firstMatch(labelText);
-        final labelHost = labelMatch?.group(1)?.toLowerCase() ?? '';
-        if (labelHost.isNotEmpty &&
-            host.isNotEmpty &&
-            labelHost != host &&
-            !host.endsWith('.$labelHost') &&
-            !labelHost.endsWith('.$host')) {
-          reasons.add(
-            _demoReason(
-              'label_mismatch',
-              'danger',
-              '표시된 주소와 실제 주소가 다릅니다.',
-              'The displayed label and destination differ.',
-            ),
-          );
-        }
-      }
-      if (scheme == 'http') {
-        reasons.add(
-          _demoReason(
-            'insecure_http',
-            'caution',
-            '암호화되지 않은 http 주소입니다.',
-            'This address uses unencrypted HTTP.',
-          ),
-        );
-      }
-      if (_isDemoIpHost(host)) {
-        reasons.add(
-          _demoReason(
-            'raw_ip',
-            'caution',
-            '도메인 대신 IP 주소를 사용합니다.',
-            'This address uses a raw IP instead of a domain.',
-          ),
-        );
-      }
-      const shorteners = {
-        'bit.ly',
-        'tinyurl.com',
-        't.co',
-        'goo.gl',
-        'is.gd',
-        'cutt.ly',
-        'rb.gy',
-        'ow.ly',
-        'buff.ly',
-        'tiny.cc',
-        'naver.me',
-      };
-      if (shorteners.contains(host)) {
-        reasons.add(
-          _demoReason(
-            'url_shortener',
-            'caution',
-            '단축 URL의 실제 목적지를 확인해야 합니다.',
-            'This shortened URL hides its destination.',
-          ),
-        );
-      }
-      final path = uri.path.toLowerCase();
-      const dangerousExts = [
-        '.apk',
-        '.exe',
-        '.dmg',
-        '.pkg',
-        '.sh',
-        '.bat',
-        '.ps1',
-        '.msi',
-        '.scr',
-      ];
-      if (dangerousExts.any(path.endsWith)) {
-        reasons.add(
-          _demoReason(
-            'dangerous_extension',
-            'danger',
-            '실행 파일 또는 설치 파일로 연결됩니다.',
-            'This link points to an executable or installer.',
-          ),
-        );
-      }
-    }
-
-    final risk = reasons.any((r) => r.severity == 'danger')
-        ? 'danger'
-        : reasons.isNotEmpty
-        ? 'caution'
-        : 'safe';
+    final local = assessLinkSafetyLocally(url, linkLabel: label);
     return LinkSafetyResult(
-      url: trimmed,
-      finalUrl: trimmed,
-      host: host,
-      finalHost: host,
-      scheme: scheme,
-      risk: risk,
-      reasons: reasons,
+      url: local.url,
+      finalUrl: local.finalUrl,
+      host: local.host,
+      finalHost: local.finalHost,
+      scheme: local.scheme,
+      risk: local.risk,
+      reasons: local.reasons,
+      redirectCount: local.redirectCount,
+      httpStatus: local.httpStatus,
+      contentType: local.contentType,
       probeStatus: 'demo_local',
     );
   }
