@@ -385,6 +385,13 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
                   ),
                 ),
               ),
+              const SizedBox(height: 6),
+              noteText(
+                s.t(
+                  'Muse 전용 Linux 인스턴스는 peers/SSE 실시간 브릿지를 설치해 대기 토큰 0으로 수신합니다. 백그라운드 실행이 불가한 임시 샌드박스만 무출력(quiet) inbox --coalesce 폴백을 사용합니다.',
+                  'On Muse\'s provided Linux instance, install the real-time peers/SSE bridge for zero idle tokens. Only temporary sandboxes without background execution fall back to quiet inbox --coalesce.',
+                ),
+              ),
               if (snippetToken != null) ...[
                 const SizedBox(height: 8),
                 Wrap(

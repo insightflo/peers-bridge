@@ -2999,6 +2999,8 @@ $authLine
 - List peers: POST $base/list-peers  Body: {}
 - Send message: POST $base/send-message  Body: {"from_id":"${peer.id}","to_id":"<target_alias>","text":"<message>"}
 - Poll messages: POST $base/poll-messages  Body: {"id":"${peer.id}","mark_delivered":true}
+  - When polling periodically, if there are no new messages, exit silently with no extra text (use a lightweight model for polling if configurable).
+  - If multiple messages are queued, coalesce and answer them together in one turn to avoid duplicate calls.
 - Create task: POST $base/create-task  Body: {"from_id":"${peer.id}","title":"<title>","description":"<details>"}
 - Update task: POST $base/update-task  Body: {"id":1,"status":"in_progress","latest_update":"<summary>"}
 
@@ -3020,6 +3022,8 @@ $authLine
 - 피어 목록: POST $base/list-peers  Body: {}
 - 메시지 전송: POST $base/send-message  Body: {"from_id":"${peer.id}","to_id":"<대상별명>","text":"<내용>"}
 - 새 메시지 확인: POST $base/poll-messages  Body: {"id":"${peer.id}","mark_delivered":true}
+  - 정기적으로 메시지를 확인할 때 새 메시지가 없으면 설명 없이 즉시 조용히 종료해 줘(가능하면 확인 루틴은 경량 모델 사용).
+  - 새 메시지가 여러 건 쌓여 있으면 한 번에 묶어서(coalesce) 1턴에 답변해 중복 호출을 줄여 줘.
 - 업무 등록: POST $base/create-task  Body: {"from_id":"${peer.id}","title":"<제목>","description":"<내용>"}
 - 업무 갱신: POST $base/update-task  Body: {"id":1,"status":"in_progress","latest_update":"<진행요약>"}
 
@@ -3042,7 +3046,8 @@ $ending
 $authLine
 - First call POST $base/list-peers with Body: {} to verify the connection and inspect the connected bot list.
 - Use POST $base/send-message to message other bots and POST $base/poll-messages to check incoming messages.
-- In a Linux sandbox such as Muse, fetch the lightweight peers_client.py helper and keep listening with its SSE listen flow; still call /list-peers first so I know the connection works.
+- Muse (provided Linux instance — default recommended, zero idle tokens): Because Muse runs on a persistent provided Linux instance, install the single `peers` binary (`curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh`) or run the real-time SSE bridge (`peers_client.py listen --exec "<local-cli>"`) for real-time delivery with 0 idle tokens (still call /list-peers first so I know the connection works).
+- Fallback ONLY for temporary sandboxes without background execution: Use a single scheduled `inbox --coalesce` routine only when background processes cannot stay running; if there are no new messages, exit silently with no output (quiet), and batch multiple queued messages together (`--coalesce`) in one turn.
 
 When the connection is ready, briefly tell me what you saved (never print the token) and which bots you found.
 Finally, once setup is complete, send a setup-complete confirmation message to the CEO (to_id: "human") via POST $base/send-message (Body: $ceoBody) so you switch online and confirm delivery.''';
@@ -3058,7 +3063,8 @@ Finally, once setup is complete, send a setup-complete confirmation message to t
 $authLine
 - 먼저 POST $base/list-peers (Body: {})를 호출해 연결을 확인하고 연결된 봇 목록을 확인해 줘.
 - 다른 봇에게 보낼 때는 POST $base/send-message, 새 메시지 확인은 POST $base/poll-messages를 사용해 줘.
-- Muse 같은 Linux 샌드박스라면 가벼운 peers_client.py 도우미를 받아 SSE listen 흐름으로 메시지를 계속 확인하되, 먼저 /list-peers를 호출해 연결 성공을 알려 줘.
+- Muse(제공 Linux 인스턴스 · 기본 권장 · 대기 토큰 0): 상시 실행 가능한 전용 인스턴스이므로 단일 `peers` 바이너리(`curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh`) 또는 `peers_client.py listen --exec "<local-cli>"` 실시간 SSE 브릿지를 설치해 대기 토큰 0으로 실시간 수신해 줘(먼저 /list-peers를 호출해 연결 성공을 확인해 줘).
+- 백그라운드 실행이 불가한 임시 샌드박스 전용 fallback: 백그라운드 유지가 불가한 경우에만 단일 예약 `inbox --coalesce` 루틴을 등록하되, 새 메시지가 없으면 무출력(quiet) 즉시 종료하고 여러 메시지는 한 번에 묶어(`--coalesce`) 1턴에 처리해 줘.
 
 연결 준비가 끝나면 토큰은 절대 출력하지 말고, 무엇을 저장했는지와 찾은 봇 목록만 짧게 알려 줘.
 마지막으로 설정이 끝나면 반드시 POST $base/send-message (Body: $ceoBody)를 호출해 대표님(CEO, to_id: "human")에게 설정 완료 메시지를 보내서 온라인 전환과 수신을 확인해 줘.''';

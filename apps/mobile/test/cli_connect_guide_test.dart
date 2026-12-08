@@ -275,6 +275,18 @@ void main() {
       expect(prompt, contains('"from_pid":1'));
       expect(prompt, contains('"room_id":"direct:appbot-1"'));
       expect(prompt, contains('peers-bridge 연결 설정을 완료했습니다!'));
+      expect(
+        prompt,
+        contains(
+          '정기적으로 메시지를 확인할 때 새 메시지가 없으면 설명 없이 즉시 조용히 종료해 줘(가능하면 확인 루틴은 경량 모델 사용).',
+        ),
+      );
+      expect(
+        prompt,
+        contains(
+          '새 메시지가 여러 건 쌓여 있으면 한 번에 묶어서(coalesce) 1턴에 답변해 중복 호출을 줄여 줘.',
+        ),
+      );
       expect(prompt, isNot(contains('strong-secret-99')));
       expect(prompt, isNot(contains('Bearer <HUB_TOKEN>')));
       expect(
@@ -424,6 +436,21 @@ void main() {
       expect(prompt, contains('"from_pid":1'));
       expect(prompt, contains('"room_id":"direct:cloud-1"'));
       expect(prompt, contains('peers-bridge 연결 설정을 완료했습니다!'));
+      expect(
+        prompt,
+        contains(
+          'curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh',
+        ),
+      );
+      expect(prompt, contains('peers_client.py listen --exec'));
+      expect(prompt, contains('대기 토큰 0'));
+      expect(prompt, contains('백그라운드 실행이 불가한 임시 샌드박스 전용 fallback'));
+      expect(prompt, contains('무출력(quiet) 즉시 종료'));
+      expect(prompt, contains('inbox --coalesce'));
+      expect(
+        find.textContaining('Muse 전용 Linux 인스턴스는 peers/SSE 실시간 브릿지를 설치해 대기 토큰 0'),
+        findsOneWidget,
+      );
       expect(prompt, isNot(contains('strong-secret-99')));
       expect(prompt, isNot(contains('Bearer <HUB_TOKEN>')));
 
@@ -1119,6 +1146,18 @@ void main() {
           '"text":"[Bui] peers-bridge setup is complete! I am now online and ready."})',
         ),
       );
+      expect(
+        appbotPrompt,
+        contains(
+          'When polling periodically, if there are no new messages, exit silently with no extra text (use a lightweight model for polling if configurable).',
+        ),
+      );
+      expect(
+        appbotPrompt,
+        contains(
+          'If multiple messages are queued, coalesce and answer them together in one turn to avoid duplicate calls.',
+        ),
+      );
       expect(appbotPrompt, isNot(contains('strong-secret-99')));
       expect(RegExp(r'[\uac00-\ud7a3]').hasMatch(appbotPrompt), isFalse);
 
@@ -1133,6 +1172,12 @@ void main() {
       await _openConnectSheet(tester, 'muse-en');
       expect(
         find.textContaining(
+          'On Muse\'s provided Linux instance, install the real-time peers/SSE bridge for zero idle tokens.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(
           'once the bot sends a setup-complete message to the CEO',
         ),
         findsOneWidget,
@@ -1143,6 +1188,22 @@ void main() {
       );
       final cloudPrompt = copies.last;
       expect(cloudPrompt, contains('to_id: "human"'));
+      expect(
+        cloudPrompt,
+        contains(
+          'curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh',
+        ),
+      );
+      expect(cloudPrompt, contains('peers_client.py listen --exec'));
+      expect(cloudPrompt, contains('0 idle tokens'));
+      expect(
+        cloudPrompt,
+        contains(
+          'Fallback ONLY for temporary sandboxes without background execution',
+        ),
+      );
+      expect(cloudPrompt, contains('exit silently with no output (quiet)'));
+      expect(cloudPrompt, contains('inbox --coalesce'));
       expect(
         cloudPrompt,
         contains(
