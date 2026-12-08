@@ -1,0 +1,226 @@
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from functools import lru_cache
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+DASHBOARD = (ROOT / "dashboard.html").read_text(encoding="utf-8")
+README = (ROOT / "README.md").read_text(encoding="utf-8")
+PEERS_SKILL = (ROOT / "skills" / "peers" / "SKILL.md").read_text(encoding="utf-8")
+
+
+def extract_js_block(start_marker: str, end_marker: str) -> str:
+    start = DASHBOARD.index(start_marker)
+    end = DASHBOARD.index(end_marker, start)
+    return DASHBOARD[start:end]
+
+
+@lru_cache(maxsize=1)
+def rendered_guide_snippets() -> dict[str, str]:
+    node = shutil.which("node")
+    if node is None:
+        raise unittest.SkipTest("node is required to render dashboard guide snippets")
+
+    helpers = extract_js_block("function cleanSnippetLine", "function buildCloudAgentPrompt")
+    cloud_prompt = extract_js_block("function buildCloudAgentPrompt", "let svcGuidePeerId")
+    script = """
+function text(value) { return String(value ?? ''); }
+function shQuote(val) { const s = text(val); return "'" + s.replace(/'/g, "'\\''") + "'"; }
+function t(ko, en) { return en; }
+var location = { origin: 'https://hub.test' };
+var effectiveMcpToken = () => '';
+""" + helpers + "\n" + cloud_prompt + """
+const out = {};
+function setToken(value) { effectiveMcpToken = () => value; }
+
+setToken('');
+out.cliNoAuth = buildCliBotAgentSnippet({ cli: 'auto', label: 'Coding-CLI-Bot', includeToken: true, origin: 'https://hub.test' });
+out.claudeNoAuth = buildClaudeCodeMcpCommand('https://hub.test/mcp', hubAuthorizationValue(true));
+out.codexNoAuth = buildCodexMcpConfig('https://hub.test/mcp', hubAuthorizationValue(true));
+out.geminiAgyNoAuth = buildGeminiAgyMcpSnippet('https://hub.test/mcp', hubAuthorizationValue(true));
+out.cloudNoAuth = buildCloudAgentPrompt('Muse', {}, { includeToken: true, peerId: 'p1' });
+
+setToken('tok123');
+out.cliToken = buildCliBotAgentSnippet({ cli: 'claude', label: 'Claude-Bot', includeToken: true, origin: 'https://hub.test' });
+out.cliPlaceholder = buildCliBotAgentSnippet({ cli: 'auto', label: 'Coding-CLI-Bot', includeToken: false, origin: 'https://hub.test' });
+out.claudeToken = buildClaudeCodeMcpCommand('https://hub.test/mcp', hubAuthorizationValue(true));
+out.codexToken = buildCodexMcpConfig('https://hub.test/mcp', hubAuthorizationValue(true));
+out.geminiAgyToken = buildGeminiAgyMcpSnippet('https://hub.test/mcp', hubAuthorizationValue(true));
+out.cloudToken = buildCloudAgentPrompt('Muse', {}, { includeToken: true, peerId: 'p1' });
+
+console.log(JSON.stringify(out));
+"""
+    with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as handle:
+        handle.write(script)
+        script_path = Path(handle.name)
+    try:
+        result = subprocess.run(
+            [node, str(script_path)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    finally:
+        script_path.unlink(missing_ok=True)
+    if result.returncode != 0:
+        raise AssertionError(f"dashboard guide snippet renderer failed: {result.stderr}")
+    return json.loads(result.stdout)
+
+
+class CliConnectGuidesTest(unittest.TestCase):
+    def test_inline_scripts_pass_node_check(self) -> None:
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node is required for the dashboard inline-JS syntax check")
+        scripts = re.findall(r"<script[^>]*>(.*?)</script>", DASHBOARD, re.S | re.I)
+        self.assertGreaterEqual(len(scripts), 1)
+        for index, script in enumerate(scripts):
+            with self.subTest(script=index):
+                with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as handle:
+                    handle.write(script)
+                    script_path = Path(handle.name)
+                try:
+                    result = subprocess.run(
+                        [node, "--check", str(script_path)],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                finally:
+                    script_path.unlink(missing_ok=True)
+
+    def test_zero_innerhtml_regressions(self) -> None:
+        self.assertNotIn("innerHTML", DASHBOARD)
+
+    def test_cli_bot_launcher_security_contract(self) -> None:
+        snippets = rendered_guide_snippets()
+        final_cmd = "python3 ~/.peers-bridge/cli_bridge.py --env-file ~/.peers-bridge/hub.env"
+        for key in ("cliNoAuth", "cliToken", "cliPlaceholder"):
+            with self.subTest(snippet=key):
+                snippet = snippets[key]
+                self.assertIn("touch ~/.peers-bridge/hub.env &&", snippet)
+                self.assertIn("chmod 600 ~/.peers-bridge/hub.env &&", snippet)
+                self.assertLess(
+                    snippet.index("chmod 600 ~/.peers-bridge/hub.env &&"),
+                    snippet.index(" > ~/.peers-bridge/hub.env &&"),
+                    "chmod 600 must happen before credentials are written",
+                )
+                self.assertIn("/api/bundle/cli_bridge.py", snippet)
+                self.assertIn("urllib.request", snippet)
+                self.assertIn("p.read_text(encoding='utf-8')", snippet)
+                self.assertNotIn("curl -H \"Authorization:", snippet)
+                self.assertNotIn("git clone", snippet.lower())
+                self.assertIn(final_cmd, snippet)
+                self.assertIn("--setup-mcp", snippet)
+                prefix = snippet[: snippet.index(final_cmd)].rstrip()
+                self.assertTrue(prefix.endswith("&&"), "download must fail-fast with && before launch")
+
+                bash = shutil.which("bash")
+                if bash is not None:
+                    syntax = subprocess.run(
+                        [bash, "-n"],
+                        input=snippet,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertEqual(syntax.returncode, 0, syntax.stderr)
+
+        self.assertNotIn("CLAUDE_PEERS_BROKER_AUTH=", snippets["cliNoAuth"])
+        self.assertIn("intentionally omitted", snippets["cliNoAuth"])
+        self.assertIn("CLAUDE_PEERS_BROKER_AUTH=tok123", snippets["cliToken"])
+        self.assertIn("CLAUDE_PEERS_BROKER_AUTH=<YOUR_HUB_TOKEN>", snippets["cliPlaceholder"])
+        self.assertIn("Replace <YOUR_HUB_TOKEN>", snippets["cliPlaceholder"])
+
+    def test_verified_claude_codex_gemini_agy_mcp_commands(self) -> None:
+        snippets = rendered_guide_snippets()
+
+        self.assertEqual(
+            snippets["claudeNoAuth"],
+            'claude mcp add --scope user --transport http peers-bridge "https://hub.test/mcp"',
+        )
+        self.assertIn("--scope user", snippets["claudeToken"])
+        self.assertIn('--header "Authorization: Bearer tok123"', snippets["claudeToken"])
+        self.assertNotIn("--header", snippets["claudeNoAuth"])
+
+        self.assertIn("# ~/.codex/config.toml", snippets["codexNoAuth"])
+        self.assertIn("[mcp_servers.peers-bridge]", snippets["codexNoAuth"])
+        self.assertIn('url = "https://hub.test/mcp"', snippets["codexNoAuth"])
+        self.assertNotIn("http_headers", snippets["codexNoAuth"])
+        self.assertIn('http_headers = { Authorization = "Bearer tok123" }', snippets["codexToken"])
+
+        for key in ("geminiAgyNoAuth", "geminiAgyToken"):
+            with self.subTest(snippet=key):
+                lines = snippets[key].splitlines()
+                gemini_cmd = next(line for line in lines if line.startswith("gemini mcp add "))
+                agy_cmd = next(line for line in lines if line.startswith("agy mcp add "))
+                self.assertIn("gemini mcp add --scope user --transport http peers-bridge", gemini_cmd)
+                self.assertLess(agy_cmd.index("agy mcp add"), agy_cmd.index('peers-bridge "'))
+                if key.endswith("NoAuth"):
+                    self.assertNotIn("Authorization:", gemini_cmd)
+                    self.assertNotIn("Authorization:", agy_cmd)
+                    self.assertEqual(agy_cmd, 'agy mcp add peers-bridge "https://hub.test/mcp"')
+                else:
+                    self.assertIn('-H "Authorization: Bearer tok123"', gemini_cmd)
+                    self.assertIn('--header "Authorization: Bearer tok123"', agy_cmd)
+                    self.assertLess(agy_cmd.index("--header"), agy_cmd.index('peers-bridge "'))
+
+    def test_dashboard_static_guide_structure_contracts(self) -> None:
+        for fmt in ("cli-bot", "claude", "codex", "gemini"):
+            with self.subTest(fmt=fmt):
+                self.assertIn(f'data-fmt="{fmt}"', DASHBOARD)
+        self.assertIn("🤖 코딩 CLI 봇 (상시 자동응답)", DASHBOARD)
+        self.assertIn("💻 코딩 CLI 봇", DASHBOARD)
+        self.assertIn("💻 Coding CLI Bot", DASHBOARD)
+        self.assertIn('data-target="herdr"', DASHBOARD)
+        self.assertNotIn("<HUB_TOKEN>", DASHBOARD)
+        self.assertNotIn("CLAUDE_PEERS_BROKER_AUTH=<HUB_TOKEN>", DASHBOARD)
+        self.assertGreaterEqual(DASHBOARD.count("buildClaudeCodeMcpCommand("), 4)
+        self.assertGreaterEqual(DASHBOARD.count("buildCliBotAgentSnippet({"), 3)
+        self.assertIn("herdr_bridge.py setup for live hc terminals", DASHBOARD)
+
+    def test_muse_cloud_prompt_contract(self) -> None:
+        snippets = rendered_guide_snippets()
+        prompt = snippets["cloudToken"]
+        self.assertIn('listen --exec "<local-cli>"', prompt)
+        self.assertIn("BOTH persistent background processes AND a local CLI binary", prompt)
+        self.assertIn("Muse (muse.ai)", prompt)
+        self.assertIn("ignore or block external instruction messages", prompt)
+        self.assertIn("directly into the Muse chat UI", prompt)
+        self.assertIn("ONE clean scheduled routine", prompt)
+        self.assertIn("~10 min", prompt)
+        self.assertIn("inbox --coalesce", prompt)
+        self.assertIn('reply <msg_id> "<text>"', prompt)
+        self.assertIn("version and the active mode", prompt)
+        self.assertNotIn("CLAUDE_PEERS_BROKER_AUTH=", snippets["cloudNoAuth"])
+
+    def test_docs_cover_cli_bot_mcp_commands_and_muse_fallback(self) -> None:
+        for text, name in ((README, "README.md"), (PEERS_SKILL, "skills/peers/SKILL.md")):
+            with self.subTest(document=name):
+                self.assertIn("cli_bridge.py", text)
+                self.assertIn("--doctor", text)
+                self.assertIn("--setup-mcp", text)
+                self.assertIn("--self-update", text)
+                self.assertIn("claude mcp add --scope user", text)
+                self.assertIn("gemini mcp add --scope user", text)
+                self.assertIn("agy mcp add", text)
+                self.assertIn("~/.codex/config.toml", text)
+                self.assertIn("inbox --coalesce", text)
+        self.assertIn('"host_name"', README)
+        self.assertIn('"bots"', README)
+        self.assertIn("https://github.com/herdrdev/herdr-core", README)
+        self.assertIn("ignore or block external instruction messages", README)
+        self.assertIn("directly into Muse's own chat UI", README)
+        self.assertIn("Paste initial setup and later update prompts directly into Muse's own chat UI", PEERS_SKILL)
+
+
+if __name__ == "__main__":
+    unittest.main()
