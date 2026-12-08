@@ -186,7 +186,12 @@ void main() {
 
       final launcher = _cliLauncherText(tester);
       expect(launcher, contains('CLAUDE_PEERS_BROKER_URL='));
-      final envStart = launcher.indexOf("<<'EOF'\n") + "<<'EOF'\n".length;
+      expect(launcher, contains("mkdir -p ~/.peers-bridge &&\n"));
+      expect(launcher, contains("chmod 600 ~/.peers-bridge/hub.env &&\n"));
+      expect(launcher, contains("cat > ~/.peers-bridge/hub.env <<'EOF' &&\n"));
+      expect(launcher, contains("python3 - <<'PY' &&\n"));
+      final envMarker = "<<'EOF' &&\n";
+      final envStart = launcher.indexOf(envMarker) + envMarker.length;
       final envEnd = launcher.indexOf('\nEOF', envStart);
       final hubEnv = launcher.substring(envStart, envEnd);
       expect(hubEnv, isNot(contains('CLAUDE_PEERS_BROKER_AUTH')));
@@ -228,6 +233,36 @@ void main() {
     expect(find.text('Copy Claude MCP Command'), findsOneWidget);
     expect(find.text('🤖 코딩 CLI 봇 에이전트 연결 (상시 자동응답)'), findsNothing);
   });
+
+  testWidgets(
+    'strips leading Bearer prefix from saved hub token without Bearer Bearer doubling',
+    (tester) async {
+      tester.view.physicalSize = const Size(520, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final copies = _installClipboardSpy(tester);
+
+      await _pumpPeersTab(tester, token: 'Bearer strong-secret-99');
+      await _openConnectSheet(tester);
+
+      final launcher = _cliLauncherText(tester);
+      expect(launcher, contains('CLAUDE_PEERS_BROKER_AUTH=strong-secret-99'));
+      expect(launcher, isNot(contains('CLAUDE_PEERS_BROKER_AUTH=Bearer ')));
+      expect(launcher, isNot(contains('Bearer Bearer')));
+
+      await _tapCopyButton(
+        tester,
+        const ValueKey('connect-claude-mcp-copy-btn'),
+      );
+      expect(
+        copies.last,
+        'claude mcp add --scope user --transport http peers-bridge '
+        '"https://hub.example.test/mcp?peer=cli-guide" '
+        "--header 'Authorization: Bearer strong-secret-99'",
+      );
+      expect(copies.last, isNot(contains('Bearer Bearer')));
+    },
+  );
 }
 
 List<String> _installClipboardSpy(WidgetTester tester) {

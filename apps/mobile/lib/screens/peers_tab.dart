@@ -120,7 +120,10 @@ class PeersTab extends StatelessWidget {
       RegExp(r'/+$'),
       '',
     );
-    final trimmedHubToken = hub?.token.trim() ?? '';
+    final trimmedHubToken = (hub?.token.trim() ?? '').replaceFirst(
+      RegExp(r'^Bearer\s+', caseSensitive: false),
+      '',
+    ).trim();
     final snippetToken = hub == null
         ? '<HUB_TOKEN>'
         : (trimmedHubToken.isEmpty ? null : trimmedHubToken);
@@ -171,10 +174,10 @@ class PeersTab extends StatelessWidget {
     String buildCliLauncher(String cli) {
       final hubEnv = buildHubEnv();
       final peerName = shellSingleQuote(peer.label);
-      return '''mkdir -p ~/.peers-bridge
-touch ~/.peers-bridge/hub.env
-chmod 600 ~/.peers-bridge/hub.env
-cat > ~/.peers-bridge/hub.env <<'EOF'
+      return '''mkdir -p ~/.peers-bridge &&
+touch ~/.peers-bridge/hub.env &&
+chmod 600 ~/.peers-bridge/hub.env &&
+cat > ~/.peers-bridge/hub.env <<'EOF' &&
 $hubEnv
 EOF
 python3 - <<'PY' &&

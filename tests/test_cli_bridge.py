@@ -410,6 +410,39 @@ class CliBridgeUnitTests(unittest.TestCase):
             self.assertNotIn("http_headers", updated)
             self.assertNotIn("tok-123", updated)
 
+    def test_setup_mcp_best_effort_skips_pi_and_retries_claude_already_exists(self) -> None:
+        self.assertEqual(
+            cli_bridge.setup_mcp("pi", "https://hub.example", "tok", peer_id="p1", best_effort=True),
+            0,
+        )
+        self.assertEqual(
+            cli_bridge.setup_mcp("pi", "https://hub.example", "tok", peer_id="p1", best_effort=False),
+            2,
+        )
+        calls: list[list[str]] = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append(list(cmd))
+            if len(calls) == 1:
+                return subprocess.CompletedProcess(cmd, 1, "", "MCP server peers-bridge already exists in user config")
+            return subprocess.CompletedProcess(cmd, 0, "ok", "")
+
+        with patch.object(cli_bridge.shutil, "which", return_value="/usr/local/bin/claude"), patch.object(
+            cli_bridge.subprocess, "run", side_effect=fake_run
+        ):
+            rc = cli_bridge.setup_mcp("claude", "https://hub.example", "Bearer secret-77", peer_id="peer42", best_effort=True)
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(calls[0][:6], ["claude", "mcp", "add", "--scope", "user", "--transport"])
+        self.assertIn("https://hub.example/mcp?peer=peer42", calls[0])
+        self.assertEqual(calls[1], ["claude", "mcp", "remove", "--scope", "user", "peers-bridge"])
+        self.assertEqual(calls[2], calls[0])
+
+    def test_dockerfile_copies_cli_bridge_and_grokbot_bridge(self) -> None:
+        dockerfile = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("cli_bridge.py", dockerfile)
+        self.assertIn("grokbot_bridge.py", dockerfile)
+
 
 class CliBridgeLiveBrokerTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -928,6 +961,125 @@ print(json.dumps({
             expected=201,
         )
         _wait_for(lambda: reply_with("after hub interrupt"), timeout=7.0, description="bot reply 2 after hub interrupt")
+
+    def test_single_bot_with_setup_mcp_registers_peer_id_and_stays_online(self) -> None:
+        home = self.root / "home"
+        state_dir = self.root / "state"
+        workdir = self.root / "work"
+        for path in (home, state_dir, workdir):
+            path.mkdir(parents=True, exist_ok=True)
+        log_path = self.root / "mock-cli.jsonl"
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        mcp_log = self.root / "mcp-calls.jsonl"
+        claude_script = bin_dir / "claude"
+        claude_script.write_text(
+            f"""#!/usr/bin/env python3
+import json, os, sys
+argv = sys.argv[1:]
+if argv[:1] == ["mcp"]:
+    logf = {str(mcp_log)!r}
+    prev = open(logf).read().splitlines() if os.path.exists(logf) else []
+    with open(logf, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(argv) + "\\n")
+    if argv[:2] == ["mcp", "add"] and not prev:
+        print("MCP server peers-bridge already exists in user config", file=sys.stderr)
+        sys.exit(1)
+    print("ok")
+    sys.exit(0)
+prompt = argv[-1] if argv else ""
+with open({str(log_path)!r}, "a", encoding="utf-8") as fh:
+    fh.write(json.dumps({{"argv": argv}}) + "\\n")
+print(json.dumps({{"session_id": "mcp-s1", "result": "MCP_LIVE_OK:" + prompt, "is_error": False}}))
+""",
+            encoding="utf-8",
+        )
+        claude_script.chmod(0o755)
+
+        # Also test that --cli pi --setup-mcp stays online (does not exit 2)
+        pi_script = bin_dir / "pi"
+        pi_script.write_text(
+            """#!/usr/bin/env python3
+import json
+print(json.dumps({"type": "turn_end", "message": {"role": "assistant", "content": [{"type": "text", "text": "PI_SETUP_OK"}]}}))
+""",
+            encoding="utf-8",
+        )
+        pi_script.chmod(0o755)
+
+        env_file = self.root / "hub.env"
+        self._write_hub_env(env_file)
+        bridge_copy = self.root / "cli_bridge.py"
+        shutil.copy2(REPO_ROOT / "cli_bridge.py", bridge_copy)
+
+        proc = self._start_daemon(
+            [
+                str(bridge_copy),
+                "--env-file",
+                str(env_file),
+                "--cli",
+                "claude",
+                "--name",
+                "MCP-Live-Bot",
+                "--cwd",
+                str(workdir),
+                "--state-dir",
+                str(state_dir / "claude"),
+                "--setup-mcp",
+                "--poll-interval",
+                "0.3",
+                "--heartbeat-interval",
+                "0.4",
+            ],
+            home=home,
+            bin_dir=bin_dir,
+            log_path=log_path,
+        )
+        peer = _wait_for(lambda: self._find_peer("MCP-Live-Bot"), description="claude --setup-mcp online")
+        self.assertIsNone(proc.poll())
+        mcp_calls = _wait_for(lambda: _read_jsonl(mcp_log) if len(_read_jsonl(mcp_log)) >= 3 else None, description="idempotent claude mcp add retry")
+        self.assertIn(f"{self.base}/mcp?peer={peer['id']}", mcp_calls[0])
+        self.assertEqual(mcp_calls[1], ["mcp", "remove", "--scope", "user", "peers-bridge"])
+        self.assertIn(f"{self.base}/mcp?peer={peer['id']}", mcp_calls[2])
+
+        _, human = self._req("POST", "/api/peers", {"alias": "CEO", "role": "human"}, expected=201)
+        self._req(
+            "POST",
+            "/api/messages",
+            {"from_id": human["id"], "to_id": peer["id"], "text": "ping after setup-mcp", "room_id": "grp:mcp", "auto_task": False},
+            expected=201,
+        )
+        def got_reply():
+            _, msgs = self._req("GET", "/api/messages", expected=200)
+            return next((m for m in msgs.get("messages", []) if m.get("from_id") == peer["id"] and "MCP_LIVE_OK:" in m.get("text", "")), None)
+        _wait_for(got_reply, timeout=7.0, description="reply from daemon launched with --setup-mcp")
+
+        pi_proc = self._start_daemon(
+            [
+                str(bridge_copy),
+                "--env-file",
+                str(env_file),
+                "--cli",
+                "pi",
+                "--name",
+                "Pi-Setup-Bot",
+                "--cwd",
+                str(workdir),
+                "--state-dir",
+                str(state_dir / "pi"),
+                "--setup-mcp",
+                "--poll-interval",
+                "0.3",
+                "--heartbeat-interval",
+                "0.4",
+            ],
+            home=home,
+            bin_dir=bin_dir,
+            log_path=log_path,
+        )
+        pi_peer = _wait_for(lambda: self._find_peer("Pi-Setup-Bot"), description="pi --setup-mcp stays online")
+        self.assertIsNone(pi_proc.poll())
+        self.assertEqual(pi_peer["role"], "pi")
 
 
 if __name__ == "__main__":

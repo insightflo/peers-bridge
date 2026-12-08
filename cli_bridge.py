@@ -1843,12 +1843,20 @@ def _redact_secret(text: str, secrets: Iterable[str]) -> str:
     return redacted
 
 
-def setup_mcp(cli: str, broker_url: str, broker_auth: str, *, peer_id: str = "", alias: str = "") -> int:
+def setup_mcp(
+    cli: str,
+    broker_url: str,
+    broker_auth: str,
+    *,
+    peer_id: str = "",
+    alias: str = "",
+    best_effort: bool = False,
+) -> int:
     kind = detect_cli(cli)
     base = broker_url.rstrip("/")
     if not base:
         print("broker URL is not configured", file=sys.stderr)
-        return 2
+        return 0 if best_effort else 2
     if peer_id:
         url = f"{base}/mcp?peer={urllib.parse.quote(peer_id, safe='')}"
     else:
@@ -1860,7 +1868,7 @@ def setup_mcp(cli: str, broker_url: str, broker_auth: str, *, peer_id: str = "",
     if kind == "codex":
         config_path = Path.home() / ".codex" / "config.toml"
         _upsert_codex_mcp(config_path, url, auth)
-        print(f"peers-bridge MCP configured in {config_path}")
+        print(f"peers-bridge MCP configured in {config_path}", flush=True)
         return 0
 
     if kind == "claude":
@@ -1870,39 +1878,52 @@ def setup_mcp(cli: str, broker_url: str, broker_auth: str, *, peer_id: str = "",
     elif kind == "gemini":
         argv = ["gemini", "mcp", "add", "--scope", "user", "--transport", "http", "peers-bridge", url]
         if auth:
-            argv += ["--header", f"Authorization: {auth}"]
+            argv += ["-H", f"Authorization: {auth}"]
     elif kind == "agy":
         argv = ["agy", "mcp", "add"]
         if auth:
             argv += ["--header", f"Authorization: {auth}"]
         argv += ["peers-bridge", url]
     else:
-        print(f"MCP setup is not implemented for {kind}; use claude, gemini, agy, or codex.", file=sys.stderr)
+        msg = f"MCP setup is not needed/supported for {kind} (supported: claude, gemini, agy, codex)."
+        if best_effort:
+            print(f"[cli-bridge] {msg} Continuing daemon startup.", flush=True)
+            return 0
+        print(msg, file=sys.stderr)
         return 2
 
     if not shutil.which(kind):
-        print(f"{kind} CLI is not installed", file=sys.stderr)
-        return 2
-    proc = subprocess.run(
-        argv,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=20,
-        check=False,
-    )
+        msg = f"{kind} CLI is not installed"
+        print(msg, file=sys.stderr)
+        return 0 if best_effort else 2
+
+    def _run_cmd(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=20,
+            check=False,
+        )
+
+    proc = _run_cmd(argv)
     combined = _redact_secret((proc.stdout or "") + (proc.stderr or ""), secrets).strip()
+    if proc.returncode != 0 and kind == "claude" and "already exists" in combined.lower():
+        _run_cmd(["claude", "mcp", "remove", "--scope", "user", "peers-bridge"])
+        proc = _run_cmd(argv)
+        combined = _redact_secret((proc.stdout or "") + (proc.stderr or ""), secrets).strip()
     if proc.returncode == 0:
-        print(f"peers-bridge MCP registered for {kind}")
+        print(f"peers-bridge MCP registered for {kind}", flush=True)
         if combined:
-            print(combined[-1200:])
+            print(combined[-1200:], flush=True)
         return 0
     print(f"failed to register peers-bridge MCP for {kind}", file=sys.stderr)
     if combined:
         print(combined[-1200:], file=sys.stderr)
-    return proc.returncode or 1
+    return 0 if best_effort else (proc.returncode or 1)
 
 
 def run_single(args: argparse.Namespace, broker_url: str, broker_auth: str) -> int:
@@ -1945,6 +1966,19 @@ def run_single(args: argparse.Namespace, broker_url: str, broker_auth: str) -> i
         result = self_update_from_hub(broker_url, broker_auth, force=False, sync_skill=True)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
+    if args.setup_mcp:
+        peer_id = agent.ensure_registered()
+        try:
+            setup_mcp(
+                cli,
+                broker_url,
+                broker_auth,
+                peer_id=peer_id,
+                alias=alias,
+                best_effort=True,
+            )
+        except Exception as exc:
+            agent.log(f"best-effort MCP setup skipped: {exc}")
     agent.run_forever()
     return 0
 
@@ -2081,7 +2115,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--heartbeat-interval", type=float, default=30.0, help="heartbeat interval seconds")
     parser.add_argument("--cli-timeout", type=float, default=900.0, help="maximum seconds for one CLI turn")
     parser.add_argument("--doctor", action="store_true", help="check CLI binaries and hub connectivity")
-    parser.add_argument("--setup-mcp", action="store_true", help="register peers-bridge MCP in the selected CLI")
+    parser.add_argument("--setup-mcp", action="store_true", help="register peers-bridge MCP for this bot on startup before running the daemon")
+    parser.add_argument("--setup-mcp-only", action="store_true", help="register peers-bridge MCP in the selected CLI and exit")
     parser.add_argument("--self-update", action="store_true", help="download and verify the latest cli_bridge.py from the hub")
     parser.add_argument("--version", action="version", version=f"%(prog)s {BRIDGE_VERSION}")
     return parser
@@ -2100,10 +2135,10 @@ def main(argv: list[str] | None = None) -> int:
     if not broker_url:
         parser.error("broker URL missing (use --broker-url, CLAUDE_PEERS_BROKER_URL, or a hub.env file)")
 
-    if args.setup_mcp:
+    if args.setup_mcp_only:
         state = StateStore(Path(args.state_dir).expanduser())
         peer_id = state.get_peer_id("single")
-        return setup_mcp(args.cli, broker_url, broker_auth, peer_id=peer_id, alias=args.name or "")
+        return setup_mcp(args.cli, broker_url, broker_auth, peer_id=peer_id, alias=args.name or "", best_effort=False)
 
     if args.self_update and not args.config:
         # Single-mode handles this before starting the daemon so the flag also works
