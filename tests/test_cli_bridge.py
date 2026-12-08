@@ -58,7 +58,7 @@ def _read_jsonl(path: Path) -> list[dict]:
 
 class CliBridgeUnitTests(unittest.TestCase):
     def test_constants_and_auto_detection_order(self) -> None:
-        self.assertEqual(cli_bridge.BRIDGE_VERSION, "0.5.12")
+        self.assertEqual(cli_bridge.BRIDGE_VERSION, (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip())
         self.assertEqual(cli_bridge.BRIDGE_ADAPTER, "cli_bridge.py")
         self.assertEqual(cli_bridge.USER_AGENT, "peers-cli-bridge/1.0")
         self.assertEqual(
@@ -735,7 +735,7 @@ print(json.dumps({
         self.assertEqual(peer["kind"], "peer")
         self.assertEqual(peer["role"], "claude")
         self.assertEqual(peer["client_adapter"], "cli_bridge.py")
-        self.assertEqual(peer["client_version"], "0.5.12")
+        self.assertEqual(peer["client_version"], cli_bridge.BRIDGE_VERSION)
         self.assertNotIn(TOKEN, (self.root / "daemon.log").read_text(encoding="utf-8", errors="replace"))
 
         _, human = self._req("POST", "/api/peers", {"alias": "CEO", "role": "human"}, expected=201)
