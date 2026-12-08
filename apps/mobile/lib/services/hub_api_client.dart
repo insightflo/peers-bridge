@@ -1248,6 +1248,7 @@ class HubApiClient {
     String? title,
     String? description,
     String? priority,
+    List<String>? assignees,
     String? latestUpdate,
   }) async {
     final body = <String, dynamic>{
@@ -1255,10 +1256,14 @@ class HubApiClient {
       'title': ?title,
       'description': ?description,
       'priority': ?priority,
+      'assignees': ?assignees,
       'latest_update': ?latestUpdate,
     };
     final data = await _requestJson('PATCH', '/api/tasks/$taskId', body: body);
-    return TaskItem.fromJson(data);
+    final taskJson = (data['task'] is Map<String, dynamic>)
+        ? data['task'] as Map<String, dynamic>
+        : data;
+    return TaskItem.fromJson(taskJson);
   }
 
   Future<void> followupTask(

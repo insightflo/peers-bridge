@@ -2961,9 +2961,27 @@ class HubController extends ChangeNotifier {
     return ok;
   }
 
+  final Map<String, int> _pendingJumpMessageIds = <String, int>{};
+
+  /// Records a transient target message ID so [ChatRoomScreen] can jump to it
+  /// once opened for [roomId].
+  void setPendingJumpMessage(String roomId, int messageId) {
+    final normalized = normalizeRoomId(roomId);
+    if (normalized.isEmpty || messageId <= 0) return;
+    _pendingJumpMessageIds[normalized] = messageId;
+  }
+
+  /// Returns and clears any pending jump message ID recorded for [roomId].
+  int? takePendingJumpMessageId(String roomId) {
+    final normalized = normalizeRoomId(roomId);
+    if (normalized.isEmpty) return null;
+    return _pendingJumpMessageIds.remove(normalized);
+  }
+
   Future<void> createTask({
     required String title,
     String description = '',
+    String status = 'queued',
     String priority = 'normal',
     List<String> assignees = const [],
     bool dispatch = true,
@@ -2975,6 +2993,7 @@ class HubController extends ChangeNotifier {
     await c.createTask(
       title: title,
       description: description,
+      status: status,
       priority: priority,
       assignees: assignees,
       dispatch: dispatch && assignees.isNotEmpty,
@@ -2991,6 +3010,7 @@ class HubController extends ChangeNotifier {
     String? title,
     String? description,
     String? priority,
+    List<String>? assignees,
     String? latestUpdate,
   }) async {
     final c = _client;
@@ -3001,6 +3021,7 @@ class HubController extends ChangeNotifier {
       title: title,
       description: description,
       priority: priority,
+      assignees: assignees,
       latestUpdate: latestUpdate,
     );
     await refresh();
@@ -3015,6 +3036,9 @@ class HubController extends ChangeNotifier {
     await c.followupTask(taskId, text: text, fromId: mePeer?.id);
     await refresh();
   }
+
+  Future<void> sendTaskFollowup(int taskId, String text) =>
+      followupTask(taskId, text);
 
   Future<void> deleteTask(int taskId) async {
     final c = _client;
