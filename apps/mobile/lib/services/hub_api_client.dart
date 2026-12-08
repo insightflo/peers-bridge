@@ -111,6 +111,7 @@ class HubApiClient {
     required this.token,
     this.extraHeaders = const {},
     http.Client? httpClient,
+    this.sseIdleTimeout = const Duration(seconds: 45),
   }) : baseUrl = normalizeHubUrl(baseUrl),
        _client = httpClient ?? http.Client();
 
@@ -119,6 +120,7 @@ class HubApiClient {
   final String baseUrl;
   final String token;
   final Map<String, String> extraHeaders;
+  final Duration sseIdleTimeout;
   final http.Client _client;
 
   Map<String, String> _headers({bool jsonBody = false}) {
@@ -362,6 +364,19 @@ class HubApiClient {
       );
     }
     return decoded;
+  }
+
+  /// Lightweight liveness probe against `GET /health` with a short timeout.
+  Future<Map<String, dynamic>> probeHealth({
+    Duration timeout = const Duration(seconds: 6),
+  }) async {
+    final health = await _requestJson('GET', '/health', timeout: timeout);
+    final status = (health['status'] ?? '').toString().toLowerCase();
+    final ok = health['ok'] == true || status == 'ok';
+    if (!ok) {
+      throw HubApiException('허브 /health 응답이 올바르지 않습니다.');
+    }
+    return health;
   }
 
   Future<ConnectionTestResult> testConnection() async {
@@ -1201,7 +1216,28 @@ class HubApiClient {
     List<String> assignees = const [],
     bool dispatch = false,
     String? fromId,
+  }) => createTaskWithContext(
+    title: title,
+    description: description,
+    status: status,
+    priority: priority,
+    assignees: assignees,
+    dispatch: dispatch,
+    fromId: fromId,
+  );
+
+  Future<TaskItem> createTaskWithContext({
+    required String title,
+    String description = '',
+    String status = 'queued',
+    String priority = 'normal',
+    List<String> assignees = const [],
+    bool dispatch = false,
+    String? fromId,
+    String? roomId,
+    int? sourceMessageId,
   }) async {
+    final trimmedRoomId = roomId?.trim();
     final data = await _requestJson(
       'POST',
       '/api/tasks',
@@ -1213,6 +1249,9 @@ class HubApiClient {
         'assignees': assignees,
         'dispatch': dispatch,
         if (fromId != null && fromId.isNotEmpty) 'from_id': fromId,
+        if (trimmedRoomId != null && trimmedRoomId.isNotEmpty)
+          'room_id': trimmedRoomId,
+        'source_message_id': ?sourceMessageId,
       },
     );
     final taskJson = (data['task'] is Map<String, dynamic>)
@@ -1409,98 +1448,201 @@ class HubApiClient {
   }
 
   /// Opens a persistent Server-Sent Events stream against `/api/stream`.
-  Stream<SseEvent> connectSse() async* {
-    final response = await _sendPreservingAuthRedirects(
-      (target) {
-        final req = http.Request('GET', target);
-        req.headers.addAll(_headers());
-        req.headers['Accept'] = 'text/event-stream';
-        req.headers['Cache-Control'] = 'no-cache';
-        return req;
-      },
-      _uri('/api/stream'),
-      timeout: const Duration(seconds: 15),
-    );
-    final sseLocation = (response.headers['location'] ?? '').trim();
-    if (response.statusCode >= 300 &&
-        response.statusCode < 400 &&
-        sseLocation.isNotEmpty) {
-      await response.stream.drain<void>();
-      final lowerLoc = sseLocation.toLowerCase();
-      final isCf =
-          lowerLoc.contains('cloudflareaccess') ||
-          lowerLoc.contains('/cdn-cgi/access');
-      final diag = _authDiagnosticTag(
-        response.statusCode,
-        location: sseLocation,
-      );
-      throw HubApiException(
-        isCf
-            ? 'Cloudflare Access 인증이 만료되었거나 필요합니다. [Cloudflare 로그인] 버튼을 눌러 다시 로그인해 주세요. $diag'
-            : '외부 로그인 페이지가 실시간 스트림(/api/stream)을 차단했습니다. $diag',
-        statusCode: response.statusCode,
-        isAuthGate: true,
-        authGate: isCf
-            ? AuthGateType.cloudflareAccess
-            : AuthGateType.customProxy,
-      );
-    }
-    if (response.statusCode >= 400) {
-      throw HubApiException(
-        response.statusCode == 401
-            ? 'SSE 인증 실패 (401)'
-            : 'SSE 연결 오류 (${response.statusCode})',
-        statusCode: response.statusCode,
-        isAuthGate: response.statusCode == 401 || response.statusCode == 403,
-      );
-    }
-    final sseContentType = (response.headers['content-type'] ?? '')
-        .toLowerCase();
-    if (sseContentType.contains('text/html')) {
-      final preview = await response.stream
-          .transform(const Utf8Decoder(allowMalformed: true))
-          .take(3)
-          .join();
-      final isCf =
-          preview.contains('cloudflareaccess') ||
-          preview.contains('Cloudflare Access') ||
-          preview.contains('cdn-cgi/access');
-      final diag = _authDiagnosticTag(response.statusCode);
-      throw HubApiException(
-        isCf
-            ? 'Cloudflare Access 인증이 만료되었거나 필요합니다. [Cloudflare 로그인] 버튼을 눌러 다시 로그인해 주세요. $diag'
-            : '외부 로그인 페이지가 실시간 스트림(/api/stream)을 차단했습니다. $diag',
-        statusCode: response.statusCode,
-        isAuthGate: true,
-        authGate: isCf
-            ? AuthGateType.cloudflareAccess
-            : AuthGateType.customProxy,
-      );
+  Stream<SseEvent> connectSse() =>
+      connectSseStream(idleTimeout: sseIdleTimeout);
+
+  /// Opens a persistent SSE stream with an explicit [idleTimeout] watchdog.
+  ///
+  /// The idle timeout is attached to the decoded line stream BEFORE filtering
+  /// `: keepalive` comment lines so healthy hubs emitting 20s keepalives stay
+  /// connected while half-open silent sockets time out cleanly.
+  Stream<SseEvent> connectSseStream({
+    Duration idleTimeout = const Duration(seconds: 45),
+  }) {
+    late final StreamController<SseEvent> controller;
+    StreamSubscription<String>? linesSub;
+    Timer? idleTimer;
+    var cancelled = false;
+    final callerZone = Zone.current;
+
+    void cancelIdleTimer() {
+      idleTimer?.cancel();
+      idleTimer = null;
     }
 
-    var currentEvent = 'message';
-    final dataLines = <String>[];
-    final lines = response.stream
-        .transform(const Utf8Decoder(allowMalformed: true))
-        .transform(const LineSplitter());
+    void resetIdleTimer() {
+      cancelIdleTimer();
+      if (cancelled || controller.isClosed) return;
+      idleTimer = Zone.root.createTimer(idleTimeout, () {
+        callerZone.run(() {
+          if (cancelled || controller.isClosed) return;
+          controller.addError(
+            TimeoutException(
+              'SSE stream idle timeout after ${idleTimeout.inMilliseconds}ms',
+              idleTimeout,
+            ),
+          );
+          cancelled = true;
+          unawaited(linesSub?.cancel());
+          linesSub = null;
+          unawaited(controller.close());
+        });
+      });
+    }
 
-    await for (final line in lines) {
-      if (line.isEmpty) {
-        if (dataLines.isNotEmpty) {
-          yield SseEvent(event: currentEvent, data: dataLines.join('\n'));
-          dataLines.clear();
-          currentEvent = 'message';
+    Future<void> start() async {
+      try {
+        final response = await _sendPreservingAuthRedirects(
+          (target) {
+            final req = http.Request('GET', target);
+            req.headers.addAll(_headers());
+            req.headers['Accept'] = 'text/event-stream';
+            req.headers['Cache-Control'] = 'no-cache';
+            return req;
+          },
+          _uri('/api/stream'),
+          timeout: const Duration(seconds: 15),
+        );
+        if (cancelled || controller.isClosed) {
+          unawaited(response.stream.drain<void>().catchError((_) {}));
+          return;
         }
-        continue;
-      }
-      if (line.startsWith(':')) continue;
-      if (line.startsWith('event:')) {
-        currentEvent = line.substring(6).trim();
-      } else if (line.startsWith('data:')) {
-        final payload = line.substring(5);
-        dataLines.add(payload.startsWith(' ') ? payload.substring(1) : payload);
+        final sseLocation = (response.headers['location'] ?? '').trim();
+        if (response.statusCode >= 300 &&
+            response.statusCode < 400 &&
+            sseLocation.isNotEmpty) {
+          await response.stream.drain<void>();
+          final lowerLoc = sseLocation.toLowerCase();
+          final isCf =
+              lowerLoc.contains('cloudflareaccess') ||
+              lowerLoc.contains('/cdn-cgi/access');
+          final diag = _authDiagnosticTag(
+            response.statusCode,
+            location: sseLocation,
+          );
+          throw HubApiException(
+            isCf
+                ? 'Cloudflare Access 인증이 만료되었거나 필요합니다. [Cloudflare 로그인] 버튼을 눌러 다시 로그인해 주세요. $diag'
+                : '외부 로그인 페이지가 실시간 스트림(/api/stream)을 차단했습니다. $diag',
+            statusCode: response.statusCode,
+            isAuthGate: true,
+            authGate: isCf
+                ? AuthGateType.cloudflareAccess
+                : AuthGateType.customProxy,
+          );
+        }
+        if (response.statusCode >= 400) {
+          throw HubApiException(
+            response.statusCode == 401
+                ? 'SSE 인증 실패 (401)'
+                : 'SSE 연결 오류 (${response.statusCode})',
+            statusCode: response.statusCode,
+            isAuthGate:
+                response.statusCode == 401 || response.statusCode == 403,
+          );
+        }
+        final sseContentType = (response.headers['content-type'] ?? '')
+            .toLowerCase();
+        if (sseContentType.contains('text/html')) {
+          final preview = await response.stream
+              .transform(const Utf8Decoder(allowMalformed: true))
+              .take(3)
+              .join();
+          final isCf =
+              preview.contains('cloudflareaccess') ||
+              preview.contains('Cloudflare Access') ||
+              preview.contains('cdn-cgi/access');
+          final diag = _authDiagnosticTag(response.statusCode);
+          throw HubApiException(
+            isCf
+                ? 'Cloudflare Access 인증이 만료되었거나 필요합니다. [Cloudflare 로그인] 버튼을 눌러 다시 로그인해 주세요. $diag'
+                : '외부 로그인 페이지가 실시간 스트림(/api/stream)을 차단했습니다. $diag',
+            statusCode: response.statusCode,
+            isAuthGate: true,
+            authGate: isCf
+                ? AuthGateType.cloudflareAccess
+                : AuthGateType.customProxy,
+          );
+        }
+        if (cancelled || controller.isClosed) return;
+
+        var currentEvent = 'message';
+        final dataLines = <String>[];
+        final lines = response.stream
+            .transform(const Utf8Decoder(allowMalformed: true))
+            .transform(const LineSplitter());
+
+        resetIdleTimer();
+        linesSub = lines.listen(
+          (line) {
+            resetIdleTimer();
+            if (line.isEmpty) {
+              if (dataLines.isNotEmpty) {
+                if (!controller.isClosed) {
+                  controller.add(
+                    SseEvent(event: currentEvent, data: dataLines.join('\n')),
+                  );
+                }
+                dataLines.clear();
+                currentEvent = 'message';
+              }
+              return;
+            }
+            if (line.startsWith(':')) return;
+            if (line.startsWith('event:')) {
+              currentEvent = line.substring(6).trim();
+            } else if (line.startsWith('data:')) {
+              final payload = line.substring(5);
+              dataLines.add(
+                payload.startsWith(' ') ? payload.substring(1) : payload,
+              );
+            }
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            cancelIdleTimer();
+            if (!controller.isClosed) {
+              controller.addError(error, stackTrace);
+              unawaited(controller.close());
+            }
+          },
+          onDone: () {
+            cancelIdleTimer();
+            if (!controller.isClosed) {
+              unawaited(controller.close());
+            }
+          },
+          cancelOnError: true,
+        );
+      } catch (e, st) {
+        cancelIdleTimer();
+        if (!cancelled && !controller.isClosed) {
+          controller.addError(e, st);
+          unawaited(controller.close());
+        }
       }
     }
+
+    controller = StreamController<SseEvent>(
+      onListen: () {
+        unawaited(start());
+      },
+      onPause: () {
+        cancelIdleTimer();
+        linesSub?.pause();
+      },
+      onResume: () {
+        resetIdleTimer();
+        linesSub?.resume();
+      },
+      onCancel: () {
+        cancelled = true;
+        cancelIdleTimer();
+        final sub = linesSub;
+        linesSub = null;
+        return sub?.cancel();
+      },
+    );
+    return controller.stream;
   }
 
   void close() {

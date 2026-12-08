@@ -350,13 +350,18 @@ class _HomeShellState extends State<HomeShell> {
     final c = widget.controller;
     final s = AppStrings.of(context, c);
     final hub = c.activeHub;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final amberFg = AppColors.amberTextFor(Theme.of(context).brightness);
     final stateColor = switch (c.connectionState) {
-      HubConnectionState.live => AppColors.emerald,
+      HubConnectionState.live =>
+        isDark ? AppColors.emerald : AppColors.emeraldLightText,
       HubConnectionState.connecting ||
       HubConnectionState.reconnecting =>
-        AppColors.amber,
-      HubConnectionState.error => AppColors.rose,
-      HubConnectionState.disconnected => AppColors.darkMuted,
+        amberFg,
+      HubConnectionState.error =>
+        isDark ? AppColors.rose : AppColors.roseLightText,
+      HubConnectionState.disconnected =>
+        isDark ? AppColors.darkMuted : AppColors.slateLightText,
     };
     final stateLabel = switch (c.connectionState) {
       HubConnectionState.live => 'LIVE',
@@ -368,16 +373,16 @@ class _HomeShellState extends State<HomeShell> {
       HubConnectionState.error => s.t('연결 실패', 'Failed'),
       HubConnectionState.disconnected => s.t('연결 끊김', 'Offline'),
     };
-    final isConnectingOrReconnecting =
+    final showConnectionStrip =
         c.connectionState == HubConnectionState.connecting ||
-        c.connectionState == HubConnectionState.reconnecting;
+        c.connectionState == HubConnectionState.reconnecting ||
+        c.connectionState == HubConnectionState.disconnected;
     final reconnectProgress =
         c.connectionState == HubConnectionState.reconnecting &&
             c.maxReconnectAttempts > 0
         ? (c.reconnectAttempt / c.maxReconnectAttempts).clamp(0.0, 1.0)
         : null;
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final isPlayStore = widget.isPlayStoreBuild ?? c.isPlayStoreBuild;
     final showDirectUpdateBanner =
         !isPlayStore && c.hasUpdateAlert && c.versionInfo != null;
@@ -477,9 +482,13 @@ class _HomeShellState extends State<HomeShell> {
             if (hub != null)
               Text(
                 hub.url,
-                style: const TextStyle(
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
                   fontSize: 11,
-                  color: AppColors.darkMuted,
+                  color: isDark
+                      ? AppColors.darkMuted
+                      : AppColors.slateLightText,
                 ),
               ),
           ],
@@ -503,10 +512,10 @@ class _HomeShellState extends State<HomeShell> {
               color: AppColors.teal.withValues(alpha: isDark ? 0.16 : 0.12),
               child: Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.science_outlined,
                     size: 16,
-                    color: AppColors.teal,
+                    color: isDark ? AppColors.teal : AppColors.lightTeal,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -515,6 +524,8 @@ class _HomeShellState extends State<HomeShell> {
                         '데모 모드 · 샘플 데이터로 체험 중',
                         'Demo Mode · Exploring sample data',
                       ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -533,14 +544,14 @@ class _HomeShellState extends State<HomeShell> {
                 ],
               ),
             ),
-          if (isConnectingOrReconnecting)
+          if (showConnectionStrip)
             _ConnectionProgressStrip(
               s: s,
-              reconnecting: c.connectionState == HubConnectionState.reconnecting,
+              connectionState: c.connectionState,
               attempt: c.reconnectAttempt,
               maxAttempts: c.maxReconnectAttempts,
               progress: reconnectProgress,
-              onRetryNow: c.connectActiveHub,
+              onRetryNow: c.reconnect,
             ),
           if (showPlayUpdateBanner)
             _PlayStoreUpdateBanner(
@@ -648,10 +659,10 @@ class _HomeShellState extends State<HomeShell> {
               color: AppColors.amber.withValues(alpha: isDark ? 0.14 : 0.12),
               child: Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.notifications_off_outlined,
                     size: 16,
-                    color: AppColors.amber,
+                    color: amberFg,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -810,48 +821,66 @@ class _PlayStoreUpdateBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final emeraldFg = isDark ? AppColors.emerald : AppColors.emeraldLightText;
     return Container(
       key: const ValueKey('home-play-update-banner'),
       width: double.infinity,
       color: AppColors.emerald.withValues(alpha: 0.14),
       padding: const EdgeInsets.fromLTRB(14, 6, 4, 6),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Icon(Icons.shop_rounded, size: 18, color: AppColors.emerald),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              downloaded
-                  ? s.t(
-                      'Google Play 업데이트 다운로드 완료 · 재시작하여 설치하세요',
-                      'Google Play update ready · Restart to install',
-                    )
-                  : s.t(
-                      'Google Play에 새 앱 버전이 있습니다',
-                      'A new app update is available on Google Play',
-                    ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
+          Row(
+            children: [
+              Icon(Icons.shop_rounded, size: 18, color: emeraldFg),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  downloaded
+                      ? s.t(
+                          'Google Play 업데이트 다운로드 완료 · 재시작하여 설치하세요',
+                          'Google Play update ready · Restart to install',
+                        )
+                      : s.t(
+                          'Google Play에 새 앱 버전이 있습니다',
+                          'A new app update is available on Google Play',
+                        ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
-            ),
+              IconButton(
+                tooltip: s.t('닫기', 'Dismiss'),
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.close, size: 18),
+                onPressed: onDismiss,
+              ),
+            ],
           ),
-          TextButton(
-            key: const ValueKey('home-play-update-action'),
-            onPressed: onUpdateNow,
-            child: Text(
-              downloaded
-                  ? s.t('재시작', 'Restart')
-                  : s.t('Google Play 업데이트', 'Update'),
-            ),
-          ),
-          IconButton(
-            tooltip: s.t('닫기', 'Dismiss'),
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.close, size: 18),
-            onPressed: onDismiss,
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              TextButton(
+                key: const ValueKey('home-play-update-action'),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: onUpdateNow,
+                child: Text(
+                  downloaded
+                      ? s.t('재시작', 'Restart')
+                      : s.t('Google Play 업데이트', 'Update'),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -922,6 +951,7 @@ class _UpdateBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final amberFg = AppColors.amberTextFor(Theme.of(context).brightness);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -929,43 +959,58 @@ class _UpdateBanner extends StatelessWidget {
           width: double.infinity,
           color: AppColors.amber.withValues(alpha: 0.14),
           padding: const EdgeInsets.fromLTRB(14, 6, 4, 6),
-          child: Row(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Icon(
-                Icons.system_update_alt,
-                size: 18,
-                color: AppColors.amber,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  _detail,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
+              Row(
+                children: [
+                  Icon(Icons.system_update_alt, size: 18, color: amberFg),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      _detail,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
-                ),
-              ),
-              if (onInstallNow != null)
-                TextButton(
-                  onPressed: updating ? null : onInstallNow,
-                  child: Text(
-                    updating
-                        ? s.t('다운로드 중', 'Downloading')
-                        : s.t('지금 업데이트', 'Update now'),
+                  IconButton(
+                    tooltip: s.t('닫기', 'Dismiss'),
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.close, size: 18),
+                    onPressed: onDismiss,
                   ),
-                ),
-              TextButton(
-                onPressed: onOpenHubTab,
-                child: Text(s.t('허브 탭', 'Hubs')),
+                ],
               ),
-              IconButton(
-                tooltip: s.t('닫기', 'Dismiss'),
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.close, size: 18),
-                onPressed: onDismiss,
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  if (onInstallNow != null)
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: updating ? null : onInstallNow,
+                      child: Text(
+                        updating
+                            ? s.t('다운로드 중', 'Downloading')
+                            : s.t('지금 업데이트', 'Update now'),
+                      ),
+                    ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: onOpenHubTab,
+                    child: Text(s.t('허브 탭', 'Hubs')),
+                  ),
+                ],
               ),
             ],
           ),
@@ -974,7 +1019,7 @@ class _UpdateBanner extends StatelessWidget {
           LinearProgressIndicator(
             minHeight: 3,
             value: updateProgress,
-            color: AppColors.amber,
+            color: amberFg,
           ),
       ],
     );
@@ -996,55 +1041,76 @@ class _GithubStarBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final amberFg = AppColors.amberTextFor(Theme.of(context).brightness);
     return Container(
       key: const ValueKey('github-star-banner'),
       width: double.infinity,
       color: AppColors.amber.withValues(alpha: 0.11),
       padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Icon(Icons.star_rounded, size: 18, color: AppColors.amber),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              s.t(
-                'peers-bridge가 도움이 되셨나요? GitHub Star로 응원해 주세요!',
-                'Finding peers-bridge helpful? Support us with a GitHub Star!',
+          Row(
+            children: [
+              Icon(Icons.star_rounded, size: 18, color: amberFg),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  s.t(
+                    'peers-bridge가 도움이 되셨나요? GitHub Star로 응원해 주세요!',
+                    'Finding peers-bridge helpful? Support us with a GitHub Star!',
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-            ),
+              IconButton(
+                key: const ValueKey('github-star-dismiss-btn'),
+                tooltip: s.t('나중에 보기', 'Remind later'),
+                iconSize: 17,
+                visualDensity: VisualDensity.compact,
+                onPressed: onDismiss,
+                icon: const Icon(Icons.close),
+              ),
+            ],
           ),
-          const SizedBox(width: 6),
-          FilledButton.tonal(
-            key: const ValueKey('github-star-go-btn'),
-            style: FilledButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
+          const SizedBox(height: 4),
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                FilledButton.tonal(
+                  key: const ValueKey('github-star-go-btn'),
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  onPressed: onStar,
+                  child: const Text('⭐ Star', style: TextStyle(fontSize: 11.5)),
+                ),
+                TextButton(
+                  key: const ValueKey('github-star-already-btn'),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  onPressed: onAlreadyStarred,
+                  child: Text(
+                    s.t('이미 했어요', 'Already did'),
+                    style: const TextStyle(fontSize: 11.5),
+                  ),
+                ),
+              ],
             ),
-            onPressed: onStar,
-            child: const Text('⭐ Star', style: TextStyle(fontSize: 11.5)),
-          ),
-          TextButton(
-            key: const ValueKey('github-star-already-btn'),
-            style: TextButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-            ),
-            onPressed: onAlreadyStarred,
-            child: Text(
-              s.t('이미 했어요', 'Already did'),
-              style: const TextStyle(fontSize: 11),
-            ),
-          ),
-          IconButton(
-            key: const ValueKey('github-star-dismiss-btn'),
-            tooltip: s.t('나중에 보기', 'Remind later'),
-            iconSize: 17,
-            visualDensity: VisualDensity.compact,
-            onPressed: onDismiss,
-            icon: const Icon(Icons.close),
           ),
         ],
       ),
@@ -1055,7 +1121,7 @@ class _GithubStarBanner extends StatelessWidget {
 class _ConnectionProgressStrip extends StatelessWidget {
   const _ConnectionProgressStrip({
     required this.s,
-    required this.reconnecting,
+    required this.connectionState,
     required this.attempt,
     required this.maxAttempts,
     required this.progress,
@@ -1063,7 +1129,7 @@ class _ConnectionProgressStrip extends StatelessWidget {
   });
 
   final AppStrings s;
-  final bool reconnecting;
+  final HubConnectionState connectionState;
   final int attempt;
   final int maxAttempts;
   final double? progress;
@@ -1071,55 +1137,93 @@ class _ConnectionProgressStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = reconnecting
-        ? s.t(
-            '허브에 다시 연결 중… ($attempt/$maxAttempts)',
-            'Reconnecting to hub… ($attempt/$maxAttempts)',
-          )
-        : s.t('허브에 연결하는 중…', 'Connecting to hub…');
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        LinearProgressIndicator(
-          minHeight: 3,
-          value: progress,
-          color: AppColors.amber,
-          backgroundColor: AppColors.amber.withValues(alpha: 0.18),
-        ),
-        Container(
-          width: double.infinity,
-          color: AppColors.amber.withValues(alpha: 0.10),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-          child: Row(
-            children: [
-              const Icon(Icons.sync, size: 15, color: AppColors.amber),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  label,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.amber,
-                  ),
-                ),
-              ),
-              if (reconnecting)
-                TextButton(
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                  ),
-                  onPressed: onRetryNow,
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isReconnecting = connectionState == HubConnectionState.reconnecting;
+    final isDisconnected = connectionState == HubConnectionState.disconnected;
+    final amberFg = AppColors.amberTextFor(Theme.of(context).brightness);
+    final fgColor = isDisconnected
+        ? (isDark ? AppColors.darkSoft : AppColors.slateLightText)
+        : amberFg;
+    final bgColor = isDisconnected
+        ? (isDark
+              ? AppColors.darkMuted.withValues(alpha: 0.16)
+              : AppColors.slateLightText.withValues(alpha: 0.10))
+        : AppColors.amber.withValues(alpha: isDark ? 0.12 : 0.11);
+    final icon = isDisconnected
+        ? Icons.cloud_off_rounded
+        : Icons.sync_rounded;
+    final label = switch (connectionState) {
+      HubConnectionState.reconnecting => s.t(
+        '허브에 다시 연결 중… ($attempt/$maxAttempts)',
+        'Reconnecting to hub… ($attempt/$maxAttempts)',
+      ),
+      HubConnectionState.disconnected => s.t(
+        '허브 연결이 끊겼습니다',
+        'Disconnected from hub',
+      ),
+      _ => s.t('허브에 연결하는 중…', 'Connecting to hub…'),
+    };
+    final retryLabel = isDisconnected
+        ? s.t('다시 연결', 'Retry')
+        : s.t('지금 재시도', 'Retry now');
+    return Semantics(
+      liveRegion: true,
+      container: true,
+      label: label,
+      child: Column(
+        key: const ValueKey('home-connection-banner'),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!isDisconnected)
+            LinearProgressIndicator(
+              minHeight: 3,
+              value: progress,
+              color: amberFg,
+              backgroundColor: AppColors.amber.withValues(alpha: 0.18),
+            ),
+          Container(
+            width: double.infinity,
+            color: bgColor,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            child: Row(
+              children: [
+                Icon(icon, size: 16, color: fgColor),
+                const SizedBox(width: 8),
+                Expanded(
                   child: Text(
-                    s.t('지금 재시도', 'Retry now'),
-                    style: const TextStyle(fontSize: 12),
+                    label,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: fgColor,
+                    ),
                   ),
                 ),
-            ],
+                if (isReconnecting || isDisconnected)
+                  TextButton(
+                    key: const ValueKey('home-connection-retry-btn'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: fgColor,
+                      visualDensity: VisualDensity.compact,
+                      minimumSize: const Size(48, 36),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
+                    onPressed: onRetryNow,
+                    child: Text(
+                      retryLabel,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -1151,6 +1255,8 @@ class _ConnectionErrorBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final roseFg = isDark ? AppColors.rose : AppColors.roseLightText;
     return Container(
       width: double.infinity,
       color: AppColors.rose.withValues(alpha: 0.13),
@@ -1161,12 +1267,12 @@ class _ConnectionErrorBanner extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Padding(
-                padding: EdgeInsets.only(top: 1),
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
                 child: Icon(
                   Icons.error_outline,
                   size: 18,
-                  color: AppColors.rose,
+                  color: roseFg,
                 ),
               ),
               const SizedBox(width: 8),
@@ -1176,10 +1282,10 @@ class _ConnectionErrorBanner extends StatelessWidget {
                   children: [
                     Text(
                       s.t('허브 연결 실패', 'Hub connection failed'),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.rose,
+                        color: roseFg,
                       ),
                     ),
                     const SizedBox(height: 2),

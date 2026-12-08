@@ -2,15 +2,127 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../l10n/app_strings.dart';
+import '../models/hub_models.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/typing_dots.dart';
 import 'chat_room_screen.dart';
 
-class ChatsTab extends StatelessWidget {
+class ChatsTab extends StatefulWidget {
   const ChatsTab({super.key, required this.controller});
 
   final HubController controller;
+
+  @override
+  State<ChatsTab> createState() => _ChatsTabState();
+}
+
+sealed class _ChatListEntry {
+  const _ChatListEntry();
+}
+
+class _ApprovalBannerEntry extends _ChatListEntry {
+  const _ApprovalBannerEntry();
+}
+
+class _SectionHeaderEntry extends _ChatListEntry {
+  const _SectionHeaderEntry({
+    required this.headerKey,
+    required this.title,
+    required this.count,
+    required this.isAttention,
+  });
+
+  final Key headerKey;
+  final String title;
+  final int count;
+  final bool isAttention;
+}
+
+class _RoomEntry extends _ChatListEntry {
+  const _RoomEntry(this.roomId);
+  final String roomId;
+}
+
+class _BotPairHeaderEntry extends _ChatListEntry {
+  const _BotPairHeaderEntry(this.count);
+  final int count;
+}
+
+class _BotPairEntry extends _ChatListEntry {
+  const _BotPairEntry(this.pair);
+  final BotPairRoom pair;
+}
+
+class _ChatsTabState extends State<ChatsTab> {
+  final _searchCtrl = TextEditingController();
+  String _filter = 'all';
+  bool _sheetOpen = false;
+
+  HubController get controller => widget.controller;
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  int _needsYouPriority(String roomId) {
+    if (roomId == 'all' || roomId == 'history') return 0;
+    if (controller.pendingApprovalCountForRoom(roomId) > 0) return 3;
+    final peer = roomId.startsWith('direct:')
+        ? controller.peerById(roomId.substring(7))
+        : null;
+    final typing = controller.typingPeersForRoom(roomId);
+    if (peer?.isWaiting == true ||
+        typing.any((t) => t.phase == 'waiting') ||
+        controller.unansweredCountForRoom(roomId) > 0) {
+      return 2;
+    }
+    if (controller.unreadCountForRoom(roomId) > 0) return 1;
+    return 0;
+  }
+
+  bool _matchesFilter(String roomId, String filter) {
+    if (filter == 'all') return true;
+    if (roomId == 'all' || roomId == 'history') return false;
+    return switch (filter) {
+      'needs_you' => _needsYouPriority(roomId) > 0,
+      'online' =>
+        roomId.startsWith('direct:')
+            ? (controller.peerById(roomId.substring(7))?.isOnline == true)
+            : controller.roomMembers(roomId).any((m) => m.isOnline),
+      'groups' => !roomId.startsWith('direct:') && !roomId.startsWith('task:'),
+      'tasks' => roomId.startsWith('task:'),
+      _ => true,
+    };
+  }
+
+  bool _matchesSearch(String roomId, String query) {
+    if (query.isEmpty) return true;
+    final title = controller.roomTitle(roomId).toLowerCase();
+    if (title.contains(query)) return true;
+    if (roomId.toLowerCase().contains(query)) return true;
+    final latest = controller.latestMessageForRoom(roomId);
+    if (latest != null && latest.text.toLowerCase().contains(query)) {
+      return true;
+    }
+    if (roomId.startsWith('direct:')) {
+      final peer = controller.peerById(roomId.substring(7));
+      if (peer != null) {
+        final hay =
+            '${peer.id} ${peer.alias ?? ''} ${peer.displayName ?? ''} ${peer.agentName ?? ''} ${peer.summary}'
+                .toLowerCase();
+        if (hay.contains(query)) return true;
+      }
+    } else {
+      final info = controller.roomById(roomId);
+      if (info != null && info.name.toLowerCase().contains(query)) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   String _formatTime(String iso, AppStrings s) {
     if (iso.isEmpty) return '';
@@ -199,7 +311,10 @@ class ChatsTab extends StatelessWidget {
     var botRelay = false;
     final bots = controller.botPeers;
 
-    final created = await showModalBottomSheet<bool>(
+    if (mounted) setState(() => _sheetOpen = true);
+    bool? created;
+    try {
+      created = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       builder: (ctx) {
@@ -382,6 +497,9 @@ class ChatsTab extends StatelessWidget {
         );
       },
     );
+    } finally {
+      if (mounted) setState(() => _sheetOpen = false);
+    }
     if (created == true && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(s.t('새 그룹방이 생성되었습니다.', 'Group room created.'))),
@@ -407,747 +525,1035 @@ class ChatsTab extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final s = AppStrings.of(context, controller);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final roomIds = List<String>.from(controller.allRoomIds);
-    // Keep 'all' and 'history' at top, then sort rest by latest message id desc.
-    if (roomIds.isNotEmpty && !roomIds.contains('history')) {
-      roomIds.insert(1, 'history');
+    final amberFg = AppColors.amberTextFor(Theme.of(context).brightness);
+    final mutedAlpha = isDark ? 0.72 : 0.68;
+    final query = _searchCtrl.text.trim().toLowerCase();
+
+    final baseRoomIds = List<String>.from(controller.allRoomIds);
+    if (baseRoomIds.isNotEmpty && !baseRoomIds.contains('history')) {
+      baseRoomIds.insert(1, 'history');
     }
-    roomIds.sort((a, b) {
-      if (a == 'all') return -1;
-      if (b == 'all') return 1;
-      if (a == 'history') return -1;
-      if (b == 'history') return 1;
+
+    // Filter chip counts computed on full room list (excluding search so counts stay informative).
+    final needsYouTotal = baseRoomIds
+        .where((id) => _matchesFilter(id, 'needs_you'))
+        .length;
+    final onlineTotal = baseRoomIds
+        .where((id) => _matchesFilter(id, 'online'))
+        .length;
+    final groupsTotal = baseRoomIds
+        .where((id) => _matchesFilter(id, 'groups'))
+        .length;
+    final tasksTotal = baseRoomIds
+        .where((id) => _matchesFilter(id, 'tasks'))
+        .length;
+
+    final filteredRoomIds = baseRoomIds
+        .where((id) => _matchesFilter(id, _filter) && _matchesSearch(id, query))
+        .toList();
+
+    final pinnedRooms = <String>[];
+    final needsYouRooms = <String>[];
+    final quietRooms = <String>[];
+    for (final id in filteredRoomIds) {
+      if (id == 'all' || id == 'history') {
+        pinnedRooms.add(id);
+      } else if (_needsYouPriority(id) > 0) {
+        needsYouRooms.add(id);
+      } else {
+        quietRooms.add(id);
+      }
+    }
+    pinnedRooms.sort((a, b) => a == 'all' ? -1 : (b == 'all' ? 1 : a.compareTo(b)));
+    needsYouRooms.sort((a, b) {
+      final pa = _needsYouPriority(a);
+      final pb = _needsYouPriority(b);
+      if (pa != pb) return pb.compareTo(pa);
       final ma = controller.latestMessageForRoom(a)?.id ?? 0;
       final mb = controller.latestMessageForRoom(b)?.id ?? 0;
-      return mb.compareTo(ma);
+      if (ma != mb) return mb.compareTo(ma);
+      return a.compareTo(b);
+    });
+    quietRooms.sort((a, b) {
+      final ma = controller.latestMessageForRoom(a)?.id ?? 0;
+      final mb = controller.latestMessageForRoom(b)?.id ?? 0;
+      if (ma != mb) return mb.compareTo(ma);
+      return a.compareTo(b);
     });
 
-    final botPairRooms = controller.botToBotRooms;
-    final hasBotPairSection = botPairRooms.isNotEmpty;
+    final botPairRooms = _filter == 'all'
+        ? controller.botToBotRooms.where((pair) {
+            if (query.isEmpty) return true;
+            final title = controller.roomTitle(pair.id).toLowerCase();
+            final text = pair.latestMessage.text.toLowerCase();
+            return title.contains(query) || text.contains(query);
+          }).toList()
+        : const <BotPairRoom>[];
+
     final pendingApprovals = controller.pendingApprovals;
-    final hasPendingApprovalBanner = pendingApprovals.isNotEmpty;
-    final approvalBannerCount = hasPendingApprovalBanner ? 1 : 0;
-    final totalItemCount =
-        roomIds.length +
-        approvalBannerCount +
-        (hasBotPairSection ? 1 + botPairRooms.length : 0);
+    final showPendingApprovalBanner =
+        pendingApprovals.isNotEmpty &&
+        (_filter == 'all' || _filter == 'needs_you') &&
+        (query.isEmpty ||
+            pendingApprovals.any(
+              (a) =>
+                  a.title.toLowerCase().contains(query) ||
+                  a.requesterAlias.toLowerCase().contains(query),
+            ));
+
+    final entries = <_ChatListEntry>[
+      if (showPendingApprovalBanner) const _ApprovalBannerEntry(),
+      for (final id in pinnedRooms) _RoomEntry(id),
+      if (needsYouRooms.isNotEmpty) ...[
+        _SectionHeaderEntry(
+          headerKey: const ValueKey('chats-needs-you-header'),
+          title: s.t('확인 필요', 'Needs You'),
+          count: needsYouRooms.length,
+          isAttention: true,
+        ),
+        for (final id in needsYouRooms) _RoomEntry(id),
+      ],
+      if (quietRooms.isNotEmpty) ...[
+        for (final id in quietRooms) _RoomEntry(id),
+      ],
+      if (botPairRooms.isNotEmpty) ...[
+        _BotPairHeaderEntry(botPairRooms.length),
+        for (final pair in botPairRooms) _BotPairEntry(pair),
+      ],
+    ];
+
+    final hasActiveFilter = _filter != 'all' || query.isNotEmpty;
+    final filterOptions = [
+      ('all', s.t('전체 (${baseRoomIds.length})', 'All (${baseRoomIds.length})')),
+      (
+        'needs_you',
+        s.t('확인 필요 ($needsYouTotal)', 'Needs You ($needsYouTotal)'),
+      ),
+      ('online', s.t('온라인 ($onlineTotal)', 'Online ($onlineTotal)')),
+      ('groups', s.t('그룹 ($groupsTotal)', 'Groups ($groupsTotal)')),
+      ('tasks', s.t('업무 ($tasksTotal)', 'Tasks ($tasksTotal)')),
+    ];
 
     return Scaffold(
       backgroundColor: isDark ? AppColors.darkChrome : Colors.white,
-      body: RefreshIndicator(
-        onRefresh: controller.refresh,
-        child: totalItemCount == 0
-            ? ListView(
-                children: [
-                  const SizedBox(height: 120),
-                  Center(
-                    child: Text(
-                      s.t('연결된 대화방이 없습니다.', 'No connected chat rooms.'),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 2),
+            child: _sheetOpen
+                ? const SizedBox(height: 36)
+                : TextField(
+                    key: const Key('chats-search-field'),
+                    controller: _searchCtrl,
+                    onChanged: (_) => setState(() {}),
+                    style: const TextStyle(fontSize: 13.5),
+                    decoration: InputDecoration(
+                      hintText: s.t(
+                        '대화방·메시지 검색…',
+                        'Search chats or messages…',
+                      ),
+                      prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                      prefixIconConstraints: const BoxConstraints(
+                        minWidth: 38,
+                        minHeight: 36,
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      isDense: true,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(20),
+                        borderSide: BorderSide(
+                          color: isDark
+                              ? AppColors.darkBorderSubtle
+                              : AppColors.lightBorder,
+                        ),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(20),
+                        borderSide: const BorderSide(
+                          color: AppColors.teal,
+                          width: 1.4,
+                        ),
+                      ),
+                      suffixIcon: _searchCtrl.text.isNotEmpty
+                          ? IconButton(
+                              key: const Key('chats-search-clear-btn'),
+                              tooltip: s.t('검색어 지우기', 'Clear search'),
+                              icon: const Icon(Icons.clear, size: 17),
+                              onPressed: () {
+                                _searchCtrl.clear();
+                                setState(() {});
+                              },
+                            )
+                          : null,
                     ),
                   ),
-                ],
-              )
-            : ListView.separated(
-                padding: const EdgeInsets.fromLTRB(0, 4, 0, 88),
-                itemCount: totalItemCount,
-                separatorBuilder: (_, idx) {
-                  if (hasPendingApprovalBanner && idx == 0) {
-                    return const SizedBox.shrink();
-                  }
-                  final itemIdx = idx - approvalBannerCount;
-                  if (hasBotPairSection &&
-                      (itemIdx == roomIds.length - 1 ||
-                          itemIdx == roomIds.length)) {
-                    return const SizedBox.shrink();
-                  }
-                  return Divider(
-                    height: 0.6,
-                    thickness: 0.6,
-                    indent: 79,
-                    endIndent: 16,
-                    color: isDark
-                        ? AppColors.darkBorderSubtle
-                        : const Color(0xFFE9EEF3),
-                  );
-                },
-                itemBuilder: (context, index) {
-                  if (hasPendingApprovalBanner && index == 0) {
-                    final approval = pendingApprovals.first;
-                    final targetRoomId = 'direct:${approval.requesterId}';
-                    return Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 7),
-                      child: Material(
-                        key: const ValueKey('chats-pending-approvals-banner'),
-                        color: Colors.transparent,
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(14),
-                          onTap: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => ChatRoomScreen(
-                                  controller: controller,
-                                  roomId: targetRoomId,
+          ),
+          SizedBox(
+            height: 36,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              children: [
+                for (final f in filterOptions)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      key: ValueKey('chats-filter-${f.$1}'),
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      showCheckmark: false,
+                      shape: const StadiumBorder(),
+                      label: Text(
+                        f.$2,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      selected: _filter == f.$1,
+                      onSelected: (_) => setState(() => _filter = f.$1),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: controller.refresh,
+              child: entries.isEmpty
+                  ? ListView(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      children: [
+                        const SizedBox(height: 96),
+                        Center(
+                          child: Text(
+                            hasActiveFilter
+                                ? s.t(
+                                    '조건에 맞는 대화방이 없습니다.',
+                                    'No chat rooms match your filters.',
+                                  )
+                                : s.t(
+                                    '연결된 대화방이 없습니다.',
+                                    'No connected chat rooms.',
+                                  ),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: cs.onSurface.withValues(alpha: mutedAlpha),
+                            ),
+                          ),
+                        ),
+                        if (hasActiveFilter) ...[
+                          const SizedBox(height: 14),
+                          Center(
+                            child: OutlinedButton.icon(
+                              key: const ValueKey('chats-reset-filters-btn'),
+                              onPressed: () {
+                                _searchCtrl.clear();
+                                setState(() => _filter = 'all');
+                              },
+                              icon: const Icon(Icons.filter_alt_off, size: 17),
+                              label: Text(s.t('필터 초기화', 'Reset filters')),
+                            ),
+                          ),
+                        ],
+                      ],
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(0, 4, 0, 88),
+                      itemCount: entries.length,
+                      separatorBuilder: (_, idx) {
+                        final cur = entries[idx];
+                        final next = idx + 1 < entries.length
+                            ? entries[idx + 1]
+                            : null;
+                        if (cur is _ApprovalBannerEntry ||
+                            cur is _SectionHeaderEntry ||
+                            cur is _BotPairHeaderEntry ||
+                            next is _SectionHeaderEntry ||
+                            next is _BotPairHeaderEntry) {
+                          return const SizedBox.shrink();
+                        }
+                        return Divider(
+                          height: 0.6,
+                          thickness: 0.6,
+                          indent: 79,
+                          endIndent: 16,
+                          color: isDark
+                              ? AppColors.darkBorderSubtle
+                              : const Color(0xFFE9EEF3),
+                        );
+                      },
+                      itemBuilder: (context, index) {
+                        final entry = entries[index];
+                        switch (entry) {
+                          case _ApprovalBannerEntry():
+                            final approval = pendingApprovals.first;
+                            final targetRoomId =
+                                'direct:${approval.requesterId}';
+                            final bannerText = s.t(
+                              '🔔 승인 대기 ${pendingApprovals.length}건 · ${approval.requesterAlias}: ${approval.title}',
+                              '🔔 ${pendingApprovals.length} pending approval(s) · ${approval.requesterAlias}: ${approval.title}',
+                            );
+                            return Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 8, 12, 7),
+                              child: Semantics(
+                                button: true,
+                                label: bannerText,
+                                child: Material(
+                                  key: const ValueKey(
+                                    'chats-pending-approvals-banner',
+                                  ),
+                                  color: Colors.transparent,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(14),
+                                    onTap: () {
+                                      Navigator.of(context).push(
+                                        MaterialPageRoute(
+                                          builder: (_) => ChatRoomScreen(
+                                            controller: controller,
+                                            roomId: targetRoomId,
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 13,
+                                        vertical: 11,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.amber.withValues(
+                                          alpha: 0.13,
+                                        ),
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(
+                                          color: AppColors.amber.withValues(
+                                            alpha: 0.38,
+                                          ),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            Icons.verified_user_outlined,
+                                            size: 19,
+                                            color: amberFg,
+                                          ),
+                                          const SizedBox(width: 9),
+                                          Expanded(
+                                            child: Text(
+                                              bannerText,
+                                              style: const TextStyle(
+                                                fontSize: 12.8,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                          Icon(
+                                            Icons.chevron_right_rounded,
+                                            size: 20,
+                                            color: amberFg,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
                             );
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 13,
-                              vertical: 11,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.amber.withValues(alpha: 0.13),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: AppColors.amber.withValues(alpha: 0.38),
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.verified_user_outlined,
-                                  size: 19,
-                                  color: AppColors.amber,
-                                ),
-                                const SizedBox(width: 9),
-                                Expanded(
-                                  child: Text(
-                                    s.t(
-                                      '🔔 승인 대기 ${pendingApprovals.length}건 · ${approval.requesterAlias}: ${approval.title}',
-                                      '🔔 ${pendingApprovals.length} pending approval(s) · ${approval.requesterAlias}: ${approval.title}',
+                          case _SectionHeaderEntry(
+                            :final headerKey,
+                            :final title,
+                            :final count,
+                            :final isAttention,
+                          ):
+                            final headerAccent = isAttention
+                                ? amberFg
+                                : cs.onSurface.withValues(alpha: mutedAlpha);
+                            return Padding(
+                              key: headerKey,
+                              padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+                              child: Row(
+                                children: [
+                                  if (isAttention) ...[
+                                    Icon(
+                                      Icons.priority_high_rounded,
+                                      size: 14,
+                                      color: amberFg,
                                     ),
-                                    style: const TextStyle(
-                                      fontSize: 12.8,
+                                    const SizedBox(width: 5),
+                                  ],
+                                  Text(
+                                    title,
+                                    style: TextStyle(
+                                      fontSize: 12,
                                       fontWeight: FontWeight.w700,
+                                      letterSpacing: -0.1,
+                                      color: headerAccent,
                                     ),
                                   ),
-                                ),
-                                const Icon(
-                                  Icons.chevron_right_rounded,
-                                  size: 20,
-                                  color: AppColors.amber,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  }
-                  final itemIndex = index - approvalBannerCount;
-                  if (hasBotPairSection && itemIndex == roomIds.length) {
-                    return Container(
-                      margin: EdgeInsets.only(top: roomIds.isNotEmpty ? 8 : 0),
-                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-                      decoration: BoxDecoration(
-                        border: Border(
-                          top: BorderSide(
-                            color: isDark
-                                ? AppColors.darkBorder
-                                : const Color(0xFFE2E8F0),
-                            width: 0.8,
-                          ),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.swap_horiz_rounded,
-                            size: 15,
-                            color: AppColors.violet,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            s.t('봇끼리 대화', 'Bot-to-Bot Chats'),
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -0.1,
-                              color: cs.onSurface.withValues(alpha: 0.72),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 1,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.violet.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              '${botPairRooms.length}',
-                              style: const TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.violet,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }
-
-                  if (hasBotPairSection && itemIndex > roomIds.length) {
-                    final pair = botPairRooms[itemIndex - roomIds.length - 1];
-                    final latest = pair.latestMessage;
-                    final title = controller.roomTitle(pair.id);
-                    final peerA = controller.peerById(pair.peerAId);
-                    final peerB = controller.peerById(pair.peerBId);
-                    final bothOffline =
-                        (peerA?.isOnline != true) && (peerB?.isOnline != true);
-                    final senderPrefix =
-                        '${controller.senderLabelFor(latest)}: ';
-                    final preview = latest.text.trim().isNotEmpty
-                        ? '$senderPrefix${latest.text.trim()}'
-                        : '$senderPrefix${s.t('📎 첨부파일 ${latest.attachments.length}개', '📎 ${latest.attachments.length} attachment(s)')}';
-                    return InkWell(
-                      key: ValueKey('peer-room-${pair.id}'),
-                      onTap: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => ChatRoomScreen(
-                              controller: controller,
-                              roomId: pair.id,
-                            ),
-                          ),
-                        );
-                      },
-                      child: Opacity(
-                        opacity: bothOffline ? 0.50 : 1.0,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 11,
-                          ),
-                          child: Row(
-                            children: [
-                              _buildBotPairAvatar(
-                                pair.peerAId,
-                                pair.peerBId,
-                                isDark,
-                              ),
-                              const SizedBox(width: 13),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Flexible(
-                                          child: Text(
-                                            title,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.w700,
-                                              fontSize: 15,
-                                              letterSpacing: -0.2,
-                                            ),
-                                          ),
-                                        ),
-                                        const Spacer(),
-                                        Text(
-                                          _formatTime(latest.sentAt, s),
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            color: cs.onSurface.withValues(
-                                              alpha: 0.45,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      preview,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12.8,
-                                        height: 1.32,
-                                        color: cs.onSurface.withValues(
-                                          alpha: 0.62,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    );
-                  }
-
-                  final roomId = roomIds[itemIndex];
-                  final title = controller.roomTitle(roomId);
-                  final memberCount = controller.roomMemberCount(roomId);
-                  final latest = controller.latestMessageForRoom(roomId);
-                  final unread = controller.unreadCountForRoom(roomId);
-                  final typing = controller.typingPeersForRoom(roomId);
-
-                  final isAll = roomId == 'all';
-                  final isHistory = roomId == 'history';
-                  final isDirect = roomId.startsWith('direct:');
-                  final isTaskTopic = roomId.startsWith('task:');
-                  final peer = isDirect
-                      ? controller.peerById(roomId.substring(7))
-                      : null;
-                  final roomInfo = (!isDirect && !isAll && !isHistory)
-                      ? controller.roomById(roomId)
-                      : null;
-                  final isBotRelayGroup = roomInfo?.botRelay == true;
-
-                  final accent = isAll
-                      ? AppColors.teal
-                      : isHistory
-                      ? AppColors.amber
-                      : isTaskTopic
-                      ? const Color(0xFF4F46E5)
-                      : isDirect
-                      ? AppColors.avatarColorFor(peer?.id ?? roomId)
-                      : AppColors.cyan;
-
-                  final String? latestSenderPrefix =
-                      (!isDirect &&
-                          !isHistory &&
-                          latest != null &&
-                          !controller.isMySender(latest.fromId))
-                      ? '${controller.senderLabelFor(latest)}: '
-                      : null;
-
-                  final preview = isHistory
-                      ? s.t(
-                          '모든 대화방 통합 기록 (읽기 전용)',
-                          'Unified feed across all rooms (read-only)',
-                        )
-                      : latest != null
-                      ? (latest.text.trim().isNotEmpty
-                            ? '${latestSenderPrefix ?? ''}${latest.text.trim()}'
-                            : '${latestSenderPrefix ?? ''}${s.t('📎 첨부파일 ${latest.attachments.length}개', '📎 ${latest.attachments.length} attachment(s)')}')
-                      : (isAll
-                            ? s.t(
-                                '온라인 봇 ${controller.onlineBots.length}명에게 동시 전달',
-                                'Broadcast to ${controller.onlineBots.length} online bot(s)',
-                              )
-                            : isDirect
-                            ? (peer?.muted == true
-                                  ? s.t(
-                                      '⏸ 일시정지됨 · 송수신 차단',
-                                      '⏸ Paused · Messaging blocked',
-                                    )
-                                  : peer?.summary.isNotEmpty == true
-                                  ? peer!.summary
-                                  : peer?.isOnline == true
-                                  ? s.t(
-                                      '온라인 · 1:1 대화 가능',
-                                      'Online · Ready for 1:1 chat',
-                                    )
-                                  : s.t(
-                                      '오프라인 · 메시지 큐 대기',
-                                      'Offline · Queued for delivery',
-                                    ))
-                            : isTaskTopic
-                            ? s.t(
-                                '업무 주제방 · 대화를 시작해 보세요',
-                                'Task topic · Start a conversation',
-                              )
-                            : s.t('초대된 그룹 대화방', 'Group chat room'));
-
-                  Widget? typingPreview;
-                  if (typing.isNotEmpty) {
-                    final first = typing.first;
-                    final phaseColor = switch (first.phase) {
-                      'waiting' => AppColors.amber,
-                      'queued' => AppColors.amber,
-                      'working' => AppColors.cyan,
-                      _ => AppColors.teal,
-                    };
-                    final typingText = isDirect
-                        ? switch (first.phase) {
-                            'waiting' => s.t('승인 대기 중…', 'Awaiting approval…'),
-                            'queued' => s.t('메시지 전달 중…', 'Delivering message…'),
-                            _ => s.t('답변 입력 중…', 'Typing…'),
-                          }
-                        : (typing.length == 1
-                              ? s.t(
-                                  '${first.name} 입력 중…',
-                                  '${first.name} is typing…',
-                                )
-                              : s.t(
-                                  '${first.name} 외 ${typing.length - 1}명 입력 중…',
-                                  '${first.name} +${typing.length - 1} typing…',
-                                ));
-                    typingPreview = Row(
-                      children: [
-                        TypingDots(color: phaseColor, size: 4),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            typingText,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: phaseColor,
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                  }
-
-                  final isOfflinePeer = peer != null && !peer.isOnline;
-                  final String? badgeLabel = peer != null
-                      ? (peer.muted
-                            ? s.t('일시정지', 'PAUSED')
-                            : !peer.isOnline
-                            ? s.t('오프라인', 'OFFLINE')
-                            : peer.isWaiting
-                            ? s.t('승인대기', 'WAITING')
-                            : peer.isWorking
-                            ? s.t('작업중', 'WORKING')
-                            : null)
-                      : (isTaskTopic
-                            ? s.t('업무 주제방', 'Task topic')
-                            : isBotRelayGroup
-                            ? s.t('봇 단톡', 'Bot Group')
-                            : null);
-                  final Color badgeColor = peer != null
-                      ? (peer.muted
-                            ? AppColors.rose
-                            : !peer.isOnline
-                            ? (isDark
-                                  ? AppColors.darkMuted
-                                  : AppColors.lightMuted)
-                            : peer.isWaiting
-                            ? AppColors.amber
-                            : AppColors.cyan)
-                      : (isTaskTopic ? AppColors.amber : AppColors.violet);
-                  final List<Color> avatarGrad = isOfflinePeer
-                      ? (isDark
-                            ? const [Color(0xFF475569), Color(0xFF334155)]
-                            : const [Color(0xFFCBD5E1), Color(0xFF94A3B8)])
-                      : [accent, Color.lerp(accent, Colors.black, 0.16)!];
-
-                  return InkWell(
-                    key: isTaskTopic
-                        ? ValueKey('task-topic-row-$roomId')
-                        : null,
-                    onTap: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => ChatRoomScreen(
-                            controller: controller,
-                            roomId: roomId,
-                          ),
-                        ),
-                      );
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 11,
-                      ),
-                      child: Row(
-                        children: [
-                          Opacity(
-                            opacity: isOfflinePeer ? 0.48 : 1.0,
-                            child: Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                if (!isDirect &&
-                                    !isAll &&
-                                    !isHistory &&
-                                    !isTaskTopic)
-                                  _buildGroupMosaicAvatar(
-                                    roomId,
-                                    isDark,
-                                    accent,
-                                  )
-                                else
+                                  const SizedBox(width: 6),
                                   Container(
-                                    width: 50,
-                                    height: 50,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 1,
+                                    ),
                                     decoration: BoxDecoration(
-                                      gradient: LinearGradient(
-                                        begin: Alignment.topLeft,
-                                        end: Alignment.bottomRight,
-                                        colors: avatarGrad,
-                                      ),
-                                      borderRadius: BorderRadius.circular(18),
-                                      boxShadow: isOfflinePeer
-                                          ? const []
-                                          : [
-                                              BoxShadow(
-                                                color: Colors.black.withValues(
-                                                  alpha: isDark ? 0.30 : 0.10,
-                                                ),
-                                                blurRadius: 4,
-                                                offset: const Offset(0, 1.5),
-                                              ),
-                                            ],
+                                      color:
+                                          (isAttention
+                                                  ? AppColors.amber
+                                                  : cs.onSurface)
+                                              .withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(999),
                                     ),
-                                    alignment: Alignment.center,
-                                    child: isAll
-                                        ? const Icon(
-                                            Icons.hub_rounded,
-                                            color: Colors.white,
-                                            size: 24,
-                                          )
-                                        : isHistory
-                                        ? const Icon(
-                                            Icons.history_rounded,
-                                            color: Colors.white,
-                                            size: 24,
-                                          )
-                                        : isTaskTopic
-                                        ? const Icon(
-                                            Icons.assignment_outlined,
-                                            color: Colors.white,
-                                            size: 24,
-                                          )
-                                        : Text(
-                                            _avatarMonogram(title),
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontWeight: FontWeight.w700,
-                                              fontSize: 15.5,
-                                              letterSpacing: -0.3,
-                                            ),
-                                          ),
-                                  ),
-                                if (peer != null)
-                                  Positioned(
-                                    right: -2,
-                                    bottom: -2,
-                                    child: Container(
-                                      width: 14,
-                                      height: 14,
-                                      decoration: BoxDecoration(
-                                        color: peer.muted
-                                            ? AppColors.rose
-                                            : !peer.isOnline
-                                            ? (isDark
-                                                  ? AppColors.darkChrome
-                                                  : Colors.white)
-                                            : peer.isWaiting
-                                            ? AppColors.amber
-                                            : peer.isWorking
-                                            ? AppColors.cyan
-                                            : AppColors.emerald,
-                                        shape: BoxShape.circle,
-                                        border: Border.all(
-                                          color: !peer.isOnline && !peer.muted
-                                              ? AppColors.darkMuted
-                                              : (isDark
-                                                    ? AppColors.darkChrome
-                                                    : Colors.white),
-                                          width: 2.4,
-                                        ),
-                                        boxShadow: peer.isOnline && !peer.muted
-                                            ? [
-                                                BoxShadow(
-                                                  color:
-                                                      (peer.isWaiting
-                                                              ? AppColors.amber
-                                                              : peer.isWorking
-                                                              ? AppColors.cyan
-                                                              : AppColors
-                                                                    .emerald)
-                                                          .withValues(
-                                                            alpha: 0.55,
-                                                          ),
-                                                  blurRadius: 5,
-                                                ),
-                                              ]
-                                            : const [],
+                                    child: Text(
+                                      '$count',
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: headerAccent,
                                       ),
                                     ),
                                   ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 13),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Opacity(
-                                  opacity: isOfflinePeer ? 0.50 : 1.0,
-                                  child: Row(
-                                    children: [
-                                      Flexible(
-                                        child: Text(
-                                          title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 15,
-                                            letterSpacing: -0.2,
-                                          ),
-                                        ),
-                                      ),
-                                      if (peer != null &&
-                                          !peer.isHuman &&
-                                          peer.notifyMuted) ...[
-                                        const SizedBox(width: 5),
-                                        Icon(
-                                          Icons.notifications_off_outlined,
-                                          key: ValueKey(
-                                            'chat-notify-muted-${peer.id}',
-                                          ),
-                                          size: 14,
-                                          color: cs.onSurface.withValues(
-                                            alpha: 0.48,
-                                          ),
-                                        ),
-                                      ],
-                                      if (!isDirect && memberCount > 0) ...[
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          '$memberCount',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600,
-                                            color: cs.onSurface.withValues(
-                                              alpha: 0.48,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                      if (badgeLabel != null) ...[
-                                        const SizedBox(width: 6),
-                                        Container(
-                                          key: isTaskTopic
-                                              ? ValueKey(
-                                                  'task-topic-badge-$roomId',
-                                                )
-                                              : null,
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 5,
-                                            vertical: 1,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: badgeColor.withValues(
-                                              alpha: 0.14,
-                                            ),
-                                            borderRadius: BorderRadius.circular(
-                                              4,
-                                            ),
-                                            border: Border.all(
-                                              color: badgeColor.withValues(
-                                                alpha: 0.45,
-                                              ),
-                                            ),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              if (isTaskTopic) ...[
-                                                Icon(
-                                                  Icons.assignment_outlined,
-                                                  size: 10.5,
-                                                  color: badgeColor,
-                                                ),
-                                                const SizedBox(width: 3),
-                                              ],
-                                              Text(
-                                                badgeLabel,
-                                                style: TextStyle(
-                                                  fontSize: 9.5,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: badgeColor,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                      const Spacer(),
-                                      if (latest != null)
-                                        Text(
-                                          _formatTime(latest.sentAt, s),
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            color: cs.onSurface.withValues(
-                                              alpha: 0.45,
-                                            ),
-                                          ),
-                                        ),
-                                    ],
+                                ],
+                              ),
+                            );
+                          case _BotPairHeaderEntry(:final count):
+                            final violetFg = isDark
+                                ? AppColors.violet
+                                : AppColors.violetLightText;
+                            return Container(
+                              margin: EdgeInsets.only(
+                                top: filteredRoomIds.isNotEmpty ? 8 : 0,
+                              ),
+                              padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+                              decoration: BoxDecoration(
+                                border: Border(
+                                  top: BorderSide(
+                                    color: isDark
+                                        ? AppColors.darkBorder
+                                        : const Color(0xFFE2E8F0),
+                                    width: 0.8,
                                   ),
                                 ),
-                                const SizedBox(height: 4),
-                                Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Expanded(
-                                      child: Opacity(
-                                        opacity: isOfflinePeer ? 0.50 : 1.0,
-                                        child:
-                                            typingPreview ??
-                                            Text(
-                                              preview,
-                                              maxLines: 2,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 12.8,
-                                                height: 1.32,
-                                                color: cs.onSurface.withValues(
-                                                  alpha: 0.62,
-                                                ),
-                                              ),
-                                            ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.swap_horiz_rounded,
+                                    size: 15,
+                                    color: violetFg,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    s.t('봇끼리 대화', 'Bot-to-Bot Chats'),
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: -0.1,
+                                      color: cs.onSurface.withValues(
+                                        alpha: mutedAlpha,
                                       ),
                                     ),
-                                    if (unread > 0) ...[
-                                      const SizedBox(width: 8),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 7,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: AppColors.rose,
-                                          borderRadius: BorderRadius.circular(
-                                            999,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          unread > 99 ? '99+' : '$unread',
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 10.5,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 1,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.violet.withValues(
+                                        alpha: 0.14,
                                       ),
-                                    ],
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      '$count',
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: violetFg,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          case _BotPairEntry(:final pair):
+                            return _buildBotPairRow(
+                              context,
+                              cs,
+                              s,
+                              isDark,
+                              mutedAlpha,
+                              pair,
+                            );
+                          case _RoomEntry(:final roomId):
+                            return _buildRoomRow(
+                              context,
+                              cs,
+                              s,
+                              isDark,
+                              amberFg,
+                              mutedAlpha,
+                              roomId,
+                            );
+                        }
+                      },
                     ),
-                  );
-                },
-              ),
+            ),
+          ),
+        ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         heroTag: 'chats-new-group-fab',
         onPressed: () => _showCreateGroupDialog(context),
         icon: const Icon(Icons.group_add_outlined, size: 20),
         label: Text(s.t('새 그룹방', 'New Group')),
+      ),
+    );
+  }
+
+  Widget _buildBotPairRow(
+    BuildContext context,
+    ColorScheme cs,
+    AppStrings s,
+    bool isDark,
+    double mutedAlpha,
+    BotPairRoom pair,
+  ) {
+    final latest = pair.latestMessage;
+    final title = controller.roomTitle(pair.id);
+    final peerA = controller.peerById(pair.peerAId);
+    final peerB = controller.peerById(pair.peerBId);
+    final bothOffline = (peerA?.isOnline != true) && (peerB?.isOnline != true);
+    final senderPrefix = '${controller.senderLabelFor(latest)}: ';
+    final preview = latest.text.trim().isNotEmpty
+        ? '$senderPrefix${latest.text.trim()}'
+        : '$senderPrefix${s.t('📎 첨부파일 ${latest.attachments.length}개', '📎 ${latest.attachments.length} attachment(s)')}';
+    return Semantics(
+      button: true,
+      label: '$title, $preview',
+      child: InkWell(
+        key: ValueKey('peer-room-${pair.id}'),
+        onTap: () {
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) =>
+                  ChatRoomScreen(controller: controller, roomId: pair.id),
+            ),
+          );
+        },
+        child: Opacity(
+          opacity: bothOffline ? 0.60 : 1.0,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+            child: Row(
+              children: [
+                _buildBotPairAvatar(pair.peerAId, pair.peerBId, isDark),
+                const SizedBox(width: 13),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 15,
+                                letterSpacing: -0.2,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            _formatTime(latest.sentAt, s),
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: cs.onSurface.withValues(alpha: mutedAlpha),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        preview,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.8,
+                          height: 1.32,
+                          color: cs.onSurface.withValues(alpha: mutedAlpha),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRoomRow(
+    BuildContext context,
+    ColorScheme cs,
+    AppStrings s,
+    bool isDark,
+    Color amberFg,
+    double mutedAlpha,
+    String roomId,
+  ) {
+    final title = controller.roomTitle(roomId);
+    final memberCount = controller.roomMemberCount(roomId);
+    final latest = controller.latestMessageForRoom(roomId);
+    final unread = controller.unreadCountForRoom(roomId);
+    final typing = controller.typingPeersForRoom(roomId);
+
+    final isAll = roomId == 'all';
+    final isHistory = roomId == 'history';
+    final isDirect = roomId.startsWith('direct:');
+    final isTaskTopic = roomId.startsWith('task:');
+    final peer = isDirect ? controller.peerById(roomId.substring(7)) : null;
+    final roomInfo = (!isDirect && !isAll && !isHistory)
+        ? controller.roomById(roomId)
+        : null;
+    final isBotRelayGroup = roomInfo?.botRelay == true;
+
+    final accent = isAll
+        ? AppColors.teal
+        : isHistory
+        ? AppColors.amber
+        : isTaskTopic
+        ? const Color(0xFF4F46E5)
+        : isDirect
+        ? AppColors.avatarColorFor(peer?.id ?? roomId)
+        : AppColors.cyan;
+
+    final String? latestSenderPrefix =
+        (!isDirect &&
+            !isHistory &&
+            latest != null &&
+            !controller.isMySender(latest.fromId))
+        ? '${controller.senderLabelFor(latest)}: '
+        : null;
+
+    final preview = isHistory
+        ? s.t(
+            '모든 대화방 통합 기록 (읽기 전용)',
+            'Unified feed across all rooms (read-only)',
+          )
+        : latest != null
+        ? (latest.text.trim().isNotEmpty
+              ? '${latestSenderPrefix ?? ''}${latest.text.trim()}'
+              : '${latestSenderPrefix ?? ''}${s.t('📎 첨부파일 ${latest.attachments.length}개', '📎 ${latest.attachments.length} attachment(s)')}')
+        : (isAll
+              ? s.t(
+                  '온라인 봇 ${controller.onlineBots.length}명에게 동시 전달',
+                  'Broadcast to ${controller.onlineBots.length} online bot(s)',
+                )
+              : isDirect
+              ? (peer?.muted == true
+                    ? s.t(
+                        '⏸ 일시정지됨 · 송수신 차단',
+                        '⏸ Paused · Messaging blocked',
+                      )
+                    : peer?.summary.isNotEmpty == true
+                    ? peer!.summary
+                    : peer?.isOnline == true
+                    ? s.t('온라인 · 1:1 대화 가능', 'Online · Ready for 1:1 chat')
+                    : s.t('오프라인 · 메시지 큐 대기', 'Offline · Queued for delivery'))
+              : isTaskTopic
+              ? s.t('업무 주제방 · 대화를 시작해 보세요', 'Task topic · Start a conversation')
+              : s.t('초대된 그룹 대화방', 'Group chat room'));
+
+    Widget? typingPreview;
+    if (typing.isNotEmpty) {
+      final first = typing.first;
+      final phaseColor = switch (first.phase) {
+        'waiting' || 'queued' => amberFg,
+        'working' => isDark ? AppColors.cyan : AppColors.cyanLightText,
+        _ => isDark ? AppColors.teal : AppColors.lightTeal,
+      };
+      final typingText = isDirect
+          ? switch (first.phase) {
+              'waiting' => s.t('승인 대기 중…', 'Awaiting approval…'),
+              'queued' => s.t('메시지 전달 중…', 'Delivering message…'),
+              _ => s.t('답변 입력 중…', 'Typing…'),
+            }
+          : (typing.length == 1
+                ? s.t('${first.name} 입력 중…', '${first.name} is typing…')
+                : s.t(
+                    '${first.name} 외 ${typing.length - 1}명 입력 중…',
+                    '${first.name} +${typing.length - 1} typing…',
+                  ));
+      typingPreview = Row(
+        children: [
+          TypingDots(color: phaseColor, size: 4),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              typingText,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: phaseColor,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final isOfflinePeer = peer != null && !peer.isOnline;
+    final String? badgeLabel = peer != null
+        ? (peer.muted
+              ? s.t('일시정지', 'PAUSED')
+              : !peer.isOnline
+              ? s.t('오프라인', 'OFFLINE')
+              : peer.isWaiting
+              ? s.t('승인대기', 'WAITING')
+              : peer.isWorking
+              ? s.t('작업중', 'WORKING')
+              : null)
+        : (isTaskTopic
+              ? s.t('업무 주제방', 'Task topic')
+              : isBotRelayGroup
+              ? s.t('봇 단톡', 'Bot Group')
+              : null);
+    final Color badgeColor = peer != null
+        ? (peer.muted
+              ? (isDark ? AppColors.rose : AppColors.roseLightText)
+              : !peer.isOnline
+              ? (isDark ? AppColors.darkSoft : AppColors.slateLightText)
+              : peer.isWaiting
+              ? amberFg
+              : (isDark ? AppColors.cyan : AppColors.cyanLightText))
+        : (isTaskTopic
+              ? amberFg
+              : (isDark ? AppColors.violet : AppColors.violetLightText));
+    final List<Color> avatarGrad = isOfflinePeer
+        ? (isDark
+              ? const [Color(0xFF475569), Color(0xFF334155)]
+              : const [Color(0xFFCBD5E1), Color(0xFF94A3B8)])
+        : [accent, Color.lerp(accent, Colors.black, 0.16)!];
+
+    final semanticsParts = <String>[
+      title,
+      ?badgeLabel,
+      if (unread > 0) s.t('읽지 않은 메시지 $unread건', '$unread unread'),
+      preview,
+    ];
+
+    return Semantics(
+      button: true,
+      label: semanticsParts.join(', '),
+      child: InkWell(
+        key: isTaskTopic
+            ? ValueKey('task-topic-row-$roomId')
+            : ValueKey('chat-room-row-$roomId'),
+        onTap: () {
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) =>
+                  ChatRoomScreen(controller: controller, roomId: roomId),
+            ),
+          );
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+          child: Row(
+            children: [
+              Opacity(
+                opacity: isOfflinePeer ? 0.56 : 1.0,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    if (!isDirect && !isAll && !isHistory && !isTaskTopic)
+                      _buildGroupMosaicAvatar(roomId, isDark, accent)
+                    else
+                      Container(
+                        width: 50,
+                        height: 50,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: avatarGrad,
+                          ),
+                          borderRadius: BorderRadius.circular(18),
+                          boxShadow: isOfflinePeer
+                              ? const []
+                              : [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(
+                                      alpha: isDark ? 0.30 : 0.10,
+                                    ),
+                                    blurRadius: 4,
+                                    offset: const Offset(0, 1.5),
+                                  ),
+                                ],
+                        ),
+                        alignment: Alignment.center,
+                        child: isAll
+                            ? const Icon(
+                                Icons.hub_rounded,
+                                color: Colors.white,
+                                size: 24,
+                              )
+                            : isHistory
+                            ? const Icon(
+                                Icons.history_rounded,
+                                color: Colors.white,
+                                size: 24,
+                              )
+                            : isTaskTopic
+                            ? const Icon(
+                                Icons.assignment_outlined,
+                                color: Colors.white,
+                                size: 24,
+                              )
+                            : Text(
+                                _avatarMonogram(title),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15.5,
+                                  letterSpacing: -0.3,
+                                ),
+                              ),
+                      ),
+                    if (peer != null)
+                      Positioned(
+                        right: -2,
+                        bottom: -2,
+                        child: Container(
+                          width: 14,
+                          height: 14,
+                          decoration: BoxDecoration(
+                            color: peer.muted
+                                ? AppColors.rose
+                                : !peer.isOnline
+                                ? (isDark ? AppColors.darkChrome : Colors.white)
+                                : peer.isWaiting
+                                ? AppColors.amber
+                                : peer.isWorking
+                                ? AppColors.cyan
+                                : AppColors.emerald,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: !peer.isOnline && !peer.muted
+                                  ? AppColors.darkMuted
+                                  : (isDark
+                                        ? AppColors.darkChrome
+                                        : Colors.white),
+                              width: 2.4,
+                            ),
+                            boxShadow: peer.isOnline && !peer.muted
+                                ? [
+                                    BoxShadow(
+                                      color:
+                                          (peer.isWaiting
+                                                  ? AppColors.amber
+                                                  : peer.isWorking
+                                                  ? AppColors.cyan
+                                                  : AppColors.emerald)
+                                              .withValues(alpha: 0.55),
+                                      blurRadius: 5,
+                                    ),
+                                  ]
+                                : const [],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 13),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Flexible(
+                                flex: 2,
+                                child: Text(
+                                  title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 15,
+                                    letterSpacing: -0.2,
+                                    color: isOfflinePeer
+                                        ? cs.onSurface.withValues(
+                                            alpha: mutedAlpha,
+                                          )
+                                        : null,
+                                  ),
+                                ),
+                              ),
+                              if (peer != null &&
+                                  !peer.isHuman &&
+                                  peer.notifyMuted) ...[
+                                const SizedBox(width: 5),
+                                Icon(
+                                  Icons.notifications_off_outlined,
+                                  key: ValueKey('chat-notify-muted-${peer.id}'),
+                                  size: 14,
+                                  color: cs.onSurface.withValues(
+                                    alpha: mutedAlpha,
+                                  ),
+                                ),
+                              ],
+                              if (!isDirect && memberCount > 0) ...[
+                                const SizedBox(width: 6),
+                                Text(
+                                  '$memberCount',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: cs.onSurface.withValues(
+                                      alpha: mutedAlpha,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              if (badgeLabel != null) ...[
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  flex: 1,
+                                  child: Container(
+                                    key: isTaskTopic
+                                        ? ValueKey('task-topic-badge-$roomId')
+                                        : null,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 5,
+                                      vertical: 1,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: badgeColor.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(4),
+                                      border: Border.all(
+                                        color: badgeColor.withValues(
+                                          alpha: 0.45,
+                                        ),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (isTaskTopic) ...[
+                                          Icon(
+                                            Icons.assignment_outlined,
+                                            size: 10.5,
+                                            color: badgeColor,
+                                          ),
+                                          const SizedBox(width: 3),
+                                        ],
+                                        Flexible(
+                                          child: Text(
+                                            badgeLabel,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 9.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: badgeColor,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        if (latest != null) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            _formatTime(latest.sentAt, s),
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: cs.onSurface.withValues(alpha: mutedAlpha),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child:
+                              typingPreview ??
+                              Text(
+                                preview,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.8,
+                                  height: 1.32,
+                                  color: cs.onSurface.withValues(
+                                    alpha: mutedAlpha,
+                                  ),
+                                ),
+                              ),
+                        ),
+                        if (unread > 0) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? AppColors.rose
+                                  : AppColors.roseLightText,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              unread > 99 ? '99+' : '$unread',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
