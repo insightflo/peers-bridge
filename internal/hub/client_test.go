@@ -256,3 +256,74 @@ func TestCoalesceInterruptBoundaries(t *testing.T) {
 		t.Fatalf("out=%+v", out)
 	}
 }
+
+func TestBundleManifestRealBrokerPlatformsArray(t *testing.T) {
+	payload := `{
+		"version":"0.5.14",
+		"files":{},
+		"binaries":{
+			"version":"0.5.14",
+			"release_base_url":"https://github.com/insightflo/peers-bridge/releases/download/v0.5.14",
+			"checksums_url":"https://github.com/insightflo/peers-bridge/releases/download/v0.5.14/peers-checksums.txt",
+			"platforms":["peers-darwin-arm64","peers-linux-arm64","peers-linux-amd64","peers-windows-amd64.exe"]
+		}
+	}`
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/bundle/manifest" {
+			w.WriteHeader(404)
+			return
+		}
+		fmt.Fprint(w, payload)
+	}))
+	defer ts.Close()
+	c := testClient(ts.URL)
+	defer c.close()
+	m, err := c.FetchBundleManifest(context.Background())
+	if err != nil {
+		t.Fatalf("real broker manifest did not decode: %v", err)
+	}
+	if m.Binaries == nil {
+		t.Fatal("binaries missing")
+	}
+	want := []string{"peers-darwin-arm64", "peers-linux-arm64", "peers-linux-amd64", "peers-windows-amd64.exe"}
+	if strings.Join(m.Binaries.Platforms.List, ",") != strings.Join(want, ",") {
+		t.Fatalf("platform list=%v", m.Binaries.Platforms.List)
+	}
+	if len(m.Binaries.Platforms.Map) != 0 {
+		t.Fatalf("array payload unexpectedly populated nested map: %v", m.Binaries.Platforms.Map)
+	}
+	if !m.Binaries.Platforms.HasAsset("peers-linux-arm64") {
+		t.Fatal("HasAsset did not find real broker platform")
+	}
+}
+
+func TestBundleManifestLegacyNestedPlatformsObject(t *testing.T) {
+	var m BundleManifest
+	err := json.Unmarshal([]byte(`{
+		"version":"1",
+		"files":{},
+		"binaries":{
+			"version":"1",
+			"release_base_url":"http://release",
+			"checksums_url":"http://release/peers-checksums.txt",
+			"platforms":{"linux":{"amd64":{"sha256":"abc","size":3,"url":"http://release/peers-linux-amd64"}}}
+		}
+	}`), &m)
+	if err != nil {
+		t.Fatalf("legacy nested manifest did not decode: %v", err)
+	}
+	got := m.Binaries.Platforms.Map["linux"]["amd64"]
+	if got.SHA256 != "abc" || got.URL != "http://release/peers-linux-amd64" {
+		t.Fatalf("legacy nested platform=%+v", got)
+	}
+	if len(m.Binaries.Platforms.List) != 0 {
+		t.Fatalf("object payload unexpectedly populated list: %v", m.Binaries.Platforms.List)
+	}
+}
+
+func TestBundleManifestRejectsInvalidPlatformsShape(t *testing.T) {
+	var m BundleManifest
+	if err := json.Unmarshal([]byte(`{"version":"1","files":{},"binaries":{"platforms":"linux-amd64"}}`), &m); err == nil {
+		t.Fatal("scalar platforms shape unexpectedly decoded")
+	}
+}

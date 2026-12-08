@@ -51,3 +51,14 @@ func TestMCPURLAndCodexConfig(t *testing.T) {
 		t.Fatalf("config=%s", b)
 	}
 }
+
+func TestMCPURLQueryEscapesPeerAndAlias(t *testing.T) {
+	got := MCPURL("http://h/", "peer/with space&", "ignored")
+	if got != "http://h/mcp?peer=peer%2Fwith+space%26" {
+		t.Fatalf("escaped peer MCPURL=%q", got)
+	}
+	got = MCPURL("http://h", "", "맥 비서&dev")
+	if !strings.HasPrefix(got, "http://h/mcp?alias=") || !strings.Contains(got, "%EB%A7%A5") || !strings.Contains(got, "%26") {
+		t.Fatalf("escaped alias MCPURL=%q", got)
+	}
+}

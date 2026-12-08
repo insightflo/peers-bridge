@@ -685,16 +685,45 @@ func connectHostHooks(ctx context.Context) connect.HostHooks {
 	}
 }
 
+func newConnectOpenBotClient(openbotURLFlag string) *connect.OpenBotClient {
+	ob := connect.NewOpenBotClient("", "", "", "")
+	if explicit := strings.TrimSpace(openbotURLFlag); explicit != "" {
+		ob.APIURL = explicit
+	}
+	return ob
+}
+
 func maybeSetupConnectMCP(ctx context.Context, hc *hub.Client, cfg config.Config, target string, doSetup, only bool) bool {
 	if !doSetup && !only {
 		return false
 	}
+	bestEffort := doSetup && !only
+	warn := func(format string, args ...any) {
+		fmt.Fprintf(os.Stderr, "warning: "+format+"; continuing without MCP setup\n", args...)
+	}
 	id, err := hc.EnsureOnline(ctx)
 	if err != nil {
+		if bestEffort {
+			warn("register before setup-mcp: %v", err)
+			return false
+		}
 		fatalf("register before setup-mcp: %v", err)
 	}
-	out, err := setup.SetupMCP(ctx, target, cfg.BrokerURL, cfg.BrokerAuth, id, cfg.Name)
+	chosen := strings.TrimSpace(target)
+	if bestEffort && strings.EqualFold(chosen, "auto") {
+		resolved, resolveErr := connect.ResolveCLITool(chosen)
+		if resolveErr != nil {
+			warn("setup-mcp CLI auto-resolution: %v", resolveErr)
+			return false
+		}
+		chosen = resolved
+	}
+	out, err := setup.SetupMCP(ctx, chosen, cfg.BrokerURL, cfg.BrokerAuth, id, cfg.Name)
 	if err != nil {
+		if bestEffort {
+			warn("setup-mcp: %v", err)
+			return false
+		}
 		fatalf("setup-mcp: %v", err)
 	}
 	printJSON(out)
@@ -761,8 +790,7 @@ func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []s
 			if err != nil {
 				fatalf("connect openbot config: %v", err)
 			}
-			ob := connect.NewOpenBotClient("", "", "", "")
-			ob.APIURL = firstv(*openbotURLFlag, os.Getenv("OPENBOT_API_URL"), "http://127.0.0.1:18789")
+			ob := newConnectOpenBotClient(*openbotURLFlag)
 			if err := connect.RunOpenBotHost(ctx, hc, cfgHost, ob, pollDur, hbDur, hooks); err != nil {
 				fatalf("connect openbot host: %v", err)
 			}
@@ -794,14 +822,19 @@ func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []s
 		return 0
 	}
 	if *mode == "openbot" {
-		ob := connect.NewOpenBotClient("", "", "", "")
-		ob.APIURL = firstv(*openbotURLFlag, os.Getenv("OPENBOT_API_URL"), "http://127.0.0.1:18789")
+		ob := newConnectOpenBotClient(*openbotURLFlag)
 		if strings.TrimSpace(*agentsCSV) != "" {
 			cfgHost, err := connect.OpenBotConfigFromAgentsCSV(cfg.Name+"-host", *agentsCSV)
 			if err != nil {
 				fatalf("connect openbot agents: %v", err)
 			}
 			if err := connect.RunOpenBotHost(ctx, hc, cfgHost, ob, pollDur, hbDur, hooks); err != nil {
+				fatalf("connect openbot host: %v", err)
+			}
+			return 0
+		}
+		if strings.TrimSpace(*agent) == "" {
+			if err := connect.RunDynamicOpenBotHost(ctx, hc, ob, pollDur, hbDur, hooks); err != nil {
 				fatalf("connect openbot host: %v", err)
 			}
 			return 0

@@ -190,3 +190,59 @@ func TestR2FlagAndModeRegistrationsExist(t *testing.T) {
 		}
 	}
 }
+
+func TestR2ConnectOpenBotClientURLPrecedence(t *testing.T) {
+	t.Setenv("OPENBOT_API_URL", "")
+	if ob := newConnectOpenBotClient(""); ob.APIURL != "" {
+		t.Fatalf("empty flag/env should leave APIURL empty, got %q", ob.APIURL)
+	}
+	t.Setenv("OPENBOT_API_URL", "http://env-openbot.test")
+	if ob := newConnectOpenBotClient(""); ob.APIURL != "http://env-openbot.test" {
+		t.Fatalf("env APIURL=%q", ob.APIURL)
+	}
+	if ob := newConnectOpenBotClient("http://flag-openbot.test"); ob.APIURL != "http://flag-openbot.test" {
+		t.Fatalf("flag APIURL=%q", ob.APIURL)
+	}
+}
+
+func TestR2MaybeSetupConnectMCPAutoResolutionWarnsWithoutFatal(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/register":
+			fmt.Fprint(w, `{"id":"me"}`)
+		case "/heartbeat":
+			fmt.Fprint(w, `{"ok":true}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer ts.Close()
+	binDir := t.TempDir()
+	claudePath := filepath.Join(binDir, "claude")
+	if err := os.WriteFile(claudePath, []byte("#!/bin/sh\nexit 7\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir)
+	hc := hub.New(config.Config{BrokerURL: ts.URL, BrokerAuth: "tok", Name: "cli-test", StateDir: t.TempDir()})
+	cfg := config.Config{BrokerURL: ts.URL, BrokerAuth: "tok", Name: "cli-test", StateDir: t.TempDir()}
+
+	oldStderr := os.Stderr
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stderr = w
+	ok := maybeSetupConnectMCP(context.Background(), hc, cfg, "auto", true, false)
+	_ = w.Close()
+	os.Stderr = oldStderr
+	warning, _ := io.ReadAll(r)
+	_ = r.Close()
+
+	if ok {
+		t.Fatal("failed best-effort MCP setup unexpectedly returned ok")
+	}
+	text := string(warning)
+	if !strings.Contains(text, "warning:") || !strings.Contains(text, "continuing without MCP setup") || !strings.Contains(text, "claude failed") {
+		t.Fatalf("missing non-fatal auto setup warning: %q", text)
+	}
+}

@@ -3,6 +3,7 @@ package setup
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,9 +14,9 @@ import (
 func MCPURL(broker, peerID, alias string) string {
 	base := strings.TrimRight(broker, "/") + "/mcp"
 	if peerID != "" {
-		return base + "?peer=" + peerID
+		return base + "?peer=" + url.QueryEscape(peerID)
 	}
-	return base + "?alias=" + alias
+	return base + "?alias=" + url.QueryEscape(alias)
 }
 
 func redactOutput(s, auth string) string { return Redact(s, auth) }

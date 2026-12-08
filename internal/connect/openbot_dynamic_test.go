@@ -1,0 +1,241 @@
+package connect
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/insightflo/peers-bridge/internal/config"
+	"github.com/insightflo/peers-bridge/internal/hub"
+)
+
+func TestOpenBotConnectionPrecedence(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("OPENBOT_API_URL", "")
+	t.Setenv("OPENBOT_API_TOKEN", "")
+	c := NewOpenBotClient("", "", dir, "api")
+	base, token, err := c.connection()
+	if err != nil || base != defaultOpenBotAPIURL || token != "" {
+		t.Fatalf("fallback connection base=%q token=%q err=%v", base, token, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "token"), []byte("file-token\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	base, token, err = c.connection()
+	if err != nil || base != defaultOpenBotAPIURL || token != "file-token" {
+		t.Fatalf("fallback token connection base=%q token=%q err=%v", base, token, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "url"), []byte(" http://openbot-file.test/ \n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	base, token, err = c.connection()
+	if err != nil || base != "http://openbot-file.test" || token != "file-token" {
+		t.Fatalf("file connection base=%q token=%q err=%v", base, token, err)
+	}
+
+	t.Setenv("OPENBOT_API_URL", "http://openbot-env.test/")
+	t.Setenv("OPENBOT_API_TOKEN", "env-token")
+	c = NewOpenBotClient("", "", dir, "api")
+	base, token, err = c.connection()
+	if err != nil || base != "http://openbot-env.test" || token != "env-token" {
+		t.Fatalf("env connection base=%q token=%q err=%v", base, token, err)
+	}
+	c.APIURL = "http://openbot-flag.test/"
+	base, token, err = c.connection()
+	if err != nil || base != "http://openbot-flag.test" || token != "env-token" {
+		t.Fatalf("explicit connection base=%q token=%q err=%v", base, token, err)
+	}
+}
+
+func TestFormatOpenBotPeerPromptEnvelope(t *testing.T) {
+	prompt := FormatOpenBotPeerPrompt(hub.Message{
+		ID: 42, FromID: "human-1", FromAlias: "CEO", FromKind: "peer", RoomID: "room-1",
+		Text: "status please", SentAt: "2026-12-08T00:00:00Z", LocalFiles: []string{"/tmp/report.pdf"},
+	}, "맥비서")
+	for _, want := range []string{
+		"[peers-bridge] Incoming peer message\n",
+		"self_alias: 맥비서\n",
+		"room_id: room-1\n",
+		"from_alias: CEO\n",
+		"from_id: human-1\n",
+		"status please",
+		"Attachments:\n- /tmp/report.pdf\n",
+		`Reply command: peers send "CEO" "<your reply>" --name "맥비서" --room "room-1"`,
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt missing %q:\n%s", want, prompt)
+		}
+	}
+}
+
+func TestDynamicOpenBotHostRegistrationServedDispatchAndEnvelope(t *testing.T) {
+	type post struct {
+		agent, text, clientMessageID string
+	}
+	var mu sync.Mutex
+	var registerPayload map[string]any
+	var heartbeatPayloads []map[string]any
+	posts := map[string]post{}
+	postNotify := make(chan post, 4)
+	var pollCount int32
+
+	openbotTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/agents":
+			fmt.Fprint(w, `[{"id":"agent-a","name":"Alpha"}]`)
+		case strings.HasSuffix(r.URL.Path, "/messages") && r.Method == "POST":
+			b, _ := io.ReadAll(r.Body)
+			var body map[string]any
+			_ = json.Unmarshal(b, &body)
+			agent := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/agents/"), "/messages")
+			p := post{agent: agent, text: body["text"].(string), clientMessageID: body["clientMessageId"].(string)}
+			mu.Lock()
+			key := "host"
+			if strings.Contains(p.text, "self_alias: Alpha-Bot") {
+				key = "child"
+			} else if strings.Contains(p.text, "unknown task") {
+				key = "unknown"
+			}
+			posts[key] = p
+			mu.Unlock()
+			postNotify <- p
+			fmt.Fprint(w, `{"deliveries":[{"id":"delivery-1","recipientAgentId":"agent-a"}]}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer openbotTS.Close()
+
+	brokerTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/register":
+			b, _ := io.ReadAll(r.Body)
+			var payload map[string]any
+			_ = json.Unmarshal(b, &payload)
+			mu.Lock()
+			if registerPayload == nil {
+				registerPayload = payload
+			}
+			mu.Unlock()
+			fmt.Fprint(w, `{"id":"host-1"}`)
+		case "/heartbeat":
+			b, _ := io.ReadAll(r.Body)
+			var payload map[string]any
+			_ = json.Unmarshal(b, &payload)
+			mu.Lock()
+			heartbeatPayloads = append(heartbeatPayloads, payload)
+			mu.Unlock()
+			fmt.Fprint(w, `{"ok":true,"served_peers":[{"id":"child-1","alias":"Alpha-Bot","agent_id":"agent-a"}]}`)
+		case "/poll-messages":
+			if atomic.AddInt32(&pollCount, 1) == 1 {
+				fmt.Fprint(w, `{"messages":[
+					{"id":101,"from_id":"human-1","from_alias":"CEO","from_kind":"peer","to_id":"child-1","room_id":"room-1","text":"child task","sent_at":"2026-12-08T00:00:00Z","attachments":[{"id":"att1","name":"report.txt","mime":"text/plain","size":4}]},
+					{"id":102,"from_id":"human-1","from_alias":"CEO","from_kind":"peer","to_id":"host-1","room_id":"room-1","text":"host task","sent_at":"2026-12-08T00:00:01Z","attachments":[]},
+					{"id":103,"from_id":"human-1","from_alias":"CEO","from_kind":"peer","to_id":"child-unknown","room_id":"room-1","text":"unknown task","sent_at":"2026-12-08T00:00:02Z","attachments":[]}
+				]}`)
+			} else {
+				fmt.Fprint(w, `{"messages":[]}`)
+			}
+		case "/attachments/att1":
+			fmt.Fprint(w, "data")
+		case "/mark-message-delivered", "/activity", "/unregister":
+			fmt.Fprint(w, `{"ok":true}`)
+		case "/events":
+			w.WriteHeader(404)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer brokerTS.Close()
+
+	stateDir := t.TempDir()
+	hc := hub.New(config.Config{BrokerURL: brokerTS.URL, BrokerAuth: "tok", Name: "OpenBot-Mac", StateDir: stateDir})
+	ob := NewOpenBotClient("", "", t.TempDir(), "api")
+	ob.APIURL = openbotTS.URL
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- RunDynamicOpenBotHost(ctx, hc, ob, 20*time.Millisecond, 20*time.Millisecond, HostHooks{})
+	}()
+
+	for i := 0; i < 3; i++ {
+		select {
+		case <-postNotify:
+		case <-time.After(4 * time.Second):
+			t.Fatal("timed out waiting for dynamic host OpenBot deliveries")
+		}
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("dynamic host run err=%v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("dynamic host did not stop")
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if registerPayload == nil {
+		t.Fatal("host did not register")
+	}
+	if registerPayload["kind"] != "openbot-host" || registerPayload["pid"].(float64) != 0 {
+		t.Fatalf("bad host registration payload: %v", registerPayload)
+	}
+	agents, ok := registerPayload["agents"].([]any)
+	if !ok || len(agents) != 1 || agents[0].(map[string]any)["id"] != "agent-a" {
+		t.Fatalf("host registration agents=%v", registerPayload["agents"])
+	}
+	if len(heartbeatPayloads) == 0 {
+		t.Fatal("host did not heartbeat")
+	}
+	hbAgents, ok := heartbeatPayloads[0]["agents"].([]any)
+	if !ok || len(hbAgents) != 1 {
+		t.Fatalf("heartbeat did not refresh agents: %v", heartbeatPayloads[0])
+	}
+	child, ok := posts["child"]
+	if !ok {
+		t.Fatalf("no child delivery posts=%v", posts)
+	}
+	if child.agent != "agent-a" || child.clientMessageID != "peers-101" {
+		t.Fatalf("child delivery=%+v", child)
+	}
+	for _, want := range []string{
+		"self_alias: Alpha-Bot", "room_id: room-1", "from_alias: CEO", "from_id: human-1", "child task",
+		`Reply command: peers send "CEO" "<your reply>" --name "Alpha-Bot" --room "room-1"`,
+		"Attachments:\n- ",
+	} {
+		if !strings.Contains(child.text, want) {
+			t.Fatalf("child prompt missing %q:\n%s", want, child.text)
+		}
+	}
+	if !strings.Contains(child.text, filepath.Join(stateDir, "attachments", "101", "report.txt")) {
+		t.Fatalf("child prompt lacks downloaded local file path:\n%s", child.text)
+	}
+	hostPost, ok := posts["host"]
+	if !ok {
+		t.Fatalf("no host fallback delivery posts=%v", posts)
+	}
+	if hostPost.agent != "agent-a" || !strings.Contains(hostPost.text, "self_alias: OpenBot-Mac") || !strings.Contains(hostPost.text, "host task") {
+		t.Fatalf("host fallback delivery=%+v text=%s", hostPost, hostPost.text)
+	}
+	unknownPost, ok := posts["unknown"]
+	if !ok {
+		t.Fatalf("no unknown-target fallback delivery posts=%v", posts)
+	}
+	if unknownPost.agent != "agent-a" || !strings.Contains(unknownPost.text, "self_alias: OpenBot-Mac") || !strings.Contains(unknownPost.text, "unknown task") {
+		t.Fatalf("unknown-target fallback delivery=%+v text=%s", unknownPost, unknownPost.text)
+	}
+}

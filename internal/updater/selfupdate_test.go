@@ -3,6 +3,7 @@ package updater
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -79,5 +80,95 @@ func TestSelfUpdateVerifiedAndMismatch(t *testing.T) {
 	b, _ = os.ReadFile(exe2)
 	if string(b) != "old" {
 		t.Fatal("mismatch replaced binary")
+	}
+}
+
+func TestCheckUpdateRealBrokerPlatformsArrayHostedBinary(t *testing.T) {
+	asset := BinaryName()
+	expected := strings.Repeat("cd", 32)
+	payload := fmt.Sprintf(`{
+		"version":"0.5.14",
+		"files":{%q:{"sha256":%q,"size":123,"url":"/api/bundle/%s"}},
+		"binaries":{
+			"version":"0.5.14",
+			"release_base_url":"https://github.com/insightflo/peers-bridge/releases/download/v0.5.14",
+			"checksums_url":"https://github.com/insightflo/peers-bridge/releases/download/v0.5.14/peers-checksums.txt",
+			"platforms":["peers-darwin-arm64","peers-linux-arm64","peers-linux-amd64","peers-windows-amd64.exe"]
+		}
+	}`, asset, expected, asset)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/bundle/manifest" {
+			fmt.Fprint(w, payload)
+			return
+		}
+		w.WriteHeader(404)
+	}))
+	defer ts.Close()
+	hc := hub.New(config.Config{BrokerURL: ts.URL, Name: "t", StateDir: t.TempDir()})
+	res, err := CheckUpdate(context.Background(), hc)
+	if err != nil {
+		t.Fatalf("real broker manifest check failed: %v", err)
+	}
+	if res.SHA256 != expected || res.Asset != asset {
+		t.Fatalf("check result=%+v", res)
+	}
+}
+
+func TestCheckUpdateRealBrokerPlatformsArrayChecksumFallback(t *testing.T) {
+	asset := BinaryName()
+	expected := strings.Repeat("ef", 32)
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/bundle/manifest":
+			fmt.Fprintf(w, `{
+				"version":"0.5.14",
+				"files":{},
+				"binaries":{
+					"version":"0.5.14",
+					"release_base_url":%q,
+					"checksums_url":%q,
+					"platforms":["peers-darwin-arm64","peers-linux-arm64","peers-linux-amd64","peers-windows-amd64.exe"]
+				}
+			}`, ts.URL+"/release", ts.URL+"/release/peers-checksums.txt")
+		case "/release/peers-checksums.txt":
+			fmt.Fprintf(w, "%s  %s\n", expected, asset)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer ts.Close()
+	hc := hub.New(config.Config{BrokerURL: ts.URL, Name: "t", StateDir: t.TempDir()})
+	res, err := CheckUpdate(context.Background(), hc)
+	if err != nil {
+		t.Fatalf("real broker checksum fallback failed: %v", err)
+	}
+	if res.SHA256 != expected {
+		t.Fatalf("fallback sha=%q want %q", res.SHA256, expected)
+	}
+}
+
+func TestChecksumFromLegacyNestedPlatformsObject(t *testing.T) {
+	sum := strings.Repeat("ab", 32)
+	manifestJSON := fmt.Sprintf(`{
+		"version":"1",
+		"files":{},
+		"binaries":{
+			"version":"1",
+			"release_base_url":"http://release",
+			"checksums_url":"http://release/peers-checksums.txt",
+			"platforms":{%q:{%q:{"sha256":%q,"size":1}}}
+		}
+	}`, runtime.GOOS, runtime.GOARCH, sum)
+	var m hub.BundleManifest
+	if err := json.Unmarshal([]byte(manifestJSON), &m); err != nil {
+		t.Fatal(err)
+	}
+	sha, u, err := checksumFromManifest(&m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sha != sum || u != "http://release/"+BinaryName() {
+		t.Fatalf("legacy nested checksum sha=%q url=%q", sha, u)
 	}
 }

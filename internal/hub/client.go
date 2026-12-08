@@ -129,11 +129,53 @@ type BundleManifest struct {
 	Binaries *BinaryManifest       `json:"binaries"`
 }
 
+type BinaryPlatforms struct {
+	List []string
+	Map  map[string]map[string]BundleFile
+}
+
+func (p *BinaryPlatforms) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		*p = BinaryPlatforms{}
+		return nil
+	}
+	switch trimmed[0] {
+	case '[':
+		var list []string
+		if err := json.Unmarshal(trimmed, &list); err != nil {
+			return err
+		}
+		p.List = list
+		p.Map = nil
+		return nil
+	case '{':
+		var nested map[string]map[string]BundleFile
+		if err := json.Unmarshal(trimmed, &nested); err != nil {
+			return err
+		}
+		p.Map = nested
+		p.List = nil
+		return nil
+	default:
+		return fmt.Errorf("binaries.platforms must be an array or object")
+	}
+}
+
+func (p BinaryPlatforms) HasAsset(asset string) bool {
+	for _, item := range p.List {
+		if item == asset {
+			return true
+		}
+	}
+	return false
+}
+
 type BinaryManifest struct {
-	Version        string                           `json:"version"`
-	ReleaseBaseURL string                           `json:"release_base_url"`
-	ChecksumsURL   string                           `json:"checksums_url"`
-	Platforms      map[string]map[string]BundleFile `json:"platforms"`
+	Version        string          `json:"version"`
+	ReleaseBaseURL string          `json:"release_base_url"`
+	ChecksumsURL   string          `json:"checksums_url"`
+	Platforms      BinaryPlatforms `json:"platforms"`
 }
 
 type Event struct {
@@ -332,8 +374,20 @@ func (c *Client) Clone() *Client {
 	return &Client{
 		BaseURL: c.BaseURL, Auth: c.Auth, Name: c.Name, Summary: c.Summary,
 		StateDir: c.StateDir, Kind: c.Kind, Role: c.Role, HostID: c.HostID,
-		AgentID: c.AgentID, Agents: append([]AgentSpec(nil), c.Agents...), PID: c.PID, HTTP: c.HTTP,
+		AgentID: c.AgentID, Agents: c.AgentsSnapshot(), PID: c.PID, HTTP: c.HTTP,
 	}
+}
+
+func (c *Client) AgentsSnapshot() []AgentSpec {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return append([]AgentSpec(nil), c.Agents...)
+}
+
+func (c *Client) SetAgents(agents []AgentSpec) {
+	c.mu.Lock()
+	c.Agents = append([]AgentSpec(nil), agents...)
+	c.mu.Unlock()
 }
 
 func (c *Client) SavePeerID(id string) error {
@@ -377,8 +431,9 @@ func (c *Client) registerPayload(saved string) map[string]any {
 	if c.AgentID != "" {
 		p["agent_id"] = c.AgentID
 	}
-	if len(c.Agents) > 0 {
-		p["agents"] = c.Agents
+	agents := c.AgentsSnapshot()
+	if len(agents) > 0 || c.Kind == "openbot-host" {
+		p["agents"] = agents
 	}
 	if saved != "" {
 		p["peer_id"] = saved
@@ -462,8 +517,9 @@ func (c *Client) Heartbeat(ctx context.Context, id, updateStatus, updateDetail s
 	}
 	body := map[string]any{"id": id, "bridge_mode": "cloud"}
 	merge(body, clientMeta())
-	if len(c.Agents) > 0 {
-		body["agents"] = c.Agents
+	agents := c.AgentsSnapshot()
+	if len(agents) > 0 || c.Kind == "openbot-host" {
+		body["agents"] = agents
 	}
 	if updateStatus != "" {
 		body["update_status"] = updateStatus
@@ -605,7 +661,7 @@ func CoalesceMessages(messages []Message) []Message {
 			continue
 		}
 		p := &out[len(out)-1]
-		if p.FromID == m.FromID && p.RoomID == m.RoomID {
+		if p.FromID == m.FromID && p.RoomID == m.RoomID && p.ToID == m.ToID {
 			p.Text = strings.TrimSpace(p.Text + "\n\n" + m.Text)
 			p.Attachments = append(p.Attachments, m.Attachments...)
 			p.LocalFiles = append(p.LocalFiles, m.LocalFiles...)

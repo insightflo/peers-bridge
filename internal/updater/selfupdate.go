@@ -60,8 +60,8 @@ func checksumFromManifest(m *hub.BundleManifest) (string, string, error) {
 			return f.SHA256, u, nil
 		}
 	}
-	if m != nil && m.Binaries != nil && m.Binaries.Platforms != nil {
-		if osMap, ok := m.Binaries.Platforms[runtime.GOOS]; ok {
+	if m != nil && m.Binaries != nil && m.Binaries.Platforms.Map != nil {
+		if osMap, ok := m.Binaries.Platforms.Map[runtime.GOOS]; ok {
 			if f, ok2 := osMap[runtime.GOARCH]; ok2 && f.SHA256 != "" {
 				u := f.URL
 				if u == "" {
@@ -116,11 +116,15 @@ func fallbackChecksumSources(m *hub.BundleManifest, releaseURL string) []checksu
 		out = append(out, checksumSource{checksumsURL: checksums, baseURL: strings.TrimRight(base, "/")})
 	}
 	if m != nil && m.Binaries != nil {
-		base := m.Binaries.ReleaseBaseURL
+		base := strings.TrimRight(m.Binaries.ReleaseBaseURL, "/")
+		checksums := strings.TrimSpace(m.Binaries.ChecksumsURL)
 		if base == "" {
-			base = checksumURLBase(m.Binaries.ChecksumsURL)
+			base = checksumURLBase(checksums)
 		}
-		add(m.Binaries.ChecksumsURL, base)
+		if checksums == "" && base != "" {
+			checksums = base + "/peers-checksums.txt"
+		}
+		add(checksums, base)
 	}
 	if releaseURL != "" {
 		r := strings.TrimRight(releaseURL, "/")
