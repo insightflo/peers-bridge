@@ -199,7 +199,7 @@ type grokRow struct {
 	Idx  int
 }
 
-const grokSnapshotExpr = `(()=>{const els=[...document.querySelectorAll('[data-testid*="message"], .message, article')];return els.map((el,idx)=>({key:(el.getAttribute('data-message-id')||el.getAttribute('data-testid')||'row')+':idx:'+idx,html:el.innerHTML||'',text:el.innerText||'',idx}))})()`
+const grokSnapshotExpr = `(()=>{const els=[...document.querySelectorAll('[data-testid*="message"], .message, article')];const isUser=(el)=>{const role=(el.getAttribute('data-message-author-role')||el.getAttribute('data-author-role')||el.getAttribute('data-role')||'').toLowerCase();const testid=(el.getAttribute('data-testid')||'').toLowerCase();return role==='user'||testid.includes('user')};return els.filter((el)=>!isUser(el)).map((el,idx)=>({key:(el.getAttribute('data-message-id')||el.getAttribute('data-testid')||'row')+':idx:'+idx,html:el.innerHTML||'',text:el.innerText||'',idx}))})()`
 
 func grokRowsFromValue(v any) []grokRow {
 	arr, ok := v.([]any)

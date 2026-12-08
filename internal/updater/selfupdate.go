@@ -10,8 +10,10 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/insightflo/peers-bridge/internal/hub"
@@ -23,6 +25,8 @@ type Result struct {
 	Updated                        bool
 	Version, Asset, SHA256, Detail string
 }
+
+var selfUpdateMu sync.Mutex
 
 func BinaryName() string {
 	name := "peers-" + runtime.GOOS + "-" + runtime.GOARCH
@@ -198,6 +202,9 @@ func SelfUpdate(ctx context.Context, hc *hub.Client, force bool, releaseURLOpt .
 }
 
 func selfUpdateTo(ctx context.Context, hc *hub.Client, exe string, force bool, releaseURLOpt ...string) (Result, error) {
+	selfUpdateMu.Lock()
+	defer selfUpdateMu.Unlock()
+
 	asset := BinaryName()
 	m, err := hc.FetchBundleManifest(ctx)
 	if err != nil {
@@ -219,16 +226,23 @@ func selfUpdateTo(ctx context.Context, hc *hub.Client, exe string, force bool, r
 	if !strings.EqualFold(got, sha) {
 		return Result{}, fmt.Errorf("sha256 mismatch: expected verified checksum, got different content")
 	}
-	tmp := exe + ".new"
-	if err := os.WriteFile(tmp, b, 0755); err != nil {
+	tmpFile, err := os.CreateTemp(filepath.Dir(exe), ".peers-update-*")
+	if err != nil {
+		return Result{}, err
+	}
+	tmp := tmpFile.Name()
+	defer func() { _ = os.Remove(tmp) }()
+	if _, err := tmpFile.Write(b); err != nil {
+		_ = tmpFile.Close()
+		return Result{}, err
+	}
+	if err := tmpFile.Close(); err != nil {
 		return Result{}, err
 	}
 	if err := os.Chmod(tmp, 0755); err != nil {
-		_ = os.Remove(tmp)
 		return Result{}, err
 	}
 	if err := verifyExecutable(tmp); err != nil {
-		_ = os.Remove(tmp)
 		return Result{}, err
 	}
 	if runtime.GOOS == "windows" {

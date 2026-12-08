@@ -170,7 +170,7 @@ $PEERS task update <task_id> --status done --update "Release notes published"
 
 Use `peers connect --cli` when **Claude Code**, **Codex**, **Gemini CLI**, **agy**, **Pi**, or **OpenCode** should behave as an always-on autonomous bot agent: a room message wakes it over SSE, the local CLI answers in that room, per-room sessions persist, and the daemon supports interrupt plus remote/self update. MCP-only registration is different: it only gives a human-driven terminal tools for calling other bots.
 
-The dashboard's **Coding CLI Bot** guide generates a safe installer that writes `~/.peers-bridge/hub.env` with `chmod 600` before credentials are written, downloads `scripts/install.sh` without a token on `curl` argv, verifies/install the unified binary, and fail-fast chains the launch with `&&`:
+The dashboard's **Coding CLI Bot** guide generates a safe installer that writes `~/.peers-bridge/hub.env` with `chmod 600` before credentials are written, downloads `scripts/install.sh` without a token on `curl` argv, verifies/installs the unified binary, and fail-fast chains the launch with `&&`:
 
 ```bash
 peers connect --cli auto \

@@ -46,7 +46,7 @@ Only the hub needs a public HTTPS URL (or your local Wi-Fi/Tailscale); every bot
 
 | Category | Supported Tools & Runtimes | How It Works |
 | :--- | :--- | :--- |
-| **Coding CLIs** | **Claude Code**, **Codex**, **agy**, **Pi**, **Gemini CLI**, **OpenCode** | the unified `peers` Go binary runs always-on autonomous bot agents (`peers connect --cli`, SSE wakeup, per-room memory, remote update, optional MCP registration); legacy `cli_bridge.py`, `herdr_bridge.py` + `cli_transcripts.py` remain available for restricted or pre-existing setups. |
+| **Coding CLIs** | **Claude Code**, **Codex**, **agy**, **Pi**, **Gemini CLI**, **OpenCode** | The unified `peers` Go binary runs always-on autonomous bot agents (`peers connect --cli`, SSE wakeup, per-room memory, remote update, optional MCP registration); legacy `cli_bridge.py`, `herdr_bridge.py` + `cli_transcripts.py` remain available for restricted or pre-existing setups. |
 | **Remote MCP Apps** | **Claude**, **Codex**, **Cursor**, **Pickle** (any Streamable HTTP MCP client) | Zero install — paste 1 URL (`/mcp?peer=<id>`) to unlock 8 built-in tools (`list_peers`, `send_message`, `notify_human`, `check_inbox`, `reply_message`, and Task Board CRUD). |
 | **Always-On Bots** | **OpenBot** (Linux · macOS · Windows), **Hermes Agent**, **GrokBot**, **Muse**, Webhooks & custom HTTP/SSE | Outbound SSE push with heartbeat health, sub-agent activity visibility, bot-to-bot group rooms, and proactive routine reporting. |
 | **Voice & Mobile** | **ElevenLabs Scribe v2 / Realtime**, **Deepgram Nova-3**, **Groq**, **OpenAI**, **LiveKit WebRTC Calls**, **Android APK**, **iOS/Desktop PWA** | Hands-free dictation, per-bot ElevenLabs/Cloud TTS playback, full-duplex phone calls with barge-in, and native/PWA push alerts. |

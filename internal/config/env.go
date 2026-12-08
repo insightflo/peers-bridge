@@ -3,7 +3,6 @@ package config
 import (
 	"bufio"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -208,20 +207,35 @@ func SecureDir(path string) error {
 }
 
 func WriteJSONAtomic(path string, value any, perm os.FileMode) error {
-	if err := SecureDir(filepath.Dir(path)); err != nil {
+	dir := filepath.Dir(path)
+	if err := SecureDir(dir); err != nil {
 		return err
 	}
 	b, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp := fmt.Sprintf("%s.tmp.%d", path, os.Getpid())
-	if err := os.WriteFile(tmp, append(b, '\n'), perm); err != nil {
+	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".tmp.*")
+	if err != nil {
 		return err
 	}
-	if err := os.Chmod(tmp, perm); err != nil {
-		_ = os.Remove(tmp)
+	tmpPath := tmp.Name()
+	defer func() { _ = os.Remove(tmpPath) }()
+	if err := tmp.Chmod(0600); err != nil {
+		_ = tmp.Close()
 		return err
 	}
-	return os.Rename(tmp, path)
+	if _, err := tmp.Write(append(b, '\n')); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if perm != 0600 {
+		if err := os.Chmod(tmpPath, perm); err != nil {
+			return err
+		}
+	}
+	return os.Rename(tmpPath, path)
 }

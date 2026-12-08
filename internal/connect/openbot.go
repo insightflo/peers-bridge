@@ -101,6 +101,12 @@ func (o *OpenBotClient) Clone() *OpenBotClient {
 	return &OpenBotClient{CLIPath: o.CLIPath, NodeBin: o.NodeBin, AutomationDir: o.AutomationDir, Transport: o.Transport, APIURL: o.APIURL, APIToken: o.APIToken, HTTP: o.HTTP}
 }
 
+func (o *OpenBotClient) LastError() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.LastDeliveryError
+}
+
 func (o *OpenBotClient) requestOnce(ctx context.Context, base, token, method, path string, body any) (json.RawMessage, error) {
 	var r io.Reader
 	if body != nil {
@@ -443,7 +449,7 @@ func (a *OpenBotAgent) HandleMessages(ctx context.Context, msgs []hub.Message) e
 		if waitErr != nil {
 			_, _ = a.Hub.SendMessage(ctx, m.FromID, "OpenBot 배달 상태 확인에 실패했습니다: "+waitErr.Error(), m.RoomID, m.ID, false, nil)
 		} else if failedDeliveryStatus(status) {
-			detail := strings.TrimSpace(a.Client.LastDeliveryError)
+			detail := strings.TrimSpace(a.Client.LastError())
 			if detail == "" {
 				detail = status
 			}

@@ -425,7 +425,7 @@ func (a *CLIAgent) HandleMessages(ctx context.Context, msgs []hub.Message) error
 		room := roomKey(m)
 		if hub.IsResetText(m.Text) {
 			a.State.ResetSession(slug(a.Alias, "bot"), room)
-			if a.CLI == "pi" {
+			if cliKind, err := ResolveCLITool(a.CLI); err == nil && cliKind == "pi" {
 				_ = os.Remove(a.sessionFile(room))
 			}
 			_, _ = a.Hub.SendMessage(ctx, m.FromID, "이 방의 CLI 세션을 초기화했습니다.", room, m.ID, false, nil)

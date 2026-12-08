@@ -141,6 +141,7 @@ checksum_for_file() {
     {
       file = $2
       sub(/^\*/, "", file)
+      sub(/\r$/, "", file)
       if (file == name) {
         print tolower($1)
         exit

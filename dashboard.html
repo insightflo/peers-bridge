@@ -4294,10 +4294,6 @@ function buildPeersOpenBotSnippet(opts = {}) {
  const label = cleanSnippetLine(opts.label || 'OpenBot-Host') || 'OpenBot-Host';
  return buildUnifiedPeersLauncher(opts, 'connect --env-file ~/.peers-bridge/hub.env --openbot --name ' + shQuote(label));
 }
-function buildPeersHerdrSnippet(opts = {}) {
- const label = cleanSnippetLine(opts.label || 'Herdr-Host') || 'Herdr-Host';
- return buildUnifiedPeersLauncher(opts, 'connect --env-file ~/.peers-bridge/hub.env --herdr --name ' + shQuote(label) + ' --config $HOME/.config/peers-bridge/herdr.json');
-}
 function buildPeersDoctorCommand() {
  return [
   '# `peers doctor` checks hub auth, CLI detection, CDP, version, and SHA-256 without printing tokens.',
@@ -4317,7 +4313,7 @@ function buildPeersHerdrLiveSessionCommand() {
   '}',
   'EOF',
   '',
-  'PEERS_BIN="$(command -v peers || echo "$HOME/.local/bin/peers")" && "$PEERS_BIN" connect --env-file ~/.peers-bridge/hub.env --herdr --config $HOME/.config/peers-bridge/herdr.json',
+  'PEERS_BIN="$(command -v peers || echo "$HOME/.local/bin/peers")" && "$PEERS_BIN" connect --env-file ~/.peers-bridge/hub.env --herdr --config "$HOME/.config/peers-bridge/herdr.json"',
  ].join('\n');
 }
 function buildLegacyCliBotAgentSnippet(opts = {}) {

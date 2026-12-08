@@ -48,8 +48,8 @@ function Test-Sha256([object]$Value) {
     return (([string]$Value) -cmatch '^[0-9a-f]{64}$')
 }
 
-function Get-Sha256Hex([string]$Path) {
-    return (Get-FileHash -Algorithm SHA256 -Path $Path).Hash.ToLowerInvariant()
+function Get-Sha256Hex([string]$FilePath) {
+    return (Get-FileHash -Algorithm SHA256 -LiteralPath $FilePath).Hash.ToLowerInvariant()
 }
 
 function Invoke-Download([string]$Uri, [string]$OutFile, [string]$AuthHeader = '') {
