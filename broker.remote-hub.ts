@@ -7252,7 +7252,7 @@ function createManagedPeer(body: Record<string, unknown>) {
         "host is offline; install and start the bridge on that machine first",
         { host_id: hostId });
     }
-    if (!hasExplicitRole && host.role === "hermes") {
+    if (!hasExplicitRole && String(host.role ?? "").trim().toLowerCase() === "hermes") {
       role = "hermes";
     }
     const matchedAgent = hostAgents(hostId).find((agent) => agent.id === agentId);

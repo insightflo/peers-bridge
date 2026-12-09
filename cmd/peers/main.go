@@ -862,6 +862,13 @@ func parseHermesTimeout(raw string) (time.Duration, error) {
 	return d, nil
 }
 
+func newSingleHermesHubClient(hc *hub.Client) *hub.Client {
+	singleHC := hc.Clone()
+	singleHC.Kind = "peer"
+	singleHC.Role = "hermes"
+	return singleHC
+}
+
 func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []string) int {
 	var cli, mode, agent, terminal, sessionAlias, cdpEndpoint, cdpURL, endpoint, apiKey, model, systemPrompt, persona, cwd, configPath, openbotURLFlag, agentsCSV *string
 	var autoApprove, once, openbotMode, herdrMode, grokbotMode, hermesMode, serviceMode, setupMCP, setupMCPOnly *bool
@@ -1005,9 +1012,10 @@ func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []s
 				fatalf("Hermes profile %q was not discovered", profileName)
 			}
 			client := connect.NewHermesClient(hermesAPIURL, hermesAPIKey, *selected)
-			ag := &connect.HermesAgent{Hub: hc, Client: client, Profile: profileName, Alias: cfg.Name, Timeout: turnTimeout, Logger: func(msg string) { fmt.Fprintln(os.Stderr, msg) }}
-			d := connect.NewDaemon(hc, ag)
-			wireDaemon(ctx, hc, d)
+			singleHC := newSingleHermesHubClient(hc)
+			ag := &connect.HermesAgent{Hub: singleHC, Client: client, Profile: profileName, Alias: cfg.Name, Timeout: turnTimeout, Logger: func(msg string) { fmt.Fprintln(os.Stderr, msg) }}
+			d := connect.NewDaemon(singleHC, ag)
+			wireDaemon(ctx, singleHC, d)
 			d.PollInterval = pollDur
 			d.HeartbeatInterval = hbDur
 			if err := d.Run(ctx); err != nil {

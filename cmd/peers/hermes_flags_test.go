@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/insightflo/peers-bridge/internal/hub"
 )
 
 func TestHermesBoolFlagsAreNormalized(t *testing.T) {
@@ -77,5 +79,19 @@ func TestParseHermesTimeoutMain(t *testing.T) {
 	}
 	if _, err := parseHermesTimeout("bad"); err == nil {
 		t.Fatal("expected invalid timeout error")
+	}
+}
+
+func TestSingleHermesHubClientCloneTagsPeerRole(t *testing.T) {
+	base := &hub.Client{Name: "Hermes", Kind: "openbot-host", Role: "host", StateDir: t.TempDir()}
+	single := newSingleHermesHubClient(base)
+	if single == base {
+		t.Fatal("single Hermes client was not cloned")
+	}
+	if single.Kind != "peer" || single.Role != "hermes" {
+		t.Fatalf("single Hermes identity = kind %q role %q", single.Kind, single.Role)
+	}
+	if base.Kind != "openbot-host" || base.Role != "host" {
+		t.Fatalf("source hub client mutated: kind %q role %q", base.Kind, base.Role)
 	}
 }

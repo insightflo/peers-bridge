@@ -60,14 +60,14 @@ Each named profile has its own environment file:
 ~/.hermes/profiles/<name>/.env
 ```
 
-Hermes fails closed with `401` when a named profile does not have a valid scoped `API_SERVER_KEY`. The easiest safe path is to clone the default profile, because `--clone` copies the key automatically:
+Hermes fails closed with `401` when a named profile does not have a valid scoped `API_SERVER_KEY`. Verified note: `hermes profile create <name> --clone` strips messaging channel env vars (`api_server`) by default, so the clone may not carry the API key. Pass `--clone-channels` when cloning, or add `API_SERVER_KEY` (at least 16 characters) to `~/.hermes/profiles/<name>/.env` and restart `hermes-gateway.service` so `/p/<name>/` serves authenticated requests:
 
 ```bash
-hermes profile create <name> --clone
-hermes gateway restart
+hermes profile create <name> --clone --clone-channels
+systemctl --user restart hermes-gateway.service
 ```
 
-If you create a profile manually, copy or generate `API_SERVER_KEY` in that profile's `.env` before connecting it. Never commit or print the key in logs.
+Use `hermes gateway restart` instead when the gateway is not managed by systemd. If you create a profile manually, copy or generate `API_SERVER_KEY` in that profile's `.env` before connecting it. Never commit or print the key in logs.
 
 ## Connect with `peers connect --hermes`
 
@@ -223,7 +223,7 @@ Legacy plugin registrations identify themselves as `client_adapter: "claude_peer
 
 ### `401` on a named profile
 
-Check `~/.hermes/profiles/<name>/.env` for an `API_SERVER_KEY` of at least 16 characters. Prefer `hermes profile create <name> --clone`, which copies the key, then run `hermes gateway restart`.
+Check `~/.hermes/profiles/<name>/.env` for an `API_SERVER_KEY` of at least 16 characters. If the profile was cloned without `--clone-channels`, add the key manually, then run `systemctl --user restart hermes-gateway.service` (or `hermes gateway restart` when not using systemd).
 
 ### `Bot Chat` is hidden or missing
 

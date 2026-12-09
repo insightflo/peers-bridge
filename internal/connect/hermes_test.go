@@ -525,3 +525,232 @@ func TestDynamicHermesHostRoutineReportsAreSeededDedupedAndPersistent(t *testing
 		t.Fatalf("routine state mode = %o", st.Mode().Perm())
 	}
 }
+
+func TestHermesClientRunTurnPreservesSSETerminalStatusWhenPollFails(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/sessions":
+			_, _ = fmt.Fprint(w, `{"sessions":[{"id":"botchat","title":"Bot Chat"}]}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/runs":
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = fmt.Fprint(w, `{"run_id":"run-terminal","status":"accepted"}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/runs/run-terminal/events":
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = fmt.Fprint(w, "data: {\"type\":\"run.completed\",\"output\":\"stream terminal done\"}\n\n")
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/runs/run-terminal":
+			http.Error(w, "poll unavailable", http.StatusInternalServerError)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	client := NewHermesClient(ts.URL, "", HermesProfile{Name: "default"})
+	res, err := client.RunTurn(context.Background(), HermesTurnRequest{Profile: "default", Input: "hello"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != "completed" || res.Output != "stream terminal done" {
+		t.Fatalf("terminal SSE result mismatch: %+v", res)
+	}
+}
+
+func TestExtractHermesOutputMediaStripsInlineImagesBeyondCap(t *testing.T) {
+	pngBase64 := "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+	parts := make([]string, 0, maxHermesOutputMediaFiles+1)
+	for i := 0; i < maxHermesOutputMediaFiles+1; i++ {
+		parts = append(parts, fmt.Sprintf("![alt-%d](data:image/png;base64,%s)", i, pngBase64))
+	}
+	cleaned, paths := extractHermesOutputMedia(strings.Join(parts, " "))
+	defer removeHermesTempFiles(paths)
+	if len(paths) != maxHermesOutputMediaFiles {
+		t.Fatalf("media file count = %d, want %d", len(paths), maxHermesOutputMediaFiles)
+	}
+	if strings.Contains(cleaned, "data:image") || strings.Contains(cleaned, "![alt-") {
+		t.Fatalf("inline image markdown was not stripped: %q", cleaned)
+	}
+	for i := 0; i < maxHermesOutputMediaFiles+1; i++ {
+		if !strings.Contains(cleaned, fmt.Sprintf("alt-%d", i)) {
+			t.Fatalf("alt text %d missing from cleaned output %q", i, cleaned)
+		}
+	}
+}
+
+func TestHermesAgentRemovesGeneratedMediaAfterSend(t *testing.T) {
+	tempDir := t.TempDir()
+	t.Setenv("TMPDIR", tempDir)
+	pngBase64 := "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+	var mu sync.Mutex
+	uploads := 0
+	var sendPayload map[string]any
+	hubSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.URL.Path {
+		case "/register":
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": "peer-single"})
+		case "/heartbeat", "/activity":
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+		case "/attachments":
+			uploads++
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": "att-1"})
+		case "/send-message":
+			sendPayload = map[string]any{}
+			_ = json.NewDecoder(r.Body).Decode(&sendPayload)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+		default:
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+		}
+	}))
+	defer hubSrv.Close()
+
+	hermesSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/sessions":
+			_, _ = fmt.Fprint(w, `{"sessions":[{"id":"botchat","title":"Bot Chat"}]}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/runs":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": "run-img", "status": "completed",
+				"output": "image ![generated](data:image/png;base64," + pngBase64 + ")",
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer hermesSrv.Close()
+
+	hc := newTestHubClient(t, hubSrv.URL)
+	agent := &HermesAgent{
+		Hub: hc, Client: NewHermesClient(hermesSrv.URL, "", HermesProfile{Name: "default"}),
+		Profile: "default", Alias: "Hermes",
+	}
+	msg := hub.Message{ID: 7, FromID: "human", ToID: "peer-single", RoomID: "direct:human", Text: "hello"}
+	if err := agent.HandleMessages(context.Background(), []hub.Message{msg}); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if uploads != 1 {
+		t.Fatalf("attachment uploads = %d, want 1", uploads)
+	}
+	atts, ok := sendPayload["attachments"].([]any)
+	if !ok || len(atts) != 1 {
+		t.Fatalf("send attachments mismatch: %#v", sendPayload)
+	}
+	leftovers, err := filepath.Glob(filepath.Join(tempDir, "hermes-media-*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(leftovers) != 0 {
+		t.Fatalf("temporary media files were not removed: %#v", leftovers)
+	}
+}
+
+func TestHermesAgentRemovesGeneratedMediaOnTurnError(t *testing.T) {
+	tempDir := t.TempDir()
+	t.Setenv("TMPDIR", tempDir)
+	pngBase64 := "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+	hubSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/register" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": "peer-single"})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	}))
+	defer hubSrv.Close()
+
+	hermesSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/sessions":
+			_, _ = fmt.Fprint(w, `{"sessions":[{"id":"botchat","title":"Bot Chat"}]}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/runs":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": "run-failed-img", "status": "failed",
+				"output": "failed image ![generated](data:image/png;base64," + pngBase64 + ")",
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer hermesSrv.Close()
+
+	hc := newTestHubClient(t, hubSrv.URL)
+	agent := &HermesAgent{
+		Hub: hc, Client: NewHermesClient(hermesSrv.URL, "", HermesProfile{Name: "default"}),
+		Profile: "default", Alias: "Hermes",
+	}
+	msg := hub.Message{ID: 8, FromID: "human", ToID: "peer-single", RoomID: "direct:human", Text: "hello"}
+	if err := agent.HandleMessages(context.Background(), []hub.Message{msg}); err == nil {
+		t.Fatal("expected the failed Hermes turn error")
+	}
+	leftovers, err := filepath.Glob(filepath.Join(tempDir, "hermes-media-*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(leftovers) != 0 {
+		t.Fatalf("temporary media files were not removed after turn error: %#v", leftovers)
+	}
+}
+
+func TestDynamicHermesHostRoutineZeroJobsBaselineAllowsFirstFutureExecution(t *testing.T) {
+	var mu sync.Mutex
+	jobsReady := false
+	var sent []map[string]any
+	hubSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/send-message" {
+			var payload map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&payload)
+			mu.Lock()
+			sent = append(sent, payload)
+			mu.Unlock()
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	}))
+	defer hubSrv.Close()
+
+	hermesSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/p/coder/api/jobs" {
+			mu.Lock()
+			ready := jobsReady
+			mu.Unlock()
+			jobs := []map[string]any{}
+			if ready {
+				jobs = append(jobs, map[string]any{
+					"id": "job-new", "name": "First Future",
+					"latest_execution": map[string]any{"id": "exec-new", "status": "completed", "output": "first run complete"},
+				})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"jobs": jobs})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer hermesSrv.Close()
+
+	hc := newTestHubClient(t, hubSrv.URL)
+	if err := hc.SavePeerID("host-1"); err != nil {
+		t.Fatal(err)
+	}
+	client := NewHermesClient(hermesSrv.URL, "", HermesProfile{Name: "coder"})
+	host := NewDynamicHermesHost(hc, client, "Hermes", HermesProfile{Name: "coder"})
+	host.updateServed([]hub.ServedPeer{{ID: "child-coder", AgentID: "hermes:coder", Alias: "Hermes-coder"}})
+
+	if n := host.PollRoutineResults(context.Background()); n != 0 {
+		t.Fatalf("zero-jobs first pass reported %d routines", n)
+	}
+	statePath := filepath.Join(hc.StateDir, "hermes-routines-reported-hermes.json")
+	if _, err := os.Stat(statePath); err != nil {
+		t.Fatalf("zero-jobs baseline state was not persisted: %v", err)
+	}
+	mu.Lock()
+	jobsReady = true
+	mu.Unlock()
+	if n := host.PollRoutineResults(context.Background()); n != 1 {
+		t.Fatalf("first future completed execution reported %d routines", n)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(sent) != 1 || !strings.Contains(fmt.Sprint(sent[0]["text"]), "⏰ [루틴 완료 · First Future]") {
+		t.Fatalf("first future routine message mismatch: %#v", sent)
+	}
+}

@@ -84,9 +84,10 @@ def test_broker_hermes_bundle_entries_and_scoped_role_inheritance():
         assert rel in src
     assert '"text/x-python; charset=utf-8"' in src or "text/x-python; charset=utf-8" in src
     assert "text/yaml; charset=utf-8" in src
-    assert "if (!hasExplicitRole && host.role === \"hermes\")" in src
+    inheritance_expr = 'String(host.role ?? "").trim().toLowerCase() === "hermes"'
+    assert f"if (!hasExplicitRole && {inheritance_expr})" in src
     assert 'role = "hermes";' in src
-    inheritance = src.index("host.role === \"hermes\"")
+    inheritance = src.index(inheritance_expr)
     managed = src.index("function createManagedPeer")
     assert managed < inheritance
     assert "host.role === \"grokbot\"" not in src[managed : managed + 5000]
@@ -153,7 +154,7 @@ def test_broker_runtime_hermes_bundle_and_child_role_inheritance():
                 "summary": "Hermes host",
                 "logical_name": "HermesHost",
                 "kind": "openbot-host",
-                "role": "hermes",
+                "role": "Hermes",
                 "client_adapter": "peers-go",
                 "agents": [
                     {"id": "hermes:default", "name": "Hermes"},
@@ -219,6 +220,8 @@ def test_dashboard_hermes_onboarding_detection_and_references():
     detect_end = src.index("function normalizeHostCliState", detect_start)
     detect = src[detect_start:detect_end]
     assert "b.agent_id" in detect
+    assert "   b.agent_id,\n" not in detect
+    assert "startsWith('hermes:')" in detect
     assert "found.add('hermes')" in detect
     assert "claude_peers_bridge" in detect
     assert "if (target === 'hermes')" in src
@@ -231,6 +234,25 @@ def test_dashboard_hermes_onboarding_detection_and_references():
         "hermes_plugin.yaml",
     ):
         assert f"/api/bundle/{bundle_key}" in src
+
+
+def test_dashboard_detect_online_template_ids_hermes_agent_id_regression(tmp_path):
+    fn = extract_js_function(extract_inline_js(), "detectOnlineTemplateIds")
+    runner = tmp_path / "detect-online-templates.js"
+    runner.write_text(
+        fn
+        + "\nconst hermes = detectOnlineTemplateIds([{alias: 'Researcher', kind: 'openbot', agent_id: 'hermes:researcher', status: 'online'}]);\n"
+        + "const hermesx = detectOnlineTemplateIds([{alias: 'OtherBot', kind: 'openbot', agent_id: 'hermesx:1', status: 'online'}]);\n"
+        + "const claudeWorker = detectOnlineTemplateIds([{alias: 'Worker', kind: 'openbot', agent_id: 'claude-worker-0', status: 'online'}]);\n"
+        + "console.log(JSON.stringify({hermes, hermesx, claudeWorker}));\n",
+        encoding="utf-8",
+    )
+    result = subprocess.run(["node", str(runner)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    data = json.loads(result.stdout)
+    assert "hermes" in data["hermes"]
+    assert "hermes" not in data["hermesx"]
+    assert "claude" not in data["claudeWorker"]
 
 
 def test_dashboard_install_wizard_unknown_target_never_falls_through_to_hermes(tmp_path):
