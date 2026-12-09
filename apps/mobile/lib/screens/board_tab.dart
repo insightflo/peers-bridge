@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/app_strings.dart';
@@ -11,6 +12,7 @@ import 'chat_room_screen.dart';
 
 const String _kBoardViewPrefKey = 'peers_bridge.boardView';
 const String _kBoardSavedViewsPrefKey = 'peers_bridge.boardSavedViews';
+const String _kBoardAnalyticsOpenPrefKey = 'peers_bridge.boardAnalyticsOpen';
 
 enum _BoardSort { newest, priority, status }
 
@@ -85,6 +87,7 @@ class _BoardTabState extends State<BoardTab> {
   _BoardSort _sortBy = _BoardSort.newest;
   List<_SavedBoardPreset> _savedPresets = const [];
   String? _activePresetId;
+  bool _analyticsOpen = false;
   bool _sheetOpen = false;
   bool _quickAdding = false;
   final _searchCtrl = TextEditingController();
@@ -107,6 +110,7 @@ class _BoardTabState extends State<BoardTab> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final savedView = prefs.getString(_kBoardViewPrefKey);
+      final savedAnalyticsOpen = prefs.getBool(_kBoardAnalyticsOpenPrefKey);
       final rawPresets = prefs.getString(_kBoardSavedViewsPrefKey);
       final loadedPresets = <_SavedBoardPreset>[];
       if (rawPresets != null && rawPresets.trim().isNotEmpty) {
@@ -123,6 +127,9 @@ class _BoardTabState extends State<BoardTab> {
         if (savedView == 'board' || savedView == 'list') {
           _viewMode = savedView!;
         }
+        if (savedAnalyticsOpen != null) {
+          _analyticsOpen = savedAnalyticsOpen;
+        }
         _savedPresets = loadedPresets;
       });
     } catch (_) {
@@ -137,6 +144,71 @@ class _BoardTabState extends State<BoardTab> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_kBoardViewPrefKey, next);
     } catch (_) {}
+  }
+
+  Future<void> _toggleAnalyticsOpen() async {
+    final next = !_analyticsOpen;
+    setState(() => _analyticsOpen = next);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_kBoardAnalyticsOpenPrefKey, next);
+    } catch (_) {}
+  }
+
+  String _formatTasksAsMarkdown(AppStrings s, List<TaskItem> tasks) {
+    final buf = StringBuffer();
+    buf.writeln(
+      s.t('# 업무 현황판 (${tasks.length}건)', '# Task Board (${tasks.length})'),
+    );
+    buf.writeln();
+    for (final task in tasks) {
+      final check = task.status == 'done' ? 'x' : ' ';
+      final priority = task.priority.trim().isEmpty
+          ? 'normal'
+          : task.priority.trim().toLowerCase();
+      final priorityTag = priority.toUpperCase();
+      final assignees = task.assignees
+          .map((id) => '@${widget.controller.peerLabelById(id)}')
+          .join(', ');
+      final assigneeSuffix = assignees.isNotEmpty ? ' · $assignees' : '';
+      buf.writeln(
+        '- [$check] [$priorityTag] #${task.id} ${task.title}$assigneeSuffix',
+      );
+    }
+    return buf.toString().trimRight();
+  }
+
+  Future<void> _exportFilteredMarkdown(
+    AppStrings s,
+    List<TaskItem> tasks,
+  ) async {
+    if (tasks.isEmpty) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 2),
+            content: Text(s.t('내보낼 업무가 없습니다.', 'No tasks to export.')),
+          ),
+        );
+      return;
+    }
+    final markdown = _formatTasksAsMarkdown(s, tasks);
+    await Clipboard.setData(ClipboardData(text: markdown));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(
+            s.t(
+              '${tasks.length}건의 업무를 마크다운으로 복사했습니다.',
+              'Copied ${tasks.length} task(s) as Markdown.',
+            ),
+          ),
+        ),
+      );
   }
 
   Future<void> _persistSavedPresets(List<_SavedBoardPreset> next) async {
@@ -429,7 +501,12 @@ class _BoardTabState extends State<BoardTab> {
           ),
           FilledButton(
             key: const ValueKey('confirm-delete-task-btn'),
-            style: FilledButton.styleFrom(backgroundColor: AppColors.rose),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).brightness == Brightness.dark
+                  ? AppColors.unreadBadgeDarkBg
+                  : AppColors.roseLightText,
+              foregroundColor: Colors.white,
+            ),
             onPressed: () => Navigator.of(ctx).pop(true),
             child: Text(s.t('삭제', 'Delete')),
           ),
@@ -718,6 +795,20 @@ class _BoardTabState extends State<BoardTab> {
                     ),
                   ),
                 ),
+                Semantics(
+                  button: true,
+                  label: s.t('마크다운으로 내보내기', 'Export filtered tasks as Markdown'),
+                  child: IconButton(
+                    key: const Key('board-export-md-btn'),
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      visualDensity: VisualDensity.standard,
+                    ),
+                    tooltip: s.t('마크다운으로 내보내기', 'Export Markdown'),
+                    icon: Icon(Icons.description_outlined, color: accentFg),
+                    onPressed: () => _exportFilteredMarkdown(s, sortedTasks),
+                  ),
+                ),
               ],
             ),
           ),
@@ -985,9 +1076,10 @@ class _BoardTabState extends State<BoardTab> {
               onRefresh: widget.controller.refresh,
               child: sortedTasks.isEmpty
                   ? ListView(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      padding: const EdgeInsets.fromLTRB(14, 6, 14, 90),
                       children: [
-                        const SizedBox(height: 80),
+                        _buildAnalyticsCard(context, s),
+                        const SizedBox(height: 60),
                         Center(
                           child: Text(
                             hasActiveFilter
@@ -1036,10 +1128,15 @@ class _BoardTabState extends State<BoardTab> {
                   ? ListView.separated(
                       key: const ValueKey('board-compact-list'),
                       padding: const EdgeInsets.fromLTRB(14, 6, 14, 90),
-                      itemCount: sortedTasks.length,
+                      itemCount: sortedTasks.length + 1,
                       separatorBuilder: (_, _) => const SizedBox(height: 6),
-                      itemBuilder: (context, idx) =>
-                          _buildCompactTaskRow(context, s, sortedTasks[idx]),
+                      itemBuilder: (context, idx) => idx == 0
+                          ? _buildAnalyticsCard(context, s)
+                          : _buildCompactTaskRow(
+                              context,
+                              s,
+                              sortedTasks[idx - 1],
+                            ),
                     )
                   : _buildGroupedBoardView(context, s, sortedTasks),
             ),
@@ -1052,6 +1149,346 @@ class _BoardTabState extends State<BoardTab> {
         icon: const Icon(Icons.add_task),
         label: Text(s.t('새 업무', 'New Task')),
       ),
+    );
+  }
+
+  Widget _buildAnalyticsCard(BuildContext context, AppStrings s) {
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accentFg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final mutedColor = cs.onSurface.withValues(alpha: isDark ? 0.76 : 0.72);
+    final highFg = isDark ? AppColors.rose : AppColors.roseLightText;
+
+    final allTasks = widget.controller.tasks;
+    final total = allTasks.length;
+    var queuedCount = 0;
+    var inProgressCount = 0;
+    var reviewCount = 0;
+    var doneCount = 0;
+    var highAlertCount = 0;
+    final botTotalCounts = <String, int>{};
+    final botOpenCounts = <String, int>{};
+
+    for (final t in allTasks) {
+      final st = t.status == 'todo' ? 'queued' : t.status;
+      switch (st) {
+        case 'in_progress':
+          inProgressCount++;
+        case 'review':
+          reviewCount++;
+        case 'done':
+          doneCount++;
+        default:
+          queuedCount++;
+      }
+      if (t.priority.toLowerCase() == 'high' && st != 'done') {
+        highAlertCount++;
+      }
+      for (final aid in t.assignees) {
+        botTotalCounts[aid] = (botTotalCounts[aid] ?? 0) + 1;
+        if (st != 'done') {
+          botOpenCounts[aid] = (botOpenCounts[aid] ?? 0) + 1;
+        }
+      }
+    }
+
+    final completionPct = total == 0 ? 0 : ((doneCount * 100) / total).round();
+    final workloadEntries = botTotalCounts.entries.toList()
+      ..sort((a, b) {
+        final oa = botOpenCounts[a.key] ?? 0;
+        final ob = botOpenCounts[b.key] ?? 0;
+        if (oa != ob) return ob.compareTo(oa);
+        if (a.value != b.value) return b.value.compareTo(a.value);
+        return widget.controller
+            .peerLabelById(a.key)
+            .compareTo(widget.controller.peerLabelById(b.key));
+      });
+
+    final queuedColor = _statusColor('queued', isDark);
+    final progressColor = _statusColor('in_progress', isDark);
+    final reviewColor = _statusColor('review', isDark);
+    final doneColor = _statusColor('done', isDark);
+
+    return Card(
+      key: const Key('board-analytics-card'),
+      margin: const EdgeInsets.only(bottom: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            button: true,
+            expanded: _analyticsOpen,
+            label: s.t(
+              '업무 분석 요약, 완료율 $completionPct%, 긴급 알림 $highAlertCount건',
+              'Board analytics summary, $completionPct% complete, $highAlertCount high alerts',
+            ),
+            child: InkWell(
+              key: const Key('board-analytics-toggle'),
+              borderRadius: BorderRadius.circular(AppRadius.lg),
+              onTap: _toggleAnalyticsOpen,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.analytics_outlined,
+                        size: 18,
+                        color: accentFg,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              s.t('업무 분석', 'Analytics'),
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: doneColor.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                '$completionPct%',
+                                key: const Key('board-analytics-completion-pct'),
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                  color: doneColor,
+                                ),
+                              ),
+                            ),
+                            if (highAlertCount > 0)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: highFg.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  s.t('🔥 긴급 $highAlertCount', '🔥 High $highAlertCount'),
+                                  key: const Key('board-analytics-high-count'),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                    color: highFg,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      Icon(
+                        _analyticsOpen
+                            ? Icons.expand_less_rounded
+                            : Icons.expand_more_rounded,
+                        size: 20,
+                        color: mutedColor,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (_analyticsOpen)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Divider(height: 1),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        s.t(
+                          '완료 $doneCount/$total ($completionPct%)',
+                          'Completed $doneCount/$total ($completionPct%)',
+                        ),
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      Text(
+                        s.t(
+                          '긴급 알림 $highAlertCount건',
+                          'High alerts: $highAlertCount',
+                        ),
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                          color: highAlertCount > 0 ? highFg : mutedColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  ClipRRect(
+                    key: const Key('board-analytics-status-bar'),
+                    borderRadius: BorderRadius.circular(999),
+                    child: SizedBox(
+                      height: 9,
+                      child: total == 0
+                          ? Container(
+                              color: cs.outlineVariant.withValues(alpha: 0.5),
+                            )
+                          : Row(
+                              children: [
+                                if (queuedCount > 0)
+                                  Expanded(
+                                    flex: queuedCount,
+                                    child: Container(color: queuedColor),
+                                  ),
+                                if (inProgressCount > 0)
+                                  Expanded(
+                                    flex: inProgressCount,
+                                    child: Container(color: progressColor),
+                                  ),
+                                if (reviewCount > 0)
+                                  Expanded(
+                                    flex: reviewCount,
+                                    child: Container(color: reviewColor),
+                                  ),
+                                if (doneCount > 0)
+                                  Expanded(
+                                    flex: doneCount,
+                                    child: Container(color: doneColor),
+                                  ),
+                              ],
+                            ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 4,
+                    children: [
+                      _buildStatusLegendDot(
+                        s.t('대기', 'Queued'),
+                        queuedCount,
+                        queuedColor,
+                      ),
+                      _buildStatusLegendDot(
+                        s.t('진행중', 'In Progress'),
+                        inProgressCount,
+                        progressColor,
+                      ),
+                      _buildStatusLegendDot(
+                        s.t('검토', 'Review'),
+                        reviewCount,
+                        reviewColor,
+                      ),
+                      _buildStatusLegendDot(
+                        s.t('완료', 'Done'),
+                        doneCount,
+                        doneColor,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    s.t('봇별 업무량 (탭하여 필터)', 'Bot Workload (tap to filter)'),
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: mutedColor,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  if (workloadEntries.isEmpty)
+                    Text(
+                      s.t('배정된 봇이 없습니다.', 'No assigned bots yet.'),
+                      style: TextStyle(fontSize: 12, color: mutedColor),
+                    )
+                  else
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        for (final entry in workloadEntries)
+                          ChoiceChip(
+                            key: ValueKey('board-workload-chip-${entry.key}'),
+                            visualDensity: VisualDensity.standard,
+                            materialTapTargetSize: MaterialTapTargetSize.padded,
+                            showCheckmark: false,
+                            shape: const StadiumBorder(),
+                            label: Text(
+                              '@${widget.controller.peerLabelById(entry.key)} · ${entry.value}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                            selected: _assigneeFilter == entry.key,
+                            onSelected: (_) => setState(() {
+                              _assigneeFilter = _assigneeFilter == entry.key
+                                  ? null
+                                  : entry.key;
+                              _activePresetId = null;
+                            }),
+                          ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatusLegendDot(String label, int count, Color color) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 4),
+        Text(
+          '$label $count',
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            fontFeatures: const [FontFeature.tabularFigures()],
+            color: color,
+          ),
+        ),
+      ],
     );
   }
 
@@ -1128,33 +1565,42 @@ class _BoardTabState extends State<BoardTab> {
             key: const ValueKey('board-grouped-view'),
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(14, 4, 14, 90),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (var i = 0; i < activeStatuses.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _buildSectionHeader(
-                          context,
-                          s,
-                          activeStatuses[i],
-                          buckets[activeStatuses[i]]!.length,
+                _buildAnalyticsCard(context, s),
+                const SizedBox(height: 6),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (var i = 0; i < activeStatuses.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _buildSectionHeader(
+                              context,
+                              s,
+                              activeStatuses[i],
+                              buckets[activeStatuses[i]]!.length,
+                            ),
+                            for (final t in buckets[activeStatuses[i]]!)
+                              _buildTaskCard(context, s, t),
+                          ],
                         ),
-                        for (final t in buckets[activeStatuses[i]]!)
-                          _buildTaskCard(context, s, t),
-                      ],
-                    ),
-                  ),
-                ],
+                      ),
+                    ],
+                  ],
+                ),
               ],
             ),
           );
         }
 
-        final children = <Widget>[];
+        final children = <Widget>[
+          _buildAnalyticsCard(context, s),
+        ];
         for (final st in activeStatuses) {
           children.add(_buildSectionHeader(context, s, st, buckets[st]!.length));
           for (final t in buckets[st]!) {

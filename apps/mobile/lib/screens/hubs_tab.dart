@@ -51,15 +51,19 @@ class HubsTab extends StatelessWidget {
       children: [
         Row(
           children: [
-            Text(
-              s.t('저장된 허브', 'Saved Hubs'),
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.2,
+            Expanded(
+              child: Text(
+                s.t('저장된 허브', 'Saved Hubs'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.2,
+                ),
               ),
             ),
-            const Spacer(),
+            const SizedBox(width: 8),
             FilledButton.tonalIcon(
               style: FilledButton.styleFrom(
                 visualDensity: VisualDensity.compact,
@@ -435,21 +439,69 @@ class HubsTab extends StatelessWidget {
                     SizedBox(
                       width: double.infinity,
                       child: SegmentedButton<ThemeMode>(
+                        showSelectedIcon: false,
+                        style: const ButtonStyle(
+                          padding: WidgetStatePropertyAll(
+                            EdgeInsets.symmetric(horizontal: 4),
+                          ),
+                        ),
                         segments: [
                           ButtonSegment(
                             value: ThemeMode.dark,
-                            icon: const Icon(Icons.dark_mode, size: 16),
-                            label: Text(s.t('다크', 'Dark')),
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.dark_mode, size: 15),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    s.t('다크', 'Dark'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    softWrap: false,
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
                           ButtonSegment(
                             value: ThemeMode.light,
-                            icon: const Icon(Icons.light_mode, size: 16),
-                            label: Text(s.t('라이트', 'Light')),
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.light_mode, size: 15),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    s.t('라이트', 'Light'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    softWrap: false,
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
                           ButtonSegment(
                             value: ThemeMode.system,
-                            icon: const Icon(Icons.brightness_auto, size: 16),
-                            label: Text(s.t('시스템', 'System')),
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.brightness_auto, size: 15),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    s.t('시스템', 'System'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    softWrap: false,
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
                         ],
                         selected: {controller.themeMode},
@@ -468,11 +520,115 @@ class HubsTab extends StatelessWidget {
                   children: [
                     Row(
                       children: [
+                        const Icon(Icons.text_fields_rounded, size: 18),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            s.t('글자 크기', 'Font Size'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        Text(
+                          '${(controller.fontScale * 100).round()}%',
+                          key: const ValueKey('hubs-font-scale-pct'),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                            color: Theme.of(context).brightness ==
+                                    Brightness.dark
+                                ? AppColors.teal
+                                : AppColors.chatUnreadLight,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: Semantics(
+                        label: s.t('글자 크기 선택', 'Select font size scale'),
+                        child: SegmentedButton<double>(
+                          key: const ValueKey('hubs-font-scale-selector'),
+                          showSelectedIcon: false,
+                          style: const ButtonStyle(
+                            minimumSize: WidgetStatePropertyAll(Size(48, 48)),
+                            visualDensity: VisualDensity.standard,
+                            tapTargetSize: MaterialTapTargetSize.padded,
+                            padding: WidgetStatePropertyAll(
+                              EdgeInsets.symmetric(horizontal: 4),
+                            ),
+                          ),
+                          segments: [
+                            ButtonSegment<double>(
+                              value: 0.9,
+                              label: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  s.t('작게', 'Small'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  softWrap: false,
+                                ),
+                              ),
+                            ),
+                            ButtonSegment<double>(
+                              value: 1.0,
+                              label: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  s.t('기본', 'Default'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  softWrap: false,
+                                ),
+                              ),
+                            ),
+                            ButtonSegment<double>(
+                              value: 1.15,
+                              label: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  s.t('크게', 'Large'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  softWrap: false,
+                                ),
+                              ),
+                            ),
+                          ],
+                          selected: {
+                            controller.fontScale <= 0.95
+                                ? 0.9
+                                : (controller.fontScale >= 1.08 ? 1.15 : 1.0),
+                          },
+                          onSelectionChanged: (sel) =>
+                              controller.setFontScale(sel.first),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
                         const Icon(Icons.language_rounded, size: 18),
                         const SizedBox(width: 6),
-                        Text(
-                          s.t('언어 / Language', 'Language / 언어'),
-                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        Expanded(
+                          child: Text(
+                            s.t('언어 / Language', 'Language / 언어'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
                         ),
                       ],
                     ),
@@ -481,18 +637,48 @@ class HubsTab extends StatelessWidget {
                       width: double.infinity,
                       child: SegmentedButton<AppLanguage>(
                         key: const ValueKey('hubs-language-selector'),
+                        showSelectedIcon: false,
+                        style: const ButtonStyle(
+                          padding: WidgetStatePropertyAll(
+                            EdgeInsets.symmetric(horizontal: 4),
+                          ),
+                        ),
                         segments: [
                           ButtonSegment(
                             value: AppLanguage.system,
-                            label: Text(s.t('시스템', 'System')),
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                s.t('시스템', 'System'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                softWrap: false,
+                              ),
+                            ),
                           ),
                           const ButtonSegment(
                             value: AppLanguage.ko,
-                            label: Text('한국어'),
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                '한국어',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                softWrap: false,
+                              ),
+                            ),
                           ),
                           const ButtonSegment(
                             value: AppLanguage.en,
-                            label: Text('English'),
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                'English',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                softWrap: false,
+                              ),
+                            ),
                           ),
                         ],
                         selected: {controller.appLanguage},

@@ -87,6 +87,7 @@ class HubController extends ChangeNotifier {
   static const _kHubsKey = 'peers_bridge.hubs.v1';
   static const _kActiveHubKey = 'peers_bridge.active_hub.v1';
   static const _kThemeModeKey = 'peers_bridge.theme_mode.v1';
+  static const _kFontScaleKey = 'peers_bridge.fontScale';
   static const _kLanguageKey = 'peers_bridge.language.v1';
   static const _kNotifEnabledKey = 'peers_bridge.notif_enabled.v1';
   static const _kBgAlertsEnabledKey = 'peers_bridge.bg_alerts_enabled.v1';
@@ -176,6 +177,9 @@ class HubController extends ChangeNotifier {
 
   ThemeMode _themeMode = ThemeMode.dark;
   ThemeMode get themeMode => _themeMode;
+
+  double _fontScale = 1.0;
+  double get fontScale => _fontScale;
 
   AppLanguage _appLanguage;
   AppLanguage get appLanguage => _appLanguage;
@@ -680,6 +684,13 @@ class HubController extends ChangeNotifier {
   List<ChatMessage> messagesForRoom(String roomId) =>
       _roomMessages[normalizeRoomId(roomId)] ?? const [];
 
+  /// Read-only view of all cached messages grouped by normalized room ID.
+  Map<String, List<ChatMessage>> get messages =>
+      Map<String, List<ChatMessage>>.unmodifiable({
+        for (final entry in _roomMessages.entries)
+          entry.key: List<ChatMessage>.unmodifiable(entry.value),
+      });
+
   /// Returns undelivered human-sent messages in [roomId] (empty for `history`
   /// and `peer:` rooms), ordered ascending by message ID.
   List<ChatMessage> pendingOutgoingMessagesForRoom(String roomId) {
@@ -962,6 +973,10 @@ class HubController extends ChangeNotifier {
       'system' => ThemeMode.system,
       _ => ThemeMode.dark,
     };
+    final rawFontScale = prefs.getDouble(_kFontScaleKey);
+    _fontScale = rawFontScale != null
+        ? rawFontScale.clamp(0.9, 1.15).toDouble()
+        : 1.0;
     _appLanguage = parseAppLanguage(
       prefs.getString(_kLanguageKey),
       fallback: defaultLanguage,
@@ -1040,6 +1055,14 @@ class HubController extends ChangeNotifier {
       ThemeMode.system => 'system',
       ThemeMode.dark => 'dark',
     });
+  }
+
+  Future<void> setFontScale(double scale) async {
+    final clamped = scale.clamp(0.9, 1.15).toDouble();
+    _fontScale = clamped;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(_kFontScaleKey, clamped);
   }
 
   Future<void> setAppLanguage(AppLanguage lang) async {
