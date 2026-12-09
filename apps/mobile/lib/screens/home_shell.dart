@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -71,6 +72,25 @@ class _HomeShellState extends State<HomeShell> {
     });
   }
 
+  void _dismissKeyboard() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    unawaited(
+      SystemChannels.textInput
+          .invokeMethod<void>('TextInput.hide')
+          .catchError((_) {}),
+    );
+  }
+
+  void _selectTab(int index, {bool explicitOverride = true}) {
+    final next = index.clamp(0, 3);
+    _dismissKeyboard();
+    if (explicitOverride) {
+      _hasExplicitTabOverride = true;
+    }
+    if (!mounted) return;
+    setState(() => _tabIndex = next);
+  }
+
   void _onControllerUpdatedForDefaultTab() {
     if (_appliedPersistedDefaultTab || _hasExplicitTabOverride) {
       widget.controller.removeListener(_onControllerUpdatedForDefaultTab);
@@ -81,7 +101,7 @@ class _HomeShellState extends State<HomeShell> {
     widget.controller.removeListener(_onControllerUpdatedForDefaultTab);
     final nextTab = widget.controller.defaultTabIndex.clamp(0, 3);
     if (mounted && nextTab != _tabIndex) {
-      setState(() => _tabIndex = nextTab);
+      _selectTab(nextTab, explicitOverride: false);
     }
   }
 
@@ -95,6 +115,7 @@ class _HomeShellState extends State<HomeShell> {
           _appliedPersistedDefaultTab = true;
           final nextTab = widget.controller.defaultTabIndex.clamp(0, 3);
           if (nextTab != _tabIndex) {
+            _dismissKeyboard();
             _tabIndex = nextTab;
           }
         } else {
@@ -131,9 +152,8 @@ class _HomeShellState extends State<HomeShell> {
     if (payload.isEmpty) return;
 
     if (payload == '/board') {
-      _hasExplicitTabOverride = true;
       Navigator.of(context).popUntil((route) => route.isFirst);
-      setState(() => _tabIndex = 1);
+      _selectTab(1);
       return;
     }
 
@@ -141,8 +161,7 @@ class _HomeShellState extends State<HomeShell> {
       return;
     }
 
-    _hasExplicitTabOverride = true;
-    setState(() => _tabIndex = 0);
+    _selectTab(0);
     final nav = Navigator.of(context);
     nav.popUntil((route) => route.isFirst);
     nav.push(
@@ -235,7 +254,7 @@ class _HomeShellState extends State<HomeShell> {
         if (reconnected != true &&
             lastTestResult != null &&
             !lastTestResult!.ok) {
-          setState(() => _tabIndex = 3);
+          _selectTab(3);
         }
         return;
       }
@@ -420,8 +439,7 @@ class _HomeShellState extends State<HomeShell> {
           ),
         );
       case _OpenTabSheetAction(:final tabIndex):
-        _hasExplicitTabOverride = true;
-        setState(() => _tabIndex = tabIndex.clamp(0, 3));
+        _selectTab(tabIndex);
       case _SwitchHubSheetAction(:final hubId):
         await widget.controller.selectHub(hubId);
       case _ToggleThemeSheetAction():
@@ -506,8 +524,7 @@ class _HomeShellState extends State<HomeShell> {
       builder: (_) => _QuickCreateTaskDialog(controller: widget.controller),
     );
     if (created == true && mounted) {
-      _hasExplicitTabOverride = true;
-      setState(() => _tabIndex = 1);
+      _selectTab(1);
       final s = AppStrings.of(context, widget.controller);
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
@@ -659,7 +676,7 @@ class _HomeShellState extends State<HomeShell> {
                     }
                   }
                 : null,
-            onOpenHubTab: () => setState(() => _tabIndex = 3),
+            onOpenHubTab: () => _selectTab(3),
             onDismiss: c.dismissUpdateBanner,
           ),
         if (!showAnyUpdateBanner &&
@@ -707,7 +724,7 @@ class _HomeShellState extends State<HomeShell> {
                   }
                 : null,
             onRetry: c.connectActiveHub,
-            onOpenHubSettings: () => setState(() => _tabIndex = 3),
+            onOpenHubSettings: () => _selectTab(3),
           ),
         if (c.notificationsEnabled &&
             c.permissionStatus != null &&
@@ -839,10 +856,7 @@ class _HomeShellState extends State<HomeShell> {
                       onPressed: () => showGetStartedOnboardingSheet(
                         context,
                         c,
-                        onOpenTab: (i) {
-                          _hasExplicitTabOverride = true;
-                          setState(() => _tabIndex = i.clamp(0, 3));
-                        },
+                        onOpenTab: (i) => _selectTab(i),
                       ),
                       icon: const Icon(Icons.rocket_launch_rounded, size: 16),
                       label: Text(s.t('시작 가이드', 'Get Started')),
@@ -863,10 +877,7 @@ class _HomeShellState extends State<HomeShell> {
                 controller: c,
                 launcher: widget.launcher,
                 isPlayStoreBuild: isPlayStore,
-                onOpenTab: (i) {
-                  _hasExplicitTabOverride = true;
-                  setState(() => _tabIndex = i.clamp(0, 3));
-                },
+                onOpenTab: (i) => _selectTab(i),
               ),
             ],
           ),
@@ -1189,10 +1200,7 @@ class _HomeShellState extends State<HomeShell> {
                       indicatorColor:
                           (isDark ? AppColors.teal : AppColors.lightTeal)
                               .withValues(alpha: 0.16),
-                      onDestinationSelected: (i) {
-                        _hasExplicitTabOverride = true;
-                        setState(() => _tabIndex = i);
-                      },
+                      onDestinationSelected: _selectTab,
                       destinations: [
                         NavigationRailDestination(
                           icon: chatsBadgeIcon,
@@ -1242,10 +1250,7 @@ class _HomeShellState extends State<HomeShell> {
                   ),
                   child: NavigationBar(
                     selectedIndex: _tabIndex,
-                    onDestinationSelected: (i) {
-                      _hasExplicitTabOverride = true;
-                      setState(() => _tabIndex = i);
-                    },
+                    onDestinationSelected: _selectTab,
                     destinations: [
                       NavigationDestination(
                         icon: chatsBadgeIcon,

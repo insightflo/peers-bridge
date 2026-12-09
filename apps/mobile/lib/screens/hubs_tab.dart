@@ -787,21 +787,24 @@ class _HubsTabState extends State<HubsTab> {
                 onChanged: (v) async {
                   final ok = await controller.setNotificationsEnabled(v);
                   if (!ok && context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          s.t(
-                            '기기 알림 권한이 필요합니다. 시스템 설정에서 허용해 주세요.',
-                            'Notification permission is required. Please enable it in system settings.',
+                    ScaffoldMessenger.of(context)
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        SnackBar(
+                          persist: false,
+                          content: Text(
+                            s.t(
+                              '기기 알림 권한이 필요합니다. 시스템 설정에서 허용해 주세요.',
+                              'Notification permission is required. Please enable it in system settings.',
+                            ),
+                          ),
+                          action: SnackBarAction(
+                            label: s.t('권한 설정', 'Settings'),
+                            onPressed: () =>
+                                controller.openNotificationSettings(),
                           ),
                         ),
-                        action: SnackBarAction(
-                          label: s.t('권한 설정', 'Settings'),
-                          onPressed: () =>
-                              controller.openNotificationSettings(),
-                        ),
-                      ),
-                    );
+                      );
                   }
                 },
               ),
@@ -834,21 +837,24 @@ class _HubsTabState extends State<HubsTab> {
                     if (perm != null &&
                         (!perm.notificationsGranted ||
                             !perm.batteryOptimizationIgnored)) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          duration: const Duration(seconds: 5),
-                          content: Text(
-                            s.t(
-                              '앱이 닫혀도 알림을 받으려면 알림 권한과 배터리 제한 해제를 허용해 주세요.',
-                              'Allow Notifications and Unrestricted battery so alerts work while closed.',
+                      ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          SnackBar(
+                            duration: const Duration(seconds: 5),
+                            persist: false,
+                            content: Text(
+                              s.t(
+                                '앱이 닫혀도 알림을 받으려면 알림 권한과 배터리 제한 해제를 허용해 주세요.',
+                                'Allow Notifications and Unrestricted battery so alerts work while closed.',
+                              ),
+                            ),
+                            action: SnackBarAction(
+                              label: s.t('배터리 설정', 'Battery'),
+                              onPressed: () => controller.openBatterySettings(),
                             ),
                           ),
-                          action: SnackBarAction(
-                            label: s.t('배터리 설정', 'Battery'),
-                            onPressed: () => controller.openBatterySettings(),
-                          ),
-                        ),
-                      );
+                        );
                     }
                   }
                 },
@@ -3250,6 +3256,7 @@ class _GetStartedOnboardingSheetState
       ..showSnackBar(
         SnackBar(
           duration: const Duration(seconds: 3),
+          persist: false,
           content: Text(
             s.t(
               '${tpl.titleKo} 템플릿을 초안에 적용했습니다.',

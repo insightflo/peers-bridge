@@ -303,6 +303,8 @@ ThemeData buildDarkTheme() {
       dismissDirection: DismissDirection.horizontal,
       showCloseIcon: true,
       backgroundColor: AppColors.darkCard,
+      actionTextColor: const Color(0xFF5EEAD4),
+      disabledActionTextColor: AppColors.darkMuted,
       closeIconColor: AppColors.darkSoft,
       contentTextStyle: const TextStyle(
         fontFamily: 'Pretendard',
@@ -498,6 +500,8 @@ ThemeData buildLightTheme() {
       dismissDirection: DismissDirection.horizontal,
       showCloseIcon: true,
       backgroundColor: const Color(0xFF1E293B),
+      actionTextColor: const Color(0xFF5EEAD4),
+      disabledActionTextColor: AppColors.darkMuted,
       closeIconColor: const Color(0xFFCBD5E1),
       contentTextStyle: const TextStyle(
         fontFamily: 'Pretendard',

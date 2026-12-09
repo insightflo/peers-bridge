@@ -4,6 +4,7 @@ import '../l10n/app_strings.dart';
 import '../models/hub_models.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
+import 'app_sheet.dart';
 
 String? upgradeSameHostHttpsUrl(String currentUrl, String finalOrigin) {
   final cur = Uri.tryParse(currentUrl.trim());
@@ -208,10 +209,7 @@ class _HubAuthSheetState extends State<_HubAuthSheet> {
     );
     final busy = _saving || _webLoggingIn;
 
-    return Padding(
-      padding: EdgeInsets.only(
-        bottom: MediaQuery.of(context).viewInsets.bottom,
-      ),
+    return AppSheetSafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(18, 16, 18, 20),
         child: Column(

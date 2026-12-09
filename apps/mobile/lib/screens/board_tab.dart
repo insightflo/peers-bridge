@@ -9,6 +9,7 @@ import '../l10n/app_strings.dart';
 import '../models/hub_models.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_sheet.dart';
 import 'chat_room_screen.dart';
 
 const String _kBoardViewPrefKey = 'peers_bridge.boardView';
@@ -714,6 +715,7 @@ class _BoardTabState extends State<BoardTab> {
         ..showSnackBar(
           SnackBar(
             duration: const Duration(seconds: 4),
+            persist: false,
             content: Text(
               s.t(
                 '#${task.id} 상태를 "${_statusLabel(s, nextStatus)}"(으)로 변경했습니다.',
@@ -1109,6 +1111,7 @@ class _BoardTabState extends State<BoardTab> {
       await showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
+        useSafeArea: true,
         builder: (_) => _CreateTaskSheet(controller: widget.controller),
       );
     } finally {
@@ -3780,10 +3783,7 @@ class _TaskDetailSheetState extends State<_TaskDetailSheet> {
           initialChildSize: 0.85,
           minChildSize: 0.5,
           maxChildSize: 0.95,
-          builder: (context, scrollController) => Padding(
-            padding: EdgeInsets.only(
-              bottom: MediaQuery.of(context).viewInsets.bottom,
-            ),
+          builder: (context, scrollController) => AppSheetSafeArea(
             child: ListView(
               key: ValueKey('task-detail-sheet-${liveTask.id}'),
               controller: scrollController,
@@ -4529,13 +4529,8 @@ class _CreateTaskSheetState extends State<_CreateTaskSheet> {
     final accentFg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
     final bots = widget.controller.botPeers;
     final builtIns = _builtInTemplates(s);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        20,
-        20,
-        MediaQuery.of(context).viewInsets.bottom + 20,
-      ),
+    return AppSheetSafeArea(
+      padding: const EdgeInsets.all(20),
       child: SingleChildScrollView(
         key: const Key('task-create-sheet'),
         child: Column(
@@ -4989,14 +4984,9 @@ class _BoardMultiFilterSheetState extends State<_BoardMultiFilterSheet> {
 
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: maxSheetHeight),
-      child: Padding(
+      child: AppSheetSafeArea(
         key: const ValueKey('board-multifacet-sheet'),
-        padding: EdgeInsets.fromLTRB(
-          16,
-          12,
-          16,
-          MediaQuery.of(context).viewInsets.bottom + 14,
-        ),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
