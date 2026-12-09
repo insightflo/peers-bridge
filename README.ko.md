@@ -375,6 +375,7 @@ sh.Run """" & sh.ExpandEnvironmentStrings("%USERPROFILE%\.peers-bridge\run-openb
 ### ④ 클라우드 · 외부 서비스 봇 (Muse · GrokBot · API · Webhook)
 
 - **클라우드 봇 자체 설정 (Muse · GrokBot 등 · 권장)**: `/dashboard`에서 **`+ 새 피어 → 서비스 봇`**으로 봇을 추가하면 **설정 프롬프트 1개**가 바로 열립니다. 해당 프롬프트를 봇 대화창에 그대로 붙여넣어 전송하면, 봇이 자체 리눅스 환경에 Python 표준 라이브러리 전용 클라이언트(`~/.peers-bridge/peers_client.py`)와 `peers` 스킬(`SKILL.md`)을 설치하고 허브에 즉시 연결합니다(별도 PC/서버 브라우저 브릿지나 VNC 불필요).
+- **Muse 활용 참고**: Muse는 자체 보안검사가 엄격해 허브 인박스로 들어오는 외부 지시를 대부분 보류·차단합니다. 외부에서 Muse로 작업을 지시하기보다, **Muse 내부에서 직접 실행한 결과를 peers-bridge로 다른 봇이나 대표님께 전파(발신 중심)**하는 용도로 활용하는 것을 권장합니다.
 - **허브 내장 API · Webhook 봇 (별도 데몬 불필요)**: **`+ 새 피어 → 서비스 봇`**에서 **Grok (xAI)**, **OpenAI 호환**, **OpenRouter**, **Webhook(피클 / n8n / 사내 서버)** URL·키를 입력하면 허브 SQLite(`service_bots`, API 응답에 키 미노출)에 저장되고 `•••` 입력 중 표시·`🔌 연결 테스트`와 함께 즉시 온라인이 됩니다.
 
 <details>
