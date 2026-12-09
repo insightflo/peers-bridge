@@ -12022,8 +12022,11 @@ function applyStaticLang() {
  setAria('ktmSoundBtn', typeof soundAlertEnabled !== 'undefined' && soundAlertEnabled ? '알림음 끄기' : '알림음 켜기', typeof soundAlertEnabled !== 'undefined' && soundAlertEnabled ? 'Mute sound chime' : 'Enable sound chime');
  setTitle('ktmSoundBtn', '새 메시지·승인 알림음 켜기/끄기', 'Toggle sound chime for incoming messages & approvals');
  setAria('ktmComposerToolbar', '메시지 서식 도구', 'Message formatting toolbar');
- setAria('ktmFmtToggleBtn', '서식·템플릿 도구', 'Formatting and template tools');
- setTitle('ktmFmtToggleBtn', '서식·템플릿 도구 (B · 코드 · / · 📌 · 미리보기)', 'Formatting and template tools (B · code · / · 📌 · preview)');
+ if (typeof syncKtmTaskToggleIndicator === 'function') syncKtmTaskToggleIndicator();
+ else {
+  setAria('ktmFmtToggleBtn', '서식·템플릿 도구', 'Formatting and template tools');
+  setTitle('ktmFmtToggleBtn', '서식·템플릿 도구 (B · 코드 · / · 📌 · 미리보기)', 'Formatting and template tools (B · code · / · 📌 · preview)');
+ }
  setAria('ktmUnansweredJumpBar', '미응답 메시지 이동', 'Unanswered messages jump bar');
  setAria('ktmUnansweredJumpBtn', '미응답 메시지로 이동', 'Jump to unanswered message');
  setAria('ktmUnansweredJumpDismissBtn', '미응답 이동 바 닫기', 'Dismiss unanswered jump bar');
@@ -16693,7 +16696,17 @@ function syncKtmInputHeight() {
 function syncKtmTaskToggleIndicator() {
  const taskBtn = $('ktmTaskToggle'), fmtBtn = $('ktmFmtToggleBtn');
  const active = Boolean(taskBtn && taskBtn.getAttribute('aria-pressed') === 'true');
- if (fmtBtn && fmtBtn.classList) fmtBtn.classList.toggle('has-task-active', active);
+ if (fmtBtn) {
+  if (fmtBtn.classList) fmtBtn.classList.toggle('has-task-active', active);
+  const label = active
+   ? t('서식·템플릿 도구 (업무 등록 켜짐)', 'Formatting and template tools (task mode on)')
+   : t('서식·템플릿 도구', 'Formatting and template tools');
+  const tip = active
+   ? t('서식·템플릿 도구 (B · 코드 · / · 📌 · 미리보기) (업무 등록 켜짐)', 'Formatting and template tools (B · code · / · 📌 · preview) (task mode on)')
+   : t('서식·템플릿 도구 (B · 코드 · / · 📌 · 미리보기)', 'Formatting and template tools (B · code · / · 📌 · preview)');
+  fmtBtn.setAttribute('aria-label', label);
+  fmtBtn.title = tip;
+ }
  return active;
 }
 function syncKtmComposerMeta() {

@@ -291,13 +291,16 @@ class DashboardUxR2StaticA11yContrastTests(unittest.TestCase):
         self.assertIn(".ktm-input-row textarea{min-height:38px;max-height:84px;", self.html)
         self.assertNotIn(".ktm-input-row textarea{height:38px;", self.html)
 
-        # 4. Both #ktmTaskToggle click handler and #ktmForm post-send reset call syncKtmTaskToggleIndicator()
+        # 4. #ktmTaskToggle click handler, #ktmForm post-send reset, and applyStaticLang() call syncKtmTaskToggleIndicator()
         submit_start = self.html.index("$('ktmForm').addEventListener('submit',")
         submit_end = self.html.index("function refreshTopologyActivityInPlace()", submit_start)
         self.assertIn("syncKtmTaskToggleIndicator()", self.html[submit_start:submit_end])
         task_click_start = self.html.index("$('ktmTaskToggle').addEventListener('click',")
         task_click_end = self.html.index("$('boardBackBtn').addEventListener('click',", task_click_start)
         self.assertIn("syncKtmTaskToggleIndicator()", self.html[task_click_start:task_click_end])
+        lang_start = self.html.index("function applyStaticLang()")
+        lang_end = self.html.index("function applyTheme(", lang_start)
+        self.assertIn("syncKtmTaskToggleIndicator()", self.html[lang_start:lang_end])
 
     def test_aria_label_audit_on_all_r2_icon_buttons_and_compositor_only_motion(self) -> None:
         required_icon_ids = [
@@ -843,7 +846,8 @@ nodes.ktmFmtToggleBtn.setAttribute('aria-expanded', 'false');
 nodes.ktmMdPreviewToggle.setAttribute('aria-pressed', 'false');
 nodes.ktmTaskToggle.setAttribute('aria-pressed', 'false');
 const $ = id => nodes[id] || null;
-const t = (ko, en) => en;
+let curLang = 'en';
+const t = (ko, en) => (curLang === 'ko' ? ko : en);
 const el = (tag, cls, txt) => ({ tag, cls, txt });
 const renderMentionParagraph = val => ({ rendered: val });
 let mobile = false;
@@ -900,13 +904,35 @@ const afterEscape = {
  toggleFocused: nodes.ktmFmtToggleBtn.focused,
 };
 
-// 4. Task indicator helper syncs has-task-active on #ktmFmtToggleBtn
+// 4. Task indicator helper syncs has-task-active + KO/EN aria-label & title on #ktmFmtToggleBtn while collapsed
 nodes.ktmTaskToggle.setAttribute('aria-pressed', 'true');
+curLang = 'en';
 const taskOn = syncKtmTaskToggleIndicator();
 const hasActiveOn = nodes.ktmFmtToggleBtn.classList.contains('has-task-active');
+const taskOnCollapsed = nodes.ktmComposerToolbar.hidden;
+const taskOnEn = {
+ aria: nodes.ktmFmtToggleBtn.getAttribute('aria-label'),
+ title: nodes.ktmFmtToggleBtn.title,
+};
+curLang = 'ko';
+syncKtmTaskToggleIndicator();
+const taskOnKo = {
+ aria: nodes.ktmFmtToggleBtn.getAttribute('aria-label'),
+ title: nodes.ktmFmtToggleBtn.title,
+};
 nodes.ktmTaskToggle.setAttribute('aria-pressed', 'false');
+const taskOffKoFlag = syncKtmTaskToggleIndicator();
+const taskOffKo = {
+ aria: nodes.ktmFmtToggleBtn.getAttribute('aria-label'),
+ title: nodes.ktmFmtToggleBtn.title,
+};
+curLang = 'en';
 const taskOff = syncKtmTaskToggleIndicator();
 const hasActiveOff = nodes.ktmFmtToggleBtn.classList.contains('has-task-active');
+const taskOffEn = {
+ aria: nodes.ktmFmtToggleBtn.getAttribute('aria-label'),
+ title: nodes.ktmFmtToggleBtn.title,
+};
 
 // 5. Auto-resize syncKtmInputHeight() across desktop, mobile, and clear
 mobile = false;
@@ -933,8 +959,14 @@ console.log(JSON.stringify({
  afterEscape,
  taskOn,
  hasActiveOn,
+ taskOnCollapsed,
+ taskOnEn,
+ taskOnKo,
+ taskOffKoFlag,
+ taskOffKo,
  taskOff,
  hasActiveOff,
+ taskOffEn,
  desktopMid,
  desktopClamped,
  mobileClamped,
@@ -971,8 +1003,38 @@ console.log(JSON.stringify({
         )
         self.assertTrue(res["taskOn"])
         self.assertTrue(res["hasActiveOn"])
+        self.assertTrue(res["taskOnCollapsed"])
+        self.assertEqual(
+            res["taskOnEn"],
+            {
+                "aria": "Formatting and template tools (task mode on)",
+                "title": "Formatting and template tools (B · code · / · 📌 · preview) (task mode on)",
+            },
+        )
+        self.assertEqual(
+            res["taskOnKo"],
+            {
+                "aria": "서식·템플릿 도구 (업무 등록 켜짐)",
+                "title": "서식·템플릿 도구 (B · 코드 · / · 📌 · 미리보기) (업무 등록 켜짐)",
+            },
+        )
+        self.assertFalse(res["taskOffKoFlag"])
+        self.assertEqual(
+            res["taskOffKo"],
+            {
+                "aria": "서식·템플릿 도구",
+                "title": "서식·템플릿 도구 (B · 코드 · / · 📌 · 미리보기)",
+            },
+        )
         self.assertFalse(res["taskOff"])
         self.assertFalse(res["hasActiveOff"])
+        self.assertEqual(
+            res["taskOffEn"],
+            {
+                "aria": "Formatting and template tools",
+                "title": "Formatting and template tools (B · code · / · 📌 · preview)",
+            },
+        )
         self.assertEqual(res["desktopMid"], "86px")
         self.assertEqual(res["desktopClamped"], "120px")
         self.assertEqual(res["mobileClamped"], "84px")
