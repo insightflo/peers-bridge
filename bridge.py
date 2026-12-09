@@ -36,6 +36,39 @@ DEFAULT_HEARTBEAT_INTERVAL = float(
 )
 DEFAULT_SUMMARY = os.environ.get("CLAUDE_PEERS_SUMMARY", "Hermes Agent")
 
+
+def _read_plugin_version() -> str:
+    """Read the sibling plugin.yaml version without non-stdlib YAML dependencies."""
+    plugin_yaml = Path(__file__).resolve().with_name("plugin.yaml")
+    try:
+        for line in plugin_yaml.read_text(encoding="utf-8").splitlines():
+            match = re.match(r"^version\s*:\s*['\"]?([^'\"\s#]+)", line.strip())
+            if match:
+                return match.group(1)
+    except OSError:
+        pass
+    version_file = Path(__file__).resolve().with_name("VERSION")
+    try:
+        version = version_file.read_text(encoding="utf-8").strip()
+        if version:
+            return version
+    except OSError:
+        pass
+    return "0.8.2"
+
+
+PLUGIN_VERSION = _read_plugin_version()
+CLIENT_ADAPTER = "claude_peers_bridge"
+
+
+def _client_meta() -> dict[str, str]:
+    return {
+        "role": os.environ.get("CLAUDE_PEERS_ROLE", "hermes"),
+        "client_adapter": CLIENT_ADAPTER,
+        "client_version": PLUGIN_VERSION,
+    }
+
+
 # Attachments are stored on the broker and referenced by id. Received files are
 # cached locally so the agent can open them by path; sent files are uploaded first.
 DEFAULT_ATTACHMENT_DIR = Path.home() / ".peers-bridge" / "attachments"
@@ -1142,6 +1175,7 @@ class ClaudePeersBridge:
                     "git_root": self._git_root,
                     "tty": self._tty,
                     "summary": self._state.summary,
+                    **_client_meta(),
                 },
             )
             peer_id = payload.get("id")
@@ -1157,7 +1191,10 @@ class ClaudePeersBridge:
         with self._lock:
             if not self._state.peer_id:
                 return
-            payload = self._post_json("/heartbeat", {"id": self._state.peer_id})
+            payload = self._post_json(
+                "/heartbeat",
+                {"id": self._state.peer_id, **_client_meta()},
+            )
             if payload.get("reregister"):
                 self._set_peer_id(None)
                 self._ensure_registered(verify_heartbeat=False)

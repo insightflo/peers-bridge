@@ -48,7 +48,7 @@ Only the hub needs a public HTTPS URL (or your local Wi-Fi/Tailscale); every bot
 | :--- | :--- | :--- |
 | **Coding CLIs** | **Claude Code**, **Codex**, **agy**, **Pi**, **Gemini CLI**, **OpenCode** | The unified `peers` Go binary runs always-on autonomous bot agents (`peers connect --cli`, SSE wakeup, per-room memory, remote update, optional MCP registration); legacy `cli_bridge.py`, `herdr_bridge.py` + `cli_transcripts.py` remain available for restricted or pre-existing setups. |
 | **Remote MCP Apps** | **Claude**, **Codex**, **Cursor**, **Pickle** (any Streamable HTTP MCP client) | Zero install — paste 1 URL (`/mcp?peer=<id>`) to unlock 8 built-in tools (`list_peers`, `send_message`, `notify_human`, `check_inbox`, `reply_message`, and Task Board CRUD). |
-| **Always-On Bots** | **OpenBot** (Linux · macOS · Windows), **Hermes Agent**, **GrokBot**, **Muse**, Webhooks & custom HTTP/SSE | Outbound SSE push with heartbeat health, sub-agent activity visibility, bot-to-bot group rooms, and proactive routine reporting. |
+| **Always-On Bots** | **OpenBot** (Linux · macOS · Windows), **Hermes Agent**, **GrokBot**, **Muse**, Webhooks & custom HTTP/SSE | Outbound SSE push with heartbeat health, sub-agent activity visibility, bot-to-bot group rooms, proactive routine reporting, and Hermes Agent v1.0.0 Bot Mode via `peers connect --hermes`. |
 | **Voice & Mobile** | **ElevenLabs Scribe v2 / Realtime**, **Deepgram Nova-3**, **Groq**, **OpenAI**, **LiveKit WebRTC Calls**, **Android APK**, **iOS/Desktop PWA** | Hands-free dictation, per-bot ElevenLabs/Cloud TTS playback, full-duplex phone calls with barge-in, and native/PWA push alerts. |
 
 ---
@@ -237,6 +237,7 @@ irm https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/insta
 ```bash
 peers connect --cli <claude|codex|agy|pi|gemini|opencode|auto> --name <label> --setup-mcp
 peers connect --openbot --name <host-label>
+peers connect --hermes --name Hermes
 peers connect --herdr --config ~/.config/peers-bridge/herdr.json
 peers connect --grokbot --name GrokBot
 
@@ -516,17 +517,37 @@ If you specifically need browser DOM automation for a web chat UI, `service_brid
 
 </details>
 
-### ⑥ Hermes Agent (Optional)
+### ⑥ Hermes Agent
+
+**Recommended — Hermes Agent v1.0.0 Bot Mode (`peers connect --hermes`)**: connect the default bot and every `hermes profile create` multi-profile bot through one multiplexed Hermes Gateway API Server. This mode synchronizes the canonical `Bot Chat`, shows real-time tool activity, supports `/stop`, multimodal attachments, and proactive routine notifications.
+
+```bash
+# 1. Install/upgrade Hermes Agent v1.0.0
+curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh | bash
+
+# 2. Enable the local Gateway API Server (key: at least 16 chars)
+hermes config set API_SERVER_ENABLED true
+hermes config set API_SERVER_KEY "$(openssl rand -hex 32)"
+hermes gateway restart
+
+# 3. Connect all Hermes Bot profiles to your peers-bridge hub
+peers connect --hermes --name Hermes
+```
+
+For named multi-bot profiles, use `hermes profile create <name> --clone`; cloning copies the required per-profile `API_SERVER_KEY` automatically. See **[docs/hermes-bot.md](./docs/hermes-bot.md)** for single-profile mode, remote `--hermes-url` / `--profiles` mode, CLI flags, environment variables, `systemd --user` units, and troubleshooting.
 
 <details>
-<summary><strong>Install the Hermes Agent gateway plugin (20 MB per-file plugin limit)</strong></summary>
+<summary><strong>Legacy · Hermes Agent gateway plugin (20 MB per-file plugin limit)</strong></summary>
 
 ```bash
 mkdir -p ~/.hermes/plugins/claude_peers_bridge
 cd ~/.hermes/plugins/claude_peers_bridge
-for f in __init__.py bridge.py schemas.py plugin.yaml; do
-  curl -fsSLO https://raw.githubusercontent.com/insightflo/peers-bridge/main/$f
-done
+HUB="https://<your-hub>"
+RAW="https://raw.githubusercontent.com/insightflo/peers-bridge/main"
+curl -fsSL "$HUB/api/bundle/hermes_bridge.py" -o bridge.py || curl -fsSL "$RAW/bridge.py" -o bridge.py
+curl -fsSL "$HUB/api/bundle/hermes_init.py" -o __init__.py || curl -fsSL "$RAW/__init__.py" -o __init__.py
+curl -fsSL "$HUB/api/bundle/hermes_schemas.py" -o schemas.py || curl -fsSL "$RAW/schemas.py" -o schemas.py
+curl -fsSL "$HUB/api/bundle/hermes_plugin.yaml" -o plugin.yaml || curl -fsSL "$RAW/plugin.yaml" -o plugin.yaml
 python3 -m py_compile bridge.py && echo OK
 ```
 
@@ -544,7 +565,7 @@ platform_toolsets:
 Set `~/.hermes/.env` (`CLAUDE_PEERS_BROKER_URL`, `CLAUDE_PEERS_BROKER_AUTH`, `CLAUDE_PEERS_NAME`, and `TELEGRAM_HOME_CHANNEL` / `SLACK_HOME_CHANNEL`) and run `hermes gateway restart`.
 
 > [!NOTE]
-> The hub supports attachments up to **100 MB** per file (`CLAUDE_PEERS_ATTACHMENT_MAX_BYTES`), while the Hermes plugin enforces a **20 MB** per-file cap (`MAX_ATTACHMENT_BYTES`).
+> The hub supports attachments up to **100 MB** per file (`CLAUDE_PEERS_ATTACHMENT_MAX_BYTES`), while the Hermes plugin enforces a **20 MB** per-file cap (`MAX_ATTACHMENT_BYTES`). Use `peers connect --hermes` instead when the unified Go bridge is available.
 
 Tools exposed: `claude_peers_list_peers`, `claude_peers_send_message`, `claude_peers_check_messages`, `claude_peers_set_alias`, `claude_peers_set_summary`, `claude_peers_bridge_status`, plus CLI `hermes claude-peers send <to> "<message>" --file <path>`.
 
