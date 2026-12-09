@@ -6634,6 +6634,8 @@ const BOT_AVATAR_CHARACTERS = Object.freeze([
  { id: 'claude', nameKo: 'Claude', nameEn: 'Claude' },
  { id: 'codex', nameKo: 'Codex', nameEn: 'Codex' },
  { id: 'herdr', nameKo: 'Herdr', nameEn: 'Herdr' },
+ { id: 'hermes', nameKo: '헤르메스', nameEn: 'Hermes' },
+ { id: 'nous', nameKo: '누스', nameEn: 'Nous' },
  { id: 'pickle', nameKo: 'Pickle', nameEn: 'Pickle' },
  { id: 'bui', nameKo: 'Bui', nameEn: 'Bui' },
  { id: 'radar', nameKo: 'Radar', nameEn: 'Radar' },
@@ -6692,6 +6694,8 @@ function inferDefaultBotAvatar(peer) {
   { re: /\bclaude\b|클로드/, character: 'claude', color: 'amber' },
   { re: /\bcodex\b|코덱스/, character: 'codex', color: 'emerald' },
   { re: /\bherdr\b|리드/, character: 'herdr', color: 'ocean' },
+  { re: /\bhermes\b|헤르메스/, character: 'hermes', color: 'ocean' },
+  { re: /\bnous\b|누스/, character: 'nous', color: 'amber' },
   { re: /\bopenbot\b|openclaw|오픈봇/, character: 'openbot', color: 'coral' },
  ];
  for (const r of rules) {

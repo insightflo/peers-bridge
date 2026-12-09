@@ -1,7 +1,7 @@
 """Bot Character Avatar System & Picker Web Verification Suite:
 1. Pure Node tests for resolveBotAvatar, buildBotAvatarPayload, pickRandomBotAvatar
-   (explicit override, 12-archetype role/alias/kind inference, deterministic fallback, human skip)
-2. Static assertions for #botAvatarDialog, 12 characters, 4 shapes, 8 color palettes,
+   (explicit override, 14-archetype role/alias/kind inference, deterministic fallback, human skip)
+2. Static assertions for #botAvatarDialog, 14 characters, 4 shapes, 8 color palettes,
    #inspectorAvatarBtn, #editorAvatarBtn, #ktmRoomAvatarBtn, POST /api/peers/:id/avatar,
    Peer Cards / Inspector / Messenger / Topology integration, ARIA labels, KO/EN i18n
 3. WCAG AA contrast >= 4.5:1 (dark & light themes) on all avatar palettes & dialog surfaces
@@ -30,6 +30,8 @@ EXPECTED_CHARACTERS = (
     "claude",
     "codex",
     "herdr",
+    "hermes",
+    "nous",
     "pickle",
     "bui",
     "radar",
@@ -162,6 +164,10 @@ const inferred = {
   claude: resolveBotAvatar({ id: 'c1', alias: 'Claude-Code', role: 'claude-code' }),
   codex: resolveBotAvatar({ id: 'cx1', alias: 'Codex', role: 'codex' }),
   herdr: resolveBotAvatar({ id: 'hd1', alias: '리드', kind: 'openbot' }),
+  hermes: resolveBotAvatar({ id: 'hm1', alias: 'Hermes', role: 'hermes' }),
+  hermesKo: resolveBotAvatar({ id: 'hm2', alias: '헤르메스', kind: 'openbot' }),
+  nous: resolveBotAvatar({ id: 'ns1', alias: 'Nous', role: 'nous' }),
+  nousKo: resolveBotAvatar({ id: 'ns2', alias: '누스', kind: 'openbot' }),
   pickle: resolveBotAvatar({ id: 'pk1', alias: '피클', role: 'pickle' }),
   bui: resolveBotAvatar({ id: 'bu1', alias: '부이', role: 'pickle' }),
   radar: resolveBotAvatar({ id: 'rd1', alias: '헌터', kind: 'openbot' }),
@@ -212,6 +218,10 @@ console.log(JSON.stringify({
             "claude": ("claude", "amber"),
             "codex": ("codex", "emerald"),
             "herdr": ("herdr", "ocean"),
+            "hermes": ("hermes", "ocean"),
+            "hermesKo": ("hermes", "ocean"),
+            "nous": ("nous", "amber"),
+            "nousKo": ("nous", "amber"),
             "pickle": ("pickle", "mint"),
             "bui": ("bui", "amber"),
             "radar": ("radar", "ocean"),
