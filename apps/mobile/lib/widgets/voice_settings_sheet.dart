@@ -1,9 +1,12 @@
 import 'dart:async' show unawaited;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/hub_models.dart';
+import '../screens/voice_call_screen.dart';
 import '../services/voice_service.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
@@ -52,7 +55,9 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
   late final TextEditingController _secretCtrl;
   late final TextEditingController _modelCtrl;
   late String _language;
+  late String _quickVoiceLang;
   late String _enginePref;
+  List<String> _recentTranscripts = const <String>[];
 
   late String _ttsProvider;
   late final TextEditingController _ttsKeyCtrl;
@@ -142,12 +147,14 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
     _language = const ['ko', 'multi', 'en'].contains(cfg.language)
         ? cfg.language
         : 'ko';
+    _quickVoiceLang = normalizeQuickVoiceLang(_language);
     _enginePref = switch (widget.controller.voiceEnginePref) {
       'device' => 'device',
       'local' => 'local',
       _ => 'auto',
     };
     widget.controller.addListener(_onControllerChanged);
+    unawaited(_loadVoiceSheetPrefs());
 
     const validTts = ['device', 'openai', 'elevenlabs', 'google', 'deepgram'];
     _ttsProvider = validTts.contains(cfg.ttsProvider)
@@ -178,6 +185,268 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
         _showLocalDownloadHint = false;
       }
     });
+  }
+
+  Future<void> _loadVoiceSheetPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedLang = prefs.getString(kVoiceLangPrefKey);
+      final transcripts = await loadRecentVoiceTranscripts();
+      if (!mounted) return;
+      setState(() {
+        if (savedLang != null && savedLang.trim().isNotEmpty) {
+          final norm = normalizeQuickVoiceLang(savedLang);
+          _quickVoiceLang = norm;
+          _language = norm == 'auto' ? 'multi' : norm;
+        }
+        _recentTranscripts = transcripts;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _selectQuickVoiceLang(String lang) async {
+    final norm = normalizeQuickVoiceLang(lang);
+    setState(() {
+      _quickVoiceLang = norm;
+      _language = norm == 'auto' ? 'multi' : norm;
+    });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(kVoiceLangPrefKey, norm);
+    } catch (_) {}
+  }
+
+  Future<void> _copyTranscript(AppStrings s, String text) async {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context) ?? widget.hostMessenger;
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(s.t('음성 기록을 복사했습니다.', 'Copied voice transcript.')),
+        ),
+      );
+  }
+
+  Future<void> _clearTranscripts(AppStrings s) async {
+    await clearRecentVoiceTranscripts();
+    if (!mounted) return;
+    setState(() => _recentTranscripts = const <String>[]);
+    final messenger = ScaffoldMessenger.maybeOf(context) ?? widget.hostMessenger;
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(
+            s.t('최근 음성 기록을 모두 지웠습니다.', 'Cleared recent voice transcripts.'),
+          ),
+        ),
+      );
+  }
+
+  Widget _buildQuickLanguageSection(AppStrings s, bool isDark) {
+    final accent = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    const options = <({String id, String label, String koSemantics, String enSemantics})>[
+      (
+        id: 'auto',
+        label: 'Auto',
+        koSemantics: '음성 인식 언어: 자동 감지',
+        enSemantics: 'Voice language: Auto',
+      ),
+      (
+        id: 'ko',
+        label: '한국어',
+        koSemantics: '음성 인식 언어: 한국어',
+        enSemantics: 'Voice language: Korean',
+      ),
+      (
+        id: 'en',
+        label: 'English',
+        koSemantics: '음성 인식 언어: 영어',
+        enSemantics: 'Voice language: English',
+      ),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          s.t('🌐 빠른 언어 전환', '🌐 Quick Language Switch'),
+          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          key: const ValueKey('voice-lang-quick-switch'),
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            for (final opt in options)
+              Semantics(
+                selected: _quickVoiceLang == opt.id,
+                label: s.t(opt.koSemantics, opt.enSemantics),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
+                  child: ChoiceChip(
+                    key: ValueKey('voice-lang-chip-${opt.id}'),
+                    visualDensity: VisualDensity.standard,
+                    materialTapTargetSize: MaterialTapTargetSize.padded,
+                    showCheckmark: false,
+                    shape: const StadiumBorder(),
+                    label: Text(
+                      opt.label,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: _quickVoiceLang == opt.id ? accent : null,
+                      ),
+                    ),
+                    selected: _quickVoiceLang == opt.id,
+                    onSelected: (_) => unawaited(_selectQuickVoiceLang(opt.id)),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRecentTranscriptsSection(AppStrings s, bool isDark) {
+    final cardBg = isDark ? AppColors.darkCard : const Color(0xFFF8FAFC);
+    final cardBorder = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final muted = isDark ? AppColors.darkSoft : AppColors.slateLightText;
+    final accent = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+
+    return Container(
+      key: const ValueKey('voice-recent-transcripts-card'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: cardBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      s.t('📝 최근 음성 기록', '📝 Recent Transcripts'),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: isDark ? 0.16 : 0.12),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        '${_recentTranscripts.length}/$kMaxRecentVoiceTranscripts',
+                        key: const ValueKey('voice-recent-transcripts-count'),
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                          color: accent,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (_recentTranscripts.isNotEmpty)
+                Semantics(
+                  button: true,
+                  label: s.t('최근 음성 기록 지우기', 'Clear recent voice transcripts'),
+                  child: TextButton.icon(
+                    key: const ValueKey('voice-transcripts-clear-btn'),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      visualDensity: VisualDensity.standard,
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                    ),
+                    onPressed: () => _clearTranscripts(s),
+                    icon: const Icon(Icons.delete_sweep_outlined, size: 17),
+                    label: Text(s.t('지우기', 'Clear')),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          if (_recentTranscripts.isEmpty)
+            Text(
+              s.t(
+                '최근 인식된 음성 기록이 없습니다.',
+                'No recent voice transcripts yet.',
+              ),
+              style: TextStyle(fontSize: 12, color: muted),
+            )
+          else
+            Column(
+              children: [
+                for (var i = 0; i < _recentTranscripts.length; i++) ...[
+                  if (i > 0) const Divider(height: 1),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Text(
+                            _recentTranscripts[i],
+                            key: ValueKey('voice-transcript-text-$i'),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12.5, height: 1.35),
+                          ),
+                        ),
+                      ),
+                      Semantics(
+                        button: true,
+                        label: s.t('음성 기록 복사', 'Copy transcript'),
+                        child: IconButton(
+                          key: ValueKey('voice-transcript-copy-$i'),
+                          tooltip: s.t('복사', 'Copy'),
+                          style: IconButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            visualDensity: VisualDensity.standard,
+                            tapTargetSize: MaterialTapTargetSize.padded,
+                          ),
+                          icon: Icon(
+                            Icons.copy_rounded,
+                            size: 17,
+                            color: accent,
+                          ),
+                          onPressed: () =>
+                              _copyTranscript(s, _recentTranscripts[i]),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -939,6 +1208,8 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                 badgeColor: badgeColor,
               ),
               const SizedBox(height: 8),
+              _buildQuickLanguageSection(s, isDark),
+              const SizedBox(height: 10),
               DropdownButtonFormField<String>(
                 key: const ValueKey('voice-provider-select'),
                 initialValue: _provider,
@@ -1049,6 +1320,7 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                     Expanded(
                       flex: 2,
                       child: DropdownButtonFormField<String>(
+                        key: ValueKey('voice-lang-dropdown-$_language'),
                         initialValue: _language,
                         isExpanded: true,
                         decoration: InputDecoration(
@@ -1078,7 +1350,9 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                           ),
                         ],
                         onChanged: (v) {
-                          if (v != null) setState(() => _language = v);
+                          if (v != null) {
+                            unawaited(_selectQuickVoiceLang(v));
+                          }
                         },
                       ),
                     ),
@@ -1097,6 +1371,7 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                 ),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
+                  key: ValueKey('voice-lk-lang-dropdown-$_language'),
                   initialValue: _language,
                   decoration: InputDecoration(
                     labelText: s.t('인식 언어', 'Recognition Language'),
@@ -1116,7 +1391,9 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                     ),
                   ],
                   onChanged: (v) {
-                    if (v != null) setState(() => _language = v);
+                    if (v != null) {
+                      unawaited(_selectQuickVoiceLang(v));
+                    }
                   },
                 ),
               ],
@@ -1265,6 +1542,8 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
                   strings: s,
                 ),
               ],
+              const SizedBox(height: 12),
+              _buildRecentTranscriptsSection(s, isDark),
               const Divider(height: 24),
               _sectionHeader(
                 s.t(
@@ -1675,121 +1954,158 @@ class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
               ],
               if (_errorMsg != null) ...[
                 const SizedBox(height: 10),
-                Text(
-                  _errorMsg!,
-                  style: const TextStyle(fontSize: 12, color: AppColors.rose),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    _errorMsg!,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: isDark ? AppColors.rose : AppColors.roseLightText,
+                    ),
+                  ),
                 ),
               ],
               const SizedBox(height: 14),
-              Row(
-                children: [
-                  TextButton(
-                    onPressed: busy
-                        ? null
-                        : () async {
-                            setState(() {
-                              _saving = true;
-                              _errorMsg = null;
-                              _testResult = null;
-                              _ttsTestResult = null;
-                            });
-                            try {
-                              await widget.controller.clearVoiceConfig();
-                              _directKeyCtrl.clear();
-                              _urlCtrl.clear();
-                              _keyCtrl.clear();
-                              _secretCtrl.clear();
-                              _ttsKeyCtrl.clear();
-                              setState(() => _ttsProvider = 'device');
-                              widget.hostMessenger?.showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    s.t(
-                                      '음성 STT·TTS 키 설정을 초기화했습니다.',
-                                      'Cleared STT & TTS credentials.',
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        visualDensity: VisualDensity.standard,
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                      ),
+                      onPressed: busy
+                          ? null
+                          : () async {
+                              setState(() {
+                                _saving = true;
+                                _errorMsg = null;
+                                _testResult = null;
+                                _ttsTestResult = null;
+                              });
+                              try {
+                                await widget.controller.clearVoiceConfig();
+                                _directKeyCtrl.clear();
+                                _urlCtrl.clear();
+                                _keyCtrl.clear();
+                                _secretCtrl.clear();
+                                _ttsKeyCtrl.clear();
+                                setState(() => _ttsProvider = 'device');
+                                widget.hostMessenger?.showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      s.t(
+                                        '음성 STT·TTS 키 설정을 초기화했습니다.',
+                                        'Cleared STT & TTS credentials.',
+                                      ),
                                     ),
                                   ),
-                                ),
-                              );
-                            } catch (e) {
-                              if (mounted) {
-                                setState(() => _errorMsg = e.toString());
+                                );
+                              } catch (e) {
+                                if (mounted) {
+                                  setState(() => _errorMsg = e.toString());
+                                }
+                              } finally {
+                                if (mounted) setState(() => _saving = false);
                               }
-                            } finally {
-                              if (mounted) setState(() => _saving = false);
-                            }
-                          },
-                    child: Text(s.t('초기화', 'Reset')),
-                  ),
-                  const Spacer(),
-                  TextButton(
-                    onPressed: busy ? null : () => Navigator.of(context).pop(),
-                    child: Text(s.t('닫기', 'Close')),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    key: const ValueKey('voice-lk-save'),
-                    onPressed: busy
-                        ? null
-                        : () async {
-                            setState(() {
-                              _saving = true;
-                              _errorMsg = null;
-                            });
-                            try {
-                              await widget.controller.setVoiceEnginePref(
-                                _enginePref,
-                              );
-                              final saved = await widget.controller
-                                  .saveVoiceConfig(
-                                    provider: _provider,
-                                    directApiKey: isLiveKit
-                                        ? ''
-                                        : _directKeyCtrl.text,
-                                    directModel: isLiveKit
-                                        ? ''
-                                        : _directModelCtrl.text,
-                                    url: _urlCtrl.text,
-                                    apiKey: _keyCtrl.text,
-                                    apiSecret: _secretCtrl.text,
-                                    model: _modelCtrl.text,
-                                    language: _language,
-                                    ttsProvider: _ttsProvider,
-                                    ttsApiKey: _ttsKeyCtrl.text,
-                                    ttsModel: _ttsModelCtrl.text,
-                                    ttsVoice: _ttsVoiceCtrl.text,
-                                  );
-                              if (!context.mounted) return;
-                              Navigator.of(context).pop();
-                              widget.hostMessenger?.showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    saved.hasCloudStt || saved.ttsEnabled
-                                        ? s.t(
-                                            '음성 설정이 저장되었습니다 (${saved.shortLabel} / ${saved.ttsShortLabel}).',
-                                            'Saved voice settings (${saved.shortLabel} / ${saved.ttsShortLabel}).',
-                                          )
-                                        : s.t(
-                                            '음성 설정이 저장되었습니다.',
-                                            'Saved voice settings.',
-                                          ),
-                                  ),
-                                ),
-                              );
-                            } catch (e) {
-                              if (mounted) {
-                                setState(() {
-                                  _errorMsg = e.toString();
-                                  _saving = false;
-                                });
-                              }
-                            }
-                          },
-                    child: Text(
-                      _saving ? s.t('저장 중…', 'Saving…') : s.t('저장', 'Save'),
+                            },
+                      child: Text(s.t('초기화', 'Reset')),
                     ),
-                  ),
-                ],
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            visualDensity: VisualDensity.standard,
+                            tapTargetSize: MaterialTapTargetSize.padded,
+                          ),
+                          onPressed: busy
+                              ? null
+                              : () => Navigator.of(context).pop(),
+                          child: Text(s.t('닫기', 'Close')),
+                        ),
+                        FilledButton(
+                          key: const ValueKey('voice-lk-save'),
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            visualDensity: VisualDensity.standard,
+                            tapTargetSize: MaterialTapTargetSize.padded,
+                          ),
+                          onPressed: busy
+                              ? null
+                              : () async {
+                                  setState(() {
+                                    _saving = true;
+                                    _errorMsg = null;
+                                  });
+                                  try {
+                                    await widget.controller.setVoiceEnginePref(
+                                      _enginePref,
+                                    );
+                                    final saved = await widget.controller
+                                        .saveVoiceConfig(
+                                          provider: _provider,
+                                          directApiKey: isLiveKit
+                                              ? ''
+                                              : _directKeyCtrl.text,
+                                          directModel: isLiveKit
+                                              ? ''
+                                              : _directModelCtrl.text,
+                                          url: _urlCtrl.text,
+                                          apiKey: _keyCtrl.text,
+                                          apiSecret: _secretCtrl.text,
+                                          model: _modelCtrl.text,
+                                          language: _language,
+                                          ttsProvider: _ttsProvider,
+                                          ttsApiKey: _ttsKeyCtrl.text,
+                                          ttsModel: _ttsModelCtrl.text,
+                                          ttsVoice: _ttsVoiceCtrl.text,
+                                        );
+                                    if (!context.mounted) return;
+                                    Navigator.of(context).pop();
+                                    widget.hostMessenger?.showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          saved.hasCloudStt || saved.ttsEnabled
+                                              ? s.t(
+                                                  '음성 설정이 저장되었습니다 (${saved.shortLabel} / ${saved.ttsShortLabel}).',
+                                                  'Saved voice settings (${saved.shortLabel} / ${saved.ttsShortLabel}).',
+                                                )
+                                              : s.t(
+                                                  '음성 설정이 저장되었습니다.',
+                                                  'Saved voice settings.',
+                                                ),
+                                        ),
+                                      ),
+                                    );
+                                  } catch (e) {
+                                    if (mounted) {
+                                      setState(() {
+                                        _errorMsg = e.toString();
+                                        _saving = false;
+                                      });
+                                    }
+                                  }
+                                },
+                          child: Text(
+                            _saving
+                                ? s.t('저장 중…', 'Saving…')
+                                : s.t('저장', 'Save'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
