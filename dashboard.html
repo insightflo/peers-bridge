@@ -556,7 +556,7 @@ dialog.media-lightbox.html-mode{width:min(94vw,1240px);height:min(90dvh,860px)}
 .ktm-voice-bar .v-right{display:flex;align-items:center;gap:6px;flex-shrink:0}
 .ktm-voice-eng{padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;border:1px solid var(--border);background:var(--btn-bg);color:var(--soft);cursor:pointer}
 .ktm-voice-eng.lk{border-color:var(--primary-border);background:var(--primary-bg);color:var(--primary-text)}
-.ktm-input-row textarea{flex:1;min-height:42px;max-height:120px;resize:none;padding:9px 11px;font-size:13px;line-height:1.45;border-radius:10px}
+.ktm-input-row textarea{flex:1;min-height:38px;max-height:120px;resize:none;padding:8px 11px;font-size:13px;line-height:1.45;border-radius:10px}
 .ktm-send-btn{padding:10px 18px;background:#fee500;border-color:#e5ce00;color:#191919;font-weight:700;border-radius:10px;flex-shrink:0}
 .ktm-send-btn:hover:not(:disabled){background:#f5dc00;border-color:#d4be00;color:#191919}
 .ktm-send-btn:disabled{opacity:.45;cursor:not-allowed}
@@ -602,9 +602,9 @@ dialog.media-lightbox.html-mode{width:min(94vw,1240px);height:min(90dvh,860px)}
  .ktm-typing-bar,.ktm-queue-bar{padding:5px 9px;gap:6px}
  .ktm-queue-chip{max-width:210px}
  .ktm-target-bar{display:none}
- .ktm-input-row{gap:6px;align-items:center}
+ .ktm-input-row{gap:6px;align-items:flex-end}
  .ktm-attach-btn{padding:6px 8px;font-size:14px}
- .ktm-input-row textarea{height:38px;min-height:38px;max-height:84px;padding:7px 10px;font-size:16px;line-height:1.35}
+ .ktm-input-row textarea{min-height:38px;max-height:84px;padding:7px 10px;font-size:16px;line-height:1.35}
  .ktm-send-btn{padding:8px 13px;font-size:13px}
  .ktm-history-foot{padding:7px 10px;font-size:11px}
  .ktm-drop-overlay{border-radius:0}
@@ -1043,12 +1043,19 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
 .ktm-slash-manage-btn{width:100%;margin-top:3px;padding:6px 9px;font-size:11.5px;font-weight:600;border-radius:8px;border:1px dashed var(--border);background:var(--panel-card-head);color:var(--teal);text-align:center}
 :root[data-theme="light"] .ktm-slash-manage-btn{color:#0f766e;border-color:#0f766e;background:#f0fdfa}
 .ktm-composer-toolbar{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.ktm-composer-toolbar[hidden]{display:none!important}
+.ktm-fmt-toggle-btn{position:relative;font-size:13px;font-weight:700;line-height:1.15;color:var(--soft);background:var(--btn-bg);border-color:var(--border)}
+.ktm-fmt-toggle-btn[aria-expanded="true"]{background:var(--primary-bg);border-color:var(--primary-border);color:var(--primary-text)}
+:root[data-theme="light"] .ktm-fmt-toggle-btn{color:#334155;background:#ffffff;border-color:#cbd5e1}
+:root[data-theme="light"] .ktm-fmt-toggle-btn[aria-expanded="true"]{background:#0f766e;border-color:#0f766e;color:#ffffff}
+.ktm-fmt-toggle-btn.has-task-active::after{content:"";position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 1.5px var(--kt-foot-bg)}
 .ktm-fmt-btn{padding:3px 8px;font-size:11px;font-weight:700;line-height:1.25;border-radius:6px;border:1px solid var(--border);background:var(--btn-bg);color:var(--soft)}
 .ktm-fmt-btn:hover{border-color:var(--cyan);color:var(--text)}
 .ktm-fmt-btn[aria-pressed="true"]{background:var(--primary-bg);border-color:var(--primary-border);color:var(--primary-text)}
 :root[data-theme="light"] .ktm-fmt-btn{color:#334155;background:#ffffff;border-color:#cbd5e1}
 :root[data-theme="light"] .ktm-fmt-btn[aria-pressed="true"]{background:#0f766e;border-color:#0f766e;color:#ffffff}
-.ktm-char-counter{margin-left:auto;font:600 10.5px ui-monospace,SFMono-Regular,monospace;font-variant-numeric:tabular-nums;color:var(--soft)}
+.ktm-char-counter{justify-self:end;font:600 10.5px ui-monospace,SFMono-Regular,monospace;font-variant-numeric:tabular-nums;color:var(--soft)}
+.ktm-char-counter[hidden]{display:none!important}
 :root[data-theme="light"] .ktm-char-counter{color:#475569}
 .ktm-md-preview{padding:9px 11px;border-radius:10px;border:1px solid var(--border);background:var(--panel-card-bg);color:var(--text);font-size:12.5px;line-height:1.48;max-height:148px;overflow-y:auto;overscroll-behavior:contain}
 .ktm-md-preview[hidden]{display:none!important}
@@ -1121,6 +1128,7 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
  .ktm-room-row-wrap .ktm-room-item{padding-right:9px}
  .ktm-room-quick-acts{display:none}
  .ktm-composer-toolbar{gap:3px}
+ .ktm-fmt-toggle-btn{font-size:12.5px;line-height:1.12}
  .ktm-top-popover{top:46px;right:8px;left:8px;width:auto}
 }
 /* --- R3 UX Polish: Global Search, Board Analytics/Export, Reply Thread Drawer & A11y --- */
@@ -3022,25 +3030,26 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
      <button type="button" id="ktmVoiceStopBtn" class="ktm-voice-eng">완료</button>
     </div>
    </div>
-   <div id="ktmComposerToolbar" class="ktm-composer-toolbar" role="toolbar" aria-label="메시지 서식 도구">
+   <div id="ktmComposerToolbar" class="ktm-composer-toolbar" role="toolbar" aria-label="메시지 서식 도구" hidden>
     <button type="button" id="ktmFmtBoldBtn" class="ktm-fmt-btn" aria-label="굵게" title="굵게 (**text**)">B</button>
     <button type="button" id="ktmFmtCodeBtn" class="ktm-fmt-btn" aria-label="인라인 코드" title="인라인 코드 (`code`)">&lt;/&gt;</button>
     <button type="button" id="ktmFmtCodeBlockBtn" class="ktm-fmt-btn" aria-label="코드 블록" title="코드 블록 (```)">{}</button>
     <button type="button" id="ktmFmtBulletBtn" class="ktm-fmt-btn" aria-label="글머리 기호 목록" title="글머리 기호 목록 (- )">•</button>
     <button type="button" id="ktmSlashTriggerBtn" class="ktm-fmt-btn" aria-label="슬래시 템플릿 열기" title="슬래시 프롬프트 템플릿 (/)">/</button>
+    <button type="button" id="ktmTaskToggle" class="ktm-fmt-btn ktm-task-fmt-btn" aria-pressed="false" title="켜고 보내면 업무 현황판에 함께 등록 (/일, 📌 접두사로도 가능)" aria-label="Register as task">📌</button>
     <button type="button" id="ktmMdPreviewToggle" class="ktm-fmt-btn" aria-pressed="false" aria-controls="ktmMarkdownPreview" aria-label="마크다운 미리보기 토글" title="마크다운 미리보기">👁 미리보기</button>
-    <span id="ktmCharCounter" class="ktm-char-counter" aria-live="polite" hidden></span>
    </div>
    <div id="ktmMarkdownPreview" class="ktm-md-preview" hidden>
     <div id="ktmMarkdownPreviewHead" class="ktm-md-preview-head">마크다운 미리보기</div>
     <div id="ktmMarkdownPreviewBody"></div>
    </div>
+   <span id="ktmCharCounter" class="ktm-char-counter" aria-live="polite" hidden></span>
    <div class="ktm-input-row">
     <input type="file" id="ktmFileInput" multiple hidden>
     <button type="button" id="ktmAttachBtn" class="ktm-attach-btn" title="파일·이미지·영상 첨부 (최대 5개 · 각 100MB · 드래그앤드롭 / ⌘V 지원)" aria-label="Attach files">📎</button>
-    <button type="button" id="ktmTaskToggle" class="ktm-attach-btn" aria-pressed="false" title="켜고 보내면 업무 현황판에 함께 등록 (/일, 📌 접두사로도 가능)" aria-label="Register as task">📌</button>
+    <button type="button" id="ktmFmtToggleBtn" class="ktm-attach-btn ktm-fmt-toggle-btn" aria-expanded="false" aria-controls="ktmComposerToolbar" aria-label="서식·템플릿 도구" title="서식·템플릿 도구 (B · 코드 · / · 📌 · 미리보기)">Aa</button>
     <button type="button" id="ktmVoiceBtn" class="ktm-attach-btn ktm-voice-btn" aria-pressed="false" title="음성 입력 (클라우드 STT · 디바이스 기본 · 입력창 확인 후 전송)" aria-label="Voice input">🎙️</button>
-    <textarea id="ktmInput" rows="2" aria-label="메시지 입력" placeholder="메시지 입력… (Enter 전송 · Shift+Enter 줄바꿈)"></textarea>
+    <textarea id="ktmInput" rows="1" aria-label="메시지 입력" placeholder="메시지 입력… (Enter 전송 · Shift+Enter 줄바꿈)"></textarea>
     <button type="submit" id="ktmSend" class="ktm-send-btn">전송</button>
    </div>
   </form>
@@ -12013,6 +12022,8 @@ function applyStaticLang() {
  setAria('ktmSoundBtn', typeof soundAlertEnabled !== 'undefined' && soundAlertEnabled ? '알림음 끄기' : '알림음 켜기', typeof soundAlertEnabled !== 'undefined' && soundAlertEnabled ? 'Mute sound chime' : 'Enable sound chime');
  setTitle('ktmSoundBtn', '새 메시지·승인 알림음 켜기/끄기', 'Toggle sound chime for incoming messages & approvals');
  setAria('ktmComposerToolbar', '메시지 서식 도구', 'Message formatting toolbar');
+ setAria('ktmFmtToggleBtn', '서식·템플릿 도구', 'Formatting and template tools');
+ setTitle('ktmFmtToggleBtn', '서식·템플릿 도구 (B · 코드 · / · 📌 · 미리보기)', 'Formatting and template tools (B · code · / · 📌 · preview)');
  setAria('ktmUnansweredJumpBar', '미응답 메시지 이동', 'Unanswered messages jump bar');
  setAria('ktmUnansweredJumpBtn', '미응답 메시지로 이동', 'Jump to unanswered message');
  setAria('ktmUnansweredJumpDismissBtn', '미응답 이동 바 닫기', 'Dismiss unanswered jump bar');
@@ -13691,6 +13702,7 @@ function syncRoomDraftOnSwitch(nextRoomId) {
  ktmDraftRoomId = nextRoomId || '';
  input.value = (ktmDraftRoomId && ktmDraftRoomId !== 'history') ? draftStore.get(ktmDraftRoomId) : '';
  updateKtmTargetSummary();
+ if (typeof syncKtmInputHeight === 'function') syncKtmInputHeight();
 }
 function selectMessengerRoom(nextRoomId, opts = {}) {
  if (!nextRoomId) return;
@@ -14483,6 +14495,7 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
      inp.value = starterText;
      draftStore.set(cfg.id, starterText);
      updateKtmTargetSummary(cfg);
+     if (typeof syncKtmComposerMeta === 'function') syncKtmComposerMeta();
      inp.focus();
     }
    });
@@ -15119,6 +15132,7 @@ function openMessengerRoom(roomId, opts = {}) {
  if (messengerGeom) applyMessengerGeom(messengerGeom);
  else if (isMobileViewport()) applyMessengerGeom(null);
  renderMessenger(true);
+ if (typeof syncKtmComposerMeta === 'function') syncKtmComposerMeta();
  if (typeof renderKtmGoalBar === 'function') renderKtmGoalBar(activeRoomId);
  if (typeof updateKtmNextUnreadPill === 'function') updateKtmNextUnreadPill();
  const activeItem = $('ktmRoomList') && $('ktmRoomList').querySelector('.ktm-room-item.active');
@@ -15394,7 +15408,7 @@ $('ktmDeleteRoomBtn').addEventListener('click',async () => {
  const targetId = activeRoomId;
  customRooms = customRooms.filter(r => r.id !== targetId);
  draftStore.remove(targetId);
- if (ktmDraftRoomId === targetId) { ktmDraftRoomId = null; if ($('ktmInput')) $('ktmInput').value = ''; }
+ if (ktmDraftRoomId === targetId) { ktmDraftRoomId = null; if ($('ktmInput')) { $('ktmInput').value = ''; if (typeof syncKtmInputHeight === 'function') syncKtmInputHeight(); } }
  saveCustomRooms(); selectMessengerRoom('all');
  if (targetId && (targetId.startsWith('grp:') || targetId.startsWith('task:'))) {
   try {
@@ -16663,9 +16677,29 @@ function closeSlashMenu() {
   input.removeAttribute('aria-activedescendant');
  }
 }
+function syncKtmInputHeight() {
+ const input = $('ktmInput');
+ if (!input || !input.style) return '';
+ input.style.height = 'auto';
+ if (!input.value) {
+  input.style.height = '';
+  return '';
+ }
+ const maxH = (typeof isMobileViewport === 'function' && isMobileViewport()) ? 84 : 120;
+ const nextH = Math.min(Math.max(input.scrollHeight || 38, 38), maxH) + 'px';
+ input.style.height = nextH;
+ return nextH;
+}
+function syncKtmTaskToggleIndicator() {
+ const taskBtn = $('ktmTaskToggle'), fmtBtn = $('ktmFmtToggleBtn');
+ const active = Boolean(taskBtn && taskBtn.getAttribute('aria-pressed') === 'true');
+ if (fmtBtn && fmtBtn.classList) fmtBtn.classList.toggle('has-task-active', active);
+ return active;
+}
 function syncKtmComposerMeta() {
  const input = $('ktmInput'), counter = $('ktmCharCounter'), previewBox = $('ktmMarkdownPreview'), previewBody = $('ktmMarkdownPreviewBody');
  if (!input) return;
+ syncKtmInputHeight();
  const val = input.value || '';
  if (counter) {
   const show = val.length > 200;
@@ -16683,6 +16717,20 @@ function syncKtmComposerMeta() {
    else previewBody.append(el('p', 'form-note', t('미리볼 내용을 입력해 주세요…', 'Type Markdown to preview…')));
   }
  }
+}
+function setComposerToolbarOpen(open) {
+ const isOpen = Boolean(open);
+ const tb = $('ktmComposerToolbar');
+ const btn = $('ktmFmtToggleBtn');
+ if (tb) tb.hidden = !isOpen;
+ if (btn) btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+ if (!isOpen) {
+  ktmMdPreviewOpen = false;
+  const previewBtn = $('ktmMdPreviewToggle');
+  if (previewBtn) previewBtn.setAttribute('aria-pressed', 'false');
+  syncKtmComposerMeta();
+ }
+ return isOpen;
 }
 function insertSlashTemplate(tpl) {
  const input = $('ktmInput');
@@ -16926,6 +16974,24 @@ if ($('ktmMdPreviewToggle')) {
   syncKtmComposerMeta();
  });
 }
+if ($('ktmFmtToggleBtn')) {
+ $('ktmFmtToggleBtn').addEventListener('click', () => {
+  const tb = $('ktmComposerToolbar');
+  setComposerToolbarOpen(Boolean(tb && tb.hidden));
+ });
+}
+if ($('ktmComposerToolbar')) {
+ $('ktmComposerToolbar').addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !$('ktmComposerToolbar').hidden) {
+   event.preventDefault();
+   event.stopPropagation();
+   setComposerToolbarOpen(false);
+   if ($('ktmFmtToggleBtn') && typeof $('ktmFmtToggleBtn').focus === 'function') {
+    $('ktmFmtToggleBtn').focus();
+   }
+  }
+ });
+}
 if ($('slashTplCloseX')) $('slashTplCloseX').addEventListener('click', () => $('slashTemplateDialog').close());
 if ($('slashTplCloseBtn')) $('slashTplCloseBtn').addEventListener('click', () => $('slashTemplateDialog').close());
 if ($('slashTplForm')) {
@@ -17023,6 +17089,7 @@ $('ktmForm').addEventListener('submit',async event => {
  renderKtmFiles();
  clearKtmReply();
  if ($('ktmTaskToggle')) $('ktmTaskToggle').setAttribute('aria-pressed','false');
+ syncKtmTaskToggleIndicator();
  updateKtmTargetSummary(cfg);
  renderMessenger(true);
  input.focus();
@@ -18113,6 +18180,7 @@ $('ktmTaskToggle').addEventListener('click',() => {
  const btn = $('ktmTaskToggle');
  const next = btn.getAttribute('aria-pressed') !== 'true';
  btn.setAttribute('aria-pressed', String(next));
+ syncKtmTaskToggleIndicator();
 });
 $('boardBackBtn').addEventListener('click',() => setBoardMode(false));
 $('boardNewBtn').addEventListener('click',() => openTaskDialog(null));
@@ -19241,6 +19309,7 @@ function applyTranscriptToInput(committedPrefix, segmentText, commitFinal) {
  const sep = committedPrefix && !/\s$/.test(committedPrefix) && cleanSeg ? ' ' : '';
  const combined = cleanSeg ? (committedPrefix + sep + cleanSeg) : committedPrefix;
  inp.value = combined;
+ if (typeof syncKtmComposerMeta === 'function') syncKtmComposerMeta();
  inp.scrollTop = inp.scrollHeight;
  if (commitFinal) voiceBaseText = combined;
 }

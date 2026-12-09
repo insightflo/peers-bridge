@@ -190,6 +190,7 @@ class DashboardUxR2StaticA11yContrastTests(unittest.TestCase):
             "ktmFmtCodeBtn",
             "ktmFmtCodeBlockBtn",
             "ktmFmtBulletBtn",
+            "ktmFmtToggleBtn",
             "ktmSlashTriggerBtn",
             "ktmMdPreviewToggle",
             "ktmMarkdownPreview",
@@ -255,6 +256,49 @@ class DashboardUxR2StaticA11yContrastTests(unittest.TestCase):
         self.assertIn("peers_bridge.chatDensity", self.html)
         self.assertIn("density-compact", self.html)
 
+    def test_compact_composer_defaults_dom_structure_and_css(self) -> None:
+        # 1. #ktmComposerToolbar defaults to hidden with [hidden]{display:none!important}
+        tb_start = self.html.index('<div id="ktmComposerToolbar"')
+        tb_open_end = self.html.index(">", tb_start)
+        tb_open_tag = self.html[tb_start : tb_open_end + 1]
+        self.assertRegex(tb_open_tag, r"\bhidden\b")
+        self.assertIn(".ktm-composer-toolbar[hidden]{display:none!important}", self.html)
+
+        tb_close = self.html.index("</div>", tb_open_end)
+        tb_inner = self.html[tb_open_end:tb_close]
+        # #ktmTaskToggle moved inside toolbar; #ktmCharCounter moved OUTSIDE toolbar
+        self.assertIn('id="ktmTaskToggle"', tb_inner)
+        self.assertNotIn('id="ktmCharCounter"', tb_inner)
+        form_start = self.html.index('<form id="ktmForm"')
+        form_end = self.html.index("</form>", form_start)
+        form_block = self.html[form_start:form_end]
+        self.assertIn('id="ktmCharCounter"', form_block)
+        self.assertGreater(self.html.index('id="ktmCharCounter"'), tb_close)
+
+        # 2. #ktmFmtToggleBtn inside .ktm-input-row with accessible toggle attrs
+        input_row_start = self.html.index('<div class="ktm-input-row">', tb_close)
+        input_row_end = self.html.index("</div>", input_row_start)
+        input_row_block = self.html[input_row_start:input_row_end]
+        self.assertIn('id="ktmFmtToggleBtn"', input_row_block)
+        self.assertNotIn('id="ktmTaskToggle"', input_row_block)
+        fmt_btn = self.buttons_by_id["ktmFmtToggleBtn"]
+        self.assertEqual(fmt_btn.get("aria-expanded"), "false")
+        self.assertEqual(fmt_btn.get("aria-controls"), "ktmComposerToolbar")
+        self.assertTrue(fmt_btn.get("aria-label", "").strip())
+
+        # 3. Single-row #ktmInput with rows="1" and no fixed height:38px on mobile textarea
+        self.assertRegex(input_row_block, r'<textarea\b[^>]*id="ktmInput"[^>]*rows="1"')
+        self.assertIn(".ktm-input-row textarea{min-height:38px;max-height:84px;", self.html)
+        self.assertNotIn(".ktm-input-row textarea{height:38px;", self.html)
+
+        # 4. Both #ktmTaskToggle click handler and #ktmForm post-send reset call syncKtmTaskToggleIndicator()
+        submit_start = self.html.index("$('ktmForm').addEventListener('submit',")
+        submit_end = self.html.index("function refreshTopologyActivityInPlace()", submit_start)
+        self.assertIn("syncKtmTaskToggleIndicator()", self.html[submit_start:submit_end])
+        task_click_start = self.html.index("$('ktmTaskToggle').addEventListener('click',")
+        task_click_end = self.html.index("$('boardBackBtn').addEventListener('click',", task_click_start)
+        self.assertIn("syncKtmTaskToggleIndicator()", self.html[task_click_start:task_click_end])
+
     def test_aria_label_audit_on_all_r2_icon_buttons_and_compositor_only_motion(self) -> None:
         required_icon_ids = [
             "bulkClearBtn",
@@ -268,6 +312,7 @@ class DashboardUxR2StaticA11yContrastTests(unittest.TestCase):
             "ktmFmtCodeBtn",
             "ktmFmtCodeBlockBtn",
             "ktmFmtBulletBtn",
+            "ktmFmtToggleBtn",
             "ktmSlashTriggerBtn",
             "ktmMdPreviewToggle",
             "slashTplCloseX",
@@ -323,6 +368,8 @@ class DashboardUxR2StaticA11yContrastTests(unittest.TestCase):
             ("light slash cmd", ':root[data-theme="light"] .ktm-slash-cmd', "color", "background", light_vars, None),
             ("light slash manage", ':root[data-theme="light"] .ktm-slash-manage-btn', "color", "background", light_vars, None),
             ("light fmt btn", ':root[data-theme="light"] .ktm-fmt-btn', "color", "background", light_vars, None),
+            ("light fmt toggle", ':root[data-theme="light"] .ktm-fmt-toggle-btn', "color", "background", light_vars, None),
+            ("light fmt toggle open", ':root[data-theme="light"] .ktm-fmt-toggle-btn[aria-expanded="true"]', "color", "background", light_vars, None),
             ("light bookmark badge", ':root[data-theme="light"] .kt-bookmark-badge', "color", "background", light_vars, None),
             ("light approval approve", ':root[data-theme="light"] .ktm-approval-quick-approve', "color", "background", light_vars, None),
             ("light approval reject", ':root[data-theme="light"] .ktm-approval-quick-reject', "color", "background", light_vars, None),
@@ -333,6 +380,8 @@ class DashboardUxR2StaticA11yContrastTests(unittest.TestCase):
             ("dark inspector hint", ".task-inspector-hint", "color", "background", dark_vars, None),
             ("dark bulk danger", ".board-bulk-bar button.danger", "color", "background", dark_vars, None),
             ("dark slash cmd", ".ktm-slash-cmd", "color", "background", dark_vars, None),
+            ("dark fmt toggle", ".ktm-fmt-toggle-btn", "color", "background", dark_vars, None),
+            ("dark fmt toggle open", '.ktm-fmt-toggle-btn[aria-expanded="true"]', "color", "background", dark_vars, None),
             ("dark bookmark badge", ".kt-bookmark-badge", "color", "background", dark_vars, None),
             ("dark approval approve", ".ktm-approval-quick-approve", "color", "background", dark_vars, None),
             ("dark approval reject", ".ktm-approval-quick-reject", "color", "background", dark_vars, None),
@@ -736,6 +785,200 @@ console.log(JSON.stringify({
         self.assertFalse(res["gapDiffDay"])
         self.assertEqual(res["densityCompact"], "compact")
         self.assertEqual(res["densityDefault"], "comfortable")
+
+    def test_compact_composer_toolbar_toggle_escape_task_badge_and_autoresize(self) -> None:
+        fn_start = self.html.index("function syncKtmInputHeight()")
+        fn_end = self.html.index("function insertSlashTemplate(", fn_start)
+        composer_fns_src = self.html[fn_start:fn_end]
+
+        wire_start = self.html.index("if ($('ktmFmtToggleBtn')) {")
+        wire_end = self.html.index("if ($('slashTplCloseX'))", wire_start)
+        wire_src = self.html[wire_start:wire_end]
+
+        res = _run_node_json(
+            r"""
+function makeClassList() {
+ const set = new Set();
+ return {
+  toggle(cls, force) {
+   const next = force === undefined ? !set.has(cls) : Boolean(force);
+   if (next) set.add(cls); else set.delete(cls);
+   return next;
+  },
+  contains(cls) { return set.has(cls); },
+ };
+}
+function makeNode(extra = {}) {
+ const attrs = {};
+ const listeners = {};
+ return Object.assign({
+  hidden: false,
+  value: '',
+  textContent: '',
+  style: {},
+  scrollHeight: 38,
+  focused: 0,
+  children: [],
+  classList: makeClassList(),
+  setAttribute(k, v) { attrs[k] = String(v); },
+  getAttribute(k) { return k in attrs ? attrs[k] : null; },
+  addEventListener(type, fn) { listeners[type] = fn; },
+  focus() { this.focused += 1; },
+  replaceChildren(...nodes) { this.children = nodes; },
+  append(...nodes) { this.children.push(...nodes); },
+  _listeners: listeners,
+ }, extra);
+}
+const nodes = {
+ ktmInput: makeNode({ value: '', scrollHeight: 38 }),
+ ktmComposerToolbar: makeNode({ hidden: true }),
+ ktmFmtToggleBtn: makeNode(),
+ ktmMdPreviewToggle: makeNode(),
+ ktmMarkdownPreview: makeNode({ hidden: true }),
+ ktmMarkdownPreviewBody: makeNode(),
+ ktmCharCounter: makeNode({ hidden: true }),
+ ktmTaskToggle: makeNode(),
+};
+nodes.ktmFmtToggleBtn.setAttribute('aria-expanded', 'false');
+nodes.ktmMdPreviewToggle.setAttribute('aria-pressed', 'false');
+nodes.ktmTaskToggle.setAttribute('aria-pressed', 'false');
+const $ = id => nodes[id] || null;
+const t = (ko, en) => en;
+const el = (tag, cls, txt) => ({ tag, cls, txt });
+const renderMentionParagraph = val => ({ rendered: val });
+let mobile = false;
+function isMobileViewport() { return mobile; }
+let ktmMdPreviewOpen = false;
+"""
+            + "\n"
+            + composer_fns_src
+            + "\n"
+            + wire_src
+            + r"""
+// 1. Open toolbar, enable markdown preview, verify visible
+setComposerToolbarOpen(true);
+const openedState = {
+ tbHidden: nodes.ktmComposerToolbar.hidden,
+ btnExpanded: nodes.ktmFmtToggleBtn.getAttribute('aria-expanded'),
+};
+ktmMdPreviewOpen = true;
+nodes.ktmMdPreviewToggle.setAttribute('aria-pressed', 'true');
+nodes.ktmInput.value = '**bold preview**';
+syncKtmComposerMeta();
+const previewWhileOpen = !nodes.ktmMarkdownPreview.hidden;
+
+// 2. Collapse toolbar -> resets ktmMdPreviewOpen=false, aria-pressed=false, hides preview, stays hidden on next sync
+setComposerToolbarOpen(false);
+const afterClose = {
+ tbHidden: nodes.ktmComposerToolbar.hidden,
+ btnExpanded: nodes.ktmFmtToggleBtn.getAttribute('aria-expanded'),
+ previewOpenFlag: ktmMdPreviewOpen,
+ previewBtnPressed: nodes.ktmMdPreviewToggle.getAttribute('aria-pressed'),
+ previewHidden: nodes.ktmMarkdownPreview.hidden,
+};
+nodes.ktmInput.value = 'x'.repeat(210);
+syncKtmComposerMeta();
+const afterSubsequentInput = {
+ previewStillHidden: nodes.ktmMarkdownPreview.hidden,
+ counterVisibleWhileCollapsed: !nodes.ktmCharCounter.hidden,
+ counterText: nodes.ktmCharCounter.textContent,
+};
+
+// 3. Escape key inside open toolbar collapses toolbar & restores focus to #ktmFmtToggleBtn
+setComposerToolbarOpen(true);
+let escPrevented = false, escStopped = false;
+nodes.ktmComposerToolbar._listeners.keydown({
+ key: 'Escape',
+ preventDefault() { escPrevented = true; },
+ stopPropagation() { escStopped = true; },
+});
+const afterEscape = {
+ escPrevented,
+ escStopped,
+ tbHidden: nodes.ktmComposerToolbar.hidden,
+ btnExpanded: nodes.ktmFmtToggleBtn.getAttribute('aria-expanded'),
+ toggleFocused: nodes.ktmFmtToggleBtn.focused,
+};
+
+// 4. Task indicator helper syncs has-task-active on #ktmFmtToggleBtn
+nodes.ktmTaskToggle.setAttribute('aria-pressed', 'true');
+const taskOn = syncKtmTaskToggleIndicator();
+const hasActiveOn = nodes.ktmFmtToggleBtn.classList.contains('has-task-active');
+nodes.ktmTaskToggle.setAttribute('aria-pressed', 'false');
+const taskOff = syncKtmTaskToggleIndicator();
+const hasActiveOff = nodes.ktmFmtToggleBtn.classList.contains('has-task-active');
+
+// 5. Auto-resize syncKtmInputHeight() across desktop, mobile, and clear
+mobile = false;
+nodes.ktmInput.value = 'line1\nline2\nline3';
+nodes.ktmInput.scrollHeight = 86;
+const desktopMid = syncKtmInputHeight();
+nodes.ktmInput.scrollHeight = 240;
+const desktopClamped = syncKtmInputHeight();
+mobile = true;
+nodes.ktmInput.scrollHeight = 240;
+const mobileClamped = syncKtmInputHeight();
+nodes.ktmInput.value = 'hi';
+nodes.ktmInput.scrollHeight = 24;
+const minFloor = syncKtmInputHeight();
+nodes.ktmInput.value = '';
+nodes.ktmInput.scrollHeight = 90;
+const afterClear = syncKtmInputHeight();
+
+console.log(JSON.stringify({
+ openedState,
+ previewWhileOpen,
+ afterClose,
+ afterSubsequentInput,
+ afterEscape,
+ taskOn,
+ hasActiveOn,
+ taskOff,
+ hasActiveOff,
+ desktopMid,
+ desktopClamped,
+ mobileClamped,
+ minFloor,
+ afterClear,
+ finalStyleHeight: nodes.ktmInput.style.height,
+}));
+"""
+        )
+        self.assertEqual(res["openedState"], {"tbHidden": False, "btnExpanded": "true"})
+        self.assertTrue(res["previewWhileOpen"])
+        self.assertEqual(
+            res["afterClose"],
+            {
+                "tbHidden": True,
+                "btnExpanded": "false",
+                "previewOpenFlag": False,
+                "previewBtnPressed": "false",
+                "previewHidden": True,
+            },
+        )
+        self.assertTrue(res["afterSubsequentInput"]["previewStillHidden"])
+        self.assertTrue(res["afterSubsequentInput"]["counterVisibleWhileCollapsed"])
+        self.assertIn("210 chars", res["afterSubsequentInput"]["counterText"])
+        self.assertEqual(
+            res["afterEscape"],
+            {
+                "escPrevented": True,
+                "escStopped": True,
+                "tbHidden": True,
+                "btnExpanded": "false",
+                "toggleFocused": 1,
+            },
+        )
+        self.assertTrue(res["taskOn"])
+        self.assertTrue(res["hasActiveOn"])
+        self.assertFalse(res["taskOff"])
+        self.assertFalse(res["hasActiveOff"])
+        self.assertEqual(res["desktopMid"], "86px")
+        self.assertEqual(res["desktopClamped"], "120px")
+        self.assertEqual(res["mobileClamped"], "84px")
+        self.assertEqual(res["minFloor"], "38px")
+        self.assertEqual(res["afterClear"], "")
+        self.assertEqual(res["finalStyleHeight"], "")
 
 
 if __name__ == "__main__":
