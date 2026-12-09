@@ -2024,8 +2024,27 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
   .ktm-room-av.has-bot-av .bot-av{width:24px;height:24px}
  }
  :root.reduced-motion .slime-body,:root.reduced-motion .slime-eyes,:root.reduced-motion .slime-pop{animation:none!important;transition:none!important}
+ .ob-card:last-child:nth-child(odd){grid-column:1/-1}
+ .host-explainer-banner{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:9px 11px;border-radius:9px;border:1px solid #2b4460;background:#101c2e;color:#e6edf7;font-size:11.5px;line-height:1.45}
+ :root[data-theme="light"] .host-explainer-banner{background:#f0f9ff;color:#0f172a;border-color:#bae6fd}
+ .host-explainer-text{margin:0;flex:1 1 220px;min-width:0;color:inherit;font-size:11.5px;line-height:1.45}
+ .host-explainer-btn{padding:6px 10px;border-radius:7px;border:1px solid #2c5b7c;background:#132b3e;color:#bae6fd;font-size:11.5px;font-weight:700;white-space:nowrap;cursor:pointer;transition:transform 150ms ease-out,opacity 150ms ease-out}
+ :root[data-theme="light"] .host-explainer-btn{background:#0369a1;color:#ffffff;border-color:#0369a1}
+ .host-explainer-btn:hover{opacity:.92}
+ .host-explainer-btn:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+ .host-explainer-note{margin:0 0 9px;padding:8px 10px;border-radius:8px;border:1px solid #2b4460;background:#101c2e;color:#e6edf7;font-size:11.5px;line-height:1.45}
+ :root[data-theme="light"] .host-explainer-note{background:#f0f9ff;color:#0f172a;border-color:#bae6fd}
+ .hermes-prereq-box{display:grid;gap:8px;padding:11px 12px;border-radius:9px;border:1px solid #2d4c68;background:#101b2a;color:#e6edf7;font-size:11.5px;line-height:1.45}
+ :root[data-theme="light"] .hermes-prereq-box{background:#f8fafc;color:#0f172a;border-color:#cbd5e1}
+ .hermes-prereq-title{margin:0;font-size:12px;font-weight:700;color:inherit}
+ .hermes-prereq-list{margin:0;padding-left:18px;display:grid;gap:5px}
+ .hermes-prereq-list li{color:inherit;overflow-wrap:anywhere}
+ .hermes-prereq-code{display:inline-block;padding:1px 5px;border-radius:5px;border:1px solid #223047;background:#090f19;color:#7dd3fc;font:10.5px/1.4 ui-monospace,SFMono-Regular,monospace;overflow-wrap:anywhere;word-break:break-word}
+ :root[data-theme="light"] .hermes-prereq-code{background:#e2e8f0;color:#0c4a6e;border-color:#cbd5e1}
+ .hermes-prereq-note{margin:0;font-size:11px;color:inherit;opacity:.92;overflow-wrap:anywhere}
+ @media (max-width: 560px){.ob-card:last-child:nth-child(odd){grid-column:auto}}
  @media (prefers-reduced-motion: reduce){
-  .editor-avatar-btn,.bot-av-trigger-btn,.ktm-head-av-btn,.bot-av-char-tile,.bot-av-shape-btn,.bot-av-color-btn,.bot-av-motion-btn,.bot-av-action-btn,.bot-av-primary-btn{transition:none!important}
+  .editor-avatar-btn,.bot-av-trigger-btn,.ktm-head-av-btn,.bot-av-char-tile,.bot-av-shape-btn,.bot-av-color-btn,.bot-av-motion-btn,.bot-av-action-btn,.bot-av-primary-btn,.host-explainer-btn{transition:none!important}
   .slime-body,.slime-eyes,.slime-pop{animation:none!important;transition:none!important}
  }
  </style>
@@ -2158,6 +2177,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
      <details id="deletedPeersDetails"><summary id="deletedPeersSummary">삭제 목록 보기 · 1클릭 복구</summary><div id="deletedPeerList" style="margin-top:8px"></div></details>
     </div></section>
     <section class="panel-card"><header><h2 id="connectMachineTitle">고급 · 내 PC/서버 직접 연결</h2></header><div class="panel-card-body">
+    <p id="sidebarHostExplainer" class="host-explainer-note" role="note">호스트(내 PC·서버)는 대상 기기에서 peers connect를 실행하면 자동 등록되며, 하위 봇들이 그 아래 연결됩니다.</p>
    <details id="installDetails"><summary id="installSummary">연결 마법사 열기 (단계별 안내)</summary><div class="install" id="installWizardRoot">
     <div class="wiz-target-pills" id="installTargetTabs" role="group" aria-label="Setup target">
      <button type="button" data-target="appbot" aria-pressed="false">📱 앱봇 (피클 · 부이)</button>
@@ -2826,7 +2846,11 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
   <button type="button" id="registerDialogCloseX" aria-label="Close">×</button>
  </div>
  <form class="form" id="registerForm">
-  <label><span id="registerKindLabel">종류</span><select name="kind" id="registerKind"><option value="service">앱봇 (피클 · 부이) · 클라우드 · API 봇</option><option value="openbot">OpenBot 에이전트</option><option value="peer">외부 AI 앱 연결 (Claude · Cursor 등)</option></select></label>
+  <label><span id="registerKindLabel">종류</span><select name="kind" id="registerKind"><option value="service">앱봇 (피클 · 부이) · 클라우드 · API 봇</option><option value="openbot">OpenBot 에이전트</option><option value="hermes">🪽 Hermes 에이전트 (로컬 API 브리지)</option><option value="peer">외부 AI 앱 연결 (Claude · Cursor 등)</option></select></label>
+  <div id="registerHostBanner" class="host-explainer-banner" role="note">
+   <p id="registerHostBannerText" class="host-explainer-text">호스트(내 PC·서버)는 대상 기기에서 peers connect를 실행하면 자동 등록되며, 하위 봇들이 그 아래 연결됩니다.</p>
+   <button type="button" id="registerOpenHostWizardBtn" class="host-explainer-btn" aria-label="내 PC·서버(Host) 연결 안내 열기">🖥️ 내 PC·서버(Host) 연결 안내</button>
+  </div>
   <div id="openbotFields" hidden>
    <label id="hostField"><span id="hostFieldLabel">연결된 PC/서버</span><select name="host_id" id="hostSelect"></select></label>
    <div class="form-note" id="noHost" hidden><span id="noHostText">아직 연결된 PC/서버가 없습니다. 해당 PC/서버에서 설치 안내를 먼저 실행해 주세요.</span><button type="button" id="openInstall">설치 안내 보기</button></div>
@@ -2834,6 +2858,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    <div id="agentList" class="agent-list"></div>
    <label><span id="aliasPrefixLabel">이름 접두사</span><input name="alias_prefix" id="aliasPrefix" maxlength="64" autocomplete="off" placeholder="Host alias"></label>
   </div>
+  <div id="hermesFields" class="hermes-prereq-box" hidden></div>
   <div id="serviceFields" hidden>
    <label><span id="svcPresetLabel">봇 종류</span><select name="service_preset" id="servicePreset"><option value="pickle">📱 앱봇 (피클 · 부이 — 대화창 + Vault ID/PW)</option><option value="mcp">💬 AI 앱 연결 (Claude · Cursor · MCP)</option><option value="grokbot">☁️ 클라우드 봇 — 그록봇 (GrokBot)</option><option value="muse">☁️ 클라우드 봇 — 뮤즈 (Muse)</option><option value="web">☁️ 기타 클라우드 · 웹 봇</option><option value="grok">고급 · API 직접 연동 — xAI Grok API</option><option value="openai">고급 · API 직접 연동 — OpenAI-compatible API</option><option value="openrouter">고급 · API 직접 연동 — OpenRouter API</option><option value="webhook">고급 · API 직접 연동 — Webhook Bot</option></select></label>
    <label id="svcEndpointField"><span id="svcEndpointLabel">연결 주소 (URL)</span><input name="service_endpoint" id="svcEndpoint" type="url" autocomplete="off" placeholder="https://muse.ai/"></label>
@@ -2847,12 +2872,13 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    </div>
   </div>
   <label id="aliasField"><span id="aliasFieldLabel">봇 이름 (한글·영문 가능)</span><input name="alias" required maxlength="64" autocomplete="off" placeholder="예: OpsBot, ResearchBot, Claude"></label>
-  <label><span id="registerTagLabel">역할 태그</span><input name="role" maxlength="64" autocomplete="off" placeholder="예: muse, grokbot, openbot"></label>
-  <label><span id="registerSummaryLabel">간단한 소개</span><textarea name="summary" placeholder="이 봇이 어떤 일을 하는지 적어 주세요"></textarea></label>
+  <label id="registerTagField"><span id="registerTagLabel">역할 태그</span><input name="role" maxlength="64" autocomplete="off" placeholder="예: muse, grokbot, openbot"></label>
+  <label id="registerSummaryField"><span id="registerSummaryLabel">간단한 소개</span><textarea name="summary" placeholder="이 봇이 어떤 일을 하는지 적어 주세요"></textarea></label>
   <label id="cwdField"><span id="registerCwdLabel">작업 폴더 (선택)</span><input name="cwd" placeholder="/path/to/project"></label>
   <div class="inline-status" id="registerStatus" role="status" hidden></div>
   <div class="svc-guide-foot" style="margin-top:4px;padding-top:10px">
    <button type="button" id="registerDialogCancel">취소</button>
+   <button type="button" class="primary" id="registerOpenHermesWizardBtn" aria-label="Hermes 3단계 연결 마법사 열기" hidden>🪽 Hermes 3단계 연결 마법사 열기</button>
    <button type="submit" class="primary" id="registerSubmit">서비스 봇 연결</button>
   </div>
  </form>
@@ -9687,6 +9713,63 @@ function buildPeersOpenBotSnippet(opts = {}) {
  const label = cleanSnippetLine(opts.label || 'OpenBot-Host') || 'OpenBot-Host';
  return buildUnifiedPeersLauncher(opts, 'connect --env-file ~/.peers-bridge/hub.env --openbot --name ' + shQuote(label));
 }
+function buildPeersHermesSnippet(opts = {}) {
+ const label = cleanSnippetLine(opts.label || 'Hermes') || 'Hermes';
+ return buildUnifiedPeersLauncher(opts, 'connect --env-file ~/.peers-bridge/hub.env --hermes --name ' + shQuote(label));
+}
+function buildHermesPrereqSetupCommand() {
+ return [
+  'hermes config set API_SERVER_ENABLED true',
+  'hermes config set API_SERVER_KEY "$(openssl rand -hex 32)"   # <strong-key-at-least-16-chars>',
+  'hermes gateway restart',
+ ].join('\n');
+}
+function renderHermesPrereqCard(container) {
+ if (!container) return;
+ const frag = document.createDocumentFragment();
+ frag.append(el('p', 'hermes-prereq-title', t('🪽 Hermes 연결 전 사전 체크리스트 (127.0.0.1:8642)', '🪽 Hermes Prerequisites Checklist (127.0.0.1:8642)')));
+ const ul = el('ul', 'hermes-prereq-list');
+ const items = [
+  {
+   code: 'hermes config set API_SERVER_ENABLED true',
+   desc: t('로컬 게이트웨이 API 서버 활성화 (기본 포트 8642)', 'Enable the local Gateway API Server (default port 8642)'),
+  },
+  {
+   code: 'hermes config set API_SERVER_KEY "$(openssl rand -hex 32)"',
+   desc: t('16자 이상 강한 키 설정 (<strong-key-at-least-16-chars> · 프로필별 키 필요)', 'Set a strong key >=16 chars (<strong-key-at-least-16-chars>; per-profile key required)'),
+  },
+  {
+   code: 'hermes gateway restart',
+   desc: t('설정 반영을 위해 Hermes 게이트웨이 재시작', 'Restart Hermes gateway to apply settings'),
+  },
+ ];
+ for (const item of items) {
+  const li = document.createElement('li');
+  li.append(el('code', 'hermes-prereq-code', item.code), document.createTextNode(' — ' + item.desc));
+  ul.append(li);
+ }
+ frag.append(ul);
+ const multiNote = el('p', 'hermes-prereq-note');
+ multiNote.append(
+  document.createTextNode(t('멀티프로필 힌트: ', 'Multi-profile hint: ')),
+  el('code', 'hermes-prereq-code', '--profiles default,<name>'),
+  document.createTextNode(t(' 옵션으로 여러 Hermes 봇을 한 호스트 아래 자동 연결합니다. 아래 버튼으로 3단계 설치 마법사를 열면 허브 토큰이 자동 포함됩니다.', ' attaches multiple Hermes bots under one Host automatically. Use the button below to open the 3-step setup wizard with your hub token included.')),
+ );
+ frag.append(multiNote);
+ container.replaceChildren(frag);
+}
+function openHostInstallWizard(target = 'herdr') {
+ const rd = $('registerDialog'); if (rd && rd.open) rd.close();
+ const ob = $('onboardingDialog'); if (ob && ob.open) ob.close();
+ setInspectorCollapsed(false); setTab('peers');
+ installWizTarget = target === 'hermes' ? 'hermes' : 'herdr';
+ installWizStep = 1; installWizDone.clear();
+ if ($('installDetails')) $('installDetails').open = true;
+ if (installWizTarget === 'hermes' && $('installHermesDetails')) $('installHermesDetails').open = true;
+ renderInstallWizard();
+ ensureMcpTokenLoaded();
+ if ($('installDetails')) $('installDetails').scrollIntoView({ block: 'start' });
+}
 function buildPeersDoctorCommand() {
  return [
   '# `peers doctor` checks hub auth, CLI detection, CDP, version, and SHA-256 without printing tokens.',
@@ -9973,20 +10056,41 @@ function applyServicePreset(presetKey, forceFill = false) {
 }
 function selectedHost() { const id = $('hostSelect').value; return peers().find(p => p.id === id && isHost(p)) || null; }
 function setRegisterKind(kind) {
- registerKind = kind === 'openbot' ? 'openbot' : (kind === 'service' ? 'service' : 'peer');
+ registerKind = kind === 'openbot' ? 'openbot' : (kind === 'service' ? 'service' : (kind === 'hermes' ? 'hermes' : 'peer'));
  if ($('registerKind').value !== registerKind) $('registerKind').value = registerKind;
- const openbot = registerKind === 'openbot', service = registerKind === 'service';
+ const openbot = registerKind === 'openbot', service = registerKind === 'service', hermes = registerKind === 'hermes';
  $('openbotFields').hidden = !openbot;
  $('serviceFields').hidden = !service;
- $('aliasField').hidden = openbot;
- $('cwdField').hidden = openbot || service;
- $('registerForm').elements.namedItem('alias').required = !openbot;
+ if ($('hermesFields')) $('hermesFields').hidden = !hermes;
+ $('aliasField').hidden = openbot || hermes;
+ if ($('registerTagField')) $('registerTagField').hidden = hermes;
+ if ($('registerSummaryField')) $('registerSummaryField').hidden = hermes;
+ $('cwdField').hidden = openbot || service || hermes;
+ $('registerForm').elements.namedItem('alias').required = !(openbot || hermes);
  $('svcEndpoint').required = service;
  if (!service) { $('svcModel').required = false; $('svcApiKey').required = false; }
  const role = $('registerForm').elements.namedItem('role');
  if (openbot && !role.value.trim()) role.value = 'openbot';
- else if (!openbot && !service && role.value.trim() === 'openbot') role.value = '';
- $('registerSubmit').textContent = service ? t('서비스 봇 연결','Connect Service Bot') : (openbot ? t('하위 봇 등록','Register Sub-bots') : t('봇 등록','Register Bot'));
+ else if (!openbot && !service && !hermes && role.value.trim() === 'openbot') role.value = '';
+ const submitBtn = $('registerSubmit');
+ const hermesWizardBtn = $('registerOpenHermesWizardBtn');
+ if (hermes) {
+  if (submitBtn) { submitBtn.hidden = true; submitBtn.disabled = true; }
+  if (hermesWizardBtn) {
+   hermesWizardBtn.hidden = false;
+   hermesWizardBtn.textContent = t('🪽 Hermes 3단계 연결 마법사 열기', '🪽 Open Hermes 3-Step Setup Wizard');
+   hermesWizardBtn.setAttribute('aria-label', t('Hermes 3단계 연결 마법사 열기', 'Open Hermes 3-step setup wizard'));
+  }
+  renderHermesPrereqCard($('hermesFields'));
+  status('registerStatus', '');
+  return;
+ }
+ if (submitBtn) {
+  submitBtn.hidden = false;
+  submitBtn.disabled = false;
+  submitBtn.textContent = service ? t('서비스 봇 연결','Connect Service Bot') : (openbot ? t('하위 봇 등록','Register Sub-bots') : t('봇 등록','Register Bot'));
+ }
+ if (hermesWizardBtn) hermesWizardBtn.hidden = true;
  if (openbot) renderOpenbotRegister();
  if (service) applyServicePreset($('servicePreset').value, !lastAutoServicePreset);
 }
@@ -10055,6 +10159,10 @@ $('servicePreset').addEventListener('change', event => applyServicePreset(event.
 $('registerForm').addEventListener('submit',event => {
  event.preventDefault();
  const form = event.currentTarget;
+ if (registerKind === 'hermes') {
+  openHostInstallWizard('hermes');
+  return;
+ }
  if (registerKind === 'openbot') { submit(form,'registerStatus',() => registerOpenbotPeers(form)); return; }
  if (registerKind === 'service') {
   submit(form,'registerStatus',async () => {
@@ -10108,7 +10216,14 @@ function openRegisterModal(defaultKind) {
  status('registerStatus', '');
  setRegisterKind(defaultKind || registerKind || 'service');
  if (!rd.open) rd.showModal();
- (registerKind === 'openbot' ? $('hostSelect') : (registerKind === 'service' ? $('servicePreset') : $('registerForm').elements.namedItem('alias'))).focus();
+ const focusTarget = registerKind === 'openbot'
+  ? $('hostSelect')
+  : (registerKind === 'service'
+   ? $('servicePreset')
+   : (registerKind === 'hermes'
+    ? $('registerOpenHermesWizardBtn')
+    : $('registerForm').elements.namedItem('alias')));
+ if (focusTarget && typeof focusTarget.focus === 'function') focusTarget.focus();
 }
 $('registerDialogCloseX').addEventListener('click',() => $('registerDialog').close());
 $('registerDialogCancel').addEventListener('click',() => $('registerDialog').close());
@@ -10116,16 +10231,9 @@ $('registerDialog').addEventListener('click',event => { if (event.target === $('
 $('registerKind').addEventListener('change',event => setRegisterKind(event.target.value));
 $('hostSelect').addEventListener('change',() => { syncAliasPrefix(); renderAgentList(); });
 $('agentToggle').addEventListener('click',() => { const host = selectedHost(); if (!host) return; const agents = Array.isArray(host.agents) ? host.agents : []; const checked = checkedAgents.get(host.id) || new Set(); const next = agents.every(agent => checked.has(text(agent.id))) ? new Set() : new Set(agents.map(agent => text(agent.id))); checkedAgents.set(host.id, next); renderAgentList(); });
-$('openInstall').addEventListener('click',() => {
- const rd = $('registerDialog'); if (rd && rd.open) rd.close();
- setInspectorCollapsed(false); setTab('peers');
- installWizTarget = 'herdr';
- installWizStep = 1; installWizDone.clear();
- $('installDetails').open = true;
- renderInstallWizard();
- ensureMcpTokenLoaded();
- $('installDetails').scrollIntoView({block:'start'});
-});
+$('openInstall').addEventListener('click',() => { installWizTarget = 'herdr'; openHostInstallWizard('herdr'); });
+if ($('registerOpenHostWizardBtn')) $('registerOpenHostWizardBtn').addEventListener('click', () => openHostInstallWizard('herdr'));
+if ($('registerOpenHermesWizardBtn')) $('registerOpenHermesWizardBtn').addEventListener('click', () => openHostInstallWizard('hermes'));
 $('editForm').addEventListener('submit',event => {
  event.preventDefault();
  const id = selected; if (!id) return;
@@ -11388,6 +11496,7 @@ function renderOnboardingDialog() {
     { key: 'cloud', ico: '☁️', titleKo: '클라우드 봇 (뮤즈 · 그록봇)', titleEn: 'Cloud Bot (Muse · GrokBot)', badgeKo: '', badgeEn: '', descKo: 'Muse(전용 인스턴스 실시간 브릿지 · 대기 토큰 0) · GrokBot · 웹 봇 연결', descEn: 'Muse (provided instance real-time bridge, zero idle tokens), GrokBot, or web bot' },
     { key: 'herdr', ico: '💻', titleKo: '내 PC·서버 봇 (OpenBot · 코딩 CLI)', titleEn: 'PC/Server Bot (OpenBot · Coding CLI)', badgeKo: '', badgeEn: '', descKo: 'OpenBot 또는 코딩 CLI를 상시 자동응답 봇으로 실행', descEn: 'Run OpenBot or a coding CLI as an always-on auto-reply bot' },
     { key: 'ai-app', ico: '💬', titleKo: 'AI 앱 (Claude · Cursor)', titleEn: 'AI App (Claude · Cursor)', badgeKo: '', badgeEn: '', descKo: 'Claude · Cursor 등 사용 중인 AI 앱에 주소 한 줄 연결', descEn: 'Connect Claude, Cursor, or another AI app with one address' },
+    { key: 'hermes', ico: '🪽', titleKo: 'Hermes 에이전트', titleEn: 'Hermes Agent', badgeKo: '멀티프로필', badgeEn: 'Multi-Profile', descKo: '로컬 API 게이트웨이(8642) + 멀티프로필 Host로 Hermes 봇 연결', descEn: 'Connect Hermes via local API gateway (8642) & multi-profile Host' },
    ];
    const frag = document.createDocumentFragment();
    for (const c of choices) {
@@ -11466,6 +11575,40 @@ function renderOnboardingDialog() {
      const sel = $('servicePreset'); if (sel) { sel.value = 'muse'; sel.dispatchEvent(new Event('change', { bubbles: true })); }
     });
     acts.append(regBtn);
+    frag.append(acts);
+   } else if (onboardingChoice === 'hermes') {
+    const hostNote = el('p', 'host-explainer-note', t(
+     '호스트(내 PC·서버)는 대상 기기에서 peers connect를 실행하면 자동 등록되며, 하위 봇들이 그 아래 연결됩니다.',
+     'A Host (PC/Server) registers automatically when you run peers connect on that machine; child bots attach underneath it.'
+    ));
+    frag.append(hostNote);
+    const prereqCard = el('div', 'hermes-prereq-box');
+    renderHermesPrereqCard(prereqCard);
+    frag.append(prereqCard);
+    const list = el('div', 'wiz-subcmd-list');
+    renderSubCmdCards(list, [
+     {
+      titleKo: '① Hermes Gateway API Server 활성화 (포트 8642)',
+      titleEn: '① Enable Hermes Gateway API Server (port 8642)',
+      cmd: buildHermesPrereqSetupCommand(),
+     },
+     {
+      titleKo: '② Hermes 안전한 1-커맨드 설치·연결 (peers connect --hermes)',
+      titleEn: '② Hermes safe 1-command install & connect (peers connect --hermes)',
+      cmd: buildPeersHermesSnippet({ label: 'Hermes', includeToken: includeTok, origin }),
+     },
+     {
+      titleKo: '③ 설치 점검 (peers doctor)',
+      titleEn: '③ Diagnostics (peers doctor)',
+      cmd: buildPeersDoctorCommand(),
+     },
+    ]);
+    frag.append(list);
+    const acts = el('div', 'group'); acts.style.marginTop = '8px';
+    const fullHermesBtn = el('button', '', t('🪽 사이드바에서 Hermes 3단계 마법사 열기', '🪽 Open Full Hermes 3-Step Wizard in Sidebar'));
+    fullHermesBtn.type = 'button';
+    fullHermesBtn.addEventListener('click', () => openHostInstallWizard('hermes'));
+    acts.append(fullHermesBtn);
     frag.append(acts);
    } else if (onboardingChoice === 'herdr') {
     frag.append(el('p', 'svc-inline-note', t('OpenBot 호스트 또는 내 PC의 코딩 CLI(Claude Code · Codex · Gemini · agy · Pi · OpenCode)를 Python 설치 없이 단일 peers 바이너리 상시 자동응답 봇으로 연결합니다. 필요한 쪽의 1-커맨드를 복사해 실행하세요. (MCP-only 탭은 사람이 터미널 작업 중 다른 봇을 부르는 용도입니다.)', 'Connect an OpenBot host or a local coding CLI (Claude Code, Codex, Gemini, agy, Pi, or OpenCode) as an always-on auto-reply bot with the single Python-free peers binary. Copy and run the matching 1-command block below. (MCP-only tabs are for a human-driven terminal calling other bots.)')));
@@ -11721,6 +11864,7 @@ function applyStaticLang() {
  setTxt('#peerHistoryChatBtn', '💬 대화방 열기', '💬 Open Chat');
  setTxt('#peerHistoryCloseBtn', '닫기', 'Close');
  setTxt('#connectMachineTitle', '고급 · 내 PC/서버 직접 연결', 'Advanced · Connect a PC or server');
+ setTxt('#sidebarHostExplainer', '호스트(내 PC·서버)는 대상 기기에서 peers connect를 실행하면 자동 등록되며, 하위 봇들이 그 아래 연결됩니다.', 'A Host (PC/Server) registers automatically when you run peers connect on that machine; child bots attach underneath it.');
  setTxt('#deletedPeersTitle', '🗑️ 삭제된 봇', '🗑️ Removed bots');
  setTxt('#installSummary', '연결 마법사 열기 (단계별 안내)', 'Open step-by-step setup wizard');
  setTxt('#installHermesDetails > summary', '고급 · Hermes', 'Advanced · Hermes');
@@ -11816,6 +11960,11 @@ function applyStaticLang() {
  setTxt('#ktmSend', '전송', 'Send');
  setTxt('#mlbDownload', '⬇ 다운로드', '⬇ Download');
  setTxt('#registerKindLabel', '종류', 'Kind');
+ setTxt('#registerHostBannerText', '호스트(내 PC·서버)는 대상 기기에서 peers connect를 실행하면 자동 등록되며, 하위 봇들이 그 아래 연결됩니다.', 'A Host (PC/Server) registers automatically when you run peers connect on that machine; child bots attach underneath it.');
+ setTxt('#registerOpenHostWizardBtn', '🖥️ 내 PC·서버(Host) 연결 안내', '🖥️ Connect PC/Server Host');
+ if ($('registerOpenHostWizardBtn')) $('registerOpenHostWizardBtn').setAttribute('aria-label', t('내 PC·서버(Host) 연결 안내 열기', 'Open PC/Server Host connection guide'));
+ setTxt('#registerOpenHermesWizardBtn', '🪽 Hermes 3단계 연결 마법사 열기', '🪽 Open Hermes 3-Step Setup Wizard');
+ if ($('registerOpenHermesWizardBtn')) $('registerOpenHermesWizardBtn').setAttribute('aria-label', t('Hermes 3단계 연결 마법사 열기', 'Open Hermes 3-step setup wizard'));
  setTxt('#hostFieldLabel', '연결된 PC/서버', 'Connected PC/server');
  setTxt('#noHostText', '아직 연결된 PC/서버가 없습니다. 해당 PC/서버에서 설치 안내를 먼저 실행해 주세요.', 'No PC/server connected yet. Run the setup guide on that machine first.');
  setTxt('#openInstall', '설치 안내 보기', 'View setup guide');
@@ -11866,6 +12015,7 @@ function applyStaticLang() {
  for (const opt of kindOpts) {
   if (opt.value === 'service') opt.textContent = t('앱봇 (피클 · 부이) · 클라우드 · API 봇', 'App Bot (Pickle · Bui) · Cloud / API Bot');
   else if (opt.value === 'openbot') opt.textContent = t('OpenBot 에이전트', 'OpenBot agent');
+  else if (opt.value === 'hermes') opt.textContent = t('🪽 Hermes 에이전트 (로컬 API 브리지)', '🪽 Hermes Agent (Local API Bridge)');
   else if (opt.value === 'peer') opt.textContent = t('외부 AI 앱 연결 (Claude · Cursor 등)', 'External AI App (Claude, Cursor, etc.)');
  }
  setRegisterKind(registerKind);
