@@ -586,6 +586,97 @@ func TestSendMessageAsAndUploadAttachmentBytesAs(t *testing.T) {
 	}
 }
 
+func TestSetActivityAsUsesExplicitPeerID(t *testing.T) {
+	var activityPayload map[string]any
+	var registerCalls int32
+	longDetail := strings.Repeat("abcdef", 30)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/register":
+			atomic.AddInt32(&registerCalls, 1)
+			fmt.Fprint(w, `{"id":"host-1"}`)
+		case "/activity":
+			if err := json.NewDecoder(r.Body).Decode(&activityPayload); err != nil {
+				t.Errorf("decode activity: %v", err)
+			}
+			fmt.Fprint(w, `{"ok":true}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer ts.Close()
+	c := testClient(ts.URL)
+	defer c.close()
+	if _, err := c.SetActivityAs(context.Background(), "child-9", "working", longDetail); err != nil {
+		t.Fatal(err)
+	}
+	if atomic.LoadInt32(&registerCalls) != 0 {
+		t.Fatalf("SetActivityAs unexpectedly registered client %d time(s)", registerCalls)
+	}
+	if activityPayload["id"] != "child-9" || activityPayload["activity"] != "working" {
+		t.Fatalf("activity payload=%v", activityPayload)
+	}
+	if got := len([]rune(activityPayload["activity_detail"].(string))); got != 120 {
+		t.Fatalf("activity detail rune length=%d want 120", got)
+	}
+	if _, err := c.SetActivityAs(context.Background(), "", "idle", ""); err == nil {
+		t.Fatal("expected empty peer id error")
+	}
+}
+
+func TestSendMessageAsReplyUploadsFilesAndThreadsReply(t *testing.T) {
+	var sendPayload map[string]any
+	var uploadFromIDs, uploadNames []string
+	var uploadCount int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/attachments":
+			if err := r.ParseMultipartForm(1024); err != nil {
+				t.Errorf("parse multipart: %v", err)
+			}
+			uploadFromIDs = append(uploadFromIDs, r.FormValue("from_id"))
+			_, header, err := r.FormFile("file")
+			if err != nil {
+				t.Errorf("form file: %v", err)
+				w.WriteHeader(400)
+				return
+			}
+			uploadNames = append(uploadNames, header.Filename)
+			n := atomic.AddInt32(&uploadCount, 1)
+			fmt.Fprintf(w, `{"id":"att-%d"}`, n)
+		case "/send-message":
+			if err := json.NewDecoder(r.Body).Decode(&sendPayload); err != nil {
+				t.Errorf("decode send: %v", err)
+			}
+			fmt.Fprint(w, `{"ok":true,"id":99}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer ts.Close()
+	dir := t.TempDir()
+	img := filepath.Join(dir, "image.png")
+	if err := os.WriteFile(img, []byte("png-data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c := testClient(ts.URL)
+	defer c.close()
+	res, err := c.SendMessageAsReply(context.Background(), "child-1", "human", "direct:child-1", 77, "caption", false, []string{img})
+	if err != nil || res["ok"] != true {
+		t.Fatalf("send reply res=%v err=%v", res, err)
+	}
+	if len(uploadFromIDs) != 1 || uploadFromIDs[0] != "child-1" || uploadNames[0] != "image.png" {
+		t.Fatalf("uploads from=%v names=%v", uploadFromIDs, uploadNames)
+	}
+	if sendPayload["from_id"] != "child-1" || sendPayload["to_id"] != "human" || sendPayload["room_id"] != "direct:child-1" || sendPayload["reply_to_id"].(float64) != 77 || sendPayload["text"] != "caption" {
+		t.Fatalf("send payload=%v", sendPayload)
+	}
+	atts, ok := sendPayload["attachments"].([]any)
+	if !ok || len(atts) != 1 || atts[0] != "att-1" {
+		t.Fatalf("send attachments=%v", sendPayload["attachments"])
+	}
+}
+
 func TestClientPrefersDirectCFAccessCompatibleRoutes(t *testing.T) {
 	var paths []string
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

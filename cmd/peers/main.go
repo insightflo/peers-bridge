@@ -28,7 +28,7 @@ import (
 var boolFlags = map[string]bool{
 	"version": true, "help": true, "h": true, "json": true, "peek": true, "no-download": true, "no-coalesce": true,
 	"self-update": true, "setup-mcp": true, "auto-approve": true, "serve": true, "openclaw": true, "once": true,
-	"force": true, "sync-skill": true, "openbot": true, "herdr": true, "grokbot": true, "service": true, "setup-mcp-only": true, "check": true, "dangerously-skip-permissions": true, "yolo": true, "queue-ack": true,
+	"force": true, "sync-skill": true, "openbot": true, "herdr": true, "grokbot": true, "hermes": true, "no-auto-register": true, "service": true, "setup-mcp-only": true, "check": true, "dangerously-skip-permissions": true, "yolo": true, "queue-ack": true,
 }
 
 type stringSliceFlag []string
@@ -809,12 +809,66 @@ func applyHerdrFlagEnvFallbacks(explicit map[string]bool, hf *herdrConnectFlags)
 	hf.busyPolicy = bp
 }
 
+type hermesConnectFlags struct {
+	url            string
+	home           string
+	key            string
+	profile        string
+	profiles       string
+	timeout        string
+	noAutoRegister bool
+}
+
+func registerHermesConnectFlags(f *flag.FlagSet, dst *hermesConnectFlags) {
+	f.StringVar(&dst.url, "hermes-url", "", "Hermes API Server base URL")
+	f.StringVar(&dst.home, "hermes-home", "", "Hermes home directory")
+	f.StringVar(&dst.key, "hermes-key", "", "Hermes API_SERVER_KEY override")
+	f.StringVar(&dst.profile, "profile", "", "Single Hermes Bot profile to bridge")
+	f.StringVar(&dst.profiles, "profiles", "", "Comma-separated explicit Hermes profiles")
+	f.StringVar(&dst.timeout, "hermes-timeout", "10m", "Hermes turn timeout (seconds or Go duration)")
+	f.BoolVar(&dst.noAutoRegister, "no-auto-register", false, "Disable Hermes child peer auto-registration")
+}
+
+func applyHermesFlagEnvFallbacks(explicit map[string]bool, hf *hermesConnectFlags) {
+	if !explicit["hermes-url"] && hf.url == "" {
+		hf.url = strings.TrimSpace(os.Getenv("HERMES_API_URL"))
+	}
+	if !explicit["hermes-home"] && hf.home == "" {
+		hf.home = strings.TrimSpace(os.Getenv("HERMES_HOME"))
+	}
+	if !explicit["hermes-key"] && hf.key == "" {
+		hf.key = strings.TrimSpace(os.Getenv("HERMES_API_KEY"))
+	}
+}
+
+func parseHermesTimeout(raw string) (time.Duration, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return connect.DefaultHermesTurnTimeout, nil
+	}
+	if secs, err := strconv.Atoi(raw); err == nil {
+		if secs <= 0 {
+			return 0, fmt.Errorf("timeout must be positive")
+		}
+		return time.Duration(secs) * time.Second, nil
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil {
+		return 0, fmt.Errorf("invalid timeout %q (use integer seconds or Go duration): %w", raw, err)
+	}
+	if d <= 0 {
+		return 0, fmt.Errorf("timeout must be positive")
+	}
+	return d, nil
+}
+
 func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []string) int {
 	var cli, mode, agent, terminal, sessionAlias, cdpEndpoint, cdpURL, endpoint, apiKey, model, systemPrompt, persona, cwd, configPath, openbotURLFlag, agentsCSV *string
-	var autoApprove, once, openbotMode, herdrMode, grokbotMode, serviceMode, setupMCP, setupMCPOnly *bool
+	var autoApprove, once, openbotMode, herdrMode, grokbotMode, hermesMode, serviceMode, setupMCP, setupMCPOnly *bool
 	var timeout, poll, hb *int
 	var grokTimeout *string
 	var herdrFlags herdrConnectFlags
+	hermesFlags := hermesConnectFlags{}
 	connectFS, pos := parseFlags("connect", args, func(f *flag.FlagSet) {
 		cli = f.String("cli", "claude", "cli")
 		mode = f.String("mode", "cli", "mode")
@@ -837,6 +891,7 @@ func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []s
 		openbotMode = f.Bool("openbot", false, "openbot mode")
 		herdrMode = f.Bool("herdr", false, "herdr mode")
 		grokbotMode = f.Bool("grokbot", false, "grokbot mode")
+		hermesMode = f.Bool("hermes", false, "Hermes Agent Bot Mode bridge")
 		serviceMode = f.Bool("service", false, "service mode")
 		setupMCP = f.Bool("setup-mcp", false, "configure MCP")
 		setupMCPOnly = f.Bool("setup-mcp-only", false, "configure MCP and exit")
@@ -845,11 +900,13 @@ func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []s
 		poll = f.Int("poll-interval", 5, "poll seconds")
 		hb = f.Int("heartbeat-interval", 30, "heartbeat seconds")
 		registerHerdrConnectFlags(f, &herdrFlags)
+		registerHermesConnectFlags(f, &hermesFlags)
 	})
 	_ = pos
 	explicitConnect := map[string]bool{}
 	connectFS.Visit(func(f *flag.Flag) { explicitConnect[f.Name] = true })
 	applyHerdrFlagEnvFallbacks(explicitConnect, &herdrFlags)
+	applyHermesFlagEnvFallbacks(explicitConnect, &hermesFlags)
 	if *openbotMode {
 		*mode = "openbot"
 	}
@@ -858,6 +915,9 @@ func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []s
 	}
 	if *grokbotMode {
 		*mode = "grokbot"
+	}
+	if *hermesMode {
+		*mode = "hermes"
 	}
 	if *serviceMode {
 		*mode = "service"
@@ -907,6 +967,104 @@ func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []s
 			if err := connect.RunCLIHostWithHooks(ctx, hc, *configPath, *cwd, *autoApprove, time.Duration(*timeout)*time.Second, pollDur, hbDur, hooks); err != nil {
 				fatalf("connect multi: %v", err)
 			}
+		}
+		return 0
+	}
+	if *mode == "hermes" {
+		turnTimeout, err := parseHermesTimeout(hermesFlags.timeout)
+		if err != nil {
+			fatalf("invalid --hermes-timeout: %v", err)
+		}
+		hermesHome := connect.ResolveHermesHome(hermesFlags.home)
+		hermesAPIURL := connect.ResolveHermesAPIURL(hermesHome, hermesFlags.url)
+		hermesAPIKey := connect.ResolveHermesAPIKey(hermesFlags.key)
+		explicitProfiles := []string{}
+		if strings.TrimSpace(hermesFlags.profiles) != "" {
+			explicitProfiles = append(explicitProfiles, hermesFlags.profiles)
+		}
+		if strings.TrimSpace(hermesFlags.profile) != "" {
+			explicitProfiles = append(explicitProfiles, hermesFlags.profile)
+		}
+		profiles, err := connect.DiscoverHermesProfiles(hermesHome, hermesAPIURL, hermesAPIKey, explicitProfiles)
+		if err != nil {
+			fatalf("discover Hermes profiles: %v", err)
+		}
+		if len(profiles) == 0 {
+			fatalf("discover Hermes profiles: no profiles found")
+		}
+		if strings.TrimSpace(hermesFlags.profile) != "" {
+			profileName := strings.TrimSpace(hermesFlags.profile)
+			var selected *connect.HermesProfile
+			for i := range profiles {
+				if profiles[i].Name == profileName {
+					selected = &profiles[i]
+					break
+				}
+			}
+			if selected == nil {
+				fatalf("Hermes profile %q was not discovered", profileName)
+			}
+			client := connect.NewHermesClient(hermesAPIURL, hermesAPIKey, *selected)
+			ag := &connect.HermesAgent{Hub: hc, Client: client, Profile: profileName, Alias: cfg.Name, Timeout: turnTimeout, Logger: func(msg string) { fmt.Fprintln(os.Stderr, msg) }}
+			d := connect.NewDaemon(hc, ag)
+			wireDaemon(ctx, hc, d)
+			d.PollInterval = pollDur
+			d.HeartbeatInterval = hbDur
+			if err := d.Run(ctx); err != nil {
+				fatalf("connect hermes: %v", err)
+			}
+			return 0
+		}
+
+		globalArgs, _ := extractGlobalArgs(os.Args[1:])
+		globalSet := map[string]bool{}
+		for _, arg := range globalArgs {
+			if !strings.HasPrefix(arg, "-") {
+				continue
+			}
+			nameval := strings.TrimLeft(arg, "-")
+			globalSet[strings.SplitN(nameval, "=", 2)[0]] = true
+		}
+		hostName := strings.TrimSpace(cfg.Name)
+		if !globalSet["name"] {
+			if envName := strings.TrimSpace(os.Getenv("HERMES_HOST_NAME")); envName != "" {
+				hostName = envName
+			} else if strings.TrimSpace(os.Getenv("CLAUDE_PEERS_NAME")) == "" {
+				hostName = "Hermes"
+			}
+		}
+		if hostName == "" {
+			hostName = "Hermes"
+		}
+		hermesStateDir := strings.TrimSpace(cfg.StateDir)
+		stateEnvExplicit := strings.TrimSpace(os.Getenv("PEERS_STATE_DIR")) != "" || strings.TrimSpace(os.Getenv("CLAUDE_PEERS_STATE_DIR")) != ""
+		if !globalSet["state-dir"] && !stateEnvExplicit {
+			if home, err := os.UserHomeDir(); err == nil && home != "" {
+				hermesStateDir = filepath.Join(home, ".peers-bridge", "services", "hermes")
+			}
+		}
+		if err := config.SecureDir(hermesStateDir); err != nil {
+			fatalf("hermes state dir: %v", err)
+		}
+		hostClient := hc.Clone()
+		hostClient.Name = hostName
+		hostClient.StateDir = hermesStateDir
+		hostClient.Kind = "openbot-host"
+		hostClient.Role = "hermes"
+		hostClient.PID = 0
+		client := connect.NewHermesClient(hermesAPIURL, hermesAPIKey, profiles...)
+		host := connect.NewDynamicHermesHost(hostClient, client, hostName, profiles...)
+		host.Logger = func(msg string) { fmt.Fprintln(os.Stderr, msg) }
+		host.AutoRegister = !hermesFlags.noAutoRegister
+		host.TurnTimeout = turnTimeout
+		host.ReportRoutines = config.ParseBoolEnv("HERMES_REPORT_ROUTINES", true)
+		host.UpdateRequest = hooks.UpdateRequest
+		host.UpdateRequestWithClient = hooks.UpdateRequestWithClient
+		host.DiscoverProfiles = func(context.Context) ([]connect.HermesProfile, error) {
+			return connect.DiscoverHermesProfiles(hermesHome, hermesAPIURL, hermesAPIKey, explicitProfiles)
+		}
+		if err := host.Run(ctx, pollDur, hbDur); err != nil {
+			fatalf("connect hermes host: %v", err)
 		}
 		return 0
 	}

@@ -646,6 +646,20 @@ func (c *Client) SetActivity(ctx context.Context, state, detail string) (map[str
 	return out, err
 }
 
+// SetActivityAs reports activity for an arbitrary peer owned by this client
+// (most commonly a child peer of a dynamic host) without changing this
+// client's own registration state.
+func (c *Client) SetActivityAs(ctx context.Context, peerID, state, detail string) (map[string]any, error) {
+	peerID = strings.TrimSpace(peerID)
+	if peerID == "" {
+		return nil, errors.New("peer id is required")
+	}
+	detail = textutil.TruncateRunes(detail, 120)
+	var out map[string]any
+	err := c.JSON(ctx, "POST", "/activity", map[string]any{"id": peerID, "activity": state, "activity_detail": detail}, &out)
+	return out, err
+}
+
 func (c *Client) ListPeers(ctx context.Context) ([]Peer, error) {
 	b, err := c.do(ctx, "POST", "/list-peers", map[string]any{"scope": "machine", "cwd": "/"}, c.headers(true))
 	if err != nil {
@@ -999,6 +1013,15 @@ func (c *Client) UploadAttachment(ctx context.Context, path string) (string, err
 	return c.uploadAttachmentStream(ctx, c.PeerID(), filepath.Base(path), "", f)
 }
 
+func (c *Client) uploadAttachmentAs(ctx context.Context, fromID, path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	return c.uploadAttachmentStream(ctx, fromID, filepath.Base(path), "", f)
+}
+
 func (c *Client) UploadAttachmentBytesAs(ctx context.Context, fromID, filename, mimeType string, data []byte) (string, error) {
 	return c.uploadAttachmentStream(ctx, fromID, filename, mimeType, bytes.NewReader(data))
 }
@@ -1013,6 +1036,36 @@ func (c *Client) SendMessageAs(ctx context.Context, fromID, toID, roomID, text s
 	body := SendMessageRequest{FromID: strings.TrimSpace(fromID), ToID: toID, RoomID: roomID, Text: text, Proactive: proactive}
 	if len(attachments) > 0 {
 		body.Attachments = append([]string(nil), attachments...)
+	}
+	return c.postSendMessage(ctx, body)
+}
+
+// SendMessageAsReply uploads any local files as the given sender and then
+// sends a threaded reply from that peer. The attachments argument contains
+// local file paths (unlike SendMessageAs, which accepts already-uploaded
+// attachment IDs); the uploaded IDs are what is sent to the hub.
+func (c *Client) SendMessageAsReply(ctx context.Context, fromID, toID, roomID string, replyToID int64, text string, proactive bool, files []string) (map[string]any, error) {
+	fromID = strings.TrimSpace(fromID)
+	if fromID == "" {
+		return nil, errors.New("from peer id is required")
+	}
+	atts := []string{}
+	for _, path := range files {
+		if strings.TrimSpace(path) == "" {
+			continue
+		}
+		id, err := c.uploadAttachmentAs(ctx, fromID, path)
+		if err != nil {
+			return nil, err
+		}
+		atts = append(atts, id)
+	}
+	body := SendMessageRequest{
+		FromID: fromID, ToID: toID, RoomID: roomID, Text: text,
+		ReplyToID: replyToID, Proactive: proactive,
+	}
+	if len(atts) > 0 {
+		body.Attachments = atts
 	}
 	return c.postSendMessage(ctx, body)
 }
