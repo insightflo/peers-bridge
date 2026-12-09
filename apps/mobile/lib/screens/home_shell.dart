@@ -1950,11 +1950,15 @@ class _GlobalSearchSheetState extends State<_GlobalSearchSheet> {
 
   List<PeerInfo> _matchingPeers(String query) {
     final c = widget.controller;
+    final hostLabels = <String, String>{
+      for (final h in c.hostPeers) h.id: h.label,
+    };
     return c.peers.where((p) {
       if (p.isHuman || p.isHost) return false;
       if (query.isEmpty) return true;
+      final hostLabel = p.hostId != null ? (hostLabels[p.hostId!] ?? '') : '';
       final hay =
-          '${p.label} ${p.id} ${p.alias ?? ''} ${p.displayName ?? ''} ${p.agentName ?? ''} ${p.summary} ${p.role ?? ''} ${p.status}'
+          '${p.label} ${p.id} ${p.alias ?? ''} ${p.displayName ?? ''} ${p.agentName ?? ''} ${p.summary} ${p.role ?? ''} ${p.kind ?? ''} ${p.hostAlias ?? ''} ${p.hostId ?? ''} $hostLabel ${p.status}'
               .toLowerCase();
       return hay.contains(query);
     }).toList();

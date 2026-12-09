@@ -66,9 +66,7 @@ class _BotPairEntry extends _ChatListEntry {
 }
 
 class _ChatsTabState extends State<ChatsTab> {
-  final _searchCtrl = TextEditingController();
   String _filter = 'all';
-  bool _sheetOpen = false;
   Set<String> _userPinnedRooms = <String>{};
   Map<String, String> _roomFolders = <String, String>{};
   String? _selectedFolder;
@@ -80,12 +78,6 @@ class _ChatsTabState extends State<ChatsTab> {
     super.initState();
     _loadPinnedRooms();
     _loadRoomFolders();
-  }
-
-  @override
-  void dispose() {
-    _searchCtrl.dispose();
-    super.dispose();
   }
 
   Future<void> _loadPinnedRooms() async {
@@ -172,7 +164,6 @@ class _ChatsTabState extends State<ChatsTab> {
     final s = AppStrings.of(context, controller);
     final existingFolders = _roomFolders.values.toSet().toList()..sort();
     final current = _roomFolders[roomId];
-    if (mounted) setState(() => _sheetOpen = true);
     final result = await showDialog<String?>(
       context: context,
       builder: (_) => _AssignRoomFolderDialog(
@@ -182,23 +173,17 @@ class _ChatsTabState extends State<ChatsTab> {
         existingFolders: existingFolders,
       ),
     );
-    if (mounted) setState(() => _sheetOpen = false);
     if (result == null || !mounted) return;
     await _setRoomFolder(roomId, result);
   }
 
   Future<void> _showOutboxSheet(BuildContext context) async {
-    if (mounted) setState(() => _sheetOpen = true);
-    try {
-      await showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        builder: (_) => _OfflineOutboxSheet(controller: controller),
-      );
-    } finally {
-      if (mounted) setState(() => _sheetOpen = false);
-    }
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _OfflineOutboxSheet(controller: controller),
+    );
   }
 
   Future<void> _togglePinRoom(String roomId) async {
@@ -306,11 +291,9 @@ class _ChatsTabState extends State<ChatsTab> {
         : null;
     final canMute = peer != null && !peer.isHuman;
 
-    if (mounted) setState(() => _sheetOpen = true);
-    try {
-      await showModalBottomSheet<void>(
-        context: context,
-        builder: (ctx) => SafeArea(
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Column(
@@ -438,23 +421,15 @@ class _ChatsTabState extends State<ChatsTab> {
           ),
         ),
       );
-    } finally {
-      if (mounted) setState(() => _sheetOpen = false);
-    }
   }
 
   Future<void> _showApprovalBatchTriageSheet(BuildContext context) async {
-    if (mounted) setState(() => _sheetOpen = true);
-    try {
-      await showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        builder: (_) => _ApprovalBatchTriageSheet(controller: controller),
-      );
-    } finally {
-      if (mounted) setState(() => _sheetOpen = false);
-    }
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _ApprovalBatchTriageSheet(controller: controller),
+    );
   }
 
   String? _resolveNextUnreadRoomId(
@@ -606,32 +581,6 @@ class _ChatsTabState extends State<ChatsTab> {
       'tasks' => roomId.startsWith('task:'),
       _ => true,
     };
-  }
-
-  bool _matchesSearch(String roomId, String query) {
-    if (query.isEmpty) return true;
-    final title = controller.roomTitle(roomId).toLowerCase();
-    if (title.contains(query)) return true;
-    if (roomId.toLowerCase().contains(query)) return true;
-    final latest = controller.latestMessageForRoom(roomId);
-    if (latest != null && latest.text.toLowerCase().contains(query)) {
-      return true;
-    }
-    if (roomId.startsWith('direct:')) {
-      final peer = controller.peerById(roomId.substring(7));
-      if (peer != null) {
-        final hay =
-            '${peer.id} ${peer.alias ?? ''} ${peer.displayName ?? ''} ${peer.agentName ?? ''} ${peer.summary}'
-                .toLowerCase();
-        if (hay.contains(query)) return true;
-      }
-    } else {
-      final info = controller.roomById(roomId);
-      if (info != null && info.name.toLowerCase().contains(query)) {
-        return true;
-      }
-    }
-    return false;
   }
 
   String _formatTime(String iso, AppStrings s) {
@@ -817,23 +766,17 @@ class _ChatsTabState extends State<ChatsTab> {
   Future<void> _showCreateGroupDialog(BuildContext context) async {
     final s = AppStrings.of(context, controller);
 
-    if (mounted) setState(() => _sheetOpen = true);
-    ChatRoomInfo? createdRoom;
-    try {
-      createdRoom = await showModalBottomSheet<ChatRoomInfo>(
-        context: context,
-        isScrollControlled: true,
-        builder: (ctx) => _CreateGroupRoomSheet(controller: controller),
-      );
-    } finally {
-      if (mounted) setState(() => _sheetOpen = false);
-    }
+    final createdRoom = await showModalBottomSheet<ChatRoomInfo>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => _CreateGroupRoomSheet(controller: controller),
+    );
     if (createdRoom != null && context.mounted) {
       Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => ChatRoomScreen(
             controller: controller,
-            roomId: createdRoom!.id,
+            roomId: createdRoom.id,
           ),
         ),
       );
@@ -863,7 +806,6 @@ class _ChatsTabState extends State<ChatsTab> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final amberFg = AppColors.amberTextFor(Theme.of(context).brightness);
     final mutedAlpha = isDark ? 0.72 : 0.68;
-    final query = _searchCtrl.text.trim().toLowerCase();
 
     final baseRoomIds = List<String>.from(controller.allRoomIds);
     if (baseRoomIds.isNotEmpty && !baseRoomIds.contains('history')) {
@@ -894,7 +836,6 @@ class _ChatsTabState extends State<ChatsTab> {
         .where(
           (id) =>
               _matchesFilter(id, _filter) &&
-              _matchesSearch(id, query) &&
               (activeFolder == null || _roomFolders[id] == activeFolder),
         )
         .toList();
@@ -941,12 +882,7 @@ class _ChatsTabState extends State<ChatsTab> {
     });
 
     final botPairRooms = (_filter == 'all' && activeFolder == null)
-        ? controller.botToBotRooms.where((pair) {
-            if (query.isEmpty) return true;
-            final title = controller.roomTitle(pair.id).toLowerCase();
-            final text = pair.latestMessage.text.toLowerCase();
-            return title.contains(query) || text.contains(query);
-          }).toList()
+        ? controller.botToBotRooms
         : const <BotPairRoom>[];
 
     final pendingApprovals = controller.pendingApprovals;
@@ -964,13 +900,7 @@ class _ChatsTabState extends State<ChatsTab> {
         controller.totalUnreadCount + pendingApprovals.length;
     final showPendingApprovalBanner =
         pendingApprovals.isNotEmpty &&
-        (_filter == 'all' || _filter == 'needs_you') &&
-        (query.isEmpty ||
-            pendingApprovals.any(
-              (a) =>
-                  a.title.toLowerCase().contains(query) ||
-                  a.requesterAlias.toLowerCase().contains(query),
-            ));
+        (_filter == 'all' || _filter == 'needs_you');
 
     final entries = <_ChatListEntry>[
       if (controller.outboxItems.isNotEmpty) const _OutboxBannerEntry(),
@@ -1003,8 +933,7 @@ class _ChatsTabState extends State<ChatsTab> {
       ],
     ];
 
-    final hasActiveFilter =
-        _filter != 'all' || query.isNotEmpty || activeFolder != null;
+    final hasActiveFilter = _filter != 'all' || activeFolder != null;
     final hasNoHubRooms =
         controller.rooms.isEmpty &&
         controller.botPeers.isEmpty &&
@@ -1036,88 +965,35 @@ class _ChatsTabState extends State<ChatsTab> {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 6, 14, 2),
-            child: _sheetOpen
-                ? const SizedBox(height: 36)
-                : TextField(
-                    key: const Key('chats-search-field'),
-                    controller: _searchCtrl,
-                    onChanged: (_) => setState(() {}),
-                    style: const TextStyle(fontSize: 13.5),
-                    decoration: InputDecoration(
-                      hintText: s.t(
-                        '대화방·메시지 검색…',
-                        'Search chats or messages…',
-                      ),
-                      prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                      prefixIconConstraints: const BoxConstraints(
-                        minWidth: 38,
-                        minHeight: 36,
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      isDense: true,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(20),
-                        borderSide: BorderSide(
-                          color: isDark
-                              ? AppColors.darkBorderSubtle
-                              : AppColors.lightBorder,
+            padding: const EdgeInsets.only(top: 6),
+            child: SizedBox(
+              height: 36,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                children: [
+                  for (final f in filterOptions)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                        key: ValueKey('chats-filter-${f.$1}'),
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        showCheckmark: false,
+                        shape: const StadiumBorder(),
+                        label: Text(
+                          f.$2,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
+                        selected: _filter == f.$1,
+                        onSelected: (_) => setState(() => _filter = f.$1),
                       ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(20),
-                        borderSide: const BorderSide(
-                          color: AppColors.teal,
-                          width: 1.4,
-                        ),
-                      ),
-                      suffixIcon: _searchCtrl.text.isNotEmpty
-                          ? IconButton(
-                              key: const Key('chats-search-clear-btn'),
-                              tooltip: s.t('검색어 지우기', 'Clear search'),
-                              icon: const Icon(Icons.clear, size: 17),
-                              onPressed: () {
-                                _searchCtrl.clear();
-                                setState(() {});
-                              },
-                            )
-                          : null,
                     ),
-                  ),
-          ),
-          SizedBox(
-            height: 36,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              children: [
-                for (final f in filterOptions)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      key: ValueKey('chats-filter-${f.$1}'),
-                      visualDensity: VisualDensity.compact,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      showCheckmark: false,
-                      shape: const StadiumBorder(),
-                      label: Text(
-                        f.$2,
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      selected: _filter == f.$1,
-                      onSelected: (_) => setState(() => _filter = f.$1),
-                    ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
           if (folders.isNotEmpty)
@@ -1330,7 +1206,6 @@ class _ChatsTabState extends State<ChatsTab> {
                                 tapTargetSize: MaterialTapTargetSize.padded,
                               ),
                               onPressed: () {
-                                _searchCtrl.clear();
                                 setState(() {
                                   _filter = 'all';
                                   _selectedFolder = null;

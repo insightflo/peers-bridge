@@ -8209,6 +8209,58 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           ),
                           Semantics(
                             button: true,
+                            toggled: _createTask,
+                            label: s.t(
+                              '업무 현황판에 자동 등록',
+                              'Auto-create task on board',
+                            ),
+                            child: TextButton(
+                              key: const Key('chat-slash-task-toggle'),
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(48, 48),
+                                visualDensity: VisualDensity.standard,
+                                tapTargetSize: MaterialTapTargetSize.padded,
+                                backgroundColor: _createTask
+                                    ? AppColors.amber.withValues(
+                                        alpha: isDark ? 0.18 : 0.14,
+                                      )
+                                    : null,
+                                foregroundColor: _createTask
+                                    ? AppColors.amberTextFor(
+                                        Theme.of(context).brightness,
+                                      )
+                                    : (isDark
+                                          ? AppColors.darkSoft
+                                          : AppColors.slateLightText),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                ),
+                              ),
+                              onPressed: () =>
+                                  setState(() => _createTask = !_createTask),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    _createTask
+                                        ? Icons.push_pin
+                                        : Icons.push_pin_outlined,
+                                    size: 15,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    s.t('업무', 'Task'),
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          Semantics(
+                            button: true,
                             label: s.t('매크로 관리', 'Manage Macros'),
                             child: TextButton(
                               key: const Key('chat-slash-manage-btn'),
@@ -8412,7 +8464,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             SafeArea(
               top: false,
               child: Container(
-                padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+                padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
                 decoration: BoxDecoration(
                   color: isDark ? AppColors.darkChrome : AppColors.lightCard,
                   border: Border(
@@ -8489,29 +8541,6 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                             Icons.add_rounded,
                             size: 24,
                             color: cs.onSurface.withValues(alpha: 0.72),
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: s.t(
-                            '업무 현황판에 자동 등록(📌)',
-                            'Auto-create task on board (📌)',
-                          ),
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.all(5),
-                          constraints: const BoxConstraints(
-                            minWidth: 30,
-                            minHeight: 34,
-                          ),
-                          onPressed: () =>
-                              setState(() => _createTask = !_createTask),
-                          icon: Icon(
-                            _createTask
-                                ? Icons.push_pin
-                                : Icons.push_pin_outlined,
-                            size: 18,
-                            color: _createTask
-                                ? AppColors.amber
-                                : cs.onSurface.withValues(alpha: 0.56),
                           ),
                         ),
                         Semantics(
@@ -8595,10 +8624,70 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                       'Message both bots…',
                                     )
                                   : s.t('메시지 입력…', 'Type a message…'),
+                              hintMaxLines: 1,
+                              isDense: true,
                               filled: true,
                               fillColor: isDark
                                   ? const Color(0xFF1A2230)
                                   : const Color(0xFFF1F5F6),
+                              prefixIcon: _createTask
+                                  ? Semantics(
+                                      button: true,
+                                      label: s.t(
+                                        '업무 등록 모드 켜짐 — 탭하여 해제',
+                                        'Task mode on — tap to turn off',
+                                      ),
+                                      child: Tooltip(
+                                        message: s.t(
+                                          '업무 등록 모드 켜짐 — 탭하여 해제',
+                                          'Task mode on — tap to turn off',
+                                        ),
+                                        child: Material(
+                                          type: MaterialType.transparency,
+                                          child: InkWell(
+                                            key: const Key(
+                                              'chat-task-mode-prefix-btn',
+                                            ),
+                                            borderRadius:
+                                                const BorderRadius.horizontal(
+                                                  left: Radius.circular(23),
+                                                ),
+                                            onTap: () => setState(
+                                              () => _createTask = false,
+                                            ),
+                                            child: ConstrainedBox(
+                                              constraints:
+                                                  const BoxConstraints(
+                                                    minWidth: 32,
+                                                    minHeight: 40,
+                                                  ),
+                                              child: Padding(
+                                                padding: const EdgeInsets.only(
+                                                  left: 6,
+                                                  right: 2,
+                                                ),
+                                                child: Icon(
+                                                  Icons.push_pin,
+                                                  size: 16,
+                                                  color: AppColors.amberTextFor(
+                                                    Theme.of(
+                                                      context,
+                                                    ).brightness,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    )
+                                  : null,
+                              prefixIconConstraints: _createTask
+                                  ? const BoxConstraints(
+                                      minWidth: 28,
+                                      minHeight: 28,
+                                    )
+                                  : null,
                               suffixIcon: IconButton(
                                 key: const ValueKey('voice-mic-btn'),
                                 tooltip: s.t(
@@ -8643,10 +8732,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                 ),
                               ),
                               contentPadding: const EdgeInsets.fromLTRB(
-                                16,
-                                10,
-                                6,
-                                10,
+                                12,
+                                9,
+                                4,
+                                9,
                               ),
                             ),
                           ),

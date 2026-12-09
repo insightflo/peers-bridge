@@ -46,13 +46,11 @@ class PeersTab extends StatefulWidget {
 }
 
 class _PeersTabState extends State<PeersTab> {
-  final _searchCtrl = TextEditingController();
   String _metricFilter = 'total';
   _PeerSort _sortBy = _PeerSort.status;
   bool? _groupByHostPref;
   final Set<String> _collapsedHostKeys = <String>{};
   bool _refreshingPeers = false;
-  bool _sheetOpen = false;
 
   HubController get controller => widget.controller;
 
@@ -60,12 +58,6 @@ class _PeersTabState extends State<PeersTab> {
   void initState() {
     super.initState();
     _loadPeersPrefs();
-  }
-
-  @override
-  void dispose() {
-    _searchCtrl.dispose();
-    super.dispose();
   }
 
   Future<void> _loadPeersPrefs() async {
@@ -185,13 +177,11 @@ class _PeersTabState extends State<PeersTab> {
   ) async {
     final s = AppStrings.of(context, controller);
     final parentContext = context;
-    if (mounted) setState(() => _sheetOpen = true);
-    try {
-      await showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        builder: (sheetCtx) => _PeerQuickActionSheet(
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetCtx) => _PeerQuickActionSheet(
           controller: controller,
           peer: peer,
           s: s,
@@ -286,9 +276,6 @@ class _PeersTabState extends State<PeersTab> {
               : null,
         ),
       );
-    } finally {
-      if (mounted) setState(() => _sheetOpen = false);
-    }
   }
 
   Future<void> _showHostCliDaemonSheet(
@@ -296,21 +283,16 @@ class _PeersTabState extends State<PeersTab> {
     PeerInfo host,
   ) async {
     final s = AppStrings.of(context, controller);
-    if (mounted) setState(() => _sheetOpen = true);
-    try {
-      await showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        builder: (_) => _HostCliDaemonSheet(
-          controller: controller,
-          host: host,
-          s: s,
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _sheetOpen = false);
-    }
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _HostCliDaemonSheet(
+        controller: controller,
+        host: host,
+        s: s,
+      ),
+    );
   }
 
   Future<void> _showPeerDiagnosticsSheet(
@@ -318,21 +300,16 @@ class _PeersTabState extends State<PeersTab> {
     PeerInfo peer,
   ) async {
     final s = AppStrings.of(context, controller);
-    if (mounted) setState(() => _sheetOpen = true);
-    try {
-      await showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        builder: (_) => _PeerDiagnosticsSheet(
-          controller: controller,
-          peer: peer,
-          s: s,
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _sheetOpen = false);
-    }
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _PeerDiagnosticsSheet(
+        controller: controller,
+        peer: peer,
+        s: s,
+      ),
+    );
   }
 
   bool _matchesMetric(PeerInfo bot) => switch (_metricFilter) {
@@ -343,32 +320,13 @@ class _PeersTabState extends State<PeersTab> {
     _ => true,
   };
 
-  bool _matchesSearch(
-    PeerInfo peer,
-    String query,
-    Map<String, String> hostLabels,
-  ) {
-    if (query.isEmpty) return true;
-    final hostLabel = peer.hostId != null ? (hostLabels[peer.hostId!] ?? '') : '';
-    final hay =
-        '${peer.id} ${peer.label} ${peer.alias ?? ''} ${peer.displayName ?? ''} ${peer.agentName ?? ''} ${peer.role ?? ''} ${peer.kind ?? ''} ${peer.hostAlias ?? ''} ${peer.hostId ?? ''} $hostLabel ${peer.summary}'
-            .toLowerCase();
-    return hay.contains(query);
-  }
-
   Future<void> _showAddBotSheet(BuildContext context) async {
     final s = AppStrings.of(context, controller);
-    if (mounted) setState(() => _sheetOpen = true);
-    PeerInfo? created;
-    try {
-      created = await showModalBottomSheet<PeerInfo>(
-        context: context,
-        isScrollControlled: true,
-        builder: (_) => _AddBotSheet(s: s, controller: controller),
-      );
-    } finally {
-      if (mounted) setState(() => _sheetOpen = false);
-    }
+    final created = await showModalBottomSheet<PeerInfo>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _AddBotSheet(s: s, controller: controller),
+    );
     if (created == null || !context.mounted) return;
     _showMcpConfigSheet(context, created);
   }
@@ -1484,15 +1442,9 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
     final workingCount = controller.workingBots.length;
     final offlineCount = bots.length - onlineCount;
     final queued = controller.queuedMessageCount;
-    final query = _searchCtrl.text.trim().toLowerCase();
-    final hasActiveFilter = _metricFilter != 'total' || query.isNotEmpty;
+    final hasActiveFilter = _metricFilter != 'total';
 
-    final hostLabels = <String, String>{
-      for (final h in hosts) h.id: h.label,
-    };
-    final filteredBots = bots
-        .where((b) => _matchesMetric(b) && _matchesSearch(b, query, hostLabels))
-        .toList()
+    final filteredBots = bots.where(_matchesMetric).toList()
       ..sort(_comparePeers);
 
     final hostIds = hosts.map((h) => h.id).toSet();
@@ -1544,9 +1496,7 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
     final addedKeys = <String>{};
     for (final h in hosts) {
       final children = groupedBots[h.id] ?? const <PeerInfo>[];
-      final include =
-          children.isNotEmpty ||
-          (_metricFilter == 'total' && _matchesSearch(h, query, hostLabels));
+      final include = children.isNotEmpty || _metricFilter == 'total';
       if (!include) continue;
       addedKeys.add(h.id);
       hostGroups.add(
@@ -1609,53 +1559,6 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
         child: ListView(
           padding: const EdgeInsets.fromLTRB(14, 8, 14, 90),
           children: [
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: _sheetOpen
-                  ? const SizedBox(height: 44)
-                  : TextField(
-                      key: const Key('peers-search-field'),
-                controller: _searchCtrl,
-                onChanged: (_) => setState(() {}),
-                decoration: InputDecoration(
-                  hintText: s.t(
-                    '봇 이름·역할·호스트 검색…',
-                    'Search bots by name, role, host…',
-                  ),
-                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                  isDense: true,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(22),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(22),
-                    borderSide: BorderSide(
-                      color: isDark
-                          ? AppColors.darkBorderSubtle
-                          : AppColors.lightBorder,
-                    ),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(22),
-                    borderSide: const BorderSide(
-                      color: AppColors.teal,
-                      width: 1.4,
-                    ),
-                  ),
-                  suffixIcon: _searchCtrl.text.isNotEmpty
-                      ? IconButton(
-                          key: const Key('peers-search-clear-btn'),
-                          tooltip: s.t('검색어 지우기', 'Clear search'),
-                          icon: const Icon(Icons.clear, size: 18),
-                          onPressed: () {
-                            _searchCtrl.clear();
-                            setState(() {});
-                          },
-                        )
-                      : null,
-                ),
-              ),
-            ),
             Card(
               margin: EdgeInsets.zero,
               child: Padding(
@@ -1929,7 +1832,6 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
                         visualDensity: VisualDensity.standard,
                       ),
                       onPressed: () {
-                        _searchCtrl.clear();
                         setState(() => _metricFilter = 'total');
                       },
                       icon: const Icon(Icons.filter_alt_off, size: 17),
