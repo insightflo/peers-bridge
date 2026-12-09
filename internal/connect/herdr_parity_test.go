@@ -1203,3 +1203,265 @@ func TestRunHerdrHostWakeWatchTriggersHostAndChildRecovery(t *testing.T) {
 		t.Fatalf("child did not heartbeat on wake: before=%d after=%d", childBefore, hbCounts["uoo2sp7p"])
 	}
 }
+
+type scriptedHcRunner struct {
+	mu         sync.Mutex
+	terminals  []HcTerminal
+	readBefore string
+	readAfter  string
+	reads      int
+	onSend     func(prompt string)
+}
+
+func (s *scriptedHcRunner) Find(_ context.Context, ref string) (HcTerminal, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if t, ok := findTerminalInSlice(s.terminals, ref); ok {
+		return t, nil
+	}
+	return HcTerminal{}, errors.New("terminal not found")
+}
+
+func (s *scriptedHcRunner) Read(_ context.Context, _ string, _ int) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reads++
+	if s.reads == 1 {
+		return s.readBefore, nil
+	}
+	return s.readAfter, nil
+}
+
+func (s *scriptedHcRunner) Send(_ context.Context, _ string, prompt string) error {
+	s.mu.Lock()
+	fn := s.onSend
+	s.mu.Unlock()
+	if fn != nil {
+		fn(prompt)
+	}
+	return nil
+}
+
+func appendJSONLLine(t *testing.T, path, line string) {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	if err != nil {
+		t.Fatalf("open %s: %v", path, err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString(line + "\n"); err != nil {
+		t.Fatalf("write %s: %v", path, err)
+	}
+}
+
+func TestHerdrTranscriptWiringEndToEndAndLocalUserGuard(t *testing.T) {
+	homeDir := t.TempDir()
+	t.Setenv("HOME", homeDir)
+
+	// 1) WireHerdrTranscriptDefaults populates nil hooks and never overrides custom fakes.
+	empty := &HerdrAgent{}
+	WireHerdrTranscriptDefaults(empty)
+	if empty.Transcripts == nil || empty.ReplyRefiner == nil || empty.ScreenActivityFn == nil || empty.LiveStatusFn == nil {
+		t.Fatalf("WireHerdrTranscriptDefaults did not populate all nil defaults")
+	}
+	customTracker := &fakeTranscriptTracker{}
+	customRefinerCalled := false
+	custom := &HerdrAgent{
+		Transcripts: customTracker,
+		ReplyRefiner: func(before, after, marker string) string {
+			customRefinerCalled = true
+			return "custom"
+		},
+	}
+	WireHerdrTranscriptDefaults(custom)
+	if custom.Transcripts != customTracker {
+		t.Fatalf("WireHerdrTranscriptDefaults overwrote custom Transcripts")
+	}
+	if got := custom.refineReply("a", "b", "m"); got != "custom" || !customRefinerCalled {
+		t.Fatalf("WireHerdrTranscriptDefaults overwrote custom ReplyRefiner: got=%q called=%v", got, customRefinerCalled)
+	}
+
+	var mu sync.Mutex
+	var sent []string
+	var activities []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/send-message":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			sent = append(sent, fmt.Sprint(body["text"]))
+			mu.Unlock()
+			fmt.Fprint(w, `{"ok":true}`)
+		case "/activity":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			activities = append(activities, fmt.Sprint(body["activity_detail"]))
+			mu.Unlock()
+			fmt.Fprint(w, `{"ok":true}`)
+		default:
+			fmt.Fprint(w, `{"ok":true}`)
+		}
+	}))
+	defer ts.Close()
+
+	hc := hub.New(config.Config{BrokerURL: ts.URL, Name: "Alpha", StateDir: t.TempDir()})
+	_ = hc.SavePeerID("p-e2e")
+
+	// 2) End-to-end agy transcript fixture + transcript_full.jsonl hydration + live update_steps status.
+	logsDir := filepath.Join(homeDir, ".gemini", "antigravity-cli", "brain", "conv-e2e", ".system_generated", "logs")
+	if err := os.MkdirAll(logsDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	compactPath := filepath.Join(logsDir, "transcript.jsonl")
+	fullPath := filepath.Join(logsDir, "transcript_full.jsonl")
+	baseline := `{"type":"PLANNER_RESPONSE","step_index":0,"content":"earlier turn"}`
+	appendJSONLLine(t, compactPath, baseline)
+	appendJSONLLine(t, fullPath, baseline)
+
+	var writerWG sync.WaitGroup
+	runner := &scriptedHcRunner{
+		terminals:  []HcTerminal{{Address: "t155", Status: "working", State: "live", Cwd: "/repo", Agent: "agy"}},
+		readBefore: "❯ ",
+		readAfter:  "❯ [peers-bridge · CEO] deploy?\nraw unrefined screen noise",
+		onSend: func(prompt string) {
+			writerWG.Add(1)
+			go func() {
+				defer writerWG.Done()
+				userJSON, _ := json.Marshal(map[string]any{"type": "USER_INPUT", "content": prompt})
+				stepJSON := `{"type":"PLANNER_RESPONSE","step_index":1,"tool_calls":[{"name":"update_steps","arguments":{"steps":[{"title":"Inspect build","status":"done"},{"title":"Hydrating full transcript","status":"in_progress"}]}}]}`
+				appendJSONLLine(t, compactPath, string(userJSON))
+				appendJSONLLine(t, fullPath, string(userJSON))
+				appendJSONLLine(t, compactPath, stepJSON)
+				appendJSONLLine(t, fullPath, stepJSON)
+
+				time.Sleep(50 * time.Millisecond)
+
+				truncJSON := `{"type":"PLANNER_RESPONSE","step_index":2,"content":"short truncated preview...","truncated_fields":["content"]}`
+				fullJSON := `{"type":"PLANNER_RESPONSE","step_index":2,"content":"## Hydrated Final Reply\n\nAll checks passed."}`
+				appendJSONLLine(t, compactPath, truncJSON)
+				appendJSONLLine(t, fullPath, fullJSON)
+			}()
+		},
+	}
+
+	ag := &HerdrAgent{
+		Hub:               hc,
+		Runner:            runner,
+		Terminal:          "t155",
+		Alias:             "Alpha",
+		CLI:               "agy",
+		ConversationID:    "conv-e2e",
+		BusyPolicy:        "queue",
+		ReplyWait:         2 * time.Second,
+		ReplyPollInterval: 15 * time.Millisecond,
+	}
+	WireHerdrTranscriptDefaults(ag)
+
+	if err := ag.HandleMessages(context.Background(), []hub.Message{
+		{ID: 10, FromID: "human", FromAlias: "CEO", FromRole: "human", RoomID: "r1", Text: "deploy?"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	writerWG.Wait()
+
+	mu.Lock()
+	if len(sent) != 1 || sent[0] != "## Hydrated Final Reply\n\nAll checks passed." {
+		t.Fatalf("hydrated reply = %v, want full markdown reply", sent)
+	}
+	sawStep := false
+	for _, act := range activities {
+		if strings.Contains(act, "Hydrating full transcript") {
+			sawStep = true
+			break
+		}
+	}
+	mu.Unlock()
+	if !sawStep {
+		t.Fatalf("expected live update_steps status relayed to /activity, got %v", activities)
+	}
+
+	// 3) LocalUserInput leak guard: local terminal turn must NOT leak even when visible on screen.
+	localLogsDir := filepath.Join(homeDir, ".gemini", "antigravity-cli", "brain", "conv-local", ".system_generated", "logs")
+	if err := os.MkdirAll(localLogsDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	localCompact := filepath.Join(localLogsDir, "transcript.jsonl")
+	appendJSONLLine(t, localCompact, baseline)
+
+	localRunner := &scriptedHcRunner{
+		terminals:  []HcTerminal{{Address: "t156", Status: "idle", State: "live", Cwd: "/repo", Agent: "agy"}},
+		readBefore: "❯ ",
+		readAfter:  "❯ my private local question\nSECRET LOCAL ANSWER\n──────────────\n> Type a message\n? for shortcuts",
+		onSend: func(_ string) {
+			appendJSONLLine(t, localCompact, `{"type":"USER_INPUT","content":"my private local question"}`)
+			appendJSONLLine(t, localCompact, `{"type":"PLANNER_RESPONSE","step_index":1,"content":"SECRET LOCAL ANSWER"}`)
+		},
+	}
+
+	agLocal := &HerdrAgent{
+		Hub:               hc,
+		Runner:            localRunner,
+		Terminal:          "t156",
+		Alias:             "AlphaLocal",
+		CLI:               "agy",
+		ConversationID:    "conv-local",
+		BusyPolicy:        "queue",
+		ReplyWait:         120 * time.Millisecond,
+		ReplyPollInterval: 15 * time.Millisecond,
+	}
+	WireHerdrTranscriptDefaults(agLocal)
+
+	if err := agLocal.HandleMessages(context.Background(), []hub.Message{
+		{ID: 11, FromID: "human", FromAlias: "CEO", FromRole: "human", RoomID: "r1", Text: "bridge check"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	mu.Lock()
+	if len(sent) != 2 {
+		t.Fatalf("expected 2 total hub messages, got %d: %v", len(sent), sent)
+	}
+	if strings.Contains(sent[1], "SECRET LOCAL ANSWER") || strings.Contains(sent[1], "my private local question") {
+		t.Fatalf("LocalUserInput leaked to hub: %q", sent[1])
+	}
+	mu.Unlock()
+
+	// 4) TUI ANSI/chrome refiner fallback when no transcript exists.
+	fallbackRunner := &scriptedHcRunner{
+		terminals:  []HcTerminal{{Address: "t999", Status: "idle", State: "live", Agent: "unknown-cli"}},
+		readBefore: "❯ ",
+		readAfter: "\x1b[32m❯ [peers-bridge · CEO] status?\x1b[0m\n" +
+			"○ Thought for 2s\n" +
+			"● Read internal/connect/herdr.go (ctrl+o to expand)\n" +
+			"Clean TUI fallback answer.\n" +
+			"────────────────────\n" +
+			"> Type a message\n" +
+			"? for shortcuts\n",
+	}
+
+	agFallback := &HerdrAgent{
+		Hub:               hc,
+		Runner:            fallbackRunner,
+		Terminal:          "t999",
+		Alias:             "Beta",
+		CLI:               "unknown-cli",
+		BusyPolicy:        "queue",
+		ReplyWait:         500 * time.Millisecond,
+		ReplyPollInterval: 15 * time.Millisecond,
+	}
+	WireHerdrTranscriptDefaults(agFallback)
+
+	if err := agFallback.HandleMessages(context.Background(), []hub.Message{
+		{ID: 12, FromID: "human", FromAlias: "CEO", FromRole: "human", RoomID: "r1", Text: "status?"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(sent) != 3 || sent[2] != "Clean TUI fallback answer." {
+		t.Fatalf("TUI fallback reply = %v, want %q", sent, "Clean TUI fallback answer.")
+	}
+}

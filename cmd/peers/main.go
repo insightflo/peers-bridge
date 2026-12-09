@@ -972,6 +972,7 @@ func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []s
 			ReplyWait:      replyTimeout,
 			Logger:         func(msg string) { fmt.Fprintln(os.Stderr, msg) },
 		}
+		connect.WireHerdrTranscriptDefaults(ag)
 		d := connect.NewDaemon(hc, ag)
 		wireDaemon(ctx, hc, d)
 		d.PollInterval = time.Duration(*poll) * time.Second

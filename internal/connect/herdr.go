@@ -982,6 +982,14 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 				}
 				if st, ok := pollTranscript(); ok {
 					lastTx, hasLastTx = st, true
+					if st.LocalUserInput {
+						return herdrWaitOutcome{
+							timedOut:   waitErr == nil,
+							waitErr:    waitErr,
+							lastScreen: lastScreen,
+							nextCursor: a.Transcripts.AdvanceCursor(txCursor, st),
+						}, nil
+					}
 					if !st.IsWorking && strings.TrimSpace(st.FinalReply) != "" {
 						nextCur := a.Transcripts.AdvanceCursor(txCursor, st)
 						return herdrWaitOutcome{
@@ -1032,6 +1040,11 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 
 		if st, ok := pollTranscript(); ok {
 			lastTx, hasLastTx = st, true
+			if st.LocalUserInput {
+				stableReads = 0
+				last = ""
+				continue
+			}
 			if st.IsWorking {
 				if st.LiveStatus != "" {
 					a.safeSetActivity(ctx, "working", st.LiveStatus, false)
@@ -2044,6 +2057,7 @@ func RunHerdrHost(ctx context.Context, base *hub.Client, cfg *HerdrHostConfig, r
 			LiveStatusFn:     o.LiveStatusFn,
 			Logger:           o.Logger,
 		}
+		WireHerdrTranscriptDefaults(ag)
 		d := NewDaemon(child, ag)
 		d.SkipRegisterIfOnline = true
 		d.SkipUnregisterOnExit = true
