@@ -213,6 +213,7 @@ class _SlashMacro {
 
 class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final _textCtrl = TextEditingController();
+  final _textFocus = FocusNode();
   final _scrollCtrl = ScrollController();
   final _searchCtrl = TextEditingController();
   final _searchFocusNode = FocusNode();
@@ -319,6 +320,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   int _starredLoadSeq = 0;
   _ChatDensity _chatDensity = _ChatDensity.comfortable;
 
+  // Round-3 UX state: multi-select message batch mode.
+  bool _isSelectionMode = false;
+  final Set<int> _selectedMsgIds = {};
+
   VoiceService get _voice => widget.voiceService ?? VoiceService.instance;
 
   String get _draftStorageKey =>
@@ -420,6 +425,21 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     } catch (_) {}
   }
 
+  Future<void> _persistStarredMsgIds(Set<int> next, String targetKey) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (next.isEmpty) {
+        await prefs.remove(targetKey);
+      } else {
+        final sorted = next.toList()..sort();
+        await prefs.setStringList(
+          targetKey,
+          sorted.map((id) => id.toString()).toList(),
+        );
+      }
+    } catch (_) {}
+  }
+
   Future<void> _toggleStarMessageItem(TimelineMessage item) async {
     final targetKey = _starredStorageKey;
     final next = Set<int>.from(_starredMsgIds);
@@ -433,18 +453,287 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       next.add(item.primary.id);
     }
     setState(() => _starredMsgIds = next);
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      if (next.isEmpty) {
-        await prefs.remove(targetKey);
+    await _persistStarredMsgIds(next, targetKey);
+  }
+
+  Map<int, List<ChatMessage>> _buildRepliesByParentId(
+    List<TimelineMessage> timeline,
+  ) {
+    final idToParentPrimaryId = <int, int>{};
+    for (final item in timeline) {
+      final pid = item.primary.id;
+      idToParentPrimaryId[pid] = pid;
+      for (final id in item.ids) {
+        idToParentPrimaryId[id] = pid;
+      }
+    }
+    final map = <int, List<ChatMessage>>{};
+    for (final item in timeline) {
+      final replyToId = item.primary.replyToId;
+      if (replyToId == null) continue;
+      final parentPrimaryId = idToParentPrimaryId[replyToId];
+      if (parentPrimaryId == null || parentPrimaryId == item.primary.id) {
+        continue;
+      }
+      map.putIfAbsent(parentPrimaryId, () => <ChatMessage>[]).add(item.primary);
+    }
+    return map;
+  }
+
+  List<_ChatDateEntry> _buildDateEntries(
+    List<TimelineMessage> timeline,
+    AppStrings s,
+  ) {
+    final entriesByKey = <String, _ChatDateEntry>{};
+    final orderedKeys = <String>[];
+    for (final item in timeline) {
+      final m = item.primary;
+      final key = _dateKey(m.sentAt);
+      if (key.isEmpty) continue;
+      final existing = entriesByKey[key];
+      if (existing == null) {
+        orderedKeys.add(key);
+        entriesByKey[key] = _ChatDateEntry(
+          dateKey: key,
+          label: _formatDateBadge(m.sentAt, s),
+          firstMessageId: m.id,
+          messageCount: 1,
+        );
       } else {
-        final sorted = next.toList()..sort();
-        await prefs.setStringList(
-          targetKey,
-          sorted.map((id) => id.toString()).toList(),
+        entriesByKey[key] = _ChatDateEntry(
+          dateKey: existing.dateKey,
+          label: existing.label,
+          firstMessageId: existing.firstMessageId,
+          messageCount: existing.messageCount + 1,
         );
       }
-    } catch (_) {}
+    }
+    return [
+      for (var i = orderedKeys.length - 1; i >= 0; i--)
+        entriesByKey[orderedKeys[i]]!,
+    ];
+  }
+
+  Future<void> _openReplyThreadSheet({
+    required ChatMessage rootMsg,
+    required List<ChatMessage> replies,
+    required List<TimelineMessage> timeline,
+    required int leadingOffset,
+    required int totalItems,
+  }) async {
+    final isHistory = widget.roomId == 'history';
+    final result = await showModalBottomSheet<_ReplyThreadAction>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => _ReplyThreadSheet(
+        controller: widget.controller,
+        rootMessage: rootMsg,
+        replies: replies,
+        allowReply: !isHistory,
+      ),
+    );
+    if (result == null || !mounted) return;
+    if (result.replyToRoot) {
+      setState(() => _replyTo = rootMsg);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _textFocus.canRequestFocus) {
+          _textFocus.requestFocus();
+        }
+      });
+      return;
+    }
+    if (result.jumpMessageId != null) {
+      _jumpToMessageId(
+        result.jumpMessageId!,
+        timeline,
+        leadingOffset: leadingOffset,
+        totalItems: totalItems,
+      );
+    }
+  }
+
+  Future<void> _openJumpToDateSheet(
+    AppStrings s,
+    List<TimelineMessage> timeline, {
+    required int leadingOffset,
+    required int totalItems,
+  }) async {
+    final entries = _buildDateEntries(timeline, s);
+    if (entries.isEmpty) return;
+    final targetMsgId = await showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => _JumpToDateSheet(
+        controller: widget.controller,
+        entries: entries,
+      ),
+    );
+    if (targetMsgId != null && mounted) {
+      _jumpToMessageId(
+        targetMsgId,
+        timeline,
+        leadingOffset: leadingOffset,
+        totalItems: totalItems,
+      );
+    }
+  }
+
+  void _enterSelectionMode(int initialMsgId) {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    setState(() {
+      _isSelectionMode = true;
+      _selectedMsgIds
+        ..clear()
+        ..add(initialMsgId);
+      _slashManualOpen = false;
+      _slashStart = -1;
+      _slashEnd = -1;
+      _slashQuery = '';
+      _mentionStart = -1;
+      _mentionEnd = -1;
+      _mentionQuery = '';
+    });
+  }
+
+  void _exitSelectionMode() {
+    if (!_isSelectionMode && _selectedMsgIds.isEmpty) return;
+    setState(() {
+      _isSelectionMode = false;
+      _selectedMsgIds.clear();
+    });
+  }
+
+  void _toggleMessageSelection(int msgId) {
+    setState(() {
+      if (_selectedMsgIds.contains(msgId)) {
+        _selectedMsgIds.remove(msgId);
+      } else {
+        _selectedMsgIds.add(msgId);
+      }
+    });
+  }
+
+  void _toggleSelectAll(List<TimelineMessage> timeline) {
+    final allIds = <int>{for (final item in timeline) item.primary.id};
+    setState(() {
+      if (allIds.isNotEmpty && _selectedMsgIds.containsAll(allIds)) {
+        _selectedMsgIds.clear();
+      } else {
+        _selectedMsgIds
+          ..clear()
+          ..addAll(allIds);
+      }
+    });
+  }
+
+  String _formatTranscriptLine(TimelineMessage item, AppStrings s) {
+    final m = item.primary;
+    final sender = item.fromMe
+        ? s.t('나', 'Me')
+        : widget.controller.senderLabelFor(m);
+    final body = m.text.trim().isNotEmpty
+        ? m.text.trim()
+        : (m.attachments.isNotEmpty
+              ? '📎 ${m.attachments.first.name}'
+              : s.t('(내용 없음)', '(empty)'));
+    return '[$sender] $body';
+  }
+
+  Future<void> _batchCopySelected(
+    AppStrings s,
+    List<TimelineMessage> selectedItems,
+  ) async {
+    if (selectedItems.isEmpty) return;
+    final combined = selectedItems
+        .map((item) => _formatTranscriptLine(item, s))
+        .join('\n');
+    await Clipboard.setData(ClipboardData(text: combined));
+    if (!mounted) return;
+    _exitSelectionMode();
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(
+            s.t(
+              '${selectedItems.length}개 메시지를 복사했습니다.',
+              'Copied ${selectedItems.length} messages.',
+            ),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _batchToggleStarSelected(
+    AppStrings s,
+    List<TimelineMessage> selectedItems,
+  ) async {
+    if (selectedItems.isEmpty) return;
+    final targetKey = _starredStorageKey;
+    final allStarred = selectedItems.every(_isTimelineItemStarred);
+    final next = Set<int>.from(_starredMsgIds);
+    if (allStarred) {
+      for (final item in selectedItems) {
+        next.remove(item.primary.id);
+        for (final id in item.ids) {
+          next.remove(id);
+        }
+      }
+    } else {
+      for (final item in selectedItems) {
+        next.add(item.primary.id);
+      }
+    }
+    setState(() {
+      _starredMsgIds = next;
+      _isSelectionMode = false;
+      _selectedMsgIds.clear();
+    });
+    await _persistStarredMsgIds(next, targetKey);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(
+            allStarred
+                ? s.t(
+                    '${selectedItems.length}개 메시지 즐겨찾기를 해제했습니다.',
+                    'Unstarred ${selectedItems.length} messages.',
+                  )
+                : s.t(
+                    '${selectedItems.length}개 메시지를 즐겨찾기했습니다.',
+                    'Starred ${selectedItems.length} messages.',
+                  ),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _batchCreateTaskFromSelected(
+    AppStrings s,
+    List<TimelineMessage> selectedItems,
+  ) async {
+    if (selectedItems.isEmpty) return;
+    final firstMsg = selectedItems.first.primary;
+    final initialTitle = _extractMessageTaskTitle(firstMsg.text, s);
+    final initialDesc = selectedItems
+        .map((item) => _formatTranscriptLine(item, s))
+        .join('\n');
+    _exitSelectionMode();
+    await _openCreateTaskSheet(
+      s: s,
+      initialTitle: initialTitle,
+      initialDescription: initialDesc,
+      roomId: widget.roomId == 'history' ? null : widget.roomId,
+      sourceMessageId: firstMsg.id > 0 ? firstMsg.id : null,
+    );
   }
 
   Future<void> _openStarredMessagesSheet(
@@ -992,6 +1281,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       _slashQuery = '';
       _slashManualOpen = false;
       _starredMsgIds = {};
+      _isSelectionMode = false;
+      _selectedMsgIds.clear();
       _searchOpen = false;
       _searchCtrl.clear();
       _searchQuery = '';
@@ -1058,6 +1349,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     _searchFocusNode.dispose();
     _searchCtrl.dispose();
     _scrollCtrl.dispose();
+    _textFocus.dispose();
     _textCtrl.dispose();
     super.dispose();
   }
@@ -4374,6 +4666,237 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     );
   }
 
+  PreferredSizeWidget _buildSelectionAppBar({
+    required AppStrings s,
+    required bool isDark,
+    required List<TimelineMessage> timeline,
+    required List<TimelineMessage> selectedItems,
+  }) {
+    final allSelected =
+        timeline.isNotEmpty && selectedItems.length == timeline.length;
+    final headerBg = isDark
+        ? AppColors.chatHeaderDark
+        : AppColors.chatHeaderLight;
+    final titleFg = isDark ? AppColors.darkText : AppColors.lightText;
+    final actionFg = isDark ? AppColors.teal : const Color(0xFF0A4F48);
+    return AppBar(
+      key: const Key('chat-multiselect-appbar'),
+      backgroundColor: headerBg,
+      foregroundColor: titleFg,
+      leading: Semantics(
+        button: true,
+        label: s.t('선택 취소', 'Cancel selection'),
+        child: IconButton(
+          key: const Key('chat-multiselect-cancel'),
+          tooltip: s.t('선택 취소', 'Cancel'),
+          visualDensity: VisualDensity.standard,
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          style: IconButton.styleFrom(minimumSize: const Size(48, 48)),
+          icon: Icon(Icons.close_rounded, color: titleFg),
+          onPressed: _exitSelectionMode,
+        ),
+      ),
+      title: Text(
+        s.t(
+          '${selectedItems.length}개 선택됨',
+          '${selectedItems.length} selected',
+        ),
+        key: const Key('chat-multiselect-count'),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.w700,
+          color: titleFg,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+      actions: [
+        Semantics(
+          button: true,
+          label: allSelected
+              ? s.t('전체 선택 해제', 'Clear selection')
+              : s.t('전체 선택', 'Select all'),
+          child: Tooltip(
+            message: allSelected
+                ? s.t('전체 선택 해제', 'Clear selection')
+                : s.t('전체 선택', 'Select all'),
+            child: TextButton(
+              key: const Key('chat-multiselect-select-all'),
+              style: TextButton.styleFrom(
+                foregroundColor: actionFg,
+                minimumSize: const Size(48, 48),
+                visualDensity: VisualDensity.standard,
+                tapTargetSize: MaterialTapTargetSize.padded,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+              ),
+              onPressed: timeline.isEmpty
+                  ? null
+                  : () => _toggleSelectAll(timeline),
+              child: Text(
+                allSelected ? s.t('해제', 'Clear') : s.t('전체 선택', 'Select All'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+      bottom: PreferredSize(
+        preferredSize: const Size.fromHeight(0.6),
+        child: Container(
+          height: 0.6,
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.08)
+              : Colors.black.withValues(alpha: 0.08),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBatchActionButton({
+    required Key key,
+    required IconData icon,
+    required String label,
+    required String tooltip,
+    required Color activeColor,
+    required Color disabledColor,
+    required bool enabled,
+    required VoidCallback onPressed,
+  }) {
+    final fg = enabled ? activeColor : disabledColor;
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: tooltip,
+      child: Tooltip(
+        message: tooltip,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: key,
+            borderRadius: BorderRadius.circular(12),
+            onTap: enabled ? onPressed : null,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 52),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(icon, size: 20, color: fg),
+                    const SizedBox(height: 2),
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: fg,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMultiSelectBar({
+    required AppStrings s,
+    required bool isDark,
+    required List<TimelineMessage> selectedItems,
+  }) {
+    final hasSelection = selectedItems.isNotEmpty;
+    final allSelectedStarred =
+        hasSelection && selectedItems.every(_isTimelineItemStarred);
+    final barBg = isDark ? AppColors.darkChrome : AppColors.lightCard;
+    final primaryFg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final starFg = isDark ? AppColors.amber : AppColors.amberLightText;
+    final disabledFg = isDark ? AppColors.darkMuted : AppColors.lightMuted;
+
+    return SafeArea(
+      top: false,
+      child: Container(
+        key: const Key('chat-multiselect-bar'),
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: barBg,
+          border: Border(
+            top: BorderSide(
+              color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+            ),
+          ),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: _buildBatchActionButton(
+                key: const Key('chat-multiselect-copy'),
+                icon: Icons.copy_rounded,
+                label: s.t('복사', 'Copy'),
+                tooltip: s.t('선택한 메시지 복사', 'Copy selected messages'),
+                activeColor: primaryFg,
+                disabledColor: disabledFg,
+                enabled: hasSelection,
+                onPressed: () =>
+                    unawaited(_batchCopySelected(s, selectedItems)),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: _buildBatchActionButton(
+                key: const Key('chat-multiselect-star'),
+                icon: allSelectedStarred
+                    ? Icons.star_rounded
+                    : Icons.star_outline_rounded,
+                label: allSelectedStarred
+                    ? s.t('해제', 'Unstar')
+                    : s.t('즐겨찾기', 'Star'),
+                tooltip: allSelectedStarred
+                    ? s.t('선택한 메시지 즐겨찾기 해제', 'Unstar selected messages')
+                    : s.t('선택한 메시지 즐겨찾기', 'Star selected messages'),
+                activeColor: starFg,
+                disabledColor: disabledFg,
+                enabled: hasSelection,
+                onPressed: () =>
+                    unawaited(_batchToggleStarSelected(s, selectedItems)),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: _buildBatchActionButton(
+                key: const Key('chat-multiselect-task'),
+                icon: Icons.push_pin_outlined,
+                label: s.t('업무 등록', 'Create Task'),
+                tooltip: s.t(
+                  '선택한 메시지로 업무 등록',
+                  'Create task from selected messages',
+                ),
+                activeColor: primaryFg,
+                disabledColor: disabledFg,
+                enabled: hasSelection,
+                onPressed: () =>
+                    unawaited(_batchCreateTaskFromSelected(s, selectedItems)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -4383,6 +4906,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final mutedTextAlpha = isDark ? 0.78 : 0.74;
     final rawMessages = widget.controller.messagesForRoom(widget.roomId);
     final timeline = widget.controller.timelineForRoom(widget.roomId);
+    final repliesByParentId = _buildRepliesByParentId(timeline);
+    final selectedItems = _isSelectionMode
+        ? timeline
+              .where((item) => _selectedMsgIds.contains(item.primary.id))
+              .toList()
+        : const <TimelineMessage>[];
     final typingPeers = widget.controller.typingPeersForRoom(widget.roomId);
     final pendingOutgoing = widget.controller.pendingOutgoingMessagesForRoom(
       widget.roomId,
@@ -4551,9 +5080,23 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         ? const BoxConstraints(minWidth: 36, minHeight: 36)
         : null;
 
-    return Scaffold(
+    return PopScope(
+      canPop: !_isSelectionMode,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _isSelectionMode) {
+          _exitSelectionMode();
+        }
+      },
+      child: Scaffold(
       backgroundColor: isDark ? AppColors.chatBgDark : AppColors.chatBgLight,
-      appBar: AppBar(
+      appBar: _isSelectionMode
+          ? _buildSelectionAppBar(
+              s: s,
+              isDark: isDark,
+              timeline: timeline,
+              selectedItems: selectedItems,
+            )
+          : AppBar(
         backgroundColor: isDark
             ? AppColors.chatHeaderDark
             : AppColors.chatHeaderLight,
@@ -5322,6 +5865,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                               timeline: timeline,
                               index: cursor,
                               msgById: msgById,
+                              repliesByParentId: repliesByParentId,
                               isDark: isDark,
                               isGroup: isGroup || isTaskTopic,
                               leadingOffset: loading ? 1 : 0,
@@ -5620,7 +6164,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 ],
               ),
             ),
-          if (isHistory)
+          if (_isSelectionMode)
+            _buildMultiSelectBar(
+              s: s,
+              isDark: isDark,
+              selectedItems: selectedItems,
+            )
+          else if (isHistory)
             SafeArea(
               top: false,
               child: Container(
@@ -6156,6 +6706,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         Expanded(
                           child: TextField(
                             controller: _textCtrl,
+                            focusNode: _textFocus,
                             minLines: 1,
                             maxLines: 4,
                             textInputAction: TextInputAction.send,
@@ -6306,6 +6857,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           ],
         ],
       ),
+    ),
     );
   }
 
@@ -6315,6 +6867,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     required List<TimelineMessage> timeline,
     required int index,
     required Map<int, ChatMessage> msgById,
+    required Map<int, List<ChatMessage>> repliesByParentId,
     required bool isDark,
     required bool isGroup,
     required int leadingOffset,
@@ -6378,6 +6931,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
     final isCompact = _chatDensity == _ChatDensity.compact;
     final isStarred = _isTimelineItemStarred(item);
+    final threadReplies = repliesByParentId[m.id] ?? const <ChatMessage>[];
+    final isSelected = _isSelectionMode && _selectedMsgIds.contains(m.id);
 
     final senderName = widget.controller.senderLabelFor(m);
     final botToBotSuffix =
@@ -6632,26 +7187,93 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           children: [
             if (showDatePill)
               Center(
-                child: Container(
-                  margin: const EdgeInsets.only(top: 4, bottom: 12),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 13,
-                    vertical: 4.5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? Colors.white.withValues(alpha: 0.08)
-                        : Colors.black.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    _formatDateBadge(m.sentAt, s),
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: isDark
-                          ? const Color(0xFFCBD5E1)
-                          : const Color(0xFF283C3B),
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 2, bottom: 6),
+                  child: Semantics(
+                    button: true,
+                    label:
+                        '${_formatDateBadge(m.sentAt, s)} · ${s.t('날짜로 이동', 'Jump to date')}',
+                    child: Tooltip(
+                      message: s.t('날짜로 이동', 'Jump to date'),
+                      child: Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          key: ValueKey('date-pill-${m.id}'),
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () => unawaited(
+                            _openJumpToDateSheet(
+                              s,
+                              timeline,
+                              leadingOffset: leadingOffset,
+                              totalItems: totalListItems,
+                            ),
+                          ),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minWidth: 48,
+                              minHeight: 48,
+                            ),
+                            child: Align(
+                              widthFactor: 1.0,
+                              alignment: Alignment.center,
+                              child: Container(
+                                key: ValueKey('date-pill-chip-${m.id}'),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 13,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? AppColors.darkCard
+                                      : AppColors.lightCard,
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: isDark
+                                        ? AppColors.darkBorder
+                                        : AppColors.lightBorder,
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.calendar_today_rounded,
+                                      size: 12,
+                                      color: isDark
+                                          ? AppColors.darkSoft
+                                          : AppColors.slateLightText,
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Flexible(
+                                      child: Text(
+                                        _formatDateBadge(m.sentAt, s),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: isDark
+                                              ? AppColors.darkSoft
+                                              : AppColors.slateLightText,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 2),
+                                    Icon(
+                                      Icons.expand_more_rounded,
+                                      size: 15,
+                                      color: isDark
+                                          ? AppColors.darkSoft
+                                          : AppColors.slateLightText,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -6730,7 +7352,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   ],
                 ),
               ),
-            Row(
+            Builder(
+              builder: (context) {
+                final messageRow = Row(
               mainAxisAlignment: alignRight
                   ? MainAxisAlignment.end
                   : MainAxisAlignment.start,
@@ -6811,7 +7435,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                     constraints: BoxConstraints(
                                       maxWidth:
                                           MediaQuery.of(context).size.width *
-                                          0.78,
+                                          (_isSelectionMode ? 0.68 : 0.78),
                                     ),
                                     padding: isCompact
                                         ? const EdgeInsets.symmetric(
@@ -6858,10 +7482,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                         bottomRight: const Radius.circular(14),
                                       ),
                                     ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
+                                    child: AbsorbPointer(
+                                      absorbing: _isSelectionMode,
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
                                         if (quoteWho != null &&
                                             quoteBody != null)
                                           Semantics(
@@ -7149,6 +7775,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                         ),
                                     ],
                                   ),
+                                    ),
                                 ),
                               ],
                             ),
@@ -7157,12 +7784,176 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         if (!alignRight) buildMetaColumn(alignRight: false),
                       ],
                     ),
+                    if (threadReplies.isNotEmpty)
+                      Semantics(
+                        button: true,
+                        label: s.t(
+                          '답장 ${threadReplies.length}개 보기',
+                          'View ${threadReplies.length} ${threadReplies.length == 1 ? 'reply' : 'replies'}',
+                        ),
+                        child: Tooltip(
+                          message: s.t('답장 스레드 보기', 'View reply thread'),
+                          child: Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              key: ValueKey('msg-thread-pill-${m.id}'),
+                              borderRadius: BorderRadius.circular(999),
+                              onTap: _isSelectionMode
+                                  ? () => _toggleMessageSelection(m.id)
+                                  : () => unawaited(
+                                      _openReplyThreadSheet(
+                                        rootMsg: m,
+                                        replies: threadReplies,
+                                        timeline: timeline,
+                                        leadingOffset: leadingOffset,
+                                        totalItems: totalListItems,
+                                      ),
+                                    ),
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  minWidth: 48,
+                                  minHeight: 48,
+                                ),
+                                child: Align(
+                                  widthFactor: 1.0,
+                                  alignment: Alignment.center,
+                                  child: Container(
+                                    key: ValueKey(
+                                      'msg-thread-pill-chip-${m.id}',
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isDark
+                                          ? AppColors.darkCard
+                                          : AppColors.lightCard,
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(
+                                        color:
+                                            (isDark
+                                                    ? AppColors.teal
+                                                    : AppColors.chatUnreadLight)
+                                                .withValues(
+                                                  alpha: isDark ? 0.50 : 0.45,
+                                                ),
+                                        width: 0.9,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            s.t(
+                                              '💬 ${threadReplies.length}개 답장',
+                                              '💬 ${threadReplies.length} ${threadReplies.length == 1 ? 'reply' : 'replies'}',
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                              color: isDark
+                                                  ? AppColors.teal
+                                                  : AppColors.chatUnreadLight,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 2),
+                                        Icon(
+                                          Icons.chevron_right_rounded,
+                                          size: 16,
+                                          color: isDark
+                                              ? AppColors.teal
+                                              : AppColors.chatUnreadLight,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
               if (isPeerB) ...[const SizedBox(width: 8), buildPeerAvatar()],
             ],
-          ),
+          );
+                if (!_isSelectionMode) {
+                  return messageRow;
+                }
+                final checkFill = isDark
+                    ? AppColors.teal
+                    : AppColors.chatUnreadLight;
+                final checkIconColor = isDark ? AppColors.darkBg : Colors.white;
+                final unselectedBorder = isDark
+                    ? AppColors.darkSoft
+                    : AppColors.slateLightText;
+                return Semantics(
+                  selected: isSelected,
+                  button: true,
+                  label: isSelected
+                      ? s.t('선택됨 · $senderName', 'Selected · $senderName')
+                      : s.t('선택 안 됨 · $senderName', 'Not selected · $senderName'),
+                  child: Material(
+                    color: isSelected
+                        ? checkFill.withValues(alpha: isDark ? 0.14 : 0.11)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(12),
+                    child: InkWell(
+                      key: ValueKey('msg-select-row-${m.id}'),
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => _toggleMessageSelection(m.id),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 4,
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Container(
+                              key: ValueKey('msg-select-check-${m.id}'),
+                              width: 22,
+                              height: 22,
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? checkFill
+                                    : (isDark
+                                          ? AppColors.darkCard
+                                          : AppColors.lightCard),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: isSelected
+                                      ? checkFill
+                                      : unselectedBorder,
+                                  width: 1.6,
+                                ),
+                              ),
+                              alignment: Alignment.center,
+                              child: isSelected
+                                  ? Icon(
+                                      Icons.check_rounded,
+                                      size: 14,
+                                      color: checkIconColor,
+                                    )
+                                  : null,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(child: messageRow),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
         ],
       ),
     ),
@@ -7428,6 +8219,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final isStarred = _isTimelineItemStarred(item);
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
       builder: (ctx) => SafeArea(
         child: SingleChildScrollView(
           child: Column(
@@ -7566,6 +8359,20 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 },
               ),
             ListTile(
+              key: const ValueKey('msg-action-select'),
+              minTileHeight: 48,
+              visualDensity: VisualDensity.standard,
+              leading: Icon(
+                Icons.checklist_rounded,
+                color: isDark ? AppColors.teal : AppColors.chatUnreadLight,
+              ),
+              title: Text(s.t('메시지 여러 개 선택', 'Select Messages')),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _enterSelectionMode(m.id);
+              },
+            ),
+            ListTile(
               key: const ValueKey('msg-action-add-task'),
               leading: const Icon(Icons.push_pin_outlined),
               title: Text(s.t('업무 현황판에 등록', 'Add to Task Board')),
@@ -7596,6 +8403,22 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final s = AppStrings.of(context, widget.controller);
     final initialTitle = _extractMessageTaskTitle(m.text, s);
     final initialDesc = m.text.trim();
+    await _openCreateTaskSheet(
+      s: s,
+      initialTitle: initialTitle,
+      initialDescription: initialDesc,
+      roomId: widget.roomId == 'history' ? null : widget.roomId,
+      sourceMessageId: m.id > 0 ? m.id : null,
+    );
+  }
+
+  Future<void> _openCreateTaskSheet({
+    required AppStrings s,
+    required String initialTitle,
+    required String initialDescription,
+    required String? roomId,
+    required int? sourceMessageId,
+  }) async {
     final initialAssignees = <String>{};
     if (widget.roomId.startsWith('direct:')) {
       final peerId = widget.roomId.substring(7);
@@ -7611,10 +8434,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       builder: (_) => _CreateTaskFromMessageSheet(
         controller: widget.controller,
         initialTitle: initialTitle,
-        initialDescription: initialDesc,
+        initialDescription: initialDescription,
         initialAssignees: initialAssignees,
-        roomId: widget.roomId,
-        sourceMessageId: m.id > 0 ? m.id : null,
+        roomId: roomId,
+        sourceMessageId: sourceMessageId,
       ),
     );
     if (created != true || !mounted) return;
@@ -9801,6 +10624,504 @@ class _StarredMessagesSheetState extends State<_StarredMessagesSheet> {
                   },
                 ),
               ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ChatDateEntry {
+  const _ChatDateEntry({
+    required this.dateKey,
+    required this.label,
+    required this.firstMessageId,
+    required this.messageCount,
+  });
+
+  final String dateKey;
+  final String label;
+  final int firstMessageId;
+  final int messageCount;
+}
+
+class _ReplyThreadAction {
+  const _ReplyThreadAction._({
+    this.jumpMessageId,
+    this.replyToRoot = false,
+  });
+
+  const _ReplyThreadAction.jump(int messageId)
+      : this._(jumpMessageId: messageId);
+
+  const _ReplyThreadAction.replyToRoot() : this._(replyToRoot: true);
+
+  final int? jumpMessageId;
+  final bool replyToRoot;
+}
+
+class _ReplyThreadSheet extends StatelessWidget {
+  const _ReplyThreadSheet({
+    required this.controller,
+    required this.rootMessage,
+    required this.replies,
+    required this.allowReply,
+  });
+
+  final HubController controller;
+  final ChatMessage rootMessage;
+  final List<ChatMessage> replies;
+  final bool allowReply;
+
+  String _formatItemTime(String iso, AppStrings s) {
+    try {
+      final dt = DateTime.parse(iso).toLocal();
+      return DateFormat(s.isEnglish ? 'MMM d, HH:mm' : 'M/d HH:mm').format(dt);
+    } catch (_) {
+      return '';
+    }
+  }
+
+  String _previewFor(ChatMessage m, AppStrings s) {
+    final clean = m.text.trim();
+    if (clean.isNotEmpty) return clean;
+    if (m.attachments.isNotEmpty) {
+      return s.t('📎 첨부파일', '📎 Attachment');
+    }
+    return s.t('메시지', 'Message');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context, controller);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accentFg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final primaryBg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final primaryFg = isDark ? AppColors.darkBg : Colors.white;
+    final subColor = isDark ? AppColors.darkSoft : AppColors.slateLightText;
+    final rootCardBg = isDark ? AppColors.darkCard : AppColors.lightBg;
+    final rootBorder = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final rootSender = controller.senderLabelFor(rootMessage);
+    final rootTime = _formatItemTime(rootMessage.sentAt, s);
+    final rootPreview = _previewFor(rootMessage, s);
+
+    return Padding(
+      key: const ValueKey('reply-thread-sheet'),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        0,
+        16,
+        MediaQuery.viewInsetsOf(context).bottom + 20,
+      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.78,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.forum_outlined, size: 20, color: accentFg),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    s.t(
+                      '답장 스레드 (${replies.length})',
+                      'Reply Thread (${replies.length})',
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Semantics(
+                  button: true,
+                  label: s.t('닫기', 'Close'),
+                  child: IconButton(
+                    key: const ValueKey('reply-thread-close-btn'),
+                    tooltip: s.t('닫기', 'Close'),
+                    visualDensity: VisualDensity.standard,
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ),
+              ],
+            ),
+            const Divider(height: 1),
+            const SizedBox(height: 10),
+            Semantics(
+              button: true,
+              label: '${s.t('원본 메시지', 'Original message')} · $rootSender',
+              child: Material(
+                color: rootCardBg,
+                borderRadius: BorderRadius.circular(12),
+                child: InkWell(
+                  key: ValueKey('thread-root-${rootMessage.id}'),
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => Navigator.of(
+                    context,
+                  ).pop(_ReplyThreadAction.jump(rootMessage.id)),
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: rootBorder),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: primaryBg,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                s.t('원본', 'Root'),
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: primaryFg,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                rootSender,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            if (rootTime.isNotEmpty) ...[
+                              const SizedBox(width: 8),
+                              Text(
+                                rootTime,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                  color: subColor,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          rootPreview,
+                          maxLines: 4,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 13.5, height: 1.4),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              s.t(
+                '답장 ${replies.length}개',
+                '${replies.length} ${replies.length == 1 ? 'reply' : 'replies'}',
+              ),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: subColor,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                itemCount: replies.length,
+                separatorBuilder: (_, _) => const Divider(height: 1),
+                itemBuilder: (ctx, i) {
+                  final reply = replies[i];
+                  final sender = controller.senderLabelFor(reply);
+                  final timeStr = _formatItemTime(reply.sentAt, s);
+                  final preview = _previewFor(reply, s);
+                  return Semantics(
+                    button: true,
+                    label: '$sender $preview',
+                    child: InkWell(
+                      key: ValueKey('thread-reply-${reply.id}'),
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => Navigator.of(
+                        context,
+                      ).pop(_ReplyThreadAction.jump(reply.id)),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 8,
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            sender,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ),
+                                        if (timeStr.isNotEmpty) ...[
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            timeStr,
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                              color: subColor,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      preview,
+                                      maxLines: 3,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: subColor,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 20,
+                                color: subColor,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            if (allowReply) ...[
+              const SizedBox(height: 10),
+              Semantics(
+                button: true,
+                label: s.t('이 스레드에 답장', 'Reply to Thread'),
+                child: FilledButton.icon(
+                  key: const Key('reply-thread-reply-btn'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(double.infinity, 48),
+                    visualDensity: VisualDensity.standard,
+                    backgroundColor: primaryBg,
+                    foregroundColor: primaryFg,
+                  ),
+                  onPressed: () => Navigator.of(
+                    context,
+                  ).pop(const _ReplyThreadAction.replyToRoot()),
+                  icon: const Icon(Icons.reply_rounded, size: 18),
+                  label: Text(
+                    s.t('이 스레드에 답장', 'Reply to Thread'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _JumpToDateSheet extends StatelessWidget {
+  const _JumpToDateSheet({
+    required this.controller,
+    required this.entries,
+  });
+
+  final HubController controller;
+  final List<_ChatDateEntry> entries;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context, controller);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accentFg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final badgeBg = isDark ? AppColors.darkCard : AppColors.lightBg;
+    final badgeBorder = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final badgeFg = isDark ? AppColors.darkSoft : AppColors.slateLightText;
+
+    return Padding(
+      key: const ValueKey('jump-to-date-sheet'),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        0,
+        16,
+        MediaQuery.viewInsetsOf(context).bottom + 20,
+      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.65,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.calendar_month_rounded, size: 20, color: accentFg),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    s.t('날짜로 이동', 'Jump to Date'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Semantics(
+                  button: true,
+                  label: s.t('닫기', 'Close'),
+                  child: IconButton(
+                    key: const ValueKey('jump-date-close-btn'),
+                    tooltip: s.t('닫기', 'Close'),
+                    visualDensity: VisualDensity.standard,
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ),
+              ],
+            ),
+            const Divider(height: 1),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                itemCount: entries.length,
+                separatorBuilder: (_, _) => const Divider(height: 1),
+                itemBuilder: (ctx, i) {
+                  final entry = entries[i];
+                  return Semantics(
+                    button: true,
+                    label:
+                        '${entry.label} · ${s.t('${entry.messageCount}개 메시지', '${entry.messageCount} messages')}',
+                    child: InkWell(
+                      key: ValueKey('jump-date-item-${entry.firstMessageId}'),
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () =>
+                          Navigator.of(context).pop(entry.firstMessageId),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 10,
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  entry.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Container(
+                                key: ValueKey(
+                                  'jump-date-count-${entry.firstMessageId}',
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: badgeBg,
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(color: badgeBorder),
+                                ),
+                                child: Text(
+                                  s.t(
+                                    '${entry.messageCount}개',
+                                    '${entry.messageCount}',
+                                  ),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                    color: badgeFg,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
           ],
         ),
       ),
