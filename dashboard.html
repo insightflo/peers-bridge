@@ -1629,9 +1629,10 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  .quiet-hours-btn[aria-pressed="true"]{background:#2d2108;color:#fde68a;border-color:#855c18}
  :root[data-theme="light"] .quiet-hours-btn[aria-pressed="true"]{background:#fef3c7;color:#92400e;border-color:#f59e0b}
  /* #85 Persistent Offline Outbox Queue */
- .ktm-outbox-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 12px;border-top:1px solid #855c18;background:#2d2108;color:#fde68a;font-size:11.5px;z-index:var(--z-sticky)}
+ .ktm-outbox-bar{display:flex;flex-direction:column;align-items:stretch;gap:6px;padding:6px 12px;border-top:1px solid #855c18;background:#2d2108;color:#fde68a;font-size:11.5px;z-index:var(--z-sticky)}
  :root[data-theme="light"] .ktm-outbox-bar{border-top-color:#f59e0b;background:#fef3c7;color:#92400e}
- .ktm-outbox-acts{display:flex;align-items:center;gap:6px}
+ .ktm-outbox-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+ .ktm-outbox-acts{display:flex;align-items:center;gap:6px;flex-shrink:0}
  .ktm-outbox-btn{padding:3px 9px;font-size:11px;font-weight:700;border-radius:7px;border:1px solid #855c18;background:#141e2d;color:#fde68a}
  :root[data-theme="light"] .ktm-outbox-btn{border-color:#d97706;background:#ffffff;color:#92400e}
  /* #86 Large-Room Windowing Load Older Button */
@@ -1843,6 +1844,48 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  }
  @media (prefers-reduced-motion: reduce){
   .more-tools-btn,.more-tools-menu,.more-tools-menu button{transition:none!important}
+ }
+ /* --- Chat UX: Unanswered Jump Bar & Composer Dismiss Controls --- */
+ .ktm-room-unans-badge{cursor:pointer}
+ .ktm-unanswered-jump-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 12px;border-bottom:1px solid #855c18;background:#241a08;color:#fde68a;font-size:11.5px;flex-shrink:0}
+ :root[data-theme="light"] .ktm-unanswered-jump-bar{border-bottom-color:#f59e0b;background:#fffbeb;color:#78350f}
+ .ktm-unanswered-jump-bar[hidden]{display:none!important}
+ .ktm-unanswered-jump-btn{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;padding:4px 11px;border-radius:999px;border:1px solid #b47818;background:#3b290a;color:#fef3c7;font-size:11.5px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity 140ms ease-out,transform 140ms ease-out}
+ :root[data-theme="light"] .ktm-unanswered-jump-btn{border-color:#d97706;background:#fef3c7;color:#78350f}
+ .ktm-unanswered-jump-btn:hover{opacity:.92}
+ .ktm-unanswered-jump-btn:focus-visible,.ktm-unanswered-jump-dismiss:focus-visible,.ktm-status-dismiss:focus-visible,.ktm-outbox-item-del:focus-visible,.ktm-queue-clear-all:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+ .ktm-unanswered-jump-dismiss{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border-radius:7px;border:1px solid #855c18;background:#241a08;color:#fde68a;font-size:12px;font-weight:700;line-height:1;flex-shrink:0;transition:opacity 140ms ease-out,transform 140ms ease-out}
+ :root[data-theme="light"] .ktm-unanswered-jump-dismiss{border-color:#d97706;background:#fffbeb;color:#78350f}
+ .ktm-unanswered-jump-dismiss:hover{opacity:.85}
+ .ktm-status-row{display:flex;align-items:center;gap:6px;margin:0}
+ .ktm-status-row[hidden]{display:none!important}
+ .ktm-status-row .inline-status{flex:1;min-width:0;margin:0}
+ .ktm-status-dismiss{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border-radius:7px;border:1px solid #9f3a52;background:#2a1720;color:#fecdd3;font-size:12px;font-weight:700;line-height:1;flex-shrink:0;transition:opacity 140ms ease-out,transform 140ms ease-out}
+ :root[data-theme="light"] .ktm-status-dismiss{border-color:#fda4af;background:#fff1f2;color:#9f1239}
+ .ktm-status-row.success .ktm-status-dismiss{border-color:#28554d;background:#102922;color:#a7f3d0}
+ :root[data-theme="light"] .ktm-status-row.success .ktm-status-dismiss{border-color:#6ee7b7;background:#ecfdf5;color:#065f46}
+ .ktm-status-dismiss:hover{opacity:.88}
+ .ktm-outbox-list{display:flex;flex-direction:column;gap:4px;max-height:140px;overflow-y:auto}
+ .ktm-outbox-list[hidden]{display:none!important}
+ .ktm-outbox-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 8px;border-radius:7px;border:1px solid #855c18;background:#1f1606;color:#fde68a;font-size:11px;line-height:1.35;min-width:0}
+ :root[data-theme="light"] .ktm-outbox-item{border-color:#d97706;background:#fffbeb;color:#78350f}
+ .ktm-outbox-item-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .ktm-outbox-item-del{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;padding:0;border-radius:6px;border:1px solid #9f3a52;background:#2f141e;color:#fecdd3;font-size:11px;font-weight:700;line-height:1;flex-shrink:0;transition:opacity 140ms ease-out,transform 140ms ease-out}
+ :root[data-theme="light"] .ktm-outbox-item-del{border-color:#fda4af;background:#fff1f2;color:#9f1239}
+ .ktm-outbox-item-del:hover{opacity:.88}
+ .ktm-queue-clear-all{padding:3px 9px;border-radius:7px;border:1px solid #9f3a52;background:#2f141e;color:#fecdd3;font-size:11px;font-weight:700;line-height:1.3;white-space:nowrap;flex-shrink:0;transition:opacity 140ms ease-out,transform 140ms ease-out}
+ :root[data-theme="light"] .ktm-queue-clear-all{border-color:#fda4af;background:#fff1f2;color:#9f1239}
+ .ktm-queue-clear-all:hover:not(:disabled){opacity:.9}
+ .kt-opt-btn.discard{border-color:#9f3a52;background:#2f141e;color:#fecdd3;font-weight:600;transition:opacity 140ms ease-out,transform 140ms ease-out}
+ :root[data-theme="light"] .kt-opt-btn.discard{border-color:#fda4af;background:#fff1f2;color:#9f1239}
+ @media (max-width: 760px){
+  .ktm-unanswered-jump-bar{padding:4px 9px;gap:6px}
+  .ktm-unanswered-jump-btn{padding:3px 9px;font-size:11px}
+  .ktm-unanswered-jump-dismiss{width:22px;height:22px}
+  .ktm-outbox-bar{padding:5px 9px}
+ }
+ @media (prefers-reduced-motion: reduce){
+  .ktm-unanswered-jump-btn,.ktm-unanswered-jump-dismiss,.ktm-status-dismiss,.ktm-outbox-item-del,.ktm-queue-clear-all,.kt-opt-btn.discard{transition:none!important}
  }
  </style>
 </head>
@@ -2759,6 +2802,10 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
     <button type="button" id="ktmGoalCancelBtn" class="ktm-goal-act" aria-label="대화방 목표 편집 취소">취소</button>
    </form>
   </div>
+  <div id="ktmUnansweredJumpBar" class="ktm-unanswered-jump-bar" role="region" aria-label="미응답 메시지 이동" hidden>
+   <button type="button" id="ktmUnansweredJumpBtn" class="ktm-unanswered-jump-btn" aria-label="미응답 메시지로 이동">⏳ 미응답 0건 · 이동</button>
+   <button type="button" id="ktmUnansweredJumpDismissBtn" class="ktm-unanswered-jump-dismiss" aria-label="미응답 이동 바 닫기" title="닫기">✕</button>
+  </div>
   <div id="ktmOfflineSvcBanner" class="ktm-svc-banner" hidden><span id="ktmOfflineSvcText">이 봇은 아직 연결 설정이 완료되지 않았습니다</span><button type="button" id="ktmOfflineSvcGuide" class="primary">🧭 설정 마법사 열기</button></div>
   <div id="ktmMutedBanner" class="ktm-svc-banner" hidden><span id="ktmMutedText"></span><button type="button" id="ktmMutedResumeBtn" class="primary">▶ 지금 재개</button></div>
   <div id="ktmSummaryPanel" class="ktm-summary-panel" hidden>
@@ -2807,11 +2854,14 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    </div>
   </div>
   <div id="ktmOutboxBar" class="ktm-outbox-bar" role="region" aria-label="오프라인 발신 대기열" hidden>
-   <span id="ktmOutboxText">오프라인 발신 대기: 0건</span>
-   <div class="ktm-outbox-acts">
-    <button type="button" id="ktmOutboxRetryBtn" class="ktm-outbox-btn" aria-label="오프라인 메시지 모두 재전송">↻ 모두 재전송</button>
-    <button type="button" id="ktmOutboxDiscardBtn" class="ktm-outbox-btn" aria-label="오프라인 대기열 비우기">비우기</button>
+   <div class="ktm-outbox-head">
+    <span id="ktmOutboxText">오프라인 발신 대기: 0건</span>
+    <div class="ktm-outbox-acts">
+     <button type="button" id="ktmOutboxRetryBtn" class="ktm-outbox-btn" aria-label="오프라인 메시지 모두 재전송">↻ 모두 재전송</button>
+     <button type="button" id="ktmOutboxDiscardBtn" class="ktm-outbox-btn" aria-label="오프라인 대기열 비우기">비우기</button>
+    </div>
    </div>
+   <div id="ktmOutboxList" class="ktm-outbox-list" hidden></div>
   </div>
   <div id="ktmQueueBar" class="ktm-queue-bar" hidden></div>
   <form id="ktmForm" class="ktm-compose">
@@ -2820,7 +2870,10 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    <div id="ktmReplyBar" class="ktm-reply-bar" hidden><div class="ktm-reply-info"><strong id="ktmReplyWho"></strong><span id="ktmReplyPrev"></span></div><button type="button" id="ktmReplyCancel" class="ktm-reply-cancel" aria-label="Cancel reply" title="답장 취소">×</button></div>
    <div class="ktm-target-bar"><span id="ktmTargetSummary">받는 대상: —</span><span id="ktmSenderTag">보내는 사람: 나</span></div>
    <div id="ktmFileBar" class="ktm-file-bar" hidden></div>
-   <div id="ktmStatus" class="inline-status" role="status" hidden></div>
+   <div id="ktmStatusRow" class="ktm-status-row" hidden>
+    <div class="inline-status" id="ktmStatus" role="status" aria-live="polite" hidden></div>
+    <button type="button" id="ktmStatusDismissBtn" class="ktm-status-dismiss" aria-label="알림 닫기" title="닫기">✕</button>
+   </div>
    <div id="ktmVoiceBar" class="ktm-voice-bar" hidden>
     <div class="v-left"><span class="v-dot"></span><span id="ktmVoiceStatusText">듣는 중… (입력창 확인 후 전송)</span></div>
     <div class="v-right">
@@ -3365,7 +3418,24 @@ document.addEventListener('selectionchange', () => {
 const num = value => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
 function el(tag, className, content) { const node = document.createElement(tag); if (className) node.className = className; if (content != null) node.textContent = text(content); return node; }
 function svg(tag, attrs = {}, content) { const node = document.createElementNS(NS, tag); for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, text(value)); if (content != null) node.textContent = text(content); return node; }
-function status(id, message, kind = 'error') { const node = $(id); node.textContent = text(message); node.hidden = !message; node.classList.toggle('error', kind === 'error'); node.classList.toggle('success', kind === 'success'); }
+function status(id, message, kind = 'error') {
+ const node = $(id);
+ if (!node) return;
+ const msg = text(message);
+ const hasMsg = Boolean(msg.trim());
+ node.textContent = msg;
+ node.hidden = !hasMsg;
+ node.classList.toggle('error', kind === 'error' || kind === 'bad');
+ node.classList.toggle('success', kind === 'success' || kind === 'ok');
+ if (id === 'ktmStatus') {
+  const row = $('ktmStatusRow');
+  if (row) {
+   row.hidden = !hasMsg;
+   row.classList.toggle('error', hasMsg && (kind === 'error' || kind === 'bad'));
+   row.classList.toggle('success', hasMsg && (kind === 'success' || kind === 'ok'));
+  }
+ }
+}
 function relative(value) { const ms = Date.parse(value); if (!Number.isFinite(ms)) return t('기록 없음', 'Never seen'); const seconds = Math.max(0, Math.floor((Date.now() - ms) / 1000)); return seconds < 60 ? t(seconds + '초 전', seconds + 's ago') : seconds < 3600 ? t(Math.floor(seconds / 60) + '분 전', Math.floor(seconds / 60) + 'm ago') : seconds < 86400 ? t(Math.floor(seconds / 3600) + '시간 전', Math.floor(seconds / 3600) + 'h ago') : t(Math.floor(seconds / 86400) + '일 전', Math.floor(seconds / 86400) + 'd ago'); }
 const online = peer => peer.status === 'online';
 const managed = peer => peer.managed === true || peer.managed === 1;
@@ -6393,6 +6463,127 @@ function buildHostCliBotsPayload(entries) {
  return { bots };
 }
 // --- End Post-v0.8.0 UX Pure Helpers ---
+// --- Chat UX Unanswered & Composer Dismiss Pure Helpers ---
+function collectRoomUnansweredMsgIds(items, nowMs = Date.now(), opts = {}) {
+ if (!Array.isArray(items) || !items.length) return [];
+ const now = Number.isFinite(Number(nowMs)) ? Number(nowMs) : Date.now();
+ const thresholdMs = (opts && Number.isFinite(Number(opts.thresholdMs)))
+  ? Number(opts.thresholdMs)
+  : (typeof UNANSWERED_UI_THRESHOLD_MS === 'number' ? UNANSWERED_UI_THRESHOLD_MS : 2 * 60 * 1000);
+ const isSystemItem = item => {
+  if (!item || typeof item !== 'object') return true;
+  if (item.system === true || item.is_system === true) return true;
+  const k = String(item.kind || item.type || '').trim().toLowerCase();
+  if (k === 'system') return true;
+  const sender = String(item.from_id || item.fromId || '').trim().toLowerCase();
+  if (sender === 'system') return true;
+  return false;
+ };
+ const isTargetHuman = (peerId, rec) => {
+  const roleStr = String((rec && (rec.role || rec.to_role || rec.target_role)) || '').trim().toLowerCase();
+  if (roleStr === 'human') return true;
+  if (opts && typeof opts.isHumanPeer === 'function') return Boolean(opts.isHumanPeer(peerId, rec));
+  if (opts && Array.isArray(opts.peers)) {
+   const target = opts.peers.find(p => p && String(p.id) === String(peerId));
+   if (target) return String(target.role || '').trim().toLowerCase() === 'human';
+   return Boolean(opts.strictPeerLookup);
+  }
+  if (typeof peers === 'function') {
+   const pList = peers();
+   const target = Array.isArray(pList) ? pList.find(p => p && String(p.id) === String(peerId)) : null;
+   if (!target) return true;
+   return typeof isHuman === 'function' ? Boolean(isHuman(target)) : String(target.role || '').trim().toLowerCase() === 'human';
+  }
+  return false;
+ };
+ const matches = [];
+ for (let idx = 0; idx < items.length; idx++) {
+  const item = items[idx];
+  if (isSystemItem(item)) continue;
+  const msgId = item.id != null && item.id !== ''
+   ? item.id
+   : (Array.isArray(item.ids) && item.ids.length ? item.ids[0] : null);
+  if (msgId == null || msgId === '') continue;
+  let qualified = false;
+  if (opts && typeof opts.unansweredMinutes === 'function') {
+   const mins = opts.unansweredMinutes(item, now);
+   if (mins !== null && mins !== undefined && Number(mins) > 0) qualified = true;
+  } else if (typeof unansweredMinutesForMsg === 'function' && !(opts && (opts.peers || opts.isHumanPeer)) && Array.isArray(item.recipients)) {
+   const mins = unansweredMinutesForMsg(item, now);
+   if (mins !== null && mins !== undefined && Number(mins) > 0) qualified = true;
+  } else {
+   const recs = Array.isArray(item.recipients) ? item.recipients : [item];
+   for (const rec of recs) {
+    if (!rec || typeof rec !== 'object') continue;
+    const isDel = rec.delivered === true || rec.delivered === 1;
+    if (!isDel || rec.replied_at) continue;
+    const targetId = rec.id != null ? rec.id : rec.to_id;
+    if (isTargetHuman(targetId, rec)) continue;
+    const stamp = Date.parse(rec.sent_at || item.sent_at || '');
+    if (!Number.isFinite(stamp) || now - stamp < thresholdMs) continue;
+    qualified = true;
+    break;
+   }
+  }
+  if (!qualified) continue;
+  const ts = Date.parse(item.sent_at || (Array.isArray(item.recipients) && item.recipients[0] && item.recipients[0].sent_at) || '');
+  const numericId = Number(msgId);
+  matches.push({
+   id: msgId,
+   key: String(msgId),
+   ts: Number.isFinite(ts) ? ts : idx,
+   numericId: Number.isFinite(numericId) ? numericId : idx,
+   idx,
+  });
+ }
+ matches.sort((a, b) => (a.ts - b.ts) || (a.numericId - b.numericId) || (a.idx - b.idx));
+ const seen = new Set();
+ const out = [];
+ for (const m of matches) {
+  if (seen.has(m.key)) continue;
+  seen.add(m.key);
+  out.push(m.id);
+ }
+ return out;
+}
+function nextUnansweredJumpIndex(currentIndex, totalCount) {
+ const total = Number.isFinite(Number(totalCount)) ? Math.floor(Number(totalCount)) : 0;
+ if (total <= 0) return -1;
+ const cur = Number.isFinite(Number(currentIndex)) ? Math.floor(Number(currentIndex)) : -1;
+ if (cur < 0) return 0;
+ return (cur + 1) % total;
+}
+function computeExpandedWindowLimit(items, targetMsgId, currentLimit = 120, step = 120) {
+ const list = Array.isArray(items) ? items : [];
+ const curLim = Number.isFinite(Number(currentLimit)) && Number(currentLimit) > 0 ? Math.floor(Number(currentLimit)) : 120;
+ const stepSize = Number.isFinite(Number(step)) && Number(step) > 0 ? Math.floor(Number(step)) : 120;
+ if (targetMsgId == null || targetMsgId === '' || !list.length) {
+  return { found: false, requiredLimit: curLim, expanded: false, index: -1 };
+ }
+ const targetStr = String(targetMsgId);
+ const idx = list.findIndex(it => {
+  if (!it || typeof it !== 'object') return false;
+  if (it.id != null && String(it.id) === targetStr) return true;
+  return Array.isArray(it.ids) && it.ids.some(x => String(x) === targetStr);
+ });
+ if (idx < 0) return { found: false, requiredLimit: curLim, expanded: false, index: -1 };
+ const needed = list.length - idx;
+ if (curLim >= needed) return { found: true, requiredLimit: curLim, expanded: false, index: idx };
+ const stepped = Math.ceil((needed + 10) / stepSize) * stepSize;
+ const requiredLimit = Math.min(list.length, Math.max(needed, stepped));
+ return { found: true, requiredLimit, expanded: true, index: idx };
+}
+function formatUnansweredJumpLabel(count, activeIndex, langCode = 'ko') {
+ const total = Math.max(0, Math.floor(Number(count) || 0));
+ if (total <= 0) return langCode === 'ko' ? '⏳ 미응답 0건 · 이동' : '⏳ 0 unanswered · Jump';
+ const pos = (Number.isFinite(Number(activeIndex)) && Number(activeIndex) >= 0 && Number(activeIndex) < total)
+  ? Math.floor(Number(activeIndex)) + 1
+  : 1;
+ return langCode === 'ko'
+  ? ('⏳ 미응답 ' + total + '건 · 이동 (' + pos + '/' + total + ')')
+  : ('⏳ ' + total + ' unanswered · Jump (' + pos + '/' + total + ')');
+}
+// --- End Chat UX Unanswered & Composer Dismiss Pure Helpers ---
 function mePeer() { return peers().find(isHuman) || null; }
 function botPeers() { return orderedPeers().filter(p => !isHost(p) && !isHuman(p)); }
 function peerLabel(peer) {
@@ -7677,7 +7868,9 @@ function ensureRoomHistory(roomId, {force = false, previewOnly = false} = {}) {
   if (dlg && dlg.open) {
    if (!previewOnly && roomId === activeRoomId) {
     advanceAutoReadBaselineFromMessages(roomId, merged);
-    renderMessenger(true);
+    const keepUnansweredFocus = typeof ktmUnansweredJumpState !== 'undefined' && ktmUnansweredJumpState && ktmUnansweredJumpState.roomId === roomId && ktmUnansweredJumpState.index >= 0 && typeof ktmUnansweredAutoJumpedNonce !== 'undefined' && typeof ktmRoomOpenNonce !== 'undefined' && ktmUnansweredAutoJumpedNonce === ktmRoomOpenNonce;
+    if (keepUnansweredFocus) { renderMessengerSidebar(); renderMessengerMain(false, true); }
+    else renderMessenger(true);
    } else renderMessengerSidebar();
   }
  }).catch(() => {}).finally(() => {
@@ -11224,6 +11417,17 @@ function applyStaticLang() {
  setAria('ktmSoundBtn', typeof soundAlertEnabled !== 'undefined' && soundAlertEnabled ? '알림음 끄기' : '알림음 켜기', typeof soundAlertEnabled !== 'undefined' && soundAlertEnabled ? 'Mute sound chime' : 'Enable sound chime');
  setTitle('ktmSoundBtn', '새 메시지·승인 알림음 켜기/끄기', 'Toggle sound chime for incoming messages & approvals');
  setAria('ktmComposerToolbar', '메시지 서식 도구', 'Message formatting toolbar');
+ setAria('ktmUnansweredJumpBar', '미응답 메시지 이동', 'Unanswered messages jump bar');
+ setAria('ktmUnansweredJumpBtn', '미응답 메시지로 이동', 'Jump to unanswered message');
+ setAria('ktmUnansweredJumpDismissBtn', '미응답 이동 바 닫기', 'Dismiss unanswered jump bar');
+ setTitle('ktmUnansweredJumpDismissBtn', '닫기', 'Dismiss');
+ setAria('ktmStatusDismissBtn', '알림 닫기', 'Dismiss status alert');
+ setTitle('ktmStatusDismissBtn', '닫기', 'Dismiss');
+ setAria('ktmOutboxBar', '오프라인 발신 대기열', 'Offline outbox queue');
+ setTxt('#ktmOutboxRetryBtn', '↻ 모두 재전송', '↻ Retry all');
+ setAria('ktmOutboxRetryBtn', '오프라인 메시지 모두 재전송', 'Retry all offline messages');
+ setTxt('#ktmOutboxDiscardBtn', '비우기', 'Clear all');
+ setAria('ktmOutboxDiscardBtn', '오프라인 대기열 비우기', 'Clear offline outbox');
  setAria('ktmFmtBoldBtn', '굵게', 'Bold');
  setTitle('ktmFmtBoldBtn', '굵게 (**text**)', 'Bold (**text**)');
  setAria('ktmFmtCodeBtn', '인라인 코드', 'Inline code');
@@ -11293,6 +11497,8 @@ function applyStaticLang() {
  if (typeof renderThreadDrawerIfOpen === 'function') renderThreadDrawerIfOpen();
  if (typeof syncR4StaticLang === 'function') syncR4StaticLang();
  if (typeof syncR5StaticLang === 'function') syncR5StaticLang();
+ if (typeof renderKtmOutboxBar === 'function') renderKtmOutboxBar();
+ if (typeof renderKtmUnansweredJumpBar === 'function') renderKtmUnansweredJumpBar();
  if (typeof syncDensityBtnUi === 'function') syncDensityBtnUi();
  if (typeof syncSoundBtnUi === 'function') syncSoundBtnUi();
  if (typeof syncBookmarksHeaderUi === 'function') syncBookmarksHeaderUi();
@@ -12286,6 +12492,44 @@ async function cancelQueuedMessage(messageId, btnEl) {
   if (btnEl) btnEl.disabled = false;
  }
 }
+async function cancelAllQueuedMessagesForRoom(pendingMessages, btnEl) {
+ const list = Array.isArray(pendingMessages) ? pendingMessages.filter(m => m && m.id != null) : [];
+ if (!list.length) return;
+ if (btnEl) btnEl.disabled = true;
+ let okCount = 0;
+ let conflictCount = 0;
+ let failMsg = '';
+ try {
+  const results = await Promise.allSettled(
+   list.map(m => api('/api/messages/' + encodeURIComponent(String(m.id)), { method: 'DELETE' }).then(() => m.id))
+  );
+  for (const res of results) {
+   if (res.status === 'fulfilled') {
+    okCount += 1;
+    purgeMessageIdFromLocalState(res.value);
+   } else if (res.reason && res.reason.status === 409) {
+    conflictCount += 1;
+   } else if (!failMsg && res.reason) {
+    failMsg = res.reason.message || String(res.reason);
+   }
+  }
+  if (okCount > 0) {
+   showToast(t('대기 중인 메시지 ' + okCount + '건을 모두 삭제했습니다.', 'Cleared ' + okCount + ' queued messages.'), 'success');
+   status('ktmStatus', '');
+  } else if (conflictCount > 0) {
+   const msg = t('이미 전달된 메시지입니다.', 'Messages were already delivered.');
+   showToast(msg, 'warn');
+   status('ktmStatus', msg, 'error');
+  } else if (failMsg) {
+   showToast(failMsg, 'warn');
+   status('ktmStatus', failMsg, 'error');
+  }
+  renderMessenger(false);
+  await refresh();
+ } finally {
+  if (btnEl) btnEl.disabled = false;
+ }
+}
 async function interruptWorkingBotsInActiveRoom() {
  const cfg = roomConfig(activeRoomId);
  if (!cfg || cfg.type === 'history') return;
@@ -12390,6 +12634,15 @@ function renderMessengerQueueBar(cfg, raw) {
   list.append(chip);
  }
  frag.append(list);
+ const clearAllBtn = el('button', 'ktm-queue-clear-all', t('모두 삭제', 'Clear all'));
+ clearAllBtn.type = 'button';
+ clearAllBtn.title = t('대기열 모두 삭제', 'Clear all queued messages');
+ clearAllBtn.setAttribute('aria-label', t('대기열 모두 삭제', 'Clear all queued messages'));
+ clearAllBtn.addEventListener('click', event => {
+  event.stopPropagation();
+  void cancelAllQueuedMessagesForRoom(pending, clearAllBtn);
+ });
+ frag.append(clearAllBtn);
  bar.replaceChildren(frag);
 }
 function renderMessengerWorkBar(cfg) {
@@ -12823,6 +13076,17 @@ function selectMessengerRoom(nextRoomId, opts = {}) {
   clearRoomUnreadDivider(activeRoomId);
  }
  activeRoomId = nextRoomId;
+ ktmRoomOpenNonce += 1;
+ ktmUnansweredJumpState = {
+  roomId: activeRoomId,
+  ids: [],
+  index: -1,
+  hiddenNonce: -1,
+  forceJumpOnHistoryLoad: Boolean(opts && opts.focusUnanswered),
+ };
+ if (opts && opts.explicitJump) {
+  ktmUnansweredAutoJumpedNonce = ktmRoomOpenNonce;
+ }
  syncRoomDraftOnSwitch(activeRoomId);
  ktmRoomSearchState.index = 0;
  hideGroupEditor();
@@ -12836,6 +13100,7 @@ function selectMessengerRoom(nextRoomId, opts = {}) {
  if (typeof closeGalleryDrawer === 'function') closeGalleryDrawer(false);
  if (typeof closeKtmGoalEditor === 'function') closeKtmGoalEditor(false);
  clearKtmReply();
+ if (typeof renderKtmOutboxBar === 'function') renderKtmOutboxBar();
  if (typeof syncKtmComposerMeta === 'function') syncKtmComposerMeta();
  renderMessenger(true);
  if (typeof renderKtmGoalBar === 'function') renderKtmGoalBar(activeRoomId);
@@ -13014,7 +13279,14 @@ function renderMessengerSidebar() {
   }
   if (bot) {
    const unansBadge = peerUnansweredBadge(bot);
-   if (unansBadge) nameWrap.append(document.createTextNode(' '), unansBadge);
+   if (unansBadge) {
+    unansBadge.classList.add('ktm-room-unans-badge');
+    unansBadge.addEventListener('click', ev => {
+     ev.stopPropagation();
+     selectMessengerRoom(cfg.id, { focusUnanswered: true });
+    });
+    nameWrap.append(document.createTextNode(' '), unansBadge);
+   }
   }
   if (hasDraft) {
    const db = el('span','ktm-draft-badge',t('임시저장','Draft'));
@@ -13508,6 +13780,8 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
  renderMessengerTypingBar(cfg, raw);
  renderMessengerQueueBar(cfg, raw);
  renderKtmApprovalBanner();
+ const unansweredIds = isHistory ? [] : collectRoomUnansweredMsgIds(timeline);
+ renderKtmUnansweredJumpBar(cfg, unansweredIds);
  const msgSig = [
   cfg.id,
   lang,
@@ -13532,7 +13806,8 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
  const needsMessageRebuild = scrollToBottom || log.dataset.renderSig !== msgSig;
  if (!needsMessageRebuild) {
   syncTypingHost(log, typingPeers);
-  if (wasNearBottom) log.scrollTop = log.scrollHeight;
+  const didAutoJumpNoRebuild = maybeAutoJumpToUnanswered(cfg, timeline, unansweredIds);
+  if (!didAutoJumpNoRebuild && wasNearBottom) log.scrollTop = log.scrollHeight;
   if (typeof renderThreadDrawerIfOpen === 'function') renderThreadDrawerIfOpen();
   if (typeof renderGalleryDrawerIfOpen === 'function') renderGalleryDrawerIfOpen();
   if (typeof renderSplitPaneIfOpen === 'function') renderSplitPaneIfOpen();
@@ -13962,12 +14237,16 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
     meta.append(el('span', 'kt-opt-err', t('전송 실패: ', 'Failed: ') + clipText(opt.error || t('오류', 'Error'), 64)));
     const retryBtn = el('button', 'kt-opt-btn retry', t('재시도', 'Retry'));
     retryBtn.type = 'button';
+    retryBtn.title = t('다시 전송', 'Retry sending');
+    retryBtn.setAttribute('aria-label', t('전송 실패 메시지 재시도', 'Retry failed message'));
     retryBtn.addEventListener('click', ev => {
      ev.stopPropagation();
      retryOptimisticMessage(opt.roomId, opt.clientId);
     });
-    const discardBtn = el('button', 'kt-opt-btn discard', t('삭제', 'Discard'));
+    const discardBtn = el('button', 'kt-opt-btn discard', t('✕ 삭제', '✕ Discard'));
     discardBtn.type = 'button';
+    discardBtn.title = t('전송 실패 메시지 삭제', 'Discard failed message');
+    discardBtn.setAttribute('aria-label', t('전송 실패 메시지 삭제', 'Discard failed message'));
     discardBtn.addEventListener('click', ev => {
      ev.stopPropagation();
      discardOptimisticMessage(opt.roomId, opt.clientId);
@@ -13985,10 +14264,13 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
  if (existingTypingHost) log.append(existingTypingHost);
  syncTypingHost(log, typingPeers);
  if (typeof syncKtmRoomSearchHighlights === 'function') syncKtmRoomSearchHighlights(false);
- if (preserveScroll) log.scrollTop = Math.max(0, prevScrollTop + (log.scrollHeight - prevScrollHeight));
- else if (wasNearBottom) log.scrollTop = log.scrollHeight;
+ const didAutoJump = maybeAutoJumpToUnanswered(cfg, timeline, unansweredIds);
+ if (!didAutoJump) {
+  if (preserveScroll) log.scrollTop = Math.max(0, prevScrollTop + (log.scrollHeight - prevScrollHeight));
+  else if (wasNearBottom) log.scrollTop = log.scrollHeight;
+ }
  const latestItemId = timeline.length ? Number(timeline[timeline.length - 1].id || 0) : 0;
- syncKtmScrollBottomState(cfg.id, latestItemId, scrollToBottom || wasNearBottom);
+ syncKtmScrollBottomState(cfg.id, latestItemId, !didAutoJump && (scrollToBottom || wasNearBottom));
  handleAutoReadNewMessages(cfg, timeline, log, { skipSpeak: isAutoReadBaselineInit || preserveScroll });
  if (typeof renderThreadDrawerIfOpen === 'function') renderThreadDrawerIfOpen();
  if (typeof renderGalleryDrawerIfOpen === 'function') renderGalleryDrawerIfOpen();
@@ -14165,7 +14447,7 @@ function initMessengerWindowControls() {
  window.addEventListener('resize',() => { if (dlg.open && messengerGeom) applyMessengerGeom(messengerGeom); });
 }
 initMessengerWindowControls();
-function openMessengerRoom(roomId) {
+function openMessengerRoom(roomId, opts = {}) {
  const dlg = $('messengerDialog'); if (!dlg) return;
  closePairPopover(false);
  closeHostPopover(false);
@@ -14174,6 +14456,17 @@ function openMessengerRoom(roomId) {
   clearRoomUnreadDivider(activeRoomId);
  }
  if (nextRoom) activeRoomId = nextRoom;
+ ktmRoomOpenNonce += 1;
+ ktmUnansweredJumpState = {
+  roomId: activeRoomId,
+  ids: [],
+  index: -1,
+  hiddenNonce: -1,
+  forceJumpOnHistoryLoad: Boolean(opts && opts.focusUnanswered),
+ };
+ if (opts && opts.explicitJump) {
+  ktmUnansweredAutoJumpedNonce = ktmRoomOpenNonce;
+ }
  syncRoomDraftOnSwitch(activeRoomId);
  hideGroupEditor(); closeMentionMenu(); clearKtmReply();
  if (typeof closeThreadDrawer === 'function') closeThreadDrawer(false);
@@ -14569,18 +14862,130 @@ function clearKtmReply() {
  const bar = $('ktmReplyBar'); if (bar) bar.hidden = true;
  updateKtmTargetSummary();
 }
-function jumpToMessageBubble(msgId) {
- const log = $('ktmLog'); if (!log || !msgId) return;
+let ktmRoomOpenNonce = 0;
+let ktmUnansweredAutoJumpedNonce = -1;
+let ktmPendingExplicitJumpUntil = 0;
+let ktmUnansweredJumpState = { roomId: '', ids: [], index: -1, hiddenNonce: -1, forceJumpOnHistoryLoad: false };
+function renderKtmUnansweredJumpBar(cfg, unansweredIds) {
+ const bar = $('ktmUnansweredJumpBar'), btn = $('ktmUnansweredJumpBtn');
+ if (!bar || !btn) return;
+ const roomId = cfg && cfg.id ? cfg.id : activeRoomId;
+ const ids = Array.isArray(unansweredIds) ? unansweredIds : (ktmUnansweredJumpState.roomId === roomId ? ktmUnansweredJumpState.ids : []);
+ if (ktmUnansweredJumpState.roomId !== roomId) {
+  ktmUnansweredJumpState = { roomId, ids: ids.slice(), index: -1, hiddenNonce: -1, forceJumpOnHistoryLoad: false };
+ } else {
+  ktmUnansweredJumpState.ids = ids.slice();
+  if (ktmUnansweredJumpState.index >= ids.length) ktmUnansweredJumpState.index = ids.length ? 0 : -1;
+ }
+ const dismissed = ktmUnansweredJumpState.hiddenNonce === ktmRoomOpenNonce;
+ bar.hidden = !ids.length || dismissed;
+ if (!ids.length) return;
+ btn.textContent = formatUnansweredJumpLabel(ids.length, ktmUnansweredJumpState.index, lang);
+ btn.setAttribute('aria-label', t('미응답 메시지로 이동 (' + ids.length + '건)', 'Jump to unanswered message (' + ids.length + ')'));
+}
+function jumpToUnansweredMessage(msgId, opts = {}) {
+ if (msgId == null || msgId === '') return false;
+ const cfg = roomConfig(activeRoomId);
+ const timeline = Array.isArray(lastRenderedRoomTimeline) ? lastRenderedRoomTimeline : [];
+ if (cfg && cfg.id && timeline.length) {
+  let listForSlice = timeline;
+  if (typeof ktmReactionFilterOnly !== 'undefined' && ktmReactionFilterOnly && typeof msgReactionsStore !== 'undefined' && msgReactionsStore) {
+   const filtered = timeline.filter(it => it && it.id != null && msgReactionsStore.hasAny(it.id));
+   const inFiltered = filtered.some(it => String(it.id) === String(msgId) || (Array.isArray(it.ids) && it.ids.some(x => String(x) === String(msgId))));
+   if (!inFiltered) {
+    ktmReactionFilterOnly = false;
+    if ($('ktmReactionFilterBtn')) $('ktmReactionFilterBtn').setAttribute('aria-pressed', 'false');
+    renderMessengerMain(false, true);
+   } else {
+    listForSlice = filtered;
+   }
+  }
+  const curLimit = (typeof roomWindowLimits !== 'undefined' && roomWindowLimits && roomWindowLimits.get(cfg.id)) || 120;
+  const exp = computeExpandedWindowLimit(listForSlice, msgId, curLimit, 120);
+  if (exp.found && exp.expanded && typeof roomWindowLimits !== 'undefined' && roomWindowLimits) {
+   roomWindowLimits.set(cfg.id, exp.requiredLimit);
+   renderMessengerMain(false, true);
+  }
+ }
+ return jumpToMessageBubble(msgId, opts);
+}
+function maybeAutoJumpToUnanswered(cfg, timeline, unansweredIds) {
+ if (!cfg || cfg.type === 'history') return false;
+ if (ktmUnansweredAutoJumpedNonce === ktmRoomOpenNonce) return false;
+ if (Date.now() < ktmPendingExplicitJumpUntil) {
+  ktmUnansweredAutoJumpedNonce = ktmRoomOpenNonce;
+  return false;
+ }
+ const hasActiveOverlay = (typeof ktmRoomSearchState !== 'undefined' && ktmRoomSearchState && ktmRoomSearchState.open)
+  || Boolean($('ktmBookmarksPopover') && !$('ktmBookmarksPopover').hidden)
+  || Boolean($('ktmThreadDrawer') && !$('ktmThreadDrawer').hidden);
+ if (hasActiveOverlay) return false;
+ const ids = Array.isArray(unansweredIds) ? unansweredIds : [];
+ if (ids.length > 0) {
+  ktmUnansweredAutoJumpedNonce = ktmRoomOpenNonce;
+  ktmUnansweredJumpState.index = 0;
+  renderKtmUnansweredJumpBar(cfg, ids);
+  jumpToUnansweredMessage(ids[0], { fromAutoJump: true });
+  return true;
+ }
+ const hasPeerUnanswered = Array.isArray(cfg.members) && cfg.members.some(pid => {
+  const p = peers().find(x => x && x.id === pid);
+  return p && !isHuman(p) && Math.floor(Number(p.unanswered_count) || 0) > 0;
+ });
+ if (hasPeerUnanswered || ktmUnansweredJumpState.forceJumpOnHistoryLoad) {
+  const histMeta = roomHistoryMeta.get(cfg.id);
+  if (!histMeta || !histMeta.fullLoaded || histMeta.loadingMore) return false;
+  if (histMeta.hasMore && (histMeta.pagesLoaded || 1) < 5) {
+   loadOlderRoomHistory(cfg.id);
+   return false;
+  }
+ }
+ ktmUnansweredAutoJumpedNonce = ktmRoomOpenNonce;
+ return false;
+}
+if ($('ktmUnansweredJumpBtn')) {
+ $('ktmUnansweredJumpBtn').addEventListener('click', () => {
+  const ids = ktmUnansweredJumpState.ids || [];
+  if (!ids.length) return;
+  const nextIdx = nextUnansweredJumpIndex(ktmUnansweredJumpState.index, ids.length);
+  if (nextIdx < 0) return;
+  ktmUnansweredJumpState.index = nextIdx;
+  renderKtmUnansweredJumpBar(roomConfig(activeRoomId), ids);
+  jumpToUnansweredMessage(ids[nextIdx]);
+ });
+}
+if ($('ktmUnansweredJumpDismissBtn')) {
+ $('ktmUnansweredJumpDismissBtn').addEventListener('click', () => {
+  ktmUnansweredJumpState.hiddenNonce = ktmRoomOpenNonce;
+  if ($('ktmUnansweredJumpBar')) $('ktmUnansweredJumpBar').hidden = true;
+ });
+}
+if ($('ktmStatusDismissBtn')) {
+ $('ktmStatusDismissBtn').addEventListener('click', () => {
+  status('ktmStatus', '');
+  const inp = $('ktmInput');
+  if (inp && typeof inp.focus === 'function') inp.focus();
+ });
+}
+function jumpToMessageBubble(msgId, opts = {}) {
+ if (!(opts && opts.fromAutoJump)) {
+  ktmPendingExplicitJumpUntil = Date.now() + 600;
+  ktmUnansweredAutoJumpedNonce = ktmRoomOpenNonce;
+ }
+ const log = $('ktmLog'); if (!log || !msgId) return false;
  const targetStr = String(msgId);
  const found = [...log.querySelectorAll('.kt-bubble')].find(el => {
   if (el.dataset.msgId === targetStr) return true;
   return el.dataset.msgIds ? el.dataset.msgIds.split(',').includes(targetStr) : false;
  });
- if (!found) return;
- found.scrollIntoView({behavior:'smooth',block:'center'});
+ if (!found) return false;
+ const reduceMotion = (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  || (typeof document !== 'undefined' && document.documentElement && document.documentElement.classList.contains('reduced-motion'));
+ found.scrollIntoView({behavior: reduceMotion ? 'auto' : 'smooth', block:'center'});
  found.classList.remove('kt-flash');
  void found.offsetWidth;
  found.classList.add('kt-flash');
+ return true;
 }
 $('ktmReplyCancel').addEventListener('click',() => { clearKtmReply(); $('ktmInput').focus(); });
 let mentionState = {open:false,start:0,end:0,items:[],index:0};
@@ -16804,14 +17209,14 @@ function renderBoard() {
    goChat.title = t('이 업무 전용 주제 대화방 열기','Open dedicated topic chat room for this task');
    goChat.addEventListener('click',async () => {
     if (tk.room_id && isTaskRoomId(String(tk.room_id))) {
-     openMessengerRoom(tk.room_id);
      const jumpId = tk.latest_message_id || tk.source_message_id;
+     openMessengerRoom(tk.room_id, { explicitJump: Boolean(jumpId) });
      if (jumpId) setTimeout(() => jumpToMessageBubble(jumpId), 220);
      return;
     }
     if (!assignees.length && tk.room_id) {
-     openMessengerRoom(tk.room_id);
      const jumpId = tk.latest_message_id || tk.source_message_id;
+     openMessengerRoom(tk.room_id, { explicitJump: Boolean(jumpId) });
      if (jumpId) setTimeout(() => jumpToMessageBubble(jumpId), 220);
      return;
     }
@@ -16822,8 +17227,8 @@ function renderBoard() {
      const res = await api('/api/tasks/' + tk.id + '/room', {method:'POST', body:JSON.stringify({})});
      await refresh();
      const targetRoomId = (res && res.room && res.room.id) || (res && res.room_id) || ('task:' + tk.id);
-     openMessengerRoom(targetRoomId);
      const jumpId = tk.latest_message_id || tk.source_message_id;
+     openMessengerRoom(targetRoomId, { explicitJump: Boolean(jumpId) });
      if (jumpId) setTimeout(() => jumpToMessageBubble(jumpId), 220);
     } catch (error) {
      showToast((error && error.message) ? error.message : t('주제 대화방 열기 실패','Failed to open topic chat room'), 'warn');
@@ -17149,7 +17554,7 @@ if ($('taskInspectorJumpSource')) {
   if (!tk) return;
   const targetRoom = text(tk.room_id).trim() || ('task:' + tk.id);
   const srcMsgId = tk.source_message_id || tk.latest_message_id;
-  openMessengerRoom(targetRoom);
+  openMessengerRoom(targetRoom, { explicitJump: Boolean(srcMsgId) });
   if (srcMsgId) setTimeout(() => jumpToMessageBubble(srcMsgId), 240);
  });
 }
@@ -20247,7 +20652,7 @@ function jumpToGlobalSearchHit(hit) {
   if (hit.roomId) openMessengerRoom(hit.roomId);
  } else if (hit.type === 'messages') {
   const targetRoom = hit.roomId || 'all';
-  openMessengerRoom(targetRoom);
+  openMessengerRoom(targetRoom, { explicitJump: hit.msgId != null });
   if (hit.msgId != null) {
    requestAnimationFrame(() => jumpToMessageBubble(hit.msgId));
    setTimeout(() => jumpToMessageBubble(hit.msgId), 260);
@@ -21765,7 +22170,7 @@ function jumpFromActivityFeed(item) {
  }
  const target = item.target;
  if (target.type === 'room') {
-  openMessengerRoom(target.roomId || 'all');
+  openMessengerRoom(target.roomId || 'all', { explicitJump: target.msgId != null });
   if (target.msgId != null && typeof jumpToMessageBubble === 'function') {
    requestAnimationFrame(() => jumpToMessageBubble(target.msgId));
    setTimeout(() => jumpToMessageBubble(target.msgId), 260);
@@ -22076,7 +22481,7 @@ function syncR5StaticLang() {
   if ($('getStartedDialog') && $('getStartedDialog').open && typeof closeGetStartedDialog === 'function') closeGetStartedDialog(false);
   if ($('hostCliManagerDialog') && $('hostCliManagerDialog').open && typeof closeHostCliManagerDialog === 'function') closeHostCliManagerDialog(false);
   if (target.type === 'room' || target.type === 'message') {
-   openMessengerRoom(target.roomId || 'all');
+   openMessengerRoom(target.roomId || 'all', { explicitJump: target.msgId != null });
    if (target.msgId != null && typeof jumpToMessageBubble === 'function') {
     requestAnimationFrame(() => jumpToMessageBubble(target.msgId));
     setTimeout(() => jumpToMessageBubble(target.msgId), 260);
@@ -22506,11 +22911,46 @@ function syncR5StaticLang() {
 
  // #85 Persistent Offline Outbox Queue
  function renderKtmOutboxBar() {
-  const bar = $('ktmOutboxBar'), txt = $('ktmOutboxText');
+  const bar = $('ktmOutboxBar'), txt = $('ktmOutboxText'), listEl = $('ktmOutboxList');
   if (!bar) return;
   const items = offlineOutboxStore.list();
   bar.hidden = items.length === 0;
   if (txt) txt.textContent = t('오프라인 발신 대기: ' + items.length + '건', 'Offline outbox queued: ' + items.length);
+  if (!listEl) return;
+  if (!items.length) {
+   listEl.hidden = true;
+   listEl.replaceChildren();
+   return;
+  }
+  const activeItems = activeRoomId ? items.filter(it => it && it.roomId === activeRoomId) : items;
+  const shown = (activeItems.length ? activeItems : items).slice(0, 5);
+  const frag = document.createDocumentFragment();
+  for (const item of shown) {
+   const row = el('div', 'ktm-outbox-item');
+   row.dataset.outboxId = String(item.id);
+   const rawText = text(item.text).replace(/\s+/g, ' ').trim();
+   const preview = rawText ? clipText(rawText, 56) : t('(내용 없음)', '(empty)');
+   const labelSpan = el('span', 'ktm-outbox-item-text', preview);
+   labelSpan.title = rawText || preview;
+   const delBtn = el('button', 'ktm-outbox-item-del', '✕');
+   delBtn.type = 'button';
+   delBtn.title = t('대기 메시지 삭제', 'Remove queued message');
+   delBtn.setAttribute('aria-label', t('대기 메시지 삭제', 'Remove queued message'));
+   delBtn.addEventListener('click', ev => {
+    ev.stopPropagation();
+    offlineOutboxStore.remove(item.id);
+    if (typeof optimisticRemove === 'function' && typeof optimisticMessages !== 'undefined') {
+     optimisticRemove(optimisticMessages, item.roomId, item.id);
+     renderMessengerMain(false, true);
+    }
+    renderKtmOutboxBar();
+    showToast(t('대기 메시지를 삭제했습니다', 'Queued message removed'), 'success');
+   });
+   row.append(labelSpan, delBtn);
+   frag.append(row);
+  }
+  listEl.hidden = shown.length === 0;
+  listEl.replaceChildren(frag);
  }
  async function flushOfflineOutbox() {
   const items = offlineOutboxStore.list();
