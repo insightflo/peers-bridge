@@ -28,7 +28,7 @@ import (
 var boolFlags = map[string]bool{
 	"version": true, "help": true, "h": true, "json": true, "peek": true, "no-download": true, "no-coalesce": true,
 	"self-update": true, "setup-mcp": true, "auto-approve": true, "serve": true, "openclaw": true, "once": true,
-	"force": true, "sync-skill": true, "openbot": true, "herdr": true, "grokbot": true, "service": true, "setup-mcp-only": true, "check": true, "dangerously-skip-permissions": true, "yolo": true,
+	"force": true, "sync-skill": true, "openbot": true, "herdr": true, "grokbot": true, "service": true, "setup-mcp-only": true, "check": true, "dangerously-skip-permissions": true, "yolo": true, "queue-ack": true,
 }
 
 type stringSliceFlag []string
@@ -734,11 +734,87 @@ func maybeSetupConnectMCP(ctx context.Context, hc *hub.Client, cfg config.Config
 	return true
 }
 
+func resolveHerdrStateDir(cfgStateDir string, rawArgs []string) string {
+	globalArgs, _ := extractGlobalArgs(rawArgs)
+	globalSet := map[string]bool{}
+	for _, arg := range globalArgs {
+		if !strings.HasPrefix(arg, "-") {
+			continue
+		}
+		nameval := strings.TrimLeft(arg, "-")
+		globalSet[strings.SplitN(nameval, "=", 2)[0]] = true
+	}
+	herdrStateDir := strings.TrimSpace(cfgStateDir)
+	stateEnvExplicit := strings.TrimSpace(os.Getenv("PEERS_STATE_DIR")) != "" || strings.TrimSpace(os.Getenv("CLAUDE_PEERS_STATE_DIR")) != ""
+	if !globalSet["state-dir"] && !stateEnvExplicit {
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			herdrStateDir = filepath.Join(home, ".peers-bridge", "herdr-state")
+		}
+	}
+	return config.ExpandPath(herdrStateDir)
+}
+
+func resolveHerdrAttachmentsDir(flagVal string) string {
+	if trimmed := strings.TrimSpace(flagVal); trimmed != "" {
+		return config.ExpandPath(trimmed)
+	}
+	if envDir := strings.TrimSpace(os.Getenv("PEERS_BRIDGE_ATTACHMENT_DIR")); envDir != "" {
+		return config.ExpandPath(envDir)
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return filepath.Join(home, ".peers-bridge", "herdr-attachments")
+	}
+	return ""
+}
+
+type herdrConnectFlags struct {
+	hcBin          string
+	agyBin         string
+	busyPolicy     string
+	coalesceSec    float64
+	queueAck       bool
+	attachmentsDir string
+	statusSyncSec  int
+	hostName       string
+	hostSummary    string
+}
+
+func registerHerdrConnectFlags(f *flag.FlagSet, dst *herdrConnectFlags) {
+	f.StringVar(&dst.hcBin, "hc-bin", "hc", "Path to hc binary")
+	f.StringVar(&dst.agyBin, "agy-bin", "agy", "Path to agy binary")
+	f.StringVar(&dst.busyPolicy, "busy-policy", "queue", "Behavior when terminal is busy (queue|reject)")
+	f.Float64Var(&dst.coalesceSec, "coalesce-sec", 1.2, "Follow-up coalesce window in seconds")
+	f.BoolVar(&dst.queueAck, "queue-ack", false, "Send queued ack chat bubbles")
+	f.StringVar(&dst.attachmentsDir, "attachments-dir", "", "Directory for staged Herdr attachments")
+	f.IntVar(&dst.statusSyncSec, "status-sync-sec", 30, "hc ls status sync interval in seconds")
+	f.StringVar(&dst.hostName, "host-name", "", "Optional parent openbot-host group name")
+	f.StringVar(&dst.hostSummary, "host-summary", "", "Optional parent host summary")
+}
+
+func applyHerdrFlagEnvFallbacks(explicit map[string]bool, hf *herdrConnectFlags) {
+	if !explicit["coalesce-sec"] {
+		if raw := strings.TrimSpace(os.Getenv("PEERS_HERDR_COALESCE_SEC")); raw != "" {
+			if v, err := strconv.ParseFloat(raw, 64); err == nil && v >= 0 {
+				hf.coalesceSec = v
+			}
+		}
+	}
+	if !explicit["queue-ack"] {
+		hf.queueAck = config.ParseBoolEnv("PEERS_HERDR_QUEUE_ACK", hf.queueAck)
+	}
+	bp := strings.ToLower(strings.TrimSpace(hf.busyPolicy))
+	if bp != "queue" && bp != "reject" {
+		bp = "queue"
+	}
+	hf.busyPolicy = bp
+}
+
 func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []string) int {
 	var cli, mode, agent, terminal, sessionAlias, cdpEndpoint, cdpURL, endpoint, apiKey, model, systemPrompt, persona, cwd, configPath, openbotURLFlag, agentsCSV *string
 	var autoApprove, once, openbotMode, herdrMode, grokbotMode, serviceMode, setupMCP, setupMCPOnly *bool
 	var timeout, poll, hb *int
 	var grokTimeout *string
+	var herdrFlags herdrConnectFlags
 	connectFS, pos := parseFlags("connect", args, func(f *flag.FlagSet) {
 		cli = f.String("cli", "claude", "cli")
 		mode = f.String("mode", "cli", "mode")
@@ -768,8 +844,12 @@ func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []s
 		grokTimeout = f.String("timeout", "", "Grok response timeout (seconds or Go duration)")
 		poll = f.Int("poll-interval", 5, "poll seconds")
 		hb = f.Int("heartbeat-interval", 30, "heartbeat seconds")
+		registerHerdrConnectFlags(f, &herdrFlags)
 	})
 	_ = pos
+	explicitConnect := map[string]bool{}
+	connectFS.Visit(func(f *flag.Flag) { explicitConnect[f.Name] = true })
+	applyHerdrFlagEnvFallbacks(explicitConnect, &herdrFlags)
 	if *openbotMode {
 		*mode = "openbot"
 	}
@@ -802,7 +882,25 @@ func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []s
 			if err != nil {
 				fatalf("connect herdr config: %v", err)
 			}
-			if err := connect.RunHerdrHost(ctx, hc, cfgHost, connect.NewHcRunner(""), time.Duration(*timeout)*time.Second, pollDur, hbDur, hooks); err != nil {
+			herdrStateDir := resolveHerdrStateDir(cfg.StateDir, os.Args[1:])
+			if err := config.SecureDir(herdrStateDir); err != nil {
+				fatalf("herdr state dir: %v", err)
+			}
+			herdrHC := hc.Clone()
+			herdrHC.StateDir = herdrStateDir
+			replyTimeout := time.Duration(*timeout) * time.Second
+			statusSyncDur := time.Duration(herdrFlags.statusSyncSec) * time.Second
+			herdrOpts := []connect.HerdrHostOption{
+				connect.WithHerdrAgyRunner(connect.NewExecAgyRunner(herdrFlags.agyBin, replyTimeout)),
+				connect.WithHerdrBusyPolicy(herdrFlags.busyPolicy),
+				connect.WithHerdrCoalesceSec(herdrFlags.coalesceSec),
+				connect.WithHerdrQueueAck(herdrFlags.queueAck),
+				connect.WithHerdrAttachmentsDir(resolveHerdrAttachmentsDir(herdrFlags.attachmentsDir)),
+				connect.WithHerdrStatusSyncInterval(statusSyncDur),
+				connect.WithHerdrHostIdentity(herdrFlags.hostName, herdrFlags.hostSummary),
+				connect.WithHerdrLogger(func(msg string) { fmt.Fprintln(os.Stderr, msg) }),
+			}
+			if err := connect.RunHerdrHost(ctx, herdrHC, cfgHost, connect.NewHcRunner(herdrFlags.hcBin), replyTimeout, pollDur, hbDur, hooks, herdrOpts...); err != nil {
 				fatalf("connect herdr host: %v", err)
 			}
 		default:
@@ -853,7 +951,28 @@ func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []s
 		return 0
 	}
 	if *mode == "herdr" {
-		ag := &connect.HerdrAgent{Hub: hc, Runner: connect.NewHcRunner(""), Terminal: firstv(*sessionAlias, *terminal), Alias: cfg.Name}
+		herdrCLI := ""
+		if explicitConnect["cli"] {
+			herdrCLI = *cli
+		}
+		replyTimeout := time.Duration(*timeout) * time.Second
+		ag := &connect.HerdrAgent{
+			Hub:            hc,
+			Runner:         connect.NewHcRunner(herdrFlags.hcBin),
+			Terminal:       firstv(*sessionAlias, *terminal),
+			Alias:          cfg.Name,
+			CLI:            herdrCLI,
+			Cwd:            *cwd,
+			Summary:        cfg.Summary,
+			AgyRunner:      connect.NewExecAgyRunner(herdrFlags.agyBin, replyTimeout),
+			BusyPolicy:     herdrFlags.busyPolicy,
+			QueueAck:       herdrFlags.queueAck,
+			CoalesceSec:    herdrFlags.coalesceSec,
+			AttachmentsDir: resolveHerdrAttachmentsDir(herdrFlags.attachmentsDir),
+			ReplyWait:      replyTimeout,
+			Logger:         func(msg string) { fmt.Fprintln(os.Stderr, msg) },
+		}
+		connect.WireHerdrTranscriptDefaults(ag)
 		d := connect.NewDaemon(hc, ag)
 		wireDaemon(ctx, hc, d)
 		d.PollInterval = time.Duration(*poll) * time.Second

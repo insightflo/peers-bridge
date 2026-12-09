@@ -307,22 +307,25 @@ func (s *sseSupervisor) Run(runCtx context.Context, peerIDFn func() string, onEv
 }
 
 type Daemon struct {
-	Hub               *hub.Client
-	Handler           Handler
-	PollInterval      time.Duration
-	HeartbeatInterval time.Duration
-	WakeCheckInterval time.Duration
-	WakeJumpThreshold time.Duration
-	UpdateRequest     func()
-	Logger            func(string)
-	OnWake            func(jump time.Duration)
-	lastInterruptSeq  int64
-	mu                sync.Mutex
-	processes         map[int]*processEntry
-	interruptPending  bool
-	wakeCh            chan struct{}
-	turnCh            chan hub.Message
-	inflight          map[int64]bool
+	Hub                  *hub.Client
+	Handler              Handler
+	PollInterval         time.Duration
+	HeartbeatInterval    time.Duration
+	WakeCheckInterval    time.Duration
+	WakeJumpThreshold    time.Duration
+	UpdateRequest        func()
+	Logger               func(string)
+	OnWake               func(jump time.Duration)
+	SkipRegisterIfOnline bool
+	SkipUnregisterOnExit bool
+	lastInterruptSeq     int64
+	mu                   sync.Mutex
+	processes            map[int]*processEntry
+	interruptPending     bool
+	wakeCh               chan struct{}
+	sysWakeCh            chan time.Duration
+	turnCh               chan hub.Message
+	inflight             map[int64]bool
 
 	nowFn          func() time.Time
 	monoFn         func() time.Duration
@@ -379,6 +382,7 @@ func NewDaemon(h *hub.Client, handler Handler) *Daemon {
 		processes:         map[int]*processEntry{},
 		inflight:          map[int64]bool{},
 		wakeCh:            make(chan struct{}, 1),
+		sysWakeCh:         make(chan time.Duration, 1),
 		turnCh:            make(chan hub.Message, 64),
 		Logger:            func(s string) { fmt.Println(s) },
 	}
@@ -407,10 +411,39 @@ func (d *Daemon) ensureDefaults() {
 	if d.wakeCh == nil {
 		d.wakeCh = make(chan struct{}, 1)
 	}
+	if d.sysWakeCh == nil {
+		d.sysWakeCh = make(chan time.Duration, 1)
+	}
 	if d.turnCh == nil {
 		d.turnCh = make(chan hub.Message, 64)
 	}
 	d.mu.Unlock()
+}
+
+// TriggerWake immediately cancels any active SSE stream (resetting backoff)
+// and nudges the daemon loop to perform an immediate heartbeat and inbox poll.
+func (d *Daemon) TriggerWake(jump time.Duration) {
+	d.mu.Lock()
+	sse := d.activeSSE
+	sysWakeCh := d.sysWakeCh
+	wakeCh := d.wakeCh
+	d.mu.Unlock()
+	if sse != nil {
+		sse.ResetForWake()
+	}
+	if sysWakeCh != nil {
+		select {
+		case sysWakeCh <- jump:
+		default:
+		}
+		return
+	}
+	if wakeCh != nil {
+		select {
+		case wakeCh <- struct{}{}:
+		default:
+		}
+	}
 }
 
 func (d *Daemon) newWakeWatch() *WakeWatch {
@@ -670,8 +703,18 @@ func (d *Daemon) heartbeatOnce(ctx context.Context) error {
 
 func (d *Daemon) Run(ctx context.Context) error {
 	d.ensureDefaults()
-	if _, err := d.Hub.Register(ctx); err != nil {
-		return err
+	registered := false
+	if d.SkipRegisterIfOnline {
+		if id := d.Hub.PeerID(); id != "" {
+			if hb, err := d.Hub.Heartbeat(ctx, id, "", ""); err == nil && hb != nil && !hb.Reregister {
+				registered = true
+			}
+		}
+	}
+	if !registered {
+		if _, err := d.Hub.Register(ctx); err != nil {
+			return err
+		}
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
@@ -681,7 +724,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 		cancel()
 		wg.Wait()
 		d.setActiveSSE(nil)
-		_, _ = d.Hub.Unregister(context.Background(), d.Hub.PeerID())
+		if !d.SkipUnregisterOnExit {
+			_, _ = d.Hub.Unregister(context.Background(), d.Hub.PeerID())
+		}
 	}()
 
 	wg.Add(1)
@@ -705,7 +750,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 		}
 	}()
 
-	sysWakeCh := make(chan time.Duration, 1)
+	d.mu.Lock()
+	sysWakeCh := d.sysWakeCh
+	d.mu.Unlock()
 	ww := d.newWakeWatch()
 	wg.Add(1)
 	go func() {
