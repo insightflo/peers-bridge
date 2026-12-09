@@ -100,6 +100,159 @@ List<String> splitChatTextForTts(
   return chunks;
 }
 
+/// Parsed GFM Markdown table extracted from a chat message.
+class ExtractedMarkdownTable {
+  const ExtractedMarkdownTable({
+    required this.headers,
+    required this.rows,
+  });
+
+  final List<String> headers;
+  final List<List<String>> rows;
+}
+
+final RegExp _kMdTableSepCellRe = RegExp(r'^:?-{2,}:?$');
+final RegExp _kMdFenceLineRe = RegExp(r'^```([^\s`]*)\s*$');
+
+List<String>? _parseMdTablePipeCells(String rawLine) {
+  final trimmed = rawLine.trim();
+  if (!trimmed.contains('|')) return null;
+  var inner = trimmed;
+  if (inner.startsWith('|')) inner = inner.substring(1);
+  if (inner.endsWith('|') && !inner.endsWith(r'\|')) {
+    inner = inner.substring(0, inner.length - 1);
+  }
+  final cells = <String>[];
+  final buf = StringBuffer();
+  for (var i = 0; i < inner.length; i++) {
+    final ch = inner[i];
+    if (ch == r'\' && i + 1 < inner.length && inner[i + 1] == '|') {
+      buf.write('|');
+      i++;
+      continue;
+    }
+    if (ch == '|') {
+      cells.add(buf.toString().trim());
+      buf.clear();
+      continue;
+    }
+    buf.write(ch);
+  }
+  cells.add(buf.toString().trim());
+  if (cells.length < 2) return null;
+  return cells;
+}
+
+List<String>? _parseMdTableSeparatorCells(String rawLine) {
+  final cells = _parseMdTablePipeCells(rawLine);
+  if (cells == null || cells.length < 2) return null;
+  for (final cell in cells) {
+    final cleaned = cell.replaceAll(' ', '');
+    if (!_kMdTableSepCellRe.hasMatch(cleaned)) return null;
+  }
+  return cells;
+}
+
+/// Extracts all GFM Markdown pipe tables from [text], ignoring fenced code blocks.
+List<ExtractedMarkdownTable> extractMarkdownTables(String text) {
+  final lines = text
+      .replaceAll('\r\n', '\n')
+      .replaceAll('\r', '\n')
+      .split('\n');
+  final tables = <ExtractedMarkdownTable>[];
+  var inFence = false;
+  var i = 0;
+  while (i < lines.length) {
+    final trimmed = lines[i].trim();
+    if (_kMdFenceLineRe.hasMatch(trimmed)) {
+      inFence = !inFence;
+      i++;
+      continue;
+    }
+    if (!inFence && i + 1 < lines.length) {
+      final headerCells = _parseMdTablePipeCells(lines[i]);
+      final sepCells = headerCells != null
+          ? _parseMdTableSeparatorCells(lines[i + 1])
+          : null;
+      if (headerCells != null && sepCells != null) {
+        final colCount = math.max(headerCells.length, sepCells.length);
+        final paddedHeaders = List<String>.generate(
+          colCount,
+          (idx) => idx < headerCells.length ? headerCells[idx] : '',
+        );
+        final rows = <List<String>>[];
+        i += 2;
+        while (i < lines.length) {
+          final rowLine = lines[i];
+          if (rowLine.trim().isEmpty) break;
+          final cells = _parseMdTablePipeCells(rowLine);
+          if (cells == null) break;
+          rows.add(
+            List<String>.generate(
+              colCount,
+              (idx) => idx < cells.length ? cells[idx] : '',
+            ),
+          );
+          i++;
+        }
+        tables.add(ExtractedMarkdownTable(headers: paddedHeaders, rows: rows));
+        continue;
+      }
+    }
+    i++;
+  }
+  return tables;
+}
+
+/// Serializes [headers] and [rows] to RFC 4180 CSV text.
+String tableToCsv(List<String> headers, List<List<String>> rows) {
+  if (headers.isEmpty && rows.isEmpty) return '';
+  String escapeCell(String cell) {
+    if (cell.contains(',') ||
+        cell.contains('"') ||
+        cell.contains('\n') ||
+        cell.contains('\r')) {
+      return '"${cell.replaceAll('"', '""')}"';
+    }
+    return cell;
+  }
+
+  final lines = <String>[];
+  if (headers.isNotEmpty) {
+    lines.add(headers.map(escapeCell).join(','));
+  }
+  for (final row in rows) {
+    lines.add(row.map(escapeCell).join(','));
+  }
+  return lines.join('\n');
+}
+
+/// Pretty-prints valid JSON with 2-space indentation; returns `null` for malformed input.
+String? tryFormatPrettyJson(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return null;
+  try {
+    final decoded = jsonDecode(trimmed);
+    return const JsonEncoder.withIndent('  ').convert(decoded);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Returns the latest [limit] items from [items] in chronological order.
+List<T> sliceChatWindow<T>(List<T> items, [int limit = 120]) {
+  if (limit <= 0) return const [];
+  if (items.length <= limit) return items;
+  return items.sublist(items.length - limit);
+}
+
+/// Estimates reading duration in minutes for long chat messages.
+int estimateReadingMinutes(String text) {
+  final len = text.trim().length;
+  if (len <= 0) return 1;
+  return math.max(1, (len / 500).ceil());
+}
+
 class ChatRoomScreen extends StatefulWidget {
   const ChatRoomScreen({
     super.key,
@@ -396,6 +549,27 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   bool _roomGoalExpanded = false;
   bool _roomGoalDismissed = false;
 
+  // Rounds 6-10 UX state: auto-collapse >1200 chars, local reactions,
+  // TTS mini-player rate, room load error, Zen focus mode, windowing, haptics.
+  static const int _kAutoCollapseCharLimit = 1200;
+  static const List<String> _kQuickReactionEmojis = ['✅', '👀', '🔥', '❓'];
+  static const String _ttsRateStorageKey = 'peers_bridge.ttsRate';
+  static const List<double> _kTtsRates = [1.0, 1.25, 1.5, 2.0];
+  static const String _chatZenModeStorageKey = 'peers_bridge.chatZenMode';
+  static const String _hapticsEnabledStorageKey = 'peers_bridge.hapticsEnabled';
+  static const int _kDefaultChatWindowSize = 120;
+  static const int _kChatWindowStep = 120;
+
+  final Set<int> _expandedLongMsgIds = {};
+  Map<int, List<String>> _msgReactions = {};
+  String _loadedReactionsStorageKey = '';
+  int _reactionsLoadSeq = 0;
+  double _ttsRate = 1.0;
+  String? _roomLoadError;
+  bool _zenMode = false;
+  int _chatWindowLimit = _kDefaultChatWindowSize;
+  bool _hapticsEnabled = true;
+
   VoiceService get _voice => widget.voiceService ?? VoiceService.instance;
 
   String get _draftStorageKey =>
@@ -406,6 +580,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   String get _roomGoalStorageKey =>
       'peers_bridge.roomGoal.${widget.controller.activeHub?.id ?? 'default'}.${widget.roomId}';
+
+  String get _reactionsStorageKey =>
+      'peers_bridge.msgReactions.${widget.controller.activeHub?.id ?? 'default'}.${widget.roomId}';
 
   List<_SlashMacro> get _allSlashMacros => [
     ..._builtInSlashMacros,
@@ -798,6 +975,544 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _loadHapticsPreference() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final enabled = prefs.getBool(_hapticsEnabledStorageKey) ?? true;
+      if (!mounted) return;
+      _hapticsEnabled = enabled;
+    } catch (_) {}
+  }
+
+  void _triggerLightHaptic() {
+    if (!_hapticsEnabled) return;
+    try {
+      unawaited(HapticFeedback.lightImpact());
+    } catch (_) {}
+  }
+
+  Future<void> _loadMessageReactions() async {
+    final targetKey = _reactionsStorageKey;
+    final seq = ++_reactionsLoadSeq;
+    _loadedReactionsStorageKey = targetKey;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(targetKey);
+      final parsed = <int, List<String>>{};
+      if (raw != null && raw.trim().isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          for (final entry in decoded.entries) {
+            final msgId = int.tryParse(entry.key.toString());
+            if (msgId == null || entry.value is! List) continue;
+            final emojis = <String>[];
+            for (final item in (entry.value as List)) {
+              final emoji = item.toString();
+              if (_kQuickReactionEmojis.contains(emoji) &&
+                  !emojis.contains(emoji)) {
+                emojis.add(emoji);
+              }
+            }
+            if (emojis.isNotEmpty) {
+              parsed[msgId] = emojis;
+            }
+          }
+        }
+      }
+      if (!mounted ||
+          seq != _reactionsLoadSeq ||
+          _reactionsStorageKey != targetKey) {
+        return;
+      }
+      setState(() => _msgReactions = parsed);
+    } catch (_) {}
+  }
+
+  Future<void> _persistMessageReactions(
+    Map<int, List<String>> next,
+    String targetKey,
+  ) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (next.isEmpty) {
+        await prefs.remove(targetKey);
+      } else {
+        final payload = <String, List<String>>{
+          for (final e in next.entries)
+            if (e.value.isNotEmpty) e.key.toString(): e.value,
+        };
+        if (payload.isEmpty) {
+          await prefs.remove(targetKey);
+        } else {
+          await prefs.setString(targetKey, jsonEncode(payload));
+        }
+      }
+    } catch (_) {}
+  }
+
+  List<String> _reactionsForMessage(int msgId) =>
+      _msgReactions[msgId] ?? const <String>[];
+
+  Future<void> _toggleMessageReaction(int msgId, String emoji) async {
+    if (!_kQuickReactionEmojis.contains(emoji)) return;
+    _triggerLightHaptic();
+    final targetKey = _reactionsStorageKey;
+    final next = <int, List<String>>{
+      for (final e in _msgReactions.entries) e.key: List<String>.from(e.value),
+    };
+    final current = next[msgId] ?? <String>[];
+    if (current.contains(emoji)) {
+      current.remove(emoji);
+      if (current.isEmpty) {
+        next.remove(msgId);
+      } else {
+        next[msgId] = current;
+      }
+    } else {
+      current.add(emoji);
+      next[msgId] = current;
+    }
+    setState(() => _msgReactions = next);
+    await _persistMessageReactions(next, targetKey);
+  }
+
+  void _toggleLongMessageExpanded(int msgId) {
+    _triggerLightHaptic();
+    setState(() {
+      if (_expandedLongMsgIds.contains(msgId)) {
+        _expandedLongMsgIds.remove(msgId);
+      } else {
+        _expandedLongMsgIds.add(msgId);
+      }
+    });
+  }
+
+  Future<void> _loadTtsRate() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getDouble(_ttsRateStorageKey);
+      if (!mounted || saved == null) return;
+      final matched = _kTtsRates.firstWhere(
+        (r) => (r - saved).abs() < 0.01,
+        orElse: () => 1.0,
+      );
+      if (matched != _ttsRate) {
+        setState(() => _ttsRate = matched);
+      }
+    } catch (_) {}
+  }
+
+  static String _formatTtsRate(double rate) {
+    if ((rate - rate.roundToDouble()).abs() < 0.001) {
+      return '${rate.toStringAsFixed(1)}x';
+    }
+    final s = rate.toStringAsFixed(2);
+    return s.endsWith('0') ? '${s.substring(0, s.length - 1)}x' : '${s}x';
+  }
+
+  Future<void> _cycleTtsRate() async {
+    _triggerLightHaptic();
+    final curIdx = _kTtsRates.indexWhere((r) => (r - _ttsRate).abs() < 0.01);
+    final nextRate = _kTtsRates[(curIdx + 1) % _kTtsRates.length];
+    setState(() => _ttsRate = nextRate);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(_ttsRateStorageKey, nextRate);
+    } catch (_) {}
+  }
+
+  Future<void> _stopActiveTts() async {
+    _triggerLightHaptic();
+    _cancelActiveTtsSequence();
+    await _voice.stopSpeak();
+    if (mounted) {
+      setState(() => _speakingMsgId = null);
+    }
+  }
+
+  Widget _buildTtsMiniPlayer(
+    BuildContext context, {
+    required AppStrings s,
+    required bool isDark,
+    required Map<int, ChatMessage> msgById,
+  }) {
+    final speakingId = _speakingMsgId;
+    if (speakingId == null) return const SizedBox.shrink();
+    final speakingMsg = msgById[speakingId];
+    final sender = speakingMsg != null
+        ? widget.controller.senderLabelFor(speakingMsg)
+        : s.t('메시지', 'Message');
+    final bgColor = isDark ? AppColors.darkCard : const Color(0xFFF0FDFA);
+    final borderColor = isDark
+        ? AppColors.primaryBorder
+        : const Color(0xFF99F6E4);
+    final accentColor = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final textColor = isDark ? AppColors.darkText : AppColors.lightText;
+    final stopColor = isDark ? AppColors.rose : AppColors.roseLightText;
+    final rateLabel = _formatTtsRate(_ttsRate);
+    final rateTooltip = s.t(
+      '읽기 속도 변경 (현재 $rateLabel)',
+      'Cycle playback speed (current $rateLabel)',
+    );
+    final stopTooltip = s.t('음성 읽기 중지', 'Stop reading aloud');
+
+    return Material(
+      key: const ValueKey('chat-tts-mini-player'),
+      color: bgColor,
+      child: Container(
+        width: double.infinity,
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: borderColor, width: 1)),
+        ),
+        padding: const EdgeInsets.only(left: 12, right: 4),
+        child: Row(
+          children: [
+            Icon(Icons.graphic_eq_rounded, size: 18, color: accentColor),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                s.t('읽는 중 · $sender', 'Speaking · $sender'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: textColor,
+                ),
+              ),
+            ),
+            Semantics(
+              button: true,
+              label: rateTooltip,
+              child: Tooltip(
+                message: rateTooltip,
+                child: TextButton(
+                  key: const ValueKey('chat-tts-speed-btn'),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    visualDensity: VisualDensity.standard,
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                    foregroundColor: accentColor,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  onPressed: () => unawaited(_cycleTtsRate()),
+                  child: Text(
+                    rateLabel,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      color: accentColor,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Semantics(
+              button: true,
+              label: stopTooltip,
+              child: IconButton(
+                key: const ValueKey('chat-tts-stop-btn'),
+                tooltip: stopTooltip,
+                visualDensity: VisualDensity.standard,
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                ),
+                icon: Icon(
+                  Icons.stop_circle_rounded,
+                  size: 22,
+                  color: stopColor,
+                ),
+                onPressed: () => unawaited(_stopActiveTts()),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _loadZenMode() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final enabled = prefs.getBool(_chatZenModeStorageKey) ?? false;
+      if (!mounted || enabled == _zenMode) return;
+      setState(() => _zenMode = enabled);
+    } catch (_) {}
+  }
+
+  Future<void> _setZenMode(bool enabled) async {
+    _triggerLightHaptic();
+    setState(() => _zenMode = enabled);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_chatZenModeStorageKey, enabled);
+    } catch (_) {}
+  }
+
+  Future<void> _toggleZenMode() => _setZenMode(!_zenMode);
+
+  Widget _buildZenIndicatorBar(
+    BuildContext context, {
+    required AppStrings s,
+    required bool isDark,
+  }) {
+    final bgColor = isDark ? AppColors.primaryBg : const Color(0xFFF0FDFA);
+    final borderColor = isDark
+        ? AppColors.primaryBorder
+        : const Color(0xFF99F6E4);
+    final accentColor = isDark
+        ? AppColors.primaryText
+        : AppColors.chatUnreadLight;
+    final exitLabel = s.t('집중 모드 종료 · Exit Zen', 'Exit Zen');
+
+    return Material(
+      key: const ValueKey('chat-zen-indicator'),
+      color: bgColor,
+      child: Container(
+        width: double.infinity,
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: borderColor, width: 1)),
+        ),
+        padding: const EdgeInsets.only(left: 12, right: 4),
+        child: Row(
+          children: [
+            Icon(
+              Icons.self_improvement_rounded,
+              size: 16,
+              color: accentColor,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                s.t('집중 모드 활성화됨', 'Zen Focus Mode'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: accentColor,
+                ),
+              ),
+            ),
+            Semantics(
+              button: true,
+              label: exitLabel,
+              child: Tooltip(
+                message: exitLabel,
+                child: TextButton.icon(
+                  key: const ValueKey('chat-zen-exit-btn'),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    visualDensity: VisualDensity.standard,
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                    foregroundColor: accentColor,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  onPressed: () => unawaited(_setZenMode(false)),
+                  icon: Icon(
+                    Icons.fullscreen_exit_rounded,
+                    size: 16,
+                    color: accentColor,
+                  ),
+                  label: Text(
+                    s.t('Exit Zen', 'Exit Zen'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: accentColor,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _retryRoomLoad() async {
+    if (!mounted) return;
+    _triggerLightHaptic();
+    final targetRoomId = widget.roomId;
+    setState(() => _roomLoadError = null);
+    if (widget.controller.connectionState != HubConnectionState.live &&
+        widget.controller.activeHub != null) {
+      await widget.controller.connectActiveHub();
+    }
+    if (!mounted || widget.roomId != targetRoomId) return;
+    await widget.controller.loadRoomInitial(targetRoomId);
+    if (!mounted || widget.roomId != targetRoomId) return;
+    final msgs = widget.controller.messagesForRoom(targetRoomId);
+    setState(() {
+      _roomLoadError = msgs.isEmpty ? widget.controller.lastError : null;
+    });
+    if (msgs.isNotEmpty) {
+      _lastSeenLatestMsgId = msgs.last.id;
+      _scrollToBottom(animate: false, settlePasses: 4, markInitialDone: true);
+    }
+  }
+
+  Widget _buildRoomErrorCard(
+    BuildContext context, {
+    required AppStrings s,
+    required bool isDark,
+  }) {
+    final cardBg = isDark ? AppColors.darkCard : AppColors.lightCard;
+    final borderColor = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final titleColor = isDark ? AppColors.darkText : AppColors.lightText;
+    final bodyColor = isDark ? AppColors.darkSoft : AppColors.slateLightText;
+    final iconColor = isDark ? AppColors.rose : AppColors.roseLightText;
+    final retryBg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final retryFg = isDark ? AppColors.darkBg : Colors.white;
+    final retryLabel = s.t('다시 시도', 'Retry');
+    final errMsg = (_roomLoadError ?? '').trim();
+
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Semantics(
+            liveRegion: true,
+            label: s.t('대화 불러오기 실패', 'Failed to load messages'),
+            child: Container(
+              key: const ValueKey('chat-error-card'),
+              width: double.infinity,
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: borderColor, width: 1),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.cloud_off_rounded, size: 32, color: iconColor),
+                  const SizedBox(height: 10),
+                  Text(
+                    s.t('대화를 불러오지 못했습니다', 'Couldn\'t load messages'),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: titleColor,
+                    ),
+                  ),
+                  if (errMsg.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      errMsg,
+                      textAlign: TextAlign.center,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.4,
+                        color: bodyColor,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  Semantics(
+                    button: true,
+                    label: retryLabel,
+                    child: Tooltip(
+                      message: retryLabel,
+                      child: FilledButton.icon(
+                        key: const ValueKey('chat-error-retry-btn'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: retryBg,
+                          foregroundColor: retryFg,
+                          minimumSize: const Size(48, 48),
+                          visualDensity: VisualDensity.standard,
+                          tapTargetSize: MaterialTapTargetSize.padded,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 18,
+                            vertical: 12,
+                          ),
+                        ),
+                        onPressed: () => unawaited(_retryRoomLoad()),
+                        icon: Icon(
+                          Icons.refresh_rounded,
+                          size: 18,
+                          color: retryFg,
+                        ),
+                        label: Text(
+                          retryLabel,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: retryFg,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _expandChatWindowOrLoadOlder({
+    required int hiddenOlderCount,
+    required bool hasServerMore,
+  }) async {
+    _triggerLightHaptic();
+    final hasClients = _scrollCtrl.hasClients;
+    final prevMaxExtent = hasClients ? _scrollCtrl.position.maxScrollExtent : 0.0;
+    final prevPixels = hasClients ? _scrollCtrl.position.pixels : 0.0;
+
+    if (hiddenOlderCount > 0) {
+      setState(() {
+        _chatWindowLimit += _kChatWindowStep;
+      });
+      if (hasClients) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_scrollCtrl.hasClients) return;
+          final pos = _scrollCtrl.position;
+          final delta = pos.maxScrollExtent - prevMaxExtent;
+          if (delta > 0) {
+            final anchored = (prevPixels + delta).clamp(0.0, pos.maxScrollExtent);
+            _scrollCtrl.jumpTo(anchored);
+          }
+        });
+      }
+      return;
+    }
+
+    if (hasServerMore) {
+      await widget.controller.loadOlderRoomMessages(widget.roomId);
+      if (!mounted) return;
+      final totalLen = widget.controller.timelineForRoom(widget.roomId).length;
+      if (totalLen > _chatWindowLimit) {
+        setState(() {
+          _chatWindowLimit = totalLen;
+        });
+      }
+      if (hasClients) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_scrollCtrl.hasClients) return;
+          final pos = _scrollCtrl.position;
+          final delta = pos.maxScrollExtent - prevMaxExtent;
+          if (delta > 0) {
+            final anchored = (prevPixels + delta).clamp(0.0, pos.maxScrollExtent);
+            _scrollCtrl.jumpTo(anchored);
+          }
+        });
+      }
+    }
   }
 
   Future<void> _copyRoomTranscript(
@@ -1386,14 +2101,23 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   void _jumpToMessageIdInRoom(int messageId) {
-    final timeline = widget.controller.timelineForRoom(widget.roomId);
-    if (timeline.isEmpty) return;
-    final leadingOffset = widget.controller.isLoadingRoom(widget.roomId) ? 1 : 0;
+    final fullTimeline = widget.controller.timelineForRoom(widget.roomId);
+    if (fullTimeline.isEmpty) return;
+    final visibleTimeline = sliceChatWindow<TimelineMessage>(
+      fullTimeline,
+      _chatWindowLimit,
+    );
+    final loading = widget.controller.isLoadingRoom(widget.roomId);
+    final hiddenOlder = fullTimeline.length - visibleTimeline.length;
+    final showLoadOlder =
+        !loading &&
+        (hiddenOlder > 0 || widget.controller.hasMoreForRoom(widget.roomId));
+    final leadingOffset = (loading ? 1 : 0) + (showLoadOlder ? 1 : 0);
     final totalItems =
-        leadingOffset + timeline.length + _optimisticMessages.length;
+        leadingOffset + visibleTimeline.length + _optimisticMessages.length;
     _jumpToMessageId(
       messageId,
-      timeline,
+      fullTimeline,
       leadingOffset: leadingOffset,
       totalItems: totalItems,
     );
@@ -1405,10 +2129,22 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     );
     Future<void>.microtask(() {
       if (!mounted || widget.roomId != targetRoomId) return;
+      final prevError = widget.controller.lastError;
+      _roomLoadError = null;
       widget.controller.setOpenRoom(targetRoomId);
       widget.controller.loadRoomInitial(targetRoomId).then((_) {
         if (!mounted || widget.roomId != targetRoomId) return;
         final msgs = widget.controller.messagesForRoom(targetRoomId);
+        final nextError = widget.controller.lastError;
+        if (msgs.isEmpty &&
+            nextError != null &&
+            (nextError != prevError ||
+                widget.controller.connectionState ==
+                    HubConnectionState.error)) {
+          _roomLoadError = nextError;
+        } else if (msgs.isNotEmpty) {
+          _roomLoadError = null;
+        }
         _captureInitialUnreadIfPending(targetRoomId, msgs);
         _pendingInitialUnreadCapture = false;
         if (msgs.isNotEmpty) {
@@ -1455,6 +2191,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     unawaited(_loadChatDensity());
     unawaited(_loadStarredMessages());
     unawaited(_loadRoomGoal());
+    unawaited(_loadMessageReactions());
+    unawaited(_loadTtsRate());
+    unawaited(_loadZenMode());
+    unawaited(_loadHapticsPreference());
     _pendingJumpMessageId = widget.controller.takePendingJumpMessageId(
       widget.roomId,
     );
@@ -1596,181 +2336,241 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     required int leadingOffset,
     required int totalItems,
   }) {
-    var targetTimelineIdx = -1;
-    for (var i = 0; i < timeline.length; i++) {
-      if (timeline[i].primary.id == messageId ||
-          timeline[i].ids.contains(messageId)) {
-        targetTimelineIdx = i;
+    final fullTimeline = widget.controller.timelineForRoom(widget.roomId);
+    final lookupTimeline = fullTimeline.isNotEmpty ? fullTimeline : timeline;
+    var fullIdx = -1;
+    for (var i = 0; i < lookupTimeline.length; i++) {
+      if (lookupTimeline[i].primary.id == messageId ||
+          lookupTimeline[i].ids.contains(messageId)) {
+        fullIdx = i;
         break;
       }
     }
-    if (targetTimelineIdx < 0) return;
-    final primaryId = timeline[targetTimelineIdx].primary.id;
+    if (fullIdx < 0) return;
+    final targetItem = lookupTimeline[fullIdx];
+    final primaryId = targetItem.primary.id;
     final gen = ++_jumpGeneration;
     _highlightTimer?.cancel();
-    setState(() => _highlightedMessageId = primaryId);
+
+    // R10 #102: Auto-expand collapsed long message (>1200 chars) and expand
+    // the visible chat window if target sits outside the latest N items.
+    final needsLongExpand =
+        targetItem.primary.text.trim().length > _kAutoCollapseCharLimit &&
+        !_expandedLongMsgIds.contains(primaryId);
+    final itemsFromEnd = lookupTimeline.length - fullIdx;
+    final needsWindowExpand = itemsFromEnd > _chatWindowLimit;
+    final nextWindowLimit = needsWindowExpand
+        ? math.max(_chatWindowLimit, itemsFromEnd + 10)
+        : _chatWindowLimit;
+
+    setState(() {
+      _highlightedMessageId = primaryId;
+      if (needsLongExpand) {
+        _expandedLongMsgIds.add(primaryId);
+      }
+      if (needsWindowExpand) {
+        _chatWindowLimit = nextWindowLimit;
+      }
+    });
     _highlightTimer = Timer(const Duration(milliseconds: 1200), () {
       if (mounted && _highlightedMessageId == primaryId) {
         setState(() => _highlightedMessageId = null);
       }
     });
 
-    final ctx = _messageItemKeys[primaryId]?.currentContext;
-    if (ctx != null) {
-      unawaited(
-        Scrollable.ensureVisible(
-          ctx,
-          duration: const Duration(milliseconds: 240),
-          curve: Curves.easeOutCubic,
-          alignment: 0.35,
-        ),
+    void startSeek() {
+      if (!mounted || gen != _jumpGeneration) return;
+      final effectiveTimeline = sliceChatWindow<TimelineMessage>(
+        lookupTimeline,
+        _chatWindowLimit,
       );
-      return;
-    }
-
-    // Offscreen lazy ListView.builder fallback: bounded iterative binary/step
-    // seek across post-frame callbacks so variable-height lists converge cleanly.
-    if (!_scrollCtrl.hasClients) return;
-    if (_scrollCtrl.position.maxScrollExtent <= 0) return;
-
-    const maxIterations = 12;
-    var lowPx = 0.0;
-    var highPx = _scrollCtrl.position.maxScrollExtent;
-
-    void seekStep(int step) {
-      if (!mounted || gen != _jumpGeneration || !_scrollCtrl.hasClients) {
-        return;
+      var targetTimelineIdx = -1;
+      for (var i = 0; i < effectiveTimeline.length; i++) {
+        if (effectiveTimeline[i].primary.id == primaryId ||
+            effectiveTimeline[i].ids.contains(messageId)) {
+          targetTimelineIdx = i;
+          break;
+        }
       }
-      final mountedCtx = _messageItemKeys[primaryId]?.currentContext;
-      if (mountedCtx != null) {
+      if (targetTimelineIdx < 0) return;
+
+      final ctx = _messageItemKeys[primaryId]?.currentContext;
+      if (ctx != null) {
         unawaited(
           Scrollable.ensureVisible(
-            mountedCtx,
-            duration: const Duration(milliseconds: 180),
+            ctx,
+            duration: const Duration(milliseconds: 240),
             curve: Curves.easeOutCubic,
             alignment: 0.35,
           ),
         );
         return;
       }
-      if (step >= maxIterations) return;
 
-      final pos = _scrollCtrl.position;
-      final currentOffset = pos.pixels;
-      final maxExtent = pos.maxScrollExtent;
-      final viewport = pos.viewportDimension;
-      if (maxExtent <= 0) return;
+      // Offscreen lazy ListView.builder fallback: bounded iterative binary/step
+      // seek across post-frame callbacks so variable-height lists converge cleanly.
+      if (!_scrollCtrl.hasClients) return;
+      if (_scrollCtrl.position.maxScrollExtent <= 0) return;
 
-      lowPx = lowPx.clamp(0.0, maxExtent);
-      highPx = highPx.clamp(0.0, maxExtent);
+      final loading = widget.controller.isLoadingRoom(widget.roomId);
+      final hiddenOlder = lookupTimeline.length - effectiveTimeline.length;
+      final showLoadOlder =
+          !loading &&
+          (hiddenOlder > 0 || widget.controller.hasMoreForRoom(widget.roomId));
+      final effectiveLeadingOffset =
+          (loading ? 1 : 0) + (showLoadOlder ? 1 : 0);
+      final effectiveTotalItems = math.max(
+        totalItems,
+        effectiveLeadingOffset +
+            effectiveTimeline.length +
+            _optimisticMessages.length,
+      );
 
-      final vpObj = pos.context.notificationContext?.findRenderObject();
-      final vpBox = vpObj is RenderBox && vpObj.hasSize ? vpObj : null;
+      const maxIterations = 12;
+      var lowPx = 0.0;
+      var highPx = _scrollCtrl.position.maxScrollExtent;
 
-      var visibleMinIdx = -1;
-      var visibleMaxIdx = -1;
-      var mountedCount = 0;
-      var mountedHeightSum = 0.0;
-      for (var i = 0; i < timeline.length; i++) {
-        final itemCtx =
-            _messageItemKeys[timeline[i].primary.id]?.currentContext;
-        if (itemCtx == null) continue;
-        final ro = itemCtx.findRenderObject();
-        if (ro is! RenderBox || !ro.hasSize || ro.size.height <= 0) continue;
-        var keptAliveOffscreen = false;
-        RenderObject? cursor = ro;
-        while (cursor != null && cursor != vpBox) {
-          final pd = cursor.parentData;
-          if (pd is SliverMultiBoxAdaptorParentData) {
-            keptAliveOffscreen = pd.keptAlive;
-            break;
-          }
-          cursor = cursor.parent;
+      void seekStep(int step) {
+        if (!mounted || gen != _jumpGeneration || !_scrollCtrl.hasClients) {
+          return;
         }
-        if (keptAliveOffscreen) continue;
-        if (vpBox != null) {
-          final top = ro.localToGlobal(Offset.zero, ancestor: vpBox).dy;
-          final bottom = top + ro.size.height;
-          if (bottom < -viewport || top > vpBox.size.height + viewport) {
-            continue;
-          }
+        final mountedCtx = _messageItemKeys[primaryId]?.currentContext;
+        if (mountedCtx != null) {
+          unawaited(
+            Scrollable.ensureVisible(
+              mountedCtx,
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+              alignment: 0.35,
+            ),
+          );
+          return;
         }
-        if (visibleMinIdx == -1) visibleMinIdx = i;
-        visibleMaxIdx = i;
-        mountedHeightSum += ro.size.height;
-        mountedCount++;
+        if (step >= maxIterations) return;
+
+        final pos = _scrollCtrl.position;
+        final currentOffset = pos.pixels;
+        final maxExtent = pos.maxScrollExtent;
+        final viewport = pos.viewportDimension;
+        if (maxExtent <= 0) return;
+
+        lowPx = lowPx.clamp(0.0, maxExtent);
+        highPx = highPx.clamp(0.0, maxExtent);
+
+        final vpObj = pos.context.notificationContext?.findRenderObject();
+        final vpBox = vpObj is RenderBox && vpObj.hasSize ? vpObj : null;
+
+        var visibleMinIdx = -1;
+        var visibleMaxIdx = -1;
+        var mountedCount = 0;
+        var mountedHeightSum = 0.0;
+        for (var i = 0; i < effectiveTimeline.length; i++) {
+          final itemCtx =
+              _messageItemKeys[effectiveTimeline[i].primary.id]?.currentContext;
+          if (itemCtx == null) continue;
+          final ro = itemCtx.findRenderObject();
+          if (ro is! RenderBox || !ro.hasSize || ro.size.height <= 0) continue;
+          var keptAliveOffscreen = false;
+          RenderObject? cursor = ro;
+          while (cursor != null && cursor != vpBox) {
+            final pd = cursor.parentData;
+            if (pd is SliverMultiBoxAdaptorParentData) {
+              keptAliveOffscreen = pd.keptAlive;
+              break;
+            }
+            cursor = cursor.parent;
+          }
+          if (keptAliveOffscreen) continue;
+          if (vpBox != null) {
+            final top = ro.localToGlobal(Offset.zero, ancestor: vpBox).dy;
+            final bottom = top + ro.size.height;
+            if (bottom < -viewport || top > vpBox.size.height + viewport) {
+              continue;
+            }
+          }
+          if (visibleMinIdx == -1) visibleMinIdx = i;
+          visibleMaxIdx = i;
+          mountedHeightSum += ro.size.height;
+          mountedCount++;
+        }
+
+        final avgItemHeight = mountedCount > 0
+            ? (mountedHeightSum / mountedCount)
+            : (viewport > 0 ? viewport / 6.0 : 80.0);
+
+        double nextOffset;
+        if (visibleMinIdx == -1) {
+          final listIdx = effectiveLeadingOffset + targetTimelineIdx;
+          final denom = (effectiveTotalItems - 1).clamp(1, 1000000);
+          nextOffset = ((listIdx / denom) * maxExtent).clamp(0.0, maxExtent);
+        } else if (targetTimelineIdx < visibleMinIdx) {
+          highPx = math.min(highPx, currentOffset);
+          if (highPx <= lowPx + 1.0) {
+            lowPx = 0.0;
+          }
+          final itemsAway = visibleMinIdx - targetTimelineIdx;
+          if (step == 0 && visibleMinIdx > 0) {
+            nextOffset = ((targetTimelineIdx / visibleMinIdx) * currentOffset)
+                .clamp(lowPx, highPx);
+          } else if (itemsAway <= math.max(mountedCount, 4)) {
+            final stepPx = math.max(viewport * 0.7, itemsAway * avgItemHeight);
+            nextOffset = (currentOffset - stepPx).clamp(lowPx, highPx);
+          } else if (highPx - lowPx < viewport * 0.5) {
+            lowPx = 0.0;
+            final stepPx = math.max(viewport * 0.85, itemsAway * avgItemHeight);
+            nextOffset = (currentOffset - stepPx).clamp(0.0, maxExtent);
+          } else {
+            nextOffset = (lowPx + highPx) / 2.0;
+          }
+          if ((nextOffset - currentOffset).abs() < 1.0) {
+            lowPx = 0.0;
+            final stepPx = math.max(viewport * 0.85, avgItemHeight);
+            nextOffset = (currentOffset - stepPx).clamp(0.0, maxExtent);
+          }
+        } else if (targetTimelineIdx > visibleMaxIdx) {
+          lowPx = math.max(lowPx, currentOffset);
+          if (lowPx >= highPx - 1.0) {
+            highPx = maxExtent;
+          }
+          final itemsAway = targetTimelineIdx - visibleMaxIdx;
+          if (step == 0 && visibleMaxIdx < effectiveTimeline.length - 1) {
+            final frac =
+                (targetTimelineIdx - visibleMaxIdx) /
+                (effectiveTimeline.length - 1 - visibleMaxIdx);
+            nextOffset = (currentOffset + frac * (maxExtent - currentOffset))
+                .clamp(lowPx, highPx);
+          } else if (itemsAway <= math.max(mountedCount, 4)) {
+            final stepPx = math.max(viewport * 0.7, itemsAway * avgItemHeight);
+            nextOffset = (currentOffset + stepPx).clamp(lowPx, highPx);
+          } else if (highPx - lowPx < viewport * 0.5) {
+            highPx = maxExtent;
+            final stepPx = math.max(viewport * 0.85, itemsAway * avgItemHeight);
+            nextOffset = (currentOffset + stepPx).clamp(0.0, maxExtent);
+          } else {
+            nextOffset = (lowPx + highPx) / 2.0;
+          }
+          if ((nextOffset - currentOffset).abs() < 1.0) {
+            highPx = maxExtent;
+            final stepPx = math.max(viewport * 0.85, avgItemHeight);
+            nextOffset = (currentOffset + stepPx).clamp(0.0, maxExtent);
+          }
+        } else {
+          return;
+        }
+
+        if ((nextOffset - currentOffset).abs() < 0.5) return;
+        _scrollCtrl.jumpTo(nextOffset);
+        WidgetsBinding.instance.addPostFrameCallback((_) => seekStep(step + 1));
       }
 
-      final avgItemHeight = mountedCount > 0
-          ? (mountedHeightSum / mountedCount)
-          : (viewport > 0 ? viewport / 6.0 : 80.0);
-
-      double nextOffset;
-      if (visibleMinIdx == -1) {
-        final listIdx = leadingOffset + targetTimelineIdx;
-        final denom = (totalItems - 1).clamp(1, 1000000);
-        nextOffset = ((listIdx / denom) * maxExtent).clamp(0.0, maxExtent);
-      } else if (targetTimelineIdx < visibleMinIdx) {
-        highPx = math.min(highPx, currentOffset);
-        if (highPx <= lowPx + 1.0) {
-          lowPx = 0.0;
-        }
-        final itemsAway = visibleMinIdx - targetTimelineIdx;
-        if (step == 0 && visibleMinIdx > 0) {
-          nextOffset = ((targetTimelineIdx / visibleMinIdx) * currentOffset)
-              .clamp(lowPx, highPx);
-        } else if (itemsAway <= math.max(mountedCount, 4)) {
-          final stepPx = math.max(viewport * 0.7, itemsAway * avgItemHeight);
-          nextOffset = (currentOffset - stepPx).clamp(lowPx, highPx);
-        } else if (highPx - lowPx < viewport * 0.5) {
-          lowPx = 0.0;
-          final stepPx = math.max(viewport * 0.85, itemsAway * avgItemHeight);
-          nextOffset = (currentOffset - stepPx).clamp(0.0, maxExtent);
-        } else {
-          nextOffset = (lowPx + highPx) / 2.0;
-        }
-        if ((nextOffset - currentOffset).abs() < 1.0) {
-          lowPx = 0.0;
-          final stepPx = math.max(viewport * 0.85, avgItemHeight);
-          nextOffset = (currentOffset - stepPx).clamp(0.0, maxExtent);
-        }
-      } else if (targetTimelineIdx > visibleMaxIdx) {
-        lowPx = math.max(lowPx, currentOffset);
-        if (lowPx >= highPx - 1.0) {
-          highPx = maxExtent;
-        }
-        final itemsAway = targetTimelineIdx - visibleMaxIdx;
-        if (step == 0 && visibleMaxIdx < timeline.length - 1) {
-          final frac =
-              (targetTimelineIdx - visibleMaxIdx) /
-              (timeline.length - 1 - visibleMaxIdx);
-          nextOffset = (currentOffset + frac * (maxExtent - currentOffset))
-              .clamp(lowPx, highPx);
-        } else if (itemsAway <= math.max(mountedCount, 4)) {
-          final stepPx = math.max(viewport * 0.7, itemsAway * avgItemHeight);
-          nextOffset = (currentOffset + stepPx).clamp(lowPx, highPx);
-        } else if (highPx - lowPx < viewport * 0.5) {
-          highPx = maxExtent;
-          final stepPx = math.max(viewport * 0.85, itemsAway * avgItemHeight);
-          nextOffset = (currentOffset + stepPx).clamp(0.0, maxExtent);
-        } else {
-          nextOffset = (lowPx + highPx) / 2.0;
-        }
-        if ((nextOffset - currentOffset).abs() < 1.0) {
-          highPx = maxExtent;
-          final stepPx = math.max(viewport * 0.85, avgItemHeight);
-          nextOffset = (currentOffset + stepPx).clamp(0.0, maxExtent);
-        }
-      } else {
-        return;
-      }
-
-      if ((nextOffset - currentOffset).abs() < 0.5) return;
-      _scrollCtrl.jumpTo(nextOffset);
-      WidgetsBinding.instance.addPostFrameCallback((_) => seekStep(step + 1));
+      seekStep(0);
     }
 
-    seekStep(0);
+    if (needsWindowExpand || needsLongExpand) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => startSeek());
+    } else {
+      startSeek();
+    }
   }
 
   Future<void> _retryConnection() async {
@@ -1827,6 +2627,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       _roomGoalDismissed = false;
       _loadedRoomGoalStorageKey = '';
       _roomGoalLoadSeq++;
+      _expandedLongMsgIds.clear();
+      _msgReactions = {};
+      _loadedReactionsStorageKey = '';
+      _reactionsLoadSeq++;
+      _roomLoadError = null;
+      _chatWindowLimit = _kDefaultChatWindowSize;
       _isSelectionMode = false;
       _selectedMsgIds.clear();
       _searchOpen = false;
@@ -1848,6 +2654,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       unawaited(_restoreDraft());
       unawaited(_loadStarredMessages());
       unawaited(_loadRoomGoal());
+      unawaited(_loadMessageReactions());
+      unawaited(_loadHapticsPreference());
       _pendingJumpMessageId = widget.controller.takePendingJumpMessageId(
         widget.roomId,
       );
@@ -1893,6 +2701,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     if (_speakingMsgId != null) unawaited(_voice.stopSpeak());
     widget.controller.removeListener(_onStateChanged);
     widget.controller.setOpenRoom(null);
+    _scrollCtrl.removeListener(_onScroll);
     _searchFocusNode.dispose();
     _searchCtrl.dispose();
     _scrollCtrl.dispose();
@@ -2557,7 +3366,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       _roomGoalDismissed = false;
       unawaited(_loadRoomGoal());
     }
+    if (_reactionsStorageKey != _loadedReactionsStorageKey) {
+      _msgReactions = {};
+      unawaited(_loadMessageReactions());
+    }
     final msgs = widget.controller.messagesForRoom(widget.roomId);
+    if (msgs.isNotEmpty && _roomLoadError != null) {
+      _roomLoadError = null;
+    }
     _captureInitialUnreadIfPending(widget.roomId, msgs);
     final latestId = msgs.isNotEmpty ? msgs.last.id : 0;
     if (latestId > _lastSeenLatestMsgId) {
@@ -2588,7 +3404,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     if (!_scrollCtrl.hasClients) return;
     final pos = _scrollCtrl.position;
     if (_initialScrollDone && pos.pixels <= 80) {
-      widget.controller.loadOlderRoomMessages(widget.roomId);
+      final totalLoaded = widget.controller.timelineForRoom(widget.roomId).length;
+      if (totalLoaded <= _chatWindowLimit) {
+        widget.controller.loadOlderRoomMessages(widget.roomId);
+      }
     }
     final distFromBottom = pos.maxScrollExtent - pos.pixels;
     final shouldShow = distFromBottom > 140;
@@ -5462,10 +6281,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final isNarrow = MediaQuery.sizeOf(context).width < 400;
     final mutedTextAlpha = isDark ? 0.78 : 0.74;
     final rawMessages = widget.controller.messagesForRoom(widget.roomId);
-    final timeline = widget.controller.timelineForRoom(widget.roomId);
-    final repliesByParentId = _buildRepliesByParentId(timeline);
+    final fullTimeline = widget.controller.timelineForRoom(widget.roomId);
+    final timeline = sliceChatWindow<TimelineMessage>(
+      fullTimeline,
+      _chatWindowLimit,
+    );
+    final hiddenOlderCount = fullTimeline.length - timeline.length;
+    final hasServerMore = widget.controller.hasMoreForRoom(widget.roomId);
+    final repliesByParentId = _buildRepliesByParentId(fullTimeline);
     final selectedItems = _isSelectionMode
-        ? timeline
+        ? fullTimeline
               .where((item) => _selectedMsgIds.contains(item.primary.id))
               .toList()
         : const <TimelineMessage>[];
@@ -5609,21 +6434,24 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         _optimisticMessages.isNotEmpty ||
         visibleTyping.isNotEmpty;
 
+    final showLoadOlderBtn =
+        !loading && (hiddenOlderCount > 0 || hasServerMore);
+    final leadingOffset = (loading ? 1 : 0) + (showLoadOlderBtn ? 1 : 0);
     final totalListItems =
-        (loading ? 1 : 0) +
+        leadingOffset +
         timeline.length +
         _optimisticMessages.length +
         visibleTyping.length +
         (extraTypingCount > 0 ? 1 : 0);
 
     final searchMatches = _searchOpen
-        ? _computeSearchMatches(timeline)
+        ? _computeSearchMatches(fullTimeline)
         : const <int>[];
     final activeSearchIdx = searchMatches.isEmpty
         ? 0
         : _searchMatchIndex.clamp(0, searchMatches.length - 1);
     final activeSearchMsgId = searchMatches.isNotEmpty
-        ? timeline[searchMatches[activeSearchIdx]].primary.id
+        ? fullTimeline[searchMatches[activeSearchIdx]].primary.id
         : null;
     final showReauthBanner =
         widget.controller.needsReauth &&
@@ -5650,7 +6478,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           ? _buildSelectionAppBar(
               s: s,
               isDark: isDark,
-              timeline: timeline,
+              timeline: fullTimeline,
               selectedItems: selectedItems,
             )
           : AppBar(
@@ -5766,10 +6594,44 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 _searchOpen ? Icons.search_off_rounded : Icons.search_rounded,
                 size: 20,
                 color: _searchOpen
-                    ? (isDark ? AppColors.teal : AppColors.lightTeal)
+                    ? (isDark ? AppColors.teal : const Color(0xFF0A534D))
                     : null,
               ),
-              onPressed: _toggleSearch,
+              onPressed: () {
+                if (_zenMode) {
+                  unawaited(_setZenMode(false));
+                }
+                _toggleSearch();
+              },
+            ),
+          ),
+          Semantics(
+            button: true,
+            toggled: _zenMode,
+            label: _zenMode
+                ? s.t('집중 모드 해제', 'Exit Zen focus mode')
+                : s.t('집중 모드', 'Zen focus mode'),
+            child: IconButton(
+              key: const ValueKey('chat-zen-mode-btn'),
+              visualDensity: VisualDensity.standard,
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              style: IconButton.styleFrom(
+                minimumSize: const Size(48, 48),
+                tapTargetSize: MaterialTapTargetSize.padded,
+              ),
+              tooltip: _zenMode
+                  ? s.t('집중 모드 해제', 'Exit Zen focus mode')
+                  : s.t('집중 모드', 'Zen focus mode'),
+              icon: Icon(
+                _zenMode
+                    ? Icons.fullscreen_exit_rounded
+                    : Icons.self_improvement_rounded,
+                size: 20,
+                color: _zenMode
+                    ? (isDark ? AppColors.teal : const Color(0xFF0A534D))
+                    : (isDark ? AppColors.darkSoft : AppColors.lightText),
+              ),
+              onPressed: () => unawaited(_toggleZenMode()),
             ),
           ),
           if (!isNarrow && directPeer != null && !directPeer.isHuman)
@@ -5833,7 +6695,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               key: const ValueKey('chat-summarize-btn'),
               tooltip: s.t('의견 정리', 'Summarize'),
               icon: const Icon(Icons.summarize_outlined, size: 20),
-              onPressed: () => _showSummarizeSheet(s, members, timeline),
+              onPressed: () => _showSummarizeSheet(s, members, fullTimeline),
             ),
           if (!isNarrow)
             IconButton(
@@ -5855,8 +6717,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     unawaited(
                       _openStarredMessagesSheet(
                         s,
-                        timeline,
-                        leadingOffset: loading ? 1 : 0,
+                        fullTimeline,
+                        leadingOffset: leadingOffset,
                         totalItems: totalListItems,
                       ),
                     );
@@ -5864,15 +6726,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     unawaited(
                       _openRoomGallerySheet(
                         s,
-                        timeline,
-                        leadingOffset: loading ? 1 : 0,
+                        fullTimeline,
+                        leadingOffset: leadingOffset,
                         totalItems: totalListItems,
                       ),
                     );
                   case 'room_goal':
                     unawaited(_showRoomGoalDialog(s));
                   case 'copy_transcript':
-                    unawaited(_copyRoomTranscript(s, timeline));
+                    unawaited(_copyRoomTranscript(s, fullTimeline));
                   case 'toggle_density':
                     unawaited(_toggleChatDensity());
                   case 'notify_mute':
@@ -5882,7 +6744,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   case 'auto_read_tts':
                     unawaited(_toggleAutoReadTts(s));
                   case 'summarize':
-                    _showSummarizeSheet(s, members, timeline);
+                    _showSummarizeSheet(s, members, fullTimeline);
                   case 'refresh':
                     unawaited(widget.controller.loadRoomInitial(widget.roomId));
                   case 'rename':
@@ -5920,7 +6782,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 final items = <PopupMenuEntry<String>>[];
                 final isCompact = _chatDensity == _ChatDensity.compact;
                 final galleryCount = _extractRoomGalleryItems(
-                  timeline,
+                  fullTimeline,
                   s,
                 ).length;
                 items.add(
@@ -6265,18 +7127,20 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               isDark: isDark,
               connState: connState,
             ),
-          if (_roomGoal.isNotEmpty && !_roomGoalDismissed)
+          if (_zenMode)
+            _buildZenIndicatorBar(context, s: s, isDark: isDark),
+          if (!_zenMode && _roomGoal.isNotEmpty && !_roomGoalDismissed)
             _buildRoomGoalBanner(context, s: s, isDark: isDark),
-          if (_searchOpen)
+          if (!_zenMode && _searchOpen)
             _buildSearchBar(
               context,
               s: s,
               isDark: isDark,
               cs: cs,
-              timeline: timeline,
+              timeline: fullTimeline,
               searchMatches: searchMatches,
               activeSearchIdx: activeSearchIdx,
-              leadingOffset: loading ? 1 : 0,
+              leadingOffset: leadingOffset,
               totalListItems: totalListItems,
             ),
           if (loading && timeline.isEmpty)
@@ -6498,18 +7362,31 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             ),
           Expanded(
             child: !hasTimelineOrTyping
-                ? Center(
-                    child: Text(
-                      s.t(
-                        '아직 대화가 없습니다.\n아래에서 봇에게 첫 메시지를 보내보세요!',
-                        'No messages yet.\nSend your first message below!',
-                      ),
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: cs.onSurface.withValues(alpha: mutedTextAlpha),
-                      ),
-                    ),
-                  )
+                ? (loading
+                      ? _ChatSkeletonList(
+                          key: const ValueKey('chat-skeleton-list'),
+                          isDark: isDark,
+                          semanticLabel: s.t(
+                            '대화를 불러오는 중…',
+                            'Loading messages…',
+                          ),
+                        )
+                      : _roomLoadError != null
+                      ? _buildRoomErrorCard(context, s: s, isDark: isDark)
+                      : Center(
+                          child: Text(
+                            s.t(
+                              '아직 대화가 없습니다.\n아래에서 봇에게 첫 메시지를 보내보세요!',
+                              'No messages yet.\nSend your first message below!',
+                            ),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: cs.onSurface.withValues(
+                                alpha: mutedTextAlpha,
+                              ),
+                            ),
+                          ),
+                        ))
                 : Stack(
                     children: [
                       ListView.builder(
@@ -6535,6 +7412,77 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                             }
                             cursor -= 1;
                           }
+                          if (showLoadOlderBtn) {
+                            if (cursor == 0) {
+                              final loadLabel = hiddenOlderCount > 0
+                                  ? s.t(
+                                      '이전 메시지 더 보기 ($hiddenOlderCount개 숨김)',
+                                      'Load older messages ($hiddenOlderCount hidden)',
+                                    )
+                                  : s.t('이전 메시지 불러오기', 'Load older messages');
+                              final btnBg = isDark
+                                  ? AppColors.darkCard
+                                  : AppColors.lightCard;
+                              final btnFg = isDark
+                                  ? AppColors.teal
+                                  : const Color(0xFF0A534D);
+                              final btnBorder = isDark
+                                  ? AppColors.darkBorder
+                                  : AppColors.lightBorder;
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: Center(
+                                  child: Semantics(
+                                    button: true,
+                                    label: loadLabel,
+                                    child: Tooltip(
+                                      message: loadLabel,
+                                      child: OutlinedButton.icon(
+                                        key: const ValueKey(
+                                          'chat-load-older-btn',
+                                        ),
+                                        style: OutlinedButton.styleFrom(
+                                          backgroundColor: btnBg,
+                                          foregroundColor: btnFg,
+                                          side: BorderSide(color: btnBorder),
+                                          minimumSize: const Size(48, 48),
+                                          visualDensity: VisualDensity.standard,
+                                          tapTargetSize:
+                                              MaterialTapTargetSize.padded,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 14,
+                                            vertical: 10,
+                                          ),
+                                        ),
+                                        onPressed: () => unawaited(
+                                          _expandChatWindowOrLoadOlder(
+                                            hiddenOlderCount: hiddenOlderCount,
+                                            hasServerMore: hasServerMore,
+                                          ),
+                                        ),
+                                        icon: Icon(
+                                          Icons.history_rounded,
+                                          size: 17,
+                                          color: btnFg,
+                                        ),
+                                        label: Text(
+                                          loadLabel,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: btnFg,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }
+                            cursor -= 1;
+                          }
 
                           if (cursor < timeline.length) {
                             return _buildTimelineItem(
@@ -6546,7 +7494,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                               repliesByParentId: repliesByParentId,
                               isDark: isDark,
                               isGroup: isGroup || isTaskTopic,
-                              leadingOffset: loading ? 1 : 0,
+                              leadingOffset: leadingOffset,
                               totalListItems: totalListItems,
                               activeSearchMsgId: activeSearchMsgId,
                             );
@@ -6714,6 +7662,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     ],
                   ),
           ),
+          if (_speakingMsgId != null)
+            _buildTtsMiniPlayer(
+              context,
+              s: s,
+              isDark: isDark,
+              msgById: msgById,
+            ),
           if (_voiceActive || _voiceTranscribing)
             Container(
               decoration: BoxDecoration(
@@ -7609,6 +8564,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
     final isCompact = _chatDensity == _ChatDensity.compact;
     final isStarred = _isTimelineItemStarred(item);
+    final reactions = _reactionsForMessage(m.id);
     final threadReplies = repliesByParentId[m.id] ?? const <ChatMessage>[];
     final isSelected = _isSelectionMode && _selectedMsgIds.contains(m.id);
 
@@ -8268,7 +9224,233 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                             ),
                                           ),
                                       if (displayText.trim().isNotEmpty) ...[
-                                        if (_shouldCollapseLongMessage(
+                                        if (displayText.trim().length >
+                                            _kAutoCollapseCharLimit) ...[
+                                          Builder(
+                                            builder: (_) {
+                                              final isLongExpanded =
+                                                  _expandedLongMsgIds.contains(
+                                                    m.id,
+                                                  );
+                                              final readingMins =
+                                                  estimateReadingMinutes(
+                                                    displayText,
+                                                  );
+                                              final badgeBg = isMine
+                                                  ? AppColors.myBubbleText
+                                                        .withValues(alpha: 0.10)
+                                                  : (isDark
+                                                        ? AppColors.darkCard
+                                                        : const Color(
+                                                            0xFFF1F5F9,
+                                                          ));
+                                              final badgeFg = isMine
+                                                  ? AppColors.myBubbleText
+                                                  : (isDark
+                                                        ? AppColors.teal
+                                                        : const Color(
+                                                            0xFF0A534D,
+                                                          ));
+                                              final toggleLabel = isLongExpanded
+                                                  ? s.t('접기', 'Show less')
+                                                  : s.t('더 보기', 'Show more');
+                                              final toggleTooltip =
+                                                  isLongExpanded
+                                                  ? s.t(
+                                                      '긴 메시지 접기',
+                                                      'Collapse long message',
+                                                    )
+                                                  : s.t(
+                                                      '긴 메시지 펼치기',
+                                                      'Expand long message',
+                                                    );
+                                              return Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Padding(
+                                                    padding:
+                                                        const EdgeInsets.only(
+                                                          bottom: 6,
+                                                        ),
+                                                    child: Container(
+                                                      key: ValueKey(
+                                                        'msg-reading-time-${m.id}',
+                                                      ),
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal: 8,
+                                                            vertical: 3,
+                                                          ),
+                                                      decoration: BoxDecoration(
+                                                        color: badgeBg,
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              999,
+                                                            ),
+                                                      ),
+                                                      child: Row(
+                                                        mainAxisSize:
+                                                            MainAxisSize.min,
+                                                        children: [
+                                                          Icon(
+                                                            Icons
+                                                                .schedule_rounded,
+                                                            size: 12,
+                                                            color: badgeFg,
+                                                          ),
+                                                          const SizedBox(
+                                                            width: 4,
+                                                          ),
+                                                          Flexible(
+                                                            child: Text(
+                                                              s.t(
+                                                                '약 $readingMins분 읽기',
+                                                                '~$readingMins min read',
+                                                              ),
+                                                              maxLines: 1,
+                                                              overflow:
+                                                                  TextOverflow
+                                                                      .ellipsis,
+                                                              style: TextStyle(
+                                                                fontSize: 11,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w700,
+                                                                color: badgeFg,
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  _ChatMessageRichBody(
+                                                    text: isLongExpanded
+                                                        ? displayText
+                                                        : _buildLongMessagePreview(
+                                                            displayText,
+                                                          ),
+                                                    baseStyle: TextStyle(
+                                                      fontSize: 13.5,
+                                                      height: 1.44,
+                                                      color: bubbleFg,
+                                                    ),
+                                                    isDark: isDark,
+                                                    isMine: isMine,
+                                                    maxLines: isLongExpanded
+                                                        ? null
+                                                        : 12,
+                                                    onOpenLink: (url, label) =>
+                                                        _openMarkdownLink(
+                                                          url,
+                                                          label: label,
+                                                        ),
+                                                    onExpandCode:
+                                                        (code, lang) =>
+                                                            _openCodeArtifactSheet(
+                                                              code: code,
+                                                              language: lang,
+                                                            ),
+                                                  ),
+                                                  const SizedBox(height: 6),
+                                                  Semantics(
+                                                    button: true,
+                                                    expanded: isLongExpanded,
+                                                    label: toggleLabel,
+                                                    child: Tooltip(
+                                                      message: toggleTooltip,
+                                                      child: Material(
+                                                        color:
+                                                            Colors.transparent,
+                                                        child: InkWell(
+                                                          key: ValueKey(
+                                                            'msg-expand-toggle-${m.id}',
+                                                          ),
+                                                          borderRadius:
+                                                              BorderRadius.circular(
+                                                                8,
+                                                              ),
+                                                          onTap: () =>
+                                                              _toggleLongMessageExpanded(
+                                                                m.id,
+                                                              ),
+                                                          child: ConstrainedBox(
+                                                            constraints:
+                                                                const BoxConstraints(
+                                                                  minWidth: 48,
+                                                                  minHeight: 48,
+                                                                ),
+                                                            child: Container(
+                                                              width: double
+                                                                  .infinity,
+                                                              alignment:
+                                                                  Alignment
+                                                                      .centerLeft,
+                                                              padding:
+                                                                  const EdgeInsets.symmetric(
+                                                                    horizontal:
+                                                                        4,
+                                                                    vertical:
+                                                                        10,
+                                                                  ),
+                                                              decoration: BoxDecoration(
+                                                                border: Border(
+                                                                  top: BorderSide(
+                                                                    color: bubbleFg.withValues(
+                                                                      alpha: isMine
+                                                                          ? 0.16
+                                                                          : 0.12,
+                                                                    ),
+                                                                    width: 0.7,
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                              child: Row(
+                                                                children: [
+                                                                  Expanded(
+                                                                    child: Text(
+                                                                      toggleLabel,
+                                                                      maxLines:
+                                                                          1,
+                                                                      overflow:
+                                                                          TextOverflow
+                                                                              .ellipsis,
+                                                                      style: TextStyle(
+                                                                        fontSize:
+                                                                            12.5,
+                                                                        fontWeight:
+                                                                            FontWeight
+                                                                                .w700,
+                                                                        color:
+                                                                            badgeFg,
+                                                                      ),
+                                                                    ),
+                                                                  ),
+                                                                  Icon(
+                                                                    isLongExpanded
+                                                                        ? Icons
+                                                                              .expand_less_rounded
+                                                                        : Icons
+                                                                              .expand_more_rounded,
+                                                                    size: 18,
+                                                                    color:
+                                                                        badgeFg,
+                                                                  ),
+                                                                ],
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              );
+                                            },
+                                          ),
+                                        ] else if (_shouldCollapseLongMessage(
                                           displayText,
                                         )) ...[
                                           _ChatMessageRichBody(
@@ -8472,6 +9654,115 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         if (!alignRight) buildMetaColumn(alignRight: false),
                       ],
                     ),
+                    if (reactions.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Wrap(
+                          key: ValueKey('msg-reactions-wrap-${m.id}'),
+                          spacing: 4,
+                          runSpacing: 2,
+                          alignment: alignRight
+                              ? WrapAlignment.end
+                              : WrapAlignment.start,
+                          children: [
+                            for (final emoji in reactions)
+                              Semantics(
+                                button: true,
+                                selected: true,
+                                label: s.t(
+                                  '반응 $emoji 해제',
+                                  'Remove reaction $emoji',
+                                ),
+                                child: Tooltip(
+                                  message: s.t(
+                                    '반응 $emoji 토글',
+                                    'Toggle reaction $emoji',
+                                  ),
+                                  child: Material(
+                                    color: Colors.transparent,
+                                    child: InkWell(
+                                      key: ValueKey(
+                                        'msg-reaction-pill-${m.id}-$emoji',
+                                      ),
+                                      borderRadius: BorderRadius.circular(999),
+                                      onTap: _isSelectionMode
+                                          ? () => _toggleMessageSelection(m.id)
+                                          : () => unawaited(
+                                              _toggleMessageReaction(
+                                                m.id,
+                                                emoji,
+                                              ),
+                                            ),
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          minWidth: 48,
+                                          minHeight: 48,
+                                        ),
+                                        child: Align(
+                                          widthFactor: 1.0,
+                                          alignment: Alignment.center,
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 5,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: isDark
+                                                  ? AppColors.darkCard
+                                                  : AppColors.lightCard,
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                              border: Border.all(
+                                                color:
+                                                    (isDark
+                                                            ? AppColors.teal
+                                                            : const Color(
+                                                                0xFF0A534D,
+                                                              ))
+                                                        .withValues(
+                                                          alpha: 0.55,
+                                                        ),
+                                                width: 0.9,
+                                              ),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Text(
+                                                  emoji,
+                                                  style: const TextStyle(
+                                                    fontSize: 13,
+                                                    height: 1.1,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 4),
+                                                Text(
+                                                  '1',
+                                                  style: TextStyle(
+                                                    fontSize: 11.5,
+                                                    fontWeight: FontWeight.w700,
+                                                    fontFeatures: const [
+                                                      FontFeature.tabularFigures(),
+                                                    ],
+                                                    color: isDark
+                                                        ? AppColors.teal
+                                                        : const Color(
+                                                            0xFF0A534D,
+                                                          ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                     if (threadReplies.isNotEmpty)
                       Semantics(
                         button: true,
@@ -8573,7 +9864,63 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             ],
           );
                 if (!_isSelectionMode) {
-                  return messageRow;
+                  if (widget.roomId == 'history') {
+                    return messageRow;
+                  }
+                  final replyBg = isDark
+                      ? AppColors.primaryBg
+                      : const Color(0xFFF0FDFA);
+                  final replyBorder = isDark
+                      ? AppColors.primaryBorder
+                      : const Color(0xFF99F6E4);
+                  final replyFg = isDark
+                      ? AppColors.primaryText
+                      : AppColors.chatUnreadLight;
+                  return Dismissible(
+                    key: ValueKey('msg-swipe-reply-${m.id}'),
+                    direction: DismissDirection.startToEnd,
+                    dismissThresholds: const {
+                      DismissDirection.startToEnd: 0.22,
+                    },
+                    confirmDismiss: (_) async {
+                      if (!mounted) return false;
+                      _triggerLightHaptic();
+                      setState(() => _replyTo = m);
+                      _textFocus.requestFocus();
+                      return false;
+                    },
+                    background: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Container(
+                        margin: const EdgeInsets.only(left: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: replyBg,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: replyBorder),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.reply_rounded, size: 16, color: replyFg),
+                            const SizedBox(width: 4),
+                            Text(
+                              s.t('답장', 'Reply'),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: replyFg,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    child: messageRow,
+                  );
                 }
                 final checkFill = isDark
                     ? AppColors.teal
@@ -8981,6 +10328,78 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   ],
                 ),
               ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+              child: Row(
+                key: const ValueKey('msg-action-reactions-row'),
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  for (final emoji in _kQuickReactionEmojis)
+                    Builder(
+                      builder: (_) {
+                        final active = _reactionsForMessage(m.id).contains(
+                          emoji,
+                        );
+                        final activeBg = isDark
+                            ? AppColors.primaryBg
+                            : const Color(0xFFF0FDFA);
+                        final activeBorder = isDark
+                            ? AppColors.teal
+                            : AppColors.chatUnreadLight;
+                        final idleBg = isDark
+                            ? AppColors.darkCard
+                            : const Color(0xFFF1F5F9);
+                        final idleBorder = isDark
+                            ? AppColors.darkBorder
+                            : AppColors.lightBorder;
+                        final reactTooltip = active
+                            ? s.t('반응 $emoji 해제', 'Remove $emoji reaction')
+                            : s.t('반응 $emoji 추가', 'React with $emoji');
+                        return Semantics(
+                          button: true,
+                          selected: active,
+                          label: reactTooltip,
+                          child: Tooltip(
+                            message: reactTooltip,
+                            child: Material(
+                              color: active ? activeBg : idleBg,
+                              shape: CircleBorder(
+                                side: BorderSide(
+                                  color: active ? activeBorder : idleBorder,
+                                  width: active ? 1.5 : 1,
+                                ),
+                              ),
+                              child: InkWell(
+                                key: ValueKey(
+                                  'msg-action-react-${m.id}-$emoji',
+                                ),
+                                customBorder: const CircleBorder(),
+                                onTap: () {
+                                  Navigator.of(ctx).pop();
+                                  unawaited(
+                                    _toggleMessageReaction(m.id, emoji),
+                                  );
+                                },
+                                child: SizedBox(
+                                  width: 48,
+                                  height: 48,
+                                  child: Center(
+                                    child: Text(
+                                      emoji,
+                                      style: const TextStyle(fontSize: 20),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
             ListTile(
               leading: const Icon(Icons.reply),
               title: Text(s.t('인용 답장', 'Reply')),
@@ -12714,6 +14133,86 @@ List<_ChatRichSegment> _parseChatCodeSegments(String text) {
   return segments;
 }
 
+class _MarkdownTableSegment {
+  const _MarkdownTableSegment.text(this.rawMarkdown) : table = null;
+  const _MarkdownTableSegment.table(
+    this.rawMarkdown, {
+    required ExtractedMarkdownTable this.table,
+  });
+
+  final String rawMarkdown;
+  final ExtractedMarkdownTable? table;
+  bool get isTable => table != null;
+}
+
+List<_MarkdownTableSegment> _splitMarkdownTableSegments(String text) {
+  final lines = text
+      .replaceAll('\r\n', '\n')
+      .replaceAll('\r', '\n')
+      .split('\n');
+  final segments = <_MarkdownTableSegment>[];
+  final textBuf = <String>[];
+
+  void flushText() {
+    while (textBuf.isNotEmpty && textBuf.first.trim().isEmpty) {
+      textBuf.removeAt(0);
+    }
+    while (textBuf.isNotEmpty && textBuf.last.trim().isEmpty) {
+      textBuf.removeLast();
+    }
+    if (textBuf.isNotEmpty) {
+      segments.add(_MarkdownTableSegment.text(textBuf.join('\n')));
+      textBuf.clear();
+    }
+  }
+
+  var i = 0;
+  while (i < lines.length) {
+    if (i + 1 < lines.length) {
+      final headerCells = _parseMdTablePipeCells(lines[i]);
+      final sepCells = headerCells != null
+          ? _parseMdTableSeparatorCells(lines[i + 1])
+          : null;
+      if (headerCells != null && sepCells != null) {
+        flushText();
+        final colCount = math.max(headerCells.length, sepCells.length);
+        final paddedHeaders = List<String>.generate(
+          colCount,
+          (idx) => idx < headerCells.length ? headerCells[idx] : '',
+        );
+        final rawTableLines = <String>[lines[i], lines[i + 1]];
+        final rows = <List<String>>[];
+        i += 2;
+        while (i < lines.length) {
+          final rowLine = lines[i];
+          if (rowLine.trim().isEmpty) break;
+          final cells = _parseMdTablePipeCells(rowLine);
+          if (cells == null) break;
+          rawTableLines.add(rowLine);
+          rows.add(
+            List<String>.generate(
+              colCount,
+              (idx) => idx < cells.length ? cells[idx] : '',
+            ),
+          );
+          i++;
+        }
+        segments.add(
+          _MarkdownTableSegment.table(
+            rawTableLines.join('\n'),
+            table: ExtractedMarkdownTable(headers: paddedHeaders, rows: rows),
+          ),
+        );
+        continue;
+      }
+    }
+    textBuf.add(lines[i]);
+    i++;
+  }
+  flushText();
+  return segments;
+}
+
 class _ChatMessageRichBody extends StatelessWidget {
   const _ChatMessageRichBody({
     super.key,
@@ -12736,7 +14235,9 @@ class _ChatMessageRichBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!_hasFencedCodeBlock(text)) {
+    final hasCode = _hasFencedCodeBlock(text);
+    final hasTable = extractMarkdownTables(text).isNotEmpty;
+    if (!hasCode && !hasTable) {
       return RichMessageBody(
         text: text,
         baseStyle: baseStyle,
@@ -12746,35 +14247,184 @@ class _ChatMessageRichBody extends StatelessWidget {
         onOpenLink: onOpenLink,
       );
     }
-    final segments = _parseChatCodeSegments(text);
+    final segments = hasCode
+        ? _parseChatCodeSegments(text)
+        : <_ChatRichSegment>[_ChatRichSegment.markdown(text)];
     if (segments.isEmpty) return const SizedBox.shrink();
+
+    final children = <Widget>[];
+    var tableIndex = 0;
+    for (final segment in segments) {
+      if (segment.isCode) {
+        if (children.isNotEmpty) children.add(const SizedBox(height: 8));
+        children.add(
+          _ExpandableCodeCard(
+            code: segment.content,
+            language: segment.language,
+            baseStyle: baseStyle,
+            isDark: isDark,
+            isMine: isMine,
+            onExpand: () => onExpandCode(segment.content, segment.language),
+          ),
+        );
+      } else {
+        final mdParts = _splitMarkdownTableSegments(segment.content);
+        for (final part in mdParts) {
+          if (children.isNotEmpty) children.add(const SizedBox(height: 8));
+          if (part.isTable) {
+            final idx = tableIndex++;
+            children.add(
+              _MarkdownTableWithCsvCard(
+                tableIndex: idx,
+                rawMarkdown: part.rawMarkdown,
+                table: part.table!,
+                baseStyle: baseStyle,
+                isDark: isDark,
+                isMine: isMine,
+                onOpenLink: onOpenLink,
+              ),
+            );
+          } else {
+            children.add(
+              RichMessageBody(
+                text: part.rawMarkdown,
+                baseStyle: baseStyle,
+                isDark: isDark,
+                isMine: isMine,
+                onOpenLink: onOpenLink,
+              ),
+            );
+          }
+        }
+      }
+    }
+    if (children.isEmpty) return const SizedBox.shrink();
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
+      children: children,
+    );
+  }
+}
+
+class _MarkdownTableWithCsvCard extends StatefulWidget {
+  const _MarkdownTableWithCsvCard({
+    required this.tableIndex,
+    required this.rawMarkdown,
+    required this.table,
+    required this.baseStyle,
+    required this.isDark,
+    required this.isMine,
+    this.onOpenLink,
+  });
+
+  final int tableIndex;
+  final String rawMarkdown;
+  final ExtractedMarkdownTable table;
+  final TextStyle baseStyle;
+  final bool isDark;
+  final bool isMine;
+  final void Function(String url, String? label)? onOpenLink;
+
+  @override
+  State<_MarkdownTableWithCsvCard> createState() =>
+      _MarkdownTableWithCsvCardState();
+}
+
+class _MarkdownTableWithCsvCardState extends State<_MarkdownTableWithCsvCard> {
+  bool _copied = false;
+  Timer? _resetTimer;
+
+  @override
+  void dispose() {
+    _resetTimer?.cancel();
+    _resetTimer = null;
+    super.dispose();
+  }
+
+  Future<void> _copyCsv() async {
+    final csv = tableToCsv(widget.table.headers, widget.table.rows);
+    await Clipboard.setData(ClipboardData(text: csv));
+    if (!mounted) return;
+    _resetTimer?.cancel();
+    setState(() => _copied = true);
+    _resetTimer = Timer(const Duration(milliseconds: 1500), () {
+      if (mounted) {
+        setState(() => _copied = false);
+      }
+    });
+    final isKo = Localizations.maybeLocaleOf(context)?.languageCode == 'ko';
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(milliseconds: 1800),
+          content: Text(isKo ? 'CSV로 복사했습니다.' : 'Copied table as CSV.'),
+        ),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isKo = Localizations.maybeLocaleOf(context)?.languageCode == 'ko';
+    final btnFg = widget.isMine
+        ? AppColors.myBubbleText
+        : (widget.isDark ? AppColors.teal : const Color(0xFF0A534D));
+    final copiedFg = widget.isMine
+        ? AppColors.myBubbleText
+        : (widget.isDark ? AppColors.emerald : AppColors.emeraldLightText);
+    final label = _copied
+        ? (isKo ? 'CSV 복사됨' : 'CSV Copied')
+        : (isKo ? 'CSV 복사' : 'Copy CSV');
+    final tooltip = isKo ? '표를 CSV 형식으로 복사' : 'Copy table as CSV';
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (var i = 0; i < segments.length; i++) ...[
-          if (i > 0) const SizedBox(height: 8),
-          if (segments[i].isCode)
-            _ExpandableCodeCard(
-              code: segments[i].content,
-              language: segments[i].language,
-              baseStyle: baseStyle,
-              isDark: isDark,
-              isMine: isMine,
-              onExpand: () => onExpandCode(
-                segments[i].content,
-                segments[i].language,
+        RichMessageBody(
+          text: widget.rawMarkdown,
+          baseStyle: widget.baseStyle,
+          isDark: widget.isDark,
+          isMine: widget.isMine,
+          onOpenLink: widget.onOpenLink,
+        ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: Semantics(
+            button: true,
+            label: tooltip,
+            child: Tooltip(
+              message: tooltip,
+              child: TextButton.icon(
+                key: ValueKey('md-table-copy-csv-btn-${widget.tableIndex}'),
+                style: TextButton.styleFrom(
+                  foregroundColor: _copied ? copiedFg : btnFg,
+                  minimumSize: const Size(48, 48),
+                  visualDensity: VisualDensity.standard,
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                ),
+                onPressed: _copyCsv,
+                icon: Icon(
+                  _copied ? Icons.check_rounded : Icons.table_chart_outlined,
+                  size: 16,
+                  color: _copied ? copiedFg : btnFg,
+                ),
+                label: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: _copied ? copiedFg : btnFg,
+                  ),
+                ),
               ),
-            )
-          else
-            RichMessageBody(
-              text: segments[i].content,
-              baseStyle: baseStyle,
-              isDark: isDark,
-              isMine: isMine,
-              onOpenLink: onOpenLink,
             ),
-        ],
+          ),
+        ),
       ],
     );
   }
@@ -12803,16 +14453,29 @@ class _ExpandableCodeCard extends StatefulWidget {
 
 class _ExpandableCodeCardState extends State<_ExpandableCodeCard> {
   bool _copied = false;
+  bool _prettyJsonMode = false;
   Timer? _resetTimer;
+
+  String? get _prettyJsonText {
+    if (widget.language.trim().toLowerCase() != 'json') return null;
+    return tryFormatPrettyJson(widget.code);
+  }
+
+  String get _displayedCode {
+    final pretty = _prettyJsonText;
+    if (_prettyJsonMode && pretty != null) return pretty;
+    return widget.code;
+  }
 
   @override
   void dispose() {
     _resetTimer?.cancel();
+    _resetTimer = null;
     super.dispose();
   }
 
   Future<void> _copyCode() async {
-    await Clipboard.setData(ClipboardData(text: widget.code));
+    await Clipboard.setData(ClipboardData(text: _displayedCode));
     if (!mounted) return;
     _resetTimer?.cancel();
     setState(() => _copied = true);
@@ -12843,6 +14506,9 @@ class _ExpandableCodeCardState extends State<_ExpandableCodeCard> {
     final headerFg = widget.isMine
         ? AppColors.myBubbleText
         : (widget.isDark ? AppColors.darkSoft : AppColors.slateLightText);
+    final accentFg = widget.isMine
+        ? AppColors.myBubbleText
+        : (widget.isDark ? AppColors.teal : const Color(0xFF0A534D));
     final border = codeFg.withValues(alpha: 0.16);
     final copiedColor = widget.isMine
         ? AppColors.myBubbleText
@@ -12852,6 +14518,14 @@ class _ExpandableCodeCardState extends State<_ExpandableCodeCard> {
         ? (isKo ? '복사됨' : 'Copied')
         : (isKo ? '코드 복사' : 'Copy code');
     final expandTooltip = isKo ? '전체 화면으로 코드 보기' : 'Expand code';
+    final prettyJson = _prettyJsonText;
+    final canPrettyJson = prettyJson != null;
+    final prettyLabel = _prettyJsonMode
+        ? (isKo ? '원본 JSON' : 'Raw JSON')
+        : 'Pretty JSON';
+    final prettyTooltip = _prettyJsonMode
+        ? (isKo ? '원본 JSON 보기' : 'Show raw JSON')
+        : (isKo ? 'JSON 보기 좋게 정렬' : 'Format JSON with indentation');
 
     return Container(
       width: double.infinity,
@@ -12873,66 +14547,114 @@ class _ExpandableCodeCardState extends State<_ExpandableCodeCard> {
                 ),
               ),
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Expanded(
-                  child: Text(
-                    widget.language.isNotEmpty ? widget.language : 'code',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: widget.baseStyle.copyWith(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: headerFg,
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        widget.language.isNotEmpty ? widget.language : 'code',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: widget.baseStyle.copyWith(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: headerFg,
+                        ),
+                      ),
+                    ),
+                    Semantics(
+                      button: true,
+                      label: copyTooltip,
+                      child: IconButton(
+                        key: const ValueKey('code-block-copy-btn'),
+                        tooltip: copyTooltip,
+                        visualDensity: VisualDensity.standard,
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        style: IconButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          tapTargetSize: MaterialTapTargetSize.padded,
+                        ),
+                        icon: Icon(
+                          _copied ? Icons.check_rounded : Icons.copy_rounded,
+                          size: 16,
+                          color: _copied ? copiedColor : headerFg,
+                        ),
+                        onPressed: _copyCode,
+                      ),
+                    ),
+                    Semantics(
+                      button: true,
+                      label: expandTooltip,
+                      child: IconButton(
+                        key: const ValueKey('code-artifact-expand-btn'),
+                        tooltip: expandTooltip,
+                        visualDensity: VisualDensity.standard,
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        style: IconButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          tapTargetSize: MaterialTapTargetSize.padded,
+                        ),
+                        icon: Icon(
+                          Icons.open_in_full_rounded,
+                          size: 16,
+                          color: headerFg,
+                        ),
+                        onPressed: widget.onExpand,
+                      ),
+                    ),
+                  ],
+                ),
+                if (canPrettyJson)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Semantics(
+                      button: true,
+                      toggled: _prettyJsonMode,
+                      label: prettyTooltip,
+                      child: Tooltip(
+                        message: prettyTooltip,
+                        child: TextButton.icon(
+                          key: const ValueKey('code-pretty-json-btn'),
+                          style: TextButton.styleFrom(
+                            foregroundColor: accentFg,
+                            minimumSize: const Size(48, 48),
+                            visualDensity: VisualDensity.standard,
+                            tapTargetSize: MaterialTapTargetSize.padded,
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                          ),
+                          onPressed: () => setState(
+                            () => _prettyJsonMode = !_prettyJsonMode,
+                          ),
+                          icon: Icon(
+                            _prettyJsonMode
+                                ? Icons.compress_rounded
+                                : Icons.data_object_rounded,
+                            size: 15,
+                            color: accentFg,
+                          ),
+                          label: Text(
+                            prettyLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: accentFg,
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                ),
-                Semantics(
-                  button: true,
-                  label: copyTooltip,
-                  child: IconButton(
-                    key: const ValueKey('code-block-copy-btn'),
-                    tooltip: copyTooltip,
-                    visualDensity: VisualDensity.standard,
-                    constraints: const BoxConstraints(
-                      minWidth: 48,
-                      minHeight: 48,
-                    ),
-                    style: IconButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                      tapTargetSize: MaterialTapTargetSize.padded,
-                    ),
-                    icon: Icon(
-                      _copied ? Icons.check_rounded : Icons.copy_rounded,
-                      size: 16,
-                      color: _copied ? copiedColor : headerFg,
-                    ),
-                    onPressed: _copyCode,
-                  ),
-                ),
-                Semantics(
-                  button: true,
-                  label: expandTooltip,
-                  child: IconButton(
-                    key: const ValueKey('code-artifact-expand-btn'),
-                    tooltip: expandTooltip,
-                    visualDensity: VisualDensity.standard,
-                    constraints: const BoxConstraints(
-                      minWidth: 48,
-                      minHeight: 48,
-                    ),
-                    style: IconButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                      tapTargetSize: MaterialTapTargetSize.padded,
-                    ),
-                    icon: Icon(
-                      Icons.open_in_full_rounded,
-                      size: 16,
-                      color: headerFg,
-                    ),
-                    onPressed: widget.onExpand,
-                  ),
-                ),
               ],
             ),
           ),
@@ -12940,7 +14662,7 @@ class _ExpandableCodeCardState extends State<_ExpandableCodeCard> {
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
             child: Text(
-              widget.code,
+              _displayedCode,
               style: widget.baseStyle.copyWith(
                 fontFamily: 'monospace',
                 fontSize: (widget.baseStyle.fontSize ?? 13.5) - 1.2,
@@ -13522,6 +15244,153 @@ class _MarkdownReaderSheetState extends State<_MarkdownReaderSheet> {
           ),
         );
       },
+    );
+  }
+}
+
+class _ChatSkeletonList extends StatefulWidget {
+  const _ChatSkeletonList({
+    super.key,
+    required this.isDark,
+    required this.semanticLabel,
+  });
+
+  final bool isDark;
+  final String semanticLabel;
+
+  @override
+  State<_ChatSkeletonList> createState() => _ChatSkeletonListState();
+}
+
+class _ChatSkeletonListState extends State<_ChatSkeletonList>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+      value: 0.5,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    if (disableAnimations) {
+      if (_controller.isAnimating) {
+        _controller.stop();
+      }
+      _controller.value = 0.5;
+    } else if (!_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.stop();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final baseColor = widget.isDark
+        ? AppColors.darkCard
+        : AppColors.lightCard;
+    final barColor = widget.isDark
+        ? AppColors.darkBorder
+        : AppColors.lightBorder;
+
+    return Semantics(
+      label: widget.semanticLabel,
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          final opacity = 0.45 + (_controller.value * 0.40);
+          return Opacity(
+            opacity: opacity,
+            child: ListView(
+              physics: const NeverScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
+              children: [
+                for (var i = 0; i < 6; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final isRight = i.isOdd;
+                        final maxBubbleWidth = (constraints.maxWidth * 0.66)
+                            .clamp(80.0, 320.0);
+                        final bubbleWidth = maxBubbleWidth *
+                            (i % 3 == 0
+                                ? 0.92
+                                : i % 3 == 1
+                                ? 0.68
+                                : 0.80);
+                        return Row(
+                          mainAxisAlignment: isRight
+                              ? MainAxisAlignment.end
+                              : MainAxisAlignment.start,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (!isRight) ...[
+                              Container(
+                                width: 34,
+                                height: 34,
+                                decoration: BoxDecoration(
+                                  color: barColor,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                            ],
+                            Container(
+                              width: bubbleWidth,
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: baseColor,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: barColor, width: 0.8),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    height: 10,
+                                    width: bubbleWidth * 0.72,
+                                    decoration: BoxDecoration(
+                                      color: barColor,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Container(
+                                    height: 10,
+                                    width: bubbleWidth * 0.46,
+                                    decoration: BoxDecoration(
+                                      color: barColor,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 }
