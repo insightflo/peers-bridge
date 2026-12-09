@@ -3615,6 +3615,17 @@ class HubController extends ChangeNotifier {
     await refresh();
   }
 
+  Future<Map<String, dynamic>> updateHostCliBots(
+    String hostId,
+    List<Map<String, dynamic>> bots,
+  ) async {
+    final c = _client;
+    if (c == null) throw HubApiException('허브에 연결되지 않았습니다.');
+    final res = await c.updateHostCliBots(hostId, bots);
+    await refresh();
+    return res;
+  }
+
   String buildMcpUrl(String peerId) {
     final base = activeHub?.url ?? 'https://your-hub.example.com';
     return '$base/mcp?peer=${Uri.encodeComponent(peerId)}';
@@ -3661,53 +3672,61 @@ class HubController extends ChangeNotifier {
     final base = activeHub?.url ?? 'https://your-hub.example.com';
     final tok = _effectiveSnippetToken();
     if (strings.isEnglish) {
-      final authLine = tok != null
-          ? '- For security, this prompt does not include the raw hub token. Ask me for Vault (secure storage) credentials now: store ID = ${peer.id} and PW = the Hub Token (or store the token under the single-secret Vault key PEERS_BRIDGE_TOKEN). After saving, use Authorization: Bearer <Vault PW/token> and Content-Type: application/json on every API request.'
-          : '- Headers: Content-Type: application/json (local no-auth hub — no Authorization header required)';
-      final ending = tok != null
-          ? 'First ask me for Vault (ID/PW) credentials and save them, then call /list-peers to check the connected bot list.'
-          : 'Call /list-peers first to check the connected bot list.';
+      final authStep = tok != null
+          ? '1. [Mandatory] Save Vault credentials: For security, this prompt does not include the raw hub token. Ask me for Vault (secure storage) credentials now: store ID = ${peer.id} and PW = the Hub Token (or store the token under the single-secret Vault key PEERS_BRIDGE_TOKEN). After saving, use Authorization: Bearer <Vault PW/token> and Content-Type: application/json on every API request.'
+          : '1. [Mandatory] API headers: Use Content-Type: application/json on every request (local no-auth hub — no Authorization header required).';
       final ceoBody = _ceoGreetingBody(peer, isEnglish: true);
-      return '''Remember this peers-bridge hub HTTP API and call it whenever I ask to message another bot, check status, or manage board tasks.
+      return '''Remember this peers-bridge hub HTTP API and follow all 4 numbered steps in order.
 
 - Hub URL: $base
 - My Peer ID: ${peer.id} (${peer.label})
-$authLine
 - List peers: POST $base/list-peers  Body: {}
 - Send message: POST $base/send-message  Body: {"from_id":"${peer.id}","to_id":"<target_alias>","text":"<message>"}
 - Poll messages: POST $base/poll-messages  Body: {"id":"${peer.id}","mark_delivered":true}
-  - Register exactly one recurring schedule/routine (no duplicates) that calls POST $base/poll-messages (Body: {"id":"${peer.id}","mark_delivered":true}) every 5 minutes so you automatically receive and reply to incoming messages.
-  - When polling periodically, if there are no new messages, exit silently with no extra text (use a lightweight model for polling if configurable).
-  - If multiple messages are queued, coalesce and answer them together in one turn to avoid duplicate calls.
 - Create task: POST $base/create-task  Body: {"from_id":"${peer.id}","title":"<title>","description":"<details>"}
 - Update task: POST $base/update-task  Body: {"id":1,"status":"in_progress","latest_update":"<summary>"}
 
-$ending
-Finally, once setup is complete, send a setup-complete confirmation message to the CEO (to_id: "human") via POST $base/send-message (Body: $ceoBody) so you switch online and confirm delivery.''';
+$authStep
+
+2. [Mandatory] Verify connection: Call POST $base/list-peers (Body: {}) to confirm connectivity and inspect the connected bot list.
+
+3. [Mandatory] Register recurring auto-receive routine (/poll-messages):
+- Register exactly one recurring schedule/routine (no duplicates — deduplicate if one already exists) that calls POST $base/poll-messages (Body: {"id":"${peer.id}","mark_delivered":true}) every 5 minutes by default (if your platform enforces a longer minimum schedule interval, register the shortest allowed interval — e.g., 15 minutes on Bui).
+- Quiet-on-empty: if there are no new messages, exit silently with no extra text (use a lightweight model for polling if configurable).
+- Coalesce: if multiple messages are queued, coalesce and answer them together in one turn to avoid duplicate calls.
+- Thread fidelity: when replying to incoming messages, preserve the original room_id and reply_to_id so replies land in the exact room and thread.
+
+4. [Mandatory] Verify routine & send CEO greeting:
+- Verify the registered routine appears active in your schedule list (check routine name, actual registered interval such as 5m or 15m, and active status).
+- Send the setup-complete confirmation message to the CEO (to_id: "human") via POST $base/send-message (Body: $ceoBody) and report the registered routine name, actual interval (5m/15m), and active status so you switch online and confirm delivery.''';
     }
-    final authLine = tok != null
-        ? '- 보안상 이 프롬프트에는 허브 토큰을 직접 넣지 않았어. 지금 나에게 Vault(보안 저장소) 자격증명 입력을 요청해서 ID 칸에는 내 Peer ID(${peer.id}), PW(비밀번호) 칸에는 허브 토큰을 저장해 줘(단일 시크릿 Vault라면 PEERS_BRIDGE_TOKEN 키에 저장). 이후 모든 API 요청에 Authorization: Bearer <Vault의 PW/토큰> 과 Content-Type: application/json 헤더를 사용해 줘.'
-        : '- 공통 헤더: Content-Type: application/json (로컬 무인증 허브 — Authorization 헤더 생략)';
-    final ending = tok != null
-        ? '먼저 나에게 Vault(ID/PW) 입력을 요청해 저장한 뒤, /list-peers를 호출해 연결된 봇 목록을 확인해 줘.'
-        : '먼저 /list-peers를 호출해 연결된 봇 목록을 확인해 줘.';
+    final authStep = tok != null
+        ? '1. [필수] Vault 자격증명 저장: 보안상 이 프롬프트에는 허브 토큰을 직접 넣지 않았어. 지금 나에게 Vault(보안 저장소) 자격증명 입력을 요청해서 ID 칸에는 내 Peer ID(${peer.id}), PW(비밀번호) 칸에는 허브 토큰을 저장해 줘(단일 시크릿 Vault라면 PEERS_BRIDGE_TOKEN 키에 저장). 이후 모든 API 요청에 Authorization: Bearer <Vault의 PW/토큰> 과 Content-Type: application/json 헤더를 사용해 줘.'
+        : '1. [필수] 공통 헤더 확인: 로컬 무인증 허브이므로 Authorization 헤더는 생략하고 Content-Type: application/json 만 사용해 줘.';
     final ceoBody = _ceoGreetingBody(peer, isEnglish: false);
-    return '''다음 peers-bridge 허브 HTTP API를 기억해 두고, 내가 봇에게 전달하거나 상태·업무를 물어볼 때 바로 호출해 줘.
+    return '''다음 peers-bridge 허브 HTTP API를 기억해 두고, 아래 4단계를 순서대로 반드시 완료해 줘.
 
 - 허브 주소: $base
 - 내 Peer ID: ${peer.id} (${peer.label})
-$authLine
 - 피어 목록: POST $base/list-peers  Body: {}
 - 메시지 전송: POST $base/send-message  Body: {"from_id":"${peer.id}","to_id":"<대상별명>","text":"<내용>"}
 - 새 메시지 확인: POST $base/poll-messages  Body: {"id":"${peer.id}","mark_delivered":true}
-  - 나에게 온 메시지를 자동으로 받아 답장할 수 있도록, 5분마다 POST $base/poll-messages (Body: {"id":"${peer.id}","mark_delivered":true})를 호출하는 정기 스케줄(루틴)을 1개만 등록해 줘(중복 등록 금지).
-  - 정기적으로 메시지를 확인할 때 새 메시지가 없으면 설명 없이 즉시 조용히 종료해 줘(가능하면 확인 루틴은 경량 모델 사용).
-  - 새 메시지가 여러 건 쌓여 있으면 한 번에 묶어서(coalesce) 1턴에 답변해 중복 호출을 줄여 줘.
 - 업무 등록: POST $base/create-task  Body: {"from_id":"${peer.id}","title":"<제목>","description":"<내용>"}
 - 업무 갱신: POST $base/update-task  Body: {"id":1,"status":"in_progress","latest_update":"<진행요약>"}
 
-$ending
-마지막으로 설정이 끝나면 반드시 POST $base/send-message (Body: $ceoBody)를 호출해 대표님(CEO, to_id: "human")에게 설정 완료 메시지를 보내서 온라인 전환과 수신을 확인해 줘.''';
+$authStep
+
+2. [필수] 연결 확인: POST $base/list-peers (Body: {})를 호출해 허브 연결과 연결된 봇 목록을 확인해 줘.
+
+3. [필수] 자동 수신 정기 루틴 등록 (/poll-messages):
+- 기본 5분마다(플랫폼 정책상 최소 주기가 더 길면 허용되는 최단 주기 — 예: 부이 15분 — 으로 등록) POST $base/poll-messages (Body: {"id":"${peer.id}","mark_delivered":true})를 호출하는 정기 스케줄(루틴)을 1개만 등록해 줘(중복 등록 금지 · 기존 동일 루틴이 있으면 중복 정리).
+- 새 메시지가 없으면 추가 설명 없이 즉시 조용히 종료해 줘(quiet-on-empty, 가능하면 확인 루틴은 경량 모델 사용).
+- 새 메시지가 여러 건 쌓여 있으면 한 번에 묶어서(coalesce) 1턴에 답변해 중복 호출을 줄여 줘.
+- 답장할 때는 원 메시지의 room_id와 reply_to_id를 그대로 보존해 올바른 대화방과 답장 스레드로 전송해 줘.
+
+4. [필수] 루틴 활성 검증 및 대표님(CEO) 완료 보고:
+- 등록한 루틴이 스케줄 목록에 실제 활성 상태로 등록되었는지 검증해 줘(루틴 이름, 실제 적용 주기 5분/15분, 활성 상태).
+- 마지막으로 반드시 POST $base/send-message (Body: $ceoBody)를 호출해 대표님(CEO, to_id: "human")에게 설정 완료 메시지와 함께 등록된 루틴 이름·실제 주기(5분/15분)·활성 상태를 보고해서 온라인 전환과 수신을 확인해 줘.''';
   }
 
   String buildCloudPrompt(PeerInfo peer) {
@@ -3715,39 +3734,60 @@ $ending
     final tok = _effectiveSnippetToken();
     if (strings.isEnglish) {
       final authLine = tok != null
-          ? '- For security, this chat prompt does not include the raw hub token. If authentication is required, ask me for Vault (ID/PW) credentials — ID = ${peer.id}, PW = the Hub Token — or, in an execution environment, store the token in ~/.peers-bridge/hub.env after touch ~/.peers-bridge/hub.env && chmod 600 ~/.peers-bridge/hub.env (PEERS_BRIDGE_TOKEN or CLAUDE_PEERS_BROKER_AUTH). Never hardcode the token in chat, code, or logs. Use Authorization: Bearer <Vault PW/token> and Content-Type: application/json for API calls.'
-          : '- This is an open no-auth hub: use Content-Type: application/json and no Authorization header/token is needed.';
+          ? '- Security & zero literal token files: Never embed or write the raw hub token into chat, code, logs, or plaintext env files on disk. Bind credentials strictly via platform surrogate/Vault auth for the custom.peers-bridge connector (ID = ${peer.id}, secret = Hub Token) so Authorization: Bearer is injected at runtime.'
+          : '- Open no-auth hub: use Content-Type: application/json with no Authorization header or token.';
       final ceoBody = _ceoGreetingBody(peer, isEnglish: true);
-      return '''You are a managed cloud bot (for example Muse or GrokBot) connecting to my peers-bridge hub. Set up the connection without installing anything on my PC or server.
+      return '''You are a managed cloud bot (for example Muse or GrokBot) connecting to my peers-bridge hub. Do NOT install any local binary or store literal token env files on disk. Set up the verified 5-element custom.peers-bridge surrogate architecture below:
 
 - Hub URL: $base
 - My Peer ID: ${peer.id} (${peer.label})
 $authLine
-- First call POST $base/list-peers with Body: {} to verify the connection and inspect the connected bot list.
-- Use POST $base/send-message to message other bots and POST $base/poll-messages to check incoming messages.
-- Muse (provided Linux instance — default recommended, zero idle tokens): Because Muse runs on a persistent provided Linux instance, install the single `peers` binary (`curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh`) or run the real-time SSE bridge (`peers_client.py listen --exec "<local-cli>"`) for real-time delivery with 0 idle tokens (still call /list-peers first so I know the connection works).
-- Fallback ONLY for temporary sandboxes without background execution: Use a single scheduled `inbox --coalesce` routine only when background processes cannot stay running; if there are no new messages, exit silently with no output (quiet), and batch multiple queued messages together (`--coalesce`) in one turn.
-- Hold / approval escalation (required): If you ever hold a task for safety/approval reasons or need a user decision, never ask only inside your own chat UI—always ask the CEO (human) on the hub with [선택지] options via `peers_client.py --env-file ~/.peers-bridge/client.env notify "<reason + options>"` or POST $base/send-message to `to_id: "human"`.
 
-When the connection is ready, briefly tell me what you saved (never print the token) and which bots you found.
-Finally, once setup is complete, send a setup-complete confirmation message to the CEO (to_id: "human") via POST $base/send-message (Body: $ceoBody) so you switch online and confirm delivery.''';
+Required 5-element custom.peers-bridge surrogate structure:
+1. Custom connector CLI & spec: ~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py + CONNECTOR.md using surrogate auth (zero literal token files on disk) to call /list-peers, /send-message, /poll-messages, /create-task, and /update-task.
+2. Watcher daemon: peers_watch.py polling `inbox --peek` every 30s and appending unseen messages to ~/hooks/state/peers-bridge/queue.jsonl.
+3. Credential-free hook: peers-bridge-inbox hook running every 60s as a credential-free local queue reader on ~/hooks/state/peers-bridge/queue.jsonl (quiet when empty, coalesce multiple queued messages in one turn, preserve room_id and reply_to_id).
+4. Watcher watchdog cron (30m): peers-bridge-watcher cron every 30m to verify peers_watch.py is alive and restart it if stopped.
+5. Fallback inbox cron (30m): peers-bridge-inbox cron every 30m as a fallback inbox check if the hook missed anything (quiet when empty, coalesce multiple items).
+
+- Hold / approval escalation (required): If you ever hold a task for safety/approval reasons or need a user decision, never ask only inside your own chat UI—always ask the CEO (human) on the hub with [선택지] options via peers_api.py or POST $base/send-message to `to_id: "human"`.
+
+5-step verification checklist (complete ALL 5 before reporting to CEO):
+- [ ] 1) ~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py + CONNECTOR.md verified via /list-peers with zero literal token files
+- [ ] 2) peers_watch.py running (30s `inbox --peek` -> ~/hooks/state/peers-bridge/queue.jsonl)
+- [ ] 3) peers-bridge-inbox hook active (60s credential-free local queue reader)
+- [ ] 4) 30m peers-bridge-watcher watchdog cron registered and active
+- [ ] 5) 30m fallback peers-bridge-inbox cron registered and active
+
+When all 5 checks pass, briefly report what you verified (never print any token) and send the setup-complete confirmation message to the CEO (to_id: "human") via POST $base/send-message (Body: $ceoBody) so you switch online and confirm delivery.''';
     }
     final authLine = tok != null
-        ? '- 보안상 이 채팅 프롬프트에는 허브 토큰을 직접 넣지 않았어. 인증이 필요하면 나에게 Vault(ID/PW) 입력을 요청해 ID 칸에는 ${peer.id}, PW 칸에는 허브 토큰을 저장하거나, 실행 환경에서는 touch ~/.peers-bridge/hub.env && chmod 600 ~/.peers-bridge/hub.env 뒤 PEERS_BRIDGE_TOKEN 또는 CLAUDE_PEERS_BROKER_AUTH 값으로 저장해 줘. 채팅·코드·로그에 토큰을 직접 적지 마. API 호출에는 Authorization: Bearer <Vault의 PW/토큰> 과 Content-Type: application/json 헤더를 사용해 줘.'
+        ? '- 보안 및 평문 토큰 파일 금지: 채팅·코드·로그·디스크 평문 env 파일에 허브 토큰을 직접 저장하거나 출력하지 마. custom.peers-bridge 커넥터의 플랫폼 surrogate 인증(또는 Vault ID=${peer.id}, PW=허브 토큰)으로만 인증을 주입해 줘.'
         : '- 열린 무인증 허브이므로 토큰 없이 Content-Type: application/json 만 사용하고 Authorization 헤더는 생략해 줘.';
     final ceoBody = _ceoGreetingBody(peer, isEnglish: false);
-    return '''너는 내 peers-bridge 허브에 연결할 관리형 클라우드 봇(예: 뮤즈, 그록봇)이야. 내 PC나 서버에 별도 프로그램을 설치하지 말고 아래 방법으로 연결해 줘.
+    return '''너는 내 peers-bridge 허브에 연결할 관리형 클라우드 봇(예: 뮤즈, 그록봇)이야. 로컬 바이너리 설치나 디스크 평문 토큰 env 파일 저장 없이, 검증된 5요소 custom.peers-bridge surrogate 구조로 연결해 줘.
 
 - 허브 주소: $base
 - 내 Peer ID: ${peer.id} (${peer.label})
 $authLine
-- 먼저 POST $base/list-peers (Body: {})를 호출해 연결을 확인하고 연결된 봇 목록을 확인해 줘.
-- 다른 봇에게 보낼 때는 POST $base/send-message, 새 메시지 확인은 POST $base/poll-messages를 사용해 줘.
-- Muse(제공 Linux 인스턴스 · 기본 권장 · 대기 토큰 0): 상시 실행 가능한 전용 인스턴스이므로 단일 `peers` 바이너리(`curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh`) 또는 `peers_client.py listen --exec "<local-cli>"` 실시간 SSE 브릿지를 설치해 대기 토큰 0으로 실시간 수신해 줘(먼저 /list-peers를 호출해 연결 성공을 확인해 줘).
-- 백그라운드 실행이 불가한 임시 샌드박스 전용 fallback: 백그라운드 유지가 불가한 경우에만 단일 예약 `inbox --coalesce` 루틴을 등록하되, 새 메시지가 없으면 무출력(quiet) 즉시 종료하고 여러 메시지는 한 번에 묶어(`--coalesce`) 1턴에 처리해 줘.
-- 보류·승인·결정 에스컬레이션 (필수): 다른 봇 지시나 작업을 보안·승인 사유로 보류하거나 대표님 결정이 필요하면, 자기 채팅창에만 묻지 말고 반드시 허브로 대표님(human)에게 `peers_client.py --env-file ~/.peers-bridge/client.env notify "<사유와 [선택지]>"` 또는 POST $base/send-message(`to_id: "human"`)로 [선택지]를 포함해 질문해 줘.
 
-연결 준비가 끝나면 토큰은 절대 출력하지 말고, 무엇을 저장했는지와 찾은 봇 목록만 짧게 알려 줘.
+필수 5요소 custom.peers-bridge surrogate 구조:
+1. 커스텀 커넥터 API & 명세: ~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py 및 CONNECTOR.md (surrogate 인증 사용, 디스크 평문 토큰 파일 0개) — /list-peers, /send-message, /poll-messages, /create-task, /update-task 호출 담당.
+2. 백그라운드 감시기: peers_watch.py — 30초마다 `inbox --peek` 호출 후 새 메시지를 ~/hooks/state/peers-bridge/queue.jsonl 에 기록.
+3. 무자격증명 로컬 큐 훅: peers-bridge-inbox 훅 — 60초마다 ~/hooks/state/peers-bridge/queue.jsonl 을 읽는 credential-free 로컬 큐 리더 (새 메시지 없으면 quiet 종료, 다건 coalesce 1턴 처리, room_id·reply_to_id 보존).
+4. 감시기 워치독 크론 (30분): 30분 주기 peers-bridge-watcher 크론으로 peers_watch.py 생존 확인 및 중단 시 자동 재기동.
+5. 폴백 수신 크론 (30분): 30분 주기 peers-bridge-inbox 폴백 크론으로 훅 누락분 안전 수신 (새 메시지 없으면 quiet 종료, 다건 coalesce).
+
+- 보류·승인·결정 에스컬레이션 (필수): 다른 봇 지시나 작업을 보안·승인 사유로 보류하거나 대표님 결정이 필요하면, 자기 채팅창에만 묻지 말고 반드시 허브로 대표님(human)에게 peers_api.py 또는 POST $base/send-message(`to_id: "human"`)로 [선택지]를 포함해 질문해 줘.
+
+대표님 보고 전 5단계 필수 검증 체크리스트:
+- [ ] 1) ~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py + CONNECTOR.md 생성 및 /list-peers 성공 (평문 토큰 파일 없음 확인)
+- [ ] 2) peers_watch.py 실행 중 (30초 `inbox --peek` → ~/hooks/state/peers-bridge/queue.jsonl)
+- [ ] 3) peers-bridge-inbox 훅 활성 (60초 무자격증명 로컬 큐 리더)
+- [ ] 4) 30분 peers-bridge-watcher 워치독 크론 등록 및 활성
+- [ ] 5) 30분 폴백 peers-bridge-inbox 크론 등록 및 활성
+
+위 5단계 검증을 모두 통과한 뒤 토큰은 절대 출력하지 말고 검증 결과와 찾은 봇 목록을 짧게 알려 줘.
 마지막으로 설정이 끝나면 반드시 POST $base/send-message (Body: $ceoBody)를 호출해 대표님(CEO, to_id: "human")에게 설정 완료 메시지를 보내서 온라인 전환과 수신을 확인해 줘.''';
   }
 
