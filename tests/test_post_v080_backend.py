@@ -1,5 +1,5 @@
 """Post-v0.8.0 Backend Track tests:
-- Muse 5-element custom.peers-bridge surrogate bootstrap prompt
+- Muse 4-element SSE + 15s hook custom.peers-bridge surrogate bootstrap prompt & canonical doc
 - Broker CLI persistent daemon host control API (host_capabilities, desired_cli_bots, SSE push, security validation)
 - cli_bridge.py collect_host_capabilities & reconcile_desired_cli_bots + SSE/heartbeat wiring
 - Go internal/connect/cli.go capabilities & reconciler build/test verification
@@ -131,7 +131,7 @@ class PostV080BrokerTests(unittest.TestCase):
             self.assertEqual(status, expected, f"{method} {path} returned {status}: {parsed}")
         return status, parsed
 
-    def test_muse_5_element_bootstrap_prompt_contract(self) -> None:
+    def test_muse_4_element_sse_bootstrap_prompt_contract(self) -> None:
         _, reg = self._req(
             "POST",
             "/register",
@@ -144,6 +144,25 @@ class PostV080BrokerTests(unittest.TestCase):
             },
             expected=200,
         )
+
+        # 1) Fallback to "human" when no live human peer is registered yet
+        _, boot_fallback = self._req(
+            "POST",
+            f"/api/peers/{reg['id']}/cloud-bootstrap",
+            {"send": False},
+            expected=201,
+        )
+        self.assertIn("peer_id: human", boot_fallback["prompt"])
+        self.assertIn("peers_api.py send human", boot_fallback["prompt"])
+
+        # 2) Dynamic CEO peer_id resolution when a live human peer exists
+        _, ceo = self._req(
+            "POST",
+            "/api/peers",
+            {"alias": "CEO", "role": "human", "summary": "Hub operator"},
+            expected=201,
+        )
+        ceo_id = ceo["id"]
         _, boot = self._req(
             "POST",
             f"/api/peers/{reg['id']}/cloud-bootstrap",
@@ -152,67 +171,115 @@ class PostV080BrokerTests(unittest.TestCase):
         )
         prompt = boot["prompt"]
 
-        # Required 5-element custom.peers-bridge surrogate architecture (SSE listen primary) + 5-step verify + CEO report
+        # Required 4-element SSE + 15s hook custom.peers-bridge surrogate architecture + 5-step verify + dynamic CEO report
         for needle in (
+            "## 0. 토큰 (가장 먼저)",
+            "보안 저장소",
+            "토큰 저장이 확인된 뒤에",
             "custom.peers-bridge",
             "~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py",
             "CONNECTOR.md",
-            "peers_watch.py",
+            "1초, 2초, 4초",
+            "404/410",
+            "peers_sse_watch.py",
             "peers_api.py listen",
             f"/events?id={reg['id']}",
             "text/event-stream",
+            "wake",
             "~/hooks/state/peers-bridge/queue.jsonl",
+            "~/hooks/state/peers-bridge/seen.json",
+            "~/hooks/state/peers-bridge/watch.log",
             "~/hooks/state/peers-bridge/watcher.pid",
             "~/hooks/state/peers-bridge/watcher.heartbeat",
+            "20초 safety poll",
+            "30초 heartbeat",
             "peers_api.py heartbeat",
             "start_new_session=True",
             "nohup",
             "sleep 2 && kill -0",
-            "60초",
+            "15초",
             "권장 5~10분, 최대 30분",
             "peers-bridge-inbox",
             "peers-bridge-watcher",
-            "peers_api.py ensure",
+            "30분 폴백",
+            f"peers_api.py ensure --peer-id={reg['id']} --name=뮤즈1",
             "peers_api.py peers",
             "peers_api.py inbox --peek",
-            "heartbeat",
+            "4요소 SSE",
             "[1/5]",
             "[2/5]",
             "[3/5]",
             "[4/5]",
             "[5/5]",
-            'to_id: "human"',
+            f"대표님(CEO, peer_id: {ceo_id})",
+            f"peers_api.py send {ceo_id}",
+            "peers_api.py notify",
+            "[선택지]",
             reg["id"],
             "뮤즈1",
         ):
             self.assertIn(needle, prompt, f"Missing expected Muse prompt element: {needle}")
 
-        # [2/5]/[3/5]/[4/5] must verify live SSE + detached PID/heartbeat survival, 60s self-heal, and 5~10m/30m watchdog
+        # [1/5]..[5/5] verify Step 0 vault + ensure, SSE + seen/watch.log/20s/30s, 15s hook self-heal, single watchdog & no 30m fallback cron, dynamic CEO report
+        step1_line = next((line for line in prompt.splitlines() if "[1/5]" in line), "")
+        self.assertIn("custom.peers-bridge", step1_line)
+        self.assertIn(f"ensure --peer-id={reg['id']}", step1_line)
         step2_line = next((line for line in prompt.splitlines() if "[2/5]" in line), "")
+        self.assertIn("peers_sse_watch.py", step2_line)
         self.assertIn(f"/events?id={reg['id']}", step2_line)
         self.assertIn("peers_api.py listen", step2_line)
         self.assertIn("SSE", step2_line)
         self.assertIn("watcher.pid", step2_line)
         self.assertIn("watcher.heartbeat", step2_line)
+        self.assertIn("watch.log", step2_line)
+        self.assertIn("seen.json", step2_line)
+        self.assertIn("20초 safety poll", step2_line)
         self.assertIn("detached", step2_line)
         step3_line = next((line for line in prompt.splitlines() if "[3/5]" in line), "")
-        self.assertIn("60초", step3_line)
+        self.assertIn("15초", step3_line)
         self.assertIn("watcher.heartbeat", step3_line)
+        self.assertIn("peers_sse_watch.py", step3_line)
         step4_line = next((line for line in prompt.splitlines() if "[4/5]" in line), "")
         self.assertIn("권장 5~10분, 최대 30분", step4_line)
+        self.assertIn("peers_sse_watch.py", step4_line)
+        self.assertIn("미생성", step4_line)
         self.assertIn("detached", step4_line)
+        step5_line = next((line for line in prompt.splitlines() if "[5/5]" in line), "")
+        self.assertIn(f"peer_id: {ceo_id}", step5_line)
 
-        # Must NEVER recommend 30s polling-only, listen --exec, local peers binary install, or literal token env files
+        # Must NEVER recommend old peers_watch.py, 60s hook, 5-element wording, listen --exec, local peers binary install, literal token env files, or hardcoded personal CEO ID
         for forbidden in (
+            "peers_watch.py",
+            "60초",
+            "5요소",
             "30초마다 `peers_api.py inbox --peek`",
             "listen --exec",
             "scripts/install.sh",
             "client.env",
             "hub.env",
             "| sh",
+            "c3ibh36n",
             TOKEN,
         ):
             self.assertNotIn(forbidden, prompt, f"Forbidden legacy text still present in prompt: {forbidden}")
+
+        # Canonical template doc docs/muse-setup-prompt.md matches the 4-element SSE + 15s hook spec
+        canonical_doc = (REPO_ROOT / "docs" / "muse-setup-prompt.md").read_text(encoding="utf-8")
+        for doc_needle in (
+            "<CEO_PEER_ID>",
+            "peers_sse_watch.py",
+            "seen.json",
+            "watch.log",
+            "20초 safety poll",
+            "30초 heartbeat",
+            "15초마다 실행된다",
+            "peers-bridge-watcher",
+            "30분 폴백 inbox 크론은 만들지 않는다",
+            "4요소",
+        ):
+            self.assertIn(doc_needle, canonical_doc)
+        self.assertNotIn("c3ibh36n", canonical_doc)
+        self.assertNotIn("peers_watch.py", canonical_doc)
 
     def test_host_capabilities_desired_bots_api_security_sse_and_migration_idempotency(self) -> None:
         # 1. Register host with host_capabilities

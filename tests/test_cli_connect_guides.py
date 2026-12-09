@@ -776,9 +776,10 @@ console.log(JSON.stringify(cases.map(([name, peer, expected]) => ({
             DASHBOARD,
         )
 
-        # Broker cloud bootstrap prompt sends setup-complete report to CEO (human) via peers_api.py surrogate
-        self.assertIn("peers_api.py send human", BROKER)
-        self.assertIn('대표님(CEO, to_id: "human")', BROKER)
+        # Broker cloud bootstrap prompt sends setup-complete report to dynamic CEO peer_id via peers_api.py surrogate
+        self.assertIn("peers_api.py send ${ceoPeerId}", BROKER)
+        self.assertIn("대표님(CEO, peer_id: ${ceoPeerId})", BROKER)
+        self.assertNotIn("c3ibh36n", BROKER)
 
     def test_appbot_inbox_token_saving_rules_and_muse_instance_bridge_guidance(self) -> None:
         snippets_en = rendered_guide_snippets("en")
@@ -850,7 +851,7 @@ console.log(JSON.stringify(cases.map(([name, peer, expected]) => ({
                 self.assertIn("활성 상태", prompt)
                 self.assertIn('대표님(CEO, to_id: "human")', prompt)
 
-        # Broker cloud bootstrap prompt uses the 5-element custom.peers-bridge surrogate architecture (no local binary/listen --exec/token env file)
+        # Broker cloud bootstrap prompt uses the 4-element SSE + 15s hook custom.peers-bridge surrogate architecture (no local binary/listen --exec/token env file)
         cloud_bootstrap = BROKER[
             BROKER.index("function createCloudBootstrap(") : BROKER.index("let messageId: number | null = null;")
         ]
@@ -858,26 +859,33 @@ console.log(JSON.stringify(cases.map(([name, peer, expected]) => ({
         self.assertIn("custom.peers-bridge", broker_prompt)
         self.assertIn("~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py", broker_prompt)
         self.assertIn("CONNECTOR.md", broker_prompt)
-        self.assertIn("peers_watch.py", broker_prompt)
+        self.assertIn("peers_sse_watch.py", broker_prompt)
         self.assertIn("peers_api.py listen", broker_prompt)
         self.assertIn("/events?id=${peer.id}", broker_prompt)
         self.assertIn("text/event-stream", broker_prompt)
         self.assertIn("[2/5]", broker_prompt)
         self.assertIn("~/hooks/state/peers-bridge/queue.jsonl", broker_prompt)
+        self.assertIn("~/hooks/state/peers-bridge/seen.json", broker_prompt)
+        self.assertIn("~/hooks/state/peers-bridge/watch.log", broker_prompt)
         self.assertIn("~/hooks/state/peers-bridge/watcher.pid", broker_prompt)
         self.assertIn("~/hooks/state/peers-bridge/watcher.heartbeat", broker_prompt)
         self.assertIn("start_new_session=True", broker_prompt)
         self.assertIn("sleep 2 && kill -0", broker_prompt)
-        self.assertIn("60초", broker_prompt)
+        self.assertIn("15초", broker_prompt)
+        self.assertIn("20초 safety poll", broker_prompt)
         self.assertIn("권장 5~10분, 최대 30분", broker_prompt)
         self.assertIn("peers-bridge-inbox", broker_prompt)
         self.assertIn("peers-bridge-watcher", broker_prompt)
+        self.assertIn("30분 폴백", broker_prompt)
+        self.assertIn("4요소 SSE", broker_prompt)
+        self.assertNotIn("peers_watch.py", broker_prompt)
+        self.assertNotIn("60초", broker_prompt)
         self.assertNotIn("30초마다", broker_prompt)
         self.assertNotIn("| sh", broker_prompt)
         self.assertNotIn("listen --exec", broker_prompt)
         self.assertNotIn("scripts/install.sh", broker_prompt)
         self.assertNotIn("client.env", broker_prompt)
-        self.assertIn('대표님(CEO, to_id: "human")', broker_prompt)
+        self.assertIn("대표님(CEO, peer_id: ${ceoPeerId})", broker_prompt)
 
         # SKILL.md guides Muse provided Linux instance bridge first + quiet coalesce fallback
         self.assertIn("Muse (`muse.ai`) runs on a provided Linux instance where installing the bridge IS possible", PEERS_SKILL)
@@ -1174,10 +1182,10 @@ console.log(JSON.stringify({
                 self.assertIn("[1/5]", prompt)
                 self.assertIn("[5/5]", prompt)
 
-        # Broker createCloudBootstrap prompt includes the notify + [선택지] escalation rule
+        # Broker createCloudBootstrap prompt includes the notify + [선택지] escalation rule with dynamic CEO peer_id
         broker_prompt = BROKER[BROKER.index("const prompt = [") : BROKER.index("let messageId: number | null = null;")]
         self.assertIn("자체 채팅창에만 묻지 말고", broker_prompt)
-        self.assertIn(r"\`notify\`(또는 \`send human\` + \`[선택지]\`)", broker_prompt)
+        self.assertIn(r"\`peers_api.py notify\` 또는 \`peers_api.py send ${ceoPeerId}\`", broker_prompt)
         self.assertIn('notify "<사유와 [선택지]>"', broker_prompt)
 
         # SKILL.md Cloud Bot / Muse section includes mandatory top-level escalation rule (4.)
