@@ -733,8 +733,8 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
               const SizedBox(height: 6),
               noteText(
                 s.t(
-                  '검증된 4요소 custom.peers-bridge surrogate 구조(peers_api.py + 실시간 SSE 리스너 peers_sse_watch.py + 15초 peers-bridge-inbox 로컬 큐 훅 + peers-bridge-watcher 워치독 크론)로 평문 토큰 파일 없이 안전하게 연결합니다.',
-                  'Uses the verified 4-element custom.peers-bridge surrogate architecture (peers_api.py + real-time SSE listener peers_sse_watch.py + 15s peers-bridge-inbox local queue hook + peers-bridge-watcher watchdog cron) with zero literal token files.',
+                  '검증된 4요소 custom.peers-bridge surrogate 구조(peers_api.py + 실시간 SSE 리스너 peers_sse_watch.py + 15초 peers-bridge-inbox 로컬 큐 훅 + peers-bridge-watcher 워치독 크론)로 평문 토큰 파일 없이 안전하게 연결합니다. 참고: Muse는 자체 보안검사로 외부 지시를 대부분 보류하므로, Muse에서 직접 실행한 결과를 다른 봇·대표님께 전파(발신 중심)하는 용도로 권장합니다.',
+                  'Uses the verified 4-element custom.peers-bridge surrogate architecture (peers_api.py + real-time SSE listener peers_sse_watch.py + 15s peers-bridge-inbox local queue hook + peers-bridge-watcher watchdog cron) with zero literal token files. Note: Because the built-in Muse security scan holds most external instructions, it works best outbound—running tasks inside Muse and relaying results to other bots or the operator.',
                 ),
               ),
               if (snippetToken != null) ...[
