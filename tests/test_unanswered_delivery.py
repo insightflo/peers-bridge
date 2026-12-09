@@ -6,6 +6,7 @@ import json
 import os
 import re
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -55,6 +56,16 @@ class LiveBrokerUnansweredDeliveryTests(unittest.TestCase):
         self.root = Path(self.tmp.name).resolve()
         self.port = _free_port()
         self.base = f"http://127.0.0.1:{self.port}"
+        self._start_broker()
+        try:
+            _wait_for(self._health_ok, timeout=8.0, description="broker health")
+        except Exception:
+            self._stop_broker()
+            raise
+        self.human_id = self._create_peer("UnansweredHuman", "human")
+        self.bot_id = self._create_peer("UnansweredBot", "bot")
+
+    def _start_broker(self) -> None:
         env = os.environ.copy()
         env.update(
             {
@@ -72,13 +83,6 @@ class LiveBrokerUnansweredDeliveryTests(unittest.TestCase):
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-        try:
-            _wait_for(self._health_ok, timeout=8.0, description="broker health")
-        except Exception:
-            self._stop_broker()
-            raise
-        self.human_id = self._create_peer("UnansweredHuman", "human")
-        self.bot_id = self._create_peer("UnansweredBot", "bot")
 
     def tearDown(self) -> None:
         self._stop_broker()
@@ -192,6 +196,96 @@ class LiveBrokerUnansweredDeliveryTests(unittest.TestCase):
         stats = self._peer_stats()
         self.assertEqual(stats[self.human_id].get("unanswered_count"), 0)
         self.assertIsNone(stats[self.human_id].get("oldest_unanswered_at"))
+
+    def test_peek_then_reply_marks_original_delivered_and_blocks_cancel(self) -> None:
+        msg_id = self._send(self.human_id, self.bot_id, "peek before replying")
+        status, peek = self._request("POST", "/poll-messages", {"id": self.bot_id, "mark_delivered": False})
+        self.assertEqual(status, 200, peek)
+        self.assertIn(msg_id, [int(m.get("id") or 0) for m in peek.get("messages", [])])
+        self.assertEqual(int(self._message(msg_id).get("delivered") or 0), 0)
+
+        status, reply = self._request(
+            "POST",
+            "/send-message",
+            {"from_id": self.bot_id, "to_id": self.human_id, "text": "reply after peek", "reply_to_id": msg_id},
+        )
+        self.assertEqual(status, 200, reply)
+        self.assertTrue(reply.get("ok"), reply)
+
+        message = self._message(msg_id)
+        self.assertEqual(int(message.get("delivered") or 0), 1)
+        self.assertTrue(message.get("replied_at"))
+        status, peek_after = self._request("POST", "/poll-messages", {"id": self.bot_id, "mark_delivered": False})
+        self.assertEqual(status, 200, peek_after)
+        self.assertNotIn(msg_id, [int(m.get("id") or 0) for m in peek_after.get("messages", [])])
+        stats = self._peer_stats()
+        self.assertEqual(stats[self.bot_id].get("unanswered_count"), 0)
+
+        status, cancel = self._request("DELETE", f"/api/messages/{msg_id}")
+        self.assertEqual(status, 409, cancel)
+        self.assertEqual(cancel.get("error"), "already_delivered")
+
+    def test_proactive_message_does_not_deliver_or_answer_unseen_inbox_message(self) -> None:
+        msg_id = self._send(self.human_id, self.bot_id, "still unseen")
+        status, reply = self._request(
+            "POST",
+            "/send-message",
+            {"from_id": self.bot_id, "to_id": self.human_id, "text": "proactive update", "proactive": True},
+        )
+        self.assertEqual(status, 200, reply)
+        self.assertTrue(reply.get("ok"), reply)
+
+        message = self._message(msg_id)
+        self.assertEqual(int(message.get("delivered") or 0), 0)
+        self.assertIsNone(message.get("replied_at"))
+        status, poll = self._request("POST", "/poll-messages", {"id": self.bot_id, "mark_delivered": False})
+        self.assertEqual(status, 200, poll)
+        self.assertIn(msg_id, [int(m.get("id") or 0) for m in poll.get("messages", [])])
+
+    def test_reply_to_id_cannot_deliver_message_addressed_to_another_peer(self) -> None:
+        other_bot_id = self._create_peer("OtherUnansweredBot", "bot")
+        msg_id = self._send(self.human_id, self.bot_id, "message for first bot only")
+
+        status, reply = self._request(
+            "POST",
+            "/send-message",
+            {"from_id": other_bot_id, "to_id": self.human_id, "text": "cross-peer reply", "reply_to_id": msg_id},
+        )
+        self.assertEqual(status, 200, reply)
+        self.assertTrue(reply.get("ok"), reply)
+
+        message = self._message(msg_id)
+        self.assertEqual(int(message.get("delivered") or 0), 0)
+        self.assertIsNone(message.get("replied_at"))
+        status, poll = self._request("POST", "/poll-messages", {"id": self.bot_id, "mark_delivered": False})
+        self.assertEqual(status, 200, poll)
+        self.assertIn(msg_id, [int(m.get("id") or 0) for m in poll.get("messages", [])])
+
+    def test_startup_heals_replied_but_undelivered_messages(self) -> None:
+        db_path = self.root / "peers.db"
+        self._stop_broker()
+        replied_at = "2026-12-09T00:00:00.000Z"
+        with sqlite3.connect(db_path) as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO messages (from_id, to_id, text, sent_at, delivered, replied_at)
+                VALUES (?, ?, ?, ?, 0, ?)
+                """,
+                (self.human_id, self.bot_id, "historical inconsistent row", replied_at, replied_at),
+            )
+            msg_id = int(cursor.lastrowid)
+            conn.commit()
+
+        self.port = _free_port()
+        self.base = f"http://127.0.0.1:{self.port}"
+        self._start_broker()
+        _wait_for(self._health_ok, timeout=8.0, description="restarted broker health")
+
+        with sqlite3.connect(db_path) as conn:
+            row = conn.execute("SELECT delivered, replied_at FROM messages WHERE id = ?", (msg_id,)).fetchone()
+        self.assertIsNotNone(row)
+        self.assertEqual(int(row[0]), 1)
+        self.assertEqual(row[1], replied_at)
 
     def test_ack_messages_auth_scope_host_children_and_peers_client(self) -> None:
         msg_id = self._send(self.human_id, self.bot_id, "ack scoped message")

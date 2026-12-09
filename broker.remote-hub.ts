@@ -2020,6 +2020,7 @@ if (!hasColumn("messages", "replied_at")) {
   db.run("UPDATE messages SET replied_at = sent_at WHERE delivered = 1");
 }
 db.run("CREATE INDEX IF NOT EXISTS idx_messages_unanswered ON messages(to_id, sent_at) WHERE delivered = 1 AND replied_at IS NULL");
+db.run("UPDATE messages SET delivered = 1 WHERE delivered = 0 AND replied_at IS NOT NULL");
 for (const [column, definition] of [
   ["kind", "TEXT NOT NULL DEFAULT 'peer'"],
   ["host_id", "TEXT"],
@@ -3925,6 +3926,16 @@ function insertMessageRow(fromId: string, toId: string, text: string, fromAlias:
   const messageId = Number(inserted.lastInsertRowid);
   if (fromKind !== "system") {
     if (replyToId != null) {
+      const deliveryRes = db.run(
+        "UPDATE messages SET delivered = 1 WHERE id = ? AND to_id = ? AND delivered = 0",
+        [replyToId, fromId],
+      );
+      if (deliveryRes.changes > 0) {
+        const replier = getPeer(fromId);
+        if (!replier || (replier.role ?? "").toLowerCase() !== "human") {
+          advanceTasksOnMessageDelivered(replyToId);
+        }
+      }
       db.run("UPDATE messages SET replied_at = ? WHERE id = ? AND to_id = ? AND replied_at IS NULL", [now, replyToId, fromId]);
     }
     if (!roomId || roomId === `direct:${fromId}`) {
