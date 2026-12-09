@@ -1,5 +1,5 @@
 """Post-v0.8.0 Web Track Verification Suite:
-1. Muse 5-element custom.peers-bridge surrogate prompt & AppBot mandatory /poll-messages + pre-completion gate
+1. Muse 4-element custom.peers-bridge surrogate SSE + 15s hook prompt (dynamic CEO peer_id) & AppBot mandatory /poll-messages + pre-completion gate
 2. Hippo AI 'Get started' 3-part onboarding (#getStartedDialog) + live pure helpers
 3. CLI Persistent Daemon Management UI (#hostPopover + #hostCliManagerDialog) + pure helpers
 4. Zero-regression security, script syntax, a11y, transition, and WCAG AA contrast contracts.
@@ -95,7 +95,12 @@ class PostV080PromptContractTests(unittest.TestCase):
         cls.cloud_fn = _extract_js_block(cls.html, "function buildCloudAgentPrompt", "let svcGuidePeerId")
         cls.appbot_fn = _extract_js_block(cls.html, "function buildAppBotVaultPrompt", "function mcpFormatCategory")
 
-    def _render_prompts(self, lang_code: str) -> dict:
+    def _render_prompts(self, lang_code: str, live_ceo_id: str | None = None) -> dict:
+        peers_stub = (
+            f"function peers() {{ return [{{ id: {json.dumps(live_ceo_id)}, alias: 'CEO', role: 'human' }}]; }}"
+            if live_ceo_id
+            else "function peers() { return []; }"
+        )
         js = f"""
 function text(v) {{ return String(v ?? ''); }}
 function shQuote(v) {{ return "'" + text(v).replace(/'/g, "'\\\\''") + "'"; }}
@@ -103,6 +108,7 @@ const lang = {json.dumps(lang_code)};
 function t(ko, en) {{ return lang === 'en' ? en : ko; }}
 var location = {{ origin: 'https://peers.insightflo.si' }};
 var effectiveMcpToken = () => 'super-secret-tok123';
+{peers_stub}
 {self.helpers}
 {self.cloud_fn}
 {self.appbot_fn}
@@ -115,38 +121,61 @@ console.log(JSON.stringify({{
 """
         return _run_node_json(js)
 
-    def test_muse_prompt_5_element_surrogate_structure_and_no_legacy_artifacts(self) -> None:
+    def test_muse_prompt_4_element_sse_15s_hook_and_dynamic_ceo_id(self) -> None:
+        # Never hardcode a personal CEO peer ID in dashboard.html source
+        self.assertNotIn("c3ibh36n", self.html)
+        self.assertNotIn("peers_watch.py", self.html)
+
         en = self._render_prompts("en")["muse"]
         ko = self._render_prompts("ko")["muse"]
+        en_live = self._render_prompts("en", live_ceo_id="ceo-live-99")["muse"]
+        ko_live = self._render_prompts("ko", live_ceo_id="ceo-live-99")["muse"]
         hangul = re.compile(r"[\uac00-\ud7a3\u3130-\u318f]")
         self.assertFalse(hangul.search(en), "English Muse prompt must contain zero Hangul")
+        self.assertFalse(hangul.search(en_live), "English Muse prompt (live CEO) must contain zero Hangul")
+
+        # Dynamic live CEO peer_id resolution (and fallback to 'human' when absent)
+        self.assertIn("peers_api.py send ceo-live-99", en_live)
+        self.assertIn("peer_id: ceo-live-99", en_live)
+        self.assertIn("peers_api.py send ceo-live-99", ko_live)
+        self.assertIn("peer_id: ceo-live-99", ko_live)
+        self.assertIn("peers_api.py send human", en)
+        self.assertIn("peers_api.py send human", ko)
 
         for label, prompt in (("en", en), ("ko", ko)):
             with self.subTest(lang=label):
-                # Forbidden legacy recommendations, 30s polling-only, & token leaks
+                # Forbidden legacy recommendations, old watcher script, & token leaks
                 for forbidden in (
                     "super-secret-tok123",
                     "scripts/install.sh",
                     "peers_client.py listen --exec",
                     "CLAUDE_PEERS_BROKER_AUTH=",
                     "~/.peers-bridge/client.env",
-                    "30초마다 `peers_api.py inbox --peek`",
+                    "peers_watch.py",
+                    "5요소",
+                    "5-element",
                     "every 30s",
                 ):
                     self.assertNotIn(forbidden, prompt)
 
-                # Verified 5-element custom.peers-bridge surrogate structure with real-time SSE listen primary
+                # Canonical 10-point 4-element SSE + 15s hook structure
                 for required in (
                     "custom.peers-bridge",
                     "~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py",
                     "CONNECTOR.md",
                     "zero literal token files",
-                    "peers_watch.py",
-                    "peers_api.py listen",
+                    "~/.peers-bridge/state.json",
+                    "ensure --peer-id=muse-1",
+                    "404",
+                    "410",
+                    "peers_sse_watch.py",
                     "GET https://peers.insightflo.si/events?id=muse-1",
                     "text/event-stream",
+                    "wake",
                     "inbox --peek",
                     "~/hooks/state/peers-bridge/queue.jsonl",
+                    "~/hooks/state/peers-bridge/seen.json",
+                    "~/hooks/state/peers-bridge/watch.log",
                     "~/hooks/state/peers-bridge/watcher.pid",
                     "~/hooks/state/peers-bridge/watcher.heartbeat",
                     "peers_api.py heartbeat",
@@ -157,7 +186,6 @@ console.log(JSON.stringify({{
                     "peers-bridge-inbox",
                     "peers-bridge-watcher",
                     "watchdog cron",
-                    "fallback",
                     "[1/5]",
                     "[2/5]",
                     "[3/5]",
@@ -167,18 +195,36 @@ console.log(JSON.stringify({{
                 ):
                     self.assertIn(required, prompt)
 
-                # [2/5]/[3/5]/[4/5] verify live SSE + detached PID/heartbeat, 60s self-heal, and 5-10m/30m watchdog
+                # Step 0 secure vault before helper, 20s safety poll, 30s heartbeat, 15s hook, NO 30m fallback cron
+                if label == "en":
+                    self.assertIn("0. Token (First — Secure Vault Setup)", prompt)
+                    self.assertIn("1s, 2s, 4s", prompt)
+                    self.assertIn("20s safety poll", prompt)
+                    self.assertIn("30s heartbeat", prompt)
+                    self.assertIn("Do NOT create a 30m fallback `peers-bridge-inbox` cron", prompt)
+                    self.assertIn("4-element SSE", prompt)
+                else:
+                    self.assertIn("0. 토큰 (가장 먼저 — 보안 저장소 설정)", prompt)
+                    self.assertIn("1초, 2초, 4초", prompt)
+                    self.assertIn("20초 safety poll", prompt)
+                    self.assertIn("30초 heartbeat", prompt)
+                    self.assertIn("30분 폴백 inbox 크론(`peers-bridge-inbox` 크론)은 만들지 않는다", prompt)
+                    self.assertIn("4요소 SSE", prompt)
+
+                step1_line = next((line for line in prompt.splitlines() if "[1/5]" in line), "")
+                self.assertIn("ensure --peer-id=muse-1", step1_line)
                 step2_line = next((line for line in prompt.splitlines() if "[2/5]" in line), "")
-                self.assertIn("SSE", step2_line)
-                self.assertIn("listen", step2_line)
+                self.assertIn("peers_sse_watch.py", step2_line)
                 self.assertIn("/events?id=muse-1", step2_line)
-                self.assertIn("watcher.pid", step2_line)
+                self.assertIn("seen.json", step2_line)
+                self.assertIn("watch.log", step2_line)
                 self.assertIn("watcher.heartbeat", step2_line)
-                self.assertIn("detached", step2_line)
+                self.assertIn("20s" if label == "en" else "20초", step2_line)
                 step3_line = next((line for line in prompt.splitlines() if "[3/5]" in line), "")
                 self.assertIn("watcher.heartbeat", step3_line)
-                self.assertIn("60s" if label == "en" else "60초", step3_line)
+                self.assertIn("15s" if label == "en" else "15초", step3_line)
                 step4_line = next((line for line in prompt.splitlines() if "[4/5]" in line), "")
+                self.assertIn("peers_sse_watch.py", step4_line)
                 self.assertIn("5-10m" if label == "en" else "5~10분", step4_line)
                 self.assertIn("30m" if label == "en" else "30분", step4_line)
 
@@ -434,7 +480,8 @@ console.log(JSON.stringify({ dMuse, dBui, dClaude, dCodex, cats, live }));
         )
         self.assertEqual(res["dMuse"]["presetKey"], "muse")
         self.assertEqual(res["dMuse"]["approvalMode"], "required")
-        self.assertEqual(res["dMuse"]["pollingLabel"], "SSE listen + 60s heal")
+        self.assertEqual(res["dMuse"]["pollingLabel"], "SSE listen + 15s hook")
+        self.assertEqual(res["dMuse"]["pollingLabelKo"], "실시간 SSE + 15초 훅")
         self.assertTrue(res["dMuse"]["approvalWarn"])
 
         self.assertEqual(res["dBui"]["presetKey"], "pickle")
