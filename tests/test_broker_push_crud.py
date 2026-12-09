@@ -287,13 +287,14 @@ class BrokerPushCrudTests(unittest.TestCase):
         self.assertEqual(peer["id"], self.event(stream, "snapshot")["peers"][0]["id"])
         peer_stream = self.stream("/events?id=" + peer["id"])
         self.frame(peer_stream)
+        self.assertEqual("online", self.event(stream, "snapshot")["peers"][0]["status"])
         message = self.post("/api/messages", {"to_id": "node", "text": "dashboard"}, 201)
         self.event(peer_stream, "wake")
         pushed = self.event(stream, "message")
         self.assertEqual(("dashboard", "Dashboard", "system", peer["id"], "Node", message["id"]),
             tuple(pushed[k] for k in ("from_id", "from_alias", "from_kind", "to_id", "to_alias", "id")))
         snap = self.event(stream, "snapshot")
-        self.assertEqual((1, 0, 1, 1, 1, 1, 0), tuple(snap["stats"][k] for k in
+        self.assertEqual((1, 1, 0, 1, 1, 1, 0), tuple(snap["stats"][k] for k in
             ("peers_total", "peers_online", "peers_offline", "messages_total", "messages_undelivered", "msg_per_min", "delivery_rate")))
         self.assertEqual(1, snap["topology_edges"][0]["count"])
         self.assertEqual(1, snap["topology_edges"][0]["undelivered"])
@@ -302,6 +303,19 @@ class BrokerPushCrudTests(unittest.TestCase):
         self.assertEqual(0, self.event(stream, "snapshot")["stats"]["messages_undelivered"])
         self.request("PATCH", "/api/peers/" + peer["id"], {"summary": "updated"})
         self.assertEqual("updated", self.event(stream, "snapshot")["peers"][0]["summary"])
+        # Active SSE exempts the peer from stale expiry until disconnected;
+        # once closed, stale expiry marks it offline so /register can reclaim it.
+        self.sql("UPDATE peers SET last_seen = '2000-01-01T00:00:00Z'")
+        self.assertEqual("online", self.peers()[0]["status"])
+        peer_stream.close()
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            if self.snapshot()["hub"]["sse_peer_clients"] == 0:
+                break
+            time.sleep(0.02)
+        else:
+            self.fail("peer SSE subscriber did not disconnect")
+        self.assertEqual("offline", self.event(stream, "snapshot")["peers"][0]["status"])
         self.register()
         self.assertEqual("online", self.event(stream, "snapshot")["peers"][0]["status"])
         self.post("/send-message", {"from_id": peer["id"], "to_id": peer["id"], "text": "peer"})
