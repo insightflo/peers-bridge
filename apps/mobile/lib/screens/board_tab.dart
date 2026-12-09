@@ -11,10 +11,161 @@ import '../theme/app_theme.dart';
 import 'chat_room_screen.dart';
 
 const String _kBoardViewPrefKey = 'peers_bridge.boardView';
+const String _kBoardGroupByPrefKey = 'peers_bridge.boardGroupBy';
 const String _kBoardSavedViewsPrefKey = 'peers_bridge.boardSavedViews';
 const String _kBoardAnalyticsOpenPrefKey = 'peers_bridge.boardAnalyticsOpen';
 
 enum _BoardSort { newest, priority, status }
+
+enum _BoardGroupBy { status, priority, assignee }
+
+/// A parsed Markdown checklist item extracted from a task description.
+class TaskChecklistItem {
+  const TaskChecklistItem({
+    required this.index,
+    required this.lineIndex,
+    required this.text,
+    required this.checked,
+  });
+
+  final int index;
+  final int lineIndex;
+  final String text;
+  final bool checked;
+}
+
+final RegExp _kFenceOpenRe = RegExp(r'^\s*(`{3,}|~{3,})');
+final RegExp _kChecklistLineRe = RegExp(
+  r'^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\]\s+)(.*)$',
+);
+
+/// Normalizes a task status to canonical values:
+/// `queued`, `in_progress`, `review`, `done` (`todo` -> `queued`).
+String normalizeTaskStatus(String raw) {
+  final s = raw.trim().toLowerCase();
+  if (s == 'todo' || s.isEmpty) return 'queued';
+  if (s == 'queued' || s == 'in_progress' || s == 'review' || s == 'done') {
+    return s;
+  }
+  return 'queued';
+}
+
+/// Normalizes a task priority to canonical values:
+/// `high`, `normal`, `low` (`medium` -> `normal`).
+String normalizeTaskPriority(String raw) {
+  final p = raw.trim().toLowerCase();
+  if (p == 'high') return 'high';
+  if (p == 'low') return 'low';
+  if (p == 'medium' || p == 'normal' || p.isEmpty) return 'normal';
+  return 'normal';
+}
+
+/// Parses Markdown checklist items (`- [ ] ...` / `- [x] ...`) from
+/// [description], ignoring any lines inside fenced code blocks (`` ``` `` / `~~~`).
+List<TaskChecklistItem> parseTaskChecklist(String description) {
+  if (description.isEmpty) return const <TaskChecklistItem>[];
+  final normalized = description.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+  final lines = normalized.split('\n');
+  final items = <TaskChecklistItem>[];
+  String? activeFenceChar;
+  var activeFenceLen = 0;
+
+  for (var lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+    final line = lines[lineIdx];
+    final fenceMatch = _kFenceOpenRe.firstMatch(line);
+    if (fenceMatch != null) {
+      final marker = fenceMatch.group(1)!;
+      final ch = marker[0];
+      if (activeFenceChar == null) {
+        activeFenceChar = ch;
+        activeFenceLen = marker.length;
+      } else if (activeFenceChar == ch && marker.length >= activeFenceLen) {
+        activeFenceChar = null;
+        activeFenceLen = 0;
+      }
+      continue;
+    }
+    if (activeFenceChar != null) continue;
+
+    final match = _kChecklistLineRe.firstMatch(line);
+    if (match == null) continue;
+    final text = match.group(4)!.trim();
+    if (text.isEmpty) continue;
+    final checked = match.group(2)!.toLowerCase() == 'x';
+    items.add(
+      TaskChecklistItem(
+        index: items.length,
+        lineIndex: lineIdx,
+        text: text,
+        checked: checked,
+      ),
+    );
+  }
+  return items;
+}
+
+/// Toggles the [itemIndex]-th Markdown checklist item in [description],
+/// ignoring lines inside fenced code blocks.
+String toggleTaskChecklistItem(String description, int itemIndex) {
+  if (description.isEmpty || itemIndex < 0) return description;
+  final usesCrlf = description.contains('\r\n');
+  final normalized = description.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+  final lines = normalized.split('\n');
+  String? activeFenceChar;
+  var activeFenceLen = 0;
+  var currentItemIdx = 0;
+  var changed = false;
+
+  for (var lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+    final line = lines[lineIdx];
+    final fenceMatch = _kFenceOpenRe.firstMatch(line);
+    if (fenceMatch != null) {
+      final marker = fenceMatch.group(1)!;
+      final ch = marker[0];
+      if (activeFenceChar == null) {
+        activeFenceChar = ch;
+        activeFenceLen = marker.length;
+      } else if (activeFenceChar == ch && marker.length >= activeFenceLen) {
+        activeFenceChar = null;
+        activeFenceLen = 0;
+      }
+      continue;
+    }
+    if (activeFenceChar != null) continue;
+
+    final match = _kChecklistLineRe.firstMatch(line);
+    if (match == null) continue;
+    final text = match.group(4)!.trim();
+    if (text.isEmpty) continue;
+    if (currentItemIdx == itemIndex) {
+      final wasChecked = match.group(2)!.toLowerCase() == 'x';
+      lines[lineIdx] =
+          '${match.group(1)}${wasChecked ? ' ' : 'x'}${match.group(3)}${match.group(4)}';
+      changed = true;
+      break;
+    }
+    currentItemIdx++;
+  }
+
+  if (!changed) return description;
+  final joined = lines.join('\n');
+  return usesCrlf ? joined.replaceAll('\n', '\r\n') : joined;
+}
+
+/// Appends a new unchecked Markdown checklist item (`- [ ] ...`) to [description].
+String appendTaskChecklistItem(String description, String itemText) {
+  final clean = itemText
+      .replaceAll('\r\n', ' ')
+      .replaceAll('\r', ' ')
+      .replaceAll('\n', ' ')
+      .trim();
+  if (clean.isEmpty) return description;
+  final newLine = '- [ ] $clean';
+  if (description.trim().isEmpty) return newLine;
+  final usesCrlf = description.contains('\r\n');
+  final sep = usesCrlf ? '\r\n' : '\n';
+  return '${description.trimRight()}$sep$newLine';
+}
 
 class _SavedBoardPreset {
   const _SavedBoardPreset({
@@ -84,6 +235,8 @@ class _BoardTabState extends State<BoardTab> {
   bool _highPriorityOnly = false;
   String? _assigneeFilter;
   String _viewMode = 'board';
+  _BoardGroupBy _groupBy = _BoardGroupBy.status;
+  final Set<String> _collapsedLanes = <String>{};
   _BoardSort _sortBy = _BoardSort.newest;
   List<_SavedBoardPreset> _savedPresets = const [];
   String? _activePresetId;
@@ -110,6 +263,7 @@ class _BoardTabState extends State<BoardTab> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final savedView = prefs.getString(_kBoardViewPrefKey);
+      final savedGroupBy = prefs.getString(_kBoardGroupByPrefKey);
       final savedAnalyticsOpen = prefs.getBool(_kBoardAnalyticsOpenPrefKey);
       final rawPresets = prefs.getString(_kBoardSavedViewsPrefKey);
       final loadedPresets = <_SavedBoardPreset>[];
@@ -127,6 +281,12 @@ class _BoardTabState extends State<BoardTab> {
         if (savedView == 'board' || savedView == 'list') {
           _viewMode = savedView!;
         }
+        if (savedGroupBy != null) {
+          _groupBy = _BoardGroupBy.values.firstWhere(
+            (e) => e.name == savedGroupBy,
+            orElse: () => _BoardGroupBy.status,
+          );
+        }
         if (savedAnalyticsOpen != null) {
           _analyticsOpen = savedAnalyticsOpen;
         }
@@ -143,6 +303,15 @@ class _BoardTabState extends State<BoardTab> {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_kBoardViewPrefKey, next);
+    } catch (_) {}
+  }
+
+  Future<void> _setGroupBy(_BoardGroupBy next) async {
+    if (_groupBy == next) return;
+    setState(() => _groupBy = next);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kBoardGroupByPrefKey, next.name);
     } catch (_) {}
   }
 
@@ -306,15 +475,15 @@ class _BoardTabState extends State<BoardTab> {
     await _persistSavedPresets(next);
   }
 
-  int _statusRank(String status) => switch (status) {
-    'queued' || 'todo' => 0,
+  int _statusRank(String status) => switch (normalizeTaskStatus(status)) {
+    'queued' => 0,
     'in_progress' => 1,
     'review' => 2,
     'done' => 3,
     _ => 4,
   };
 
-  int _priorityRank(String priority) => switch (priority.toLowerCase()) {
+  int _priorityRank(String priority) => switch (normalizeTaskPriority(priority)) {
     'high' => 0,
     'normal' => 1,
     'low' => 2,
@@ -373,6 +542,26 @@ class _BoardTabState extends State<BoardTab> {
     _BoardSort.priority => s.t('우선순위순', 'Priority'),
     _BoardSort.status => s.t('상태순', 'Status'),
   };
+
+  String _groupByLabel(AppStrings s, _BoardGroupBy groupBy) => switch (groupBy) {
+    _BoardGroupBy.status => s.t('상태별', 'Status'),
+    _BoardGroupBy.priority => s.t('우선순위별', 'Priority'),
+    _BoardGroupBy.assignee => s.t('담당자별', 'Assignee'),
+  };
+
+  String _priorityLaneLabel(AppStrings s, String priority) =>
+      switch (normalizeTaskPriority(priority)) {
+        'high' => s.t('🔥 높음', '🔥 High'),
+        'low' => s.t('🌿 낮음', '🌿 Low'),
+        _ => s.t('⚡ 보통', '⚡ Normal'),
+      };
+
+  Color _priorityLaneColor(String priority, bool isDark) =>
+      switch (normalizeTaskPriority(priority)) {
+        'high' => isDark ? AppColors.rose : AppColors.roseLightText,
+        'low' => isDark ? AppColors.darkSoft : AppColors.slateLightText,
+        _ => isDark ? AppColors.cyan : AppColors.cyanLightText,
+      };
 
   String _statusLabel(AppStrings s, String status) => switch (status) {
         'queued' || 'todo' => s.t('⏳ 대기', '⏳ Queued'),
@@ -673,7 +862,7 @@ class _BoardTabState extends State<BoardTab> {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 8, 14, 4),
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
             child: Row(
               children: [
                 Expanded(
@@ -684,9 +873,13 @@ class _BoardTabState extends State<BoardTab> {
                     decoration: InputDecoration(
                       hintText: s.t('업무 검색…', 'Search tasks…'),
                       prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                      prefixIconConstraints: const BoxConstraints(
+                        minWidth: 36,
+                        minHeight: 36,
+                      ),
                       isDense: true,
                       contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
+                        horizontal: 10,
                         vertical: 10,
                       ),
                       border: OutlineInputBorder(
@@ -720,7 +913,7 @@ class _BoardTabState extends State<BoardTab> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: 2),
                 Semantics(
                   button: true,
                   label: _viewMode == 'board'
@@ -730,6 +923,7 @@ class _BoardTabState extends State<BoardTab> {
                     key: const Key('board-view-toggle'),
                     style: IconButton.styleFrom(
                       minimumSize: const Size(48, 48),
+                      padding: EdgeInsets.zero,
                       visualDensity: VisualDensity.standard,
                     ),
                     tooltip: _viewMode == 'board'
@@ -742,6 +936,74 @@ class _BoardTabState extends State<BoardTab> {
                       color: accentFg,
                     ),
                     onPressed: _toggleViewMode,
+                  ),
+                ),
+                Semantics(
+                  button: true,
+                  label: s.t(
+                    '그룹화: ${_groupByLabel(s, _groupBy)}',
+                    'Group by: ${_groupByLabel(s, _groupBy)}',
+                  ),
+                  child: PopupMenuButton<_BoardGroupBy>(
+                    key: const Key('board-groupby-btn'),
+                    tooltip: s.t(
+                      '그룹화 (${_groupByLabel(s, _groupBy)})',
+                      'Group by (${_groupByLabel(s, _groupBy)})',
+                    ),
+                    onSelected: _setGroupBy,
+                    itemBuilder: (_) => [
+                      for (final option in _BoardGroupBy.values)
+                        PopupMenuItem<_BoardGroupBy>(
+                          key: ValueKey('board-groupby-option-${option.name}'),
+                          value: option,
+                          child: Row(
+                            children: [
+                              Icon(
+                                _groupBy == option
+                                    ? Icons.check_rounded
+                                    : Icons.view_stream_outlined,
+                                size: 17,
+                                color: _groupBy == option ? accentFg : null,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(_groupByLabel(s, option)),
+                            ],
+                          ),
+                        ),
+                    ],
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 48,
+                      ),
+                      child: Center(
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Icon(
+                              Icons.view_stream_outlined,
+                              size: 21,
+                              color: accentFg,
+                            ),
+                            if (_groupBy != _BoardGroupBy.status)
+                              Positioned(
+                                right: -3,
+                                top: -3,
+                                child: Container(
+                                  width: 7,
+                                  height: 7,
+                                  decoration: BoxDecoration(
+                                    color: isDark
+                                        ? AppColors.amber
+                                        : AppColors.amberLightText,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                 ),
                 Semantics(
@@ -788,7 +1050,7 @@ class _BoardTabState extends State<BoardTab> {
                       child: Center(
                         child: Icon(
                           Icons.sort_rounded,
-                          size: 22,
+                          size: 21,
                           color: accentFg,
                         ),
                       ),
@@ -802,6 +1064,7 @@ class _BoardTabState extends State<BoardTab> {
                     key: const Key('board-export-md-btn'),
                     style: IconButton.styleFrom(
                       minimumSize: const Size(48, 48),
+                      padding: EdgeInsets.zero,
                       visualDensity: VisualDensity.standard,
                     ),
                     tooltip: s.t('마크다운으로 내보내기', 'Export Markdown'),
@@ -1124,7 +1387,7 @@ class _BoardTabState extends State<BoardTab> {
                         ],
                       ],
                     )
-                  : _viewMode == 'list'
+                  : (_viewMode == 'list' && _groupBy == _BoardGroupBy.status)
                   ? ListView.separated(
                       key: const ValueKey('board-compact-list'),
                       padding: const EdgeInsets.fromLTRB(14, 6, 14, 90),
@@ -1538,17 +1801,224 @@ class _BoardTabState extends State<BoardTab> {
     );
   }
 
+  Widget _buildSwimlaneHeader(
+    BuildContext context,
+    AppStrings s, {
+    required String laneKey,
+    required String title,
+    required int count,
+    required Color accentColor,
+    required bool isCollapsed,
+    required VoidCallback onToggle,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final pillBg = isDark
+        ? accentColor.withValues(alpha: 0.16)
+        : accentColor.withValues(alpha: 0.12);
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, bottom: 4),
+      child: Semantics(
+        button: true,
+        expanded: !isCollapsed,
+        label: s.t(
+          '$title 스윔레인, $count건, ${isCollapsed ? "펼치기" : "접기"}',
+          '$title swimlane, $count task(s), ${isCollapsed ? "expand" : "collapse"}',
+        ),
+        child: Material(
+          color: isDark ? AppColors.darkPanel : AppColors.lightCard,
+          borderRadius: BorderRadius.circular(12),
+          child: InkWell(
+            key: ValueKey('board-swimlane-header-$laneKey'),
+            borderRadius: BorderRadius.circular(12),
+            onTap: onToggle,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: isDark
+                        ? AppColors.darkBorderSubtle
+                        : AppColors.lightBorder,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      isCollapsed
+                          ? Icons.chevron_right_rounded
+                          : Icons.expand_more_rounded,
+                      size: 20,
+                      color: accentColor,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: accentColor,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: pillBg,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        '$count',
+                        key: ValueKey('board-swimlane-count-$laneKey'),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                          color: accentColor,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSwimlaneBoardView(
+    BuildContext context,
+    AppStrings s,
+    List<TaskItem> sortedTasks,
+  ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accentFg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final lanes = <({String key, String title, Color color, List<TaskItem> items})>[];
+
+    if (_groupBy == _BoardGroupBy.priority) {
+      const order = ['high', 'normal', 'low'];
+      final buckets = <String, List<TaskItem>>{
+        for (final pr in order) pr: <TaskItem>[],
+      };
+      for (final t in sortedTasks) {
+        final norm = normalizeTaskPriority(t.priority);
+        buckets[norm]!.add(t);
+      }
+      for (final pr in order) {
+        final items = buckets[pr]!;
+        if (items.isEmpty) continue;
+        lanes.add((
+          key: pr,
+          title: _priorityLaneLabel(s, pr),
+          color: _priorityLaneColor(pr, isDark),
+          items: items,
+        ));
+      }
+    } else {
+      // Group by primary assignee so each task card appears once with a unique key.
+      final buckets = <String, List<TaskItem>>{};
+      for (final t in sortedTasks) {
+        final primaryAssignee = t.assignees.isNotEmpty
+            ? t.assignees.first.trim()
+            : '';
+        final key = primaryAssignee.isNotEmpty ? primaryAssignee : 'unassigned';
+        buckets.putIfAbsent(key, () => <TaskItem>[]).add(t);
+      }
+      final sortedKeys = buckets.keys.toList()
+        ..sort((a, b) {
+          if (a == 'unassigned') return 1;
+          if (b == 'unassigned') return -1;
+          return widget.controller
+              .peerLabelById(a)
+              .toLowerCase()
+              .compareTo(widget.controller.peerLabelById(b).toLowerCase());
+        });
+      for (final key in sortedKeys) {
+        final items = buckets[key]!;
+        final title = key == 'unassigned'
+            ? s.t('미지정', 'Unassigned')
+            : '@${widget.controller.peerLabelById(key)}';
+        final color = key == 'unassigned'
+            ? (isDark ? AppColors.darkSoft : AppColors.slateLightText)
+            : accentFg;
+        lanes.add((key: key, title: title, color: color, items: items));
+      }
+    }
+
+    final children = <Widget>[
+      _buildAnalyticsCard(context, s),
+    ];
+    for (final lane in lanes) {
+      final collapseId = '${_groupBy.name}:${lane.key}';
+      final isCollapsed = _collapsedLanes.contains(collapseId);
+      children.add(
+        _buildSwimlaneHeader(
+          context,
+          s,
+          laneKey: lane.key,
+          title: lane.title,
+          count: lane.items.length,
+          accentColor: lane.color,
+          isCollapsed: isCollapsed,
+          onToggle: () => setState(() {
+            if (!_collapsedLanes.remove(collapseId)) {
+              _collapsedLanes.add(collapseId);
+            }
+          }),
+        ),
+      );
+      if (!isCollapsed) {
+        for (final t in lane.items) {
+          if (_viewMode == 'list') {
+            children.add(
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: _buildCompactTaskRow(context, s, t),
+              ),
+            );
+          } else {
+            children.add(_buildTaskCard(context, s, t));
+          }
+        }
+      }
+    }
+
+    return ListView(
+      key: _viewMode == 'list'
+          ? const ValueKey('board-compact-list')
+          : const ValueKey('board-grouped-view'),
+      padding: const EdgeInsets.fromLTRB(14, 4, 14, 90),
+      children: children,
+    );
+  }
+
   Widget _buildGroupedBoardView(
     BuildContext context,
     AppStrings s,
     List<TaskItem> sortedTasks,
   ) {
+    if (_groupBy != _BoardGroupBy.status) {
+      return _buildSwimlaneBoardView(context, s, sortedTasks);
+    }
     const order = ['queued', 'in_progress', 'review', 'done'];
     final buckets = <String, List<TaskItem>>{
       for (final st in order) st: <TaskItem>[],
     };
     for (final t in sortedTasks) {
-      final normalized = t.status == 'todo' ? 'queued' : t.status;
+      final normalized = normalizeTaskStatus(t.status);
       final bucket = buckets.containsKey(normalized) ? normalized : 'queued';
       buckets[bucket]!.add(t);
     }
@@ -1613,6 +2083,60 @@ class _BoardTabState extends State<BoardTab> {
           children: children,
         );
       },
+    );
+  }
+
+  Widget _buildChecklistBadge(
+    BuildContext context,
+    AppStrings s,
+    TaskItem task,
+  ) {
+    final items = parseTaskChecklist(task.description);
+    if (items.isEmpty) return const SizedBox.shrink();
+    final doneCount = items.where((i) => i.checked).length;
+    final totalCount = items.length;
+    final allDone = doneCount == totalCount;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final fg = allDone
+        ? (isDark ? AppColors.emerald : AppColors.emeraldLightText)
+        : (isDark ? AppColors.teal : AppColors.chatUnreadLight);
+    final bg = allDone
+        ? (isDark ? AppColors.livePillBg : const Color(0xFFECFDF5))
+        : (isDark ? AppColors.primaryBg : const Color(0xFFE0F5F1));
+    return Semantics(
+      label: s.t(
+        '하위 체크리스트 $doneCount/$totalCount 완료',
+        'Subtasks $doneCount of $totalCount completed',
+      ),
+      child: Container(
+        key: ValueKey('task-checklist-badge-${task.id}'),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: fg.withValues(alpha: 0.35), width: 0.7),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              allDone ? Icons.check_box_rounded : Icons.checklist_rounded,
+              size: 12,
+              color: fg,
+            ),
+            const SizedBox(width: 3),
+            Text(
+              '$doneCount/$totalCount',
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                fontFeatures: const [FontFeature.tabularFigures()],
+                color: fg,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1683,6 +2207,7 @@ class _BoardTabState extends State<BoardTab> {
                               color: highColor,
                             ),
                           ),
+                        _buildChecklistBadge(context, s, task),
                       ],
                     ),
                     const SizedBox(height: 4),
@@ -1800,6 +2325,7 @@ class _BoardTabState extends State<BoardTab> {
                               color: highColor,
                             ),
                           ),
+                        _buildChecklistBadge(context, s, task),
                       ],
                     ),
                   ),
@@ -2153,11 +2679,14 @@ class _TaskDetailSheetState extends State<_TaskDetailSheet> {
   late final TextEditingController _titleCtrl;
   late final TextEditingController _descCtrl;
   final _followupCtrl = TextEditingController();
+  final _newSubtaskCtrl = TextEditingController();
+  final _newSubtaskFocus = FocusNode();
   late String _status;
   late String _priority;
   late Set<String> _assignees;
   bool _saving = false;
   bool _sendingFollowup = false;
+  bool _updatingChecklist = false;
   String? _errorText;
 
   @override
@@ -2166,17 +2695,74 @@ class _TaskDetailSheetState extends State<_TaskDetailSheet> {
     final t = widget.initialTask;
     _titleCtrl = TextEditingController(text: t.title);
     _descCtrl = TextEditingController(text: t.description);
-    _status = t.status == 'todo' ? 'queued' : t.status;
-    _priority = t.priority.isEmpty ? 'normal' : t.priority;
+    _descCtrl.addListener(_onDescriptionChanged);
+    _status = normalizeTaskStatus(t.status);
+    _priority = normalizeTaskPriority(t.priority);
     _assignees = Set<String>.from(t.assignees);
+  }
+
+  void _onDescriptionChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    _descCtrl.removeListener(_onDescriptionChanged);
     _titleCtrl.dispose();
     _descCtrl.dispose();
     _followupCtrl.dispose();
+    _newSubtaskCtrl.dispose();
+    _newSubtaskFocus.dispose();
     super.dispose();
+  }
+
+  Future<void> _toggleChecklistItem(TaskItem liveTask, int itemIndex) async {
+    if (_updatingChecklist) return;
+    final previous = _descCtrl.text;
+    final updated = toggleTaskChecklistItem(previous, itemIndex);
+    if (updated == previous) return;
+    setState(() {
+      _updatingChecklist = true;
+      _errorText = null;
+      _descCtrl.text = updated;
+    });
+    try {
+      await widget.controller.updateTask(liveTask.id, description: updated);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _descCtrl.text = previous;
+        _errorText = '$e';
+      });
+    } finally {
+      if (mounted) setState(() => _updatingChecklist = false);
+    }
+  }
+
+  Future<void> _addSubtask(TaskItem liveTask) async {
+    final itemText = _newSubtaskCtrl.text.trim();
+    if (itemText.isEmpty || _updatingChecklist) return;
+    final previous = _descCtrl.text;
+    final updated = appendTaskChecklistItem(previous, itemText);
+    if (updated == previous) return;
+    setState(() {
+      _updatingChecklist = true;
+      _errorText = null;
+      _descCtrl.text = updated;
+      _newSubtaskCtrl.clear();
+    });
+    try {
+      await widget.controller.updateTask(liveTask.id, description: updated);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _descCtrl.text = previous;
+        _newSubtaskCtrl.text = itemText;
+        _errorText = '$e';
+      });
+    } finally {
+      if (mounted) setState(() => _updatingChecklist = false);
+    }
   }
 
   TaskItem _resolveLiveTask() {
@@ -2475,6 +3061,16 @@ class _TaskDetailSheetState extends State<_TaskDetailSheet> {
                       ),
                   ],
                 ),
+                const SizedBox(height: 16),
+                _buildChecklistSection(
+                  context,
+                  s,
+                  liveTask,
+                  isDark: isDark,
+                  cs: cs,
+                  accentFg: accentFg,
+                  mutedColor: mutedColor,
+                ),
                 const SizedBox(height: 18),
                 const Divider(),
                 const SizedBox(height: 12),
@@ -2603,6 +3199,177 @@ class _TaskDetailSheetState extends State<_TaskDetailSheet> {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildChecklistSection(
+    BuildContext context,
+    AppStrings s,
+    TaskItem liveTask, {
+    required bool isDark,
+    required ColorScheme cs,
+    required Color accentFg,
+    required Color mutedColor,
+  }) {
+    final items = parseTaskChecklist(_descCtrl.text);
+    final doneCount = items.where((i) => i.checked).length;
+    final totalCount = items.length;
+    final progress = totalCount == 0 ? 0.0 : doneCount / totalCount;
+    final doneColor = isDark ? AppColors.emerald : AppColors.emeraldLightText;
+
+    return Container(
+      key: const Key('task-detail-checklist-section'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isDark
+            ? AppColors.darkCard
+            : AppColors.lightBg.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(
+          color: isDark ? AppColors.darkBorderSubtle : AppColors.lightBorder,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.checklist_rounded, size: 17, color: accentFg),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  s.t('하위 체크리스트', 'Checklist'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: (totalCount > 0 && doneCount == totalCount
+                          ? doneColor
+                          : accentFg)
+                      .withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '$doneCount/$totalCount',
+                  key: const Key('task-detail-checklist-count'),
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    color: totalCount > 0 && doneCount == totalCount
+                        ? doneColor
+                        : accentFg,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (items.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: LinearProgressIndicator(
+                key: const Key('task-detail-checklist-progress'),
+                value: progress,
+                minHeight: 6,
+                backgroundColor: cs.outlineVariant.withValues(alpha: 0.45),
+                valueColor: AlwaysStoppedAnimation<Color>(
+                  doneCount == totalCount ? doneColor : accentFg,
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            for (final item in items)
+              Semantics(
+                checked: item.checked,
+                label: item.text,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: CheckboxListTile(
+                    key: ValueKey('task-detail-checklist-item-${item.index}'),
+                    value: item.checked,
+                    dense: false,
+                    visualDensity: VisualDensity.standard,
+                    materialTapTargetSize: MaterialTapTargetSize.padded,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      item.text,
+                      style: TextStyle(
+                        fontSize: 13,
+                        decoration: item.checked
+                            ? TextDecoration.lineThrough
+                            : null,
+                        color: item.checked ? mutedColor : cs.onSurface,
+                      ),
+                    ),
+                    onChanged: _updatingChecklist
+                        ? null
+                        : (_) => _toggleChecklistItem(liveTask, item.index),
+                  ),
+                ),
+              ),
+          ] else ...[
+            const SizedBox(height: 6),
+            Text(
+              s.t(
+                '아직 체크리스트가 없습니다. 아래에서 하위 작업을 추가해 보세요.',
+                'No checklist items yet. Add a subtask below.',
+              ),
+              style: TextStyle(fontSize: 12, color: mutedColor),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const Key('task-detail-add-subtask-field'),
+                  controller: _newSubtaskCtrl,
+                  focusNode: _newSubtaskFocus,
+                  enabled: !_updatingChecklist,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => _addSubtask(liveTask),
+                  decoration: InputDecoration(
+                    hintText: s.t('+ 하위 작업 추가…', '+ Add subtask…'),
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 10,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.tonalIcon(
+                key: const Key('task-detail-add-subtask-btn'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  visualDensity: VisualDensity.standard,
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                ),
+                onPressed: _updatingChecklist
+                    ? null
+                    : () => _addSubtask(liveTask),
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: Text(s.t('추가', 'Add')),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

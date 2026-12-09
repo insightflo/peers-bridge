@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/hub_models.dart';
@@ -12,7 +13,27 @@ import '../theme/app_theme.dart';
 import '../widgets/bot_voice_picker_sheet.dart';
 import 'chat_room_screen.dart';
 
+const String _kPeersGroupByHostPrefKey = 'peers_bridge.peersGroupByHost';
+
 enum _PeerSort { status, name, queued, activity }
+
+class _PeerHostGroup {
+  const _PeerHostGroup({
+    required this.key,
+    required this.label,
+    required this.bots,
+    required this.isStandalone,
+    this.hostPeer,
+  });
+
+  final String key;
+  final String label;
+  final List<PeerInfo> bots;
+  final bool isStandalone;
+  final PeerInfo? hostPeer;
+
+  int get onlineCount => bots.where((b) => b.isOnline).length;
+}
 
 class PeersTab extends StatefulWidget {
   const PeersTab({super.key, required this.controller});
@@ -27,14 +48,73 @@ class _PeersTabState extends State<PeersTab> {
   final _searchCtrl = TextEditingController();
   String _metricFilter = 'total';
   _PeerSort _sortBy = _PeerSort.status;
+  bool? _groupByHostPref;
+  final Set<String> _collapsedHostKeys = <String>{};
+  bool _refreshingPeers = false;
   bool _sheetOpen = false;
 
   HubController get controller => widget.controller;
 
   @override
+  void initState() {
+    super.initState();
+    _loadPeersPrefs();
+  }
+
+  @override
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadPeersPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getBool(_kPeersGroupByHostPrefKey);
+      if (!mounted || saved == null) return;
+      setState(() => _groupByHostPref = saved);
+    } catch (_) {}
+  }
+
+  Future<void> _setGroupByHost(bool enabled) async {
+    setState(() => _groupByHostPref = enabled);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_kPeersGroupByHostPrefKey, enabled);
+    } catch (_) {}
+  }
+
+  Future<void> _refreshPeers(AppStrings s) async {
+    if (_refreshingPeers) return;
+    setState(() => _refreshingPeers = true);
+    try {
+      await controller.refresh();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 2),
+            content: Text(
+              s.t('봇 연결 상태를 새로고침했습니다.', 'Refreshed peer health status.'),
+            ),
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => _refreshingPeers = false);
+    }
+  }
+
+  String _hostGroupKeyForBot(PeerInfo bot, Set<String> knownHostIds) {
+    final hid = bot.hostId?.trim() ?? '';
+    if (hid.isNotEmpty) {
+      return hid;
+    }
+    final alias = bot.hostAlias?.trim() ?? '';
+    if (alias.isNotEmpty) {
+      return 'alias:${alias.toLowerCase()}';
+    }
+    return 'standalone';
   }
 
   int _peerStatusRank(PeerInfo p) {
@@ -1354,38 +1434,112 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
       ..sort(_comparePeers);
 
     final hostIds = hosts.map((h) => h.id).toSet();
+    final hostById = <String, PeerInfo>{for (final h in hosts) h.id: h};
+
+    // Determine all distinct host groups across bots & hosts for default grouping.
+    final allNamedHostKeys = <String>{...hostIds};
+    var hasAnyStandalone = false;
+    for (final bot in bots) {
+      final gk = _hostGroupKeyForBot(bot, hostIds);
+      if (gk == 'standalone') {
+        hasAnyStandalone = true;
+      } else {
+        allNamedHostKeys.add(gk);
+      }
+    }
+    final autoGroupByHost =
+        hosts.isNotEmpty ||
+        allNamedHostKeys.length >= 2 ||
+        (allNamedHostKeys.isNotEmpty && hasAnyStandalone);
+    final effectiveGroupByHost = _groupByHostPref ?? autoGroupByHost;
+
     final groupedBots = <String, List<PeerInfo>>{};
+    final groupDisplayLabels = <String, String>{
+      for (final h in hosts) h.id: h.label,
+    };
     final standaloneBots = <PeerInfo>[];
     for (final bot in filteredBots) {
-      final hid = bot.hostId;
-      if (hid != null && hostIds.contains(hid)) {
-        groupedBots.putIfAbsent(hid, () => []).add(bot);
-      } else {
+      final gk = _hostGroupKeyForBot(bot, hostIds);
+      if (gk == 'standalone') {
         standaloneBots.add(bot);
+      } else {
+        groupedBots.putIfAbsent(gk, () => []).add(bot);
+        if (!groupDisplayLabels.containsKey(gk)) {
+          final alias = bot.hostAlias?.trim() ?? '';
+          final hid = bot.hostId?.trim() ?? '';
+          groupDisplayLabels[gk] = alias.isNotEmpty
+              ? alias
+              : (hid.isNotEmpty ? hid : s.t('호스트', 'Host'));
+        }
       }
     }
     for (final list in groupedBots.values) {
       list.sort(_comparePeers);
     }
     standaloneBots.sort(_comparePeers);
-    final visibleHosts = hosts.where((h) {
-      if ((groupedBots[h.id]?.isNotEmpty ?? false)) return true;
-      if (_metricFilter == 'total' && _matchesSearch(h, query, hostLabels)) {
-        return true;
-      }
-      return false;
-    }).toList();
 
-    final hasAnyVisible = visibleHosts.isNotEmpty || standaloneBots.isNotEmpty;
+    final hostGroups = <_PeerHostGroup>[];
+    final addedKeys = <String>{};
+    for (final h in hosts) {
+      final children = groupedBots[h.id] ?? const <PeerInfo>[];
+      final include =
+          children.isNotEmpty ||
+          (_metricFilter == 'total' && _matchesSearch(h, query, hostLabels));
+      if (!include) continue;
+      addedKeys.add(h.id);
+      hostGroups.add(
+        _PeerHostGroup(
+          key: h.id,
+          label: h.label,
+          bots: children,
+          isStandalone: false,
+          hostPeer: h,
+        ),
+      );
+    }
+    final virtualKeys =
+        groupedBots.keys.where((k) => !addedKeys.contains(k)).toList()
+          ..sort(
+            (a, b) => (groupDisplayLabels[a] ?? a).toLowerCase().compareTo(
+              (groupDisplayLabels[b] ?? b).toLowerCase(),
+            ),
+          );
+    for (final vk in virtualKeys) {
+      final children = groupedBots[vk]!;
+      hostGroups.add(
+        _PeerHostGroup(
+          key: vk,
+          label: groupDisplayLabels[vk] ?? vk,
+          bots: children,
+          isStandalone: false,
+          hostPeer: hostById[vk],
+        ),
+      );
+    }
+    if (standaloneBots.isNotEmpty) {
+      hostGroups.add(
+        _PeerHostGroup(
+          key: 'standalone',
+          label: s.t('독립 봇', 'Standalone'),
+          bots: standaloneBots,
+          isStandalone: true,
+        ),
+      );
+    }
+
+    final hasAnyVisible = effectiveGroupByHost
+        ? hostGroups.isNotEmpty
+        : filteredBots.isNotEmpty;
+    final accentFg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
 
     return Scaffold(
       body: RefreshIndicator(
         onRefresh: controller.refresh,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 90),
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 90),
           children: [
             Padding(
-              padding: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.only(bottom: 6),
               child: _sheetOpen
                   ? const SizedBox(height: 44)
                   : TextField(
@@ -1493,7 +1647,7 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
                 ),
               ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 6),
             Row(
               children: [
                 Expanded(
@@ -1510,11 +1664,90 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 14,
+                      fontSize: 13.5,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
+                Semantics(
+                  button: true,
+                  toggled: effectiveGroupByHost,
+                  label: effectiveGroupByHost
+                      ? s.t('호스트 트리 보기 켜짐', 'Host tree view enabled')
+                      : s.t('호스트 트리 보기 꺼짐', 'Host tree view disabled'),
+                  child: IconButton(
+                    key: const Key('peers-group-host-btn'),
+                    tooltip: effectiveGroupByHost
+                        ? s.t('호스트 트리 보기 (켜짐)', 'Host Tree View (On)')
+                        : s.t('호스트 트리 보기 (꺼짐)', 'Host Tree View (Off)'),
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      padding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.standard,
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                      backgroundColor: effectiveGroupByHost
+                          ? accentFg.withValues(alpha: isDark ? 0.16 : 0.12)
+                          : null,
+                    ),
+                    icon: Icon(
+                      effectiveGroupByHost
+                          ? Icons.account_tree_rounded
+                          : Icons.view_list_rounded,
+                      size: 20,
+                      color: effectiveGroupByHost ? accentFg : null,
+                    ),
+                    onPressed: () => _setGroupByHost(!effectiveGroupByHost),
+                  ),
+                ),
+                if (offlineCount > 0)
+                  Semantics(
+                    button: true,
+                    label: s.t(
+                      '전체 새로고침 · 오프라인 확인 ($offlineCount)',
+                      'Refresh All · Offline Check ($offlineCount)',
+                    ),
+                    child: IconButton(
+                      key: const Key('peers-refresh-offline-btn'),
+                      tooltip: s.t(
+                        '전체 새로고침 · 오프라인 확인 ($offlineCount)',
+                        'Refresh All · Offline Check ($offlineCount)',
+                      ),
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        padding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.standard,
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                      ),
+                      onPressed: _refreshingPeers
+                          ? null
+                          : () => _refreshPeers(s),
+                      icon: _refreshingPeers
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Badge(
+                              backgroundColor: isDark
+                                  ? AppColors.unreadBadgeDarkBg
+                                  : AppColors.roseLightText,
+                              textColor: Colors.white,
+                              label: Text(
+                                '$offlineCount',
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                              child: Icon(
+                                Icons.refresh_rounded,
+                                size: 20,
+                                color: accentFg,
+                              ),
+                            ),
+                    ),
+                  ),
                 Semantics(
                   button: true,
                   label: s.t(
@@ -1540,11 +1773,7 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
                                     ? Icons.check_rounded
                                     : Icons.sort_rounded,
                                 size: 17,
-                                color: _sortBy == opt
-                                    ? (isDark
-                                          ? AppColors.teal
-                                          : AppColors.chatUnreadLight)
-                                    : null,
+                                color: _sortBy == opt ? accentFg : null,
                               ),
                               const SizedBox(width: 8),
                               Text(_peerSortLabel(s, opt)),
@@ -1557,43 +1786,30 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
                         minWidth: 48,
                         minHeight: 48,
                       ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.sort_rounded,
-                              size: 17,
-                              color: isDark
-                                  ? AppColors.teal
-                                  : AppColors.chatUnreadLight,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              _peerSortLabel(s, _sortBy),
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                                color: isDark
-                                    ? AppColors.teal
-                                    : AppColors.chatUnreadLight,
-                              ),
-                            ),
-                          ],
+                      child: Center(
+                        child: Icon(
+                          Icons.sort_rounded,
+                          size: 20,
+                          color: accentFg,
                         ),
                       ),
                     ),
                   ),
                 ),
-                TextButton.icon(
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size(48, 48),
-                    visualDensity: VisualDensity.standard,
+                Semantics(
+                  button: true,
+                  label: s.t('삭제된 봇 복구', 'Restore deleted bots'),
+                  child: IconButton(
+                    tooltip: s.t('복구', 'Restore'),
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      padding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.standard,
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                    ),
+                    onPressed: () => _showDeletedPeersSheet(context),
+                    icon: const Icon(Icons.restore_from_trash, size: 19),
                   ),
-                  onPressed: () => _showDeletedPeersSheet(context),
-                  icon: const Icon(Icons.restore_from_trash, size: 17),
-                  label: Text(s.t('복구', 'Restore')),
                 ),
               ],
             ),
@@ -1626,6 +1842,10 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
                     const SizedBox(height: 12),
                     OutlinedButton.icon(
                       key: const ValueKey('peers-reset-filters-btn'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        visualDensity: VisualDensity.standard,
+                      ),
                       onPressed: () {
                         _searchCtrl.clear();
                         setState(() => _metricFilter = 'total');
@@ -1636,38 +1856,30 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
                   ],
                 ),
               )
-            else ...[
-              for (final host in visibleHosts) ...[
-                _buildHostHeader(
+            else if (!effectiveGroupByHost) ...[
+              for (final bot in filteredBots) _buildPeerCard(context, s, bot),
+            ] else ...[
+              for (final group in hostGroups) ...[
+                _buildHostGroupHeader(
                   context,
                   s,
-                  host,
-                  groupedBots[host.id]?.length ?? 0,
+                  group,
+                  isCollapsed: _collapsedHostKeys.contains(group.key),
+                  onToggle: () => setState(() {
+                    if (!_collapsedHostKeys.remove(group.key)) {
+                      _collapsedHostKeys.add(group.key);
+                    }
+                  }),
                 ),
-                for (final child in groupedBots[host.id] ?? const <PeerInfo>[])
-                  Padding(
-                    padding: const EdgeInsets.only(left: 10),
-                    child: _buildPeerCard(context, s, child),
-                  ),
+                if (!_collapsedHostKeys.contains(group.key))
+                  for (final child in group.bots)
+                    Padding(
+                      padding: EdgeInsets.only(
+                        left: group.isStandalone ? 0 : 10,
+                      ),
+                      child: _buildPeerCard(context, s, child),
+                    ),
               ],
-              if (visibleHosts.isNotEmpty && standaloneBots.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(2, 8, 2, 6),
-                  child: Text(
-                    s.t(
-                      '개별 봇 (${standaloneBots.length})',
-                      'Standalone Bots (${standaloneBots.length})',
-                    ),
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: isDark
-                          ? AppColors.darkSoft
-                          : AppColors.slateLightText,
-                    ),
-                  ),
-                ),
-              for (final bot in standaloneBots) _buildPeerCard(context, s, bot),
             ],
           ],
         ),
@@ -1681,121 +1893,248 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
     );
   }
 
-  Widget _buildHostHeader(
+  Widget _buildHostGroupHeader(
     BuildContext context,
     AppStrings s,
-    PeerInfo host,
-    int childCount,
-  ) {
+    _PeerHostGroup group, {
+    required bool isCollapsed,
+    required VoidCallback onToggle,
+  }) {
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isOffline = !host.isOnline;
+    final host = group.hostPeer;
+    final total = group.bots.length;
+    final online = group.onlineCount;
+    final isHostOffline = host != null && !host.isOnline;
     final offlineMuted = isDark
         ? const Color(0xFF94A3B8)
         : AppColors.slateLightText;
-    final dotColor = host.isOnline ? AppColors.emerald : offlineMuted;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(2, 10, 2, 6),
+
+    // Health badge palette with mathematical WCAG AA >= 4.5:1 in light & dark.
+    final (Color healthFg, Color healthBg) = (total > 0 && online == total)
+        ? (
+            isDark ? AppColors.livePillText : const Color(0xFF065F46),
+            isDark ? AppColors.livePillBg : const Color(0xFFECFDF5),
+          )
+        : (online > 0)
+        ? (
+            isDark ? const Color(0xFFFCD34D) : const Color(0xFF92400E),
+            isDark ? const Color(0xFF2B2108) : const Color(0xFFFFFBEB),
+          )
+        : (
+            isDark ? const Color(0xFFFDA4AF) : AppColors.roseLightText,
+            isDark ? const Color(0xFF31121B) : const Color(0xFFFFF1F2),
+          );
+
+    final isDotOnline = host != null ? host.isOnline : online > 0;
+    final dotColor = isDotOnline ? AppColors.emerald : offlineMuted;
+    final healthText = s.t('$online/$total 온라인', '$online/$total online');
+    final headerTitle = '${group.label} ($total)';
+
+    return Container(
+      key: ValueKey('peers-host-header-${group.key}'),
+      margin: const EdgeInsets.only(top: 3, bottom: 3),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.darkPanel : AppColors.lightCard,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isDark ? AppColors.darkBorderSubtle : AppColors.lightBorder,
+        ),
+      ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Expanded(
-            child: Row(
-              children: [
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: host.isOnline ? dotColor : Colors.transparent,
-                    shape: BoxShape.circle,
-                    border: host.isOnline
-                        ? null
-                        : Border.all(color: offlineMuted, width: 1.6),
-                    boxShadow: host.isOnline
-                        ? [
-                            BoxShadow(
-                              color: AppColors.emerald.withValues(alpha: 0.5),
-                              blurRadius: 4,
+            child: Semantics(
+              button: true,
+              expanded: !isCollapsed,
+              label: s.t(
+                '${group.label}, $healthText, ${isCollapsed ? "펼치기" : "접기"}',
+                '${group.label}, $healthText, ${isCollapsed ? "expand" : "collapse"}',
+              ),
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  key: ValueKey('peers-host-toggle-${group.key}'),
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: onToggle,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(6, 4, 4, 4),
+                      child: Row(
+                        children: [
+                          Icon(
+                            isCollapsed
+                                ? Icons.chevron_right_rounded
+                                : Icons.expand_more_rounded,
+                            size: 19,
+                            color: isDark
+                                ? AppColors.darkSoft
+                                : AppColors.slateLightText,
+                          ),
+                          const SizedBox(width: 3),
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: isDotOnline
+                                  ? dotColor
+                                  : Colors.transparent,
+                              shape: BoxShape.circle,
+                              border: isDotOnline
+                                  ? null
+                                  : Border.all(
+                                      color: offlineMuted,
+                                      width: 1.6,
+                                    ),
                             ),
-                          ]
-                        : const [],
-                  ),
-                ),
-                const SizedBox(width: 7),
-                Icon(
-                  Icons.dns_outlined,
-                  size: 15,
-                  color: host.isOnline ? cs.primary : offlineMuted,
-                ),
-                const SizedBox(width: 5),
-                Flexible(
-                  child: Text(
-                    '${host.label} ($childCount)',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: isOffline ? offlineMuted : null,
-                    ),
-                  ),
-                ),
-                if (isOffline) ...[
-                  const SizedBox(width: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 5,
-                      vertical: 1,
-                    ),
-                    decoration: BoxDecoration(
-                      color: offlineMuted.withValues(
-                        alpha: isDark ? 0.16 : 0.10,
+                          ),
+                          const SizedBox(width: 6),
+                          Icon(
+                            group.isStandalone
+                                ? Icons.smart_toy_outlined
+                                : Icons.dns_outlined,
+                            size: 15,
+                            color: isDotOnline ? cs.primary : offlineMuted,
+                          ),
+                          const SizedBox(width: 5),
+                          Expanded(
+                            child: Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  headerTitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: isHostOffline ? offlineMuted : null,
+                                  ),
+                                ),
+                                Container(
+                                  key: ValueKey(
+                                    'peers-host-health-${group.key}',
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 1.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: healthBg,
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: healthFg.withValues(alpha: 0.4),
+                                      width: 0.8,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    healthText,
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                      color: healthFg,
+                                    ),
+                                  ),
+                                ),
+                                if (isHostOffline)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 5,
+                                      vertical: 1.5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isDark
+                                          ? const Color(0xFF1E293B)
+                                          : const Color(0xFFF1F5F9),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      s.t('오프라인', 'OFFLINE'),
+                                      style: TextStyle(
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: offlineMuted,
+                                      ),
+                                    ),
+                                  ),
+                                if (host != null &&
+                                    _shouldShowAdapterUpdateBadge(host))
+                                  _buildAdapterUpdateBadge(context, s, host),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      s.t('오프라인', 'OFFLINE'),
-                      style: TextStyle(
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w700,
-                        color: offlineMuted,
-                      ),
                     ),
                   ),
-                ],
-              ],
+                ),
+              ),
             ),
           ),
-          if (_shouldShowAdapterUpdateBadge(host)) ...[
-            const SizedBox(width: 6),
-            _buildAdapterUpdateBadge(context, s, host),
-          ],
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              IconButton(
-                key: ValueKey('peer-edit-${host.id}'),
-                tooltip: s.t('호스트 수정', 'Edit Host'),
-                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                icon: Icon(
-                  Icons.edit_outlined,
-                  size: 16,
-                  color: isOffline ? offlineMuted : null,
-                ),
-                onPressed: () => _showEditPeerSheet(context, host),
+          Semantics(
+            button: true,
+            label: s.t(
+              '${group.label} 상태 새로고침',
+              'Refresh ${group.label} status',
+            ),
+            child: IconButton(
+              key: ValueKey('peers-host-refresh-${group.key}'),
+              tooltip: s.t('새로고침', 'Refresh'),
+              style: IconButton.styleFrom(
+                minimumSize: const Size(48, 48),
+                padding: EdgeInsets.zero,
+                visualDensity: VisualDensity.standard,
+                tapTargetSize: MaterialTapTargetSize.padded,
               ),
-              IconButton(
-                key: ValueKey('peer-delete-${host.id}'),
-                tooltip: s.t('호스트 삭제', 'Delete Host'),
-                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                icon: Icon(
-                  Icons.delete_outline,
-                  size: 16,
-                  color: isDark ? AppColors.rose : AppColors.roseLightText,
-                ),
-                onPressed: () => _confirmDeletePeer(context, host),
+              icon: Icon(
+                Icons.refresh_rounded,
+                size: 18,
+                color: isDark ? AppColors.teal : AppColors.chatUnreadLight,
               ),
-            ],
+              onPressed: _refreshingPeers ? null : () => _refreshPeers(s),
+            ),
           ),
+          if (host != null) ...[
+            IconButton(
+              key: ValueKey('peer-edit-${host.id}'),
+              tooltip: s.t('호스트 수정', 'Edit Host'),
+              style: IconButton.styleFrom(
+                minimumSize: const Size(48, 48),
+                padding: EdgeInsets.zero,
+                visualDensity: VisualDensity.standard,
+                tapTargetSize: MaterialTapTargetSize.padded,
+              ),
+              icon: Icon(
+                Icons.edit_outlined,
+                size: 16,
+                color: isHostOffline ? offlineMuted : null,
+              ),
+              onPressed: () => _showEditPeerSheet(context, host),
+            ),
+            IconButton(
+              key: ValueKey('peer-delete-${host.id}'),
+              tooltip: s.t('호스트 삭제', 'Delete Host'),
+              style: IconButton.styleFrom(
+                minimumSize: const Size(48, 48),
+                padding: EdgeInsets.zero,
+                visualDensity: VisualDensity.standard,
+                tapTargetSize: MaterialTapTargetSize.padded,
+              ),
+              icon: Icon(
+                Icons.delete_outline,
+                size: 16,
+                color: isDark ? AppColors.rose : AppColors.roseLightText,
+              ),
+              onPressed: () => _confirmDeletePeer(context, host),
+            ),
+          ],
         ],
       ),
     );
@@ -1943,7 +2282,7 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
         : s.t('온라인', 'ONLINE');
 
     return Card(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 8),
       color: isOffline
           ? (isDark ? AppColors.darkCard : AppColors.lightCard).withValues(
               alpha: 0.52,

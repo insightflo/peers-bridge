@@ -23,11 +23,13 @@ class HomeShell extends StatefulWidget {
     required this.controller,
     this.launcher,
     this.isPlayStoreBuild,
+    this.initialTabIndex,
   });
 
   final HubController controller;
   final UrlLauncher? launcher;
   final bool? isPlayStoreBuild;
+  final int? initialTabIndex;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -35,12 +37,25 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _tabIndex = 0;
+  bool _hasExplicitTabOverride = false;
+  bool _appliedPersistedDefaultTab = false;
   StreamSubscription<String>? _localNotifSub;
   StreamSubscription<String>? _bgNotifSub;
 
   @override
   void initState() {
     super.initState();
+    if (widget.initialTabIndex != null) {
+      _tabIndex = widget.initialTabIndex!.clamp(0, 3);
+      _hasExplicitTabOverride = true;
+      _appliedPersistedDefaultTab = true;
+    } else if (widget.controller.initialized) {
+      _tabIndex = widget.controller.defaultTabIndex.clamp(0, 3);
+      _appliedPersistedDefaultTab = true;
+    } else {
+      _tabIndex = widget.controller.defaultTabIndex.clamp(0, 3);
+      widget.controller.addListener(_onControllerUpdatedForDefaultTab);
+    }
     _localNotifSub = NotificationService.instance.onNotificationTap.listen(
       _handleNotificationPayload,
     );
@@ -52,8 +67,42 @@ class _HomeShellState extends State<HomeShell> {
     });
   }
 
+  void _onControllerUpdatedForDefaultTab() {
+    if (_appliedPersistedDefaultTab || _hasExplicitTabOverride) {
+      widget.controller.removeListener(_onControllerUpdatedForDefaultTab);
+      return;
+    }
+    if (!widget.controller.initialized) return;
+    _appliedPersistedDefaultTab = true;
+    widget.controller.removeListener(_onControllerUpdatedForDefaultTab);
+    final nextTab = widget.controller.defaultTabIndex.clamp(0, 3);
+    if (mounted && nextTab != _tabIndex) {
+      setState(() => _tabIndex = nextTab);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant HomeShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerUpdatedForDefaultTab);
+      if (!_appliedPersistedDefaultTab && !_hasExplicitTabOverride) {
+        if (widget.controller.initialized) {
+          _appliedPersistedDefaultTab = true;
+          final nextTab = widget.controller.defaultTabIndex.clamp(0, 3);
+          if (nextTab != _tabIndex) {
+            _tabIndex = nextTab;
+          }
+        } else {
+          widget.controller.addListener(_onControllerUpdatedForDefaultTab);
+        }
+      }
+    }
+  }
+
   @override
   void dispose() {
+    widget.controller.removeListener(_onControllerUpdatedForDefaultTab);
     _localNotifSub?.cancel();
     _bgNotifSub?.cancel();
     super.dispose();
@@ -78,6 +127,7 @@ class _HomeShellState extends State<HomeShell> {
     if (payload.isEmpty) return;
 
     if (payload == '/board') {
+      _hasExplicitTabOverride = true;
       Navigator.of(context).popUntil((route) => route.isFirst);
       setState(() => _tabIndex = 1);
       return;
@@ -87,6 +137,7 @@ class _HomeShellState extends State<HomeShell> {
       return;
     }
 
+    _hasExplicitTabOverride = true;
     setState(() => _tabIndex = 0);
     final nav = Navigator.of(context);
     nav.popUntil((route) => route.isFirst);
@@ -367,6 +418,7 @@ class _HomeShellState extends State<HomeShell> {
           ),
         );
       case _OpenBoardSearchAction():
+        _hasExplicitTabOverride = true;
         setState(() => _tabIndex = 1);
     }
   }
@@ -794,7 +846,10 @@ class _HomeShellState extends State<HomeShell> {
         ),
         child: NavigationBar(
           selectedIndex: _tabIndex,
-          onDestinationSelected: (i) => setState(() => _tabIndex = i),
+          onDestinationSelected: (i) {
+            _hasExplicitTabOverride = true;
+            setState(() => _tabIndex = i);
+          },
           destinations: [
             NavigationDestination(
               icon: Badge(
