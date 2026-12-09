@@ -4444,14 +4444,18 @@ function parseHostCapabilitiesJson(raw: string | null | undefined): HostCapabili
   }
 }
 
-function parseDesiredCliBotsJson(raw: string | null | undefined): DesiredCliBot[] {
-  if (!raw || !raw.trim()) return [];
+function parseConfiguredDesiredCliBotsJson(raw: string | null | undefined): DesiredCliBot[] | undefined {
+  if (!raw || !raw.trim()) return undefined;
   try {
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as DesiredCliBot[]) : [];
+    return Array.isArray(parsed) ? (parsed as DesiredCliBot[]) : undefined;
   } catch {
-    return [];
+    return undefined;
   }
+}
+
+function parseDesiredCliBotsJson(raw: string | null | undefined): DesiredCliBot[] {
+  return parseConfiguredDesiredCliBotsJson(raw) ?? [];
 }
 
 function applyHostCapabilities(peerId: string, kind: PeerKind, body: Record<string, unknown>): boolean {
@@ -5215,7 +5219,10 @@ function heartbeatResponseForPeer(peer: PeerWithAlias, body: Record<string, unkn
   }
   if (peer.kind === "openbot-host") {
     response.served_peers = hostChildren(peer.id);
-    response.desired_cli_bots = parseDesiredCliBotsJson(peer.desired_cli_bots_json);
+    const desired = parseConfiguredDesiredCliBotsJson(peer.desired_cli_bots_json);
+    if (desired !== undefined) {
+      response.desired_cli_bots = desired;
+    }
   }
   return response;
 }
@@ -6258,7 +6265,10 @@ function dashboardPeers() {
     peer.agents = peer.kind === "openbot-host" ? hostAgents(peer.id, peer.status === "online") : [];
     if (peer.kind === "openbot-host") {
       peer.host_capabilities = parseHostCapabilitiesJson(peer.host_capabilities_json);
-      peer.desired_cli_bots = parseDesiredCliBotsJson(peer.desired_cli_bots_json);
+      const desired = parseConfiguredDesiredCliBotsJson(peer.desired_cli_bots_json);
+      if (desired !== undefined) {
+        peer.desired_cli_bots = desired;
+      }
     }
     delete peer.host_capabilities_json;
     delete peer.desired_cli_bots_json;

@@ -240,15 +240,25 @@ class PostV080BrokerTests(unittest.TestCase):
             expected=400,
         )
 
-        # Verify /api/snapshot includes parsed host_capabilities & desired_cli_bots
+        # Verify /api/snapshot includes parsed host_capabilities & omits desired_cli_bots when unconfigured
         _, snap = self._req("GET", "/api/snapshot", expected=200)
         host_entry = next(p for p in snap["peers"] if p["id"] == host_id)
         self.assertEqual(host_entry["host_capabilities"]["installed_clis"][0]["cli"], "claude")
         self.assertEqual(host_entry["host_capabilities"]["installed_clis"][0]["version"], "1.2.3")
         self.assertEqual(host_entry["host_capabilities"]["managed_bots"][0]["agent_id"], "alpha")
-        self.assertEqual(host_entry["desired_cli_bots"], [])
+        self.assertNotIn("desired_cli_bots", host_entry)
         self.assertNotIn("host_capabilities_json", host_entry)
         self.assertNotIn("desired_cli_bots_json", host_entry)
+
+        # Heartbeat while desired_cli_bots is unconfigured omits desired_cli_bots
+        _, hb_unconfigured = self._req(
+            "POST",
+            "/heartbeat",
+            {"id": host_id, "bridge_mode": "cloud"},
+            expected=200,
+        )
+        self.assertTrue(hb_unconfigured["ok"])
+        self.assertNotIn("desired_cli_bots", hb_unconfigured)
 
         # 2. Security checks on POST /api/hosts/:id/cli-bots
         # Unauthenticated -> 401
@@ -407,6 +417,87 @@ class PostV080BrokerTests(unittest.TestCase):
         host_after = next(p for p in snap2["peers"] if p["id"] == host_id)
         self.assertEqual(host_after["host_capabilities"]["installed_clis"][0]["version"], "2.0.0")
         self.assertEqual(len(host_after["desired_cli_bots"]), 5)
+
+        # 8. Explicit empty list { bots: [] } returns desired_cli_bots: [] on snapshot & heartbeat (distinct from unconfigured omission)
+        _, cleared = self._req(
+            "POST",
+            f"/api/hosts/{host_id}/cli-bots",
+            {"bots": []},
+            expected=200,
+        )
+        self.assertEqual(cleared["desired_cli_bots"], [])
+        _, snap_cleared = self._req("GET", "/api/snapshot", expected=200)
+        host_cleared = next(p for p in snap_cleared["peers"] if p["id"] == host_id)
+        self.assertIn("desired_cli_bots", host_cleared)
+        self.assertEqual(host_cleared["desired_cli_bots"], [])
+        _, hb_cleared = self._req(
+            "POST",
+            "/heartbeat",
+            {"id": host_id, "bridge_mode": "cloud"},
+            expected=200,
+        )
+        self.assertIn("desired_cli_bots", hb_cleared)
+        self.assertEqual(hb_cleared["desired_cli_bots"], [])
+
+    def test_web_build_host_cli_bots_payload_e2e_with_live_broker(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is required for Web->Broker E2E payload test")
+        html = (REPO_ROOT / "dashboard.html").read_text(encoding="utf-8")
+        start = html.index("// --- Post-v0.8.0 UX Pure Helpers ---")
+        end = html.index("// --- End Post-v0.8.0 UX Pure Helpers ---", start)
+        helpers_js = html[start:end]
+
+        _, host_reg = self._req(
+            "POST",
+            "/register",
+            {
+                "pid": 0,
+                "cwd": "/tmp/work",
+                "logical_name": "WebE2E-Host",
+                "kind": "openbot-host",
+                "role": "cli",
+                "bridge_mode": "cloud",
+                "agents": [{"id": "alpha", "name": "Alpha"}],
+            },
+            expected=200,
+        )
+        host_id = host_reg["id"]
+
+        js = (
+            helpers_js
+            + r"""
+const norm = normalizeHostCliState({
+  id: 'h1',
+  desired_cli_bots: [
+    { agent_id: 'alpha-keep', alias: 'Alpha Old', cli: 'claude', cwd: '/tmp/alpha', enabled: true, auto_approve: false },
+  ],
+}, []);
+// Rename alias while preserving agent_id, plus add a new bot without explicit agent_id
+const draft = [
+  Object.assign({}, norm.bots[0], { alias: 'Alpha Renamed', name: 'Alpha Renamed', auto_approve: true }),
+  { agent_id: '', alias: 'Codex Worker', name: 'Codex Worker', cli: 'codex', cwd: '~/proj', enabled: true, auto_approve: false },
+];
+console.log(JSON.stringify(buildHostCliBotsPayload(draft)));
+"""
+        )
+        with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=True) as fh:
+            fh.write(js)
+            fh.flush()
+            proc = subprocess.run([node, fh.name], capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 0, f"node failed: {proc.stderr}")
+        web_payload = json.loads(proc.stdout)
+        self.assertIn("bots", web_payload)
+        self.assertNotIn("cli_bots", web_payload)
+
+        _, res = self._req("POST", f"/api/hosts/{host_id}/cli-bots", web_payload, expected=200)
+        self.assertTrue(res["ok"])
+        self.assertEqual(len(res["desired_cli_bots"]), 2)
+        self.assertEqual(res["desired_cli_bots"][0]["agent_id"], "alpha-keep")
+        self.assertEqual(res["desired_cli_bots"][0]["alias"], "Alpha Renamed")
+        self.assertTrue(res["desired_cli_bots"][0]["auto_approve"])
+        self.assertEqual(res["desired_cli_bots"][1]["agent_id"], "codex-worker")
+        self.assertEqual(res["desired_cli_bots"][1]["cli"], "codex")
 
 
 class PostV080CliBridgeTests(unittest.TestCase):
@@ -592,6 +683,63 @@ class PostV080CliBridgeTests(unittest.TestCase):
             )
             self.assertEqual(len(sse_reconciled), 1)
             self.assertEqual(sse_reconciled[0][0]["agent_id"], "beta")
+
+    def test_empty_desired_list_reconciles_and_clears_while_omitted_does_nothing(self) -> None:
+        # 1. Explicit [] stops all currently running bots
+        stopped: list[str] = []
+        current = {
+            "alpha": {"agent_id": "alpha", "alias": "Alpha", "cli": "claude", "cwd": "/tmp/a", "auto_approve": False, "enabled": True},
+            "beta": {"agent_id": "beta", "alias": "Beta", "cli": "codex", "cwd": "/tmp/b", "auto_approve": True, "enabled": True},
+        }
+        diff = cli_bridge.reconcile_desired_cli_bots(
+            [],
+            current,
+            stop_bot=lambda aid, _cur: stopped.append(aid),
+            default_cwd="/tmp",
+        )
+        self.assertEqual(sorted(diff["stopped"]), ["alpha", "beta"])
+        self.assertEqual(sorted(stopped), ["alpha", "beta"])
+
+        # 2. host_heartbeat_loop ignores omitted/None desired_cli_bots, and dispatches explicit []
+        responses = iter([{"ok": True}, {"ok": True, "desired_cli_bots": None}, {"ok": True, "desired_cli_bots": []}])
+        received: list[list[dict]] = []
+        stop = threading.Event()
+        calls = 0
+
+        class StubHbHub:
+            def post_json(self, path: str, body: dict, *, timeout: float = 10.0) -> dict:
+                nonlocal calls
+                del path, body, timeout
+                calls += 1
+                try:
+                    return next(responses)
+                except StopIteration:
+                    stop.set()
+                    return {"ok": True}
+
+        def on_reconcile(desired: list[dict]) -> None:
+            received.append(desired)
+            stop.set()
+
+        cli_bridge.host_heartbeat_loop(
+            StubHbHub(),  # type: ignore[arg-type]
+            "host-empty",
+            [],
+            0.01,
+            stop,
+            lambda: None,
+            capabilities_provider=lambda: {"installed_clis": [], "managed_bots": []},
+            reconcile_callback=on_reconcile,
+        )
+        self.assertEqual(calls, 3)
+        self.assertEqual(received, [[]])
+
+        # 3. Verify run_multi's _reconcile_from_hub checks `desired is None` (NOT `if not desired`)
+        cli_src = (REPO_ROOT / "cli_bridge.py").read_text(encoding="utf-8")
+        fn_start = cli_src.index("def _reconcile_from_hub(")
+        fn_snippet = cli_src[fn_start : fn_start + 260]
+        self.assertIn("if desired is None:", fn_snippet)
+        self.assertNotIn("if not desired:", fn_snippet)
 
 
 class PostV080GoConnectTests(unittest.TestCase):

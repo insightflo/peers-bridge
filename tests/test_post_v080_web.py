@@ -436,24 +436,33 @@ const richHost = normalizeHostCliState({
   alias: 'DevMac',
   host_capabilities: {
     installed_clis: [
-      { name: 'claude', version: '1.0.24', path: '/usr/local/bin/claude' },
-      { cli: 'codex', version: '0.2.1' },
+      { cli: 'claude', installed: true, version: '1.0.24', path: '/usr/local/bin/claude', default_cwd: '/repo/app' },
+      { cli: 'codex', installed: false, version: '' },
+      { cli: 'gemini', available: false, version: '' },
     ],
   },
   managed_bots: [
-    { name: 'dev-claude', cli: 'claude', cwd: '/repo/app', enabled: true, auto_approve: false, status: 'running' },
+    { agent_id: 'dev-claude', alias: 'dev-claude', cli: 'claude', cwd: '/repo/app', enabled: true, auto_approve: false, status: 'running' },
   ],
   desired_cli_bots: [
-    { name: 'dev-claude', cli: 'claude', cwd: '/repo/app', enabled: true, auto_approve: true },
-    { name: 'dev-codex', cli: 'codex', cwd: '/repo/web', enabled: false, auto_approve: false },
+    { agent_id: 'dev-claude', alias: 'dev-claude', cli: 'claude', cwd: '/repo/app', enabled: true, auto_approve: true },
+    { id: 'dev-codex', name: 'dev-codex', cli: 'codex', cwd: '/repo/web', enabled: false, auto_approve: false },
   ],
 }, []);
 const mapHost = normalizeHostCliState({
   id: 'h-map',
-  host_capabilities: { installed_clis: { gemini: '0.5.0', agy: { version: '2.1.0', bin: '/opt/agy' } } },
+  host_capabilities: {
+    installed_clis: {
+      gemini: '0.5.0',
+      agy: { installed: true, version: '2.1.0', bin: '/opt/agy' },
+      opencode: { installed: false, version: '' },
+    },
+  },
 }, []);
+// Simulate renaming alias on an existing bot -> agent_id must be preserved
+const edited = richHost.bots.map((b, i) => i === 0 ? Object.assign({}, b, { alias: 'Claude Renamed', name: 'Claude Renamed' }) : b);
 const payload = buildHostCliBotsPayload([
-  ...richHost.bots,
+  ...edited,
   { name: '', cli: '', enabled: true, cwd: '/ignored' },
 ]);
 console.log(JSON.stringify({ emptyHost, richHost, mapHost, payload }));
@@ -464,16 +473,55 @@ console.log(JSON.stringify({ emptyHost, richHost, mapHost, payload }));
         self.assertEqual(res["emptyHost"]["bots"], [])
 
         self.assertTrue(res["richHost"]["hasCapabilities"])
-        self.assertEqual([c["cli"] for c in res["richHost"]["installedClis"]], ["claude", "codex"])
+        self.assertEqual([c["cli"] for c in res["richHost"]["installedClis"]], ["claude", "codex", "gemini"])
+        # installed: false (without available key) MUST parse as installed=False, available=False
+        by_cli = {c["cli"]: c for c in res["richHost"]["installedClis"]}
+        self.assertTrue(by_cli["claude"]["installed"])
+        self.assertTrue(by_cli["claude"]["available"])
+        self.assertFalse(by_cli["codex"]["installed"])
+        self.assertFalse(by_cli["codex"]["available"])
+        self.assertFalse(by_cli["gemini"]["installed"])
+        self.assertFalse(by_cli["gemini"]["available"])
+
         self.assertEqual(len(res["richHost"]["bots"]), 2)
         claude_bot = res["richHost"]["bots"][0]
-        self.assertEqual(claude_bot["name"], "dev-claude")
+        self.assertEqual(claude_bot["agent_id"], "dev-claude")
+        self.assertEqual(claude_bot["alias"], "dev-claude")
         self.assertTrue(claude_bot["auto_approve"])
         self.assertEqual(claude_bot["status"], "running")
 
-        self.assertEqual([c["cli"] for c in res["mapHost"]["installedClis"]], ["gemini", "agy"])
-        self.assertEqual(len(res["payload"]["cli_bots"]), 2)
-        self.assertEqual(res["payload"]["cli_bots"][1]["enabled"], False)
+        map_by_cli = {c["cli"]: c for c in res["mapHost"]["installedClis"]}
+        self.assertEqual(sorted(map_by_cli.keys()), ["agy", "gemini", "opencode"])
+        self.assertTrue(map_by_cli["agy"]["available"])
+        self.assertFalse(map_by_cli["opencode"]["installed"])
+        self.assertFalse(map_by_cli["opencode"]["available"])
+
+        # Wire schema: top-level { bots: [{ agent_id, alias, cli, cwd, auto_approve, enabled }] }
+        self.assertIn("bots", res["payload"])
+        self.assertNotIn("cli_bots", res["payload"])
+        self.assertEqual(len(res["payload"]["bots"]), 2)
+        self.assertEqual(
+            res["payload"]["bots"][0],
+            {
+                "agent_id": "dev-claude",
+                "alias": "Claude Renamed",
+                "cli": "claude",
+                "cwd": "/repo/app",
+                "auto_approve": True,
+                "enabled": True,
+            },
+        )
+        self.assertEqual(
+            res["payload"]["bots"][1],
+            {
+                "agent_id": "dev-codex",
+                "alias": "dev-codex",
+                "cli": "codex",
+                "cwd": "/repo/web",
+                "auto_approve": False,
+                "enabled": False,
+            },
+        )
 
 
 if __name__ == "__main__":

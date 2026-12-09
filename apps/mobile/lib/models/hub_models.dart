@@ -172,12 +172,15 @@ class HostInstalledCli {
           .toString()
           .trim();
       final name = (raw['name'] ?? raw['label'] ?? cli).toString().trim();
+      final available = raw['installed'] is bool
+          ? raw['installed'] as bool
+          : (raw['available'] != false && raw['available'] != 0);
       return HostInstalledCli(
         cli: cli,
         name: name,
         path: (raw['path'] ?? raw['binary'] ?? '').toString().trim(),
         version: (raw['version'] ?? '').toString().trim(),
-        available: raw['available'] != false && raw['available'] != 0,
+        available: available,
       );
     }
     return const HostInstalledCli(cli: '');
@@ -242,6 +245,7 @@ class HostManagedCliBot {
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
+    if (id.trim().isNotEmpty) 'agent_id': id.trim(),
     if (id.trim().isNotEmpty) 'id': id.trim(),
     'alias': alias.trim().isNotEmpty ? alias.trim() : cli,
     'name': alias.trim().isNotEmpty ? alias.trim() : cli,
@@ -264,8 +268,12 @@ class HostManagedCliBot {
     final enabled = enabledRaw == null
         ? true
         : (enabledRaw == true || enabledRaw == 1);
+    final rawAgentId = (json['agent_id'] ?? '').toString().trim();
+    final resolvedId = rawAgentId.isNotEmpty
+        ? rawAgentId
+        : (json['id'] ?? '').toString().trim();
     return HostManagedCliBot(
-      id: (json['id'] ?? '').toString().trim(),
+      id: resolvedId,
       cli: cli,
       alias: alias,
       cwd: (json['cwd'] ?? '').toString().trim(),

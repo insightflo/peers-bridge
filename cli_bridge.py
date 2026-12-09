@@ -2447,8 +2447,8 @@ def run_multi(args: argparse.Namespace, broker_url: str, broker_auth: str) -> in
             bots_list = [entry["agent"] for entry in managed_runtime.values()]
         return collect_host_capabilities(bots_list, default_cwd=args.cwd)
 
-    def _reconcile_from_hub(desired: list[dict[str, Any]]) -> None:
-        if not desired:
+    def _reconcile_from_hub(desired: list[dict[str, Any]] | None) -> None:
+        if desired is None:
             return
         with managed_lock:
             current_view = {

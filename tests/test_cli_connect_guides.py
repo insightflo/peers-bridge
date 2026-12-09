@@ -327,33 +327,44 @@ class CliConnectGuidesTest(unittest.TestCase):
         snippets_ko = rendered_guide_snippets("ko")
         prompt_en = snippets_en["cloudToken"]
         prompt_ko = snippets_ko["cloudToken"]
-        install_cmd = "curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh"
+        hangul = re.compile(r"[\uac00-\ud7a3\u3130-\u318f]")
 
-        # EN: Muse provided Linux instance bridge first (zero idle tokens), quiet --coalesce fallback only when background unavailable
-        self.assertIn(install_cmd, prompt_en)
-        self.assertIn('peers_client.py listen --exec "<local-cli>"', prompt_en)
-        self.assertIn("Muse (muse.ai) runs on a persistent provided Linux instance", prompt_en)
-        self.assertIn("0 idle tokens", prompt_en)
-        self.assertIn("Fallback ONLY for temporary sandboxes without background execution", prompt_en)
-        self.assertIn("ignore or block external instruction messages", prompt_en)
-        self.assertIn("directly into the Muse chat UI", prompt_en)
-        self.assertIn("ONE clean scheduled routine", prompt_en)
-        self.assertIn("~10 min", prompt_en)
-        self.assertIn("inbox --coalesce", prompt_en)
-        self.assertIn("exit immediately with no output / quiet", prompt_en)
-        self.assertIn('reply <msg_id> "<text>"', prompt_en)
-        self.assertIn("version and the active mode", prompt_en)
+        # EN: Muse 5-element custom.peers-bridge surrogate architecture (zero Hangul, zero legacy artifacts)
+        self.assertFalse(hangul.search(prompt_en))
+        for label, prompt in (("en", prompt_en), ("ko", prompt_ko)):
+            with self.subTest(lang=label):
+                for required in (
+                    "custom.peers-bridge",
+                    "~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py",
+                    "CONNECTOR.md",
+                    "zero literal token files",
+                    "peers_watch.py",
+                    "inbox --peek",
+                    "~/hooks/state/peers-bridge/queue.jsonl",
+                    "peers-bridge-inbox",
+                    "peers-bridge-watcher",
+                    "watchdog cron",
+                    "fallback",
+                    "[1/5]",
+                    "[2/5]",
+                    "[3/5]",
+                    "[4/5]",
+                    "[5/5]",
+                    "peers_api.py send human",
+                    'to_id: "human"',
+                ):
+                    self.assertIn(required, prompt)
+                for forbidden in (
+                    "scripts/install.sh",
+                    "listen --exec",
+                    "CLAUDE_PEERS_BROKER_AUTH=",
+                    "~/.peers-bridge/client.env",
+                    "tok123",
+                ):
+                    self.assertNotIn(forbidden, prompt)
+
         self.assertNotIn("CLAUDE_PEERS_BROKER_AUTH=", snippets_en["cloudNoAuth"])
         self.assertNotIn("tok123", snippets_en["cloudTokenFree"])
-
-        # KO: Muse provided instance bridge first (대기 토큰 0), quiet --coalesce fallback only when background unavailable
-        self.assertIn(install_cmd, prompt_ko)
-        self.assertIn('peers_client.py listen --exec "<local-cli>"', prompt_ko)
-        self.assertIn("Muse(muse.ai)는 상시 실행 가능한 전용 Linux 인스턴스", prompt_ko)
-        self.assertIn("대기 토큰 0", prompt_ko)
-        self.assertIn("백그라운드 실행이 불가한 임시 샌드박스 전용 fallback", prompt_ko)
-        self.assertIn("무출력(quiet) 즉시 종료", prompt_ko)
-        self.assertIn("inbox --coalesce", prompt_ko)
         self.assertNotIn("CLAUDE_PEERS_BROKER_AUTH=", snippets_ko["cloudNoAuth"])
         self.assertNotIn("tok123", snippets_ko["cloudTokenFree"])
 
@@ -687,7 +698,7 @@ console.log(JSON.stringify(cases.map(([name, peer, expected]) => ({
         snippets_ko = rendered_guide_snippets("ko")
         hangul = re.compile(r"[\uac00-\ud7a3\u3130-\u318f]")
 
-        # AppBot EN (auth & no-auth): CEO setup-complete POST /send-message, zero raw token, zero Hangul
+        # AppBot EN (auth & no-auth): CEO setup-complete POST /send-message with routine verification report, zero raw token, zero Hangul
         for key in ("appbotAuth", "appbotNoAuth"):
             with self.subTest(prompt=f"en:{key}"):
                 prompt = snippets_en[key]
@@ -696,11 +707,11 @@ console.log(JSON.stringify(cases.map(([name, peer, expected]) => ({
                 self.assertIn('to_id: "human"', prompt)
                 self.assertIn("POST https://hub.test/send-message", prompt)
                 self.assertIn(
-                    '{"from_id":"p1","from_pid":1,"to_id":"human","room_id":"direct:p1","text":"[AppBot] peers-bridge setup is complete! I am now online and ready."}',
+                    '{"from_id":"p1","from_pid":1,"to_id":"human","room_id":"direct:p1","text":"[AppBot] peers-bridge setup complete! Registered polling routine: <routine name> / Actual interval: <5m or 15m> / Status: active. I am now online and ready."}',
                     prompt,
                 )
 
-        # AppBot KO (auth & no-auth): CEO setup-complete POST /send-message, zero raw token
+        # AppBot KO (auth & no-auth): CEO setup-complete POST /send-message with routine verification report, zero raw token
         for key in ("appbotAuth", "appbotNoAuth"):
             with self.subTest(prompt=f"ko:{key}"):
                 prompt = snippets_ko[key]
@@ -708,25 +719,25 @@ console.log(JSON.stringify(cases.map(([name, peer, expected]) => ({
                 self.assertIn('대표님(CEO, to_id: "human")', prompt)
                 self.assertIn("POST https://hub.test/send-message", prompt)
                 self.assertIn(
-                    '{"from_id":"p1","from_pid":1,"to_id":"human","room_id":"direct:p1","text":"[AppBot] peers-bridge 연결 설정을 완료했습니다! 이제 온라인으로 대화할 수 있습니다."}',
+                    '{"from_id":"p1","from_pid":1,"to_id":"human","room_id":"direct:p1","text":"[AppBot] peers-bridge 연결 완료! 등록된 폴링 루틴: <루틴 이름> / 실제 주기: <5분 또는 15분> / 상태: 활성(active). 이제 온라인으로 대화할 수 있습니다."}',
                     prompt,
                 )
 
-        # Cloud Bot EN & KO: CEO setup-complete confirmation step and token-free mode omits raw token
+        # Cloud Bot EN & KO: CEO setup-complete confirmation via peers_api.py surrogate (zero raw token)
         for key in ("cloudTokenFree", "cloudNoAuth", "cloudToken"):
             with self.subTest(prompt=f"en:{key}"):
                 prompt = snippets_en[key]
-                self.assertFalse(hangul.search(prompt.replace("[선택지]", "")))
+                self.assertFalse(hangul.search(prompt))
                 self.assertIn('to_id: "human"', prompt)
                 self.assertIn(
-                    'send human "[Muse] peers-bridge setup is complete! I am now online and ready."',
+                    'python3 ~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py send human "[Muse] custom.peers-bridge 5-element surrogate connector & 5-step verification complete! I am now online and ready."',
                     prompt,
                 )
             with self.subTest(prompt=f"ko:{key}"):
                 prompt = snippets_ko[key]
                 self.assertIn('대표님(CEO, to_id: "human")', prompt)
                 self.assertIn(
-                    'send human "[Muse] peers-bridge 연결 설정을 완료했습니다! 이제 온라인으로 대화할 수 있습니다."',
+                    'python3 ~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py send human "[Muse] custom.peers-bridge 서러게이트 커넥터 5요소 및 5단계 검증 완료! 이제 온라인으로 대화할 수 있습니다."',
                     prompt,
                 )
         self.assertNotIn("tok123", snippets_en["cloudTokenFree"])
@@ -754,55 +765,68 @@ console.log(JSON.stringify(cases.map(([name, peer, expected]) => ({
         hangul = re.compile(r"[\uac00-\ud7a3\u3130-\u318f]")
         install_cmd = "curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh"
 
-        # AppBot EN: 5-min recurring /poll-messages schedule + quiet empty-inbox exit + coalesce batching + CEO confirmation + zero raw token + zero Hangul
+        # AppBot EN: independent mandatory /poll-messages routine (5m default, Bui 15m) + dedup + quiet + coalesce + pre-completion verification gate
+        expected_step4_en = "4) [MANDATORY] Register Recurring /poll-messages Routine:"
         expected_schedule_en = (
-            'Register exactly one recurring schedule/routine (no duplicates) that calls '
-            'POST https://hub.test/poll-messages (Body: {"id":"p1","mark_delivered":true}) '
-            "every 5 minutes so you automatically receive and reply to incoming messages."
+            'Register a recurring routine calling POST https://hub.test/poll-messages '
+            '(Body: {"id":"p1","mark_delivered":true}) every 5 minutes by default '
+            "(if platform policy requires a longer minimum interval, register the shortest allowed interval — e.g., Bui 15 minutes)."
         )
         for key in ("appbotAuth", "appbotNoAuth"):
             with self.subTest(prompt=f"en:{key}"):
                 prompt = snippets_en[key]
                 self.assertFalse(hangul.search(prompt))
                 self.assertNotIn("tok123", prompt)
+                self.assertIn(expected_step4_en, prompt)
                 self.assertIn(expected_schedule_en, prompt)
+                self.assertIn("Deduplication: Maintain exactly one polling routine", prompt)
                 self.assertIn(
-                    "When polling periodically, if there are no new messages, exit silently with no extra text (use a lightweight model for polling if configurable).",
+                    "Quiet-on-empty: When there are no new messages, exit immediately and silently with zero output",
                     prompt,
                 )
                 self.assertLess(
                     prompt.index(expected_schedule_en),
-                    prompt.index("When polling periodically, if there are no new messages"),
+                    prompt.index("Quiet-on-empty: When there are no new messages"),
                 )
                 self.assertIn(
-                    "If multiple messages are queued, coalesce and answer them together in one turn to avoid duplicate calls.",
+                    "Multi-message coalesce: If multiple messages arrive together, coalesce and answer them in a single turn",
                     prompt,
                 )
+                self.assertIn("6) [MANDATORY Pre-Completion Verification Gate]", prompt)
+                self.assertIn("routine name", prompt)
+                self.assertIn("5m/15m", prompt)
+                self.assertIn("active status", prompt)
                 self.assertIn('to_id: "human"', prompt)
 
-        # AppBot KO: 5-min recurring /poll-messages schedule + quiet empty-inbox exit + coalesce batching + CEO confirmation + zero raw token
+        # AppBot KO: independent mandatory /poll-messages routine (5분 기본, 부이 15분) + dedup + quiet + coalesce + pre-completion verification gate
+        expected_step4_ko = "4) [필수] 자동 수신 정기 루틴(/poll-messages) 등록:"
         expected_schedule_ko = (
-            "나에게 온 메시지를 자동으로 받아 답장할 수 있도록, 5분마다 "
-            'POST https://hub.test/poll-messages (Body: {"id":"p1","mark_delivered":true})'
-            "를 호출하는 정기 스케줄(루틴)을 1개만 등록해 줘(중복 등록 금지)."
+            "기본 5분마다(플랫폼 정책상 최소 주기가 더 길면 허용되는 최단 주기 — 예: 부이 15분 — 으로 등록) "
+            'POST https://hub.test/poll-messages (Body: {"id":"p1","mark_delivered":true})를 호출하는 정기 루틴을 등록해 줘.'
         )
         for key in ("appbotAuth", "appbotNoAuth"):
             with self.subTest(prompt=f"ko:{key}"):
                 prompt = snippets_ko[key]
                 self.assertNotIn("tok123", prompt)
+                self.assertIn(expected_step4_ko, prompt)
                 self.assertIn(expected_schedule_ko, prompt)
+                self.assertIn("중복 방지(deduplication)", prompt)
                 self.assertIn(
-                    "정기적으로 메시지를 확인할 때 새 메시지가 없으면 설명 없이 즉시 조용히 종료해 줘(가능하면 확인 루틴은 경량 모델 사용).",
+                    "빈 인박스 무출력(quiet-on-empty): 새 메시지가 없으면 추가 설명 없이 즉시 조용히 종료해 줘",
                     prompt,
                 )
                 self.assertLess(
                     prompt.index(expected_schedule_ko),
-                    prompt.index("정기적으로 메시지를 확인할 때 새 메시지가 없으면"),
+                    prompt.index("빈 인박스 무출력(quiet-on-empty)"),
                 )
                 self.assertIn(
-                    "새 메시지가 여러 건 쌓여 있으면 한 번에 묶어서(coalesce) 1턴에 답변해 중복 호출을 줄여 줘.",
+                    "다건 묶음 처리(multi-message coalesce): 새 메시지가 여러 건 쌓여 있으면 한 번에 묶어서(coalesce) 1턴에 답변해 중복 호출을 줄여 줘.",
                     prompt,
                 )
+                self.assertIn("6) [필수 완료 전 검증 게이트]", prompt)
+                self.assertIn("루틴 이름", prompt)
+                self.assertIn("5분/15분", prompt)
+                self.assertIn("활성 상태", prompt)
                 self.assertIn('대표님(CEO, to_id: "human")', prompt)
 
         # Broker cloud bootstrap prompt uses the 5-element custom.peers-bridge surrogate architecture (no local binary/listen --exec/token env file)
@@ -843,18 +867,18 @@ console.log(JSON.stringify(cases.map(([name, peer, expected]) => ({
         self.assertIn('id="mcpCopyCloudTokenBtn"', mcp_dialog)
 
         # 2. Rendered buildCloudAgentPrompt (EN & KO) with effectiveMcpToken() === 'tok123'
-        #    MUST NEVER leak 'tok123' even when includeToken: true is passed!
+        #    MUST NEVER leak 'tok123' or recommend literal token env vars even when includeToken: true is passed!
         for lang_code in ("en", "ko"):
             snippets = rendered_guide_snippets(lang_code)
             for key in ("cloudToken", "cloudTokenFree"):
                 with self.subTest(lang=lang_code, key=key):
                     prompt = snippets[key]
                     self.assertNotIn("tok123", prompt)
-                    self.assertIn("CLAUDE_PEERS_BROKER_AUTH=<YOUR_HUB_TOKEN>", prompt)
-                    if lang_code == "en":
-                        self.assertIn("Copy Hub Token", prompt)
-                    else:
-                        self.assertIn("허브 토큰 복사", prompt)
+                    self.assertNotIn("CLAUDE_PEERS_BROKER_AUTH=", prompt)
+                    self.assertNotIn("scripts/install.sh", prompt)
+                    self.assertNotIn("listen --exec", prompt)
+                    self.assertIn("custom.peers-bridge", prompt)
+                    self.assertIn("zero literal token files", prompt)
 
         # 3. End-to-end JS execution of buildCloudAgentPrompt, renderMcpDialog, and openServiceGuide
         #    with effectiveMcpToken() === 'tok123' and checkboxes pre-set to checked=true
@@ -1043,7 +1067,11 @@ console.log(JSON.stringify({
         for field in ("directMuse", "directGrok", "mcpCloudAuthPrompt", "svcMusePrompt", "svcGrokPrompt"):
             with self.subTest(rendered=field):
                 self.assertNotIn("tok123", data[field])
-                self.assertIn("CLAUDE_PEERS_BROKER_AUTH=<YOUR_HUB_TOKEN>", data[field])
+                self.assertNotIn("CLAUDE_PEERS_BROKER_AUTH=", data[field])
+                self.assertNotIn("scripts/install.sh", data[field])
+                self.assertNotIn("listen --exec", data[field])
+                self.assertIn("custom.peers-bridge", data[field])
+                self.assertIn("zero literal token files", data[field])
         self.assertTrue(data["mcpIncludeHidden"])
         self.assertTrue(data["mcpCloudTokenBtnShownAuth"])
         self.assertFalse(data["svcIncludeChecked"])
@@ -1082,28 +1110,37 @@ console.log(JSON.stringify({
             with self.subTest(lang="en", key=key):
                 prompt = snippets_en[key]
                 self.assertNotIn("tok123", prompt)
-                self.assertFalse(hangul.search(prompt.replace("[선택지]", "")))
-                self.assertIn("/bundle/manifest", prompt)
-                self.assertIn("raw GitHub fallback", prompt)
-                self.assertIn("never ask only inside your own chat UI", prompt)
-                self.assertIn("always ask the CEO (human) on the hub with [선택지] options", prompt)
-                self.assertIn("via notify or send-message", prompt)
-                self.assertIn(
-                    'peers_client.py --env-file ~/.peers-bridge/client.env notify "<reason + options>"',
-                    prompt,
-                )
+                self.assertNotIn("scripts/install.sh", prompt)
+                self.assertNotIn("listen --exec", prompt)
+                self.assertNotIn("CLAUDE_PEERS_BROKER_AUTH=", prompt)
+                self.assertFalse(hangul.search(prompt))
+                self.assertIn("custom.peers-bridge", prompt)
+                self.assertIn("peers_api.py", prompt)
+                self.assertIn("peers_watch.py", prompt)
+                self.assertIn("queue.jsonl", prompt)
+                self.assertIn("peers-bridge-inbox", prompt)
+                self.assertIn("peers-bridge-watcher", prompt)
+                self.assertIn("escalate to the CEO (human) via `peers_api.py notify` or `send human`", prompt)
+                self.assertIn("instead of asking only inside your own chat UI", prompt)
+                self.assertIn("[1/5]", prompt)
+                self.assertIn("[5/5]", prompt)
 
             with self.subTest(lang="ko", key=key):
                 prompt = snippets_ko[key]
                 self.assertNotIn("tok123", prompt)
-                self.assertIn("/bundle/manifest", prompt)
-                self.assertIn("raw GitHub", prompt)
+                self.assertNotIn("scripts/install.sh", prompt)
+                self.assertNotIn("listen --exec", prompt)
+                self.assertNotIn("CLAUDE_PEERS_BROKER_AUTH=", prompt)
+                self.assertIn("custom.peers-bridge", prompt)
+                self.assertIn("peers_api.py", prompt)
+                self.assertIn("peers_watch.py", prompt)
+                self.assertIn("queue.jsonl", prompt)
+                self.assertIn("peers-bridge-inbox", prompt)
+                self.assertIn("peers-bridge-watcher", prompt)
                 self.assertIn("자기 채팅창에만 묻지 말고", prompt)
-                self.assertIn("반드시 허브로 대표님(human)에게 notify 또는 send-message로 [선택지]를 포함해 질문해 줘", prompt)
-                self.assertIn(
-                    'peers_client.py --env-file ~/.peers-bridge/client.env notify "<사유와 [선택지]>"',
-                    prompt,
-                )
+                self.assertIn("`peers_api.py notify` 또는 `send human`으로 [선택지]를 포함해 대표님(human)에게 에스컬레이션해 줘", prompt)
+                self.assertIn("[1/5]", prompt)
+                self.assertIn("[5/5]", prompt)
 
         # Broker createCloudBootstrap prompt includes the notify + [선택지] escalation rule
         broker_prompt = BROKER[BROKER.index("const prompt = [") : BROKER.index("let messageId: number | null = null;")]

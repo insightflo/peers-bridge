@@ -4322,6 +4322,7 @@ class _EditableCliDaemonEntry {
         ? aliasCtrl.text.trim()
         : cli;
     return <String, dynamic>{
+      if (id.trim().isNotEmpty) 'agent_id': id.trim(),
       if (id.trim().isNotEmpty) 'id': id.trim(),
       'alias': cleanAlias,
       'name': cleanAlias,
@@ -4694,17 +4695,23 @@ class _HostCliDaemonSheetState extends State<_HostCliDaemonSheet> {
                                         tapTargetSize:
                                             MaterialTapTargetSize.padded,
                                       ),
-                                      onPressed: _saving
+                                      onPressed: (_saving || !cli.available)
                                           ? null
                                           : () => _registerCli(
                                               cli.cli,
                                               label: cli.displayLabel,
                                             ),
-                                      icon: const Icon(
-                                        Icons.add_rounded,
+                                      icon: Icon(
+                                        cli.available
+                                            ? Icons.add_rounded
+                                            : Icons.block_rounded,
                                         size: 17,
                                       ),
-                                      label: Text(s.t('등록', 'Register')),
+                                      label: Text(
+                                        cli.available
+                                            ? s.t('등록', 'Register')
+                                            : s.t('미설치', 'Not installed'),
+                                      ),
                                     ),
                                   ),
                                 ),

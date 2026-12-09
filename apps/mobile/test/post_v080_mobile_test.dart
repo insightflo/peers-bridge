@@ -48,7 +48,7 @@ class _PostV080Harness {
               ],
               'managed_bots': [
                 {
-                  'id': 'cli-bot-1',
+                  'agent_id': 'cli-bot-1',
                   'cli': 'claude',
                   'alias': 'Claude-Lead',
                   'cwd': '~/work/app',
@@ -60,7 +60,7 @@ class _PostV080Harness {
             },
             'desired_cli_bots': [
               {
-                'id': 'cli-bot-1',
+                'agent_id': 'cli-bot-1',
                 'cli': 'claude',
                 'alias': 'Claude-Lead',
                 'cwd': '~/work/app',
@@ -475,6 +475,37 @@ void main() {
       expect(rich.hostCapabilities!.installedClis.length, 2);
       expect(rich.hostCapabilities!.managedBots.single.status, 'running');
       expect(rich.desiredCliBots.single.autoApprove, isTrue);
+
+      // installed: false (without available key) MUST parse as available == false
+      final uninstalledCli = HostInstalledCli.fromDynamic({
+        'cli': 'codex',
+        'installed': false,
+        'version': '',
+      });
+      expect(uninstalledCli.cli, 'codex');
+      expect(uninstalledCli.available, isFalse);
+
+      final installedCli = HostInstalledCli.fromDynamic({
+        'cli': 'claude',
+        'installed': true,
+        'version': '2.1.0',
+      });
+      expect(installedCli.available, isTrue);
+
+      // HostManagedCliBot reads agent_id first and serializes BOTH agent_id & alias across renames
+      final bot = HostManagedCliBot.fromJson({
+        'agent_id': 'alpha-keep',
+        'id': 'legacy-ignored',
+        'alias': 'Alpha',
+        'cli': 'claude',
+        'cwd': '~/work',
+        'enabled': true,
+        'auto_approve': false,
+      });
+      expect(bot.id, 'alpha-keep');
+      final renamedJson = bot.copyWith(alias: 'Alpha Renamed').toJson();
+      expect(renamedJson['agent_id'], 'alpha-keep');
+      expect(renamedJson['alias'], 'Alpha Renamed');
     });
 
     test('DemoHubApiClient implements updateHostCliBots parity', () async {
@@ -543,6 +574,8 @@ void main() {
       expect(harness.cliBotsUpdates.single['path'], '/api/hosts/host-mac/cli-bots');
       final sentBots = (harness.cliBotsUpdates.single['body'] as Map)['bots'] as List;
       expect(sentBots, hasLength(2));
+      expect((sentBots[0] as Map)['agent_id'], 'cli-bot-1');
+      expect((sentBots[0] as Map)['alias'], 'Claude-Lead');
       expect((sentBots[1] as Map)['cli'], 'codex');
       expect((sentBots[1] as Map)['cwd'], '~/repos/backend');
       expect((sentBots[1] as Map)['auto_approve'], isTrue);

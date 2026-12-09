@@ -6199,15 +6199,18 @@ function normalizeHostCliState(host, botList = []) {
    if (!item) continue;
    if (typeof item === 'string') {
     const cli = item.trim();
-    if (cli) installedClis.push({ cli, version: '', path: '', available: true });
+    if (cli) installedClis.push({ cli, version: '', path: '', default_cwd: '', installed: true, available: true });
    } else if (typeof item === 'object') {
     const cli = String(item.cli || item.name || item.id || '').trim();
     if (cli) {
+     const isInstalled = typeof item.installed === 'boolean' ? item.installed : item.available !== false;
      installedClis.push({
       cli,
       version: String(item.version || '').trim(),
       path: String(item.path || item.bin || '').trim(),
-      available: item.available !== false,
+      default_cwd: String(item.default_cwd || '').trim(),
+      installed: isInstalled,
+      available: isInstalled,
      });
     }
    }
@@ -6216,13 +6219,16 @@ function normalizeHostCliState(host, botList = []) {
   for (const [k, v] of Object.entries(rawInstalled)) {
    const cli = String(k || '').trim();
    if (!cli) continue;
-   if (typeof v === 'string') installedClis.push({ cli, version: v.trim(), path: '', available: true });
+   if (typeof v === 'string') installedClis.push({ cli, version: v.trim(), path: '', default_cwd: '', installed: true, available: true });
    else if (v && typeof v === 'object') {
+    const isInstalled = typeof v.installed === 'boolean' ? v.installed : v.available !== false;
     installedClis.push({
      cli,
      version: String(v.version || '').trim(),
      path: String(v.path || v.bin || '').trim(),
-     available: v.available !== false,
+     default_cwd: String(v.default_cwd || '').trim(),
+     installed: isInstalled,
+     available: isInstalled,
     });
    }
   }
@@ -6231,8 +6237,11 @@ function normalizeHostCliState(host, botList = []) {
  const liveByName = new Map();
  for (const p of peerArr) {
   if (!p) continue;
+  const isLive = p.online === true || String(p.status || '').toLowerCase() === 'online';
   const key = String(p.alias || p.id || '').trim().toLowerCase();
-  if (key) liveByName.set(key, p.online === true || String(p.status || '').toLowerCase() === 'online');
+  if (key) liveByName.set(key, isLive);
+  const agKey = String(p.agent_id || '').trim().toLowerCase();
+  if (agKey) liveByName.set(agKey, isLive);
  }
  const byKey = new Map();
  const ingest = (arr, source) => {
@@ -6240,17 +6249,22 @@ function normalizeHostCliState(host, botList = []) {
   for (const raw of arr) {
    if (!raw || typeof raw !== 'object') continue;
    const cli = String(raw.cli || raw.kind || raw.tool || 'claude').trim().toLowerCase() || 'claude';
-   const name = String(raw.name || raw.alias || raw.id || cli).trim();
-   if (!name) continue;
-   const key = name.toLowerCase();
+   const rawAgentId = (String(raw.agent_id ?? '').trim() || String(raw.id ?? '').trim()).toLowerCase();
+   const alias = String(raw.alias ?? '').trim() || String(raw.name ?? '').trim() || rawAgentId || cli;
+   if (!alias) continue;
+   const key = rawAgentId || alias.toLowerCase();
    const prev = byKey.get(key) || {};
+   const agentId = rawAgentId || prev.agent_id || '';
    const enabled = raw.enabled != null ? Boolean(raw.enabled) : (prev.enabled != null ? prev.enabled : true);
    const cwd = String(raw.cwd != null ? raw.cwd : (prev.cwd || '')).trim();
    const autoApprove = raw.auto_approve != null ? Boolean(raw.auto_approve) : Boolean(prev.auto_approve);
    let st = String(raw.status || raw.state || prev.status || '').trim().toLowerCase();
-   if (!st && liveByName.has(key)) st = liveByName.get(key) ? 'online' : 'stopped';
+   const liveMatch = (agentId && liveByName.has(agentId))
+    ? liveByName.get(agentId)
+    : (liveByName.has(alias.toLowerCase()) ? liveByName.get(alias.toLowerCase()) : undefined);
+   if (!st && liveMatch !== undefined) st = liveMatch ? 'online' : 'stopped';
    if (!st) st = enabled ? (source === 'managed' ? 'running' : 'pending') : 'stopped';
-   byKey.set(key, { name, cli, enabled, cwd, auto_approve: autoApprove, status: st });
+   byKey.set(key, { agent_id: agentId, alias, name: alias, cli, enabled, cwd, auto_approve: autoApprove, status: st });
   }
  };
  ingest(h.managed_bots, 'managed');
@@ -6264,21 +6278,24 @@ function normalizeHostCliState(host, botList = []) {
 }
 function buildHostCliBotsPayload(entries) {
  const list = Array.isArray(entries) ? entries : [];
- const cliBots = [];
+ const bots = [];
  for (const item of list) {
   if (!item || typeof item !== 'object') continue;
   const cli = String(item.cli || '').trim().toLowerCase();
-  const name = String(item.name || '').trim() || cli;
-  if (!cli || !name) continue;
-  cliBots.push({
-   name,
+  const alias = String(item.alias ?? '').trim() || String(item.name ?? '').trim() || cli;
+  if (!cli || !alias) continue;
+  const rawAgentId = (String(item.agent_id ?? '').trim() || String(item.id ?? '').trim()).toLowerCase();
+  const agentId = /^[a-z0-9][a-z0-9_-]{0,63}$/.test(rawAgentId) ? rawAgentId : '';
+  bots.push({
+   agent_id: agentId,
+   alias,
    cli,
-   enabled: Boolean(item.enabled),
    cwd: String(item.cwd || '').trim(),
    auto_approve: Boolean(item.auto_approve),
+   enabled: item.enabled === undefined ? true : Boolean(item.enabled),
   });
  }
- return { cli_bots: cliBots };
+ return { bots };
 }
 // --- End Post-v0.8.0 UX Pure Helpers ---
 function mePeer() { return peers().find(isHuman) || null; }
@@ -22797,22 +22814,33 @@ function syncR5StaticLang() {
     instEl.append(el('p', 'empty', t('보고된 설치 CLI가 없습니다.', 'No installed CLIs reported yet.')));
    } else {
     for (const item of norm.installedClis) {
+     const isAvailable = item.available !== false;
      const card = el('div', 'hcli-cli-card');
      const info = el('div', 'gs-step-text');
+     const metaTxt = isAvailable
+      ? ((item.version || t('버전 미상', 'version unknown')) + (item.path ? (' · ' + item.path) : ''))
+      : t('미설치', 'Not installed');
      info.append(
       el('strong', 'gs-step-title', item.cli),
-      el('span', 'hcli-cli-ver', (item.version || t('버전 미상', 'version unknown')) + (item.path ? (' · ' + item.path) : ''))
+      el('span', 'hcli-cli-ver', metaTxt)
      );
-     const addBtn = el('button', 'gs-tpl-use-btn', t('+ CLI 봇 등록', '+ Register CLI Bot'));
+     const addBtn = el('button', 'gs-tpl-use-btn', isAvailable ? t('+ CLI 봇 등록', '+ Register CLI Bot') : t('미설치', 'Not installed'));
      addBtn.type = 'button';
-     addBtn.setAttribute('aria-label', t(item.cli + ' CLI 봇 등록', 'Register ' + item.cli + ' CLI Bot'));
+     addBtn.disabled = !isAvailable;
+     addBtn.setAttribute('aria-label', isAvailable
+      ? t(item.cli + ' CLI 봇 등록', 'Register ' + item.cli + ' CLI Bot')
+      : t(item.cli + ' 미설치', item.cli + ' not installed'));
      addBtn.addEventListener('click', () => {
+      if (!isAvailable) return;
       const idx = hostCliDraftBots.length + 1;
+      const nextAlias = hostName.replace(/\s+/g, '-') + '-' + item.cli + (idx > 1 ? ('-' + idx) : '');
       hostCliDraftBots.push({
-       name: hostName.replace(/\s+/g, '-') + '-' + item.cli + (idx > 1 ? ('-' + idx) : ''),
+       agent_id: '',
+       alias: nextAlias,
+       name: nextAlias,
        cli: item.cli,
        enabled: true,
-       cwd: text(host && host.cwd || ''),
+       cwd: text(item.default_cwd || (host && host.cwd) || ''),
        auto_approve: false,
        status: 'pending',
       });
@@ -22832,13 +22860,17 @@ function syncR5StaticLang() {
    } else {
     hostCliDraftBots.forEach((bot, idx) => {
      const row = el('div', 'hcli-bot-row');
+     const botDisplayName = text(bot.alias || bot.name);
      const nameInp = document.createElement('input');
      nameInp.type = 'text';
      nameInp.className = 'hcli-input';
-     nameInp.value = text(bot.name);
+     nameInp.value = botDisplayName;
      nameInp.placeholder = t('봇 이름', 'Bot name');
      nameInp.setAttribute('aria-label', t('CLI 봇 이름', 'CLI bot name'));
-     nameInp.addEventListener('input', () => { hostCliDraftBots[idx].name = nameInp.value; });
+     nameInp.addEventListener('input', () => {
+      hostCliDraftBots[idx].alias = nameInp.value;
+      hostCliDraftBots[idx].name = nameInp.value;
+     });
 
      const cliSel = document.createElement('select');
      cliSel.className = 'hcli-input';
@@ -22891,7 +22923,7 @@ function syncR5StaticLang() {
 
      const rmBtn = el('button', 'gs-skip-btn', '✕');
      rmBtn.type = 'button';
-     rmBtn.setAttribute('aria-label', t(bot.name + ' 삭제', 'Remove ' + bot.name));
+     rmBtn.setAttribute('aria-label', t(botDisplayName + ' 삭제', 'Remove ' + botDisplayName));
      rmBtn.addEventListener('click', () => {
       hostCliDraftBots.splice(idx, 1);
       renderHostCliManagerDialog(false);
@@ -22941,8 +22973,11 @@ function syncR5StaticLang() {
  }
  if ($('hostCliAddManualBtn')) {
   $('hostCliAddManualBtn').addEventListener('click', () => {
+   const nextAlias = 'cli-bot-' + (hostCliDraftBots.length + 1);
    hostCliDraftBots.push({
-    name: 'cli-bot-' + (hostCliDraftBots.length + 1),
+    agent_id: '',
+    alias: nextAlias,
+    name: nextAlias,
     cli: 'claude',
     enabled: true,
     cwd: '',
@@ -22965,7 +23000,7 @@ function syncR5StaticLang() {
      body: JSON.stringify(payload),
     });
     status('hostCliStatus', t('✅ CLI 데몬 설정이 저장·적용되었습니다.', '✅ CLI daemon config saved and applied.'), 'success');
-    showToast(t('🖥️ CLI 데몬 설정 저장 완료 (' + payload.cli_bots.length + '개)', '🖥️ Saved CLI daemon config (' + payload.cli_bots.length + ' bots)'), 'success');
+    showToast(t('🖥️ CLI 데몬 설정 저장 완료 (' + payload.bots.length + '개)', '🖥️ Saved CLI daemon config (' + payload.bots.length + ' bots)'), 'success');
     await refresh();
     renderHostCliManagerDialog(true);
    } catch (err) {

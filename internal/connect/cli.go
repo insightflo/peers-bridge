@@ -1118,7 +1118,7 @@ func RunCLIHostWithHooks(ctx context.Context, base *hub.Client, configPath, defa
 						hooks.UpdateRequest()
 					}
 				}
-				if len(resp.DesiredCLIBots) > 0 && hooks.ReconcileDesiredBots != nil {
+				if resp.DesiredCLIBots != nil && hooks.ReconcileDesiredBots != nil {
 					hooks.ReconcileDesiredBots(resp.DesiredCLIBots)
 				}
 			}
