@@ -17,6 +17,89 @@ import '../services/web_auth_service.dart';
 
 enum HubConnectionState { disconnected, connecting, live, reconnecting, error }
 
+class OutboxItem {
+  const OutboxItem({
+    required this.id,
+    required this.roomId,
+    required this.text,
+    required this.createdAt,
+    this.replyToId,
+    this.createTask = false,
+    this.mentionPeerIds = const <String>[],
+    this.includeOfflineInAll = false,
+    this.lastError,
+  });
+
+  final String id;
+  final String roomId;
+  final String text;
+  final String createdAt;
+  final int? replyToId;
+  final bool createTask;
+  final List<String> mentionPeerIds;
+  final bool includeOfflineInAll;
+  final String? lastError;
+
+  OutboxItem copyWith({
+    String? id,
+    String? roomId,
+    String? text,
+    String? createdAt,
+    int? replyToId,
+    bool? createTask,
+    List<String>? mentionPeerIds,
+    bool? includeOfflineInAll,
+    String? lastError,
+    bool clearLastError = false,
+  }) {
+    return OutboxItem(
+      id: id ?? this.id,
+      roomId: roomId ?? this.roomId,
+      text: text ?? this.text,
+      createdAt: createdAt ?? this.createdAt,
+      replyToId: replyToId ?? this.replyToId,
+      createTask: createTask ?? this.createTask,
+      mentionPeerIds: mentionPeerIds ?? this.mentionPeerIds,
+      includeOfflineInAll: includeOfflineInAll ?? this.includeOfflineInAll,
+      lastError: clearLastError ? null : (lastError ?? this.lastError),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'roomId': roomId,
+    'text': text,
+    'createdAt': createdAt,
+    if (replyToId != null) 'replyToId': replyToId,
+    if (createTask) 'createTask': true,
+    if (mentionPeerIds.isNotEmpty) 'mentionPeerIds': mentionPeerIds,
+    if (includeOfflineInAll) 'includeOfflineInAll': true,
+    if (lastError != null && lastError!.isNotEmpty) 'lastError': lastError,
+  };
+
+  factory OutboxItem.fromJson(Map<String, dynamic> json) {
+    final rawMentions = json['mentionPeerIds'];
+    final mentions = rawMentions is List
+        ? rawMentions
+              .map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
+              .toList(growable: false)
+        : const <String>[];
+    final errStr = json['lastError']?.toString().trim();
+    return OutboxItem(
+      id: (json['id'] ?? '').toString().trim(),
+      roomId: (json['roomId'] ?? '').toString().trim(),
+      text: (json['text'] ?? '').toString(),
+      createdAt: (json['createdAt'] ?? '').toString().trim(),
+      replyToId: (json['replyToId'] as num?)?.toInt(),
+      createTask: json['createTask'] == true,
+      mentionPeerIds: mentions,
+      includeOfflineInAll: json['includeOfflineInAll'] == true,
+      lastError: (errStr != null && errStr.isNotEmpty) ? errStr : null,
+    );
+  }
+}
+
 class HubController extends ChangeNotifier {
   HubController({
     HubApiClient Function(HubProfile profile)? clientFactory,
@@ -92,6 +175,8 @@ class HubController extends ChangeNotifier {
   static const _kSoundEnabledKey = 'peers_bridge.soundEnabled';
   static const _kHapticsEnabledKey = 'peers_bridge.hapticsEnabled';
   static const _kChatDensityKey = 'peers_bridge.chatDensity';
+  static const _kQuietHoursKey = 'peers_bridge.quietHours';
+  static const _kOfflineOutboxKey = 'peers_bridge.offlineOutbox';
   static const _kLanguageKey = 'peers_bridge.language.v1';
   static const _kNotifEnabledKey = 'peers_bridge.notif_enabled.v1';
   static const _kBgAlertsEnabledKey = 'peers_bridge.bg_alerts_enabled.v1';
@@ -197,6 +282,34 @@ class HubController extends ChangeNotifier {
   String _chatDensity = 'comfortable';
   String get chatDensity => _chatDensity;
 
+  bool _quietHoursEnabled = false;
+  bool get quietHoursEnabled => _quietHoursEnabled;
+
+  int _quietStartHour = 22;
+  int get quietStartHour => _quietStartHour;
+
+  int _quietEndHour = 7;
+  int get quietEndHour => _quietEndHour;
+
+  /// Returns true when quiet hours / DND is enabled and [now] falls within
+  /// `[quietStartHour, quietEndHour)`, including overnight wrap (e.g., 22 -> 7).
+  bool isWithinQuietHours([DateTime? now]) {
+    if (!_quietHoursEnabled) return false;
+    final hour = (now ?? DateTime.now()).hour;
+    if (_quietStartHour == _quietEndHour) return true;
+    if (_quietStartHour < _quietEndHour) {
+      return hour >= _quietStartHour && hour < _quietEndHour;
+    }
+    return hour >= _quietStartHour || hour < _quietEndHour;
+  }
+
+  List<OutboxItem> _outboxItems = const <OutboxItem>[];
+  List<OutboxItem> get outboxItems => List<OutboxItem>.unmodifiable(_outboxItems);
+
+  bool _flushingOutbox = false;
+  bool get flushingOutbox => _flushingOutbox;
+  int _outboxSeq = 0;
+
   AppLanguage _appLanguage;
   AppLanguage get appLanguage => _appLanguage;
 
@@ -262,6 +375,7 @@ class HubController extends ChangeNotifier {
 
   String? _lastError;
   String? get lastError => _lastError;
+  String? get error => _lastError;
 
   AuthGateType _lastAuthGate = AuthGateType.none;
   AuthGateType get lastAuthGate => _lastAuthGate;
@@ -998,6 +1112,8 @@ class HubController extends ChangeNotifier {
     _hapticsEnabled = prefs.getBool(_kHapticsEnabledKey) ?? true;
     final rawDensity = prefs.getString(_kChatDensityKey);
     _chatDensity = rawDensity == 'compact' ? 'compact' : 'comfortable';
+    _loadQuietHoursFromPrefs(prefs);
+    _loadOutboxFromPrefs(prefs);
     _appLanguage = parseAppLanguage(
       prefs.getString(_kLanguageKey),
       fallback: defaultLanguage,
@@ -1114,6 +1230,204 @@ class HubController extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kChatDensityKey, normalized);
+  }
+
+  void _loadQuietHoursFromPrefs(SharedPreferences prefs) {
+    final raw = prefs.getString(_kQuietHoursKey);
+    if (raw == null || raw.isEmpty) {
+      _quietHoursEnabled = false;
+      _quietStartHour = 22;
+      _quietEndHour = 7;
+      return;
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        _quietHoursEnabled = decoded['enabled'] == true;
+        final start = (decoded['startHour'] as num?)?.toInt();
+        final end = (decoded['endHour'] as num?)?.toInt();
+        _quietStartHour = (start ?? 22).clamp(0, 23);
+        _quietEndHour = (end ?? 7).clamp(0, 23);
+      }
+    } catch (_) {
+      _quietHoursEnabled = false;
+      _quietStartHour = 22;
+      _quietEndHour = 7;
+    }
+  }
+
+  Future<void> setQuietHours({
+    bool? enabled,
+    int? startHour,
+    int? endHour,
+  }) async {
+    if (enabled != null) _quietHoursEnabled = enabled;
+    if (startHour != null) _quietStartHour = startHour.clamp(0, 23);
+    if (endHour != null) _quietEndHour = endHour.clamp(0, 23);
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _kQuietHoursKey,
+      jsonEncode({
+        'enabled': _quietHoursEnabled,
+        'startHour': _quietStartHour,
+        'endHour': _quietEndHour,
+      }),
+    );
+  }
+
+  void _loadOutboxFromPrefs(SharedPreferences prefs) {
+    final raw = prefs.getString(_kOfflineOutboxKey);
+    if (raw == null || raw.isEmpty) {
+      _outboxItems = const <OutboxItem>[];
+      return;
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        _outboxItems = decoded
+            .whereType<Map>()
+            .map((e) => OutboxItem.fromJson(Map<String, dynamic>.from(e)))
+            .where((item) => item.id.isNotEmpty && item.roomId.isNotEmpty && item.text.trim().isNotEmpty)
+            .toList(growable: false);
+      }
+    } catch (_) {
+      _outboxItems = const <OutboxItem>[];
+    }
+  }
+
+  Future<void> _saveOutbox() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _kOfflineOutboxKey,
+      jsonEncode(_outboxItems.map((e) => e.toJson()).toList()),
+    );
+  }
+
+  Future<OutboxItem> enqueueOutboxMessage({
+    required String roomId,
+    required String text,
+    int? replyToId,
+    bool createTask = false,
+    List<String>? mentionPeerIds,
+    bool includeOfflineInAll = false,
+    String? lastError,
+  }) async {
+    final normalizedRoom = normalizeRoomId(roomId);
+    final trimmedText = text.trim();
+    final item = OutboxItem(
+      id: 'outbox_${DateTime.now().microsecondsSinceEpoch}_${++_outboxSeq}',
+      roomId: normalizedRoom,
+      text: trimmedText,
+      createdAt: DateTime.now().toUtc().toIso8601String(),
+      replyToId: replyToId,
+      createTask: createTask,
+      mentionPeerIds: mentionPeerIds == null
+          ? const <String>[]
+          : List<String>.unmodifiable(mentionPeerIds),
+      includeOfflineInAll: includeOfflineInAll,
+      lastError: lastError,
+    );
+    _outboxItems = List<OutboxItem>.unmodifiable([..._outboxItems, item]);
+    notifyListeners();
+    await _saveOutbox();
+    return item;
+  }
+
+  Future<void> removeOutboxItem(String id) async {
+    final next = _outboxItems.where((item) => item.id != id).toList();
+    if (next.length == _outboxItems.length) return;
+    _outboxItems = List<OutboxItem>.unmodifiable(next);
+    notifyListeners();
+    await _saveOutbox();
+  }
+
+  Future<int> flushOutbox() async {
+    if (_flushingOutbox || _disposed) return 0;
+    if (_client == null || _connectionState != HubConnectionState.live) {
+      return 0;
+    }
+    if (_outboxItems.isEmpty) return 0;
+    _flushingOutbox = true;
+    notifyListeners();
+    var sentCount = 0;
+    try {
+      final snapshot = List<OutboxItem>.from(_outboxItems);
+      for (final item in snapshot) {
+        if (_disposed ||
+            _client == null ||
+            _connectionState != HubConnectionState.live) {
+          break;
+        }
+        try {
+          await sendRoomMessage(
+            roomId: item.roomId,
+            text: item.text,
+            replyToId: item.replyToId,
+            createTask: item.createTask,
+            mentionPeerIds: item.mentionPeerIds.isEmpty
+                ? null
+                : item.mentionPeerIds,
+            includeOfflineInAll: item.includeOfflineInAll,
+          );
+          _outboxItems = List<OutboxItem>.unmodifiable(
+            _outboxItems.where((e) => e.id != item.id),
+          );
+          sentCount++;
+        } catch (e) {
+          final errMsg = e is HubApiException ? e.message : e.toString();
+          _outboxItems = List<OutboxItem>.unmodifiable([
+            for (final existing in _outboxItems)
+              if (existing.id == item.id)
+                existing.copyWith(lastError: errMsg)
+              else
+                existing,
+          ]);
+        }
+      }
+      await _saveOutbox();
+    } finally {
+      _flushingOutbox = false;
+      if (!_disposed) {
+        notifyListeners();
+      }
+    }
+    return sentCount;
+  }
+
+  /// Reloads persisted UI preferences from [SharedPreferences] (used after
+  /// local UI prefs JSON backup restore in HubsTab).
+  Future<void> reloadPreferences() async {
+    final prefs = await SharedPreferences.getInstance();
+    final rawTheme = prefs.getString(_kThemeModeKey);
+    _themeMode = switch (rawTheme) {
+      'light' => ThemeMode.light,
+      'system' => ThemeMode.system,
+      _ => ThemeMode.dark,
+    };
+    final rawFontScale = prefs.getDouble(_kFontScaleKey);
+    _fontScale = rawFontScale != null
+        ? rawFontScale.clamp(0.9, 1.15).toDouble()
+        : 1.0;
+    _defaultTabIndex = (prefs.getInt(_kDefaultTabKey) ?? 0).clamp(0, 3);
+    _soundEnabled = prefs.getBool(_kSoundEnabledKey) ?? true;
+    _hapticsEnabled = prefs.getBool(_kHapticsEnabledKey) ?? true;
+    final rawDensity = prefs.getString(_kChatDensityKey);
+    _chatDensity = rawDensity == 'compact' ? 'compact' : 'comfortable';
+    _loadQuietHoursFromPrefs(prefs);
+    _appLanguage = parseAppLanguage(
+      prefs.getString(_kLanguageKey),
+      fallback: defaultLanguage,
+    );
+    _notificationsEnabled = prefs.getBool(_kNotifEnabledKey) ?? true;
+    _backgroundAlertsEnabled =
+        prefs.getBool(_kBgAlertsEnabledKey) ??
+        (enableNotifications && !isPlayStoreBuild);
+    _voiceEnginePref = prefs.getString(_kVoiceEnginePrefKey) ?? 'auto';
+    _autoReadTts = prefs.getBool(_kAutoReadTtsKey) ?? false;
+    if (!_disposed) {
+      notifyListeners();
+    }
   }
 
   Future<void> setAppLanguage(AppLanguage lang) async {
@@ -2131,10 +2445,14 @@ class HubController extends ChangeNotifier {
     try {
       final snap = await _client!.fetchSnapshot();
       if (epoch != _connectionEpoch) return;
+      final prevState = _connectionState;
       _applySnapshot(snap);
       _connectionState = HubConnectionState.live;
       _reconnectAttempt = 0;
       notifyListeners();
+      if (prevState != HubConnectionState.live && _outboxItems.isNotEmpty) {
+        unawaited(flushOutbox());
+      }
       unawaited(_syncBackgroundAlerts());
       _startSse(epoch);
       // Non-blocking: the update check runs in the background and must never
@@ -2178,6 +2496,7 @@ class HubController extends ChangeNotifier {
     try {
       final snap = await c.fetchSnapshot();
       if (epoch != _connectionEpoch) return;
+      final prevState = _connectionState;
       _applySnapshot(snap);
       _lastError = null;
       if (_connectionState == HubConnectionState.error ||
@@ -2185,6 +2504,11 @@ class HubController extends ChangeNotifier {
         _connectionState = HubConnectionState.live;
       }
       notifyListeners();
+      if (prevState != HubConnectionState.live &&
+          _connectionState == HubConnectionState.live &&
+          _outboxItems.isNotEmpty) {
+        unawaited(flushOutbox());
+      }
       unawaited(refreshTelephonyConfig());
     } catch (e) {
       if (epoch != _connectionEpoch) return;
@@ -2297,8 +2621,12 @@ class HubController extends ChangeNotifier {
     _sseSub = c.connectSse().listen(
       (event) {
         if (epoch != _connectionEpoch) return;
+        final prevState = _connectionState;
         _connectionState = HubConnectionState.live;
         _reconnectAttempt = 0;
+        if (prevState != HubConnectionState.live && _outboxItems.isNotEmpty) {
+          unawaited(flushOutbox());
+        }
         final payload = event.jsonData;
         if (payload == null) return;
         if (event.event == 'snapshot') {
@@ -2404,7 +2732,8 @@ class HubController extends ChangeNotifier {
               t.assignees.isNotEmpty && t.assignees.every(isPeerNotifyMuted);
           if (!allAssigneesMuted &&
               _notificationsEnabled &&
-              enableNotifications) {
+              enableNotifications &&
+              !isWithinQuietHours()) {
             final dispatch =
                 _alertDispatcher ?? NotificationService.instance.showAlert;
             dispatch(
@@ -2511,6 +2840,7 @@ class HubController extends ChangeNotifier {
         if (shouldNotifyForMessage(msg, roomId: roomId) &&
             _notificationsEnabled &&
             enableNotifications &&
+            !isWithinQuietHours() &&
             _currentlyOpenRoomId != roomId) {
           final body = msg.text.trim().isNotEmpty
               ? msg.text.trim()

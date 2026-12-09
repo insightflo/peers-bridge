@@ -1558,6 +1558,15 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
         ? hostGroups.isNotEmpty
         : filteredBots.isNotEmpty;
     final accentFg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final errMsg = controller.lastError?.trim();
+    final hasError = errMsg != null && errMsg.isNotEmpty;
+    final isLoading =
+        controller.connectionState == HubConnectionState.connecting ||
+        (controller.connectionState == HubConnectionState.reconnecting &&
+            !hasError);
+    final isEmptyData = bots.isEmpty && hosts.isEmpty;
+    final showSkeleton = isEmptyData && isLoading;
+    final showErrorCard = isEmptyData && !isLoading && hasError;
 
     return Scaffold(
       body: RefreshIndicator(
@@ -1693,6 +1702,7 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
                     style: const TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w700,
+                      fontFeatures: [FontFeature.tabularFigures()],
                     ),
                   ),
                 ),
@@ -1840,12 +1850,19 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
                 ),
               ],
             ),
-            if (bots.isEmpty && hosts.isEmpty)
+            if (showSkeleton)
+              _buildPeersSkeletonList(context, s)
+            else if (showErrorCard)
+              _buildPeersErrorCard(context, s, errMsg)
+            else if (bots.isEmpty && hosts.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 48),
-                child: Center(
-                  child: Text(
-                    s.t('아직 등록된 봇이 없습니다.', 'No bots registered yet.'),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Center(
+                    child: Text(
+                      s.t('아직 등록된 봇이 없습니다.', 'No bots registered yet.'),
+                    ),
                   ),
                 ),
               )
@@ -1854,15 +1871,18 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
                 padding: const EdgeInsets.symmetric(vertical: 44),
                 child: Column(
                   children: [
-                    Text(
-                      s.t(
-                        '조건에 맞는 봇이 없습니다.',
-                        'No bots match the current filter.',
-                      ),
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: cs.onSurface.withValues(
-                          alpha: isDark ? 0.76 : 0.72,
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        s.t(
+                          '조건에 맞는 봇이 없습니다.',
+                          'No bots match the current filter.',
+                        ),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: cs.onSurface.withValues(
+                            alpha: isDark ? 0.76 : 0.72,
+                          ),
                         ),
                       ),
                     ),
@@ -1916,6 +1936,171 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
         onPressed: () => _showAddBotSheet(context),
         icon: const Icon(Icons.add),
         label: Text(s.t('새 봇 등록', 'Register Bot')),
+      ),
+    );
+  }
+
+  Widget _buildPeersSkeletonList(BuildContext context, AppStrings s) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final barColor = isDark
+        ? AppColors.darkBorder.withValues(alpha: 0.72)
+        : const Color(0xFFE2E8F0);
+    final softBarColor = isDark
+        ? AppColors.darkBorderSubtle.withValues(alpha: 0.9)
+        : const Color(0xFFF1F5F9);
+
+    return Semantics(
+      liveRegion: true,
+      label: s.t('봇 목록을 불러오는 중입니다.', 'Loading peers.'),
+      child: Column(
+        key: const ValueKey('peers-skeleton-list'),
+        children: [
+          for (var i = 0; i < 4; i++)
+            ExcludeSemantics(
+              child: Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: barColor,
+                          borderRadius: BorderRadius.circular(15),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            FractionallySizedBox(
+                              widthFactor: i.isEven ? 0.55 : 0.45,
+                              child: Container(
+                                height: 15,
+                                decoration: BoxDecoration(
+                                  color: barColor,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            FractionallySizedBox(
+                              widthFactor: i.isEven ? 0.80 : 0.68,
+                              child: Container(
+                                height: 12,
+                                decoration: BoxDecoration(
+                                  color: softBarColor,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Container(
+                        width: 56,
+                        height: 20,
+                        decoration: BoxDecoration(
+                          color: softBarColor,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPeersErrorCard(
+    BuildContext context,
+    AppStrings s,
+    String errorMessage,
+  ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cs = Theme.of(context).colorScheme;
+    final errFg = isDark ? const Color(0xFFFDA4AF) : AppColors.roseLightText;
+    final errBg = isDark ? const Color(0xFF2C131B) : const Color(0xFFFFF1F2);
+    final errBorder = isDark
+        ? const Color(0xFF9F1239)
+        : const Color(0xFFFDA4AF);
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Semantics(
+        liveRegion: true,
+        child: Card(
+          key: const ValueKey('peers-error-card'),
+          color: errBg,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.lg),
+            side: BorderSide(color: errBorder),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.error_outline_rounded, size: 22, color: errFg),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            s.t(
+                              '봇 목록을 불러오지 못했습니다',
+                              'Could not load peers',
+                            ),
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                              color: errFg,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            errorMessage,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              height: 1.4,
+                              color: cs.onSurface.withValues(alpha: 0.88),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    key: const ValueKey('peers-error-retry-btn'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      visualDensity: VisualDensity.standard,
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                    ),
+                    onPressed: () => unawaited(controller.refresh()),
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: Text(s.t('다시 시도', 'Retry')),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -2039,6 +2224,9 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
                                   style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w700,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
                                     color: isHostOffline ? offlineMuted : null,
                                   ),
                                 ),
@@ -3555,9 +3743,12 @@ class _AddBotSheetState extends State<_AddBotSheet> {
               ),
               if (_error != null) ...[
                 const SizedBox(height: 10),
-                Text(
-                  _error!,
-                  style: TextStyle(fontSize: 12.5, color: errorColor),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    _error!,
+                    style: TextStyle(fontSize: 12.5, color: errorColor),
+                  ),
                 ),
               ],
               const SizedBox(height: 14),
@@ -3983,9 +4174,17 @@ class _EditPeerSheetState extends State<_EditPeerSheet> {
               if (!widget.peer.isHost) _buildVoicePicker(context, s),
               if (_error != null) ...[
                 const SizedBox(height: 10),
-                Text(
-                  _error!,
-                  style: const TextStyle(fontSize: 12.5, color: AppColors.rose),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    _error!,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? AppColors.rose
+                          : AppColors.roseLightText,
+                    ),
+                  ),
                 ),
               ],
               const SizedBox(height: 14),

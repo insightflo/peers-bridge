@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -10,6 +12,7 @@ import '../widgets/typing_dots.dart';
 import 'chat_room_screen.dart';
 
 const String _kPinnedRoomsPrefKey = 'peers_bridge.pinnedRooms';
+const String _kRoomFoldersPrefKey = 'peers_bridge.roomFolders';
 
 class ChatsTab extends StatefulWidget {
   const ChatsTab({super.key, required this.controller});
@@ -26,6 +29,10 @@ sealed class _ChatListEntry {
 
 class _ApprovalBannerEntry extends _ChatListEntry {
   const _ApprovalBannerEntry();
+}
+
+class _OutboxBannerEntry extends _ChatListEntry {
+  const _OutboxBannerEntry();
 }
 
 class _SectionHeaderEntry extends _ChatListEntry {
@@ -62,6 +69,8 @@ class _ChatsTabState extends State<ChatsTab> {
   String _filter = 'all';
   bool _sheetOpen = false;
   Set<String> _userPinnedRooms = <String>{};
+  Map<String, String> _roomFolders = <String, String>{};
+  String? _selectedFolder;
 
   HubController get controller => widget.controller;
 
@@ -69,6 +78,7 @@ class _ChatsTabState extends State<ChatsTab> {
   void initState() {
     super.initState();
     _loadPinnedRooms();
+    _loadRoomFolders();
   }
 
   @override
@@ -88,6 +98,106 @@ class _ChatsTabState extends State<ChatsTab> {
       if (!mounted) return;
       setState(() => _userPinnedRooms = cleaned);
     } catch (_) {}
+  }
+
+  Future<void> _loadRoomFolders() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_kRoomFoldersPrefKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      final cleaned = <String, String>{};
+      for (final entry in decoded.entries) {
+        final rid = entry.key.toString().trim();
+        final folder = entry.value.toString().trim();
+        if (rid.isNotEmpty &&
+            rid != 'all' &&
+            rid != 'history' &&
+            folder.isNotEmpty) {
+          cleaned[rid] = folder;
+        }
+      }
+      if (!mounted) return;
+      setState(() => _roomFolders = cleaned);
+    } catch (_) {}
+  }
+
+  Future<void> _setRoomFolder(String roomId, String? folderName) async {
+    if (roomId == 'all' || roomId == 'history') return;
+    final s = AppStrings.of(context, controller);
+    final trimmed = (folderName ?? '').trim();
+    final next = Map<String, String>.from(_roomFolders);
+    if (trimmed.isEmpty) {
+      next.remove(roomId);
+    } else {
+      next[roomId] = trimmed;
+    }
+    setState(() {
+      _roomFolders = next;
+      if (_selectedFolder != null && !next.values.contains(_selectedFolder)) {
+        _selectedFolder = null;
+      }
+    });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kRoomFoldersPrefKey, jsonEncode(next));
+    } catch (_) {}
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(
+            trimmed.isEmpty
+                ? s.t(
+                    '${controller.roomTitle(roomId)} 폴더 지정을 해제했습니다.',
+                    'Removed folder from ${controller.roomTitle(roomId)}.',
+                  )
+                : s.t(
+                    '${controller.roomTitle(roomId)} → "$trimmed" 폴더에 지정됨',
+                    'Assigned ${controller.roomTitle(roomId)} to "$trimmed".',
+                  ),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _showAssignFolderDialog(
+    BuildContext context,
+    String roomId,
+  ) async {
+    final s = AppStrings.of(context, controller);
+    final existingFolders = _roomFolders.values.toSet().toList()..sort();
+    final current = _roomFolders[roomId];
+    if (mounted) setState(() => _sheetOpen = true);
+    final result = await showDialog<String?>(
+      context: context,
+      builder: (_) => _AssignRoomFolderDialog(
+        s: s,
+        roomTitle: controller.roomTitle(roomId),
+        currentFolder: current,
+        existingFolders: existingFolders,
+      ),
+    );
+    if (mounted) setState(() => _sheetOpen = false);
+    if (result == null || !mounted) return;
+    await _setRoomFolder(roomId, result);
+  }
+
+  Future<void> _showOutboxSheet(BuildContext context) async {
+    if (mounted) setState(() => _sheetOpen = true);
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (_) => _OfflineOutboxSheet(controller: controller),
+      );
+    } finally {
+      if (mounted) setState(() => _sheetOpen = false);
+    }
   }
 
   Future<void> _togglePinRoom(String roomId) async {
@@ -240,6 +350,31 @@ class _ChatsTabState extends State<ChatsTab> {
                     onTap: () {
                       Navigator.of(ctx).pop();
                       _togglePinRoom(roomId);
+                    },
+                  ),
+                ),
+                Semantics(
+                  button: true,
+                  label: s.t('폴더 지정', 'Assign Folder'),
+                  child: ListTile(
+                    key: ValueKey('room-action-folder-$roomId'),
+                    minTileHeight: 52,
+                    leading: Icon(
+                      Icons.folder_outlined,
+                      color: accentFg,
+                    ),
+                    title: Text(s.t('폴더 지정', 'Assign Folder')),
+                    subtitle: _roomFolders[roomId] != null
+                        ? Text(
+                            _roomFolders[roomId]!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12),
+                          )
+                        : null,
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      _showAssignFolderDialog(context, roomId);
                     },
                   ),
                 ),
@@ -748,8 +883,19 @@ class _ChatsTabState extends State<ChatsTab> {
         .where((id) => _matchesFilter(id, 'tasks'))
         .length;
 
+    final folders = _roomFolders.values.toSet().toList()..sort();
+    final activeFolder =
+        _selectedFolder != null && folders.contains(_selectedFolder)
+        ? _selectedFolder
+        : null;
+
     final filteredRoomIds = baseRoomIds
-        .where((id) => _matchesFilter(id, _filter) && _matchesSearch(id, query))
+        .where(
+          (id) =>
+              _matchesFilter(id, _filter) &&
+              _matchesSearch(id, query) &&
+              (activeFolder == null || _roomFolders[id] == activeFolder),
+        )
         .toList();
 
     final pinnedRooms = <String>[];
@@ -793,7 +939,7 @@ class _ChatsTabState extends State<ChatsTab> {
       return a.compareTo(b);
     });
 
-    final botPairRooms = _filter == 'all'
+    final botPairRooms = (_filter == 'all' && activeFolder == null)
         ? controller.botToBotRooms.where((pair) {
             if (query.isEmpty) return true;
             final title = controller.roomTitle(pair.id).toLowerCase();
@@ -826,6 +972,7 @@ class _ChatsTabState extends State<ChatsTab> {
             ));
 
     final entries = <_ChatListEntry>[
+      if (controller.outboxItems.isNotEmpty) const _OutboxBannerEntry(),
       if (showPendingApprovalBanner) const _ApprovalBannerEntry(),
       for (final id in pinnedRooms) _RoomEntry(id),
       if (userPinnedRooms.isNotEmpty) ...[
@@ -855,7 +1002,23 @@ class _ChatsTabState extends State<ChatsTab> {
       ],
     ];
 
-    final hasActiveFilter = _filter != 'all' || query.isNotEmpty;
+    final hasActiveFilter =
+        _filter != 'all' || query.isNotEmpty || activeFolder != null;
+    final hasNoHubRooms =
+        controller.rooms.isEmpty &&
+        controller.botPeers.isEmpty &&
+        controller.messages.isEmpty;
+    final showSkeleton =
+        hasNoHubRooms &&
+        !hasActiveFilter &&
+        (controller.connectionState == HubConnectionState.connecting ||
+            (!controller.initialized && controller.error == null));
+    final showErrorCard =
+        hasNoHubRooms &&
+        !hasActiveFilter &&
+        controller.error != null &&
+        controller.connectionState != HubConnectionState.connecting;
+    final outboxItems = controller.outboxItems;
     final filterOptions = [
       ('all', s.t('전체 (${baseRoomIds.length})', 'All (${baseRoomIds.length})')),
       (
@@ -956,6 +1119,68 @@ class _ChatsTabState extends State<ChatsTab> {
               ],
             ),
           ),
+          if (folders.isNotEmpty)
+            ConstrainedBox(
+              key: const ValueKey('chats-folder-chips-row'),
+              constraints: const BoxConstraints(minHeight: 52),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 2,
+                ),
+                child: Row(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                        key: const ValueKey('chats-folder-chip-all'),
+                        visualDensity: VisualDensity.standard,
+                        materialTapTargetSize: MaterialTapTargetSize.padded,
+                        showCheckmark: false,
+                        shape: const StadiumBorder(),
+                        avatar: const Icon(Icons.folder_open_outlined, size: 16),
+                        label: Text(
+                          s.t('모든 폴더', 'All Folders'),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        selected: activeFolder == null,
+                        onSelected: (_) =>
+                            setState(() => _selectedFolder = null),
+                      ),
+                    ),
+                    for (final folder in folders)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ChoiceChip(
+                          key: ValueKey('chats-folder-chip-$folder'),
+                          visualDensity: VisualDensity.standard,
+                          materialTapTargetSize: MaterialTapTargetSize.padded,
+                          showCheckmark: false,
+                          shape: const StadiumBorder(),
+                          avatar: const Icon(Icons.folder_outlined, size: 16),
+                          label: Text(
+                            '$folder (${_roomFolders.values.where((v) => v == folder).length})',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                          selected: activeFolder == folder,
+                          onSelected: (_) => setState(
+                            () => _selectedFolder =
+                                activeFolder == folder ? null : folder,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
           if (showUnreadActionStrip)
             Padding(
               key: const Key('chats-unread-action-strip'),
@@ -1067,7 +1292,11 @@ class _ChatsTabState extends State<ChatsTab> {
           Expanded(
             child: RefreshIndicator(
               onRefresh: controller.refresh,
-              child: entries.isEmpty
+              child: showSkeleton
+                  ? _buildSkeletonList(context, isDark)
+                  : showErrorCard
+                  ? _buildErrorCard(context, cs, s, isDark, mutedAlpha)
+                  : entries.isEmpty
                   ? ListView(
                       padding: const EdgeInsets.symmetric(horizontal: 20),
                       children: [
@@ -1094,9 +1323,17 @@ class _ChatsTabState extends State<ChatsTab> {
                           Center(
                             child: OutlinedButton.icon(
                               key: const ValueKey('chats-reset-filters-btn'),
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(48, 48),
+                                visualDensity: VisualDensity.standard,
+                                tapTargetSize: MaterialTapTargetSize.padded,
+                              ),
                               onPressed: () {
                                 _searchCtrl.clear();
-                                setState(() => _filter = 'all');
+                                setState(() {
+                                  _filter = 'all';
+                                  _selectedFolder = null;
+                                });
                               },
                               icon: const Icon(Icons.filter_alt_off, size: 17),
                               label: Text(s.t('필터 초기화', 'Reset filters')),
@@ -1113,7 +1350,8 @@ class _ChatsTabState extends State<ChatsTab> {
                         final next = idx + 1 < entries.length
                             ? entries[idx + 1]
                             : null;
-                        if (cur is _ApprovalBannerEntry ||
+                        if (cur is _OutboxBannerEntry ||
+                            cur is _ApprovalBannerEntry ||
                             cur is _SectionHeaderEntry ||
                             cur is _BotPairHeaderEntry ||
                             next is _SectionHeaderEntry ||
@@ -1133,6 +1371,16 @@ class _ChatsTabState extends State<ChatsTab> {
                       itemBuilder: (context, index) {
                         final entry = entries[index];
                         switch (entry) {
+                          case _OutboxBannerEntry():
+                            return _buildOutboxBanner(
+                              context,
+                              cs,
+                              s,
+                              isDark,
+                              amberFg,
+                              mutedAlpha,
+                              outboxItems,
+                            );
                           case _ApprovalBannerEntry():
                             final approval = pendingApprovals.first;
                             final isMulti = pendingApprovals.length > 1;
@@ -1410,6 +1658,275 @@ class _ChatsTabState extends State<ChatsTab> {
     );
   }
 
+  Widget _buildSkeletonList(BuildContext context, bool isDark) {
+    final baseColor = isDark
+        ? Colors.white.withValues(alpha: 0.08)
+        : const Color(0xFFE2E8F0);
+    final softColor = isDark
+        ? Colors.white.withValues(alpha: 0.05)
+        : const Color(0xFFF1F5F9);
+    return ListView.separated(
+      key: const ValueKey('chats-skeleton-list'),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
+      itemCount: 5,
+      separatorBuilder: (_, _) => const SizedBox(height: 16),
+      itemBuilder: (context, index) => Row(
+        children: [
+          Container(
+            width: 50,
+            height: 50,
+            decoration: BoxDecoration(
+              color: baseColor,
+              borderRadius: BorderRadius.circular(18),
+            ),
+          ),
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: Container(
+                        height: 14,
+                        decoration: BoxDecoration(
+                          color: baseColor,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 24),
+                    Container(
+                      width: 42,
+                      height: 11,
+                      decoration: BoxDecoration(
+                        color: softColor,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  height: 12,
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: softColor,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOutboxBanner(
+    BuildContext context,
+    ColorScheme cs,
+    AppStrings s,
+    bool isDark,
+    Color amberFg,
+    double mutedAlpha,
+    List<OutboxItem> outboxItems,
+  ) {
+    if (outboxItems.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+      child: Container(
+        key: const ValueKey('chats-outbox-banner'),
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        decoration: BoxDecoration(
+          color: AppColors.amber.withValues(alpha: isDark ? 0.14 : 0.12),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: AppColors.amber.withValues(alpha: 0.42),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.outbox_rounded, size: 18, color: amberFg),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    s.t(
+                      '오프라인 전송 대기열 (${outboxItems.length}건)',
+                      'Offline Outbox (${outboxItems.length} queued)',
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      color: amberFg,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 3),
+            Text(
+              '${controller.roomTitle(outboxItems.first.roomId)}: ${outboxItems.first.text}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                color: cs.onSurface.withValues(alpha: mutedAlpha),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                Semantics(
+                  button: true,
+                  label: s.t('대기 메시지 모두 재전송', 'Retry all queued messages'),
+                  child: Tooltip(
+                    message: s.t('대기열 모두 전송', 'Flush offline outbox'),
+                    child: FilledButton.tonalIcon(
+                      key: const ValueKey('chats-outbox-retry-all-btn'),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        visualDensity: VisualDensity.standard,
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                        backgroundColor: isDark
+                            ? AppColors.primaryBg
+                            : const Color(0xFFE0F5F1),
+                        foregroundColor: isDark
+                            ? AppColors.primaryText
+                            : AppColors.chatUnreadLight,
+                      ),
+                      onPressed: controller.flushingOutbox
+                          ? null
+                          : () async {
+                              if (controller.connectionState ==
+                                  HubConnectionState.live) {
+                                await controller.flushOutbox();
+                              } else {
+                                await controller.reconnect();
+                              }
+                            },
+                      icon: const Icon(Icons.send_rounded, size: 17),
+                      label: Text(
+                        controller.flushingOutbox
+                            ? s.t('전송 중…', 'Retrying…')
+                            : s.t('모두 재시도', 'Retry All'),
+                      ),
+                    ),
+                  ),
+                ),
+                Semantics(
+                  button: true,
+                  label: s.t('대기열 상세 보기', 'Manage queued messages'),
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('chats-outbox-manage-btn'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      visualDensity: VisualDensity.standard,
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                    ),
+                    onPressed: () => _showOutboxSheet(context),
+                    icon: const Icon(Icons.list_alt_rounded, size: 17),
+                    label: Text(s.t('대기열 보기', 'Inspect')),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildErrorCard(
+    BuildContext context,
+    ColorScheme cs,
+    AppStrings s,
+    bool isDark,
+    double mutedAlpha,
+  ) {
+    final roseFg = isDark ? AppColors.rose : AppColors.roseLightText;
+    final amberFg = AppColors.amberTextFor(Theme.of(context).brightness);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 24, 16, 88),
+      children: [
+        if (controller.outboxItems.isNotEmpty) ...[
+          _buildOutboxBanner(
+            context,
+            cs,
+            s,
+            isDark,
+            amberFg,
+            mutedAlpha,
+            controller.outboxItems,
+          ),
+          const SizedBox(height: 12),
+        ],
+        Card(
+          key: const ValueKey('chats-error-card'),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.cloud_off_rounded, size: 34, color: roseFg),
+                const SizedBox(height: 10),
+                Text(
+                  s.t('대화방을 불러오지 못했습니다', 'Could not load chat rooms'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: roseFg,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  controller.error ?? '',
+                  maxLines: 4,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: cs.onSurface.withValues(alpha: mutedAlpha),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Semantics(
+                  button: true,
+                  label: s.t('다시 시도', 'Retry connection'),
+                  child: Tooltip(
+                    message: s.t('허브에 다시 연결', 'Reconnect to hub'),
+                    child: FilledButton.icon(
+                      key: const ValueKey('chats-error-retry-btn'),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        visualDensity: VisualDensity.standard,
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                      ),
+                      onPressed: () => controller.connectActiveHub(),
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      label: Text(s.t('다시 시도', 'Retry')),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildBotPairRow(
     BuildContext context,
     ColorScheme cs,
@@ -1645,10 +2162,12 @@ class _ChatsTabState extends State<ChatsTab> {
 
     final isUserPinned =
         !isAll && !isHistory && _userPinnedRooms.contains(roomId);
+    final assignedFolder = (!isAll && !isHistory) ? _roomFolders[roomId] : null;
     final pinColor = isDark ? AppColors.teal : AppColors.chatUnreadLight;
     final semanticsParts = <String>[
       title,
       if (isUserPinned) s.t('고정됨', 'Pinned'),
+      if (assignedFolder != null) s.t('폴더 $assignedFolder', 'Folder $assignedFolder'),
       ?badgeLabel,
       if (unread > 0) s.t('읽지 않은 메시지 $unread건', '$unread unread'),
       preview,
@@ -1818,6 +2337,36 @@ class _ChatsTabState extends State<ChatsTab> {
                                     key: ValueKey('chat-pinned-badge-$roomId'),
                                     size: 14,
                                     color: pinColor,
+                                  ),
+                                ),
+                              ],
+                              if (assignedFolder != null) ...[
+                                const SizedBox(width: 5),
+                                Flexible(
+                                  child: Container(
+                                    key: ValueKey('chat-folder-tag-$roomId'),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 5,
+                                      vertical: 1,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isDark
+                                          ? AppColors.primaryBg
+                                          : const Color(0xFFE0F5F1),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      assignedFolder,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: isDark
+                                            ? AppColors.primaryText
+                                            : AppColors.chatUnreadLight,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ],
@@ -2617,6 +3166,293 @@ class _CreateGroupRoomSheetState extends State<_CreateGroupRoomSheet> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _AssignRoomFolderDialog extends StatefulWidget {
+  const _AssignRoomFolderDialog({
+    required this.s,
+    required this.roomTitle,
+    required this.currentFolder,
+    required this.existingFolders,
+  });
+
+  final AppStrings s;
+  final String roomTitle;
+  final String? currentFolder;
+  final List<String> existingFolders;
+
+  @override
+  State<_AssignRoomFolderDialog> createState() =>
+      _AssignRoomFolderDialogState();
+}
+
+class _AssignRoomFolderDialogState extends State<_AssignRoomFolderDialog> {
+  late final TextEditingController _ctrl = TextEditingController(
+    text: widget.currentFolder ?? '',
+  );
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.s;
+    final suggestions = <String>{
+      ...widget.existingFolders,
+      s.t('업무', 'Work'),
+      s.t('운영', 'Ops'),
+      s.t('알림', 'Alerts'),
+    }.toList();
+
+    return AlertDialog(
+      key: const ValueKey('chats-assign-folder-dialog'),
+      title: Text(
+        s.t('폴더 지정 · ${widget.roomTitle}', 'Assign Folder · ${widget.roomTitle}'),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              key: const ValueKey('chats-folder-name-input'),
+              controller: _ctrl,
+              autofocus: false,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: s.t('폴더 이름', 'Folder name'),
+                hintText: s.t('예: 운영, 핵심 프로젝트', 'e.g. Ops, Core Project'),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final name in suggestions)
+                  ChoiceChip(
+                    key: ValueKey('chats-folder-suggestion-$name'),
+                    visualDensity: VisualDensity.standard,
+                    materialTapTargetSize: MaterialTapTargetSize.padded,
+                    showCheckmark: false,
+                    shape: const StadiumBorder(),
+                    label: Text(name),
+                    selected: _ctrl.text.trim() == name,
+                    onSelected: (_) {
+                      _ctrl.text = name;
+                      setState(() {});
+                    },
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        if (widget.currentFolder != null && widget.currentFolder!.isNotEmpty)
+          TextButton(
+            key: const ValueKey('chats-folder-clear-btn'),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              visualDensity: VisualDensity.standard,
+              tapTargetSize: MaterialTapTargetSize.padded,
+            ),
+            onPressed: () => Navigator.of(context).pop(''),
+            child: Text(s.t('해제', 'Remove')),
+          ),
+        TextButton(
+          style: TextButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            visualDensity: VisualDensity.standard,
+            tapTargetSize: MaterialTapTargetSize.padded,
+          ),
+          onPressed: () => Navigator.of(context).pop(null),
+          child: Text(s.t('취소', 'Cancel')),
+        ),
+        FilledButton(
+          key: const ValueKey('chats-folder-save-btn'),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            visualDensity: VisualDensity.standard,
+            tapTargetSize: MaterialTapTargetSize.padded,
+          ),
+          onPressed: () => Navigator.of(context).pop(_ctrl.text.trim()),
+          child: Text(s.t('저장', 'Save')),
+        ),
+      ],
+    );
+  }
+}
+
+class _OfflineOutboxSheet extends StatelessWidget {
+  const _OfflineOutboxSheet({required this.controller});
+
+  final HubController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context, controller);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cs = Theme.of(context).colorScheme;
+    final mutedFg = cs.onSurface.withValues(alpha: isDark ? 0.74 : 0.70);
+    final roseFg = isDark ? AppColors.rose : AppColors.roseLightText;
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.72;
+
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) {
+        final items = controller.outboxItems;
+        return SizedBox(
+          key: const ValueKey('chats-outbox-sheet'),
+          height: maxHeight,
+          child: SafeArea(
+            top: false,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 6, 6),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.outbox_rounded,
+                        size: 20,
+                        color: AppColors.amberTextFor(
+                          Theme.of(context).brightness,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          s.t(
+                            '오프라인 대기열 (${items.length})',
+                            'Offline Outbox (${items.length})',
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        style: IconButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          visualDensity: VisualDensity.standard,
+                          tapTargetSize: MaterialTapTargetSize.padded,
+                        ),
+                        tooltip: s.t('닫기', 'Close'),
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: items.isEmpty
+                      ? Center(
+                          child: Text(
+                            s.t('대기 중인 메시지가 없습니다.', 'No queued messages.'),
+                            style: TextStyle(color: mutedFg),
+                          ),
+                        )
+                      : ListView.separated(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          itemCount: items.length,
+                          separatorBuilder: (_, _) => const Divider(height: 1),
+                          itemBuilder: (context, i) {
+                            final item = items[i];
+                            return ListTile(
+                              key: ValueKey('chats-outbox-item-${item.id}'),
+                              minTileHeight: 56,
+                              title: Text(
+                                item.text,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              subtitle: Text(
+                                [
+                                  controller.roomTitle(item.roomId),
+                                  if (item.lastError != null &&
+                                      item.lastError!.isNotEmpty)
+                                    item.lastError!,
+                                ].join(' · '),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12, color: mutedFg),
+                              ),
+                              trailing: Semantics(
+                                button: true,
+                                label: s.t('대기 메시지 삭제', 'Remove queued message'),
+                                child: IconButton(
+                                  key: ValueKey('chats-outbox-remove-${item.id}'),
+                                  style: IconButton.styleFrom(
+                                    minimumSize: const Size(48, 48),
+                                    visualDensity: VisualDensity.standard,
+                                    tapTargetSize: MaterialTapTargetSize.padded,
+                                  ),
+                                  tooltip: s.t('삭제', 'Remove'),
+                                  icon: Icon(
+                                    Icons.delete_outline_rounded,
+                                    color: roseFg,
+                                  ),
+                                  onPressed: () =>
+                                      controller.removeOutboxItem(item.id),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                ),
+                if (items.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          visualDensity: VisualDensity.standard,
+                          tapTargetSize: MaterialTapTargetSize.padded,
+                        ),
+                        onPressed: controller.flushingOutbox
+                            ? null
+                            : () async {
+                                if (controller.connectionState ==
+                                    HubConnectionState.live) {
+                                  await controller.flushOutbox();
+                                } else {
+                                  await controller.reconnect();
+                                }
+                              },
+                        icon: const Icon(Icons.send_rounded, size: 18),
+                        label: Text(
+                          controller.flushingOutbox
+                              ? s.t('재전송 중…', 'Retrying…')
+                              : s.t('모두 재시도', 'Retry All'),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

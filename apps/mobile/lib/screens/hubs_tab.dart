@@ -1,9 +1,13 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/hub_models.dart';
+import '../services/hub_api_client.dart';
 import '../services/notification_service.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
@@ -12,6 +16,231 @@ import '../widgets/telephony_settings_sheet.dart';
 import '../widgets/voice_settings_sheet.dart';
 import 'onboarding_screen.dart';
 
+const String kOnboardingDismissedPrefKey = 'peers_bridge.onboardingDismissed';
+
+/// Strictly allowlisted local UI preference keys eligible for JSON backup and
+/// restore. Hub credentials/tokens (`peers_bridge.hubs.v1`, etc.) are
+/// intentionally excluded.
+const Set<String> kBackupAllowlistedPrefKeys = <String>{
+  'peers_bridge.theme_mode.v1',
+  'peers_bridge.fontScale',
+  'peers_bridge.defaultTab',
+  'peers_bridge.soundEnabled',
+  'peers_bridge.hapticsEnabled',
+  'peers_bridge.chatDensity',
+  'peers_bridge.language.v1',
+  'peers_bridge.notif_enabled.v1',
+  'peers_bridge.bg_alerts_enabled.v1',
+  'peers_bridge.voice_engine.v1',
+  'peers_bridge.auto_read_tts.v1',
+  'peers_bridge.quietHours',
+  'peers_bridge.onboardingDismissed',
+  'peers_bridge.pinnedRooms',
+  'peers_bridge.roomFolders',
+  'peers_bridge.boardView',
+  'peers_bridge.boardGroupBy',
+  'peers_bridge.boardAnalyticsOpen',
+  'peers_bridge.taskTemplates',
+  'peers_bridge.peersGroupByHost',
+  'peers_bridge.cmdRecent',
+};
+
+class HubPairingPayload {
+  const HubPairingPayload({
+    required this.url,
+    this.name = '',
+    this.token = '',
+  });
+
+  final String url;
+  final String name;
+  final String token;
+}
+
+class HubPairingParseResult {
+  const HubPairingParseResult.ok(this.payload) : error = null;
+  const HubPairingParseResult.err(this.error) : payload = null;
+
+  final HubPairingPayload? payload;
+  final String? error;
+  bool get ok => payload != null;
+}
+
+/// Parses a `#fragment`-only pairing deep link (e.g.
+/// `peersbridge://pair#url=https%3A%2F%2Fhub.example&name=Main&token=abc`).
+///
+/// Strictly rejects any `?token=` query parameter to prevent token leakage in
+/// HTTP server logs, browser history, or proxy referrers.
+HubPairingParseResult parseHubPairingFragmentUri(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) {
+    return const HubPairingParseResult.err('Pairing link is empty.');
+  }
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null) {
+    return const HubPairingParseResult.err('Invalid pairing URI format.');
+  }
+  final hasQueryToken =
+      uri.queryParameters.keys.any((k) => k.toLowerCase() == 'token') ||
+      RegExp(r'(?:^|&)token=', caseSensitive: false).hasMatch(uri.query);
+  if (hasQueryToken) {
+    return const HubPairingParseResult.err(
+      'Security error: ?token= query parameters are rejected. Use #fragment pairing links only.',
+    );
+  }
+  final fragment = uri.fragment.trim();
+  if (fragment.isEmpty) {
+    return const HubPairingParseResult.err(
+      'Missing #fragment payload (expected #url=...&name=...&token=...).',
+    );
+  }
+  final Map<String, String> params;
+  try {
+    params = Uri.splitQueryString(fragment);
+  } catch (_) {
+    return const HubPairingParseResult.err('Malformed #fragment payload.');
+  }
+  final rawUrl = (params['url'] ?? '').trim();
+  if (rawUrl.isEmpty) {
+    return const HubPairingParseResult.err('Missing hub url in #fragment.');
+  }
+  final parsedHub = Uri.tryParse(rawUrl);
+  if (parsedHub == null ||
+      (parsedHub.scheme != 'http' && parsedHub.scheme != 'https') ||
+      parsedHub.host.trim().isEmpty) {
+    return const HubPairingParseResult.err(
+      'Hub url must be a valid http:// or https:// address.',
+    );
+  }
+  final normalizedUrl = normalizeHubUrl(rawUrl);
+  final name = (params['name'] ?? '').trim();
+  final token = (params['token'] ?? '').trim();
+  return HubPairingParseResult.ok(
+    HubPairingPayload(url: normalizedUrl, name: name, token: token),
+  );
+}
+
+/// Builds a `#fragment`-only pairing URI so sensitive tokens never appear in
+/// query strings.
+String buildHubPairingFragmentUri({
+  required String url,
+  String name = '',
+  String token = '',
+  String scheme = 'peersbridge',
+  String host = 'pair',
+}) {
+  final normalized = normalizeHubUrl(url);
+  final params = <String, String>{
+    'url': normalized,
+    if (name.trim().isNotEmpty) 'name': name.trim(),
+    if (token.trim().isNotEmpty) 'token': token.trim(),
+  };
+  final fragment = Uri(queryParameters: params).query;
+  return '$scheme://$host#$fragment';
+}
+
+class PrefsImportResult {
+  const PrefsImportResult({
+    this.appliedCount = 0,
+    this.skippedKeys = const <String>[],
+    this.error,
+  });
+
+  final int appliedCount;
+  final List<String> skippedKeys;
+  final String? error;
+  bool get ok => error == null;
+}
+
+/// Serializes strictly allowlisted `peers_bridge.*` local UI preferences to
+/// formatted JSON.
+String exportAllowlistedUiPrefsJson(SharedPreferences prefs) {
+  final data = <String, dynamic>{};
+  final sortedKeys = kBackupAllowlistedPrefKeys.toList()..sort();
+  for (final key in sortedKeys) {
+    if (!prefs.containsKey(key)) continue;
+    final val = prefs.get(key);
+    if (val is bool || val is int || val is double || val is String) {
+      data[key] = val;
+    } else if (val is List) {
+      data[key] = val.map((e) => e.toString()).toList();
+    }
+  }
+  return const JsonEncoder.withIndent('  ').convert({
+    'schema': 'peers_bridge.ui_prefs.v1',
+    'prefs': data,
+  });
+}
+
+/// Validates and restores strictly allowlisted `peers_bridge.*` UI preference
+/// keys from JSON into [prefs]. Non-allowlisted keys are ignored and reported.
+Future<PrefsImportResult> importAllowlistedUiPrefsJson(
+  SharedPreferences prefs,
+  String rawJson,
+) async {
+  final trimmed = rawJson.trim();
+  if (trimmed.isEmpty) {
+    return const PrefsImportResult(error: 'Backup JSON is empty.');
+  }
+  dynamic decoded;
+  try {
+    decoded = jsonDecode(trimmed);
+  } catch (_) {
+    return const PrefsImportResult(error: 'Invalid JSON syntax.');
+  }
+  if (decoded is! Map) {
+    return const PrefsImportResult(error: 'Backup JSON must be an object.');
+  }
+  final dynamic rawMap = decoded.containsKey('prefs') && decoded['prefs'] is Map
+      ? decoded['prefs']
+      : decoded;
+  if (rawMap is! Map) {
+    return const PrefsImportResult(error: 'Invalid prefs payload.');
+  }
+
+  var applied = 0;
+  final skipped = <String>[];
+  for (final entry in rawMap.entries) {
+    final key = entry.key.toString().trim();
+    if (!key.startsWith('peers_bridge.') ||
+        !kBackupAllowlistedPrefKeys.contains(key)) {
+      skipped.add(key);
+      continue;
+    }
+    final val = entry.value;
+    if (val is bool) {
+      await prefs.setBool(key, val);
+      applied++;
+    } else if (val is int) {
+      await prefs.setInt(key, val);
+      applied++;
+    } else if (val is double) {
+      await prefs.setDouble(key, val);
+      applied++;
+    } else if (val is String) {
+      await prefs.setString(key, val);
+      applied++;
+    } else if (val is List) {
+      await prefs.setStringList(
+        key,
+        val.map((e) => e.toString()).toList(growable: false),
+      );
+      applied++;
+    } else {
+      skipped.add(key);
+    }
+  }
+  if (applied == 0) {
+    return PrefsImportResult(
+      skippedKeys: skipped,
+      error: 'No valid allowlisted peers_bridge.* preferences found.',
+    );
+  }
+  return PrefsImportResult(appliedCount: applied, skippedKeys: skipped);
+}
+
+String _formatHourLabel(int hour) => '${hour.clamp(0, 23).toString().padLeft(2, '0')}:00';
+
 /// Opens [uri] in an external application. Injectable so widget tests can
 /// capture the URL without going through platform channels.
 typedef UrlLauncher = Future<bool> Function(Uri uri);
@@ -19,7 +248,7 @@ typedef UrlLauncher = Future<bool> Function(Uri uri);
 Future<bool> _defaultLaunchExternal(Uri uri) =>
     launchUrl(uri, mode: LaunchMode.externalApplication);
 
-class HubsTab extends StatelessWidget {
+class HubsTab extends StatefulWidget {
   const HubsTab({
     super.key,
     required this.controller,
@@ -31,13 +260,186 @@ class HubsTab extends StatelessWidget {
   final UrlLauncher? launcher;
   final bool? isPlayStoreBuild;
 
-  UrlLauncher get _launch => launcher ?? _defaultLaunchExternal;
-  bool get _isPlayStoreBuild => isPlayStoreBuild ?? controller.isPlayStoreBuild;
+  @override
+  State<HubsTab> createState() => _HubsTabState();
+}
+
+class _HubsTabState extends State<HubsTab> {
+  bool _onboardingDismissed = false;
+  bool _onboardingLoaded = false;
+
+  HubController get controller => widget.controller;
+  UrlLauncher get _launch => widget.launcher ?? _defaultLaunchExternal;
+  bool get _isPlayStoreBuild =>
+      widget.isPlayStoreBuild ?? controller.isPlayStoreBuild;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadOnboardingState();
+  }
+
+  Future<void> _loadOnboardingState() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final dismissed = prefs.getBool(kOnboardingDismissedPrefKey) ?? false;
+      if (!mounted) return;
+      setState(() {
+        _onboardingDismissed = dismissed;
+        _onboardingLoaded = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _onboardingLoaded = true);
+    }
+  }
+
+  Future<void> _dismissOnboarding() async {
+    setState(() => _onboardingDismissed = true);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(kOnboardingDismissedPrefKey, true);
+    } catch (_) {}
+  }
 
   Future<void> _openWebDashboard() async {
     final hub = controller.activeHub;
     if (hub == null) return;
     await _launch(Uri.parse('${hub.url}/dashboard'));
+  }
+
+  Future<void> _openPairingImportDialog(AppStrings s) async {
+    final payload = await showDialog<HubPairingPayload>(
+      context: context,
+      builder: (_) => _PairingImportDialog(s: s),
+    );
+    if (payload == null || !mounted) return;
+    await controller.addAndActivateHub(
+      url: payload.url,
+      name: payload.name.isEmpty ? null : payload.name,
+      token: payload.token,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              '페어링 링크로 허브를 연결했습니다.',
+              'Connected hub from pairing link.',
+            ),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _openPairingShareDialog(AppStrings s, HubProfile hub) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _PairingShareDialog(s: s, hub: hub),
+    );
+  }
+
+  Future<void> _exportUiPrefs(AppStrings s) async {
+    final prefs = await SharedPreferences.getInstance();
+    final json = exportAllowlistedUiPrefsJson(prefs);
+    await Clipboard.setData(ClipboardData(text: json));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              'UI 환경설정 JSON을 클립보드에 복사했습니다.',
+              'Copied UI preferences JSON to clipboard.',
+            ),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _openImportUiPrefsDialog(AppStrings s) async {
+    final result = await showDialog<PrefsImportResult>(
+      context: context,
+      builder: (_) => _PrefsBackupImportDialog(s: s),
+    );
+    if (result == null || !result.ok || !mounted) return;
+    await controller.reloadPreferences();
+    await _loadOnboardingState();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              'UI 설정 ${result.appliedCount}개 항목을 복원했습니다.',
+              'Restored ${result.appliedCount} UI preference(s).',
+            ),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _pickQuietHour(AppStrings s, {required bool isStart}) async {
+    final current = isStart ? controller.quietStartHour : controller.quietEndHour;
+    final selected = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const ValueKey('hubs-quiet-hour-dialog'),
+        title: Text(
+          isStart
+              ? s.t('방해금지 시작 시각', 'Quiet Hours Start')
+              : s.t('방해금지 종료 시각', 'Quiet Hours End'),
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        content: SizedBox(
+          width: 300,
+          child: SingleChildScrollView(
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (var h = 0; h < 24; h++)
+                  ChoiceChip(
+                    key: ValueKey('hubs-quiet-hour-$h'),
+                    visualDensity: VisualDensity.standard,
+                    materialTapTargetSize: MaterialTapTargetSize.padded,
+                    showCheckmark: false,
+                    shape: const StadiumBorder(),
+                    label: Text(
+                      _formatHourLabel(h),
+                      style: const TextStyle(
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    selected: h == current,
+                    onSelected: (_) => Navigator.of(ctx).pop(h),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            style: TextButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              visualDensity: VisualDensity.standard,
+              tapTargetSize: MaterialTapTargetSize.padded,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(s.t('닫기', 'Close')),
+          ),
+        ],
+      ),
+    );
+    if (selected == null || !mounted) return;
+    await controller.setQuietHours(
+      startHour: isStart ? selected : null,
+      endHour: isStart ? null : selected,
+    );
   }
 
   @override
@@ -209,7 +611,103 @@ class HubsTab extends StatelessWidget {
             ),
           ),
         ],
-        const SizedBox(height: 18),
+        const SizedBox(height: 6),
+        Card(
+          key: const ValueKey('hubs-pairing-card'),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.qr_code_2_rounded,
+                      size: 18,
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? AppColors.teal
+                          : AppColors.chatUnreadLight,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        s.t('보안 페어링 링크 (#fragment)', 'Secure Pairing Link (#fragment)'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  s.t(
+                    '토큰은 #fragment에만 포함되며 ?token= 쿼리 링크는 보안상 차단됩니다.',
+                    'Tokens stay strictly inside #fragment; ?token= query links are rejected.',
+                  ),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? AppColors.darkSoft
+                        : AppColors.slateLightText,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    Semantics(
+                      button: true,
+                      label: s.t('페어링 링크 붙여넣기', 'Import pairing link'),
+                      child: Tooltip(
+                        message: s.t('페어링 링크 가져오기', 'Import pairing link'),
+                        child: FilledButton.tonalIcon(
+                          key: const ValueKey('hubs-pairing-import-btn'),
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            visualDensity: VisualDensity.standard,
+                            tapTargetSize: MaterialTapTargetSize.padded,
+                          ),
+                          onPressed: () => _openPairingImportDialog(s),
+                          icon: const Icon(Icons.link_rounded, size: 18),
+                          label: Text(s.t('링크 가져오기', 'Import Link')),
+                        ),
+                      ),
+                    ),
+                    if (active != null && !controller.isDemoMode)
+                      Semantics(
+                        button: true,
+                        label: s.t('현재 허브 페어링 링크 복사', 'Share active hub pairing link'),
+                        child: Tooltip(
+                          message: s.t('페어링 링크 공유/복사', 'Copy pairing link'),
+                          child: OutlinedButton.icon(
+                            key: const ValueKey('hubs-pairing-share-btn'),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(48, 48),
+                              visualDensity: VisualDensity.standard,
+                              tapTargetSize: MaterialTapTargetSize.padded,
+                            ),
+                            onPressed: () => _openPairingShareDialog(s, active),
+                            icon: const Icon(Icons.share_outlined, size: 18),
+                            label: Text(s.t('페어링 링크 공유', 'Share Link')),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_onboardingLoaded && !_onboardingDismissed) ...[
+          const SizedBox(height: 6),
+          _buildOnboardingChecklistCard(context, s),
+        ],
+        const SizedBox(height: 12),
         Text(
           s.t('알림 · 푸시', 'Notifications & Push'),
           style: const TextStyle(
@@ -696,7 +1194,189 @@ class HubsTab extends StatelessWidget {
                 value: controller.hapticsEnabled,
                 onChanged: (v) => controller.setHapticsEnabled(v),
               ),
+              const Divider(height: 1, indent: 54),
+              SwitchListTile(
+                key: const ValueKey('hubs-quiet-hours-switch'),
+                secondary: const Icon(Icons.bedtime_outlined, size: 21),
+                title: Text(
+                  s.t('방해금지 시간 (DND)', 'Quiet Hours (DND)'),
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: Text(
+                  controller.quietHoursEnabled
+                      ? s.t(
+                          '${_formatHourLabel(controller.quietStartHour)} – ${_formatHourLabel(controller.quietEndHour)} 알림 일시 중지',
+                          'Mute alerts ${_formatHourLabel(controller.quietStartHour)} – ${_formatHourLabel(controller.quietEndHour)}',
+                        )
+                      : s.t(
+                          '야간 시간대 푸시 알림 일시 중지 (${_formatHourLabel(controller.quietStartHour)} – ${_formatHourLabel(controller.quietEndHour)})',
+                          'Silence push alerts overnight (${_formatHourLabel(controller.quietStartHour)} – ${_formatHourLabel(controller.quietEndHour)})',
+                        ),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+                value: controller.quietHoursEnabled,
+                onChanged: (v) => controller.setQuietHours(enabled: v),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Semantics(
+                      button: true,
+                      label: s.t('방해금지 시작 시각 변경', 'Change quiet hours start'),
+                      child: Tooltip(
+                        message: s.t('시작 시각 선택', 'Select start hour'),
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('hubs-quiet-start-btn'),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            visualDensity: VisualDensity.standard,
+                            tapTargetSize: MaterialTapTargetSize.padded,
+                          ),
+                          onPressed: () => _pickQuietHour(s, isStart: true),
+                          icon: const Icon(Icons.nights_stay_outlined, size: 17),
+                          label: Text(
+                            s.t(
+                              '시작 ${_formatHourLabel(controller.quietStartHour)}',
+                              'Start ${_formatHourLabel(controller.quietStartHour)}',
+                            ),
+                            style: const TextStyle(
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Semantics(
+                      button: true,
+                      label: s.t('방해금지 종료 시각 변경', 'Change quiet hours end'),
+                      child: Tooltip(
+                        message: s.t('종료 시각 선택', 'Select end hour'),
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('hubs-quiet-end-btn'),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            visualDensity: VisualDensity.standard,
+                            tapTargetSize: MaterialTapTargetSize.padded,
+                          ),
+                          onPressed: () => _pickQuietHour(s, isStart: false),
+                          icon: const Icon(Icons.wb_twilight_outlined, size: 17),
+                          label: Text(
+                            s.t(
+                              '종료 ${_formatHourLabel(controller.quietEndHour)}',
+                              'End ${_formatHourLabel(controller.quietEndHour)}',
+                            ),
+                            style: const TextStyle(
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          key: const ValueKey('hubs-prefs-backup-card'),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.settings_backup_restore_rounded,
+                      size: 18,
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? AppColors.teal
+                          : AppColors.chatUnreadLight,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        s.t('로컬 UI 설정 백업 · 복원', 'Local UI Prefs Backup & Restore'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  s.t(
+                    '허용된 peers_bridge.* UI 설정만 JSON으로 내보내거나 복원합니다 (인증 토큰 제외).',
+                    'Export or restore strictly allowlisted peers_bridge.* UI prefs as JSON (excludes auth tokens).',
+                  ),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? AppColors.darkSoft
+                        : AppColors.slateLightText,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    Semantics(
+                      button: true,
+                      label: s.t('UI 설정 JSON 내보내기', 'Export UI preferences JSON'),
+                      child: Tooltip(
+                        message: s.t('JSON 복사', 'Copy JSON'),
+                        child: FilledButton.tonalIcon(
+                          key: const ValueKey('hubs-prefs-export-btn'),
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            visualDensity: VisualDensity.standard,
+                            tapTargetSize: MaterialTapTargetSize.padded,
+                          ),
+                          onPressed: () => _exportUiPrefs(s),
+                          icon: const Icon(Icons.copy_all_outlined, size: 17),
+                          label: Text(s.t('JSON 내보내기', 'Export JSON')),
+                        ),
+                      ),
+                    ),
+                    Semantics(
+                      button: true,
+                      label: s.t('UI 설정 JSON 복원', 'Import UI preferences JSON'),
+                      child: Tooltip(
+                        message: s.t('JSON 붙여넣기 복원', 'Paste JSON to restore'),
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('hubs-prefs-import-btn'),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            visualDensity: VisualDensity.standard,
+                            tapTargetSize: MaterialTapTargetSize.padded,
+                          ),
+                          onPressed: () => _openImportUiPrefsDialog(s),
+                          icon: const Icon(Icons.download_outlined, size: 17),
+                          label: Text(s.t('JSON 복원', 'Import JSON')),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 18),
@@ -971,7 +1651,7 @@ class HubsTab extends StatelessWidget {
           s: s,
           controller: controller,
           launch: _launch,
-          preferInAppUpdater: launcher == null,
+          preferInAppUpdater: widget.launcher == null,
           isPlayStoreBuild: _isPlayStoreBuild,
         ),
         if (!controller.githubStarred) ...[
@@ -996,6 +1676,493 @@ class HubsTab extends StatelessWidget {
             onAlreadyStarred: () => controller.markGithubStarred(),
           ),
         ],
+      ],
+    );
+  }
+
+  Widget _buildOnboardingChecklistCard(BuildContext context, AppStrings s) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accentFg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final emeraldFg = isDark ? AppColors.emerald : AppColors.emeraldLightText;
+    final mutedFg = isDark ? AppColors.darkSoft : AppColors.slateLightText;
+
+    final steps = <(bool, String)>[
+      (
+        controller.activeHub != null &&
+            !controller.isDemoMode &&
+            controller.connectionState == HubConnectionState.live,
+        s.t('허브 연결 완료', 'Connect a live hub'),
+      ),
+      (
+        controller.mePeer != null,
+        s.t('사람 운영자(나) 등록', 'Register human operator'),
+      ),
+      (
+        controller.botPeers.isNotEmpty,
+        s.t('AI 봇 1대 이상 연결', 'Connect at least one AI bot'),
+      ),
+      (
+        controller.notificationsEnabled || controller.quietHoursEnabled,
+        s.t('알림 또는 방해금지 시간 설정', 'Configure alerts or Quiet Hours'),
+      ),
+    ];
+    final doneCount = steps.where((st) => st.$1).length;
+
+    return Card(
+      key: const ValueKey('hubs-onboarding-card'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 6, 6, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.checklist_rounded, size: 19, color: accentFg),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    s.t('시작 체크리스트', 'Getting Started Checklist'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? AppColors.primaryBg
+                        : const Color(0xFFE0F5F1),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '$doneCount/${steps.length}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      color: isDark
+                          ? AppColors.primaryText
+                          : AppColors.chatUnreadLight,
+                    ),
+                  ),
+                ),
+                Semantics(
+                  button: true,
+                  label: s.t('체크리스트 숨기기', 'Dismiss onboarding checklist'),
+                  child: IconButton(
+                    key: const ValueKey('hubs-onboarding-dismiss-btn'),
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      visualDensity: VisualDensity.standard,
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                    ),
+                    tooltip: s.t('숨기기', 'Dismiss'),
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                    onPressed: _dismissOnboarding,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final useTwoColumns = constraints.maxWidth >= 520;
+                  const colSpacing = 12.0;
+                  final itemWidth = useTwoColumns
+                      ? (constraints.maxWidth - colSpacing) / 2
+                      : constraints.maxWidth;
+                  return Wrap(
+                    spacing: colSpacing,
+                    runSpacing: 4,
+                    children: [
+                      for (final step in steps)
+                        SizedBox(
+                          width: itemWidth,
+                          child: Row(
+                            children: [
+                              Icon(
+                                step.$1
+                                    ? Icons.check_circle_rounded
+                                    : Icons.radio_button_unchecked_rounded,
+                                size: 16,
+                                color: step.$1 ? emeraldFg : mutedFg,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  step.$2,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: step.$1
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                    color: step.$1 ? null : mutedFg,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PairingImportDialog extends StatefulWidget {
+  const _PairingImportDialog({required this.s});
+
+  final AppStrings s;
+
+  @override
+  State<_PairingImportDialog> createState() => _PairingImportDialogState();
+}
+
+class _PairingImportDialogState extends State<_PairingImportDialog> {
+  final TextEditingController _ctrl = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final res = parseHubPairingFragmentUri(_ctrl.text);
+    if (!res.ok) {
+      setState(() => _error = res.error);
+      return;
+    }
+    Navigator.of(context).pop(res.payload);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.s;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final roseFg = isDark ? AppColors.rose : AppColors.roseLightText;
+    return AlertDialog(
+      key: const ValueKey('hubs-pairing-import-dialog'),
+      title: Text(
+        s.t('페어링 링크 가져오기', 'Import Pairing Link'),
+        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              s.t(
+                'peersbridge://pair#url=...&name=...&token=... 형식의 #fragment 링크를 붙여넣으세요.',
+                'Paste a #fragment link such as peersbridge://pair#url=...&name=...&token=...',
+              ),
+              style: const TextStyle(fontSize: 12.5),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const ValueKey('hubs-pairing-input'),
+              controller: _ctrl,
+              autocorrect: false,
+              maxLines: 3,
+              minLines: 2,
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              decoration: InputDecoration(
+                hintText: 'peersbridge://pair#url=https://...',
+                labelText: s.t('페어링 링크', 'Pairing URI'),
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _error!,
+                key: const ValueKey('hubs-pairing-error'),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: roseFg,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          style: TextButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            visualDensity: VisualDensity.standard,
+            tapTargetSize: MaterialTapTargetSize.padded,
+          ),
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(s.t('취소', 'Cancel')),
+        ),
+        FilledButton(
+          key: const ValueKey('hubs-pairing-submit-btn'),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            visualDensity: VisualDensity.standard,
+            tapTargetSize: MaterialTapTargetSize.padded,
+          ),
+          onPressed: _submit,
+          child: Text(s.t('연결', 'Connect')),
+        ),
+      ],
+    );
+  }
+}
+
+class _PairingShareDialog extends StatefulWidget {
+  const _PairingShareDialog({required this.s, required this.hub});
+
+  final AppStrings s;
+  final HubProfile hub;
+
+  @override
+  State<_PairingShareDialog> createState() => _PairingShareDialogState();
+}
+
+class _PairingShareDialogState extends State<_PairingShareDialog> {
+  bool _includeToken = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.s;
+    final uri = buildHubPairingFragmentUri(
+      url: widget.hub.url,
+      name: widget.hub.name,
+      token: _includeToken ? widget.hub.token : '',
+    );
+    return AlertDialog(
+      key: const ValueKey('hubs-pairing-share-dialog'),
+      title: Text(
+        s.t('페어링 링크 공유', 'Share Pairing Link'),
+        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              s.t(
+                '모든 값은 URL #fragment에만 인코딩되어 서버 로그에 남지 않습니다.',
+                'All fields are encoded strictly in the URL #fragment so tokens never hit server logs.',
+              ),
+              style: const TextStyle(fontSize: 12.5),
+            ),
+            if (widget.hub.token.trim().isNotEmpty) ...[
+              const SizedBox(height: 6),
+              SwitchListTile(
+                key: const ValueKey('hubs-pairing-include-token-switch'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  s.t('허브 토큰 포함 (#fragment)', 'Include Hub Token (#fragment)'),
+                  style: const TextStyle(fontSize: 13),
+                ),
+                value: _includeToken,
+                onChanged: (v) => setState(() => _includeToken = v),
+              ),
+            ],
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Theme.of(
+                  context,
+                ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: SelectableText(
+                uri,
+                key: const ValueKey('hubs-pairing-preview-text'),
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          style: TextButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            visualDensity: VisualDensity.standard,
+            tapTargetSize: MaterialTapTargetSize.padded,
+          ),
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(s.t('닫기', 'Close')),
+        ),
+        FilledButton.icon(
+          key: const ValueKey('hubs-pairing-copy-btn'),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            visualDensity: VisualDensity.standard,
+            tapTargetSize: MaterialTapTargetSize.padded,
+          ),
+          onPressed: () async {
+            await Clipboard.setData(ClipboardData(text: uri));
+            if (!context.mounted) return;
+            Navigator.of(context).pop();
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                SnackBar(
+                  content: Text(
+                    s.t('페어링 링크를 복사했습니다.', 'Copied pairing link.'),
+                  ),
+                ),
+              );
+          },
+          icon: const Icon(Icons.copy_rounded, size: 17),
+          label: Text(s.t('링크 복사', 'Copy Link')),
+        ),
+      ],
+    );
+  }
+}
+
+class _PrefsBackupImportDialog extends StatefulWidget {
+  const _PrefsBackupImportDialog({required this.s});
+
+  final AppStrings s;
+
+  @override
+  State<_PrefsBackupImportDialog> createState() =>
+      _PrefsBackupImportDialogState();
+}
+
+class _PrefsBackupImportDialogState extends State<_PrefsBackupImportDialog> {
+  final TextEditingController _ctrl = TextEditingController();
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final res = await importAllowlistedUiPrefsJson(prefs, _ctrl.text);
+      if (!mounted) return;
+      if (!res.ok) {
+        setState(() {
+          _busy = false;
+          _error = res.error;
+        });
+        return;
+      }
+      Navigator.of(context).pop(res);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = e.toString();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.s;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final roseFg = isDark ? AppColors.rose : AppColors.roseLightText;
+    return AlertDialog(
+      key: const ValueKey('hubs-prefs-import-dialog'),
+      title: Text(
+        s.t('UI 설정 JSON 복원', 'Restore UI Prefs JSON'),
+        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              s.t(
+                '내보낸 JSON을 붙여넣으세요. 허용된 peers_bridge.* UI 키만 반영됩니다.',
+                'Paste exported JSON. Only allowlisted peers_bridge.* UI keys are applied.',
+              ),
+              style: const TextStyle(fontSize: 12.5),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const ValueKey('hubs-prefs-import-input'),
+              controller: _ctrl,
+              autocorrect: false,
+              maxLines: 5,
+              minLines: 3,
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              decoration: InputDecoration(
+                hintText: '{"prefs": {"peers_bridge.fontScale": 1.15}}',
+                labelText: s.t('백업 JSON', 'Backup JSON'),
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _error!,
+                key: const ValueKey('hubs-prefs-import-error'),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: roseFg,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          style: TextButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            visualDensity: VisualDensity.standard,
+            tapTargetSize: MaterialTapTargetSize.padded,
+          ),
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          child: Text(s.t('취소', 'Cancel')),
+        ),
+        FilledButton(
+          key: const ValueKey('hubs-prefs-import-submit-btn'),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            visualDensity: VisualDensity.standard,
+            tapTargetSize: MaterialTapTargetSize.padded,
+          ),
+          onPressed: _busy ? null : _submit,
+          child: Text(s.t('복원', 'Restore')),
+        ),
       ],
     );
   }
