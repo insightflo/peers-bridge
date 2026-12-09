@@ -60,6 +60,30 @@ EXPECTED_EYE_STYLES = (
     "happy_arc",
 )
 EXPECTED_SHAPES = ("circle", "squircle", "hex", "badge")
+EXPECTED_SHAPE_LABELS = {
+    "circle": ("원형", "Circle"),
+    "squircle": ("네모", "Square"),
+    "hex": ("육각", "Hexagon"),
+    "badge": ("물결", "Scallop"),
+}
+EXPECTED_SLIME_BODY_SHAPES = {
+    "circle": {
+        "d": "M50,9 C74,9 91,26 91,50 C91,74 74,91 50,91 C26,91 9,74 9,50 C9,26 26,9 50,9 Z",
+        "hi": [36, 26, 19, 10, -28],
+    },
+    "squircle": {
+        "d": "M50,10 C80,10 90,20 90,50 C90,80 80,90 50,90 C20,90 10,80 10,50 C10,20 20,10 50,10 Z",
+        "hi": [35, 25, 22, 10, -22],
+    },
+    "hex": {
+        "d": "M50,8 C59,8 78,19 85,27 C91,34 91,42 91,50 C91,58 91,66 85,73 C78,81 59,92 50,92 C41,92 22,81 15,73 C9,66 9,58 9,50 C9,42 9,34 15,27 C22,19 41,8 50,8 Z",
+        "hi": [37, 25, 19, 10, -24],
+    },
+    "badge": {
+        "d": "M50,9 C59,9 64,15 71,16 C79,17 85,23 85,31 C85,38 91,43 91,50 C91,57 85,62 85,69 C85,77 79,83 71,84 C64,85 59,91 50,91 C41,91 36,85 29,84 C21,83 15,77 15,69 C15,62 9,57 9,50 C9,43 15,38 15,31 C15,23 21,17 29,16 C36,15 41,9 50,9 Z",
+        "hi": [37, 27, 18, 9, -24],
+    },
+}
 EXPECTED_COLORS = ("coral", "indigo", "mint", "amber", "emerald", "ocean", "rose", "slate")
 EXPECTED_SLIME_KEYFRAMES = (
     "slime-breathe",
@@ -161,8 +185,11 @@ class BotAvatarPureHelperTests(unittest.TestCase):
 console.log(JSON.stringify({
   chars: BOT_AVATAR_CHARACTERS.map(c => c.id),
   shapes: BOT_AVATAR_SHAPES.map(s => s.id),
+  shapeLabels: Object.fromEntries(BOT_AVATAR_SHAPES.map(s => [s.id, [s.nameKo, s.nameEn]])),
   colors: BOT_AVATAR_COLORS.map(c => c.id),
   colorSlimeBound: BOT_AVATAR_COLORS.every(c => c.slime === SLIME_BODY_PALETTES[c.id]),
+  slimeBodyShapes: SLIME_BODY_SHAPES,
+  fallbackBodyShape: getSlimeBodyShape('unknown-shape'),
   slimeShapes: SLIME_SHAPES,
   slimePalettes: SLIME_BODY_PALETTES,
   eyeInk: SLIME_EYE_INK,
@@ -172,10 +199,24 @@ console.log(JSON.stringify({
         )
         self.assertEqual(tuple(res["chars"]), EXPECTED_CHARACTERS)
         self.assertEqual(tuple(res["shapes"]), EXPECTED_SHAPES)
+        for sh_id, (exp_ko, exp_en) in EXPECTED_SHAPE_LABELS.items():
+            self.assertEqual(tuple(res["shapeLabels"][sh_id]), (exp_ko, exp_en))
         self.assertEqual(tuple(res["colors"]), EXPECTED_COLORS)
         self.assertTrue(res["colorSlimeBound"])
         self.assertEqual(res["eyeInk"], "#1C1726")
         self.assertEqual(res["eyeSoft"], "#342B44")
+
+        body_shapes = res["slimeBodyShapes"]
+        self.assertEqual(tuple(body_shapes.keys()), EXPECTED_SHAPES)
+        seen_body_paths = set()
+        for sh_id in EXPECTED_SHAPES:
+            with self.subTest(body_shape=sh_id):
+                entry = body_shapes[sh_id]
+                self.assertEqual(entry["d"], EXPECTED_SLIME_BODY_SHAPES[sh_id]["d"])
+                self.assertEqual(entry["hi"], EXPECTED_SLIME_BODY_SHAPES[sh_id]["hi"])
+                seen_body_paths.add(entry["d"])
+        self.assertEqual(len(seen_body_paths), 4, "SLIME_BODY_SHAPES must define 4 distinct body paths")
+        self.assertEqual(res["fallbackBodyShape"], EXPECTED_SLIME_BODY_SHAPES["squircle"])
 
         slime_shapes = res["slimeShapes"]
         self.assertEqual(tuple(slime_shapes.keys()), EXPECTED_CHARACTERS)
@@ -376,6 +417,173 @@ console.log(JSON.stringify({
                 self.assertGreaterEqual(info["eyeChildrenCount"], 2)
                 self.assertEqual(info["defCount"], 4)
 
+    def test_create_bot_slime_svg_and_topology_morph_body_path_by_shape(self) -> None:
+        res = _run_node_json(
+            r"""
+const NS = 'http://www.w3.org/2000/svg';
+let theme = 'dark';
+const text = v => (v == null ? '' : String(v));
+function makeNode(ns, tag) {
+  return {
+    ns,
+    tag,
+    className: '',
+    dataset: {},
+    attrs: {},
+    styleMap: {},
+    children: [],
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    append(...nodes) { for (const n of nodes) if (n) this.children.push(n); },
+    style: {
+      setProperty(k, v) { this._owner.styleMap[k] = String(v); },
+    },
+  };
+}
+const document = {
+  createElementNS(ns, tag) {
+    const n = makeNode(ns, tag);
+    n.style._owner = n;
+    return n;
+  },
+  createElement(tag) {
+    const n = makeNode('html', tag);
+    n.style._owner = n;
+    return n;
+  },
+};
+function el(tag, className, content) {
+  const n = document.createElement(tag);
+  if (className) n.className = className;
+  if (content != null) n.textContent = text(content);
+  return n;
+}
+function svg(tag, attrs = {}, content) {
+  const node = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, text(v));
+  if (content != null) node.textContent = text(content);
+  return node;
+}
+"""
+            + self.helpers_js
+            + "\n"
+            + self.svg_engine_js
+            + "\n"
+            + _extract_js_block(self.html, "function resolveLivePeerSlimeState(", "let botAvPeerId = '';")
+            + r"""
+function walk(node, fn) {
+  fn(node);
+  for (const ch of node.children) walk(ch, fn);
+}
+function inspectSlime(root) {
+  let bodyPathD = '';
+  let clipPathD = '';
+  let hiEllipse = null;
+  let eyePaths = [];
+  walk(root, n => {
+    if (n.tag === 'path' && n.attrs.class === 'slime-body-path') bodyPathD = n.attrs.d;
+    if (n.tag === 'clipPath' && n.children[0]) clipPathD = n.children[0].attrs.d;
+    if (n.tag === 'ellipse' && n.attrs.fill && n.attrs.fill.startsWith('url(#slime-hi-')) {
+      hiEllipse = [Number(n.attrs.cx), Number(n.attrs.cy), Number(n.attrs.rx), Number(n.attrs.ry), n.attrs.transform];
+    }
+    if (n.attrs.class === 'slime-eyes') {
+      eyePaths = n.children.map(c => c.attrs.d);
+    }
+  });
+  return {
+    shapeAttr: root.attrs['data-slime-shape'],
+    charAttr: root.attrs['data-slime-char'],
+    colorAttr: root.attrs['data-slime-color'],
+    stateAttr: root.attrs['data-slime-state'],
+    bodyPathD,
+    clipPathD,
+    hiEllipse,
+    eyePaths,
+  };
+}
+
+const byShape = {};
+const topoByShape = {};
+const badgeByShape = {};
+const topoDefs = svg('defs');
+
+for (const shape of ['circle', 'squircle', 'hex', 'badge']) {
+  const s = createBotSlimeSvg({ character: 'openbot', shape, color: 'coral' }, { state: 'online', seed: 'ob-' + shape });
+  byShape[shape] = inspectSlime(s);
+
+  const tg = renderTopologySlime(topoDefs, 'openbot', 'coral', 'busy', 'topo-' + shape, { shape });
+  const tInfo = inspectSlime(tg);
+  tInfo.clipPathD = '';
+  walk(topoDefs, n => {
+    if (n.tag === 'clipPath' && n.attrs.id && tg.children[0]) {
+      const inner = tg.children[0].children.find(c => c.attrs['clip-path'] === 'url(#' + n.attrs.id + ')');
+      if (inner && n.children[0]) tInfo.clipPathD = n.children[0].attrs.d;
+    }
+  });
+  topoByShape[shape] = tInfo;
+
+  const badge = createBotAvatarEl(
+    { id: 'ob-' + shape, alias: 'OpenBot', avatar_character: 'openbot', avatar_shape: shape, avatar_color: 'coral' },
+    'md',
+    { state: 'online' },
+  );
+  badgeByShape[shape] = {
+    className: badge.className,
+    avatarShape: badge.dataset.avatarShape,
+    botAvatarShape: badge.dataset.botAvatarShape,
+    svgShape: badge.children[0].children[0].attrs['data-slime-shape'],
+    bodyPathD: inspectSlime(badge.children[0].children[0]).bodyPathD,
+  };
+}
+
+const fallback = inspectSlime(createBotSlimeSvg({ character: 'openbot', shape: 'invalid', color: 'coral' }));
+console.log(JSON.stringify({ byShape, topoByShape, badgeByShape, fallback }));
+"""
+        )
+        body_paths = []
+        topo_paths = []
+        first_eyes = res["byShape"]["circle"]["eyePaths"]
+        self.assertEqual(len(first_eyes), 4)
+        self.assertTrue(first_eyes[0].startswith("M25.5,43.5"))
+        self.assertTrue(first_eyes[1].startswith("M57.5,43.5"))
+
+        for sh in EXPECTED_SHAPES:
+            exp_d = EXPECTED_SLIME_BODY_SHAPES[sh]["d"]
+            exp_hi = EXPECTED_SLIME_BODY_SHAPES[sh]["hi"]
+            with self.subTest(morph_shape=sh):
+                info = res["byShape"][sh]
+                self.assertEqual(info["shapeAttr"], sh)
+                self.assertEqual(info["charAttr"], "openbot")
+                self.assertEqual(info["colorAttr"], "coral")
+                self.assertEqual(info["stateAttr"], "online")
+                self.assertEqual(info["bodyPathD"], exp_d)
+                self.assertEqual(info["clipPathD"], exp_d)
+                self.assertEqual(info["hiEllipse"][:4], exp_hi[:4])
+                self.assertEqual(info["hiEllipse"][4], f"rotate({exp_hi[4]} {exp_hi[0]} {exp_hi[1]})")
+                self.assertEqual(info["eyePaths"], first_eyes, "Morphing body shape must keep character eyes intact")
+                body_paths.append(info["bodyPathD"])
+
+                tinfo = res["topoByShape"][sh]
+                self.assertEqual(tinfo["shapeAttr"], sh)
+                self.assertEqual(tinfo["charAttr"], "openbot")
+                self.assertEqual(tinfo["stateAttr"], "busy")
+                self.assertEqual(tinfo["bodyPathD"], exp_d)
+                self.assertEqual(tinfo["clipPathD"], exp_d)
+                self.assertEqual(tinfo["eyePaths"], first_eyes)
+                topo_paths.append(tinfo["bodyPathD"])
+
+                binfo = res["badgeByShape"][sh]
+                self.assertIn(f"shape-{sh}", binfo["className"])
+                self.assertIn(f"bot-av--shape-{sh}", binfo["className"])
+                self.assertEqual(binfo["avatarShape"], sh)
+                self.assertEqual(binfo["botAvatarShape"], sh)
+                self.assertEqual(binfo["svgShape"], sh)
+                self.assertEqual(binfo["bodyPathD"], exp_d)
+
+        self.assertEqual(len(set(body_paths)), 4, "4 shapes must produce 4 distinct SVG body paths")
+        self.assertEqual(len(set(topo_paths)), 4, "4 shapes in topology must produce 4 distinct SVG body paths")
+        self.assertEqual(res["fallback"]["shapeAttr"], "squircle")
+        self.assertEqual(res["fallback"]["bodyPathD"], EXPECTED_SLIME_BODY_SHAPES["squircle"]["d"])
+
     def test_resolve_bot_avatar_explicit_override_inference_fallback_and_human_skip(self) -> None:
         res = _run_node_json(
             self.helpers_js
@@ -531,10 +739,13 @@ class BotAvatarStaticA11yAndSecurityTests(unittest.TestCase):
         for required in (
             "'/api/peers/' + encodeURIComponent(peerId) + '/avatar'",
             "const SLIME_BODY_PALETTES =",
+            "const SLIME_BODY_SHAPES =",
             "const SLIME_SHAPES =",
+            "function getSlimeBodyShape(",
             "function resolvePeerSlimeState(peer,",
             "function resolveBotAvatar(peer)",
             "function createSlimeSvgEl(",
+            "function createBotSlimeSvg(",
             "function renderTopologySlime(",
             "function createBotAvatarEl(peer,",
             "let slimeSvgUid = 0;",
@@ -547,17 +758,46 @@ class BotAvatarStaticA11yAndSecurityTests(unittest.TestCase):
             'id="botAvMotionOnline"',
             'id="botAvMotionBusy"',
             'id="botAvMotionOffline"',
+            "bigAv.id = 'botAvatarPreview'",
+            "bot-av-shape-slime",
+            "봇 모양",
+            "눈 표정 · 캐릭터 (14종 + 자동)",
+            "슬라임 색상",
         ):
             self.assertIn(required, self.html)
 
-        # Topology SVG must use native vector slime <g>, NOT <image href=...> PNG tags
+        # Topology SVG must use native vector slime <g> with NO outer frame/ring boxing the silhouette
         topo_fn = _extract_js_block(self.html, "function renderTopology()", "function appendArcEndpointDots(")
         self.assertIn("renderTopologySlime(", topo_fn)
         self.assertNotIn("svg('image'", topo_fn)
+        self.assertNotIn("ringAttrs", topo_fn)
+        self.assertNotIn("svg('polygon'", topo_fn)
 
-        # All 4 shapes & 8 colors present in CSS
+        # Frameless .bot-avatar-badge & shape classes: NO background box, NO border, NO clip-path frame
+        for sel in (".bot-av", ".bot-avatar-badge", ".bot-av-inner"):
+            with self.subTest(frameless_selector=sel):
+                bg = _extract_css_decl(self.html, sel, "background").replace(" ", "")
+                bd = _extract_css_decl(self.html, sel, "border").replace(" ", "")
+                bs = _extract_css_decl(self.html, sel, "box-shadow").replace(" ", "")
+                cp = _extract_css_decl(self.html, sel, "clip-path").replace(" ", "")
+                ov = _extract_css_decl(self.html, sel, "overflow").replace(" ", "")
+                self.assertEqual(bg, "transparent!important")
+                self.assertEqual(bd, "none!important")
+                self.assertEqual(bs, "none!important")
+                self.assertEqual(cp, "none!important")
+                self.assertEqual(ov, "visible")
+
+        slime_svg_w = _extract_css_decl(self.html, ".slime-svg", "width").replace(" ", "")
+        slime_svg_h = _extract_css_decl(self.html, ".slime-svg", "height").replace(" ", "")
+        slime_svg_filter = _extract_css_decl(self.html, ".slime-svg", "filter")
+        self.assertEqual(slime_svg_w, "100%")
+        self.assertEqual(slime_svg_h, "100%")
+        self.assertIn("drop-shadow(", slime_svg_filter)
+
+        # All 4 shapes (both semantic .shape-* and .bot-av--shape-*) & 8 colors present in CSS without polygon clip frame
         for sh in EXPECTED_SHAPES:
             self.assertIn(f".bot-av--shape-{sh}", self.html)
+            self.assertIn(f".shape-{sh}", self.html)
         for col in EXPECTED_COLORS:
             self.assertIn(f".bot-av--color-{col}", self.html)
 
@@ -587,6 +827,12 @@ class BotAvatarStaticA11yAndSecurityTests(unittest.TestCase):
             "inspectorAvatarBtn",
             "ktmRoomAvatarBtn",
             "#botAvDialogTitle",
+            "#botAvShapeHeading",
+            "#botAvCharHeading",
+            "#botAvColorHeading",
+            "Bot Shape",
+            "Expression · Character (14 + Auto)",
+            "Slime Color",
             "#botAvRandomBtn",
             "#botAvResetBtn",
             "botAvMotionPill",
@@ -604,8 +850,10 @@ class BotAvatarStaticA11yAndSecurityTests(unittest.TestCase):
         av_css = self.html[av_css_start:style_end]
         self.assertIn("@media (prefers-reduced-motion: reduce)", av_css)
         self.assertIn(":focus-visible", av_css)
+        self.assertIn(".peer-avatar-btn:focus-visible", av_css)
         self.assertIn(".bot-avatar-badge:hover .slime-body", av_css)
         self.assertIn(".slime-pop", av_css)
+        self.assertNotIn("clip-path:polygon(", av_css.replace(" ", ""))
 
         # Verify reduced-motion explicitly disables .slime-body, .slime-eyes, .slime-pop
         rm_idx = av_css.index("@media (prefers-reduced-motion: reduce)")
