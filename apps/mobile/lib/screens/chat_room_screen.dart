@@ -376,16 +376,26 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     } catch (_) {}
   }
 
+  static _ChatDensity _parseChatDensity(String value) =>
+      value == 'compact' ? _ChatDensity.compact : _ChatDensity.comfortable;
+
+  static String _chatDensityValue(_ChatDensity density) =>
+      density == _ChatDensity.compact ? 'compact' : 'comfortable';
+
   Future<void> _loadChatDensity() async {
+    final initialControllerDensity = widget.controller.chatDensity;
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getString(_chatDensityStorageKey);
       if (!mounted || saved == null) return;
-      final next = saved == 'compact'
-          ? _ChatDensity.compact
-          : _ChatDensity.comfortable;
+      if (widget.controller.chatDensity != initialControllerDensity) return;
+      final next = _parseChatDensity(saved);
       if (next != _chatDensity) {
         setState(() => _chatDensity = next);
+      }
+      final nextValue = _chatDensityValue(next);
+      if (widget.controller.chatDensity != nextValue) {
+        await widget.controller.setChatDensity(nextValue);
       }
     } catch (_) {}
   }
@@ -396,11 +406,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         : _ChatDensity.compact;
     setState(() => _chatDensity = next);
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        _chatDensityStorageKey,
-        next == _ChatDensity.compact ? 'compact' : 'comfortable',
-      );
+      await widget.controller.setChatDensity(_chatDensityValue(next));
     } catch (_) {}
   }
 
@@ -1054,6 +1060,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   void initState() {
     super.initState();
     widget.controller.addListener(_onStateChanged);
+    _chatDensity = _parseChatDensity(widget.controller.chatDensity);
     _scrollCtrl.addListener(_onScroll);
     _textCtrl.addListener(_onComposerTextChanged);
     _voiceSub = _voice.events.listen(_onVoiceEvent);
@@ -1406,6 +1413,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         });
       }
       widget.controller.addListener(_onStateChanged);
+      _chatDensity = _parseChatDensity(widget.controller.chatDensity);
     }
     if (oldWidget.roomId != widget.roomId ||
         oldWidget.controller != widget.controller) {
@@ -2145,6 +2153,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   void _onStateChanged() {
     if (!mounted) return;
+    final controllerDensity = _parseChatDensity(widget.controller.chatDensity);
+    if (controllerDensity != _chatDensity) {
+      setState(() => _chatDensity = controllerDensity);
+    }
     if (_starredStorageKey != _loadedStarredStorageKey) {
       _starredMsgIds = {};
       unawaited(_loadStarredMessages());

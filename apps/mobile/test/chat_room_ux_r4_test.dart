@@ -1118,4 +1118,90 @@ void main() {
       );
     },
   );
+
+  group('R4 Seam — ChatRoomScreen <-> HubController chatDensity unification', () {
+    testWidgets(
+      'toggling density in ChatRoomScreen updates controller.chatDensity and controller.setChatDensity reflects in ChatRoomScreen',
+      (tester) async {
+        final fake = _R4FakeHub();
+        final controller = await _createController(fake);
+        addTearDown(() async {
+          controller.dispose();
+          await fake.dispose();
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildLightTheme(),
+            home: ChatRoomScreen(controller: controller, roomId: 'direct:b1'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(controller.chatDensity, 'comfortable');
+        expect(
+          tester.getSize(find.byKey(const ValueKey('msg-avatar-1'))).width,
+          36.0,
+        );
+        expect(
+          tester
+              .widget<AnimatedContainer>(
+                find.byKey(const ValueKey('msg-bubble-1')),
+              )
+              .padding,
+          const EdgeInsets.symmetric(horizontal: 11.5, vertical: 8),
+        );
+
+        // Toggle density from ChatRoomScreen overflow menu -> updates HubController immediately.
+        await tester.tap(find.byKey(const ValueKey('chat-room-menu-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('chat-menu-density')));
+        await tester.pumpAndSettle();
+
+        expect(controller.chatDensity, 'compact');
+        expect(
+          tester.getSize(find.byKey(const ValueKey('msg-avatar-1'))).width,
+          28.0,
+        );
+        expect(
+          tester
+              .widget<AnimatedContainer>(
+                find.byKey(const ValueKey('msg-bubble-1')),
+              )
+              .padding,
+          const EdgeInsets.symmetric(horizontal: 9, vertical: 5.5),
+        );
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getString('peers_bridge.chatDensity'), 'compact');
+
+        // Vice versa: updating HubController (e.g. from HubsTab SegmentedButton) reflects live in ChatRoomScreen.
+        await controller.setChatDensity('comfortable');
+        await tester.pumpAndSettle();
+
+        expect(controller.chatDensity, 'comfortable');
+        expect(
+          tester.getSize(find.byKey(const ValueKey('msg-avatar-1'))).width,
+          36.0,
+        );
+        expect(
+          tester
+              .widget<AnimatedContainer>(
+                find.byKey(const ValueKey('msg-bubble-1')),
+              )
+              .padding,
+          const EdgeInsets.symmetric(horizontal: 11.5, vertical: 8),
+        );
+
+        await controller.setChatDensity('compact');
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSize(find.byKey(const ValueKey('msg-avatar-1'))).width,
+          28.0,
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
+  });
 }
