@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -11,6 +12,175 @@ import '../models/hub_models.dart';
 import '../services/voice_service.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
+
+/// SharedPreferences key for quick-switch voice language (`'auto'`, `'ko'`, `'en'`).
+const String kVoiceLangPrefKey = 'peers_bridge.voiceLang';
+
+/// SharedPreferences key for persisted recent voice transcripts (last 10).
+const String kRecentVoiceTranscriptsPrefKey =
+    'peers_bridge.recentVoiceTranscripts';
+
+/// Maximum number of recent voice transcripts retained in persistence.
+const int kMaxRecentVoiceTranscripts = 10;
+
+/// Normalizes a raw voice language value to `'auto'`, `'ko'`, or `'en'`.
+String normalizeQuickVoiceLang(String? raw) {
+  final v = (raw ?? '').trim().toLowerCase();
+  if (v == 'ko' || v.startsWith('ko-')) return 'ko';
+  if (v == 'en' || v.startsWith('en-')) return 'en';
+  return 'auto';
+}
+
+/// Loads persisted recent voice transcripts (newest first, max 10).
+Future<List<String>> loadRecentVoiceTranscripts() async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.get(kRecentVoiceTranscriptsPrefKey);
+    if (raw is List) {
+      return raw
+          .map((e) => e.toString().trim())
+          .where((s) => s.isNotEmpty)
+          .take(kMaxRecentVoiceTranscripts)
+          .toList();
+    }
+    if (raw is String && raw.trim().isNotEmpty) {
+      final trimmed = raw.trim();
+      if (trimmed.startsWith('[')) {
+        final decoded = jsonDecode(trimmed);
+        if (decoded is List) {
+          return decoded
+              .map((e) => e is Map ? (e['text'] ?? '').toString().trim() : e.toString().trim())
+              .where((s) => s.isNotEmpty)
+              .take(kMaxRecentVoiceTranscripts)
+              .toList();
+        }
+      }
+      return trimmed
+          .split('\n')
+          .map((s) => s.trim())
+          .where((s) => s.isNotEmpty)
+          .take(kMaxRecentVoiceTranscripts)
+          .toList();
+    }
+  } catch (_) {}
+  return const <String>[];
+}
+
+/// Prepends [text] to persisted recent voice transcripts (capped to last 10).
+Future<List<String>> appendRecentVoiceTranscript(String text) async {
+  final clean = text.trim();
+  final existing = await loadRecentVoiceTranscripts();
+  if (clean.isEmpty) return existing;
+  final next = <String>[
+    clean,
+    ...existing.where((item) => item != clean),
+  ].take(kMaxRecentVoiceTranscripts).toList();
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(kRecentVoiceTranscriptsPrefKey, next);
+  } catch (_) {}
+  return next;
+}
+
+/// Clears all persisted recent voice transcripts.
+Future<void> clearRecentVoiceTranscripts() async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(kRecentVoiceTranscriptsPrefKey);
+  } catch (_) {}
+}
+
+/// Pure, timer-free accessible bar meter visualizing microphone amplitude.
+class VoiceLevelMeter extends StatelessWidget {
+  const VoiceLevelMeter({
+    super.key,
+    required this.level,
+    this.active = true,
+    this.muted = false,
+    this.barCount = 9,
+    this.height = 28,
+    this.activeColor,
+    this.semanticLabel,
+  });
+
+  /// Normalized audio amplitude in `[0.0, 1.0]`.
+  final double level;
+
+  /// Whether voice capture or playback is currently active.
+  final bool active;
+
+  /// Whether the microphone is muted.
+  final bool muted;
+
+  /// Number of vertical bars to render.
+  final int barCount;
+
+  /// Maximum meter height in logical pixels.
+  final double height;
+
+  /// Optional override color for active bars.
+  final Color? activeColor;
+
+  /// Optional accessibility label for screen readers.
+  final String? semanticLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final clamped = muted ? 0.0 : level.clamp(0.0, 1.0);
+    final pct = (clamped * 100).round();
+    final safeCount = barCount.clamp(3, 15);
+    final center = (safeCount - 1) / 2.0;
+    final barColor = (active && !muted)
+        ? (activeColor ?? (isDark ? AppColors.teal : AppColors.chatUnreadLight))
+        : (isDark ? AppColors.darkBorder : AppColors.lightBorder);
+
+    return Semantics(
+      label: semanticLabel ?? 'Microphone level',
+      value: muted ? 'Muted (0%)' : '$pct%',
+      child: ExcludeSemantics(
+        child: SizedBox(
+          height: height,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              for (var i = 0; i < safeCount; i++) ...[
+                if (i > 0) const SizedBox(width: 4),
+                Builder(
+                  builder: (_) {
+                    final distNorm = center == 0
+                        ? 0.0
+                        : ((i - center).abs() / center).clamp(0.0, 1.0);
+                    final envelope = 1.0 - (distNorm * 0.62);
+                    final minBar = (height * 0.22).clamp(4.0, height);
+                    final barHeight = (!active || muted)
+                        ? minBar
+                        : (minBar + (height - minBar) * clamped * envelope)
+                            .clamp(minBar, height);
+                    return Container(
+                      width: 4,
+                      height: barHeight,
+                      decoration: BoxDecoration(
+                        color: barColor.withValues(
+                          alpha: (!active || muted)
+                              ? 0.55
+                              : (0.45 + 0.55 * envelope).clamp(0.0, 1.0),
+                        ),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 typedef VoiceCallTokenLoader =
     Future<VoiceCallToken> Function(
@@ -71,6 +241,9 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
   String _systemCaption = '';
   String _noticeText = '';
   String? _errorText;
+  String? _savedVoiceLang;
+  List<String> _recentTranscripts = const <String>[];
+  bool _recentTranscriptsOpen = false;
 
   // LiveKit state
   lk.Room? _room;
@@ -126,12 +299,58 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getString(_kCallTurnModePref);
-      if (mounted && saved == 'ptt') {
-        setState(() => _pttMode = true);
+      final savedLang = prefs.getString(kVoiceLangPrefKey);
+      final loadedTranscripts = await loadRecentVoiceTranscripts();
+      if (mounted) {
+        setState(() {
+          if (saved == 'ptt') _pttMode = true;
+          if (savedLang != null && savedLang.trim().isNotEmpty) {
+            _savedVoiceLang = normalizeQuickVoiceLang(savedLang);
+          }
+          _recentTranscripts = loadedTranscripts;
+        });
       }
     } catch (_) {}
     if (!mounted || _hangingUp) return;
     await _startCall();
+  }
+
+  Future<void> _recordTranscript(String text) async {
+    final clean = text.trim();
+    if (clean.isEmpty) return;
+    final next = await appendRecentVoiceTranscript(clean);
+    if (mounted && !_hangingUp) {
+      setState(() => _recentTranscripts = next);
+    }
+  }
+
+  Future<void> _clearRecentTranscripts(AppStrings s) async {
+    await clearRecentVoiceTranscripts();
+    if (!mounted) return;
+    setState(() {
+      _recentTranscripts = const <String>[];
+      _recentTranscriptsOpen = false;
+    });
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(
+            s.t('최근 음성 기록을 모두 지웠습니다.', 'Cleared recent voice transcripts.'),
+          ),
+        ),
+      );
+  }
+
+  String _effectiveCallLanguage(AppStrings s) {
+    final saved = _savedVoiceLang;
+    if (saved == 'ko') return 'ko';
+    if (saved == 'en') return 'en';
+    if (saved == 'auto') return 'multi';
+    return widget.controller.voiceConfig.language.isNotEmpty
+        ? widget.controller.voiceConfig.language
+        : s.languageCode;
   }
 
   @override
@@ -177,9 +396,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
       token = await loader(
         widget.peer.id,
         roomId: _effectiveRoomId,
-        language: widget.controller.voiceConfig.language.isNotEmpty
-            ? widget.controller.voiceConfig.language
-            : s.languageCode,
+        language: _effectiveCallLanguage(s),
       );
     } catch (e) {
       if (!mounted || _hangingUp) return;
@@ -403,6 +620,9 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
             _userCaptionInterim = false;
           }
         });
+        if (text.trim().isNotEmpty) {
+          unawaited(_recordTranscript(text.trim()));
+        }
         break;
       case 'bot_thinking':
         setState(() {
@@ -710,6 +930,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
           _turnRecordingDevice = false;
           _turnRecordingLocal = false;
           _turnTranscribing = false;
+          unawaited(_recordTranscript(seg));
           unawaited(_sendTurnUtterance(seg));
         }
         break;
@@ -788,6 +1009,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
               if (mounted && !_hangingUp) {
                 setState(() => _turnTranscribing = false);
                 if (transcript.trim().isNotEmpty) {
+                  unawaited(_recordTranscript(transcript.trim()));
                   await _sendTurnUtterance(transcript.trim());
                   return;
                 }
@@ -1307,8 +1529,34 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
                             ),
                           ],
                         ),
-
-                        // LiveKit Auto / Push-to-Talk (무전기) mode switch + PTT button
+                        const SizedBox(height: 10),
+                        AnimatedBuilder(
+                          animation: _pulseCtrl,
+                          builder: (_, _) {
+                            final isAudioActive = !_muted &&
+                                (_phase == _CallPhase.listening ||
+                                    _phase == _CallPhase.speaking);
+                            final level = _muted
+                                ? 0.0
+                                : isAudioActive
+                                ? (0.32 + 0.62 * _pulseCtrl.value)
+                                : (_phase == _CallPhase.thinking
+                                      ? (0.18 + 0.14 * _pulseCtrl.value)
+                                      : 0.06);
+                            return VoiceLevelMeter(
+                              key: const ValueKey('voice-call-level-meter'),
+                              level: level,
+                              active:
+                                  isAudioActive || _phase == _CallPhase.thinking,
+                              muted: _muted,
+                              activeColor: ringColor,
+                              semanticLabel: s.t(
+                                '마이크 음량 레벨',
+                                'Microphone level',
+                              ),
+                            );
+                          },
+                        ),
                         if (!_isTurnMode && _liveKitConnected) ...[
                           const SizedBox(height: 12),
                           Container(
@@ -1457,26 +1705,31 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
 
                         if (_errorText != null && _errorText!.isNotEmpty) ...[
                           const SizedBox(height: 10),
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 8,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.rose.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: AppColors.rose.withValues(alpha: 0.42),
+                          Semantics(
+                            liveRegion: true,
+                            child: Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
                               ),
-                            ),
-                            child: Text(
-                              _errorText!,
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.rose,
+                              decoration: BoxDecoration(
+                                color: AppColors.rose.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: AppColors.rose.withValues(alpha: 0.42),
+                                ),
+                              ),
+                              child: Text(
+                                _errorText!,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: isDark
+                                      ? AppColors.rose
+                                      : AppColors.roseLightText,
+                                ),
                               ),
                             ),
                           ),
@@ -1606,6 +1859,192 @@ class _VoiceCallScreenState extends State<VoiceCallScreen>
                             ],
                           ),
                         ),
+                        if (_recentTranscripts.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            key: const ValueKey('voice-call-recent-card'),
+                            width: double.infinity,
+                            decoration: BoxDecoration(
+                              color: (isDark ? AppColors.darkCard : Colors.white)
+                                  .withValues(alpha: isDark ? 0.80 : 0.92),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: isDark
+                                    ? AppColors.darkBorder
+                                    : AppColors.lightBorder,
+                                width: 0.9,
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Semantics(
+                                  button: true,
+                                  expanded: _recentTranscriptsOpen,
+                                  label: s.t(
+                                    '최근 음성 기록 ${_recentTranscripts.length}건',
+                                    'Recent voice transcripts, ${_recentTranscripts.length}',
+                                  ),
+                                  child: InkWell(
+                                    key: const ValueKey(
+                                      'voice-call-recent-toggle',
+                                    ),
+                                    borderRadius: BorderRadius.circular(14),
+                                    onTap: () => setState(
+                                      () => _recentTranscriptsOpen =
+                                          !_recentTranscriptsOpen,
+                                    ),
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        minHeight: 48,
+                                      ),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 8,
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              Icons.history_rounded,
+                                              size: 17,
+                                              color: isDark
+                                                  ? AppColors.teal
+                                                  : AppColors.chatUnreadLight,
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              child: Text(
+                                                s.t(
+                                                  '최근 음성 기록 (${_recentTranscripts.length})',
+                                                  'Recent Transcripts (${_recentTranscripts.length})',
+                                                ),
+                                                style: TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  fontFeatures: const [
+                                                    FontFeature.tabularFigures(),
+                                                  ],
+                                                  color: cs.onSurface,
+                                                ),
+                                              ),
+                                            ),
+                                            Icon(
+                                              _recentTranscriptsOpen
+                                                  ? Icons.expand_less_rounded
+                                                  : Icons.expand_more_rounded,
+                                              size: 20,
+                                              color: cs.onSurface.withValues(
+                                                alpha: 0.72,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                if (_recentTranscriptsOpen) ...[
+                                  const Divider(height: 1),
+                                  for (var i = 0; i < _recentTranscripts.length; i++)
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        12,
+                                        4,
+                                        4,
+                                        4,
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              _recentTranscripts[i],
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 12.5,
+                                                color: cs.onSurface.withValues(
+                                                  alpha: 0.88,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          IconButton(
+                                            key: ValueKey(
+                                              'voice-call-recent-copy-$i',
+                                            ),
+                                            tooltip: s.t('복사', 'Copy'),
+                                            style: IconButton.styleFrom(
+                                              minimumSize: const Size(48, 48),
+                                              visualDensity:
+                                                  VisualDensity.standard,
+                                              tapTargetSize:
+                                                  MaterialTapTargetSize.padded,
+                                            ),
+                                            icon: const Icon(
+                                              Icons.copy_rounded,
+                                              size: 17,
+                                            ),
+                                            onPressed: () {
+                                              Clipboard.setData(
+                                                ClipboardData(
+                                                  text: _recentTranscripts[i],
+                                                ),
+                                              );
+                                              ScaffoldMessenger.of(context)
+                                                ..hideCurrentSnackBar()
+                                                ..showSnackBar(
+                                                  SnackBar(
+                                                    duration: const Duration(
+                                                      seconds: 2,
+                                                    ),
+                                                    content: Text(
+                                                      s.t(
+                                                        '음성 기록을 복사했습니다.',
+                                                        'Transcript copied.',
+                                                      ),
+                                                    ),
+                                                  ),
+                                                );
+                                            },
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      12,
+                                      0,
+                                      12,
+                                      8,
+                                    ),
+                                    child: Align(
+                                      alignment: Alignment.centerRight,
+                                      child: TextButton.icon(
+                                        key: const ValueKey(
+                                          'voice-call-recent-clear-btn',
+                                        ),
+                                        style: TextButton.styleFrom(
+                                          minimumSize: const Size(48, 48),
+                                          visualDensity: VisualDensity.standard,
+                                          tapTargetSize:
+                                              MaterialTapTargetSize.padded,
+                                        ),
+                                        onPressed: () =>
+                                            _clearRecentTranscripts(s),
+                                        icon: const Icon(
+                                          Icons.delete_sweep_outlined,
+                                          size: 17,
+                                        ),
+                                        label: Text(s.t('전체 지우기', 'Clear')),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
