@@ -495,9 +495,9 @@ console.log(JSON.stringify({ dMuse, dBui, dClaude, dCodex, cats, live }));
         self.assertEqual(res["dCodex"]["presetKey"], "codex")
         self.assertEqual(res["dCodex"]["alias"], "Repo-Worker")
 
-        self.assertEqual(res["cats"]["all"], ["openbot", "grokbot", "claude", "codex", "muse", "pickle"])
+        self.assertEqual(res["cats"]["all"], ["openbot", "grokbot", "claude", "codex", "muse", "pickle", "hermes"])
         self.assertEqual(res["cats"]["cloud"], ["grokbot", "muse"])
-        self.assertEqual(res["cats"]["cli"], ["openbot", "claude", "codex"])
+        self.assertEqual(res["cats"]["cli"], ["openbot", "claude", "codex", "hermes"])
         self.assertEqual(res["cats"]["appbot"], ["pickle"])
         self.assertEqual(sorted(res["live"]), ["claude", "muse", "pickle"])
 
