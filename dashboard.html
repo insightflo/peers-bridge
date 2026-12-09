@@ -1802,6 +1802,48 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
   body{background:#ffffff!important;color:#0f172a!important}
   .board-col,.btl-bucket,.today-kpi-card{break-inside:avoid;border-color:#cbd5e1!important;background:#ffffff!important;color:#0f172a!important}
  }
+ /* --- Web Header Focus: Decluttered Core Top Bar & Grouped More Tools Popover --- */
+ .chrome{position:relative;z-index:var(--z-sticky)}
+ .chrome.more-tools-open{z-index:var(--z-popover)}
+ .more-tools-wrap{position:relative;display:inline-flex;align-items:center}
+ .more-tools-btn{position:relative;display:inline-flex;align-items:center;gap:5px;padding:6px 10px;font-size:12px;font-weight:600;border-radius:8px;border:1px solid #263248;background:#141e2d;color:#dbe7f5;transition:opacity 150ms ease-out,transform 150ms ease-out}
+ :root[data-theme="light"] .more-tools-btn{background:#ffffff;color:#334155;border-color:#d6e0ec}
+ .more-tools-btn[aria-expanded="true"]{background:#122737;color:#a8e8f8;border-color:#31586d}
+ :root[data-theme="light"] .more-tools-btn[aria-expanded="true"]{background:#e0f2fe;color:#0369a1;border-color:#7dd3fc}
+ .more-tools-dot{position:absolute;top:-2px;right:-2px;width:8px;height:8px;border-radius:999px;background:#f59e0b;border:1.5px solid var(--chrome-bg);pointer-events:none}
+ .more-tools-dot[hidden]{display:none!important}
+ .more-tools-menu{position:absolute;top:calc(100% + 8px);right:0;z-index:var(--z-popover);width:min(320px,calc(100vw - 24px));max-height:min(76vh,560px);overflow-y:auto;overscroll-behavior:contain;padding:10px;border-radius:12px;border:1px solid #33455e;background:#0e1420;color:#e8eef8;box-shadow:0 16px 42px rgba(0,0,0,.48);display:flex;flex-direction:column;gap:10px;transform-origin:top right;transition:opacity 150ms ease-out,transform 150ms ease-out}
+ :root[data-theme="light"] .more-tools-menu{background:#ffffff;color:#0f172a;border-color:#cbd5e1;box-shadow:0 16px 40px rgba(15,23,42,.16)}
+ .more-tools-menu[hidden]{display:none!important}
+ .mtm-section{display:flex;flex-direction:column;gap:6px}
+ .mtm-section + .mtm-section{padding-top:8px;border-top:1px solid #1e2a3d}
+ :root[data-theme="light"] .mtm-section + .mtm-section{border-top-color:#e2e8f0}
+ .mtm-title{font:700 10.5px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.4px;text-transform:uppercase;color:#9fb2cc;background:#0e1420;padding:0 2px}
+ :root[data-theme="light"] .mtm-title{color:#475569;background:#ffffff}
+ .mtm-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ .more-tools-menu button{position:relative;display:inline-flex;align-items:center;justify-content:flex-start;gap:6px;width:100%;min-height:34px;padding:6px 9px;border-radius:8px;border:1px solid #263248;background:#141e2d;color:#dbe7f5;font-size:12px;font-weight:500;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity 150ms ease-out,transform 150ms ease-out}
+ :root[data-theme="light"] .more-tools-menu button{background:#f8fafc;color:#0f172a;border-color:#d6e0ec}
+ .more-tools-menu button:hover{border-color:var(--cyan);color:var(--text)}
+ .more-tools-menu button[aria-pressed="true"]{background:#122737;color:#a8e8f8;border-color:#31586d;font-weight:600}
+ :root[data-theme="light"] .more-tools-menu button[aria-pressed="true"]{background:#e0f2fe;color:#0369a1;border-color:#7dd3fc}
+ .more-tools-menu button.get-started-btn{background:#0b3324;color:#86efac;border-color:#15803d;font-weight:600}
+ :root[data-theme="light"] .more-tools-menu button.get-started-btn{background:#dcfce7;color:#14532d;border-color:#86efac}
+ .more-tools-menu button.quiet-hours-btn[aria-pressed="true"]{background:#2d2108;color:#fde68a;border-color:#855c18}
+ :root[data-theme="light"] .more-tools-menu button.quiet-hours-btn[aria-pressed="true"]{background:#fef3c7;color:#92400e;border-color:#f59e0b}
+ .more-tools-menu button.reduced-motion-btn[aria-pressed="true"]{background:#122737;color:#bae6fd;border-color:#38bdf8}
+ :root[data-theme="light"] .more-tools-menu button.reduced-motion-btn[aria-pressed="true"]{background:#0f766e;color:#ffffff;border-color:#0d9488}
+ .more-tools-menu .btn-lbl{display:inline!important;overflow:hidden;text-overflow:ellipsis}
+ .more-tools-menu .unread-dot{margin-left:auto;flex-shrink:0}
+ @media (min-width: 1101px){
+  .topline{min-height:58px;gap:14px;padding:10px 20px;flex-wrap:nowrap}
+  .top-actions{flex-wrap:nowrap;gap:6px;flex-shrink:0}
+ }
+ @media (max-width: 760px){
+  .more-tools-wrap{display:none!important}
+ }
+ @media (prefers-reduced-motion: reduce){
+  .more-tools-btn,.more-tools-menu,.more-tools-menu button{transition:none!important}
+ }
  </style>
 </head>
 <body>
@@ -1810,7 +1852,60 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  <div class="topline">
   <div class="brand"><svg class="brandmark" viewBox="0 0 32 32" aria-hidden="true"><path d="M6 9 16 16 26 9M6 23 16 16 26 23M16 3V29" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="16" cy="16" r="4" fill="var(--bg)" stroke="currentColor"/><circle cx="6" cy="9" r="2" fill="currentColor"/><circle cx="26" cy="23" r="2" fill="currentColor"/></svg><div><b>peers-bridge</b><small>Live Signal Hub</small></div><span class="dot off" id="sseDot" role="status" aria-label="Stream disconnected"></span></div>
   <nav class="pills group" aria-label="Peer visibility" id="viewFilters"><button type="button" data-filter="all" aria-pressed="true">All</button><button type="button" data-filter="online" aria-pressed="false">Online</button><button type="button" data-filter="offline" aria-pressed="false">Offline</button><button type="button" data-filter="managed" aria-pressed="false">Managed</button></nav>
-  <div class="group top-actions"><button type="button" id="cmdPaletteBtn" class="cmd-palette-btn mob-secondary" aria-label="명령 팔레트 열기 (⌘K)" title="명령 팔레트 (⌘K / Ctrl+K)" data-tip-ko="⌘K 빠른 이동" data-tip-en="⌘K Command Palette"><span id="cmdPaletteBtnLabel">⌘K</span></button><button type="button" id="globalSearchBtn" class="global-search-btn mob-secondary" aria-label="전체 검색 열기 (⌘⇧F)" title="전체 검색 (⌘⇧F / Ctrl+Shift+F)" data-tip-ko="🔎 전체 검색" data-tip-en="🔎 Global Search"><span aria-hidden="true">🔎</span><kbd class="gs-kbd">⌘⇧F</kbd></button><button type="button" id="todayOverviewBtn" class="mob-secondary" aria-label="오늘 요약 보기 (g h)" aria-haspopup="dialog" aria-controls="todayOverviewDialog" title="오늘 요약 (g h)" data-tip-ko="☀️ 오늘 요약" data-tip-en="☀️ Today"><span aria-hidden="true">☀️</span><span id="todayOverviewBtnLabel" class="btn-lbl">오늘</span></button><button type="button" id="exportBriefingBtn" class="mob-secondary" aria-label="브리핑 마크다운 내보내기" title="실행 브리핑 복사/다운로드" data-tip-ko="📄 브리핑" data-tip-en="📄 Briefing"><span aria-hidden="true">📄</span><span id="exportBriefingBtnLabel" class="btn-lbl">브리핑</span></button><button type="button" id="zenModeBtn" class="mob-secondary" aria-pressed="false" aria-label="집중 모드 전환 (⌘\)" title="집중 모드 (⌘\ / Ctrl+\)" data-tip-ko="🧘 집중 모드" data-tip-en="🧘 Zen Mode"><span aria-hidden="true">🧘</span><span id="zenModeBtnLabel" class="btn-lbl">집중</span></button><button type="button" id="quietHoursBtn" class="quiet-hours-btn mob-secondary" aria-pressed="false" aria-label="방해 금지 시간 전환" title="방해 금지 시간 (22:00–07:00 알림음 끄기)" data-tip-ko="🌙 방해 금지" data-tip-en="🌙 Quiet Hours"><span aria-hidden="true">🌙</span><span id="quietHoursBtnLabel" class="btn-lbl">방해금지</span></button><button type="button" id="prefsExportBtn" class="mob-secondary" aria-label="UI 설정 JSON 백업 내보내기" title="로컬 UI 설정 백업 내보내기"><span aria-hidden="true">💾</span></button><button type="button" id="prefsImportBtn" class="mob-secondary" aria-label="UI 설정 JSON 백업 가져오기" title="로컬 UI 설정 백업 가져오기"><span aria-hidden="true">📥</span></button><input type="file" id="prefsImportInput" accept="application/json,.json" hidden><button type="button" id="activityFeedBtn" class="activity-feed-btn mob-secondary" aria-label="워크스페이스 활동 피드 열기" aria-haspopup="dialog" aria-controls="activityFeedDialog" title="활동 피드 (메시지 · 업무 · 승인 · 봇 상태)" data-tip-ko="⚡ 활동 피드" data-tip-en="⚡ Activity Feed"><span aria-hidden="true">⚡</span><span id="activityFeedBtnLabel" class="btn-lbl">활동</span><span id="activityFeedBadge" class="unread-dot" hidden>0</span></button><button type="button" id="openMessenger" class="chat-launch mob-primary" aria-label="대화방 열기" data-tip-ko="💬 대화방" data-tip-en="💬 Chat"><span class="btn-ico" aria-hidden="true">💬</span><span id="openMessengerLabel" class="btn-lbl">대화방</span><span id="messengerUnread" class="unread-dot" hidden>0</span></button><button type="button" id="toggleBoard" class="board-launch mob-primary" aria-pressed="false" aria-label="업무 현황판 열기" title="업무 현황판 열기" data-tip-ko="📋 업무 현황판" data-tip-en="📋 Task Board"><span class="btn-ico" aria-hidden="true">📋</span><span id="toggleBoardLabel" class="btn-lbl">현황판</span><span id="boardReviewBadge" class="unread-dot" hidden>0</span></button><button type="button" id="getStartedBtn" class="get-started-btn mob-primary" aria-label="시작하기 3단 온보딩 열기" aria-haspopup="dialog" aria-controls="getStartedDialog" title="시작하기 (3단 온보딩 · 빠른 봇 생성 · 템플릿)" data-tip-ko="🚀 시작하기" data-tip-en="🚀 Get Started"><span class="btn-ico" aria-hidden="true">🚀</span><span id="getStartedBtnLabel" class="btn-lbl">시작하기</span></button><button type="button" id="newPeer" class="primary mob-primary" aria-label="새 봇 추가" data-tip-ko="＋ 새 봇 추가" data-tip-en="+ Add Bot"><span class="btn-ico" aria-hidden="true">＋</span><span id="newPeerLabel" class="btn-lbl">새 봇</span></button><button type="button" id="openOnboardingBtn" class="mob-secondary" title="처음 설치자 빠른 시작 가이드" data-tip-ko="🧭 시작 가이드" data-tip-en="🧭 Quick Start">🧭 시작</button><button type="button" id="toggleInstruments" class="mob-secondary" aria-pressed="true" aria-expanded="true" aria-controls="instrumentsBar" title="상단 지표 바 접기">지표 ▴</button><button type="button" id="toggleInspector" class="mob-secondary" aria-pressed="false" title="우측 봇 관리 패널 열기">봇 관리</button><button type="button" id="pause" class="mob-secondary" aria-pressed="false">Pause</button><button type="button" id="telephonyAppBtn" class="mob-secondary" title="전화·문자(010) 연동 설정" data-tip-ko="📞 전화·문자" data-tip-en="📞 Phone · SMS"><span id="telephonyAppBtnLabel">📞 전화·문자</span><span id="telephonyActiveDot" class="unread-dot" hidden></span></button><button type="button" id="installAppBtn" class="mob-secondary" title="스마트폰·PC에 앱처럼 설치하기">📲 앱 설치</button><button type="button" id="updateAppBtn" class="mob-secondary" title="서버·모바일 앱 버전 확인 및 업데이트"><span id="updateAppBtnLabel">⬆️ 버전</span><span id="updateAppBadge" class="unread-dot" hidden>!</span></button><button type="button" id="pushToggle" class="mob-primary" aria-pressed="false" aria-label="푸시 알림 설정" title="모바일·브라우저 푸시 알림 켜기" data-tip-ko="🔔 푸시 알림" data-tip-en="🔔 Push Alerts"><span class="btn-ico" aria-hidden="true">🔔</span><span id="pushToggleLabel" class="btn-lbl">알림</span></button><button type="button" id="tokenButton" class="mob-secondary">Token</button><button type="button" id="langToggle" class="lang-btn mob-secondary" data-lang-toggle aria-label="Switch language">🌐 <span id="langLabel">EN</span></button><button type="button" id="reducedMotionBtn" class="reduced-motion-btn mob-secondary" aria-pressed="false" aria-label="동작 줄이기 켜기" title="동작 줄이기 전환 (애니메이션 최소화)" data-tip-ko="🫧 동작 줄이기" data-tip-en="🫧 Reduce Motion"><span aria-hidden="true">🫧</span><span id="reducedMotionLabel" class="btn-lbl">모션</span></button><button type="button" id="themeToggle" class="theme-btn mob-secondary" data-theme-toggle aria-label="Switch to light theme"><svg class="theme-icon theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg><svg class="theme-icon theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span id="themeLabel">Light</span></button><button type="button" id="mobileMenuBtn" class="mob-only mob-primary" aria-label="전체 메뉴 열기" data-tip-ko="☰ 전체 메뉴" data-tip-en="☰ All Menu"><span class="btn-ico" aria-hidden="true">☰</span></button></div>
+  <div class="group top-actions">
+   <button type="button" id="openMessenger" class="chat-launch mob-primary" aria-label="대화방 열기" data-tip-ko="💬 대화방" data-tip-en="💬 Chat"><span class="btn-ico" aria-hidden="true">💬</span><span id="openMessengerLabel" class="btn-lbl">대화방</span><span id="messengerUnread" class="unread-dot" hidden>0</span></button>
+   <button type="button" id="toggleBoard" class="board-launch mob-primary" aria-pressed="false" aria-label="업무 현황판 열기" title="업무 현황판 열기" data-tip-ko="📋 업무 현황판" data-tip-en="📋 Task Board"><span class="btn-ico" aria-hidden="true">📋</span><span id="toggleBoardLabel" class="btn-lbl">현황판</span><span id="boardReviewBadge" class="unread-dot" hidden>0</span></button>
+   <button type="button" id="newPeer" class="primary mob-primary" aria-label="새 봇 추가" data-tip-ko="＋ 새 봇 추가" data-tip-en="+ Add Bot"><span class="btn-ico" aria-hidden="true">＋</span><span id="newPeerLabel" class="btn-lbl">새 봇</span></button>
+   <button type="button" id="cmdPaletteBtn" class="cmd-palette-btn mob-secondary" aria-label="명령 팔레트 열기 (⌘K)" title="명령 팔레트 (⌘K / Ctrl+K)" data-tip-ko="⌘K 빠른 이동" data-tip-en="⌘K Command Palette"><span id="cmdPaletteBtnLabel">⌘K</span></button>
+   <button type="button" id="globalSearchBtn" class="global-search-btn mob-secondary" aria-label="전체 검색 열기 (⌘⇧F)" title="전체 검색 (⌘⇧F / Ctrl+Shift+F)" data-tip-ko="🔎 전체 검색" data-tip-en="🔎 Global Search"><span aria-hidden="true">🔎</span><kbd class="gs-kbd">⌘⇧F</kbd></button>
+   <div class="more-tools-wrap mob-secondary">
+    <button type="button" id="moreToolsBtn" class="more-tools-btn mob-secondary" aria-haspopup="dialog" aria-expanded="false" aria-controls="moreToolsMenu" aria-label="도구 더보기" title="도구 더보기"><span aria-hidden="true">⋯</span><span id="moreToolsBtnLabel" class="btn-lbl">더보기</span><span id="moreToolsDot" class="more-tools-dot" hidden></span></button>
+    <div id="moreToolsMenu" class="more-tools-menu" role="dialog" aria-label="도구 더보기" hidden>
+     <div class="mtm-section">
+      <div id="mtmTitleWorkspace" class="mtm-title">브리핑 · 시작</div>
+      <div class="mtm-grid">
+       <button type="button" id="todayOverviewBtn" class="mob-secondary" aria-label="오늘 요약 보기 (g h)" aria-haspopup="dialog" aria-controls="todayOverviewDialog" title="오늘 요약 (g h)" data-tip-ko="☀️ 오늘 요약" data-tip-en="☀️ Today"><span aria-hidden="true">☀️</span><span id="todayOverviewBtnLabel" class="btn-lbl">오늘</span></button>
+       <button type="button" id="activityFeedBtn" class="activity-feed-btn mob-secondary" aria-label="워크스페이스 활동 피드 열기" aria-haspopup="dialog" aria-controls="activityFeedDialog" title="활동 피드 (메시지 · 업무 · 승인 · 봇 상태)" data-tip-ko="⚡ 활동 피드" data-tip-en="⚡ Activity Feed"><span aria-hidden="true">⚡</span><span id="activityFeedBtnLabel" class="btn-lbl">활동</span><span id="activityFeedBadge" class="unread-dot" hidden>0</span></button>
+       <button type="button" id="exportBriefingBtn" class="mob-secondary" aria-label="브리핑 마크다운 내보내기" title="실행 브리핑 복사/다운로드" data-tip-ko="📄 브리핑" data-tip-en="📄 Briefing"><span aria-hidden="true">📄</span><span id="exportBriefingBtnLabel" class="btn-lbl">브리핑</span></button>
+       <button type="button" id="getStartedBtn" class="get-started-btn mob-primary" aria-label="시작하기 3단 온보딩 열기" aria-haspopup="dialog" aria-controls="getStartedDialog" title="시작하기 (3단 온보딩 · 빠른 봇 생성 · 템플릿)" data-tip-ko="🚀 시작하기" data-tip-en="🚀 Get Started"><span class="btn-ico" aria-hidden="true">🚀</span><span id="getStartedBtnLabel" class="btn-lbl">시작하기</span></button>
+       <button type="button" id="openOnboardingBtn" class="mob-secondary" aria-label="빠른 시작 가이드 열기" title="처음 설치자 빠른 시작 가이드" data-tip-ko="🧭 시작 가이드" data-tip-en="🧭 Quick Start">🧭 시작</button>
+      </div>
+     </div>
+     <div class="mtm-section">
+      <div id="mtmTitleView" class="mtm-title">화면 · 집중</div>
+      <div class="mtm-grid">
+       <button type="button" id="toggleInstruments" class="mob-secondary" aria-pressed="true" aria-expanded="true" aria-controls="instrumentsBar" aria-label="상단 지표 바 접기" title="상단 지표 바 접기">지표 ▴</button>
+       <button type="button" id="toggleInspector" class="mob-secondary" aria-pressed="false" aria-label="우측 봇 관리 패널 열기" title="우측 봇 관리 패널 열기">봇 관리</button>
+       <button type="button" id="zenModeBtn" class="mob-secondary" aria-pressed="false" aria-label="집중 모드 전환 (⌘\)" title="집중 모드 (⌘\ / Ctrl+\)" data-tip-ko="🧘 집중 모드" data-tip-en="🧘 Zen Mode"><span aria-hidden="true">🧘</span><span id="zenModeBtnLabel" class="btn-lbl">집중</span></button>
+       <button type="button" id="pause" class="mob-secondary" aria-pressed="false" aria-label="화면 자동 새로고침 일시정지">Pause</button>
+       <button type="button" id="quietHoursBtn" class="quiet-hours-btn mob-secondary" aria-pressed="false" aria-label="방해 금지 시간 전환" title="방해 금지 시간 (22:00–07:00 알림음 끄기)" data-tip-ko="🌙 방해 금지" data-tip-en="🌙 Quiet Hours"><span aria-hidden="true">🌙</span><span id="quietHoursBtnLabel" class="btn-lbl">방해금지</span></button>
+      </div>
+     </div>
+     <div class="mtm-section">
+      <div id="mtmTitleConnect" class="mtm-title">연동 · 알림</div>
+      <div class="mtm-grid">
+       <button type="button" id="pushToggle" class="mob-primary" aria-pressed="false" aria-label="푸시 알림 설정" title="모바일·브라우저 푸시 알림 켜기" data-tip-ko="🔔 푸시 알림" data-tip-en="🔔 Push Alerts"><span class="btn-ico" aria-hidden="true">🔔</span><span id="pushToggleLabel" class="btn-lbl">알림</span></button>
+       <button type="button" id="telephonyAppBtn" class="mob-secondary" aria-label="전화·문자(010) 연동 설정" title="전화·문자(010) 연동 설정" data-tip-ko="📞 전화·문자" data-tip-en="📞 Phone · SMS"><span id="telephonyAppBtnLabel">📞 전화·문자</span><span id="telephonyActiveDot" class="unread-dot" hidden></span></button>
+       <button type="button" id="installAppBtn" class="mob-secondary" aria-label="스마트폰·PC 앱 설치" title="스마트폰·PC에 앱처럼 설치하기">📲 앱 설치</button>
+       <button type="button" id="updateAppBtn" class="mob-secondary" aria-label="앱·서버 버전 확인 및 업데이트" title="서버·모바일 앱 버전 확인 및 업데이트"><span id="updateAppBtnLabel">⬆️ 버전</span><span id="updateAppBadge" class="unread-dot" hidden>!</span></button>
+       <button type="button" id="tokenButton" class="mob-secondary" aria-label="허브 연결 설정">Token</button>
+      </div>
+     </div>
+     <div class="mtm-section">
+      <div id="mtmTitlePrefs" class="mtm-title">환경설정</div>
+      <div class="mtm-grid">
+       <button type="button" id="themeToggle" class="theme-btn mob-secondary" data-theme-toggle aria-label="Switch to light theme"><svg class="theme-icon theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg><svg class="theme-icon theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span id="themeLabel">Light</span></button>
+       <button type="button" id="langToggle" class="lang-btn mob-secondary" data-lang-toggle aria-label="Switch language">🌐 <span id="langLabel">EN</span></button>
+       <button type="button" id="reducedMotionBtn" class="reduced-motion-btn mob-secondary" aria-pressed="false" aria-label="동작 줄이기 켜기" title="동작 줄이기 전환 (애니메이션 최소화)" data-tip-ko="🫧 동작 줄이기" data-tip-en="🫧 Reduce Motion"><span aria-hidden="true">🫧</span><span id="reducedMotionLabel" class="btn-lbl">모션</span></button>
+       <button type="button" id="prefsExportBtn" class="mob-secondary" aria-label="UI 설정 JSON 백업 내보내기" title="로컬 UI 설정 백업 내보내기"><span aria-hidden="true">💾</span><span id="prefsExportBtnLabel" class="btn-lbl">설정 백업</span></button>
+       <button type="button" id="prefsImportBtn" class="mob-secondary" aria-label="UI 설정 JSON 백업 가져오기" title="로컬 UI 설정 백업 가져오기"><span aria-hidden="true">📥</span><span id="prefsImportBtnLabel" class="btn-lbl">설정 복원</span></button>
+       <input type="file" id="prefsImportInput" accept="application/json,.json" hidden>
+      </div>
+     </div>
+    </div>
+   </div>
+   <button type="button" id="mobileMenuBtn" class="mob-only mob-primary" aria-label="전체 메뉴 열기" data-tip-ko="☰ 전체 메뉴" data-tip-en="☰ All Menu"><span class="btn-ico" aria-hidden="true">☰</span></button>
+  </div>
  </div>
  <div class="instruments" id="instrumentsBar">
   <div class="instruments-mob-head"><strong id="instrumentsMobTitle">📊 실시간 지표 · 표시 설정</strong><button type="button" id="mobileInstrumentsClose" class="inspector-close" aria-label="Close metrics">×</button></div>
@@ -9777,7 +9872,7 @@ $('deletePeer').addEventListener('click',() => deleteSelected(false)); $('forceD
 $('newPeer').addEventListener('click',() => openRegisterModal('service'));
 $('inspectorAddPeer').addEventListener('click',() => openRegisterModal('service'));
 $('clearSelection').addEventListener('click',() => { selectPeer('',{switchTab:false}); $('panel-peers').scrollTop = 0; });
-$('pause').addEventListener('click',() => { paused = !paused; $('pause').textContent = paused ? t('재개','Resume') : t('일시정지','Pause'); $('pause').setAttribute('aria-pressed',String(paused)); $('app').classList.toggle('paused',paused); $('pauseNotice').hidden = !paused; const root = $('topology'); if (paused && root.pauseAnimations) root.pauseAnimations(); if (!paused) { if (root.unpauseAnimations) root.unpauseAnimations(); if (latest) { displayed = latest; render(); } const pending = deferredPulses; deferredPulses = []; pending.forEach(pulse); } });
+$('pause').addEventListener('click',() => { paused = !paused; $('pause').textContent = paused ? t('재개','Resume') : t('일시정지','Pause'); $('pause').setAttribute('aria-pressed',String(paused)); $('pause').setAttribute('aria-label', paused ? t('화면 자동 새로고침 재개','Resume live view') : t('화면 자동 새로고침 일시정지','Pause live view')); $('app').classList.toggle('paused',paused); $('pauseNotice').hidden = !paused; const root = $('topology'); if (paused && root.pauseAnimations) root.pauseAnimations(); if (!paused) { if (root.unpauseAnimations) root.unpauseAnimations(); if (latest) { displayed = latest; render(); } const pending = deferredPulses; deferredPulses = []; pending.forEach(pulse); } });
 for (const button of document.querySelectorAll('[data-tab]')) { button.addEventListener('click',() => { const next = button.dataset.tab; if (next === 'peers' && selected) selectPeer('',{switchTab:false}); setTab(next); if (next === 'peers') $('panel-peers').scrollTop = 0; }); button.addEventListener('keydown',event => { const tabs = ['peers','flow']; if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return; event.preventDefault(); const index = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : (tabs.indexOf(tab)+1)%2; setTab(tabs[index]); $('tab-'+tabs[index]).focus(); }); }
 for (const button of $('viewFilters').querySelectorAll('button')) button.addEventListener('click',() => { filter = button.dataset.filter; for (const candidate of $('viewFilters').querySelectorAll('button')) candidate.setAttribute('aria-pressed',String(candidate === button)); renderPeers(); renderTopology(); });
 function syncPills(id, value) { for (const candidate of $(id).querySelectorAll('button')) candidate.setAttribute('aria-pressed',String(candidate.dataset.value === value)); }
@@ -11172,6 +11267,23 @@ function applyStaticLang() {
  setPh('ktmThreadInput', '스레드에 답장 입력… (Enter 전송)', 'Reply in thread… (Enter to send)');
  setAria('ktmThreadInput', '스레드 답장 입력', 'Thread reply message');
  setTxt('#ktmThreadSend', '답장', 'Reply');
+ setTxt('#moreToolsBtnLabel', '더보기', 'More');
+ setTitle('moreToolsBtn', '도구 더보기', 'More tools');
+ setAria('moreToolsBtn', '도구 더보기', 'More tools');
+ setAria('moreToolsMenu', '도구 더보기', 'More tools');
+ setTxt('#mtmTitleWorkspace', '브리핑 · 시작', 'Workspace & Guide');
+ setTxt('#mtmTitleView', '화면 · 집중', 'View & Focus');
+ setTxt('#mtmTitleConnect', '연동 · 알림', 'Connect & Alerts');
+ setTxt('#mtmTitlePrefs', '환경설정', 'Preferences');
+ setTxt('#prefsExportBtnLabel', '설정 백업', 'Export UI');
+ setTxt('#prefsImportBtnLabel', '설정 복원', 'Import UI');
+ setAria('openOnboardingBtn', '빠른 시작 가이드 열기', 'Open quick start guide');
+ setAria('toggleInspector', inspectorCollapsed ? '우측 봇 관리 패널 열기' : '우측 봇 관리 패널 닫기', inspectorCollapsed ? 'Open Bot Manager panel' : 'Close Bot Manager panel');
+ setAria('pause', paused ? '화면 자동 새로고침 재개' : '화면 자동 새로고침 일시정지', paused ? 'Resume live view' : 'Pause live view');
+ setAria('telephonyAppBtn', '전화·문자(010) 연동 설정', 'Phone & SMS (010) bridge settings');
+ setAria('installAppBtn', '스마트폰·PC 앱 설치', 'Install mobile or desktop app');
+ setAria('updateAppBtn', '앱·서버 버전 확인 및 업데이트', 'Check app & server updates');
+ setAria('tokenButton', '허브 연결 설정', 'Hub access settings');
  if (typeof syncReducedMotionUi === 'function') syncReducedMotionUi();
  if (typeof syncGlobalSearchLang === 'function') syncGlobalSearchLang();
  if (typeof renderThreadDrawerIfOpen === 'function') renderThreadDrawerIfOpen();
@@ -11851,6 +11963,7 @@ function setInspectorCollapsed(collapsed, options = {}) {
  if (btn) {
   btn.setAttribute('aria-pressed', String(!inspectorCollapsed));
   btn.title = inspectorCollapsed ? t('우측 봇 관리 패널 열기','Open Bot Manager panel') : t('우측 봇 관리 패널 닫기','Close Bot Manager panel');
+  btn.setAttribute('aria-label', btn.title);
  }
  if (options.persist !== false) savePreference('peers_bridge.inspectorCollapsed', inspectorCollapsed ? '1' : '0');
  updateCanvasSubtitle();
@@ -11879,6 +11992,7 @@ function syncInstrumentsToggle() {
  btn.setAttribute('aria-pressed', String(!instrumentsCollapsed));
  btn.setAttribute('aria-expanded', String(!instrumentsCollapsed));
  btn.title = instrumentsCollapsed ? t('상단 지표 바 펼치기','Show metrics bar') : t('상단 지표 바 접기','Hide metrics bar');
+ btn.setAttribute('aria-label', btn.title);
 }
 function setInstrumentsCollapsed(collapsed, options = {}) {
  instrumentsCollapsed = !!collapsed;
@@ -17563,6 +17677,7 @@ function renderUpdateUi() {
    : ('v' + info.server_version);
  }
  if (badge) badge.hidden = !(info && info.server_update_available);
+ if (typeof syncMoreToolsDot === 'function') syncMoreToolsDot();
  if (!info) return;
  const rel = info.latest_release;
  const sumEl = $('updateVerSummaryText');
@@ -21569,6 +21684,7 @@ function updateActivityFeedBadge() {
  const pendingCnt = (displayed && Array.isArray(displayed.approvals) ? displayed.approvals : []).filter(a => a && a.status === 'pending').length;
  badge.hidden = pendingCnt <= 0;
  badge.textContent = pendingCnt > 99 ? '99+' : String(pendingCnt);
+ if (typeof syncMoreToolsDot === 'function') syncMoreToolsDot();
 }
 function renderActivityFeed() {
  const listEl = $('activityFeedList'), cntEl = $('activityFeedCount');
@@ -21623,7 +21739,8 @@ function renderActivityFeedIfOpen() {
 function openActivityFeedDialog(triggerEl = null) {
  const dlg = $('activityFeedDialog');
  if (!dlg) return;
- activityFeedReturnFocus = triggerEl || document.activeElement;
+ const rawAnchor = triggerEl || document.activeElement;
+ activityFeedReturnFocus = typeof resolveHeaderFocusAnchor === 'function' ? resolveHeaderFocusAnchor(rawAnchor) : rawAnchor;
  activityFeedSuppressFocusRestore = false;
  renderActivityFeed();
  if (!dlg.open) dlg.showModal();
@@ -21661,7 +21778,7 @@ function jumpFromActivityFeed(item) {
  }
 }
 if ($('activityFeedBtn')) {
- $('activityFeedBtn').addEventListener('click', () => openActivityFeedDialog($('activityFeedBtn')));
+ $('activityFeedBtn').addEventListener('click', () => openActivityFeedDialog(typeof resolveHeaderFocusAnchor === 'function' ? resolveHeaderFocusAnchor($('activityFeedBtn')) : $('activityFeedBtn')));
 }
 if ($('activityFeedCloseBtn')) {
  $('activityFeedCloseBtn').addEventListener('click', () => closeActivityFeedDialog(true));
@@ -22454,7 +22571,8 @@ function syncR5StaticLang() {
  function openTodayOverviewDialog(triggerEl = null) {
   const dlg = $('todayOverviewDialog');
   if (!dlg) return;
-  todayOverviewReturnFocus = triggerEl || document.activeElement;
+  const rawAnchor = triggerEl || document.activeElement;
+  todayOverviewReturnFocus = typeof resolveHeaderFocusAnchor === 'function' ? resolveHeaderFocusAnchor(rawAnchor) : rawAnchor;
   todayOverviewSuppressRestore = false;
   renderTodayOverview();
   if (!dlg.open) dlg.showModal();
@@ -22465,7 +22583,7 @@ function syncR5StaticLang() {
   todayOverviewSuppressRestore = !restoreFocus;
   if (dlg && dlg.open) dlg.close();
  }
- if ($('todayOverviewBtn')) $('todayOverviewBtn').addEventListener('click', () => openTodayOverviewDialog($('todayOverviewBtn')));
+ if ($('todayOverviewBtn')) $('todayOverviewBtn').addEventListener('click', () => openTodayOverviewDialog(typeof resolveHeaderFocusAnchor === 'function' ? resolveHeaderFocusAnchor($('todayOverviewBtn')) : $('todayOverviewBtn')));
  if ($('todayOverviewCloseBtn')) $('todayOverviewCloseBtn').addEventListener('click', () => closeTodayOverviewDialog(true));
  if ($('todayOverviewExportBtn')) $('todayOverviewExportBtn').addEventListener('click', exportExecutiveBriefing);
  if ($('todayOverviewDialog')) {
@@ -22725,7 +22843,8 @@ function syncR5StaticLang() {
  function openGetStartedDialog(triggerEl = null) {
   const dlg = $('getStartedDialog');
   if (!dlg) return;
-  gsReturnFocus = triggerEl || document.activeElement;
+  const rawAnchor = triggerEl || document.activeElement;
+  gsReturnFocus = typeof resolveHeaderFocusAnchor === 'function' ? resolveHeaderFocusAnchor(rawAnchor) : rawAnchor;
   gsSuppressRestore = false;
   renderGetStartedDialog();
   if (!dlg.open) dlg.showModal();
@@ -22738,7 +22857,7 @@ function syncR5StaticLang() {
   if (dlg && dlg.open) dlg.close();
  }
 
- if ($('getStartedBtn')) $('getStartedBtn').addEventListener('click', () => openGetStartedDialog($('getStartedBtn')));
+ if ($('getStartedBtn')) $('getStartedBtn').addEventListener('click', () => openGetStartedDialog(typeof resolveHeaderFocusAnchor === 'function' ? resolveHeaderFocusAnchor($('getStartedBtn')) : $('getStartedBtn')));
  if ($('gsCloseBtn')) $('gsCloseBtn').addEventListener('click', () => closeGetStartedDialog(true));
  if ($('gsSkipSetupBtn')) {
   $('gsSkipSetupBtn').addEventListener('click', () => {
@@ -23027,6 +23146,96 @@ function syncR5StaticLang() {
    }
   });
  }
+
+// --- Web Header Focus: Grouped More Tools Popover (#moreToolsBtn / #moreToolsMenu) ---
+function resolveHeaderFocusAnchor(el) {
+ const menu = $('moreToolsMenu');
+ const trigger = $('moreToolsBtn');
+ if (el && menu && trigger && el.closest && el.closest('#moreToolsMenu')) {
+  return trigger;
+ }
+ return el;
+}
+function syncMoreToolsDot() {
+ const dot = $('moreToolsDot');
+ if (!dot) return;
+ const updBadge = $('updateAppBadge');
+ const actBadge = $('activityFeedBadge');
+ const hasUpdate = !!(updBadge && !updBadge.hidden);
+ const actNum = actBadge && !actBadge.hidden ? parseInt(actBadge.textContent || '0', 10) : 0;
+ const hasActivity = !!(actBadge && !actBadge.hidden && (actNum > 0 || (actBadge.textContent || '').trim() !== '0'));
+ dot.hidden = !(hasUpdate || hasActivity);
+}
+function openMoreToolsMenu() {
+ const menu = $('moreToolsMenu');
+ const btn = $('moreToolsBtn');
+ if (!menu || !btn) return;
+ menu.hidden = false;
+ btn.setAttribute('aria-expanded', 'true');
+ const chrome = document.querySelector('header.chrome');
+ if (chrome) chrome.classList.add('more-tools-open');
+ const firstBtn = [...menu.querySelectorAll('button:not([disabled])')].find(b => !b.hidden && b.offsetParent !== null);
+ if (firstBtn && typeof firstBtn.focus === 'function') {
+  requestAnimationFrame(() => { try { firstBtn.focus(); } catch {} });
+ }
+}
+function closeMoreToolsMenu(restoreFocus = false) {
+ const menu = $('moreToolsMenu');
+ const btn = $('moreToolsBtn');
+ if (!menu || !btn) return;
+ const wasOpen = !menu.hidden;
+ menu.hidden = true;
+ btn.setAttribute('aria-expanded', 'false');
+ const chrome = document.querySelector('header.chrome');
+ if (chrome) chrome.classList.remove('more-tools-open');
+ if (wasOpen && restoreFocus && typeof btn.focus === 'function') {
+  requestAnimationFrame(() => { try { btn.focus(); } catch {} });
+ }
+}
+function toggleMoreToolsMenu() {
+ const menu = $('moreToolsMenu');
+ if (!menu) return;
+ if (menu.hidden) openMoreToolsMenu();
+ else closeMoreToolsMenu(true);
+}
+const MORE_TOOLS_AUTOCLOSE_IDS = new Set([
+ 'todayOverviewBtn', 'activityFeedBtn', 'exportBriefingBtn', 'getStartedBtn',
+ 'openOnboardingBtn', 'telephonyAppBtn', 'installAppBtn', 'updateAppBtn',
+ 'tokenButton', 'prefsExportBtn', 'prefsImportBtn',
+]);
+if ($('moreToolsBtn')) {
+ $('moreToolsBtn').addEventListener('click', ev => {
+  ev.stopPropagation();
+  toggleMoreToolsMenu();
+ });
+}
+if ($('moreToolsMenu')) {
+ $('moreToolsMenu').addEventListener('click', ev => {
+  const btn = ev.target && ev.target.closest ? ev.target.closest('button') : null;
+  if (btn && btn.id && MORE_TOOLS_AUTOCLOSE_IDS.has(btn.id)) {
+   closeMoreToolsMenu(false);
+  }
+ });
+}
+document.addEventListener('pointerdown', ev => {
+ const menu = $('moreToolsMenu');
+ const btn = $('moreToolsBtn');
+ if (!menu || menu.hidden) return;
+ if (!menu.contains(ev.target) && (!btn || !btn.contains(ev.target))) {
+  closeMoreToolsMenu(false);
+ }
+});
+document.addEventListener('keydown', ev => {
+ if (ev.key !== 'Escape') return;
+ if (document.querySelector('dialog[open]')) return;
+ const menu = $('moreToolsMenu');
+ if (menu && !menu.hidden) {
+  ev.preventDefault();
+  ev.stopPropagation();
+  closeMoreToolsMenu(true);
+ }
+});
+syncMoreToolsDot();
 
 setBoardMode(boardOpen, false);
 applyStaticLang();
