@@ -341,10 +341,9 @@ func (h *DynamicHermesHost) PollRoutineResults(ctx context.Context) int {
 	path := hermesRoutineStatePath(h.Hub.StateDir, h.Alias)
 	state, existed := loadHermesRoutineState(path)
 	if !existed {
-		if seedHermesRoutineState(state, jobsByProfile) || len(jobsByProfile) >= 0 {
-			if err := saveHermesRoutineState(path, state); err != nil {
-				h.log("Hermes routine state save failed: " + err.Error())
-			}
+		_ = seedHermesRoutineState(state, jobsByProfile)
+		if err := saveHermesRoutineState(path, state); err != nil {
+			h.log("Hermes routine state save failed: " + err.Error())
 		}
 		return 0
 	}

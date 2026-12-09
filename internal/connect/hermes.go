@@ -924,20 +924,26 @@ func hermesDetailFromEventData(data string) string {
 	return ""
 }
 
-func hermesTerminalRunEvent(name string) bool {
+func hermesTerminalRunStatus(name string) string {
 	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "run.completed", "run.failed", "run.cancelled", "run.canceled", "run.interrupted":
-		return true
+	case "run.completed":
+		return "completed"
+	case "run.failed":
+		return "failed"
+	case "run.cancelled", "run.canceled":
+		return "cancelled"
+	case "run.interrupted":
+		return "interrupted"
 	default:
-		return false
+		return ""
 	}
 }
 
-func (c *HermesClient) streamRunEvents(ctx context.Context, profile, runID string, onProgress func(stage, detail string)) (string, bool, error) {
+func (c *HermesClient) streamRunEvents(ctx context.Context, profile, runID string, onProgress func(stage, detail string)) (string, string, error) {
 	path := "/v1/runs/" + url.PathEscape(runID) + "/events"
 	req, err := http.NewRequestWithContext(ctx, "GET", c.profileBaseURL(profile)+path, nil)
 	if err != nil {
-		return "", false, err
+		return "", "", err
 	}
 	req.Header.Set("Accept", "text/event-stream")
 	req.Header.Set("User-Agent", "peers-hermes-go")
@@ -946,19 +952,19 @@ func (c *HermesClient) streamRunEvents(ctx context.Context, profile, runID strin
 	}
 	resp, err := c.streamHTTPClient().Do(req)
 	if err != nil {
-		return "", false, err
+		return "", "", err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		b, _ := io.ReadAll(resp.Body)
-		return "", false, &HermesAPIError{StatusCode: resp.StatusCode, Status: resp.Status, Method: "GET", Path: path, Body: c.sanitizeSecret(strings.TrimSpace(string(b)))}
+		return "", "", &HermesAPIError{StatusCode: resp.StatusCode, Status: resp.Status, Method: "GET", Path: path, Body: c.sanitizeSecret(strings.TrimSpace(string(b)))}
 	}
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 64*1024), 10*1024*1024)
 	eventName := "message"
 	dataLines := []string{}
 	finalText := ""
-	terminal := false
+	terminalStatus := ""
 	dispatch := func() {
 		if len(dataLines) == 0 {
 			eventName = "message"
@@ -983,16 +989,16 @@ func (c *HermesClient) streamRunEvents(ctx context.Context, profile, runID strin
 				finalText = text
 			}
 		}
-		if hermesTerminalRunEvent(name) {
-			terminal = true
+		if status := hermesTerminalRunStatus(name); status != "" {
+			terminalStatus = status
 		}
 	}
 	for scanner.Scan() {
 		line := strings.TrimRight(scanner.Text(), "\r")
 		if line == "" {
 			dispatch()
-			if terminal {
-				return finalText, true, nil
+			if terminalStatus != "" {
+				return finalText, terminalStatus, nil
 			}
 			continue
 		}
@@ -1008,10 +1014,10 @@ func (c *HermesClient) streamRunEvents(ctx context.Context, profile, runID strin
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return finalText, terminal, err
+		return finalText, terminalStatus, err
 	}
 	dispatch()
-	return finalText, terminal, nil
+	return finalText, terminalStatus, nil
 }
 
 func (c *HermesClient) pollRun(ctx context.Context, profile, runID string) (map[string]any, error) {
@@ -1093,11 +1099,12 @@ func extractHermesOutputMedia(text string) (string, []string) {
 	paths := []string{}
 	replacements := []struct{ old, new string }{}
 	for _, match := range matches {
-		if len(paths) >= maxHermesOutputMediaFiles {
-			break
-		}
 		full := text[match[0]:match[1]]
 		alt := strings.TrimSpace(text[match[2]:match[3]])
+		if len(paths) >= maxHermesOutputMediaFiles {
+			replacements = append(replacements, struct{ old, new string }{full, alt})
+			continue
+		}
 		ext := strings.ToLower(text[match[4]:match[5]])
 		if ext == "jpeg" {
 			ext = "jpg"
@@ -1215,13 +1222,15 @@ func (c *HermesClient) RunTurn(ctx context.Context, req HermesTurnRequest, onPro
 	if runID != "" && !hermesTerminalStatus(status) {
 		c.setActiveRun(profile, runID)
 		defer c.clearActiveRun(profile, runID)
-		streamText, terminal, streamErr := c.streamRunEvents(turnCtx, profile, runID, onProgress)
+		streamText, streamStatus, streamErr := c.streamRunEvents(turnCtx, profile, runID, onProgress)
 		if streamText != "" {
 			text = streamText
 		}
-		if terminal {
-			finalRaw, err = c.pollRun(turnCtx, profile, runID)
-			if err == nil {
+		if streamStatus != "" {
+			status = streamStatus
+			var pollErr error
+			finalRaw, pollErr = c.pollRun(turnCtx, profile, runID)
+			if pollErr == nil {
 				status = strings.ToLower(hermesStringAtPath(finalRaw, "status", "state"))
 				if extracted := hermesExtractText(finalRaw); extracted != "" {
 					text = extracted
@@ -1229,9 +1238,10 @@ func (c *HermesClient) RunTurn(ctx context.Context, req HermesTurnRequest, onPro
 			}
 		} else {
 			_ = streamErr // SSE interruption is non-fatal; polling is the authoritative fallback.
-			finalRaw, err = c.pollRun(turnCtx, profile, runID)
-			if err != nil {
-				return nil, err
+			var pollErr error
+			finalRaw, pollErr = c.pollRun(turnCtx, profile, runID)
+			if pollErr != nil {
+				return nil, pollErr
 			}
 			status = strings.ToLower(hermesStringAtPath(finalRaw, "status", "state"))
 			if extracted := hermesExtractText(finalRaw); extracted != "" {
@@ -1332,10 +1342,8 @@ func (a *HermesAgent) HandleMessages(ctx context.Context, msgs []hub.Message) er
 		if result != nil {
 			mediaPaths = append([]string(nil), result.MediaPaths...)
 		}
-		if len(mediaPaths) > 0 {
-			defer removeHermesTempFiles(mediaPaths)
-		}
 		if err != nil {
+			removeHermesTempFiles(mediaPaths)
 			if firstErr == nil {
 				firstErr = err
 			}
@@ -1347,7 +1355,9 @@ func (a *HermesAgent) HandleMessages(ctx context.Context, msgs []hub.Message) er
 		if result != nil {
 			text = result.Text
 		}
-		if _, sendErr := a.Hub.SendMessage(ctx, m.FromID, text, m.RoomID, m.ID, false, mediaPaths); sendErr != nil && firstErr == nil {
+		_, sendErr := a.Hub.SendMessage(ctx, m.FromID, text, m.RoomID, m.ID, false, mediaPaths)
+		removeHermesTempFiles(mediaPaths)
+		if sendErr != nil && firstErr == nil {
 			firstErr = sendErr
 		}
 		_, _ = a.Hub.SetActivity(context.Background(), "idle", "")

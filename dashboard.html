@@ -6580,7 +6580,6 @@ function detectOnlineTemplateIds(botList) {
    b.alias,
    b.id,
    b.kind,
-   b.agent_id,
    b.client_adapter,
    b.service_config && b.service_config.provider,
    b.service_config && b.service_config.adapter,
@@ -6591,7 +6590,7 @@ function detectOnlineTemplateIds(botList) {
   if (hay.includes('claude')) found.add('claude');
   if (hay.includes('codex')) found.add('codex');
   if (hay.includes('pickle') || hay.includes('bui') || hay.includes('피클') || hay.includes('부이')) found.add('pickle');
-  if (String(b.role || '').toLowerCase() === 'hermes' || hay.includes('hermes') || hay.includes('claude_peers_bridge')) found.add('hermes');
+  if (String(b.role || '').toLowerCase() === 'hermes' || String(b.agent_id || '').toLowerCase().startsWith('hermes:') || hay.includes('hermes') || hay.includes('claude_peers_bridge')) found.add('hermes');
  }
  return [...found];
 }
