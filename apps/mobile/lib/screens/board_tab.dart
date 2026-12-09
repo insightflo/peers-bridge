@@ -14,6 +14,7 @@ const String _kBoardViewPrefKey = 'peers_bridge.boardView';
 const String _kBoardGroupByPrefKey = 'peers_bridge.boardGroupBy';
 const String _kBoardSavedViewsPrefKey = 'peers_bridge.boardSavedViews';
 const String _kBoardAnalyticsOpenPrefKey = 'peers_bridge.boardAnalyticsOpen';
+const String _kTaskTemplatesPrefKey = 'peers_bridge.taskTemplates';
 
 enum _BoardSort { newest, priority, status }
 
@@ -167,6 +168,93 @@ String appendTaskChecklistItem(String description, String itemText) {
   return '${description.trimRight()}$sep$newLine';
 }
 
+/// Classifies a task timestamp into timeline buckets:
+/// `'today'`, `'yesterday'`, `'this_week'`, or `'older'`.
+String classifyTaskTimelineBucket(DateTime? timestamp, {DateTime? now}) {
+  if (timestamp == null) return 'older';
+  final ref = (now ?? DateTime.now()).toLocal();
+  final today = DateTime(ref.year, ref.month, ref.day);
+  final localTs = timestamp.toLocal();
+  final target = DateTime(localTs.year, localTs.month, localTs.day);
+  final diffDays = today.difference(target).inDays;
+  if (diffDays <= 0) return 'today';
+  if (diffDays == 1) return 'yesterday';
+  if (diffDays <= 7) return 'this_week';
+  return 'older';
+}
+
+/// Formats a compact relative age label for timeline task rows.
+String formatTaskRelativeAge(
+  DateTime? timestamp, {
+  DateTime? now,
+  bool isEnglish = false,
+}) {
+  if (timestamp == null) return isEnglish ? 'No date' : '날짜 없음';
+  final ref = now ?? DateTime.now();
+  final diff = ref.difference(timestamp);
+  if (diff.isNegative || diff.inSeconds < 60) {
+    return isEnglish ? 'Just now' : '방금';
+  }
+  if (diff.inMinutes < 60) {
+    return isEnglish ? '${diff.inMinutes}m ago' : '${diff.inMinutes}분 전';
+  }
+  if (diff.inHours < 24) {
+    return isEnglish ? '${diff.inHours}h ago' : '${diff.inHours}시간 전';
+  }
+  if (diff.inDays < 7) {
+    return isEnglish ? '${diff.inDays}d ago' : '${diff.inDays}일 전';
+  }
+  if (diff.inDays < 30) {
+    final weeks = (diff.inDays / 7).floor().clamp(1, 4);
+    return isEnglish ? '${weeks}w ago' : '$weeks주 전';
+  }
+  final months = (diff.inDays / 30).floor().clamp(1, 99);
+  return isEnglish ? '${months}mo ago' : '$months개월 전';
+}
+
+/// A reusable task template (built-in or user-saved in SharedPreferences).
+class TaskTemplate {
+  const TaskTemplate({
+    required this.id,
+    required this.name,
+    required this.title,
+    this.priority = 'normal',
+    this.description = '',
+    this.builtIn = false,
+  });
+
+  final String id;
+  final String name;
+  final String title;
+  final String priority;
+  final String description;
+  final bool builtIn;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'name': name,
+    'title': title,
+    'priority': normalizeTaskPriority(priority),
+    'description': description,
+  };
+
+  static TaskTemplate? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final id = (raw['id'] ?? '').toString().trim();
+    final name = (raw['name'] ?? '').toString().trim();
+    final title = (raw['title'] ?? '').toString().trim();
+    if (id.isEmpty || name.isEmpty || title.isEmpty) return null;
+    return TaskTemplate(
+      id: id,
+      name: name,
+      title: title,
+      priority: normalizeTaskPriority((raw['priority'] ?? 'normal').toString()),
+      description: (raw['description'] ?? '').toString(),
+      builtIn: false,
+    );
+  }
+}
+
 class _SavedBoardPreset {
   const _SavedBoardPreset({
     required this.id,
@@ -278,7 +366,9 @@ class _BoardTabState extends State<BoardTab> {
       }
       if (!mounted) return;
       setState(() {
-        if (savedView == 'board' || savedView == 'list') {
+        if (savedView == 'board' ||
+            savedView == 'list' ||
+            savedView == 'timeline') {
           _viewMode = savedView!;
         }
         if (savedGroupBy != null) {
@@ -298,7 +388,11 @@ class _BoardTabState extends State<BoardTab> {
   }
 
   Future<void> _toggleViewMode() async {
-    final next = _viewMode == 'board' ? 'list' : 'board';
+    final next = switch (_viewMode) {
+      'board' => 'list',
+      'list' => 'timeline',
+      _ => 'board',
+    };
     setState(() => _viewMode = next);
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -916,23 +1010,36 @@ class _BoardTabState extends State<BoardTab> {
                 const SizedBox(width: 2),
                 Semantics(
                   button: true,
-                  label: _viewMode == 'board'
-                      ? s.t('컴팩트 리스트 보기로 전환', 'Switch to compact list view')
-                      : s.t('보드 보기로 전환', 'Switch to board view'),
+                  label: switch (_viewMode) {
+                    'board' => s.t(
+                      '컴팩트 리스트 보기로 전환',
+                      'Switch to compact list view',
+                    ),
+                    'list' => s.t(
+                      '타임라인 보기로 전환',
+                      'Switch to timeline view',
+                    ),
+                    _ => s.t('보드 보기로 전환', 'Switch to board view'),
+                  },
                   child: IconButton(
                     key: const Key('board-view-toggle'),
                     style: IconButton.styleFrom(
                       minimumSize: const Size(48, 48),
                       padding: EdgeInsets.zero,
                       visualDensity: VisualDensity.standard,
+                      tapTargetSize: MaterialTapTargetSize.padded,
                     ),
-                    tooltip: _viewMode == 'board'
-                        ? s.t('리스트 보기', 'Compact list')
-                        : s.t('보드 보기', 'Board view'),
+                    tooltip: switch (_viewMode) {
+                      'board' => s.t('리스트 보기', 'Compact list'),
+                      'list' => s.t('타임라인 보기', 'Timeline view'),
+                      _ => s.t('보드 보기', 'Board view'),
+                    },
                     icon: Icon(
-                      _viewMode == 'board'
-                          ? Icons.view_list_rounded
-                          : Icons.view_agenda_outlined,
+                      switch (_viewMode) {
+                        'board' => Icons.view_list_rounded,
+                        'list' => Icons.timeline_rounded,
+                        _ => Icons.view_agenda_outlined,
+                      },
                       color: accentFg,
                     ),
                     onPressed: _toggleViewMode,
@@ -1387,6 +1494,8 @@ class _BoardTabState extends State<BoardTab> {
                         ],
                       ],
                     )
+                  : _viewMode == 'timeline'
+                  ? _buildTimelineBoardView(context, s, sortedTasks)
                   : (_viewMode == 'list' && _groupBy == _BoardGroupBy.status)
                   ? ListView.separated(
                       key: const ValueKey('board-compact-list'),
@@ -2002,6 +2111,315 @@ class _BoardTabState extends State<BoardTab> {
           : const ValueKey('board-grouped-view'),
       padding: const EdgeInsets.fromLTRB(14, 4, 14, 90),
       children: children,
+    );
+  }
+
+  Widget _buildTimelineBoardView(
+    BuildContext context,
+    AppStrings s,
+    List<TaskItem> sortedTasks,
+  ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final now = DateTime.now();
+    const bucketOrder = ['today', 'yesterday', 'this_week', 'older'];
+    final buckets = <String, List<TaskItem>>{
+      for (final b in bucketOrder) b: <TaskItem>[],
+    };
+
+    for (final task in sortedTasks) {
+      final ts = _parseTaskTime(task);
+      final bucket = classifyTaskTimelineBucket(ts, now: now);
+      buckets[bucket]!.add(task);
+    }
+
+    String bucketLabel(String key) => switch (key) {
+      'today' => s.t('오늘', 'Today'),
+      'yesterday' => s.t('어제', 'Yesterday'),
+      'this_week' => s.t('이번 주', 'This Week'),
+      _ => s.t('이전', 'Older'),
+    };
+
+    Color bucketColor(String key) => switch (key) {
+      'today' => isDark ? AppColors.teal : AppColors.chatUnreadLight,
+      'yesterday' => isDark ? AppColors.cyan : AppColors.cyanLightText,
+      'this_week' => isDark ? AppColors.amber : AppColors.amberLightText,
+      _ => isDark ? AppColors.darkSoft : AppColors.slateLightText,
+    };
+
+    final children = <Widget>[_buildAnalyticsCard(context, s)];
+    for (final bucket in bucketOrder) {
+      final items = buckets[bucket]!;
+      if (items.isEmpty) continue;
+      final accent = bucketColor(bucket);
+      final collapseId = 'timeline:$bucket';
+      final isCollapsed = _collapsedLanes.contains(collapseId);
+      children.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 6, bottom: 4),
+          child: Semantics(
+            button: true,
+            expanded: !isCollapsed,
+            label: s.t(
+              '${bucketLabel(bucket)} 타임라인, ${items.length}건, ${isCollapsed ? "펼치기" : "접기"}',
+              '${bucketLabel(bucket)} timeline group, ${items.length} task(s), ${isCollapsed ? "expand" : "collapse"}',
+            ),
+            child: Material(
+              color: isDark ? AppColors.darkPanel : AppColors.lightCard,
+              borderRadius: BorderRadius.circular(12),
+              child: InkWell(
+                key: ValueKey('board-timeline-header-$bucket'),
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => setState(() {
+                  if (!_collapsedLanes.remove(collapseId)) {
+                    _collapsedLanes.add(collapseId);
+                  }
+                }),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: isDark
+                            ? AppColors.darkBorderSubtle
+                            : AppColors.lightBorder,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          isCollapsed
+                              ? Icons.chevron_right_rounded
+                              : Icons.expand_more_rounded,
+                          size: 20,
+                          color: accent,
+                        ),
+                        const SizedBox(width: 6),
+                        Icon(
+                          Icons.schedule_rounded,
+                          size: 16,
+                          color: accent,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            bucketLabel(bucket),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: accent,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: isDark ? 0.16 : 0.12),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            '${items.length}',
+                            key: ValueKey('board-timeline-count-$bucket'),
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                              color: accent,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      if (!isCollapsed) {
+        for (final task in items) {
+          children.add(_buildTimelineTaskCard(context, s, task, now));
+        }
+      }
+    }
+
+    return ListView(
+      key: const ValueKey('board-view-timeline'),
+      padding: const EdgeInsets.fromLTRB(14, 4, 14, 90),
+      children: children,
+    );
+  }
+
+  Widget _buildTimelineTaskCard(
+    BuildContext context,
+    AppStrings s,
+    TaskItem task,
+    DateTime now,
+  ) {
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final stColor = _statusColor(task.status, isDark);
+    final mutedColor = cs.onSurface.withValues(alpha: isDark ? 0.76 : 0.72);
+    final highColor = isDark ? AppColors.rose : AppColors.roseLightText;
+    final ageBg = isDark ? AppColors.darkPanel : const Color(0xFFF1F5F9);
+    final ageFg = isDark ? AppColors.darkSoft : AppColors.slateLightText;
+    final nextAction = _nextStatusAction(s, task.status);
+    final ts = _parseTaskTime(task);
+    final ageLabel = formatTaskRelativeAge(
+      ts,
+      now: now,
+      isEnglish: s.isEnglish,
+    );
+
+    return Card(
+      key: ValueKey('board-timeline-item-${task.id}'),
+      margin: const EdgeInsets.only(bottom: 8),
+      child: InkWell(
+        key: ValueKey('task-card-tap-${task.id}'),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        onTap: () => _showTaskDetailSheet(task),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: stColor.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            _statusLabel(s, task.status),
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: stColor,
+                            ),
+                          ),
+                        ),
+                        Container(
+                          key: ValueKey('task-age-chip-${task.id}'),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: ageBg,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: isDark
+                                  ? AppColors.darkBorderSubtle
+                                  : AppColors.lightBorder,
+                            ),
+                          ),
+                          child: Text(
+                            ageLabel,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                              color: ageFg,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '#${task.id}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontFamily: 'monospace',
+                            color: mutedColor,
+                          ),
+                        ),
+                        if (normalizeTaskPriority(task.priority) == 'high')
+                          Text(
+                            s.t('🔥 높음', '🔥 High'),
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: highColor,
+                            ),
+                          ),
+                        _buildChecklistBadge(context, s, task),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      task.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (task.assignees.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        task.assignees
+                            .map((id) => '@${widget.controller.peerLabelById(id)}')
+                            .join(', '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11.5, color: mutedColor),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              Semantics(
+                button: true,
+                label: s.t(
+                  '${task.title} 상태 변경: ${nextAction.$2}',
+                  'Move ${task.title} to ${nextAction.$2}',
+                ),
+                child: IconButton(
+                  key: ValueKey('task-cycle-status-btn-${task.id}'),
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    visualDensity: VisualDensity.standard,
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                  ),
+                  tooltip: nextAction.$2,
+                  icon: Icon(nextAction.$3, color: stColor),
+                  onPressed: () => widget.controller.updateTask(
+                    task.id,
+                    status: nextAction.$1,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -3374,6 +3792,82 @@ class _TaskDetailSheetState extends State<_TaskDetailSheet> {
   }
 }
 
+class _SaveTaskTemplateDialog extends StatefulWidget {
+  const _SaveTaskTemplateDialog({
+    required this.s,
+    this.initialName = '',
+  });
+
+  final AppStrings s;
+  final String initialName;
+
+  @override
+  State<_SaveTaskTemplateDialog> createState() =>
+      _SaveTaskTemplateDialogState();
+}
+
+class _SaveTaskTemplateDialogState extends State<_SaveTaskTemplateDialog> {
+  late final TextEditingController _nameCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: widget.initialName);
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.s;
+    return AlertDialog(
+      title: Text(s.t('업무 템플릿 저장', 'Save Task Template')),
+      content: TextField(
+        key: const Key('task-template-name-field'),
+        controller: _nameCtrl,
+        autofocus: true,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (v) {
+          if (v.trim().isNotEmpty) Navigator.of(context).pop(v.trim());
+        },
+        decoration: InputDecoration(
+          labelText: s.t('템플릿 이름', 'Template Name'),
+          hintText: s.t('예: 주간 QA 점검', 'e.g. Weekly QA Checklist'),
+        ),
+      ),
+      actions: [
+        TextButton(
+          style: TextButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            visualDensity: VisualDensity.standard,
+            tapTargetSize: MaterialTapTargetSize.padded,
+          ),
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(s.t('취소', 'Cancel')),
+        ),
+        FilledButton(
+          key: const Key('task-template-confirm-save-btn'),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            visualDensity: VisualDensity.standard,
+            tapTargetSize: MaterialTapTargetSize.padded,
+          ),
+          onPressed: () {
+            final name = _nameCtrl.text.trim();
+            if (name.isEmpty) return;
+            Navigator.of(context).pop(name);
+          },
+          child: Text(s.t('저장', 'Save')),
+        ),
+      ],
+    );
+  }
+}
+
 class _CreateTaskSheet extends StatefulWidget {
   const _CreateTaskSheet({required this.controller});
 
@@ -3389,6 +3883,15 @@ class _CreateTaskSheetState extends State<_CreateTaskSheet> {
   String? _selectedLeadId;
   String _priority = 'normal';
   bool _dispatch = true;
+  List<TaskTemplate> _customTemplates = const [];
+  String? _selectedTemplateId;
+  String? _templateHint;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCustomTemplates();
+  }
 
   @override
   void dispose() {
@@ -3397,10 +3900,130 @@ class _CreateTaskSheetState extends State<_CreateTaskSheet> {
     super.dispose();
   }
 
+  List<TaskTemplate> _builtInTemplates(AppStrings s) => [
+    TaskTemplate(
+      id: 'builtin_bug_fix',
+      name: s.t('🐛 버그 수정', '🐛 Bug Fix'),
+      title: s.t('버그 원인 분석 및 수정', 'Investigate & fix bug'),
+      priority: 'high',
+      description: s.t(
+        '- [ ] 재현 조건 확인\n- [ ] 원인 파악 및 패치 적용\n- [ ] 회귀 테스트 검증',
+        '- [ ] Reproduce the issue\n- [ ] Identify root cause & patch\n- [ ] Verify regression tests',
+      ),
+      builtIn: true,
+    ),
+    TaskTemplate(
+      id: 'builtin_release_check',
+      name: s.t('🚀 배포 점검', '🚀 Release Check'),
+      title: s.t('릴리즈 전 최종 점검', 'Pre-release verification'),
+      priority: 'normal',
+      description: s.t(
+        '- [ ] 정적 분석 및 테스트 통과 확인\n- [ ] 변경 내역 검토\n- [ ] 배포 후 헬스체크',
+        '- [ ] Verify analyze & tests pass\n- [ ] Review changelog\n- [ ] Run post-deploy health check',
+      ),
+      builtIn: true,
+    ),
+    TaskTemplate(
+      id: 'builtin_research_brief',
+      name: s.t('🔍 리서치 요약', '🔍 Research Brief'),
+      title: s.t('주제 조사 및 의사결정 요약', 'Research & decision brief'),
+      priority: 'low',
+      description: s.t(
+        '- [ ] 핵심 자료 수집\n- [ ] 대안 및 장단점 비교\n- [ ] 권장안 정리',
+        '- [ ] Gather primary sources\n- [ ] Compare options & trade-offs\n- [ ] Summarize recommendation',
+      ),
+      builtIn: true,
+    ),
+  ];
+
+  Future<void> _loadCustomTemplates() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_kTaskTemplatesPrefKey);
+      if (raw == null || raw.trim().isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return;
+      final loaded = <TaskTemplate>[];
+      for (final item in decoded) {
+        final tpl = TaskTemplate.fromJson(item);
+        if (tpl != null) loaded.add(tpl);
+      }
+      if (!mounted) return;
+      setState(() => _customTemplates = loaded);
+    } catch (_) {}
+  }
+
+  Future<void> _persistCustomTemplates(List<TaskTemplate> next) async {
+    setState(() => _customTemplates = next);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _kTaskTemplatesPrefKey,
+        jsonEncode(next.map((t) => t.toJson()).toList()),
+      );
+    } catch (_) {}
+  }
+
+  void _applyTemplate(TaskTemplate tpl) {
+    _titleCtrl.text = tpl.title;
+    _descCtrl.text = tpl.description;
+    setState(() {
+      _priority = normalizeTaskPriority(tpl.priority);
+      _selectedTemplateId = tpl.id;
+      _templateHint = null;
+    });
+  }
+
+  Future<void> _saveCurrentAsTemplate(AppStrings s) async {
+    final title = _titleCtrl.text.trim();
+    if (title.isEmpty) {
+      setState(() {
+        _templateHint = s.t(
+          '템플릿으로 저장하려면 먼저 업무 제목을 입력하세요.',
+          'Enter a task title before saving as a template.',
+        );
+      });
+      return;
+    }
+    final name = await showDialog<String>(
+      context: context,
+      builder: (_) => _SaveTaskTemplateDialog(s: s, initialName: title),
+    );
+    if (name == null || name.trim().isEmpty || !mounted) return;
+    final created = TaskTemplate(
+      id: 'tpl_${DateTime.now().microsecondsSinceEpoch}',
+      name: name.trim(),
+      title: title,
+      priority: _priority,
+      description: _descCtrl.text.trim(),
+      builtIn: false,
+    );
+    await _persistCustomTemplates([..._customTemplates, created]);
+    if (!mounted) return;
+    setState(() {
+      _selectedTemplateId = created.id;
+      _templateHint = s.t(
+        '템플릿 "${created.name}" 저장됨',
+        'Saved template "${created.name}".',
+      );
+    });
+  }
+
+  Future<void> _deleteCustomTemplate(TaskTemplate tpl) async {
+    final next = _customTemplates.where((t) => t.id != tpl.id).toList();
+    if (_selectedTemplateId == tpl.id) {
+      _selectedTemplateId = null;
+    }
+    await _persistCustomTemplates(next);
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context, widget.controller);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accentFg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
     final bots = widget.controller.botPeers;
+    final builtIns = _builtInTemplates(s);
     return Padding(
       padding: EdgeInsets.fromLTRB(
         20,
@@ -3409,6 +4032,7 @@ class _CreateTaskSheetState extends State<_CreateTaskSheet> {
         MediaQuery.of(context).viewInsets.bottom + 20,
       ),
       child: SingleChildScrollView(
+        key: const Key('task-create-sheet'),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -3420,8 +4044,119 @@ class _CreateTaskSheetState extends State<_CreateTaskSheet> {
                 fontWeight: FontWeight.w700,
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                Text(
+                  s.t('업무 템플릿', 'Task Templates'),
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Semantics(
+                  button: true,
+                  label: s.t('현재 입력을 템플릿으로 저장', 'Save current fields as template'),
+                  child: Tooltip(
+                    message: s.t(
+                      '현재 제목·우선순위·설명을 템플릿으로 저장',
+                      'Save current title, priority, and checklist as a template',
+                    ),
+                    child: TextButton.icon(
+                      key: const Key('task-template-save-btn'),
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        visualDensity: VisualDensity.standard,
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                        foregroundColor: accentFg,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                      ),
+                      onPressed: () => _saveCurrentAsTemplate(s),
+                      icon: const Icon(Icons.bookmark_add_outlined, size: 17),
+                      label: Text(
+                        s.t('템플릿 저장', 'Save Template'),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            SingleChildScrollView(
+              key: const Key('task-templates-row'),
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final tpl in builtIns)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                        key: ValueKey('task-template-chip-${tpl.id}'),
+                        visualDensity: VisualDensity.standard,
+                        materialTapTargetSize: MaterialTapTargetSize.padded,
+                        showCheckmark: false,
+                        shape: const StadiumBorder(),
+                        label: Text(
+                          tpl.name,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        selected: _selectedTemplateId == tpl.id,
+                        onSelected: (_) => _applyTemplate(tpl),
+                      ),
+                    ),
+                  for (final tpl in _customTemplates)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: InputChip(
+                        key: ValueKey('task-template-chip-${tpl.id}'),
+                        visualDensity: VisualDensity.standard,
+                        materialTapTargetSize: MaterialTapTargetSize.padded,
+                        showCheckmark: false,
+                        shape: const StadiumBorder(),
+                        label: Text(
+                          tpl.name,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        selected: _selectedTemplateId == tpl.id,
+                        onSelected: (_) => _applyTemplate(tpl),
+                        deleteButtonTooltipMessage: s.t(
+                          '템플릿 삭제',
+                          'Delete template',
+                        ),
+                        onDeleted: () => _deleteCustomTemplate(tpl),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (_templateHint != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                _templateHint!,
+                key: const Key('task-template-hint'),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: accentFg,
+                ),
+              ),
+            ],
+            const SizedBox(height: 10),
             TextField(
+              key: const Key('task-create-title-field'),
               controller: _titleCtrl,
               decoration: InputDecoration(
                 labelText: s.t('업무 제목', 'Task Title'),
@@ -3433,6 +4168,7 @@ class _CreateTaskSheetState extends State<_CreateTaskSheet> {
             ),
             const SizedBox(height: 10),
             TextField(
+              key: const Key('task-create-desc-field'),
               controller: _descCtrl,
               maxLines: 3,
               decoration: InputDecoration(
@@ -3447,6 +4183,7 @@ class _CreateTaskSheetState extends State<_CreateTaskSheet> {
               children: [
                 Text(s.t('우선순위:', 'Priority:')),
                 SegmentedButton<String>(
+                  key: const Key('task-create-priority-selector'),
                   segments: [
                     ButtonSegment(
                       value: 'low',
@@ -3557,6 +4294,11 @@ class _CreateTaskSheetState extends State<_CreateTaskSheet> {
               width: double.infinity,
               child: FilledButton(
                 key: const ValueKey('task-create-submit-btn'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  visualDensity: VisualDensity.standard,
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                ),
                 onPressed: () async {
                   final title = _titleCtrl.text.trim();
                   if (title.isEmpty) return;

@@ -423,6 +423,33 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
+  Future<void> _openActivityCenterSheet() async {
+    final action = await showModalBottomSheet<_ActivityCenterAction>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _ActivityCenterSheet(controller: widget.controller),
+    );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case _OpenRoomActivityAction(:final roomId, :final jumpMessageId):
+        if (jumpMessageId != null && jumpMessageId > 0) {
+          widget.controller.setPendingJumpMessage(roomId, jumpMessageId);
+        }
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => ChatRoomScreen(
+              controller: widget.controller,
+              roomId: roomId,
+            ),
+          ),
+        );
+      case _OpenBoardActivityAction():
+        _hasExplicitTabOverride = true;
+        setState(() => _tabIndex = 1);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
@@ -572,6 +599,35 @@ class _HomeShellState extends State<HomeShell> {
           ],
         ),
         actions: [
+          Semantics(
+            button: true,
+            label: s.t('활동 및 알림 센터', 'Activity and notifications center'),
+            child: IconButton(
+              key: const Key('home-activity-btn'),
+              style: IconButton.styleFrom(
+                minimumSize: const Size(48, 48),
+                visualDensity: VisualDensity.standard,
+                tapTargetSize: MaterialTapTargetSize.padded,
+              ),
+              tooltip: s.t('활동 센터', 'Activity center'),
+              icon: Badge(
+                isLabelVisible:
+                    (c.pendingApprovals.length +
+                        c.totalUnreadCount +
+                        c.reviewTaskCount) >
+                    0,
+                backgroundColor: isDark
+                    ? AppColors.unreadBadgeDarkBg
+                    : AppColors.roseLightText,
+                textColor: AppColors.unreadBadgeDarkFg,
+                label: Text(
+                  '${c.pendingApprovals.length + c.totalUnreadCount + c.reviewTaskCount}',
+                ),
+                child: const Icon(Icons.notifications_none_rounded),
+              ),
+              onPressed: _openActivityCenterSheet,
+            ),
+          ),
           Semantics(
             button: true,
             label: s.t('전체 검색', 'Global search'),
@@ -2071,6 +2127,557 @@ class _GlobalSearchSheetState extends State<_GlobalSearchSheet> {
           ),
         ),
       ),
+    );
+  }
+}
+
+sealed class _ActivityCenterAction {
+  const _ActivityCenterAction();
+}
+
+class _OpenRoomActivityAction extends _ActivityCenterAction {
+  const _OpenRoomActivityAction(this.roomId, {this.jumpMessageId});
+
+  final String roomId;
+  final int? jumpMessageId;
+}
+
+class _OpenBoardActivityAction extends _ActivityCenterAction {
+  const _OpenBoardActivityAction(this.taskId);
+
+  final int taskId;
+}
+
+class _ActivityCenterSheet extends StatefulWidget {
+  const _ActivityCenterSheet({required this.controller});
+
+  final HubController controller;
+
+  @override
+  State<_ActivityCenterSheet> createState() => _ActivityCenterSheetState();
+}
+
+class _ActivityCenterSheetState extends State<_ActivityCenterSheet> {
+  String _filter = 'all';
+
+  List<TaskItem> _recentTasks(HubController c) {
+    final items = List<TaskItem>.from(c.tasks);
+    DateTime? parseTs(TaskItem t) {
+      final raw = t.updatedAt.trim().isNotEmpty
+          ? t.updatedAt.trim()
+          : t.createdAt.trim();
+      return raw.isEmpty ? null : DateTime.tryParse(raw);
+    }
+
+    items.sort((a, b) {
+      final aDone = normalizeTaskStatus(a.status) == 'done';
+      final bDone = normalizeTaskStatus(b.status) == 'done';
+      if (aDone != bDone) return aDone ? 1 : -1;
+      final ta = parseTs(a);
+      final tb = parseTs(b);
+      if (ta != null && tb != null) {
+        final cmp = tb.compareTo(ta);
+        if (cmp != 0) return cmp;
+      } else if (ta != null) {
+        return -1;
+      } else if (tb != null) {
+        return 1;
+      }
+      return b.id.compareTo(a.id);
+    });
+    return items.take(15).toList();
+  }
+
+  List<String> _activeRooms(HubController c) {
+    final ids = c.allRoomIds.where((rid) {
+      if (rid == 'history') return false;
+      final unread = c.unreadCountForRoom(rid);
+      final typing = c.typingPeersForRoom(rid);
+      final latest = c.latestMessageForRoom(rid);
+      return unread > 0 || typing.isNotEmpty || latest != null;
+    }).toList();
+    ids.sort((a, b) {
+      final ua = c.unreadCountForRoom(a);
+      final ub = c.unreadCountForRoom(b);
+      if (ua != ub) return ub.compareTo(ua);
+      final ta = c.typingPeersForRoom(a).isNotEmpty ? 1 : 0;
+      final tb = c.typingPeersForRoom(b).isNotEmpty ? 1 : 0;
+      if (ta != tb) return tb.compareTo(ta);
+      final ma = c.latestMessageForRoom(a)?.id ?? 0;
+      final mb = c.latestMessageForRoom(b)?.id ?? 0;
+      if (ma != mb) return mb.compareTo(ma);
+      return a.compareTo(b);
+    });
+    return ids.take(15).toList();
+  }
+
+  Widget _buildSectionHeader(
+    BuildContext context,
+    String title,
+    int count,
+    Color accent,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+      child: Row(
+        children: [
+          Flexible(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: accent,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              '$count',
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                fontFeatures: const [FontFeature.tabularFigures()],
+                color: accent,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    final s = AppStrings.of(context, c);
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accentFg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final amberFg = AppColors.amberTextFor(Theme.of(context).brightness);
+    final cyanFg = isDark ? AppColors.cyan : AppColors.cyanLightText;
+    final emeraldFg = isDark ? AppColors.emerald : AppColors.emeraldLightText;
+    final mutedColor = cs.onSurface.withValues(alpha: isDark ? 0.76 : 0.72);
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.84;
+
+    return AnimatedBuilder(
+      animation: c,
+      builder: (context, _) {
+        final approvals = c.pendingApprovals;
+        final recentTasks = _recentTasks(c);
+        final activeRooms = _activeRooms(c);
+        final totalCount =
+            approvals.length + recentTasks.length + activeRooms.length;
+
+        final showApprovals = _filter == 'all' || _filter == 'approvals';
+        final showTasks = _filter == 'all' || _filter == 'tasks';
+        final showRooms = _filter == 'all' || _filter == 'rooms';
+
+        final visibleApprovals = showApprovals
+            ? approvals
+            : const <HumanApproval>[];
+        final visibleTasks = showTasks ? recentTasks : const <TaskItem>[];
+        final visibleRooms = showRooms ? activeRooms : const <String>[];
+        final hasAnyVisible =
+            visibleApprovals.isNotEmpty ||
+            visibleTasks.isNotEmpty ||
+            visibleRooms.isNotEmpty;
+
+        final filters = <(String, String)>[
+          ('all', s.t('전체 ($totalCount)', 'All ($totalCount)')),
+          (
+            'approvals',
+            s.t('승인 (${approvals.length})', 'Approvals (${approvals.length})'),
+          ),
+          (
+            'tasks',
+            s.t('업무 (${recentTasks.length})', 'Tasks (${recentTasks.length})'),
+          ),
+          (
+            'rooms',
+            s.t('대화방 (${activeRooms.length})', 'Rooms (${activeRooms.length})'),
+          ),
+        ];
+
+        return SizedBox(
+          key: const Key('activity-center-sheet'),
+          height: maxHeight,
+          child: SafeArea(
+            top: false,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 6, 4),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.notifications_active_outlined,
+                        size: 20,
+                        color: accentFg,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          s.t('활동 및 알림 센터', 'Activity Center'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      Semantics(
+                        button: true,
+                        label: s.t('닫기', 'Close'),
+                        child: IconButton(
+                          key: const Key('activity-center-close-btn'),
+                          style: IconButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            visualDensity: VisualDensity.standard,
+                            tapTargetSize: MaterialTapTargetSize.padded,
+                          ),
+                          tooltip: s.t('닫기', 'Close'),
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: () => Navigator.of(context).pop(),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 52),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 2,
+                    ),
+                    child: Row(
+                      children: [
+                        for (final f in filters)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ChoiceChip(
+                              key: ValueKey('activity-filter-${f.$1}'),
+                              visualDensity: VisualDensity.standard,
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.padded,
+                              showCheckmark: false,
+                              shape: const StadiumBorder(),
+                              label: Text(
+                                f.$2,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                              selected: _filter == f.$1,
+                              onSelected: (_) =>
+                                  setState(() => _filter = f.$1),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: !hasAnyVisible
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.notifications_paused_outlined,
+                                  size: 32,
+                                  color: mutedColor,
+                                ),
+                                const SizedBox(height: 10),
+                                Text(
+                                  s.t(
+                                    '표시할 최근 활동이 없습니다.',
+                                    'No recent activity to show.',
+                                  ),
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    color: mutedColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      : ListView(
+                          padding: const EdgeInsets.only(bottom: 16),
+                          children: [
+                            if (visibleApprovals.isNotEmpty) ...[
+                              _buildSectionHeader(
+                                context,
+                                s.t('승인 대기', 'Pending Approvals'),
+                                approvals.length,
+                                amberFg,
+                              ),
+                              for (final approval in visibleApprovals)
+                                Semantics(
+                                  button: true,
+                                  label:
+                                      '${approval.title}, ${approval.requesterAlias}',
+                                  child: ListTile(
+                                    key: ValueKey(
+                                      'activity-approval-${approval.id}',
+                                    ),
+                                    minTileHeight: 52,
+                                    leading: Icon(
+                                      Icons.verified_user_outlined,
+                                      color: amberFg,
+                                      size: 20,
+                                    ),
+                                    title: Text(
+                                      approval.title.trim().isNotEmpty
+                                          ? approval.title.trim()
+                                          : s.t(
+                                              '승인 요청 #${approval.id}',
+                                              'Approval #${approval.id}',
+                                            ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    subtitle: Text(
+                                      [
+                                        if (approval.requesterAlias
+                                            .trim()
+                                            .isNotEmpty)
+                                          approval.requesterAlias.trim()
+                                        else
+                                          approval.requesterId,
+                                        if (approval.summary.trim().isNotEmpty)
+                                          approval.summary.trim(),
+                                      ].join(' · '),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: mutedColor,
+                                      ),
+                                    ),
+                                    trailing: Icon(
+                                      Icons.chevron_right_rounded,
+                                      size: 18,
+                                      color: mutedColor,
+                                    ),
+                                    onTap: () {
+                                      final targetRoom =
+                                          approval.sourceRoomId
+                                              .trim()
+                                              .isNotEmpty
+                                          ? approval.sourceRoomId.trim()
+                                          : 'direct:${approval.requesterId}';
+                                      Navigator.of(context).pop(
+                                        _OpenRoomActivityAction(
+                                          targetRoom,
+                                          jumpMessageId:
+                                              approval.sourceMessageId,
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                            ],
+                            if (visibleTasks.isNotEmpty) ...[
+                              _buildSectionHeader(
+                                context,
+                                s.t('최근 업무', 'Recent Tasks'),
+                                recentTasks.length,
+                                cyanFg,
+                              ),
+                              for (final task in visibleTasks)
+                                Semantics(
+                                  button: true,
+                                  label: '#${task.id} ${task.title}',
+                                  child: ListTile(
+                                    key: ValueKey('activity-task-${task.id}'),
+                                    minTileHeight: 52,
+                                    leading: Icon(
+                                      normalizeTaskStatus(task.status) == 'done'
+                                          ? Icons.check_circle_outline_rounded
+                                          : Icons.view_kanban_outlined,
+                                      color:
+                                          normalizeTaskStatus(task.status) ==
+                                              'done'
+                                          ? emeraldFg
+                                          : cyanFg,
+                                      size: 20,
+                                    ),
+                                    title: Text(
+                                      '#${task.id} ${task.title}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    subtitle: Text(
+                                      [
+                                        normalizeTaskStatus(task.status),
+                                        if (normalizeTaskPriority(
+                                              task.priority,
+                                            ) ==
+                                            'high')
+                                          s.t('🔥 긴급', '🔥 High'),
+                                        if (task.assignees.isNotEmpty)
+                                          task.assignees
+                                              .map(
+                                                (id) =>
+                                                    '@${c.peerLabelById(id)}',
+                                              )
+                                              .join(', '),
+                                      ].join(' · '),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: mutedColor,
+                                      ),
+                                    ),
+                                    trailing: Icon(
+                                      Icons.chevron_right_rounded,
+                                      size: 18,
+                                      color: mutedColor,
+                                    ),
+                                    onTap: () => Navigator.of(context).pop(
+                                      _OpenBoardActivityAction(task.id),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                            if (visibleRooms.isNotEmpty) ...[
+                              _buildSectionHeader(
+                                context,
+                                s.t('활성 대화방', 'Active Rooms'),
+                                activeRooms.length,
+                                accentFg,
+                              ),
+                              for (final rid in visibleRooms)
+                                Builder(
+                                  builder: (context) {
+                                    final unread = c.unreadCountForRoom(rid);
+                                    final latest = c.latestMessageForRoom(rid);
+                                    final typing = c.typingPeersForRoom(rid);
+                                    final subtitleText = typing.isNotEmpty
+                                        ? s.t(
+                                            '${typing.first.name} 입력 중…',
+                                            '${typing.first.name} typing…',
+                                          )
+                                        : (latest != null &&
+                                                latest.text.trim().isNotEmpty
+                                            ? '${c.senderLabelFor(latest)}: ${latest.text.trim()}'
+                                            : rid);
+                                    return Semantics(
+                                      button: true,
+                                      label:
+                                          '${c.roomTitle(rid)}, $subtitleText',
+                                      child: ListTile(
+                                        key: ValueKey('activity-room-$rid'),
+                                        minTileHeight: 52,
+                                        leading: Icon(
+                                          rid.startsWith('direct:')
+                                              ? Icons
+                                                    .chat_bubble_outline_rounded
+                                              : (rid.startsWith('task:')
+                                                    ? Icons.assignment_outlined
+                                                    : Icons.forum_outlined),
+                                          color: accentFg,
+                                          size: 20,
+                                        ),
+                                        title: Text(
+                                          c.roomTitle(rid),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        subtitle: Text(
+                                          subtitleText,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: mutedColor,
+                                          ),
+                                        ),
+                                        trailing: unread > 0
+                                            ? Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 7,
+                                                      vertical: 2,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color: isDark
+                                                      ? AppColors
+                                                            .unreadBadgeDarkBg
+                                                      : AppColors.roseLightText,
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                        999,
+                                                      ),
+                                                ),
+                                                child: Text(
+                                                  unread > 99
+                                                      ? '99+'
+                                                      : '$unread',
+                                                  style: const TextStyle(
+                                                    color: AppColors
+                                                        .unreadBadgeDarkFg,
+                                                    fontSize: 10.5,
+                                                    fontWeight: FontWeight.w700,
+                                                    fontFeatures: [
+                                                      FontFeature.tabularFigures(),
+                                                    ],
+                                                  ),
+                                                ),
+                                              )
+                                            : Icon(
+                                                Icons.chevron_right_rounded,
+                                                size: 18,
+                                                color: mutedColor,
+                                              ),
+                                        onTap: () => Navigator.of(context).pop(
+                                          _OpenRoomActivityAction(rid),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                            ],
+                          ],
+                        ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
