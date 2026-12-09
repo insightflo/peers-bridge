@@ -1694,22 +1694,24 @@ class _ChatsTabState extends State<ChatsTab> {
                         if (unread > 0) ...[
                           const SizedBox(width: 8),
                           Container(
+                            key: ValueKey('chat-unread-badge-$roomId'),
                             padding: const EdgeInsets.symmetric(
                               horizontal: 7,
                               vertical: 2,
                             ),
                             decoration: BoxDecoration(
                               color: isDark
-                                  ? AppColors.rose
+                                  ? AppColors.unreadBadgeDarkBg
                                   : AppColors.roseLightText,
                               borderRadius: BorderRadius.circular(999),
                             ),
                             child: Text(
                               unread > 99 ? '99+' : '$unread',
                               style: const TextStyle(
-                                color: Colors.white,
+                                color: AppColors.unreadBadgeDarkFg,
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w700,
+                                fontFeatures: [FontFeature.tabularFigures()],
                               ),
                             ),
                           ),

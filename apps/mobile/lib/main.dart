@@ -64,6 +64,19 @@ class _PeersBridgeAppState extends State<PeersBridgeApp>
           themeMode: controller.themeMode,
           theme: buildLightTheme(),
           darkTheme: buildDarkTheme(),
+          builder: (context, child) {
+            final scale = controller.fontScale;
+            if ((scale - 1.0).abs() < 0.001) {
+              return child!;
+            }
+            final media = MediaQuery.of(context);
+            final baseScale = MediaQuery.textScalerOf(context).scale(1.0);
+            final combined = baseScale * scale;
+            return MediaQuery(
+              data: media.copyWith(textScaler: TextScaler.linear(combined)),
+              child: child!,
+            );
+          },
           home: !controller.initialized
               ? const Scaffold(
                   body: Center(child: CircularProgressIndicator()),
