@@ -768,6 +768,155 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
+  List<_RoomGalleryItem> _extractRoomGalleryItems(
+    List<TimelineMessage> timeline,
+    AppStrings s,
+  ) {
+    final items = <_RoomGalleryItem>[];
+    final seenAttKeys = <String>{};
+    final seenLinkKeys = <String>{};
+    for (var i = timeline.length - 1; i >= 0; i--) {
+      final entry = timeline[i];
+      final m = entry.primary;
+      final sender = entry.fromMe
+          ? s.t('나', 'Me')
+          : widget.controller.senderLabelFor(m);
+      for (var aIdx = 0; aIdx < m.attachments.length; aIdx++) {
+        final att = m.attachments[aIdx];
+        final dedupeId = att.id.trim().isNotEmpty ? att.id.trim() : att.name;
+        final attKey = '${m.id}|$dedupeId';
+        if (!seenAttKeys.add(attKey)) continue;
+        final kind = att.isImage
+            ? _RoomGalleryKind.image
+            : _RoomGalleryKind.file;
+        final typeLabel = att.isImage
+            ? s.t('이미지', 'Image')
+            : att.isVideo
+            ? s.t('동영상', 'Video')
+            : att.isAudio
+            ? s.t('오디오', 'Audio')
+            : s.t('파일', 'File');
+        final subtitle = att.sizeLabel.isNotEmpty
+            ? '$typeLabel · ${att.sizeLabel}'
+            : typeLabel;
+        items.add(
+          _RoomGalleryItem(
+            keyId: 'att-${m.id}-$aIdx',
+            kind: kind,
+            messageId: m.id,
+            sender: sender,
+            sentAt: m.sentAt,
+            title: att.name.trim().isNotEmpty ? att.name.trim() : typeLabel,
+            subtitle: subtitle,
+            attachment: att,
+          ),
+        );
+      }
+
+      if (m.text.trim().isNotEmpty) {
+        final extractedLinks = _extractSafeGalleryLinks(m.text);
+        for (var lIdx = 0; lIdx < extractedLinks.length; lIdx++) {
+          final link = extractedLinks[lIdx];
+          final linkKey = '${m.id}|${link.url}';
+          if (!seenLinkKeys.add(linkKey)) continue;
+          final uri = Uri.tryParse(link.url);
+          final hostLabel =
+              (uri != null && uri.host.isNotEmpty) ? uri.host : link.url;
+          items.add(
+            _RoomGalleryItem(
+              keyId: 'link-${m.id}-$lIdx',
+              kind: _RoomGalleryKind.link,
+              messageId: m.id,
+              sender: sender,
+              sentAt: m.sentAt,
+              title: link.label != null && link.label!.trim().isNotEmpty
+                  ? link.label!.trim()
+                  : hostLabel,
+              subtitle: link.url,
+              url: link.url,
+            ),
+          );
+        }
+      }
+    }
+    return items;
+  }
+
+  Future<void> _openRoomGallerySheet(
+    AppStrings s,
+    List<TimelineMessage> timeline, {
+    required int leadingOffset,
+    required int totalItems,
+  }) async {
+    final galleryItems = _extractRoomGalleryItems(timeline, s);
+    final action = await showModalBottomSheet<_RoomGalleryAction>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => _RoomGallerySheet(
+        controller: widget.controller,
+        items: galleryItems,
+      ),
+    );
+    if (action == null || !mounted) return;
+    if (action.jumpMessageId != null) {
+      _jumpToMessageId(
+        action.jumpMessageId!,
+        timeline,
+        leadingOffset: leadingOffset,
+        totalItems: totalItems,
+      );
+      return;
+    }
+    if (action.attachment != null) {
+      unawaited(_openAttachment(action.attachment!));
+    }
+  }
+
+  void _openCodeArtifactSheet({
+    required String code,
+    required String language,
+  }) {
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (_) => _CodeArtifactSheet(
+          controller: widget.controller,
+          code: code,
+          language: language,
+        ),
+      ),
+    );
+  }
+
+  void _openMarkdownReaderSheet({
+    required String sender,
+    required String timeLabel,
+    required String text,
+  }) {
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (_) => _MarkdownReaderSheet(
+          controller: widget.controller,
+          sender: sender,
+          timeLabel: timeLabel,
+          text: text,
+          onOpenLink: (url, label) => _openMarkdownLink(url, label: label),
+          onExpandCode: (code, language) =>
+              _openCodeArtifactSheet(code: code, language: language),
+        ),
+      ),
+    );
+  }
+
   Future<void> _openManageSlashMacrosSheet() async {
     setState(() {
       _slashManualOpen = false;
@@ -5303,6 +5452,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         totalItems: totalListItems,
                       ),
                     );
+                  case 'gallery':
+                    unawaited(
+                      _openRoomGallerySheet(
+                        s,
+                        timeline,
+                        leadingOffset: loading ? 1 : 0,
+                        totalItems: totalListItems,
+                      ),
+                    );
                   case 'toggle_density':
                     unawaited(_toggleChatDensity());
                   case 'notify_mute':
@@ -5349,6 +5507,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               itemBuilder: (_) {
                 final items = <PopupMenuEntry<String>>[];
                 final isCompact = _chatDensity == _ChatDensity.compact;
+                final galleryCount = _extractRoomGalleryItems(
+                  timeline,
+                  s,
+                ).length;
                 items.add(
                   PopupMenuItem(
                     key: const ValueKey('chat-menu-starred'),
@@ -5377,6 +5539,58 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                             ),
                             child: Text(
                               '${_starredMsgIds.length}',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                                color: isDark ? AppColors.darkBg : Colors.white,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                );
+                items.add(
+                  PopupMenuItem(
+                    key: const ValueKey('chat-room-gallery-action'),
+                    value: 'gallery',
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.perm_media_outlined,
+                          size: 18,
+                          color: isDark
+                              ? AppColors.teal
+                              : AppColors.chatUnreadLight,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            s.t('미디어 · 파일 · 링크', 'Media, Files & Links'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (galleryCount > 0) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            key: const ValueKey('chat-room-gallery-badge'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? AppColors.teal
+                                  : AppColors.chatUnreadLight,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '$galleryCount',
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w800,
@@ -7593,7 +7807,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                         if (_shouldCollapseLongMessage(
                                           displayText,
                                         )) ...[
-                                          RichMessageBody(
+                                          _ChatMessageRichBody(
                                             text: _buildLongMessagePreview(
                                               displayText,
                                             ),
@@ -7609,6 +7823,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                                 _openMarkdownLink(
                                                   url,
                                                   label: label,
+                                                ),
+                                            onExpandCode: (code, lang) =>
+                                                _openCodeArtifactSheet(
+                                                  code: code,
+                                                  language: lang,
                                                 ),
                                           ),
                                           const SizedBox(height: 8),
@@ -7675,7 +7894,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                             ),
                                           ),
                                         ] else
-                                          RichMessageBody(
+                                          _ChatMessageRichBody(
                                             text: displayText,
                                             baseStyle: TextStyle(
                                               fontSize: 13.5,
@@ -7688,6 +7907,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                                 _openMarkdownLink(
                                                   url,
                                                   label: label,
+                                                ),
+                                            onExpandCode: (code, lang) =>
+                                                _openCodeArtifactSheet(
+                                                  code: code,
+                                                  language: lang,
                                                 ),
                                           ),
                                       ],
@@ -8217,6 +8441,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final m = item.primary;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isStarred = _isTimelineItemStarred(item);
+    final trimmedText = m.text.trim();
+    final canReadFullscreen =
+        trimmedText.length >= 300 || _hasFencedCodeBlock(trimmedText);
+    final senderLabel = item.fromMe
+        ? s.t('나', 'Me')
+        : widget.controller.senderLabelFor(m);
+    final timeLabel = _formatClock(m.sentAt, s);
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -8345,6 +8576,25 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   );
               },
             ),
+            if (canReadFullscreen)
+              ListTile(
+                key: const ValueKey('msg-action-read-fullscreen'),
+                minTileHeight: 48,
+                visualDensity: VisualDensity.standard,
+                leading: Icon(
+                  Icons.chrome_reader_mode_outlined,
+                  color: isDark ? AppColors.teal : AppColors.chatUnreadLight,
+                ),
+                title: Text(s.t('전체 화면으로 읽기', 'Read Fullscreen')),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _openMarkdownReaderSheet(
+                    sender: senderLabel,
+                    timeLabel: timeLabel,
+                    text: m.text,
+                  );
+                },
+              ),
             if (m.text.trim().isNotEmpty)
               ListTile(
                 key: const ValueKey('msg-action-partial-copy'),
@@ -8579,7 +8829,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   padding: const EdgeInsets.fromLTRB(18, 16, 18, 36),
                   child: SizedBox(
                     width: double.infinity,
-                    child: RichMessageBody(
+                    child: _ChatMessageRichBody(
                       key: const ValueKey('full-message-text'),
                       text: text,
                       baseStyle: TextStyle(
@@ -8591,6 +8841,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       isMine: false,
                       onOpenLink: (url, label) =>
                           _openMarkdownLink(url, label: label),
+                      onExpandCode: (code, lang) => _openCodeArtifactSheet(
+                        code: code,
+                        language: lang,
+                      ),
                     ),
                   ),
                 ),
@@ -11125,6 +11379,1555 @@ class _JumpToDateSheet extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+enum _RoomGalleryKind { image, file, link }
+
+enum _RoomGalleryFilter { all, mediaAndFiles, links }
+
+class _ExtractedGalleryLink {
+  const _ExtractedGalleryLink({required this.url, this.label});
+
+  final String url;
+  final String? label;
+}
+
+final RegExp _kGalleryLinkScanRe = RegExp(
+  r'\[([^\]\n]+)\]\(([^)\s]+)\)|(https?://[^\s<>"]+)',
+  caseSensitive: false,
+);
+
+String _sanitizeExtractedGalleryUrl(String raw) {
+  var cleaned = raw.trim();
+  while (cleaned.isNotEmpty &&
+      const {'<', '(', '[', '{', '"', "'"}.contains(cleaned[0])) {
+    cleaned = cleaned.substring(1);
+  }
+  while (cleaned.isNotEmpty) {
+    final last = cleaned[cleaned.length - 1];
+    if (last == ')') {
+      final opens = '('.allMatches(cleaned).length;
+      final closes = ')'.allMatches(cleaned).length;
+      if (closes > opens) {
+        cleaned = cleaned.substring(0, cleaned.length - 1);
+        continue;
+      }
+      break;
+    }
+    if (const {
+      ']',
+      '.',
+      ',',
+      ';',
+      '>',
+      '!',
+      '?',
+      ':',
+      "'",
+      '"',
+      '…',
+    }.contains(last)) {
+      cleaned = cleaned.substring(0, cleaned.length - 1);
+      continue;
+    }
+    break;
+  }
+  return cleaned;
+}
+
+bool _isSafeGalleryUrl(String url) {
+  if (url.isEmpty) return false;
+  if (url.contains(RegExp(r'[\s\x00-\x1f]'))) return false;
+  if (url.startsWith('/')) {
+    return !url.startsWith('//');
+  }
+  final uri = Uri.tryParse(url);
+  if (uri == null || !uri.hasScheme) return false;
+  final scheme = uri.scheme.toLowerCase();
+  if (scheme != 'http' && scheme != 'https') return false;
+  return uri.host.isNotEmpty;
+}
+
+List<_ExtractedGalleryLink> _extractSafeGalleryLinks(String text) {
+  final out = <_ExtractedGalleryLink>[];
+  for (final m in _kGalleryLinkScanRe.allMatches(text)) {
+    final mdLabel = m.group(1);
+    final rawTarget = m.group(2) ?? m.group(3) ?? '';
+    final clean = _sanitizeExtractedGalleryUrl(rawTarget);
+    if (!_isSafeGalleryUrl(clean)) continue;
+    out.add(_ExtractedGalleryLink(url: clean, label: mdLabel));
+  }
+  return out;
+}
+
+class _RoomGalleryItem {
+  const _RoomGalleryItem({
+    required this.keyId,
+    required this.kind,
+    required this.messageId,
+    required this.sender,
+    required this.sentAt,
+    required this.title,
+    required this.subtitle,
+    this.attachment,
+    this.url,
+  });
+
+  final String keyId;
+  final _RoomGalleryKind kind;
+  final int messageId;
+  final String sender;
+  final String sentAt;
+  final String title;
+  final String subtitle;
+  final MessageAttachment? attachment;
+  final String? url;
+}
+
+class _RoomGalleryAction {
+  const _RoomGalleryAction._({this.jumpMessageId, this.attachment});
+
+  const _RoomGalleryAction.jump(int messageId)
+      : this._(jumpMessageId: messageId);
+
+  const _RoomGalleryAction.openAttachment(MessageAttachment attachment)
+      : this._(attachment: attachment);
+
+  final int? jumpMessageId;
+  final MessageAttachment? attachment;
+}
+
+class _RoomGallerySheet extends StatefulWidget {
+  const _RoomGallerySheet({
+    required this.controller,
+    required this.items,
+  });
+
+  final HubController controller;
+  final List<_RoomGalleryItem> items;
+
+  @override
+  State<_RoomGallerySheet> createState() => _RoomGallerySheetState();
+}
+
+class _RoomGallerySheetState extends State<_RoomGallerySheet> {
+  _RoomGalleryFilter _filter = _RoomGalleryFilter.all;
+  String? _copiedKeyId;
+  Timer? _copiedResetTimer;
+
+  @override
+  void dispose() {
+    _copiedResetTimer?.cancel();
+    super.dispose();
+  }
+
+  String _formatItemTime(String iso, AppStrings s) {
+    try {
+      final dt = DateTime.parse(iso).toLocal();
+      return DateFormat(s.isEnglish ? 'MMM d, HH:mm' : 'M/d HH:mm').format(dt);
+    } catch (_) {
+      return '';
+    }
+  }
+
+  Future<void> _copyLink(_RoomGalleryItem item, AppStrings s) async {
+    final url = item.url;
+    if (url == null || url.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: url));
+    if (!mounted) return;
+    _copiedResetTimer?.cancel();
+    setState(() => _copiedKeyId = item.keyId);
+    _copiedResetTimer = Timer(const Duration(milliseconds: 1600), () {
+      if (mounted && _copiedKeyId == item.keyId) {
+        setState(() => _copiedKeyId = null);
+      }
+    });
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(s.t('링크를 복사했습니다.', 'Link copied.')),
+        ),
+      );
+  }
+
+  IconData _iconForItem(_RoomGalleryItem item) {
+    switch (item.kind) {
+      case _RoomGalleryKind.image:
+        return Icons.image_outlined;
+      case _RoomGalleryKind.file:
+        final att = item.attachment;
+        if (att != null && att.isVideo) return Icons.videocam_outlined;
+        if (att != null && att.isAudio) return Icons.audiotrack_rounded;
+        return Icons.insert_drive_file_outlined;
+      case _RoomGalleryKind.link:
+        return Icons.link_rounded;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context, widget.controller);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accentFg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final primaryBg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final primaryFg = isDark ? AppColors.darkBg : Colors.white;
+    final subColor = isDark ? AppColors.darkSoft : AppColors.slateLightText;
+    final titleColor = isDark ? AppColors.darkText : AppColors.lightText;
+    final cardBg = isDark ? AppColors.darkCard : AppColors.lightBg;
+    final cardBorder = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final chipSelectedBg =
+        isDark ? AppColors.primaryBg : const Color(0xFFD8F3EE);
+    final chipSelectedFg =
+        isDark ? AppColors.primaryText : const Color(0xFF0A4F48);
+    final chipUnselectedBg = isDark ? AppColors.darkCard : AppColors.lightCard;
+    final chipUnselectedFg = isDark ? AppColors.darkSoft : AppColors.lightText;
+    final copiedFg = isDark ? AppColors.emerald : AppColors.emeraldLightText;
+
+    final allCount = widget.items.length;
+    final mediaCount = widget.items
+        .where(
+          (e) =>
+              e.kind == _RoomGalleryKind.image ||
+              e.kind == _RoomGalleryKind.file,
+        )
+        .length;
+    final linksCount = widget.items
+        .where((e) => e.kind == _RoomGalleryKind.link)
+        .length;
+
+    final filtered = switch (_filter) {
+      _RoomGalleryFilter.all => widget.items,
+      _RoomGalleryFilter.mediaAndFiles => widget.items
+          .where(
+            (e) =>
+                e.kind == _RoomGalleryKind.image ||
+                e.kind == _RoomGalleryKind.file,
+          )
+          .toList(),
+      _RoomGalleryFilter.links => widget.items
+          .where((e) => e.kind == _RoomGalleryKind.link)
+          .toList(),
+    };
+
+    Widget buildFilterChip({
+      required Key chipKey,
+      required _RoomGalleryFilter value,
+      required String label,
+      required int count,
+    }) {
+      final selected = _filter == value;
+      final fg = selected ? chipSelectedFg : chipUnselectedFg;
+      return ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 52),
+        child: Center(
+          child: Semantics(
+            button: true,
+            selected: selected,
+            label: '$label ($count)',
+            child: Tooltip(
+              message: '$label ($count)',
+              child: ChoiceChip(
+                key: chipKey,
+                selected: selected,
+                showCheckmark: false,
+                visualDensity: VisualDensity.standard,
+                materialTapTargetSize: MaterialTapTargetSize.padded,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                backgroundColor: chipUnselectedBg,
+                selectedColor: chipSelectedBg,
+                side: BorderSide(
+                  color: selected ? accentFg : cardBorder,
+                  width: selected ? 1.2 : 0.9,
+                ),
+                label: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : FontWeight.w600,
+                        color: fg,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '$count',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                        color: fg,
+                      ),
+                    ),
+                  ],
+                ),
+                onSelected: (_) => setState(() => _filter = value),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      key: const ValueKey('room-gallery-sheet'),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        0,
+        16,
+        MediaQuery.viewInsetsOf(context).bottom + 20,
+      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.82,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.perm_media_outlined, size: 20, color: accentFg),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    allCount == 0
+                        ? s.t('미디어 · 파일 · 링크', 'Media, Files & Links')
+                        : s.t(
+                            '미디어 · 파일 · 링크 ($allCount)',
+                            'Media, Files & Links ($allCount)',
+                          ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      color: titleColor,
+                    ),
+                  ),
+                ),
+                Semantics(
+                  button: true,
+                  label: s.t('닫기', 'Close'),
+                  child: IconButton(
+                    key: const ValueKey('room-gallery-close-btn'),
+                    tooltip: s.t('닫기', 'Close'),
+                    visualDensity: VisualDensity.standard,
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                    ),
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ),
+              ],
+            ),
+            const Divider(height: 1),
+            if (widget.items.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 52),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      buildFilterChip(
+                        chipKey: const ValueKey('gallery-filter-all'),
+                        value: _RoomGalleryFilter.all,
+                        label: s.t('전체', 'All'),
+                        count: allCount,
+                      ),
+                      const SizedBox(width: 8),
+                      buildFilterChip(
+                        chipKey: const ValueKey('gallery-filter-media'),
+                        value: _RoomGalleryFilter.mediaAndFiles,
+                        label: s.t('미디어 · 파일', 'Media & Files'),
+                        count: mediaCount,
+                      ),
+                      const SizedBox(width: 8),
+                      buildFilterChip(
+                        chipKey: const ValueKey('gallery-filter-links'),
+                        value: _RoomGalleryFilter.links,
+                        label: s.t('링크', 'Links'),
+                        count: linksCount,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+            ],
+            if (widget.items.isEmpty)
+              Padding(
+                key: const ValueKey('room-gallery-empty-state'),
+                padding: const EdgeInsets.symmetric(
+                  vertical: 28,
+                  horizontal: 8,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.perm_media_outlined,
+                      size: 36,
+                      color: accentFg,
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      s.t(
+                        '공유된 미디어, 파일, 링크가 아직 없습니다.\n대화방에 파일이나 링크를 공유하면 여기에 모아볼 수 있어요.',
+                        'No media, files, or links shared yet.\nAttachments and links sent in this room will appear here.',
+                      ),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 13, color: subColor),
+                    ),
+                    const SizedBox(height: 16),
+                    Semantics(
+                      button: true,
+                      label: s.t('대화로 돌아가기', 'Back to chat'),
+                      child: FilledButton(
+                        key: const ValueKey('room-gallery-empty-cta'),
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          visualDensity: VisualDensity.standard,
+                          tapTargetSize: MaterialTapTargetSize.padded,
+                          backgroundColor: primaryBg,
+                          foregroundColor: primaryFg,
+                        ),
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: Text(s.t('대화로 돌아가기', 'Back to chat')),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else if (filtered.isEmpty)
+              Padding(
+                key: const ValueKey('room-gallery-filter-empty'),
+                padding: const EdgeInsets.symmetric(
+                  vertical: 24,
+                  horizontal: 8,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      _filter == _RoomGalleryFilter.links
+                          ? Icons.link_off_rounded
+                          : Icons.folder_off_outlined,
+                      size: 32,
+                      color: subColor,
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      _filter == _RoomGalleryFilter.links
+                          ? s.t(
+                              '이 대화방에 공유된 링크가 없습니다.',
+                              'No links shared in this room yet.',
+                            )
+                          : s.t(
+                              '이 대화방에 공유된 미디어·파일이 없습니다.',
+                              'No media or files shared in this room yet.',
+                            ),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 13, color: subColor),
+                    ),
+                    const SizedBox(height: 14),
+                    Semantics(
+                      button: true,
+                      label: s.t('전체 보기', 'Show all'),
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          visualDensity: VisualDensity.standard,
+                          tapTargetSize: MaterialTapTargetSize.padded,
+                          backgroundColor: primaryBg,
+                          foregroundColor: primaryFg,
+                        ),
+                        onPressed: () =>
+                            setState(() => _filter = _RoomGalleryFilter.all),
+                        child: Text(s.t('전체 보기', 'Show all')),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  itemCount: filtered.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (ctx, i) {
+                    final item = filtered[i];
+                    final isLink = item.kind == _RoomGalleryKind.link;
+                    final isCopied = _copiedKeyId == item.keyId;
+                    final timeStr = _formatItemTime(item.sentAt, s);
+                    final actionTooltip = isLink
+                        ? s.t('링크 복사', 'Copy link')
+                        : s.t('첨부파일 열기', 'Open attachment');
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(
+                          child: Semantics(
+                            button: true,
+                            label: '$actionTooltip: ${item.title}',
+                            child: Tooltip(
+                              message: actionTooltip,
+                              child: InkWell(
+                                key: ValueKey('gallery-item-${item.keyId}'),
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: isLink
+                                    ? () => unawaited(_copyLink(item, s))
+                                    : () => Navigator.of(context).pop(
+                                        _RoomGalleryAction.openAttachment(
+                                          item.attachment!,
+                                        ),
+                                      ),
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    minHeight: 56,
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                      vertical: 8,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Container(
+                                          width: 40,
+                                          height: 40,
+                                          decoration: BoxDecoration(
+                                            color: cardBg,
+                                            borderRadius: BorderRadius.circular(
+                                              10,
+                                            ),
+                                            border: Border.all(
+                                              color: cardBorder,
+                                            ),
+                                          ),
+                                          child: Icon(
+                                            isCopied
+                                                ? Icons.check_rounded
+                                                : _iconForItem(item),
+                                            size: 20,
+                                            color: isCopied
+                                                ? copiedFg
+                                                : accentFg,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                item.title,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 13.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: titleColor,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                isCopied
+                                                    ? s.t(
+                                                        '링크 복사됨',
+                                                        'Link copied',
+                                                      )
+                                                    : item.subtitle,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  color: isCopied
+                                                      ? copiedFg
+                                                      : subColor,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Row(
+                                                children: [
+                                                  Flexible(
+                                                    child: Text(
+                                                      item.sender,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                        fontSize: 11,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                        color: subColor,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  if (timeStr.isNotEmpty) ...[
+                                                    const SizedBox(width: 6),
+                                                    Text(
+                                                      timeStr,
+                                                      style: TextStyle(
+                                                        fontSize: 11,
+                                                        fontFeatures: const [
+                                                          FontFeature
+                                                              .tabularFigures(),
+                                                        ],
+                                                        color: subColor,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ],
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        Semantics(
+                          button: true,
+                          label: s.t('메시지로 이동', 'Jump to message'),
+                          child: IconButton(
+                            key: ValueKey('gallery-jump-${item.keyId}'),
+                            tooltip: s.t('메시지로 이동', 'Jump to message'),
+                            visualDensity: VisualDensity.standard,
+                            constraints: const BoxConstraints(
+                              minWidth: 48,
+                              minHeight: 48,
+                            ),
+                            style: IconButton.styleFrom(
+                              minimumSize: const Size(48, 48),
+                              tapTargetSize: MaterialTapTargetSize.padded,
+                            ),
+                            icon: Icon(
+                              Icons.arrow_outward_rounded,
+                              size: 20,
+                              color: accentFg,
+                            ),
+                            onPressed: () => Navigator.of(
+                              context,
+                            ).pop(_RoomGalleryAction.jump(item.messageId)),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+final RegExp _kChatFenceOpenRe = RegExp(r'^```([^\s`]*)\s*$');
+
+bool _hasFencedCodeBlock(String text) {
+  if (!text.contains('```')) return false;
+  final lines = text
+      .replaceAll('\r\n', '\n')
+      .replaceAll('\r', '\n')
+      .split('\n');
+  for (final line in lines) {
+    if (_kChatFenceOpenRe.hasMatch(line.trim())) return true;
+  }
+  return false;
+}
+
+class _ChatRichSegment {
+  const _ChatRichSegment.markdown(this.content)
+      : isCode = false,
+        language = '';
+
+  const _ChatRichSegment.code(this.content, {this.language = ''})
+      : isCode = true;
+
+  final bool isCode;
+  final String content;
+  final String language;
+}
+
+List<_ChatRichSegment> _parseChatCodeSegments(String text) {
+  final lines = text
+      .replaceAll('\r\n', '\n')
+      .replaceAll('\r', '\n')
+      .split('\n');
+  final segments = <_ChatRichSegment>[];
+  final mdBuf = <String>[];
+
+  void flushMarkdown() {
+    while (mdBuf.isNotEmpty && mdBuf.first.trim().isEmpty) {
+      mdBuf.removeAt(0);
+    }
+    while (mdBuf.isNotEmpty && mdBuf.last.trim().isEmpty) {
+      mdBuf.removeLast();
+    }
+    if (mdBuf.isNotEmpty) {
+      segments.add(_ChatRichSegment.markdown(mdBuf.join('\n')));
+      mdBuf.clear();
+    }
+  }
+
+  var i = 0;
+  while (i < lines.length) {
+    final fenceMatch = _kChatFenceOpenRe.firstMatch(lines[i].trim());
+    if (fenceMatch != null) {
+      flushMarkdown();
+      final lang = (fenceMatch.group(1) ?? '').trim();
+      final codeLines = <String>[];
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith('```')) {
+        codeLines.add(lines[i]);
+        i++;
+      }
+      if (i < lines.length) i++;
+      segments.add(_ChatRichSegment.code(codeLines.join('\n'), language: lang));
+      continue;
+    }
+    mdBuf.add(lines[i]);
+    i++;
+  }
+  flushMarkdown();
+  return segments;
+}
+
+class _ChatMessageRichBody extends StatelessWidget {
+  const _ChatMessageRichBody({
+    super.key,
+    required this.text,
+    required this.baseStyle,
+    required this.isDark,
+    required this.isMine,
+    this.maxLines,
+    this.onOpenLink,
+    required this.onExpandCode,
+  });
+
+  final String text;
+  final TextStyle baseStyle;
+  final bool isDark;
+  final bool isMine;
+  final int? maxLines;
+  final void Function(String url, String? label)? onOpenLink;
+  final void Function(String code, String language) onExpandCode;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_hasFencedCodeBlock(text)) {
+      return RichMessageBody(
+        text: text,
+        baseStyle: baseStyle,
+        isDark: isDark,
+        isMine: isMine,
+        maxLines: maxLines,
+        onOpenLink: onOpenLink,
+      );
+    }
+    final segments = _parseChatCodeSegments(text);
+    if (segments.isEmpty) return const SizedBox.shrink();
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var i = 0; i < segments.length; i++) ...[
+          if (i > 0) const SizedBox(height: 8),
+          if (segments[i].isCode)
+            _ExpandableCodeCard(
+              code: segments[i].content,
+              language: segments[i].language,
+              baseStyle: baseStyle,
+              isDark: isDark,
+              isMine: isMine,
+              onExpand: () => onExpandCode(
+                segments[i].content,
+                segments[i].language,
+              ),
+            )
+          else
+            RichMessageBody(
+              text: segments[i].content,
+              baseStyle: baseStyle,
+              isDark: isDark,
+              isMine: isMine,
+              onOpenLink: onOpenLink,
+            ),
+        ],
+      ],
+    );
+  }
+}
+
+class _ExpandableCodeCard extends StatefulWidget {
+  const _ExpandableCodeCard({
+    required this.code,
+    required this.language,
+    required this.baseStyle,
+    required this.isDark,
+    required this.isMine,
+    required this.onExpand,
+  });
+
+  final String code;
+  final String language;
+  final TextStyle baseStyle;
+  final bool isDark;
+  final bool isMine;
+  final VoidCallback onExpand;
+
+  @override
+  State<_ExpandableCodeCard> createState() => _ExpandableCodeCardState();
+}
+
+class _ExpandableCodeCardState extends State<_ExpandableCodeCard> {
+  bool _copied = false;
+  Timer? _resetTimer;
+
+  @override
+  void dispose() {
+    _resetTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _copyCode() async {
+    await Clipboard.setData(ClipboardData(text: widget.code));
+    if (!mounted) return;
+    _resetTimer?.cancel();
+    setState(() => _copied = true);
+    _resetTimer = Timer(const Duration(milliseconds: 1500), () {
+      if (mounted) {
+        setState(() => _copied = false);
+      }
+    });
+    final isKo = Localizations.maybeLocaleOf(context)?.languageCode == 'ko';
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(milliseconds: 1600),
+          content: Text(isKo ? '복사됨' : 'Copied'),
+        ),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = widget.isMine
+        ? Colors.black.withValues(alpha: 0.08)
+        : (widget.isDark ? const Color(0xFF0E1520) : const Color(0xFFF1F5F9));
+    final codeFg = widget.isMine
+        ? AppColors.myBubbleText
+        : (widget.isDark ? AppColors.darkText : AppColors.lightText);
+    final headerFg = widget.isMine
+        ? AppColors.myBubbleText
+        : (widget.isDark ? AppColors.darkSoft : AppColors.slateLightText);
+    final border = codeFg.withValues(alpha: 0.16);
+    final copiedColor = widget.isMine
+        ? AppColors.myBubbleText
+        : (widget.isDark ? AppColors.emerald : AppColors.emeraldLightText);
+    final isKo = Localizations.maybeLocaleOf(context)?.languageCode == 'ko';
+    final copyTooltip = _copied
+        ? (isKo ? '복사됨' : 'Copied')
+        : (isKo ? '코드 복사' : 'Copy code');
+    final expandTooltip = isKo ? '전체 화면으로 코드 보기' : 'Expand code';
+
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: border, width: 0.8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(10, 0, 2, 0),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: codeFg.withValues(alpha: 0.12),
+                  width: 0.7,
+                ),
+              ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.language.isNotEmpty ? widget.language : 'code',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: widget.baseStyle.copyWith(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: headerFg,
+                    ),
+                  ),
+                ),
+                Semantics(
+                  button: true,
+                  label: copyTooltip,
+                  child: IconButton(
+                    key: const ValueKey('code-block-copy-btn'),
+                    tooltip: copyTooltip,
+                    visualDensity: VisualDensity.standard,
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                    ),
+                    icon: Icon(
+                      _copied ? Icons.check_rounded : Icons.copy_rounded,
+                      size: 16,
+                      color: _copied ? copiedColor : headerFg,
+                    ),
+                    onPressed: _copyCode,
+                  ),
+                ),
+                Semantics(
+                  button: true,
+                  label: expandTooltip,
+                  child: IconButton(
+                    key: const ValueKey('code-artifact-expand-btn'),
+                    tooltip: expandTooltip,
+                    visualDensity: VisualDensity.standard,
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                    ),
+                    icon: Icon(
+                      Icons.open_in_full_rounded,
+                      size: 16,
+                      color: headerFg,
+                    ),
+                    onPressed: widget.onExpand,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+            child: Text(
+              widget.code,
+              style: widget.baseStyle.copyWith(
+                fontFamily: 'monospace',
+                fontSize: (widget.baseStyle.fontSize ?? 13.5) - 1.2,
+                height: 1.4,
+                color: codeFg,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CodeArtifactSheet extends StatefulWidget {
+  const _CodeArtifactSheet({
+    required this.controller,
+    required this.code,
+    required this.language,
+  });
+
+  final HubController controller;
+  final String code;
+  final String language;
+
+  @override
+  State<_CodeArtifactSheet> createState() => _CodeArtifactSheetState();
+}
+
+class _CodeArtifactSheetState extends State<_CodeArtifactSheet> {
+  final ScrollController _verticalCtrl = ScrollController();
+  final ScrollController _horizontalCtrl = ScrollController();
+  bool _lineWrap = false;
+  bool _copied = false;
+  Timer? _copiedTimer;
+
+  @override
+  void dispose() {
+    _copiedTimer?.cancel();
+    _verticalCtrl.dispose();
+    _horizontalCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _copyCode(AppStrings s) async {
+    await Clipboard.setData(ClipboardData(text: widget.code));
+    if (!mounted) return;
+    _copiedTimer?.cancel();
+    setState(() => _copied = true);
+    _copiedTimer = Timer(const Duration(milliseconds: 1600), () {
+      if (mounted) setState(() => _copied = false);
+    });
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(s.t('코드를 복사했습니다.', 'Code copied.')),
+        ),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context, widget.controller);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accentFg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final primaryBg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final primaryFg = isDark ? AppColors.darkBg : Colors.white;
+    final titleColor = isDark ? AppColors.darkText : AppColors.lightText;
+    final subColor = isDark ? AppColors.darkSoft : AppColors.slateLightText;
+    final codeBg = isDark ? AppColors.darkBg : const Color(0xFFF8FAFC);
+    final codeBorder = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final badgeBg = isDark ? AppColors.darkCard : AppColors.lightBg;
+    final chipSelectedBg =
+        isDark ? AppColors.primaryBg : const Color(0xFFD8F3EE);
+    final chipSelectedFg =
+        isDark ? AppColors.primaryText : const Color(0xFF0A4F48);
+    final chipUnselectedBg = isDark ? AppColors.darkCard : AppColors.lightCard;
+    final chipUnselectedFg = isDark ? AppColors.darkSoft : AppColors.lightText;
+
+    final normalizedCode = widget.code
+        .replaceAll('\r\n', '\n')
+        .replaceAll('\r', '\n');
+    final lines = normalizedCode.isEmpty
+        ? const ['']
+        : normalizedCode.split('\n');
+    final lineCount = lines.length;
+    final langLabel = widget.language.trim().isNotEmpty
+        ? widget.language.trim()
+        : s.t('코드', 'code');
+    final lineCountLabel = s.t(
+      '$lineCount줄',
+      '$lineCount ${lineCount == 1 ? 'line' : 'lines'}',
+    );
+    final digits = lineCount.toString().length.clamp(2, 6);
+    final textScaler = MediaQuery.textScalerOf(context);
+    final gutterWidth = textScaler.scale(digits * 9.0 + 10.0);
+
+    final monoCodeStyle = TextStyle(
+      fontFamily: 'monospace',
+      fontSize: 13,
+      height: 1.5,
+      color: titleColor,
+    );
+    final monoLineNumStyle = TextStyle(
+      fontFamily: 'monospace',
+      fontSize: 13,
+      height: 1.5,
+      fontFeatures: const [FontFeature.tabularFigures()],
+      color: subColor,
+    );
+    final lineNumbersText = List<String>.generate(
+      lineCount,
+      (i) => '${i + 1}',
+    ).join('\n');
+
+    final wrapTooltip = _lineWrap
+        ? s.t('가로 스크롤로 전환', 'Switch to horizontal scroll')
+        : s.t('줄바꿈 켜기', 'Enable line wrap');
+    final copyLabel = _copied
+        ? s.t('복사됨', 'Copied')
+        : s.t('코드 복사', 'Copy code');
+
+    return LayoutBuilder(
+      builder: (ctx, constraints) {
+        final targetHeight = math.min(
+          constraints.maxHeight,
+          MediaQuery.sizeOf(ctx).height * 0.9,
+        );
+        return SizedBox(
+          key: const ValueKey('code-artifact-sheet'),
+          height: targetHeight,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              0,
+              16,
+              MediaQuery.viewInsetsOf(ctx).bottom + 16,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.code_rounded, size: 20, color: accentFg),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        langLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: titleColor,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      key: const ValueKey('code-artifact-line-count'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: badgeBg,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: codeBorder),
+                      ),
+                      child: Text(
+                        lineCountLabel,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                          color: subColor,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Semantics(
+                      button: true,
+                      label: s.t('닫기', 'Close'),
+                      child: IconButton(
+                        key: const ValueKey('code-artifact-close-btn'),
+                        tooltip: s.t('닫기', 'Close'),
+                        visualDensity: VisualDensity.standard,
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        style: IconButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          tapTargetSize: MaterialTapTargetSize.padded,
+                        ),
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                    ),
+                  ],
+                ),
+                const Divider(height: 1),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: Semantics(
+                        button: true,
+                        selected: _lineWrap,
+                        label: wrapTooltip,
+                        child: Tooltip(
+                          message: wrapTooltip,
+                          child: ChoiceChip(
+                            key: const ValueKey('code-artifact-wrap-toggle'),
+                            selected: _lineWrap,
+                            showCheckmark: false,
+                            visualDensity: VisualDensity.standard,
+                            materialTapTargetSize: MaterialTapTargetSize.padded,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            backgroundColor: chipUnselectedBg,
+                            selectedColor: chipSelectedBg,
+                            side: BorderSide(
+                              color: _lineWrap ? accentFg : codeBorder,
+                              width: _lineWrap ? 1.2 : 0.9,
+                            ),
+                            avatar: Icon(
+                              _lineWrap
+                                  ? Icons.wrap_text_rounded
+                                  : Icons.swap_horiz_rounded,
+                              size: 16,
+                              color: _lineWrap
+                                  ? chipSelectedFg
+                                  : chipUnselectedFg,
+                            ),
+                            label: Text(
+                              _lineWrap
+                                  ? s.t('줄바꿈 켜짐', 'Wrap: On')
+                                  : s.t('가로 스크롤', 'Wrap: Off'),
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: _lineWrap
+                                    ? chipSelectedFg
+                                    : chipUnselectedFg,
+                              ),
+                            ),
+                            onSelected: (_) =>
+                                setState(() => _lineWrap = !_lineWrap),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Semantics(
+                      button: true,
+                      label: copyLabel,
+                      child: Tooltip(
+                        message: copyLabel,
+                        child: FilledButton.icon(
+                          key: const ValueKey('code-artifact-copy-btn'),
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            visualDensity: VisualDensity.standard,
+                            tapTargetSize: MaterialTapTargetSize.padded,
+                            backgroundColor: primaryBg,
+                            foregroundColor: primaryFg,
+                          ),
+                          onPressed: () => unawaited(_copyCode(s)),
+                          icon: Icon(
+                            _copied ? Icons.check_rounded : Icons.copy_rounded,
+                            size: 16,
+                          ),
+                          label: Text(copyLabel),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: codeBg,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: codeBorder),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: _lineWrap
+                        ? ListView.builder(
+                            key: const ValueKey('code-artifact-wrapped-list'),
+                            controller: _verticalCtrl,
+                            padding: const EdgeInsets.all(12),
+                            itemCount: lineCount,
+                            itemBuilder: (_, idx) {
+                              return Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  ExcludeSemantics(
+                                    child: Container(
+                                      width: gutterWidth,
+                                      padding: const EdgeInsets.only(right: 10),
+                                      margin: const EdgeInsets.only(right: 10),
+                                      decoration: BoxDecoration(
+                                        border: Border(
+                                          right: BorderSide(color: codeBorder),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        '${idx + 1}',
+                                        textAlign: TextAlign.right,
+                                        style: monoLineNumStyle,
+                                      ),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: SelectableText(
+                                      lines[idx].isEmpty ? ' ' : lines[idx],
+                                      style: monoCodeStyle,
+                                    ),
+                                  ),
+                                ],
+                              );
+                            },
+                          )
+                        : SingleChildScrollView(
+                            controller: _verticalCtrl,
+                            padding: const EdgeInsets.all(12),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                ExcludeSemantics(
+                                  child: Container(
+                                    key: const ValueKey(
+                                      'code-artifact-line-numbers',
+                                    ),
+                                    padding: const EdgeInsets.only(right: 12),
+                                    margin: const EdgeInsets.only(right: 12),
+                                    decoration: BoxDecoration(
+                                      border: Border(
+                                        right: BorderSide(color: codeBorder),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      lineNumbersText,
+                                      textAlign: TextAlign.right,
+                                      style: monoLineNumStyle,
+                                    ),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: SingleChildScrollView(
+                                    key: const ValueKey(
+                                      'code-artifact-horizontal-scroll',
+                                    ),
+                                    controller: _horizontalCtrl,
+                                    scrollDirection: Axis.horizontal,
+                                    child: SelectableText(
+                                      normalizedCode,
+                                      key: const ValueKey(
+                                        'code-artifact-selectable-code',
+                                      ),
+                                      style: monoCodeStyle,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _MarkdownReaderSheet extends StatefulWidget {
+  const _MarkdownReaderSheet({
+    required this.controller,
+    required this.sender,
+    required this.timeLabel,
+    required this.text,
+    required this.onOpenLink,
+    required this.onExpandCode,
+  });
+
+  final HubController controller;
+  final String sender;
+  final String timeLabel;
+  final String text;
+  final void Function(String url, String? label) onOpenLink;
+  final void Function(String code, String language) onExpandCode;
+
+  @override
+  State<_MarkdownReaderSheet> createState() => _MarkdownReaderSheetState();
+}
+
+class _MarkdownReaderSheetState extends State<_MarkdownReaderSheet> {
+  final ScrollController _scrollCtrl = ScrollController();
+  bool _copied = false;
+  Timer? _copiedTimer;
+
+  @override
+  void dispose() {
+    _copiedTimer?.cancel();
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _copyText(AppStrings s) async {
+    await Clipboard.setData(ClipboardData(text: widget.text));
+    if (!mounted) return;
+    _copiedTimer?.cancel();
+    setState(() => _copied = true);
+    _copiedTimer = Timer(const Duration(milliseconds: 1600), () {
+      if (mounted) setState(() => _copied = false);
+    });
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(s.t('복사되었습니다.', 'Copied.')),
+        ),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context, widget.controller);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accentFg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final titleColor = isDark ? AppColors.darkText : AppColors.lightText;
+    final subColor = isDark ? AppColors.darkSoft : AppColors.slateLightText;
+    final copiedColor = isDark ? AppColors.emerald : AppColors.emeraldLightText;
+    final copyTooltip = _copied
+        ? s.t('복사됨', 'Copied')
+        : s.t('전체 복사', 'Copy all');
+
+    return LayoutBuilder(
+      builder: (ctx, constraints) {
+        final targetHeight = math.min(
+          constraints.maxHeight,
+          MediaQuery.sizeOf(ctx).height * 0.9,
+        );
+        return SizedBox(
+          key: const ValueKey('markdown-reader-sheet'),
+          height: targetHeight,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              0,
+              16,
+              MediaQuery.viewInsetsOf(ctx).bottom + 16,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.chrome_reader_mode_outlined,
+                      size: 20,
+                      color: accentFg,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.sender,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: titleColor,
+                            ),
+                          ),
+                          if (widget.timeLabel.isNotEmpty)
+                            Text(
+                              widget.timeLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                                color: subColor,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    Semantics(
+                      button: true,
+                      label: copyTooltip,
+                      child: IconButton(
+                        key: const ValueKey('markdown-reader-copy-btn'),
+                        tooltip: copyTooltip,
+                        visualDensity: VisualDensity.standard,
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        style: IconButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          tapTargetSize: MaterialTapTargetSize.padded,
+                        ),
+                        icon: Icon(
+                          _copied ? Icons.check_rounded : Icons.copy_rounded,
+                          size: 20,
+                          color: _copied ? copiedColor : accentFg,
+                        ),
+                        onPressed: () => unawaited(_copyText(s)),
+                      ),
+                    ),
+                    Semantics(
+                      button: true,
+                      label: s.t('닫기', 'Close'),
+                      child: IconButton(
+                        key: const ValueKey('markdown-reader-close-btn'),
+                        tooltip: s.t('닫기', 'Close'),
+                        visualDensity: VisualDensity.standard,
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        style: IconButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          tapTargetSize: MaterialTapTargetSize.padded,
+                        ),
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                    ),
+                  ],
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: SelectionArea(
+                    child: SingleChildScrollView(
+                      controller: _scrollCtrl,
+                      padding: const EdgeInsets.fromLTRB(4, 14, 4, 24),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: _ChatMessageRichBody(
+                          key: const ValueKey('markdown-reader-body'),
+                          text: widget.text,
+                          baseStyle: TextStyle(
+                            fontSize: 15,
+                            height: 1.6,
+                            color: titleColor,
+                          ),
+                          isDark: isDark,
+                          isMine: false,
+                          onOpenLink: widget.onOpenLink,
+                          onExpandCode: widget.onExpandCode,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
