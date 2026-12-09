@@ -10633,8 +10633,7 @@ async function route(req: Request, url: URL): Promise<Response> {
     path === "/icon-maskable-512.png" ||
     path === "/sw.js" ||
     path === "/skills/peers/SKILL.md" ||
-    path.startsWith("/assets/bot-avatars/") ||
-    path.startsWith("/assets/")
+    path.startsWith("/assets/bot-avatars/")
   )) || (method === "GET" && !!bootstrapRoute);
   const attachmentDownload = method === "GET" || method === "HEAD" ? /^\/attachments\/([^/]+)$/.exec(path) : null;
   const telephonyWebhookSecretBypass = method === "POST" && rawPath === "/api/webhooks/telephony" && hasValidTelephonyWebhookSecret(req);

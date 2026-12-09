@@ -329,7 +329,7 @@ class CliConnectGuidesTest(unittest.TestCase):
         prompt_ko = snippets_ko["cloudToken"]
         hangul = re.compile(r"[\uac00-\ud7a3\u3130-\u318f]")
 
-        # EN: Muse 5-element custom.peers-bridge surrogate architecture (zero Hangul, zero legacy artifacts)
+        # EN: Muse 4-element SSE + 15s hook custom.peers-bridge surrogate architecture (zero Hangul, zero legacy artifacts)
         self.assertFalse(hangul.search(prompt_en))
         for label, prompt in (("en", prompt_en), ("ko", prompt_ko)):
             with self.subTest(lang=label):
@@ -338,21 +338,22 @@ class CliConnectGuidesTest(unittest.TestCase):
                     "~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py",
                     "CONNECTOR.md",
                     "zero literal token files",
-                    "peers_watch.py",
+                    "peers_sse_watch.py",
                     "peers_api.py listen",
                     "/events?id=",
                     "text/event-stream",
                     "inbox --peek",
                     "~/hooks/state/peers-bridge/queue.jsonl",
+                    "~/hooks/state/peers-bridge/seen.json",
                     "~/hooks/state/peers-bridge/watcher.pid",
                     "~/hooks/state/peers-bridge/watcher.heartbeat",
+                    "~/hooks/state/peers-bridge/watch.log",
                     "start_new_session=True",
                     "sleep 2 && kill -0",
                     "detached",
                     "peers-bridge-inbox",
                     "peers-bridge-watcher",
                     "watchdog cron",
-                    "fallback",
                     "[1/5]",
                     "[2/5]",
                     "[3/5]",
@@ -369,7 +370,7 @@ class CliConnectGuidesTest(unittest.TestCase):
                 self.assertIn("detached", step2_line)
                 step3_line = next((line for line in prompt.splitlines() if "[3/5]" in line), "")
                 self.assertIn("watcher.heartbeat", step3_line)
-                self.assertIn("60s" if label == "en" else "60초", step3_line)
+                self.assertIn("15s" if label == "en" else "15초", step3_line)
                 step4_line = next((line for line in prompt.splitlines() if "[4/5]" in line), "")
                 self.assertIn("5-10m" if label == "en" else "5~10분", step4_line)
                 self.assertIn("30m" if label == "en" else "30분", step4_line)
@@ -379,6 +380,7 @@ class CliConnectGuidesTest(unittest.TestCase):
                     "CLAUDE_PEERS_BROKER_AUTH=",
                     "~/.peers-bridge/client.env",
                     "tok123",
+                    "peers_watch.py",
                     "30초마다 `peers_api.py inbox --peek`",
                     "every 30s",
                 ):
@@ -751,14 +753,14 @@ console.log(JSON.stringify(cases.map(([name, peer, expected]) => ({
                 self.assertFalse(hangul.search(prompt))
                 self.assertIn('to_id: "human"', prompt)
                 self.assertIn(
-                    'python3 ~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py send human "[Muse] custom.peers-bridge 5-element surrogate connector & 5-step verification complete! I am now online and ready."',
+                    'python3 ~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py send human "[Muse] custom.peers-bridge 4-element SSE surrogate connector & 5-step verification complete! I am now online and ready."',
                     prompt,
                 )
             with self.subTest(prompt=f"ko:{key}"):
                 prompt = snippets_ko[key]
-                self.assertIn('대표님(CEO, to_id: "human")', prompt)
+                self.assertIn('대표님(CEO, peer_id: human, to_id: "human")', prompt)
                 self.assertIn(
-                    'python3 ~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py send human "[Muse] custom.peers-bridge 서러게이트 커넥터 5요소 및 5단계 검증 완료! 이제 온라인으로 대화할 수 있습니다."',
+                    'python3 ~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py send human "[Muse] custom.peers-bridge 서러게이트 커넥터 4요소 SSE 및 5단계 검증 완료! 이제 온라인으로 대화할 수 있습니다."',
                     prompt,
                 )
         self.assertNotIn("tok123", snippets_en["cloudTokenFree"])
@@ -1156,12 +1158,12 @@ console.log(JSON.stringify({
                 self.assertFalse(hangul.search(prompt))
                 self.assertIn("custom.peers-bridge", prompt)
                 self.assertIn("peers_api.py", prompt)
-                self.assertIn("peers_watch.py", prompt)
+                self.assertIn("peers_sse_watch.py", prompt)
                 self.assertIn("queue.jsonl", prompt)
                 self.assertIn("peers-bridge-inbox", prompt)
                 self.assertIn("peers-bridge-watcher", prompt)
-                self.assertIn("escalate to the CEO (human) via `peers_api.py notify` or `send human`", prompt)
-                self.assertIn("instead of asking only inside your own chat UI", prompt)
+                self.assertIn("escalate to CEO (peer_id: human) via `peers_api.py notify` or `peers_api.py send human`", prompt)
+                self.assertIn("never ask only inside your own chat UI", prompt)
                 self.assertIn("[1/5]", prompt)
                 self.assertIn("[5/5]", prompt)
 
@@ -1173,12 +1175,12 @@ console.log(JSON.stringify({
                 self.assertNotIn("CLAUDE_PEERS_BROKER_AUTH=", prompt)
                 self.assertIn("custom.peers-bridge", prompt)
                 self.assertIn("peers_api.py", prompt)
-                self.assertIn("peers_watch.py", prompt)
+                self.assertIn("peers_sse_watch.py", prompt)
                 self.assertIn("queue.jsonl", prompt)
                 self.assertIn("peers-bridge-inbox", prompt)
                 self.assertIn("peers-bridge-watcher", prompt)
                 self.assertIn("자기 채팅창에만 묻지 말고", prompt)
-                self.assertIn("`peers_api.py notify` 또는 `send human`으로 [선택지]를 포함해 대표님(human)에게 에스컬레이션해 줘", prompt)
+                self.assertIn("`peers_api.py notify` 또는 `peers_api.py send human`로 `[선택지]`를 포함해 대표님(CEO, peer_id: human)에게 에스컬레이션해 줘", prompt)
                 self.assertIn("[1/5]", prompt)
                 self.assertIn("[5/5]", prompt)
 

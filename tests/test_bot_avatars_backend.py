@@ -178,7 +178,6 @@ class BotAvatarsBackendTests(unittest.TestCase):
             "/assets/bot-avatars/..%2Fpackage.json",
             "/assets/bot-avatars/%2e%2e%2fbroker.remote-hub.ts",
             "/assets/bot-avatars/..%2F..%2Fetc%2Fpasswd",
-            "/assets/bot-avatars/../pwa/icon-192.png",
         )
         for bad_path in bad_paths:
             with self.subTest(bad_path=bad_path):
@@ -186,6 +185,18 @@ class BotAvatarsBackendTests(unittest.TestCase):
                 self.assertEqual(s_unauth, 404, f"Expected 404 for unauth {bad_path}, got {s_unauth}")
                 s_auth, _, _ = self._raw_http("GET", bad_path, headers={"Authorization": f"Bearer {TOKEN}"})
                 self.assertEqual(s_auth, 404, f"Expected 404 for auth {bad_path}, got {s_auth}")
+
+        # Bun normalizes raw /assets/bot-avatars/../pwa/icon-192.png to /assets/pwa/icon-192.png before fetch();
+        # because publicShell only exempts /assets/bot-avatars/, unauth must be rejected (401) and auth returns 404.
+        s_pwa_unauth, _, body_pwa_unauth = self._raw_http("GET", "/assets/bot-avatars/../pwa/icon-192.png")
+        self.assertEqual(s_pwa_unauth, 401)
+        self.assertFalse(body_pwa_unauth.startswith(b"\x89PNG\r\n\x1a\n"))
+        s_pwa_auth, _, _ = self._raw_http(
+            "GET",
+            "/assets/bot-avatars/../pwa/icon-192.png",
+            headers={"Authorization": f"Bearer {TOKEN}"},
+        )
+        self.assertEqual(s_pwa_auth, 404)
 
         # Bun normalizes raw /assets/bot-avatars/../../etc/passwd to /etc/passwd before fetch();
         # verify unauthenticated access is rejected (401 or 404) and never leaks file contents.
