@@ -338,15 +338,11 @@ class _PeersTabState extends State<PeersTab> {
     final cloudPrompt = controller.buildCloudPrompt(peer);
     final mcpJson = controller.buildMcpConfigJson(peer.id);
     final hub = controller.activeHub;
-    final hubOrigin = (hub?.url ?? 'https://your-hub.example.com').replaceAll(
-      RegExp(r'/+$'),
-      '',
-    );
     final trimmedHubToken = (hub?.token.trim() ?? '')
         .replaceFirst(RegExp(r'^Bearer\s+', caseSensitive: false), '')
         .trim();
     final snippetToken = hub == null
-        ? '<HUB_TOKEN>'
+        ? '<YOUR_HUB_TOKEN>'
         : (trimmedHubToken.isEmpty ? null : trimmedHubToken);
     const connectModes = <String, List<String>>{
       'appbot': ['📱 앱봇 (피클 · 부이)', '📱 App Bot (Pickle · Bui)'],
@@ -356,6 +352,8 @@ class _PeersTabState extends State<PeersTab> {
     };
     const cliOptions = <String, String>{
       'openbot': 'OpenBot',
+      'hermes': 'Hermes',
+      'herdr': 'Herdr',
       'auto': 'Auto',
       'claude': 'Claude',
       'codex': 'Codex',
@@ -399,6 +397,8 @@ class _PeersTabState extends State<PeersTab> {
       if (role == 'cli' ||
           role == 'peers' ||
           role == 'openbot' ||
+          role == 'hermes' ||
+          role == 'herdr' ||
           role == 'codex' ||
           role == 'gemini' ||
           role == 'agy' ||
@@ -449,8 +449,18 @@ class _PeersTabState extends State<PeersTab> {
       if (tokens.contains('openbot') || compact.contains('openbot')) {
         return 'openbot';
       }
+      if (tokens.contains('hermes') || compact.contains('hermes')) {
+        return 'hermes';
+      }
+      if (tokens.contains('herdr') || compact.contains('herdr')) {
+        return 'herdr';
+      }
       for (final cli in cliOptions.keys.where(
-        (key) => key != 'openbot' && key != 'auto',
+        (key) =>
+            key != 'openbot' &&
+            key != 'hermes' &&
+            key != 'herdr' &&
+            key != 'auto',
       )) {
         if (tokens.contains(cli) ||
             (cli == 'opencode' && compact.contains('opencode'))) {
@@ -462,46 +472,30 @@ class _PeersTabState extends State<PeersTab> {
 
     var selectedMode = inferConnectMode();
     var selectedCli = inferCliSelection();
+    var includeHubToken = true;
 
     String shellSingleQuote(String value) =>
         "'${value.replaceAll("'", "'\\''")}'";
 
-    String buildHubEnv() {
-      final lines = <String>['CLAUDE_PEERS_BROKER_URL=$hubOrigin'];
-      if (snippetToken != null) {
-        lines.add('CLAUDE_PEERS_BROKER_AUTH=$snippetToken');
-      }
-      return lines.join('\n');
-    }
-
-    String buildCliLauncher(String cli) {
-      final hubEnv = buildHubEnv();
-      final peerName = shellSingleQuote(peer.label);
-      final connectTarget = cli == 'openbot' ? '--openbot' : '--cli $cli';
-      final setupMcp = cli == 'openbot' ? '' : ' --setup-mcp';
-      return '''mkdir -p ~/.peers-bridge &&
-touch ~/.peers-bridge/hub.env &&
-chmod 600 ~/.peers-bridge/hub.env &&
-cat > ~/.peers-bridge/hub.env <<'EOF' &&
-$hubEnv
-EOF
-curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh &&
-PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
-"\$PEERS_BIN" connect --env-file ~/.peers-bridge/hub.env $connectTarget --name $peerName$setupMcp''';
-    }
-
-    String buildClaudeMcpCommand() {
+    String buildClaudeMcpCommand({required bool includeToken}) {
       final command = StringBuffer(
         'claude mcp add --scope user --transport http peers-bridge "$mcpUrl"',
       );
       if (snippetToken != null) {
+        final effectiveTok = includeToken ? snippetToken : '<YOUR_HUB_TOKEN>';
         final authHeader = shellSingleQuote(
-          'Authorization: Bearer $snippetToken',
+          'Authorization: Bearer $effectiveTok',
         );
         command.write(' --header $authHeader');
       }
       return command.toString();
     }
+
+    const hermesPrereqCommands =
+        'hermes config set API_SERVER_ENABLED true\n'
+        'hermes config set API_SERVER_KEY "\$(openssl rand -hex 32)"\n'
+        'hermes gateway restart';
+    final peersDoctorCommand = controller.buildPeersDoctorCommand();
 
     void copy(String label, String text) {
       Clipboard.setData(ClipboardData(text: text));
@@ -515,8 +509,17 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
       isScrollControlled: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) {
-          final cliLauncher = buildCliLauncher(selectedCli);
-          final claudeMcpCommand = buildClaudeMcpCommand();
+          final cliLauncher = controller.buildPcLauncherCommand(
+            cli: selectedCli,
+            peerLabel: peer.label,
+            includeToken: includeHubToken,
+          );
+          final claudeMcpCommand = buildClaudeMcpCommand(
+            includeToken: includeHubToken,
+          );
+          final hermesPrereqGuide = controller.buildHermesPrerequisitesGuide(
+            isEnglish: s.isEnglish,
+          );
           final isDark = Theme.of(ctx).brightness == Brightness.dark;
           final monoAccent = isDark ? AppColors.teal : AppColors.chatUnreadLight;
           final mutedText = Theme.of(
@@ -524,7 +527,7 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
           ).colorScheme.onSurface.withValues(alpha: 0.72);
 
           Widget stepTitle(String text) => Padding(
-            padding: const EdgeInsets.only(top: 14, bottom: 6),
+            padding: const EdgeInsets.only(top: 8, bottom: 4),
             child: Text(
               text,
               style: const TextStyle(
@@ -541,8 +544,8 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
 
           Widget commandBox(String command, Key key) => Container(
             width: double.infinity,
-            constraints: const BoxConstraints(maxHeight: 150),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            constraints: const BoxConstraints(maxHeight: 96),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
             decoration: BoxDecoration(
               color: isDark ? AppColors.darkPanel : AppColors.lightBg,
               borderRadius: BorderRadius.circular(10),
@@ -735,10 +738,39 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
           Widget pcSteps() => Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              const SizedBox(height: 6),
+              Container(
+                key: const ValueKey('connect-pc-host-explainer'),
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: isDark ? AppColors.darkPanel : AppColors.lightBg,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: isDark
+                        ? AppColors.darkBorder
+                        : AppColors.lightBorder,
+                  ),
+                ),
+                child: Text(
+                  s.t(
+                    '호스트(내 PC·서버)는 대상 기기에서 peers connect를 실행하면 자동 등록되며, 하위 봇들이 그 아래 연결됩니다.',
+                    'A Host (PC/Server) registers automatically when you run peers connect on that machine; child bots attach underneath it.',
+                  ),
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.35,
+                    color: Theme.of(ctx).colorScheme.onSurface,
+                  ),
+                ),
+              ),
               stepTitle(s.t('1 · 연결할 봇 고르기', '1 · Choose the bot to connect')),
               Wrap(
-                spacing: 8,
-                runSpacing: 6,
+                spacing: 6,
+                runSpacing: 4,
                 children: [
                   for (final entry in cliOptions.entries)
                     ChoiceChip(
@@ -751,17 +783,111 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
                     ),
                 ],
               ),
+              if (selectedCli == 'hermes') ...[
+                const SizedBox(height: 8),
+                Container(
+                  key: const ValueKey('connect-hermes-prereq-card'),
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: isDark ? AppColors.darkPanel : AppColors.lightBg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: isDark
+                          ? AppColors.darkBorder
+                          : AppColors.lightBorder,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            s.t(
+                              '🪽 Hermes 사전 체크리스트 (포트 8642)',
+                              '🪽 Hermes Prerequisites Checklist (Port 8642)',
+                            ),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            key: const ValueKey(
+                              'connect-hermes-prereq-copy-btn',
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: () => copy(
+                              s.t('Hermes 사전 설정 명령', 'Hermes setup commands'),
+                              hermesPrereqCommands,
+                            ),
+                            icon: const Icon(Icons.copy, size: 14),
+                            label: Text(
+                              s.t('사전 설정 복사', 'Copy Setup'),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      SelectableText(
+                        hermesPrereqGuide,
+                        key: const ValueKey('connect-hermes-prereq-text'),
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 10.5,
+                          height: 1.38,
+                          color: monoAccent,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               stepTitle(
                 s.t(
                   '2 · PC·서버 터미널에 1줄 붙여넣기',
                   '2 · Paste one line into the PC/server terminal',
                 ),
               ),
+              if (snippetToken != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          includeHubToken
+                              ? s.t('허브 토큰 자동 포함', 'Include hub token')
+                              : s.t(
+                                  '허브 토큰 자동 포함 (<YOUR_HUB_TOKEN> 표시)',
+                                  'Include hub token (using <YOUR_HUB_TOKEN>)',
+                                ),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      Switch(
+                        key: const ValueKey('connect-pc-include-token-switch'),
+                        value: includeHubToken,
+                        onChanged: (val) =>
+                            setModalState(() => includeHubToken = val),
+                      ),
+                    ],
+                  ),
+                ),
               commandBox(
                 cliLauncher,
                 const ValueKey('connect-cli-bot-command'),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
@@ -772,6 +898,76 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
                   label: Text(s.t('실행 명령 복사', 'Copy launcher command')),
                 ),
               ),
+              const SizedBox(height: 6),
+              Container(
+                key: const ValueKey('connect-pc-doctor-card'),
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: isDark ? AppColors.darkPanel : AppColors.lightBg,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: isDark
+                        ? AppColors.darkBorder
+                        : AppColors.lightBorder,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          s.t(
+                            '🩺 peers doctor 연결 점검',
+                            '🩺 Connection check (peers doctor)',
+                          ),
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        OutlinedButton.icon(
+                          key: const ValueKey('connect-pc-doctor-copy-btn'),
+                          style: OutlinedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                          ),
+                          onPressed: () => copy(
+                            s.t('peers doctor 명령', 'peers doctor command'),
+                            peersDoctorCommand,
+                          ),
+                          icon: const Icon(
+                            Icons.health_and_safety_outlined,
+                            size: 14,
+                          ),
+                          label: Text(s.t('복사', 'Copy')),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    SelectableText(
+                      peersDoctorCommand,
+                      key: const ValueKey('connect-pc-doctor-command'),
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 10.5,
+                        height: 1.3,
+                        color: monoAccent,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               stepTitle(s.t('3 · 연결 확인하기', '3 · Check the connection')),
               noteText(
                 s.t(
@@ -779,7 +975,7 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
                   'Once it runs in the terminal, the bot comes online right away and auto-replies to chat room messages. (Manual update: peers self-update)',
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 6),
               ExpansionTile(
                 key: const ValueKey('connect-pc-advanced-mcp-tile'),
                 tilePadding: EdgeInsets.zero,
@@ -921,55 +1117,61 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
             }
           }
 
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Semantics(
-                      header: true,
-                      child: Text(
-                        s.t('🔌 ${peer.label} 연결하기', '🔌 Connect ${peer.label}'),
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
+          return Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(ctx).bottom,
+            ),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Semantics(
+                        header: true,
+                        child: Text(
+                          s.t('🔌 ${peer.label} 연결하기', '🔌 Connect ${peer.label}'),
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      s.t(
-                        '사용 중인 AI 앱에 아래 내용을 복사해 붙여넣기만 하면 바로 연결됩니다.',
-                        'Paste the snippet below into your AI app to connect.',
+                      const SizedBox(height: 6),
+                      Text(
+                        s.t(
+                          '사용 중인 AI 앱에 아래 내용을 복사해 붙여넣기만 하면 바로 연결됩니다.',
+                          'Paste the snippet below into your AI app to connect.',
+                        ),
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.4,
+                          color: mutedText,
+                        ),
                       ),
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        height: 1.4,
-                        color: mutedText,
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          for (final entry in connectModes.entries)
+                            ChoiceChip(
+                              key: ValueKey('connect-mode-chip-${entry.key}'),
+                              label: Text(s.t(entry.value[0], entry.value[1])),
+                              selected: selectedMode == entry.key,
+                              visualDensity: VisualDensity.compact,
+                              onSelected: (_) =>
+                                  setModalState(() => selectedMode = entry.key),
+                            ),
+                        ],
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        for (final entry in connectModes.entries)
-                          ChoiceChip(
-                            key: ValueKey('connect-mode-chip-${entry.key}'),
-                            label: Text(s.t(entry.value[0], entry.value[1])),
-                            selected: selectedMode == entry.key,
-                            visualDensity: VisualDensity.compact,
-                            onSelected: (_) =>
-                                setModalState(() => selectedMode = entry.key),
-                          ),
-                      ],
-                    ),
-                    activeSteps(),
-                    const SizedBox(height: 12),
-                  ],
+                      activeSteps(),
+                      const SizedBox(height: 12),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -3691,103 +3893,158 @@ class _AddBotSheetState extends State<_AddBotSheet> {
   @override
   Widget build(BuildContext context) {
     final s = widget.s;
-    final errorColor = Theme.of(context).colorScheme.error;
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          20,
-          20,
-          20,
-          MediaQuery.of(context).viewInsets.bottom + 20,
-        ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Semantics(
-                header: true,
-                child: Text(
-                  s.t('새 봇 추가', 'Add New Bot'),
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('add-bot-alias-field'),
-                controller: _aliasCtrl,
-                enabled: !_submitting,
-                textInputAction: TextInputAction.next,
-                onChanged: (_) {
-                  if (_error != null) setState(() => _error = null);
-                },
-                decoration: InputDecoration(
-                  labelText: s.t('봇 이름 (한글 가능)', 'Bot Name'),
-                  hintText: s.t(
-                    '예: 피클, 부이, 뮤즈, 맥비서',
-                    'e.g. Pickle, Bui, Muse, Mac Assistant',
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const ValueKey('add-bot-summary-field'),
-                controller: _summaryCtrl,
-                enabled: !_submitting,
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) => _submitting ? null : _submit(),
-                decoration: InputDecoration(
-                  labelText: s.t('역할 요약 (선택)', 'Summary (Optional)'),
-                  hintText: s.t(
-                    '예: 리서치·일정 정리 봇',
-                    'e.g. Research & scheduling bot',
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  for (final entry in _botTypes.entries)
-                    ChoiceChip(
-                      label: Text(s.t(entry.value[0], entry.value[1])),
-                      selected: _role == entry.key,
-                      onSelected: _submitting
-                          ? null
-                          : (_) => setState(() => _role = entry.key),
-                    ),
-                ],
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 10),
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final errorColor = theme.colorScheme.error;
+    final mutedColor = theme.colorScheme.onSurface.withValues(alpha: 0.72);
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Semantics(
-                  liveRegion: true,
+                  header: true,
                   child: Text(
-                    _error!,
-                    style: TextStyle(fontSize: 12.5, color: errorColor),
+                    s.t('새 봇 추가', 'Add New Bot'),
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const ValueKey('add-bot-alias-field'),
+                  controller: _aliasCtrl,
+                  enabled: !_submitting,
+                  textInputAction: TextInputAction.next,
+                  onChanged: (_) {
+                    if (_error != null) setState(() => _error = null);
+                  },
+                  decoration: InputDecoration(
+                    labelText: s.t('봇 이름 (한글 가능)', 'Bot Name'),
+                    hintText: s.t(
+                      '예: 피클, 부이, 뮤즈, 맥비서',
+                      'e.g. Pickle, Bui, Muse, Mac Assistant',
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const ValueKey('add-bot-summary-field'),
+                  controller: _summaryCtrl,
+                  enabled: !_submitting,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => _submitting ? null : _submit(),
+                  decoration: InputDecoration(
+                    labelText: s.t('역할 요약 (선택)', 'Summary (Optional)'),
+                    hintText: s.t(
+                      '예: 리서치·일정 정리 봇',
+                      'e.g. Research & scheduling bot',
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    for (final entry in _botTypes.entries)
+                      ChoiceChip(
+                        key: ValueKey('add-bot-type-chip-${entry.key}'),
+                        label: entry.key == 'cli'
+                            ? Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    s.t(entry.value[0], entry.value[1]),
+                                    softWrap: true,
+                                  ),
+                                  Text(
+                                    s.t(
+                                      'OpenBot · Hermes · CLI',
+                                      'OpenBot · Hermes · CLI',
+                                    ),
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      color: mutedColor,
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : Text(s.t(entry.value[0], entry.value[1])),
+                        selected: _role == entry.key,
+                        onSelected: _submitting
+                            ? null
+                            : (_) => setState(() => _role = entry.key),
+                      ),
+                  ],
+                ),
+                if (_role == 'cli') ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    key: const ValueKey('add-bot-host-explainer'),
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isDark ? AppColors.darkPanel : AppColors.lightBg,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: isDark
+                            ? AppColors.darkBorder
+                            : AppColors.lightBorder,
+                      ),
+                    ),
+                    child: Text(
+                      s.t(
+                        '호스트(내 PC·서버)는 대상 기기에서 peers connect를 실행하면 자동 등록되며, 하위 봇들이 그 아래 연결됩니다. 별도 호스트 추가 폼은 필요 없습니다.',
+                        'A Host (PC/Server) registers automatically when you run peers connect on that machine; child bots attach underneath it. No separate Add Host form is needed.',
+                      ),
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.4,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                  ),
+                ],
+                if (_error != null) ...[
+                  const SizedBox(height: 10),
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      _error!,
+                      style: TextStyle(fontSize: 12.5, color: errorColor),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    key: const ValueKey('add-bot-submit-btn'),
+                    onPressed: _submitting ? null : _submit,
+                    child: _submitting
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Text(s.t('등록하고 연결 방법 보기', 'Register & Connect')),
                   ),
                 ),
               ],
-              const SizedBox(height: 14),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  key: const ValueKey('add-bot-submit-btn'),
-                  onPressed: _submitting ? null : _submit,
-                  child: _submitting
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Text(s.t('등록하고 연결 방법 보기', 'Register & Connect')),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
