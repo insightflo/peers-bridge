@@ -50,7 +50,7 @@ from service_adapters.base import default_state_dir, slugify
 from service_adapters.webhook import WebhookAdapter
 
 USER_AGENT = "peers-bridge-service/1.0"
-BRIDGE_VERSION = "0.8.3"
+BRIDGE_VERSION = "0.8.4"
 BRIDGE_ADAPTER = "service_bridge.py"
 DEFAULT_BROKER_URL = "http://127.0.0.1:7899"
 INTERRUPT_CMD_RE = re.compile(r"^\s*(?:!중단|!멈춰|!stop|/stop|/cancel|/interrupt)\s*$", re.IGNORECASE)
