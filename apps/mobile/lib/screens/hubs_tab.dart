@@ -611,11 +611,11 @@ class _HubsTabState extends State<HubsTab> {
             ),
           ),
         ],
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         Card(
           key: const ValueKey('hubs-pairing-card'),
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -655,7 +655,7 @@ class _HubsTabState extends State<HubsTab> {
                         : AppColors.slateLightText,
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -704,10 +704,10 @@ class _HubsTabState extends State<HubsTab> {
           ),
         ),
         if (_onboardingLoaded && !_onboardingDismissed) ...[
-          const SizedBox(height: 10),
+          const SizedBox(height: 6),
           _buildOnboardingChecklistCard(context, s),
         ],
-        const SizedBox(height: 18),
+        const SizedBox(height: 12),
         Text(
           s.t('알림 · 푸시', 'Notifications & Push'),
           style: const TextStyle(
@@ -1711,7 +1711,7 @@ class _HubsTabState extends State<HubsTab> {
     return Card(
       key: const ValueKey('hubs-onboarding-card'),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 10, 6, 12),
+        padding: const EdgeInsets.fromLTRB(14, 6, 6, 10),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1770,37 +1770,55 @@ class _HubsTabState extends State<HubsTab> {
                 ),
               ],
             ),
-            const SizedBox(height: 4),
-            for (final step in steps)
-              Padding(
-                padding: const EdgeInsets.only(right: 8, top: 4, bottom: 2),
-                child: Row(
-                  children: [
-                    Icon(
-                      step.$1
-                          ? Icons.check_circle_rounded
-                          : Icons.radio_button_unchecked_rounded,
-                      size: 16,
-                      color: step.$1 ? emeraldFg : mutedFg,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        step.$2,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: step.$1
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                          color: step.$1 ? null : mutedFg,
+            const SizedBox(height: 2),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final useTwoColumns = constraints.maxWidth >= 520;
+                  const colSpacing = 12.0;
+                  final itemWidth = useTwoColumns
+                      ? (constraints.maxWidth - colSpacing) / 2
+                      : constraints.maxWidth;
+                  return Wrap(
+                    spacing: colSpacing,
+                    runSpacing: 4,
+                    children: [
+                      for (final step in steps)
+                        SizedBox(
+                          width: itemWidth,
+                          child: Row(
+                            children: [
+                              Icon(
+                                step.$1
+                                    ? Icons.check_circle_rounded
+                                    : Icons.radio_button_unchecked_rounded,
+                                size: 16,
+                                color: step.$1 ? emeraldFg : mutedFg,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  step.$2,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: step.$1
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                    color: step.$1 ? null : mutedFg,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ),
-                  ],
-                ),
+                    ],
+                  );
+                },
               ),
+            ),
           ],
         ),
       ),
