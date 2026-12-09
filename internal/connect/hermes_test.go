@@ -754,3 +754,285 @@ func TestDynamicHermesHostRoutineZeroJobsBaselineAllowsFirstFutureExecution(t *t
 		t.Fatalf("first future routine message mismatch: %#v", sent)
 	}
 }
+
+func mustReadHermesChildState(t *testing.T, stateDir, profile string) (string, string) {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(stateDir, "children", profile, "state.json"))
+	if err != nil {
+		t.Fatalf("read child state for %q: %v", profile, err)
+	}
+	var state struct {
+		PeerID string `json:"peer_id"`
+		Alias  string `json:"alias"`
+	}
+	if err := json.Unmarshal(b, &state); err != nil {
+		t.Fatalf("decode child state for %q: %v", profile, err)
+	}
+	return strings.TrimSpace(state.PeerID), strings.TrimSpace(state.Alias)
+}
+
+func TestDynamicHermesHostRestartDoesNotDuplicateChildren(t *testing.T) {
+	type registeredPeer struct {
+		ID      string
+		Alias   string
+		Kind    string
+		HostID  string
+		AgentID string
+		Status  string
+	}
+	var mu sync.Mutex
+	peersByID := map[string]registeredPeer{}
+	childRegistrations := 0
+	childSeq := 0
+
+	hubSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]any
+		if r.Body != nil {
+			_ = json.NewDecoder(r.Body).Decode(&payload)
+		}
+		writeJSON := func(v any) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(v)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.URL.Path {
+		case "/register":
+			kind, _ := payload["kind"].(string)
+			alias, _ := payload["logical_name"].(string)
+			if kind == "openbot" {
+				childRegistrations++
+				childSeq++
+				id := fmt.Sprintf("child-%d", childSeq)
+				hostID, _ := payload["host_id"].(string)
+				agentID, _ := payload["agent_id"].(string)
+				peersByID[id] = registeredPeer{ID: id, Alias: alias, Kind: kind, HostID: hostID, AgentID: agentID, Status: "online"}
+				writeJSON(map[string]any{"id": id, "alias": alias})
+				return
+			}
+			if requested, _ := payload["peer_id"].(string); requested != "" {
+				if existing, ok := peersByID[requested]; ok && existing.Kind == "openbot-host" {
+					writeJSON(map[string]any{"id": existing.ID, "alias": existing.Alias})
+					return
+				}
+			}
+			id := "host-1"
+			peersByID[id] = registeredPeer{ID: id, Alias: alias, Kind: kind, Status: "online"}
+			writeJSON(map[string]any{"id": id, "alias": alias})
+		case "/heartbeat":
+			id, _ := payload["id"].(string)
+			served := []map[string]any{}
+			for _, peer := range peersByID {
+				if peer.Kind == "openbot" && peer.HostID == id {
+					served = append(served, map[string]any{"id": peer.ID, "alias": peer.Alias, "agent_id": peer.AgentID})
+				}
+			}
+			writeJSON(map[string]any{"ok": true, "served_peers": served})
+		case "/list-peers":
+			peers := []map[string]any{}
+			for _, peer := range peersByID {
+				peers = append(peers, map[string]any{
+					"id": peer.ID, "alias": peer.Alias, "kind": peer.Kind,
+					"host_id": peer.HostID, "agent_id": peer.AgentID, "status": peer.Status,
+				})
+			}
+			writeJSON(peers)
+		default:
+			writeJSON(map[string]any{"ok": true})
+		}
+	}))
+	defer hubSrv.Close()
+
+	stateDir := t.TempDir()
+	if err := config.SecureDir(stateDir); err != nil {
+		t.Fatal(err)
+	}
+	newHubClient := func() *hub.Client {
+		return hub.New(config.Config{BrokerURL: hubSrv.URL, BrokerAuth: "Bearer test", Name: "Hermes", StateDir: stateDir})
+	}
+	client := NewHermesClient("http://hermes.invalid", "")
+	defaultProfile := HermesProfile{Name: "default", DisplayName: "Hermes"}
+	researcherProfile := HermesProfile{Name: "researcher", DisplayName: "Researcher"}
+	ctx := context.Background()
+
+	first := NewDynamicHermesHost(newHubClient(), client, "Hermes", defaultProfile)
+	if err := first.Register(ctx); err != nil {
+		t.Fatal(err)
+	}
+	originalDefault, _ := mustReadHermesChildState(t, stateDir, "default")
+	if originalDefault == "" {
+		t.Fatal("initial default child state has empty peer_id")
+	}
+
+	restarted := NewDynamicHermesHost(newHubClient(), client, "Hermes", defaultProfile, researcherProfile)
+	if err := restarted.Register(ctx); err != nil {
+		t.Fatal(err)
+	}
+	afterFirstDefault, _ := mustReadHermesChildState(t, stateDir, "default")
+	originalResearcher, _ := mustReadHermesChildState(t, stateDir, "researcher")
+	if afterFirstDefault != originalDefault {
+		t.Fatalf("default child changed on first restarted register: got %q, want original %q", afterFirstDefault, originalDefault)
+	}
+	if originalResearcher == "" {
+		t.Fatal("researcher child state has empty peer_id after first restarted register")
+	}
+	if err := restarted.Register(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	finalDefault, _ := mustReadHermesChildState(t, stateDir, "default")
+	finalResearcher, _ := mustReadHermesChildState(t, stateDir, "researcher")
+	if finalDefault != originalDefault || finalResearcher != originalResearcher {
+		t.Fatalf("adopted child IDs mismatch: default=%q want %q, researcher=%q want %q", finalDefault, originalDefault, finalResearcher, originalResearcher)
+	}
+	if restarted.children["default"] != originalDefault || restarted.children["researcher"] != originalResearcher {
+		t.Fatalf("in-memory children mismatch: %#v", restarted.children)
+	}
+	mu.Lock()
+	count := childRegistrations
+	hostID := peersByID["host-1"].ID
+	mu.Unlock()
+	if count != 2 {
+		t.Fatalf("child register calls = %d, want exactly 2", count)
+	}
+	if restarted.PeerID() != "host-1" || hostID != "host-1" {
+		t.Fatalf("host ID mismatch: restarted=%q registry=%q", restarted.PeerID(), hostID)
+	}
+}
+
+func TestDynamicHermesHostReconcileAdoptsExistingChildrenFromListPeers(t *testing.T) {
+	var mu sync.Mutex
+	childRegisterCalls := 0
+	statuses := map[string]string{
+		"child-a-online":  "online",
+		"child-z-online":  "online",
+		"child-0-offline": "offline",
+	}
+	order := []string{"child-a-online", "child-z-online", "child-0-offline"}
+
+	hubSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]any
+		if r.Body != nil {
+			_ = json.NewDecoder(r.Body).Decode(&payload)
+		}
+		writeJSON := func(v any) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(v)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.URL.Path {
+		case "/register":
+			kind, _ := payload["kind"].(string)
+			if kind == "openbot" {
+				childRegisterCalls++
+				writeJSON(map[string]any{"id": "unexpected-child", "alias": "unexpected-child"})
+				return
+			}
+			writeJSON(map[string]any{"id": "host-1", "alias": "Hermes"})
+		case "/heartbeat":
+			writeJSON(map[string]any{"ok": true})
+		case "/list-peers":
+			peers := []map[string]any{}
+			for _, id := range order {
+				peers = append(peers, map[string]any{
+					"id": id, "alias": "hermes", "kind": "openbot", "host_id": "host-1",
+					"agent_id": "hermes:default", "status": statuses[id],
+				})
+			}
+			writeJSON(peers)
+		default:
+			writeJSON(map[string]any{"ok": true})
+		}
+	}))
+	defer hubSrv.Close()
+
+	stateDir := t.TempDir()
+	if err := config.SecureDir(stateDir); err != nil {
+		t.Fatal(err)
+	}
+	newHubClient := func() *hub.Client {
+		return hub.New(config.Config{BrokerURL: hubSrv.URL, BrokerAuth: "Bearer test", Name: "Hermes", StateDir: stateDir})
+	}
+	client := NewHermesClient("http://hermes.invalid", "")
+	profile := HermesProfile{Name: "default", DisplayName: "Hermes"}
+	ctx := context.Background()
+
+	host := NewDynamicHermesHost(newHubClient(), client, "Hermes", profile)
+	if err := host.Register(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := host.children["default"]; got != "child-a-online" {
+		t.Fatalf("adopted child = %q, want deterministic online lexical winner child-a-online", got)
+	}
+	peerID, _ := mustReadHermesChildState(t, stateDir, "default")
+	if peerID != "child-a-online" {
+		t.Fatalf("persisted child peer_id = %q, want child-a-online", peerID)
+	}
+
+	mu.Lock()
+	statuses["child-a-online"] = "offline"
+	mu.Unlock()
+	restarted := NewDynamicHermesHost(newHubClient(), client, "Hermes", profile)
+	if err := restarted.Register(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := restarted.children["default"]; got != "child-a-online" {
+		t.Fatalf("saved child tie-break winner = %q, want saved child-a-online", got)
+	}
+	peerID, _ = mustReadHermesChildState(t, stateDir, "default")
+	if peerID != "child-a-online" {
+		t.Fatalf("persisted child peer_id after restart = %q, want child-a-online", peerID)
+	}
+	mu.Lock()
+	count := childRegisterCalls
+	mu.Unlock()
+	if count != 0 {
+		t.Fatalf("child register calls = %d, want 0", count)
+	}
+}
+
+func TestDynamicHermesHostReconcileFailsClosedOnListPeersError(t *testing.T) {
+	var mu sync.Mutex
+	childRegisterCalls := 0
+	hubSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]any
+		if r.Body != nil {
+			_ = json.NewDecoder(r.Body).Decode(&payload)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.URL.Path {
+		case "/heartbeat", "/list-peers":
+			http.Error(w, "hub unavailable", http.StatusInternalServerError)
+		case "/register":
+			if kind, _ := payload["kind"].(string); kind == "openbot" {
+				childRegisterCalls++
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": "unexpected-child"})
+		default:
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+		}
+	}))
+	defer hubSrv.Close()
+
+	hc := newTestHubClient(t, hubSrv.URL)
+	if err := hc.SavePeerID("host-1"); err != nil {
+		t.Fatal(err)
+	}
+	client := NewHermesClient("http://hermes.invalid", "")
+	host := NewDynamicHermesHost(hc, client, "Hermes", HermesProfile{Name: "default", DisplayName: "Hermes"})
+	err := host.reconcileChildren(context.Background())
+	if err == nil {
+		t.Fatal("reconcileChildren returned nil error, want fail-closed ListPeers error")
+	}
+	if !strings.Contains(err.Error(), "list peers before registering Hermes child") {
+		t.Fatalf("reconcileChildren error mismatch: %v", err)
+	}
+	mu.Lock()
+	count := childRegisterCalls
+	mu.Unlock()
+	if count != 0 {
+		t.Fatalf("child register calls = %d, want 0", count)
+	}
+}

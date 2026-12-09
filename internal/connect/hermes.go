@@ -1514,7 +1514,7 @@ func (h *DynamicHermesHost) PeerID() string {
 
 func (h *DynamicHermesHost) updateServed(peers []hub.ServedPeer) {
 	next := map[string]hub.ServedPeer{}
-	children := map[string]string{}
+	children := map[string][]string{}
 	for _, peer := range peers {
 		peer.ID = strings.TrimSpace(peer.ID)
 		peer.AgentID = strings.TrimSpace(peer.AgentID)
@@ -1524,13 +1524,25 @@ func (h *DynamicHermesHost) updateServed(peers []hub.ServedPeer) {
 		}
 		next[peer.ID] = peer
 		if strings.HasPrefix(peer.AgentID, "hermes:") {
-			children[strings.TrimPrefix(peer.AgentID, "hermes:")] = peer.ID
+			profile := strings.TrimPrefix(peer.AgentID, "hermes:")
+			children[profile] = append(children[profile], peer.ID)
 		}
 	}
 	h.mu.Lock()
 	h.served = next
-	for profile, peerID := range children {
-		h.children[profile] = peerID
+	for profile, ids := range children {
+		sort.Strings(ids)
+		current := strings.TrimSpace(h.children[profile])
+		keep := false
+		for _, id := range ids {
+			if id == current {
+				keep = true
+				break
+			}
+		}
+		if !keep {
+			h.children[profile] = ids[0]
+		}
 	}
 	h.mu.Unlock()
 }
@@ -1638,7 +1650,11 @@ func (h *DynamicHermesHost) Register(ctx context.Context) error {
 		if err := h.Hub.SavePeerID(res.ID); err != nil {
 			return err
 		}
-		h.updateServed(res.ServedPeers)
+		if len(res.ServedPeers) > 0 {
+			h.updateServed(res.ServedPeers)
+		} else if _, err := h.heartbeatWithID(ctx, res.ID); err != nil {
+			h.log("Hermes initial heartbeat warning: " + err.Error())
+		}
 	}
 	if err := h.reconcileChildren(ctx); err != nil {
 		h.log("Hermes child registration warning: " + err.Error())
@@ -1677,6 +1693,74 @@ func hermesChildAlias(hostAlias string, profiles []HermesProfile, profile Hermes
 
 func peerMatchesHermesChild(peer hub.Peer, hostID, agentID string) bool {
 	return peer.Kind == "openbot" && peer.HostID == hostID && peer.AgentID == agentID
+}
+
+type hermesChildCandidate struct {
+	ID     string
+	Alias  string
+	Online bool
+}
+
+func readHermesChildState(stateDir, profile string) (string, string) {
+	b, err := os.ReadFile(filepath.Join(stateDir, "children", profile, "state.json"))
+	if err != nil {
+		return "", ""
+	}
+	var state struct {
+		PeerID string `json:"peer_id"`
+		Alias  string `json:"alias"`
+	}
+	if err := json.Unmarshal(b, &state); err != nil {
+		return "", ""
+	}
+	return strings.TrimSpace(state.PeerID), strings.TrimSpace(state.Alias)
+}
+
+func addHermesChildCandidate(candidates map[string]map[string]hermesChildCandidate, agentID string, candidate hermesChildCandidate) {
+	agentID = strings.TrimSpace(agentID)
+	candidate.ID = strings.TrimSpace(candidate.ID)
+	candidate.Alias = strings.TrimSpace(candidate.Alias)
+	if agentID == "" || candidate.ID == "" {
+		return
+	}
+	byID, ok := candidates[agentID]
+	if !ok {
+		byID = map[string]hermesChildCandidate{}
+		candidates[agentID] = byID
+	}
+	if existing, ok := byID[candidate.ID]; ok {
+		if existing.Alias == "" {
+			existing.Alias = candidate.Alias
+		}
+		existing.Online = existing.Online || candidate.Online
+		byID[candidate.ID] = existing
+		return
+	}
+	byID[candidate.ID] = candidate
+}
+
+func betterHermesChildCandidate(candidate, current hermesChildCandidate, savedID string) bool {
+	candidateSaved := savedID != "" && candidate.ID == savedID
+	currentSaved := savedID != "" && current.ID == savedID
+	if candidateSaved != currentSaved {
+		return candidateSaved
+	}
+	if candidate.Online != current.Online {
+		return candidate.Online
+	}
+	return candidate.ID < current.ID
+}
+
+func selectHermesChildCandidate(candidates map[string]hermesChildCandidate, savedID string) (hermesChildCandidate, bool) {
+	var winner hermesChildCandidate
+	found := false
+	for _, candidate := range candidates {
+		if !found || betterHermesChildCandidate(candidate, winner, savedID) {
+			winner = candidate
+			found = true
+		}
+	}
+	return winner, found
 }
 
 // registerHermesChildPeer registers a managed child without using the generic
@@ -1728,30 +1812,75 @@ func (h *DynamicHermesHost) reconcileChildren(ctx context.Context) error {
 		return nil
 	}
 	served := h.ServedSnapshot()
-	servedAgents := map[string]string{}
-	for peerID, peer := range served {
-		if strings.TrimSpace(peer.AgentID) != "" {
-			servedAgents[peer.AgentID] = peerID
+	candidates := map[string]map[string]hermesChildCandidate{}
+	for _, peer := range served {
+		agentID := strings.TrimSpace(peer.AgentID)
+		if agentID == "" {
+			continue
 		}
+		addHermesChildCandidate(candidates, agentID, hermesChildCandidate{ID: peer.ID, Alias: peer.Alias})
 	}
-	peers, _ := h.Hub.ListPeers(ctx)
+	peers, listErr := h.Hub.ListPeers(ctx)
 	usedAliases := map[string]bool{}
-	for _, peer := range peers {
-		alias := strings.ToLower(strings.TrimSpace(firstNonEmptyString(peer.Alias, peer.LogicalName, peer.DisplayName, peer.AgentName)))
-		if alias != "" && !peerMatchesHermesChild(peer, hostID, peer.AgentID) {
-			usedAliases[alias] = true
+	if listErr == nil {
+		for _, peer := range peers {
+			peer.ID = strings.TrimSpace(peer.ID)
+			peer.AgentID = strings.TrimSpace(peer.AgentID)
+			if peer.ID == "" || peer.AgentID == "" {
+				continue
+			}
+			alias := strings.TrimSpace(firstNonEmptyString(peer.Alias, peer.LogicalName, peer.DisplayName, peer.AgentName))
+			if peerMatchesHermesChild(peer, hostID, peer.AgentID) {
+				addHermesChildCandidate(candidates, peer.AgentID, hermesChildCandidate{
+					ID:     peer.ID,
+					Alias:  peer.Alias,
+					Online: strings.EqualFold(strings.TrimSpace(peer.Status), "online"),
+				})
+			} else if alias != "" {
+				usedAliases[strings.ToLower(alias)] = true
+			}
 		}
 	}
 	var firstErr error
 	for _, profile := range profiles {
 		agentID := "hermes:" + profile.Name
-		if peerID, ok := servedAgents[agentID]; ok {
+		preferred, fallback := hermesChildAlias(h.Alias, profiles, profile)
+		savedPeerID, savedAlias := readHermesChildState(h.Hub.StateDir, profile.Name)
+		if winner, ok := selectHermesChildCandidate(candidates[agentID], savedPeerID); ok {
 			h.mu.Lock()
-			h.children[profile.Name] = peerID
+			h.children[profile.Name] = winner.ID
 			h.mu.Unlock()
+			alias := strings.TrimSpace(winner.Alias)
+			if alias == "" {
+				alias = preferred
+			}
+			if savedPeerID != winner.ID || savedAlias != alias {
+				childStateDir := filepath.Join(h.Hub.StateDir, "children", profile.Name)
+				if err := config.SecureDir(childStateDir); err != nil {
+					if firstErr == nil {
+						firstErr = fmt.Errorf("persist Hermes child %q state: %w", profile.Name, err)
+					}
+				} else {
+					child := h.Hub.Clone()
+					child.Name = alias
+					child.Kind = "openbot"
+					child.Role = "hermes"
+					child.HostID = hostID
+					child.AgentID = agentID
+					child.StateDir = childStateDir
+					if err := child.SavePeerID(winner.ID); err != nil && firstErr == nil {
+						firstErr = fmt.Errorf("persist Hermes child %q state: %w", profile.Name, err)
+					}
+				}
+			}
 			continue
 		}
-		preferred, fallback := hermesChildAlias(h.Alias, profiles, profile)
+		if listErr != nil {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("list peers before registering Hermes child %q: %w", profile.Name, listErr)
+			}
+			continue
+		}
 		alias := preferred
 		if usedAliases[strings.ToLower(alias)] {
 			alias = fallback
