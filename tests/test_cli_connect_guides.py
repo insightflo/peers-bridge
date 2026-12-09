@@ -744,11 +744,8 @@ console.log(JSON.stringify(cases.map(([name, peer, expected]) => ({
             DASHBOARD,
         )
 
-        # Broker cloud bootstrap prompt sends setup-complete greeting to CEO (human)
-        self.assertIn(
-            'python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env send human "[${alias}] peers-bridge 연결 설정을 완료했습니다! 이제 온라인으로 대화할 수 있습니다."',
-            BROKER,
-        )
+        # Broker cloud bootstrap prompt sends setup-complete report to CEO (human) via peers_api.py surrogate
+        self.assertIn("peers_api.py send human", BROKER)
         self.assertIn('대표님(CEO, to_id: "human")', BROKER)
 
     def test_appbot_inbox_token_saving_rules_and_muse_instance_bridge_guidance(self) -> None:
@@ -808,22 +805,22 @@ console.log(JSON.stringify(cases.map(([name, peer, expected]) => ({
                 )
                 self.assertIn('대표님(CEO, to_id: "human")', prompt)
 
-        # Broker cloud bootstrap prompt guides safe inspect-before-run Muse bridge first (no curl|sh) + quiet coalesce fallback + CEO greeting
+        # Broker cloud bootstrap prompt uses the 5-element custom.peers-bridge surrogate architecture (no local binary/listen --exec/token env file)
         cloud_bootstrap = BROKER[
             BROKER.index("function createCloudBootstrap(") : BROKER.index("let messageId: number | null = null;")
         ]
         broker_prompt = cloud_bootstrap[cloud_bootstrap.index("const prompt = [") :]
-        self.assertIn(
-            "https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh",
-            broker_prompt,
-        )
-        self.assertIn("내용을 직접 검토한 뒤 로컬 저장 후 sh로 실행해 단일 peers 바이너리 설치", broker_prompt)
+        self.assertIn("custom.peers-bridge", broker_prompt)
+        self.assertIn("~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py", broker_prompt)
+        self.assertIn("CONNECTOR.md", broker_prompt)
+        self.assertIn("peers_watch.py", broker_prompt)
+        self.assertIn("~/hooks/state/peers-bridge/queue.jsonl", broker_prompt)
+        self.assertIn("peers-bridge-inbox", broker_prompt)
+        self.assertIn("peers-bridge-watcher", broker_prompt)
         self.assertNotIn("| sh", broker_prompt)
-        self.assertIn("peers_client.py listen --exec", broker_prompt)
-        self.assertIn("대기 토큰 0", broker_prompt)
-        self.assertIn("백그라운드 실행이 불가한 임시 샌드박스 전용 fallback", broker_prompt)
-        self.assertIn("무출력(quiet) 즉시 종료", broker_prompt)
-        self.assertIn("inbox --coalesce", broker_prompt)
+        self.assertNotIn("listen --exec", broker_prompt)
+        self.assertNotIn("scripts/install.sh", broker_prompt)
+        self.assertNotIn("client.env", broker_prompt)
         self.assertIn('대표님(CEO, to_id: "human")', broker_prompt)
 
         # SKILL.md guides Muse provided Linux instance bridge first + quiet coalesce fallback

@@ -9,13 +9,16 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/insightflo/peers-bridge/internal/hub"
 	"github.com/insightflo/peers-bridge/internal/proc"
 	"github.com/insightflo/peers-bridge/internal/textutil"
+	"github.com/insightflo/peers-bridge/internal/version"
 )
 
 type CliInvocation struct {
@@ -33,12 +36,353 @@ type CliResult struct {
 	Raw       any
 }
 
+var SupportedCLITools = []string{"claude", "codex", "agy", "pi", "gemini", "opencode"}
+
+const maxCLIBotCwdLength = 512
+
+type InstalledCLICapability struct {
+	CLI        string `json:"cli"`
+	Installed  bool   `json:"installed"`
+	Version    string `json:"version"`
+	DefaultCwd string `json:"default_cwd"`
+}
+
+type ManagedCLIBotState struct {
+	AgentID     string `json:"agent_id"`
+	Alias       string `json:"alias"`
+	CLI         string `json:"cli"`
+	Cwd         string `json:"cwd"`
+	AutoApprove bool   `json:"auto_approve"`
+	Enabled     bool   `json:"enabled"`
+	Status      string `json:"status"`
+}
+
+type HostCapabilities struct {
+	InstalledCLIs []InstalledCLICapability `json:"installed_clis"`
+	ManagedBots   []ManagedCLIBotState     `json:"managed_bots"`
+}
+
+type DesiredCLIBot struct {
+	AgentID     string `json:"agent_id"`
+	Alias       string `json:"alias"`
+	CLI         string `json:"cli"`
+	Cwd         string `json:"cwd"`
+	AutoApprove bool   `json:"auto_approve"`
+	Enabled     bool   `json:"enabled"`
+}
+
+type ReconcileCallbacks struct {
+	Start  func(bot DesiredCLIBot) error
+	Stop   func(agentID string, current ManagedCLIBotState) error
+	Update func(current ManagedCLIBotState, next DesiredCLIBot) error
+}
+
+type ReconcileResult struct {
+	Started   []DesiredCLIBot
+	Stopped   []string
+	Updated   []DesiredCLIBot
+	Unchanged []string
+	Rejected  []string
+}
+
+var (
+	cliVersionCacheMu sync.Mutex
+	cliVersionCache   = map[string]string{}
+)
+
+func IsAllowedCLITool(cli string) bool {
+	kind := strings.ToLower(strings.TrimSpace(cli))
+	for _, candidate := range SupportedCLITools {
+		if kind == candidate {
+			return true
+		}
+	}
+	return false
+}
+
+func ValidateCLIBotCwd(raw string) (string, error) {
+	if strings.ContainsRune(raw, 0) {
+		return "", errors.New("cwd must not contain NUL bytes")
+	}
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	if len(trimmed) > maxCLIBotCwdLength {
+		return "", fmt.Errorf("cwd must be at most %d characters", maxCLIBotCwdLength)
+	}
+	for _, r := range trimmed {
+		if r < 0x20 || r == 0x7f || strings.ContainsRune(";&|`$<>(){}[]*?'\"!\\", r) {
+			return "", errors.New("cwd contains disallowed characters")
+		}
+	}
+	for _, seg := range strings.Split(trimmed, "/") {
+		if seg == ".." {
+			return "", errors.New("cwd must not contain parent directory traversal segments")
+		}
+	}
+	var normalized string
+	if trimmed == "~" {
+		normalized = "~"
+	} else if strings.HasPrefix(trimmed, "~/") {
+		rest := path.Clean(trimmed[2:])
+		if rest == ".." || strings.HasPrefix(rest, "../") {
+			return "", errors.New("cwd must not contain parent directory traversal segments")
+		}
+		if rest == "." {
+			normalized = "~"
+		} else {
+			normalized = "~/" + strings.TrimRight(rest, "/")
+		}
+	} else {
+		normalized = path.Clean(trimmed)
+		for _, seg := range strings.Split(normalized, "/") {
+			if seg == ".." {
+				return "", errors.New("cwd must not contain parent directory traversal segments")
+			}
+		}
+		if len(normalized) > 1 {
+			normalized = strings.TrimRight(normalized, "/")
+		}
+	}
+	if len(normalized) > maxCLIBotCwdLength {
+		return "", fmt.Errorf("cwd must be at most %d characters", maxCLIBotCwdLength)
+	}
+	return normalized, nil
+}
+
+func probeCLIVersion(binary, resolvedPath string) string {
+	cacheKey := binary + "\x00" + resolvedPath
+	cliVersionCacheMu.Lock()
+	if v, ok := cliVersionCache[cacheKey]; ok {
+		cliVersionCacheMu.Unlock()
+		return v
+	}
+	cliVersionCacheMu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, binary, "--version").CombinedOutput()
+	ver := "installed"
+	if err == nil || len(out) > 0 {
+		for _, line := range strings.Split(string(out), "\n") {
+			clean := strings.TrimSpace(line)
+			if clean != "" {
+				ver = textutil.TruncateRunes(clean, 120)
+				break
+			}
+		}
+	}
+	cliVersionCacheMu.Lock()
+	cliVersionCache[cacheKey] = ver
+	cliVersionCacheMu.Unlock()
+	return ver
+}
+
+func CollectInstalledCLIs(defaultCwd ...string) []InstalledCLICapability {
+	cwd := ""
+	if len(defaultCwd) > 0 {
+		cwd = strings.TrimSpace(defaultCwd[0])
+	}
+	if cwd == "" {
+		cwd, _ = os.Getwd()
+	}
+	out := make([]InstalledCLICapability, len(SupportedCLITools))
+	var wg sync.WaitGroup
+	for i, candidate := range SupportedCLITools {
+		i, candidate := i, candidate
+		resolved, err := exec.LookPath(candidate)
+		if err != nil || resolved == "" {
+			out[i] = InstalledCLICapability{
+				CLI:        candidate,
+				Installed:  false,
+				Version:    "",
+				DefaultCwd: cwd,
+			}
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			out[i] = InstalledCLICapability{
+				CLI:        candidate,
+				Installed:  true,
+				Version:    probeCLIVersion(candidate, resolved),
+				DefaultCwd: cwd,
+			}
+		}()
+	}
+	wg.Wait()
+	return out
+}
+
+func collectInstalledCLIsFast(defaultCwd string) []InstalledCLICapability {
+	cwd := strings.TrimSpace(defaultCwd)
+	if cwd == "" {
+		cwd, _ = os.Getwd()
+	}
+	out := make([]InstalledCLICapability, 0, len(SupportedCLITools))
+	for _, candidate := range SupportedCLITools {
+		resolved, err := exec.LookPath(candidate)
+		if err != nil || resolved == "" {
+			out = append(out, InstalledCLICapability{
+				CLI:        candidate,
+				Installed:  false,
+				Version:    "",
+				DefaultCwd: cwd,
+			})
+			continue
+		}
+		cacheKey := candidate + "\x00" + resolved
+		cliVersionCacheMu.Lock()
+		ver := cliVersionCache[cacheKey]
+		cliVersionCacheMu.Unlock()
+		if ver == "" {
+			ver = "installed"
+		}
+		out = append(out, InstalledCLICapability{
+			CLI:        candidate,
+			Installed:  true,
+			Version:    ver,
+			DefaultCwd: cwd,
+		})
+	}
+	return out
+}
+
+func BuildHostCapabilities(managed []ManagedCLIBotState, defaultCwd string) HostCapabilities {
+	bots := managed
+	if bots == nil {
+		bots = []ManagedCLIBotState{}
+	}
+	return HostCapabilities{
+		InstalledCLIs: CollectInstalledCLIs(defaultCwd),
+		ManagedBots:   bots,
+	}
+}
+
+func buildHostCapabilitiesFast(managed []ManagedCLIBotState, defaultCwd string) HostCapabilities {
+	bots := managed
+	if bots == nil {
+		bots = []ManagedCLIBotState{}
+	}
+	return HostCapabilities{
+		InstalledCLIs: collectInstalledCLIsFast(defaultCwd),
+		ManagedBots:   bots,
+	}
+}
+
+func ReconcileDesiredBots(desired []DesiredCLIBot, current map[string]ManagedCLIBotState, defaultCwd string, cb ReconcileCallbacks) (ReconcileResult, error) {
+	res := ReconcileResult{}
+	fallbackCwd := strings.TrimSpace(defaultCwd)
+	if fallbackCwd == "" {
+		fallbackCwd, _ = os.Getwd()
+	}
+	desiredByID := make(map[string]DesiredCLIBot, len(desired))
+	order := make([]string, 0, len(desired))
+	for idx, raw := range desired {
+		alias := strings.TrimSpace(raw.Alias)
+		cliKind := strings.ToLower(strings.TrimSpace(raw.CLI))
+		if alias == "" || !IsAllowedCLITool(cliKind) {
+			res.Rejected = append(res.Rejected, first(strings.TrimSpace(raw.AgentID), alias, fmt.Sprintf("bot-%d", idx+1)))
+			continue
+		}
+		normCwd, err := ValidateCLIBotCwd(raw.Cwd)
+		if err != nil {
+			res.Rejected = append(res.Rejected, first(strings.TrimSpace(raw.AgentID), alias))
+			continue
+		}
+		if normCwd == "" {
+			normCwd = fallbackCwd
+		}
+		agentID := strings.ToLower(strings.TrimSpace(raw.AgentID))
+		if agentID == "" {
+			agentID = slug(alias, fmt.Sprintf("bot-%d", idx+1))
+		}
+		if _, seen := desiredByID[agentID]; !seen {
+			order = append(order, agentID)
+		}
+		desiredByID[agentID] = DesiredCLIBot{
+			AgentID:     agentID,
+			Alias:       alias,
+			CLI:         cliKind,
+			Cwd:         normCwd,
+			AutoApprove: raw.AutoApprove,
+			Enabled:     raw.Enabled,
+		}
+	}
+
+	var firstErr error
+	recordErr := func(err error) {
+		if err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+
+	for _, agentID := range order {
+		spec := desiredByID[agentID]
+		existing, exists := current[agentID]
+		running := exists && existing.Enabled
+		if !spec.Enabled {
+			if running {
+				if cb.Stop != nil {
+					recordErr(cb.Stop(agentID, existing))
+				}
+				res.Stopped = append(res.Stopped, agentID)
+			} else {
+				res.Unchanged = append(res.Unchanged, agentID)
+			}
+			continue
+		}
+		if !running {
+			if cb.Start != nil {
+				recordErr(cb.Start(spec))
+			}
+			res.Started = append(res.Started, spec)
+			continue
+		}
+		existingCwd := firstNonEmptyString(existing.Cwd, fallbackCwd)
+		changed := existing.Alias != spec.Alias ||
+			strings.ToLower(strings.TrimSpace(existing.CLI)) != spec.CLI ||
+			existingCwd != spec.Cwd ||
+			existing.AutoApprove != spec.AutoApprove
+		if changed {
+			if cb.Update != nil {
+				recordErr(cb.Update(existing, spec))
+			} else {
+				if cb.Stop != nil {
+					recordErr(cb.Stop(agentID, existing))
+				}
+				if cb.Start != nil {
+					recordErr(cb.Start(spec))
+				}
+			}
+			res.Updated = append(res.Updated, spec)
+		} else {
+			res.Unchanged = append(res.Unchanged, agentID)
+		}
+	}
+
+	for agentID, existing := range current {
+		if _, wanted := desiredByID[agentID]; wanted {
+			continue
+		}
+		if existing.Enabled {
+			if cb.Stop != nil {
+				recordErr(cb.Stop(agentID, existing))
+			}
+			res.Stopped = append(res.Stopped, agentID)
+		}
+	}
+	return res, firstErr
+}
+
 func ResolveCLITool(cli string) (string, error) {
 	kind := strings.ToLower(strings.TrimSpace(cli))
 	if kind != "auto" {
 		return kind, nil
 	}
-	for _, candidate := range []string{"claude", "codex", "agy", "pi", "gemini", "opencode"} {
+	for _, candidate := range SupportedCLITools {
 		if _, err := exec.LookPath(candidate); err == nil {
 			return candidate, nil
 		}
@@ -589,6 +933,103 @@ type HostHooks struct {
 	WireDaemon              func(*hub.Client, *Daemon)
 	UpdateRequest           func()
 	UpdateRequestWithClient func(*hub.Client)
+	ReconcileDesiredBots    func([]DesiredCLIBot)
+}
+
+type hostHeartbeatResponse struct {
+	OK              bool             `json:"ok"`
+	Reregister      bool             `json:"reregister"`
+	BundleVersion   string           `json:"bundle_version"`
+	UpdateRequested bool             `json:"update_requested"`
+	ServedPeers     []hub.ServedPeer `json:"served_peers"`
+	DesiredCLIBots  []DesiredCLIBot  `json:"desired_cli_bots"`
+}
+
+func hostClientMetaFields() map[string]string {
+	return map[string]string{
+		"client_version": version.Version,
+		"client_adapter": version.ClientAdapter(),
+		"client_sha256":  version.ExecutableSHA256(),
+	}
+}
+
+func registerCLIHostWithCapabilities(ctx context.Context, host *hub.Client, caps HostCapabilities) (string, error) {
+	saved := host.PeerID()
+	payload := map[string]any{
+		"logical_name":      host.Name,
+		"pid":               0,
+		"cwd":               host.StateDir,
+		"summary":           host.Summary,
+		"bridge_mode":       "cloud",
+		"kind":              "openbot-host",
+		"agents":            host.AgentsSnapshot(),
+		"host_capabilities": caps,
+	}
+	if host.Role != "" {
+		payload["role"] = host.Role
+	}
+	if saved != "" {
+		payload["peer_id"] = saved
+	}
+	for k, v := range hostClientMetaFields() {
+		if v != "" {
+			payload[k] = v
+		}
+	}
+	var res struct {
+		ID string `json:"id"`
+	}
+	err := host.JSON(ctx, "POST", "/register", payload, &res)
+	if err != nil && hub.IsHTTPStatus(err, 409) {
+		if saved != "" {
+			if hb, hbErr := heartbeatCLIHostWithCapabilities(ctx, host, saved, caps); hbErr == nil && hb != nil && hb.OK && !hb.Reregister {
+				res.ID, err = saved, nil
+			}
+		}
+		if err != nil {
+			if adopted := host.AdoptPeerByAlias(ctx); adopted != "" {
+				_, _ = heartbeatCLIHostWithCapabilities(ctx, host, adopted, caps)
+				res.ID, err = adopted, nil
+			}
+		}
+	}
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(res.ID) == "" {
+		return "", errors.New("register returned no peer id")
+	}
+	if err := host.SavePeerID(res.ID); err != nil {
+		return "", err
+	}
+	return res.ID, nil
+}
+
+func heartbeatCLIHostWithCapabilities(ctx context.Context, host *hub.Client, hostID string, caps HostCapabilities) (*hostHeartbeatResponse, error) {
+	if hostID == "" {
+		hostID = host.PeerID()
+	}
+	body := map[string]any{
+		"id":                hostID,
+		"bridge_mode":       "cloud",
+		"host_capabilities": caps,
+	}
+	if agents := host.AgentsSnapshot(); agents != nil {
+		body["agents"] = agents
+	}
+	for k, v := range hostClientMetaFields() {
+		if v != "" {
+			body[k] = v
+		}
+	}
+	var out hostHeartbeatResponse
+	if err := host.JSON(ctx, "POST", "/heartbeat", body, &out); err != nil {
+		if hub.IsHTTPStatus(err, 410) {
+			_ = host.ClearPeerID()
+		}
+		return nil, err
+	}
+	return &out, nil
 }
 
 func RunCLIHost(ctx context.Context, base *hub.Client, configPath, defaultCwd string, autoApprove bool, timeout, poll, hb time.Duration) error {
@@ -604,6 +1045,7 @@ func RunCLIHostWithHooks(ctx context.Context, base *hub.Client, configPath, defa
 		return errors.New("state dir is required")
 	}
 	specs := []hub.AgentSpec{}
+	managed := make([]ManagedCLIBotState, 0, len(cfg.Bots))
 	used := map[string]bool{}
 	for i, b := range cfg.Bots {
 		if strings.TrimSpace(b.Alias) == "" {
@@ -622,6 +1064,19 @@ func RunCLIHostWithHooks(ctx context.Context, base *hub.Client, configPath, defa
 		used[slugv] = true
 		cfg.Bots[i].Persona = b.Persona
 		specs = append(specs, hub.AgentSpec{ID: slugv, Name: b.Alias})
+		botCwd := firstNonEmptyString(b.Cwd, defaultCwd)
+		if botCwd == "" {
+			botCwd, _ = os.Getwd()
+		}
+		managed = append(managed, ManagedCLIBotState{
+			AgentID:     slugv,
+			Alias:       b.Alias,
+			CLI:         firstNonEmptyString(cfg.Bots[i].CLI, "claude"),
+			Cwd:         botCwd,
+			AutoApprove: autoApprove || b.AutoApprove,
+			Enabled:     true,
+			Status:      "online",
+		})
 	}
 	host := base.Clone()
 	host.Name = cfg.HostName
@@ -629,7 +1084,9 @@ func RunCLIHostWithHooks(ctx context.Context, base *hub.Client, configPath, defa
 	host.Role = ""
 	host.Agents = specs
 	host.StateDir = base.StateDir
-	hostID, err := host.Register(ctx)
+	caps := buildHostCapabilitiesFast(managed, defaultCwd)
+	go CollectInstalledCLIs(defaultCwd)
+	hostID, err := registerCLIHostWithCapabilities(ctx, host, caps)
 	if err != nil {
 		return fmt.Errorf("register host: %w", err)
 	}
@@ -643,13 +1100,14 @@ func RunCLIHostWithHooks(ctx context.Context, base *hub.Client, configPath, defa
 				errCh <- nil
 				return
 			case <-t.C:
-				resp, err := host.Heartbeat(ctx, hostID, "", "")
+				curCaps := buildHostCapabilitiesFast(managed, defaultCwd)
+				resp, err := heartbeatCLIHostWithCapabilities(ctx, host, hostID, curCaps)
 				if err != nil {
 					continue
 				}
 				if resp.Reregister {
 					_ = host.ClearPeerID()
-					if id, err := host.Register(ctx); err == nil && id != "" {
+					if id, err := registerCLIHostWithCapabilities(ctx, host, curCaps); err == nil && id != "" {
 						hostID = id
 					}
 				}
@@ -659,6 +1117,9 @@ func RunCLIHostWithHooks(ctx context.Context, base *hub.Client, configPath, defa
 					} else if hooks.UpdateRequest != nil {
 						hooks.UpdateRequest()
 					}
+				}
+				if len(resp.DesiredCLIBots) > 0 && hooks.ReconcileDesiredBots != nil {
+					hooks.ReconcileDesiredBots(resp.DesiredCLIBots)
 				}
 			}
 		}

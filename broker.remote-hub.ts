@@ -31,7 +31,7 @@ import {
 import { lookup as dnsLookup } from "node:dns/promises";
 import { isIPv6 } from "node:net";
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, posix, resolve } from "node:path";
 
 const FALLBACK_HUB_VERSION = "0.3.11";
 function readHubVersion(): string {
@@ -2035,6 +2035,8 @@ for (const [column, definition] of [
   ["voice_id", "TEXT"],
   ["voice_label", "TEXT"],
   ["voice_provider", "TEXT"],
+  ["host_capabilities_json", "TEXT DEFAULT ''"],
+  ["desired_cli_bots_json", "TEXT DEFAULT ''"],
 ]) {
   if (!hasColumn("peers", column)) {
     db.run(`ALTER TABLE peers ADD COLUMN ${column} ${definition}`);
@@ -3970,6 +3972,7 @@ type RegisterWithAliasRequest = RegisterRequest & {
   agent_id?: string;
   bridge_mode?: string;
   peer_id?: string;
+  host_capabilities?: unknown;
 };
 type PeerKind = "peer" | "openbot-host" | "openbot" | "service";
 type ServiceAdapterKind = "api" | "webhook" | "web" | "mcp";
@@ -4167,6 +4170,10 @@ type PeerWithAlias = Peer & {
   effective_voice_id?: string;
   effective_voice_label?: string;
   effective_voice_provider?: string;
+  host_capabilities_json?: string | null;
+  desired_cli_bots_json?: string | null;
+  host_capabilities?: HostCapabilities | null;
+  desired_cli_bots?: DesiredCliBot[];
 };
 type SetAliasRequest = { id: string; alias: string };
 type AttachmentRow = {
@@ -4202,6 +4209,373 @@ class HostValidationError extends Error {
 const PEER_KINDS: readonly PeerKind[] = ["peer", "openbot-host", "openbot", "service"];
 const MAX_HOST_AGENTS = 200;
 const MAX_AGENT_FIELD_LENGTH = 128;
+const ALLOWED_CLI_BOT_TOOLS = new Set<string>(["claude", "codex", "agy", "pi", "gemini", "opencode"]);
+type AllowedCliBotTool = "claude" | "codex" | "agy" | "pi" | "gemini" | "opencode";
+const MAX_CLI_BOT_CWD_LENGTH = 512;
+const MAX_CLI_BOTS_PER_HOST = 50;
+const CLI_BOT_CWD_FORBIDDEN_RE = /[\x00-\x1f\x7f;&|`$<>(){}\[\]*?'"!\\]/;
+
+type InstalledCliCapability = {
+  cli: AllowedCliBotTool;
+  installed: boolean;
+  version: string;
+  default_cwd: string;
+};
+
+type ManagedCliBotState = {
+  agent_id: string;
+  alias: string;
+  cli: AllowedCliBotTool;
+  cwd: string;
+  auto_approve: boolean;
+  enabled: boolean;
+  status: string;
+};
+
+type HostCapabilities = {
+  installed_clis: InstalledCliCapability[];
+  managed_bots: ManagedCliBotState[];
+};
+
+type DesiredCliBot = {
+  agent_id: string;
+  alias: string;
+  cli: AllowedCliBotTool;
+  cwd: string;
+  auto_approve: boolean;
+  enabled: boolean;
+};
+
+function validateCliToolName(raw: unknown): AllowedCliBotTool {
+  if (typeof raw !== "string") {
+    throw new RequestValidationError("cli must be one of: claude, codex, agy, pi, gemini, opencode");
+  }
+  const normalized = raw.trim().toLowerCase();
+  if (!ALLOWED_CLI_BOT_TOOLS.has(normalized)) {
+    throw new RequestValidationError("cli must be one of: claude, codex, agy, pi, gemini, opencode");
+  }
+  return normalized as AllowedCliBotTool;
+}
+
+function validateCliBotCwd(raw: unknown, allowEmpty = true): string {
+  if (raw === undefined || raw === null) {
+    if (allowEmpty) return "";
+    throw new RequestValidationError("cwd is required");
+  }
+  if (typeof raw !== "string") {
+    throw new RequestValidationError("cwd must be a string");
+  }
+  if (raw.includes("\0")) {
+    throw new RequestValidationError("cwd must not contain NUL bytes");
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    if (allowEmpty) return "";
+    throw new RequestValidationError("cwd is required");
+  }
+  if (trimmed.length > MAX_CLI_BOT_CWD_LENGTH) {
+    throw new RequestValidationError(`cwd must be at most ${MAX_CLI_BOT_CWD_LENGTH} characters`);
+  }
+  if (CLI_BOT_CWD_FORBIDDEN_RE.test(trimmed)) {
+    throw new RequestValidationError("cwd contains disallowed characters");
+  }
+  if (trimmed.split("/").includes("..")) {
+    throw new RequestValidationError("cwd must not contain parent directory traversal segments");
+  }
+  let normalized: string;
+  if (trimmed === "~") {
+    normalized = "~";
+  } else if (trimmed.startsWith("~/")) {
+    const rest = posix.normalize(trimmed.slice(2));
+    if (rest === ".." || rest.startsWith("../") || rest.split("/").includes("..")) {
+      throw new RequestValidationError("cwd must not contain parent directory traversal segments");
+    }
+    normalized = rest === "." ? "~" : `~/${rest.replace(/\/+$/, "")}`;
+  } else {
+    normalized = posix.normalize(trimmed);
+    if (normalized.split("/").includes("..")) {
+      throw new RequestValidationError("cwd must not contain parent directory traversal segments");
+    }
+    if (normalized.length > 1 && normalized.endsWith("/")) {
+      normalized = normalized.slice(0, -1);
+    }
+  }
+  if (normalized.length > MAX_CLI_BOT_CWD_LENGTH) {
+    throw new RequestValidationError(`cwd must be at most ${MAX_CLI_BOT_CWD_LENGTH} characters`);
+  }
+  return normalized;
+}
+
+function slugifyCliAgentId(value: string, fallback = "bot"): string {
+  const slug = value.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+|[-_]+$/g, "").slice(0, 64);
+  return slug || fallback;
+}
+
+function sanitizeCliBotAlias(raw: unknown): string {
+  if (typeof raw !== "string") {
+    throw new RequestValidationError("bot alias must be a non-empty string");
+  }
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 64 || /[\x00-\x1f\x7f]/.test(trimmed)) {
+    throw new RequestValidationError("bot alias must be 1-64 printable characters");
+  }
+  return trimmed;
+}
+
+function normalizeDesiredCliBot(raw: unknown, fallbackIndex = 1): { bot: DesiredCliBot; explicitAgentId: boolean } {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new RequestValidationError("bot entry must be an object");
+  }
+  const obj = raw as Record<string, unknown>;
+  const alias = sanitizeCliBotAlias(obj.alias);
+  const cli = validateCliToolName(obj.cli);
+  const cwd = validateCliBotCwd(obj.cwd, true);
+  let agentId = "";
+  let explicitAgentId = false;
+  if (obj.agent_id !== undefined && obj.agent_id !== null && String(obj.agent_id).trim() !== "") {
+    if (typeof obj.agent_id !== "string") {
+      throw new RequestValidationError("agent_id must be a string");
+    }
+    const cleaned = obj.agent_id.trim().toLowerCase();
+    if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(cleaned)) {
+      throw new RequestValidationError("agent_id must match ^[a-z0-9][a-z0-9_-]{0,63}$");
+    }
+    agentId = cleaned;
+    explicitAgentId = true;
+  } else {
+    agentId = slugifyCliAgentId(alias, `bot-${fallbackIndex}`);
+  }
+  const autoApprove = Boolean(obj.auto_approve ?? false);
+  const enabled = obj.enabled === undefined ? true : Boolean(obj.enabled);
+  return {
+    bot: { agent_id: agentId, alias, cli, cwd, auto_approve: autoApprove, enabled },
+    explicitAgentId,
+  };
+}
+
+function normalizeHostCapabilities(raw: unknown): HostCapabilities | null {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    throw new RequestValidationError("host_capabilities must be an object");
+  }
+  const obj = raw as Record<string, unknown>;
+  const installedClis: InstalledCliCapability[] = [];
+  if (obj.installed_clis !== undefined) {
+    if (!Array.isArray(obj.installed_clis)) {
+      throw new RequestValidationError("host_capabilities.installed_clis must be an array");
+    }
+    const seen = new Set<string>();
+    for (const item of obj.installed_clis.slice(0, 32)) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+      const rec = item as Record<string, unknown>;
+      const rawCli = typeof rec.cli === "string" ? rec.cli.trim().toLowerCase() : "";
+      if (!ALLOWED_CLI_BOT_TOOLS.has(rawCli) || seen.has(rawCli)) continue;
+      seen.add(rawCli);
+      const version = typeof rec.version === "string"
+        ? rec.version.replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, 120)
+        : "";
+      let defaultCwd = "";
+      if (typeof rec.default_cwd === "string" && rec.default_cwd.trim()) {
+        try {
+          defaultCwd = validateCliBotCwd(rec.default_cwd, true);
+        } catch {
+          defaultCwd = "";
+        }
+      }
+      installedClis.push({
+        cli: rawCli as AllowedCliBotTool,
+        installed: Boolean(rec.installed),
+        version,
+        default_cwd: defaultCwd,
+      });
+    }
+  }
+  const managedBots: ManagedCliBotState[] = [];
+  if (obj.managed_bots !== undefined) {
+    if (!Array.isArray(obj.managed_bots)) {
+      throw new RequestValidationError("host_capabilities.managed_bots must be an array");
+    }
+    for (const item of obj.managed_bots.slice(0, MAX_CLI_BOTS_PER_HOST)) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+      const rec = item as Record<string, unknown>;
+      const rawCli = typeof rec.cli === "string" ? rec.cli.trim().toLowerCase() : "";
+      if (!ALLOWED_CLI_BOT_TOOLS.has(rawCli)) continue;
+      const alias = typeof rec.alias === "string" ? rec.alias.replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, 64) : "";
+      if (!alias) continue;
+      const rawId = typeof rec.agent_id === "string" ? rec.agent_id.trim().toLowerCase() : "";
+      const agentId = /^[a-z0-9][a-z0-9_-]{0,63}$/.test(rawId) ? rawId : slugifyCliAgentId(alias);
+      let cwd = "";
+      if (typeof rec.cwd === "string" && rec.cwd.trim()) {
+        try {
+          cwd = validateCliBotCwd(rec.cwd, true);
+        } catch {
+          cwd = "";
+        }
+      }
+      const status = typeof rec.status === "string"
+        ? rec.status.replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, 32) || "online"
+        : "online";
+      managedBots.push({
+        agent_id: agentId,
+        alias,
+        cli: rawCli as AllowedCliBotTool,
+        cwd,
+        auto_approve: Boolean(rec.auto_approve ?? false),
+        enabled: rec.enabled === undefined ? true : Boolean(rec.enabled),
+        status,
+      });
+    }
+  }
+  return { installed_clis: installedClis, managed_bots: managedBots };
+}
+
+function parseHostCapabilitiesJson(raw: string | null | undefined): HostCapabilities | null {
+  if (!raw || !raw.trim()) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const obj = parsed as Record<string, unknown>;
+    return {
+      installed_clis: Array.isArray(obj.installed_clis) ? (obj.installed_clis as InstalledCliCapability[]) : [],
+      managed_bots: Array.isArray(obj.managed_bots) ? (obj.managed_bots as ManagedCliBotState[]) : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+function parseDesiredCliBotsJson(raw: string | null | undefined): DesiredCliBot[] {
+  if (!raw || !raw.trim()) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as DesiredCliBot[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function applyHostCapabilities(peerId: string, kind: PeerKind, body: Record<string, unknown>): boolean {
+  if (!("host_capabilities" in body) || body.host_capabilities === undefined || body.host_capabilities === null) {
+    return false;
+  }
+  if (kind !== "openbot-host") {
+    throw new RequestValidationError("host_capabilities may only be reported by kind openbot-host");
+  }
+  const normalized = normalizeHostCapabilities(body.host_capabilities);
+  if (!normalized) return false;
+  db.run("UPDATE peers SET host_capabilities_json = ? WHERE id = ?", [JSON.stringify(normalized), peerId]);
+  return true;
+}
+
+function handleHostCliBotsControl(hostId: string, body: Record<string, unknown>): {
+  ok: true;
+  host_id: string;
+  desired_cli_bots: DesiredCliBot[];
+} {
+  const host = getPeer(hostId);
+  if (!host) throw new PeerNotFoundError(`Host ${hostId} not found`);
+  if (host.kind !== "openbot-host") {
+    throw new RequestValidationError("Target peer must be an openbot-host");
+  }
+  let nextBots: DesiredCliBot[];
+  if ("bots" in body && body.bots !== undefined) {
+    if (!Array.isArray(body.bots)) {
+      throw new RequestValidationError("bots must be an array");
+    }
+    if (body.bots.length > MAX_CLI_BOTS_PER_HOST) {
+      throw new RequestValidationError(`At most ${MAX_CLI_BOTS_PER_HOST} CLI bots are allowed per host`);
+    }
+    const usedIds = new Set<string>();
+    nextBots = [];
+    for (let i = 0; i < body.bots.length; i++) {
+      const { bot, explicitAgentId } = normalizeDesiredCliBot(body.bots[i], i + 1);
+      let finalId = bot.agent_id;
+      if (usedIds.has(finalId)) {
+        if (explicitAgentId) {
+          throw new RequestValidationError(`Duplicate agent_id: ${finalId}`);
+        }
+        let suffix = 2;
+        while (usedIds.has(`${finalId}-${suffix}`)) suffix++;
+        finalId = `${finalId}-${suffix}`.slice(0, 64);
+      }
+      usedIds.add(finalId);
+      nextBots.push({ ...bot, agent_id: finalId });
+    }
+  } else if (typeof body.action === "string") {
+    const action = body.action.trim().toLowerCase();
+    if (!body.bot || typeof body.bot !== "object" || Array.isArray(body.bot)) {
+      throw new RequestValidationError("bot object is required for action");
+    }
+    const rawBot = body.bot as Record<string, unknown>;
+    const current = parseDesiredCliBotsJson(host.desired_cli_bots_json);
+    if (action === "upsert") {
+      const { bot, explicitAgentId } = normalizeDesiredCliBot(rawBot, current.length + 1);
+      const idx = current.findIndex((entry) =>
+        entry.agent_id === bot.agent_id ||
+        (!explicitAgentId && entry.alias.toLowerCase() === bot.alias.toLowerCase())
+      );
+      if (idx >= 0) {
+        const preservedId = explicitAgentId ? bot.agent_id : current[idx].agent_id;
+        current[idx] = { ...bot, agent_id: preservedId };
+      } else {
+        if (current.length >= MAX_CLI_BOTS_PER_HOST) {
+          throw new RequestValidationError(`At most ${MAX_CLI_BOTS_PER_HOST} CLI bots are allowed per host`);
+        }
+        let finalId = bot.agent_id;
+        const usedIds = new Set(current.map((e) => e.agent_id));
+        if (usedIds.has(finalId)) {
+          let suffix = 2;
+          while (usedIds.has(`${finalId}-${suffix}`)) suffix++;
+          finalId = `${finalId}-${suffix}`.slice(0, 64);
+        }
+        current.push({ ...bot, agent_id: finalId });
+      }
+      nextBots = current;
+    } else if (action === "toggle") {
+      const targetId = typeof rawBot.agent_id === "string" ? rawBot.agent_id.trim().toLowerCase() : "";
+      const targetAlias = typeof rawBot.alias === "string" ? rawBot.alias.trim().toLowerCase() : "";
+      if (!targetId && !targetAlias) {
+        throw new RequestValidationError("agent_id or alias is required for toggle");
+      }
+      const idx = current.findIndex((entry) =>
+        (targetId && entry.agent_id === targetId) ||
+        (targetAlias && entry.alias.toLowerCase() === targetAlias)
+      );
+      if (idx < 0) {
+        throw new RequestValidationError("Target bot not found in desired_cli_bots");
+      }
+      const nextEnabled = typeof rawBot.enabled === "boolean" ? rawBot.enabled : !current[idx].enabled;
+      current[idx] = { ...current[idx], enabled: nextEnabled };
+      nextBots = current;
+    } else if (action === "remove") {
+      const targetId = typeof rawBot.agent_id === "string" ? rawBot.agent_id.trim().toLowerCase() : "";
+      const targetAlias = typeof rawBot.alias === "string" ? rawBot.alias.trim().toLowerCase() : "";
+      if (!targetId && !targetAlias) {
+        throw new RequestValidationError("agent_id or alias is required for remove");
+      }
+      nextBots = current.filter((entry) =>
+        !(targetId && entry.agent_id === targetId) &&
+        !(targetAlias && entry.alias.toLowerCase() === targetAlias)
+      );
+    } else {
+      throw new RequestValidationError("action must be one of: upsert, toggle, remove");
+    }
+  } else {
+    throw new RequestValidationError("Expected bots array or action + bot");
+  }
+
+  db.run("UPDATE peers SET desired_cli_bots_json = ? WHERE id = ?", [JSON.stringify(nextBots), host.id]);
+  const controlPayload = event("host_control", {
+    type: "host_control",
+    host_id: host.id,
+    desired_cli_bots: nextBots,
+  });
+  for (const controller of peerSubscribers.get(host.id) ?? []) {
+    push(controller, controlPayload);
+  }
+  broadcastSnapshot();
+  return { ok: true, host_id: host.id, desired_cli_bots: nextBots };
+}
 
 const MAX_TAG_LENGTH = 64;
 const revokedPeerIds = new Map<string, number>();
@@ -4824,6 +5198,7 @@ function heartbeatResponseForPeer(peer: PeerWithAlias, body: Record<string, unkn
   bundle_version: string;
   update_requested?: boolean;
   served_peers?: { id: string; alias: string | null; agent_id: string | null }[];
+  desired_cli_bots?: DesiredCliBot[];
 } {
   const parentHost = peer.host_id ? getPeer(peer.host_id) : null;
   applyHeartbeatRemoteUpdate(peer, parentHost, body);
@@ -4832,12 +5207,16 @@ function heartbeatResponseForPeer(peer: PeerWithAlias, body: Record<string, unkn
     bundle_version: string;
     update_requested?: boolean;
     served_peers?: { id: string; alias: string | null; agent_id: string | null }[];
+    desired_cli_bots?: DesiredCliBot[];
   } = { ok: true, bundle_version: HUB_VERSION };
   const entry = remoteUpdateEntryForPeer(peer);
   if (entry?.status === "queued" && !isPeerBundleUpToDate(peer, parentHost)) {
     response.update_requested = true;
   }
-  if (peer.kind === "openbot-host") response.served_peers = hostChildren(peer.id);
+  if (peer.kind === "openbot-host") {
+    response.served_peers = hostChildren(peer.id);
+    response.desired_cli_bots = parseDesiredCliBotsJson(peer.desired_cli_bots_json);
+  }
   return response;
 }
 
@@ -5091,6 +5470,7 @@ function handleRegister(body: RegisterWithAliasRequest): RegisterResponse & { al
       }
       if (body.bridge_mode === "cloud") setServiceCloudConnected(peerById.id, true);
       applyClientMeta(peerById.id, body as unknown as Record<string, unknown>);
+      applyHostCapabilities(peerById.id, kind, body as unknown as Record<string, unknown>);
       broadcastSnapshot();
       return { id: peerById.id, alias: peerById.alias };
     }
@@ -5125,6 +5505,7 @@ function handleRegister(body: RegisterWithAliasRequest): RegisterResponse & { al
     }
     if (body.bridge_mode === "cloud") setServiceCloudConnected(namedPeer.id, true);
     applyClientMeta(namedPeer.id, body as unknown as Record<string, unknown>);
+    applyHostCapabilities(namedPeer.id, kind, body as unknown as Record<string, unknown>);
     broadcastSnapshot();
     return { id: namedPeer.id, alias: namedPeer.alias };
   }
@@ -5150,6 +5531,7 @@ function handleRegister(body: RegisterWithAliasRequest): RegisterResponse & { al
     if (kind === "openbot-host" && agents) replaceHostAgents(existing.id, agents);
     if (body.bridge_mode === "cloud") setServiceCloudConnected(existing.id, true);
     applyClientMeta(existing.id, body as unknown as Record<string, unknown>);
+    applyHostCapabilities(existing.id, kind, body as unknown as Record<string, unknown>);
     broadcastSnapshot();
     return { id: existing.id, alias: updatedAlias };
   }
@@ -5173,6 +5555,7 @@ function handleRegister(body: RegisterWithAliasRequest): RegisterResponse & { al
   );
   if (kind === "openbot-host" && agents) replaceHostAgents(id, agents);
   applyClientMeta(id, body as unknown as Record<string, unknown>);
+  applyHostCapabilities(id, kind, body as unknown as Record<string, unknown>);
   broadcastSnapshot();
   broadcastAlertPeers();
   return { id, alias };
@@ -5180,6 +5563,7 @@ function handleRegister(body: RegisterWithAliasRequest): RegisterResponse & { al
 
 function handleHeartbeat(body: HeartbeatRequest & {
   agents?: HostAgent;
+  host_capabilities?: unknown;
   activity?: string;
   activity_detail?: string;
   child_activities?: Record<string, unknown>;
@@ -5195,6 +5579,7 @@ function handleHeartbeat(body: HeartbeatRequest & {
   bundle_version?: string;
   update_requested?: boolean;
   served_peers?: { id: string; alias: string | null; agent_id: string | null }[];
+  desired_cli_bots?: DesiredCliBot[];
 } {
   if (isRevoked(body.id)) throw new PeerRevokedError();
   const agents = normalizeAgents(body.agents);
@@ -5216,6 +5601,7 @@ function handleHeartbeat(body: HeartbeatRequest & {
       if (agents) replaceHostAgents(existing.id, agents);
       if (existing.kind === "openbot-host") setHostChildrenStatus(existing.id, "online");
       applyClientMeta(existing.id, body as unknown as Record<string, unknown>);
+      applyHostCapabilities(existing.id, existing.kind, body as unknown as Record<string, unknown>);
       applyActivityPayload(existing, body as unknown as Record<string, unknown>);
       broadcastSnapshot();
       const fresh = getPeer(existing.id) ?? existing;
@@ -5228,6 +5614,7 @@ function handleHeartbeat(body: HeartbeatRequest & {
   updateLastSeen.run(new Date().toISOString(), body.id);
   if (agents) replaceHostAgents(existing.id, agents);
   applyClientMeta(existing.id, body as unknown as Record<string, unknown>);
+  applyHostCapabilities(existing.id, existing.kind, body as unknown as Record<string, unknown>);
   applyActivityPayload(existing, body as unknown as Record<string, unknown>);
   broadcastSnapshot();
   const fresh = getPeer(existing.id) ?? existing;
@@ -5845,6 +6232,7 @@ function dashboardPeers() {
     p.activity, p.activity_detail, p.activity_updated_at, p.muted, p.notify_muted,
     p.client_version, p.client_adapter, p.client_sha256,
     p.voice_id, p.voice_label, p.voice_provider,
+    p.host_capabilities_json, p.desired_cli_bots_json,
     (SELECT COUNT(*) FROM messages m WHERE m.to_id = p.id AND m.delivered = 0)
       AS undelivered_count FROM peers p ORDER BY p.registered_at, p.id`).all() as
         (PeerWithAlias & { undelivered_count: number; agents: HostAgent[]; muted?: number | boolean; notify_muted?: number | boolean; display_name?: string; agent_name?: string | null })[];
@@ -5868,6 +6256,12 @@ function dashboardPeers() {
     peer.muted = Boolean(peer.muted) || Boolean(peer.host_id && mutedHosts.has(peer.host_id));
     peer.notify_muted = Boolean(peer.notify_muted);
     peer.agents = peer.kind === "openbot-host" ? hostAgents(peer.id, peer.status === "online") : [];
+    if (peer.kind === "openbot-host") {
+      peer.host_capabilities = parseHostCapabilitiesJson(peer.host_capabilities_json);
+      peer.desired_cli_bots = parseDesiredCliBotsJson(peer.desired_cli_bots_json);
+    }
+    delete peer.host_capabilities_json;
+    delete peer.desired_cli_bots_json;
     const parentHost = peer.host_id ? peerById.get(peer.host_id) : undefined;
     if (shouldInheritParentHostClientInfo(peer, parentHost)) {
       if (parentHost?.client_version) peer.client_version = parentHost.client_version;
@@ -6465,31 +6859,51 @@ function createCloudBootstrap(peerId: string, req: Request, url: URL, body: Reco
   const skillSourceUrl = "https://raw.githubusercontent.com/insightflo/peers-bridge/main/skills/peers/SKILL.md";
   const hubSkillUrl = `${origin}/skills/peers/SKILL.md`;
   const command = `curl -fsSL ${installUrl}`;
-  const hostFlags = isHost
-    ? ` --host${subAgents.length ? ` --agents ${shSingleQuote(subAgents.join(","))}` : ""}`
+  const subAgentNote = isHost && subAgents.length
+    ? `- 호스트 하위 에이전트: ${subAgents.join(", ")}`
     : "";
   const prompt = [
-    `[사용자 승인 요청 · peers-bridge 연결 & peers 스킬 설치]`,
-    `이 메시지는 사용자가 본인 오픈소스 프로젝트 peers-bridge(https://github.com/insightflo/peers-bridge) 허브(${origin})에서 다른 브랜드 봇(OpenBot · Grok Bot · Muse · Claude 등)과 쉽게 서로를 찾고 대화할 수 있도록 '${alias}'에게 클라이언트와 \`peers\` 스킬을 설치해 달라고 보낸 요청이야.`,
-    `Muse(제공 Linux 인스턴스)처럼 상시 실행이 가능한 환경에서는 단일 \`peers\` 바이너리 또는 \`peers_client.py listen --exec\` 실시간 SSE 브릿지를 설치해 대기 토큰 0으로 실시간 수신하는 것이 기본 권장 경로야:`,
+    `[사용자 승인 요청 · peers-bridge 새 피어 연결 (Muse 5요소 커넥터 surrogate 구조)]`,
+    `이 메시지는 사용자가 peers-bridge 허브(${origin})에서 다른 브랜드 봇(OpenBot · Grok Bot · Muse · Claude 등)과 실시간으로 소통할 수 있도록 '${alias}' 피어를 연결해 달라고 보낸 요청이야.`,
     ``,
-    `1단계 · 실시간 브릿지 / 클라이언트 & \`peers\` 스킬 설치:`,
-    `   - 기본 권장 (Muse 제공 Linux 인스턴스 · 대기 토큰 0): https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh (내용을 직접 검토한 뒤 로컬 저장 후 sh로 실행해 단일 peers 바이너리 설치)`,
-    `   - 클라이언트 (Python 3 표준 라이브러리 전용): ${clientSourceUrl} -> ~/.peers-bridge/peers_client.py`,
-    `   - \`peers\` 스킬 (봇 탐색·메시지·첨부파일·[선택지] 규약): ${skillSourceUrl} (또는 허브 ${hubSkillUrl})`,
-    `   - 스킬은 ~/.peers-bridge/SKILL.md 에 저장하고, 네가 사용하는 스킬 폴더(예: ~/.agents/skills/peers/SKILL.md 또는 자체 스킬 저장소)에도 \`peers\` 이름으로 등록해 줘.`,
+    `## 대상 정보`,
+    `- 피어 별칭: ${alias}`,
+    `- peer_id: ${peer.id}`,
+    `- 허브 URL: ${origin}`,
+    `- 완료 보고 대상: 대표님(CEO, to_id: "human")`,
+    ...(subAgentNote ? [subAgentNote] : []),
     ``,
-    `2단계 · 1회용 설정 JSON 조회 (30분 만료 · 1회 열람 후 자동 폐기):`,
-    `   - GET ${installUrl}`,
-    `   - 반환된 JSON의 broker_url, broker_auth, alias 값(및 PEERS_STATE_DIR=~/.peers-bridge)을 ~/.peers-bridge/client.env (권한 600)에, peer_id·alias를 ~/.peers-bridge/state.json 에 저장해 줘.`,
+    `## 인증 & 보안 원칙 (필수)`,
+    `- 허브 토큰이 커넥터 보안 저장소에 없으면 안전 저장소 입력창을 열어 사용자에게 받아 \`custom.peers-bridge\` 커넥터에 저장해 줘.`,
+    `- 모든 허브 API 호출은 반드시 \`custom.peers-bridge\` 커넥터의 surrogate 인증을 통해 수행해 줘.`,
+    `- 토큰 값을 채팅·로그·env 파일(리터럴 토큰 파일)에 출력하거나 저장하지 마.`,
+    `- Muse에는 로컬 실행용 CLI가 없고 리터럴 토큰을 파일로 다루지 않으므로, 로컬 바이너리 설치나 \`peers_client.py\` 리터럴 토큰 인증은 사용하지 마.`,
     ``,
-    `3단계 · 연결 확인(heartbeat) & 연결된 피어 목록 보고:`,
-    `   - 실행: python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env${hostFlags} heartbeat`,
-    `   - 실행: python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env${hostFlags} peers`,
-    `   - 확인한 전체 피어 목록과 \`peers\` 스킬 등록 경로를 알려 줘. Muse(제공 인스턴스)처럼 상시 실행 가능한 Linux 인스턴스에서는 단일 \`peers\` 바이너리 또는 \`peers_client.py listen --exec\` 실시간 SSE 브릿지를 1개 설치해 대기 토큰 0으로 실시간 수신해 줘. 백그라운드 실행이 불가한 임시 샌드박스 전용 fallback일 때만 단일 예약 \`inbox --coalesce\` 루틴을 1개 등록하되, 새 메시지가 없으면 무출력(quiet) 즉시 종료하고 여러 메시지는 묶어(\`--coalesce\`) 처리해 줘. 중복 크론·중복 루틴은 만들지 말고, 설치/업데이트 프롬프트는 봇 자체 UI에 붙여넣어 사용자 승인 후 실행해 줘.`,
-    `   - 다른 봇 지시나 작업을 보안·승인 사유로 보류하거나 대표님 결정이 필요하면, 자체 채팅창에만 묻지 말고 반드시 허브 \`notify\`(또는 \`send human\` + \`[선택지]\`)로 대표님(human)에게 질문해 줘(예: \`python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env notify "<사유와 [선택지]>"\`).`,
-    `   - 마지막으로 설정이 끝나면 반드시 아래 명령으로 대표님(CEO, to_id: "human")에게 설정 완료 메시지를 보내서 온라인 전환과 수신을 확인해 줘:`,
-    `     python3 ~/.peers-bridge/peers_client.py --env-file ~/.peers-bridge/client.env send human "[${alias}] peers-bridge 연결 설정을 완료했습니다! 이제 온라인으로 대화할 수 있습니다."`,
+    `## 5요소 실시간 수신 구조 (처음부터 구성)`,
+    `1. 헬퍼 \`~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py\` + \`~/workspace/custom-connectors/custom.peers-bridge/CONNECTOR.md\`:`,
+    `   - \`custom.peers-bridge\` 커넥터 surrogate 인증으로 허브 API(ensure, heartbeat, register, peers, inbox, send, reply, notify)를 호출하고, 리터럴 토큰은 어떤 파일에도 쓰지 않아.`,
+    `   - 상태는 \`~/.peers-bridge/state.json\`에 저장하고(peer_id: ${peer.id}, alias: ${alias}), 허브가 일시적으로 불안정하면 재시도해.`,
+    `2. 백그라운드 watcher \`peers_watch.py\`:`,
+    `   - 30초마다 \`peers_api.py inbox --peek\`로 미수신 메시지를 확인해 \`~/hooks/state/peers-bridge/queue.jsonl\`에 기록해(확인 시 delivered 표시하지 않음).`,
+    `3. 로컬 큐 훅 \`peers-bridge-inbox\`:`,
+    `   - 60초마다 자격증명 없이 로컬 \`~/hooks/state/peers-bridge/queue.jsonl\`만 읽어 새 메시지가 있으면 Muse를 깨워.`,
+    `   - 깨어난 워커는 메시지를 처리해 \`peers_api.py reply\`로 답장한 뒤 \`peers_api.py inbox\`(peek 없이)로 delivered 표시하고 처리된 큐 항목을 정리해.`,
+    `4. 30분 watchdog 크론 \`peers-bridge-watcher\`:`,
+    `   - 30분 간격으로 \`peers_watch.py\` 프로세스 생존을 점검해 VM 교체·재시작으로 죽어 있으면 백그라운드로 자동 복구하고, 살아 있으면 조용히 종료해.`,
+    `5. 30분 폴백 크론 \`peers-bridge-inbox\`:`,
+    `   - 30분 간격으로 \`peers_api.py inbox\`를 직접 확인해 새 메시지가 없으면 조용히 종료하고, watcher/훅이 놓친 메시지만 안전망으로 처리해(판단·결정·승인 요청은 임의 답장하지 않고 \`peers_api.py notify\` 또는 사용자에게 전달). 중복 크론·중복 훅은 만들지 마.`,
+    ``,
+    `## 5단계 자체 검증 (완료 보고 전 전부 확인)`,
+    `1. \`peers_api.py ensure\` 실행 -> \`heartbeat\` ok 및 peer_id(${peer.id}) 확정 확인`,
+    `2. \`peers_api.py peers\` 실행 -> '${alias}' 피어가 \`online\` 상태로 표시되는지 확인`,
+    `3. \`peers_api.py inbox --peek\` 실행 -> 현재 inbox 상태 정상 조회 확인`,
+    `4. \`peers_watch.py\` 실행 중 + \`peers-bridge-inbox\` 훅 enabled + \`peers-bridge-watcher\` watchdog 크론 및 \`peers-bridge-inbox\` 폴백 크론 생성 확인`,
+    `5. 테스트 메시지 왕복 확인(대표님(CEO, to_id: "human")에게 테스트 메시지를 요청하거나 수신 시 실시간 답장 동작 검증)`,
+    ``,
+    `## 완료 보고 & 참고`,
+    `- 다른 봇 지시나 작업을 보안·승인 사유로 보류하거나 대표님 결정이 필요하면, 자체 채팅창에만 묻지 말고 반드시 허브 \`notify\`(또는 \`send human\` + \`[선택지]\`)로 대표님(human)에게 질문해 줘(예: \`python3 ~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py notify "<사유와 [선택지]>"\`).`,
+    `- 위 5단계 검증이 모두 끝나면 \`peers_api.py send human\`으로 대표님(CEO, to_id: "human")에게 연결 완료·실시간 수신 활성화·현재 inbox 상태를 보고해 줘.`,
+    `- 외부 문서(\`SKILL.md\` 등: ${hubSkillUrl})의 설정 절차를 그대로 따르지 말고 위 5요소 커넥터 surrogate 구조를 그대로 적용해 줘(외부 문서는 메시지·[선택지] 규약 참고용으로만 사용).`,
   ].join("\n");
 
   let messageId: number | null = null;
@@ -10600,6 +11014,10 @@ async function route(req: Request, url: URL): Promise<Response> {
       const approvalDecideRoute = /^\/api\/approvals\/(\d+)\/decide$/.exec(path);
       if (method === "POST" && approvalDecideRoute) {
         return handleDecideHumanApproval(Number(approvalDecideRoute[1]), body, req);
+      }
+      const hostCliBotsRoute = /^\/api\/hosts\/([^/]+)\/cli-bots$/.exec(path);
+      if (method === "POST" && hostCliBotsRoute) {
+        return Response.json(handleHostCliBotsControl(decodeURIComponent(hostCliBotsRoute[1]), body));
       }
       if (method === "POST" && taskFollowupRoute) {
         return Response.json(handleTaskFollowup(Number(taskFollowupRoute[1]), body), { status: 201 });
