@@ -88,6 +88,10 @@ class HubController extends ChangeNotifier {
   static const _kActiveHubKey = 'peers_bridge.active_hub.v1';
   static const _kThemeModeKey = 'peers_bridge.theme_mode.v1';
   static const _kFontScaleKey = 'peers_bridge.fontScale';
+  static const _kDefaultTabKey = 'peers_bridge.defaultTab';
+  static const _kSoundEnabledKey = 'peers_bridge.soundEnabled';
+  static const _kHapticsEnabledKey = 'peers_bridge.hapticsEnabled';
+  static const _kChatDensityKey = 'peers_bridge.chatDensity';
   static const _kLanguageKey = 'peers_bridge.language.v1';
   static const _kNotifEnabledKey = 'peers_bridge.notif_enabled.v1';
   static const _kBgAlertsEnabledKey = 'peers_bridge.bg_alerts_enabled.v1';
@@ -180,6 +184,18 @@ class HubController extends ChangeNotifier {
 
   double _fontScale = 1.0;
   double get fontScale => _fontScale;
+
+  int _defaultTabIndex = 0;
+  int get defaultTabIndex => _defaultTabIndex;
+
+  bool _soundEnabled = true;
+  bool get soundEnabled => _soundEnabled;
+
+  bool _hapticsEnabled = true;
+  bool get hapticsEnabled => _hapticsEnabled;
+
+  String _chatDensity = 'comfortable';
+  String get chatDensity => _chatDensity;
 
   AppLanguage _appLanguage;
   AppLanguage get appLanguage => _appLanguage;
@@ -977,6 +993,11 @@ class HubController extends ChangeNotifier {
     _fontScale = rawFontScale != null
         ? rawFontScale.clamp(0.9, 1.15).toDouble()
         : 1.0;
+    _defaultTabIndex = (prefs.getInt(_kDefaultTabKey) ?? 0).clamp(0, 3);
+    _soundEnabled = prefs.getBool(_kSoundEnabledKey) ?? true;
+    _hapticsEnabled = prefs.getBool(_kHapticsEnabledKey) ?? true;
+    final rawDensity = prefs.getString(_kChatDensityKey);
+    _chatDensity = rawDensity == 'compact' ? 'compact' : 'comfortable';
     _appLanguage = parseAppLanguage(
       prefs.getString(_kLanguageKey),
       fallback: defaultLanguage,
@@ -1065,6 +1086,36 @@ class HubController extends ChangeNotifier {
     await prefs.setDouble(_kFontScaleKey, clamped);
   }
 
+  Future<void> setDefaultTabIndex(int index) async {
+    final clamped = index.clamp(0, 3);
+    _defaultTabIndex = clamped;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_kDefaultTabKey, clamped);
+  }
+
+  Future<void> setSoundEnabled(bool enabled) async {
+    _soundEnabled = enabled;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kSoundEnabledKey, enabled);
+  }
+
+  Future<void> setHapticsEnabled(bool enabled) async {
+    _hapticsEnabled = enabled;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kHapticsEnabledKey, enabled);
+  }
+
+  Future<void> setChatDensity(String density) async {
+    final normalized = density == 'compact' ? 'compact' : 'comfortable';
+    _chatDensity = normalized;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kChatDensityKey, normalized);
+  }
+
   Future<void> setAppLanguage(AppLanguage lang) async {
     if (_appLanguage == lang) return;
     _appLanguage = lang;
@@ -1101,6 +1152,7 @@ class HubController extends ChangeNotifier {
 
   Future<AppPermissionStatus?> refreshPermissionStatus() async {
     final status = await _backgroundAlertService.getPermissionStatus();
+    if (_disposed) return status;
     _permissionStatus = status;
     notifyListeners();
     return status;

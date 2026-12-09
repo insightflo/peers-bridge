@@ -415,7 +415,7 @@ class HubsTab extends StatelessWidget {
         ),
         const SizedBox(height: 18),
         Text(
-          s.t('앱 설정', 'App Settings'),
+          s.t('워크스페이스 환경설정', 'Workspace Preferences'),
           style: const TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w700,
@@ -424,89 +424,131 @@ class HubsTab extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Card(
+          key: const ValueKey('hubs-workspace-prefs-card'),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
                 padding: const EdgeInsets.all(14),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      s.t('화면 테마', 'Theme'),
-                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    Row(
+                      children: [
+                        const Icon(Icons.home_outlined, size: 18),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            s.t('기본 시작 탭', 'Default Startup Tab'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Semantics(
+                      label: s.t('기본 시작 탭 선택', 'Select default startup tab'),
+                      child: Wrap(
+                        key: const ValueKey('hubs-default-tab-selector'),
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          for (final tab in [
+                            (0, s.t('채팅', 'Chats')),
+                            (1, s.t('현황판', 'Board')),
+                            (2, s.t('봇', 'Peers')),
+                            (3, s.t('허브', 'Hubs')),
+                          ])
+                            ChoiceChip(
+                              key: ValueKey('hubs-default-tab-${tab.$1}'),
+                              visualDensity: VisualDensity.standard,
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.padded,
+                              showCheckmark: false,
+                              shape: const StadiumBorder(),
+                              label: Text(tab.$2),
+                              selected: controller.defaultTabIndex == tab.$1,
+                              onSelected: (_) =>
+                                  controller.setDefaultTabIndex(tab.$1),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.view_agenda_outlined, size: 18),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            s.t('채팅 밀도', 'Chat Density'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 10),
                     SizedBox(
                       width: double.infinity,
-                      child: SegmentedButton<ThemeMode>(
-                        showSelectedIcon: false,
-                        style: const ButtonStyle(
-                          padding: WidgetStatePropertyAll(
-                            EdgeInsets.symmetric(horizontal: 4),
+                      child: Semantics(
+                        label: s.t('채팅 밀도 선택', 'Select chat density'),
+                        child: SegmentedButton<String>(
+                          key: const ValueKey('hubs-chat-density-selector'),
+                          showSelectedIcon: false,
+                          style: const ButtonStyle(
+                            minimumSize: WidgetStatePropertyAll(Size(48, 48)),
+                            visualDensity: VisualDensity.standard,
+                            tapTargetSize: MaterialTapTargetSize.padded,
+                            padding: WidgetStatePropertyAll(
+                              EdgeInsets.symmetric(horizontal: 6),
+                            ),
                           ),
+                          segments: [
+                            ButtonSegment<String>(
+                              value: 'comfortable',
+                              label: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  s.t('여유롭게', 'Comfortable'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  softWrap: false,
+                                ),
+                              ),
+                            ),
+                            ButtonSegment<String>(
+                              value: 'compact',
+                              label: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  s.t('컴팩트', 'Compact'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  softWrap: false,
+                                ),
+                              ),
+                            ),
+                          ],
+                          selected: {
+                            controller.chatDensity == 'compact'
+                                ? 'compact'
+                                : 'comfortable',
+                          },
+                          onSelectionChanged: (sel) =>
+                              controller.setChatDensity(sel.first),
                         ),
-                        segments: [
-                          ButtonSegment(
-                            value: ThemeMode.dark,
-                            label: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(Icons.dark_mode, size: 15),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    s.t('다크', 'Dark'),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    softWrap: false,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          ButtonSegment(
-                            value: ThemeMode.light,
-                            label: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(Icons.light_mode, size: 15),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    s.t('라이트', 'Light'),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    softWrap: false,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          ButtonSegment(
-                            value: ThemeMode.system,
-                            label: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(Icons.brightness_auto, size: 15),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    s.t('시스템', 'System'),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    softWrap: false,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                        selected: {controller.themeMode},
-                        onSelectionChanged: (s) =>
-                            controller.setThemeMode(s.first),
                       ),
                     ),
                   ],
@@ -607,6 +649,150 @@ class HubsTab extends StatelessWidget {
                           onSelectionChanged: (sel) =>
                               controller.setFontScale(sel.first),
                         ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              SwitchListTile(
+                key: const ValueKey('hubs-sound-switch'),
+                secondary: const Icon(Icons.volume_up_outlined, size: 21),
+                title: Text(
+                  s.t('알림 효과음', 'Sound Effects'),
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: Text(
+                  s.t(
+                    '새 메시지 및 작업 상태 변경 시 소리 재생',
+                    'Play sounds on incoming alerts and task updates',
+                  ),
+                  style: const TextStyle(fontSize: 12),
+                ),
+                value: controller.soundEnabled,
+                onChanged: (v) => controller.setSoundEnabled(v),
+              ),
+              const Divider(height: 1, indent: 54),
+              SwitchListTile(
+                key: const ValueKey('hubs-haptics-switch'),
+                secondary: const Icon(Icons.vibration_outlined, size: 21),
+                title: Text(
+                  s.t('햅틱 진동 피드백', 'Haptic Feedback'),
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: Text(
+                  s.t(
+                    '주요 버튼 탭 및 상태 전환 시 가벼운 진동',
+                    'Subtle tactile feedback on key taps and actions',
+                  ),
+                  style: const TextStyle(fontSize: 12),
+                ),
+                value: controller.hapticsEnabled,
+                onChanged: (v) => controller.setHapticsEnabled(v),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+        Text(
+          s.t('앱 설정', 'App Settings'),
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.2,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Card(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      s.t('화면 테마', 'Theme'),
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<ThemeMode>(
+                        showSelectedIcon: false,
+                        style: const ButtonStyle(
+                          padding: WidgetStatePropertyAll(
+                            EdgeInsets.symmetric(horizontal: 4),
+                          ),
+                        ),
+                        segments: [
+                          ButtonSegment(
+                            value: ThemeMode.dark,
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.dark_mode, size: 15),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    s.t('다크', 'Dark'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    softWrap: false,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          ButtonSegment(
+                            value: ThemeMode.light,
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.light_mode, size: 15),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    s.t('라이트', 'Light'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    softWrap: false,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          ButtonSegment(
+                            value: ThemeMode.system,
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.brightness_auto, size: 15),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    s.t('시스템', 'System'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    softWrap: false,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                        selected: {controller.themeMode},
+                        onSelectionChanged: (s) =>
+                            controller.setThemeMode(s.first),
                       ),
                     ),
                   ],
