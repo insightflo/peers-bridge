@@ -2209,6 +2209,11 @@ class _ChatsTabState extends State<ChatsTab> {
                         peer: peer,
                         size: 50,
                         isOffline: isOfflinePeer,
+                        slimeState: resolveBotSlimeState(
+                          status: isOfflinePeer ? 'offline' : peer.status,
+                          activity: peer.activity,
+                          isBusy: peer.isWorking,
+                        ),
                         fallbackMonogram: _avatarMonogram(title),
                       )
                     else
