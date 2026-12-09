@@ -142,6 +142,15 @@ type DynamicGrokBotHost struct {
 
 	UpdateRequest           func()
 	UpdateRequestWithClient func(*hub.Client)
+	WakeCheckInterval       time.Duration
+	WakeJumpThreshold       time.Duration
+	OnWake                  func(jump time.Duration)
+
+	nowFn          func() time.Time
+	monoFn         func() time.Duration
+	sseMinBackoff  time.Duration
+	sseMaxBackoff  time.Duration
+	streamEventsFn func(context.Context, string, func(hub.Event)) error
 
 	mu               sync.RWMutex
 	state            GrokBridgeState
@@ -1483,15 +1492,22 @@ func (h *DynamicGrokBotHost) Run(ctx context.Context, poll, hbInterval time.Dura
 	}
 	h.SeedActiveBot(ctx)
 	runCtx, cancel := context.WithCancel(ctx)
+	streamFn := h.streamEventsFn
+	if streamFn == nil {
+		streamFn = h.Hub.StreamEvents
+	}
+	sse := newSSESupervisor(streamFn, h.sseMinBackoff, h.sseMaxBackoff)
+	var bgWG sync.WaitGroup
 	sseErr := make(chan error, 1)
+	bgWG.Add(1)
 	go func() {
-		err := h.Hub.StreamEvents(runCtx, h.PeerID(), func(ev hub.Event) {
-			if !h.handleEvent(ev) {
-				cancel()
-			}
-		})
+		defer bgWG.Done()
+		err := sse.Run(runCtx, h.PeerID, h.handleEvent, cancel)
 		if err != nil && !errors.Is(err, context.Canceled) {
-			sseErr <- err
+			select {
+			case sseErr <- err:
+			default:
+			}
 		}
 	}()
 	defer func() {
@@ -1517,32 +1533,70 @@ func (h *DynamicGrokBotHost) Run(ctx context.Context, poll, hbInterval time.Dura
 			return nil
 		}
 	}
+	hbWakeCh := make(chan struct{}, 1)
+	sysWakeCh := make(chan time.Duration, 1)
 	var heartbeatWG sync.WaitGroup
 	heartbeatWG.Add(1)
 	go func() {
 		defer heartbeatWG.Done()
+		runHeartbeat := func() bool {
+			prevPeerID := h.PeerID()
+			if err := h.Heartbeat(runCtx); err != nil && runCtx.Err() == nil {
+				if hub.IsHTTPStatus(err, 410) {
+					select {
+					case heartbeatErr <- err:
+					default:
+					}
+					cancel()
+					return false
+				}
+				h.log("heartbeat error: " + err.Error())
+			}
+			if h.PeerID() != prevPeerID {
+				sse.ResetForWake()
+			}
+			return true
+		}
 		for {
 			select {
 			case <-runCtx.Done():
 				return
+			case <-hbWakeCh:
+				if !runHeartbeat() {
+					return
+				}
+				hbTicker.Reset(hbInterval)
 			case <-hbTicker.C:
-				if err := h.Heartbeat(runCtx); err != nil && runCtx.Err() == nil {
-					if hub.IsHTTPStatus(err, 410) {
-						select {
-						case heartbeatErr <- err:
-						default:
-						}
-						cancel()
-						return
-					}
-					h.log("heartbeat error: " + err.Error())
+				if !runHeartbeat() {
+					return
 				}
 			}
 		}
 	}()
+	ww := NewWakeWatch(h.WakeCheckInterval, h.WakeJumpThreshold, h.nowFn, h.monoFn)
+	bgWG.Add(1)
+	go func() {
+		defer bgWG.Done()
+		ww.Run(runCtx, func(jump time.Duration) {
+			h.log(formatWakeLog(jump))
+			sse.ResetForWake()
+			select {
+			case hbWakeCh <- struct{}{}:
+			default:
+			}
+			select {
+			case sysWakeCh <- jump:
+			default:
+			}
+			if h.OnWake != nil {
+				h.OnWake(jump)
+			}
+		})
+	}()
 	defer func() {
 		cancel()
 		heartbeatWG.Wait()
+		bgWG.Wait()
 	}()
 	if _, err := h.PollOnce(runCtx); err != nil && runCtx.Err() == nil {
 		h.log("initial grokbot poll error: " + err.Error())
@@ -1566,6 +1620,11 @@ func (h *DynamicGrokBotHost) Run(ctx context.Context, poll, hbInterval time.Dura
 			if hub.IsHTTPStatus(err, 410) || strings.Contains(err.Error(), "410") {
 				return err
 			}
+		case <-sysWakeCh:
+			if _, err := h.PollOnce(runCtx); err != nil && runCtx.Err() == nil {
+				h.log("wake poll error: " + err.Error())
+			}
+			pollTicker.Reset(poll)
 		case <-h.wakeCh:
 			if _, err := h.PollOnce(runCtx); err != nil && runCtx.Err() == nil {
 				h.log("wake poll error: " + err.Error())

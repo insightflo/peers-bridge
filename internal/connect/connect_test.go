@@ -186,3 +186,112 @@ func TestStateStore(t *testing.T) {
 		t.Fatalf("reset session=%q", got)
 	}
 }
+
+func TestHostHeartbeatDesiredCLIBotsEmptyVsOmitted(t *testing.T) {
+	// 1. JSON unmarshaling distinguishes omitted/null (nil) from explicit [] (non-nil empty slice)
+	var omitted hostHeartbeatResponse
+	if err := json.Unmarshal([]byte(`{"ok":true}`), &omitted); err != nil {
+		t.Fatalf("unmarshal omitted: %v", err)
+	}
+	if omitted.DesiredCLIBots != nil {
+		t.Fatalf("expected nil DesiredCLIBots when omitted, got %#v", omitted.DesiredCLIBots)
+	}
+
+	var explicitNull hostHeartbeatResponse
+	if err := json.Unmarshal([]byte(`{"ok":true,"desired_cli_bots":null}`), &explicitNull); err != nil {
+		t.Fatalf("unmarshal null: %v", err)
+	}
+	if explicitNull.DesiredCLIBots != nil {
+		t.Fatalf("expected nil DesiredCLIBots when null, got %#v", explicitNull.DesiredCLIBots)
+	}
+
+	var explicitEmpty hostHeartbeatResponse
+	if err := json.Unmarshal([]byte(`{"ok":true,"desired_cli_bots":[]}`), &explicitEmpty); err != nil {
+		t.Fatalf("unmarshal empty: %v", err)
+	}
+	if explicitEmpty.DesiredCLIBots == nil || len(explicitEmpty.DesiredCLIBots) != 0 {
+		t.Fatalf("expected non-nil empty slice for [], got %#v", explicitEmpty.DesiredCLIBots)
+	}
+
+	// 2. ReconcileDesiredBots with explicit empty slice [] stops all running managed bots
+	stopped := []string{}
+	current := map[string]ManagedCLIBotState{
+		"alpha": {AgentID: "alpha", Alias: "Alpha", CLI: "claude", Cwd: "/tmp/a", Enabled: true},
+		"beta":  {AgentID: "beta", Alias: "Beta", CLI: "codex", Cwd: "/tmp/b", Enabled: true},
+	}
+	res, err := ReconcileDesiredBots(explicitEmpty.DesiredCLIBots, current, "/tmp", ReconcileCallbacks{
+		Stop: func(agentID string, _ ManagedCLIBotState) error {
+			stopped = append(stopped, agentID)
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("reconcile empty: %v", err)
+	}
+	if len(res.Stopped) != 2 || len(stopped) != 2 {
+		t.Fatalf("expected 2 stopped bots on explicit [], got res=%+v stopped=%v", res, stopped)
+	}
+
+	// 3. RunCLIHostWithHooks heartbeat loop skips omitted desired_cli_bots and invokes hook on explicit []
+	hbCount := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/register":
+			fmt.Fprint(w, `{"id":"peer-1"}`)
+		case "/heartbeat":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if _, hasCaps := body["host_capabilities"]; hasCaps {
+				hbCount++
+				if hbCount == 1 {
+					fmt.Fprint(w, `{"ok":true}`)
+					return
+				}
+				fmt.Fprint(w, `{"ok":true,"desired_cli_bots":[]}`)
+				return
+			}
+			fmt.Fprint(w, `{"ok":true}`)
+		case "/poll-messages":
+			fmt.Fprint(w, `{"messages":[]}`)
+		default:
+			fmt.Fprint(w, `{"ok":true}`)
+		}
+	}))
+	defer ts.Close()
+
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "host.json")
+	if err := os.WriteFile(cfgPath, []byte(`{"host_name":"TestHost","bots":[{"alias":"Alpha","cli":"claude"}]}`), 0600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	base := &hub.Client{
+		BaseURL:  ts.URL,
+		StateDir: filepath.Join(dir, "state"),
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	reconcileCh := make(chan []DesiredCLIBot, 4)
+	doneCh := make(chan error, 1)
+	go func() {
+		doneCh <- RunCLIHostWithHooks(ctx, base, cfgPath, dir, false, time.Second, 500*time.Millisecond, 30*time.Millisecond, HostHooks{
+			ReconcileDesiredBots: func(bots []DesiredCLIBot) {
+				reconcileCh <- bots
+				cancel()
+			},
+		})
+	}()
+
+	select {
+	case got := <-reconcileCh:
+		if got == nil || len(got) != 0 {
+			t.Fatalf("expected non-nil empty slice from reconcile hook, got %#v", got)
+		}
+		if hbCount < 2 {
+			t.Fatalf("expected hook to skip omitted heartbeat #1 and fire on [] heartbeat #2, hbCount=%d", hbCount)
+		}
+	case <-ctx.Done():
+		t.Fatalf("timed out waiting for ReconcileDesiredBots on explicit [] (hbCount=%d)", hbCount)
+	}
+	<-doneCh
+}

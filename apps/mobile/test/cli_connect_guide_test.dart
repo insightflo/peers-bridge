@@ -275,27 +275,21 @@ void main() {
       expect(prompt, contains('"from_pid":1'));
       expect(prompt, contains('"room_id":"direct:appbot-1"'));
       expect(prompt, contains('peers-bridge 연결 설정을 완료했습니다!'));
+      expect(prompt, contains('3. [필수] 자동 수신 정기 루틴 등록 (/poll-messages):'));
       expect(
         prompt,
         contains(
-          '나에게 온 메시지를 자동으로 받아 답장할 수 있도록, 5분마다 '
+          '기본 5분마다(플랫폼 정책상 최소 주기가 더 길면 허용되는 최단 주기 — 예: 부이 15분 — 으로 등록) '
           'POST https://hub.example.test/poll-messages '
           '(Body: {"id":"appbot-1","mark_delivered":true})를 호출하는 '
-          '정기 스케줄(루틴)을 1개만 등록해 줘(중복 등록 금지).',
+          '정기 스케줄(루틴)을 1개만 등록해 줘(중복 등록 금지',
         ),
       );
-      expect(
-        prompt,
-        contains(
-          '정기적으로 메시지를 확인할 때 새 메시지가 없으면 설명 없이 즉시 조용히 종료해 줘(가능하면 확인 루틴은 경량 모델 사용).',
-        ),
-      );
-      expect(
-        prompt,
-        contains(
-          '새 메시지가 여러 건 쌓여 있으면 한 번에 묶어서(coalesce) 1턴에 답변해 중복 호출을 줄여 줘.',
-        ),
-      );
+      expect(prompt, contains('quiet-on-empty'));
+      expect(prompt, contains('coalesce'));
+      expect(prompt, contains('room_id'));
+      expect(prompt, contains('reply_to_id'));
+      expect(prompt, contains('5분/15분'));
       expect(prompt, isNot(contains('strong-secret-99')));
       expect(prompt, isNot(contains('Bearer <HUB_TOKEN>')));
       expect(
@@ -362,10 +356,9 @@ void main() {
       expect(
         copies.last,
         contains(
-          '나에게 온 메시지를 자동으로 받아 답장할 수 있도록, 5분마다 '
+          '기본 5분마다(플랫폼 정책상 최소 주기가 더 길면 허용되는 최단 주기 — 예: 부이 15분 — 으로 등록) '
           'POST https://hub.example.test/poll-messages '
-          '(Body: {"id":"appbot-open","mark_delivered":true})를 호출하는 '
-          '정기 스케줄(루틴)을 1개만 등록해 줘(중복 등록 금지).',
+          '(Body: {"id":"appbot-open","mark_delivered":true})',
         ),
       );
 
@@ -390,12 +383,17 @@ void main() {
       expect(
         copies.last,
         contains(
-          'Register exactly one recurring schedule/routine (no duplicates) that calls '
-          'POST https://hub.example.test/poll-messages '
-          '(Body: {"id":"appbot-open","mark_delivered":true}) every 5 minutes so you '
-          'automatically receive and reply to incoming messages.',
+          '3. [Mandatory] Register recurring auto-receive routine (/poll-messages):',
         ),
       );
+      expect(
+        copies.last,
+        contains(
+          'POST https://hub.example.test/poll-messages '
+          '(Body: {"id":"appbot-open","mark_delivered":true}) every 5 minutes by default',
+        ),
+      );
+      expect(copies.last, contains('15 minutes on Bui'));
       expect(RegExp(r'[\uac00-\ud7a3]').hasMatch(copies.last), isFalse);
     },
   );
@@ -463,38 +461,32 @@ void main() {
       );
       final prompt = copies.last;
       expect(prompt, contains('cloud-1'));
-      expect(prompt, contains('~/.peers-bridge/hub.env'));
-      expect(prompt, contains('chmod 600'));
-      expect(prompt, contains('peers_client.py'));
-      expect(prompt, contains('listen'));
+      expect(
+        prompt,
+        contains('~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py'),
+      );
+      expect(prompt, contains('CONNECTOR.md'));
+      expect(prompt, contains('peers_watch.py'));
+      expect(prompt, contains('inbox --peek'));
+      expect(prompt, contains('~/hooks/state/peers-bridge/queue.jsonl'));
+      expect(prompt, contains('peers-bridge-inbox'));
+      expect(prompt, contains('peers-bridge-watcher'));
       expect(prompt, contains('/list-peers'));
       expect(prompt, contains('to_id: "human"'));
       expect(prompt, contains('"to_id":"human"'));
       expect(prompt, contains('"from_pid":1'));
       expect(prompt, contains('"room_id":"direct:cloud-1"'));
       expect(prompt, contains('peers-bridge 연결 설정을 완료했습니다!'));
-      expect(
-        prompt,
-        contains(
-          'curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh',
-        ),
-      );
-      expect(prompt, contains('peers_client.py listen --exec'));
-      expect(prompt, contains('대기 토큰 0'));
-      expect(prompt, contains('백그라운드 실행이 불가한 임시 샌드박스 전용 fallback'));
-      expect(prompt, contains('무출력(quiet) 즉시 종료'));
-      expect(prompt, contains('inbox --coalesce'));
+      expect(prompt, contains('대표님 보고 전 5단계 필수 검증 체크리스트'));
       expect(prompt, contains('자기 채팅창에만 묻지 말고'));
-      expect(
-        prompt,
-        contains(
-          'peers_client.py --env-file ~/.peers-bridge/client.env notify "<사유와 [선택지]>"',
-        ),
-      );
       expect(prompt, contains('[선택지]'));
       expect(prompt, contains('POST https://hub.example.test/send-message'));
+      expect(prompt, isNot(contains('install.sh')));
+      expect(prompt, isNot(contains('peers_client.py listen --exec')));
+      expect(prompt, isNot(contains('~/.peers-bridge/hub.env')));
+      expect(prompt, isNot(contains('~/.peers-bridge/client.env')));
       expect(
-        find.textContaining('Muse 전용 Linux 인스턴스는 peers/SSE 실시간 브릿지를 설치해 대기 토큰 0'),
+        find.textContaining('5요소 custom.peers-bridge surrogate 구조'),
         findsOneWidget,
       );
       expect(prompt, isNot(contains('strong-secret-99')));
@@ -1195,24 +1187,22 @@ void main() {
       expect(
         appbotPrompt,
         contains(
-          'Register exactly one recurring schedule/routine (no duplicates) that calls '
+          '3. [Mandatory] Register recurring auto-receive routine (/poll-messages):',
+        ),
+      );
+      expect(
+        appbotPrompt,
+        contains(
           'POST https://hub.example.test/poll-messages '
-          '(Body: {"id":"bui-en","mark_delivered":true}) every 5 minutes so you '
-          'automatically receive and reply to incoming messages.',
+          '(Body: {"id":"bui-en","mark_delivered":true}) every 5 minutes by default',
         ),
       );
-      expect(
-        appbotPrompt,
-        contains(
-          'When polling periodically, if there are no new messages, exit silently with no extra text (use a lightweight model for polling if configurable).',
-        ),
-      );
-      expect(
-        appbotPrompt,
-        contains(
-          'If multiple messages are queued, coalesce and answer them together in one turn to avoid duplicate calls.',
-        ),
-      );
+      expect(appbotPrompt, contains('15 minutes on Bui'));
+      expect(appbotPrompt, contains('Quiet-on-empty'));
+      expect(appbotPrompt, contains('coalesce'));
+      expect(appbotPrompt, contains('room_id'));
+      expect(appbotPrompt, contains('reply_to_id'));
+      expect(appbotPrompt, contains('5m/15m'));
       expect(appbotPrompt, isNot(contains('strong-secret-99')));
       expect(RegExp(r'[\uac00-\ud7a3]').hasMatch(appbotPrompt), isFalse);
 
@@ -1227,7 +1217,7 @@ void main() {
       await _openConnectSheet(tester, 'muse-en');
       expect(
         find.textContaining(
-          'On Muse\'s provided Linux instance, install the real-time peers/SSE bridge for zero idle tokens.',
+          'Uses the verified 5-element custom.peers-bridge surrogate architecture',
         ),
         findsOneWidget,
       );
@@ -1245,20 +1235,19 @@ void main() {
       expect(cloudPrompt, contains('to_id: "human"'));
       expect(
         cloudPrompt,
-        contains(
-          'curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh',
-        ),
+        contains('~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py'),
       );
-      expect(cloudPrompt, contains('peers_client.py listen --exec'));
-      expect(cloudPrompt, contains('0 idle tokens'));
-      expect(
-        cloudPrompt,
-        contains(
-          'Fallback ONLY for temporary sandboxes without background execution',
-        ),
-      );
-      expect(cloudPrompt, contains('exit silently with no output (quiet)'));
-      expect(cloudPrompt, contains('inbox --coalesce'));
+      expect(cloudPrompt, contains('CONNECTOR.md'));
+      expect(cloudPrompt, contains('peers_watch.py'));
+      expect(cloudPrompt, contains('inbox --peek'));
+      expect(cloudPrompt, contains('~/hooks/state/peers-bridge/queue.jsonl'));
+      expect(cloudPrompt, contains('peers-bridge-inbox'));
+      expect(cloudPrompt, contains('peers-bridge-watcher'));
+      expect(cloudPrompt, contains('5-step verification checklist'));
+      expect(cloudPrompt, isNot(contains('install.sh')));
+      expect(cloudPrompt, isNot(contains('peers_client.py listen --exec')));
+      expect(cloudPrompt, isNot(contains('~/.peers-bridge/hub.env')));
+      expect(cloudPrompt, isNot(contains('~/.peers-bridge/client.env')));
       expect(
         cloudPrompt,
         contains('never ask only inside your own chat UI'),
@@ -1266,12 +1255,6 @@ void main() {
       expect(
         cloudPrompt,
         contains('always ask the CEO (human) on the hub with [선택지] options'),
-      );
-      expect(
-        cloudPrompt,
-        contains(
-          'peers_client.py --env-file ~/.peers-bridge/client.env notify "<reason + options>"',
-        ),
       );
       expect(
         cloudPrompt,

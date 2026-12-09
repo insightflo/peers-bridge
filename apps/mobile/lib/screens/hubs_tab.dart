@@ -254,11 +254,13 @@ class HubsTab extends StatefulWidget {
     required this.controller,
     this.launcher,
     this.isPlayStoreBuild,
+    this.onOpenTab,
   });
 
   final HubController controller;
   final UrlLauncher? launcher;
   final bool? isPlayStoreBuild;
+  final ValueChanged<int>? onOpenTab;
 
   @override
   State<HubsTab> createState() => _HubsTabState();
@@ -451,42 +453,84 @@ class _HubsTabState extends State<HubsTab> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 36),
       children: [
-        Row(
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Expanded(
-              child: Text(
-                s.t('저장된 허브', 'Saved Hubs'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.2,
-                ),
+            Text(
+              s.t('저장된 허브', 'Saved Hubs'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.2,
               ),
             ),
-            const SizedBox(width: 8),
-            FilledButton.tonalIcon(
-              style: FilledButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 11,
-                  vertical: 6,
-                ),
-              ),
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        OnboardingScreen(controller: controller, isModal: true),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Semantics(
+                  button: true,
+                  label: s.t('시작 가이드 열기', 'Open Get Started onboarding guide'),
+                  child: Tooltip(
+                    message: s.t('시작 가이드', 'Get Started'),
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('get-started-open-btn'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        visualDensity: VisualDensity.standard,
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                      ),
+                      onPressed: () => showGetStartedOnboardingSheet(
+                        context,
+                        controller,
+                        onOpenTab: widget.onOpenTab,
+                        onDismissed: _dismissOnboarding,
+                      ),
+                      icon: const Icon(Icons.rocket_launch_outlined, size: 17),
+                      label: Text(
+                        s.t('시작 가이드', 'Get Started'),
+                        style: const TextStyle(fontSize: 12.5),
+                      ),
+                    ),
                   ),
-                );
-              },
-              icon: const Icon(Icons.add_rounded, size: 17),
-              label: Text(
-                s.t('허브 추가', 'Add Hub'),
-                style: const TextStyle(fontSize: 12.5),
-              ),
+                ),
+                FilledButton.tonalIcon(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    visualDensity: VisualDensity.standard,
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 8,
+                    ),
+                  ),
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => OnboardingScreen(
+                          controller: controller,
+                          isModal: true,
+                        ),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.add_rounded, size: 17),
+                  label: Text(
+                    s.t('허브 추가', 'Add Hub'),
+                    style: const TextStyle(fontSize: 12.5),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -2744,6 +2788,1558 @@ class _VersionSyncCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class QuickBotDraftSpec {
+  const QuickBotDraftSpec({
+    required this.alias,
+    required this.role,
+    required this.botTypeLabel,
+    required this.transportLabel,
+    required this.requiresApproval,
+    required this.approvalLabel,
+    required this.pollingLabel,
+    required this.summary,
+    required this.mode,
+  });
+
+  final String alias;
+  final String role;
+  final String botTypeLabel;
+  final String transportLabel;
+  final bool requiresApproval;
+  final String approvalLabel;
+  final String pollingLabel;
+  final String summary;
+
+  /// `'appbot'` | `'cloud'` | `'pc'` | `'desktop'`
+  final String mode;
+}
+
+class GetStartedBotTemplate {
+  const GetStartedBotTemplate({
+    required this.id,
+    required this.category,
+    required this.role,
+    required this.titleKo,
+    required this.titleEn,
+    required this.descKo,
+    required this.descEn,
+    required this.transportKo,
+    required this.transportEn,
+    required this.draftKo,
+    required this.draftEn,
+    required this.icon,
+    required this.matchTokens,
+  });
+
+  final String id;
+  final String category; // 'pc' | 'cloud' | 'appbot'
+  final String role;
+  final String titleKo;
+  final String titleEn;
+  final String descKo;
+  final String descEn;
+  final String transportKo;
+  final String transportEn;
+  final String draftKo;
+  final String draftEn;
+  final IconData icon;
+  final List<String> matchTokens;
+
+  bool matchesPeer(PeerInfo peer) {
+    final hay = [
+      peer.id,
+      peer.alias ?? '',
+      peer.displayName ?? '',
+      peer.agentName ?? '',
+      peer.role ?? '',
+      peer.kind ?? '',
+      peer.clientAdapter ?? '',
+      peer.serviceProvider ?? '',
+    ].join(' ').toLowerCase();
+    for (final tok in matchTokens) {
+      if (hay.contains(tok)) return true;
+    }
+    return false;
+  }
+}
+
+const List<GetStartedBotTemplate> kGetStartedBotTemplates = [
+  GetStartedBotTemplate(
+    id: 'openbot',
+    category: 'pc',
+    role: 'openbot',
+    titleKo: 'OpenBot',
+    titleEn: 'OpenBot',
+    descKo: 'PC·서버에서 상시 실행되는 멀티 에이전트 브릿지',
+    descEn: 'Always-on multi-agent PC/server bridge daemon',
+    transportKo: 'CLI 데몬 (SSE)',
+    transportEn: 'CLI Daemon (SSE)',
+    draftKo: 'OpenBot 운영 비서 (실시간 SSE, 중요 작업 승인 필요)',
+    draftEn: 'OpenBot ops assistant (realtime SSE, approval required)',
+    icon: Icons.memory_rounded,
+    matchTokens: ['openbot'],
+  ),
+  GetStartedBotTemplate(
+    id: 'grokbot',
+    category: 'cloud',
+    role: 'grokbot',
+    titleKo: 'GrokBot',
+    titleEn: 'GrokBot',
+    descKo: '클라우드 리서치·실시간 트렌드 브리핑 봇',
+    descEn: 'Cloud research & live trend briefing bot',
+    transportKo: 'custom.peers-bridge',
+    transportEn: 'custom.peers-bridge',
+    draftKo: 'GrokBot 리서치 봇 (30초 감시 + 60초 훅, 외부 전송 승인 필요)',
+    draftEn: 'GrokBot research bot (30s watch + 60s hook, approval required)',
+    icon: Icons.travel_explore_rounded,
+    matchTokens: ['grokbot', 'grok', '그록'],
+  ),
+  GetStartedBotTemplate(
+    id: 'claude',
+    category: 'pc',
+    role: 'claude',
+    titleKo: 'Claude Code',
+    titleEn: 'Claude Code',
+    descKo: '로컬 코드베이스 구현·리뷰 코딩 에이전트',
+    descEn: 'Local codebase implementation & review agent',
+    transportKo: 'CLI 데몬 / MCP',
+    transportEn: 'CLI Daemon / MCP',
+    draftKo: 'Claude Code 리드 개발자 (실시간 SSE, 배포 전 승인 필요)',
+    draftEn: 'Claude Code lead developer (realtime SSE, approval before deploy)',
+    icon: Icons.terminal_rounded,
+    matchTokens: ['claude'],
+  ),
+  GetStartedBotTemplate(
+    id: 'codex',
+    category: 'pc',
+    role: 'codex',
+    titleKo: 'Codex',
+    titleEn: 'Codex',
+    descKo: '자동 테스트·리팩터링·PR 검증 코딩 CLI 봇',
+    descEn: 'Automated testing, refactoring & PR verification CLI bot',
+    transportKo: 'CLI 데몬 (SSE)',
+    transportEn: 'CLI Daemon (SSE)',
+    draftKo: 'Codex 리뷰어 봇 (실시간 SSE, 코드 변경 승인 확인)',
+    draftEn: 'Codex reviewer bot (realtime SSE, approval on code edits)',
+    icon: Icons.code_rounded,
+    matchTokens: ['codex'],
+  ),
+  GetStartedBotTemplate(
+    id: 'muse',
+    category: 'cloud',
+    role: 'muse',
+    titleKo: 'Muse',
+    titleEn: 'Muse',
+    descKo: '5요소 surrogate 커넥터 기반 클라우드 전담 에이전트',
+    descEn: 'Managed cloud agent via 5-part surrogate connector',
+    transportKo: 'surrogate 훅 (평문토큰 0)',
+    transportEn: 'Surrogate Hook (0 token files)',
+    draftKo: 'Muse 클라우드 비서 (30초 watch + 60초 훅, 중요 결정 승인 필요)',
+    draftEn: 'Muse cloud assistant (30s watch + 60s hook, approval required)',
+    icon: Icons.cloud_done_outlined,
+    matchTokens: ['muse', '뮤즈'],
+  ),
+  GetStartedBotTemplate(
+    id: 'appbot',
+    category: 'appbot',
+    role: 'pickle',
+    titleKo: '피클·부이 앱봇',
+    titleEn: 'Pickle · Bui AppBot',
+    descKo: '모바일 AI 앱에서 Vault 인증 + 5분/15분 루틴 연결',
+    descEn: 'Mobile AI app with Vault auth + 5m/15m routine',
+    transportKo: 'HTTP + Vault',
+    transportEn: 'HTTP + Vault',
+    draftKo: '피클·부이 앱봇 (기본 5분 / 부이 15분 폴링, 외부 발송 승인 필요)',
+    draftEn: 'Pickle Bui appbot (5m default / 15m on Bui polling, approval required)',
+    icon: Icons.smartphone_rounded,
+    matchTokens: ['pickle', '피클', 'bui', '부이', 'appbot'],
+  ),
+];
+
+/// Dynamically parses a 1-line natural-language bot description into live chips
+/// (`Bot Type`, `Transport`, `Approval`, `Polling`) for the Hippo AI quick draft builder.
+QuickBotDraftSpec parseQuickBotDraft(String raw, {required bool isEnglish}) {
+  final text = raw.trim();
+  final lower = text.toLowerCase();
+
+  String role = 'pickle';
+  String mode = 'appbot';
+  String botType = isEnglish ? 'App Bot (Pickle/Bui)' : '앱봇 (피클·부이)';
+  String transport = isEnglish ? 'HTTP + Vault' : 'HTTP + Vault';
+  String polling = isEnglish ? '5m (Bui 15m)' : '5분 (부이 15분)';
+  String defaultAlias = isEnglish ? 'AppBot' : '앱봇';
+
+  if (lower.contains('muse') || lower.contains('뮤즈')) {
+    role = 'muse';
+    mode = 'cloud';
+    botType = isEnglish ? 'Cloud Bot (Muse)' : '클라우드 봇 (Muse)';
+    transport = 'custom.peers-bridge';
+    polling = isEnglish ? '30s watch + 60s hook' : '30초 감시 + 60초 훅';
+    defaultAlias = 'Muse';
+  } else if (lower.contains('grok') || lower.contains('그록')) {
+    role = 'grokbot';
+    mode = 'cloud';
+    botType = isEnglish ? 'Cloud Bot (GrokBot)' : '클라우드 봇 (GrokBot)';
+    transport = 'custom.peers-bridge';
+    polling = isEnglish ? '30s watch + 60s hook' : '30초 감시 + 60초 훅';
+    defaultAlias = 'GrokBot';
+  } else if (lower.contains('codex') || lower.contains('코덱스')) {
+    role = 'codex';
+    mode = 'pc';
+    botType = isEnglish ? 'CLI Bot (Codex)' : 'CLI 봇 (Codex)';
+    transport = isEnglish ? 'CLI Daemon (SSE)' : 'CLI 데몬 (SSE)';
+    polling = isEnglish ? 'Realtime SSE (0 idle)' : '실시간 SSE (대기 0)';
+    defaultAlias = 'Codex-Bot';
+  } else if (lower.contains('claude') || lower.contains('클로드')) {
+    role = 'claude';
+    mode = 'pc';
+    botType = isEnglish ? 'CLI Bot (Claude Code)' : 'CLI 봇 (Claude Code)';
+    transport = lower.contains('mcp')
+        ? 'MCP HTTP'
+        : (isEnglish ? 'CLI Daemon (SSE)' : 'CLI 데몬 (SSE)');
+    polling = lower.contains('mcp')
+        ? (isEnglish ? 'On-demand MCP' : '요청 시 MCP')
+        : (isEnglish ? 'Realtime SSE (0 idle)' : '실시간 SSE (대기 0)');
+    defaultAlias = 'Claude-Code';
+  } else if (lower.contains('openbot') ||
+      lower.contains('오픈봇') ||
+      lower.contains('cli') ||
+      lower.contains('데몬') ||
+      lower.contains('daemon')) {
+    role = 'openbot';
+    mode = 'pc';
+    botType = isEnglish ? 'PC · CLI Bot (OpenBot)' : 'PC·CLI 봇 (OpenBot)';
+    transport = isEnglish ? 'CLI Daemon (SSE)' : 'CLI 데몬 (SSE)';
+    polling = isEnglish ? 'Realtime SSE (0 idle)' : '실시간 SSE (대기 0)';
+    defaultAlias = 'OpenBot';
+  } else if (lower.contains('cloud') || lower.contains('클라우드')) {
+    role = 'muse';
+    mode = 'cloud';
+    botType = isEnglish ? 'Cloud Bot' : '클라우드 봇';
+    transport = 'custom.peers-bridge';
+    polling = isEnglish ? '30s watch + 60s hook' : '30초 감시 + 60초 훅';
+    defaultAlias = isEnglish ? 'CloudBot' : '클라우드봇';
+  } else if (lower.contains('cursor') || lower.contains('mcp')) {
+    role = 'mcp';
+    mode = 'desktop';
+    botType = isEnglish ? 'AI App (MCP)' : 'AI 앱 (MCP)';
+    transport = 'MCP HTTP';
+    polling = isEnglish ? 'On-demand MCP' : '요청 시 MCP';
+    defaultAlias = 'MCP-Bot';
+  } else if (lower.contains('bui') || lower.contains('부이')) {
+    role = 'pickle';
+    mode = 'appbot';
+    botType = isEnglish ? 'App Bot (Bui)' : '앱봇 (부이)';
+    transport = 'HTTP + Vault';
+    polling = isEnglish ? '15m (platform min)' : '15분 (부이 최단 주기)';
+    defaultAlias = isEnglish ? 'Bui' : '부이';
+  } else if (lower.contains('pickle') || lower.contains('피클')) {
+    role = 'pickle';
+    mode = 'appbot';
+    botType = isEnglish ? 'App Bot (Pickle)' : '앱봇 (피클)';
+    transport = 'HTTP + Vault';
+    polling = isEnglish ? '5m (Bui 15m)' : '5분 (부이 15분)';
+    defaultAlias = isEnglish ? 'Pickle' : '피클';
+  }
+
+  // Override polling chip if user explicitly mentions a cadence.
+  final minMatch = RegExp(r'(\d+)\s*(?:분|min|m\b)').firstMatch(lower);
+  if (minMatch != null && mode == 'appbot') {
+    final mins = minMatch.group(1)!;
+    polling = isEnglish ? 'Every ${mins}m' : '$mins분마다';
+  } else if (lower.contains('realtime') || lower.contains('실시간')) {
+    polling = isEnglish ? 'Realtime SSE' : '실시간 SSE';
+  }
+
+  final hasApprovalKeyword =
+      lower.contains('승인') ||
+      lower.contains('결재') ||
+      lower.contains('보류') ||
+      lower.contains('허가') ||
+      lower.contains('확인') ||
+      lower.contains('approv') ||
+      lower.contains('confirm') ||
+      lower.contains('review') ||
+      lower.contains('deploy') ||
+      lower.contains('배포') ||
+      lower.contains('결제');
+  final explicitAuto =
+      lower.contains('자동승인') ||
+      lower.contains('무승인') ||
+      lower.contains('auto_approve') ||
+      lower.contains('auto-approve');
+  final requiresApproval = explicitAuto ? false : (hasApprovalKeyword || text.isEmpty);
+
+  final approvalLabel = requiresApproval
+      ? (isEnglish ? 'Approval: Required' : '승인: 필수')
+      : (isEnglish ? 'Approval: Auto' : '승인: 자동');
+
+  var alias = defaultAlias;
+  if (text.isNotEmpty) {
+    final cleanHead = text.split(RegExp(r'[(·,\-—:]')).first.trim();
+    if (cleanHead.isNotEmpty) {
+      final words = cleanHead.split(RegExp(r'\s+')).take(2).join(' ');
+      alias = words.length > 24 ? words.substring(0, 24).trim() : words;
+    }
+  }
+
+  return QuickBotDraftSpec(
+    alias: alias,
+    role: role,
+    botTypeLabel: botType,
+    transportLabel: transport,
+    requiresApproval: requiresApproval,
+    approvalLabel: approvalLabel,
+    pollingLabel: polling,
+    summary: text,
+    mode: mode,
+  );
+}
+
+/// Opens the Hippo AI 3-Part 'Get Started' Onboarding Sheet (`isScrollControlled: true`).
+Future<void> showGetStartedOnboardingSheet(
+  BuildContext context,
+  HubController controller, {
+  ValueChanged<int>? onOpenTab,
+  VoidCallback? onDismissed,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (_) => _GetStartedOnboardingSheet(
+      controller: controller,
+      onOpenTab: onOpenTab,
+      onDismissed: onDismissed,
+    ),
+  );
+}
+
+class _GetStartedOnboardingSheet extends StatefulWidget {
+  const _GetStartedOnboardingSheet({
+    required this.controller,
+    this.onOpenTab,
+    this.onDismissed,
+  });
+
+  final HubController controller;
+  final ValueChanged<int>? onOpenTab;
+  final VoidCallback? onDismissed;
+
+  @override
+  State<_GetStartedOnboardingSheet> createState() =>
+      _GetStartedOnboardingSheetState();
+}
+
+class _GetStartedOnboardingSheetState
+    extends State<_GetStartedOnboardingSheet> {
+  final TextEditingController _draftCtrl = TextEditingController();
+  final FocusNode _draftFocus = FocusNode();
+  String _selectedCategory = 'all';
+  String? _selectedTemplateId;
+
+  @override
+  void dispose() {
+    _draftCtrl.dispose();
+    _draftFocus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _skipSetup() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(kOnboardingDismissedPrefKey, true);
+    } catch (_) {}
+    widget.onDismissed?.call();
+    if (mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  String _buildPromptForDraft(QuickBotDraftSpec spec) {
+    final c = widget.controller;
+    final previewPeer = PeerInfo(
+      id: '${spec.role}-draft',
+      alias: spec.alias,
+      displayName: spec.alias,
+      role: spec.role,
+      kind: 'service',
+      status: 'offline',
+      summary: spec.summary,
+    );
+    if (spec.mode == 'cloud') {
+      return c.buildCloudPrompt(previewPeer);
+    }
+    if (spec.mode == 'pc') {
+      final hubUrl = c.activeHub?.url ?? 'https://your-hub.example.com';
+      final cliArg = spec.role == 'openbot'
+          ? '--openbot'
+          : '--cli ${spec.role}';
+      return 'peers connect --url $hubUrl $cliArg --name "${spec.alias}"';
+    }
+    if (spec.mode == 'desktop') {
+      return c.buildMcpConfigJson(previewPeer.id);
+    }
+    return c.buildHttpPrompt(previewPeer);
+  }
+
+  Future<void> _copyDraftPrompt(AppStrings s, QuickBotDraftSpec spec) async {
+    final prompt = _buildPromptForDraft(spec);
+    await Clipboard.setData(ClipboardData(text: prompt));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(
+            s.t(
+              '${spec.alias} 연결 프롬프트를 복사했습니다.',
+              'Copied connection prompt for ${spec.alias}.',
+            ),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _openQuickRegister(AppStrings s, QuickBotDraftSpec spec) async {
+    final created = await showDialog<PeerInfo>(
+      context: context,
+      builder: (_) => _QuickRegisterBotDialog(
+        controller: widget.controller,
+        s: s,
+        initialAlias: spec.alias,
+        initialRole: spec.role,
+        initialSummary: spec.summary,
+      ),
+    );
+    if (created == null || !mounted) return;
+    final prompt = spec.mode == 'cloud'
+        ? widget.controller.buildCloudPrompt(created)
+        : widget.controller.buildHttpPrompt(created);
+    await Clipboard.setData(ClipboardData(text: prompt));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              "'${created.label}' 등록 완료! 연결 프롬프트가 클립보드에 복사되었습니다.",
+              "Registered '${created.label}'! Connection prompt copied to clipboard.",
+            ),
+          ),
+        ),
+      );
+  }
+
+  void _applyTemplate(AppStrings s, GetStartedBotTemplate tpl) {
+    final draft = s.isEnglish ? tpl.draftEn : tpl.draftKo;
+    setState(() {
+      _selectedTemplateId = tpl.id;
+      _draftCtrl.text = draft;
+      _draftCtrl.selection = TextSelection.collapsed(offset: draft.length);
+    });
+    final spec = parseQuickBotDraft(draft, isEnglish: s.isEnglish);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 3),
+          content: Text(
+            s.t(
+              '${tpl.titleKo} 템플릿을 초안에 적용했습니다.',
+              'Applied ${tpl.titleEn} template to quick draft.',
+            ),
+          ),
+          action: SnackBarAction(
+            label: s.t('프롬프트 복사', 'Copy Prompt'),
+            onPressed: () => _copyDraftPrompt(s, spec),
+          ),
+        ),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, _) {
+        final c = widget.controller;
+        final s = AppStrings.of(context, c);
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        final cs = Theme.of(context).colorScheme;
+        final mutedFg = isDark ? AppColors.darkSoft : AppColors.slateLightText;
+        final emeraldFg = isDark ? AppColors.emerald : AppColors.emeraldLightText;
+        final accentFg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+        final borderCol = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+        final panelBg = isDark ? AppColors.darkCard : AppColors.lightBg;
+
+        // Amber badge colors (WCAG AA >= 4.5:1 in light & dark)
+        final amberFg = isDark ? const Color(0xFFFCD34D) : const Color(0xFF92400E);
+        final amberBg = isDark ? const Color(0xFF2B2108) : const Color(0xFFFEF3C7);
+        final amberBorder = isDark
+            ? const Color(0xFFB45309)
+            : const Color(0xFFF59E0B);
+
+        // Online pill colors (WCAG AA >= 4.5:1 in light & dark)
+        final onlineFg = isDark ? AppColors.livePillText : const Color(0xFF065F46);
+        final onlineBg = isDark ? AppColors.livePillBg : const Color(0xFFECFDF5);
+
+        final totalMessages = c.messages.values.fold<int>(
+          0,
+          (acc, list) => acc + list.length,
+        );
+        final hasHub = c.activeHub != null &&
+            c.connectionState == HubConnectionState.live;
+        final hasOperator = c.mePeer != null;
+        final hasBot = c.botPeers.isNotEmpty;
+        final hasMessage = totalMessages > 0;
+        final hasAlertsOrRooms =
+            c.notificationsEnabled || c.quietHoursEnabled || c.rooms.isNotEmpty;
+
+        final checklist = <({
+          bool done,
+          String title,
+          String subtitle,
+          String ctaLabel,
+          VoidCallback onCta,
+        })>[
+          (
+            done: hasHub,
+            title: s.t('1. 허브 연결', '1. Connect Hub'),
+            subtitle: hasHub
+                ? '${c.activeHub!.name} · ${c.activeHub!.url}'
+                : s.t(
+                    '실시간 허브를 추가하거나 연결해 워크스페이스를 활성화하세요.',
+                    'Connect a live hub to activate your workspace.',
+                  ),
+            ctaLabel: s.t('허브 연결', 'Connect Hub'),
+            onCta: () {
+              if (c.activeHub != null) {
+                c.connectActiveHub();
+              } else {
+                Navigator.of(context).pop();
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        OnboardingScreen(controller: c, isModal: true),
+                  ),
+                );
+              }
+            },
+          ),
+          (
+            done: hasOperator,
+            title: s.t('2. 운영자(나) 등록', '2. Register Operator'),
+            subtitle: hasOperator
+                ? s.t(
+                    '등록됨: ${c.mePeer!.label} (${c.mePeer!.id})',
+                    'Registered: ${c.mePeer!.label} (${c.mePeer!.id})',
+                  )
+                : s.t(
+                    '1:1 및 그룹방 답장이 자연스럽게 이어지도록 나를 등록하세요.',
+                    'Register yourself as human operator for clean replies.',
+                  ),
+            ctaLabel: s.t('나 등록', 'Register Me'),
+            onCta: () => c.ensureHumanOperatorExists(),
+          ),
+          (
+            done: hasBot,
+            title: s.t('3. 첫 AI 봇 연결', '3. Connect First Bot'),
+            subtitle: hasBot
+                ? s.t(
+                    '${c.botPeers.length}대 등록됨 (온라인 ${c.onlineBots.length})',
+                    '${c.botPeers.length} registered (${c.onlineBots.length} online)',
+                  )
+                : s.t(
+                    '아래 빠른 초안 또는 1클릭 템플릿으로 첫 봇을 연결하세요.',
+                    'Connect your first bot via Quick Draft or Templates below.',
+                  ),
+            ctaLabel: s.t('초안 입력', 'Draft Bot'),
+            onCta: () => _draftFocus.requestFocus(),
+          ),
+          (
+            done: hasMessage,
+            title: s.t('4. 첫 메시지 송수신', '4. Send First Message'),
+            subtitle: hasMessage
+                ? s.t(
+                    '메시지 $totalMessages건 송수신 완료',
+                    '$totalMessages message(s) exchanged',
+                  )
+                : s.t(
+                    '대화방에서 봇에게 첫 인사를 보내 응답을 확인하세요.',
+                    'Open Chats and say hello to verify bot round-trip.',
+                  ),
+            ctaLabel: s.t('대화방 이동', 'Open Chats'),
+            onCta: () {
+              Navigator.of(context).pop();
+              widget.onOpenTab?.call(0);
+            },
+          ),
+          (
+            done: hasAlertsOrRooms,
+            title: s.t('5. 알림 · 워크스페이스 준비', '5. Configure Alerts'),
+            subtitle: hasAlertsOrRooms
+                ? s.t(
+                    '알림 또는 팀 대화방 설정이 활성화되었습니다.',
+                    'Alerts or workspace rooms are configured.',
+                  )
+                : s.t(
+                    '봇 답장 푸시 알림을 켜서 응답을 놓치지 마세요.',
+                    'Enable push alerts so you never miss bot replies.',
+                  ),
+            ctaLabel: s.t('알림 켜기', 'Enable Alerts'),
+            onCta: () => c.setNotificationsEnabled(true),
+          ),
+        ];
+
+        final doneCount = checklist.where((step) => step.done).length;
+        final activeStepIndex = checklist.indexWhere((step) => !step.done);
+        final draftSpec = parseQuickBotDraft(
+          _draftCtrl.text,
+          isEnglish: s.isEnglish,
+        );
+
+        final visibleTemplates = _selectedCategory == 'all'
+            ? kGetStartedBotTemplates
+            : kGetStartedBotTemplates
+                  .where((t) => t.category == _selectedCategory)
+                  .toList(growable: false);
+
+        final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+        final maxSheetHeight = MediaQuery.of(context).size.height * 0.90;
+
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxSheetHeight),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(16, 12, 16, bottomInset + 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.rocket_launch_rounded,
+                        size: 20,
+                        color: accentFg,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Semantics(
+                          header: true,
+                          child: Text(
+                            s.t('시작 가이드', 'Get Started'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                      Semantics(
+                        button: true,
+                        label: s.t('시작 가이드 닫기', 'Close Get Started'),
+                        child: IconButton(
+                          key: const ValueKey('get-started-close-btn'),
+                          style: IconButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            visualDensity: VisualDensity.standard,
+                            tapTargetSize: MaterialTapTargetSize.padded,
+                          ),
+                          tooltip: s.t('닫기', 'Close'),
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: () => Navigator.of(context).pop(),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 1),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      key: const ValueKey('get-started-sheet-scroll'),
+                      padding: const EdgeInsets.only(top: 12, bottom: 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // ── Section 1: 5-Step Live Checklist ──
+                          Container(
+                            key: const ValueKey('get-started-checklist-section'),
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: panelBg,
+                              borderRadius: BorderRadius.circular(AppRadius.md),
+                              border: Border.all(color: borderCol),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  alignment: WrapAlignment.spaceBetween,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      s.t(
+                                        '워크스페이스 설정 ($doneCount / 5)',
+                                        'Set up your workspace ($doneCount of 5)',
+                                      ),
+                                      key: const ValueKey(
+                                        'get-started-progress-title',
+                                      ),
+                                      style: const TextStyle(
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w700,
+                                        fontFeatures: [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                    Semantics(
+                                      button: true,
+                                      label: s.t('설정 건너뛰기', 'Skip setup'),
+                                      child: Tooltip(
+                                        message: s.t(
+                                          '온보딩 건너뛰기',
+                                          'Skip onboarding setup',
+                                        ),
+                                        child: TextButton(
+                                          key: const ValueKey(
+                                            'get-started-skip-btn',
+                                          ),
+                                          style: TextButton.styleFrom(
+                                            minimumSize: const Size(48, 48),
+                                            visualDensity:
+                                                VisualDensity.standard,
+                                            tapTargetSize:
+                                                MaterialTapTargetSize.padded,
+                                          ),
+                                          onPressed: _skipSetup,
+                                          child: Text(
+                                            s.t('설정 건너뛰기', 'Skip setup'),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(999),
+                                  child: LinearProgressIndicator(
+                                    key: const ValueKey(
+                                      'get-started-progress-bar',
+                                    ),
+                                    minHeight: 7,
+                                    value: doneCount / 5.0,
+                                    backgroundColor: borderCol.withValues(
+                                      alpha: 0.65,
+                                    ),
+                                    valueColor: AlwaysStoppedAnimation<Color>(
+                                      emeraldFg,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                for (var i = 0; i < checklist.length; i++) ...[
+                                  () {
+                                    final item = checklist[i];
+                                    final isActive = i == activeStepIndex;
+                                    return Container(
+                                      key: ValueKey('get-started-step-$i'),
+                                      margin: EdgeInsets.only(
+                                        bottom: i == checklist.length - 1
+                                            ? 0
+                                            : 8,
+                                      ),
+                                      padding: const EdgeInsets.all(10),
+                                      decoration: BoxDecoration(
+                                        color: isActive
+                                            ? accentFg.withValues(
+                                                alpha: isDark ? 0.14 : 0.08,
+                                              )
+                                            : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                          color: isActive
+                                              ? accentFg.withValues(alpha: 0.65)
+                                              : borderCol.withValues(
+                                                  alpha: 0.6,
+                                                ),
+                                        ),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Padding(
+                                                padding: const EdgeInsets.only(
+                                                  top: 1,
+                                                ),
+                                                child: Icon(
+                                                  item.done
+                                                      ? Icons
+                                                            .check_circle_rounded
+                                                      : (isActive
+                                                            ? Icons
+                                                                  .play_circle_filled_rounded
+                                                            : Icons
+                                                                  .radio_button_unchecked_rounded),
+                                                  size: 18,
+                                                  color: item.done
+                                                      ? emeraldFg
+                                                      : (isActive
+                                                            ? accentFg
+                                                            : mutedFg),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      item.title,
+                                                      style: TextStyle(
+                                                        fontSize: 13.5,
+                                                        fontWeight:
+                                                            item.done ||
+                                                                isActive
+                                                            ? FontWeight.w700
+                                                            : FontWeight.w500,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 2),
+                                                    Text(
+                                                      item.subtitle,
+                                                      key: ValueKey(
+                                                        'get-started-step-sub-$i',
+                                                      ),
+                                                      style: TextStyle(
+                                                        fontSize: 12,
+                                                        height: 1.35,
+                                                        color: mutedFg,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          if (isActive) ...[
+                                            const SizedBox(height: 8),
+                                            Semantics(
+                                              button: true,
+                                              label: item.ctaLabel,
+                                              child: FilledButton.tonalIcon(
+                                                key: ValueKey(
+                                                  'get-started-step-cta-$i',
+                                                ),
+                                                style: FilledButton.styleFrom(
+                                                  minimumSize: const Size(
+                                                    48,
+                                                    48,
+                                                  ),
+                                                  visualDensity:
+                                                      VisualDensity.standard,
+                                                  tapTargetSize:
+                                                      MaterialTapTargetSize
+                                                          .padded,
+                                                ),
+                                                onPressed: item.onCta,
+                                                icon: const Icon(
+                                                  Icons.arrow_forward_rounded,
+                                                  size: 17,
+                                                ),
+                                                label: Text(item.ctaLabel),
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    );
+                                  }(),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+
+                          // ── Section 2: 1-Line Quick Bot Draft Builder ──
+                          Container(
+                            key: const ValueKey('get-started-draft-section'),
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: panelBg,
+                              borderRadius: BorderRadius.circular(AppRadius.md),
+                              border: Border.all(color: borderCol),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.auto_awesome_rounded,
+                                      size: 18,
+                                      color: accentFg,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        s.t(
+                                          '1줄 빠른 봇 초안 빌더',
+                                          '1-Line Quick Bot Draft Builder',
+                                        ),
+                                        style: const TextStyle(
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  s.t(
+                                    '원하는 봇을 한 줄로 적으면 유형·전송·승인·폴링 설정을 자동으로 분석합니다.',
+                                    'Describe your bot in one line to live-parse type, transport, approval, and polling.',
+                                  ),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    height: 1.35,
+                                    color: mutedFg,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                TextField(
+                                  key: const ValueKey(
+                                    'get-started-draft-input',
+                                  ),
+                                  controller: _draftCtrl,
+                                  focusNode: _draftFocus,
+                                  onChanged: (_) => setState(() {}),
+                                  decoration: InputDecoration(
+                                    labelText: s.t(
+                                      '봇 역할 한 줄 설명',
+                                      'Describe your bot in 1 line',
+                                    ),
+                                    hintText: s.t(
+                                      '예: 매일 브리핑하는 피클 앱봇 (외부 발송 승인 필요)',
+                                      'e.g. Pickle app bot for daily briefs with approval',
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: [
+                                    _draftMetaChip(
+                                      key: const ValueKey(
+                                        'draft-chip-bot-type',
+                                      ),
+                                      label:
+                                          '${s.t('유형', 'Type')}: ${draftSpec.botTypeLabel}',
+                                      fg: cs.onSurface,
+                                      bg: cs.surfaceContainerHighest.withValues(
+                                        alpha: isDark ? 0.55 : 0.75,
+                                      ),
+                                      border: borderCol,
+                                    ),
+                                    _draftMetaChip(
+                                      key: const ValueKey(
+                                        'draft-chip-transport',
+                                      ),
+                                      label:
+                                          '${s.t('전송', 'Transport')}: ${draftSpec.transportLabel}',
+                                      fg: accentFg,
+                                      bg: accentFg.withValues(
+                                        alpha: isDark ? 0.14 : 0.10,
+                                      ),
+                                      border: accentFg.withValues(alpha: 0.45),
+                                    ),
+                                    _draftMetaChip(
+                                      key: const ValueKey(
+                                        'draft-chip-approval',
+                                      ),
+                                      label: draftSpec.approvalLabel,
+                                      fg: amberFg,
+                                      bg: amberBg,
+                                      border: amberBorder,
+                                      icon: Icons.verified_user_outlined,
+                                    ),
+                                    _draftMetaChip(
+                                      key: const ValueKey('draft-chip-polling'),
+                                      label:
+                                          '${s.t('폴링', 'Polling')}: ${draftSpec.pollingLabel}',
+                                      fg: cs.onSurface,
+                                      bg: cs.surfaceContainerHighest.withValues(
+                                        alpha: isDark ? 0.55 : 0.75,
+                                      ),
+                                      border: borderCol,
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    Semantics(
+                                      button: true,
+                                      label: s.t(
+                                        '초안 프롬프트 복사',
+                                        'Copy draft prompt',
+                                      ),
+                                      child: Tooltip(
+                                        message: s.t(
+                                          '맞춤 연결 프롬프트 복사',
+                                          'Copy tailored connection prompt',
+                                        ),
+                                        child: FilledButton.tonalIcon(
+                                          key: const ValueKey(
+                                            'draft-copy-prompt-btn',
+                                          ),
+                                          style: FilledButton.styleFrom(
+                                            minimumSize: const Size(48, 48),
+                                            visualDensity:
+                                                VisualDensity.standard,
+                                            tapTargetSize:
+                                                MaterialTapTargetSize.padded,
+                                          ),
+                                          onPressed: () =>
+                                              _copyDraftPrompt(s, draftSpec),
+                                          icon: const Icon(
+                                            Icons.copy_rounded,
+                                            size: 17,
+                                          ),
+                                          label: Text(
+                                            s.t('프롬프트 복사', 'Copy Prompt'),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    Semantics(
+                                      button: true,
+                                      label: s.t(
+                                        '봇 등록 창 열기',
+                                        'Open bot registration',
+                                      ),
+                                      child: Tooltip(
+                                        message: s.t(
+                                          '초안 값으로 봇 등록 열기',
+                                          'Open register dialog prefilled from draft',
+                                        ),
+                                        child: FilledButton.icon(
+                                          key: const ValueKey(
+                                            'draft-open-register-btn',
+                                          ),
+                                          style: FilledButton.styleFrom(
+                                            minimumSize: const Size(48, 48),
+                                            visualDensity:
+                                                VisualDensity.standard,
+                                            tapTargetSize:
+                                                MaterialTapTargetSize.padded,
+                                          ),
+                                          onPressed: () =>
+                                              _openQuickRegister(s, draftSpec),
+                                          icon: const Icon(
+                                            Icons.add_circle_outline_rounded,
+                                            size: 17,
+                                          ),
+                                          label: Text(
+                                            s.t('등록 열기', 'Open Register'),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+
+                          // ── Section 3: Start from a Template ──
+                          Container(
+                            key: const ValueKey(
+                              'get-started-templates-section',
+                            ),
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: panelBg,
+                              borderRadius: BorderRadius.circular(AppRadius.md),
+                              border: Border.all(color: borderCol),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.grid_view_rounded,
+                                      size: 18,
+                                      color: accentFg,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        s.t(
+                                          '템플릿으로 시작하기',
+                                          'Start from a Template',
+                                        ),
+                                        style: const TextStyle(
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  children: [
+                                    for (final cat in [
+                                      ('all', s.t('전체', 'All')),
+                                      ('pc', s.t('PC·CLI', 'PC & CLI')),
+                                      ('cloud', s.t('클라우드', 'Cloud')),
+                                      ('appbot', s.t('앱봇', 'App Bot')),
+                                    ])
+                                      ChoiceChip(
+                                        key: ValueKey('template-cat-${cat.$1}'),
+                                        visualDensity: VisualDensity.standard,
+                                        materialTapTargetSize:
+                                            MaterialTapTargetSize.padded,
+                                        showCheckmark: false,
+                                        shape: const StadiumBorder(),
+                                        label: Text(cat.$2),
+                                        selected: _selectedCategory == cat.$1,
+                                        onSelected: (_) => setState(
+                                          () => _selectedCategory = cat.$1,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                LayoutBuilder(
+                                  builder: (context, constraints) {
+                                    final twoCols = constraints.maxWidth >= 520;
+                                    const gap = 10.0;
+                                    final cardWidth = twoCols
+                                        ? (constraints.maxWidth - gap) / 2
+                                        : constraints.maxWidth;
+                                    return Wrap(
+                                      spacing: gap,
+                                      runSpacing: gap,
+                                      children: [
+                                        for (final tpl in visibleTemplates)
+                                          () {
+                                            final isOnline = c.botPeers.any(
+                                              (p) =>
+                                                  p.isOnline &&
+                                                  tpl.matchesPeer(p),
+                                            );
+                                            final isPicked =
+                                                _selectedTemplateId == tpl.id;
+                                            final title = s.isEnglish
+                                                ? tpl.titleEn
+                                                : tpl.titleKo;
+                                            final desc = s.isEnglish
+                                                ? tpl.descEn
+                                                : tpl.descKo;
+                                            final transport = s.isEnglish
+                                                ? tpl.transportEn
+                                                : tpl.transportKo;
+                                            return SizedBox(
+                                              width: cardWidth,
+                                              child: Semantics(
+                                                button: true,
+                                                label:
+                                                    '$title${isOnline ? ', online' : ''}',
+                                                child: Material(
+                                                  color: isDark
+                                                      ? AppColors.darkPanel
+                                                      : AppColors.lightCard,
+                                                  borderRadius:
+                                                      BorderRadius.circular(12),
+                                                  child: InkWell(
+                                                    key: ValueKey(
+                                                      'template-card-${tpl.id}',
+                                                    ),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          12,
+                                                        ),
+                                                    onTap: () =>
+                                                        _applyTemplate(s, tpl),
+                                                    child: ConstrainedBox(
+                                                      constraints:
+                                                          const BoxConstraints(
+                                                            minHeight: 48,
+                                                          ),
+                                                      child: Container(
+                                                        padding:
+                                                            const EdgeInsets.all(
+                                                              12,
+                                                            ),
+                                                        decoration: BoxDecoration(
+                                                          borderRadius:
+                                                              BorderRadius.circular(
+                                                                12,
+                                                              ),
+                                                          border: Border.all(
+                                                            color: isPicked
+                                                                ? accentFg
+                                                                : borderCol,
+                                                            width: isPicked
+                                                                ? 1.5
+                                                                : 1.0,
+                                                          ),
+                                                        ),
+                                                        child: Column(
+                                                          crossAxisAlignment:
+                                                              CrossAxisAlignment
+                                                                  .start,
+                                                          children: [
+                                                            Row(
+                                                              children: [
+                                                                Icon(
+                                                                  tpl.icon,
+                                                                  size: 18,
+                                                                  color:
+                                                                      accentFg,
+                                                                ),
+                                                                const SizedBox(
+                                                                  width: 6,
+                                                                ),
+                                                                Expanded(
+                                                                  child: Text(
+                                                                    title,
+                                                                    maxLines: 1,
+                                                                    overflow:
+                                                                        TextOverflow
+                                                                            .ellipsis,
+                                                                    style: const TextStyle(
+                                                                      fontSize:
+                                                                          13.5,
+                                                                      fontWeight:
+                                                                          FontWeight
+                                                                              .w700,
+                                                                    ),
+                                                                  ),
+                                                                ),
+                                                                if (isOnline)
+                                                                  Container(
+                                                                    key: ValueKey(
+                                                                      'template-online-badge-${tpl.id}',
+                                                                    ),
+                                                                    padding:
+                                                                        const EdgeInsets.symmetric(
+                                                                          horizontal:
+                                                                              7,
+                                                                          vertical:
+                                                                              2,
+                                                                        ),
+                                                                    decoration: BoxDecoration(
+                                                                      color:
+                                                                          onlineBg,
+                                                                      borderRadius:
+                                                                          BorderRadius.circular(
+                                                                            999,
+                                                                          ),
+                                                                      border: Border.all(
+                                                                        color: onlineFg
+                                                                            .withValues(
+                                                                              alpha:
+                                                                                  0.45,
+                                                                            ),
+                                                                      ),
+                                                                    ),
+                                                                    child: Text(
+                                                                      'online',
+                                                                      style: TextStyle(
+                                                                        fontSize:
+                                                                            10.5,
+                                                                        fontWeight:
+                                                                            FontWeight
+                                                                                .w700,
+                                                                        color:
+                                                                            onlineFg,
+                                                                      ),
+                                                                    ),
+                                                                  ),
+                                                              ],
+                                                            ),
+                                                            const SizedBox(
+                                                              height: 5,
+                                                            ),
+                                                            Text(
+                                                              desc,
+                                                              maxLines: 2,
+                                                              overflow:
+                                                                  TextOverflow
+                                                                      .ellipsis,
+                                                              style: TextStyle(
+                                                                fontSize: 12,
+                                                                height: 1.35,
+                                                                color: mutedFg,
+                                                              ),
+                                                            ),
+                                                            const SizedBox(
+                                                              height: 6,
+                                                            ),
+                                                            Text(
+                                                              transport,
+                                                              maxLines: 1,
+                                                              overflow:
+                                                                  TextOverflow
+                                                                      .ellipsis,
+                                                              style: TextStyle(
+                                                                fontSize: 11,
+                                                                fontFamily:
+                                                                    'monospace',
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w600,
+                                                                color: accentFg,
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            );
+                                          }(),
+                                      ],
+                                    );
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _draftMetaChip({
+    required Key key,
+    required String label,
+    required Color fg,
+    required Color bg,
+    required Color border,
+    IconData? icon,
+  }) {
+    return Container(
+      key: key,
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 13, color: fg),
+            const SizedBox(width: 4),
+          ],
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: fg,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _QuickRegisterBotDialog extends StatefulWidget {
+  const _QuickRegisterBotDialog({
+    required this.controller,
+    required this.s,
+    required this.initialAlias,
+    required this.initialRole,
+    required this.initialSummary,
+  });
+
+  final HubController controller;
+  final AppStrings s;
+  final String initialAlias;
+  final String initialRole;
+  final String initialSummary;
+
+  @override
+  State<_QuickRegisterBotDialog> createState() =>
+      _QuickRegisterBotDialogState();
+}
+
+class _QuickRegisterBotDialogState extends State<_QuickRegisterBotDialog> {
+  late final TextEditingController _aliasCtrl;
+  late final TextEditingController _summaryCtrl;
+  late String _role;
+  bool _submitting = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _aliasCtrl = TextEditingController(text: widget.initialAlias);
+    _summaryCtrl = TextEditingController(text: widget.initialSummary);
+    _role = widget.initialRole;
+  }
+
+  @override
+  void dispose() {
+    _aliasCtrl.dispose();
+    _summaryCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final s = widget.s;
+    final alias = _aliasCtrl.text.trim();
+    if (alias.isEmpty) {
+      setState(
+        () => _error = s.t('봇 이름을 입력해 주세요.', 'Please enter a bot name.'),
+      );
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      final created = await widget.controller.createMcpBot(
+        alias: alias,
+        role: _role,
+        summary: _summaryCtrl.text.trim(),
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(created);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _error = s.t('봇 등록 실패: $e', 'Registration failed: $e');
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.s;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final roseFg = isDark ? AppColors.rose : AppColors.roseLightText;
+    return AlertDialog(
+      key: const ValueKey('quick-register-bot-dialog'),
+      title: Text(
+        s.t('빠른 봇 등록', 'Quick Register Bot'),
+        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              key: const ValueKey('quick-register-alias-input'),
+              controller: _aliasCtrl,
+              enabled: !_submitting,
+              decoration: InputDecoration(
+                labelText: s.t('봇 이름', 'Bot Name'),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const ValueKey('quick-register-summary-input'),
+              controller: _summaryCtrl,
+              enabled: !_submitting,
+              maxLines: 2,
+              decoration: InputDecoration(
+                labelText: s.t('역할 요약', 'Summary'),
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _error!,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: roseFg,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          style: TextButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            visualDensity: VisualDensity.standard,
+            tapTargetSize: MaterialTapTargetSize.padded,
+          ),
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+          child: Text(s.t('취소', 'Cancel')),
+        ),
+        FilledButton(
+          key: const ValueKey('quick-register-submit-btn'),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            visualDensity: VisualDensity.standard,
+            tapTargetSize: MaterialTapTargetSize.padded,
+          ),
+          onPressed: _submitting ? null : _submit,
+          child: _submitting
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Text(s.t('등록', 'Register')),
+        ),
+      ],
     );
   }
 }

@@ -145,6 +145,190 @@ class HostAgentMeta {
   final String? activityUpdatedAt;
 }
 
+class HostInstalledCli {
+  const HostInstalledCli({
+    required this.cli,
+    this.name = '',
+    this.path = '',
+    this.version = '',
+    this.available = true,
+  });
+
+  final String cli;
+  final String name;
+  final String path;
+  final String version;
+  final bool available;
+
+  String get displayLabel => name.trim().isNotEmpty ? name.trim() : cli;
+
+  factory HostInstalledCli.fromDynamic(dynamic raw) {
+    if (raw is String) {
+      final clean = raw.trim();
+      return HostInstalledCli(cli: clean, name: clean);
+    }
+    if (raw is Map) {
+      final cli = (raw['cli'] ?? raw['id'] ?? raw['tool'] ?? raw['name'] ?? '')
+          .toString()
+          .trim();
+      final name = (raw['name'] ?? raw['label'] ?? cli).toString().trim();
+      final available = raw['installed'] is bool
+          ? raw['installed'] as bool
+          : (raw['available'] != false && raw['available'] != 0);
+      return HostInstalledCli(
+        cli: cli,
+        name: name,
+        path: (raw['path'] ?? raw['binary'] ?? '').toString().trim(),
+        version: (raw['version'] ?? '').toString().trim(),
+        available: available,
+      );
+    }
+    return const HostInstalledCli(cli: '');
+  }
+}
+
+class HostManagedCliBot {
+  const HostManagedCliBot({
+    this.id = '',
+    required this.cli,
+    required this.alias,
+    this.cwd = '',
+    this.model = '',
+    this.persona = '',
+    this.enabled = true,
+    this.autoApprove = false,
+    this.status = '',
+    this.pid,
+    this.peerId,
+  });
+
+  final String id;
+  final String cli;
+  final String alias;
+  final String cwd;
+  final String model;
+  final String persona;
+  final bool enabled;
+  final bool autoApprove;
+  final String status;
+  final int? pid;
+  final String? peerId;
+
+  String get displayName => alias.trim().isNotEmpty ? alias.trim() : cli;
+
+  HostManagedCliBot copyWith({
+    String? id,
+    String? cli,
+    String? alias,
+    String? cwd,
+    String? model,
+    String? persona,
+    bool? enabled,
+    bool? autoApprove,
+    String? status,
+    int? pid,
+    String? peerId,
+  }) {
+    return HostManagedCliBot(
+      id: id ?? this.id,
+      cli: cli ?? this.cli,
+      alias: alias ?? this.alias,
+      cwd: cwd ?? this.cwd,
+      model: model ?? this.model,
+      persona: persona ?? this.persona,
+      enabled: enabled ?? this.enabled,
+      autoApprove: autoApprove ?? this.autoApprove,
+      status: status ?? this.status,
+      pid: pid ?? this.pid,
+      peerId: peerId ?? this.peerId,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    if (id.trim().isNotEmpty) 'agent_id': id.trim(),
+    if (id.trim().isNotEmpty) 'id': id.trim(),
+    'alias': alias.trim().isNotEmpty ? alias.trim() : cli,
+    'name': alias.trim().isNotEmpty ? alias.trim() : cli,
+    'cli': cli.trim(),
+    'cwd': cwd.trim(),
+    if (model.trim().isNotEmpty) 'model': model.trim(),
+    if (persona.trim().isNotEmpty) 'persona': persona.trim(),
+    'enabled': enabled,
+    'auto_approve': autoApprove,
+  };
+
+  factory HostManagedCliBot.fromJson(Map<String, dynamic> json) {
+    final cli = (json['cli'] ?? json['tool'] ?? json['role'] ?? '')
+        .toString()
+        .trim();
+    final alias = (json['alias'] ?? json['name'] ?? json['display_name'] ?? cli)
+        .toString()
+        .trim();
+    final enabledRaw = json['enabled'];
+    final enabled = enabledRaw == null
+        ? true
+        : (enabledRaw == true || enabledRaw == 1);
+    final rawAgentId = (json['agent_id'] ?? '').toString().trim();
+    final resolvedId = rawAgentId.isNotEmpty
+        ? rawAgentId
+        : (json['id'] ?? '').toString().trim();
+    return HostManagedCliBot(
+      id: resolvedId,
+      cli: cli,
+      alias: alias,
+      cwd: (json['cwd'] ?? '').toString().trim(),
+      model: (json['model'] ?? '').toString().trim(),
+      persona: (json['persona'] ?? '').toString().trim(),
+      enabled: enabled,
+      autoApprove: json['auto_approve'] == true || json['auto_approve'] == 1,
+      status: (json['status'] ?? '').toString().trim(),
+      pid: (json['pid'] as num?)?.toInt(),
+      peerId: _stringOrNull(json['peer_id']),
+    );
+  }
+}
+
+class HostCapabilities {
+  const HostCapabilities({
+    this.installedClis = const [],
+    this.managedBots = const [],
+  });
+
+  final List<HostInstalledCli> installedClis;
+  final List<HostManagedCliBot> managedBots;
+
+  bool get isEmpty => installedClis.isEmpty && managedBots.isEmpty;
+
+  factory HostCapabilities.fromJson(Map<String, dynamic> json) {
+    final rawClis = json['installed_clis'];
+    final clis = <HostInstalledCli>[];
+    if (rawClis is List) {
+      for (final item in rawClis) {
+        final parsed = HostInstalledCli.fromDynamic(item);
+        if (parsed.cli.isNotEmpty) clis.add(parsed);
+      }
+    }
+    final rawBots = json['managed_bots'];
+    final bots = <HostManagedCliBot>[];
+    if (rawBots is List) {
+      for (final item in rawBots) {
+        if (item is Map) {
+          final parsed = HostManagedCliBot.fromJson(
+            Map<String, dynamic>.from(item),
+          );
+          if (parsed.cli.isNotEmpty || parsed.alias.isNotEmpty) {
+            bots.add(parsed);
+          }
+        }
+      }
+    }
+    return HostCapabilities(
+      installedClis: List<HostInstalledCli>.unmodifiable(clis),
+      managedBots: List<HostManagedCliBot>.unmodifiable(bots),
+    );
+  }
+}
+
 class PeerInfo {
   const PeerInfo({
     required this.id,
@@ -184,6 +368,8 @@ class PeerInfo {
     this.effectiveVoiceLabel,
     this.effectiveVoiceProvider,
     this.hasWakeHook = false,
+    this.hostCapabilities,
+    this.desiredCliBots = const [],
   }) : _updateMode = updateMode;
 
   final String id;
@@ -223,6 +409,8 @@ class PeerInfo {
   final String? effectiveVoiceLabel;
   final String? effectiveVoiceProvider;
   final bool hasWakeHook;
+  final HostCapabilities? hostCapabilities;
+  final List<HostManagedCliBot> desiredCliBots;
 
   static const Set<String> _remoteBridgeAdapters = {
     'openbot_bridge.py',
@@ -349,6 +537,8 @@ class PeerInfo {
       effectiveVoiceLabel: effectiveVoiceLabel,
       effectiveVoiceProvider: effectiveVoiceProvider,
       hasWakeHook: hasWakeHook,
+      hostCapabilities: hostCapabilities,
+      desiredCliBots: desiredCliBots,
     );
   }
 
@@ -390,6 +580,8 @@ class PeerInfo {
     String? effectiveVoiceLabel,
     String? effectiveVoiceProvider,
     bool? hasWakeHook,
+    HostCapabilities? hostCapabilities,
+    List<HostManagedCliBot>? desiredCliBots,
   }) {
     return PeerInfo(
       id: id ?? this.id,
@@ -430,6 +622,8 @@ class PeerInfo {
       effectiveVoiceProvider:
           effectiveVoiceProvider ?? this.effectiveVoiceProvider,
       hasWakeHook: hasWakeHook ?? this.hasWakeHook,
+      hostCapabilities: hostCapabilities ?? this.hostCapabilities,
+      desiredCliBots: desiredCliBots ?? this.desiredCliBots,
     );
   }
 
@@ -503,6 +697,23 @@ class PeerInfo {
           json['wake_hook'] is Map &&
           ((json['wake_hook'] as Map)['configured'] == true ||
               (json['wake_hook'] as Map)['configured'] == 1),
+      hostCapabilities: json['host_capabilities'] is Map
+          ? HostCapabilities.fromJson(
+              Map<String, dynamic>.from(json['host_capabilities'] as Map),
+            )
+          : null,
+      desiredCliBots: json['desired_cli_bots'] is List
+          ? List<HostManagedCliBot>.unmodifiable(
+              (json['desired_cli_bots'] as List)
+                  .whereType<Map>()
+                  .map(
+                    (e) => HostManagedCliBot.fromJson(
+                      Map<String, dynamic>.from(e),
+                    ),
+                  )
+                  .where((b) => b.cli.isNotEmpty || b.alias.isNotEmpty),
+            )
+          : const [],
     );
   }
 }

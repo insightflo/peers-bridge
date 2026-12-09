@@ -17,13 +17,305 @@ type Handler interface {
 	Interrupt(string)
 }
 
+const (
+	DefaultWakeCheckInterval = 5 * time.Second
+	DefaultWakeJumpThreshold = 15 * time.Second
+	defaultSSEMinBackoff     = 1 * time.Second
+	defaultSSEMaxBackoff     = 30 * time.Second
+)
+
+// WakeWatch detects system sleep/suspend wakeups by comparing wall-clock
+// progression against monotonic elapsed time (and expected tick cadence).
+//
+// In Go, time.Time values returned by time.Now embed a monotonic reading:
+// t2.Sub(t1) measures monotonic elapsed time (which pauses during macOS/Linux
+// system sleep), while t2.Round(0).Sub(t1.Round(0)) measures wall-clock elapsed
+// time (which advances across sleep).
+type WakeWatch struct {
+	checkInterval time.Duration
+	jumpThreshold time.Duration
+	nowFn         func() time.Time
+	monoFn        func() time.Duration
+
+	mu       sync.Mutex
+	hasPrev  bool
+	prevTime time.Time
+	prevWall time.Time
+	prevMono time.Duration
+}
+
+// NewWakeWatch constructs a WakeWatch with configurable check interval, jump
+// threshold, and optional injectable clocks (nowFn / monoFn) for deterministic
+// unit testing.
+func NewWakeWatch(checkInterval, jumpThreshold time.Duration, nowFn func() time.Time, monoFn func() time.Duration) *WakeWatch {
+	if checkInterval <= 0 {
+		checkInterval = DefaultWakeCheckInterval
+	}
+	if jumpThreshold <= 0 {
+		jumpThreshold = DefaultWakeJumpThreshold
+	}
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	w := &WakeWatch{
+		checkInterval: checkInterval,
+		jumpThreshold: jumpThreshold,
+		nowFn:         nowFn,
+		monoFn:        monoFn,
+	}
+	w.Mark()
+	return w
+}
+
+// Mark records the current clock reading as the baseline without emitting a wake.
+func (w *WakeWatch) Mark() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	nowFn := w.nowFn
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	now := nowFn()
+	w.prevTime = now
+	w.prevWall = now.Round(0)
+	if w.monoFn != nil {
+		w.prevMono = w.monoFn()
+	} else {
+		w.prevMono = 0
+	}
+	w.hasPrev = true
+}
+
+// Check samples the clock and reports (jump, true) if a sleep/suspend jump was
+// detected since the previous sample.
+func (w *WakeWatch) Check() (time.Duration, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	nowFn := w.nowFn
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	threshold := w.jumpThreshold
+	if threshold <= 0 {
+		threshold = DefaultWakeJumpThreshold
+	}
+	interval := w.checkInterval
+	if interval <= 0 {
+		interval = DefaultWakeCheckInterval
+	}
+
+	now := nowFn()
+	nowWall := now.Round(0)
+	var nowMono time.Duration
+	useCustomMono := w.monoFn != nil
+	if useCustomMono {
+		nowMono = w.monoFn()
+	}
+
+	if !w.hasPrev {
+		w.hasPrev = true
+		w.prevTime = now
+		w.prevWall = nowWall
+		w.prevMono = nowMono
+		return 0, false
+	}
+
+	wallDelta := nowWall.Sub(w.prevWall)
+	var monoDelta time.Duration
+	if useCustomMono {
+		monoDelta = nowMono - w.prevMono
+	} else {
+		monoDelta = now.Sub(w.prevTime)
+	}
+
+	w.prevTime = now
+	w.prevWall = nowWall
+	w.prevMono = nowMono
+
+	if skew := wallDelta - monoDelta; skew >= threshold {
+		return skew, true
+	}
+
+	maxDelta := wallDelta
+	if monoDelta > maxDelta {
+		maxDelta = monoDelta
+	}
+	if overdue := maxDelta - interval; overdue >= threshold {
+		return overdue, true
+	}
+
+	return 0, false
+}
+
+// Run ticks every checkInterval until ctx is cancelled, invoking onWake whenever
+// a sleep/suspend jump is detected.
+func (w *WakeWatch) Run(ctx context.Context, onWake func(jump time.Duration)) {
+	w.mu.Lock()
+	interval := w.checkInterval
+	hasPrev := w.hasPrev
+	w.mu.Unlock()
+	if interval <= 0 {
+		interval = DefaultWakeCheckInterval
+	}
+	if !hasPrev {
+		w.Mark()
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if jump, woke := w.Check(); woke && onWake != nil {
+				onWake(jump)
+			}
+		}
+	}
+}
+
+type sseSupervisor struct {
+	streamFn   func(context.Context, string, func(hub.Event)) error
+	minBackoff time.Duration
+	maxBackoff time.Duration
+
+	mu        sync.Mutex
+	cancelSSE context.CancelFunc
+	wakeGen   uint64
+	backoff   time.Duration
+	wakeCh    chan struct{}
+}
+
+func newSSESupervisor(streamFn func(context.Context, string, func(hub.Event)) error, minBackoff, maxBackoff time.Duration) *sseSupervisor {
+	if minBackoff <= 0 {
+		minBackoff = defaultSSEMinBackoff
+	}
+	if maxBackoff <= 0 {
+		maxBackoff = defaultSSEMaxBackoff
+	}
+	if maxBackoff < minBackoff {
+		maxBackoff = minBackoff
+	}
+	return &sseSupervisor{
+		streamFn:   streamFn,
+		minBackoff: minBackoff,
+		maxBackoff: maxBackoff,
+		backoff:    minBackoff,
+		wakeCh:     make(chan struct{}, 1),
+	}
+}
+
+func (s *sseSupervisor) Backoff() time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.backoff
+}
+
+func (s *sseSupervisor) resetBackoff() {
+	s.mu.Lock()
+	s.backoff = s.minBackoff
+	s.mu.Unlock()
+}
+
+// ResetForWake immediately cancels any active half-open SSE stream context,
+// resets reconnect backoff to minimum, and interrupts any backoff wait.
+func (s *sseSupervisor) ResetForWake() bool {
+	s.mu.Lock()
+	s.wakeGen++
+	s.backoff = s.minBackoff
+	cancel := s.cancelSSE
+	s.mu.Unlock()
+	cancelled := false
+	if cancel != nil {
+		cancel()
+		cancelled = true
+	}
+	select {
+	case s.wakeCh <- struct{}{}:
+	default:
+	}
+	return cancelled
+}
+
+func (s *sseSupervisor) Run(runCtx context.Context, peerIDFn func() string, onEvent func(hub.Event) bool, onRevoked func()) error {
+	for {
+		if runCtx.Err() != nil {
+			return nil
+		}
+		select {
+		case <-s.wakeCh:
+		default:
+		}
+
+		sseCtx, cancelSSE := context.WithCancel(runCtx)
+		s.mu.Lock()
+		startGen := s.wakeGen
+		s.cancelSSE = cancelSSE
+		s.mu.Unlock()
+
+		err := s.streamFn(sseCtx, peerIDFn(), func(ev hub.Event) {
+			s.resetBackoff()
+			if !onEvent(ev) && onRevoked != nil {
+				onRevoked()
+			}
+		})
+
+		s.mu.Lock()
+		s.cancelSSE = nil
+		wakeReset := s.wakeGen != startGen
+		curBackoff := s.backoff
+		s.mu.Unlock()
+		cancelSSE()
+
+		if runCtx.Err() != nil {
+			return nil
+		}
+
+		if wakeReset {
+			s.resetBackoff()
+			continue
+		}
+
+		if err != nil && (hub.IsHTTPStatus(err, 410) || strings.Contains(err.Error(), "410")) {
+			return err
+		}
+
+		if curBackoff <= 0 {
+			curBackoff = s.minBackoff
+		}
+		timer := time.NewTimer(curBackoff)
+		select {
+		case <-runCtx.Done():
+			timer.Stop()
+			return nil
+		case <-s.wakeCh:
+			timer.Stop()
+			s.resetBackoff()
+		case <-timer.C:
+			s.mu.Lock()
+			next := s.backoff * 2
+			if next <= 0 {
+				next = s.minBackoff
+			}
+			if next > s.maxBackoff {
+				next = s.maxBackoff
+			}
+			s.backoff = next
+			s.mu.Unlock()
+		}
+	}
+}
+
 type Daemon struct {
 	Hub               *hub.Client
 	Handler           Handler
 	PollInterval      time.Duration
 	HeartbeatInterval time.Duration
+	WakeCheckInterval time.Duration
+	WakeJumpThreshold time.Duration
 	UpdateRequest     func()
 	Logger            func(string)
+	OnWake            func(jump time.Duration)
 	lastInterruptSeq  int64
 	mu                sync.Mutex
 	processes         map[int]*processEntry
@@ -31,6 +323,13 @@ type Daemon struct {
 	wakeCh            chan struct{}
 	turnCh            chan hub.Message
 	inflight          map[int64]bool
+
+	nowFn          func() time.Time
+	monoFn         func() time.Duration
+	sseMinBackoff  time.Duration
+	sseMaxBackoff  time.Duration
+	streamEventsFn func(context.Context, string, func(hub.Event)) error
+	activeSSE      *sseSupervisor
 }
 
 type processEntry struct {
@@ -71,10 +370,79 @@ func (e *processEntry) cancelKill() {
 
 func NewDaemon(h *hub.Client, handler Handler) *Daemon {
 	return &Daemon{
-		Hub: h, Handler: handler, PollInterval: 5 * time.Second, HeartbeatInterval: 30 * time.Second,
-		processes: map[int]*processEntry{}, inflight: map[int64]bool{}, wakeCh: make(chan struct{}, 1), turnCh: make(chan hub.Message, 64),
-		Logger: func(s string) { fmt.Println(s) },
+		Hub:               h,
+		Handler:           handler,
+		PollInterval:      5 * time.Second,
+		HeartbeatInterval: 30 * time.Second,
+		WakeCheckInterval: DefaultWakeCheckInterval,
+		WakeJumpThreshold: DefaultWakeJumpThreshold,
+		processes:         map[int]*processEntry{},
+		inflight:          map[int64]bool{},
+		wakeCh:            make(chan struct{}, 1),
+		turnCh:            make(chan hub.Message, 64),
+		Logger:            func(s string) { fmt.Println(s) },
 	}
+}
+
+func (d *Daemon) ensureDefaults() {
+	if d.PollInterval <= 0 {
+		d.PollInterval = 5 * time.Second
+	}
+	if d.HeartbeatInterval <= 0 {
+		d.HeartbeatInterval = 30 * time.Second
+	}
+	if d.WakeCheckInterval <= 0 {
+		d.WakeCheckInterval = DefaultWakeCheckInterval
+	}
+	if d.WakeJumpThreshold <= 0 {
+		d.WakeJumpThreshold = DefaultWakeJumpThreshold
+	}
+	d.mu.Lock()
+	if d.processes == nil {
+		d.processes = map[int]*processEntry{}
+	}
+	if d.inflight == nil {
+		d.inflight = map[int64]bool{}
+	}
+	if d.wakeCh == nil {
+		d.wakeCh = make(chan struct{}, 1)
+	}
+	if d.turnCh == nil {
+		d.turnCh = make(chan hub.Message, 64)
+	}
+	d.mu.Unlock()
+}
+
+func (d *Daemon) newWakeWatch() *WakeWatch {
+	return NewWakeWatch(d.WakeCheckInterval, d.WakeJumpThreshold, d.nowFn, d.monoFn)
+}
+
+func (d *Daemon) newSSESupervisor() *sseSupervisor {
+	streamFn := d.streamEventsFn
+	if streamFn == nil {
+		streamFn = d.Hub.StreamEvents
+	}
+	return newSSESupervisor(streamFn, d.sseMinBackoff, d.sseMaxBackoff)
+}
+
+func (d *Daemon) setActiveSSE(s *sseSupervisor) {
+	d.mu.Lock()
+	d.activeSSE = s
+	d.mu.Unlock()
+}
+
+func (d *Daemon) currentSSEBackoff() time.Duration {
+	d.mu.Lock()
+	s := d.activeSSE
+	d.mu.Unlock()
+	if s == nil {
+		return 0
+	}
+	return s.Backoff()
+}
+
+func formatWakeLog(jump time.Duration) string {
+	return fmt.Sprintf("wake detected: wall_jump=%s; cancelling SSE & flushing inbox", jump.Round(time.Millisecond))
 }
 
 func (d *Daemon) log(s string) {
@@ -301,30 +669,60 @@ func (d *Daemon) heartbeatOnce(ctx context.Context) error {
 }
 
 func (d *Daemon) Run(ctx context.Context) error {
-	if d.PollInterval <= 0 {
-		d.PollInterval = 5 * time.Second
-	}
-	if d.HeartbeatInterval <= 0 {
-		d.HeartbeatInterval = 30 * time.Second
-	}
+	d.ensureDefaults()
 	if _, err := d.Hub.Register(ctx); err != nil {
 		return err
 	}
 	runCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	go d.turnWorker(runCtx)
-	sseErr := make(chan error, 1)
+	var wg sync.WaitGroup
+	sse := d.newSSESupervisor()
+	d.setActiveSSE(sse)
+	defer func() {
+		cancel()
+		wg.Wait()
+		d.setActiveSSE(nil)
+		_, _ = d.Hub.Unregister(context.Background(), d.Hub.PeerID())
+	}()
+
+	wg.Add(1)
 	go func() {
-		err := d.Hub.StreamEvents(runCtx, d.Hub.PeerID(), func(ev hub.Event) {
-			if !d.handleEvent(ev, d.Hub.PeerID()) {
-				cancel()
-			}
-		})
+		defer wg.Done()
+		d.turnWorker(runCtx)
+	}()
+
+	sseErr := make(chan error, 1)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		err := sse.Run(runCtx, d.Hub.PeerID, func(ev hub.Event) bool {
+			return d.handleEvent(ev, d.Hub.PeerID())
+		}, cancel)
 		if err != nil && !errors.Is(err, context.Canceled) {
-			sseErr <- err
+			select {
+			case sseErr <- err:
+			default:
+			}
 		}
 	}()
-	defer func() { _, _ = d.Hub.Unregister(context.Background(), d.Hub.PeerID()) }()
+
+	sysWakeCh := make(chan time.Duration, 1)
+	ww := d.newWakeWatch()
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		ww.Run(runCtx, func(jump time.Duration) {
+			d.log(formatWakeLog(jump))
+			sse.ResetForWake()
+			select {
+			case sysWakeCh <- jump:
+			default:
+			}
+			if d.OnWake != nil {
+				d.OnWake(jump)
+			}
+		})
+	}()
+
 	poll := time.NewTicker(d.PollInterval)
 	hb := time.NewTicker(d.HeartbeatInterval)
 	defer poll.Stop()
@@ -342,6 +740,19 @@ func (d *Daemon) Run(ctx context.Context) error {
 				_ = d.Hub.ClearPeerID()
 				return err
 			}
+		case <-sysWakeCh:
+			prevPeerID := d.Hub.PeerID()
+			if err := d.heartbeatOnce(runCtx); err != nil && runCtx.Err() == nil {
+				d.log("wake heartbeat error: " + err.Error())
+			}
+			if err := d.pollOnceMode(runCtx, true); err != nil && runCtx.Err() == nil {
+				d.log("wake poll error: " + err.Error())
+			}
+			if d.Hub.PeerID() != prevPeerID {
+				sse.ResetForWake()
+			}
+			hb.Reset(d.HeartbeatInterval)
+			poll.Reset(d.PollInterval)
 		case <-d.wakeCh:
 			if err := d.pollOnceMode(runCtx, true); err != nil && runCtx.Err() == nil {
 				d.log("wake poll error: " + err.Error())

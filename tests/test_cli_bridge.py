@@ -688,10 +688,14 @@ print(json.dumps({
         )
         _, boot = self._req("POST", f"/api/peers/{reg['id']}/cloud-bootstrap", {"send": False}, expected=201)
         self.assertEqual(boot["expires_in_sec"], 1800)
-        self.assertIn("30분 만료", boot["prompt"])
-        self.assertIn("inbox --coalesce", boot["prompt"])
-        self.assertIn("listen --exec", boot["prompt"])
+        self.assertIn("custom.peers-bridge", boot["prompt"])
+        self.assertIn("peers_api.py", boot["prompt"])
+        self.assertIn("peers_watch.py", boot["prompt"])
+        self.assertIn("queue.jsonl", boot["prompt"])
+        self.assertIn("peers-bridge-inbox", boot["prompt"])
+        self.assertIn("peers-bridge-watcher", boot["prompt"])
         self.assertIn("중복 크론", boot["prompt"])
+        self.assertNotIn("listen --exec", boot["prompt"])
         self.assertNotIn("실시간 대화는 브릿지가 담당", boot["prompt"])
 
     def test_single_bot_sse_reply_resume_reset_interrupt_and_remote_update(self) -> None:
