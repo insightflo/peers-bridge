@@ -524,6 +524,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   int? _pendingJumpMessageId;
   int? _highlightedMessageId;
   Timer? _highlightTimer;
+  String? _didAutoJumpUnansweredForRoom;
+  int _roomOpenGeneration = 0;
+  int _unansweredJumpIndex = 0;
+  bool _hasFocusedUnanswered = false;
   final List<_OptimisticMessage> _optimisticMessages = [];
   int _optimisticSeq = 0;
 
@@ -802,6 +806,104 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       _roomGoalDismissed = true;
       _roomGoalExpanded = false;
     });
+  }
+
+  void _cycleUnansweredJump(List<int> unansweredIds) {
+    if (unansweredIds.isEmpty) return;
+    final int nextIdx;
+    if (!_hasFocusedUnanswered) {
+      nextIdx = 0;
+    } else {
+      nextIdx = (_unansweredJumpIndex + 1) % unansweredIds.length;
+    }
+    setState(() {
+      _unansweredJumpIndex = nextIdx;
+      _hasFocusedUnanswered = true;
+    });
+    _jumpToMessageIdInRoom(unansweredIds[nextIdx]);
+  }
+
+  Widget _buildUnansweredJumpBar(
+    BuildContext context, {
+    required AppStrings s,
+    required bool isDark,
+    required List<int> unansweredIds,
+  }) {
+    final total = unansweredIds.length;
+    final currentPos = (_unansweredJumpIndex.clamp(0, total - 1)) + 1;
+    final bgColor = isDark ? const Color(0xFF2B2110) : const Color(0xFFFFFBEB);
+    final borderColor = isDark
+        ? const Color(0xFF785116)
+        : const Color(0xFFFDE68A);
+    final fgColor = isDark
+        ? const Color(0xFFFDE68A)
+        : const Color(0xFF92400E);
+    final iconColor = isDark
+        ? const Color(0xFFFBBF24)
+        : const Color(0xFF92400E);
+    final label = s.t(
+      '⏳ 미응답 $total건 · 이동 ($currentPos/$total)',
+      '⏳ $total unanswered · Jump ($currentPos/$total)',
+    );
+    final tooltip = s.t(
+      '탭하여 다음 미응답 메시지로 이동 ($currentPos/$total)',
+      'Tap to jump to next unanswered message ($currentPos/$total)',
+    );
+
+    return Material(
+      color: bgColor,
+      child: Container(
+        width: double.infinity,
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: borderColor, width: 1)),
+        ),
+        child: Semantics(
+          button: true,
+          label: label,
+          hint: tooltip,
+          child: Tooltip(
+            message: tooltip,
+            child: InkWell(
+              key: const Key('chat-unanswered-jump-chip'),
+              onTap: () => _cycleUnansweredJump(unansweredIds),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          label,
+                          key: const Key('chat-unanswered-jump-label'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: fgColor,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Icon(
+                        Icons.unfold_more_rounded,
+                        size: 18,
+                        color: iconColor,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildRoomGoalBanner(
@@ -2124,16 +2226,25 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   void _openAndLoadRoom(String targetRoomId) {
+    final openGen = _roomOpenGeneration;
     _pendingJumpMessageId ??= widget.controller.takePendingJumpMessageId(
       targetRoomId,
     );
     Future<void>.microtask(() {
-      if (!mounted || widget.roomId != targetRoomId) return;
+      if (!mounted ||
+          widget.roomId != targetRoomId ||
+          openGen != _roomOpenGeneration) {
+        return;
+      }
       final prevError = widget.controller.lastError;
       _roomLoadError = null;
       widget.controller.setOpenRoom(targetRoomId);
       widget.controller.loadRoomInitial(targetRoomId).then((_) {
-        if (!mounted || widget.roomId != targetRoomId) return;
+        if (!mounted ||
+            widget.roomId != targetRoomId ||
+            openGen != _roomOpenGeneration) {
+          return;
+        }
         final msgs = widget.controller.messagesForRoom(targetRoomId);
         final nextError = widget.controller.lastError;
         if (msgs.isEmpty &&
@@ -2161,13 +2272,48 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               (item) => item.primary.id == jumpId || item.ids.contains(jumpId),
             );
         if (hasJumpTarget) {
+          _didAutoJumpUnansweredForRoom = '$targetRoomId#$openGen';
           _initialScrollDone = true;
           setState(() {});
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted || widget.roomId != targetRoomId) return;
+            if (!mounted ||
+                widget.roomId != targetRoomId ||
+                openGen != _roomOpenGeneration) {
+              return;
+            }
             _jumpToMessageIdInRoom(jumpId);
           });
           return;
+        }
+        final autoJumpKey = '$targetRoomId#$openGen';
+        final unansweredIds = widget.controller.unansweredMessageIdsForRoom(
+          targetRoomId,
+        );
+        if (jumpId == null &&
+            _didAutoJumpUnansweredForRoom != autoJumpKey &&
+            unansweredIds.isNotEmpty) {
+          final targetUnansweredId = unansweredIds.first;
+          final hasUnansweredTarget = timeline.any(
+            (item) =>
+                item.primary.id == targetUnansweredId ||
+                item.ids.contains(targetUnansweredId),
+          );
+          if (hasUnansweredTarget) {
+            _didAutoJumpUnansweredForRoom = autoJumpKey;
+            _unansweredJumpIndex = 0;
+            _hasFocusedUnanswered = true;
+            _initialScrollDone = true;
+            setState(() {});
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted ||
+                  widget.roomId != targetRoomId ||
+                  openGen != _roomOpenGeneration) {
+                return;
+              }
+              _jumpToMessageIdInRoom(targetUnansweredId);
+            });
+            return;
+          }
         }
         setState(() {});
         _scrollToBottom(animate: false, settlePasses: 4, markInitialDone: true);
@@ -2178,6 +2324,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   @override
   void initState() {
     super.initState();
+    _roomOpenGeneration = 1;
     widget.controller.addListener(_onStateChanged);
     _chatDensity = _parseChatDensity(widget.controller.chatDensity);
     _scrollCtrl.addListener(_onScroll);
@@ -2200,7 +2347,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     );
     if (cachedMsgs.isNotEmpty) {
       _lastSeenLatestMsgId = cachedMsgs.last.id;
-      if (_pendingJumpMessageId == null) {
+      if (_pendingJumpMessageId == null &&
+          widget.controller
+              .unansweredMessageIdsForRoom(widget.roomId)
+              .isEmpty) {
         _scrollToBottom(animate: false, settlePasses: 4);
       }
     }
@@ -2643,6 +2793,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       _highlightTimer = null;
       _highlightedMessageId = null;
       _jumpGeneration++;
+      _roomOpenGeneration++;
+      _didAutoJumpUnansweredForRoom = null;
+      _unansweredJumpIndex = 0;
+      _hasFocusedUnanswered = false;
       _messageItemKeys.clear();
       _showScrollToBottom = false;
       _pendingNewCount = 0;
@@ -2662,7 +2816,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       final cachedMsgs = widget.controller.messagesForRoom(widget.roomId);
       if (cachedMsgs.isNotEmpty) {
         _lastSeenLatestMsgId = cachedMsgs.last.id;
-        if (_pendingJumpMessageId == null) {
+        if (_pendingJumpMessageId == null &&
+            widget.controller
+                .unansweredMessageIdsForRoom(widget.roomId)
+                .isEmpty) {
           _scrollToBottom(animate: false, settlePasses: 4);
         }
       }
@@ -3373,6 +3530,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final msgs = widget.controller.messagesForRoom(widget.roomId);
     if (msgs.isNotEmpty && _roomLoadError != null) {
       _roomLoadError = null;
+    }
+    if (widget.controller.unansweredMessageIdsForRoom(widget.roomId).isEmpty) {
+      _unansweredJumpIndex = 0;
+      _hasFocusedUnanswered = false;
     }
     _captureInitialUnreadIfPending(widget.roomId, msgs);
     final latestId = msgs.isNotEmpty ? msgs.last.id : 0;
@@ -6298,6 +6459,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final pendingOutgoing = widget.controller.pendingOutgoingMessagesForRoom(
       widget.roomId,
     );
+    final unansweredIds = widget.controller.unansweredMessageIdsForRoom(
+      widget.roomId,
+    );
     final loading = widget.controller.isLoadingRoom(widget.roomId);
     final members = widget.controller.roomMembers(widget.roomId);
     final msgById = <int, ChatMessage>{for (final m in rawMessages) m.id: m};
@@ -7129,6 +7293,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             ),
           if (_zenMode)
             _buildZenIndicatorBar(context, s: s, isDark: isDark),
+          if (unansweredIds.isNotEmpty)
+            _buildUnansweredJumpBar(
+              context,
+              s: s,
+              isDark: isDark,
+              unansweredIds: unansweredIds,
+            ),
           if (!_zenMode && _roomGoal.isNotEmpty && !_roomGoalDismissed)
             _buildRoomGoalBanner(context, s: s, isDark: isDark),
           if (!_zenMode && _searchOpen)

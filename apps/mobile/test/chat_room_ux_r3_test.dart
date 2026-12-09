@@ -337,7 +337,17 @@ void main() {
         await tester.pumpAndSettle();
 
         // Fan-out deduplicated count is exactly 3 replies on primary id 10, and none on id 40.
+        // Scroll up to id 10 if auto-jump to a newer unanswered message pushed it above the viewport.
         final pillFinder = find.byKey(const ValueKey('msg-thread-pill-10'));
+        final messageListScrollable = find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        );
+        await tester.scrollUntilVisible(
+          pillFinder,
+          -150,
+          scrollable: messageListScrollable.first,
+        );
+        await tester.pumpAndSettle();
         expect(pillFinder, findsOneWidget);
         expect(
           find.descendant(of: pillFinder, matching: find.text('💬 3개 답장')),

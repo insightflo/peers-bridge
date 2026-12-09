@@ -792,6 +792,8 @@ class ChatMessage {
     required this.sentAt,
     this.delivered = false,
     this.deliveredAt,
+    this.repliedAt,
+    this.fromKind,
     this.roomId,
     this.replyToId,
     this.replyToFromId,
@@ -810,6 +812,8 @@ class ChatMessage {
   final String sentAt;
   final bool delivered;
   final String? deliveredAt;
+  final String? repliedAt;
+  final String? fromKind;
   final String? roomId;
   final int? replyToId;
   final String? replyToFromId;
@@ -825,7 +829,11 @@ class ChatMessage {
     return fromId;
   }
 
-  ChatMessage copyWith({bool? delivered}) => ChatMessage(
+  ChatMessage copyWith({
+    bool? delivered,
+    String? repliedAt,
+    String? fromKind,
+  }) => ChatMessage(
     id: id,
     fromId: fromId,
     toId: toId,
@@ -836,6 +844,8 @@ class ChatMessage {
     sentAt: sentAt,
     delivered: delivered ?? this.delivered,
     deliveredAt: deliveredAt,
+    repliedAt: repliedAt ?? this.repliedAt,
+    fromKind: fromKind ?? this.fromKind,
     roomId: roomId,
     replyToId: replyToId,
     replyToFromId: replyToFromId,
@@ -872,6 +882,8 @@ class ChatMessage {
       sentAt: (json['sent_at'] ?? '').toString(),
       delivered: isDelivered,
       deliveredAt: deliveredAt,
+      repliedAt: _stringOrNull(json['replied_at']),
+      fromKind: _stringOrNull(json['from_kind']),
       roomId: json['room_id']?.toString(),
       replyToId: (json['reply_to_id'] as num?)?.toInt(),
       replyToFromId: json['reply_to_from_id']?.toString(),

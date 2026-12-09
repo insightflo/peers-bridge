@@ -1039,6 +1039,16 @@ class HubController extends ChangeNotifier {
     return count;
   }
 
+  /// Threshold matching server `UNANSWERED_THRESHOLD_MS` and web
+  /// `UNANSWERED_UI_THRESHOLD_MS` (2 minutes).
+  static const Duration kUnansweredThreshold = Duration(minutes: 2);
+
+  bool _isSystemMessage(ChatMessage msg) {
+    final kind = (msg.fromKind ?? '').trim().toLowerCase();
+    if (kind == 'system') return true;
+    return msg.fromId.trim().toLowerCase() == 'system';
+  }
+
   /// Counts trailing messages from non-operator senders after the operator's
   /// last message that have not yet been opened/read in [roomId].
   int unansweredCountForRoom(String roomId) {
@@ -1063,6 +1073,87 @@ class HubController extends ChangeNotifier {
       }
     }
     return count;
+  }
+
+  /// Returns chronological message IDs in [roomId] that are unanswered.
+  ///
+  /// Primary path (matching server `UNANSWERED_THRESHOLD_MS` / Web
+  /// `UNANSWERED_UI_THRESHOLD_MS`): delivered non-system messages targeting a
+  /// non-human peer with `repliedAt == null || repliedAt!.isEmpty`, no
+  /// subsequent non-system reply from that peer in the room, and age >= 2m.
+  ///
+  /// Fallback path (demo/local messages where `repliedAt` isn't populated):
+  /// trailing non-operator unread messages matching [unansweredCountForRoom].
+  List<int> unansweredMessageIdsForRoom(String roomId, {DateTime? now}) {
+    final normalized = normalizeRoomId(roomId);
+    if (normalized == 'history' || normalized.startsWith('peer:')) {
+      return const <int>[];
+    }
+    final list = _roomMessages[normalized];
+    if (list == null || list.isEmpty) return const <int>[];
+
+    final latestReplyIdByPeer = <String, int>{};
+    var anyHasRepliedAt = false;
+    for (final m in list) {
+      if (m.repliedAt != null && m.repliedAt!.trim().isNotEmpty) {
+        anyHasRepliedAt = true;
+      }
+      if (!_isSystemMessage(m) && m.fromId.trim().isNotEmpty) {
+        final prev = latestReplyIdByPeer[m.fromId];
+        if (prev == null || m.id > prev) {
+          latestReplyIdByPeer[m.fromId] = m.id;
+        }
+      }
+    }
+
+    final nowMs = (now ?? DateTime.now()).millisecondsSinceEpoch;
+    final thresholdMs = kUnansweredThreshold.inMilliseconds;
+    final primaryRawIds = <int>{};
+    for (final m in list) {
+      if (!m.delivered) continue;
+      if (_isSystemMessage(m)) continue;
+      if (m.repliedAt != null && m.repliedAt!.trim().isNotEmpty) continue;
+      final target = peerById(m.toId);
+      if (target == null || target.isHuman) continue;
+      final latestReplyId = latestReplyIdByPeer[m.toId];
+      if (latestReplyId != null && latestReplyId > m.id) continue;
+      final sentDt = DateTime.tryParse(m.sentAt);
+      if (sentDt == null) continue;
+      if (nowMs - sentDt.millisecondsSinceEpoch < thresholdMs) continue;
+      primaryRawIds.add(m.id);
+    }
+
+    if (primaryRawIds.isNotEmpty) {
+      final timeline = timelineForRoom(normalized);
+      final out = <int>[];
+      for (final item in timeline) {
+        if (primaryRawIds.contains(item.primary.id) ||
+            item.ids.any(primaryRawIds.contains)) {
+          out.add(item.primary.id);
+        }
+      }
+      return List<int>.unmodifiable(out);
+    }
+
+    if (!anyHasRepliedAt && normalized != 'all') {
+      final seen = _readWatermarks[normalized] ?? 0;
+      final trailing = <int>[];
+      for (var i = list.length - 1; i >= 0; i--) {
+        final m = list[i];
+        if (isMySender(m.fromId) || m.fromId == 'dashboard') break;
+        if (isBotToBotMessage(m, classifiedRoomId: normalized)) continue;
+        if (m.id > seen) {
+          trailing.add(m.id);
+        } else {
+          break;
+        }
+      }
+      if (trailing.isNotEmpty) {
+        return List<int>.unmodifiable(trailing.reversed);
+      }
+    }
+
+    return const <int>[];
   }
 
   /// Counts pending human approvals targeting [roomId].
