@@ -36,6 +36,10 @@ BACKOFF_SECONDS = (0.5, 1.0, 2.0, 4.0, 8.0, 15.0)
 RESET_COMMANDS = {"!초기화", "!reset", "/new"}
 INTERRUPT_COMMANDS = {"!중단", "!stop", "/stop"}
 MAX_ATTACHMENT_NAME = 120
+MAX_CLI_BOT_CWD_LENGTH = 512
+_CLI_BOT_CWD_FORBIDDEN_RE = re.compile(r"""[\x00-\x1f\x7f;&|`$<>(){}\[\]*?'"!\\]""")
+_CLI_VERSION_CACHE: dict[tuple[str, str], str] = {}
+_CLI_VERSION_CACHE_LOCK = threading.Lock()
 
 
 @dataclass
@@ -1571,6 +1575,238 @@ class BotAgent:
             pass
 
 
+def _validate_cli_bot_cwd(raw_cwd: Any, *, allow_empty: bool = True) -> str:
+    if raw_cwd is None:
+        if allow_empty:
+            return ""
+        raise ValueError("cwd is required")
+    if not isinstance(raw_cwd, str):
+        raise ValueError("cwd must be a string")
+    if "\x00" in raw_cwd:
+        raise ValueError("cwd must not contain NUL bytes")
+    trimmed = raw_cwd.strip()
+    if not trimmed:
+        if allow_empty:
+            return ""
+        raise ValueError("cwd is required")
+    if len(trimmed) > MAX_CLI_BOT_CWD_LENGTH:
+        raise ValueError(f"cwd must be at most {MAX_CLI_BOT_CWD_LENGTH} characters")
+    if _CLI_BOT_CWD_FORBIDDEN_RE.search(trimmed):
+        raise ValueError("cwd contains disallowed characters")
+    if ".." in trimmed.split("/"):
+        raise ValueError("cwd must not contain parent directory traversal segments")
+    if trimmed == "~":
+        normalized = "~"
+    elif trimmed.startswith("~/"):
+        rest = os.path.normpath(trimmed[2:])
+        if rest == ".." or rest.startswith("../") or ".." in rest.split("/"):
+            raise ValueError("cwd must not contain parent directory traversal segments")
+        normalized = "~" if rest == "." else f"~/{rest.rstrip('/')}"
+    else:
+        normalized = os.path.normpath(trimmed)
+        if ".." in normalized.split("/"):
+            raise ValueError("cwd must not contain parent directory traversal segments")
+        if len(normalized) > 1 and normalized.endswith("/"):
+            normalized = normalized.rstrip("/")
+    if len(normalized) > MAX_CLI_BOT_CWD_LENGTH:
+        raise ValueError(f"cwd must be at most {MAX_CLI_BOT_CWD_LENGTH} characters")
+    return normalized
+
+
+def _cached_command_version(binary: str, resolved_path: str) -> str:
+    cache_key = (binary, resolved_path)
+    with _CLI_VERSION_CACHE_LOCK:
+        cached = _CLI_VERSION_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    ver = command_version(binary)
+    if ver == "missing":
+        ver = ""
+    with _CLI_VERSION_CACHE_LOCK:
+        _CLI_VERSION_CACHE[cache_key] = ver
+    return ver
+
+
+def _normalize_managed_bot_entry(item: Any) -> dict[str, Any] | None:
+    if isinstance(item, BotAgent):
+        cli = str(item.cli or "").strip().lower()
+        if cli not in CLI_DETECT_ORDER:
+            return None
+        return {
+            "agent_id": item.agent_id,
+            "alias": item.alias,
+            "cli": cli,
+            "cwd": item.cwd,
+            "auto_approve": bool(item.auto_approve),
+            "enabled": not item.stop_event.is_set(),
+            "status": "offline" if item.stop_event.is_set() else ("online" if item.peer_id else "starting"),
+        }
+    if not isinstance(item, dict):
+        return None
+    cli = str(item.get("cli") or "").strip().lower()
+    if cli not in CLI_DETECT_ORDER:
+        return None
+    alias = str(item.get("alias") or "").strip()
+    if not alias:
+        return None
+    agent_id = str(item.get("agent_id") or item.get("slug") or slugify(alias)).strip().lower() or slugify(alias)
+    raw_cwd = str(item.get("cwd") or "").strip()
+    try:
+        cwd = _validate_cli_bot_cwd(raw_cwd, allow_empty=True) if raw_cwd else ""
+    except ValueError:
+        cwd = ""
+    return {
+        "agent_id": agent_id,
+        "alias": alias,
+        "cli": cli,
+        "cwd": cwd,
+        "auto_approve": bool(item.get("auto_approve", False)),
+        "enabled": bool(item.get("enabled", True)),
+        "status": str(item.get("status") or ("online" if item.get("enabled", True) else "disabled")).strip()[:32],
+    }
+
+
+def collect_host_capabilities(
+    managed_bots: Iterable[Any] | None = None,
+    *,
+    default_cwd: str | None = None,
+) -> dict[str, Any]:
+    """Probe supported CLIs and summarize currently managed bots for host reporting."""
+    resolved_cwd = str(Path(default_cwd).expanduser()) if default_cwd else os.getcwd()
+    installed_clis: list[dict[str, Any]] = []
+    for cli in CLI_DETECT_ORDER:
+        found = shutil.which(cli)
+        installed = bool(found)
+        version = _cached_command_version(cli, str(found)) if found else ""
+        installed_clis.append(
+            {
+                "cli": cli,
+                "installed": installed,
+                "version": version,
+                "default_cwd": resolved_cwd,
+            }
+        )
+    normalized_bots: list[dict[str, Any]] = []
+    if managed_bots is not None:
+        for entry in managed_bots:
+            norm = _normalize_managed_bot_entry(entry)
+            if norm is not None:
+                normalized_bots.append(norm)
+    return {
+        "installed_clis": installed_clis,
+        "managed_bots": normalized_bots,
+    }
+
+
+def reconcile_desired_cli_bots(
+    desired_bots: Iterable[dict[str, Any]] | None,
+    current_bots: dict[str, dict[str, Any]] | None,
+    *,
+    start_bot: Callable[[dict[str, Any]], Any] | None = None,
+    stop_bot: Callable[[str, dict[str, Any]], Any] | None = None,
+    update_bot: Callable[[dict[str, Any], dict[str, Any]], Any] | None = None,
+    default_cwd: str | None = None,
+) -> dict[str, Any]:
+    """Reconcile broker-provided desired_cli_bots against currently running bots."""
+    fallback_cwd = str(Path(default_cwd).expanduser()) if default_cwd else os.getcwd()
+    current_map: dict[str, dict[str, Any]] = {
+        str(k).strip().lower(): dict(v)
+        for k, v in (current_bots or {}).items()
+        if isinstance(v, dict)
+    }
+    desired_by_id: dict[str, dict[str, Any]] = {}
+    rejected: list[dict[str, Any]] = []
+
+    for idx, raw in enumerate(desired_bots or [], start=1):
+        if not isinstance(raw, dict):
+            rejected.append({"index": idx, "reason": "bot entry must be an object"})
+            continue
+        alias = str(raw.get("alias") or "").strip()
+        cli = str(raw.get("cli") or "").strip().lower()
+        if not alias:
+            rejected.append({"index": idx, "reason": "alias is required"})
+            continue
+        if cli not in CLI_DETECT_ORDER:
+            rejected.append({"index": idx, "alias": alias, "cli": cli, "reason": f"unsupported CLI: {cli}"})
+            continue
+        raw_cwd = raw.get("cwd")
+        try:
+            cwd = _validate_cli_bot_cwd(raw_cwd, allow_empty=True) or fallback_cwd
+        except ValueError as exc:
+            rejected.append({"index": idx, "alias": alias, "reason": str(exc)})
+            continue
+        agent_id = str(raw.get("agent_id") or "").strip().lower() or slugify(alias, f"bot-{idx}")
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", agent_id):
+            rejected.append({"index": idx, "alias": alias, "agent_id": agent_id, "reason": "invalid agent_id"})
+            continue
+        desired_by_id[agent_id] = {
+            "agent_id": agent_id,
+            "alias": alias,
+            "cli": cli,
+            "cwd": cwd,
+            "auto_approve": bool(raw.get("auto_approve", False)),
+            "enabled": True if "enabled" not in raw else bool(raw.get("enabled")),
+        }
+
+    started: list[dict[str, Any]] = []
+    stopped: list[str] = []
+    updated: list[dict[str, Any]] = []
+    unchanged: list[str] = []
+
+    for agent_id, spec in desired_by_id.items():
+        existing = current_map.get(agent_id)
+        existing_running = existing is not None and bool(existing.get("enabled", True))
+        if not spec["enabled"]:
+            if existing_running:
+                if stop_bot:
+                    stop_bot(agent_id, existing)
+                stopped.append(agent_id)
+            else:
+                unchanged.append(agent_id)
+            continue
+
+        if not existing_running:
+            if start_bot:
+                start_bot(spec)
+            started.append(spec)
+            continue
+
+        existing_cwd = str(existing.get("cwd") or fallback_cwd)
+        changed = (
+            str(existing.get("alias") or "") != spec["alias"]
+            or str(existing.get("cli") or "").strip().lower() != spec["cli"]
+            or existing_cwd != spec["cwd"]
+            or bool(existing.get("auto_approve", False)) != spec["auto_approve"]
+        )
+        if changed:
+            if update_bot:
+                update_bot(existing, spec)
+            else:
+                if stop_bot:
+                    stop_bot(agent_id, existing)
+                if start_bot:
+                    start_bot(spec)
+            updated.append(spec)
+        else:
+            unchanged.append(agent_id)
+
+    for agent_id, existing in current_map.items():
+        if agent_id in desired_by_id:
+            continue
+        if bool(existing.get("enabled", True)):
+            if stop_bot:
+                stop_bot(agent_id, existing)
+            stopped.append(agent_id)
+
+    return {
+        "started": started,
+        "stopped": stopped,
+        "updated": updated,
+        "unchanged": unchanged,
+        "rejected": rejected,
+    }
+
+
 def ensure_host_registered(
     hub: HubClient,
     state: StateStore,
@@ -1579,14 +1815,28 @@ def ensure_host_registered(
     host_summary: str,
     agents: list[dict[str, str]],
     state_dir: Path,
+    host_capabilities: dict[str, Any] | None = None,
+    managed_bots: Iterable[Any] | None = None,
+    default_cwd: str | None = None,
 ) -> str:
+    caps = (
+        host_capabilities
+        if host_capabilities is not None
+        else collect_host_capabilities(managed_bots, default_cwd=default_cwd)
+    )
     key = f"__host__:{host_name}"
     saved = state.get_peer_id(key)
     if saved:
         try:
             hb = hub.post_json(
                 "/heartbeat",
-                {"id": saved, "agents": agents, "bridge_mode": "cloud", **client_meta()},
+                {
+                    "id": saved,
+                    "agents": agents,
+                    "host_capabilities": caps,
+                    "bridge_mode": "cloud",
+                    **client_meta(),
+                },
                 timeout=8.0,
             )
             if hb.get("ok") and not hb.get("reregister"):
@@ -1603,6 +1853,7 @@ def ensure_host_registered(
         "tty": None,
         "summary": host_summary or f"CLI bot host {host_name}",
         "agents": agents,
+        "host_capabilities": caps,
         "bridge_mode": "cloud",
         **client_meta(),
     }
@@ -1638,7 +1889,13 @@ def ensure_host_registered(
             try:
                 hb = hub.post_json(
                     "/heartbeat",
-                    {"id": cand, "agents": agents, "bridge_mode": "cloud", **client_meta()},
+                    {
+                        "id": cand,
+                        "agents": agents,
+                        "host_capabilities": caps,
+                        "bridge_mode": "cloud",
+                        **client_meta(),
+                    },
                     timeout=8.0,
                 )
                 if hb.get("ok") and not hb.get("reregister"):
@@ -1662,16 +1919,34 @@ def host_heartbeat_loop(
     interval: float,
     stop_event: threading.Event,
     update_callback: Callable[[], None],
+    *,
+    capabilities_provider: Callable[[], dict[str, Any]] | None = None,
+    reconcile_callback: Callable[[list[dict[str, Any]]], Any] | None = None,
+    agents_provider: Callable[[], list[dict[str, str]]] | None = None,
 ) -> None:
     while not stop_event.is_set():
         try:
+            current_agents = agents_provider() if agents_provider else agents
+            caps = capabilities_provider() if capabilities_provider else collect_host_capabilities()
             payload = hub.post_json(
                 "/heartbeat",
-                {"id": host_id, "agents": agents, "bridge_mode": "cloud", **client_meta()},
+                {
+                    "id": host_id,
+                    "agents": current_agents,
+                    "host_capabilities": caps,
+                    "bridge_mode": "cloud",
+                    **client_meta(),
+                },
                 timeout=10.0,
             )
             if payload.get("update_requested"):
                 update_callback()
+            desired = payload.get("desired_cli_bots")
+            if reconcile_callback and isinstance(desired, list):
+                try:
+                    reconcile_callback(desired)
+                except Exception as rec_exc:
+                    print(f"[cli-bridge:host] reconcile error: {rec_exc}", file=sys.stderr, flush=True)
         except Exception as exc:
             print(f"[cli-bridge:host] heartbeat error: {exc}", file=sys.stderr, flush=True)
         stop_event.wait(max(0.2, interval))
@@ -1682,6 +1957,8 @@ def host_sse_loop(
     host_id: str,
     stop_event: threading.Event,
     update_callback: Callable[[], None],
+    *,
+    reconcile_callback: Callable[[list[dict[str, Any]]], Any] | None = None,
 ) -> None:
     backoff_idx = 0
     while not stop_event.is_set():
@@ -1701,6 +1978,19 @@ def host_sse_loop(
                         elif event_name == "revoked":
                             stop_event.set()
                             return
+                        elif reconcile_callback and (event_name == "host_control" or data_lines):
+                            joined = "\n".join(data_lines).strip()
+                            if joined.startswith("{"):
+                                try:
+                                    parsed = json.loads(joined)
+                                    if (
+                                        isinstance(parsed, dict)
+                                        and (event_name == "host_control" or parsed.get("type") == "host_control")
+                                        and isinstance(parsed.get("desired_cli_bots"), list)
+                                    ):
+                                        reconcile_callback(parsed["desired_cli_bots"])
+                                except Exception as rec_exc:
+                                    print(f"[cli-bridge:host] SSE host_control error: {rec_exc}", file=sys.stderr, flush=True)
                         event_name = ""
                         data_lines = []
                         continue
@@ -2070,6 +2360,18 @@ def run_multi(args: argparse.Namespace, broker_url: str, broker_auth: str) -> in
         )
 
     host_agents = [{"id": spec["slug"], "name": spec["alias"]} for spec in specs]
+    initial_managed = [
+        {
+            "agent_id": spec["slug"],
+            "alias": spec["alias"],
+            "cli": spec["cli"],
+            "cwd": spec["cwd"],
+            "auto_approve": spec["auto_approve"],
+            "enabled": True,
+            "status": "starting",
+        }
+        for spec in specs
+    ]
     host_id = ensure_host_registered(
         hub,
         state,
@@ -2077,13 +2379,108 @@ def run_multi(args: argparse.Namespace, broker_url: str, broker_auth: str) -> in
         host_summary=host_summary,
         agents=host_agents,
         state_dir=state_dir,
+        managed_bots=initial_managed,
+        default_cwd=args.cwd,
     )
     updater = RemoteUpdater(hub, lambda: host_id, restart_process)
 
+    managed_lock = threading.RLock()
+    managed_runtime: dict[str, dict[str, Any]] = {}
     threads: list[threading.Thread] = []
+
+    def _start_child_bot(bot_spec: dict[str, Any]) -> None:
+        agent_id = str(bot_spec.get("agent_id") or bot_spec.get("slug") or slugify(str(bot_spec.get("alias") or "bot")))
+        child_stop = threading.Event()
+        alias = str(bot_spec["alias"])
+        cli_name = str(bot_spec["cli"])
+        cwd_val = str(bot_spec.get("cwd") or args.cwd)
+        auto_app = bool(bot_spec.get("auto_approve", False))
+        agent = BotAgent(
+            hub=hub,
+            state=state,
+            alias=alias,
+            cli=cli_name,
+            cwd=cwd_val,
+            model=str(bot_spec.get("model") or ""),
+            persona=str(bot_spec.get("persona") or ""),
+            auto_approve=auto_app,
+            summary=str(bot_spec.get("summary") or f"Autonomous {cli_name} CLI bot ({alias})"),
+            kind="openbot",
+            role=cli_name,
+            host_id=host_id,
+            agent_id=agent_id,
+            state_key=f"child:{agent_id}",
+            poll_interval=args.poll_interval,
+            heartbeat_interval=args.heartbeat_interval,
+            cli_timeout=args.cli_timeout,
+            stop_event=child_stop,
+            update_callback=updater.request,
+        )
+        thread = threading.Thread(target=agent.run_forever, name=f"cli-bot-{agent_id}", daemon=True)
+        with managed_lock:
+            managed_runtime[agent_id] = {
+                "agent_id": agent_id,
+                "alias": alias,
+                "cli": cli_name,
+                "cwd": cwd_val,
+                "auto_approve": auto_app,
+                "enabled": True,
+                "agent": agent,
+                "stop_event": child_stop,
+                "thread": thread,
+            }
+            threads.append(thread)
+        thread.start()
+
+    def _stop_child_bot(agent_id: str, _current: dict[str, Any]) -> None:
+        with managed_lock:
+            entry = managed_runtime.pop(agent_id, None)
+        if entry:
+            entry["stop_event"].set()
+
+    def _current_agents_snapshot() -> list[dict[str, str]]:
+        with managed_lock:
+            return [{"id": aid, "name": str(entry["alias"])} for aid, entry in managed_runtime.items()]
+
+    def _capabilities_snapshot() -> dict[str, Any]:
+        with managed_lock:
+            bots_list = [entry["agent"] for entry in managed_runtime.values()]
+        return collect_host_capabilities(bots_list, default_cwd=args.cwd)
+
+    def _reconcile_from_hub(desired: list[dict[str, Any]]) -> None:
+        if not desired:
+            return
+        with managed_lock:
+            current_view = {
+                aid: {
+                    "agent_id": aid,
+                    "alias": entry["alias"],
+                    "cli": entry["cli"],
+                    "cwd": entry["cwd"],
+                    "auto_approve": entry["auto_approve"],
+                    "enabled": entry["enabled"],
+                }
+                for aid, entry in managed_runtime.items()
+            }
+        reconcile_desired_cli_bots(
+            desired,
+            current_view,
+            start_bot=_start_child_bot,
+            stop_bot=_stop_child_bot,
+            default_cwd=args.cwd,
+        )
+
+    for spec in specs:
+        _start_child_bot(spec)
+
     host_hb = threading.Thread(
         target=host_heartbeat_loop,
         args=(hub, host_id, host_agents, args.heartbeat_interval, stop_event, updater.request),
+        kwargs={
+            "capabilities_provider": _capabilities_snapshot,
+            "reconcile_callback": _reconcile_from_hub,
+            "agents_provider": _current_agents_snapshot,
+        },
         name="cli-host-heartbeat",
         daemon=True,
     )
@@ -2092,43 +2489,21 @@ def run_multi(args: argparse.Namespace, broker_url: str, broker_auth: str) -> in
     host_events = threading.Thread(
         target=host_sse_loop,
         args=(hub, host_id, stop_event, updater.request),
+        kwargs={"reconcile_callback": _reconcile_from_hub},
         name="cli-host-sse",
         daemon=True,
     )
     host_events.start()
     threads.append(host_events)
 
-    for spec in specs:
-        agent = BotAgent(
-            hub=hub,
-            state=state,
-            alias=spec["alias"],
-            cli=spec["cli"],
-            cwd=spec["cwd"],
-            model=spec["model"],
-            persona=spec["persona"],
-            auto_approve=spec["auto_approve"],
-            summary=spec["summary"],
-            kind="openbot",
-            role=spec["cli"],
-            host_id=host_id,
-            agent_id=spec["slug"],
-            state_key=f"child:{spec['slug']}",
-            poll_interval=args.poll_interval,
-            heartbeat_interval=args.heartbeat_interval,
-            cli_timeout=args.cli_timeout,
-            stop_event=stop_event,
-            update_callback=updater.request,
-        )
-        thread = threading.Thread(target=agent.run_forever, name=f"cli-bot-{spec['slug']}", daemon=True)
-        thread.start()
-        threads.append(thread)
-
     try:
         while not stop_event.is_set():
             time.sleep(0.2)
     finally:
         stop_event.set()
+        with managed_lock:
+            for entry in managed_runtime.values():
+                entry["stop_event"].set()
         for thread in threads:
             thread.join(timeout=2.0)
     return 0
