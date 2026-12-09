@@ -149,6 +149,7 @@ console.log(JSON.stringify({{
                     "~/hooks/state/peers-bridge/queue.jsonl",
                     "~/hooks/state/peers-bridge/watcher.pid",
                     "~/hooks/state/peers-bridge/watcher.heartbeat",
+                    "peers_api.py heartbeat",
                     "start_new_session=True",
                     "nohup",
                     "sleep 2 && kill -0",
@@ -433,6 +434,7 @@ console.log(JSON.stringify({ dMuse, dBui, dClaude, dCodex, cats, live }));
         )
         self.assertEqual(res["dMuse"]["presetKey"], "muse")
         self.assertEqual(res["dMuse"]["approvalMode"], "required")
+        self.assertEqual(res["dMuse"]["pollingLabel"], "SSE listen + 60s heal")
         self.assertTrue(res["dMuse"]["approvalWarn"])
 
         self.assertEqual(res["dBui"]["presetKey"], "pickle")

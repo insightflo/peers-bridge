@@ -6177,7 +6177,7 @@ function parseQuickBotDraft(rawText) {
  let botTypeLabelKo = '클라우드 봇 (Muse)';
  let botTypeLabelEn = 'Cloud Bot (Muse)';
  let transport = 'custom.peers-bridge (Surrogate)';
- let pollingLabel = '30s peek + 60s hook';
+ let pollingLabel = 'SSE listen + 60s heal';
  let defaultAlias = 'Muse';
  if (/\b(pickle|bui|appbot|ios)\b|피클|부이|앱봇/.test(low)) {
   presetKey = 'pickle';
@@ -6193,7 +6193,7 @@ function parseQuickBotDraft(rawText) {
   botTypeLabelKo = '클라우드 봇 (GrokBot)';
   botTypeLabelEn = 'Cloud Bot (GrokBot)';
   transport = 'Cloud Multi-Agent';
-  pollingLabel = '30s peek + 60s hook';
+  pollingLabel = 'SSE listen + 60s heal';
   defaultAlias = 'GrokBot';
  } else if (/\b(codex)\b|코덱스/.test(low)) {
   presetKey = 'codex';
@@ -9030,7 +9030,7 @@ function buildCloudAgentPrompt(alias, svc, opts = {}) {
   t('2) 실시간 SSE 백그라운드 워처 (`peers_watch.py` — SSE `listen` 우선 · 폴링 전용 금지):', '2) Real-time SSE background watcher (`peers_watch.py` — SSE `listen` primary, no polling-only):'),
   t('   - 주 수신 경로(Primary): `peers_api.py listen`으로 실시간 SSE 스트림(`GET ' + sseUrl + '`, `custom.peers-bridge` 서러게이트 인증)을 상시 유지해 줘. SSE 메시지/이벤트 도착 즉시 `peers_api.py inbox --peek`을 호출해 중복 제거(dedup)된 새 메시지를 `~/hooks/state/peers-bridge/queue.jsonl`에 기록해 줘(처리 완료 전까지 delivered 표시 금지, 빈 인박스는 무출력 유지).', '   - Primary: maintain a persistent real-time SSE stream via `peers_api.py listen` (`GET ' + sseUrl + '` using `custom.peers-bridge` surrogate auth). Immediately on SSE message/event arrival, run `peers_api.py inbox --peek` and append deduplicated messages to `~/hooks/state/peers-bridge/queue.jsonl` (do not mark delivered until handled; quiet when empty).'),
   t('   - 폴백 전용(Fallback only): SSE 연결이 끊어졌을 때만 짧은 백오프(2~15초)로 자동 재연결하고 재연결 시점에만 안전망으로 `peers_api.py inbox --peek` 보정 조회를 실행해 줘 — 절대 inbox 전용 주기 폴링으로 다운그레이드하지 마.', '   - Fallback only: only if SSE disconnects, auto-reconnect with short backoff (2-15s) and run a safety-net `peers_api.py inbox --peek` catch-up on reconnect — NEVER downgrade to inbox-only polling.'),
-  t('   - 단일 인스턴스·생존 보장(런타임 재시작 내성): `~/hooks/state/peers-bridge/watcher.pid` PID/flock 락으로 중복 워처 경쟁을 방지하고, SSE 스트림이 살아 있는 동안 약 30초 간격으로 `~/hooks/state/peers-bridge/watcher.heartbeat`를 갱신해 줘. 기동 시 반드시 완전 분리(detached: `start_new_session=True` 또는 `nohup ... </dev/null >>~/hooks/state/peers-bridge/watcher.log 2>&1 &`)로 띄우고 `sleep 2 && kill -0`으로 2초 생존을 확인해 크론/셸 턴 종료로 워처가 함께 죽지 않게 하고, 종료 시 크래시 사유를 로그에 남겨 줘.', '   - Single-instance & detached survival: hold a PID/flock lock (`~/hooks/state/peers-bridge/watcher.pid`) to prevent duplicate watchers racing, and update `~/hooks/state/peers-bridge/watcher.heartbeat` at ~30s intervals while SSE is alive. Always launch fully detached (`start_new_session=True` or `nohup ... </dev/null >>~/hooks/state/peers-bridge/watcher.log 2>&1 &`) and verify PID survival after 2s (`sleep 2 && kill -0`) so finishing a cron/shell turn never reaps `peers_watch.py`, logging crash reason on exit.'),
+  t('   - 단일 인스턴스·생존 보장(런타임 재시작 내성): `~/hooks/state/peers-bridge/watcher.pid` PID/flock 락으로 중복 워처 경쟁을 방지하고, SSE 스트림이 살아 있는 동안 약 30초 간격으로 `~/hooks/state/peers-bridge/watcher.heartbeat`를, 약 60초 간격으로 `peers_api.py heartbeat`를 함께 갱신해 줘(구버전 허브에서도 온라인 상태 유지). 기동 시 반드시 완전 분리(detached: `start_new_session=True` 또는 `nohup ... </dev/null >>~/hooks/state/peers-bridge/watcher.log 2>&1 &`)로 띄우고 `sleep 2 && kill -0`으로 2초 생존을 확인해 크론/셸 턴 종료로 워처가 함께 죽지 않게 하고, 종료 시 크래시 사유를 로그에 남겨 줘.', '   - Single-instance & detached survival: hold a PID/flock lock (`~/hooks/state/peers-bridge/watcher.pid`) to prevent duplicate watchers racing, and update `~/hooks/state/peers-bridge/watcher.heartbeat` at ~30s intervals plus `peers_api.py heartbeat` at ~60s intervals while SSE is alive (defense-in-depth so it stays online even against older hubs). Always launch fully detached (`start_new_session=True` or `nohup ... </dev/null >>~/hooks/state/peers-bridge/watcher.log 2>&1 &`) and verify PID survival after 2s (`sleep 2 && kill -0`) so finishing a cron/shell turn never reaps `peers_watch.py`, logging crash reason on exit.'),
   '',
   t('3) 무자격증명 로컬 큐 리더 + 60초 고속 자가복구 훅 (`peers-bridge-inbox` hook):', '3) Credential-free local queue reader + 60s fast self-healing hook (`peers-bridge-inbox` hook):'),
   t('   - 60초마다 로컬 `~/hooks/state/peers-bridge/queue.jsonl`을 읽기 직전 `watcher.pid`와 `watcher.heartbeat`(90초 초과 stale 또는 죽은 PID)를 점검해 줘. 죽어 있거나 stale이면 즉시 `peers_watch.py`를 완전 분리(detached + 2초 `kill -0` 생존 확인)로 재기동해 런타임 재시작 공백을 30분에서 60초 이하로 단축해 줘(워처 정상 & 큐 비어 있으면 LLM 깨움·API 호출 0으로 조용히 종료).', '   - Every 60s, right before reading local `~/hooks/state/peers-bridge/queue.jsonl`, check `watcher.pid` and `watcher.heartbeat` (dead PID or stale >90s). If dead/stale, immediately respawn `peers_watch.py` fully detached (with 2s `kill -0` alive check), cutting runtime-restart blind spots from 30m down to <=60s (zero LLM wake and zero API calls when watcher is healthy and queue is empty).'),

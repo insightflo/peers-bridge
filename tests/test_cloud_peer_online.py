@@ -138,9 +138,75 @@ class SseCapture:
         self._thread.join(timeout=1.0)
 
 
+class PeerEventsSse:
+    """Small /events?id=<peer_id> SSE reader for testing peer presence & keepalive."""
+
+    def __init__(self, base_url: str, peer_id: str, token: str | None = None) -> None:
+        parsed = urllib.parse.urlparse(base_url)
+        conn_cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
+        self.conn = conn_cls(parsed.hostname, parsed.port, timeout=1.0)
+        headers = {"Accept": "text/event-stream"}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        self.conn.request("GET", f"/events?id={urllib.parse.quote(peer_id)}", headers=headers)
+        self.response = self.conn.getresponse()
+        if self.response.status != 200:
+            raise RuntimeError(f"/events returned HTTP {self.response.status}")
+        self.lines: list[str] = []
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._read_loop, daemon=True)
+        self._thread.start()
+
+    def _read_loop(self) -> None:
+        buf = bytearray()
+        while not self._stop.is_set():
+            try:
+                chunk = self.response.read(1)
+            except (TimeoutError, socket.timeout):
+                continue
+            except Exception:
+                return
+            if not chunk:
+                return
+            if chunk != b"\n":
+                buf.extend(chunk)
+                continue
+            text = bytes(buf).decode("utf-8", errors="replace").rstrip("\r")
+            buf.clear()
+            if text:
+                with self._lock:
+                    self.lines.append(text)
+
+    def wait_for_line(self, needle: str, *, min_count: int = 1, timeout: float = 4.0) -> list[str]:
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            with self._lock:
+                matches = [line for line in self.lines if needle in line]
+            if len(matches) >= min_count:
+                return matches
+            time.sleep(0.03)
+        with self._lock:
+            seen = list(self.lines)
+        raise AssertionError(f"timed out waiting for {min_count}x {needle!r} on /events; saw {seen!r}")
+
+    def close(self) -> None:
+        self._stop.set()
+        try:
+            self.response.close()
+        except Exception:
+            pass
+        try:
+            self.conn.close()
+        except Exception:
+            pass
+        self._thread.join(timeout=1.0)
+
+
 class BrokerHarness:
-    def __init__(self, token: str | None) -> None:
+    def __init__(self, token: str | None, *, extra_env: dict[str, str] | None = None) -> None:
         self.token = token
+        self.extra_env = dict(extra_env or {})
         self.tmp = Path(tempfile.mkdtemp(prefix="peers-cloud-test-"))
         self.port = _free_port()
         self.base = f"http://127.0.0.1:{self.port}"
@@ -154,6 +220,7 @@ class BrokerHarness:
         env["CLAUDE_PEERS_PORT"] = str(self.port)
         env["CLAUDE_PEERS_DB"] = str(self.db_path)
         env["CLAUDE_PEERS_ATTACHMENT_DIR"] = str(self.tmp / "attachments")
+        env.update(self.extra_env)
         self.proc = subprocess.Popen(
             ["bun", str(BROKER_PATH)],
             cwd=str(REPO_ROOT),
@@ -270,8 +337,8 @@ def self_assert_status_equal(actual: int, expected: int, payload: object) -> Non
 
 
 class CloudPeerOnlineLiveTests(unittest.TestCase):
-    def start_hub(self, token: str | None = "cloud-test-token") -> BrokerHarness:
-        hub = BrokerHarness(token)
+    def start_hub(self, token: str | None = "cloud-test-token", *, extra_env: dict[str, str] | None = None) -> BrokerHarness:
+        hub = BrokerHarness(token, extra_env=extra_env)
         hub.start()
         self.addCleanup(hub.stop)
         return hub
@@ -414,6 +481,110 @@ class CloudPeerOnlineLiveTests(unittest.TestCase):
         self.assertEqual(peer["status"], "online")
         self.assertTrue(peer["service_config"]["cloud_connected"])
         self.assertEqual(hub.db_one("SELECT pid, status FROM peers WHERE id = ?", (muse["id"],))[1], "online")
+
+    def test_sse_events_revives_offline_web_and_mcp_peers_and_refreshes_last_seen_on_keepalive(self) -> None:
+        hub = self.start_hub(
+            extra_env={
+                "CLAUDE_PEERS_SSE_KEEPALIVE_MS": "250",
+                "CLAUDE_PEERS_STALE_TIMEOUT_MS": "500",
+                "CLAUDE_PEERS_CLOUD_STALE_TIMEOUT_MS": "800",
+            }
+        )
+        muse = hub.create_service_peer("뮤즈SSE", adapter="web", provider="muse")
+        mcp_bot = hub.create_service_peer("피클SSE", adapter="mcp", provider="pickle")
+        self.assertEqual(hub.peer(muse["id"])["status"], "offline")
+        self.assertFalse(hub.peer(muse["id"])["service_config"]["cloud_connected"])
+        self.assertEqual(hub.peer(mcp_bot["id"])["status"], "offline")
+
+        dash = SseCapture(hub.base, hub.token)
+        self.addCleanup(dash.close)
+        dash.wait_for("snapshot")
+
+        muse_sse = PeerEventsSse(hub.base, muse["id"], hub.token)
+        self.addCleanup(muse_sse.close)
+        muse_sse.wait_for_line(": connected")
+
+        muse_after = hub.peer(muse["id"])
+        self.assertEqual(muse_after["status"], "online")
+        self.assertTrue(muse_after["service_config"]["cloud_connected"])
+        self.assertEqual(hub.db_one("SELECT cloud_connected FROM service_bots WHERE peer_id = ?", (muse["id"],)), (1,))
+        dash.wait_for("snapshot", lambda data: self._snapshot_has_cloud_online_peer(data, muse["id"]))
+
+        first_seen = hub.db_one("SELECT last_seen FROM peers WHERE id = ?", (muse["id"],))[0]
+        muse_sse.wait_for_line(": keepalive", min_count=1, timeout=3.0)
+        # Wait briefly for SQLite write after keepalive enqueue
+        deadline = time.time() + 1.5
+        refreshed_seen = first_seen
+        while time.time() < deadline:
+            refreshed_seen = hub.db_one("SELECT last_seen FROM peers WHERE id = ?", (muse["id"],))[0]
+            if refreshed_seen > first_seen:
+                break
+            time.sleep(0.03)
+        self.assertGreater(refreshed_seen, first_seen, "SSE keepalive must refresh peers.last_seen")
+
+        mcp_sse = PeerEventsSse(hub.base, mcp_bot["id"], hub.token)
+        self.addCleanup(mcp_sse.close)
+        mcp_sse.wait_for_line(": connected")
+        mcp_after = hub.peer(mcp_bot["id"])
+        self.assertEqual(mcp_after["status"], "online")
+        self.assertTrue(mcp_after["service_config"]["cloud_connected"])
+
+    def test_sse_events_exempts_active_subscriber_in_clean_stale_peers_and_expires_after_close(self) -> None:
+        # Source/unit contract: cleanStalePeers() explicitly checks peerSubscribers
+        broker_src = BROKER_PATH.read_text(encoding="utf-8")
+        clean_start = broker_src.index("function cleanStalePeers()")
+        clean_end = broker_src.index("function restoreRecentCloudPeers()", clean_start)
+        clean_body = broker_src[clean_start:clean_end]
+        self.assertIn("peerSubscribers.get(peer.id)", clean_body)
+
+        hub = self.start_hub(
+            extra_env={
+                "CLAUDE_PEERS_SSE_KEEPALIVE_MS": "250",
+                "CLAUDE_PEERS_STALE_TIMEOUT_MS": "400",
+                "CLAUDE_PEERS_CLOUD_STALE_TIMEOUT_MS": "600",
+            }
+        )
+        muse = hub.create_service_peer("뮤즈Alive", adapter="web", provider="muse")
+        _, managed = hub.post("/api/peers", {"alias": "CliPeer", "role": "agent"}, expected=201)
+        self.assertEqual(hub.peer(managed["id"])["status"], "offline")
+
+        muse_sse = PeerEventsSse(hub.base, muse["id"], hub.token)
+        self.addCleanup(muse_sse.close)
+        muse_sse.wait_for_line(": connected")
+
+        cli_sse = PeerEventsSse(hub.base, managed["id"], hub.token)
+        self.addCleanup(cli_sse.close)
+        cli_sse.wait_for_line(": connected")
+
+        self.assertEqual(hub.peer(muse["id"])["status"], "online")
+        self.assertEqual(hub.peer(managed["id"])["status"], "online")
+
+        # Backdate last_seen far past both STALE_PEER_TIMEOUT_MS and CLOUD_PEER_STALE_TIMEOUT_MS.
+        old_ts = "2020-01-01T00:00:00.000Z"
+        hub.db_execute("UPDATE peers SET last_seen = ? WHERE id IN (?, ?)", (old_ts, muse["id"], managed["id"]))
+
+        # /api/peers invokes cleanStalePeers(); active SSE subscribers MUST stay online.
+        self.assertEqual(hub.peer(muse["id"])["status"], "online")
+        self.assertEqual(hub.peer(managed["id"])["status"], "online")
+
+        # Close both SSE streams; once disconnected, keepalive stops refreshing and cleanStalePeers() marks them offline.
+        muse_sse.close()
+        cli_sse.close()
+
+        # Wait until broker cleans up peerSubscribers (via abort/cancel or failed keepalive write).
+        deadline = time.time() + 3.0
+        while time.time() < deadline:
+            hub.db_execute("UPDATE peers SET last_seen = ? WHERE id IN (?, ?)", (old_ts, muse["id"], managed["id"]))
+            if hub.peer(muse["id"])["status"] == "offline" and hub.peer(managed["id"])["status"] == "offline":
+                break
+            time.sleep(0.08)
+
+        self.assertEqual(hub.peer(muse["id"])["status"], "offline")
+        self.assertEqual(hub.peer(managed["id"])["status"], "offline")
+        # Confirm keepalive timer is truly stopped and does not touch last_seen after close.
+        time.sleep(0.4)
+        self.assertEqual(hub.db_one("SELECT last_seen FROM peers WHERE id = ?", (muse["id"],))[0], old_ts)
+        self.assertEqual(hub.db_one("SELECT last_seen FROM peers WHERE id = ?", (managed["id"],))[0], old_ts)
 
 
 class PeersClientRetryTests(unittest.TestCase):

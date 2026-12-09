@@ -164,6 +164,7 @@ class PostV080BrokerTests(unittest.TestCase):
             "~/hooks/state/peers-bridge/queue.jsonl",
             "~/hooks/state/peers-bridge/watcher.pid",
             "~/hooks/state/peers-bridge/watcher.heartbeat",
+            "peers_api.py heartbeat",
             "start_new_session=True",
             "nohup",
             "sleep 2 && kill -0",

@@ -1933,6 +1933,7 @@ function envNumber(name: string, fallback: number): number {
   return Number.isFinite(value) && value > 0 ? value : fallback;
 }
 const UNANSWERED_THRESHOLD_MS = envNumber("PEERS_UNANSWERED_THRESHOLD_MS", 120_000);
+const PEER_SSE_KEEPALIVE_MS = envNumber("CLAUDE_PEERS_SSE_KEEPALIVE_MS", 25_000);
 const ATTACHMENT_MAX_BYTES = envNumber("CLAUDE_PEERS_ATTACHMENT_MAX_BYTES", 100 * 1024 * 1024);
 const ATTACHMENT_DIR = process.env.CLAUDE_PEERS_ATTACHMENT_DIR ?? join(dirname(DB_PATH), "attachments");
 const ATTACHMENT_RETENTION_HOURS = envNumber("CLAUDE_PEERS_ATTACHMENT_RETENTION_HOURS", 168);
@@ -3663,6 +3664,8 @@ function cleanStalePeers() {
     if (peer.status === "offline") continue;
     // OpenBot children follow their host; hub-hosted service bots and human operators stay online.
     if (peer.kind === "openbot" || peer.kind === "service" || peer.role === "human") continue;
+    // Peers with an active SSE /events subscription stay online even without periodic polling.
+    if ((peerSubscribers.get(peer.id)?.size ?? 0) > 0) continue;
     let stale = false;
     if (cloudConnectedIds.has(peer.id)) {
       const lastSeen = Date.parse(peer.last_seen);
@@ -6404,11 +6407,13 @@ function event(name: string, data: unknown): string {
   return `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
 }
 
-function push(controller: Controller, data: string) {
+function push(controller: Controller, data: string): boolean {
   try {
     controller.enqueue(encoder.encode(data));
+    return true;
   } catch {
     subscriberCleanup.get(controller)?.();
+    return false;
   }
 }
 
@@ -6897,7 +6902,7 @@ function createCloudBootstrap(peerId: string, req: Request, url: URL, body: Reco
     `2. 실시간 SSE 백그라운드 watcher \`peers_watch.py\` (SSE \`listen\` 우선 · 폴링 전용 금지):`,
     `   - 주 수신 경로(Primary): \`peers_api.py listen\`으로 \`GET ${origin}/events?id=${peer.id}\` 실시간 SSE 스트림(\`custom.peers-bridge\` surrogate 인증)을 상시 유지해. SSE 메시지/이벤트 도착 즉시 \`peers_api.py inbox --peek\`을 실행해 중복 제거된 미수신 메시지를 \`~/hooks/state/peers-bridge/queue.jsonl\`에 추가해(처리 전까지 delivered 표시하지 않음).`,
     `   - 폴백 전용(Fallback only): SSE 연결이 끊어졌을 때만 짧은 백오프(2~15초)로 자동 재연결하고 재연결 시점에만 안전망으로 \`peers_api.py inbox --peek\` 보정 조회를 실행해 — 절대 inbox 전용 주기 폴링으로 다운그레이드하지 마.`,
-    `   - 단일 인스턴스·생존 보장(런타임 재시작 내성): \`~/hooks/state/peers-bridge/watcher.pid\` PID/flock 락으로 중복 워처 경쟁을 방지하고, SSE 스트림이 살아 있는 동안 약 30초 간격으로 \`~/hooks/state/peers-bridge/watcher.heartbeat\`를 갱신해. 기동 시 반드시 완전 분리(detached: \`start_new_session=True\` 또는 \`nohup ... </dev/null >>~/hooks/state/peers-bridge/watcher.log 2>&1 &\`)로 띄우고 \`sleep 2 && kill -0\`으로 2초 생존을 확인해 크론/셸 턴 종료로 워처가 함께 죽지 않게 하고, 종료 시 크래시 사유를 로그에 남겨.`,
+    `   - 단일 인스턴스·생존 보장(런타임 재시작 내성): \`~/hooks/state/peers-bridge/watcher.pid\` PID/flock 락으로 중복 워처 경쟁을 방지하고, SSE 스트림이 살아 있는 동안 약 30초 간격으로 \`~/hooks/state/peers-bridge/watcher.heartbeat\`를, 약 60초 간격으로 \`peers_api.py heartbeat\`를 함께 갱신해(구버전 허브에서도 온라인 상태 유지). 기동 시 반드시 완전 분리(detached: \`start_new_session=True\` 또는 \`nohup ... </dev/null >>~/hooks/state/peers-bridge/watcher.log 2>&1 &\`)로 띄우고 \`sleep 2 && kill -0\`으로 2초 생존을 확인해 크론/셸 턴 종료로 워처가 함께 죽지 않게 하고, 종료 시 크래시 사유를 로그에 남겨.`,
     `3. 로컬 큐 + 60초 고속 자가복구 훅 \`peers-bridge-inbox\`:`,
     `   - 자격증명 없이 60초 주기로 로컬 \`~/hooks/state/peers-bridge/queue.jsonl\`을 읽기 직전 \`watcher.pid\`와 \`watcher.heartbeat\`(90초 초과 stale 또는 죽은 PID)를 먼저 점검해. 죽어 있거나 stale이면 그 즉시 \`peers_watch.py\`를 완전 분리(detached + 2초 \`kill -0\` 생존 확인)로 재기동해 런타임 재시작 공백을 30분에서 60초 이하로 단축해(워처 정상 & 큐 비어 있으면 LLM 깨움·API 호출 0으로 조용히 종료).`,
     `   - 대기 메시지가 있어 깨어난 워커는 메시지를 처리해 \`peers_api.py reply\`로 답장한 뒤 \`peers_api.py inbox\`(peek 없이)로 delivered 표시하고 처리된 큐 항목을 정리해.`,
@@ -7042,18 +7047,47 @@ function notifyMessage(peerId: string, messageId: number) {
   }
 }
 
+function touchPeerSsePresence(peerId: string, { revive = false }: { revive?: boolean } = {}): void {
+  if (isRevoked(peerId)) return;
+  const peer = getPeer(peerId);
+  if (!peer) return;
+  const now = new Date().toISOString();
+  let changed = false;
+  const svc = getServiceBot(peer.id);
+  if (svc && (svc.adapter === "web" || svc.adapter === "mcp") && Number(svc.cloud_connected) !== 1) {
+    setServiceCloudConnected(peer.id, true);
+    changed = true;
+  }
+  if (revive && peer.status !== "online") {
+    db.run("UPDATE peers SET last_seen = ?, status = 'online' WHERE id = ?", [now, peer.id]);
+    if (peer.kind === "openbot-host") setHostChildrenStatus(peer.id, "online");
+    changed = true;
+  } else if (peer.status === "online") {
+    db.run("UPDATE peers SET last_seen = ? WHERE id = ?", [now, peer.id]);
+  }
+  if (changed) broadcastSnapshot();
+}
+
 function openStream(req: Request, subscribers: Set<Controller>, initial: () => string,
-  intervalMs: number, onEmpty?: () => void): Response {
+  intervalMs: number, onEmpty?: () => void, onKeepalive?: () => void): Response {
   let cleanup = () => {};
+  let closed = false;
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       subscribers.add(controller);
-      const timer = setInterval(() => push(controller, ": keepalive\n\n"), intervalMs);
+      const timer = setInterval(() => {
+        if (closed) return;
+        if (push(controller, ": keepalive\n\n")) {
+          onKeepalive?.();
+        }
+      }, intervalMs);
       const abort = () => {
         cleanup();
         try { controller.close(); } catch { /* Already cancelled. */ }
       };
       cleanup = () => {
+        if (closed) return;
+        closed = true;
         clearInterval(timer);
         subscribers.delete(controller);
         subscriberCleanup.delete(controller);
@@ -10881,11 +10915,26 @@ async function route(req: Request, url: URL): Promise<Response> {
         case "/events": {
           const id = url.searchParams.get("id") ?? "";
           if (isRevoked(id)) throw new PeerRevokedError();
-          if (!id || !getPeer(id)) throw new PeerNotFoundError("Peer not found");
+          const peer = id ? getPeer(id) : null;
+          if (!id || !peer) throw new PeerNotFoundError("Peer not found");
+          if (!req.signal.aborted) {
+            touchPeerSsePresence(peer.id, { revive: true });
+          }
           let subscribers = peerSubscribers.get(id);
           if (!subscribers) peerSubscribers.set(id, subscribers = new Set());
-          return openStream(req, subscribers, () => ": connected\n\n", 25_000,
-            () => peerSubscribers.delete(id));
+          const activeSubscribers = subscribers;
+          return openStream(
+            req,
+            activeSubscribers,
+            () => ": connected\n\n",
+            PEER_SSE_KEEPALIVE_MS,
+            () => {
+              if (peerSubscribers.get(id) === activeSubscribers && !activeSubscribers.size) {
+                peerSubscribers.delete(id);
+              }
+            },
+            () => touchPeerSsePresence(id),
+          );
         }
       }
       if (path.startsWith("/api/bundle/") && path !== "/api/bundle/manifest") {

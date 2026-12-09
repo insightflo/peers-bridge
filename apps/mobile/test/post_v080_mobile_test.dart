@@ -229,6 +229,7 @@ void main() {
       expect(ko, contains('~/hooks/state/peers-bridge/queue.jsonl'));
       expect(ko, contains('~/hooks/state/peers-bridge/watcher.pid'));
       expect(ko, contains('~/hooks/state/peers-bridge/watcher.heartbeat'));
+      expect(ko, contains('peers_api.py heartbeat'));
       expect(ko, contains('start_new_session=True'));
       expect(ko, contains('nohup'));
       expect(ko, contains('sleep 2 && kill -0'));
@@ -271,6 +272,7 @@ void main() {
       expect(en, contains('~/hooks/state/peers-bridge/queue.jsonl'));
       expect(en, contains('~/hooks/state/peers-bridge/watcher.pid'));
       expect(en, contains('~/hooks/state/peers-bridge/watcher.heartbeat'));
+      expect(en, contains('peers_api.py heartbeat'));
       expect(en, contains('start_new_session=True'));
       expect(en, contains('nohup'));
       expect(en, contains('sleep 2 && kill -0'));
@@ -360,7 +362,12 @@ void main() {
       final muse = parseQuickBotDraft('Muse cloud agent with approval', isEnglish: true);
       expect(muse.mode, 'cloud');
       expect(muse.transportLabel, 'custom.peers-bridge');
+      expect(muse.pollingLabel, 'SSE listen + 60s heal');
       expect(muse.requiresApproval, isTrue);
+
+      final museKo = parseQuickBotDraft('뮤즈 클라우드 비서 승인 필요', isEnglish: false);
+      expect(museKo.mode, 'cloud');
+      expect(museKo.pollingLabel, '실시간 SSE + 60초 복구');
 
       final bui = parseQuickBotDraft('부이 앱봇 뉴스 브리핑', isEnglish: false);
       expect(bui.mode, 'appbot');
