@@ -3990,6 +3990,10 @@ type RegisterWithAliasRequest = RegisterRequest & {
   bridge_mode?: string;
   peer_id?: string;
   host_capabilities?: unknown;
+  role?: string;
+  client_version?: string;
+  client_adapter?: string;
+  client_sha256?: string;
 };
 type PeerKind = "peer" | "openbot-host" | "openbot" | "service";
 type ServiceAdapterKind = "api" | "webhook" | "web" | "mcp";
@@ -5336,6 +5340,10 @@ const BUNDLE_FILES: Record<string, { rel: string; contentType: string }> = {
   "openbot_bridge.py": { rel: "./openbot_bridge.py", contentType: "text/x-python; charset=utf-8" },
   "herdr_bridge.py": { rel: "./herdr_bridge.py", contentType: "text/x-python; charset=utf-8" },
   "grokbot_bridge.py": { rel: "./grokbot_bridge.py", contentType: "text/x-python; charset=utf-8" },
+  "hermes_init.py": { rel: "./__init__.py", contentType: "text/x-python; charset=utf-8" },
+  "hermes_bridge.py": { rel: "./bridge.py", contentType: "text/x-python; charset=utf-8" },
+  "hermes_schemas.py": { rel: "./schemas.py", contentType: "text/x-python; charset=utf-8" },
+  "hermes_plugin.yaml": { rel: "./plugin.yaml", contentType: "text/yaml; charset=utf-8" },
   "service_bridge.py": { rel: "./service_bridge.py", contentType: "text/x-python; charset=utf-8" },
   "cli_bridge.py": { rel: "./cli_bridge.py", contentType: "text/x-python; charset=utf-8" },
   "install.sh": { rel: "./scripts/install.sh", contentType: "text/x-shellscript; charset=utf-8" },
@@ -5625,6 +5633,7 @@ function handleHeartbeat(body: HeartbeatRequest & {
   client_version?: string;
   client_adapter?: string;
   client_sha256?: string;
+  role?: string;
   update_status?: string;
   update_detail?: string;
 }): {
@@ -7222,6 +7231,7 @@ function createManagedPeer(body: Record<string, unknown>) {
   let serviceCfg: Omit<ServiceBotRow, "peer_id" | "updated_at"> | null = null;
   let status: "online" | "offline" = "offline";
   let role = normalizeTag(body.role, "peer");
+  const hasExplicitRole = typeof body.role === "string" && body.role.trim().length > 0;
   if (kind === "openbot") {
     role = normalizeTag(body.role, "openbot");
     if (!hostId || !agentId) {
@@ -7236,6 +7246,9 @@ function createManagedPeer(body: Record<string, unknown>) {
       throw new HostValidationError(
         "host is offline; install and start the bridge on that machine first",
         { host_id: hostId });
+    }
+    if (!hasExplicitRole && host.role === "hermes") {
+      role = "hermes";
     }
     const matchedAgent = hostAgents(hostId).find((agent) => agent.id === agentId);
     if (!matchedAgent) {

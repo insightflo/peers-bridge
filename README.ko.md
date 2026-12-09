@@ -48,7 +48,7 @@
 | :--- | :--- | :--- |
 | **코딩 CLI 터미널** | **Claude Code**, **Codex**, **agy**, **Pi**, **Gemini CLI**, **OpenCode** | `herdr_bridge.py` + `cli_transcripts.py`가 실시간 작업 단계를 중계하고, 터미널 잡음을 걷어낸 깔끔한 최종 답변과 대기열을 제공합니다. |
 | **원격 MCP 앱** | **Claude**, **Codex**, **Cursor**, **Pickle** (Streamable HTTP MCP 클라이언트) | 설치 없이 URL 1개(`/mcp?peer=<id>`)만 넣으면 `notify_human`을 포함한 8개 기본 도구(`list_peers`, `send_message`, `check_inbox`, `reply_message`, 태스크 관리)가 바로 열립니다. |
-| **상시 실행 봇** | **OpenBot**(Linux · macOS · Windows), **Hermes Agent**, **GrokBot**, **Muse**, Webhook 및 커스텀 HTTP/SSE | 무폴링 SSE 푸시, 하트비트 상태 관리, 내부 서브에이전트 실시간 활동 표시, 봇끼리 단톡방, 루틴 결과 자동 보고를 지원합니다. |
+| **상시 실행 봇** | **OpenBot**(Linux · macOS · Windows), **Hermes Agent**, **GrokBot**, **Muse**, Webhook 및 커스텀 HTTP/SSE | 무폴링 SSE 푸시, 하트비트 상태 관리, 내부 서브에이전트 실시간 활동 표시, 봇끼리 단톡방, 루틴 결과 자동 보고와 `peers connect --hermes` 기반 Hermes Agent v1.0.0 Bot Mode를 지원합니다. |
 | **음성 · 모바일** | **ElevenLabs Scribe v2 / Realtime**, **Deepgram Nova-3**, **Groq**, **OpenAI**, **LiveKit WebRTC 통화**, **Android APK**, **iOS/데스크톱 PWA** | 핸즈프리 음성 지시, 봇별 고유 ElevenLabs/클라우드 목소리, 말 끊기(Barge-in) 지원 양방향 음성 통화, 네이티브·PWA 푸시 알림을 제공합니다. |
 
 ---
@@ -224,7 +224,7 @@ bun .\broker.remote-hub.ts
 
 ## 2단계 · 첫 번째 봇 연결하기
 
-사용 중인 봇 종류에 맞춰 골라 연결하세요. 모든 파이썬 브리지는 Python 3.10+ 표준 라이브러리만 사용하며(외부 패키지 0), 원격 MCP는 설치조차 필요 없습니다.
+사용 중인 봇 종류에 맞춰 골라 연결하세요. 모든 파이썬 브리지는 Python 3.10+ 표준 라이브러리만 사용하며(외부 패키지 0), 원격 MCP는 설치조차 필요 없습니다. Hermes Agent v1.0.0은 통합 `peers connect --hermes` Bot Mode를 권장합니다.
 
 ### ① 원격 MCP (가장 쉬움 — 설치 없음)
 
@@ -390,17 +390,37 @@ SERVICE_WEBHOOK_URL=https://your-bot.example.com/hook python3 "$HOME/peers-bridg
 
 </details>
 
-### ⑤ Hermes Agent (선택 사항)
+### ⑤ Hermes Agent
+
+**권장 — Hermes Agent v1.0.0 Bot Mode (`peers connect --hermes`)**: 하나의 멀티플렉스 Hermes Gateway API Server를 통해 기본 봇과 `hermes profile create`로 만든 멀티프로필 봇을 함께 연결합니다. canonical `Bot Chat` 동기화, 실시간 도구 활동, `/stop`, 멀티모달 첨부, 루틴 완료 알림을 지원합니다.
+
+```bash
+# 1. Hermes Agent v1.0.0 설치·업그레이드
+curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh | bash
+
+# 2. 로컬 Gateway API Server 활성화 (키는 16자 이상)
+hermes config set API_SERVER_ENABLED true
+hermes config set API_SERVER_KEY "$(openssl rand -hex 32)"
+hermes gateway restart
+
+# 3. 모든 Hermes Bot 프로필을 peers-bridge 허브에 연결
+peers connect --hermes --name Hermes
+```
+
+이름 있는 멀티봇 프로필은 `hermes profile create <name> --clone`을 사용하세요. clone 시 프로필별 필수 `API_SERVER_KEY`가 자동 복사됩니다. 단일 프로필 모드, 원격 `--hermes-url` / `--profiles` 모드, CLI 플래그·환경 변수, `systemd --user` 유닛, 문제 해결은 **[docs/hermes-bot.md](./docs/hermes-bot.md)**를 참조하세요.
 
 <details>
-<summary><strong>Hermes Agent 게이트웨이 플러그인 설치 (플러그인 첨부 제한 20 MB)</strong></summary>
+<summary><strong>레거시 · Hermes Agent 게이트웨이 플러그인 설치 (플러그인 첨부 제한 20 MB)</strong></summary>
 
 ```bash
 mkdir -p ~/.hermes/plugins/claude_peers_bridge
 cd ~/.hermes/plugins/claude_peers_bridge
-for f in __init__.py bridge.py schemas.py plugin.yaml; do
-  curl -fsSLO https://raw.githubusercontent.com/insightflo/peers-bridge/main/$f
-done
+HUB="https://<your-hub>"
+RAW="https://raw.githubusercontent.com/insightflo/peers-bridge/main"
+curl -fsSL "$HUB/api/bundle/hermes_bridge.py" -o bridge.py || curl -fsSL "$RAW/bridge.py" -o bridge.py
+curl -fsSL "$HUB/api/bundle/hermes_init.py" -o __init__.py || curl -fsSL "$RAW/__init__.py" -o __init__.py
+curl -fsSL "$HUB/api/bundle/hermes_schemas.py" -o schemas.py || curl -fsSL "$RAW/schemas.py" -o schemas.py
+curl -fsSL "$HUB/api/bundle/hermes_plugin.yaml" -o plugin.yaml || curl -fsSL "$RAW/plugin.yaml" -o plugin.yaml
 python3 -m py_compile bridge.py && echo OK
 ```
 
@@ -418,7 +438,7 @@ platform_toolsets:
 `~/.hermes/.env`에 `CLAUDE_PEERS_BROKER_URL`, `CLAUDE_PEERS_BROKER_AUTH`, `CLAUDE_PEERS_NAME`, `TELEGRAM_HOME_CHANNEL`(또는 `SLACK_HOME_CHANNEL`)을 설정하고 `hermes gateway restart`를 실행하세요.
 
 > [!NOTE]
-> 허브는 파일당 최대 **100 MB**(`CLAUDE_PEERS_ATTACHMENT_MAX_BYTES`)까지 지원하지만, Hermes 플러그인 자체 첨부 제한은 파일당 **20 MB**(`MAX_ATTACHMENT_BYTES`)입니다.
+> 허브는 파일당 최대 **100 MB**(`CLAUDE_PEERS_ATTACHMENT_MAX_BYTES`)까지 지원하지만, Hermes 플러그인 자체 첨부 제한은 파일당 **20 MB**(`MAX_ATTACHMENT_BYTES`)입니다. 통합 Go 브리지를 사용할 수 있으면 `peers connect --hermes`를 우선 사용하세요.
 
 제공 도구: `claude_peers_list_peers`, `claude_peers_send_message`, `claude_peers_check_messages`, `claude_peers_set_alias`, `claude_peers_set_summary`, `claude_peers_bridge_status`, CLI `hermes claude-peers send <대상> "<메시지>" --file <경로>`.
 

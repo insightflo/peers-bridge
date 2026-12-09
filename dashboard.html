@@ -3687,12 +3687,32 @@ const isHost = peer => peer.kind === 'openbot-host';
 const isAgent = peer => peer.kind === 'openbot';
 const isService = peer => peer && (peer.kind === 'service' || !!peer.service_config);
 const isHuman = peer => peer && text(peer.role).toLowerCase() === 'human';
+function hermesLegacyPluginUpdateCommand() {
+ const origin = text(typeof location !== 'undefined' && location.origin ? location.origin : 'http://127.0.0.1:7899');
+ const rawBase = 'https://raw.githubusercontent.com/insightflo/peers-bridge/main';
+ return [
+  'mkdir -p ~/.hermes/plugins/claude_peers_bridge',
+  'cd ~/.hermes/plugins/claude_peers_bridge',
+  'curl -fsSL "' + origin + '/api/bundle/hermes_bridge.py" -o bridge.py || curl -fsSL "' + rawBase + '/bridge.py" -o bridge.py',
+  'curl -fsSL "' + origin + '/api/bundle/hermes_init.py" -o __init__.py || curl -fsSL "' + rawBase + '/__init__.py" -o __init__.py',
+  'curl -fsSL "' + origin + '/api/bundle/hermes_schemas.py" -o schemas.py || curl -fsSL "' + rawBase + '/schemas.py" -o schemas.py',
+  'curl -fsSL "' + origin + '/api/bundle/hermes_plugin.yaml" -o plugin.yaml || curl -fsSL "' + rawBase + '/plugin.yaml" -o plugin.yaml',
+  'python3 -m py_compile bridge.py && echo OK',
+ ].join('\n');
+}
 function resolvedPeerAdapter(peer) {
- return text(peer && peer.client_adapter).trim() || ((peer && (isHost(peer) || isAgent(peer))) ? 'openbot_bridge.py' : 'peers_client.py');
+ const explicitAdapter = text(peer && peer.client_adapter).trim();
+ if (explicitAdapter) return explicitAdapter;
+ const role = text(peer && peer.role).trim().toLowerCase();
+ if (role === 'hermes') return 'peers';
+ return (peer && (isHost(peer) || isAgent(peer))) ? 'openbot_bridge.py' : 'peers_client.py';
 }
 function adapterUpdateCommand(peer) {
+ const explicitAdapter = text(peer && peer.client_adapter).trim();
+ if (explicitAdapter === 'claude_peers_bridge') return hermesLegacyPluginUpdateCommand();
  const adapter = resolvedPeerAdapter(peer);
- if (adapter === 'peers' || adapter.startsWith('peers-')) return 'peers self-update';
+ const role = text(peer && peer.role).trim().toLowerCase();
+ if (adapter === 'peers' || adapter === 'peers-go' || adapter.startsWith('peers-') || (!explicitAdapter && role === 'hermes')) return 'peers self-update';
  return adapter === 'peers_client.py'
   ? 'python3 ~/.peers-bridge/peers_client.py update'
   : ('python3 ' + adapter + ' --self-update');
@@ -3701,8 +3721,9 @@ function peerUpdateMode(peer) {
  const explicit = text(peer && peer.update_mode).trim();
  if (explicit) return explicit;
  const adapter = resolvedPeerAdapter(peer);
+ if (adapter === 'claude_peers_bridge') return 'manual';
  if (peer && (isHost(peer) || isAgent(peer))) return 'remote_bridge';
- if (adapter === 'peers' || adapter.startsWith('peers-')) return 'remote_bridge';
+ if (adapter === 'peers' || adapter === 'peers-go' || adapter.startsWith('peers-')) return 'remote_bridge';
  return adapter !== 'peers_client.py' ? 'remote_bridge' : 'bot_chat';
 }
 function peerRemoteUpdateStatus(peer) {
@@ -6341,6 +6362,20 @@ const ONBOARDING_BOT_TEMPLATES = Object.freeze([
   registerKind: 'service',
   presetKey: 'pickle',
  },
+ {
+  id: 'hermes',
+  category: 'cli',
+  nameKo: 'Hermes Bot',
+  nameEn: 'Hermes Bot',
+  badgeKo: '로컬 게이트웨이',
+  badgeEn: 'Local Gateway',
+  transport: 'peers connect --hermes',
+  descKo: 'Hermes Agent v1.0.0 Bot Mode의 기본·멀티프로필 봇을 한 번에 연결합니다.',
+  descEn: 'Connect Hermes Agent v1.0.0 Bot Mode default and multi-profile bots together.',
+  registerKind: 'wizard',
+  presetKey: 'hermes',
+  avatar: 'hermes',
+ },
 ]);
 function computeWorkspaceOnboardingSteps(ws = {}) {
  const src = ws && typeof ws === 'object' ? ws : {};
@@ -6536,6 +6571,7 @@ function detectOnlineTemplateIds(botList) {
    b.alias,
    b.id,
    b.kind,
+   b.agent_id,
    b.client_adapter,
    b.service_config && b.service_config.provider,
    b.service_config && b.service_config.adapter,
@@ -6546,6 +6582,7 @@ function detectOnlineTemplateIds(botList) {
   if (hay.includes('claude')) found.add('claude');
   if (hay.includes('codex')) found.add('codex');
   if (hay.includes('pickle') || hay.includes('bui') || hay.includes('피클') || hay.includes('부이')) found.add('pickle');
+  if (String(b.role || '').toLowerCase() === 'hermes' || hay.includes('hermes') || hay.includes('claude_peers_bridge')) found.add('hermes');
  }
  return [...found];
 }
@@ -10470,6 +10507,8 @@ function defaultMcpFormatForPeer(peer) {
  const kind = text(peer.kind).trim().toLowerCase();
  const roleAlias = (text(peer.role) + ' ' + text(peer.alias) + ' ' + text(peer.id)).toLowerCase();
  const hay = (role + ' ' + provider + ' ' + roleAlias).toLowerCase();
+ if (adapter === 'claude_peers_bridge') return 'cli-bot';
+ if (adapter === 'peers' || adapter === 'peers-go' || adapter.startsWith('peers-') || (!adapter && role === 'hermes')) return 'cli-bot';
  if (
   role === 'pickle' || provider === 'pickle'
   || hay.includes('pickle') || hay.includes('appbot')
@@ -10728,6 +10767,7 @@ function brokerAuthInstallerArg(tok) {
 }
 function buildInstallWizardSteps(target, includeTok) {
  if (target === 'openbot-linux' || target === 'openbot-mac') target = 'herdr';
+ if (!['appbot', 'cloud', 'mcp', 'herdr', 'hermes'].includes(target)) target = 'mcp';
  const origin = text(location.origin || 'http://127.0.0.1:7899');
  const tok = installWizardToken(includeTok);
  if (target === 'appbot') {
@@ -11018,60 +11058,72 @@ function buildInstallWizardSteps(target, includeTok) {
    },
   ];
  }
- // hermes
- const hermesInstall = [
-  'mkdir -p ~/.hermes/plugins/claude_peers_bridge',
-  'cd ~/.hermes/plugins/claude_peers_bridge',
-  'for f in __init__.py bridge.py schemas.py plugin.yaml; do',
-  '  curl -fsSLO https://raw.githubusercontent.com/insightflo/peers-bridge/main/$f',
-  'done',
-  'python3 -m py_compile bridge.py && echo OK',
- ].join('\n');
- const hermesCfg = [
-  '# ~/.hermes/config.yaml 에 추가:',
-  'plugins:',
-  '  enabled:',
-  '    - claude-peers-bridge',
-  'platform_toolsets:',
-  '  telegram: # 또는 slack, discord',
-  '    - claude-peers',
- ].join('\n');
- const hermesEnv = [
-  '# ~/.hermes/.env 에 추가:',
-  ...hubEnvFileLines(origin, tok, ['CLAUDE_PEERS_NAME=Hermes-Cloud']),
- ].join('\n');
- return [
-  {
-   titleKo: '1단계 · Hermes 플러그인 파일 받기',
-   titleEn: 'Step 1 · Download Hermes Plugin Files',
-   descKo: 'Hermes 머신에 claude_peers_bridge 플러그인을 설치합니다. 수신 첨부파일은 ~/.peers-bridge/attachments에 자동 저장됩니다.',
-   descEn: 'Install the claude_peers_bridge plugin on your Hermes machine. Incoming attachments save to ~/.peers-bridge/attachments.',
-   cmds: [
-    { titleKo: '플러그인 다운로드 & 문법 검증', titleEn: 'Download plugin & verify syntax', cmd: hermesInstall },
-   ],
-  },
-  {
-   titleKo: '2단계 · config.yaml & .env 설정',
-   titleEn: 'Step 2 · Configure config.yaml & .env',
-   descKo: '플러그인과 게이트웨이 toolset을 활성화하고 허브 주소·토큰을 등록하세요.',
-   descEn: 'Enable the plugin & gateway platform_toolsets, then add hub URL and token to ~/.hermes/.env.',
-   cmds: [
-    { titleKo: '~/.hermes/config.yaml 설정', titleEn: '~/.hermes/config.yaml snippet', cmd: hermesCfg },
-    { titleKo: '~/.hermes/.env 설정', titleEn: '~/.hermes/.env snippet', cmd: hermesEnv },
-   ],
-  },
-  {
-   titleKo: '3단계 · Hermes 게이트웨이 재시작 & 확인',
-   titleEn: 'Step 3 · Restart Hermes Gateway & Verify',
-   descKo: '게이트웨이를 재시작하면 Hermes가 일반 피어로 자동 등록됩니다. 자세한 CLI/툴 목록은 GitHub README를 참고하세요.',
-   descEn: 'Restart the gateway so Hermes registers as a live peer. See the GitHub README for full tool & CLI docs.',
-   cmds: [
-    { titleKo: '게이트웨이 재시작', titleEn: 'Restart Hermes gateway', cmd: 'hermes gateway restart' },
-   ],
-   docLink: { labelKo: '📖 GitHub README (Hermes 전체 안내)', labelEn: '📖 GitHub README (Full Hermes Guide)', href: 'https://github.com/insightflo/peers-bridge#readme' },
-   liveCheck: true,
-  },
- ];
+ if (target === 'hermes') {
+  const hermesApiSetup = [
+   'hermes config set API_SERVER_ENABLED true',
+   'hermes config set API_SERVER_KEY "<strong-key-at-least-16-chars>"',
+   'hermes gateway restart',
+  ].join('\n');
+  const hermesConnectSetup = [
+   'mkdir -p ~/.config/peers-bridge',
+   'touch ~/.config/peers-bridge/hub.env',
+   'chmod 600 ~/.config/peers-bridge/hub.env',
+   "cat > ~/.config/peers-bridge/hub.env <<'EOF'",
+   ...hubEnvFileLines(origin, tok, ['CLAUDE_PEERS_NAME=Hermes']),
+   'EOF',
+   'chmod 600 ~/.config/peers-bridge/hub.env',
+   'peers --env-file ~/.config/peers-bridge/hub.env --name Hermes connect --hermes',
+  ].join('\n');
+  const hermesMultiProfile = [
+   'hermes profile create <name> --clone   # clones the default profile including API_SERVER_KEY',
+   'peers --env-file ~/.config/peers-bridge/hub.env --name Hermes connect --hermes --profiles default,<name>',
+  ].join('\n');
+  const rawBase = 'https://raw.githubusercontent.com/insightflo/peers-bridge/main';
+  const legacyHermesInstall = [
+   'mkdir -p ~/.hermes/plugins/claude_peers_bridge',
+   'cd ~/.hermes/plugins/claude_peers_bridge',
+   'curl -fsSL "' + origin + '/api/bundle/hermes_bridge.py" -o bridge.py || curl -fsSL "' + rawBase + '/bridge.py" -o bridge.py',
+   'curl -fsSL "' + origin + '/api/bundle/hermes_init.py" -o __init__.py || curl -fsSL "' + rawBase + '/__init__.py" -o __init__.py',
+   'curl -fsSL "' + origin + '/api/bundle/hermes_schemas.py" -o schemas.py || curl -fsSL "' + rawBase + '/schemas.py" -o schemas.py',
+   'curl -fsSL "' + origin + '/api/bundle/hermes_plugin.yaml" -o plugin.yaml || curl -fsSL "' + rawBase + '/plugin.yaml" -o plugin.yaml',
+   'python3 -m py_compile bridge.py && echo OK',
+  ].join('\n');
+  return [
+   {
+    titleKo: '1단계 · Hermes Gateway API Server 켜기',
+    titleEn: 'Step 1 · Enable the Hermes Gateway API Server',
+    descKo: 'Hermes Agent v1.0.0 Bot Mode는 127.0.0.1:8642의 단일 멀티플렉스 게이트웨이를 사용합니다. API_SERVER_KEY는 16자 이상이어야 하고, 이름 있는 프로필(~/.hermes/profiles/<name>/.env)에는 각각 키가 필요합니다.',
+    descEn: 'Hermes Agent v1.0.0 Bot Mode uses one multiplexed gateway on 127.0.0.1:8642. API_SERVER_KEY must be at least 16 characters, and each named profile under ~/.hermes/profiles/<name>/.env needs its own key.',
+    cmds: [
+     { titleKo: 'API Server 활성화·강한 키 설정·재시작', titleEn: 'Enable API Server, set a strong key, restart', cmd: hermesApiSetup },
+    ],
+   },
+   {
+    titleKo: '2단계 · peers connect --hermes 실행 (권장)',
+    titleEn: 'Step 2 · Run peers connect --hermes (Recommended)',
+    descKo: '통합 peers 브리지가 기본 프로필과 hermes profile create로 만든 모든 봇을 자동 발견해 허브에 연결합니다. canonical Bot Chat, 실시간 루틴·도구 활동, Hermes 아바타를 지원합니다.',
+    descEn: 'The unified peers bridge auto-discovers the default profile and every hermes profile create bot, then connects them to the hub with canonical Bot Chat sync, real-time routine/tool activity, and the Hermes avatar.',
+    cmds: [
+     { titleKo: '허브 env 저장 후 멀티봇 브리지 실행', titleEn: 'Save hub env, then run the multi-bot bridge', cmd: hermesConnectSetup },
+    ],
+    docLink: { labelKo: '📖 Hermes Bot Mode 전체 가이드', labelEn: '📖 Full Hermes Bot Mode Guide', href: 'https://github.com/insightflo/peers-bridge/blob/main/docs/hermes-bot.md' },
+    liveCheck: true,
+   },
+   {
+    titleKo: '3단계 · 선택 · 멀티봇 프로필 또는 레거시 플러그인',
+    titleEn: 'Step 3 · Optional Multi-Bot Profiles or Legacy Plugin',
+    descKo: 'hermes profile create <name> --clone은 API_SERVER_KEY를 자동 복사합니다. 통합 peers 브리지를 쓸 수 없는 경우에만 아래 레거시 게이트웨이 플러그인을 펼쳐 사용하세요.',
+    descEn: 'hermes profile create <name> --clone copies API_SERVER_KEY automatically. Open the legacy gateway plugin only when the unified peers bridge cannot run.',
+    cmds: [
+     { titleKo: '멀티봇 프로필 복제·연결 예시', titleEn: 'Clone and connect multi-bot profiles', cmd: hermesMultiProfile },
+    ],
+    extraDetails: { summaryKo: '레거시 · Hermes 게이트웨이 플러그인 설치', summaryEn: 'Legacy · Hermes gateway plugin install', titleKo: '레거시 claude_peers_bridge 플러그인 다운로드', titleEn: 'Legacy claude_peers_bridge plugin download', cmd: legacyHermesInstall },
+    docLink: { labelKo: '📖 docs/hermes-bot.md', labelEn: '📖 docs/hermes-bot.md', href: 'https://github.com/insightflo/peers-bridge/blob/main/docs/hermes-bot.md' },
+    liveCheck: true,
+   },
+  ];
+ }
+ return buildInstallWizardSteps('mcp', includeTok);
 }
 function renderInstallWizard() {
  const root = $('installWizardBody');
@@ -23728,6 +23780,16 @@ function syncR5StaticLang() {
   gsPendingTemplateId = tpl.id;
   closeGetStartedDialog(false);
   const form = $('registerForm');
+  if (tpl.id === 'hermes' || tpl.registerKind === 'wizard') {
+   setInspectorCollapsed(false); setTab('peers');
+   installWizTarget = 'hermes'; installWizStep = 1; installWizDone.clear();
+   $('installDetails').open = true;
+   if ($('installHermesDetails')) $('installHermesDetails').open = true;
+   renderInstallWizard();
+   ensureMcpTokenLoaded();
+   $('installDetails').scrollIntoView({ block: 'start' });
+   return;
+  }
   if (tpl.registerKind === 'openbot') {
    openRegisterModal('openbot');
   } else if (tpl.registerKind === 'service') {
