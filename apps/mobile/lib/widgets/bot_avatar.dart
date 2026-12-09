@@ -92,11 +92,13 @@ class BotAvatarShapeSpec {
     required this.id,
     required this.nameKo,
     required this.nameEn,
+    required this.highlight,
   });
 
   final String id;
   final String nameKo;
   final String nameEn;
+  final SlimeHighlightSpec highlight;
 
   String label(AppStrings s) => s.isEnglish ? nameEn : nameKo;
 }
@@ -257,12 +259,56 @@ const List<BotAvatarCharacterSpec> kBotAvatarCharacters = [
   ),
 ];
 
-/// Canonical 4 bot avatar shapes (synced with Broker & Web).
+/// Canonical 4 bot avatar body shapes (synced with Broker & Web).
 const List<BotAvatarShapeSpec> kBotAvatarShapes = [
-  BotAvatarShapeSpec(id: 'circle', nameKo: '원형', nameEn: 'Circle'),
-  BotAvatarShapeSpec(id: 'squircle', nameKo: '스쿼클', nameEn: 'Squircle'),
-  BotAvatarShapeSpec(id: 'hex', nameKo: '육각형', nameEn: 'Hex'),
-  BotAvatarShapeSpec(id: 'badge', nameKo: '배지', nameEn: 'Badge'),
+  BotAvatarShapeSpec(
+    id: 'circle',
+    nameKo: '원형',
+    nameEn: 'Circle',
+    highlight: SlimeHighlightSpec(
+      cx: 36,
+      cy: 26,
+      rx: 19,
+      ry: 10,
+      rotationDeg: -28,
+    ),
+  ),
+  BotAvatarShapeSpec(
+    id: 'squircle',
+    nameKo: '네모',
+    nameEn: 'Square',
+    highlight: SlimeHighlightSpec(
+      cx: 35,
+      cy: 25,
+      rx: 22,
+      ry: 10,
+      rotationDeg: -22,
+    ),
+  ),
+  BotAvatarShapeSpec(
+    id: 'hex',
+    nameKo: '육각',
+    nameEn: 'Hexagon',
+    highlight: SlimeHighlightSpec(
+      cx: 37,
+      cy: 25,
+      rx: 19,
+      ry: 10,
+      rotationDeg: -24,
+    ),
+  ),
+  BotAvatarShapeSpec(
+    id: 'badge',
+    nameKo: '물결',
+    nameEn: 'Scallop',
+    highlight: SlimeHighlightSpec(
+      cx: 37,
+      cy: 27,
+      rx: 18,
+      ry: 9,
+      rotationDeg: -24,
+    ),
+  ),
 ];
 
 /// Canonical 8 bot avatar color palettes (synced with Broker, Web & v2 PNGs).
@@ -562,10 +608,85 @@ ResolvedBotAvatar resolveBotAvatar(PeerInfo peer) {
   );
 }
 
-/// Builds the normalized `0..100` cubic-bezier organic slime silhouette [Path]
-/// for any of the 14 canonical bot characters (exact parity with Web & v2 PNGs).
-Path buildSlimeBodyPath(String characterId) {
-  final clean = characterId.trim().toLowerCase();
+String _canonicalSlimeShapeId(String shape) {
+  final clean = shape.trim().toLowerCase();
+  return kBotAvatarShapeIds.contains(clean) ? clean : 'circle';
+}
+
+/// Builds the normalized `0..100` cubic-bezier organic slime body silhouette
+/// [Path] for one of the 4 canonical `avatar.shape` values (`circle`,
+/// `squircle`, `hex`, `badge`), matching Web verbatim.
+Path buildSlimeBodyPathForShape(String shape) {
+  final canonical = _canonicalSlimeShapeId(shape);
+  return _cachedSlimeShapePaths.putIfAbsent(
+    canonical,
+    () => _createSlimeShapePath(canonical),
+  );
+}
+
+final Map<String, Path> _cachedSlimeShapePaths = <String, Path>{};
+
+Path _createSlimeShapePath(String shape) {
+  switch (shape) {
+    case 'squircle':
+      return Path()
+        ..moveTo(50, 10)
+        ..cubicTo(80, 10, 90, 20, 90, 50)
+        ..cubicTo(90, 80, 80, 90, 50, 90)
+        ..cubicTo(20, 90, 10, 80, 10, 50)
+        ..cubicTo(10, 20, 20, 10, 50, 10)
+        ..close();
+    case 'hex':
+      return Path()
+        ..moveTo(50, 8)
+        ..cubicTo(59, 8, 78, 19, 85, 27)
+        ..cubicTo(91, 34, 91, 42, 91, 50)
+        ..cubicTo(91, 58, 91, 66, 85, 73)
+        ..cubicTo(78, 81, 59, 92, 50, 92)
+        ..cubicTo(41, 92, 22, 81, 15, 73)
+        ..cubicTo(9, 66, 9, 58, 9, 50)
+        ..cubicTo(9, 42, 9, 34, 15, 27)
+        ..cubicTo(22, 19, 41, 8, 50, 8)
+        ..close();
+    case 'badge':
+      return Path()
+        ..moveTo(50, 9)
+        ..cubicTo(59, 9, 64, 15, 71, 16)
+        ..cubicTo(79, 17, 85, 23, 85, 31)
+        ..cubicTo(85, 38, 91, 43, 91, 50)
+        ..cubicTo(91, 57, 85, 62, 85, 69)
+        ..cubicTo(85, 77, 79, 83, 71, 84)
+        ..cubicTo(64, 85, 59, 91, 50, 91)
+        ..cubicTo(41, 91, 36, 85, 29, 84)
+        ..cubicTo(21, 83, 15, 77, 15, 69)
+        ..cubicTo(15, 62, 9, 57, 9, 50)
+        ..cubicTo(9, 43, 15, 38, 15, 31)
+        ..cubicTo(15, 23, 21, 17, 29, 16)
+        ..cubicTo(36, 15, 41, 9, 50, 9)
+        ..close();
+    case 'circle':
+    default:
+      return Path()
+        ..moveTo(50, 9)
+        ..cubicTo(74, 9, 91, 26, 91, 50)
+        ..cubicTo(91, 74, 74, 91, 50, 91)
+        ..cubicTo(26, 91, 9, 74, 9, 50)
+        ..cubicTo(9, 26, 26, 9, 50, 9)
+        ..close();
+  }
+}
+
+/// Builds a normalized `0..100` cubic-bezier organic slime silhouette [Path].
+///
+/// If [id] matches one of the 4 canonical body shape IDs (`circle`, `squircle`,
+/// `hex`, `badge`), routes directly to [buildSlimeBodyPathForShape]. Otherwise
+/// retains backward-compatible per-character silhouette lookup across the 14
+/// canonical bot character IDs.
+Path buildSlimeBodyPath(String id) {
+  final clean = id.trim().toLowerCase();
+  if (kBotAvatarShapeIds.contains(clean)) {
+    return buildSlimeBodyPathForShape(clean);
+  }
   return _cachedSlimeBodyPaths.putIfAbsent(clean, () => _createSlimeBodyPath(clean));
 }
 
@@ -716,13 +837,18 @@ Path _createSlimeBodyPath(String id) {
   }
 }
 
-/// Pure Flutter vector `CustomPainter` rendering one of the 14 velvety 3D jelly
-/// slime characters in a normalized `0..100` coordinate space scaled by
-/// `size / 100`, complete with pillowy radial shading, inner rim highlight,
-/// cushion specular, 14 charcoal ink eye styles, and living state motion.
+/// Pure Flutter vector `CustomPainter` rendering a frameless velvety 3D jelly
+/// slime in a normalized `0..100` coordinate space scaled by `size / 100`.
+///
+/// The slime body silhouette morphs directly by [shape] (`circle`, `squircle`,
+/// `hex`, `badge`), while [character] (`openbot`..`sunbeam`) selects one of the
+/// 14 expressive charcoal ink eye styles (or peaceful sleepy arcs when offline),
+/// complete with pillowy radial shading, inner rim highlight, shape-matched
+/// cushion specular, subtle ambient shadow, and living state motion.
 class SlimeAvatarPainter extends CustomPainter {
   SlimeAvatarPainter({
     required this.character,
+    this.shape = 'circle',
     required this.palette,
     this.slimeState = BotSlimeState.online,
     this.progress = 0.0,
@@ -736,6 +862,7 @@ class SlimeAvatarPainter extends CustomPainter {
   static const Color kRimShadow = Color(0xFF1A1228);
 
   final String character;
+  final String shape;
   final BotAvatarColorSpec palette;
   final BotSlimeState slimeState;
   final double progress;
@@ -858,10 +985,11 @@ class SlimeAvatarPainter extends CustomPainter {
     if (size.isEmpty) return;
 
     final spec = findBotAvatarCharacter(character);
-    final bodyPath = buildSlimeBodyPath(spec.id);
+    final shapeSpec = findBotAvatarShape(shape);
+    final bodyPath = buildSlimeBodyPathForShape(shapeSpec.id);
     final rawBounds = bodyPath.getBounds();
     final bodyBounds = rawBounds.isEmpty
-        ? const Rect.fromLTWH(10, 10, 80, 80)
+        ? const Rect.fromLTWH(9, 9, 82, 82)
         : rawBounds;
 
     final scale = size.shortestSide / 100.0;
@@ -889,6 +1017,26 @@ class SlimeAvatarPainter extends CustomPainter {
     }
     canvas.scale(frame.bodyScaleX, frame.bodyScaleY);
     canvas.translate(-50.0, -54.0);
+
+    // 0. Subtle soft ambient drop shadow beneath the frameless slime silhouette
+    //    (layered translucent offsets; zero heavy blur animation overhead).
+    canvas.save();
+    canvas.translate(0.0, 3.2);
+    final outerShadowPaint = Paint()
+      ..isAntiAlias = true
+      ..style = PaintingStyle.fill
+      ..color = kRimShadow.withValues(alpha: 0.11);
+    canvas.drawPath(bodyPath, outerShadowPaint);
+    canvas.restore();
+
+    canvas.save();
+    canvas.translate(0.0, 1.5);
+    final innerShadowPaint = Paint()
+      ..isAntiAlias = true
+      ..style = PaintingStyle.fill
+      ..color = kRimShadow.withValues(alpha: 0.09);
+    canvas.drawPath(bodyPath, innerShadowPaint);
+    canvas.restore();
 
     // 1. Pillowy 3D velvety radial gradient fill.
     final bodyPaint = Paint()
@@ -928,8 +1076,8 @@ class SlimeAvatarPainter extends CustomPainter {
       ).createShader(bodyBounds);
     canvas.drawPath(bodyPath, rimPaint);
 
-    // 3. Soft top-left cushion highlight ellipse (true elliptical radial gradient).
-    final hi = spec.highlight;
+    // 3. Soft top-left cushion highlight ellipse matched to body shape.
+    final hi = shapeSpec.highlight;
     canvas.save();
     canvas.translate(hi.cx, hi.cy);
     canvas.rotate(hi.rotationDeg * math.pi / 180.0);
@@ -951,6 +1099,14 @@ class SlimeAvatarPainter extends CustomPainter {
     canvas.drawOval(unitRect, hiPaint);
     canvas.restore(); // highlight transform
     canvas.restore(); // body clip
+
+    // Subtle hairline silhouette definition for crisp edges on light surfaces.
+    final edgePaint = Paint()
+      ..isAntiAlias = true
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0
+      ..color = palette.slimeDeep.withValues(alpha: 0.22);
+    canvas.drawPath(bodyPath, edgePaint);
 
     // 4. Minimal charcoal ink eyes (or peaceful closed arcs when offline).
     canvas.save();
@@ -1162,6 +1318,7 @@ class SlimeAvatarPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant SlimeAvatarPainter oldDelegate) =>
       oldDelegate.character != character ||
+      oldDelegate.shape != shape ||
       oldDelegate.palette.id != palette.id ||
       oldDelegate.slimeState != slimeState ||
       oldDelegate.progress != progress ||
@@ -1269,100 +1426,9 @@ class SlimeAvatarPainter extends CustomPainter {
     ..quadraticBezierTo(65.5, 42, 73, 53);
 }
 
-Path _buildAvatarShapePath(String shape, Size size, {double inset = 0}) {
-  final w = size.width;
-  final h = size.height;
-  final rect = Rect.fromLTWH(
-    inset,
-    inset,
-    math.max(0, w - inset * 2),
-    math.max(0, h - inset * 2),
-  );
-  switch (shape) {
-    case 'squircle':
-      final radius = Radius.circular(rect.shortestSide * 0.28);
-      return Path()..addRRect(RRect.fromRectAndRadius(rect, radius));
-    case 'hex':
-      final rw = rect.width;
-      final rh = rect.height;
-      final ox = rect.left;
-      final oy = rect.top;
-      return Path()
-        ..moveTo(ox + rw * 0.50, oy + rh * 0.02)
-        ..lineTo(ox + rw * 0.95, oy + rh * 0.26)
-        ..lineTo(ox + rw * 0.95, oy + rh * 0.74)
-        ..lineTo(ox + rw * 0.50, oy + rh * 0.98)
-        ..lineTo(ox + rw * 0.05, oy + rh * 0.74)
-        ..lineTo(ox + rw * 0.05, oy + rh * 0.26)
-        ..close();
-    case 'badge':
-      return Path()
-        ..addRRect(
-          RRect.fromRectAndCorners(
-            rect,
-            topLeft: Radius.elliptical(rect.width * 0.44, rect.height * 0.36),
-            topRight: Radius.elliptical(rect.width * 0.44, rect.height * 0.36),
-            bottomLeft: Radius.elliptical(
-              rect.width * 0.50,
-              rect.height * 0.64,
-            ),
-            bottomRight: Radius.elliptical(
-              rect.width * 0.50,
-              rect.height * 0.64,
-            ),
-          ),
-        );
-    case 'circle':
-    default:
-      return Path()..addOval(rect);
-  }
-}
-
-class _BotAvatarShapeClipper extends CustomClipper<Path> {
-  const _BotAvatarShapeClipper(this.shape);
-
-  final String shape;
-
-  @override
-  Path getClip(Size size) => _buildAvatarShapePath(shape, size);
-
-  @override
-  bool shouldReclip(covariant _BotAvatarShapeClipper oldClipper) =>
-      oldClipper.shape != shape;
-}
-
-class _BotAvatarRingPainter extends CustomPainter {
-  const _BotAvatarRingPainter({
-    required this.shape,
-    required this.color,
-    required this.strokeWidth,
-  });
-
-  final String shape;
-  final Color color;
-  final double strokeWidth;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final path = _buildAvatarShapePath(shape, size, inset: strokeWidth / 2);
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
-      ..strokeJoin = StrokeJoin.round
-      ..isAntiAlias = true;
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _BotAvatarRingPainter oldDelegate) =>
-      oldDelegate.shape != shape ||
-      oldDelegate.color != color ||
-      oldDelegate.strokeWidth != strokeWidth;
-}
-
-/// Renders a bot peer's living animated 3D vector slime (`SlimeAvatarPainter`)
-/// inside its chosen shape & color backdrop/ring, with GPU-smooth state-aware
+/// Renders a bot peer's frameless floating 3D vector slime
+/// (`SlimeAvatarPainter`) whose body outline morphs directly by `avatar.shape`
+/// (`circle`, `squircle`, `hex`, `badge`), with GPU-smooth state-aware
 /// breathing, blinking, busy bounce, and offline sleepy eyes.
 class BotAvatarWidget extends StatefulWidget {
   const BotAvatarWidget({
@@ -1511,7 +1577,6 @@ class _BotAvatarWidgetState extends State<BotAvatarWidget>
 
   @override
   Widget build(BuildContext context) {
-    final brightness = Theme.of(context).brightness;
     final resolved = widget.peer != null
         ? resolveBotAvatar(widget.peer!)
         : const ResolvedBotAvatar(
@@ -1537,30 +1602,18 @@ class _BotAvatarWidgetState extends State<BotAvatarWidget>
     final slimeState = _effectiveSlimeState;
     final effectiveOffline =
         widget.isOffline || slimeState == BotSlimeState.offline;
-    final bgColor = palette.bgFor(brightness);
-    final ringColor = effectiveOffline
-        ? palette.ringFor(brightness).withValues(alpha: 0.48)
-        : palette.ringFor(brightness);
-    final strokeWidth = widget.size >= 64
-        ? 2.6
-        : widget.size >= 40
-        ? 2.0
-        : 1.5;
-    final innerPad = widget.size * 0.06;
     final shouldAnimate = _shouldRunContinuousTicker(context);
     final phaseOffset = _phaseOffsetFor(character);
 
-    final innerContent = Container(
+    Widget visual = SizedBox(
       width: widget.size,
       height: widget.size,
-      color: bgColor,
-      padding: EdgeInsets.all(innerPad),
-      alignment: Alignment.center,
       child: RepaintBoundary(
         child: CustomPaint(
-          size: Size.square(math.max(0, widget.size - innerPad * 2)),
+          size: Size.square(widget.size),
           painter: SlimeAvatarPainter(
             character: character,
+            shape: shape,
             palette: palette,
             slimeState: slimeState,
             phaseOffset: phaseOffset,
@@ -1568,44 +1621,6 @@ class _BotAvatarWidgetState extends State<BotAvatarWidget>
             animation: shouldAnimate ? _controller : null,
           ),
         ),
-      ),
-    );
-
-    Widget clipped;
-    switch (shape) {
-      case 'circle':
-        clipped = ClipOval(child: innerContent);
-      case 'squircle':
-        clipped = ClipRRect(
-          borderRadius: BorderRadius.circular(widget.size * 0.28),
-          child: innerContent,
-        );
-      case 'hex':
-      case 'badge':
-      default:
-        clipped = ClipPath(
-          clipper: _BotAvatarShapeClipper(shape),
-          child: innerContent,
-        );
-    }
-
-    Widget visual = SizedBox(
-      width: widget.size,
-      height: widget.size,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          clipped,
-          IgnorePointer(
-            child: CustomPaint(
-              painter: _BotAvatarRingPainter(
-                shape: shape,
-                color: ringColor,
-                strokeWidth: strokeWidth,
-              ),
-            ),
-          ),
-        ],
       ),
     );
 
@@ -2164,6 +2179,8 @@ class _BotAvatarPickerSheetState extends State<_BotAvatarPickerSheet> {
                           context: context,
                           s: s,
                           shapeSpec: shapeSpec,
+                          previewCharacter: preview.character,
+                          previewColor: effectiveColor,
                           selected: effectiveShape == shapeSpec.id,
                           accentFg: accentFg,
                           borderCol: borderCol,
@@ -2341,6 +2358,8 @@ class _BotAvatarPickerSheetState extends State<_BotAvatarPickerSheet> {
     required BuildContext context,
     required AppStrings s,
     required BotAvatarShapeSpec shapeSpec,
+    required String previewCharacter,
+    required String previewColor,
     required bool selected,
     required Color accentFg,
     required Color borderCol,
@@ -2381,18 +2400,14 @@ class _BotAvatarPickerSheetState extends State<_BotAvatarPickerSheet> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CustomPaint(
-                      painter: _BotAvatarRingPainter(
-                        shape: shapeSpec.id,
-                        color: selected
-                            ? accentFg
-                            : cs.onSurface.withValues(alpha: 0.7),
-                        strokeWidth: 1.8,
-                      ),
-                    ),
+                  BotAvatarWidget(
+                    key: ValueKey('bot-avatar-shape-preview-${shapeSpec.id}'),
+                    characterOverride: previewCharacter,
+                    shapeOverride: shapeSpec.id,
+                    colorOverride: previewColor,
+                    slimeState: BotSlimeState.online,
+                    size: 22,
+                    animate: false,
                   ),
                   const SizedBox(width: 6),
                   Text(

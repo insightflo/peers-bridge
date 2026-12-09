@@ -407,9 +407,160 @@ void main() {
       }
     });
 
-    test('all 14 SlimeAvatarPainter shapes build valid paths and paint cleanly across all palettes & states', () {
+    test('all 4 buildSlimeBodyPathForShape silhouettes are distinct, match shape labels/highlights, and trigger shouldRepaint on shape change', () {
+      const expectedLabels = <String, (String, String)>{
+        'circle': ('원형', 'Circle'),
+        'squircle': ('네모', 'Square'),
+        'hex': ('육각', 'Hexagon'),
+        'badge': ('물결', 'Scallop'),
+      };
+      expect(kBotAvatarShapes.map((s) => s.id).toList(), ['circle', 'squircle', 'hex', 'badge']);
+      for (final spec in kBotAvatarShapes) {
+        final pair = expectedLabels[spec.id]!;
+        expect(spec.nameKo, pair.$1, reason: '${spec.id} KO label');
+        expect(spec.nameEn, pair.$2, reason: '${spec.id} EN label');
+      }
+
+      // Verify exact Web-parity cushion highlights per body shape.
+      expect(findBotAvatarShape('circle').highlight.cx, 36);
+      expect(findBotAvatarShape('circle').highlight.cy, 26);
+      expect(findBotAvatarShape('circle').highlight.rx, 19);
+      expect(findBotAvatarShape('circle').highlight.ry, 10);
+      expect(findBotAvatarShape('circle').highlight.rotationDeg, -28);
+
+      expect(findBotAvatarShape('squircle').highlight.cx, 35);
+      expect(findBotAvatarShape('squircle').highlight.cy, 25);
+      expect(findBotAvatarShape('squircle').highlight.rx, 22);
+      expect(findBotAvatarShape('squircle').highlight.ry, 10);
+      expect(findBotAvatarShape('squircle').highlight.rotationDeg, -22);
+
+      expect(findBotAvatarShape('hex').highlight.cx, 37);
+      expect(findBotAvatarShape('hex').highlight.cy, 25);
+      expect(findBotAvatarShape('hex').highlight.rx, 19);
+      expect(findBotAvatarShape('hex').highlight.ry, 10);
+      expect(findBotAvatarShape('hex').highlight.rotationDeg, -24);
+
+      expect(findBotAvatarShape('badge').highlight.cx, 37);
+      expect(findBotAvatarShape('badge').highlight.cy, 27);
+      expect(findBotAvatarShape('badge').highlight.rx, 18);
+      expect(findBotAvatarShape('badge').highlight.ry, 9);
+      expect(findBotAvatarShape('badge').highlight.rotationDeg, -24);
+
+      // Compute dense point-in-path silhouette signatures to prove all 4 body
+      // paths are geometrically distinct for the same character ('openbot').
+      final signatures = <String, String>{};
+      final lengths = <String, double>{};
+      final palette = findBotAvatarColor('coral');
+
+      for (final shapeSpec in kBotAvatarShapes) {
+        final path = buildSlimeBodyPathForShape(shapeSpec.id);
+        expect(identical(buildSlimeBodyPath(shapeSpec.id), path), isTrue);
+        final bounds = path.getBounds();
+        expect(bounds.isEmpty, isFalse, reason: '${shapeSpec.id} path empty');
+        expect(bounds.left, greaterThanOrEqualTo(8.0), reason: '${shapeSpec.id} left');
+        expect(bounds.right, lessThanOrEqualTo(92.0), reason: '${shapeSpec.id} right');
+        expect(bounds.top, greaterThanOrEqualTo(7.5), reason: '${shapeSpec.id} top');
+        expect(bounds.bottom, lessThanOrEqualTo(92.5), reason: '${shapeSpec.id} bottom');
+
+        final buf = StringBuffer();
+        for (var y = 10.0; y <= 90.0; y += 2.0) {
+          for (var x = 10.0; x <= 90.0; x += 2.0) {
+            buf.write(path.contains(Offset(x, y)) ? '1' : '0');
+          }
+        }
+        signatures[shapeSpec.id] = buf.toString();
+
+        var totalLen = 0.0;
+        for (final metric in path.computeMetrics()) {
+          totalLen += metric.length;
+        }
+        lengths[shapeSpec.id] = totalLen;
+        expect(totalLen, greaterThan(200.0));
+
+        // Paint same character ('openbot') in every shape & state with balanced save/restore.
+        for (final state in BotSlimeState.values) {
+          final recorder = ui.PictureRecorder();
+          final canvas = Canvas(recorder);
+          final initialSaves = canvas.getSaveCount();
+          final painter = SlimeAvatarPainter(
+            character: 'openbot',
+            shape: shapeSpec.id,
+            palette: palette,
+            slimeState: state,
+            progress: state == BotSlimeState.online ? 0.88 : 0.35,
+          );
+          painter.paint(canvas, const Size(76, 76));
+          expect(
+            canvas.getSaveCount(),
+            initialSaves,
+            reason: 'Unbalanced canvas save/restore for ${shapeSpec.id}/${state.name}',
+          );
+          final picture = recorder.endRecording();
+          picture.dispose();
+        }
+      }
+
+      expect(
+        signatures.values.toSet().length,
+        4,
+        reason: 'All 4 body shapes must produce 4 distinct geometric silhouettes',
+      );
+      expect(lengths.values.every((len) => len > 200.0), isTrue);
+      // Spot-check defining silhouette geometry: squircle fills corners outside circle,
+      // and hex reaches a taller vertical span [8..92] than circle [9..91] and squircle [10..90].
+      expect(
+        buildSlimeBodyPathForShape('squircle').contains(const Offset(80, 20)),
+        isTrue,
+      );
+      expect(
+        buildSlimeBodyPathForShape('circle').contains(const Offset(80, 20)),
+        isFalse,
+      );
+      expect(
+        buildSlimeBodyPathForShape('hex').getBounds().top,
+        lessThan(buildSlimeBodyPathForShape('circle').getBounds().top),
+      );
+      expect(
+        buildSlimeBodyPathForShape('circle').getBounds().top,
+        lessThan(buildSlimeBodyPathForShape('squircle').getBounds().top),
+      );
+
+      // Verify SlimeAvatarPainter.shouldRepaint responds immediately to shape changes.
+      final basePainter = SlimeAvatarPainter(
+        character: 'openbot',
+        shape: 'circle',
+        palette: palette,
+      );
+      final samePainter = SlimeAvatarPainter(
+        character: 'openbot',
+        shape: 'circle',
+        palette: palette,
+      );
+      expect(basePainter.shouldRepaint(samePainter), isFalse);
+
+      for (final otherShape in const ['squircle', 'hex', 'badge']) {
+        final morphedPainter = SlimeAvatarPainter(
+          character: 'openbot',
+          shape: otherShape,
+          palette: palette,
+        );
+        expect(
+          morphedPainter.shouldRepaint(basePainter),
+          isTrue,
+          reason: 'shouldRepaint must return true when shape changes circle -> $otherShape',
+        );
+        expect(
+          basePainter.shouldRepaint(morphedPainter),
+          isTrue,
+          reason: 'shouldRepaint must return true when shape changes $otherShape -> circle',
+        );
+      }
+    });
+
+    test('all 14 SlimeAvatarPainter character eye styles build valid paths and paint cleanly across all shapes, palettes & states', () {
       final eyeStyles = <SlimeEyeStyle>{};
-      for (final spec in kBotAvatarCharacters) {
+      for (var i = 0; i < kBotAvatarCharacters.length; i++) {
+        final spec = kBotAvatarCharacters[i];
         eyeStyles.add(spec.eyeStyle);
         final path = buildSlimeBodyPath(spec.id);
         final bounds = path.getBounds();
@@ -419,18 +570,22 @@ void main() {
         expect(bounds.top, greaterThanOrEqualTo(8.0), reason: '${spec.id} top');
         expect(bounds.bottom, lessThanOrEqualTo(93.0), reason: '${spec.id} bottom');
 
-        // Paint each character across all 3 states & rotating palettes onto a real Canvas.
+        // Paint each character across all 3 states & rotating shapes/palettes onto a real Canvas.
+        final shapeId = kBotAvatarShapes[i % kBotAvatarShapes.length].id;
         for (final state in BotSlimeState.values) {
           final palette = kBotAvatarColors[spec.id.hashCode.abs() % kBotAvatarColors.length];
           final recorder = ui.PictureRecorder();
           final canvas = Canvas(recorder);
+          final initialSaves = canvas.getSaveCount();
           final painter = SlimeAvatarPainter(
             character: spec.id,
+            shape: shapeId,
             palette: palette,
             slimeState: state,
             progress: state == BotSlimeState.online ? 0.88 : 0.35,
           );
           painter.paint(canvas, const Size(76, 76));
+          expect(canvas.getSaveCount(), initialSaves);
           final picture = recorder.endRecording();
           picture.dispose();
         }
@@ -527,6 +682,29 @@ void main() {
       expect(find.byKey(const ValueKey('bot-avatar-live-preview')), findsOneWidget);
       expect(find.byKey(const ValueKey('bot-avatar-char-auto')), findsOneWidget);
 
+      // Verify KO body-shape labels and mini 22dp non-animated slime chips
+      for (final (shapeId, koLabel) in const [
+        ('circle', '원형'),
+        ('squircle', '네모'),
+        ('hex', '육각'),
+        ('badge', '물결'),
+      ]) {
+        final chipFinder = find.byKey(ValueKey('bot-avatar-shape-$shapeId'));
+        await tester.ensureVisible(chipFinder);
+        expect(tester.getSize(chipFinder).height, greaterThanOrEqualTo(48));
+        expect(
+          find.descendant(of: chipFinder, matching: find.text(koLabel)),
+          findsOneWidget,
+        );
+        final miniPreviewFinder = find.byKey(
+          ValueKey('bot-avatar-shape-preview-$shapeId'),
+        );
+        expect(miniPreviewFinder, findsOneWidget);
+        final miniWidget = tester.widget<BotAvatarWidget>(miniPreviewFinder);
+        expect(miniWidget.size, 22);
+        expect(miniWidget.animate, isFalse);
+      }
+
       // Select hermes character
       final hermesTile = find.byKey(const ValueKey('bot-avatar-char-hermes'));
       await tester.ensureVisible(hermesTile);
@@ -540,7 +718,7 @@ void main() {
       await tester.tap(hexChip);
       await tester.pumpAndSettle();
 
-      // Select ocean color swatch and verify live slime preview + tiles re-color
+      // Select ocean color swatch and verify live slime preview, tiles, and shape chips update
       final oceanSwatch = find.byKey(const ValueKey('bot-avatar-color-ocean'));
       await tester.ensureVisible(oceanSwatch);
       expect(tester.getSize(oceanSwatch).width, greaterThanOrEqualTo(48));
@@ -548,20 +726,40 @@ void main() {
       await tester.tap(oceanSwatch);
       await tester.pumpAndSettle();
 
-      SlimeAvatarPainter previewPainter() {
+      SlimeAvatarPainter painterIn(Finder ancestor) {
         final cp = tester.widget<CustomPaint>(
           find
-              .descendant(
-                of: find.byKey(const ValueKey('bot-avatar-live-preview')),
-                matching: find.byType(CustomPaint),
-              )
+              .descendant(of: ancestor, matching: find.byType(CustomPaint))
               .first,
         );
         return cp.painter! as SlimeAvatarPainter;
       }
 
+      SlimeAvatarPainter previewPainter() =>
+          painterIn(find.byKey(const ValueKey('bot-avatar-live-preview')));
+
       expect(previewPainter().character, 'hermes');
+      expect(previewPainter().shape, 'hex');
       expect(previewPainter().palette.id, 'ocean');
+
+      // Every character tile reflects the selected draft shape + draft color immediately.
+      final openbotTile = find.byKey(const ValueKey('bot-avatar-char-openbot'));
+      await tester.ensureVisible(openbotTile);
+      final tilePainter = painterIn(openbotTile);
+      expect(tilePainter.character, 'openbot');
+      expect(tilePainter.shape, 'hex');
+      expect(tilePainter.palette.id, 'ocean');
+
+      // Each of the 4 mini shape chip slimes shows its own body shape + draft eyes & color.
+      for (final shapeId in const ['circle', 'squircle', 'hex', 'badge']) {
+        final miniPainter = painterIn(
+          find.byKey(ValueKey('bot-avatar-shape-preview-$shapeId')),
+        );
+        expect(miniPainter.shape, shapeId);
+        expect(miniPainter.character, 'hermes');
+        expect(miniPainter.palette.id, 'ocean');
+        expect(miniPainter.isAnimating, isFalse);
+      }
 
       // Test 3-chip state preview row (Online / Busy / Sleep, >=48dp)
       final busyChip = find.byKey(const ValueKey('bot-avatar-preview-state-busy'));
@@ -667,20 +865,34 @@ void main() {
       expect(find.byKey(const ValueKey('bot-avatar-picker-sheet')), findsOneWidget);
     });
 
-    testWidgets('BotAvatarWidget renders all 14 SlimeAvatarPainter shapes, offline sleepy state, forceAnimateInTest frames, and disableAnimations safety', (tester) async {
+    testWidgets('BotAvatarWidget renders frameless slimes across all 4 body shapes & 14 eye styles, offline sleepy state, forceAnimateInTest frames, and disableAnimations safety', (tester) async {
       SlimeAvatarPainter painterInside(Key key) {
-        final cp = tester.widget<CustomPaint>(
-          find
-              .descendant(
-                of: find.byKey(key),
-                matching: find.byType(CustomPaint),
-              )
-              .first,
+        final finder = find.byKey(key);
+        // Frameless floating 3D slime: zero outer ClipOval/ClipRRect/ClipPath backdrop,
+        // and a single CustomPaint painting SlimeAvatarPainter directly.
+        expect(
+          find.descendant(of: finder, matching: find.byType(ClipOval)),
+          findsNothing,
         );
+        expect(
+          find.descendant(of: finder, matching: find.byType(ClipRRect)),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: finder, matching: find.byType(ClipPath)),
+          findsNothing,
+        );
+        final cpFinder = find.descendant(
+          of: finder,
+          matching: find.byType(CustomPaint),
+        );
+        expect(cpFinder, findsOneWidget);
+        final cp = tester.widget<CustomPaint>(cpFinder);
         return cp.painter! as SlimeAvatarPainter;
       }
 
-      // 1) Render all 14 shapes + offline sleepy state safely with pumpAndSettle().
+      // 1) Render all 4 body shapes for the same character ('openbot') + all 14 character
+      //    eye styles + offline sleepy state safely with pumpAndSettle().
       await tester.pumpWidget(
         MaterialApp(
           theme: buildDarkTheme(),
@@ -690,10 +902,20 @@ void main() {
                 spacing: 6,
                 runSpacing: 6,
                 children: [
+                  for (final shapeSpec in kBotAvatarShapes)
+                    BotAvatarWidget(
+                      key: ValueKey('slime-shape-${shapeSpec.id}'),
+                      characterOverride: 'openbot',
+                      shapeOverride: shapeSpec.id,
+                      colorOverride: 'coral',
+                      size: 48,
+                    ),
                   for (var i = 0; i < kBotAvatarCharacters.length; i++)
                     BotAvatarWidget(
                       key: ValueKey('slime-grid-${kBotAvatarCharacters[i].id}'),
                       characterOverride: kBotAvatarCharacters[i].id,
+                      shapeOverride:
+                          kBotAvatarShapes[i % kBotAvatarShapes.length].id,
                       colorOverride:
                           kBotAvatarColors[i % kBotAvatarColors.length].id,
                       size: 44,
@@ -701,6 +923,7 @@ void main() {
                   const BotAvatarWidget(
                     key: ValueKey('slime-offline-explicit'),
                     characterOverride: 'grokbot',
+                    shapeOverride: 'squircle',
                     colorOverride: 'slate',
                     slimeState: BotSlimeState.offline,
                     size: 48,
@@ -722,10 +945,20 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      for (final shapeSpec in kBotAvatarShapes) {
+        final key = ValueKey('slime-shape-${shapeSpec.id}');
+        final p = painterInside(key);
+        expect(p.character, 'openbot');
+        expect(p.shape, shapeSpec.id);
+        expect(p.palette.id, 'coral');
+        expect(tester.getSize(find.byKey(key)), const Size(48, 48));
+      }
+
       for (var i = 0; i < kBotAvatarCharacters.length; i++) {
         final charId = kBotAvatarCharacters[i].id;
         final p = painterInside(ValueKey('slime-grid-$charId'));
         expect(p.character, charId);
+        expect(p.shape, kBotAvatarShapes[i % kBotAvatarShapes.length].id);
         expect(p.palette.id, kBotAvatarColors[i % kBotAvatarColors.length].id);
         expect(p.slimeState, BotSlimeState.online);
         // Default TestWidgetsFlutterBinding skips unbounded ticker for pumpAndSettle safety.
@@ -735,6 +968,7 @@ void main() {
       final offlineExplicit = painterInside(
         const ValueKey('slime-offline-explicit'),
       );
+      expect(offlineExplicit.shape, 'squircle');
       expect(offlineExplicit.slimeState, BotSlimeState.offline);
       expect(offlineExplicit.isAnimating, isFalse);
 
@@ -896,6 +1130,13 @@ void main() {
               greaterThanOrEqualTo(48),
             );
             await tester.tap(find.byKey(stateKey));
+            await tester.pumpAndSettle();
+          }
+          for (final shapeId in const ['circle', 'squircle', 'hex', 'badge']) {
+            final chip = find.byKey(ValueKey('bot-avatar-shape-$shapeId'));
+            await tester.ensureVisible(chip);
+            expect(tester.getSize(chip).height, greaterThanOrEqualTo(48));
+            await tester.tap(chip);
             await tester.pumpAndSettle();
           }
 
