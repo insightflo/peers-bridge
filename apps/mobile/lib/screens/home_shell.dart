@@ -784,6 +784,74 @@ class _HomeShellState extends State<HomeShell> {
               ),
             ],
           ),
+        if (c.connectionState == HubConnectionState.live &&
+            c.botPeers.isEmpty &&
+            !c.isDemoMode)
+          Container(
+            key: const ValueKey('home-empty-bot-prompt'),
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            color: (isDark ? AppColors.teal : AppColors.chatUnreadLight)
+                .withValues(alpha: isDark ? 0.14 : 0.08),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.rocket_launch_outlined,
+                      size: 16,
+                      color: isDark ? AppColors.teal : AppColors.chatUnreadLight,
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        s.t(
+                          '아직 연결된 AI 봇이 없습니다. 시작 가이드로 첫 봇을 추가해 보세요.',
+                          'No AI bots connected yet. Open Get Started to add your first bot.',
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                Semantics(
+                  button: true,
+                  label: s.t('시작 가이드 열기', 'Open Get Started'),
+                  child: Tooltip(
+                    message: s.t('시작 가이드', 'Get Started'),
+                    child: FilledButton.tonalIcon(
+                      key: const ValueKey('home-empty-bot-get-started-btn'),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        visualDensity: VisualDensity.standard,
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                      ),
+                      onPressed: () => showGetStartedOnboardingSheet(
+                        context,
+                        c,
+                        onOpenTab: (i) {
+                          _hasExplicitTabOverride = true;
+                          setState(() => _tabIndex = i.clamp(0, 3));
+                        },
+                      ),
+                      icon: const Icon(Icons.rocket_launch_rounded, size: 16),
+                      label: Text(s.t('시작 가이드', 'Get Started')),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         Expanded(
           child: IndexedStack(
             index: _tabIndex,
@@ -795,6 +863,10 @@ class _HomeShellState extends State<HomeShell> {
                 controller: c,
                 launcher: widget.launcher,
                 isPlayStoreBuild: isPlayStore,
+                onOpenTab: (i) {
+                  _hasExplicitTabOverride = true;
+                  setState(() => _tabIndex = i.clamp(0, 3));
+                },
               ),
             ],
           ),

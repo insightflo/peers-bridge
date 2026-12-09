@@ -1434,6 +1434,19 @@ class HubApiClient {
     );
   }
 
+  /// Updates the desired persistent CLI daemon bot list for [hostId]
+  /// (`POST /api/hosts/<hostId>/cli-bots`).
+  Future<Map<String, dynamic>> updateHostCliBots(
+    String hostId,
+    List<Map<String, dynamic>> bots,
+  ) async {
+    return _requestJson(
+      'POST',
+      '/api/hosts/${Uri.encodeComponent(hostId)}/cli-bots',
+      body: {'bots': bots},
+    );
+  }
+
   /// Opens a persistent Server-Sent Events stream against `/api/stream` with
   /// an explicit [idleTimeout] watchdog.
   ///

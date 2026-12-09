@@ -2258,6 +2258,42 @@ class DemoHubApiClient extends HubApiClient {
     _emitSnapshot();
   }
 
+  @override
+  Future<Map<String, dynamic>> updateHostCliBots(
+    String hostId,
+    List<Map<String, dynamic>> bots,
+  ) async {
+    final idx = _peers.indexWhere((p) => p.id == hostId);
+    final parsedBots = bots
+        .map((b) => HostManagedCliBot.fromJson(Map<String, dynamic>.from(b)))
+        .where((b) => b.cli.isNotEmpty || b.alias.isNotEmpty)
+        .toList(growable: false);
+    if (idx >= 0) {
+      final host = _peers[idx];
+      final caps = host.hostCapabilities ?? const HostCapabilities();
+      final updatedManaged = parsedBots
+          .map(
+            (b) => b.copyWith(
+              status: b.enabled ? 'running' : 'stopped',
+            ),
+          )
+          .toList(growable: false);
+      _peers[idx] = host.copyWith(
+        desiredCliBots: List<HostManagedCliBot>.unmodifiable(parsedBots),
+        hostCapabilities: HostCapabilities(
+          installedClis: caps.installedClis,
+          managedBots: List<HostManagedCliBot>.unmodifiable(updatedManaged),
+        ),
+      );
+      _emitSnapshot();
+    }
+    return <String, dynamic>{
+      'ok': true,
+      'host_id': hostId,
+      'desired_cli_bots': bots,
+    };
+  }
+
   /// Emits an initial `snapshot` event followed by all live `message` and
   /// `snapshot` events until [close] is called.
   @override
