@@ -688,3 +688,87 @@ func TestConcurrencyRaceSafety(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestTrackerPollReprobesByPromptMarkerWhenLockedPathMismatchesCWD(t *testing.T) {
+	home := t.TempDir()
+	dgateDir := filepath.Join(home, "work", "dgate")
+	peersDir := filepath.Join(home, "work", "peers_bridge")
+	if err := os.MkdirAll(dgateDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(peersDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	staleTx := filepath.Join(home, ".gemini", "antigravity-cli", "brain", "cid-dgate", ".system_generated", "logs", "transcript.jsonl")
+	realTx := filepath.Join(home, ".gemini", "antigravity-cli", "brain", "cid-peers", ".system_generated", "logs", "transcript.jsonl")
+	marker := "[peers-bridge · CEO] reprobe transcript marker"
+	writeJSONL(t, staleTx, []map[string]any{
+		{"step_index": 1, "type": "SYSTEM_MESSAGE", "content": "Command Working Directory: " + dgateDir},
+	})
+	writeJSONL(t, realTx, []map[string]any{
+		{"step_index": 1, "type": "SYSTEM_MESSAGE", "content": "Command Working Directory: " + peersDir},
+		{"step_index": 2, "type": "USER_INPUT", "content": "<USER_REQUEST>\n" + marker + "\n</USER_REQUEST>"},
+		{"step_index": 3, "type": "PLANNER_RESPONSE", "content": "reprobed final reply"},
+	})
+
+	tracker := &Tracker{HomeDir: home}
+	cur := tracker.SnapshotCursor("agy", dgateDir, "")
+	if cur.Path != staleTx {
+		t.Fatalf("SnapshotCursor path = %q, want stale cwd match %q", cur.Path, staleTx)
+	}
+
+	st := tracker.Poll(cur, marker)
+	if !st.Found || !st.TurnStarted {
+		t.Fatalf("expected accepted reprobe with TurnStarted, got %+v", st)
+	}
+	if st.FinalReply != "reprobed final reply" {
+		t.Fatalf("FinalReply = %q, want reprobed final reply", st.FinalReply)
+	}
+	if st.NextCursor.Path != realTx {
+		t.Fatalf("NextCursor.Path = %q, want reprobed path %q", st.NextCursor.Path, realTx)
+	}
+	if st.LocalUserInput {
+		t.Fatalf("reprobe must not flag LocalUserInput: %+v", st)
+	}
+}
+
+func TestTrackerPollReprobeDiscardsCandidateWithoutMarker(t *testing.T) {
+	home := t.TempDir()
+	staleTx := filepath.Join(home, ".gemini", "antigravity-cli", "brain", "cid-stale", ".system_generated", "logs", "transcript.jsonl")
+	fallbackCID := "cid-fallback"
+	fallbackTx := filepath.Join(home, ".gemini", "antigravity-cli", "brain", fallbackCID, ".system_generated", "logs", "transcript.jsonl")
+	marker := "[peers-bridge · CEO] strictly required marker"
+	writeJSONL(t, staleTx, []map[string]any{
+		{"step_index": 1, "type": "SYSTEM_MESSAGE", "content": "Command Working Directory: /stale/project"},
+	})
+	writeJSONL(t, fallbackTx, []map[string]any{
+		{"step_index": 1, "type": "USER_INPUT", "content": "old local non-bridge question"},
+		{"step_index": 2, "type": "PLANNER_RESPONSE", "content": "old stale final reply"},
+	})
+
+	tracker := &Tracker{HomeDir: home}
+	cur := Cursor{
+		CLI:            "agy",
+		Path:           staleTx,
+		ConversationID: fallbackCID,
+		CWD:            "/stale/project",
+		SnapshotAt:     time.Now(),
+	}
+	st := tracker.Poll(cur, marker)
+	if !st.Found {
+		t.Fatalf("original transcript should still be found: %+v", st)
+	}
+	if st.TurnStarted {
+		t.Fatalf("candidate without marker must not start the turn: %+v", st)
+	}
+	if st.FinalReply != "" {
+		t.Fatalf("stale candidate final reply leaked: %q", st.FinalReply)
+	}
+	if st.LocalUserInput {
+		t.Fatalf("discarded candidate must not suppress the bridge turn as local input: %+v", st)
+	}
+	if st.NextCursor.Path != staleTx {
+		t.Fatalf("NextCursor.Path = %q, want original locked path %q", st.NextCursor.Path, staleTx)
+	}
+}

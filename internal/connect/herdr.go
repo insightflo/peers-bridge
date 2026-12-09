@@ -957,6 +957,58 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 	var lastTx HerdrTranscriptState
 	var hasLastTx bool
 
+	postWaitMode := false
+	var postWaitIdleDeadline time.Time
+	settleWindow := func() time.Duration {
+		window := 4 * pollInterval
+		if window <= 0 {
+			window = 2 * time.Second
+		}
+		if rem := time.Until(deadline); rem < window {
+			return rem
+		}
+		return window
+	}
+	notePostWaitActive := func() {
+		if postWaitMode {
+			postWaitIdleDeadline = time.Time{}
+		}
+	}
+	notePostWaitIdle := func() {
+		if postWaitMode && postWaitIdleDeadline.IsZero() {
+			if window := settleWindow(); window > 0 {
+				postWaitIdleDeadline = time.Now().Add(window)
+			}
+		}
+	}
+	settleOutcome := func() (herdrWaitOutcome, bool) {
+		if !postWaitMode || postWaitIdleDeadline.IsZero() || time.Now().Before(postWaitIdleDeadline) {
+			return herdrWaitOutcome{}, false
+		}
+		stillWorking := (hasLastTx && lastTx.IsWorking) || (a.ScreenActivityFn != nil && a.ScreenActivityFn(lastScreen))
+		if !stillWorking {
+			if term, err := a.Runner.Find(ctx, terminal); err == nil && IsBusyTerminal(term) {
+				stillWorking = true
+			}
+		}
+		if stillWorking {
+			postWaitIdleDeadline = time.Time{}
+			return herdrWaitOutcome{}, false
+		}
+		liveDetail := ""
+		if hasLastTx && lastTx.LiveStatus != "" {
+			liveDetail = lastTx.LiveStatus
+		} else if a.LiveStatusFn != nil {
+			liveDetail = a.LiveStatusFn(lastScreen)
+		}
+		return herdrWaitOutcome{
+			timedOut:   false,
+			liveDetail: liveDetail,
+			lastScreen: lastScreen,
+			nextCursor: txCursor,
+		}, true
+	}
+
 	for {
 		if isInterrupted() {
 			return herdrWaitOutcome{interrupted: true, lastScreen: lastScreen, nextCursor: txCursor}, nil
@@ -1015,6 +1067,16 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 				} else if a.LiveStatusFn != nil {
 					liveDetail = a.LiveStatusFn(lastScreen)
 				}
+				if waitErr == nil && time.Until(deadline) > 0 {
+					waitDone = nil
+					postWaitMode = true
+					if stillWorking {
+						notePostWaitActive()
+					} else {
+						notePostWaitIdle()
+					}
+					continue
+				}
 				return herdrWaitOutcome{
 					timedOut:     waitErr == nil,
 					stillWorking: stillWorking,
@@ -1046,6 +1108,7 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 				continue
 			}
 			if st.IsWorking {
+				notePostWaitActive()
 				if st.LiveStatus != "" {
 					a.safeSetActivity(ctx, "working", st.LiveStatus, false)
 				}
@@ -1067,10 +1130,15 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 		busy := termErr == nil && IsBusyTerminal(term)
 		after, readErr := a.Runner.Read(ctx, terminal, 300)
 		if readErr != nil {
+			notePostWaitIdle()
+			if out, done := settleOutcome(); done {
+				return out, nil
+			}
 			continue
 		}
 		lastScreen = after
 		if a.ScreenActivityFn != nil && a.ScreenActivityFn(after) {
+			notePostWaitActive()
 			if a.LiveStatusFn != nil {
 				if detail := strings.TrimSpace(a.LiveStatusFn(after)); detail != "" {
 					a.safeSetActivity(ctx, "working", detail, false)
@@ -1083,6 +1151,14 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 		raw := a.refineReply(before, after, marker)
 		reply := StripAlreadySentReply(raw, a.recentReplySnapshot()...)
 		if reply == "" || busy {
+			if busy {
+				notePostWaitActive()
+			} else {
+				notePostWaitIdle()
+			}
+			if out, done := settleOutcome(); done {
+				return out, nil
+			}
 			stableReads = 0
 			last = reply
 			continue
@@ -1379,9 +1455,12 @@ func (a *HerdrAgent) dispatchLiveHC(ctx context.Context, m hub.Message, t HcTerm
 	var txCursor any
 	if a.Transcripts != nil {
 		cliHint := firstNonEmptyString(strings.TrimSpace(a.CLI), strings.TrimSpace(t.Agent))
-		cwd := firstNonEmptyString(strings.TrimSpace(t.Cwd), strings.TrimSpace(a.Cwd))
-		if cliHint != "" || cwd != "" || strings.TrimSpace(a.ConversationID) != "" {
-			txCursor = a.Transcripts.SnapshotCursor(cliHint, cwd, strings.TrimSpace(a.ConversationID))
+		effectiveCWD := strings.TrimSpace(t.Cwd)
+		if effectiveCWD == "" {
+			effectiveCWD = strings.TrimSpace(a.Cwd)
+		}
+		if cliHint != "" || effectiveCWD != "" || strings.TrimSpace(a.ConversationID) != "" {
+			txCursor = a.Transcripts.SnapshotCursor(cliHint, effectiveCWD, strings.TrimSpace(a.ConversationID))
 		}
 	}
 
