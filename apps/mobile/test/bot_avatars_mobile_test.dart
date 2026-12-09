@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -374,6 +375,125 @@ void main() {
       expect(scout.avatarShape, 'badge');
       expect(scout.avatarColor, 'ocean');
     });
+
+    test('all 8 velvety 3D slime palettes match master spec hexes and guarantee >=7.3:1 eye contrast', () {
+      const expected = <String, List<int>>{
+        'indigo': [0xFFF0D9FF, 0xFFC89DF8, 0xFF916BE2, 0xFFB38AF0, 0xFFFFF5FF],
+        'slate': [0xFFE3EAF7, 0xFFA4B5D0, 0xFF6C7E9E, 0xFF8EA1BE, 0xFFF5F8FF],
+        'coral': [0xFFFFDEC9, 0xFFF69D7A, 0xFFD66847, 0xFFE78260, 0xFFFFF5EE],
+        'rose': [0xFFFFD4EE, 0xFFF190C8, 0xFFC85C9E, 0xFFDF75B4, 0xFFFFF2FA],
+        'mint': [0xFFCEFEE6, 0xFF6EE4B0, 0xFF36B17D, 0xFF51CB96, 0xFFF0FFF7],
+        'emerald': [0xFFD9FBC0, 0xFF88DA6A, 0xFF4CA83D, 0xFF69C253, 0xFFF3FFE8],
+        'ocean': [0xFFCEF1FF, 0xFF6DC9F6, 0xFF3695D4, 0xFF50B0E6, 0xFFF0FAFF],
+        'amber': [0xFFFFF2BF, 0xFFFACD5F, 0xFFDA9825, 0xFFECB340, 0xFFFFFBE8],
+      };
+
+      expect(kBotAvatarColors.length, expected.length);
+      for (final entry in expected.entries) {
+        final p = findBotAvatarColor(entry.key);
+        expect(p.id, entry.key);
+        expect(p.slimeTop.toARGB32(), entry.value[0], reason: '${entry.key} top');
+        expect(p.slimeMid.toARGB32(), entry.value[1], reason: '${entry.key} mid');
+        expect(p.slimeDeep.toARGB32(), entry.value[2], reason: '${entry.key} deep');
+        expect(p.slimeRim.toARGB32(), entry.value[3], reason: '${entry.key} rim');
+        expect(p.slimeGlow.toARGB32(), entry.value[4], reason: '${entry.key} glow');
+
+        final eyeContrast = _contrastRatio(p.slimeMid, SlimeAvatarPainter.kEyeInk);
+        expect(
+          eyeContrast,
+          greaterThanOrEqualTo(7.3),
+          reason: 'Slime mid ${entry.key} vs charcoal eye contrast $eyeContrast < 7.3',
+        );
+      }
+    });
+
+    test('all 14 SlimeAvatarPainter shapes build valid paths and paint cleanly across all palettes & states', () {
+      final eyeStyles = <SlimeEyeStyle>{};
+      for (final spec in kBotAvatarCharacters) {
+        eyeStyles.add(spec.eyeStyle);
+        final path = buildSlimeBodyPath(spec.id);
+        final bounds = path.getBounds();
+        expect(bounds.isEmpty, isFalse, reason: '${spec.id} path empty');
+        expect(bounds.left, greaterThanOrEqualTo(6.0), reason: '${spec.id} left');
+        expect(bounds.right, lessThanOrEqualTo(94.0), reason: '${spec.id} right');
+        expect(bounds.top, greaterThanOrEqualTo(8.0), reason: '${spec.id} top');
+        expect(bounds.bottom, lessThanOrEqualTo(93.0), reason: '${spec.id} bottom');
+
+        // Paint each character across all 3 states & rotating palettes onto a real Canvas.
+        for (final state in BotSlimeState.values) {
+          final palette = kBotAvatarColors[spec.id.hashCode.abs() % kBotAvatarColors.length];
+          final recorder = ui.PictureRecorder();
+          final canvas = Canvas(recorder);
+          final painter = SlimeAvatarPainter(
+            character: spec.id,
+            palette: palette,
+            slimeState: state,
+            progress: state == BotSlimeState.online ? 0.88 : 0.35,
+          );
+          painter.paint(canvas, const Size(76, 76));
+          final picture = recorder.endRecording();
+          picture.dispose();
+        }
+      }
+      expect(eyeStyles.length, 14);
+    });
+
+    test('resolveBotSlimeState and SlimeAvatarPainter motion curves handle online, busy, and offline', () {
+      expect(resolveBotSlimeState(status: 'offline'), BotSlimeState.offline);
+      expect(
+        resolveBotSlimeState(status: 'OFFLINE', isBusy: true),
+        BotSlimeState.offline,
+      );
+      expect(resolveBotSlimeState(status: 'busy'), BotSlimeState.busy);
+      expect(
+        resolveBotSlimeState(status: 'online', isBusy: true),
+        BotSlimeState.busy,
+      );
+      expect(
+        resolveBotSlimeState(status: 'online', activity: 'working'),
+        BotSlimeState.busy,
+      );
+      expect(resolveBotSlimeState(status: 'online'), BotSlimeState.online);
+      expect(resolveBotSlimeState(), BotSlimeState.online);
+
+      final blinkFrame = SlimeAvatarPainter.computeMotionFrame(
+        state: BotSlimeState.online,
+        t: 0.88,
+        animated: true,
+      );
+      expect(blinkFrame.eyeScaleY, closeTo(0.08, 0.02));
+
+      final openFrame = SlimeAvatarPainter.computeMotionFrame(
+        state: BotSlimeState.online,
+        t: 0.0,
+        animated: true,
+      );
+      expect(openFrame.eyeScaleY, 1.0);
+
+      final busyFrame = SlimeAvatarPainter.computeMotionFrame(
+        state: BotSlimeState.busy,
+        t: 0.25,
+        animated: true,
+      );
+      expect(busyFrame.bodyScaleX, greaterThan(1.05));
+      expect(busyFrame.bodyScaleY, lessThan(0.95));
+
+      final busyGlance = SlimeAvatarPainter.computeMotionFrame(
+        state: BotSlimeState.busy,
+        t: 0.0,
+        animated: true,
+      );
+      expect(busyGlance.eyeDx.abs(), greaterThan(2.0));
+
+      final offlineStatic = SlimeAvatarPainter.computeMotionFrame(
+        state: BotSlimeState.offline,
+        t: 0.5,
+        animated: false,
+      );
+      expect(offlineStatic.bodyScaleX, greaterThan(1.0));
+      expect(offlineStatic.bodyScaleY, lessThan(1.0));
+      expect(offlineStatic.bodyDy, greaterThan(0.0));
+    });
   });
 
   group('Bot Avatar Picker & Screen Integration', () {
@@ -420,13 +540,48 @@ void main() {
       await tester.tap(hexChip);
       await tester.pumpAndSettle();
 
-      // Select ocean color swatch
+      // Select ocean color swatch and verify live slime preview + tiles re-color
       final oceanSwatch = find.byKey(const ValueKey('bot-avatar-color-ocean'));
       await tester.ensureVisible(oceanSwatch);
       expect(tester.getSize(oceanSwatch).width, greaterThanOrEqualTo(48));
       expect(tester.getSize(oceanSwatch).height, greaterThanOrEqualTo(48));
       await tester.tap(oceanSwatch);
       await tester.pumpAndSettle();
+
+      SlimeAvatarPainter previewPainter() {
+        final cp = tester.widget<CustomPaint>(
+          find
+              .descendant(
+                of: find.byKey(const ValueKey('bot-avatar-live-preview')),
+                matching: find.byType(CustomPaint),
+              )
+              .first,
+        );
+        return cp.painter! as SlimeAvatarPainter;
+      }
+
+      expect(previewPainter().character, 'hermes');
+      expect(previewPainter().palette.id, 'ocean');
+
+      // Test 3-chip state preview row (Online / Busy / Sleep, >=48dp)
+      final busyChip = find.byKey(const ValueKey('bot-avatar-preview-state-busy'));
+      final sleepChip = find.byKey(const ValueKey('bot-avatar-preview-state-offline'));
+      final onlineChip = find.byKey(const ValueKey('bot-avatar-preview-state-online'));
+      expect(tester.getSize(onlineChip).height, greaterThanOrEqualTo(48));
+      expect(tester.getSize(busyChip).height, greaterThanOrEqualTo(48));
+      expect(tester.getSize(sleepChip).height, greaterThanOrEqualTo(48));
+
+      await tester.tap(busyChip);
+      await tester.pumpAndSettle();
+      expect(previewPainter().slimeState, BotSlimeState.busy);
+
+      await tester.tap(sleepChip);
+      await tester.pumpAndSettle();
+      expect(previewPainter().slimeState, BotSlimeState.offline);
+
+      await tester.tap(onlineChip);
+      await tester.pumpAndSettle();
+      expect(previewPainter().slimeState, BotSlimeState.online);
 
       // Save
       final saveBtn = find.byKey(const ValueKey('bot-avatar-save-btn'));
@@ -512,6 +667,157 @@ void main() {
       expect(find.byKey(const ValueKey('bot-avatar-picker-sheet')), findsOneWidget);
     });
 
+    testWidgets('BotAvatarWidget renders all 14 SlimeAvatarPainter shapes, offline sleepy state, forceAnimateInTest frames, and disableAnimations safety', (tester) async {
+      SlimeAvatarPainter painterInside(Key key) {
+        final cp = tester.widget<CustomPaint>(
+          find
+              .descendant(
+                of: find.byKey(key),
+                matching: find.byType(CustomPaint),
+              )
+              .first,
+        );
+        return cp.painter! as SlimeAvatarPainter;
+      }
+
+      // 1) Render all 14 shapes + offline sleepy state safely with pumpAndSettle().
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildDarkTheme(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (var i = 0; i < kBotAvatarCharacters.length; i++)
+                    BotAvatarWidget(
+                      key: ValueKey('slime-grid-${kBotAvatarCharacters[i].id}'),
+                      characterOverride: kBotAvatarCharacters[i].id,
+                      colorOverride:
+                          kBotAvatarColors[i % kBotAvatarColors.length].id,
+                      size: 44,
+                    ),
+                  const BotAvatarWidget(
+                    key: ValueKey('slime-offline-explicit'),
+                    characterOverride: 'grokbot',
+                    colorOverride: 'slate',
+                    slimeState: BotSlimeState.offline,
+                    size: 48,
+                  ),
+                  const BotAvatarWidget(
+                    key: ValueKey('slime-offline-peer'),
+                    peer: PeerInfo(
+                      id: 'sleepy-bot',
+                      alias: 'Muse',
+                      status: 'offline',
+                    ),
+                    size: 48,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      for (var i = 0; i < kBotAvatarCharacters.length; i++) {
+        final charId = kBotAvatarCharacters[i].id;
+        final p = painterInside(ValueKey('slime-grid-$charId'));
+        expect(p.character, charId);
+        expect(p.palette.id, kBotAvatarColors[i % kBotAvatarColors.length].id);
+        expect(p.slimeState, BotSlimeState.online);
+        // Default TestWidgetsFlutterBinding skips unbounded ticker for pumpAndSettle safety.
+        expect(p.isAnimating, isFalse);
+      }
+
+      final offlineExplicit = painterInside(
+        const ValueKey('slime-offline-explicit'),
+      );
+      expect(offlineExplicit.slimeState, BotSlimeState.offline);
+      expect(offlineExplicit.isAnimating, isFalse);
+
+      final offlinePeer = painterInside(const ValueKey('slime-offline-peer'));
+      expect(offlinePeer.slimeState, BotSlimeState.offline);
+
+      // 2) forceAnimateInTest: true advances animation frames on pump(500ms).
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildDarkTheme(),
+          home: const Scaffold(
+            body: Center(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  BotAvatarWidget(
+                    key: ValueKey('slime-live-online'),
+                    characterOverride: 'openbot',
+                    colorOverride: 'indigo',
+                    slimeState: BotSlimeState.online,
+                    forceAnimateInTest: true,
+                    size: 64,
+                  ),
+                  BotAvatarWidget(
+                    key: ValueKey('slime-live-busy'),
+                    characterOverride: 'spark',
+                    colorOverride: 'coral',
+                    slimeState: BotSlimeState.busy,
+                    forceAnimateInTest: true,
+                    size: 64,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final onlinePainter = painterInside(const ValueKey('slime-live-online'));
+      final busyPainter = painterInside(const ValueKey('slime-live-busy'));
+      expect(onlinePainter.isAnimating, isTrue);
+      expect(busyPainter.isAnimating, isTrue);
+      final onlineStart = onlinePainter.effectiveProgress;
+      final busyStart = busyPainter.effectiveProgress;
+
+      await tester.pump(const Duration(milliseconds: 500));
+      final onlineAfter = onlinePainter.effectiveProgress;
+      final busyAfter = busyPainter.effectiveProgress;
+      expect(onlineAfter, isNot(equals(onlineStart)));
+      expect(busyAfter, isNot(equals(busyStart)));
+
+      // 3) disableAnimations: true keeps slime static even with forceAnimateInTest: true.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildLightTheme(),
+          home: MediaQuery(
+            data: const MediaQueryData(disableAnimations: true),
+            child: const Scaffold(
+              body: Center(
+                child: BotAvatarWidget(
+                  key: ValueKey('slime-reduced-motion'),
+                  characterOverride: 'openbot',
+                  colorOverride: 'mint',
+                  slimeState: BotSlimeState.busy,
+                  forceAnimateInTest: true,
+                  size: 64,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final reducedPainter = painterInside(
+        const ValueKey('slime-reduced-motion'),
+      );
+      expect(reducedPainter.isAnimating, isFalse);
+      expect(reducedPainter.animation, isNull);
+      expect(reducedPainter.effectiveProgress, 0.0);
+    });
+
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
       testWidgets(
         'zero overflow at physical 360x640 @ 1.3x text scale in ${mode.name} theme',
@@ -580,6 +886,18 @@ void main() {
                 .height,
             greaterThanOrEqualTo(48),
           );
+          for (final stateKey in const [
+            ValueKey('bot-avatar-preview-state-online'),
+            ValueKey('bot-avatar-preview-state-busy'),
+            ValueKey('bot-avatar-preview-state-offline'),
+          ]) {
+            expect(
+              tester.getSize(find.byKey(stateKey)).height,
+              greaterThanOrEqualTo(48),
+            );
+            await tester.tap(find.byKey(stateKey));
+            await tester.pumpAndSettle();
+          }
 
           // B) ChatRoomScreen with AppBar bot avatar + incoming bot avatar at 360x640 @ 1.3x
           await tester.pumpWidget(

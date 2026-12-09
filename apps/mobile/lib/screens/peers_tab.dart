@@ -2581,6 +2581,11 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
                               peer: peer,
                               size: 42,
                               isOffline: isOffline,
+                              slimeState: resolveBotSlimeState(
+                                status: isOffline ? 'offline' : peer.status,
+                                activity: peer.activity,
+                                isBusy: peer.isWorking,
+                              ),
                               fallbackMonogram: _peerMonogram(peer.label),
                             )
                           else
@@ -3033,6 +3038,11 @@ class _PeerQuickActionSheet extends StatelessWidget {
                       peer: peer,
                       size: 40,
                       isOffline: !peer.isOnline,
+                      slimeState: resolveBotSlimeState(
+                        status: peer.status,
+                        activity: peer.activity,
+                        isBusy: peer.isWorking,
+                      ),
                     ),
                     const SizedBox(width: 12),
                   ],

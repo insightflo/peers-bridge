@@ -6667,6 +6667,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 peer: directPeer,
                 size: 32,
                 isOffline: !directPeer.isOnline,
+                slimeState: resolveBotSlimeState(
+                  status: directPeer.status,
+                  activity: directPeer.activity,
+                  isBusy: directPeer.isWorking,
+                ),
                 semanticLabel: s.t(
                   '${directPeer.label} 아바타 꾸미기',
                   'Customize ${directPeer.label} avatar',
@@ -8872,6 +8877,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       key: ValueKey('msg-avatar-${m.id}'),
                       peer: senderPeer,
                       size: avatarSize,
+                      isOffline: !senderPeer.isOnline,
+                      slimeState: resolveBotSlimeState(
+                        status: senderPeer.status,
+                        activity: senderPeer.activity,
+                        isBusy: senderPeer.isWorking,
+                      ),
                       fallbackMonogram: _monogram(senderName),
                     )
                   : Container(
@@ -11167,6 +11178,7 @@ class _TypingIndicatorRowState extends State<_TypingIndicatorRow> {
             BotAvatarWidget(
               peer: tp.peer,
               size: 34,
+              slimeState: BotSlimeState.busy,
               fallbackMonogram: widget.monogram,
             )
           else
