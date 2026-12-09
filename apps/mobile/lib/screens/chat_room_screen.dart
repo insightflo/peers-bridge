@@ -120,6 +120,71 @@ class ChatRoomScreen extends StatefulWidget {
   final MediaViewerService? mediaViewerService;
   final VoidCallback? onOpenBoard;
 
+  /// Formats loaded room messages chronologically as a clean Markdown transcript:
+  /// `# <Room Title>\n\n**Sender** (HH:MM):\n<text>\n`
+  static String formatRoomTranscriptMarkdown({
+    required String roomTitle,
+    required List<ChatMessage> messages,
+    String Function(ChatMessage message)? senderLabelResolver,
+    String emptyBodyPlaceholder = '(empty)',
+    bool useLocalTime = true,
+  }) {
+    final cleanTitle = roomTitle.trim().isEmpty ? 'Chat' : roomTitle.trim();
+    final buf = StringBuffer('# $cleanTitle\n');
+    if (messages.isEmpty) {
+      return buf.toString();
+    }
+    final indexed = <({int index, DateTime? parsedAt, ChatMessage message})>[
+      for (var i = 0; i < messages.length; i++)
+        (
+          index: i,
+          parsedAt: DateTime.tryParse(messages[i].sentAt),
+          message: messages[i],
+        ),
+    ];
+    indexed.sort((a, b) {
+      if (a.parsedAt != null && b.parsedAt != null) {
+        final cmp = a.parsedAt!.compareTo(b.parsedAt!);
+        if (cmp != 0) return cmp;
+      }
+      final idCmp = a.message.id.compareTo(b.message.id);
+      if (idCmp != 0) return idCmp;
+      return a.index.compareTo(b.index);
+    });
+
+    final timeFmt = DateFormat('HH:mm');
+    for (final entry in indexed) {
+      final m = entry.message;
+      final rawSender = senderLabelResolver?.call(m) ?? m.senderLabel;
+      final sender = rawSender.trim().isNotEmpty
+          ? rawSender.trim()
+          : (m.fromId.trim().isNotEmpty ? m.fromId.trim() : 'Unknown');
+      final timeLabel = entry.parsedAt != null
+          ? timeFmt.format(
+              useLocalTime
+                  ? entry.parsedAt!.toLocal()
+                  : entry.parsedAt!.toUtc(),
+            )
+          : '--:--';
+      final textPart = m.text.trim();
+      final attLines = m.attachments
+          .map((a) => '📎 ${a.name.trim().isNotEmpty ? a.name.trim() : a.id}')
+          .toList();
+      final String body;
+      if (textPart.isNotEmpty && attLines.isNotEmpty) {
+        body = '$textPart\n${attLines.join('\n')}';
+      } else if (textPart.isNotEmpty) {
+        body = textPart;
+      } else if (attLines.isNotEmpty) {
+        body = attLines.join('\n');
+      } else {
+        body = emptyBodyPlaceholder;
+      }
+      buf.write('\n**$sender** ($timeLabel):\n$body\n');
+    }
+    return buf.toString();
+  }
+
   @override
   State<ChatRoomScreen> createState() => _ChatRoomScreenState();
 }
@@ -324,6 +389,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   bool _isSelectionMode = false;
   final Set<int> _selectedMsgIds = {};
 
+  // Round-5 UX state: per-room goal / pinned note banner.
+  String _roomGoal = '';
+  String _loadedRoomGoalStorageKey = '';
+  int _roomGoalLoadSeq = 0;
+  bool _roomGoalExpanded = false;
+  bool _roomGoalDismissed = false;
+
   VoiceService get _voice => widget.voiceService ?? VoiceService.instance;
 
   String get _draftStorageKey =>
@@ -331,6 +403,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   String get _starredStorageKey =>
       'peers_bridge.starred.${widget.controller.activeHub?.id ?? 'default'}.${widget.roomId}';
+
+  String get _roomGoalStorageKey =>
+      'peers_bridge.roomGoal.${widget.controller.activeHub?.id ?? 'default'}.${widget.roomId}';
 
   List<_SlashMacro> get _allSlashMacros => [
     ..._builtInSlashMacros,
@@ -460,6 +535,314 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
     setState(() => _starredMsgIds = next);
     await _persistStarredMsgIds(next, targetKey);
+  }
+
+  Future<void> _loadRoomGoal() async {
+    final targetKey = _roomGoalStorageKey;
+    final seq = ++_roomGoalLoadSeq;
+    _loadedRoomGoalStorageKey = targetKey;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = (prefs.getString(targetKey) ?? '').trim();
+      if (!mounted ||
+          seq != _roomGoalLoadSeq ||
+          _roomGoalStorageKey != targetKey) {
+        return;
+      }
+      setState(() {
+        _roomGoal = saved;
+        if (saved.isEmpty) {
+          _roomGoalExpanded = false;
+          _roomGoalDismissed = false;
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _saveRoomGoal(String rawGoal, AppStrings s) async {
+    final targetKey = _roomGoalStorageKey;
+    final trimmed = rawGoal.trim();
+    _roomGoalLoadSeq++;
+    _loadedRoomGoalStorageKey = targetKey;
+    if (mounted) {
+      setState(() {
+        _roomGoal = trimmed;
+        _roomGoalDismissed = false;
+        if (trimmed.isEmpty) {
+          _roomGoalExpanded = false;
+        }
+      });
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (trimmed.isEmpty) {
+        await prefs.remove(targetKey);
+      } else {
+        await prefs.setString(targetKey, trimmed);
+      }
+    } catch (_) {}
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(
+            trimmed.isEmpty
+                ? s.t('방 목표를 삭제했습니다.', 'Room goal cleared.')
+                : s.t('방 목표를 저장했습니다.', 'Room goal saved.'),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _showRoomGoalDialog(AppStrings s) async {
+    final result = await showDialog<String>(
+      context: context,
+      builder: (_) => _RoomGoalDialog(
+        initialGoal: _roomGoal,
+        title: s.t('방 목표 / 고정 메모', 'Room Goal'),
+        labelText: s.t('방 목표 또는 고정 메모', 'Room goal or pinned note'),
+        hintText: s.t(
+          '이 방의 핵심 목표나 참고 메모를 입력하세요…',
+          'Enter the key goal or pinned note for this room…',
+        ),
+        cancelLabel: s.t('취소', 'Cancel'),
+        clearLabel: s.t('삭제', 'Clear'),
+        saveLabel: s.t('저장', 'Save'),
+      ),
+    );
+    if (result == null || !mounted) return;
+    await _saveRoomGoal(result, s);
+  }
+
+  void _toggleRoomGoalExpanded() {
+    setState(() => _roomGoalExpanded = !_roomGoalExpanded);
+  }
+
+  void _dismissRoomGoalBanner() {
+    setState(() {
+      _roomGoalDismissed = true;
+      _roomGoalExpanded = false;
+    });
+  }
+
+  Widget _buildRoomGoalBanner(
+    BuildContext context, {
+    required AppStrings s,
+    required bool isDark,
+  }) {
+    final bgColor = isDark ? AppColors.primaryBg : const Color(0xFFF0FDFA);
+    final borderColor = isDark
+        ? AppColors.primaryBorder
+        : const Color(0xFF99F6E4);
+    final accentColor = isDark
+        ? AppColors.primaryText
+        : AppColors.chatUnreadLight;
+    final bodyColor = isDark ? AppColors.darkText : AppColors.lightText;
+    final actionColor = isDark ? AppColors.darkSoft : AppColors.slateLightText;
+    final toggleTooltip = _roomGoalExpanded
+        ? s.t('방 목표 접기', 'Collapse room goal')
+        : s.t('방 목표 펼치기', 'Expand room goal');
+    final editLabel = s.t('방 목표 편집', 'Edit room goal');
+    final dismissLabel = s.t('방 목표 배너 숨기기', 'Dismiss room goal banner');
+
+    return Material(
+      key: const ValueKey('chat-room-goal-banner'),
+      color: bgColor,
+      child: Container(
+        width: double.infinity,
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: borderColor, width: 1)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Semantics(
+                button: true,
+                label: '${s.t('방 목표', 'Room Goal')}: $_roomGoal',
+                hint: toggleTooltip,
+                child: Tooltip(
+                  message: toggleTooltip,
+                  child: InkWell(
+                    key: const ValueKey('chat-room-goal-toggle'),
+                    onTap: _toggleRoomGoalExpanded,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.push_pin_rounded,
+                                  size: 14,
+                                  color: accentColor,
+                                ),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    s.t('방 목표', 'Room Goal'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: accentColor,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 2),
+                                Icon(
+                                  _roomGoalExpanded
+                                      ? Icons.expand_less_rounded
+                                      : Icons.expand_more_rounded,
+                                  size: 16,
+                                  color: accentColor,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            if (_roomGoalExpanded)
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxHeight: 160,
+                                ),
+                                child: SingleChildScrollView(
+                                  child: Text(
+                                    _roomGoal,
+                                    key: const ValueKey('chat-room-goal-text'),
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      height: 1.4,
+                                      fontWeight: FontWeight.w500,
+                                      color: bodyColor,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else
+                              Text(
+                                _roomGoal,
+                                key: const ValueKey('chat-room-goal-text'),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  height: 1.35,
+                                  fontWeight: FontWeight.w500,
+                                  color: bodyColor,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Semantics(
+              button: true,
+              label: editLabel,
+              child: IconButton(
+                key: const ValueKey('chat-room-goal-edit-btn'),
+                tooltip: editLabel,
+                visualDensity: VisualDensity.standard,
+                constraints: const BoxConstraints(
+                  minWidth: 48,
+                  minHeight: 48,
+                ),
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                ),
+                icon: Icon(
+                  Icons.edit_outlined,
+                  size: 18,
+                  color: actionColor,
+                ),
+                onPressed: () => unawaited(_showRoomGoalDialog(s)),
+              ),
+            ),
+            Semantics(
+              button: true,
+              label: dismissLabel,
+              child: IconButton(
+                key: const ValueKey('chat-room-goal-dismiss-btn'),
+                tooltip: dismissLabel,
+                visualDensity: VisualDensity.standard,
+                constraints: const BoxConstraints(
+                  minWidth: 48,
+                  minHeight: 48,
+                ),
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                ),
+                icon: Icon(
+                  Icons.close_rounded,
+                  size: 18,
+                  color: actionColor,
+                ),
+                onPressed: _dismissRoomGoalBanner,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _copyRoomTranscript(
+    AppStrings s,
+    List<TimelineMessage> timeline,
+  ) async {
+    final loadedMessages = [for (final item in timeline) item.primary];
+    if (loadedMessages.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 2),
+            content: Text(
+              s.t('복사할 대화 내용이 없습니다.', 'No messages to copy.'),
+            ),
+          ),
+        );
+      return;
+    }
+    final roomTitle = widget.controller.roomTitle(widget.roomId);
+    final markdown = ChatRoomScreen.formatRoomTranscriptMarkdown(
+      roomTitle: roomTitle,
+      messages: loadedMessages,
+      senderLabelResolver: (m) => widget.controller.isMySender(m.fromId)
+          ? s.t('나', 'Me')
+          : widget.controller.senderLabelFor(m),
+      emptyBodyPlaceholder: s.t('(내용 없음)', '(empty)'),
+    );
+    await Clipboard.setData(ClipboardData(text: markdown));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(
+            s.t(
+              '대화록(Markdown)을 복사했습니다 (${loadedMessages.length}개 메시지).',
+              'Copied room transcript (${loadedMessages.length} messages).',
+            ),
+          ),
+        ),
+      );
   }
 
   Map<int, List<ChatMessage>> _buildRepliesByParentId(
@@ -1071,6 +1454,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     unawaited(_loadSlashMacros());
     unawaited(_loadChatDensity());
     unawaited(_loadStarredMessages());
+    unawaited(_loadRoomGoal());
     _pendingJumpMessageId = widget.controller.takePendingJumpMessageId(
       widget.roomId,
     );
@@ -1438,6 +1822,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       _slashQuery = '';
       _slashManualOpen = false;
       _starredMsgIds = {};
+      _roomGoal = '';
+      _roomGoalExpanded = false;
+      _roomGoalDismissed = false;
+      _loadedRoomGoalStorageKey = '';
+      _roomGoalLoadSeq++;
       _isSelectionMode = false;
       _selectedMsgIds.clear();
       _searchOpen = false;
@@ -1458,6 +1847,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       _snapshotInitialUnreadWatermark(widget.roomId);
       unawaited(_restoreDraft());
       unawaited(_loadStarredMessages());
+      unawaited(_loadRoomGoal());
       _pendingJumpMessageId = widget.controller.takePendingJumpMessageId(
         widget.roomId,
       );
@@ -2160,6 +2550,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     if (_starredStorageKey != _loadedStarredStorageKey) {
       _starredMsgIds = {};
       unawaited(_loadStarredMessages());
+    }
+    if (_roomGoalStorageKey != _loadedRoomGoalStorageKey) {
+      _roomGoal = '';
+      _roomGoalExpanded = false;
+      _roomGoalDismissed = false;
+      unawaited(_loadRoomGoal());
     }
     final msgs = widget.controller.messagesForRoom(widget.roomId);
     _captureInitialUnreadIfPending(widget.roomId, msgs);
@@ -5473,6 +5869,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         totalItems: totalListItems,
                       ),
                     );
+                  case 'room_goal':
+                    unawaited(_showRoomGoalDialog(s));
+                  case 'copy_transcript':
+                    unawaited(_copyRoomTranscript(s, timeline));
                   case 'toggle_density':
                     unawaited(_toggleChatDensity());
                   case 'notify_mute':
@@ -5614,6 +6014,56 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                             ),
                           ),
                         ],
+                      ],
+                    ),
+                  ),
+                );
+                items.add(
+                  PopupMenuItem(
+                    key: const ValueKey('chat-room-goal-action'),
+                    value: 'room_goal',
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.push_pin_outlined,
+                          size: 18,
+                          color: isDark
+                              ? AppColors.teal
+                              : AppColors.chatUnreadLight,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            s.t('방 목표 / 고정 메모', 'Room Goal'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+                items.add(
+                  PopupMenuItem(
+                    key: const ValueKey('chat-copy-transcript-action'),
+                    value: 'copy_transcript',
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.description_outlined,
+                          size: 18,
+                          color: isDark
+                              ? AppColors.teal
+                              : AppColors.chatUnreadLight,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            s.t('대화록 복사 (Markdown)', 'Copy Transcript'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -5815,6 +6265,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               isDark: isDark,
               connState: connState,
             ),
+          if (_roomGoal.isNotEmpty && !_roomGoalDismissed)
+            _buildRoomGoalBanner(context, s: s, isDark: isDark),
           if (_searchOpen)
             _buildSearchBar(
               context,
@@ -9895,6 +10347,136 @@ class _BubbleTailPainter extends CustomPainter {
   @override
   bool shouldRepaint(_BubbleTailPainter oldDelegate) =>
       oldDelegate.color != color || oldDelegate.isRight != isRight;
+}
+
+class _RoomGoalDialog extends StatefulWidget {
+  const _RoomGoalDialog({
+    required this.initialGoal,
+    required this.title,
+    required this.labelText,
+    required this.hintText,
+    required this.cancelLabel,
+    required this.clearLabel,
+    required this.saveLabel,
+  });
+
+  final String initialGoal;
+  final String title;
+  final String labelText;
+  final String hintText;
+  final String cancelLabel;
+  final String clearLabel;
+  final String saveLabel;
+
+  @override
+  State<_RoomGoalDialog> createState() => _RoomGoalDialogState();
+}
+
+class _RoomGoalDialogState extends State<_RoomGoalDialog> {
+  late final TextEditingController _goalCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _goalCtrl = TextEditingController(text: widget.initialGoal);
+  }
+
+  @override
+  void dispose() {
+    _goalCtrl.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    Navigator.of(context).pop(_goalCtrl.text.trim());
+  }
+
+  void _clear() {
+    Navigator.of(context).pop('');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cancelFg = isDark ? AppColors.darkSoft : AppColors.slateLightText;
+    final clearFg = isDark ? AppColors.rose : AppColors.roseLightText;
+    final saveBg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final saveFg = isDark ? const Color(0xFF04221F) : Colors.white;
+
+    return AlertDialog(
+      key: const ValueKey('chat-room-goal-dialog'),
+      title: Text(widget.title),
+      content: SingleChildScrollView(
+        child: TextField(
+          key: const ValueKey('chat-room-goal-input'),
+          controller: _goalCtrl,
+          autofocus: true,
+          minLines: 2,
+          maxLines: 5,
+          textInputAction: TextInputAction.newline,
+          decoration: InputDecoration(
+            labelText: widget.labelText,
+            hintText: widget.hintText,
+            border: const OutlineInputBorder(),
+          ),
+        ),
+      ),
+      actions: [
+        Semantics(
+          button: true,
+          label: widget.cancelLabel,
+          child: Tooltip(
+            message: widget.cancelLabel,
+            child: TextButton(
+              key: const ValueKey('chat-room-goal-cancel-btn'),
+              style: TextButton.styleFrom(
+                foregroundColor: cancelFg,
+                minimumSize: const Size(48, 48),
+                tapTargetSize: MaterialTapTargetSize.padded,
+              ),
+              onPressed: () => Navigator.of(context).pop(null),
+              child: Text(widget.cancelLabel),
+            ),
+          ),
+        ),
+        Semantics(
+          button: true,
+          label: widget.clearLabel,
+          child: Tooltip(
+            message: widget.clearLabel,
+            child: TextButton(
+              key: const ValueKey('chat-room-goal-clear-btn'),
+              style: TextButton.styleFrom(
+                foregroundColor: clearFg,
+                minimumSize: const Size(48, 48),
+                tapTargetSize: MaterialTapTargetSize.padded,
+              ),
+              onPressed: _clear,
+              child: Text(widget.clearLabel),
+            ),
+          ),
+        ),
+        Semantics(
+          button: true,
+          label: widget.saveLabel,
+          child: Tooltip(
+            message: widget.saveLabel,
+            child: FilledButton(
+              key: const ValueKey('chat-room-goal-save-btn'),
+              style: FilledButton.styleFrom(
+                backgroundColor: saveBg,
+                foregroundColor: saveFg,
+                minimumSize: const Size(48, 48),
+                tapTargetSize: MaterialTapTargetSize.padded,
+              ),
+              onPressed: _save,
+              child: Text(widget.saveLabel),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _ReviseApprovalDialog extends StatefulWidget {
