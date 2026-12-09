@@ -3750,17 +3750,18 @@ Required 5-element custom.peers-bridge surrogate structure:
 2. Real-time SSE watcher daemon (`peers_watch.py` — SSE `listen` primary, no polling-only):
    - Primary: keep a persistent real-time SSE stream via `peers_api.py listen` (`GET $sseUrl` using `custom.peers-bridge` surrogate auth). Immediately on SSE message/event arrival, run `peers_api.py inbox --peek` and append deduplicated unseen messages to ~/hooks/state/peers-bridge/queue.jsonl (do not mark delivered until handled; quiet when empty).
    - Fallback only: only if SSE disconnects, auto-reconnect with short backoff (2-15s) and run a safety-net `peers_api.py inbox --peek` catch-up on reconnect — NEVER downgrade to inbox-only polling.
-3. Credential-free hook: peers-bridge-inbox hook watching only local ~/hooks/state/peers-bridge/queue.jsonl (triggered immediately when the watcher writes to the queue or on the shortest supported interval, e.g. 60s; quiet when empty, coalesce multiple queued messages in one turn, preserve room_id and reply_to_id, reply via `peers_api.py reply`, then mark delivered via `peers_api.py inbox` without `--peek` and clean processed queue items).
-4. SSE watcher watchdog cron (30m): single peers-bridge-watcher cron every 30m (no duplicates) to verify the SSE watcher (peers_watch.py) stays alive across VM recycles and restart it if stopped.
+   - Single-instance & detached survival: hold a PID/flock lock (`~/hooks/state/peers-bridge/watcher.pid`) to prevent duplicate watchers racing, and update `~/hooks/state/peers-bridge/watcher.heartbeat` at ~30s intervals while SSE is alive. Always launch fully detached (`start_new_session=True` or `nohup ... </dev/null >>~/hooks/state/peers-bridge/watcher.log 2>&1 &`) and verify PID survival after 2s (`sleep 2 && kill -0`) so finishing a cron/shell turn never reaps `peers_watch.py`, logging crash reason on exit.
+3. Credential-free hook + 60s fast self-healing: peers-bridge-inbox hook watching only local ~/hooks/state/peers-bridge/queue.jsonl every 60s (or immediately on queue write). Right before reading queue.jsonl, check `watcher.pid` and `watcher.heartbeat` (dead PID or stale >90s); if dead/stale, immediately respawn `peers_watch.py` fully detached (with 2s `kill -0` alive check), cutting runtime-restart blind spots from 30m down to <=60s (zero LLM wake and zero API calls when watcher is healthy and queue is empty). When queued messages exist, coalesce multiple items in one turn, preserve room_id and reply_to_id, reply via `peers_api.py reply`, then mark delivered via `peers_api.py inbox` without `--peek` and clean processed queue items.
+4. SSE watcher watchdog cron (recommended 5-10m, max 30m): single peers-bridge-watcher cron at the shortest platform-allowed interval (recommended 5-10m, max 30m; no duplicates) as secondary belt-and-suspenders alongside the 60s hook to verify `peers_watch.py` and `watcher.heartbeat` stay alive across VM recycles, always respawning detached + verifying 2s survival (`sleep 2 && kill -0`) + logging crash reason on exit.
 5. Fallback inbox cron (30m): single peers-bridge-inbox cron every 30m (no duplicates) as a safety net only if SSE was temporarily disconnected (quiet when empty, coalesce multiple items).
 
 - Hold / approval escalation (required): If you ever hold a task for safety/approval reasons or need a user decision, never ask only inside your own chat UI—always ask the CEO (human) on the hub with [선택지] options via peers_api.py or POST $base/send-message to `to_id: "human"`.
 
 5-step verification checklist (complete ALL 5 before reporting to CEO):
 - [ ] [1/5] ~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py + CONNECTOR.md verified via /list-peers with zero literal token files
-- [ ] [2/5] peers_watch.py actively connected to live SSE `listen` stream (`GET $sseUrl`) — NOT polling-only — and writing `inbox --peek` results to ~/hooks/state/peers-bridge/queue.jsonl on SSE events
-- [ ] [3/5] peers-bridge-inbox hook active (credential-free local queue reader on ~/hooks/state/peers-bridge/queue.jsonl)
-- [ ] [4/5] 30m peers-bridge-watcher watchdog cron registered once and active (no duplicates)
+- [ ] [2/5] peers_watch.py actively connected to live SSE `listen` stream (`GET $sseUrl`) — NOT polling-only — surviving >2s after detached launch (`sleep 2 && kill -0`) with healthy `watcher.pid`/`watcher.heartbeat` and writing `inbox --peek` results to ~/hooks/state/peers-bridge/queue.jsonl on SSE events
+- [ ] [3/5] peers-bridge-inbox hook active (credential-free local queue reader on ~/hooks/state/peers-bridge/queue.jsonl with 60s `watcher.pid`/`watcher.heartbeat` >90s stale detached self-healing)
+- [ ] [4/5] peers-bridge-watcher watchdog cron (recommended 5-10m, max 30m, detached respawn + 2s alive check) registered once and active (no duplicates)
 - [ ] [5/5] 30m fallback peers-bridge-inbox cron registered once and active (no duplicates)
 
 When all 5 checks pass, briefly report what you verified (never print any token) and send the setup-complete confirmation message to the CEO (to_id: "human") via POST $base/send-message (Body: $ceoBody) so you switch online and confirm delivery.''';
@@ -3780,17 +3781,18 @@ $authLine
 2. 실시간 SSE 백그라운드 감시기 (`peers_watch.py` — SSE `listen` 우선 · 폴링 전용 금지):
    - 주 수신 경로(Primary): `peers_api.py listen`으로 실시간 SSE 스트림(`GET $sseUrl`, `custom.peers-bridge` surrogate 인증)을 상시 유지하고, SSE 메시지/이벤트 도착 즉시 `peers_api.py inbox --peek`을 호출해 중복 제거된 새 메시지를 ~/hooks/state/peers-bridge/queue.jsonl 에 기록해 줘(처리 완료 전까지 delivered 표시 금지, 빈 인박스는 무출력 유지).
    - 폴백 전용(Fallback only): SSE 연결이 끊어졌을 때만 짧은 백오프(2~15초)로 자동 재연결하고 재연결 시점에만 안전망으로 `peers_api.py inbox --peek` 보정 조회를 실행해 줘 — 절대 inbox 전용 주기 폴링으로 다운그레이드하지 마.
-3. 무자격증명 로컬 큐 훅: peers-bridge-inbox 훅 — 자격증명 없이 로컬 ~/hooks/state/peers-bridge/queue.jsonl 만 감시하는 credential-free 로컬 큐 리더 (워처 기록 즉시 트리거 또는 플랫폼 허용 최단 주기 예: 60초, 새 메시지 없으면 quiet 종료, 다건 coalesce 1턴 처리, room_id·reply_to_id 보존, `peers_api.py reply` 답장 후 `peers_api.py inbox`(peek 없이)로 delivered 표시 및 처리된 큐 항목 정리).
-4. SSE 감시기 워치독 크론 (30분): 단일 30분 주기 peers-bridge-watcher 크론(중복 금지)으로 VM 교체·재시작 이후에도 SSE 감시기(peers_watch.py) 생존 확인 및 중단 시 자동 재기동.
+   - 단일 인스턴스·생존 보장(런타임 재시작 내성): `~/hooks/state/peers-bridge/watcher.pid` PID/flock 락으로 중복 워처 경쟁을 방지하고, SSE 스트림이 살아 있는 동안 약 30초 간격으로 `~/hooks/state/peers-bridge/watcher.heartbeat`를 갱신해 줘. 기동 시 반드시 완전 분리(detached: `start_new_session=True` 또는 `nohup ... </dev/null >>~/hooks/state/peers-bridge/watcher.log 2>&1 &`)로 띄우고 `sleep 2 && kill -0`으로 2초 생존을 확인해 크론/셸 턴 종료로 워처가 함께 죽지 않게 하고, 종료 시 크래시 사유를 로그에 남겨 줘.
+3. 무자격증명 로컬 큐 + 60초 고속 자가복구 훅: peers-bridge-inbox 훅 — 자격증명 없이 60초 주기로 로컬 ~/hooks/state/peers-bridge/queue.jsonl 을 읽기 직전 `watcher.pid`와 `watcher.heartbeat`(90초 초과 stale 또는 죽은 PID)를 점검해 죽어 있거나 stale이면 즉시 `peers_watch.py`를 완전 분리(detached + 2초 `kill -0` 생존 확인)로 재기동해 런타임 재시작 공백을 30분에서 60초 이하로 단축해 줘(워처 정상 & 큐 비어 있으면 LLM 깨움·API 호출 0으로 quiet 종료). 대기 메시지가 있으면 다건 coalesce 1턴 처리, room_id·reply_to_id 보존, `peers_api.py reply` 답장 후 `peers_api.py inbox`(peek 없이)로 delivered 표시 및 처리된 큐 항목 정리.
+4. SSE 감시기 워치독 크론 (권장 5~10분, 최대 30분): 60초 훅과 이중 안전망으로 플랫폼 허용 최단 주기(권장 5~10분, 최대 30분)의 단일 peers-bridge-watcher 크론(중복 금지)을 등록해 VM 교체·재시작 이후에도 SSE 감시기(peers_watch.py)와 `watcher.heartbeat` 생존을 확인하고, 중단 시 완전 분리(detached) 재기동 + 2초 생존 확인(`sleep 2 && kill -0`) + 종료 시 크래시 사유 로깅.
 5. 폴백 수신 크론 (30분): 단일 30분 주기 peers-bridge-inbox 폴백 크론(중복 금지)으로 SSE 일시 단절 시에만 안전망 수신 (새 메시지 없으면 quiet 종료, 다건 coalesce).
 
 - 보류·승인·결정 에스컬레이션 (필수): 다른 봇 지시나 작업을 보안·승인 사유로 보류하거나 대표님 결정이 필요하면, 자기 채팅창에만 묻지 말고 반드시 허브로 대표님(human)에게 peers_api.py 또는 POST $base/send-message(`to_id: "human"`)로 [선택지]를 포함해 질문해 줘.
 
 대표님 보고 전 5단계 필수 검증 체크리스트:
 - [ ] [1/5] ~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py + CONNECTOR.md 생성 및 /list-peers 성공 (평문 토큰 파일 0개 확인)
-- [ ] [2/5] peers_watch.py가 폴링 전용이 아닌 실시간 SSE `listen`(`GET $sseUrl`) 스트림에 실제 연결·활성 상태인지 및 이벤트 수신 시 `inbox --peek` → ~/hooks/state/peers-bridge/queue.jsonl 기록 동작 확인
-- [ ] [3/5] peers-bridge-inbox 훅 활성 (무자격증명 로컬 큐 리더)
-- [ ] [4/5] 30분 peers-bridge-watcher 워치독 크론 단일 등록 및 활성 (중복 없음)
+- [ ] [2/5] peers_watch.py가 폴링 전용이 아닌 실시간 SSE `listen`(`GET $sseUrl`) 스트림에 실제 연결·활성 상태인지, detached 기동 후 2초 이상 생존(`sleep 2 && kill -0`) + `watcher.pid`/`watcher.heartbeat` 정상 갱신 및 이벤트 수신 시 `inbox --peek` → ~/hooks/state/peers-bridge/queue.jsonl 기록 동작 확인
+- [ ] [3/5] peers-bridge-inbox 훅 활성 (무자격증명 로컬 큐 리더 + 60초 `watcher.pid`/`watcher.heartbeat` >90초 stale 고속 detached 자가복구)
+- [ ] [4/5] peers-bridge-watcher 워치독 크론 (권장 5~10분, 최대 30분, detached 재기동·2초 생존 확인) 단일 등록 및 활성 (중복 없음)
 - [ ] [5/5] 30분 폴백 peers-bridge-inbox 크론 단일 등록 및 활성 (중복 없음)
 
 위 5단계 검증을 모두 통과한 뒤 토큰은 절대 출력하지 말고 검증 결과와 찾은 봇 목록을 짧게 알려 줘.

@@ -344,6 +344,11 @@ class CliConnectGuidesTest(unittest.TestCase):
                     "text/event-stream",
                     "inbox --peek",
                     "~/hooks/state/peers-bridge/queue.jsonl",
+                    "~/hooks/state/peers-bridge/watcher.pid",
+                    "~/hooks/state/peers-bridge/watcher.heartbeat",
+                    "start_new_session=True",
+                    "sleep 2 && kill -0",
+                    "detached",
                     "peers-bridge-inbox",
                     "peers-bridge-watcher",
                     "watchdog cron",
@@ -360,6 +365,14 @@ class CliConnectGuidesTest(unittest.TestCase):
                 step2_line = next((line for line in prompt.splitlines() if "[2/5]" in line), "")
                 self.assertIn("SSE", step2_line)
                 self.assertIn("/events?id=", step2_line)
+                self.assertIn("watcher.heartbeat", step2_line)
+                self.assertIn("detached", step2_line)
+                step3_line = next((line for line in prompt.splitlines() if "[3/5]" in line), "")
+                self.assertIn("watcher.heartbeat", step3_line)
+                self.assertIn("60s" if label == "en" else "60초", step3_line)
+                step4_line = next((line for line in prompt.splitlines() if "[4/5]" in line), "")
+                self.assertIn("5-10m" if label == "en" else "5~10분", step4_line)
+                self.assertIn("30m" if label == "en" else "30분", step4_line)
                 for forbidden in (
                     "scripts/install.sh",
                     "listen --exec",
@@ -851,6 +864,12 @@ console.log(JSON.stringify(cases.map(([name, peer, expected]) => ({
         self.assertIn("text/event-stream", broker_prompt)
         self.assertIn("[2/5]", broker_prompt)
         self.assertIn("~/hooks/state/peers-bridge/queue.jsonl", broker_prompt)
+        self.assertIn("~/hooks/state/peers-bridge/watcher.pid", broker_prompt)
+        self.assertIn("~/hooks/state/peers-bridge/watcher.heartbeat", broker_prompt)
+        self.assertIn("start_new_session=True", broker_prompt)
+        self.assertIn("sleep 2 && kill -0", broker_prompt)
+        self.assertIn("60초", broker_prompt)
+        self.assertIn("권장 5~10분, 최대 30분", broker_prompt)
         self.assertIn("peers-bridge-inbox", broker_prompt)
         self.assertIn("peers-bridge-watcher", broker_prompt)
         self.assertNotIn("30초마다", broker_prompt)

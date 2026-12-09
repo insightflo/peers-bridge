@@ -162,6 +162,13 @@ class PostV080BrokerTests(unittest.TestCase):
             f"/events?id={reg['id']}",
             "text/event-stream",
             "~/hooks/state/peers-bridge/queue.jsonl",
+            "~/hooks/state/peers-bridge/watcher.pid",
+            "~/hooks/state/peers-bridge/watcher.heartbeat",
+            "start_new_session=True",
+            "nohup",
+            "sleep 2 && kill -0",
+            "60초",
+            "권장 5~10분, 최대 30분",
             "peers-bridge-inbox",
             "peers-bridge-watcher",
             "peers_api.py ensure",
@@ -179,11 +186,20 @@ class PostV080BrokerTests(unittest.TestCase):
         ):
             self.assertIn(needle, prompt, f"Missing expected Muse prompt element: {needle}")
 
-        # [2/5] must explicitly verify live SSE connection on /events?id=<peer_id>
+        # [2/5]/[3/5]/[4/5] must verify live SSE + detached PID/heartbeat survival, 60s self-heal, and 5~10m/30m watchdog
         step2_line = next((line for line in prompt.splitlines() if "[2/5]" in line), "")
         self.assertIn(f"/events?id={reg['id']}", step2_line)
         self.assertIn("peers_api.py listen", step2_line)
         self.assertIn("SSE", step2_line)
+        self.assertIn("watcher.pid", step2_line)
+        self.assertIn("watcher.heartbeat", step2_line)
+        self.assertIn("detached", step2_line)
+        step3_line = next((line for line in prompt.splitlines() if "[3/5]" in line), "")
+        self.assertIn("60초", step3_line)
+        self.assertIn("watcher.heartbeat", step3_line)
+        step4_line = next((line for line in prompt.splitlines() if "[4/5]" in line), "")
+        self.assertIn("권장 5~10분, 최대 30분", step4_line)
+        self.assertIn("detached", step4_line)
 
         # Must NEVER recommend 30s polling-only, listen --exec, local peers binary install, or literal token env files
         for forbidden in (

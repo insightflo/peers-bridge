@@ -147,6 +147,12 @@ console.log(JSON.stringify({{
                     "text/event-stream",
                     "inbox --peek",
                     "~/hooks/state/peers-bridge/queue.jsonl",
+                    "~/hooks/state/peers-bridge/watcher.pid",
+                    "~/hooks/state/peers-bridge/watcher.heartbeat",
+                    "start_new_session=True",
+                    "nohup",
+                    "sleep 2 && kill -0",
+                    "detached",
                     "peers-bridge-inbox",
                     "peers-bridge-watcher",
                     "watchdog cron",
@@ -160,11 +166,20 @@ console.log(JSON.stringify({{
                 ):
                     self.assertIn(required, prompt)
 
-                # [2/5] explicitly verifies live SSE listen stream (not polling-only)
+                # [2/5]/[3/5]/[4/5] verify live SSE + detached PID/heartbeat, 60s self-heal, and 5-10m/30m watchdog
                 step2_line = next((line for line in prompt.splitlines() if "[2/5]" in line), "")
                 self.assertIn("SSE", step2_line)
                 self.assertIn("listen", step2_line)
                 self.assertIn("/events?id=muse-1", step2_line)
+                self.assertIn("watcher.pid", step2_line)
+                self.assertIn("watcher.heartbeat", step2_line)
+                self.assertIn("detached", step2_line)
+                step3_line = next((line for line in prompt.splitlines() if "[3/5]" in line), "")
+                self.assertIn("watcher.heartbeat", step3_line)
+                self.assertIn("60s" if label == "en" else "60초", step3_line)
+                step4_line = next((line for line in prompt.splitlines() if "[4/5]" in line), "")
+                self.assertIn("5-10m" if label == "en" else "5~10분", step4_line)
+                self.assertIn("30m" if label == "en" else "30분", step4_line)
 
     def test_appbot_prompt_mandatory_routine_step_and_precompletion_gate(self) -> None:
         ko_prompts = self._render_prompts("ko")
