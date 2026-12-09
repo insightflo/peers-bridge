@@ -6266,6 +6266,11 @@ function unansweredStatsByPeer(): Map<string, { count: number; oldest: string | 
      FROM messages
      WHERE delivered = 1 AND replied_at IS NULL
        AND COALESCE(from_kind, '') != 'system'
+       AND NOT (
+         COALESCE(room_id, '') GLOB 'peer:*'
+         AND from_id != 'dashboard'
+         AND from_id NOT IN (SELECT id FROM peers WHERE LOWER(COALESCE(role, '')) = 'human')
+       )
        AND sent_at <= ?
      GROUP BY to_id`,
   ).all(cutoff) as UnansweredStatsRow[];

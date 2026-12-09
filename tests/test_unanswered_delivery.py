@@ -157,6 +157,14 @@ class LiveBrokerUnansweredDeliveryTests(unittest.TestCase):
                 return message
         self.fail(f"message {msg_id} not found in /api/messages")
 
+    def _latest_message(self, from_id: str, to_id: str, text: str) -> dict:
+        status, payload = self._request("GET", "/api/messages?limit=200")
+        self.assertEqual(status, 200, payload)
+        for message in payload.get("messages", []):
+            if message.get("from_id") == from_id and message.get("to_id") == to_id and message.get("text") == text:
+                return message
+        self.fail(f"latest message from {from_id} to {to_id} not found in /api/messages")
+
     def _peer_stats(self) -> dict[str, dict]:
         status, payload = self._request("GET", "/api/peers")
         self.assertEqual(status, 200, payload)
@@ -196,6 +204,146 @@ class LiveBrokerUnansweredDeliveryTests(unittest.TestCase):
         stats = self._peer_stats()
         self.assertEqual(stats[self.human_id].get("unanswered_count"), 0)
         self.assertIsNone(stats[self.human_id].get("oldest_unanswered_at"))
+
+    def test_bot_to_bot_peer_room_chatter_does_not_count_unanswered(self) -> None:
+        bot_a_id = self._create_peer("PeerRoomBotA", "bot")
+        peer_room = "peer:" + ":".join(sorted((bot_a_id, self.bot_id)))
+
+        status, sent = self._request(
+            "POST",
+            "/send-message",
+            {"from_id": bot_a_id, "to_id": self.bot_id, "text": "고마워!"},
+        )
+        self.assertEqual(status, 200, sent)
+        self.assertTrue(sent.get("ok"), sent)
+        sent_message = self._latest_message(bot_a_id, self.bot_id, "고마워!")
+        msg_id = int(sent_message["id"])
+        self.assertEqual(sent_message.get("room_id"), peer_room)
+
+        status, poll = self._request("POST", "/poll-messages", {"id": self.bot_id, "mark_delivered": True})
+        self.assertEqual(status, 200, poll)
+        self.assertIn(msg_id, [int(m.get("id") or 0) for m in poll.get("messages", [])])
+
+        time.sleep(0.17)
+        stats = self._peer_stats()
+        self.assertEqual(stats[self.bot_id].get("unanswered_count"), 0)
+        self.assertIsNone(stats[self.bot_id].get("oldest_unanswered_at"))
+
+    def test_peer_room_bot_message_preserves_human_direct_oldest_unanswered(self) -> None:
+        bot_a_id = self._create_peer("PeerRoomBotA", "bot")
+        peer_room = "peer:" + ":".join(sorted((bot_a_id, self.bot_id)))
+        direct_room = f"direct:{self.bot_id}"
+
+        status, peer_sent = self._request(
+            "POST",
+            "/send-message",
+            {"from_id": bot_a_id, "to_id": self.bot_id, "text": "bot-to-bot note", "room_id": peer_room},
+        )
+        self.assertEqual(status, 200, peer_sent)
+        self.assertTrue(peer_sent.get("ok"), peer_sent)
+        peer_message = self._latest_message(bot_a_id, self.bot_id, "bot-to-bot note")
+        peer_msg_id = int(peer_message["id"])
+        self.assertEqual(peer_message.get("room_id"), peer_room)
+        time.sleep(0.01)
+        human_msg_id = self._send(self.human_id, self.bot_id, "human direct follow-up", room_id=direct_room)
+        self.assertLess(peer_message.get("sent_at"), self._message(human_msg_id).get("sent_at"))
+
+        status, poll = self._request("POST", "/poll-messages", {"id": self.bot_id, "mark_delivered": True})
+        self.assertEqual(status, 200, poll)
+        delivered_ids = [int(m.get("id") or 0) for m in poll.get("messages", [])]
+        self.assertIn(peer_msg_id, delivered_ids)
+        self.assertIn(human_msg_id, delivered_ids)
+
+        time.sleep(0.17)
+        stats = self._peer_stats()
+        self.assertEqual(stats[self.bot_id].get("unanswered_count"), 1)
+        self.assertEqual(stats[self.bot_id].get("oldest_unanswered_at"), self._message(human_msg_id).get("sent_at"))
+
+        status, reply = self._request(
+            "POST",
+            "/send-message",
+            {
+                "from_id": self.bot_id,
+                "to_id": self.human_id,
+                "text": "direct answer",
+                "reply_to_id": human_msg_id,
+                "room_id": direct_room,
+            },
+        )
+        self.assertEqual(status, 200, reply)
+        self.assertTrue(reply.get("ok"), reply)
+        stats = self._peer_stats()
+        self.assertEqual(stats[self.bot_id].get("unanswered_count"), 0)
+        self.assertIsNone(stats[self.bot_id].get("oldest_unanswered_at"))
+        self.assertIsNone(self._message(peer_msg_id).get("replied_at"))
+
+    def test_human_and_dashboard_peer_room_messages_count_then_clear(self) -> None:
+        bot_a_id = self._create_peer("PeerRoomBotA", "bot")
+        peer_room = "peer:" + ":".join(sorted((bot_a_id, self.bot_id)))
+
+        human_msg_id = self._send(self.human_id, self.bot_id, "human operator in peer room", room_id=peer_room)
+        status, poll = self._request("POST", "/poll-messages", {"id": self.bot_id, "mark_delivered": True})
+        self.assertEqual(status, 200, poll)
+        self.assertIn(human_msg_id, [int(m.get("id") or 0) for m in poll.get("messages", [])])
+
+        time.sleep(0.17)
+        stats = self._peer_stats()
+        self.assertEqual(stats[self.bot_id].get("unanswered_count"), 1)
+        self.assertEqual(stats[self.bot_id].get("oldest_unanswered_at"), self._message(human_msg_id).get("sent_at"))
+
+        status, reply = self._request(
+            "POST",
+            "/send-message",
+            {
+                "from_id": self.bot_id,
+                "to_id": self.human_id,
+                "text": "peer room answer",
+                "reply_to_id": human_msg_id,
+                "room_id": peer_room,
+            },
+        )
+        self.assertEqual(status, 200, reply)
+        self.assertTrue(reply.get("ok"), reply)
+        stats = self._peer_stats()
+        self.assertEqual(stats[self.bot_id].get("unanswered_count"), 0)
+        self.assertIsNone(stats[self.bot_id].get("oldest_unanswered_at"))
+
+        with sqlite3.connect(self.root / "peers.db") as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO messages (from_id, to_id, text, sent_at, delivered, from_alias, from_kind, room_id)
+                VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 0, ?, ?, ?)
+                """,
+                ("dashboard", self.bot_id, "dashboard operator in peer room", "Dashboard", "peer", peer_room),
+            )
+            dashboard_msg_id = int(cursor.lastrowid)
+            conn.commit()
+
+        status, poll = self._request("POST", "/poll-messages", {"id": self.bot_id, "mark_delivered": True})
+        self.assertEqual(status, 200, poll)
+        self.assertIn(dashboard_msg_id, [int(m.get("id") or 0) for m in poll.get("messages", [])])
+
+        time.sleep(0.17)
+        stats = self._peer_stats()
+        self.assertEqual(stats[self.bot_id].get("unanswered_count"), 1)
+        self.assertEqual(stats[self.bot_id].get("oldest_unanswered_at"), self._message(dashboard_msg_id).get("sent_at"))
+
+        status, reply = self._request(
+            "POST",
+            "/send-message",
+            {
+                "from_id": self.bot_id,
+                "to_id": self.human_id,
+                "text": "dashboard peer room answer",
+                "reply_to_id": dashboard_msg_id,
+                "room_id": peer_room,
+            },
+        )
+        self.assertEqual(status, 200, reply)
+        self.assertTrue(reply.get("ok"), reply)
+        stats = self._peer_stats()
+        self.assertEqual(stats[self.bot_id].get("unanswered_count"), 0)
+        self.assertIsNone(stats[self.bot_id].get("oldest_unanswered_at"))
 
     def test_peek_then_reply_marks_original_delivered_and_blocks_cancel(self) -> None:
         msg_id = self._send(self.human_id, self.bot_id, "peek before replying")
