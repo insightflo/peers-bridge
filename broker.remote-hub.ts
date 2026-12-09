@@ -4042,6 +4042,8 @@ const BOT_AVATAR_CHARACTERS = new Set<string>([
   "spark",
   "shield",
   "sunbeam",
+  "hermes",
+  "nous",
 ]);
 const BOT_AVATAR_SHAPES = new Set<string>(["circle", "squircle", "hex", "badge"]);
 const BOT_AVATAR_COLORS = new Set<string>([

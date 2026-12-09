@@ -33,6 +33,8 @@ ALL_CHARACTERS = (
     "spark",
     "shield",
     "sunbeam",
+    "hermes",
+    "nous",
 )
 
 
@@ -148,7 +150,8 @@ class BotAvatarsBackendTests(unittest.TestCase):
             conn.close()
 
     def test_static_bot_avatar_assets_and_path_traversal_guard(self) -> None:
-        # All 12 allowlisted PNGs must be served publicly without auth with PNG magic bytes & cache headers.
+        # All 14 allowlisted PNGs must be served publicly without auth with PNG magic bytes & cache headers.
+        self.assertEqual(len(ALL_CHARACTERS), 14)
         for name in ALL_CHARACTERS:
             with self.subTest(character=name):
                 status, headers, body = self._raw_http("GET", f"/assets/bot-avatars/{name}.png")
@@ -311,6 +314,17 @@ class BotAvatarsBackendTests(unittest.TestCase):
         self.assertEqual(cleared_peer["avatar_character"], "")
         self.assertEqual(cleared_peer["avatar_shape"], "")
         self.assertEqual(cleared_peer["avatar_color"], "")
+
+        # Every allowlisted character (all 14, including hermes & nous) persists via POST /api/peers/:id/avatar.
+        for name in ALL_CHARACTERS:
+            with self.subTest(post_character=name):
+                _, res = self._req(
+                    "POST",
+                    f"/api/peers/{peer_id}/avatar",
+                    {"character": name},
+                    expected=200,
+                )
+                self.assertEqual(res["avatar_character"], name)
 
         # Set again, then DELETE clears all 3 fields.
         self._req(
