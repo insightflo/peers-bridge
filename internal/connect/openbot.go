@@ -899,30 +899,60 @@ func pollDynamicRoutineResults(ctx context.Context, dyn *DynamicOpenBotHost) {
 }
 
 func runDynamicOpenBotDaemon(ctx context.Context, d *Daemon, dyn *DynamicOpenBotHost) error {
-	if d.PollInterval <= 0 {
-		d.PollInterval = 5 * time.Second
-	}
-	if d.HeartbeatInterval <= 0 {
-		d.HeartbeatInterval = 30 * time.Second
-	}
+	d.ensureDefaults()
 	if _, err := d.Hub.Register(ctx); err != nil {
 		return err
 	}
 	runCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	go d.turnWorker(runCtx)
-	sseErr := make(chan error, 1)
+	var wg sync.WaitGroup
+	sse := d.newSSESupervisor()
+	d.setActiveSSE(sse)
+	defer func() {
+		cancel()
+		wg.Wait()
+		d.setActiveSSE(nil)
+		_, _ = d.Hub.Unregister(context.Background(), d.Hub.PeerID())
+	}()
+
+	wg.Add(1)
 	go func() {
-		err := d.Hub.StreamEvents(runCtx, d.Hub.PeerID(), func(ev hub.Event) {
-			if !d.handleEvent(ev, d.Hub.PeerID()) {
-				cancel()
-			}
-		})
+		defer wg.Done()
+		d.turnWorker(runCtx)
+	}()
+
+	sseErr := make(chan error, 1)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		err := sse.Run(runCtx, d.Hub.PeerID, func(ev hub.Event) bool {
+			return d.handleEvent(ev, d.Hub.PeerID())
+		}, cancel)
 		if err != nil && !errors.Is(err, context.Canceled) {
-			sseErr <- err
+			select {
+			case sseErr <- err:
+			default:
+			}
 		}
 	}()
-	defer func() { _, _ = d.Hub.Unregister(context.Background(), d.Hub.PeerID()) }()
+
+	sysWakeCh := make(chan time.Duration, 1)
+	ww := d.newWakeWatch()
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		ww.Run(runCtx, func(jump time.Duration) {
+			d.log(formatWakeLog(jump))
+			sse.ResetForWake()
+			select {
+			case sysWakeCh <- jump:
+			default:
+			}
+			if d.OnWake != nil {
+				d.OnWake(jump)
+			}
+		})
+	}()
+
 	poll := time.NewTicker(d.PollInterval)
 	hb := time.NewTicker(d.HeartbeatInterval)
 	defer poll.Stop()
@@ -944,6 +974,20 @@ func runDynamicOpenBotDaemon(ctx context.Context, d *Daemon, dyn *DynamicOpenBot
 				_ = d.Hub.ClearPeerID()
 				return err
 			}
+		case <-sysWakeCh:
+			prevPeerID := d.Hub.PeerID()
+			if err := dynamicOpenBotHeartbeat(runCtx, d, dyn); err != nil && runCtx.Err() == nil {
+				d.log("wake heartbeat error: " + err.Error())
+			}
+			if err := d.pollOnceMode(runCtx, true); err != nil && runCtx.Err() == nil {
+				d.log("wake poll error: " + err.Error())
+			}
+			pollDynamicRoutineResults(runCtx, dyn)
+			if d.Hub.PeerID() != prevPeerID {
+				sse.ResetForWake()
+			}
+			hb.Reset(d.HeartbeatInterval)
+			poll.Reset(d.PollInterval)
 		case <-d.wakeCh:
 			if err := d.pollOnceMode(runCtx, true); err != nil && runCtx.Err() == nil {
 				d.log("wake poll error: " + err.Error())
