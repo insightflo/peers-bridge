@@ -19,6 +19,7 @@ import '../services/media_viewer_service.dart';
 import '../services/voice_service.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/bot_avatar.dart';
 import '../widgets/bot_voice_picker_sheet.dart';
 import '../widgets/hub_auth_sheet.dart';
 import '../widgets/link_safety_sheet.dart';
@@ -6658,84 +6659,117 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 : Colors.black.withValues(alpha: 0.08),
           ),
         ),
-        title: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+        title: Row(
           children: [
-            Row(
-              children: [
-                if (directPeer != null) ...[
-                  Container(
-                    width: 9,
-                    height: 9,
-                    margin: const EdgeInsets.only(right: 7),
-                    decoration: BoxDecoration(
-                      color: directPeer.muted
-                          ? AppColors.rose
-                          : directPeer.isOnline
-                          ? AppColors.emerald
-                          : Colors.transparent,
-                      shape: BoxShape.circle,
-                      border: !directPeer.isOnline && !directPeer.muted
-                          ? Border.all(color: AppColors.darkMuted, width: 1.8)
-                          : null,
-                      boxShadow: directPeer.isOnline && !directPeer.muted
-                          ? [
-                              BoxShadow(
-                                color: AppColors.emerald.withValues(
-                                  alpha: 0.55,
-                                ),
-                                blurRadius: 5,
-                              ),
-                            ]
-                          : const [],
-                    ),
+            if (directPeer != null && !directPeer.isHuman) ...[
+              BotAvatarWidget(
+                key: ValueKey('chat-appbar-bot-avatar-${directPeer.id}'),
+                peer: directPeer,
+                size: 32,
+                isOffline: !directPeer.isOnline,
+                semanticLabel: s.t(
+                  '${directPeer.label} 아바타 꾸미기',
+                  'Customize ${directPeer.label} avatar',
+                ),
+                onTap: () => unawaited(
+                  showBotAvatarPickerSheet(
+                    context,
+                    widget.controller,
+                    directPeer,
                   ),
-                ],
-                if (isTaskTopic) ...[
-                  Icon(
-                    Icons.assignment_outlined,
-                    size: 17,
-                    color: isDark ? AppColors.amber : const Color(0xFFB45309),
+                ),
+              ),
+              const SizedBox(width: 4),
+            ],
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      if (directPeer != null) ...[
+                        Container(
+                          width: 9,
+                          height: 9,
+                          margin: const EdgeInsets.only(right: 7),
+                          decoration: BoxDecoration(
+                            color: directPeer.muted
+                                ? AppColors.rose
+                                : directPeer.isOnline
+                                ? AppColors.emerald
+                                : Colors.transparent,
+                            shape: BoxShape.circle,
+                            border: !directPeer.isOnline && !directPeer.muted
+                                ? Border.all(
+                                    color: AppColors.darkMuted,
+                                    width: 1.8,
+                                  )
+                                : null,
+                            boxShadow: directPeer.isOnline && !directPeer.muted
+                                ? [
+                                    BoxShadow(
+                                      color: AppColors.emerald.withValues(
+                                        alpha: 0.55,
+                                      ),
+                                      blurRadius: 5,
+                                    ),
+                                  ]
+                                : const [],
+                          ),
+                        ),
+                      ],
+                      if (isTaskTopic) ...[
+                        Icon(
+                          Icons.assignment_outlined,
+                          size: 17,
+                          color: isDark
+                              ? AppColors.amber
+                              : const Color(0xFFB45309),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      Flexible(
+                        child: Text(
+                          widget.controller.roomTitle(widget.roomId),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.2,
+                            color: directPeer != null && !directPeer.isOnline
+                                ? cs.onSurface.withValues(alpha: mutedTextAlpha)
+                                : null,
+                          ),
+                        ),
+                      ),
+                      if (isMulti && memberCount > 0) ...[
+                        const SizedBox(width: 6),
+                        Text(
+                          '$memberCount',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: cs.onSurface.withValues(
+                              alpha: mutedTextAlpha,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
-                  const SizedBox(width: 6),
-                ],
-                Flexible(
-                  child: Text(
-                    widget.controller.roomTitle(widget.roomId),
+                  Text(
+                    subtitleText,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.2,
-                      color: directPeer != null && !directPeer.isOnline
-                          ? cs.onSurface.withValues(alpha: mutedTextAlpha)
-                          : null,
-                    ),
-                  ),
-                ),
-                if (isMulti && memberCount > 0) ...[
-                  const SizedBox(width: 6),
-                  Text(
-                    '$memberCount',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: cs.onSurface.withValues(alpha: mutedTextAlpha),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: subtitleColor,
                     ),
                   ),
                 ],
-              ],
-            ),
-            Text(
-              subtitleText,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-                color: subtitleColor,
               ),
             ),
           ],
@@ -6925,6 +6959,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           widget.controller,
                           directPeer,
                           voiceService: _voice,
+                        ),
+                      );
+                    }
+                  case 'avatar':
+                    if (directPeer != null && !directPeer.isHuman) {
+                      unawaited(
+                        showBotAvatarPickerSheet(
+                          context,
+                          widget.controller,
+                          directPeer,
                         ),
                       );
                     }
@@ -7207,6 +7251,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                             : s.t('🎙️ 봇 목소리 설정', '🎙️ Bot Voice'),
                       ),
                     ),
+                    if (!directPeer.isHuman)
+                      PopupMenuItem(
+                        key: const ValueKey('chat-room-bot-avatar-item'),
+                        value: 'avatar',
+                        child: Text(
+                          s.t('🎨 아바타 꾸미기', '🎨 Customize Avatar'),
+                        ),
+                      ),
                     PopupMenuItem(
                       value: 'mute',
                       child: Text(
@@ -8810,44 +8862,54 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final isSpeakingThis = _speakingMsgId == m.id;
     final avatarSize = isCompact ? 28.0 : 36.0;
 
+    final senderPeer = widget.controller.peerById(m.fromId);
     Widget buildPeerAvatar() {
       return SizedBox(
         width: avatarSize,
         child: isFirstInGroup
-            ? Container(
-                key: ValueKey('msg-avatar-${m.id}'),
-                width: avatarSize,
-                height: avatarSize,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      peerAccent,
-                      Color.lerp(peerAccent, Colors.black, 0.16)!,
-                    ],
-                  ),
-                  borderRadius: BorderRadius.circular(isCompact ? 11 : 14),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(
-                        alpha: isDark ? 0.28 : 0.10,
+            ? (senderPeer != null && !senderPeer.isHuman
+                  ? BotAvatarWidget(
+                      key: ValueKey('msg-avatar-${m.id}'),
+                      peer: senderPeer,
+                      size: avatarSize,
+                      fallbackMonogram: _monogram(senderName),
+                    )
+                  : Container(
+                      key: ValueKey('msg-avatar-${m.id}'),
+                      width: avatarSize,
+                      height: avatarSize,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            peerAccent,
+                            Color.lerp(peerAccent, Colors.black, 0.16)!,
+                          ],
+                        ),
+                        borderRadius: BorderRadius.circular(
+                          isCompact ? 11 : 14,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(
+                              alpha: isDark ? 0.28 : 0.10,
+                            ),
+                            blurRadius: 3,
+                            offset: const Offset(0, 1),
+                          ),
+                        ],
                       ),
-                      blurRadius: 3,
-                      offset: const Offset(0, 1),
-                    ),
-                  ],
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  _monogram(senderName),
-                  style: TextStyle(
-                    fontSize: isCompact ? 10.5 : 12,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                  ),
-                ),
-              )
+                      alignment: Alignment.center,
+                      child: Text(
+                        _monogram(senderName),
+                        style: TextStyle(
+                          fontSize: isCompact ? 10.5 : 12,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ))
             : null,
       );
     }
@@ -11101,24 +11163,31 @@ class _TypingIndicatorRowState extends State<_TypingIndicatorRow> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              color: peerAccent.withValues(alpha: isDark ? 0.22 : 0.14),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: peerAccent.withValues(alpha: 0.5)),
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              widget.monogram,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w700,
-                color: isDark ? AppColors.darkText : peerAccent,
+          if (!tp.peer.isHuman)
+            BotAvatarWidget(
+              peer: tp.peer,
+              size: 34,
+              fallbackMonogram: widget.monogram,
+            )
+          else
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: peerAccent.withValues(alpha: isDark ? 0.22 : 0.14),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: peerAccent.withValues(alpha: 0.5)),
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                widget.monogram,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: isDark ? AppColors.darkText : peerAccent,
+                ),
               ),
             ),
-          ),
           const SizedBox(width: 8),
           Flexible(
             child: Column(

@@ -10,6 +10,7 @@ import '../models/hub_models.dart';
 import '../services/voice_service.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/bot_avatar.dart';
 import '../widgets/bot_voice_picker_sheet.dart';
 import 'chat_room_screen.dart';
 
@@ -239,6 +240,11 @@ class _PeersTabState extends State<PeersTab> {
             Navigator.of(sheetCtx).pop();
             if (!parentContext.mounted) return;
             showBotVoicePickerSheet(parentContext, controller, peer);
+          },
+          onOpenAvatar: () {
+            Navigator.of(sheetCtx).pop();
+            if (!parentContext.mounted) return;
+            showBotAvatarPickerSheet(parentContext, controller, peer);
           },
           onTogglePause: () async {
             Navigator.of(sheetCtx).pop();
@@ -727,8 +733,8 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
               const SizedBox(height: 6),
               noteText(
                 s.t(
-                  '검증된 5요소 custom.peers-bridge surrogate 구조(peers_api.py + 실시간 SSE 워처 peers_watch.py(listen) + peers-bridge-inbox 로컬 큐 훅 + 30분 워치독/폴백 크론)로 평문 토큰 파일 없이 안전하게 연결합니다.',
-                  'Uses the verified 5-element custom.peers-bridge surrogate architecture (peers_api.py + real-time SSE watcher peers_watch.py (listen) + peers-bridge-inbox local queue hook + 30m watchdog/fallback crons) with zero literal token files.',
+                  '검증된 4요소 custom.peers-bridge surrogate 구조(peers_api.py + 실시간 SSE 리스너 peers_sse_watch.py + 15초 peers-bridge-inbox 로컬 큐 훅 + peers-bridge-watcher 워치독 크론)로 평문 토큰 파일 없이 안전하게 연결합니다.',
+                  'Uses the verified 4-element custom.peers-bridge surrogate architecture (peers_api.py + real-time SSE listener peers_sse_watch.py + 15s peers-bridge-inbox local queue hook + peers-bridge-watcher watchdog cron) with zero literal token files.',
                 ),
               ),
               if (snippetToken != null) ...[
@@ -2569,39 +2575,48 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
                       Stack(
                         clipBehavior: Clip.none,
                         children: [
-                          Container(
-                            width: 42,
-                            height: 42,
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                                colors: avatarGrad,
-                              ),
-                              borderRadius: BorderRadius.circular(15),
-                              boxShadow: isOffline
-                                  ? const []
-                                  : [
-                                      BoxShadow(
-                                        color: Colors.black.withValues(
-                                          alpha: isDark ? 0.28 : 0.10,
+                          if (!peer.isHuman)
+                            BotAvatarWidget(
+                              key: ValueKey('peer-card-avatar-${peer.id}'),
+                              peer: peer,
+                              size: 42,
+                              isOffline: isOffline,
+                              fallbackMonogram: _peerMonogram(peer.label),
+                            )
+                          else
+                            Container(
+                              width: 42,
+                              height: 42,
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: avatarGrad,
+                                ),
+                                borderRadius: BorderRadius.circular(15),
+                                boxShadow: isOffline
+                                    ? const []
+                                    : [
+                                        BoxShadow(
+                                          color: Colors.black.withValues(
+                                            alpha: isDark ? 0.28 : 0.10,
+                                          ),
+                                          blurRadius: 3,
+                                          offset: const Offset(0, 1),
                                         ),
-                                        blurRadius: 3,
-                                        offset: const Offset(0, 1),
-                                      ),
-                                    ],
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              _peerMonogram(peer.label),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: -0.2,
+                                      ],
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                _peerMonogram(peer.label),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: -0.2,
+                                ),
                               ),
                             ),
-                          ),
                           Positioned(
                             right: -2,
                             bottom: -2,
@@ -2972,6 +2987,7 @@ class _PeerQuickActionSheet extends StatelessWidget {
     required this.onOpenChat,
     required this.onToggleNotifyMute,
     required this.onOpenVoice,
+    required this.onOpenAvatar,
     required this.onTogglePause,
     required this.onWake,
     required this.onEdit,
@@ -2985,6 +3001,7 @@ class _PeerQuickActionSheet extends StatelessWidget {
   final VoidCallback onOpenChat;
   final VoidCallback onToggleNotifyMute;
   final VoidCallback onOpenVoice;
+  final VoidCallback onOpenAvatar;
   final VoidCallback onTogglePause;
   final VoidCallback onWake;
   final VoidCallback onEdit;
@@ -3011,6 +3028,14 @@ class _PeerQuickActionSheet extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(14, 4, 8, 10),
               child: Row(
                 children: [
+                  if (!peer.isHuman) ...[
+                    BotAvatarWidget(
+                      peer: peer,
+                      size: 40,
+                      isOffline: !peer.isOnline,
+                    ),
+                    const SizedBox(width: 12),
+                  ],
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -3101,6 +3126,18 @@ class _PeerQuickActionSheet extends StatelessWidget {
                 onTap: onOpenVoice,
               ),
             ),
+            if (!peer.isHuman)
+              Semantics(
+                button: true,
+                label: s.t('아바타 꾸미기', 'Customize Avatar'),
+                child: ListTile(
+                  key: ValueKey('peer-quick-avatar-${peer.id}'),
+                  minTileHeight: 52,
+                  leading: Icon(Icons.palette_outlined, color: accentFg),
+                  title: Text(s.t('🎨 아바타 꾸미기', '🎨 Customize Avatar')),
+                  onTap: onOpenAvatar,
+                ),
+              ),
             Semantics(
               button: true,
               label: peer.muted ? s.t('재개', 'Resume') : s.t('일시정지', 'Pause'),

@@ -631,6 +631,9 @@ class DemoHubApiClient extends HubApiClient {
     'effective_voice_id': p.effectiveVoiceId,
     'effective_voice_label': p.effectiveVoiceLabel,
     'effective_voice_provider': p.effectiveVoiceProvider,
+    'avatar_character': p.avatarCharacter,
+    'avatar_shape': p.avatarShape,
+    'avatar_color': p.avatarColor,
   };
 
   Map<String, dynamic> _attachmentToJson(MessageAttachment a) =>
@@ -737,6 +740,9 @@ class DemoHubApiClient extends HubApiClient {
     String? voiceId,
     String? voiceLabel,
     String? voiceProvider,
+    String? avatarCharacter,
+    String? avatarShape,
+    String? avatarColor,
   }) {
     final nextVoiceId = updateVoice ? _nonEmptyOrNull(voiceId) : p.voiceId;
     final nextVoiceLabel = updateVoice
@@ -779,6 +785,9 @@ class DemoHubApiClient extends HubApiClient {
       effectiveVoiceId: nextVoiceId,
       effectiveVoiceLabel: nextVoiceLabel,
       effectiveVoiceProvider: nextVoiceProvider,
+      avatarCharacter: avatarCharacter ?? p.avatarCharacter,
+      avatarShape: avatarShape ?? p.avatarShape,
+      avatarColor: avatarColor ?? p.avatarColor,
     );
   }
 
@@ -2202,6 +2211,36 @@ class DemoHubApiClient extends HubApiClient {
     _peers[idx] = updated;
     _emitSnapshot();
     return updated;
+  }
+
+  @override
+  Future<Map<String, dynamic>> updatePeerAvatar(
+    String peerId, {
+    required String character,
+    required String shape,
+    required String color,
+  }) async {
+    final idx = _peers.indexWhere((p) => p.id == peerId);
+    if (idx < 0) {
+      throw HubApiException('Peer not found: $peerId', statusCode: 404);
+    }
+    final cleanChar = character.trim().toLowerCase();
+    final cleanShape = shape.trim().toLowerCase();
+    final cleanColor = color.trim().toLowerCase();
+    _peers[idx] = _copyPeer(
+      _peers[idx],
+      avatarCharacter: cleanChar,
+      avatarShape: cleanShape,
+      avatarColor: cleanColor,
+    );
+    _emitSnapshot();
+    return <String, dynamic>{
+      'ok': true,
+      'id': peerId,
+      'avatar_character': cleanChar,
+      'avatar_shape': cleanShape,
+      'avatar_color': cleanColor,
+    };
   }
 
   @override

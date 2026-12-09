@@ -461,32 +461,35 @@ void main() {
       );
       final prompt = copies.last;
       expect(prompt, contains('cloud-1'));
+      expect(prompt, contains('4요소 SSE + 15초 훅'));
       expect(
         prompt,
         contains('~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py'),
       );
       expect(prompt, contains('CONNECTOR.md'));
-      expect(prompt, contains('peers_watch.py'));
+      expect(prompt, contains('ensure --peer-id=cloud-1 --name=Muse'));
+      expect(prompt, contains('peers_sse_watch.py'));
+      expect(prompt, isNot(contains('peers_watch.py')));
       expect(prompt, contains('inbox --peek'));
       expect(prompt, contains('~/hooks/state/peers-bridge/queue.jsonl'));
+      expect(prompt, contains('~/hooks/state/peers-bridge/seen.json'));
+      expect(prompt, contains('~/hooks/state/peers-bridge/watch.log'));
+      expect(prompt, contains('15초'));
+      expect(prompt, contains('20초 safety poll'));
       expect(prompt, contains('peers-bridge-inbox'));
       expect(prompt, contains('peers-bridge-watcher'));
-      expect(prompt, contains('/list-peers'));
-      expect(prompt, contains('to_id: "human"'));
-      expect(prompt, contains('"to_id":"human"'));
-      expect(prompt, contains('"from_pid":1'));
-      expect(prompt, contains('"room_id":"direct:cloud-1"'));
-      expect(prompt, contains('peers-bridge 연결 설정을 완료했습니다!'));
-      expect(prompt, contains('대표님 보고 전 5단계 필수 검증 체크리스트'));
+      expect(prompt, contains('peer_id: operator'));
+      expect(prompt, contains('peers_api.py send operator'));
+      expect(prompt, contains('4요소 SSE 및 5단계 검증 완료'));
+      expect(prompt, contains('완료 보고 전 필수 5단계 검증 체크리스트'));
       expect(prompt, contains('자기 채팅창에만 묻지 말고'));
       expect(prompt, contains('[선택지]'));
-      expect(prompt, contains('POST https://hub.example.test/send-message'));
       expect(prompt, isNot(contains('install.sh')));
       expect(prompt, isNot(contains('peers_client.py listen --exec')));
       expect(prompt, isNot(contains('~/.peers-bridge/hub.env')));
       expect(prompt, isNot(contains('~/.peers-bridge/client.env')));
       expect(
-        find.textContaining('5요소 custom.peers-bridge surrogate 구조'),
+        find.textContaining('4요소 custom.peers-bridge surrogate 구조'),
         findsOneWidget,
       );
       expect(prompt, isNot(contains('strong-secret-99')));
@@ -1217,7 +1220,7 @@ void main() {
       await _openConnectSheet(tester, 'muse-en');
       expect(
         find.textContaining(
-          'Uses the verified 5-element custom.peers-bridge surrogate architecture',
+          'Uses the verified 4-element custom.peers-bridge surrogate architecture',
         ),
         findsOneWidget,
       );
@@ -1232,18 +1235,25 @@ void main() {
         const ValueKey('connect-cloud-prompt-copy-btn'),
       );
       final cloudPrompt = copies.last;
-      expect(cloudPrompt, contains('to_id: "human"'));
+      expect(cloudPrompt, contains('4-Element SSE + 15s Hook'));
+      expect(cloudPrompt, contains('peer_id: operator'));
       expect(
         cloudPrompt,
         contains('~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py'),
       );
       expect(cloudPrompt, contains('CONNECTOR.md'));
-      expect(cloudPrompt, contains('peers_watch.py'));
+      expect(cloudPrompt, contains('ensure --peer-id=muse-en --name=Muse'));
+      expect(cloudPrompt, contains('peers_sse_watch.py'));
+      expect(cloudPrompt, isNot(contains('peers_watch.py')));
       expect(cloudPrompt, contains('inbox --peek'));
       expect(cloudPrompt, contains('~/hooks/state/peers-bridge/queue.jsonl'));
+      expect(cloudPrompt, contains('~/hooks/state/peers-bridge/seen.json'));
+      expect(cloudPrompt, contains('~/hooks/state/peers-bridge/watch.log'));
+      expect(cloudPrompt, contains('15s'));
+      expect(cloudPrompt, contains('20s safety poll'));
       expect(cloudPrompt, contains('peers-bridge-inbox'));
       expect(cloudPrompt, contains('peers-bridge-watcher'));
-      expect(cloudPrompt, contains('5-step verification checklist'));
+      expect(cloudPrompt, contains('Mandatory 5-Step Verification Checklist'));
       expect(cloudPrompt, isNot(contains('install.sh')));
       expect(cloudPrompt, isNot(contains('peers_client.py listen --exec')));
       expect(cloudPrompt, isNot(contains('~/.peers-bridge/hub.env')));
@@ -1254,23 +1264,17 @@ void main() {
       );
       expect(
         cloudPrompt,
-        contains('always ask the CEO (human) on the hub with [선택지] options'),
+        contains('escalate to CEO (peer_id: operator)'),
       );
       expect(
         cloudPrompt,
         contains(
-          'POST https://hub.example.test/send-message (Body: '
-          '{"from_id":"muse-en","from_pid":1,"to_id":"human","room_id":"direct:muse-en",'
-          '"text":"[Muse] peers-bridge setup is complete! I am now online and ready."})',
+          'python3 ~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py send operator '
+          '"[Muse] custom.peers-bridge 4-element SSE surrogate connector & 5-step verification complete! I am now online and ready."',
         ),
       );
       expect(cloudPrompt, isNot(contains('strong-secret-99')));
-      expect(
-        RegExp(
-          r'[\uac00-\ud7a3]',
-        ).hasMatch(cloudPrompt.replaceAll('[선택지]', '')),
-        isFalse,
-      );
+      expect(RegExp(r'[\uac00-\ud7a3]').hasMatch(cloudPrompt), isFalse);
     },
   );
 }

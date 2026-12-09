@@ -1410,6 +1410,27 @@ class HubApiClient {
     return PeerInfo.fromJson(data);
   }
 
+  /// Updates a bot peer's character avatar (`POST /api/peers/<id>/avatar`).
+  ///
+  /// Passing empty strings resets the corresponding field back to auto-inferred
+  /// defaults on the hub.
+  Future<Map<String, dynamic>> updatePeerAvatar(
+    String peerId, {
+    required String character,
+    required String shape,
+    required String color,
+  }) async {
+    return _requestJson(
+      'POST',
+      '/api/peers/${Uri.encodeComponent(peerId)}/avatar',
+      body: {
+        'character': character.trim().toLowerCase(),
+        'shape': shape.trim().toLowerCase(),
+        'color': color.trim().toLowerCase(),
+      },
+    );
+  }
+
   Future<void> deletePeer(String peerId, {bool force = true}) async {
     await _requestJson(
       'DELETE',

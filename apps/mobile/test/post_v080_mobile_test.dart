@@ -205,7 +205,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('1. Muse & AppBot Install Prompts (KO & EN)', () {
-    test('buildCloudPrompt uses verified 5-element custom.peers-bridge surrogate structure without local binaries or token env files', () async {
+    test('buildCloudPrompt uses canonical 4-element SSE + 15s hook surrogate structure with dynamic CEO peer_id and zero literal token files', () async {
       final harness = _PostV080Harness();
       final controller = await harness.createController(lang: AppLanguage.ko);
       addTearDown(controller.dispose);
@@ -218,41 +218,68 @@ void main() {
         status: 'offline',
       );
 
+      // Harness seeds human peer id = 'me1' -> dynamically resolved!
+      expect(controller.resolveCeoPeerId(), 'me1');
+
       final ko = controller.buildCloudPrompt(musePeer);
+      expect(ko, contains('4요소 SSE + 15초 훅'));
+      expect(ko, contains('## 0. 토큰'));
+      expect(ko, contains('보안 저장소(`custom.peers-bridge`)'));
       expect(ko, contains('~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py'));
       expect(ko, contains('CONNECTOR.md'));
-      expect(ko, contains('peers_watch.py'));
+      expect(ko, contains('ensure --peer-id=muse-01 --name=Muse'));
+      expect(ko, contains('1초, 2초, 4초'));
+      expect(ko, contains('404'));
+      expect(ko, contains('410'));
+      expect(ko, contains('register'));
+      expect(ko, contains('peers_sse_watch.py'));
+      expect(ko, isNot(contains('peers_watch.py')));
       expect(ko, contains('peers_api.py listen'));
       expect(ko, contains('GET https://hub.example.test/events?id=muse-01'));
       expect(ko, contains('text/event-stream'));
+      expect(ko, contains('"wake"'));
       expect(ko, contains('inbox --peek'));
       expect(ko, contains('~/hooks/state/peers-bridge/queue.jsonl'));
+      expect(ko, contains('~/hooks/state/peers-bridge/seen.json'));
+      expect(ko, contains('~/hooks/state/peers-bridge/watch.log'));
       expect(ko, contains('~/hooks/state/peers-bridge/watcher.pid'));
       expect(ko, contains('~/hooks/state/peers-bridge/watcher.heartbeat'));
+      expect(ko, contains('20초 safety poll'));
+      expect(ko, contains('30초 heartbeat'));
       expect(ko, contains('peers_api.py heartbeat'));
       expect(ko, contains('start_new_session=True'));
       expect(ko, contains('nohup'));
       expect(ko, contains('sleep 2 && kill -0'));
-      expect(ko, contains('60초'));
-      expect(ko, contains('권장 5~10분, 최대 30분'));
+      expect(ko, contains('15초'));
+      expect(ko, contains('권장 5~10분'));
       expect(ko, contains('peers-bridge-inbox'));
       expect(ko, contains('peers-bridge-watcher'));
-      expect(ko, contains('30분'));
+      expect(ko, contains('30분 폴백 inbox 크론(`peers-bridge-inbox` 크론)은 만들지 않는다'));
       expect(ko, contains('5단계'));
+      expect(ko, contains('[1/5]'));
       expect(ko, contains('[2/5]'));
+      expect(ko, contains('[3/5]'));
+      expect(ko, contains('[4/5]'));
+      expect(ko, contains('[5/5]'));
       final koStep2 = ko.split('\n').firstWhere((l) => l.contains('[2/5]'));
-      expect(koStep2, contains('SSE'));
+      expect(koStep2, contains('peers_sse_watch.py'));
       expect(koStep2, contains('/events?id=muse-01'));
+      expect(koStep2, contains('seen.json'));
+      expect(koStep2, contains('watch.log'));
       expect(koStep2, contains('watcher.pid'));
       expect(koStep2, contains('watcher.heartbeat'));
-      expect(koStep2, contains('detached'));
       final koStep3 = ko.split('\n').firstWhere((l) => l.contains('[3/5]'));
-      expect(koStep3, contains('60초'));
+      expect(koStep3, contains('15초'));
+      expect(koStep3, contains('peers_sse_watch.py'));
       expect(koStep3, contains('watcher.heartbeat'));
       final koStep4 = ko.split('\n').firstWhere((l) => l.contains('[4/5]'));
+      expect(koStep4, contains('peers_sse_watch.py'));
       expect(koStep4, contains('권장 5~10분, 최대 30분'));
-      expect(koStep4, contains('detached'));
-      expect(ko, contains('to_id: "human"'));
+      expect(koStep4, contains('생성 금지'));
+      // Dynamic CEO peer_id resolved from live peers ('me1')
+      expect(ko, contains('peer_id: me1'));
+      expect(ko, contains('peers_api.py send me1'));
+      expect(ko, contains('4요소 SSE 및 5단계 검증 완료'));
       expect(ko, isNot(contains('30초마다')));
       expect(ko, isNot(contains('install.sh')));
       expect(ko, isNot(contains('peers_client.py listen --exec')));
@@ -262,47 +289,85 @@ void main() {
 
       await controller.setAppLanguage(AppLanguage.en);
       final en = controller.buildCloudPrompt(musePeer);
+      expect(en, contains('4-Element SSE + 15s Hook'));
+      expect(en, contains('## 0. Token'));
+      expect(en, contains('secure vault (`custom.peers-bridge`)'));
       expect(en, contains('~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py'));
       expect(en, contains('CONNECTOR.md'));
-      expect(en, contains('peers_watch.py'));
+      expect(en, contains('ensure --peer-id=muse-01 --name=Muse'));
+      expect(en, contains('1s, 2s, 4s'));
+      expect(en, contains('404'));
+      expect(en, contains('410'));
+      expect(en, contains('register'));
+      expect(en, contains('peers_sse_watch.py'));
+      expect(en, isNot(contains('peers_watch.py')));
       expect(en, contains('peers_api.py listen'));
       expect(en, contains('GET https://hub.example.test/events?id=muse-01'));
       expect(en, contains('text/event-stream'));
+      expect(en, contains('"wake"'));
       expect(en, contains('inbox --peek'));
       expect(en, contains('~/hooks/state/peers-bridge/queue.jsonl'));
+      expect(en, contains('~/hooks/state/peers-bridge/seen.json'));
+      expect(en, contains('~/hooks/state/peers-bridge/watch.log'));
       expect(en, contains('~/hooks/state/peers-bridge/watcher.pid'));
       expect(en, contains('~/hooks/state/peers-bridge/watcher.heartbeat'));
+      expect(en, contains('20s safety poll'));
+      expect(en, contains('30s heartbeat'));
       expect(en, contains('peers_api.py heartbeat'));
       expect(en, contains('start_new_session=True'));
       expect(en, contains('nohup'));
       expect(en, contains('sleep 2 && kill -0'));
-      expect(en, contains('60s'));
+      expect(en, contains('15s'));
       expect(en, contains('recommended 5-10m, max 30m'));
       expect(en, contains('peers-bridge-inbox'));
       expect(en, contains('peers-bridge-watcher'));
-      expect(en, contains('30m'));
-      expect(en, contains('5-step verification checklist'));
+      expect(en, contains('Do NOT create a 30m fallback `peers-bridge-inbox` cron'));
+      expect(en, contains('Mandatory 5-Step Verification Checklist'));
       expect(en, contains('[2/5]'));
       final enStep2 = en.split('\n').firstWhere((l) => l.contains('[2/5]'));
-      expect(enStep2, contains('SSE'));
+      expect(enStep2, contains('peers_sse_watch.py'));
       expect(enStep2, contains('/events?id=muse-01'));
+      expect(enStep2, contains('seen.json'));
+      expect(enStep2, contains('watch.log'));
       expect(enStep2, contains('watcher.pid'));
       expect(enStep2, contains('watcher.heartbeat'));
-      expect(enStep2, contains('detached'));
       final enStep3 = en.split('\n').firstWhere((l) => l.contains('[3/5]'));
-      expect(enStep3, contains('60s'));
+      expect(enStep3, contains('15s'));
+      expect(enStep3, contains('peers_sse_watch.py'));
       expect(enStep3, contains('watcher.heartbeat'));
       final enStep4 = en.split('\n').firstWhere((l) => l.contains('[4/5]'));
+      expect(enStep4, contains('peers_sse_watch.py'));
       expect(enStep4, contains('recommended 5-10m, max 30m'));
-      expect(enStep4, contains('detached'));
-      expect(en, contains('to_id: "human"'));
+      expect(enStep4, contains('NO 30m fallback'));
+      expect(en, contains('peer_id: me1'));
+      expect(en, contains('peers_api.py send me1'));
+      expect(en, contains('4-element SSE surrogate connector'));
       expect(en, isNot(contains('every 30s')));
       expect(en, isNot(contains('install.sh')));
       expect(en, isNot(contains('peers_client.py listen --exec')));
       expect(en, isNot(contains('~/.peers-bridge/hub.env')));
       expect(en, isNot(contains('~/.peers-bridge/client.env')));
       expect(en, isNot(contains('super-secret-token-42')));
-      expect(RegExp(r'[\uac00-\ud7a3]').hasMatch(en.replaceAll('[선택지]', '')), isFalse);
+      expect(RegExp(r'[\uac00-\ud7a3]').hasMatch(en), isFalse);
+
+      // Fallback to 'human' when no human peer exists in live peers list
+      final noHumanHarness = _PostV080Harness(
+        initialPeers: [
+          {
+            'id': 'bot-muse',
+            'alias': 'Muse',
+            'role': 'muse',
+            'kind': 'service',
+            'status': 'online',
+          },
+        ],
+      );
+      final noHumanCtrl = await noHumanHarness.createController(
+        lang: AppLanguage.ko,
+      );
+      addTearDown(noHumanCtrl.dispose);
+      expect(noHumanCtrl.resolveCeoPeerId(), 'human');
+      expect(noHumanCtrl.buildCloudPrompt(musePeer), contains('peers_api.py send human'));
     });
 
     test('buildHttpPrompt promotes /poll-messages to mandatory numbered step with 5m/15m cadence and greeting verification (KO & EN)', () async {
@@ -362,12 +427,12 @@ void main() {
       final muse = parseQuickBotDraft('Muse cloud agent with approval', isEnglish: true);
       expect(muse.mode, 'cloud');
       expect(muse.transportLabel, 'custom.peers-bridge');
-      expect(muse.pollingLabel, 'SSE listen + 60s heal');
+      expect(muse.pollingLabel, 'SSE listen + 15s hook');
       expect(muse.requiresApproval, isTrue);
 
       final museKo = parseQuickBotDraft('뮤즈 클라우드 비서 승인 필요', isEnglish: false);
       expect(museKo.mode, 'cloud');
-      expect(museKo.pollingLabel, '실시간 SSE + 60초 복구');
+      expect(museKo.pollingLabel, '실시간 SSE + 15초 훅');
 
       final bui = parseQuickBotDraft('부이 앱봇 뉴스 브리핑', isEnglish: false);
       expect(bui.mode, 'appbot');

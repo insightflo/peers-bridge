@@ -370,6 +370,9 @@ class PeerInfo {
     this.hasWakeHook = false,
     this.hostCapabilities,
     this.desiredCliBots = const [],
+    this.avatarCharacter = '',
+    this.avatarShape = '',
+    this.avatarColor = '',
   }) : _updateMode = updateMode;
 
   final String id;
@@ -411,6 +414,9 @@ class PeerInfo {
   final bool hasWakeHook;
   final HostCapabilities? hostCapabilities;
   final List<HostManagedCliBot> desiredCliBots;
+  final String avatarCharacter;
+  final String avatarShape;
+  final String avatarColor;
 
   static const Set<String> _remoteBridgeAdapters = {
     'openbot_bridge.py',
@@ -539,6 +545,9 @@ class PeerInfo {
       hasWakeHook: hasWakeHook,
       hostCapabilities: hostCapabilities,
       desiredCliBots: desiredCliBots,
+      avatarCharacter: avatarCharacter,
+      avatarShape: avatarShape,
+      avatarColor: avatarColor,
     );
   }
 
@@ -582,6 +591,9 @@ class PeerInfo {
     bool? hasWakeHook,
     HostCapabilities? hostCapabilities,
     List<HostManagedCliBot>? desiredCliBots,
+    String? avatarCharacter,
+    String? avatarShape,
+    String? avatarColor,
   }) {
     return PeerInfo(
       id: id ?? this.id,
@@ -624,6 +636,9 @@ class PeerInfo {
       hasWakeHook: hasWakeHook ?? this.hasWakeHook,
       hostCapabilities: hostCapabilities ?? this.hostCapabilities,
       desiredCliBots: desiredCliBots ?? this.desiredCliBots,
+      avatarCharacter: avatarCharacter ?? this.avatarCharacter,
+      avatarShape: avatarShape ?? this.avatarShape,
+      avatarColor: avatarColor ?? this.avatarColor,
     );
   }
 
@@ -714,6 +729,9 @@ class PeerInfo {
                   .where((b) => b.cli.isNotEmpty || b.alias.isNotEmpty),
             )
           : const [],
+      avatarCharacter: (json['avatar_character'] ?? '').toString().trim(),
+      avatarShape: (json['avatar_shape'] ?? '').toString().trim(),
+      avatarColor: (json['avatar_color'] ?? '').toString().trim(),
     );
   }
 }

@@ -8,6 +8,7 @@ import '../l10n/app_strings.dart';
 import '../models/hub_models.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/bot_avatar.dart';
 import '../widgets/typing_dots.dart';
 import 'chat_room_screen.dart';
 
@@ -2202,6 +2203,14 @@ class _ChatsTabState extends State<ChatsTab> {
                   children: [
                     if (!isDirect && !isAll && !isHistory && !isTaskTopic)
                       _buildGroupMosaicAvatar(roomId, isDark, accent)
+                    else if (isDirect && peer != null && !peer.isHuman)
+                      BotAvatarWidget(
+                        key: ValueKey('chat-tile-avatar-${peer.id}'),
+                        peer: peer,
+                        size: 50,
+                        isOffline: isOfflinePeer,
+                        fallbackMonogram: _avatarMonogram(title),
+                      )
                     else
                       Container(
                         width: 50,

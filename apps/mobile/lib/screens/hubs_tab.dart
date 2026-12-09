@@ -2893,8 +2893,8 @@ const List<GetStartedBotTemplate> kGetStartedBotTemplates = [
     descEn: 'Cloud research & live trend briefing bot',
     transportKo: 'custom.peers-bridge',
     transportEn: 'custom.peers-bridge',
-    draftKo: 'GrokBot 리서치 봇 (실시간 SSE + 60초 복구, 외부 전송 승인 필요)',
-    draftEn: 'GrokBot research bot (SSE listen + 60s heal, approval required)',
+    draftKo: 'GrokBot 리서치 봇 (실시간 SSE + 15초 훅, 외부 전송 승인 필요)',
+    draftEn: 'GrokBot research bot (SSE listen + 15s hook, approval required)',
     icon: Icons.travel_explore_rounded,
     matchTokens: ['grokbot', 'grok', '그록'],
   ),
@@ -2934,12 +2934,12 @@ const List<GetStartedBotTemplate> kGetStartedBotTemplates = [
     role: 'muse',
     titleKo: 'Muse',
     titleEn: 'Muse',
-    descKo: '5요소 surrogate 커넥터 기반 클라우드 전담 에이전트',
-    descEn: 'Managed cloud agent via 5-part surrogate connector',
+    descKo: '4요소 SSE + 15초 훅 기반 클라우드 전담 에이전트',
+    descEn: 'Managed cloud agent via 4-element SSE + 15s hook',
     transportKo: 'surrogate 훅 (평문토큰 0)',
     transportEn: 'Surrogate Hook (0 token files)',
-    draftKo: 'Muse 클라우드 비서 (실시간 SSE + 60초 복구, 중요 결정 승인 필요)',
-    draftEn: 'Muse cloud assistant (SSE listen + 60s heal, approval required)',
+    draftKo: 'Muse 클라우드 비서 (실시간 SSE + 15초 훅, 중요 결정 승인 필요)',
+    draftEn: 'Muse cloud assistant (SSE listen + 15s hook, approval required)',
     icon: Icons.cloud_done_outlined,
     matchTokens: ['muse', '뮤즈'],
   ),
@@ -2978,14 +2978,14 @@ QuickBotDraftSpec parseQuickBotDraft(String raw, {required bool isEnglish}) {
     mode = 'cloud';
     botType = isEnglish ? 'Cloud Bot (Muse)' : '클라우드 봇 (Muse)';
     transport = 'custom.peers-bridge';
-    polling = isEnglish ? 'SSE listen + 60s heal' : '실시간 SSE + 60초 복구';
+    polling = isEnglish ? 'SSE listen + 15s hook' : '실시간 SSE + 15초 훅';
     defaultAlias = 'Muse';
   } else if (lower.contains('grok') || lower.contains('그록')) {
     role = 'grokbot';
     mode = 'cloud';
     botType = isEnglish ? 'Cloud Bot (GrokBot)' : '클라우드 봇 (GrokBot)';
     transport = 'custom.peers-bridge';
-    polling = isEnglish ? 'SSE listen + 60s heal' : '실시간 SSE + 60초 복구';
+    polling = isEnglish ? 'SSE listen + 15s hook' : '실시간 SSE + 15초 훅';
     defaultAlias = 'GrokBot';
   } else if (lower.contains('codex') || lower.contains('코덱스')) {
     role = 'codex';
@@ -3021,7 +3021,7 @@ QuickBotDraftSpec parseQuickBotDraft(String raw, {required bool isEnglish}) {
     mode = 'cloud';
     botType = isEnglish ? 'Cloud Bot' : '클라우드 봇';
     transport = 'custom.peers-bridge';
-    polling = isEnglish ? 'SSE listen + 60s heal' : '실시간 SSE + 60초 복구';
+    polling = isEnglish ? 'SSE listen + 15s hook' : '실시간 SSE + 15초 훅';
     defaultAlias = isEnglish ? 'CloudBot' : '클라우드봇';
   } else if (lower.contains('cursor') || lower.contains('mcp')) {
     role = 'mcp';
