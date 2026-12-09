@@ -19,6 +19,7 @@ import '../services/media_viewer_service.dart';
 import '../services/voice_service.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_sheet.dart';
 import '../widgets/bot_avatar.dart';
 import '../widgets/bot_voice_picker_sheet.dart';
 import '../widgets/hub_auth_sheet.dart';
@@ -433,6 +434,7 @@ class _SlashMacro {
 class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final _textCtrl = TextEditingController();
   final _textFocus = FocusNode();
+  final Object _composerTapRegionGroupId = Object();
   final _scrollCtrl = ScrollController();
   final _searchCtrl = TextEditingController();
   final _searchFocusNode = FocusNode();
@@ -2452,6 +2454,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   void _closeSearch() {
     if (!_searchOpen) return;
+    _searchFocusNode.unfocus();
     setState(() {
       _searchOpen = false;
       _searchCtrl.clear();
@@ -2943,6 +2946,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           final s = AppStrings.of(context, widget.controller);
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
+              persist: false,
               content: Text(ev.message),
               action: isPermError
                   ? SnackBarAction(
@@ -3780,11 +3784,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           builder: (ctx, setSheetState) {
             return SizedBox(
               height: maxH,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+              child: AppSheetSafeArea(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
                     child: Row(
                       children: [
                         const Icon(Icons.description_outlined, size: 20),
@@ -3889,6 +3894,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     ),
                   ),
                 ],
+              ),
               ),
             );
           },
@@ -4039,6 +4045,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           messenger.showSnackBar(
             SnackBar(
               duration: const Duration(seconds: 5),
+              persist: false,
               content: Text(
                 openedMode == 'external'
                     ? s.t(
@@ -4264,6 +4271,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         duration: Duration(seconds: isAuthErr ? 6 : 4),
+        persist: false,
         content: Text(
           isAuthErr
               ? s.t(
@@ -4917,14 +4925,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            20,
-            20,
-            MediaQuery.of(ctx).viewInsets.bottom + 20,
-          ),
+        builder: (ctx, setModalState) => AppSheetSafeArea(
+          padding: const EdgeInsets.all(20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -5082,14 +5086,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            20,
-            20,
-            MediaQuery.of(ctx).viewInsets.bottom + 20,
-          ),
+        builder: (ctx, setModalState) => AppSheetSafeArea(
+          padding: const EdgeInsets.all(20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -5178,6 +5178,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       ),
     );
     if (createdRoom != null && mounted) {
+      _textFocus.unfocus();
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
           builder: (_) => ChatRoomScreen(
@@ -5577,16 +5578,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final shouldSend = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final items = _collectSummaryItems(timeline, scope);
-          return Padding(
-            padding: EdgeInsets.fromLTRB(
-              20,
-              20,
-              20,
-              MediaQuery.of(ctx).viewInsets.bottom + 20,
-            ),
+          return AppSheetSafeArea(
+            padding: const EdgeInsets.all(20),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -7619,6 +7616,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     children: [
                       ListView.builder(
                         controller: _scrollCtrl,
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
                         padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
                         itemCount: totalListItems,
                         itemBuilder: (context, idx) {
@@ -8065,6 +8064,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     FilledButton.tonal(
                       key: const ValueKey('history-open-all-btn'),
                       onPressed: () {
+                        _textFocus.unfocus();
                         Navigator.of(context).pushReplacement(
                           MaterialPageRoute(
                             builder: (_) => ChatRoomScreen(
@@ -8110,8 +8110,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 pendingOutgoing: pendingOutgoing,
               ),
             if (mentionCandidates.isNotEmpty)
-              Container(
-                key: const ValueKey('chat-mention-menu'),
+              TapRegion(
+                groupId: _composerTapRegionGroupId,
+                child: Container(
+                  key: const ValueKey('chat-mention-menu'),
                 constraints: const BoxConstraints(maxHeight: 168),
                 decoration: BoxDecoration(
                   color: isDark ? AppColors.darkCard : cs.surface,
@@ -8172,9 +8174,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   },
                 ),
               ),
+              ),
             if (showSlashPopup)
-              Container(
-                key: const ValueKey('chat-slash-menu'),
+              TapRegion(
+                groupId: _composerTapRegionGroupId,
+                child: Container(
+                  key: const ValueKey('chat-slash-menu'),
                 constraints: const BoxConstraints(maxHeight: 240),
                 decoration: BoxDecoration(
                   color: isDark ? AppColors.darkCard : AppColors.lightCard,
@@ -8425,46 +8430,52 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   ],
                 ),
               ),
+              ),
             if (_replyTo != null)
-              Container(
-                decoration: BoxDecoration(
-                  color: isDark ? AppColors.darkCard : cs.surface,
-                  border: Border(
-                    top: BorderSide(
-                      color: isDark
-                          ? AppColors.darkBorderSubtle
-                          : AppColors.lightBorder,
-                    ),
-                  ),
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 6,
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.reply, size: 16, color: AppColors.teal),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '${widget.controller.senderLabelFor(_replyTo!)}: ${_replyTo!.text}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 12),
+              TapRegion(
+                groupId: _composerTapRegionGroupId,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: isDark ? AppColors.darkCard : cs.surface,
+                    border: Border(
+                      top: BorderSide(
+                        color: isDark
+                            ? AppColors.darkBorderSubtle
+                            : AppColors.lightBorder,
                       ),
                     ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.close, size: 16),
-                      onPressed: () => setState(() => _replyTo = null),
-                    ),
-                  ],
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.reply, size: 16, color: AppColors.teal),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${widget.controller.senderLabelFor(_replyTo!)}: ${_replyTo!.text}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.close, size: 16),
+                        onPressed: () => setState(() => _replyTo = null),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            SafeArea(
-              top: false,
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
+            TapRegion(
+              groupId: _composerTapRegionGroupId,
+              child: SafeArea(
+                top: false,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
                 decoration: BoxDecoration(
                   color: isDark ? AppColors.darkChrome : AppColors.lightCard,
                   border: Border(
@@ -8597,6 +8608,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           child: TextField(
                             controller: _textCtrl,
                             focusNode: _textFocus,
+                            groupId: _composerTapRegionGroupId,
+                            onTapOutside: (_) => _textFocus.unfocus(),
                             minLines: 1,
                             maxLines: 4,
                             textInputAction: TextInputAction.send,
@@ -8803,6 +8816,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   ],
                 ),
               ),
+            ),
             ),
           ],
         ],
@@ -10911,6 +10925,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
+          persist: false,
           content: Text(s.t('업무 등록됨', 'Task created')),
           action: SnackBarAction(
             label: s.t('현황판 보기', 'View Board'),
@@ -12408,14 +12423,9 @@ class _CreateTaskFromMessageSheetState
     final bots = widget.controller.botPeers;
     final labelColor = cs.onSurface.withValues(alpha: isDark ? 0.80 : 0.78);
 
-    return Padding(
+    return AppSheetSafeArea(
       key: const ValueKey('msg-task-sheet'),
-      padding: EdgeInsets.fromLTRB(
-        20,
-        4,
-        20,
-        MediaQuery.viewInsetsOf(context).bottom + 20,
-      ),
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -12715,14 +12725,9 @@ class _ManageSlashMacrosSheetState extends State<_ManageSlashMacrosSheet> {
     final primaryBg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
     final primaryFg = isDark ? AppColors.darkBg : Colors.white;
 
-    return Padding(
+    return AppSheetSafeArea(
       key: const ValueKey('slash-macros-manage-sheet'),
-      padding: EdgeInsets.fromLTRB(
-        20,
-        0,
-        20,
-        MediaQuery.viewInsetsOf(context).bottom + 20,
-      ),
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -13028,14 +13033,9 @@ class _StarredMessagesSheetState extends State<_StarredMessagesSheet> {
     final primaryBg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
     final primaryFg = isDark ? AppColors.darkBg : Colors.white;
 
-    return Padding(
+    return AppSheetSafeArea(
       key: const ValueKey('starred-messages-sheet'),
-      padding: EdgeInsets.fromLTRB(
-        16,
-        0,
-        16,
-        MediaQuery.viewInsetsOf(context).bottom + 20,
-      ),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.of(context).size.height * 0.72,
@@ -13313,14 +13313,9 @@ class _ReplyThreadSheet extends StatelessWidget {
     final rootTime = _formatItemTime(rootMessage.sentAt, s);
     final rootPreview = _previewFor(rootMessage, s);
 
-    return Padding(
+    return AppSheetSafeArea(
       key: const ValueKey('reply-thread-sheet'),
-      padding: EdgeInsets.fromLTRB(
-        16,
-        0,
-        16,
-        MediaQuery.viewInsetsOf(context).bottom + 20,
-      ),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.of(context).size.height * 0.78,
@@ -13603,14 +13598,9 @@ class _JumpToDateSheet extends StatelessWidget {
     final badgeBorder = isDark ? AppColors.darkBorder : AppColors.lightBorder;
     final badgeFg = isDark ? AppColors.darkSoft : AppColors.slateLightText;
 
-    return Padding(
+    return AppSheetSafeArea(
       key: const ValueKey('jump-to-date-sheet'),
-      padding: EdgeInsets.fromLTRB(
-        16,
-        0,
-        16,
-        MediaQuery.viewInsetsOf(context).bottom + 20,
-      ),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.of(context).size.height * 0.65,
@@ -14033,14 +14023,9 @@ class _RoomGallerySheetState extends State<_RoomGallerySheet> {
       );
     }
 
-    return Padding(
+    return AppSheetSafeArea(
       key: const ValueKey('room-gallery-sheet'),
-      padding: EdgeInsets.fromLTRB(
-        16,
-        0,
-        16,
-        MediaQuery.viewInsetsOf(context).bottom + 20,
-      ),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.of(context).size.height * 0.82,
@@ -15137,13 +15122,8 @@ class _CodeArtifactSheetState extends State<_CodeArtifactSheet> {
         return SizedBox(
           key: const ValueKey('code-artifact-sheet'),
           height: targetHeight,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              0,
-              16,
-              MediaQuery.viewInsetsOf(ctx).bottom + 16,
-            ),
+          child: AppSheetSafeArea(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -15463,13 +15443,8 @@ class _MarkdownReaderSheetState extends State<_MarkdownReaderSheet> {
         return SizedBox(
           key: const ValueKey('markdown-reader-sheet'),
           height: targetHeight,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              0,
-              16,
-              MediaQuery.viewInsetsOf(ctx).bottom + 16,
-            ),
+          child: AppSheetSafeArea(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

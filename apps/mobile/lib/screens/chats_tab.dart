@@ -8,6 +8,7 @@ import '../l10n/app_strings.dart';
 import '../models/hub_models.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_sheet.dart';
 import '../widgets/bot_avatar.dart';
 import '../widgets/typing_dots.dart';
 import 'chat_room_screen.dart';
@@ -769,6 +770,7 @@ class _ChatsTabState extends State<ChatsTab> {
     final createdRoom = await showModalBottomSheet<ChatRoomInfo>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (ctx) => _CreateGroupRoomSheet(controller: controller),
     );
     if (createdRoom != null && context.mounted) {
@@ -2595,10 +2597,7 @@ class _ApprovalBatchTriageSheetState extends State<_ApprovalBatchTriageSheet> {
           initialChildSize: 0.82,
           minChildSize: 0.45,
           maxChildSize: 0.95,
-          builder: (context, scrollController) => Padding(
-            padding: EdgeInsets.only(
-              bottom: MediaQuery.of(context).viewInsets.bottom,
-            ),
+          builder: (context, scrollController) => AppSheetSafeArea(
             child: ListView(
               key: const ValueKey('approval-batch-triage-sheet'),
               controller: scrollController,
@@ -2899,13 +2898,8 @@ class _CreateGroupRoomSheetState extends State<_CreateGroupRoomSheet> {
   Widget build(BuildContext context) {
     final s = AppStrings.of(context, widget.controller);
     final bots = widget.controller.botPeers;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        20,
-        20,
-        MediaQuery.of(context).viewInsets.bottom + 20,
-      ),
+    return AppSheetSafeArea(
+      padding: const EdgeInsets.all(20),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,

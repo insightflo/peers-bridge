@@ -1,4 +1,7 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'l10n/app_strings.dart';
 import 'screens/home_shell.dart';
@@ -15,6 +18,53 @@ Future<void> main() async {
   runApp(PeersBridgeApp(controller: controller));
 }
 
+/// Unfocuses active text inputs and hides the soft keyboard whenever a full
+/// [PageRoute] transition occurs (push/pop/remove/replace), while leaving
+/// [PopupRoute] / [ModalBottomSheetRoute] overlays untouched so closing a
+/// transient sheet or menu does not dismiss the underlying composer keyboard.
+class DismissKeyboardNavigatorObserver extends NavigatorObserver {
+  void _dismissKeyboard() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    unawaited(
+      SystemChannels.textInput
+          .invokeMethod<void>('TextInput.hide')
+          .catchError((_) {}),
+    );
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is PageRoute) {
+      _dismissKeyboard();
+    }
+    super.didPush(route, previousRoute);
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is PageRoute) {
+      _dismissKeyboard();
+    }
+    super.didPop(route, previousRoute);
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is PageRoute) {
+      _dismissKeyboard();
+    }
+    super.didRemove(route, previousRoute);
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    if (newRoute is PageRoute || oldRoute is PageRoute) {
+      _dismissKeyboard();
+    }
+    super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
+  }
+}
+
 class PeersBridgeApp extends StatefulWidget {
   const PeersBridgeApp({super.key, required this.controller});
 
@@ -26,9 +76,16 @@ class PeersBridgeApp extends StatefulWidget {
 
 class _PeersBridgeAppState extends State<PeersBridgeApp>
     with WidgetsBindingObserver {
+  late final ThemeData _lightTheme;
+  late final ThemeData _darkTheme;
+  late final DismissKeyboardNavigatorObserver _keyboardObserver;
+
   @override
   void initState() {
     super.initState();
+    _lightTheme = buildLightTheme();
+    _darkTheme = buildDarkTheme();
+    _keyboardObserver = DismissKeyboardNavigatorObserver();
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -43,6 +100,15 @@ class _PeersBridgeAppState extends State<PeersBridgeApp>
     switch (state) {
       case AppLifecycleState.paused:
       case AppLifecycleState.hidden:
+        FocusManager.instance.primaryFocus?.unfocus(
+          disposition: UnfocusDisposition.scope,
+        );
+        unawaited(
+          SystemChannels.textInput
+              .invokeMethod<void>('TextInput.hide')
+              .catchError((_) {}),
+        );
+        widget.controller.pauseForegroundStream();
       case AppLifecycleState.detached:
         widget.controller.pauseForegroundStream();
       case AppLifecycleState.resumed:
@@ -62,8 +128,9 @@ class _PeersBridgeAppState extends State<PeersBridgeApp>
           title: 'peers-bridge',
           debugShowCheckedModeBanner: false,
           themeMode: controller.themeMode,
-          theme: buildLightTheme(),
-          darkTheme: buildDarkTheme(),
+          theme: _lightTheme,
+          darkTheme: _darkTheme,
+          navigatorObservers: <NavigatorObserver>[_keyboardObserver],
           builder: (context, child) {
             final scale = controller.fontScale;
             if ((scale - 1.0).abs() < 0.001) {

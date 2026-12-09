@@ -35,6 +35,14 @@ class MainActivity : FlutterActivity() {
         isForeground = true
         HubAlertService.notifyForegroundChanged(true)
         playUpdateBridge?.checkDownloadedOnResume()
+        window?.decorView?.requestApplyInsets()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            window?.decorView?.requestApplyInsets()
+        }
     }
 
     override fun onPause() {
