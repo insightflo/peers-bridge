@@ -1,12 +1,16 @@
-"""Bot Character Avatar System & Picker Web Verification Suite:
-1. Pure Node tests for resolveBotAvatar, buildBotAvatarPayload, pickRandomBotAvatar
-   (explicit override, 14-archetype role/alias/kind inference, deterministic fallback, human skip)
-2. Static assertions for #botAvatarDialog, 14 characters, 4 shapes, 8 color palettes,
-   #inspectorAvatarBtn, #editorAvatarBtn, #ktmRoomAvatarBtn, POST /api/peers/:id/avatar,
-   Peer Cards / Inspector / Messenger / Topology integration, ARIA labels, KO/EN i18n
-3. WCAG AA contrast >= 4.5:1 (dark & light themes) on all avatar palettes & dialog surfaces
-4. Security (zero banned APIs including state.peers), 2/2 scripts node --check,
-   compositor-only transitions <= 180ms & prefers-reduced-motion.
+"""Living Animated SVG Slime Bot Avatar System & Picker Web Verification Suite:
+1. Pure Node tests for SLIME_SHAPES (14), SLIME_BODY_PALETTES (8), resolvePeerSlimeState,
+   slimeDelayForSeed, resolveBotAvatar, buildBotAvatarPayload, pickRandomBotAvatar
+2. Node SVG DOM execution tests verifying unique per-instance <defs> IDs (slimeSvgUid),
+   valid url(#...) bindings, all 14 eye styles + offline sleepy arcs, and renderTopologySlime
+3. Static assertions for all 6 surfaces (Peer Cards, Inspector, Messenger Room List,
+   Messenger Header, Message Bubbles & Busy Typing Indicator, Native Vector Topology SVG),
+   #botAvatarDialog + 3-button motion preview pill, ARIA labels, KO/EN i18n
+4. WCAG AA contrast >= 4.5:1 (dark & light themes) on all avatar palettes & dialog surfaces
+   and >= 7.3:1 on all 8 slime mid-tones vs charcoal ink eyes (#1C1726)
+5. Security (zero banned APIs including state.peers), 2/2 scripts node --check,
+   compositor-only @keyframes (transform + opacity only), transitions <= 180ms &
+   @media (prefers-reduced-motion: reduce) disable rules.
 """
 
 from __future__ import annotations
@@ -39,8 +43,32 @@ EXPECTED_CHARACTERS = (
     "shield",
     "sunbeam",
 )
+EXPECTED_EYE_STYLES = (
+    "scribble",
+    "grok_slant",
+    "brush_calm",
+    "soft_oval",
+    "pill_focus",
+    "twin_scribble",
+    "swift",
+    "zen_round",
+    "cheeky",
+    "tall_oval",
+    "scan",
+    "spark_brush",
+    "steady_bar",
+    "happy_arc",
+)
 EXPECTED_SHAPES = ("circle", "squircle", "hex", "badge")
 EXPECTED_COLORS = ("coral", "indigo", "mint", "amber", "emerald", "ocean", "rose", "slate")
+EXPECTED_SLIME_KEYFRAMES = (
+    "slime-breathe",
+    "slime-blink",
+    "slime-busy-bounce",
+    "slime-busy-scan",
+    "slime-sleep",
+    "slime-pop",
+)
 
 
 def _extract_scripts(html: str) -> list[str]:
@@ -114,13 +142,19 @@ class BotAvatarPureHelperTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         html = DASHBOARD_PATH.read_text(encoding="utf-8")
+        cls.html = html
         cls.helpers_js = _extract_js_block(
             html,
             "// --- Bot Character Avatar Pure Helpers ---",
             "// --- End Bot Character Avatar Pure Helpers ---",
         )
+        cls.svg_engine_js = _extract_js_block(
+            html,
+            "// --- Bot Character Avatar Living SVG Slime Engine & Picker Dialog (#botAvatarDialog) ---",
+            "function syncKtmRoomAvatarBtn(",
+        )
 
-    def test_contract_catalog_counts_and_ids(self) -> None:
+    def test_contract_catalog_slime_shapes_palettes_and_eye_contrast(self) -> None:
         res = _run_node_json(
             self.helpers_js
             + r"""
@@ -128,12 +162,219 @@ console.log(JSON.stringify({
   chars: BOT_AVATAR_CHARACTERS.map(c => c.id),
   shapes: BOT_AVATAR_SHAPES.map(s => s.id),
   colors: BOT_AVATAR_COLORS.map(c => c.id),
+  colorSlimeBound: BOT_AVATAR_COLORS.every(c => c.slime === SLIME_BODY_PALETTES[c.id]),
+  slimeShapes: SLIME_SHAPES,
+  slimePalettes: SLIME_BODY_PALETTES,
+  eyeInk: SLIME_EYE_INK,
+  eyeSoft: SLIME_EYE_SOFT,
 }));
 """
         )
         self.assertEqual(tuple(res["chars"]), EXPECTED_CHARACTERS)
         self.assertEqual(tuple(res["shapes"]), EXPECTED_SHAPES)
         self.assertEqual(tuple(res["colors"]), EXPECTED_COLORS)
+        self.assertTrue(res["colorSlimeBound"])
+        self.assertEqual(res["eyeInk"], "#1C1726")
+        self.assertEqual(res["eyeSoft"], "#342B44")
+
+        slime_shapes = res["slimeShapes"]
+        self.assertEqual(tuple(slime_shapes.keys()), EXPECTED_CHARACTERS)
+        seen_eyes = []
+        for cid in EXPECTED_CHARACTERS:
+            with self.subTest(slime_shape=cid):
+                entry = slime_shapes[cid]
+                self.assertTrue(entry["d"].startswith("M") and entry["d"].endswith("Z"))
+                self.assertIn(entry["eye"], EXPECTED_EYE_STYLES)
+                seen_eyes.append(entry["eye"])
+                self.assertEqual(len(entry["hi"]), 5)
+                self.assertTrue(all(isinstance(n, (int, float)) for n in entry["hi"]))
+        self.assertEqual(set(seen_eyes), set(EXPECTED_EYE_STYLES))
+
+        palettes = res["slimePalettes"]
+        self.assertEqual(set(palettes.keys()), set(EXPECTED_COLORS))
+        eye_rgb = _parse_hex(res["eyeInk"])
+        for col_id in EXPECTED_COLORS:
+            with self.subTest(slime_palette=col_id):
+                pal = palettes[col_id]
+                for tok in ("top", "mid", "deep", "rim", "glow"):
+                    _parse_hex(pal[tok])
+                mid_rgb = _parse_hex(pal["mid"])
+                ratio = _contrast(mid_rgb, eye_rgb)
+                self.assertGreaterEqual(ratio, 7.3, f"SLIME_BODY_PALETTES.{col_id}.mid contrast {ratio:.2f}:1 < 7.3:1")
+
+    def test_resolve_peer_slime_state_and_deterministic_delay(self) -> None:
+        res = _run_node_json(
+            self.helpers_js
+            + r"""
+console.log(JSON.stringify({
+  explicitOnline: resolvePeerSlimeState({ status: 'offline' }, { state: 'online' }),
+  explicitBusy: resolvePeerSlimeState({ status: 'online' }, { state: 'busy' }),
+  explicitOffline: resolvePeerSlimeState({ status: 'online', working: true }, { state: 'offline' }),
+  statusOffline: resolvePeerSlimeState({ status: 'offline', working: true }),
+  statusBusy: resolvePeerSlimeState({ status: 'busy' }),
+  flagWorking: resolvePeerSlimeState({ status: 'online', working: true }),
+  actBusy: resolvePeerSlimeState({ status: 'online', activity_state: 'busy' }),
+  actWorking: resolvePeerSlimeState({ status: 'online', activity: 'working' }),
+  actWaiting: resolvePeerSlimeState({ status: 'online', activity: 'waiting' }),
+  defaultOnline: resolvePeerSlimeState({ status: 'online' }),
+  nullPeer: resolvePeerSlimeState(null),
+  delayA1: slimeDelayForSeed('peer-alpha'),
+  delayA2: slimeDelayForSeed('peer-alpha'),
+  delayB: slimeDelayForSeed('peer-beta'),
+}));
+"""
+        )
+        self.assertEqual(res["explicitOnline"], "online")
+        self.assertEqual(res["explicitBusy"], "busy")
+        self.assertEqual(res["explicitOffline"], "offline")
+        self.assertEqual(res["statusOffline"], "offline")
+        self.assertEqual(res["statusBusy"], "busy")
+        self.assertEqual(res["flagWorking"], "busy")
+        self.assertEqual(res["actBusy"], "busy")
+        self.assertEqual(res["actWorking"], "busy")
+        self.assertEqual(res["actWaiting"], "busy")
+        self.assertEqual(res["defaultOnline"], "online")
+        self.assertEqual(res["nullPeer"], "online")
+        self.assertEqual(res["delayA1"], res["delayA2"])
+        self.assertRegex(res["delayA1"], r"^-\d+\.\d{2}s$")
+        self.assertNotEqual(res["delayA1"], res["delayB"])
+
+    def test_svg_slime_dom_unique_defs_ids_eye_modes_and_topology_render(self) -> None:
+        res = _run_node_json(
+            r"""
+const NS = 'http://www.w3.org/2000/svg';
+let theme = 'dark';
+const text = v => (v == null ? '' : String(v));
+function makeNode(ns, tag) {
+  return {
+    ns,
+    tag,
+    attrs: {},
+    styleMap: {},
+    children: [],
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    append(...nodes) { for (const n of nodes) if (n) this.children.push(n); },
+    style: {
+      setProperty(k, v) { this._owner.styleMap[k] = String(v); },
+    },
+  };
+}
+const document = {
+  createElementNS(ns, tag) {
+    const n = makeNode(ns, tag);
+    n.style._owner = n;
+    return n;
+  },
+};
+function svg(tag, attrs = {}, content) {
+  const node = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, text(v));
+  if (content != null) node.textContent = text(content);
+  return node;
+}
+"""
+            + self.helpers_js
+            + "\n"
+            + self.svg_engine_js
+            + r"""
+function walk(node, fn) {
+  fn(node);
+  for (const ch of node.children) walk(ch, fn);
+}
+
+const allDefIds = [];
+const unresolvedRefs = [];
+const perCharChecks = {};
+const offlineArcsOk = [];
+
+const colors = BOT_AVATAR_COLORS.map(c => c.id);
+BOT_AVATAR_CHARACTERS.forEach((ch, idx) => {
+  const colorId = colors[idx % colors.length];
+  const onlineSvg = createSlimeSvgEl(ch.id, colorId, 'online', 'seed-' + ch.id);
+  const offlineSvg = createSlimeSvgEl(ch.id, colorId, 'offline', 'seed-' + ch.id);
+
+  const localIds = new Set();
+  const localRefs = [];
+  let eyeChildrenCount = 0;
+  let allNsValid = true;
+  walk(onlineSvg, n => {
+    if (n.ns !== NS) allNsValid = false;
+    if (n.attrs.id) {
+      localIds.add(n.attrs.id);
+      allDefIds.push(n.attrs.id);
+    }
+    for (const val of Object.values(n.attrs)) {
+      const m = /url\(#([^)]+)\)/.exec(val);
+      if (m) localRefs.push(m[1]);
+    }
+    if (n.attrs.class === 'slime-eyes') eyeChildrenCount = n.children.length;
+  });
+  for (const ref of localRefs) {
+    if (!localIds.has(ref)) unresolvedRefs.push({ char: ch.id, ref });
+  }
+  perCharChecks[ch.id] = {
+    allNsValid,
+    charAttr: onlineSvg.attrs['data-slime-char'],
+    colorAttr: onlineSvg.attrs['data-slime-color'],
+    stateAttr: onlineSvg.attrs['data-slime-state'],
+    delay: onlineSvg.styleMap['--slime-delay'],
+    eyeChildrenCount,
+    defCount: localIds.size,
+  };
+
+  let offlinePaths = [];
+  walk(offlineSvg, n => {
+    if (n.attrs.id) allDefIds.push(n.attrs.id);
+    if (n.attrs.class === 'slime-eyes') {
+      offlinePaths = n.children.map(c => c.attrs.d);
+    }
+  });
+  offlineArcsOk.push(
+    offlineSvg.attrs['data-slime-state'] === 'offline' &&
+    offlinePaths.length === 2 &&
+    offlinePaths[0] === 'M27,54 Q34.5,61 42,54' &&
+    offlinePaths[1] === 'M58,54 Q65.5,61 73,54'
+  );
+});
+
+const topoDefs = svg('defs');
+const topoG1 = renderTopologySlime(topoDefs, 'openbot', 'coral', 'busy', 'p1', { shape: 'circle' });
+const topoG2 = renderTopologySlime(topoDefs, 'grokbot', 'indigo', 'offline', 'p2', { shape: 'hex' });
+const topoIds = [];
+walk(topoDefs, n => { if (n.attrs.id) { topoIds.push(n.attrs.id); allDefIds.push(n.attrs.id); } });
+
+console.log(JSON.stringify({
+  totalDefIds: allDefIds.length,
+  uniqueDefIds: new Set(allDefIds).size,
+  unresolvedRefs,
+  perCharChecks,
+  allOfflineArcsOk: offlineArcsOk.every(Boolean),
+  topoG1Tag: topoG1.tag,
+  topoG1State: topoG1.attrs['data-slime-state'],
+  topoG2State: topoG2.attrs['data-slime-state'],
+  topoDefCount: topoIds.length,
+}));
+"""
+        )
+        # 14 chars * 2 states * 4 defs + 2 topo slimes * 4 defs = 120 unique IDs
+        self.assertEqual(res["totalDefIds"], 120)
+        self.assertEqual(res["uniqueDefIds"], res["totalDefIds"], "SVG <defs> IDs collided across slime instances")
+        self.assertEqual(res["unresolvedRefs"], [])
+        self.assertTrue(res["allOfflineArcsOk"])
+        self.assertEqual(res["topoG1Tag"], "g")
+        self.assertEqual(res["topoG1State"], "busy")
+        self.assertEqual(res["topoG2State"], "offline")
+        self.assertEqual(res["topoDefCount"], 8)
+
+        for cid in EXPECTED_CHARACTERS:
+            info = res["perCharChecks"][cid]
+            with self.subTest(character=cid):
+                self.assertTrue(info["allNsValid"])
+                self.assertEqual(info["charAttr"], cid)
+                self.assertEqual(info["stateAttr"], "online")
+                self.assertRegex(info["delay"], r"^-\d+\.\d{2}s$")
+                self.assertGreaterEqual(info["eyeChildrenCount"], 2)
+                self.assertEqual(info["defCount"], 4)
 
     def test_resolve_bot_avatar_explicit_override_inference_fallback_and_human_skip(self) -> None:
         res = _run_node_json(
@@ -286,24 +527,33 @@ class BotAvatarStaticA11yAndSecurityTests(unittest.TestCase):
         open_fn = _extract_js_block(self.html, "function openBotAvatarDialog(", "function closeBotAvatarDialog(")
         self.assertIn("dlg.showModal()", open_fn)
 
-        # Required endpoints, helpers, image cache, and surfaces
+        # Required endpoints, living SVG slime helpers, and all 6 web surfaces
         for required in (
             "'/api/peers/' + encodeURIComponent(peerId) + '/avatar'",
+            "const SLIME_BODY_PALETTES =",
+            "const SLIME_SHAPES =",
+            "function resolvePeerSlimeState(peer,",
             "function resolveBotAvatar(peer)",
+            "function createSlimeSvgEl(",
+            "function renderTopologySlime(",
             "function createBotAvatarEl(peer,",
-            "botAvatarImageCache",
-            "new Image()",
-            "/assets/bot-avatars/",
+            "let slimeSvgUid = 0;",
+            "createBotAvatarEl(tpPeer, 'sm', { state: 'busy' })",
             'id="inspectorAvatarBtn"',
             'id="editorAvatarBtn"',
             'id="ktmRoomAvatarBtn"',
             'id="botAvatarDialog"',
-            "botAvClipCircle",
-            "botAvClipSquircle",
-            "botAvClipHex",
-            "botAvClipBadge",
+            'id="botAvMotionPill"',
+            'id="botAvMotionOnline"',
+            'id="botAvMotionBusy"',
+            'id="botAvMotionOffline"',
         ):
             self.assertIn(required, self.html)
+
+        # Topology SVG must use native vector slime <g>, NOT <image href=...> PNG tags
+        topo_fn = _extract_js_block(self.html, "function renderTopology()", "function appendArcEndpointDots(")
+        self.assertIn("renderTopologySlime(", topo_fn)
+        self.assertNotIn("svg('image'", topo_fn)
 
         # All 4 shapes & 8 colors present in CSS
         for sh in EXPECTED_SHAPES:
@@ -311,7 +561,7 @@ class BotAvatarStaticA11yAndSecurityTests(unittest.TestCase):
         for col in EXPECTED_COLORS:
             self.assertIn(f".bot-av--color-{col}", self.html)
 
-    def test_aria_labels_i18n_transitions_and_wcag_aa_contrast(self) -> None:
+    def test_aria_labels_i18n_compositor_motion_and_wcag_aa_contrast(self) -> None:
         required_buttons = [
             "inspectorAvatarBtn",
             "editorAvatarBtn",
@@ -319,6 +569,9 @@ class BotAvatarStaticA11yAndSecurityTests(unittest.TestCase):
             "botAvCloseBtn",
             "botAvRandomBtn",
             "botAvResetBtn",
+            "botAvMotionOnline",
+            "botAvMotionBusy",
+            "botAvMotionOffline",
             "botAvCancelBtn",
             "botAvSaveBtn",
         ]
@@ -336,17 +589,50 @@ class BotAvatarStaticA11yAndSecurityTests(unittest.TestCase):
             "#botAvDialogTitle",
             "#botAvRandomBtn",
             "#botAvResetBtn",
+            "botAvMotionPill",
+            "#botAvMotionOnline",
+            "#botAvMotionBusy",
+            "#botAvMotionOffline",
             "#botAvSaveBtn",
             "#botAvCancelBtn",
         ):
             self.assertIn(key, lang_block)
 
-        # Compositor-only transitions <= 180ms & prefers-reduced-motion in Bot Avatar CSS block
+        # Compositor-only transitions <= 180ms, compositor-only @keyframes & prefers-reduced-motion
         av_css_start = self.html.index("/* --- Bot Character Avatar System & Picker (#botAvatarDialog) --- */")
         style_end = self.html.index("</style>", av_css_start)
         av_css = self.html[av_css_start:style_end]
         self.assertIn("@media (prefers-reduced-motion: reduce)", av_css)
         self.assertIn(":focus-visible", av_css)
+        self.assertIn(".bot-avatar-badge:hover .slime-body", av_css)
+        self.assertIn(".slime-pop", av_css)
+
+        # Verify reduced-motion explicitly disables .slime-body, .slime-eyes, .slime-pop
+        rm_idx = av_css.index("@media (prefers-reduced-motion: reduce)")
+        rm_block = av_css[rm_idx:]
+        for sel in (".slime-body", ".slime-eyes", ".slime-pop"):
+            self.assertIn(sel, rm_block)
+        self.assertIn("animation:none!important;transition:none!important", rm_block.replace(" ", ""))
+
+        # Verify all 6 slime @keyframes exist and animate ONLY transform and opacity
+        for kf in EXPECTED_SLIME_KEYFRAMES:
+            with self.subTest(keyframe=kf):
+                m = re.search(rf"@keyframes\s+{re.escape(kf)}\s*\{{((?:[^{{}}]*\{{[^{{}}]*\}}[^{{}}]*)+)\}}", av_css)
+                self.assertIsNotNone(m, f"Missing @keyframes {kf}")
+                kf_body = m.group(1)
+                for decl_block in re.findall(r"\{([^{}]+)\}", kf_body):
+                    for decl in decl_block.split(";"):
+                        decl = decl.strip()
+                        if not decl:
+                            continue
+                        prop = decl.split(":", 1)[0].strip().lower()
+                        self.assertIn(
+                            prop,
+                            ("transform", "opacity"),
+                            f"Non-compositor property {prop!r} in @keyframes {kf}",
+                        )
+                self.assertNotRegex(kf_body, r"\b(filter|blur|box-shadow|width|height|top|left|margin|padding)\b")
+
         for m in re.finditer(r"transition\s*:\s*([^;}]+)", av_css):
             self.assertNotRegex(m.group(1), r"\b(width|height|left|right|top|bottom|margin|padding|all|border-color|background)\b")
             for ms in re.finditer(r"(\d+)ms", m.group(1)):
@@ -361,7 +647,7 @@ class BotAvatarStaticA11yAndSecurityTests(unittest.TestCase):
                     ratio = _contrast(fg, bg)
                     self.assertGreaterEqual(ratio, 4.5, f"{sel} contrast {ratio:.2f}:1 < 4.5:1")
 
-        # WCAG AA >= 4.5:1 on all dialog surfaces, tiles, buttons (dark & light)
+        # WCAG AA >= 4.5:1 on all dialog surfaces, tiles, motion pills, buttons (dark & light)
         surface_selectors = [
             ".bot-av-trigger-btn",
             ':root[data-theme="light"] .bot-av-trigger-btn',
@@ -371,6 +657,10 @@ class BotAvatarStaticA11yAndSecurityTests(unittest.TestCase):
             ':root[data-theme="light"] .bot-av-head',
             ".bot-av-preview-card",
             ':root[data-theme="light"] .bot-av-preview-card',
+            ".bot-av-motion-btn",
+            ':root[data-theme="light"] .bot-av-motion-btn',
+            '.bot-av-motion-btn[aria-pressed="true"]',
+            ':root[data-theme="light"] .bot-av-motion-btn[aria-pressed="true"]',
             ".bot-av-sec-title",
             ':root[data-theme="light"] .bot-av-sec-title',
             ".bot-av-char-tile",
