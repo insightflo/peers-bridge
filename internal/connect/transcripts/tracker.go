@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -51,6 +52,51 @@ func (t *Tracker) SnapshotCursor(cliHint, cwd, conversationID string) Cursor {
 	return cur
 }
 
+type trackerReprobeCache struct {
+	mu   sync.Mutex
+	last map[string]time.Time
+}
+
+var trackerReprobeCaches sync.Map
+
+func (t *Tracker) shouldReprobe(path, promptMarker string, now time.Time) bool {
+	marker := normalizePromptMarker(promptMarker)
+	if marker == "" {
+		return false
+	}
+	v, _ := trackerReprobeCaches.LoadOrStore(t, &trackerReprobeCache{})
+	cache := v.(*trackerReprobeCache)
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if cache.last == nil {
+		cache.last = map[string]time.Time{}
+	}
+	key := path + "\x00" + marker
+	last, seen := cache.last[key]
+	if seen && now.Sub(last) < time.Second {
+		return false
+	}
+	cache.last[key] = now
+	return true
+}
+
+func parseTranscriptByKind(kind, path string, cursor Cursor, promptMarker string) State {
+	switch kind {
+	case "agy":
+		return parseAgyTranscript(path, cursor, promptMarker)
+	case "claude":
+		return parseClaudeTranscript(path, cursor, promptMarker)
+	case "codex":
+		return parseCodexTranscript(path, cursor, promptMarker)
+	case "pi":
+		return parsePiTranscript(path, cursor, promptMarker)
+	case "gemini":
+		return parseGeminiTranscript(path, cursor, promptMarker)
+	default:
+		return State{Found: false, NextCursor: cursor}
+	}
+}
+
 // Poll inspects the CLI session transcript starting from cursor and returns
 // live progress, final reply, or local-user-input detection.
 func (t *Tracker) Poll(cursor Cursor, promptMarker string) State {
@@ -77,20 +123,38 @@ func (t *Tracker) Poll(cursor Cursor, promptMarker string) State {
 		return State{Found: false, NextCursor: cursor}
 	}
 
-	switch kind {
-	case "agy":
-		return parseAgyTranscript(path, cursor, promptMarker)
-	case "claude":
-		return parseClaudeTranscript(path, cursor, promptMarker)
-	case "codex":
-		return parseCodexTranscript(path, cursor, promptMarker)
-	case "pi":
-		return parsePiTranscript(path, cursor, promptMarker)
-	case "gemini":
-		return parseGeminiTranscript(path, cursor, promptMarker)
-	default:
-		return State{Found: false, NextCursor: cursor}
+	st := parseTranscriptByKind(kind, path, cursor, promptMarker)
+	if strings.TrimSpace(promptMarker) == "" || st.TurnStarted || st.LocalUserInput || strings.TrimSpace(st.FinalReply) != "" {
+		return st
 	}
+	if !t.shouldReprobe(path, promptMarker, time.Now()) {
+		return st
+	}
+
+	resolvedKind, resolvedPath := t.resolveSource(
+		kind,
+		cursor.ConversationID,
+		cursor.CWD,
+		cursor.SnapshotAt,
+		promptMarker,
+	)
+	resolvedKind = NormalizeCLIKind(resolvedKind)
+	if resolvedKind == "" || resolvedPath == "" || resolvedPath == path || !isRegularFile(resolvedPath) {
+		return st
+	}
+
+	reprobeCursor := Cursor{
+		CLI:            resolvedKind,
+		Path:           resolvedPath,
+		ConversationID: cursor.ConversationID,
+		CWD:            cursor.CWD,
+		SnapshotAt:     cursor.SnapshotAt,
+	}
+	reprobed := parseTranscriptByKind(resolvedKind, resolvedPath, reprobeCursor, promptMarker)
+	if reprobed.Found && reprobed.TurnStarted {
+		return reprobed
+	}
+	return st
 }
 
 // AdvanceCursor returns a new Cursor positioned past the observed State so
