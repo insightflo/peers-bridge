@@ -9848,7 +9848,7 @@ function renderServiceGuide() {
   if (tokChk) { tokChk.checked = false; tokChk.disabled = true; }
   if ($('svcGuideIncludeTokenWrap')) $('svcGuideIncludeTokenWrap').hidden = true;
   if ($('svcGuidePromptTitle')) $('svcGuidePromptTitle').textContent = t('봇 대화창에 붙여넣어 연결하기 (토큰 없음)', 'Paste into bot chat to connect (token-free)');
-  if ($('svcGuidePromptDesc')) $('svcGuidePromptDesc').textContent = t('아래 프롬프트를 복사해 봇 대화창에 그대로 전송하세요. 보안을 위해 리터럴 토큰 파일 없이 custom.peers-bridge 서러게이트 커넥터 4요소(peers_api.py + 실시간 SSE 리스너 peers_sse_watch.py + 15초 훅 + 감시 크론)로 연결합니다.', 'Copy and send this prompt directly in the bot chat. It configures the token-file-free 4-element custom.peers-bridge surrogate connector (peers_api.py + real-time SSE listener peers_sse_watch.py + 15s hook + watchdog cron).');
+  if ($('svcGuidePromptDesc')) $('svcGuidePromptDesc').textContent = t('아래 프롬프트를 복사해 봇 대화창에 그대로 전송하세요. 보안을 위해 리터럴 토큰 파일 없이 custom.peers-bridge 서러게이트 커넥터 4요소(peers_api.py + 실시간 SSE 리스너 peers_sse_watch.py + 15초 훅 + 감시 크론)로 연결합니다. 참고: Muse는 자체 보안검사로 외부 지시를 대부분 보류하므로, Muse에서 직접 실행한 결과를 다른 봇·대표님께 전파(발신 중심)하는 용도로 권장합니다.', 'Copy and send this prompt directly in the bot chat. It configures the token-file-free 4-element custom.peers-bridge surrogate connector (peers_api.py + real-time SSE listener peers_sse_watch.py + 15s hook + watchdog cron). Note: Because the built-in Muse security scan holds most external instructions, it works best outbound—running tasks inside Muse and relaying results to other bots or the operator.');
   if ($('svcGuideTokenHint')) {
    $('svcGuideTokenHint').textContent = hasSavedToken
     ? t('🔒 보안상 프롬프트에는 토큰을 넣지 않습니다. custom.peers-bridge 서러게이트 커넥터 인증 설정 시 [허브 토큰 복사] 버튼을 사용하세요.', '🔒 For security, no token is embedded in this prompt. Use [Copy Hub Token] below when configuring custom.peers-bridge surrogate auth.')
@@ -9914,7 +9914,7 @@ function applyServicePreset(presetKey, forceFill = false) {
    : t('등록 직후 나오는 연결 주소 또는 설정 JSON을 AI 앱(Claude · Cursor 등)에 붙여넣으면 별도 스크립트나 스킬 설치 없이 바로 연결됩니다.', 'After registering, copy the connection URL or config JSON into your AI app (Claude, Cursor, etc.) — no scripts or skills needed.');
  } else if (isWeb) {
   $('svcWebBoxTitle').textContent = t('🤖 봇 자체 대화창에서 바로 연결', '🤖 Set up directly inside the bot');
-  $('svcWebBoxNote').textContent = t('등록 직후 나오는 설정 프롬프트를 봇 대화창에 붙여넣기만 하면 됩니다. Muse는 리터럴 토큰 파일 없이 custom.peers-bridge 서러게이트 커넥터 4요소(peers_sse_watch.py + 15초 훅)로 안전하게 연결합니다.', 'After registering, just paste the setup prompt into the bot chat. Muse connects safely via the 4-element custom.peers-bridge surrogate connector (peers_sse_watch.py + 15s hook) with zero literal token files.');
+  $('svcWebBoxNote').textContent = t('등록 직후 나오는 설정 프롬프트를 봇 대화창에 붙여넣기만 하면 됩니다. Muse는 리터럴 토큰 파일 없이 custom.peers-bridge 서러게이트 커넥터 4요소(peers_sse_watch.py + 15초 훅)로 안전하게 연결합니다. 참고: Muse는 자체 보안검사로 외부 지시를 대부분 보류하므로, Muse에서 직접 실행한 결과를 다른 봇·대표님께 전파(발신 중심)하는 용도로 권장합니다.', 'After registering, just paste the setup prompt into the bot chat. Muse connects safely via the 4-element custom.peers-bridge surrogate connector (peers_sse_watch.py + 15s hook) with zero literal token files. Note: Because the built-in Muse security scan holds most external instructions, it works best outbound—running tasks inside Muse and relaying results to other bots or the operator.');
  }
  $('svcEndpoint').required = !hideEndpoint;
  $('svcModel').required = isApi;
