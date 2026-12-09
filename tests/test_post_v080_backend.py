@@ -152,12 +152,15 @@ class PostV080BrokerTests(unittest.TestCase):
         )
         prompt = boot["prompt"]
 
-        # Required 5-element custom.peers-bridge surrogate architecture + 5-step verify + CEO report
+        # Required 5-element custom.peers-bridge surrogate architecture (SSE listen primary) + 5-step verify + CEO report
         for needle in (
             "custom.peers-bridge",
             "~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py",
             "CONNECTOR.md",
             "peers_watch.py",
+            "peers_api.py listen",
+            f"/events?id={reg['id']}",
+            "text/event-stream",
             "~/hooks/state/peers-bridge/queue.jsonl",
             "peers-bridge-inbox",
             "peers-bridge-watcher",
@@ -165,14 +168,26 @@ class PostV080BrokerTests(unittest.TestCase):
             "peers_api.py peers",
             "peers_api.py inbox --peek",
             "heartbeat",
+            "[1/5]",
+            "[2/5]",
+            "[3/5]",
+            "[4/5]",
+            "[5/5]",
             'to_id: "human"',
             reg["id"],
             "뮤즈1",
         ):
             self.assertIn(needle, prompt, f"Missing expected Muse prompt element: {needle}")
 
-        # Must NEVER recommend listen --exec, local peers binary install, or literal token env files
+        # [2/5] must explicitly verify live SSE connection on /events?id=<peer_id>
+        step2_line = next((line for line in prompt.splitlines() if "[2/5]" in line), "")
+        self.assertIn(f"/events?id={reg['id']}", step2_line)
+        self.assertIn("peers_api.py listen", step2_line)
+        self.assertIn("SSE", step2_line)
+
+        # Must NEVER recommend 30s polling-only, listen --exec, local peers binary install, or literal token env files
         for forbidden in (
+            "30초마다 `peers_api.py inbox --peek`",
             "listen --exec",
             "scripts/install.sh",
             "client.env",

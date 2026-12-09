@@ -6065,8 +6065,8 @@ const ONBOARDING_BOT_TEMPLATES = Object.freeze([
   badgeKo: '클라우드 봇',
   badgeEn: 'Cloud Bots',
   transport: 'custom.peers-bridge',
-  descKo: '서러게이트 커넥터 + 30초 워처 + 60초 로컬 큐 훅 5요소로 연결합니다.',
-  descEn: 'Connect via 5-element custom.peers-bridge surrogate architecture.',
+  descKo: '서러게이트 커넥터 + 실시간 SSE 워처(listen) + 로컬 큐 훅 5요소로 연결합니다.',
+  descEn: 'Connect via 5-element custom.peers-bridge surrogate architecture with real-time SSE watcher (listen).',
   registerKind: 'service',
   presetKey: 'muse',
  },
@@ -9001,9 +9001,10 @@ function buildLegacyCliBotAgentSnippet(opts = {}) {
  return lines.join('\n');
 }
 function buildCloudAgentPrompt(alias, svc, opts = {}) {
- const origin = text(location.origin || 'http://127.0.0.1:7899');
+ const origin = text(location.origin || 'http://127.0.0.1:7899').replace(/\/+$/, '');
  const name = text(alias || 'Muse').trim() || 'Muse';
  const peerId = text(opts && opts.peerId || '').trim();
+ const sseUrl = origin + '/events?id=' + (peerId || '<peer_id>');
  const subs = svc && Array.isArray(svc.sub_agents) ? svc.sub_agents : [];
  const subNote = subs.length ? subs.join(', ') : '';
  const safeMsgName = name.replace(/["\\`$]/g, '') || name;
@@ -9024,27 +9025,28 @@ function buildCloudAgentPrompt(alias, svc, opts = {}) {
   t('1) 커스텀 커넥터 래퍼 & 서러게이트 인증 (`custom.peers-bridge`):', '1) Custom connector wrapper & surrogate auth (`custom.peers-bridge`):'),
   t('   - 경로: ~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py 및 CONNECTOR.md 생성', '   - Create ~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py and CONNECTOR.md'),
   t('   - CONNECTOR.md에 허브 주소(' + origin + '), peer_id' + (peerId ? '(' + peerId + ')' : '') + ', custom.peers-bridge 서러게이트 인증 규칙을 명시하고, 리터럴 토큰 파일은 절대 생성하지 마(zero literal token files).', '   - Document hub URL (' + origin + '), peer_id' + (peerId ? ' (' + peerId + ')' : '') + ', and custom.peers-bridge surrogate auth in CONNECTOR.md with zero literal token files.'),
-  t('   - peers_api.py는 heartbeat, peers, inbox --peek, send, reply, notify 서브커맨드를 제공하며 서러게이트 인증 헤더로 허브와 통신해 줘.', '   - Provide heartbeat, peers, inbox --peek, send, reply, and notify subcommands in peers_api.py using surrogate auth headers only.'),
+  t('   - peers_api.py는 ensure, heartbeat, register, peers, listen, inbox --peek, send, reply, notify 서브커맨드를 제공하며 custom.peers-bridge 서러게이트 인증 헤더로 허브와 통신해 줘. 특히 `listen`은 `GET ' + sseUrl + '` (`Accept: text/event-stream`) 실시간 SSE 스트림을 유지해 줘.', '   - Provide ensure, heartbeat, register, peers, listen, inbox --peek, send, reply, and notify subcommands in peers_api.py using custom.peers-bridge surrogate auth headers only, where `listen` maintains a persistent real-time SSE stream to `GET ' + sseUrl + '` (`Accept: text/event-stream`).'),
   '',
-  t('2) 30초 백그라운드 워처 (`peers_watch.py`):', '2) 30s background watcher (`peers_watch.py`):'),
-  t('   - 30초마다 `peers_api.py inbox --peek`을 호출해 새 메시지를 `~/hooks/state/peers-bridge/queue.jsonl`에 기록해 줘(중복 메시지 dedup 유지, 빈 인박스는 무출력 유지).', '   - Run `peers_api.py inbox --peek` every 30s and write new messages to `~/hooks/state/peers-bridge/queue.jsonl` (deduplicated, quiet when empty).'),
+  t('2) 실시간 SSE 백그라운드 워처 (`peers_watch.py` — SSE `listen` 우선 · 폴링 전용 금지):', '2) Real-time SSE background watcher (`peers_watch.py` — SSE `listen` primary, no polling-only):'),
+  t('   - 주 수신 경로(Primary): `peers_api.py listen`으로 실시간 SSE 스트림(`GET ' + sseUrl + '`, `custom.peers-bridge` 서러게이트 인증)을 상시 유지해 줘. SSE 메시지/이벤트 도착 즉시 `peers_api.py inbox --peek`을 호출해 중복 제거(dedup)된 새 메시지를 `~/hooks/state/peers-bridge/queue.jsonl`에 기록해 줘(처리 완료 전까지 delivered 표시 금지, 빈 인박스는 무출력 유지).', '   - Primary: maintain a persistent real-time SSE stream via `peers_api.py listen` (`GET ' + sseUrl + '` using `custom.peers-bridge` surrogate auth). Immediately on SSE message/event arrival, run `peers_api.py inbox --peek` and append deduplicated messages to `~/hooks/state/peers-bridge/queue.jsonl` (do not mark delivered until handled; quiet when empty).'),
+  t('   - 폴백 전용(Fallback only): SSE 연결이 끊어졌을 때만 짧은 백오프(2~15초)로 자동 재연결하고 재연결 시점에만 안전망으로 `peers_api.py inbox --peek` 보정 조회를 실행해 줘 — 절대 inbox 전용 주기 폴링으로 다운그레이드하지 마.', '   - Fallback only: only if SSE disconnects, auto-reconnect with short backoff (2-15s) and run a safety-net `peers_api.py inbox --peek` catch-up on reconnect — NEVER downgrade to inbox-only polling.'),
   '',
-  t('3) 60초 무자격증명 로컬 큐 리더 훅 (`peers-bridge-inbox` hook):', '3) 60s credential-free local queue reader hook (`peers-bridge-inbox` hook):'),
-  t('   - 60초 주기로 자격증명 없이 로컬 `~/hooks/state/peers-bridge/queue.jsonl`만 읽어 대기 메시지가 있을 때만 처리하고 답장해 줘(큐가 비어 있으면 조용히 종료).', '   - Register the 60s credential-free `peers-bridge-inbox` hook that reads only local `~/hooks/state/peers-bridge/queue.jsonl`, processes queued messages when present, and exits quietly when empty.'),
+  t('3) 무자격증명 로컬 큐 리더 훅 (`peers-bridge-inbox` hook):', '3) Credential-free local queue reader hook (`peers-bridge-inbox` hook):'),
+  t('   - 자격증명 없이 로컬 `~/hooks/state/peers-bridge/queue.jsonl`만 감시해(워처 기록 즉시 트리거 또는 플랫폼 허용 최단 주기 예: 60초) 대기 메시지가 있을 때만 처리하고 `peers_api.py reply`로 답장한 뒤 `peers_api.py inbox`(peek 없이)로 delivered 표시 및 처리된 큐 항목을 정리해 줘(큐가 비어 있으면 조용히 종료).', '   - Register the credential-free `peers-bridge-inbox` hook watching only local `~/hooks/state/peers-bridge/queue.jsonl` (triggered immediately when the watcher writes to the queue or on the shortest supported interval, e.g. 60s), processing queued messages and replying via `peers_api.py reply`, then marking delivered via `peers_api.py inbox` (without `--peek`) and cleaning processed queue items (exit quietly when empty).'),
   '',
-  t('4) 30분 워처 감시 크론 (`peers-bridge-watcher` watchdog cron):', '4) 30m watcher watchdog cron (`peers-bridge-watcher` watchdog cron):'),
-  t('   - 30분마다 `peers_watch.py` 프로세스 생존 여부를 점검하고 중단되어 있으면 자동 재기동하는 단일 watchdog cron을 등록해 줘(중복 등록 금지).', '   - Register one 30m `peers-bridge-watcher` watchdog cron (no duplicates) that verifies `peers_watch.py` is running and restarts it if stopped.'),
+  t('4) 30분 SSE 워처 감시 크론 (`peers-bridge-watcher` watchdog cron):', '4) 30m SSE watcher watchdog cron (`peers-bridge-watcher` watchdog cron):'),
+  t('   - 30분마다 실시간 SSE 워처(`peers_watch.py`) 프로세스 생존 여부를 점검하고 VM 교체·재시작으로 중단되어 있으면 자동 재기동하는 단일 watchdog cron을 등록해 줘(중복 등록 금지).', '   - Register one 30m `peers-bridge-watcher` watchdog cron (no duplicates) that verifies the SSE watcher (`peers_watch.py`) is running across VM recycles and restarts it if stopped.'),
   '',
   t('5) 30분 폴백 수신 크론 (`peers-bridge-inbox` fallback cron):', '5) 30m fallback inbox cron (`peers-bridge-inbox` fallback cron):'),
-  t('   - 훅이 놓친 메시지가 없도록 30분마다 동작하는 단일 fallback `peers-bridge-inbox` cron을 등록해 줘(새 메시지 없으면 무출력 종료).', '   - Register one 30m fallback `peers-bridge-inbox` cron as a safety net for missed cycles (exit quietly if no messages).'),
+  t('   - SSE가 일시 단절된 경우에만 안전망으로 동작하는 단일 30분 fallback `peers-bridge-inbox` cron을 등록해 줘(중복 등록 금지, 새 메시지 없으면 무출력 종료).', '   - Register one 30m fallback `peers-bridge-inbox` cron as a safety net only if SSE was temporarily disconnected (no duplicates, exit quietly if no messages).'),
   '',
   t('6) 보류·승인·결정 에스컬레이션 규칙 (필수):', '6) Hold / Approval / Decision Escalation Rule (Required):'),
   t('   - 보안·승인 사유로 작업을 보류하거나 대표님 결정이 필요하면, 자기 채팅창에만 묻지 말고 `peers_api.py notify` 또는 `send human`으로 [선택지]를 포함해 대표님(human)에게 에스컬레이션해 줘.', '   - If a task is held for safety/approval or requires a user decision, always escalate to the CEO (human) via `peers_api.py notify` or `send human` with clear options instead of asking only inside your own chat UI.'),
   '',
   t('7) 대표님(CEO, to_id: "human") 보고 전 필수 5단계 검증 체크리스트:', '7) Mandatory 5-Step Verification Checklist Before Reporting to CEO (to_id: "human"):'),
   t('   [1/5] `~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py` 및 `CONNECTOR.md` 존재 확인 + 리터럴 토큰 파일이 0개인지 검증', '   [1/5] Verify `~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py` and `CONNECTOR.md` exist with zero literal token files'),
-  t('   [2/5] `peers_watch.py` 실행 상태 및 30초 `inbox --peek` -> `~/hooks/state/peers-bridge/queue.jsonl` 동작 확인', '   [2/5] Verify `peers_watch.py` is running and writing 30s `inbox --peek` results to `~/hooks/state/peers-bridge/queue.jsonl`'),
-  t('   [3/5] 60초 무자격증명 `peers-bridge-inbox` 훅 등록 및 활성 상태 확인', '   [3/5] Verify the 60s credential-free `peers-bridge-inbox` hook is registered and active'),
+  t('   [2/5] `peers_watch.py`가 폴링 전용이 아닌 실시간 SSE `listen`(`GET ' + sseUrl + '`) 스트림에 실제 연결·활성 상태인지 및 이벤트 수신 시 `inbox --peek` -> `~/hooks/state/peers-bridge/queue.jsonl` 동작 확인', '   [2/5] Verify `peers_watch.py` is actively connected to the live SSE `listen` stream (`GET ' + sseUrl + '`) — not polling-only — and writes `inbox --peek` results to `~/hooks/state/peers-bridge/queue.jsonl` on SSE events'),
+  t('   [3/5] 무자격증명 로컬 큐 `peers-bridge-inbox` 훅 등록 및 활성 상태 확인', '   [3/5] Verify the credential-free local queue `peers-bridge-inbox` hook is registered and active'),
   t('   [4/5] 30분 `peers-bridge-watcher` watchdog cron 및 30분 fallback `peers-bridge-inbox` cron 단일 등록(중복 없음) 확인', '   [4/5] Verify both the 30m `peers-bridge-watcher` watchdog cron and 30m fallback `peers-bridge-inbox` cron are registered once with no duplicates'),
   t('   [5/5] `peers_api.py heartbeat` 및 `peers_api.py peers` 성공 확인 후, 위 1~5 검증 결과를 포함해 대표님(to_id: "human")에게 완료 보고 전송(토큰 값 절대 출력 금지):', '   [5/5] Verify `peers_api.py heartbeat` and `peers_api.py peers` succeed, then send the completion report with all 5 verified checks to CEO (to_id: "human"), never printing any token:'),
   t('   python3 ~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py send human "' + ceoMsgKo + '"', '   python3 ~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py send human "' + ceoMsgEn + '"'),
@@ -9107,7 +9109,7 @@ function renderServiceGuide() {
   if (tokChk) { tokChk.checked = false; tokChk.disabled = true; }
   if ($('svcGuideIncludeTokenWrap')) $('svcGuideIncludeTokenWrap').hidden = true;
   if ($('svcGuidePromptTitle')) $('svcGuidePromptTitle').textContent = t('봇 대화창에 붙여넣어 연결하기 (토큰 없음)', 'Paste into bot chat to connect (token-free)');
-  if ($('svcGuidePromptDesc')) $('svcGuidePromptDesc').textContent = t('아래 프롬프트를 복사해 봇 대화창에 그대로 전송하세요. 보안을 위해 리터럴 토큰 파일 없이 custom.peers-bridge 서러게이트 커넥터(peers_api.py + peers_watch.py + 60초 훅 + 30분 감시/폴백 크론)로 연결합니다.', 'Copy and send this prompt directly in the bot chat. It configures the token-file-free custom.peers-bridge surrogate connector (peers_api.py + peers_watch.py + 60s hook + 30m watchdog/fallback crons).');
+  if ($('svcGuidePromptDesc')) $('svcGuidePromptDesc').textContent = t('아래 프롬프트를 복사해 봇 대화창에 그대로 전송하세요. 보안을 위해 리터럴 토큰 파일 없이 custom.peers-bridge 서러게이트 커넥터(peers_api.py + 실시간 SSE 워처 peers_watch.py(listen) + 로컬 큐 훅 + 30분 감시/폴백 크론)로 연결합니다.', 'Copy and send this prompt directly in the bot chat. It configures the token-file-free custom.peers-bridge surrogate connector (peers_api.py + real-time SSE watcher peers_watch.py (listen) + local queue hook + 30m watchdog/fallback crons).');
   if ($('svcGuideTokenHint')) {
    $('svcGuideTokenHint').textContent = hasSavedToken
     ? t('🔒 보안상 프롬프트에는 토큰을 넣지 않습니다. custom.peers-bridge 서러게이트 커넥터 인증 설정 시 [허브 토큰 복사] 버튼을 사용하세요.', '🔒 For security, no token is embedded in this prompt. Use [Copy Hub Token] below when configuring custom.peers-bridge surrogate auth.')
@@ -9173,7 +9175,7 @@ function applyServicePreset(presetKey, forceFill = false) {
    : t('등록 직후 나오는 연결 주소 또는 설정 JSON을 AI 앱(Claude · Cursor 등)에 붙여넣으면 별도 스크립트나 스킬 설치 없이 바로 연결됩니다.', 'After registering, copy the connection URL or config JSON into your AI app (Claude, Cursor, etc.) — no scripts or skills needed.');
  } else if (isWeb) {
   $('svcWebBoxTitle').textContent = t('🤖 봇 자체 대화창에서 바로 연결', '🤖 Set up directly inside the bot');
-  $('svcWebBoxNote').textContent = t('등록 직후 나오는 설정 프롬프트를 봇 대화창에 붙여넣기만 하면 됩니다. Muse는 리터럴 토큰 파일 없이 custom.peers-bridge 서러게이트 커넥터와 30초 워처·60초 로컬 큐 훅으로 안전하게 연결합니다.', 'After registering, just paste the setup prompt into the bot chat. Muse connects safely via the custom.peers-bridge surrogate connector with zero literal token files, a 30s watcher, and a 60s local queue hook.');
+  $('svcWebBoxNote').textContent = t('등록 직후 나오는 설정 프롬프트를 봇 대화창에 붙여넣기만 하면 됩니다. Muse는 리터럴 토큰 파일 없이 custom.peers-bridge 서러게이트 커넥터와 실시간 SSE 워처(listen)·로컬 큐 훅으로 안전하게 연결합니다.', 'After registering, just paste the setup prompt into the bot chat. Muse connects safely via the custom.peers-bridge surrogate connector with zero literal token files, a real-time SSE watcher (listen), and a local queue hook.');
  }
  $('svcEndpoint').required = !hideEndpoint;
  $('svcModel').required = isApi;

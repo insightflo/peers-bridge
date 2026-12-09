@@ -123,23 +123,28 @@ console.log(JSON.stringify({{
 
         for label, prompt in (("en", en), ("ko", ko)):
             with self.subTest(lang=label):
-                # Forbidden legacy recommendations & token leaks
+                # Forbidden legacy recommendations, 30s polling-only, & token leaks
                 for forbidden in (
                     "super-secret-tok123",
                     "scripts/install.sh",
                     "peers_client.py listen --exec",
                     "CLAUDE_PEERS_BROKER_AUTH=",
                     "~/.peers-bridge/client.env",
+                    "30초마다 `peers_api.py inbox --peek`",
+                    "every 30s",
                 ):
                     self.assertNotIn(forbidden, prompt)
 
-                # Verified 5-element custom.peers-bridge surrogate structure
+                # Verified 5-element custom.peers-bridge surrogate structure with real-time SSE listen primary
                 for required in (
                     "custom.peers-bridge",
                     "~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py",
                     "CONNECTOR.md",
                     "zero literal token files",
                     "peers_watch.py",
+                    "peers_api.py listen",
+                    "GET https://peers.insightflo.si/events?id=muse-1",
+                    "text/event-stream",
                     "inbox --peek",
                     "~/hooks/state/peers-bridge/queue.jsonl",
                     "peers-bridge-inbox",
@@ -154,6 +159,12 @@ console.log(JSON.stringify({{
                     'to_id: "human"',
                 ):
                     self.assertIn(required, prompt)
+
+                # [2/5] explicitly verifies live SSE listen stream (not polling-only)
+                step2_line = next((line for line in prompt.splitlines() if "[2/5]" in line), "")
+                self.assertIn("SSE", step2_line)
+                self.assertIn("listen", step2_line)
+                self.assertIn("/events?id=muse-1", step2_line)
 
     def test_appbot_prompt_mandatory_routine_step_and_precompletion_gate(self) -> None:
         ko_prompts = self._render_prompts("ko")

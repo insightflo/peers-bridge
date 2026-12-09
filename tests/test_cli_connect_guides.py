@@ -339,6 +339,9 @@ class CliConnectGuidesTest(unittest.TestCase):
                     "CONNECTOR.md",
                     "zero literal token files",
                     "peers_watch.py",
+                    "peers_api.py listen",
+                    "/events?id=",
+                    "text/event-stream",
                     "inbox --peek",
                     "~/hooks/state/peers-bridge/queue.jsonl",
                     "peers-bridge-inbox",
@@ -354,12 +357,17 @@ class CliConnectGuidesTest(unittest.TestCase):
                     'to_id: "human"',
                 ):
                     self.assertIn(required, prompt)
+                step2_line = next((line for line in prompt.splitlines() if "[2/5]" in line), "")
+                self.assertIn("SSE", step2_line)
+                self.assertIn("/events?id=", step2_line)
                 for forbidden in (
                     "scripts/install.sh",
                     "listen --exec",
                     "CLAUDE_PEERS_BROKER_AUTH=",
                     "~/.peers-bridge/client.env",
                     "tok123",
+                    "30초마다 `peers_api.py inbox --peek`",
+                    "every 30s",
                 ):
                     self.assertNotIn(forbidden, prompt)
 
@@ -838,9 +846,14 @@ console.log(JSON.stringify(cases.map(([name, peer, expected]) => ({
         self.assertIn("~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py", broker_prompt)
         self.assertIn("CONNECTOR.md", broker_prompt)
         self.assertIn("peers_watch.py", broker_prompt)
+        self.assertIn("peers_api.py listen", broker_prompt)
+        self.assertIn("/events?id=${peer.id}", broker_prompt)
+        self.assertIn("text/event-stream", broker_prompt)
+        self.assertIn("[2/5]", broker_prompt)
         self.assertIn("~/hooks/state/peers-bridge/queue.jsonl", broker_prompt)
         self.assertIn("peers-bridge-inbox", broker_prompt)
         self.assertIn("peers-bridge-watcher", broker_prompt)
+        self.assertNotIn("30초마다", broker_prompt)
         self.assertNotIn("| sh", broker_prompt)
         self.assertNotIn("listen --exec", broker_prompt)
         self.assertNotIn("scripts/install.sh", broker_prompt)

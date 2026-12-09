@@ -727,8 +727,8 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
               const SizedBox(height: 6),
               noteText(
                 s.t(
-                  '검증된 5요소 custom.peers-bridge surrogate 구조(peers_api.py + peers_watch.py 30초 + peers-bridge-inbox 60초 훅 + 30분 워치독/폴백 크론)로 평문 토큰 파일 없이 안전하게 연결합니다.',
-                  'Uses the verified 5-element custom.peers-bridge surrogate architecture (peers_api.py + 30s peers_watch.py + 60s peers-bridge-inbox hook + 30m watchdog/fallback crons) with zero literal token files.',
+                  '검증된 5요소 custom.peers-bridge surrogate 구조(peers_api.py + 실시간 SSE 워처 peers_watch.py(listen) + peers-bridge-inbox 로컬 큐 훅 + 30분 워치독/폴백 크론)로 평문 토큰 파일 없이 안전하게 연결합니다.',
+                  'Uses the verified 5-element custom.peers-bridge surrogate architecture (peers_api.py + real-time SSE watcher peers_watch.py (listen) + peers-bridge-inbox local queue hook + 30m watchdog/fallback crons) with zero literal token files.',
                 ),
               ),
               if (snippetToken != null) ...[
