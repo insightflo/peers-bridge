@@ -321,6 +321,126 @@ class _ChatsTabState extends State<ChatsTab> {
     }
   }
 
+  String? _resolveNextUnreadRoomId(
+    List<String> baseRoomIds,
+    List<HumanApproval> pendingApprovals,
+  ) {
+    final approvalRooms = <String>{};
+    for (final a in pendingApprovals) {
+      final rid = a.sourceRoomId.trim().isNotEmpty
+          ? a.sourceRoomId.trim()
+          : 'direct:${a.requesterId}';
+      if (rid.isNotEmpty && rid != 'history') {
+        approvalRooms.add(rid);
+      }
+    }
+    final candidates = <String>{...approvalRooms};
+    for (final id in baseRoomIds) {
+      if (id == 'history') continue;
+      if (controller.unreadCountForRoom(id) > 0 ||
+          controller.pendingApprovalCountForRoom(id) > 0) {
+        candidates.add(id);
+      }
+    }
+    if (candidates.isEmpty) return null;
+    final sorted = candidates.toList()
+      ..sort((a, b) {
+        final appA =
+            (approvalRooms.contains(a) ||
+                    controller.pendingApprovalCountForRoom(a) > 0)
+                ? 1
+                : 0;
+        final appB =
+            (approvalRooms.contains(b) ||
+                    controller.pendingApprovalCountForRoom(b) > 0)
+                ? 1
+                : 0;
+        if (appA != appB) return appB.compareTo(appA);
+        final pa = _needsYouPriority(a);
+        final pb = _needsYouPriority(b);
+        if (pa != pb) return pb.compareTo(pa);
+        final ua = controller.unreadCountForRoom(a);
+        final ub = controller.unreadCountForRoom(b);
+        if (ua != ub) return ub.compareTo(ua);
+        final ma = controller.latestMessageForRoom(a)?.id ?? 0;
+        final mb = controller.latestMessageForRoom(b)?.id ?? 0;
+        if (ma != mb) return mb.compareTo(ma);
+        return a.compareTo(b);
+      });
+    return sorted.first;
+  }
+
+  Future<void> _confirmMarkAllRead(
+    BuildContext context,
+    AppStrings s,
+    List<String> unreadRooms,
+  ) async {
+    final totalUnread = controller.totalUnreadCount;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const Key('chats-mark-all-read-dialog'),
+        title: Text(s.t('모든 대화방 읽음 처리', 'Mark All Rooms Read')),
+        content: Text(
+          unreadRooms.isNotEmpty
+              ? s.t(
+                  '안 읽은 대화방 ${unreadRooms.length}개(총 $totalUnread건)를 모두 읽음으로 표시하시겠습니까?',
+                  'Mark ${unreadRooms.length} unread room(s) ($totalUnread message(s)) as read?',
+                )
+              : s.t(
+                  '모든 대화방을 읽음으로 표시하시겠습니까?',
+                  'Mark all chat rooms as read?',
+                ),
+        ),
+        actions: [
+          TextButton(
+            key: const Key('chats-mark-all-read-cancel-btn'),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              visualDensity: VisualDensity.standard,
+              tapTargetSize: MaterialTapTargetSize.padded,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(s.t('취소', 'Cancel')),
+          ),
+          FilledButton(
+            key: const Key('chats-mark-all-read-confirm-btn'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              visualDensity: VisualDensity.standard,
+              tapTargetSize: MaterialTapTargetSize.padded,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(s.t('모두 읽음', 'Mark All Read')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final targetRooms = <String>{
+      ...unreadRooms,
+      for (final id in controller.allRoomIds)
+        if (controller.unreadCountForRoom(id) > 0) id,
+    };
+    for (final rid in targetRooms) {
+      controller.markRoomRead(rid);
+    }
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(
+            s.t(
+              '대화방 ${targetRooms.length}개를 읽음 처리했습니다.',
+              'Marked ${targetRooms.length} room(s) as read.',
+            ),
+          ),
+        ),
+      );
+  }
+
   int _needsYouPriority(String roomId) {
     if (roomId == 'all' || roomId == 'history') return 0;
     if (controller.pendingApprovalCountForRoom(roomId) > 0) return 3;
@@ -683,6 +803,18 @@ class _ChatsTabState extends State<ChatsTab> {
         : const <BotPairRoom>[];
 
     final pendingApprovals = controller.pendingApprovals;
+    final unreadRoomIds = baseRoomIds
+        .where((id) => id != 'history' && controller.unreadCountForRoom(id) > 0)
+        .toList();
+    final nextUnreadRoomId = _resolveNextUnreadRoomId(
+      baseRoomIds,
+      pendingApprovals,
+    );
+    final showUnreadActionStrip =
+        nextUnreadRoomId != null &&
+        (unreadRoomIds.isNotEmpty || pendingApprovals.isNotEmpty);
+    final attentionTotal =
+        controller.totalUnreadCount + pendingApprovals.length;
     final showPendingApprovalBanner =
         pendingApprovals.isNotEmpty &&
         (_filter == 'all' || _filter == 'needs_you') &&
@@ -824,6 +956,114 @@ class _ChatsTabState extends State<ChatsTab> {
               ],
             ),
           ),
+          if (showUnreadActionStrip)
+            Padding(
+              key: const Key('chats-unread-action-strip'),
+              padding: const EdgeInsets.fromLTRB(14, 4, 14, 2),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Semantics(
+                      button: true,
+                      label: s.t(
+                        '다음 안 읽은 방으로 바로 이동: ${controller.roomTitle(nextUnreadRoomId)}',
+                        'Jump to next unread room: ${controller.roomTitle(nextUnreadRoomId)}',
+                      ),
+                      child: Tooltip(
+                        message: s.t(
+                          '${controller.roomTitle(nextUnreadRoomId)} 바로 열기',
+                          'Open ${controller.roomTitle(nextUnreadRoomId)}',
+                        ),
+                        child: FilledButton.tonalIcon(
+                          key: const Key('chats-next-unread-btn'),
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            visualDensity: VisualDensity.standard,
+                            tapTargetSize: MaterialTapTargetSize.padded,
+                            backgroundColor: isDark
+                                ? AppColors.primaryBg
+                                : const Color(0xFFE0F5F1),
+                            foregroundColor: isDark
+                                ? AppColors.primaryText
+                                : AppColors.chatUnreadLight,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                          ),
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => ChatRoomScreen(
+                                  controller: controller,
+                                  roomId: nextUnreadRoomId,
+                                ),
+                              ),
+                            );
+                          },
+                          icon: const Icon(
+                            Icons.mark_chat_unread_outlined,
+                            size: 17,
+                          ),
+                          label: Text(
+                            attentionTotal > 0
+                                ? s.t(
+                                    '다음 안 읽은 방 ($attentionTotal)',
+                                    'Next Unread ($attentionTotal)',
+                                  )
+                                : s.t('다음 안 읽은 방', 'Next Unread'),
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Semantics(
+                      button: true,
+                      label: s.t('모든 대화방 읽음 처리', 'Mark all rooms as read'),
+                      child: Tooltip(
+                        message: s.t(
+                          '안 읽은 모든 대화방을 읽음 처리합니다',
+                          'Mark all unread rooms as read',
+                        ),
+                        child: OutlinedButton.icon(
+                          key: const Key('chats-mark-all-read-btn'),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            visualDensity: VisualDensity.standard,
+                            tapTargetSize: MaterialTapTargetSize.padded,
+                            foregroundColor: isDark
+                                ? AppColors.darkText
+                                : AppColors.lightText,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                          ),
+                          onPressed: () =>
+                              _confirmMarkAllRead(context, s, unreadRoomIds),
+                          icon: const Icon(Icons.done_all_rounded, size: 17),
+                          label: Text(
+                            s.t('모두 읽음', 'Mark All Read'),
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           Expanded(
             child: RefreshIndicator(
               onRefresh: controller.refresh,

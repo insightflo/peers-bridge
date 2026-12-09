@@ -266,6 +266,33 @@ class _PeersTabState extends State<PeersTab> {
             if (!parentContext.mounted) return;
             _showEditPeerSheet(parentContext, peer);
           },
+          onDiagnostics: () {
+            Navigator.of(sheetCtx).pop();
+            if (!parentContext.mounted) return;
+            _showPeerDiagnosticsSheet(parentContext, peer);
+          },
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _sheetOpen = false);
+    }
+  }
+
+  Future<void> _showPeerDiagnosticsSheet(
+    BuildContext context,
+    PeerInfo peer,
+  ) async {
+    final s = AppStrings.of(context, controller);
+    if (mounted) setState(() => _sheetOpen = true);
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (_) => _PeerDiagnosticsSheet(
+          controller: controller,
+          peer: peer,
+          s: s,
         ),
       );
     } finally {
@@ -2624,6 +2651,14 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
                     onTap: () => controller.togglePeerMute(peer),
                   ),
                   _peerIconAction(
+                    key: ValueKey('peer-diagnostics-btn-${peer.id}'),
+                    context: context,
+                    tooltip: s.t('진단 정보', 'Diagnostics'),
+                    icon: Icons.monitor_heart_outlined,
+                    color: isDark ? AppColors.cyan : AppColors.cyanLightText,
+                    onTap: () => _showPeerDiagnosticsSheet(context, peer),
+                  ),
+                  _peerIconAction(
                     key: ValueKey('peer-edit-${peer.id}'),
                     context: context,
                     tooltip: s.t('수정', 'Edit'),
@@ -2703,6 +2738,7 @@ class _PeerQuickActionSheet extends StatelessWidget {
     required this.onTogglePause,
     required this.onWake,
     required this.onEdit,
+    required this.onDiagnostics,
   });
 
   final HubController controller;
@@ -2714,6 +2750,7 @@ class _PeerQuickActionSheet extends StatelessWidget {
   final VoidCallback onTogglePause;
   final VoidCallback onWake;
   final VoidCallback onEdit;
+  final VoidCallback onDiagnostics;
 
   @override
   Widget build(BuildContext context) {
@@ -2860,6 +2897,29 @@ class _PeerQuickActionSheet extends StatelessWidget {
               ),
             Semantics(
               button: true,
+              label: s.t('진단 정보 보기', 'View Diagnostics'),
+              child: ListTile(
+                key: const Key('peer-diagnostics-action'),
+                minTileHeight: 52,
+                leading: Icon(
+                  Icons.monitor_heart_outlined,
+                  color: isDark ? AppColors.cyan : AppColors.cyanLightText,
+                ),
+                title: Text(s.t('진단 정보', 'Diagnostics')),
+                subtitle: Text(
+                  s.t(
+                    '상태·호스트·방/업무 수 확인 및 요약 복사',
+                    'Inspect health, host, room/task counts & copy summary',
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: mutedColor),
+                ),
+                onTap: onDiagnostics,
+              ),
+            ),
+            Semantics(
+              button: true,
               label: s.t('봇 정보 수정', 'Edit Bot'),
               child: ListTile(
                 key: ValueKey('peer-quick-edit-${peer.id}'),
@@ -2870,6 +2930,481 @@ class _PeerQuickActionSheet extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Builds a compact plain-text diagnostics summary for [peer].
+String buildPeerDiagnosticsSummary({
+  required PeerInfo peer,
+  required int roomCount,
+  required int totalTasks,
+  required int activeTasks,
+  required int doneTasks,
+}) {
+  final hostParts = <String>[
+    if ((peer.hostAlias ?? '').trim().isNotEmpty) peer.hostAlias!.trim(),
+    if ((peer.hostId ?? '').trim().isNotEmpty &&
+        peer.hostId!.trim() != (peer.hostAlias ?? '').trim())
+      peer.hostId!.trim(),
+  ];
+  final hostLine = hostParts.isEmpty ? 'Standalone' : hostParts.join(' / ');
+  final stateLine = peer.muted
+      ? 'paused (${peer.isOnline ? "online" : "offline"})'
+      : (peer.isOnline ? 'online (${peer.activity})' : 'offline');
+  final lines = <String>[
+    'Peer Diagnostics: ${peer.label}',
+    'Peer ID: ${peer.id}',
+    if ((peer.alias ?? '').trim().isNotEmpty) 'Alias: ${peer.alias!.trim()}',
+    'Host: $hostLine${peer.isHost ? ' (Host)' : ''}',
+    'State: $stateLine',
+    'Last Seen: ${(peer.lastSeen ?? '').trim().isNotEmpty ? peer.lastSeen!.trim() : 'N/A'}',
+    if ((peer.role ?? '').trim().isNotEmpty ||
+        (peer.kind ?? '').trim().isNotEmpty)
+      'Capability: ${[if ((peer.role ?? '').trim().isNotEmpty) peer.role!.trim(), if ((peer.kind ?? '').trim().isNotEmpty) peer.kind!.trim()].join(' / ')}',
+    if ((peer.clientAdapter ?? '').trim().isNotEmpty ||
+        (peer.clientVersion ?? '').trim().isNotEmpty)
+      'Client: ${[if ((peer.clientAdapter ?? '').trim().isNotEmpty) peer.clientAdapter!.trim(), if ((peer.clientVersion ?? '').trim().isNotEmpty) 'v${peer.clientVersion!.trim()}'].join(' ')}',
+    'Rooms: $roomCount',
+    'Tasks: $totalTasks (active: $activeTasks, done: $doneTasks)',
+    'Queued Messages: ${peer.undeliveredCount}',
+    'Alerts Muted: ${peer.notifyMuted ? 'yes' : 'no'}',
+    if (peer.summary.trim().isNotEmpty) 'Summary: ${peer.summary.trim()}',
+  ];
+  return lines.join('\n');
+}
+
+class _PeerDiagnosticsSheet extends StatelessWidget {
+  const _PeerDiagnosticsSheet({
+    required this.controller,
+    required this.peer,
+    required this.s,
+  });
+
+  final HubController controller;
+  final PeerInfo peer;
+  final AppStrings s;
+
+  int _countRoomsForPeer() {
+    final matching = <String>{};
+    if (controller.allRoomIds.contains('direct:${peer.id}')) {
+      matching.add('direct:${peer.id}');
+    }
+    for (final room in controller.rooms) {
+      if (room.members.contains(peer.id)) {
+        matching.add(room.id);
+      }
+    }
+    for (final pair in controller.botToBotRooms) {
+      if (pair.peerAId == peer.id || pair.peerBId == peer.id) {
+        matching.add(pair.id);
+      }
+    }
+    return matching.length;
+  }
+
+  String _formatLastSeen(String? raw) {
+    final clean = (raw ?? '').trim();
+    if (clean.isEmpty) return s.t('기록 없음', 'Never');
+    final parsed = DateTime.tryParse(clean);
+    if (parsed == null) return clean;
+    final diff = DateTime.now().difference(parsed);
+    String rel;
+    if (diff.isNegative || diff.inSeconds < 60) {
+      rel = s.t('방금', 'just now');
+    } else if (diff.inMinutes < 60) {
+      rel = s.t('${diff.inMinutes}분 전', '${diff.inMinutes}m ago');
+    } else if (diff.inHours < 24) {
+      rel = s.t('${diff.inHours}시간 전', '${diff.inHours}h ago');
+    } else {
+      rel = s.t('${diff.inDays}일 전', '${diff.inDays}d ago');
+    }
+    return '$rel ($clean)';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accentFg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final mutedColor = cs.onSurface.withValues(alpha: isDark ? 0.76 : 0.72);
+
+    final roomCount = _countRoomsForPeer();
+    final peerTasks = controller.tasks
+        .where((t) => t.assignees.contains(peer.id))
+        .toList();
+    final doneTasks = peerTasks
+        .where((t) => t.status.trim().toLowerCase() == 'done')
+        .length;
+    final activeTasks = peerTasks.length - doneTasks;
+
+    final (Color statusFg, Color statusBg, String statusLabel) = peer.muted
+        ? (
+            isDark ? const Color(0xFFFDA4AF) : AppColors.roseLightText,
+            isDark ? const Color(0xFF31121B) : const Color(0xFFFFF1F2),
+            s.t('일시정지', 'PAUSED'),
+          )
+        : peer.isOnline
+        ? (
+            isDark ? AppColors.livePillText : const Color(0xFF065F46),
+            isDark ? AppColors.livePillBg : const Color(0xFFECFDF5),
+            peer.isWorking
+                ? s.t('온라인 · 작업중', 'ONLINE · WORKING')
+                : peer.isWaiting
+                ? s.t('온라인 · 승인대기', 'ONLINE · WAITING')
+                : s.t('온라인', 'ONLINE'),
+          )
+        : (
+            isDark ? const Color(0xFFCBD5E1) : AppColors.slateLightText,
+            isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+            s.t('오프라인', 'OFFLINE'),
+          );
+
+    final hostDisplay = [
+      if ((peer.hostAlias ?? '').trim().isNotEmpty) peer.hostAlias!.trim(),
+      if ((peer.hostId ?? '').trim().isNotEmpty &&
+          peer.hostId!.trim() != (peer.hostAlias ?? '').trim())
+        peer.hostId!.trim(),
+    ].join(' · ');
+
+    final summaryText = buildPeerDiagnosticsSummary(
+      peer: peer,
+      roomCount: roomCount,
+      totalTasks: peerTasks.length,
+      activeTasks: activeTasks,
+      doneTasks: doneTasks,
+    );
+
+    Widget statTile(String label, String value, Color accent, Key key) {
+      return Expanded(
+        child: Container(
+          key: key,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          decoration: BoxDecoration(
+            color: isDark ? AppColors.darkCard : AppColors.lightBg,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: isDark ? AppColors.darkBorderSubtle : AppColors.lightBorder,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                  color: accent,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: mutedColor,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    Widget infoRow(String label, String value, {bool mono = false, Key? key}) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 108,
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: mutedColor,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                value,
+                key: key,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontFamily: mono ? 'monospace' : null,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+        ),
+        child: SingleChildScrollView(
+          key: const Key('peer-diagnostics-sheet'),
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.monitor_heart_outlined,
+                    size: 20,
+                    color: accentFg,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      s.t('${peer.label} 진단 정보', '${peer.label} Diagnostics'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  Semantics(
+                    button: true,
+                    label: s.t('닫기', 'Close'),
+                    child: IconButton(
+                      key: const Key('peer-diagnostics-close-btn'),
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        visualDensity: VisualDensity.standard,
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                      ),
+                      tooltip: s.t('닫기', 'Close'),
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Container(
+                    key: const Key('peer-diagnostics-status-pill'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: statusBg,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: statusFg.withValues(alpha: 0.4),
+                      ),
+                    ),
+                    child: Text(
+                      statusLabel,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: statusFg,
+                      ),
+                    ),
+                  ),
+                  if (peer.isHost)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: accentFg.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        s.t('호스트 노드', 'Host Node'),
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: accentFg,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  statTile(
+                    s.t('참여 방', 'Rooms'),
+                    '$roomCount',
+                    accentFg,
+                    const Key('peer-diagnostics-room-count'),
+                  ),
+                  const SizedBox(width: 8),
+                  statTile(
+                    s.t('담당 업무', 'Tasks'),
+                    '${peerTasks.length}',
+                    isDark ? AppColors.cyan : AppColors.cyanLightText,
+                    const Key('peer-diagnostics-task-count'),
+                  ),
+                  const SizedBox(width: 8),
+                  statTile(
+                    s.t('대기 메시지', 'Queued'),
+                    '${peer.undeliveredCount}',
+                    AppColors.amberTextFor(Theme.of(context).brightness),
+                    const Key('peer-diagnostics-queue-count'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: isDark ? AppColors.darkCard : AppColors.lightCard,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: isDark
+                        ? AppColors.darkBorderSubtle
+                        : AppColors.lightBorder,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    infoRow(
+                      s.t('피어 ID', 'Peer ID'),
+                      peer.id,
+                      mono: true,
+                      key: const Key('peer-diagnostics-id'),
+                    ),
+                    infoRow(
+                      s.t('별칭', 'Alias'),
+                      (peer.alias ?? '').trim().isNotEmpty
+                          ? peer.alias!.trim()
+                          : peer.label,
+                    ),
+                    infoRow(
+                      s.t('호스트', 'Host'),
+                      hostDisplay.isNotEmpty
+                          ? hostDisplay
+                          : s.t('단독 (호스트 없음)', 'Standalone'),
+                      key: const Key('peer-diagnostics-host'),
+                    ),
+                    infoRow(
+                      s.t('최근 접속', 'Last Seen'),
+                      _formatLastSeen(peer.lastSeen),
+                      key: const Key('peer-diagnostics-last-seen'),
+                    ),
+                    infoRow(
+                      s.t('업무 현황', 'Task Split'),
+                      s.t(
+                        '진행/대기 $activeTasks건 · 완료 $doneTasks건',
+                        '$activeTasks active · $doneTasks done',
+                      ),
+                    ),
+                    if ((peer.role ?? '').trim().isNotEmpty ||
+                        (peer.kind ?? '').trim().isNotEmpty)
+                      infoRow(
+                        s.t('역할 / 종류', 'Role / Kind'),
+                        [
+                          if ((peer.role ?? '').trim().isNotEmpty)
+                            peer.role!.trim(),
+                          if ((peer.kind ?? '').trim().isNotEmpty)
+                            peer.kind!.trim(),
+                        ].join(' · '),
+                      ),
+                    if ((peer.clientAdapter ?? '').trim().isNotEmpty ||
+                        (peer.clientVersion ?? '').trim().isNotEmpty)
+                      infoRow(
+                        s.t('클라이언트', 'Client'),
+                        [
+                          if ((peer.clientAdapter ?? '').trim().isNotEmpty)
+                            peer.clientAdapter!.trim(),
+                          if ((peer.clientVersion ?? '').trim().isNotEmpty)
+                            'v${peer.clientVersion!.trim()}',
+                        ].join(' '),
+                        mono: true,
+                      ),
+                    if (peer.summary.trim().isNotEmpty)
+                      infoRow(
+                        s.t('요약', 'Summary'),
+                        peer.summary.trim(),
+                        key: const Key('peer-diagnostics-summary'),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: Semantics(
+                  button: true,
+                  label: s.t('진단 요약 복사', 'Copy diagnostics summary'),
+                  child: Tooltip(
+                    message: s.t(
+                      '피어 진단 요약을 클립보드에 복사합니다',
+                      'Copy peer diagnostics summary to clipboard',
+                    ),
+                    child: FilledButton.icon(
+                      key: const Key('peer-diagnostics-copy-btn'),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        visualDensity: VisualDensity.standard,
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                      ),
+                      onPressed: () async {
+                        await Clipboard.setData(
+                          ClipboardData(text: summaryText),
+                        );
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context)
+                          ..hideCurrentSnackBar()
+                          ..showSnackBar(
+                            SnackBar(
+                              duration: const Duration(seconds: 2),
+                              content: Text(
+                                s.t(
+                                  '${peer.label} 진단 요약을 복사했습니다.',
+                                  'Copied diagnostics summary for ${peer.label}.',
+                                ),
+                              ),
+                            ),
+                          );
+                      },
+                      icon: const Icon(Icons.copy_rounded, size: 17),
+                      label: Text(
+                        s.t('진단 요약 복사', 'Copy Diagnostics Summary'),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
