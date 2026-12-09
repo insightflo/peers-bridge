@@ -532,7 +532,7 @@ void main() {
       expect(find.byKey(const ValueKey('task-lead-scout')), findsOneWidget);
       expect(find.byKey(const ValueKey('task-lead-builder')), findsOneWidget);
 
-      await tester.enterText(find.byType(TextField).at(1), 'Single lead audit');
+      await tester.enterText(find.byType(TextField).first, 'Single lead audit');
       // Tap Scout, then switch to Builder — only Builder should remain selected.
       await tester.tap(find.byKey(const ValueKey('task-lead-scout')));
       await tester.pumpAndSettle();

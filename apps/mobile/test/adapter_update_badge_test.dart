@@ -341,6 +341,10 @@ void main() {
         );
         expect(find.text('⬆️ 업데이트'), findsNWidgets(2));
 
+        // Scroll badge clear of the bottom-right FAB before tapping.
+        await tester.drag(find.byType(ListView), const Offset(0, -120));
+        await tester.pumpAndSettle();
+
         // Tap outdated bot badge -> primary sheet is 1-click friendly; manual CLI stays collapsed.
         await tester.tap(
           find.byKey(const ValueKey('peer-update-bot-outdated')),

@@ -335,7 +335,6 @@ class _BoardTabState extends State<BoardTab> {
   bool _analyticsOpen = false;
   bool _sheetOpen = false;
   bool _quickAdding = false;
-  final _searchCtrl = TextEditingController();
   final _quickAddCtrl = TextEditingController();
 
   @override
@@ -346,7 +345,6 @@ class _BoardTabState extends State<BoardTab> {
 
   @override
   void dispose() {
-    _searchCtrl.dispose();
     _quickAddCtrl.dispose();
     super.dispose();
   }
@@ -533,7 +531,7 @@ class _BoardTabState extends State<BoardTab> {
       status: _statusFilter,
       highOnly: _highPriorityOnly,
       assignee: _assigneeFilter,
-      query: _searchCtrl.text.trim(),
+      query: '',
       sort: _sortBy,
     );
     await _persistSavedPresets([..._savedPresets, preset]);
@@ -555,7 +553,6 @@ class _BoardTabState extends State<BoardTab> {
   }
 
   void _applyPreset(_SavedBoardPreset preset) {
-    _searchCtrl.text = preset.query;
     setState(() {
       _statusFilter = preset.status;
       _highPriorityOnly = preset.highOnly;
@@ -676,7 +673,7 @@ class _BoardTabState extends State<BoardTab> {
           controller: widget.controller,
           tasks: widget.controller.tasks,
           assigneeIds: assigneeIds,
-          searchQuery: _searchCtrl.text.trim().toLowerCase(),
+          searchQuery: '',
           initial: _BoardMultiFilterSelection(
             status: _statusFilter,
             priority: _priorityFilter,
@@ -1255,7 +1252,6 @@ class _BoardTabState extends State<BoardTab> {
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final s = AppStrings.of(context, widget.controller);
-    final query = _searchCtrl.text.trim().toLowerCase();
 
     // Collect assignee filter candidates (online bots first, then any assigned bots).
     final assigneeIds = <String>[];
@@ -1274,7 +1270,7 @@ class _BoardTabState extends State<BoardTab> {
     }
 
     final activeMultiCount = _activeMultiFilterCount;
-    final hasActiveFilter = activeMultiCount > 0 || query.isNotEmpty;
+    final hasActiveFilter = activeMultiCount > 0;
     final now = DateTime.now();
 
     final filtered = widget.controller.tasks
@@ -1286,7 +1282,7 @@ class _BoardTabState extends State<BoardTab> {
             assignee: _assigneeFilter,
             hasSubtasks: _hasSubtasksFilter,
             age: _ageFilter,
-            query: query,
+            query: '',
             now: now,
           ),
         )
@@ -1344,15 +1340,14 @@ class _BoardTabState extends State<BoardTab> {
         _activePresetId == 'builtin_urgent' ||
         (_statusFilter == 'all' &&
             _highPriorityOnly &&
-            _assigneeFilter == null &&
-            query.isEmpty);
+            _assigneeFilter == null);
     final reviewPresetSelected =
         _activePresetId == 'builtin_review' ||
         (_statusFilter == 'review' &&
             !_highPriorityOnly &&
-            _assigneeFilter == null &&
-            query.isEmpty);
+            _assigneeFilter == null);
     final accentFg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final allTasks = widget.controller.tasks;
 
     return Scaffold(
       body: Column(
@@ -1362,50 +1357,26 @@ class _BoardTabState extends State<BoardTab> {
             child: Row(
               children: [
                 Expanded(
-                  child: TextField(
-                    key: const Key('board-search-field'),
-                    controller: _searchCtrl,
-                    onChanged: (_) => setState(() => _activePresetId = null),
-                    decoration: InputDecoration(
-                      hintText: s.t('업무 검색…', 'Search tasks…'),
-                      prefixIcon: const Icon(Icons.search_rounded, size: 19),
-                      prefixIconConstraints: const BoxConstraints(
-                        minWidth: 36,
-                        minHeight: 36,
-                      ),
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 10,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(22),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(22),
-                        borderSide: BorderSide(
-                          color: isDark
-                              ? AppColors.darkBorderSubtle
-                              : AppColors.lightBorder,
-                        ),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(22),
-                        borderSide: const BorderSide(
-                          color: AppColors.teal,
-                          width: 1.4,
-                        ),
-                      ),
-                      suffixIcon: _searchCtrl.text.isNotEmpty
-                          ? IconButton(
-                              tooltip: s.t('검색어 지우기', 'Clear search'),
-                              icon: const Icon(Icons.clear, size: 18),
-                              onPressed: () {
-                                _searchCtrl.clear();
-                                setState(() => _activePresetId = null);
-                              },
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 4, right: 4),
+                    child: Text(
+                      hasActiveFilter
+                          ? s.t(
+                              '업무 ${sortedTasks.length}/${allTasks.length}건',
+                              '${sortedTasks.length}/${allTasks.length} tasks',
                             )
-                          : null,
+                          : s.t(
+                              '업무 ${sortedTasks.length}건',
+                              '${sortedTasks.length} tasks',
+                            ),
+                      key: const Key('board-task-summary-label'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
                 ),
@@ -1784,7 +1755,6 @@ class _BoardTabState extends State<BoardTab> {
                     ),
                     selected: urgentPresetSelected,
                     onSelected: (selected) {
-                      _searchCtrl.clear();
                       setState(() {
                         if (selected) {
                           _statusFilter = 'all';
@@ -1826,7 +1796,6 @@ class _BoardTabState extends State<BoardTab> {
                     ),
                     selected: reviewPresetSelected,
                     onSelected: (selected) {
-                      _searchCtrl.clear();
                       setState(() {
                         if (selected) {
                           _statusFilter = 'review';
@@ -1982,7 +1951,6 @@ class _BoardTabState extends State<BoardTab> {
                                 visualDensity: VisualDensity.standard,
                               ),
                               onPressed: () {
-                                _searchCtrl.clear();
                                 setState(() {
                                   _statusFilter = 'all';
                                   _priorityFilter = 'all';

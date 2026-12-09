@@ -7,12 +7,16 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:peers_bridge_mobile/screens/chats_tab.dart';
+import 'package:peers_bridge_mobile/screens/home_shell.dart';
 import 'package:peers_bridge_mobile/screens/peers_tab.dart';
 import 'package:peers_bridge_mobile/services/hub_api_client.dart';
 import 'package:peers_bridge_mobile/state/hub_controller.dart';
 import 'package:peers_bridge_mobile/theme/app_theme.dart';
 
-Future<HubController> _createTriageController() async {
+Future<HubController> _createTriageController({
+  bool includeTaskRoom = true,
+  bool includeOfflineBot = true,
+}) async {
   SharedPreferences.setMockInitialValues({});
   final mock = MockClient((req) async {
     final path = req.url.path;
@@ -55,12 +59,13 @@ Future<HubController> _createTriageController() async {
               'role': 'research',
               'status': 'online',
             },
-            {
-              'id': 'bot_quiet',
-              'alias': 'ArchiveBot',
-              'role': 'ops',
-              'status': 'offline',
-            },
+            if (includeOfflineBot)
+              {
+                'id': 'bot_quiet',
+                'alias': 'ArchiveBot',
+                'role': 'ops',
+                'status': 'offline',
+              },
           ],
           'rooms': [
             {
@@ -69,12 +74,13 @@ Future<HubController> _createTriageController() async {
               'members': ['me1', 'bot_approval', 'bot_waiting'],
               'bot_relay': false,
             },
-            {
-              'id': 'task:77',
-              'name': 'Fix CI Pipeline',
-              'members': ['me1', 'bot_waiting'],
-              'bot_relay': false,
-            },
+            if (includeTaskRoom)
+              {
+                'id': 'task:77',
+                'name': 'Fix CI Pipeline',
+                'members': ['me1', 'bot_waiting'],
+                'bot_relay': false,
+              },
           ],
           'recent_messages': [
             // Quiet room has a high message id, sent by me -> should STILL sort BELOW Needs-You rooms!
@@ -246,7 +252,7 @@ void main() {
     );
 
     testWidgets(
-      'ChatsTab live search, quick filter chips, and 1-tap Reset filters empty state work',
+      'ChatsTab hides duplicate fixed search field, supports quick filter chips, and 1-tap Reset filters empty state',
       (tester) async {
         final controller = await _createTriageController();
         addTearDown(controller.dispose);
@@ -258,6 +264,9 @@ void main() {
           ),
         );
         await tester.pump();
+
+        // Duplicate fixed search field is removed (Global Search lives in AppBar).
+        expect(find.byKey(const Key('chats-search-field')), findsNothing);
 
         // Filter chip: Groups
         await tester.tap(find.byKey(const ValueKey('chats-filter-groups')));
@@ -277,41 +286,38 @@ void main() {
         expect(find.byKey(const ValueKey('chat-room-row-direct:bot_approval')), findsOneWidget);
         expect(find.byKey(const ValueKey('chat-room-row-direct:bot_quiet')), findsNothing);
 
-        // Search by message preview that matches zero rooms under Needs You -> empty state with Reset button
-        await tester.enterText(
-          find.byKey(const Key('chats-search-field')),
-          'nonexistent-xyz-room',
+        // Filter-only empty state -> Reset filters restores all rooms.
+        final emptyTasksController = await _createTriageController(
+          includeTaskRoom: false,
         );
+        addTearDown(emptyTasksController.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildDarkTheme(),
+            home: ChatsTab(
+              key: const ValueKey('chats-empty-tasks'),
+              controller: emptyTasksController,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        await tester.tap(find.byKey(const ValueKey('chats-filter-tasks')));
         await tester.pump();
 
         final resetBtn = find.byKey(const ValueKey('chats-reset-filters-btn'));
         expect(resetBtn, findsOneWidget);
 
-        // 1-tap reset restores all rooms and clears query.
         await tester.tap(resetBtn);
         await tester.pump();
         expect(find.byKey(const ValueKey('chat-room-row-all')), findsOneWidget);
-
-        // Live search by latest message preview text
-        await tester.enterText(
-          find.byKey(const Key('chats-search-field')),
-          'Quarterly metrics',
-        );
-        await tester.pump();
-        expect(find.byKey(const ValueKey('chat-room-row-direct:bot_unread')), findsOneWidget);
-        expect(find.byKey(const ValueKey('chat-room-row-direct:bot_approval')), findsNothing);
-
-        // Clear button clears search
-        await tester.tap(find.byKey(const Key('chats-search-clear-btn')));
-        await tester.pump();
-        expect(find.byKey(const ValueKey('chat-room-row-direct:bot_approval')), findsOneWidget);
       },
     );
   });
 
-  group('Issue #10 — PeersTab live search & tappable metric filters', () {
+  group('Issue #10 — PeersTab tappable metric filters & Global Search host match', () {
     testWidgets(
-      'PeersTab metric cells toggle filters and re-tap resets to TOTAL; search filters by role/host',
+      'PeersTab hides duplicate fixed search field, toggles metric filters, and resets filter-only empty state',
       (tester) async {
         final controller = await _createTriageController();
         addTearDown(controller.dispose);
@@ -323,6 +329,9 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+
+        // Duplicate fixed search field is removed.
+        expect(find.byKey(const Key('peers-search-field')), findsNothing);
 
         // Tap OFF metric -> only offline ArchiveBot visible
         await tester.tap(find.byKey(const ValueKey('peers-metric-offline')));
@@ -350,26 +359,65 @@ void main() {
         // Tap TOTAL metric -> resets
         await tester.tap(find.byKey(const ValueKey('peers-metric-total')));
         await tester.pumpAndSettle();
+        expect(find.text('DeployBot'), findsOneWidget);
 
-        // Live search by host alias ('MacStudio') -> finds DeployBot under host1
-        await tester.enterText(
-          find.byKey(const Key('peers-search-field')),
-          'MacStudio',
+        // Filter-only empty state on PeersTab (no offline bots -> tap OFF -> Reset filters).
+        final noOfflineController = await _createTriageController(
+          includeOfflineBot: false,
+        );
+        addTearDown(noOfflineController.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildLightTheme(),
+            home: PeersTab(
+              key: const ValueKey('peers-no-offline'),
+              controller: noOfflineController,
+            ),
+          ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('DeployBot'), findsOneWidget);
-        expect(find.text('ReviewBot'), findsNothing);
 
-        // Non-matching search shows Reset filters button
-        await tester.enterText(
-          find.byKey(const Key('peers-search-field')),
-          'zzz-no-bot',
-        );
+        await tester.tap(find.byKey(const ValueKey('peers-metric-offline')));
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('peers-reset-filters-btn')), findsOneWidget);
         await tester.tap(find.byKey(const ValueKey('peers-reset-filters-btn')));
         await tester.pumpAndSettle();
         expect(find.text('ReviewBot'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'HomeShell Global Search matches bots by host label and hostId',
+      (tester) async {
+        final controller = await _createTriageController();
+        addTearDown(controller.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildLightTheme(),
+            home: HomeShell(controller: controller),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+
+        await tester.tap(find.byKey(const Key('home-global-search-btn')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byKey(const Key('global-search-sheet')), findsOneWidget);
+
+        await tester.enterText(
+          find.byKey(const Key('global-search-input')),
+          'MacStudio',
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.tap(find.byKey(const ValueKey('global-search-filter-bots')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(find.byKey(const ValueKey('global-search-bot-bot_approval')), findsOneWidget);
+        expect(find.byKey(const ValueKey('global-search-bot-bot_waiting')), findsNothing);
       },
     );
   });

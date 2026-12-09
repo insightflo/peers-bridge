@@ -1119,4 +1119,81 @@ void main() {
       },
     );
   });
+
+  group('Compact 1-row composer & slash task-mode toggle (360x640)', () {
+    testWidgets(
+      'keeps resting TextField single-line <= 52dp, preserves touch targets, and toggles task mode via slash header + 1-tap prefix',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 640);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final fake = _R2FakeHub();
+        final controller = await _createController(fake);
+        addTearDown(() async {
+          controller.dispose();
+          await fake.dispose();
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildDarkTheme(),
+            home: ChatRoomScreen(controller: controller, roomId: 'direct:b1'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        // Resting composer TextField stays compact single-line height (<= 52dp at 1.0x).
+        final composerField = find.byType(TextField).last;
+        final restingSize = tester.getSize(composerField);
+        expect(restingSize.height, lessThanOrEqualTo(52.0));
+
+        // Touch target invariants: chat-slash-btn >= 48x48, voice-mic-btn & chat-send-btn unshrunk.
+        final slashSize = tester.getSize(find.byKey(const Key('chat-slash-btn')));
+        expect(slashSize.width, greaterThanOrEqualTo(48.0));
+        expect(slashSize.height, greaterThanOrEqualTo(48.0));
+
+        final micSize = tester.getSize(find.byKey(const ValueKey('voice-mic-btn')));
+        expect(micSize.width, greaterThanOrEqualTo(40.0));
+        expect(micSize.height, greaterThanOrEqualTo(40.0));
+
+        final sendSize = tester.getSize(find.byKey(const ValueKey('chat-send-btn')));
+        expect(sendSize.width, greaterThanOrEqualTo(42.0));
+        expect(sendSize.height, greaterThanOrEqualTo(42.0));
+
+        // Main composer row no longer has a dedicated push_pin icon at rest.
+        expect(find.byKey(const Key('chat-task-mode-prefix-btn')), findsNothing);
+
+        // Open '/' popup -> chat-slash-task-toggle is visible with >= 48x48 target.
+        await tester.tap(find.byKey(const Key('chat-slash-btn')));
+        await tester.pumpAndSettle();
+        final taskToggle = find.byKey(const Key('chat-slash-task-toggle'));
+        expect(taskToggle, findsOneWidget);
+        final toggleSize = tester.getSize(taskToggle);
+        expect(toggleSize.width, greaterThanOrEqualTo(48.0));
+        expect(toggleSize.height, greaterThanOrEqualTo(48.0));
+
+        // Toggle task mode ON -> compact amber prefix appears inside TextField.
+        await tester.tap(taskToggle);
+        await tester.pumpAndSettle();
+        final prefixBtn = find.byKey(const Key('chat-task-mode-prefix-btn'));
+        expect(prefixBtn, findsOneWidget);
+
+        // Prefix stays compact horizontally while filling TextField height cleanly,
+        // and TextField stays single-line <= 52dp.
+        final activeFieldSize = tester.getSize(composerField);
+        expect(activeFieldSize.height, lessThanOrEqualTo(52.0));
+        final prefixSize = tester.getSize(prefixBtn);
+        expect(prefixSize.width, lessThanOrEqualTo(40.0));
+        expect(prefixSize.height, greaterThanOrEqualTo(36.0));
+
+        // 1-tap on active prefix turns task mode OFF immediately.
+        await tester.tap(prefixBtn);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('chat-task-mode-prefix-btn')), findsNothing);
+      },
+    );
+  });
 }

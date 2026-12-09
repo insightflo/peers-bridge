@@ -709,5 +709,58 @@ void main() {
         controller.dispose();
       }
     });
+
+    testWidgets('BoardTab hides fixed search field and ignores legacy saved preset query', (tester) async {
+      final harness = _BoardR2Harness();
+      final controller = await harness.createController(
+        initialPrefs: {
+          'peers_bridge.boardView': 'list',
+          'peers_bridge.boardSavedViews': jsonEncode([
+            {
+              'id': 'legacy_q',
+              'name': 'Legacy Query Preset',
+              'status': 'all',
+              'highOnly': false,
+              'assignee': null,
+              'query': 'nomatch',
+              'sort': 'newest',
+            },
+          ]),
+        },
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildLightTheme(),
+          home: AnimatedBuilder(
+            animation: controller,
+            builder: (_, _) => BoardTab(controller: controller),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Fixed search input is removed; compact task summary label is visible.
+      expect(find.byKey(const Key('board-search-field')), findsNothing);
+      expect(find.byKey(const Key('board-task-summary-label')), findsOneWidget);
+      expect(find.text('4 tasks'), findsOneWidget);
+
+      // Applying legacy preset with non-empty 'query' must NOT hide tasks.
+      final presetChip = find.byKey(const ValueKey('board-preset-custom-legacy_q'));
+      expect(presetChip, findsOneWidget);
+      await tester.tap(presetChip);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('task-compact-row-10')), findsOneWidget);
+      expect(find.byKey(const ValueKey('task-compact-row-11')), findsOneWidget);
+      expect(find.byKey(const ValueKey('task-compact-row-12')), findsOneWidget);
+      expect(find.byKey(const ValueKey('task-compact-row-13')), findsOneWidget);
+
+      // Filtering updates summary label to filtered/total format.
+      await tester.tap(find.byKey(const ValueKey('board-preset-builtin-urgent')));
+      await tester.pumpAndSettle();
+      expect(find.text('1/4 tasks'), findsOneWidget);
+    });
   });
 }
