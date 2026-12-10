@@ -2044,6 +2044,8 @@ for (const [column, definition] of [
   ["client_version", "TEXT"],
   ["client_adapter", "TEXT"],
   ["client_sha256", "TEXT"],
+  ["backend_status", "TEXT"],
+  ["backend_error", "TEXT"],
   ["voice_id", "TEXT"],
   ["voice_label", "TEXT"],
   ["voice_provider", "TEXT"],
@@ -4005,6 +4007,8 @@ type RegisterWithAliasRequest = RegisterRequest & {
   client_version?: string;
   client_adapter?: string;
   client_sha256?: string;
+  backend_status?: string;
+  backend_error?: string;
 };
 type PeerKind = "peer" | "openbot-host" | "openbot" | "service";
 type ServiceAdapterKind = "api" | "webhook" | "web" | "mcp";
@@ -4219,6 +4223,8 @@ type PeerWithAlias = Peer & {
   client_version?: string | null;
   client_adapter?: string | null;
   client_sha256?: string | null;
+  backend_status?: string | null;
+  backend_error?: string | null;
   update_available?: boolean;
   update_mode?: "remote_bridge" | "bot_chat" | "manual";
   remote_update_status?: "queued" | "updating" | "updated" | "failed" | null;
@@ -5265,6 +5271,10 @@ function heartbeatResponseForPeer(peer: PeerWithAlias, body: Record<string, unkn
   update_requested?: boolean;
   served_peers?: { id: string; alias: string | null; agent_id: string | null }[];
   desired_cli_bots?: DesiredCliBot[];
+  reconnect_requested?: boolean;
+  reconnect_mode?: PeerReconnectMode;
+  reconnect_seq?: number;
+  reconnect_requested_at?: string;
 } {
   const parentHost = peer.host_id ? getPeer(peer.host_id) : null;
   applyHeartbeatRemoteUpdate(peer, parentHost, body);
@@ -5274,6 +5284,10 @@ function heartbeatResponseForPeer(peer: PeerWithAlias, body: Record<string, unkn
     update_requested?: boolean;
     served_peers?: { id: string; alias: string | null; agent_id: string | null }[];
     desired_cli_bots?: DesiredCliBot[];
+    reconnect_requested?: boolean;
+    reconnect_mode?: PeerReconnectMode;
+    reconnect_seq?: number;
+    reconnect_requested_at?: string;
   } = { ok: true, bundle_version: HUB_VERSION };
   const entry = remoteUpdateEntryForPeer(peer);
   if (entry?.status === "queued" && !isPeerBundleUpToDate(peer, parentHost)) {
@@ -5285,6 +5299,14 @@ function heartbeatResponseForPeer(peer: PeerWithAlias, body: Record<string, unkn
     if (desired !== undefined) {
       response.desired_cli_bots = desired;
     }
+  }
+  const pendingReconnect = peerReconnectState.get(peer.id);
+  if (pendingReconnect) {
+    response.reconnect_requested = true;
+    response.reconnect_mode = pendingReconnect.mode;
+    response.reconnect_seq = pendingReconnect.seq;
+    response.reconnect_requested_at = pendingReconnect.requested_at;
+    peerReconnectState.delete(peer.id);
   }
   return response;
 }
@@ -5327,6 +5349,35 @@ function sanitizeRegisterRole(value: unknown): string | null {
   if (!trimmed || trimmed.length > 32 || /[\x00-\x1f\x7f]/.test(trimmed)) return null;
   if (trimmed.toLowerCase() === "human") return null;
   return trimmed;
+}
+
+type BackendStatus = "ok" | "degraded";
+
+function normalizeBackendStatus(value: unknown): BackendStatus | null {
+  if (value === undefined) return null;
+  if (value === "ok" || value === "degraded") return value;
+  throw new RequestValidationError("backend_status must be ok or degraded");
+}
+
+function sanitizeBackendError(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const redacted = value.replace(/Bearer\s+\S+/gi, "Bearer [redacted]");
+  const cleaned = redacted.replace(/[\x00-\x1f\x7f]/g, " ").trim();
+  if (!cleaned) return null;
+  return cleaned.slice(0, 300);
+}
+
+function applyBackendHealth(peerId: string, status: BackendStatus | null, errorValue: unknown): boolean {
+  if (!status) return false;
+  const backendError = status === "ok" ? null : sanitizeBackendError(errorValue);
+  const current = db.query("SELECT backend_status, backend_error FROM peers WHERE id = ?").get(peerId) as {
+    backend_status: string | null;
+    backend_error: string | null;
+  } | null;
+  if (!current) return false;
+  if ((current.backend_status ?? null) === status && (current.backend_error ?? null) === backendError) return false;
+  db.run("UPDATE peers SET backend_status = ?, backend_error = ? WHERE id = ?", [status, backendError, peerId]);
+  return true;
 }
 
 function applyClientMeta(peerId: string, body: Record<string, unknown>): void {
@@ -5511,6 +5562,7 @@ function handleRegister(body: RegisterWithAliasRequest): RegisterResponse & { al
   const agents = normalizeAgents(body.agents);
   const hostId = normalizeHostId(body.host_id);
   const agentId = normalizeAgentId(body.agent_id);
+  const backendStatus = normalizeBackendStatus(body.backend_status);
   if (agents && kind !== "openbot-host") {
     throw new RequestValidationError("agents may only be reported by kind openbot-host");
   }
@@ -5544,6 +5596,7 @@ function handleRegister(body: RegisterWithAliasRequest): RegisterResponse & { al
       if (body.bridge_mode === "cloud") setServiceCloudConnected(peerById.id, true);
       applyClientMeta(peerById.id, body as unknown as Record<string, unknown>);
       applyHostCapabilities(peerById.id, kind, body as unknown as Record<string, unknown>);
+      applyBackendHealth(peerById.id, backendStatus, body.backend_error);
       broadcastSnapshot();
       return { id: peerById.id, alias: peerById.alias };
     }
@@ -5579,6 +5632,7 @@ function handleRegister(body: RegisterWithAliasRequest): RegisterResponse & { al
     if (body.bridge_mode === "cloud") setServiceCloudConnected(namedPeer.id, true);
     applyClientMeta(namedPeer.id, body as unknown as Record<string, unknown>);
     applyHostCapabilities(namedPeer.id, kind, body as unknown as Record<string, unknown>);
+    applyBackendHealth(namedPeer.id, backendStatus, body.backend_error);
     broadcastSnapshot();
     return { id: namedPeer.id, alias: namedPeer.alias };
   }
@@ -5605,6 +5659,7 @@ function handleRegister(body: RegisterWithAliasRequest): RegisterResponse & { al
     if (body.bridge_mode === "cloud") setServiceCloudConnected(existing.id, true);
     applyClientMeta(existing.id, body as unknown as Record<string, unknown>);
     applyHostCapabilities(existing.id, kind, body as unknown as Record<string, unknown>);
+    applyBackendHealth(existing.id, backendStatus, body.backend_error);
     broadcastSnapshot();
     return { id: existing.id, alias: updatedAlias };
   }
@@ -5629,6 +5684,7 @@ function handleRegister(body: RegisterWithAliasRequest): RegisterResponse & { al
   if (kind === "openbot-host" && agents) replaceHostAgents(id, agents);
   applyClientMeta(id, body as unknown as Record<string, unknown>);
   applyHostCapabilities(id, kind, body as unknown as Record<string, unknown>);
+  applyBackendHealth(id, backendStatus, body.backend_error);
   broadcastSnapshot();
   broadcastAlertPeers();
   return { id, alias };
@@ -5647,6 +5703,8 @@ function handleHeartbeat(body: HeartbeatRequest & {
   role?: string;
   update_status?: string;
   update_detail?: string;
+  backend_status?: string;
+  backend_error?: string;
 }): {
   ok: boolean;
   reregister?: boolean;
@@ -5654,9 +5712,14 @@ function handleHeartbeat(body: HeartbeatRequest & {
   update_requested?: boolean;
   served_peers?: { id: string; alias: string | null; agent_id: string | null }[];
   desired_cli_bots?: DesiredCliBot[];
+  reconnect_requested?: boolean;
+  reconnect_mode?: PeerReconnectMode;
+  reconnect_seq?: number;
+  reconnect_requested_at?: string;
 } {
   if (isRevoked(body.id)) throw new PeerRevokedError();
   const agents = normalizeAgents(body.agents);
+  const backendStatus = normalizeBackendStatus(body.backend_status);
   const existing = getPeer(body.id);
   if (!existing) {
     return { ok: false, reregister: true };
@@ -5677,6 +5740,7 @@ function handleHeartbeat(body: HeartbeatRequest & {
       applyClientMeta(existing.id, body as unknown as Record<string, unknown>);
       applyHostCapabilities(existing.id, existing.kind, body as unknown as Record<string, unknown>);
       applyActivityPayload(existing, body as unknown as Record<string, unknown>);
+      applyBackendHealth(existing.id, backendStatus, body.backend_error);
       broadcastSnapshot();
       const fresh = getPeer(existing.id) ?? existing;
       return heartbeatResponseForPeer(fresh, body as unknown as Record<string, unknown>);
@@ -5690,6 +5754,7 @@ function handleHeartbeat(body: HeartbeatRequest & {
   applyClientMeta(existing.id, body as unknown as Record<string, unknown>);
   applyHostCapabilities(existing.id, existing.kind, body as unknown as Record<string, unknown>);
   applyActivityPayload(existing, body as unknown as Record<string, unknown>);
+  applyBackendHealth(existing.id, backendStatus, body.backend_error);
   broadcastSnapshot();
   const fresh = getPeer(existing.id) ?? existing;
   return heartbeatResponseForPeer(fresh, body as unknown as Record<string, unknown>);
@@ -6085,6 +6150,58 @@ function handleInterruptPeer(peerIdOrAlias: string, body: Record<string, unknown
   return { ok: true, peer_id: peer.id, seq, requested_at: requestedAt, room_id: roomId };
 }
 
+type PeerReconnectMode = "probe" | "restart";
+const peerReconnectState = new Map<string, { seq: number; mode: PeerReconnectMode; requested_at: string }>();
+let nextReconnectSeq = Date.now();
+
+function handlePeerReconnectRequest(peerId: string, body: Record<string, unknown>): Response {
+  const peer = getPeer(peerId);
+  if (!peer) {
+    return Response.json({ ok: false, error: "peer_not_found" }, { status: 404 });
+  }
+  const mode = body.mode === undefined ? "probe" : body.mode;
+  if (mode !== "probe" && mode !== "restart") {
+    return Response.json({ ok: false, error: "invalid_mode" }, { status: 400 });
+  }
+  const parentHost = peer.host_id ? getPeer(peer.host_id) : null;
+  const targetId = peer.host_id && parentHost ? peer.host_id : peer.id;
+  const requestedAt = new Date().toISOString();
+  const seq = (nextReconnectSeq = Math.max(Date.now(), nextReconnectSeq + 1));
+  const payload = event("peer_reconnect_requested", {
+    peer_id: targetId,
+    requested_peer_id: peer.id,
+    mode,
+    seq,
+    requested_at: requestedAt,
+  });
+  const recipientControllers = new Set<Controller>();
+  for (const controller of peerSubscribers.get(targetId) ?? []) recipientControllers.add(controller);
+  if (peer.id !== targetId) {
+    for (const controller of peerSubscribers.get(peer.id) ?? []) recipientControllers.add(controller);
+  }
+  let sseDeliveredCount = 0;
+  for (const controller of recipientControllers) {
+    if (push(controller, payload)) sseDeliveredCount += 1;
+  }
+  let deliveredVia: "sse" | "heartbeat_fallback";
+  if (sseDeliveredCount > 0) {
+    peerReconnectState.delete(targetId);
+    deliveredVia = "sse";
+  } else {
+    peerReconnectState.set(targetId, { seq, mode, requested_at: requestedAt });
+    deliveredVia = "heartbeat_fallback";
+  }
+  return Response.json({
+    ok: true,
+    target_id: targetId,
+    requested_peer_id: peer.id,
+    mode,
+    seq,
+    requested_at: requestedAt,
+    delivered_via: deliveredVia,
+  });
+}
+
 function handleCancelPendingMessage(messageId: number): Response {
   if (!Number.isInteger(messageId) || messageId <= 0) {
     throw new RequestValidationError("Invalid message id");
@@ -6424,6 +6541,7 @@ function dashboardPeers() {
     p.role, p.managed, p.status, p.registered_at, p.last_seen, p.kind, p.host_id, p.agent_id,
     p.activity, p.activity_detail, p.activity_updated_at, p.muted, p.notify_muted,
     p.client_version, p.client_adapter, p.client_sha256,
+    p.backend_status, p.backend_error,
     p.voice_id, p.voice_label, p.voice_provider,
     p.host_capabilities_json, p.desired_cli_bots_json,
     p.avatar_character, p.avatar_shape, p.avatar_color,
@@ -6463,6 +6581,10 @@ function dashboardPeers() {
     delete peer.host_capabilities_json;
     delete peer.desired_cli_bots_json;
     const parentHost = peer.host_id ? peerById.get(peer.host_id) : undefined;
+    if (parentHost?.backend_status && (parentHost.backend_status === "degraded" || !peer.backend_status)) {
+      peer.backend_status = parentHost.backend_status;
+      peer.backend_error = parentHost.backend_error ?? null;
+    }
     if (shouldInheritParentHostClientInfo(peer, parentHost)) {
       if (parentHost?.client_version) peer.client_version = parentHost.client_version;
       if (parentHost?.client_adapter) peer.client_adapter = parentHost.client_adapter;
@@ -10753,6 +10875,7 @@ async function route(req: Request, url: URL): Promise<Response> {
     (method === "GET" && (path === "/bundle/manifest" || /^\/bundle\/[^/]+$/.test(path))) ||
     ((method === "GET" || method === "POST") && path === "/approvals") ||
     (method === "POST" && /^\/peers\/[^/]+\/interrupt$/.test(path)) ||
+    (method === "POST" && /^\/peers\/[^/]+\/reconnect$/.test(path)) ||
     (method === "GET" && path === "/tasks") ||
     (method === "POST" && path === "/ack-messages") ||
     (method === "POST" && path === "/messages/clear-unanswered")
@@ -10823,11 +10946,13 @@ async function route(req: Request, url: URL): Promise<Response> {
   const isVoiceTranscribe = method === "POST" && path === "/api/voice/transcribe";
   const isTaskRoomOpen = method === "POST" && /^\/api\/tasks\/(\d+)\/room$/.test(path);
   const isPeerUpdatePost = method === "POST" && /^\/api\/peers\/([^/]+)\/update$/.test(path);
+  const isPeerReconnectPost = method === "POST" && /^\/api\/peers\/([^/]+)\/reconnect$/.test(path);
   const isTelephonyOptionalBodyPost = method === "POST" &&
     (path === "/api/telephony/config/reveal" || path === "/api/telephony/test");
   const contentType = req.headers.get("Content-Type")?.toLowerCase() ?? "";
   if (api && !isUpload && !isVoiceTranscribe && (method === "POST" || method === "PATCH" || method === "PUT") &&
       !(isTaskRoomOpen && !contentType) && !(isPeerUpdatePost && !contentType) &&
+      !(isPeerReconnectPost && !contentType) &&
       !(isTelephonyOptionalBodyPost && !contentType) &&
       !contentType.startsWith("application/json")) {
     return Response.json({ error: "unsupported_media_type" }, { status: 415 });
@@ -11362,6 +11487,24 @@ async function route(req: Request, url: URL): Promise<Response> {
     }
     if (method === "POST" && path === "/api/voice/transcribe") {
       return await handleVoiceTranscribe(req, url);
+    }
+    const peerReconnectRoute = /^\/api\/peers\/([^/]+)\/reconnect$/.exec(path);
+    if (method === "POST" && peerReconnectRoute) {
+      const rawBody = await req.text();
+      let payload: Record<string, unknown> = {};
+      if (rawBody.trim()) {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(rawBody);
+        } catch {
+          throw new RequestValidationError("Expected a JSON object");
+        }
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          throw new RequestValidationError("Expected a JSON object");
+        }
+        payload = parsed as Record<string, unknown>;
+      }
+      return handlePeerReconnectRequest(decodeURIComponent(peerReconnectRoute[1]), payload);
     }
     const peerUpdateRoute = /^\/api\/peers\/([^/]+)\/update$/.exec(path);
     if (method === "POST" && peerUpdateRoute) {
