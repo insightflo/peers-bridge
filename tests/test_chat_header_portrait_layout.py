@@ -414,20 +414,54 @@ const EVAL_SETUP_AND_MEASURE = (scenario) => `(() => {
   base.closeAfterScroll = closeAfterScroll;
 
   // Test popovers render cleanly unclipped when unhidden
+  const scanVisibleFixed = (root) => {
+    const found = [];
+    for (const el of root.querySelectorAll('*')) {
+      if (el.hidden || el.closest('[hidden]')) continue;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      if (cs.position === 'fixed') {
+        found.push({
+          tag: el.tagName,
+          id: el.id || null,
+          className: typeof el.className === 'string' ? el.className : '',
+          rect: r(el),
+        });
+      }
+    }
+    return found;
+  };
+
   const popovers = {};
+  const fixedDescendants = scanVisibleFixed(main);
   for (const pid of ['ktmBookmarksPopover', 'ktmApprovalsPopover', 'ktmComposerToolsPopover']) {
     const pop = document.getElementById(pid);
     pop.hidden = false;
     const pr = r(pop);
     const mr = r(main);
+    const computedPosition = getComputedStyle(pop).position;
     popovers[pid] = {
       rect: pr,
+      computedPosition,
       withinMainHoriz: pr.left >= mr.left - 1 && pr.right <= mr.right + 1,
       withinDialogVert: pr.top >= base.dialog.top - 1 && pr.bottom <= base.dialog.bottom + 1,
+      withinViewport: pr.left >= 0 && pr.top >= 0 && pr.right <= window.innerWidth + 1 && pr.bottom <= window.innerHeight + 1,
     };
+    if (computedPosition === 'fixed') {
+      fixedDescendants.push({
+        tag: pop.tagName,
+        id: pop.id || null,
+        className: typeof pop.className === 'string' ? pop.className : '',
+        rect: pr,
+      });
+    }
+    for (const f of scanVisibleFixed(pop)) {
+      fixedDescendants.push(f);
+    }
     pop.hidden = true;
   }
   base.popovers = popovers;
+  base.fixedDescendants = fixedDescendants;
   return base;
 })()`;
 
@@ -592,16 +626,30 @@ class ChatHeaderPortraitBrowserGeometryTests(unittest.TestCase):
         # Fillets suppressed in scrollable compact mode
         self.assertEqual(r["styles"]["activeFilletDisplay"], "none")
 
+    def _assert_popovers_unclipped(self, r: dict, label: str) -> None:
+        self.assertEqual(
+            r["fixedDescendants"],
+            [],
+            f"{label}: unexpected position:fixed descendants inside .ktm-main (would be trapped by container-type:inline-size): {r['fixedDescendants']}",
+        )
+        for pid in ("ktmBookmarksPopover", "ktmApprovalsPopover", "ktmComposerToolsPopover"):
+            with self.subTest(label=label, popover=pid):
+                pop = r["popovers"][pid]
+                self.assertEqual(
+                    pop["computedPosition"],
+                    "absolute",
+                    f"{label} {pid}: expected position:absolute (not fixed), got {pop}",
+                )
+                self.assertGreater(pop["rect"]["width"], 120.0, f"{label} {pid} collapsed: {pop}")
+                self.assertGreater(pop["rect"]["height"], 30.0, f"{label} {pid} zero height: {pop}")
+                self.assertTrue(pop["withinMainHoriz"], f"{label} {pid} clipped horizontally: {pop}")
+                self.assertTrue(pop["withinDialogVert"], f"{label} {pid} clipped vertically: {pop}")
+                self.assertTrue(pop["withinViewport"], f"{label} {pid} clipped by viewport: {pop}")
+
     def test_1_portrait_desktop_1000x950(self) -> None:
         r = self.results["portrait_desktop_1000x950"]
         self._assert_compact_2row_invariants(r, "portrait_desktop_1000x950")
-        for pid in ("ktmBookmarksPopover", "ktmApprovalsPopover", "ktmComposerToolsPopover"):
-            with self.subTest(popover=pid):
-                pop = r["popovers"][pid]
-                self.assertGreater(pop["rect"]["width"], 120.0, f"{pid} collapsed: {pop}")
-                self.assertGreater(pop["rect"]["height"], 30.0, f"{pid} zero height: {pop}")
-                self.assertTrue(pop["withinMainHoriz"], f"{pid} clipped horizontally: {pop}")
-                self.assertTrue(pop["withinDialogVert"], f"{pid} clipped vertically: {pop}")
+        self._assert_popovers_unclipped(r, "portrait_desktop_1000x950")
 
     def test_2_narrow_portrait_desktop_820x1100(self) -> None:
         r = self.results["narrow_portrait_desktop_820x1100"]
@@ -614,6 +662,7 @@ class ChatHeaderPortraitBrowserGeometryTests(unittest.TestCase):
         self._assert_compact_2row_invariants(r, "resized_narrow_dialog_680x900")
         # Proves @container ktm-main (max-width: 520px) fired inside 1440px viewport
         self.assertEqual(r["styles"]["closeMinWidth"], "28px")
+        self._assert_popovers_unclipped(r, "resized_narrow_dialog_680x900")
 
     def test_4_wide_desktop_1440x900_dialog_1320x820_stays_single_row_with_fillets(self) -> None:
         r = self.results["wide_desktop_1440x900_dialog_1320x820"]
