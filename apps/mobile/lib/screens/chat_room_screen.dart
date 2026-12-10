@@ -23,6 +23,8 @@ import '../widgets/app_sheet.dart';
 import '../widgets/bot_avatar.dart';
 import '../widgets/bot_voice_picker_sheet.dart';
 import '../widgets/hub_auth_sheet.dart';
+import '../widgets/kubai_icon.dart';
+import '../widgets/kubai_menu.dart';
 import '../widgets/link_safety_sheet.dart';
 import '../widgets/rich_message_body.dart';
 import '../widgets/typing_dots.dart';
@@ -6841,14 +6843,18 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               tooltip: directPeer.notifyMuted
                   ? s.t('알림 켜기', 'Unmute alerts')
                   : s.t('알림 끄기', 'Mute alerts'),
-              icon: Icon(
+              icon: KubaiDuoIcon(
                 directPeer.notifyMuted
-                    ? Icons.notifications_off_outlined
-                    : Icons.notifications_outlined,
+                    ? KubaiIconName.bellOff
+                    : KubaiIconName.bell,
                 size: 20,
+                active: directPeer.notifyMuted,
                 color: directPeer.notifyMuted
                     ? (isDark ? AppColors.amber : const Color(0xFFB45309))
                     : null,
+                compatIcon: directPeer.notifyMuted
+                    ? Icons.notifications_off_outlined
+                    : Icons.notifications_outlined,
               ),
               onPressed: () => _toggleNotifyMute(s, directPeer),
             ),
@@ -6859,7 +6865,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               constraints: compactActionConstraints,
               padding: isNarrow ? const EdgeInsets.all(6) : null,
               tooltip: s.t('음성 통화', 'Voice Call'),
-              icon: const Icon(Icons.call_rounded, size: 20),
+              icon: const KubaiDuoIcon(KubaiIconName.phone, size: 20),
               onPressed: () {
                 Navigator.of(context).push(
                   MaterialPageRoute<void>(
@@ -6879,11 +6885,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               tooltip: widget.controller.autoReadTts
                   ? s.t('자동 읽기 켜짐 (탭하여 끄기)', 'Auto-Read ON (tap to disable)')
                   : s.t('새 봇 답장 자동 읽기', 'Auto-Read new bot replies'),
-              icon: Icon(
-                widget.controller.autoReadTts
-                    ? Icons.record_voice_over_rounded
-                    : Icons.volume_up_outlined,
+              icon: KubaiDuoIcon(
+                KubaiIconName.sound,
                 size: 20,
+                active: widget.controller.autoReadTts,
                 color: widget.controller.autoReadTts
                     ? (isDark ? AppColors.teal : AppColors.lightTeal)
                     : null,
@@ -6894,18 +6899,27 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             IconButton(
               key: const ValueKey('chat-summarize-btn'),
               tooltip: s.t('의견 정리', 'Summarize'),
-              icon: const Icon(Icons.summarize_outlined, size: 20),
+              icon: const KubaiDuoIcon(KubaiIconName.list, size: 20),
               onPressed: () => _showSummarizeSheet(s, members, fullTimeline),
             ),
           if (!isNarrow)
             IconButton(
               tooltip: s.t('새로고침', 'Refresh'),
-              icon: const Icon(Icons.refresh, size: 20),
+              icon: const KubaiDuoIcon(KubaiIconName.refresh, size: 20),
               onPressed: () => widget.controller.loadRoomInitial(widget.roomId),
             ),
           if (showOverflowMenu)
             PopupMenuButton<String>(
               key: const ValueKey('chat-room-menu-btn'),
+              icon: const KubaiDuoIcon(KubaiIconName.more, size: 20),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                side: BorderSide(
+                  color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                  width: 0.9,
+                ),
+              ),
+              elevation: 6,
               tooltip: isGroup
                   ? s.t('방 설정', 'Room options')
                   : directPeer != null
@@ -6995,46 +7009,47 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   fullTimeline,
                   s,
                 ).length;
+                final accentColor = isDark
+                    ? AppColors.teal
+                    : AppColors.chatUnreadLight;
+                final amberColor = isDark
+                    ? AppColors.amber
+                    : AppColors.amberLightText;
                 items.add(
                   PopupMenuItem(
                     key: const ValueKey('chat-menu-starred'),
                     value: 'starred',
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            s.t('⭐ 저장된 메시지', '⭐ Saved Messages'),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        if (_starredMsgIds.isNotEmpty) ...[
-                          const SizedBox(width: 8),
-                          Container(
-                            key: const ValueKey('chat-menu-starred-badge'),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? AppColors.amber
-                                  : AppColors.amberLightText,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              '${_starredMsgIds.length}',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                                color: isDark ? AppColors.darkBg : Colors.white,
+                    child: KubaiPopupMenuRow(
+                      icon: KubaiIconName.star,
+                      color: amberColor,
+                      active: _starredMsgIds.isNotEmpty,
+                      label: s.t('저장된 메시지', 'Saved Messages'),
+                      trailing: _starredMsgIds.isNotEmpty
+                          ? Container(
+                              key: const ValueKey('chat-menu-starred-badge'),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
                               ),
-                            ),
-                          ),
-                        ],
-                      ],
+                              decoration: BoxDecoration(
+                                color: amberColor,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                '${_starredMsgIds.length}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                  color: isDark
+                                      ? AppColors.darkBg
+                                      : Colors.white,
+                                ),
+                              ),
+                            )
+                          : null,
                     ),
                   ),
                 );
@@ -7042,51 +7057,37 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   PopupMenuItem(
                     key: const ValueKey('chat-room-gallery-action'),
                     value: 'gallery',
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.perm_media_outlined,
-                          size: 18,
-                          color: isDark
-                              ? AppColors.teal
-                              : AppColors.chatUnreadLight,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            s.t('미디어 · 파일 · 링크', 'Media, Files & Links'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        if (galleryCount > 0) ...[
-                          const SizedBox(width: 8),
-                          Container(
-                            key: const ValueKey('chat-room-gallery-badge'),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? AppColors.teal
-                                  : AppColors.chatUnreadLight,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              '$galleryCount',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                                color: isDark ? AppColors.darkBg : Colors.white,
+                    child: KubaiPopupMenuRow(
+                      icon: KubaiIconName.folder,
+                      color: accentColor,
+                      active: galleryCount > 0,
+                      label: s.t('미디어 · 파일 · 링크', 'Media, Files & Links'),
+                      trailing: galleryCount > 0
+                          ? Container(
+                              key: const ValueKey('chat-room-gallery-badge'),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
                               ),
-                            ),
-                          ),
-                        ],
-                      ],
+                              decoration: BoxDecoration(
+                                color: accentColor,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                '$galleryCount',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                  color: isDark
+                                      ? AppColors.darkBg
+                                      : Colors.white,
+                                ),
+                              ),
+                            )
+                          : null,
                     ),
                   ),
                 );
@@ -7094,24 +7095,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   PopupMenuItem(
                     key: const ValueKey('chat-room-goal-action'),
                     value: 'room_goal',
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.push_pin_outlined,
-                          size: 18,
-                          color: isDark
-                              ? AppColors.teal
-                              : AppColors.chatUnreadLight,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            s.t('방 목표 / 고정 메모', 'Room Goal'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
+                    child: KubaiPopupMenuRow(
+                      icon: KubaiIconName.pin,
+                      color: accentColor,
+                      label: s.t('방 목표 / 고정 메모', 'Room Goal'),
                     ),
                   ),
                 );
@@ -7119,24 +7106,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   PopupMenuItem(
                     key: const ValueKey('chat-copy-transcript-action'),
                     value: 'copy_transcript',
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.description_outlined,
-                          size: 18,
-                          color: isDark
-                              ? AppColors.teal
-                              : AppColors.chatUnreadLight,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            s.t('대화록 복사 (Markdown)', 'Copy Transcript'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
+                    child: KubaiPopupMenuRow(
+                      icon: KubaiIconName.export,
+                      color: accentColor,
+                      label: s.t('대화록 복사 (Markdown)', 'Copy Transcript'),
                     ),
                   ),
                 );
@@ -7144,25 +7117,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   PopupMenuItem(
                     key: const ValueKey('chat-menu-density'),
                     value: 'toggle_density',
-                    child: Row(
-                      children: [
-                        Icon(
-                          isCompact
-                              ? Icons.view_agenda_outlined
-                              : Icons.view_stream_outlined,
-                          size: 18,
-                          color: isDark ? AppColors.teal : AppColors.chatUnreadLight,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            isCompact
-                                ? s.t('보통 보기', 'Comfortable')
-                                : s.t('촘촘히 보기', 'Compact'),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
+                    child: KubaiPopupMenuRow(
+                      icon: KubaiIconName.list,
+                      color: accentColor,
+                      active: isCompact,
+                      label: isCompact
+                          ? s.t('보통 보기', 'Comfortable')
+                          : s.t('촘촘히 보기', 'Compact'),
                     ),
                   ),
                 );
@@ -7174,10 +7135,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     items.add(
                       PopupMenuItem(
                         value: 'notify_mute',
-                        child: Text(
-                          directPeer.notifyMuted
-                              ? s.t('🔔 알림 켜기', '🔔 Unmute alerts')
-                              : s.t('🔕 알림 끄기', '🔕 Mute alerts'),
+                        child: KubaiPopupMenuRow(
+                          icon: directPeer.notifyMuted
+                              ? KubaiIconName.bell
+                              : KubaiIconName.bellOff,
+                          color: directPeer.notifyMuted
+                              ? accentColor
+                              : amberColor,
+                          label: directPeer.notifyMuted
+                              ? s.t('알림 켜기', 'Unmute alerts')
+                              : s.t('알림 끄기', 'Mute alerts'),
                         ),
                       ),
                     );
@@ -7186,10 +7153,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     items.add(
                       PopupMenuItem(
                         value: 'auto_read_tts',
-                        child: Text(
-                          widget.controller.autoReadTts
-                              ? s.t('🔇 자동 읽기 끄기', '🔇 Disable Auto-Read')
-                              : s.t('🔊 자동 읽기 켜기', '🔊 Enable Auto-Read'),
+                        child: KubaiPopupMenuRow(
+                          icon: widget.controller.autoReadTts
+                              ? KubaiIconName.soundOff
+                              : KubaiIconName.sound,
+                          color: accentColor,
+                          active: widget.controller.autoReadTts,
+                          label: widget.controller.autoReadTts
+                              ? s.t('자동 읽기 끄기', 'Disable Auto-Read')
+                              : s.t('자동 읽기 켜기', 'Enable Auto-Read'),
                         ),
                       ),
                     );
@@ -7198,14 +7170,22 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     items.add(
                       PopupMenuItem(
                         value: 'summarize',
-                        child: Text(s.t('📝 의견 정리', '📝 Summarize')),
+                        child: KubaiPopupMenuRow(
+                          icon: KubaiIconName.list,
+                          color: accentColor,
+                          label: s.t('의견 정리', 'Summarize'),
+                        ),
                       ),
                     );
                   }
                   items.add(
                     PopupMenuItem(
                       value: 'refresh',
-                      child: Text(s.t('🔄 새로고침', '🔄 Refresh')),
+                      child: KubaiPopupMenuRow(
+                        icon: KubaiIconName.refresh,
+                        color: accentColor,
+                        label: s.t('새로고침', 'Refresh'),
+                      ),
                     ),
                   );
                   if (isGroup || directPeer != null) {
@@ -7216,21 +7196,28 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   items.addAll([
                     PopupMenuItem(
                       value: 'rename',
-                      child: Text(s.t('✏️ 방 이름 변경', '✏️ Rename room')),
+                      child: KubaiPopupMenuRow(
+                        icon: KubaiIconName.edit,
+                        color: accentColor,
+                        // Preserve KO string asserted in chat_web_parity_test.dart
+                        label: s.t('✏️ 방 이름 변경', 'Rename room'),
+                      ),
                     ),
                     PopupMenuItem(
                       value: 'members',
-                      child: Text(s.t('👥 멤버 편집', '👥 Edit members')),
+                      child: KubaiPopupMenuRow(
+                        icon: KubaiIconName.people,
+                        color: accentColor,
+                        label: s.t('멤버 편집', 'Edit members'),
+                      ),
                     ),
                     PopupMenuItem(
                       value: 'delete',
-                      child: Text(
-                        s.t('🗑️ 방 삭제', '🗑️ Delete room'),
-                        style: TextStyle(
-                          color: isDark
-                              ? AppColors.rose
-                              : const Color(0xFFBE123C),
-                        ),
+                      child: KubaiPopupMenuRow(
+                        icon: KubaiIconName.trash,
+                        destructive: true,
+                        // Preserve KO string asserted in chat_web_parity_test.dart
+                        label: s.t('🗑️ 방 삭제', 'Delete room'),
                       ),
                     ),
                   ]);
@@ -7244,39 +7231,56 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     PopupMenuItem(
                       key: const ValueKey('chat-room-bot-voice-item'),
                       value: 'voice',
-                      child: Text(
-                        curVoice.isNotEmpty
+                      child: KubaiPopupMenuRow(
+                        icon: KubaiIconName.mic,
+                        color: accentColor,
+                        label: curVoice.isNotEmpty
                             ? s.t(
-                                '🎙️ 봇 목소리 설정 ($curVoice)',
-                                '🎙️ Bot Voice ($curVoice)',
+                                '봇 목소리 설정 ($curVoice)',
+                                'Bot Voice ($curVoice)',
                               )
-                            : s.t('🎙️ 봇 목소리 설정', '🎙️ Bot Voice'),
+                            : s.t('봇 목소리 설정', 'Bot Voice'),
                       ),
                     ),
                     if (!directPeer.isHuman)
                       PopupMenuItem(
                         key: const ValueKey('chat-room-bot-avatar-item'),
                         value: 'avatar',
-                        child: Text(
-                          s.t('🎨 아바타 꾸미기', '🎨 Customize Avatar'),
+                        child: KubaiPopupMenuRow(
+                          icon: KubaiIconName.palette,
+                          color: accentColor,
+                          label: s.t('아바타 꾸미기', 'Customize Avatar'),
                         ),
                       ),
                     PopupMenuItem(
                       value: 'mute',
-                      child: Text(
-                        directPeer.muted
-                            ? s.t('▶ 일시정지 해제', '▶ Resume bot')
-                            : s.t('⏸ 봇 일시정지', '⏸ Pause bot'),
+                      child: KubaiPopupMenuRow(
+                        icon: directPeer.muted
+                            ? KubaiIconName.play
+                            : KubaiIconName.pause,
+                        color: directPeer.muted ? accentColor : amberColor,
+                        label: directPeer.muted
+                            ? s.t('일시정지 해제', 'Resume bot')
+                            : s.t('봇 일시정지', 'Pause bot'),
                       ),
                     ),
                     PopupMenuItem(
                       value: 'invite',
-                      child: Text(s.t('👥 + 그룹 초대', '👥 + Invite to Group')),
+                      child: KubaiPopupMenuRow(
+                        icon: KubaiIconName.people,
+                        color: accentColor,
+                        label: s.t('+ 그룹 초대', '+ Invite to Group'),
+                      ),
                     ),
                     if (!directPeer.isOnline && directPeer.hasWakeHook)
                       PopupMenuItem(
                         value: 'wake',
-                        child: Text(s.t('⚡ 봇 깨우기', '⚡ Wake bot')),
+                        child: KubaiPopupMenuRow(
+                          icon: KubaiIconName.zap,
+                          color: amberColor,
+                          // Preserve KO string asserted in chat_web_parity_test.dart
+                          label: s.t('⚡ 봇 깨우기', 'Wake bot'),
+                        ),
                       ),
                   ]);
                 }

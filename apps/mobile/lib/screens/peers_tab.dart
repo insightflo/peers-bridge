@@ -14,6 +14,8 @@ import '../widgets/app_sheet.dart';
 import '../widgets/bot_avatar.dart';
 import '../widgets/bot_voice_picker_sheet.dart';
 import '../widgets/hub_auth_sheet.dart';
+import '../widgets/kubai_icon.dart';
+import '../widgets/kubai_menu.dart';
 import 'chat_room_screen.dart';
 
 const String _kPeersGroupByHostPrefKey = 'peers_bridge.peersGroupByHost';
@@ -1485,50 +1487,51 @@ class _PeersTabState extends State<PeersTab> {
     final s = AppStrings.of(context, controller);
     final deleted = await controller.fetchDeletedPeers();
     if (!context.mounted) return;
-    await showModalBottomSheet<void>(
+    await showAppModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                s.t(
-                  '🗑️ 삭제된 피어 복구 (${deleted.length})',
-                  '🗑️ Restore Deleted Peers (${deleted.length})',
-                ),
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            KubaiSheetHeader(
+              title: s.t(
+                '삭제된 피어 복구 (${deleted.length})',
+                'Restore Deleted Peers (${deleted.length})',
               ),
-              const SizedBox(height: 10),
-              if (deleted.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 20),
-                  child: Center(
-                    child: Text(s.t('삭제된 피어가 없습니다.', 'No deleted peers.')),
-                  ),
-                )
-              else
-                for (final d in deleted)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(d.label),
-                    subtitle: Text('ID: ${d.id} · ${d.role ?? d.kind ?? ''}'),
-                    trailing: FilledButton.tonal(
-                      onPressed: () async {
-                        await controller.restoreDeletedPeer(d.id);
-                        if (!ctx.mounted) return;
-                        Navigator.of(ctx).pop();
-                      },
-                      child: Text(s.t('복구', 'Restore')),
+              icon: KubaiIconName.trash,
+              closeTooltip: s.t('닫기', 'Close'),
+              onClose: () => Navigator.of(ctx).pop(),
+            ),
+            const SizedBox(height: 10),
+            if (deleted.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 20),
+                child: Center(
+                  child: Text(s.t('삭제된 피어가 없습니다.', 'No deleted peers.')),
+                ),
+              )
+            else
+              KubaiMenuCard(
+                children: [
+                  for (final d in deleted)
+                    KubaiMenuRow(
+                      icon: KubaiIconName.bot,
+                      label: d.label,
+                      subtitle: 'ID: ${d.id} · ${d.role ?? d.kind ?? ''}',
+                      trailing: FilledButton.tonal(
+                        onPressed: () async {
+                          await controller.restoreDeletedPeer(d.id);
+                          if (!ctx.mounted) return;
+                          Navigator.of(ctx).pop();
+                        },
+                        child: Text(s.t('복구', 'Restore')),
+                      ),
                     ),
-                  ),
-            ],
-          ),
+                ],
+              ),
+          ],
         ),
       ),
     );
@@ -1924,6 +1927,16 @@ class _PeersTabState extends State<PeersTab> {
                   ),
                   child: PopupMenuButton<_PeerSort>(
                     key: const Key('peers-sort-btn'),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                      side: BorderSide(
+                        color: isDark
+                            ? AppColors.darkBorder
+                            : AppColors.lightBorder,
+                        width: 0.9,
+                      ),
+                    ),
+                    elevation: 6,
                     tooltip: s.t(
                       '정렬 (${_peerSortLabel(s, _sortBy)})',
                       'Sort (${_peerSortLabel(s, _sortBy)})',
@@ -1934,18 +1947,13 @@ class _PeersTabState extends State<PeersTab> {
                         PopupMenuItem<_PeerSort>(
                           key: ValueKey('peers-sort-option-${opt.name}'),
                           value: opt,
-                          child: Row(
-                            children: [
-                              Icon(
-                                _sortBy == opt
-                                    ? Icons.check_rounded
-                                    : Icons.sort_rounded,
-                                size: 17,
-                                color: _sortBy == opt ? accentFg : null,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(_peerSortLabel(s, opt)),
-                            ],
+                          child: KubaiPopupMenuRow(
+                            icon: _sortBy == opt
+                                ? KubaiIconName.check
+                                : KubaiIconName.tune,
+                            active: _sortBy == opt,
+                            color: _sortBy == opt ? accentFg : null,
+                            label: _peerSortLabel(s, opt),
                           ),
                         ),
                     ],
@@ -1955,10 +1963,11 @@ class _PeersTabState extends State<PeersTab> {
                         minHeight: 48,
                       ),
                       child: Center(
-                        child: Icon(
-                          Icons.sort_rounded,
+                        child: KubaiDuoIcon(
+                          KubaiIconName.tune,
                           size: 20,
                           color: accentFg,
+                          active: _sortBy != _PeerSort.status,
                         ),
                       ),
                     ),
@@ -1976,7 +1985,7 @@ class _PeersTabState extends State<PeersTab> {
                       tapTargetSize: MaterialTapTargetSize.padded,
                     ),
                     onPressed: () => _showDeletedPeersSheet(context),
-                    icon: const Icon(Icons.restore_from_trash, size: 19),
+                    icon: const KubaiDuoIcon(KubaiIconName.trash, size: 19),
                   ),
                 ),
               ],
@@ -3258,16 +3267,16 @@ class _PeerQuickActionSheet extends StatelessWidget {
     final amberFg = AppColors.amberTextFor(Theme.of(context).brightness);
     final mutedColor = cs.onSurface.withValues(alpha: isDark ? 0.76 : 0.72);
 
-    return SafeArea(
+    return AppSheetSafeArea(
       child: SingleChildScrollView(
         key: ValueKey('peer-quick-action-sheet-${peer.id}'),
-        padding: const EdgeInsets.fromLTRB(8, 12, 8, 16),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 4, 8, 10),
+              padding: const EdgeInsets.fromLTRB(4, 4, 0, 10),
               child: Row(
                 children: [
                   if (!peer.isHuman) ...[
@@ -3322,156 +3331,104 @@ class _PeerQuickActionSheet extends StatelessWidget {
                 ],
               ),
             ),
-            const Divider(height: 1),
-            Semantics(
-              button: true,
-              label: s.t('${peer.label}와 대화하기', 'Chat with ${peer.label}'),
-              child: ListTile(
-                key: ValueKey('peer-quick-chat-${peer.id}'),
-                minTileHeight: 52,
-                leading: Icon(
-                  Icons.chat_bubble_outline_rounded,
-                  color: accentFg,
+            KubaiMenuCard(
+              children: [
+                KubaiMenuRow(
+                  key: ValueKey('peer-quick-chat-${peer.id}'),
+                  icon: KubaiIconName.chat,
+                  accentColor: accentFg,
+                  semanticLabel: s.t('${peer.label}와 대화하기', 'Chat with ${peer.label}'),
+                  label: s.t('대화', 'Chat'),
+                  onTap: onOpenChat,
                 ),
-                title: Text(s.t('대화', 'Chat')),
-                onTap: onOpenChat,
-              ),
-            ),
-            Semantics(
-              button: true,
-              label: peer.notifyMuted
-                  ? s.t('알림 켜기', 'Unmute Alerts')
-                  : s.t('알림 끄기', 'Mute Alerts'),
-              child: ListTile(
-                key: ValueKey('peer-quick-notify-${peer.id}'),
-                minTileHeight: 52,
-                leading: Icon(
-                  peer.notifyMuted
-                      ? Icons.notifications_active_outlined
-                      : Icons.notifications_off_outlined,
-                  color: amberFg,
-                ),
-                title: Text(
-                  peer.notifyMuted
+                KubaiMenuRow(
+                  key: ValueKey('peer-quick-notify-${peer.id}'),
+                  icon: peer.notifyMuted
+                      ? KubaiIconName.bell
+                      : KubaiIconName.bellOff,
+                  accentColor: amberFg,
+                  semanticLabel: peer.notifyMuted
                       ? s.t('알림 켜기', 'Unmute Alerts')
                       : s.t('알림 끄기', 'Mute Alerts'),
+                  label: peer.notifyMuted
+                      ? s.t('알림 켜기', 'Unmute Alerts')
+                      : s.t('알림 끄기', 'Mute Alerts'),
+                  onTap: onToggleNotifyMute,
                 ),
-                onTap: onToggleNotifyMute,
-              ),
-            ),
-            Semantics(
-              button: true,
-              label: s.t('목소리 설정', 'Voice Settings'),
-              child: ListTile(
-                key: ValueKey('peer-quick-voice-${peer.id}'),
-                minTileHeight: 52,
-                leading: Icon(
-                  Icons.record_voice_over_outlined,
-                  color: accentFg,
+                KubaiMenuRow(
+                  key: ValueKey('peer-quick-voice-${peer.id}'),
+                  icon: KubaiIconName.mic,
+                  accentColor: accentFg,
+                  semanticLabel: s.t('목소리 설정', 'Voice Settings'),
+                  label: s.t('목소리 설정', 'Voice Settings'),
+                  onTap: onOpenVoice,
                 ),
-                title: Text(s.t('목소리 설정', 'Voice Settings')),
-                onTap: onOpenVoice,
-              ),
-            ),
-            if (!peer.isHuman)
-              Semantics(
-                button: true,
-                label: s.t('아바타 꾸미기', 'Customize Avatar'),
-                child: ListTile(
-                  key: ValueKey('peer-quick-avatar-${peer.id}'),
-                  minTileHeight: 52,
-                  leading: Icon(Icons.palette_outlined, color: accentFg),
-                  title: Text(s.t('🎨 아바타 꾸미기', '🎨 Customize Avatar')),
-                  onTap: onOpenAvatar,
+                if (!peer.isHuman)
+                  KubaiMenuRow(
+                    key: ValueKey('peer-quick-avatar-${peer.id}'),
+                    icon: KubaiIconName.palette,
+                    accentColor: accentFg,
+                    semanticLabel: s.t('아바타 꾸미기', 'Customize Avatar'),
+                    label: s.t('아바타 꾸미기', 'Customize Avatar'),
+                    onTap: onOpenAvatar,
+                  ),
+                KubaiMenuRow(
+                  key: ValueKey('peer-quick-pause-${peer.id}'),
+                  icon: peer.muted ? KubaiIconName.play : KubaiIconName.pause,
+                  accentColor: isDark ? AppColors.cyan : AppColors.cyanLightText,
+                  semanticLabel: peer.muted
+                      ? s.t('재개', 'Resume')
+                      : s.t('일시정지', 'Pause'),
+                  label: peer.muted
+                      ? s.t('재개', 'Resume')
+                      : s.t('일시정지', 'Pause'),
+                  onTap: onTogglePause,
                 ),
-              ),
-            Semantics(
-              button: true,
-              label: peer.muted ? s.t('재개', 'Resume') : s.t('일시정지', 'Pause'),
-              child: ListTile(
-                key: ValueKey('peer-quick-pause-${peer.id}'),
-                minTileHeight: 52,
-                leading: Icon(
-                  peer.muted ? Icons.play_arrow_rounded : Icons.pause_rounded,
-                  color: isDark ? AppColors.cyan : AppColors.cyanLightText,
-                ),
-                title: Text(
-                  peer.muted ? s.t('재개', 'Resume') : s.t('일시정지', 'Pause'),
-                ),
-                onTap: onTogglePause,
-              ),
-            ),
-            if (!peer.isOnline)
-              Semantics(
-                button: true,
-                label: s.t('봇 깨우기', 'Wake Bot'),
-                child: ListTile(
-                  key: ValueKey('peer-quick-wake-${peer.id}'),
-                  minTileHeight: 52,
-                  leading: Icon(
-                    Icons.power_settings_new_rounded,
-                    color: isDark
+                if (!peer.isOnline)
+                  KubaiMenuRow(
+                    key: ValueKey('peer-quick-wake-${peer.id}'),
+                    icon: KubaiIconName.zap,
+                    accentColor: isDark
                         ? AppColors.emerald
                         : AppColors.emeraldLightText,
+                    semanticLabel: s.t('봇 깨우기', 'Wake Bot'),
+                    label: s.t('깨우기', 'Wake'),
+                    onTap: onWake,
                   ),
-                  title: Text(s.t('깨우기', 'Wake')),
-                  onTap: onWake,
-                ),
-              ),
-            if (peer.isHost && onManageCliDaemons != null)
-              Semantics(
-                button: true,
-                label: s.t('CLI 데몬 관리', 'Manage CLI Daemons'),
-                child: ListTile(
-                  key: ValueKey('peer-quick-manage-cli-${peer.id}'),
-                  minTileHeight: 52,
-                  leading: Icon(Icons.terminal_rounded, color: accentFg),
-                  title: Text(s.t('CLI 데몬 관리', 'Manage CLI Daemons')),
-                  subtitle: Text(
-                    s.t(
+                if (peer.isHost && onManageCliDaemons != null)
+                  KubaiMenuRow(
+                    key: ValueKey('peer-quick-manage-cli-${peer.id}'),
+                    icon: KubaiIconName.laptop,
+                    accentColor: accentFg,
+                    semanticLabel: s.t('CLI 데몬 관리', 'Manage CLI Daemons'),
+                    label: s.t('CLI 데몬 관리', 'Manage CLI Daemons'),
+                    subtitle: s.t(
                       '감지된 CLI 1탭 등록 · ON/OFF · cwd · 자동승인 설정',
                       '1-tap register installed CLIs · ON/OFF · cwd · auto-approve',
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, color: mutedColor),
+                    onTap: onManageCliDaemons,
                   ),
-                  onTap: onManageCliDaemons,
-                ),
-              ),
-            Semantics(
-              button: true,
-              label: s.t('진단 정보 보기', 'View Diagnostics'),
-              child: ListTile(
-                key: const Key('peer-diagnostics-action'),
-                minTileHeight: 52,
-                leading: Icon(
-                  Icons.monitor_heart_outlined,
-                  color: isDark ? AppColors.cyan : AppColors.cyanLightText,
-                ),
-                title: Text(s.t('진단 정보', 'Diagnostics')),
-                subtitle: Text(
-                  s.t(
+                KubaiMenuRow(
+                  key: const Key('peer-diagnostics-action'),
+                  icon: KubaiIconName.shield,
+                  accentColor: isDark ? AppColors.cyan : AppColors.cyanLightText,
+                  semanticLabel: s.t('진단 정보 보기', 'View Diagnostics'),
+                  label: s.t('진단 정보', 'Diagnostics'),
+                  subtitle: s.t(
                     '상태·호스트·방/업무 수 확인 및 요약 복사',
                     'Inspect health, host, room/task counts & copy summary',
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: mutedColor),
+                  onTap: onDiagnostics,
                 ),
-                onTap: onDiagnostics,
-              ),
-            ),
-            Semantics(
-              button: true,
-              label: s.t('봇 정보 수정', 'Edit Bot'),
-              child: ListTile(
-                key: ValueKey('peer-quick-edit-${peer.id}'),
-                minTileHeight: 52,
-                leading: Icon(Icons.edit_outlined, color: mutedColor),
-                title: Text(s.t('수정', 'Edit')),
-                onTap: onEdit,
-              ),
+                KubaiMenuRow(
+                  key: ValueKey('peer-quick-edit-${peer.id}'),
+                  icon: KubaiIconName.edit,
+                  accentColor: mutedColor,
+                  semanticLabel: s.t('봇 정보 수정', 'Edit Bot'),
+                  label: s.t('수정', 'Edit'),
+                  onTap: onEdit,
+                ),
+              ],
             ),
           ],
         ),
