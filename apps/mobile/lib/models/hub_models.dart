@@ -9,7 +9,7 @@ import 'dart:convert';
 /// `app_update_available`.
 const String kAppVersion = String.fromEnvironment(
   'APP_VERSION',
-  defaultValue: '0.8.6',
+  defaultValue: '0.8.7',
 );
 
 /// Distribution channel injected at build time via `--dart-define=DISTRIBUTION=play`.
