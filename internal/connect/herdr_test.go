@@ -2,14 +2,19 @@ package connect
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/insightflo/peers-bridge/internal/config"
+	"github.com/insightflo/peers-bridge/internal/connect/transcripts"
 	"github.com/insightflo/peers-bridge/internal/hub"
 )
 
@@ -209,5 +214,888 @@ func TestWaitForLiveReplyCleanEarlyWaitWithoutReplyIsNotFalseTimeout(t *testing.
 	}
 	if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
 		t.Fatalf("idle post-wait settle window was not bounded: elapsed=%s outcome=%+v", elapsed, out)
+	}
+}
+
+type bgRecordingHub struct {
+	client   *hub.Client
+	mu       sync.Mutex
+	sent     []hub.SendMessageRequest
+	failSend bool
+}
+
+func newBgRecordingHub(t *testing.T) *bgRecordingHub {
+	t.Helper()
+	rec := &bgRecordingHub{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/register":
+			fmt.Fprint(w, `{"id":"p-herdr-bg"}`)
+		case "/send-message":
+			var req hub.SendMessageRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				fmt.Fprint(w, `{"error":"bad json"}`)
+				return
+			}
+			rec.mu.Lock()
+			rec.sent = append(rec.sent, req)
+			fail := rec.failSend
+			rec.mu.Unlock()
+			if fail {
+				w.WriteHeader(http.StatusInternalServerError)
+				fmt.Fprint(w, `{"error":"simulated hub outage"}`)
+				return
+			}
+			fmt.Fprint(w, `{"ok":true}`)
+		default:
+			fmt.Fprint(w, `{"ok":true}`)
+		}
+	}))
+	t.Cleanup(ts.Close)
+	hc := hub.New(config.Config{BrokerURL: ts.URL, Name: "herdr-bg-test", StateDir: t.TempDir()})
+	if err := hc.SavePeerID("p-herdr-bg"); err != nil {
+		t.Fatal(err)
+	}
+	rec.client = hc
+	return rec
+}
+
+func (r *bgRecordingHub) messages() []hub.SendMessageRequest {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]hub.SendMessageRequest, len(r.sent))
+	copy(out, r.sent)
+	return out
+}
+
+func (r *bgRecordingHub) setFailSend(fail bool) {
+	r.mu.Lock()
+	r.failSend = fail
+	r.mu.Unlock()
+}
+
+type bgScriptedRunner struct {
+	mu       sync.Mutex
+	terminal HcTerminal
+	readText string
+	onSend   func(ctx context.Context, terminal, prompt string) error
+	onWait   func(ctx context.Context, terminal string, timeout time.Duration) error
+}
+
+func (r *bgScriptedRunner) Find(context.Context, string) (HcTerminal, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.terminal, nil
+}
+
+func (r *bgScriptedRunner) Read(context.Context, string, int) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.readText, nil
+}
+
+func (r *bgScriptedRunner) Send(ctx context.Context, terminal, prompt string) error {
+	r.mu.Lock()
+	fn := r.onSend
+	r.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, terminal, prompt)
+	}
+	return nil
+}
+
+func (r *bgScriptedRunner) Wait(ctx context.Context, terminal string, timeout time.Duration) error {
+	r.mu.Lock()
+	fn := r.onWait
+	r.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, terminal, timeout)
+	}
+	return nil
+}
+
+type agyBgTestFixture struct {
+	t       *testing.T
+	home    string
+	cid     string
+	txPath  string
+	tracker *transcriptsAdapter
+	hub     *bgRecordingHub
+	runner  *bgScriptedRunner
+	agent   *HerdrAgent
+	logMu   sync.Mutex
+	logs    []string
+}
+
+func newAgyBgTestFixture(t *testing.T, cid string) *agyBgTestFixture {
+	t.Helper()
+	home := t.TempDir()
+	txPath := filepath.Join(home, ".gemini", "antigravity-cli", "brain", cid, ".system_generated", "logs", "transcript.jsonl")
+	if err := os.MkdirAll(filepath.Dir(txPath), 0o755); err != nil {
+		t.Fatalf("mkdir transcript dir: %v", err)
+	}
+	if err := os.WriteFile(txPath, nil, 0o644); err != nil {
+		t.Fatalf("create transcript file: %v", err)
+	}
+
+	f := &agyBgTestFixture{
+		t:       t,
+		home:    home,
+		cid:     cid,
+		txPath:  txPath,
+		tracker: &transcriptsAdapter{inner: &transcripts.Tracker{HomeDir: home}},
+		hub:     newBgRecordingHub(t),
+		runner: &bgScriptedRunner{
+			terminal: HcTerminal{Address: "t-agy", Status: "idle", State: "live", Agent: "agy"},
+		},
+	}
+	f.agent = &HerdrAgent{
+		Hub:               f.hub.client,
+		Runner:            f.runner,
+		Terminal:          "t-agy",
+		Alias:             "AgyBot",
+		CLI:               "agy",
+		ConversationID:    cid,
+		BusyPolicy:        "queue",
+		ReplyWait:         500 * time.Millisecond,
+		ReplyPollInterval: 5 * time.Millisecond,
+		Transcripts:       f.tracker,
+		ScreenActivityFn:  func(string) bool { return false },
+		LiveStatusFn:      func(string) string { return "" },
+		Logger: func(line string) {
+			f.logMu.Lock()
+			f.logs = append(f.logs, line)
+			f.logMu.Unlock()
+		},
+	}
+	return f
+}
+
+func (f *agyBgTestFixture) appendEvents(records ...map[string]any) {
+	f.t.Helper()
+	file, err := os.OpenFile(f.txPath, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0o644)
+	if err != nil {
+		f.t.Fatalf("open transcript: %v", err)
+	}
+	defer file.Close()
+	for _, rec := range records {
+		b, err := json.Marshal(rec)
+		if err != nil {
+			f.t.Fatalf("marshal event: %v", err)
+		}
+		if _, err := file.Write(append(b, '\n')); err != nil {
+			f.t.Fatalf("write event: %v", err)
+		}
+	}
+}
+
+func (f *agyBgTestFixture) logLines() []string {
+	f.logMu.Lock()
+	defer f.logMu.Unlock()
+	out := make([]string, len(f.logs))
+	copy(out, f.logs)
+	return out
+}
+
+func TestHerdrBgWatch_EndToEndFollowupRelayOnce(t *testing.T) {
+	fx := newAgyBgTestFixture(t, "cid-e2e")
+	fx.runner.onSend = func(_ context.Context, _, prompt string) error {
+		fx.appendEvents(
+			map[string]any{"step_index": 1, "type": "USER_INPUT", "content": "<USER_REQUEST>\n" + prompt + "\n</USER_REQUEST>"},
+			map[string]any{"step_index": 2, "type": "PLANNER_RESPONSE", "content": "알겠습니다, 진행 중입니다"},
+		)
+		return nil
+	}
+
+	msg := hub.Message{ID: 101, FromID: "user-a", FromAlias: "CEO", FromRole: "human", RoomID: "room-42", Text: "배포 돌려줘"}
+	if err := fx.agent.HandleMessages(context.Background(), []hub.Message{msg}); err != nil {
+		t.Fatalf("HandleMessages: %v", err)
+	}
+	if !fx.agent.HasBackgroundWatch() {
+		t.Fatal("expected bgWatch to be armed after initial agy transcript reply")
+	}
+
+	sent := fx.hub.messages()
+	if len(sent) != 1 || sent[0].Text != "알겠습니다, 진행 중입니다" {
+		t.Fatalf("unexpected initial hub sends: %+v", sent)
+	}
+
+	// Background task completes via SYSTEM_MESSAGE + tool calls + final reply.
+	fx.appendEvents(
+		map[string]any{"step_index": 3, "type": "SYSTEM_MESSAGE", "content": "<SYSTEM_MESSAGE>background build done</SYSTEM_MESSAGE>"},
+		map[string]any{"step_index": 4, "type": "PLANNER_RESPONSE", "tool_calls": []any{map[string]any{"name": "run_command", "arguments": map[string]any{"CommandLine": "verify"}}}},
+		map[string]any{"step_index": 5, "type": "TOOL_RESULT", "content": "ok"},
+		map[string]any{"step_index": 6, "type": "PLANNER_RESPONSE", "content": "작업 완료 결과"},
+	)
+
+	if relayed := fx.agent.PollBackgroundFollowup(context.Background()); !relayed {
+		t.Fatal("expected first PollBackgroundFollowup to relay follow-up reply")
+	}
+	if relayed := fx.agent.PollBackgroundFollowup(context.Background()); relayed {
+		t.Fatal("second PollBackgroundFollowup must not double-send")
+	}
+
+	sent = fx.hub.messages()
+	if len(sent) != 2 {
+		t.Fatalf("total hub sends = %d, want 2 (%+v)", len(sent), sent)
+	}
+	got := sent[1]
+	if got.ToID != "user-a" || got.RoomID != "room-42" || got.ReplyToID != 101 || got.Text != "작업 완료 결과" {
+		t.Fatalf("unexpected relayed message: %+v", got)
+	}
+}
+
+func TestHerdrBgWatch_MultiStageSystemMessageRelays(t *testing.T) {
+	fx := newAgyBgTestFixture(t, "cid-multistage")
+	fx.runner.onSend = func(_ context.Context, _, prompt string) error {
+		fx.appendEvents(
+			map[string]any{"step_index": 1, "type": "USER_INPUT", "content": prompt},
+			map[string]any{"step_index": 2, "type": "PLANNER_RESPONSE", "content": "초기 접수 완료"},
+		)
+		return nil
+	}
+
+	msg := hub.Message{ID: 201, FromID: "user-m", FromRole: "human", RoomID: "room-m", Text: "2단계 작업"}
+	if err := fx.agent.HandleMessages(context.Background(), []hub.Message{msg}); err != nil {
+		t.Fatalf("HandleMessages: %v", err)
+	}
+
+	// Stage 1 background follow-up.
+	fx.appendEvents(
+		map[string]any{"step_index": 3, "type": "SYSTEM_MESSAGE", "content": "<SYSTEM_MESSAGE>stage 1 complete</SYSTEM_MESSAGE>"},
+		map[string]any{"step_index": 4, "type": "PLANNER_RESPONSE", "content": "1단계 결과 완료"},
+	)
+	if !fx.agent.PollBackgroundFollowup(context.Background()) {
+		t.Fatal("expected stage 1 follow-up to relay")
+	}
+
+	// Stage 2 background follow-up.
+	fx.appendEvents(
+		map[string]any{"step_index": 5, "type": "SYSTEM_MESSAGE", "content": "<SYSTEM_MESSAGE>stage 2 complete</SYSTEM_MESSAGE>"},
+		map[string]any{"step_index": 6, "type": "PLANNER_RESPONSE", "tool_calls": []any{map[string]any{"name": "read_file"}}},
+		map[string]any{"step_index": 7, "type": "TOOL_RESULT", "content": "done"},
+		map[string]any{"step_index": 8, "type": "PLANNER_RESPONSE", "content": "2단계 최종 결과 완료"},
+	)
+	if !fx.agent.PollBackgroundFollowup(context.Background()) {
+		t.Fatal("expected stage 2 follow-up to relay")
+	}
+	if fx.agent.PollBackgroundFollowup(context.Background()) {
+		t.Fatal("unexpected extra relay after stage 2")
+	}
+
+	sent := fx.hub.messages()
+	if len(sent) != 3 {
+		t.Fatalf("total hub sends = %d, want 3 (%+v)", len(sent), sent)
+	}
+	wantTexts := []string{"초기 접수 완료", "1단계 결과 완료", "2단계 최종 결과 완료"}
+	for i, want := range wantTexts {
+		if sent[i].Text != want || sent[i].ToID != "user-m" || sent[i].RoomID != "room-m" || sent[i].ReplyToID != 201 {
+			t.Fatalf("sent[%d] = %+v, want text=%q to=user-m room=room-m replyTo=201", i, sent[i], want)
+		}
+	}
+}
+
+func TestHerdrBgWatch_TimeoutStillWorkingFallbackRelaysOnce(t *testing.T) {
+	fx := newAgyBgTestFixture(t, "cid-timeout-fallback")
+	fx.agent.ReplyWait = 45 * time.Millisecond
+	fx.agent.ReplyPollInterval = 5 * time.Millisecond
+	fx.runner.onWait = func(ctx context.Context, _ string, _ time.Duration) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	fx.runner.onSend = func(_ context.Context, _, prompt string) error {
+		fx.appendEvents(
+			map[string]any{"step_index": 1, "type": "USER_INPUT", "content": "<USER_REQUEST>\n" + prompt + "\n</USER_REQUEST>"},
+			map[string]any{"step_index": 2, "type": "PLANNER_RESPONSE", "tool_calls": []any{map[string]any{"name": "run_command", "arguments": map[string]any{"CommandLine": "sleep 10"}}}},
+		)
+		return nil
+	}
+
+	msg := hub.Message{ID: 301, FromID: "user-t", FromAlias: "CEO", FromRole: "human", RoomID: "room-t", Text: "오래 걸리는 작업"}
+	if err := fx.agent.HandleMessages(context.Background(), []hub.Message{msg}); err != nil {
+		t.Fatalf("HandleMessages: %v", err)
+	}
+	if !fx.agent.HasBackgroundWatch() {
+		t.Fatal("expected bgWatch to be armed after timeout/still-working fallback")
+	}
+
+	sent := fx.hub.messages()
+	if len(sent) != 1 || !strings.Contains(sent[0].Text, "완료되면 바로 답변 보낼게요") {
+		t.Fatalf("expected still-working timeout notice, got %+v", sent)
+	}
+
+	// Still working -> poll must not relay.
+	if fx.agent.PollBackgroundFollowup(context.Background()) {
+		t.Fatal("must not relay while transcript is still working")
+	}
+
+	// Real reply lands in transcript.
+	fx.appendEvents(
+		map[string]any{"step_index": 3, "type": "TOOL_RESULT", "content": "done"},
+		map[string]any{"step_index": 4, "type": "PLANNER_RESPONSE", "content": "타임아웃 이후 실제 최종 결과"},
+	)
+	if !fx.agent.PollBackgroundFollowup(context.Background()) {
+		t.Fatal("expected PollBackgroundFollowup to relay real reply once it lands")
+	}
+	if fx.agent.PollBackgroundFollowup(context.Background()) {
+		t.Fatal("second PollBackgroundFollowup must not double-send real reply")
+	}
+
+	sent = fx.hub.messages()
+	if len(sent) != 2 {
+		t.Fatalf("total hub sends = %d, want 2 (%+v)", len(sent), sent)
+	}
+	if sent[1].ToID != "user-t" || sent[1].RoomID != "room-t" || sent[1].ReplyToID != 301 || sent[1].Text != "타임아웃 이후 실제 최종 결과" {
+		t.Fatalf("unexpected delayed relay: %+v", sent[1])
+	}
+}
+
+func TestHerdrBgWatch_PrivacyGuardLocalUserInputDisarms(t *testing.T) {
+	fx := newAgyBgTestFixture(t, "cid-priv-local")
+	fx.runner.onSend = func(_ context.Context, _, prompt string) error {
+		fx.appendEvents(
+			map[string]any{"step_index": 1, "type": "USER_INPUT", "content": prompt},
+			map[string]any{"step_index": 2, "type": "PLANNER_RESPONSE", "content": "초기 응답"},
+		)
+		return nil
+	}
+
+	msg := hub.Message{ID: 401, FromID: "user-p", FromRole: "human", RoomID: "room-p", Text: "원격 요청"}
+	if err := fx.agent.HandleMessages(context.Background(), []hub.Message{msg}); err != nil {
+		t.Fatalf("HandleMessages: %v", err)
+	}
+	if !fx.agent.HasBackgroundWatch() {
+		t.Fatal("expected bgWatch to be armed")
+	}
+
+	// Operator types directly in local terminal.
+	fx.appendEvents(
+		map[string]any{"step_index": 3, "type": "USER_INPUT", "content": "<USER_REQUEST>\n로컬 터미널 비공개 질문\n</USER_REQUEST>"},
+		map[string]any{"step_index": 4, "type": "PLANNER_RESPONSE", "content": "로컬 비공개 답변"},
+	)
+
+	if fx.agent.PollBackgroundFollowup(context.Background()) {
+		t.Fatal("PollBackgroundFollowup must suppress local USER_INPUT turn")
+	}
+	if fx.agent.HasBackgroundWatch() {
+		t.Fatal("bgWatch must be disarmed after local USER_INPUT")
+	}
+	if got := len(fx.hub.messages()); got != 1 {
+		t.Fatalf("expected 0 follow-up hub sends (total=1), got total=%d (%+v)", got, fx.hub.messages())
+	}
+}
+
+func TestHerdrBgWatch_PrivacyGuardLocalThenPeersFormattedDisarmsBothModes(t *testing.T) {
+	t.Run("empty-marker mode", func(t *testing.T) {
+		fx := newAgyBgTestFixture(t, "cid-priv-both-empty")
+		fx.runner.onSend = func(_ context.Context, _, prompt string) error {
+			fx.appendEvents(
+				map[string]any{"step_index": 1, "type": "USER_INPUT", "content": prompt},
+				map[string]any{"step_index": 2, "type": "PLANNER_RESPONSE", "content": "초기 응답"},
+			)
+			return nil
+		}
+
+		msg := hub.Message{ID: 501, FromID: "user-p2", FromRole: "human", RoomID: "room-p2", Text: "원격 작업"}
+		if err := fx.agent.HandleMessages(context.Background(), []hub.Message{msg}); err != nil {
+			t.Fatalf("HandleMessages: %v", err)
+		}
+
+		// Local USER_INPUT followed by peers-bridge-formatted USER_INPUT in the same poll.
+		fx.appendEvents(
+			map[string]any{"step_index": 3, "type": "USER_INPUT", "content": "로컬 비밀 입력"},
+			map[string]any{"step_index": 4, "type": "PLANNER_RESPONSE", "content": "로컬 답변"},
+			map[string]any{"step_index": 5, "type": "USER_INPUT", "content": "[peers-bridge · CEO] 이후 포맷된 입력"},
+			map[string]any{"step_index": 6, "type": "PLANNER_RESPONSE", "content": "절대 유출 금지 답변"},
+		)
+
+		if fx.agent.PollBackgroundFollowup(context.Background()) {
+			t.Fatal("must not relay when local + peers-bridge USER_INPUT appeared in empty-marker mode")
+		}
+		if fx.agent.HasBackgroundWatch() {
+			t.Fatal("bgWatch must disarm in empty-marker mode")
+		}
+		if got := len(fx.hub.messages()); got != 1 {
+			t.Fatalf("expected 0 follow-up hub sends (total=1), got %d", got)
+		}
+	})
+
+	t.Run("marker timeout-fallback mode", func(t *testing.T) {
+		fx := newAgyBgTestFixture(t, "cid-priv-both-marker")
+		fx.agent.ReplyWait = 45 * time.Millisecond
+		fx.agent.ReplyPollInterval = 5 * time.Millisecond
+		fx.runner.onWait = func(ctx context.Context, _ string, _ time.Duration) error {
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		fx.runner.onSend = func(_ context.Context, _, prompt string) error {
+			fx.appendEvents(
+				map[string]any{"step_index": 1, "type": "USER_INPUT", "content": prompt},
+				map[string]any{"step_index": 2, "type": "PLANNER_RESPONSE", "tool_calls": []any{map[string]any{"name": "run_command"}}},
+			)
+			return nil
+		}
+
+		msg := hub.Message{ID: 502, FromID: "user-p3", FromAlias: "CEO", FromRole: "human", RoomID: "room-p3", Text: "타임아웃 원격 작업"}
+		if err := fx.agent.HandleMessages(context.Background(), []hub.Message{msg}); err != nil {
+			t.Fatalf("HandleMessages: %v", err)
+		}
+		if !fx.agent.HasBackgroundWatch() {
+			t.Fatal("expected marker-mode bgWatch to be armed after timeout/still-working")
+		}
+
+		// Local USER_INPUT followed by peers-bridge-formatted USER_INPUT while marker watch is armed.
+		fx.appendEvents(
+			map[string]any{"step_index": 3, "type": "USER_INPUT", "content": "로컬 중간 개입"},
+			map[string]any{"step_index": 4, "type": "PLANNER_RESPONSE", "content": "로컬 답변"},
+			map[string]any{"step_index": 5, "type": "USER_INPUT", "content": "[peers-bridge · CEO] 타임아웃 원격 작업"},
+			map[string]any{"step_index": 6, "type": "PLANNER_RESPONSE", "content": "절대 유출 금지 마커 답변"},
+		)
+
+		if fx.agent.PollBackgroundFollowup(context.Background()) {
+			t.Fatal("must not relay when local + peers-bridge USER_INPUT appeared in marker mode")
+		}
+		if fx.agent.HasBackgroundWatch() {
+			t.Fatal("bgWatch must disarm in marker mode")
+		}
+		if got := len(fx.hub.messages()); got != 1 {
+			t.Fatalf("expected 0 follow-up hub sends (total=1), got %d", got)
+		}
+	})
+}
+
+type pathDriftTracker struct {
+	mu    sync.Mutex
+	state HerdrTranscriptState
+}
+
+func (p *pathDriftTracker) SnapshotCursor(_, _, _ string) any {
+	return transcripts.Cursor{CLI: "agy", Path: "/tmp/pinned-a/transcript.jsonl"}
+}
+
+func (p *pathDriftTracker) Poll(_ any, _ string) HerdrTranscriptState {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.state
+}
+
+func (p *pathDriftTracker) AdvanceCursor(cur any, st HerdrTranscriptState) any {
+	if st.NextCursor != nil {
+		return st.NextCursor
+	}
+	return cur
+}
+
+func TestHerdrBgWatch_PrivacyGuardPathDriftDisarms(t *testing.T) {
+	recHub := newBgRecordingHub(t)
+	driftTracker := &pathDriftTracker{
+		state: HerdrTranscriptState{
+			Found:          true,
+			FinalReply:     "초기 응답",
+			FinalEventID:   "agy:2",
+			Provider:       "agy",
+			NextCursorPath: "/tmp/pinned-a/transcript.jsonl",
+			NextCursor:     transcripts.Cursor{CLI: "agy", Path: "/tmp/pinned-a/transcript.jsonl", LineCount: 2},
+		},
+	}
+	ag := &HerdrAgent{
+		Hub:               recHub.client,
+		Runner:            &bgScriptedRunner{terminal: HcTerminal{Address: "t-agy", Status: "idle", State: "live", Agent: "agy"}},
+		Terminal:          "t-agy",
+		Alias:             "AgyDrift",
+		CLI:               "agy",
+		ReplyWait:         200 * time.Millisecond,
+		ReplyPollInterval: 5 * time.Millisecond,
+		Transcripts:       driftTracker,
+		ScreenActivityFn:  func(string) bool { return false },
+		LiveStatusFn:      func(string) string { return "" },
+	}
+
+	msg := hub.Message{ID: 601, FromID: "user-d", FromRole: "human", RoomID: "room-d", Text: "시작"}
+	if err := ag.HandleMessages(context.Background(), []hub.Message{msg}); err != nil {
+		t.Fatalf("HandleMessages: %v", err)
+	}
+	if !ag.HasBackgroundWatch() {
+		t.Fatal("expected bgWatch to be armed")
+	}
+
+	// Next poll drifts to a different transcript file path.
+	driftTracker.mu.Lock()
+	driftTracker.state = HerdrTranscriptState{
+		Found:          true,
+		FinalReply:     "다른 세션 비밀 답변",
+		FinalEventID:   "agy:9",
+		Provider:       "agy",
+		NextCursorPath: "/tmp/other-session-b/transcript.jsonl",
+		NextCursor:     transcripts.Cursor{CLI: "agy", Path: "/tmp/other-session-b/transcript.jsonl", LineCount: 9},
+	}
+	driftTracker.mu.Unlock()
+
+	if ag.PollBackgroundFollowup(context.Background()) {
+		t.Fatal("path drift must suppress relay")
+	}
+	if ag.HasBackgroundWatch() {
+		t.Fatal("path drift must disarm bgWatch")
+	}
+	if got := len(recHub.messages()); got != 1 {
+		t.Fatalf("expected 0 follow-up hub sends (total=1), got %d", got)
+	}
+}
+
+func TestHerdrBgWatch_ForcedDispatchSeqRaceSafety(t *testing.T) {
+	fx := newAgyBgTestFixture(t, "cid-forced-race")
+
+	d1Started := make(chan struct{})
+	d1Release := make(chan struct{})
+	d2Started := make(chan struct{})
+	d2Release := make(chan struct{})
+
+	var sendMu sync.Mutex
+	sendCount := 0
+	fx.runner.onSend = func(_ context.Context, _, prompt string) error {
+		sendMu.Lock()
+		sendCount++
+		call := sendCount
+		sendMu.Unlock()
+
+		if call == 1 {
+			fx.appendEvents(
+				map[string]any{"step_index": 1, "type": "USER_INPUT", "content": prompt},
+			)
+			close(d1Started)
+			<-d1Release
+			fx.appendEvents(
+				map[string]any{"step_index": 2, "type": "PLANNER_RESPONSE", "content": "첫 번째 턴 늦은 응답"},
+			)
+			return nil
+		}
+		fx.appendEvents(
+			map[string]any{"step_index": 3, "type": "USER_INPUT", "content": prompt},
+		)
+		close(d2Started)
+		<-d2Release
+		fx.appendEvents(
+			map[string]any{"step_index": 4, "type": "PLANNER_RESPONSE", "content": "강제 턴 최종 응답"},
+		)
+		return nil
+	}
+
+	term := HcTerminal{Address: "t-agy", Status: "idle", State: "live", Agent: "agy"}
+	m1 := hub.Message{ID: 701, FromID: "user-1", FromAlias: "U1", FromRole: "human", RoomID: "room-1", Text: "일반 요청"}
+	p1, mk1 := FormatHerdrPrompt(m1, nil)
+	d1Done := make(chan error, 1)
+	go func() {
+		d1Done <- fx.agent.dispatchLiveHC(context.Background(), m1, term, p1, mk1, false)
+	}()
+
+	<-d1Started
+
+	// Launch forced !! dispatch while D1 is actively live-dispatching.
+	m2 := hub.Message{ID: 702, FromID: "user-2", FromAlias: "U2", FromRole: "human", RoomID: "room-2", Text: "강제 요청"}
+	p2, mk2 := FormatHerdrPrompt(m2, nil)
+	d2Done := make(chan error, 1)
+	go func() {
+		d2Done <- fx.agent.dispatchLiveHC(context.Background(), m2, term, p2, mk2, true)
+	}()
+
+	<-d2Started
+
+	// Let D1 finish BEFORE D2 finishes.
+	close(d1Release)
+	if err := <-d1Done; err != nil {
+		t.Fatalf("d1 failed: %v", err)
+	}
+
+	// D1 must NOT clear dispatchingLive or arm a stale bgWatch while D2 is still running.
+	if !fx.agent.isDispatchingLive() {
+		t.Fatal("earlier dispatch clobbered dispatchingLive while forced dispatch is still running")
+	}
+	if fx.agent.HasBackgroundWatch() {
+		t.Fatal("earlier dispatch armed a stale bgWatch after forced dispatch incremented dispatchSeq")
+	}
+
+	// Now let forced D2 finish cleanly.
+	close(d2Release)
+	if err := <-d2Done; err != nil {
+		t.Fatalf("d2 failed: %v", err)
+	}
+
+	if fx.agent.isDispatchingLive() {
+		t.Fatal("expected dispatchingLive == false after forced dispatch completes")
+	}
+	if !fx.agent.HasBackgroundWatch() {
+		t.Fatal("expected forced dispatch to arm bgWatch upon completion")
+	}
+
+	fx.agent.mu.Lock()
+	w := fx.agent.bgWatch
+	curSeq := fx.agent.dispatchSeq
+	fx.agent.mu.Unlock()
+	if w == nil || w.fromID != "user-2" || w.roomID != "room-2" || w.replyToID != 702 || w.dispatchSeq != curSeq {
+		t.Fatalf("unexpected bgWatch after forced dispatch: %+v (dispatchSeq=%d)", w, curSeq)
+	}
+}
+
+func TestHerdrBgWatch_QueuedFollowupTargetsLastTurn(t *testing.T) {
+	fx := newAgyBgTestFixture(t, "cid-queued-last")
+	fx.agent.CoalesceSec = 0
+	fx.agent.QueueAck = false
+
+	t1InWait := make(chan struct{})
+	t2Queued := make(chan struct{})
+
+	var sendMu sync.Mutex
+	sendCount := 0
+	fx.runner.onSend = func(_ context.Context, _, prompt string) error {
+		sendMu.Lock()
+		sendCount++
+		call := sendCount
+		sendMu.Unlock()
+
+		if call == 1 {
+			fx.appendEvents(
+				map[string]any{"step_index": 1, "type": "USER_INPUT", "content": prompt},
+			)
+			go func() {
+				<-t2Queued
+				fx.appendEvents(
+					map[string]any{"step_index": 2, "type": "PLANNER_RESPONSE", "content": "첫 턴 응답"},
+				)
+			}()
+			close(t1InWait)
+			return nil
+		}
+		// Queued follow-up injected while turn 1 is still running.
+		fx.appendEvents(
+			map[string]any{"step_index": 3, "type": "USER_INPUT", "content": prompt},
+			map[string]any{"step_index": 4, "type": "PLANNER_RESPONSE", "content": "후속 턴 응답"},
+		)
+		return nil
+	}
+
+	m1 := hub.Message{ID: 801, FromID: "user-first", FromAlias: "First", FromRole: "human", RoomID: "room-first", Text: "첫 요청"}
+	m2 := hub.Message{ID: 802, FromID: "user-last", FromAlias: "Last", FromRole: "human", RoomID: "room-last", Text: "후속 요청"}
+
+	d1Done := make(chan error, 1)
+	go func() {
+		d1Done <- fx.agent.HandleMessages(context.Background(), []hub.Message{m1})
+	}()
+
+	<-t1InWait
+	// Inject queued follow-up while turn 1 is live-dispatching.
+	if err := fx.agent.HandleMessages(context.Background(), []hub.Message{m2}); err != nil {
+		t.Fatalf("queued HandleMessages: %v", err)
+	}
+	close(t2Queued)
+
+	if err := <-d1Done; err != nil {
+		t.Fatalf("turn 1+2 HandleMessages: %v", err)
+	}
+	if !fx.agent.HasBackgroundWatch() {
+		t.Fatal("expected bgWatch to be armed after queued follow-up turn")
+	}
+
+	// Late background completion after turn 2 must target turn 2 (user-last / room-last / 802).
+	fx.appendEvents(
+		map[string]any{"step_index": 5, "type": "SYSTEM_MESSAGE", "content": "<SYSTEM_MESSAGE>bg finished</SYSTEM_MESSAGE>"},
+		map[string]any{"step_index": 6, "type": "PLANNER_RESPONSE", "content": "마지막 턴 백그라운드 결과"},
+	)
+	if !fx.agent.PollBackgroundFollowup(context.Background()) {
+		t.Fatal("expected PollBackgroundFollowup to relay for queued last turn")
+	}
+
+	sent := fx.hub.messages()
+	if len(sent) != 3 {
+		t.Fatalf("total hub sends = %d, want 3 (%+v)", len(sent), sent)
+	}
+	last := sent[len(sent)-1]
+	if last.ToID != "user-last" || last.RoomID != "room-last" || last.ReplyToID != 802 || last.Text != "마지막 턴 백그라운드 결과" {
+		t.Fatalf("bgWatch targeted wrong turn: got %+v, want user-last/room-last/802", last)
+	}
+}
+
+func TestHerdrBgWatch_NewDispatchClearsWatchBeforeSendAndLogsSupersede(t *testing.T) {
+	fx := newAgyBgTestFixture(t, "cid-clear-before-send")
+
+	step := 0
+	watchWasArmedDuringSecondSend := false
+	fx.runner.onSend = func(_ context.Context, _, prompt string) error {
+		step++
+		if step == 1 {
+			fx.appendEvents(
+				map[string]any{"step_index": 1, "type": "USER_INPUT", "content": prompt},
+				map[string]any{"step_index": 2, "type": "PLANNER_RESPONSE", "content": "첫 번째 요청 완료"},
+			)
+			return nil
+		}
+		watchWasArmedDuringSecondSend = fx.agent.HasBackgroundWatch()
+		fx.appendEvents(
+			map[string]any{"step_index": 3, "type": "USER_INPUT", "content": prompt},
+			map[string]any{"step_index": 4, "type": "PLANNER_RESPONSE", "content": "두 번째 요청 완료"},
+		)
+		return nil
+	}
+
+	m1 := hub.Message{ID: 901, FromID: "alice", FromRole: "human", RoomID: "room-a", Text: "1번"}
+	if err := fx.agent.HandleMessages(context.Background(), []hub.Message{m1}); err != nil {
+		t.Fatalf("first HandleMessages: %v", err)
+	}
+	if !fx.agent.HasBackgroundWatch() {
+		t.Fatal("expected bgWatch armed after first dispatch")
+	}
+
+	m2 := hub.Message{ID: 902, FromID: "bob", FromRole: "human", RoomID: "room-b", Text: "2번"}
+	if err := fx.agent.HandleMessages(context.Background(), []hub.Message{m2}); err != nil {
+		t.Fatalf("second HandleMessages: %v", err)
+	}
+
+	if watchWasArmedDuringSecondSend {
+		t.Fatal("bgWatch must be cleared strictly BEFORE Runner.Send on new dispatch")
+	}
+
+	foundSupersedeLog := false
+	for _, line := range fx.logLines() {
+		if strings.Contains(line, "superseded background follow-up watch") &&
+			strings.Contains(line, "alice/room-a") &&
+			strings.Contains(line, "bob/room-b") {
+			foundSupersedeLog = true
+			break
+		}
+	}
+	if !foundSupersedeLog {
+		t.Fatalf("expected supersede log for alice/room-a -> bob/room-b, got logs: %v", fx.logLines())
+	}
+}
+
+func TestHerdrBgWatch_InterruptAndTTLExpiryClearWatch(t *testing.T) {
+	t.Run("Interrupt clears bgWatch", func(t *testing.T) {
+		fx := newAgyBgTestFixture(t, "cid-interrupt")
+		fx.runner.onSend = func(_ context.Context, _, prompt string) error {
+			fx.appendEvents(
+				map[string]any{"step_index": 1, "type": "USER_INPUT", "content": prompt},
+				map[string]any{"step_index": 2, "type": "PLANNER_RESPONSE", "content": "초기 응답"},
+			)
+			return nil
+		}
+
+		msg := hub.Message{ID: 1001, FromID: "user-i", FromRole: "human", RoomID: "room-i", Text: "중단 테스트"}
+		if err := fx.agent.HandleMessages(context.Background(), []hub.Message{msg}); err != nil {
+			t.Fatalf("HandleMessages: %v", err)
+		}
+		if !fx.agent.HasBackgroundWatch() {
+			t.Fatal("expected bgWatch armed")
+		}
+
+		fx.agent.Interrupt("operator stop")
+		if fx.agent.HasBackgroundWatch() {
+			t.Fatal("Interrupt() must clear bgWatch")
+		}
+
+		fx.appendEvents(
+			map[string]any{"step_index": 3, "type": "SYSTEM_MESSAGE", "content": "<SYSTEM_MESSAGE>late wakeup</SYSTEM_MESSAGE>"},
+			map[string]any{"step_index": 4, "type": "PLANNER_RESPONSE", "content": "중단 후 결과"},
+		)
+		if fx.agent.PollBackgroundFollowup(context.Background()) {
+			t.Fatal("must not relay after Interrupt()")
+		}
+		if got := len(fx.hub.messages()); got != 1 {
+			t.Fatalf("expected 0 follow-up sends after Interrupt, got total=%d", got)
+		}
+	})
+
+	t.Run("BgWatchTTL expiry clears bgWatch", func(t *testing.T) {
+		fx := newAgyBgTestFixture(t, "cid-ttl-expiry")
+		fx.agent.BgWatchTTL = 15 * time.Millisecond
+		fx.runner.onSend = func(_ context.Context, _, prompt string) error {
+			fx.appendEvents(
+				map[string]any{"step_index": 1, "type": "USER_INPUT", "content": prompt},
+				map[string]any{"step_index": 2, "type": "PLANNER_RESPONSE", "content": "초기 응답"},
+			)
+			return nil
+		}
+
+		msg := hub.Message{ID: 1002, FromID: "user-ttl", FromRole: "human", RoomID: "room-ttl", Text: "만료 테스트"}
+		if err := fx.agent.HandleMessages(context.Background(), []hub.Message{msg}); err != nil {
+			t.Fatalf("HandleMessages: %v", err)
+		}
+		if !fx.agent.HasBackgroundWatch() {
+			t.Fatal("expected bgWatch armed")
+		}
+
+		time.Sleep(35 * time.Millisecond)
+
+		fx.appendEvents(
+			map[string]any{"step_index": 3, "type": "SYSTEM_MESSAGE", "content": "<SYSTEM_MESSAGE>late after ttl</SYSTEM_MESSAGE>"},
+			map[string]any{"step_index": 4, "type": "PLANNER_RESPONSE", "content": "만료 후 결과"},
+		)
+		if fx.agent.PollBackgroundFollowup(context.Background()) {
+			t.Fatal("must not relay after BgWatchTTL expiry")
+		}
+		if fx.agent.HasBackgroundWatch() {
+			t.Fatal("expired bgWatch must be cleared on poll")
+		}
+		if got := len(fx.hub.messages()); got != 1 {
+			t.Fatalf("expected 0 follow-up sends after TTL expiry, got total=%d", got)
+		}
+	})
+}
+
+func TestHerdrBgWatch_SendErrorRetryCapStopsAfterTwoFailures(t *testing.T) {
+	fx := newAgyBgTestFixture(t, "cid-retry-cap")
+	fx.runner.onSend = func(_ context.Context, _, prompt string) error {
+		fx.appendEvents(
+			map[string]any{"step_index": 1, "type": "USER_INPUT", "content": prompt},
+			map[string]any{"step_index": 2, "type": "PLANNER_RESPONSE", "content": "초기 응답"},
+		)
+		return nil
+	}
+
+	msg := hub.Message{ID: 1101, FromID: "user-r", FromRole: "human", RoomID: "room-r", Text: "재시도 제한 테스트"}
+	if err := fx.agent.HandleMessages(context.Background(), []hub.Message{msg}); err != nil {
+		t.Fatalf("HandleMessages: %v", err)
+	}
+
+	fx.appendEvents(
+		map[string]any{"step_index": 3, "type": "SYSTEM_MESSAGE", "content": "<SYSTEM_MESSAGE>done</SYSTEM_MESSAGE>"},
+		map[string]any{"step_index": 4, "type": "PLANNER_RESPONSE", "content": "전송 실패 테스트 응답"},
+	)
+
+	// Simulate hub failure on /send-message.
+	fx.hub.setFailSend(true)
+
+	// Failure #1: retries next poll (cursor unchanged).
+	if fx.agent.PollBackgroundFollowup(context.Background()) {
+		t.Fatal("expected PollBackgroundFollowup == false on send error #1")
+	}
+	// Failure #2: hits DefaultHerdrBgWatchMaxSendRetries (2) and advances cursor.
+	if fx.agent.PollBackgroundFollowup(context.Background()) {
+		t.Fatal("expected PollBackgroundFollowup == false on send error #2")
+	}
+
+	// Recover hub; poll #3 must NOT retry the capped event a third time.
+	fx.hub.setFailSend(false)
+	if fx.agent.PollBackgroundFollowup(context.Background()) {
+		t.Fatal("capped event must not be retried after 2 failures")
+	}
+
+	sent := fx.hub.messages()
+	// 1 initial reply + 2 failed relay attempts for the same event = 3 total requests.
+	if len(sent) != 3 {
+		t.Fatalf("hub /send-message attempts = %d, want 3 (1 initial + 2 capped retries): %+v", len(sent), sent)
+	}
+
+	// Subsequent fresh follow-up event should still relay cleanly once hub recovered.
+	fx.appendEvents(
+		map[string]any{"step_index": 5, "type": "SYSTEM_MESSAGE", "content": "<SYSTEM_MESSAGE>next done</SYSTEM_MESSAGE>"},
+		map[string]any{"step_index": 6, "type": "PLANNER_RESPONSE", "content": "복구 후 다음 응답"},
+	)
+	if !fx.agent.PollBackgroundFollowup(context.Background()) {
+		t.Fatal("expected fresh event after retry cap to relay once hub recovered")
+	}
+	sent = fx.hub.messages()
+	if len(sent) != 4 || sent[3].Text != "복구 후 다음 응답" {
+		t.Fatalf("unexpected post-recovery hub sends: %+v", sent)
 	}
 }

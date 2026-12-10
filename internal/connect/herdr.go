@@ -31,6 +31,16 @@ const (
 
 	herdrRecentRepliesMax = 10
 	herdrMaxFollowupTurns = 5
+
+	// DefaultHerdrBgWatchTTL bounds how long a post-turn background follow-up
+	// watch may relay late agy transcript replies.
+	DefaultHerdrBgWatchTTL = 30 * time.Minute
+	// DefaultHerdrBgWatchMaxRelays bounds how many background follow-up replies
+	// one watch may relay before it disarms.
+	DefaultHerdrBgWatchMaxRelays = 10
+	// DefaultHerdrBgWatchMaxSendRetries bounds retries of the same relayed event
+	// after hub send errors, preventing timeout-after-delivery duplicate storms.
+	DefaultHerdrBgWatchMaxSendRetries = 2
 )
 
 var herdrBackoffSchedule = []time.Duration{
@@ -530,12 +540,20 @@ func DefaultHerdrReplyRefiner(before, after, promptMarker string) string {
 // HerdrTranscriptState is the opaque state returned by a structured CLI
 // transcript tracker (Track A integration seam).
 type HerdrTranscriptState struct {
-	Found          bool
-	IsWorking      bool
-	LiveStatus     string
-	FinalReply     string
-	LocalUserInput bool
-	NextCursor     any
+	Found             bool
+	IsWorking         bool
+	LiveStatus        string
+	FinalReply        string
+	LocalUserInput    bool
+	NextCursor        any
+	FinalEventID      string
+	LastUserPrompt    string
+	TurnStarted       bool
+	SawUserInput      bool
+	SawLocalUserInput bool
+	UserInputCount    int
+	Provider          string
+	NextCursorPath    string
 }
 
 // HerdrTranscriptTracker is the Track A seam interface for reading structured
@@ -557,6 +575,22 @@ type herdrFollowup struct {
 	marker string
 }
 
+type herdrBgWatch struct {
+	fromID             string
+	roomID             string
+	replyToID          int64
+	cursor             any
+	cursorPath         string
+	marker             string
+	turnGen            int64
+	dispatchSeq        int64
+	expiresAt          time.Time
+	relaysLeft         int
+	lastRelayedEventID string
+	retryEventID       string
+	retryCount         int
+}
+
 type HerdrAgent struct {
 	Hub               *hub.Client
 	Runner            HcRunnerInterface
@@ -572,6 +606,9 @@ type HerdrAgent struct {
 	AttachmentsDir    string
 	ReplyWait         time.Duration
 	ReplyPollInterval time.Duration
+	BgWatchTTL        time.Duration
+	BgWatchMaxRelays  int
+	DisableBgWatch    bool
 	Transcripts       HerdrTranscriptTracker
 	ReplyRefiner      func(before, after, promptMarker string) string
 	ScreenActivityFn  func(string) bool
@@ -584,6 +621,8 @@ type HerdrAgent struct {
 	deliveredIDs       map[int64]bool
 	dispatching        bool
 	dispatchingLive    bool
+	dispatchSeq        int64
+	bgWatch            *herdrBgWatch
 	interruptGen       int64
 	coalesceGen        int64
 	coalesceBuf        []herdrCoalesceItem
@@ -607,6 +646,34 @@ func (a *HerdrAgent) effectiveBusyPolicy() string {
 		return "queue"
 	}
 	return "reject"
+}
+
+func (a *HerdrAgent) bgWatchTTL() time.Duration {
+	if a.BgWatchTTL > 0 {
+		return a.BgWatchTTL
+	}
+	return DefaultHerdrBgWatchTTL
+}
+
+func (a *HerdrAgent) bgWatchMaxRelays() int {
+	if a.BgWatchMaxRelays > 0 {
+		return a.BgWatchMaxRelays
+	}
+	return DefaultHerdrBgWatchMaxRelays
+}
+
+func (a *HerdrAgent) resolvedCLI() string {
+	raw := strings.ToLower(strings.TrimSpace(a.CLI))
+	if raw == "" {
+		return ""
+	}
+	base := strings.ToLower(filepath.Base(strings.ReplaceAll(raw, "\\", "/")))
+	switch {
+	case base == "agy" || strings.HasPrefix(base, "agy-") || base == "antigravity" || strings.HasPrefix(base, "antigravity-"):
+		return "agy"
+	default:
+		return base
+	}
 }
 
 func (a *HerdrAgent) canUseAgyFallback() bool {
@@ -641,6 +708,7 @@ func (a *HerdrAgent) Interrupt(reason string) {
 	a.mu.Lock()
 	a.interruptGen++
 	a.coalesceGen++
+	a.bgWatch = nil
 	cleared := append([]herdrCoalesceItem(nil), a.coalesceBuf...)
 	a.coalesceBuf = nil
 	a.pendingFollowups = nil
@@ -740,6 +808,185 @@ func (a *HerdrAgent) isDispatchingLive() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.dispatching && a.dispatchingLive
+}
+
+// HasBackgroundWatch reports whether a post-turn background follow-up watch is
+// currently armed. It is intentionally cheap so the host ticker can skip idle
+// children without touching transcripts or the hub.
+func (a *HerdrAgent) HasBackgroundWatch() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.bgWatch != nil
+}
+
+// PollBackgroundFollowup polls the pinned agy transcript for one armed
+// background follow-up watch and relays at most one newly completed reply.
+// Any local/user input, transcript path drift, interrupt, newer dispatch, TTL
+// expiry, or relay budget exhaustion disarms the watch privacy-first.
+func (a *HerdrAgent) PollBackgroundFollowup(ctx context.Context) bool {
+	if a.isDispatching() || a.Transcripts == nil || a.Hub == nil {
+		return false
+	}
+
+	a.mu.Lock()
+	w := a.bgWatch
+	if w == nil {
+		a.mu.Unlock()
+		return false
+	}
+	watch := *w
+	invalid := time.Now().After(watch.expiresAt) ||
+		watch.relaysLeft <= 0 ||
+		watch.turnGen != a.interruptGen ||
+		watch.dispatchSeq != a.dispatchSeq ||
+		watch.cursorPath == ""
+	if invalid {
+		a.bgWatch = nil
+	}
+	a.mu.Unlock()
+	if invalid {
+		return false
+	}
+
+	if !a.dispatchMu.TryLock() {
+		return false
+	}
+	defer a.dispatchMu.Unlock()
+
+	a.mu.Lock()
+	valid := a.bgWatch == w &&
+		w.turnGen == a.interruptGen &&
+		w.dispatchSeq == a.dispatchSeq &&
+		!a.dispatching
+	if valid {
+		watch = *w
+	}
+	a.mu.Unlock()
+	if !valid {
+		return false
+	}
+
+	clearWatch := func() {
+		a.mu.Lock()
+		if a.bgWatch == w {
+			a.bgWatch = nil
+		}
+		a.mu.Unlock()
+	}
+
+	st := a.Transcripts.Poll(watch.cursor, watch.marker)
+	if !st.Found {
+		return false
+	}
+	nextPath := strings.TrimSpace(st.NextCursorPath)
+	if nextPath == "" {
+		nextPath = HerdrTranscriptCursorPath(st.NextCursor)
+	}
+	if nextPath != "" && nextPath != watch.cursorPath {
+		clearWatch()
+		return false
+	}
+
+	if watch.marker == "" {
+		if st.LocalUserInput || st.SawLocalUserInput || st.SawUserInput || st.UserInputCount > 0 || strings.TrimSpace(st.LastUserPrompt) != "" {
+			clearWatch()
+			return false
+		}
+	} else if st.LocalUserInput || st.SawLocalUserInput || st.UserInputCount > 1 {
+		clearWatch()
+		return false
+	}
+
+	if st.IsWorking {
+		if st.LiveStatus != "" {
+			a.safeSetActivity(ctx, "working", st.LiveStatus, false)
+		}
+		return false
+	}
+	if strings.TrimSpace(st.FinalReply) == "" {
+		return false
+	}
+
+	nextCur := a.Transcripts.AdvanceCursor(watch.cursor, st)
+	advanceOnly := func() {
+		a.mu.Lock()
+		if a.bgWatch == w {
+			w.cursor = nextCur
+			w.marker = ""
+			w.retryEventID = ""
+			w.retryCount = 0
+		}
+		a.mu.Unlock()
+	}
+
+	if st.FinalEventID != "" && st.FinalEventID == watch.lastRelayedEventID {
+		advanceOnly()
+		return false
+	}
+	reply := StripAlreadySentReply(strings.TrimSpace(st.FinalReply), a.recentReplySnapshot()...)
+	if strings.TrimSpace(reply) == "" {
+		advanceOnly()
+		return false
+	}
+
+	a.mu.Lock()
+	canSend := a.bgWatch == w &&
+		w.turnGen == a.interruptGen &&
+		w.dispatchSeq == a.dispatchSeq &&
+		!a.dispatching
+	a.mu.Unlock()
+	if !canSend {
+		return false
+	}
+
+	_, err := a.Hub.SendMessage(ctx, watch.fromID, reply, watch.roomID, watch.replyToID, false, nil)
+	if err == nil {
+		a.rememberReply(reply)
+		a.mu.Lock()
+		if a.bgWatch == w {
+			w.cursor = nextCur
+			w.marker = ""
+			w.lastRelayedEventID = st.FinalEventID
+			w.retryEventID = ""
+			w.retryCount = 0
+			w.relaysLeft--
+			if w.relaysLeft <= 0 {
+				a.bgWatch = nil
+			}
+		}
+		a.mu.Unlock()
+		a.safeSetActivity(ctx, "idle", "", false)
+		return true
+	}
+
+	eventKey := st.FinalEventID
+	if eventKey == "" {
+		eventKey = "reply:" + normalizeReplyWhitespace(reply)
+	}
+	capped := false
+	a.mu.Lock()
+	if a.bgWatch == w {
+		if w.retryEventID != eventKey {
+			w.retryEventID = eventKey
+			w.retryCount = 0
+		}
+		w.retryCount++
+		if w.retryCount >= DefaultHerdrBgWatchMaxSendRetries {
+			w.cursor = nextCur
+			w.marker = ""
+			if st.FinalEventID != "" {
+				w.lastRelayedEventID = st.FinalEventID
+			}
+			w.retryEventID = ""
+			w.retryCount = 0
+			capped = true
+		}
+	}
+	a.mu.Unlock()
+	if capped {
+		a.log(fmt.Sprintf("[herdr:%s] background follow-up relay send failed %d times; advancing cursor to suppress duplicate storm: %v", a.effectiveAlias(), DefaultHerdrBgWatchMaxSendRetries, err))
+	}
+	return false
 }
 
 func (a *HerdrAgent) safeSetActivity(ctx context.Context, state, detail string, force bool) {
@@ -906,14 +1153,35 @@ func (a *HerdrAgent) replyPollInterval() time.Duration {
 }
 
 type herdrWaitOutcome struct {
-	reply        string
-	timedOut     bool
-	interrupted  bool
-	stillWorking bool
-	liveDetail   string
-	waitErr      error
-	lastScreen   string
-	nextCursor   any
+	reply                string
+	timedOut             bool
+	interrupted          bool
+	stillWorking         bool
+	liveDetail           string
+	waitErr              error
+	lastScreen           string
+	nextCursor           any
+	cursorAdvanced       bool
+	finalEventID         string
+	provider             string
+	cursorPath           string
+	timedOutStillWorking bool
+	localUserInput       bool
+}
+
+type herdrTranscriptCursorPinner interface {
+	PinCursorPath(cursor any, path string) any
+}
+
+func pinHerdrTranscriptCursorPath(tracker HerdrTranscriptTracker, cursor any, path string) any {
+	path = strings.TrimSpace(path)
+	if tracker == nil || cursor == nil || path == "" || HerdrTranscriptCursorPath(cursor) != "" {
+		return cursor
+	}
+	if pinner, ok := tracker.(herdrTranscriptCursorPinner); ok {
+		return pinner.PinCursorPath(cursor, path)
+	}
+	return cursor
 }
 
 func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, prompt, marker string, turnGen int64, txCursor any) (herdrWaitOutcome, error) {
@@ -943,12 +1211,64 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 		return a.interruptGen != turnGen
 	}
 
+	provider := ""
+	sawLocalInput := false
+	transcriptPath := HerdrTranscriptCursorPath(txCursor)
+	pinTranscriptPath := func(path string) {
+		path = strings.TrimSpace(path)
+		if path == "" || transcriptPath != "" {
+			return
+		}
+		txCursor = pinHerdrTranscriptCursorPath(a.Transcripts, txCursor, path)
+		transcriptPath = HerdrTranscriptCursorPath(txCursor)
+		if transcriptPath == "" {
+			// Custom trackers may use opaque cursors that cannot be mutated by the
+			// default adapter. Keep the resolved path as outcome metadata even then;
+			// PollBackgroundFollowup still verifies every poll against it.
+			transcriptPath = path
+		}
+	}
 	pollTranscript := func() (HerdrTranscriptState, bool) {
 		if a.Transcripts == nil || txCursor == nil {
 			return HerdrTranscriptState{}, false
 		}
 		st := a.Transcripts.Poll(txCursor, needle)
+		if st.Provider != "" {
+			provider = st.Provider
+		}
+		path := strings.TrimSpace(st.NextCursorPath)
+		if path == "" {
+			path = HerdrTranscriptCursorPath(st.NextCursor)
+		}
+		pinTranscriptPath(path)
+		if st.LocalUserInput || st.SawLocalUserInput {
+			sawLocalInput = true
+		}
 		return st, st.Found
+	}
+	decorateOutcome := func(out herdrWaitOutcome) herdrWaitOutcome {
+		if out.provider == "" {
+			out.provider = provider
+		}
+		if out.cursorPath == "" {
+			out.cursorPath = HerdrTranscriptCursorPath(out.nextCursor)
+		}
+		if out.cursorPath == "" {
+			out.cursorPath = transcriptPath
+		}
+		out.timedOutStillWorking = out.timedOut && out.stillWorking
+		out.localUserInput = out.localUserInput || sawLocalInput
+		return out
+	}
+	finalTranscriptOutcome := func(st HerdrTranscriptState, nextCur any, screen string) herdrWaitOutcome {
+		return decorateOutcome(herdrWaitOutcome{
+			reply:          strings.TrimSpace(st.FinalReply),
+			lastScreen:     screen,
+			nextCursor:     nextCur,
+			cursorAdvanced: true,
+			finalEventID:   st.FinalEventID,
+			provider:       st.Provider,
+		})
 	}
 
 	last := ""
@@ -1001,17 +1321,17 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 		} else if a.LiveStatusFn != nil {
 			liveDetail = a.LiveStatusFn(lastScreen)
 		}
-		return herdrWaitOutcome{
+		return decorateOutcome(herdrWaitOutcome{
 			timedOut:   false,
 			liveDetail: liveDetail,
 			lastScreen: lastScreen,
 			nextCursor: txCursor,
-		}, true
+		}), true
 	}
 
 	for {
 		if isInterrupted() {
-			return herdrWaitOutcome{interrupted: true, lastScreen: lastScreen, nextCursor: txCursor}, nil
+			return decorateOutcome(herdrWaitOutcome{interrupted: true, lastScreen: lastScreen, nextCursor: txCursor}), nil
 		}
 		rem := time.Until(deadline)
 		if rem <= 0 {
@@ -1030,25 +1350,21 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 			case waitErr := <-waitDone:
 				timer.Stop()
 				if isInterrupted() {
-					return herdrWaitOutcome{interrupted: true, lastScreen: lastScreen, nextCursor: txCursor}, nil
+					return decorateOutcome(herdrWaitOutcome{interrupted: true, lastScreen: lastScreen, nextCursor: txCursor}), nil
 				}
 				if st, ok := pollTranscript(); ok {
 					lastTx, hasLastTx = st, true
 					if st.LocalUserInput {
-						return herdrWaitOutcome{
+						return decorateOutcome(herdrWaitOutcome{
 							timedOut:   waitErr == nil,
 							waitErr:    waitErr,
 							lastScreen: lastScreen,
 							nextCursor: a.Transcripts.AdvanceCursor(txCursor, st),
-						}, nil
+						}), nil
 					}
 					if !st.IsWorking && strings.TrimSpace(st.FinalReply) != "" {
 						nextCur := a.Transcripts.AdvanceCursor(txCursor, st)
-						return herdrWaitOutcome{
-							reply:      strings.TrimSpace(st.FinalReply),
-							lastScreen: lastScreen,
-							nextCursor: nextCur,
-						}, nil
+						return finalTranscriptOutcome(st, nextCur, lastScreen), nil
 					}
 				}
 				after, readErr := a.Runner.Read(ctx, terminal, 300)
@@ -1057,7 +1373,7 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 					raw := a.refineReply(before, after, marker)
 					reply := StripAlreadySentReply(raw, a.recentReplySnapshot()...)
 					if strings.TrimSpace(reply) != "" {
-						return herdrWaitOutcome{reply: reply, lastScreen: after, nextCursor: txCursor}, nil
+						return decorateOutcome(herdrWaitOutcome{reply: reply, lastScreen: after, nextCursor: txCursor}), nil
 					}
 				}
 				stillWorking := (hasLastTx && lastTx.IsWorking) || (a.ScreenActivityFn != nil && a.ScreenActivityFn(lastScreen))
@@ -1077,14 +1393,14 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 					}
 					continue
 				}
-				return herdrWaitOutcome{
+				return decorateOutcome(herdrWaitOutcome{
 					timedOut:     waitErr == nil,
 					stillWorking: stillWorking,
 					liveDetail:   liveDetail,
 					waitErr:      waitErr,
 					lastScreen:   lastScreen,
 					nextCursor:   txCursor,
-				}, nil
+				}), nil
 			case <-timer.C:
 			}
 		} else {
@@ -1097,7 +1413,7 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 		}
 
 		if isInterrupted() {
-			return herdrWaitOutcome{interrupted: true, lastScreen: lastScreen, nextCursor: txCursor}, nil
+			return decorateOutcome(herdrWaitOutcome{interrupted: true, lastScreen: lastScreen, nextCursor: txCursor}), nil
 		}
 
 		if st, ok := pollTranscript(); ok {
@@ -1118,11 +1434,7 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 			}
 			if strings.TrimSpace(st.FinalReply) != "" {
 				nextCur := a.Transcripts.AdvanceCursor(txCursor, st)
-				return herdrWaitOutcome{
-					reply:      strings.TrimSpace(st.FinalReply),
-					lastScreen: lastScreen,
-					nextCursor: nextCur,
-				}, nil
+				return finalTranscriptOutcome(st, nextCur, lastScreen), nil
 			}
 		}
 
@@ -1172,7 +1484,7 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 		// Require the same idle output on two consecutive reads so a partial
 		// streaming answer is not returned as final.
 		if stableReads >= 1 {
-			return herdrWaitOutcome{reply: reply, lastScreen: after, nextCursor: txCursor}, nil
+			return decorateOutcome(herdrWaitOutcome{reply: reply, lastScreen: after, nextCursor: txCursor}), nil
 		}
 	}
 
@@ -1180,11 +1492,7 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 		lastTx, hasLastTx = st, true
 		if !st.IsWorking && strings.TrimSpace(st.FinalReply) != "" {
 			nextCur := a.Transcripts.AdvanceCursor(txCursor, st)
-			return herdrWaitOutcome{
-				reply:      strings.TrimSpace(st.FinalReply),
-				lastScreen: lastScreen,
-				nextCursor: nextCur,
-			}, nil
+			return finalTranscriptOutcome(st, nextCur, lastScreen), nil
 		}
 	}
 
@@ -1200,13 +1508,13 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 	} else if a.LiveStatusFn != nil {
 		liveDetail = a.LiveStatusFn(lastScreen)
 	}
-	return herdrWaitOutcome{
+	return decorateOutcome(herdrWaitOutcome{
 		timedOut:     true,
 		stillWorking: stillWorking,
 		liveDetail:   liveDetail,
 		lastScreen:   lastScreen,
 		nextCursor:   txCursor,
-	}, nil
+	}), nil
 }
 
 func (a *HerdrAgent) formatOutcomeFallback(terminal string, out herdrWaitOutcome) string {
@@ -1426,26 +1734,129 @@ func (a *HerdrAgent) popPendingFollowup(ctx context.Context, turnGen int64) (her
 	}
 }
 
+func (a *HerdrAgent) armPostTurnBackgroundWatch(fromID, roomID string, replyToID int64, turnCursor any, promptMarker string, outcome herdrWaitOutcome, mySeq, turnGen int64) {
+	if a.DisableBgWatch || a.Transcripts == nil {
+		return
+	}
+	if outcome.interrupted || outcome.localUserInput {
+		return
+	}
+	provider := firstNonEmptyString(strings.TrimSpace(outcome.provider), a.resolvedCLI())
+	if !strings.EqualFold(provider, "agy") {
+		return
+	}
+	pinnedPath := strings.TrimSpace(outcome.cursorPath)
+	if pinnedPath == "" {
+		pinnedPath = HerdrTranscriptCursorPath(outcome.nextCursor)
+	}
+	if pinnedPath == "" {
+		pinnedPath = HerdrTranscriptCursorPath(turnCursor)
+	}
+	if pinnedPath == "" {
+		return
+	}
+
+	var watchCursor any
+	marker := ""
+	lastRelayedEventID := ""
+	switch {
+	case outcome.cursorAdvanced:
+		// The transcript-derived reply for the just-finished turn was already
+		// delivered. Continue after it and deduplicate that event if the file is
+		// reread while the transcript writer catches up.
+		watchCursor = outcome.nextCursor
+		lastRelayedEventID = strings.TrimSpace(outcome.finalEventID)
+	case outcome.timedOutStillWorking:
+		// The timeout/still-working fallback was sent before any transcript reply
+		// was delivered. Keep the pre-turn cursor and the original prompt marker so
+		// the first real final reply can be relayed exactly once.
+		watchCursor = turnCursor
+		marker = strings.TrimSpace(promptMarker)
+	default:
+		// In particular, do not arm after a normal screen-scraped reply: there is
+		// no transcript event boundary that would make a later relay duplicate-safe.
+		return
+	}
+	if watchCursor == nil {
+		return
+	}
+	watchCursor = pinHerdrTranscriptCursorPath(a.Transcripts, watchCursor, pinnedPath)
+
+	var superseded *herdrBgWatch
+	a.mu.Lock()
+	if a.dispatchSeq != mySeq || a.interruptGen != turnGen {
+		a.mu.Unlock()
+		return
+	}
+	// The defer in dispatchLiveHC performs the same sequence-guarded cleanup for
+	// error paths. Do it here before the armability check so the check observes
+	// the post-turn idle state required by the relay contract.
+	if a.dispatchSeq == mySeq {
+		a.dispatching = false
+		a.dispatchingLive = false
+	}
+	if a.dispatching && a.dispatchingLive {
+		a.mu.Unlock()
+		return
+	}
+	superseded = a.bgWatch
+	a.bgWatch = &herdrBgWatch{
+		fromID:             strings.TrimSpace(fromID),
+		roomID:             strings.TrimSpace(roomID),
+		replyToID:          replyToID,
+		cursor:             watchCursor,
+		cursorPath:         pinnedPath,
+		marker:             marker,
+		turnGen:            turnGen,
+		dispatchSeq:        mySeq,
+		expiresAt:          time.Now().Add(a.bgWatchTTL()),
+		relaysLeft:         a.bgWatchMaxRelays(),
+		lastRelayedEventID: lastRelayedEventID,
+	}
+	a.mu.Unlock()
+
+	if superseded != nil && (superseded.fromID != strings.TrimSpace(fromID) || superseded.roomID != strings.TrimSpace(roomID)) {
+		a.log(fmt.Sprintf("[herdr:%s] superseded background follow-up watch for %s/%s while arming %s/%s", a.effectiveAlias(), superseded.fromID, superseded.roomID, fromID, roomID))
+	}
+}
+
 func (a *HerdrAgent) dispatchLiveHC(ctx context.Context, m hub.Message, t HcTerminal, prompt, marker string, forced bool) error {
 	acquired := false
 	if !(forced && a.isDispatchingLive()) {
 		a.dispatchMu.Lock()
 		acquired = true
 	}
+
+	// Every live dispatch — including a forced !! dispatch that deliberately
+	// bypasses dispatchMu — gets a new sequence number and supersedes any armed
+	// background watch before the prompt is sent to the terminal.
 	a.mu.Lock()
+	a.dispatchSeq++
+	mySeq := a.dispatchSeq
 	turnGen := a.interruptGen
 	a.dispatching = true
 	a.dispatchingLive = true
+	superseded := a.bgWatch
+	a.bgWatch = nil
 	a.mu.Unlock()
+	if superseded != nil && (superseded.fromID != strings.TrimSpace(m.FromID) || superseded.roomID != strings.TrimSpace(m.RoomID)) {
+		a.log(fmt.Sprintf("[herdr:%s] superseded background follow-up watch for %s/%s with new dispatch for %s/%s", a.effectiveAlias(), superseded.fromID, superseded.roomID, m.FromID, m.RoomID))
+	}
+
 	defer func() {
-		if acquired {
-			a.mu.Lock()
+		a.mu.Lock()
+		wasCurrent := a.dispatchSeq == mySeq
+		if wasCurrent {
 			a.dispatching = false
 			a.dispatchingLive = false
-			a.mu.Unlock()
+		}
+		a.mu.Unlock()
+		if acquired {
 			a.dispatchMu.Unlock()
 		}
-		a.safeSetActivity(ctx, "idle", "", true)
+		if wasCurrent {
+			a.safeSetActivity(ctx, "idle", "", true)
+		}
 	}()
 
 	senderLabel := firstNonEmptyString(strings.TrimSpace(m.FromAlias), strings.TrimSpace(m.FromID), "user")
@@ -1494,6 +1905,13 @@ func (a *HerdrAgent) dispatchLiveHC(ctx context.Context, m hub.Message, t HcTerm
 		a.rememberReply(reply)
 	}
 
+	lastFromID := strings.TrimSpace(m.FromID)
+	lastRoomID := strings.TrimSpace(m.RoomID)
+	lastReplyToID := m.ID
+	lastPromptMarker := a.buildTranscriptNeedle(marker, prompt)
+	lastTurnCursor := txCursor
+	lastOutcome := outcome
+
 	currentScreen := outcome.lastScreen
 	currentCursor := outcome.nextCursor
 	for i := 0; i < herdrMaxFollowupTurns; i++ {
@@ -1503,6 +1921,7 @@ func (a *HerdrAgent) dispatchLiveHC(ctx context.Context, m hub.Message, t HcTerm
 		}
 		fuSender := firstNonEmptyString(strings.TrimSpace(fu.msg.FromAlias), strings.TrimSpace(fu.msg.FromID), senderLabel)
 		a.safeSetActivity(ctx, "working", fmt.Sprintf("%s 후속 요청 처리 중…", fuSender), true)
+		turnCursor := currentCursor
 		fuOut, fuErr := a.waitForLiveReply(ctx, targetAddr, currentScreen, fu.prompt, fu.marker, turnGen, currentCursor)
 		if fuErr != nil {
 			return fuErr
@@ -1522,25 +1941,41 @@ func (a *HerdrAgent) dispatchLiveHC(ctx context.Context, m hub.Message, t HcTerm
 		if !fuFallback {
 			a.rememberReply(fuReply)
 		}
+		lastFromID = strings.TrimSpace(fu.msg.FromID)
+		lastRoomID = strings.TrimSpace(fu.msg.RoomID)
+		lastReplyToID = fu.msg.ID
+		lastPromptMarker = a.buildTranscriptNeedle(fu.marker, fu.prompt)
+		lastTurnCursor = turnCursor
+		lastOutcome = fuOut
 		currentScreen = fuOut.lastScreen
 		currentCursor = fuOut.nextCursor
 	}
+
+	a.armPostTurnBackgroundWatch(lastFromID, lastRoomID, lastReplyToID, lastTurnCursor, lastPromptMarker, lastOutcome, mySeq, turnGen)
 	return nil
 }
 
 func (a *HerdrAgent) dispatchClosedAgy(ctx context.Context, m hub.Message, prompt string) error {
 	a.dispatchMu.Lock()
 	a.mu.Lock()
+	a.dispatchSeq++
+	mySeq := a.dispatchSeq
 	a.dispatching = true
 	a.dispatchingLive = false
+	a.bgWatch = nil
 	a.mu.Unlock()
 	defer func() {
 		a.mu.Lock()
-		a.dispatching = false
-		a.dispatchingLive = false
+		wasCurrent := a.dispatchSeq == mySeq
+		if wasCurrent {
+			a.dispatching = false
+			a.dispatchingLive = false
+		}
 		a.mu.Unlock()
 		a.dispatchMu.Unlock()
-		a.safeSetActivity(ctx, "idle", "", true)
+		if wasCurrent {
+			a.safeSetActivity(ctx, "idle", "", true)
+		}
 	}()
 
 	senderLabel := firstNonEmptyString(strings.TrimSpace(m.FromAlias), strings.TrimSpace(m.FromID), "user")
@@ -1965,6 +2400,7 @@ func syncHerdrSessionStatuses(ctx context.Context, runner HcRunnerInterface, sto
 		live := found && IsLiveTerminal(entry)
 		working := found && IsBusyTerminal(entry)
 		ch.agent.safeSetSummary(ctx, live)
+		ch.agent.PollBackgroundFollowup(ctx)
 
 		if ch.agent.isDispatching() {
 			continue
@@ -2231,8 +2667,10 @@ func RunHerdrHost(ctx context.Context, base *hub.Client, cfg *HerdrHostConfig, r
 		defer wg.Done()
 		hbTicker := time.NewTicker(hb)
 		syncTicker := time.NewTicker(o.StatusSyncSec)
+		bgTicker := time.NewTicker(3 * time.Second)
 		defer hbTicker.Stop()
 		defer syncTicker.Stop()
+		defer bgTicker.Stop()
 		for {
 			select {
 			case <-runCtx.Done():
@@ -2246,6 +2684,12 @@ func RunHerdrHost(ctx context.Context, base *hub.Client, cfg *HerdrHostConfig, r
 				hostHeartbeatOnce()
 			case <-syncTicker.C:
 				syncHerdrSessionStatuses(runCtx, runner, store, children)
+			case <-bgTicker.C:
+				for _, ch := range children {
+					if ch.agent.HasBackgroundWatch() {
+						ch.agent.PollBackgroundFollowup(runCtx)
+					}
+				}
 			}
 		}
 	}()

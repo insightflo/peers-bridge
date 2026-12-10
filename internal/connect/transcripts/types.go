@@ -82,9 +82,12 @@ type State struct {
 	LocalUserInput bool
 	NextCursor     Cursor
 
-	TurnStarted    bool
-	FinalEventID   string
-	LastUserPrompt string
+	TurnStarted       bool
+	FinalEventID      string
+	LastUserPrompt    string
+	SawUserInput      bool
+	SawLocalUserInput bool
+	UserInputCount    int
 }
 
 // Tracker reads local structured CLI transcripts across supported coding CLIs.
