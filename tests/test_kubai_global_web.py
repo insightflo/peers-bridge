@@ -1025,6 +1025,83 @@ console.log(JSON.stringify({ enLabels, enSvgOk, koLabels, koSvgOk }));
         self.assertEqual(res["enLabels"]["botAvDialogTitle"], "Bot Avatar")
         self.assertEqual(res["koLabels"]["botAvDialogTitle"], "봇 아바타 설정")
 
+    def test_no_root_settxt_or_textcontent_overwrite_on_kub_ico_slot_elements(self) -> None:
+        """Regression guard: no element containing a .kub-ico-slot may receive a root-level setTxt('#id', ...) write."""
+        clean_html = re.sub(r"<script\b[^>]*>.*?</script>", "", self.html, flags=re.S | re.I)
+        clean_html = re.sub(r"<style\b[^>]*>.*?</style>", "", clean_html, flags=re.S | re.I)
+
+        void_tags = {
+            "area", "base", "br", "col", "embed", "hr", "img",
+            "input", "link", "meta", "param", "source", "track", "wbr",
+        }
+
+        class _SlotTreeParser(HTMLParser):
+            def __init__(self) -> None:
+                super().__init__()
+                self.stack: list[list[object]] = []  # [tag, id, has_desc_slot, has_direct_slot]
+                self.ids_with_desc_slot: set[str] = set()
+                self.ids_with_direct_slot: set[str] = set()
+
+            def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+                ad = dict(attrs)
+                cls = set((ad.get("class") or "").split())
+                is_slot = "kub-ico-slot" in cls or "data-kub-ico" in ad
+                if is_slot and self.stack:
+                    self.stack[-1][3] = True
+                    for item in self.stack:
+                        item[2] = True
+                if tag.lower() in void_tags:
+                    return
+                self.stack.append([tag.lower(), ad.get("id") or "", False, False])
+
+            def handle_endtag(self, tag: str) -> None:
+                t = tag.lower()
+                for i in range(len(self.stack) - 1, -1, -1):
+                    if self.stack[i][0] == t:
+                        popped = self.stack[i:]
+                        del self.stack[i:]
+                        for item in popped:
+                            eid = str(item[1])
+                            if eid and item[2]:
+                                self.ids_with_desc_slot.add(eid)
+                            if eid and item[3]:
+                                self.ids_with_direct_slot.add(eid)
+                        break
+
+        parser = _SlotTreeParser()
+        parser.feed(clean_html)
+
+        self.assertGreaterEqual(len(parser.ids_with_direct_slot), 50)
+        self.assertIn("registerOpenHostWizardBtn", parser.ids_with_direct_slot)
+        self.assertIn("ktmOfflineSvcGuide", parser.ids_with_direct_slot)
+
+        # No root-level setTxt('#<id>', ...) may target any element containing a .kub-ico-slot
+        root_settxt_offenders: list[str] = []
+        for m in re.finditer(r"setTxt\(\s*(['\"])#([A-Za-z0-9_-]+)\1\s*,", self.html):
+            eid = m.group(2)
+            if eid in parser.ids_with_desc_slot:
+                root_settxt_offenders.append(eid)
+        self.assertEqual(
+            root_settxt_offenders,
+            [],
+            f"Root-level setTxt('#<id>', ...) wipes .kub-ico-slot SVG on: {root_settxt_offenders}",
+        )
+
+        # Explicit check for #registerOpenHostWizardBtn retargeting
+        self.assertIn("setTxt('#registerOpenHostWizardBtn .kub-lbl',", self.html)
+        self.assertNotIn("setTxt('#registerOpenHostWizardBtn',", self.html)
+
+        # No direct $('<id>').textContent = ... write on elements with a direct .kub-ico-slot child
+        direct_tc_offenders: list[str] = []
+        for eid in sorted(parser.ids_with_direct_slot):
+            if re.search(rf"\$\(\s*['\"]{re.escape(eid)}['\"]\s*\)\s*\.textContent\s*=", self.html):
+                direct_tc_offenders.append(eid)
+        self.assertEqual(
+            direct_tc_offenders,
+            [],
+            f"Direct $('<id>').textContent = wipes .kub-ico-slot SVG on: {direct_tc_offenders}",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -13490,11 +13490,7 @@ function applyStaticLang() {
  setTxt('#mlbDownload .kub-lbl', '다운로드', 'Download');
  setTxt('#registerKindLabel', '종류', 'Kind');
  setTxt('#registerHostBannerText', '호스트(내 PC·서버)는 대상 기기에서 peers connect를 실행하면 자동 등록되며, 하위 봇들이 그 아래 연결됩니다.', 'A Host (PC/Server) registers automatically when you run peers connect on that machine; child bots attach underneath it.');
- if ($('registerOpenHostWizardBtn') && typeof $('registerOpenHostWizardBtn').querySelector === 'function' && $('registerOpenHostWizardBtn').querySelector('.kub-lbl')) {
-  setTxt('#registerOpenHostWizardBtn .kub-lbl', '내 PC·서버(Host) 연결 안내', 'Connect PC/Server Host');
- } else {
-  setTxt('#registerOpenHostWizardBtn', '내 PC·서버(Host) 연결 안내', 'Connect PC/Server Host');
- }
+ setTxt('#registerOpenHostWizardBtn .kub-lbl', '내 PC·서버(Host) 연결 안내', 'Connect PC/Server Host');
  if ($('registerOpenHostWizardBtn')) $('registerOpenHostWizardBtn').setAttribute('aria-label', t('내 PC·서버(Host) 연결 안내 열기', 'Open PC/Server Host connection guide'));
  setTxt('#registerOpenHermesWizardBtn .kub-lbl', 'Hermes 3단계 연결 마법사 열기', 'Open Hermes 3-Step Setup Wizard');
  if ($('registerOpenHermesWizardBtn')) $('registerOpenHermesWizardBtn').setAttribute('aria-label', t('Hermes 3단계 연결 마법사 열기', 'Open Hermes 3-step setup wizard'));
@@ -16129,7 +16125,7 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
   offBanner.hidden = !showOffSvc;
   if (showOffSvc) {
    $('ktmOfflineSvcText').textContent = t('이 봇은 아직 연결 설정이 완료되지 않았습니다', 'This bot is not connected yet');
-   $('ktmOfflineSvcGuide').textContent = t('🧭 설정 마법사 열기', '🧭 Open Setup Wizard');
+   setKubBtnLabel('ktmOfflineSvcGuide', t('설정 마법사 열기', 'Open Setup Wizard'));
   }
  }
  renderMessengerWorkBar(cfg);
