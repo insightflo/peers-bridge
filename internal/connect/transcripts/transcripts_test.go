@@ -772,3 +772,119 @@ func TestTrackerPollReprobeDiscardsCandidateWithoutMarker(t *testing.T) {
 		t.Fatalf("NextCursor.Path = %q, want original locked path %q", st.NextCursor.Path, staleTx)
 	}
 }
+
+func TestAgyIncrementalSystemMessageFollowupEmptyMarker(t *testing.T) {
+	home := t.TempDir()
+	cid := "conv-bg-sysmsg"
+	tx := filepath.Join(home, ".gemini", "antigravity-cli", "brain", cid, ".system_generated", "logs", "transcript.jsonl")
+
+	writeJSONL(t, tx, []map[string]any{
+		{"step_index": 1, "type": "USER_INPUT", "content": "<USER_REQUEST>\n[peers-bridge · CEO] 백그라운드 작업 실행해줘\n</USER_REQUEST>"},
+		{"step_index": 2, "type": "PLANNER_RESPONSE", "content": "알겠습니다, 진행 중입니다"},
+	})
+
+	tracker := &Tracker{HomeDir: home}
+	curAfterInit := tracker.SnapshotCursor("agy", "", cid)
+	if curAfterInit.LineCount != 2 || curAfterInit.Path != tx {
+		t.Fatalf("unexpected cursor: %+v", curAfterInit)
+	}
+
+	// Background wakeup arrives via SYSTEM_MESSAGE and starts tool work.
+	appendJSONL(t, tx, []map[string]any{
+		{"step_index": 3, "type": "SYSTEM_MESSAGE", "content": "<SYSTEM_MESSAGE>background task finished</SYSTEM_MESSAGE>"},
+		{
+			"step_index": 4,
+			"type":       "PLANNER_RESPONSE",
+			"tool_calls": []any{
+				map[string]any{"name": "run_command", "arguments": map[string]any{"CommandLine": "go test ./..."}},
+			},
+		},
+		{"step_index": 5, "type": "TOOL_RESULT", "content": "PASS"},
+	})
+
+	stMid := tracker.Poll(curAfterInit, "")
+	if !stMid.Found || !stMid.IsWorking || stMid.FinalReply != "" {
+		t.Fatalf("expected working mid-state after SYSTEM_MESSAGE, got %+v", stMid)
+	}
+	if stMid.LocalUserInput || stMid.SawUserInput || stMid.SawLocalUserInput || stMid.UserInputCount != 0 {
+		t.Fatalf("SYSTEM_MESSAGE must not set user-input flags: %+v", stMid)
+	}
+
+	// Final follow-up reply lands.
+	appendJSONL(t, tx, []map[string]any{
+		{"step_index": 6, "type": "PLANNER_RESPONSE", "content": "작업 완료 결과"},
+	})
+
+	stDone := tracker.Poll(curAfterInit, "")
+	if !stDone.Found || stDone.IsWorking {
+		t.Fatalf("expected completed follow-up state, got %+v", stDone)
+	}
+	if stDone.FinalReply != "작업 완료 결과" {
+		t.Fatalf("FinalReply = %q, want %q", stDone.FinalReply, "작업 완료 결과")
+	}
+	if stDone.FinalEventID != "agy:6" {
+		t.Fatalf("FinalEventID = %q, want %q", stDone.FinalEventID, "agy:6")
+	}
+	if stDone.LocalUserInput {
+		t.Fatalf("LocalUserInput = true, want false: %+v", stDone)
+	}
+	if stDone.SawUserInput || stDone.SawLocalUserInput || stDone.UserInputCount != 0 {
+		t.Fatalf("unexpected user-input flags on SYSTEM_MESSAGE follow-up: %+v", stDone)
+	}
+}
+
+func TestAgyStickySawLocalUserInputAcrossPeersBridgeFormattedInput(t *testing.T) {
+	home := t.TempDir()
+	cid := "conv-bg-sticky-local"
+	tx := filepath.Join(home, ".gemini", "antigravity-cli", "brain", cid, ".system_generated", "logs", "transcript.jsonl")
+
+	writeJSONL(t, tx, []map[string]any{
+		{"step_index": 1, "type": "USER_INPUT", "content": "<USER_REQUEST>\n[peers-bridge · CEO] 초기 요청\n</USER_REQUEST>"},
+		{"step_index": 2, "type": "PLANNER_RESPONSE", "content": "초기 응답"},
+	})
+
+	tracker := &Tracker{HomeDir: home}
+	curAfterInit := tracker.SnapshotCursor("agy", "", cid)
+
+	// (1) Local USER_INPUT alone: LocalUserInput == true, FinalReply == "".
+	appendJSONL(t, tx, []map[string]any{
+		{"step_index": 3, "type": "USER_INPUT", "content": "<USER_REQUEST>\n로컬 터미널 비밀 질문\n</USER_REQUEST>"},
+		{"step_index": 4, "type": "PLANNER_RESPONSE", "content": "로컬 비밀 답변"},
+	})
+
+	stLocalOnly := tracker.Poll(curAfterInit, "")
+	if !stLocalOnly.Found || !stLocalOnly.LocalUserInput {
+		t.Fatalf("expected LocalUserInput=true on local-only turn, got %+v", stLocalOnly)
+	}
+	if stLocalOnly.FinalReply != "" {
+		t.Fatalf("local-only FinalReply must be empty, got %q", stLocalOnly.FinalReply)
+	}
+	if !stLocalOnly.SawUserInput || !stLocalOnly.SawLocalUserInput || stLocalOnly.UserInputCount != 1 {
+		t.Fatalf("unexpected user-input counters on local-only turn: %+v", stLocalOnly)
+	}
+
+	// (2) Followed by a peers-bridge-formatted USER_INPUT in the same poll window:
+	// SawLocalUserInput must remain sticky true and UserInputCount must be 2,
+	// even if LocalUserInput is reset by the later peers-bridge-formatted input.
+	peerPrompt := "[peers-bridge · CEO] 후속 포맷 입력"
+	appendJSONL(t, tx, []map[string]any{
+		{"step_index": 5, "type": "USER_INPUT", "content": "<USER_REQUEST>\n" + peerPrompt + "\n</USER_REQUEST>"},
+		{"step_index": 6, "type": "PLANNER_RESPONSE", "content": "후속 답변"},
+	})
+
+	for _, marker := range []string{"", peerPrompt} {
+		st := tracker.Poll(curAfterInit, marker)
+		if !st.Found {
+			t.Fatalf("marker=%q: expected Found=true, got %+v", marker, st)
+		}
+		if !st.SawUserInput {
+			t.Fatalf("marker=%q: expected SawUserInput=true, got %+v", marker, st)
+		}
+		if !st.SawLocalUserInput {
+			t.Fatalf("marker=%q: expected sticky SawLocalUserInput=true, got %+v", marker, st)
+		}
+		if st.UserInputCount != 2 {
+			t.Fatalf("marker=%q: UserInputCount = %d, want 2 (%+v)", marker, st.UserInputCount, st)
+		}
+	}
+}

@@ -278,6 +278,24 @@ func parseAgyTranscript(path string, cursor Cursor, promptMarker string) State {
 		}
 	}
 
+	// Scan every USER_INPUT event after the cursor before marker filtering so
+	// background follow-up privacy checks can distinguish the single original
+	// peers-bridge prompt from any later/local input.
+	for _, ev := range events {
+		if asString(ev.obj["type"]) != "USER_INPUT" {
+			continue
+		}
+		uText := strings.TrimSpace(agyEventContent(path, ev.idx, ev.obj))
+		state.SawUserInput = true
+		state.UserInputCount++
+		if uText != "" {
+			state.LastUserPrompt = uText
+			if !isPeersBridgeUserInput(uText) {
+				state.SawLocalUserInput = true
+			}
+		}
+	}
+
 	marker := normalizePromptMarker(promptMarker)
 	if marker != "" {
 		markerPos := -1
