@@ -375,6 +375,8 @@ class PeerInfo {
     this.avatarCharacter = '',
     this.avatarShape = '',
     this.avatarColor = '',
+    this.backendStatus,
+    this.backendError,
   }) : _updateMode = updateMode;
 
   final String id;
@@ -421,6 +423,8 @@ class PeerInfo {
   final String avatarCharacter;
   final String avatarShape;
   final String avatarColor;
+  final String? backendStatus;
+  final String? backendError;
 
   static const Set<String> _remoteBridgeAdapters = {
     'openbot_bridge.py',
@@ -446,6 +450,16 @@ class PeerInfo {
 
   bool get isWorking => activity.toLowerCase() == 'working';
   bool get isWaiting => activity.toLowerCase() == 'waiting';
+  bool get isBackendDegraded =>
+      status.toLowerCase() == 'online' &&
+      (backendStatus?.trim().toLowerCase() == 'degraded');
+  bool get supportsReconnect {
+    final k = (kind ?? '').toLowerCase();
+    return k == 'openbot-host' ||
+        k == 'openbot' ||
+        (hostId != null && hostId!.trim().isNotEmpty) ||
+        isBackendDegraded;
+  }
 
   String get updateMode {
     final explicit = _updateMode?.trim();
@@ -554,6 +568,8 @@ class PeerInfo {
       avatarCharacter: avatarCharacter,
       avatarShape: avatarShape,
       avatarColor: avatarColor,
+      backendStatus: backendStatus,
+      backendError: backendError,
     );
   }
 
@@ -602,6 +618,8 @@ class PeerInfo {
     String? avatarCharacter,
     String? avatarShape,
     String? avatarColor,
+    String? backendStatus,
+    String? backendError,
   }) {
     return PeerInfo(
       id: id ?? this.id,
@@ -649,6 +667,8 @@ class PeerInfo {
       avatarCharacter: avatarCharacter ?? this.avatarCharacter,
       avatarShape: avatarShape ?? this.avatarShape,
       avatarColor: avatarColor ?? this.avatarColor,
+      backendStatus: backendStatus ?? this.backendStatus,
+      backendError: backendError ?? this.backendError,
     );
   }
 
@@ -744,6 +764,8 @@ class PeerInfo {
       avatarCharacter: (json['avatar_character'] ?? '').toString().trim(),
       avatarShape: (json['avatar_shape'] ?? '').toString().trim(),
       avatarColor: (json['avatar_color'] ?? '').toString().trim(),
+      backendStatus: _stringOrNull(json['backend_status']),
+      backendError: _stringOrNull(json['backend_error']),
     );
   }
 }
@@ -1725,6 +1747,43 @@ class PeerUpdateResult {
           _stringOrNull(json['target_id']) ?? _stringOrNull(json['peer_id']),
       roomId: _stringOrNull(json['room_id']),
       messageId: messageId,
+    );
+  }
+}
+
+/// Result of `POST /peers/<id>/reconnect` (with `/api/peers/<id>/reconnect`
+/// fallback on 404/405). Used for one-tap backend connection probes (`probe`)
+/// and bridge process restarts (`restart`).
+class PeerReconnectResult {
+  const PeerReconnectResult({
+    required this.ok,
+    this.targetId,
+    this.mode = 'probe',
+    this.deliveredVia,
+    this.error,
+  });
+
+  final bool ok;
+  final String? targetId;
+  final String mode;
+  final String? deliveredVia;
+  final String? error;
+
+  factory PeerReconnectResult.fromJson(
+    Map<String, dynamic> json, {
+    bool? ok,
+    String? fallbackTargetId,
+    String fallbackMode = 'probe',
+  }) {
+    return PeerReconnectResult(
+      ok: ok ?? json['ok'] == true,
+      targetId:
+          _stringOrNull(json['target_id']) ??
+          _stringOrNull(json['peer_id']) ??
+          fallbackTargetId,
+      mode: _stringOrNull(json['mode']) ?? fallbackMode,
+      deliveredVia: _stringOrNull(json['delivered_via']),
+      error: _stringOrNull(json['error'] ?? json['message'] ?? json['detail']),
     );
   }
 }
