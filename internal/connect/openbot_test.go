@@ -72,6 +72,7 @@ func TestDynamicOpenBotAgentsRefreshThrottleAndFailurePreservesAgents(t *testing
 	ob.APIURL = openbotTS.URL
 	host := NewDynamicOpenBotHost(hc, ob, "OpenBot-Mac")
 	host.AgentsRefreshInterval = time.Hour
+	host.AgentsFailureRetryCooldown = 5 * time.Millisecond
 
 	if err := host.refreshAgentsDue(context.Background()); err != nil {
 		t.Fatal(err)
@@ -96,6 +97,16 @@ func TestDynamicOpenBotAgentsRefreshThrottleAndFailurePreservesAgents(t *testing
 	if got := atomic.LoadInt32(&calls); got != 2 {
 		t.Fatalf("failure calls=%d", got)
 	}
+	status, backendErr := hc.BackendHealth()
+	if status != "degraded" || backendErr == "" {
+		t.Fatalf("failure backend health=(%q,%q)", status, backendErr)
+	}
+	if err := host.refreshAgentsDue(context.Background()); err != nil {
+		t.Fatalf("failure retry cooldown should suppress without error: %v", err)
+	}
+	if got := atomic.LoadInt32(&calls); got != 2 {
+		t.Fatalf("failure retry cooldown calls=%d", got)
+	}
 	host.mu.RLock()
 	agents := append([]openBotAgentInfo(nil), host.agents...)
 	host.mu.RUnlock()
@@ -105,6 +116,19 @@ func TestDynamicOpenBotAgentsRefreshThrottleAndFailurePreservesAgents(t *testing
 	sharedAgents := hc.AgentsSnapshot()
 	if len(sharedAgents) != 1 || sharedAgents[0].ID != "agent-a" {
 		t.Fatalf("hub agents were not preserved: %+v", sharedAgents)
+	}
+
+	atomic.StoreInt32(&fail, 0)
+	time.Sleep(20 * time.Millisecond)
+	if err := host.refreshAgentsDue(context.Background()); err != nil {
+		t.Fatalf("failure cooldown retry: %v", err)
+	}
+	if got := atomic.LoadInt32(&calls); got != 3 {
+		t.Fatalf("retry success calls=%d", got)
+	}
+	status, backendErr = hc.BackendHealth()
+	if status != "ok" || backendErr != "" {
+		t.Fatalf("success backend health=(%q,%q)", status, backendErr)
 	}
 }
 

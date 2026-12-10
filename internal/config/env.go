@@ -146,6 +146,14 @@ func Resolve(opts Options) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	for k, v := range vals {
+		if k == "" || v == "" {
+			continue
+		}
+		if _, exists := os.LookupEnv(k); !exists {
+			_ = os.Setenv(k, v)
+		}
+	}
 	get := func(flag, key string) string {
 		if strings.TrimSpace(flag) != "" {
 			return strings.TrimSpace(flag)

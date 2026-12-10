@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -101,11 +102,15 @@ type Message struct {
 }
 
 type HeartbeatResponse struct {
-	OK              bool         `json:"ok"`
-	Reregister      bool         `json:"reregister"`
-	BundleVersion   string       `json:"bundle_version"`
-	UpdateRequested bool         `json:"update_requested"`
-	ServedPeers     []ServedPeer `json:"served_peers"`
+	OK                   bool         `json:"ok"`
+	Reregister           bool         `json:"reregister"`
+	BundleVersion        string       `json:"bundle_version"`
+	UpdateRequested      bool         `json:"update_requested"`
+	ServedPeers          []ServedPeer `json:"served_peers"`
+	ReconnectRequested   bool         `json:"reconnect_requested,omitempty"`
+	ReconnectMode        string       `json:"reconnect_mode,omitempty"`
+	ReconnectSeq         int64        `json:"reconnect_seq,omitempty"`
+	ReconnectRequestedAt string       `json:"reconnect_requested_at,omitempty"`
 }
 
 type ServedPeer struct {
@@ -211,21 +216,60 @@ func (e Event) InterruptPayload() (peerID string, seq int64, typ string) {
 	return "", 0, ""
 }
 
+type reconnectEventPayload struct {
+	PeerID          string `json:"peer_id"`
+	RequestedPeerID string `json:"requested_peer_id"`
+	Mode            string `json:"mode"`
+	Seq             int64  `json:"seq"`
+	RequestedAt     string `json:"requested_at"`
+}
+
+func (e Event) reconnectPayload() (reconnectEventPayload, bool) {
+	var obj reconnectEventPayload
+	if err := json.Unmarshal([]byte(e.Data), &obj); err != nil {
+		return reconnectEventPayload{}, false
+	}
+	return obj, true
+}
+
+func (e Event) ReconnectPayload() (peerID string, mode string, seq int64, ok bool) {
+	obj, ok := e.reconnectPayload()
+	if !ok {
+		return "", "", 0, false
+	}
+	peerID = strings.TrimSpace(obj.RequestedPeerID)
+	if peerID == "" {
+		peerID = strings.TrimSpace(obj.PeerID)
+	}
+	return peerID, strings.ToLower(strings.TrimSpace(obj.Mode)), obj.Seq, true
+}
+
+func (e Event) ReconnectRequestedAt() string {
+	obj, ok := e.reconnectPayload()
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(obj.RequestedAt)
+}
+
 type Client struct {
-	BaseURL  string
-	Auth     string
-	Name     string
-	Summary  string
-	StateDir string
-	Kind     string
-	Role     string
-	HostID   string
-	AgentID  string
-	Agents   []AgentSpec
-	PID      int
-	HTTP     *http.Client
-	mu       sync.RWMutex
-	peerID   string
+	BaseURL       string
+	Auth          string
+	Name          string
+	Summary       string
+	StateDir      string
+	Kind          string
+	Role          string
+	HostID        string
+	AgentID       string
+	Agents        []AgentSpec
+	PID           int
+	HTTP          *http.Client
+	mu                sync.RWMutex
+	peerID            string
+	backendStatus     string
+	backendError      string
+	heartbeatObserver func(*HeartbeatResponse)
 }
 
 func New(cfg config.Config) *Client {
@@ -437,11 +481,15 @@ func (c *Client) loadPeerID() string {
 // Clone copies the immutable connection/identity configuration without
 // copying locks or the persisted runtime peer ID.
 func (c *Client) Clone() *Client {
-	return &Client{
+	backendStatus, backendError := c.BackendHealth()
+	clone := &Client{
 		BaseURL: c.BaseURL, Auth: c.Auth, Name: c.Name, Summary: c.Summary,
 		StateDir: c.StateDir, Kind: c.Kind, Role: c.Role, HostID: c.HostID,
 		AgentID: c.AgentID, Agents: c.AgentsSnapshot(), PID: c.PID, HTTP: c.HTTP,
 	}
+	clone.backendStatus = backendStatus
+	clone.backendError = backendError
+	return clone
 }
 
 func cloneAgentSpecs(agents []AgentSpec) []AgentSpec {
@@ -462,6 +510,52 @@ func (c *Client) AgentsSnapshot() []AgentSpec {
 func (c *Client) SetAgents(agents []AgentSpec) {
 	c.mu.Lock()
 	c.Agents = cloneAgentSpecs(agents)
+	c.mu.Unlock()
+}
+
+var (
+	backendBearerPattern = regexp.MustCompile(`(?i)\bBearer\s+[^\s,;]+`)
+	backendTokenPattern  = regexp.MustCompile(`(?i)\b((?:api[_-]?)?token|access[_-]?token|auth[_-]?token)(\s*[=:]\s*)[^\s&]+`)
+)
+
+func sanitizeBackendError(errMsg string) string {
+	errMsg = strings.TrimSpace(errMsg)
+	if errMsg == "" {
+		return ""
+	}
+	errMsg = backendBearerPattern.ReplaceAllString(errMsg, "Bearer [redacted]")
+	errMsg = backendTokenPattern.ReplaceAllString(errMsg, "${1}${2}[redacted]")
+	return textutil.TruncateRunes(errMsg, 300)
+}
+
+func (c *Client) SetBackendHealth(status, errMsg string) {
+	normalized := ""
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "ok", "degraded":
+		normalized = strings.ToLower(strings.TrimSpace(status))
+	}
+	if normalized == "ok" {
+		errMsg = ""
+	} else if normalized == "degraded" {
+		errMsg = sanitizeBackendError(errMsg)
+	} else {
+		errMsg = ""
+	}
+	c.mu.Lock()
+	c.backendStatus = normalized
+	c.backendError = errMsg
+	c.mu.Unlock()
+}
+
+func (c *Client) BackendHealth() (string, string) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.backendStatus, c.backendError
+}
+
+func (c *Client) SetHeartbeatObserver(fn func(*HeartbeatResponse)) {
+	c.mu.Lock()
+	c.heartbeatObserver = fn
 	c.mu.Unlock()
 }
 
@@ -512,6 +606,12 @@ func (c *Client) registerPayload(saved string) map[string]any {
 	}
 	if saved != "" {
 		p["peer_id"] = saved
+	}
+	if status, errMsg := c.BackendHealth(); status != "" {
+		p["backend_status"] = status
+		if status == "ok" || errMsg != "" {
+			p["backend_error"] = errMsg
+		}
 	}
 	merge(p, clientMeta())
 	return p
@@ -617,12 +717,26 @@ func (c *Client) Heartbeat(ctx context.Context, id, updateStatus, updateDetail s
 	if updateDetail != "" {
 		body["update_detail"] = updateDetail
 	}
+	if status, errMsg := c.BackendHealth(); status != "" {
+		body["backend_status"] = status
+		if status == "ok" || errMsg != "" {
+			body["backend_error"] = errMsg
+		}
+	}
 	var out HeartbeatResponse
 	if err := c.JSON(ctx, "POST", "/heartbeat", body, &out); err != nil {
 		if IsHTTPStatus(err, 410) {
 			_ = c.ClearPeerID()
 		}
 		return nil, err
+	}
+	c.mu.RLock()
+	observer := c.heartbeatObserver
+	ownPeerID := c.peerID
+	c.mu.RUnlock()
+	if observer != nil && (ownPeerID == "" || id == ownPeerID) {
+		hbCopy := out
+		observer(&hbCopy)
 	}
 	return &out, nil
 }

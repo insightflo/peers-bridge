@@ -839,3 +839,112 @@ func TestClientFallsBackToAPIRoutesOnLegacyPlainTextGET(t *testing.T) {
 		}
 	}
 }
+
+func TestBackendHealthHeartbeatRegisterSerializationAndRedaction(t *testing.T) {
+	var muCaptures struct {
+		register  map[string]any
+		heartbeat []map[string]any
+	}
+	var registerCount int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		var payload map[string]any
+		_ = json.Unmarshal(b, &payload)
+		switch r.URL.Path {
+		case "/register":
+			muCaptures.register = payload
+			atomic.AddInt32(&registerCount, 1)
+			fmt.Fprint(w, `{"id":"health-peer"}`)
+		case "/heartbeat":
+			muCaptures.heartbeat = append(muCaptures.heartbeat, payload)
+			fmt.Fprint(w, `{"ok":true,"reconnect_requested":true,"reconnect_mode":"restart","reconnect_seq":77,"reconnect_requested_at":"2026-12-10T00:00:00Z"}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer ts.Close()
+	c := testClient(ts.URL)
+	defer c.close()
+
+	secretErr := "OpenBot API unreachable token=secret-token Authorization: Bearer bearer-secret " + strings.Repeat("x", 320)
+	c.SetBackendHealth("degraded", secretErr)
+	if _, err := c.Register(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if atomic.LoadInt32(&registerCount) != 1 {
+		t.Fatalf("register count=%d", registerCount)
+	}
+	if muCaptures.register["backend_status"] != "degraded" {
+		t.Fatalf("register backend payload=%v", muCaptures.register)
+	}
+	errText, _ := muCaptures.register["backend_error"].(string)
+	if strings.Contains(errText, "secret-token") || strings.Contains(errText, "bearer-secret") {
+		t.Fatalf("backend error leaked secret: %q", errText)
+	}
+	if !strings.Contains(errText, "token=[redacted]") || !strings.Contains(errText, "Bearer [redacted]") {
+		t.Fatalf("backend error was not redacted: %q", errText)
+	}
+	if got := len([]rune(errText)); got > 300 {
+		t.Fatalf("backend error length=%d", got)
+	}
+
+	hb, err := c.Heartbeat(context.Background(), c.PeerID(), "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hb.ReconnectRequested || hb.ReconnectMode != "restart" || hb.ReconnectSeq != 77 || hb.ReconnectRequestedAt != "2026-12-10T00:00:00Z" {
+		t.Fatalf("reconnect heartbeat response=%+v", hb)
+	}
+	if len(muCaptures.heartbeat) != 1 || muCaptures.heartbeat[0]["backend_status"] != "degraded" {
+		t.Fatalf("heartbeat payloads=%v", muCaptures.heartbeat)
+	}
+
+	c.SetBackendHealth("ok", "ignored")
+	if _, err := c.Heartbeat(context.Background(), c.PeerID(), "", ""); err != nil {
+		t.Fatal(err)
+	}
+	last := muCaptures.heartbeat[len(muCaptures.heartbeat)-1]
+	if last["backend_status"] != "ok" {
+		t.Fatalf("ok heartbeat payload=%v", last)
+	}
+	if value, exists := last["backend_error"]; !exists || value != "" {
+		t.Fatalf("ok heartbeat backend_error=%v exists=%v", value, exists)
+	}
+	status, errMsg := c.BackendHealth()
+	if status != "ok" || errMsg != "" {
+		t.Fatalf("backend health=(%q,%q)", status, errMsg)
+	}
+}
+
+func TestSSEReconnectRequestedPayload(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "event: peer_reconnect_requested\ndata: {\"peer_id\":\"host-1\",\"requested_peer_id\":\"child-1\",\"mode\":\"RESTART\",\"seq\":42,\"requested_at\":\"2026-12-10T01:02:03Z\"}\n\n")
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+	}))
+	defer ts.Close()
+	c := testClient(ts.URL)
+	defer c.close()
+	ch := make(chan Event, 1)
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	_ = c.StreamEvents(ctx, "child-1", func(e Event) {
+		if e.Name == "peer_reconnect_requested" {
+			ch <- e
+		}
+	})
+	select {
+	case e := <-ch:
+		peerID, mode, seq, ok := e.ReconnectPayload()
+		if !ok || peerID != "child-1" || mode != "restart" || seq != 42 {
+			t.Fatalf("reconnect payload=(%q,%q,%d,%v)", peerID, mode, seq, ok)
+		}
+		if got := e.ReconnectRequestedAt(); got != "2026-12-10T01:02:03Z" {
+			t.Fatalf("requested_at=%q", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no reconnect sse event")
+	}
+}

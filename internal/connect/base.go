@@ -314,12 +314,16 @@ type Daemon struct {
 	WakeCheckInterval    time.Duration
 	WakeJumpThreshold    time.Duration
 	UpdateRequest        func()
+	ReconnectRequest     func(mode string)
 	Logger               func(string)
 	OnWake               func(jump time.Duration)
 	SkipRegisterIfOnline bool
 	SkipUnregisterOnExit bool
-	lastInterruptSeq     int64
-	mu                   sync.Mutex
+	lastInterruptSeq        int64
+	lastReconnectSeq        int64
+	lastReconnectAt         string
+	heartbeatObserverActive bool
+	mu                      sync.Mutex
 	processes            map[int]*processEntry
 	interruptPending     bool
 	wakeCh               chan struct{}
@@ -484,6 +488,18 @@ func (d *Daemon) log(s string) {
 	}
 }
 
+func (d *Daemon) SetSkipUnregisterOnExit(skip bool) {
+	d.mu.Lock()
+	d.SkipUnregisterOnExit = skip
+	d.mu.Unlock()
+}
+
+func (d *Daemon) shouldSkipUnregisterOnExit() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.SkipUnregisterOnExit
+}
+
 func (d *Daemon) RegisterProcess(pid int, terminate, kill func() error) {
 	d.mu.Lock()
 	d.processes[pid] = &processEntry{kill: kill, terminate: terminate}
@@ -544,6 +560,67 @@ func (d *Daemon) handleInterruptSeq(seq int64, reason string) bool {
 	return true
 }
 
+func normalizeReconnectMode(mode string) string {
+	if strings.EqualFold(strings.TrimSpace(mode), "restart") {
+		return "restart"
+	}
+	return "probe"
+}
+
+func (d *Daemon) attachHeartbeatObserver() func() {
+	if d.Hub == nil {
+		return func() {}
+	}
+	d.mu.Lock()
+	d.heartbeatObserverActive = true
+	d.mu.Unlock()
+	d.Hub.SetHeartbeatObserver(func(hb *hub.HeartbeatResponse) {
+		if hb != nil && hb.ReconnectRequested {
+			d.handleReconnect(hb.ReconnectSeq, hb.ReconnectMode, hb.ReconnectRequestedAt)
+		}
+	})
+	return func() {
+		d.Hub.SetHeartbeatObserver(nil)
+		d.mu.Lock()
+		d.heartbeatObserverActive = false
+		d.mu.Unlock()
+	}
+}
+
+func (d *Daemon) handleHeartbeatReconnect(hb *hub.HeartbeatResponse) {
+	if hb == nil || !hb.ReconnectRequested {
+		return
+	}
+	d.mu.Lock()
+	observed := d.heartbeatObserverActive
+	d.mu.Unlock()
+	if observed {
+		return
+	}
+	d.handleReconnect(hb.ReconnectSeq, hb.ReconnectMode, hb.ReconnectRequestedAt)
+}
+
+func (d *Daemon) handleReconnect(seq int64, mode, requestedAt string) {
+	mode = normalizeReconnectMode(mode)
+	requestedAt = strings.TrimSpace(requestedAt)
+	d.mu.Lock()
+	duplicate := seq > 0 && seq == d.lastReconnectSeq
+	if !duplicate && seq > 0 && seq < d.lastReconnectSeq && (requestedAt == "" || requestedAt <= d.lastReconnectAt) {
+		duplicate = true
+	}
+	if duplicate {
+		d.mu.Unlock()
+		return
+	}
+	d.lastReconnectSeq = seq
+	d.lastReconnectAt = requestedAt
+	callback := d.ReconnectRequest
+	d.mu.Unlock()
+	if callback != nil {
+		go callback(mode)
+	}
+}
+
 func (d *Daemon) handleEvent(ev hub.Event, peerID string) bool {
 	pid, seq, typ := ev.InterruptPayload()
 	if ev.Name == "wake" && typ != "interrupt" {
@@ -563,6 +640,12 @@ func (d *Daemon) handleEvent(ev hub.Event, peerID string) bool {
 			} else {
 				d.Interrupt("hub")
 			}
+		}
+	}
+	if ev.Name == "peer_reconnect_requested" {
+		reconnectPeerID, mode, reconnectSeq, ok := ev.ReconnectPayload()
+		if ok && (reconnectPeerID == "" || reconnectPeerID == peerID || reconnectPeerID == d.Hub.PeerID()) {
+			d.handleReconnect(reconnectSeq, mode, ev.ReconnectRequestedAt())
 		}
 	}
 	if ev.Name == "peer_update_requested" && d.UpdateRequest != nil {
@@ -698,6 +781,7 @@ func (d *Daemon) heartbeatOnce(ctx context.Context) error {
 	if hb.UpdateRequested && d.UpdateRequest != nil {
 		d.UpdateRequest()
 	}
+	d.handleHeartbeatReconnect(hb)
 	return nil
 }
 
@@ -720,11 +804,13 @@ func (d *Daemon) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
 	sse := d.newSSESupervisor()
 	d.setActiveSSE(sse)
+	detachHeartbeatObserver := d.attachHeartbeatObserver()
 	defer func() {
 		cancel()
 		wg.Wait()
+		detachHeartbeatObserver()
 		d.setActiveSSE(nil)
-		if !d.SkipUnregisterOnExit {
+		if !d.shouldSkipUnregisterOnExit() {
 			_, _ = d.Hub.Unregister(context.Background(), d.Hub.PeerID())
 		}
 	}()
