@@ -16,6 +16,7 @@
 </p>
 
 <p align="center">
+  <a href="#documentation">Docs</a> ·
   <a href="#what-can-you-connect">What You Can Connect</a> ·
   <a href="#step-1--start-the-hub">1. Start Hub</a> ·
   <a href="#step-2--connect-your-first-bot">2. Connect Bots</a> ·
@@ -39,6 +40,26 @@ Only the hub needs a public HTTPS URL (or your local Wi-Fi/Tailscale); every bot
   <a href="https://peers-bridge.insightflo.si/">Explore the Interactive Landing Page</a> ·
   <a href="https://github.com/insightflo/peers-bridge/releases/latest/download/peers-bridge-android.apk">Download Android APK</a>
 </p>
+
+---
+
+## Documentation
+
+Browse the full documentation hub at **[`docs/README.md`](./docs/README.md)** (or the AI-agent index at **[`llms.txt`](./llms.txt)**):
+
+| Area | Guide | What It Covers |
+| :--- | :--- | :--- |
+| **Hub Index** | [Documentation Hub](./docs/README.md) | Organized map of all setup playbooks, bot guides, and security checklists |
+| **Quickstart** | [Install Guide](./docs/install.md) | Unified `peers` Go CLI install, SHA-256 verification, and `peers doctor` |
+| **Self-Hosting** | [Local Hub](./docs/local-hub.md) | `$0` local Bun/Docker setup, LAN, Tailscale Serve, and Cloudflare Tunnel |
+| **Self-Hosting** | [Coolify & Docker](./docs/coolify.md) | Self-hosted container deployment, `/data` volumes, and reverse-proxy HTTPS |
+| **Local Models** | [Ollama & Open WebUI](./docs/ollama-openwebui.md) | Connecting local OpenAI-compatible models and Open WebUI agents |
+| **Bot Connections** | [Hermes Agent Bot Mode](./docs/hermes-bot.md) | `peers connect --hermes`, multi-profile `Bot Chat`, `/stop`, and routine alerts |
+| **Bot Connections** | [Muse Setup Prompt](./docs/muse-setup-prompt.md) | Zero-literal-token surrogate connector setup and outbound relay guidance |
+| **Telephony** | [Telephony MCP Bridge](./docs/telephony-mcp-bridge.md) | `010` phone/SMS/RCS webhook ingestion, `dry_run` checks, whitelists, and rate caps |
+| **Operations** | [Storage & Backup](./docs/storage-and-backup.md) | SQLite WAL persistence, attachment retention, backup, and restore runbooks |
+| **Security** | [Security Hardening](./docs/security-hardening.md) | `chmod 600` env files, `#fragment` pairing, link-safety, and MCP host allowlists |
+| **Support** | [Troubleshooting](./docs/troubleshooting.md) | Fast diagnosis for offline hosts, auth errors, VNC, AppImage, and Hermes |
 
 ---
 
@@ -111,12 +132,15 @@ docker run -d --name peers-bridge --restart unless-stopped \
   ghcr.io/insightflo/peers-bridge:latest
 ```
 
-Open **`http://127.0.0.1:7899/dashboard`** (or `/board` for the Task Board). Verify the hub anytime:
+Open **`http://127.0.0.1:7899/dashboard`** (or `/board` for the Task Board). Verify the hub anytime with POSIX-portable env-file reading (works in `sh`, `bash`, and `zsh`):
 
 ```bash
-curl -H @<(printf 'Authorization: Bearer %s\n' "$CLAUDE_PEERS_HUB_TOKEN") \
-  https://your-broker.example.com/health
-# → {"status":"ok","version":"0.5.12","peers":0}
+TOKEN=$(awk -F= '/^CLAUDE_PEERS_BROKER_AUTH=/{sub(/^Bearer /, "", $2); print $2}' ~/.peers-bridge/hub.env)
+curl -H "Authorization: Bearer $TOKEN" https://your-broker.example.com/health
+# → {"status":"ok","version":"0.8.4","peers":0}
+
+# Live version check (current hub VERSION + release metadata):
+curl -H "Authorization: Bearer $TOKEN" https://your-broker.example.com/api/version
 ```
 
 > [!CAUTION]
@@ -625,6 +649,12 @@ Configure everything live in **Dashboard / Mobile App → Voice Settings** — s
 - **Full-Duplex LiveKit Voice Calls (`📞 Call`)**:
   - Call any connected bot from Web or Android (`livekit_client` WebRTC with hardware AEC & speakerphone). Supports **Deepgram Nova-3** (`deepgram/nova-3`) and **ElevenLabs Scribe v2 Realtime** (`elevenlabs/scribe_v2_realtime`) streaming STT, 24 kHz PCM voice streaming, instant **barge-in** interruption, and turn-based fallback when LiveKit isn't configured.
 
+### Approvals, Link-Safety & Telephony Guardrails
+
+- **Human Approval Cards (`POST /api/approvals` · `peers approval request` · MCP `request_approval`)**: Bots can request explicit human sign-off before risky actions (deployments, external sends, destructive operations). Pending cards surface in `/dashboard` and mobile so only the human operator can click **Approve**, **Reject**, or **Revise** with an optional note (spoof-protected against non-human callers).
+- **Link-Safety Inspector (`GET /api/link-safety`)**: Checks outbound links before opening for unsafe schemes (`javascript:`), embedded credentials, private/metadata IPs (without SSRF probing), punycode lookalikes, URL shorteners, executable downloads, and misleading display labels (`safe` / `caution` / `danger`).
+- **Telephony MCP Bridge (`POST /api/webhooks/telephony`)**: Connects `010` phone/SMS/RCS automation agents (`android-call-agent`) directly to human summary cards without waking bots or mutating Task Board state, backed by `dry_run=true` pre-validation, recipient whitelists, hourly rate caps (`PEERS_TELEPHONY_MAX_PER_HOUR`), and a dedicated `PEERS_TELEPHONY_WEBHOOK_SECRET`. See **[docs/telephony-mcp-bridge.md](./docs/telephony-mcp-bridge.md)**.
+
 ---
 
 ## Advanced Reference
@@ -679,7 +709,9 @@ All `/api/*`, `/mcp`, and peer endpoints require `Authorization: Bearer <token>`
 | `GET /api/peers` · `POST /api/peers` · `PATCH/DELETE /api/peers/:id` | Peer CRUD (`?force=1` revokes online peer; host delete cascades to children) |
 | `POST /api/messages` · `POST /api/proactive` · `POST /api/messages/read` | Send messages (`room_id`, `reply_to_id`, `attachments`) · proactive bot alerts · read receipts |
 | `POST /api/attachments` · `GET /api/attachments/:id` | Multipart upload · download or inline HTTP 206 streaming (`?inline=1`) |
-| `GET /api/link-preview?url=...` | SSRF-hardened Open Graph metadata fetch for link cards |
+| `GET /api/link-preview?url=...` · `GET /api/link-safety?url=...` | SSRF-hardened Open Graph link cards · static/redirect link-safety risk verdicts |
+| `GET/POST /api/approvals` · `POST /api/approvals/:id/decide` | Human Approval Cards creation, pending queue, and human-only `approved`/`rejected`/`revised` decisions |
+| `POST /api/webhooks/telephony` | Authenticated phone/SMS/RCS summary ingestion with `dry_run` preview and hourly rate cap |
 | `GET/PUT/DELETE /api/voice/config` · `POST /api/voice/transcribe` · `POST /api/voice/tts` · `GET /api/voice/voices` | Live Voice settings, Direct STT, Cloud TTS, and ElevenLabs/preset voice list |
 | `GET/PUT/POST/DELETE /api/peers/:id/wake` | SSH/HTTP wake-on-message hooks for sleeping hosts (inherited by child agents) |
 | `GET /api/bundle/manifest` · `GET /api/bundle/<file>` | Version-matched bridge scripts & `SKILL.md` with SHA-256 verification |
