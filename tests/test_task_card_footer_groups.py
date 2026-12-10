@@ -489,14 +489,27 @@ const CASES = [
         returnByValue: true,
       }, sessionId);
 
-      // 2) Desktop emulation: mobile=false + touch disabled -> (hover: hover) is true; normal button lifts to --btn-bg; danger uses rose / #be123c
+      // 2) Desktop emulation: mobile=false + touch disabled -> enable desktop hover via CDP where supported;
+      //    also inspect parsed @media (hover: hover) CSSOM rules + live resolved CSS variables so Ubuntu
+      //    headless Chrome without a physical mouse (where (hover: hover) stays false) still verifies exact RGB tokens.
       await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false }, sessionId);
+      try {
+        await cdp.send('Emulation.setEmitTouchEventsForMouse', { enabled: false }, sessionId);
+      } catch {}
       await cdp.send('Emulation.setDeviceMetricsOverride', {
         width: 1280,
         height: 1200,
         deviceScaleFactor: 1,
         mobile: false,
       }, sessionId);
+      try {
+        await cdp.send('Input.dispatchMouseEvent', {
+          type: 'mouseMoved',
+          x: 10,
+          y: 10,
+          pointerType: 'mouse',
+        }, sessionId);
+      } catch {}
       await cdp.send('CSS.forcePseudoState', {
         nodeId: statusBtnNode.nodeId,
         forcedPseudoClasses: ['hover'],
@@ -512,10 +525,69 @@ const CASES = [
           const db = document.querySelector('#card-in_progress .task-act-group--manage .task-act-danger');
           const scs = getComputedStyle(sb);
           const dcs = getComputedStyle(db);
+
+          let statusBgDecl = '';
+          let statusBorderDecl = '';
+          let dangerColorDecl = '';
+          let statusRuleMatched = false;
+          let dangerRuleMatched = false;
+          for (const sheet of Array.from(document.styleSheets)) {
+            let rules;
+            try { rules = sheet.cssRules; } catch { continue; }
+            for (const rule of Array.from(rules)) {
+              if (rule.type !== CSSRule.MEDIA_RULE) continue;
+              const cond = (rule.conditionText || (rule.media && rule.media.mediaText) || '').replace(/\\s+/g, ' ').trim();
+              if (!/^\\(\\s*hover\\s*:\\s*hover\\s*\\)$/i.test(cond)) continue;
+              for (const inner of Array.from(rule.cssRules)) {
+                if (inner.type !== CSSRule.STYLE_RULE) continue;
+                const selectors = inner.selectorText.split(',').map(s => s.trim()).filter(Boolean);
+                const matchesWithoutHover = (el) => selectors.some(sel => {
+                  if (!sel.includes(':hover')) return false;
+                  const baseSel = sel.replace(/:hover\\b/g, '');
+                  try { return el.matches(baseSel); } catch { return false; }
+                });
+                if (matchesWithoutHover(sb)) {
+                  const bg = inner.style.getPropertyValue('background-color').trim() || inner.style.getPropertyValue('background').trim();
+                  const bd = inner.style.getPropertyValue('border-top-color').trim() || inner.style.getPropertyValue('border-color').trim();
+                  if (bg) statusBgDecl = bg;
+                  if (bd) statusBorderDecl = bd;
+                  if (bg || bd) statusRuleMatched = true;
+                }
+                if (matchesWithoutHover(db)) {
+                  const col = inner.style.getPropertyValue('color').trim();
+                  if (col) {
+                    dangerColorDecl = col;
+                    dangerRuleMatched = true;
+                  }
+                }
+              }
+            }
+          }
+
+          const probe = document.createElement('span');
+          probe.style.display = 'inline-block';
+          probe.style.border = '1px solid transparent';
+          if (statusBgDecl) probe.style.background = statusBgDecl;
+          if (statusBorderDecl) probe.style.borderColor = statusBorderDecl;
+          if (dangerColorDecl) probe.style.color = dangerColorDecl;
+          sb.parentElement.appendChild(probe);
+          const pcs = getComputedStyle(probe);
+          const resolvedHoverRules = {
+            statusRuleMatched,
+            dangerRuleMatched,
+            statusBgDecl,
+            statusBorderDecl,
+            dangerColorDecl,
+            status: { bg: pcs.backgroundColor, border: pcs.borderTopColor },
+            danger: { color: pcs.color },
+          };
+          probe.remove();
+
           return {
             matchesHover: window.matchMedia('(hover: hover)').matches,
             status: { bg: scs.backgroundColor, border: scs.borderTopColor, color: scs.color },
             danger: { bg: dcs.backgroundColor, border: dcs.borderTopColor, color: dcs.color },
+            resolvedHoverRules,
           };
         })()`,
         returnByValue: true,
@@ -530,6 +602,7 @@ const CASES = [
         desktopMatchesHover: desktopStyle.result.value.matchesHover,
         desktopHoverStatus: desktopStyle.result.value.status,
         desktopHoverDanger: desktopStyle.result.value.danger,
+        resolvedHoverRules: desktopStyle.result.value.resolvedHoverRules,
       };
     }
 
@@ -955,25 +1028,40 @@ class TaskCardFooterBrowserGeometryTests(unittest.TestCase):
                 self.assertGreater(chk["after"]["svgRect"]["width"], 0.0)
 
     def test_touch_hover_suppression_and_desktop_hover_tokens(self) -> None:
-        # Dark theme
-        dark = self.results["hoverChecks"]["dark"]
-        self.assertFalse(dark["touchHoverStatus"]["matchesHover"])
-        self.assertEqual(dark["touchHoverStatus"]["border"], "rgba(0, 0, 0, 0)")
-        self.assertEqual(dark["touchHoverStatus"]["bg"], "rgba(0, 0, 0, 0)")
-        self.assertTrue(dark["desktopMatchesHover"])
-        self.assertEqual(dark["desktopHoverStatus"]["bg"], "rgb(20, 30, 45)")
-        self.assertEqual(dark["desktopHoverStatus"]["border"], "rgb(38, 50, 72)")
-        self.assertEqual(dark["desktopHoverDanger"]["color"], "rgb(251, 113, 133)")
+        expected_themes = (
+            ("dark", "rgb(20, 30, 45)", "rgb(38, 50, 72)", "rgb(251, 113, 133)"),
+            # Light theme (Gate 1 R2 Advisor polish: #be123c = rgb(190, 18, 60) exceeds WCAG AA 4.5:1)
+            ("light", "rgb(255, 255, 255)", "rgb(214, 224, 236)", "rgb(190, 18, 60)"),
+        )
+        for theme, exp_bg, exp_border, exp_danger_color in expected_themes:
+            with self.subTest(theme=theme):
+                data = self.results["hoverChecks"][theme]
 
-        # Light theme (Gate 1 R2 Advisor polish: #be123c = rgb(190, 18, 60) exceeds WCAG AA 4.5:1)
-        light = self.results["hoverChecks"]["light"]
-        self.assertFalse(light["touchHoverStatus"]["matchesHover"])
-        self.assertEqual(light["touchHoverStatus"]["border"], "rgba(0, 0, 0, 0)")
-        self.assertEqual(light["touchHoverStatus"]["bg"], "rgba(0, 0, 0, 0)")
-        self.assertTrue(light["desktopMatchesHover"])
-        self.assertEqual(light["desktopHoverStatus"]["bg"], "rgb(255, 255, 255)")
-        self.assertEqual(light["desktopHoverStatus"]["border"], "rgb(214, 224, 236)")
-        self.assertEqual(light["desktopHoverDanger"]["color"], "rgb(190, 18, 60)")
+                # Touch hover suppression ALWAYS runs and is asserted strictly
+                self.assertFalse(data["touchHoverStatus"]["matchesHover"])
+                self.assertEqual(data["touchHoverStatus"]["border"], "rgba(0, 0, 0, 0)")
+                self.assertEqual(data["touchHoverStatus"]["bg"], "rgba(0, 0, 0, 0)")
+
+                # Parsed @media (hover: hover) CSSOM rules + live resolved CSS variables ALWAYS verified
+                resolved = data["resolvedHoverRules"]
+                self.assertTrue(
+                    resolved["statusRuleMatched"],
+                    f"{theme}: missing @media (hover: hover) status hover rule",
+                )
+                self.assertTrue(
+                    resolved["dangerRuleMatched"],
+                    f"{theme}: missing @media (hover: hover) danger hover rule",
+                )
+                self.assertEqual(resolved["status"]["bg"], exp_bg)
+                self.assertEqual(resolved["status"]["border"], exp_border)
+                self.assertEqual(resolved["danger"]["color"], exp_danger_color)
+
+                # Direct :hover computed styles asserted strictly whenever (hover: hover) matches (e.g. macOS);
+                # Ubuntu headless Chrome with no physical mouse can report desktopMatchesHover === False.
+                if data["desktopMatchesHover"]:
+                    self.assertEqual(data["desktopHoverStatus"]["bg"], exp_bg)
+                    self.assertEqual(data["desktopHoverStatus"]["border"], exp_border)
+                    self.assertEqual(data["desktopHoverDanger"]["color"], exp_danger_color)
 
 
 if __name__ == "__main__":

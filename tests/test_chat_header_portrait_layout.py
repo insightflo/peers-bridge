@@ -581,7 +581,9 @@ class ChatHeaderPortraitBrowserGeometryTests(unittest.TestCase):
     def _assert_compact_2row_invariants(self, r: dict, label: str) -> None:
         self.assertLessEqual(r["main"]["width"], 980.5, f"{label}: expected .ktm-main <= 980px, got {r['main']}")
         self.assertLessEqual(r["title"]["height"], 32.0, f"{label}: title wrapped vertically: {r['title']}")
-        self.assertGreaterEqual(r["title"]["width"], 140.0, f"{label}: title crushed horizontally: {r['title']}")
+        # On Ubuntu headless Chrome without macOS Korean fonts, the single-line uncrushed title
+        # measures ~133.64px wide (vs ~148px on macOS and ~16px when crushed horizontally).
+        self.assertGreaterEqual(r["title"]["width"], 100.0, f"{label}: title crushed horizontally: {r['title']}")
         self.assertGreater(r["renameBtn"]["width"], 0.0, f"{label}: #ktmRenameBtn invisible")
         self.assertGreater(r["renameBtn"]["height"], 0.0, f"{label}: #ktmRenameBtn zero height")
         self.assertLessEqual(r["renameBtn"]["right"], r["head"]["right"] + 1.0, f"{label}: #ktmRenameBtn overflowed header")
