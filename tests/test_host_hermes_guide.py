@@ -129,7 +129,7 @@ class HostHermesGuideWebTests(unittest.TestCase):
         # KO/EN i18n bindings present
         self.assertIn("setTxt('#sidebarHostExplainer'", self.html)
         self.assertIn("setTxt('#registerHostBannerText'", self.html)
-        self.assertIn("setTxt('#registerOpenHostWizardBtn'", self.html)
+        self.assertIn("setTxt('#registerOpenHostWizardBtn .kub-lbl'", self.html)
         self.assertIn("Connect PC/Server Host", self.html)
 
     def test_register_dialog_hermes_option_prereqs_and_submit_guard(self) -> None:

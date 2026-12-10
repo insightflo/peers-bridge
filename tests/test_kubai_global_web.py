@@ -66,6 +66,27 @@ FORBIDDEN_OS_EMOJIS = (
     "⭐",
     "⌨️",
     "🗂",
+    "🏷️",
+    "🍎",
+    "🖥️",
+    "🔗",
+    "📷",
+    "🔊",
+    "📨",
+    "🎉",
+    "📖",
+    "📻",
+    "✋",
+    "↗️",
+    "🎲",
+    "🔐",
+    "🆔",
+    "🗑️",
+    "🗑",
+    "🔴",
+    "🟡",
+    "🟢",
+    "⚪",
 )
 
 REQUIRED_KUB_ICONS = (
@@ -118,6 +139,27 @@ REQUIRED_KUB_ICONS = (
     "shield",
     "keyboard",
     "pin",
+    "copy",
+    "tag",
+    "smartphone",
+    "link",
+    "qr",
+    "speaker",
+    "mic-off",
+    "hand",
+    "share",
+    "edit",
+    "target",
+    "spark",
+    "paperclip",
+    "gear",
+    "dice",
+    "book",
+    "mail",
+    "feather",
+    "id-card",
+    "user",
+    "alert",
 )
 
 EXPECTED_GLOBAL_KUBAI_KEYFRAMES = (
@@ -316,11 +358,62 @@ class KubaiGlobalWebStaticTests(unittest.TestCase):
             "activityFeedDialog": _extract_element_block(self.html, '<dialog id="activityFeedDialog"', "dialog"),
             "cmdPaletteDialog": _extract_element_block(self.html, '<dialog id="cmdPaletteDialog"', "dialog"),
             "mobileMenuDialog": _extract_element_block(self.html, '<dialog id="mobileMenuDialog"', "dialog"),
+            "installAppDialog": _extract_element_block(self.html, '<dialog id="installAppDialog"', "dialog"),
+            "updateDialog": _extract_element_block(self.html, '<dialog id="updateDialog"', "dialog"),
+            "peerUpdateDialog": _extract_element_block(self.html, '<dialog id="peerUpdateDialog"', "dialog"),
+            "taskDialog": _extract_element_block(self.html, '<dialog id="taskDialog"', "dialog"),
+            "mcpDialog": _extract_element_block(self.html, '<dialog id="mcpDialog"', "dialog"),
+            "tokenDialog": _extract_element_block(self.html, '<dialog id="tokenDialog"', "dialog"),
+            "voiceSettingsDialog": _extract_element_block(self.html, '<dialog id="voiceSettingsDialog"', "dialog"),
+            "telephonySettingsDialog": _extract_element_block(self.html, '<dialog id="telephonySettingsDialog"', "dialog"),
+            "linkSafetyDialog": _extract_element_block(self.html, '<dialog id="linkSafetyDialog"', "dialog"),
+            "mediaLightbox": _extract_element_block(self.html, '<dialog id="mediaLightbox"', "dialog"),
+            "svcGuideDialog": _extract_element_block(self.html, '<dialog id="svcGuideDialog"', "dialog"),
+            "onboardingDialog": _extract_element_block(self.html, '<dialog id="onboardingDialog"', "dialog"),
+            "peerHistoryDialog": _extract_element_block(self.html, '<dialog id="peerHistoryDialog"', "dialog"),
+            "voiceCallOverlay": _extract_element_block(self.html, '<dialog id="voiceCallOverlay"', "dialog"),
+            "pwaFilePreviewDialog": _extract_element_block(self.html, '<dialog id="pwaFilePreviewDialog"', "dialog"),
+            "getStartedDialog": _extract_element_block(self.html, '<dialog id="getStartedDialog"', "dialog"),
+            "hostCliManagerDialog": _extract_element_block(self.html, '<dialog id="hostCliManagerDialog"', "dialog"),
+            "botAvatarDialog": _extract_element_block(self.html, '<dialog id="botAvatarDialog"', "dialog"),
         }
         for name, snippet in surfaces.items():
             for emoji in FORBIDDEN_OS_EMOJIS:
                 with self.subTest(surface=name, emoji=emoji):
                     self.assertNotIn(emoji, snippet, f"OS emoji {emoji!r} still present in {name}")
+
+        # Verify #registerDialog non-<option> controls use Kubai icon slots and ZERO OS emojis
+        reg_dialog = _extract_element_block(self.html, '<dialog id="registerDialog"', "dialog")
+        reg_no_options = re.sub(r"<option\b[^>]*>.*?</option>", "", reg_dialog, flags=re.S | re.I)
+        for emoji in FORBIDDEN_OS_EMOJIS:
+            with self.subTest(surface="registerDialog_non_option", emoji=emoji):
+                self.assertNotIn(emoji, reg_no_options, f"OS emoji {emoji!r} still present in #registerDialog outside <option>")
+        for ico in ("host", "bot", "feather"):
+            self.assertIn(f'data-kub-ico="{ico}"', reg_no_options)
+
+        # Verify every polished dialog embeds at least one Kubai icon slot
+        for dlg_name in (
+            "installAppDialog",
+            "updateDialog",
+            "peerUpdateDialog",
+            "taskDialog",
+            "mcpDialog",
+            "tokenDialog",
+            "voiceSettingsDialog",
+            "telephonySettingsDialog",
+            "linkSafetyDialog",
+            "mediaLightbox",
+            "svcGuideDialog",
+            "onboardingDialog",
+            "peerHistoryDialog",
+            "voiceCallOverlay",
+            "pwaFilePreviewDialog",
+            "getStartedDialog",
+            "hostCliManagerDialog",
+            "botAvatarDialog",
+        ):
+            with self.subTest(dialog_has_kub_slot=dlg_name):
+                self.assertIn('class="kub-ico-slot" data-kub-ico="', surfaces[dlg_name])
 
         # Audit .topline buttons: inline Kubai line-duo SVGs + explicit aria-label
         top_audit = _SurfaceButtonAudit()
@@ -725,6 +818,289 @@ console.log(JSON.stringify({
         self.assertEqual(res["koLabels"]["boardViewKanbanBtn"], "보드")
         self.assertEqual(res["enLabels"]["topoCtxChatBtn"], "Open Chat")
         self.assertEqual(res["koLabels"]["topoCtxChatBtn"], "대화방 열기")
+
+    def test_dialog_ko_en_i18n_preserves_kubai_svgs_without_restoring_emojis(self) -> None:
+        i18n_start = self.html.index("const I18N = Object.freeze({")
+        i18n_end = self.html.index("// Untrusted strings", i18n_start)
+        i18n_src = self.html[i18n_start:i18n_end]
+
+        factory_start = self.html.index("const KUB_SVG_NS = 'http://www.w3.org/2000/svg';")
+        factory_end = self.html.index("function status(", factory_start)
+        factory_src = self.html[factory_start:factory_end]
+
+        lang_start = self.html.index("function applyStaticLang()")
+        lang_end = self.html.index("function applyTheme(", lang_start)
+        lang_src = self.html[lang_start:lang_end]
+
+        res = _run_node_json(
+            r"""
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function makeNode(tag, ns = null) {
+ const attrs = {};
+ const children = [];
+ let _text = '';
+ const node = {
+  tagName: tag,
+  namespaceURI: ns,
+  attrs,
+  children,
+  dataset: {},
+  style: {},
+  hidden: false,
+  classList: {
+   _s: new Set(),
+   contains(c) { return this._s.has(c); },
+   toggle(c, f) { const n = f === undefined ? !this._s.has(c) : Boolean(f); if (n) this._s.add(c); else this._s.delete(c); },
+  },
+  setAttribute(k, v) { attrs[k] = String(v); if (k.startsWith('data-')) this.dataset[k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = String(v); },
+  getAttribute(k) { return k in attrs ? attrs[k] : null; },
+  appendChild(c) { children.push(c); return c; },
+  append(...cs) { children.push(...cs); },
+  replaceChildren(...cs) { children.length = 0; children.push(...cs); },
+  querySelector(sel) {
+   for (const c of children) {
+    if (sel.startsWith('.') && (c.attrs.class || '').split(/\s+/).includes(sel.slice(1))) return c;
+    const hit = c.querySelector ? c.querySelector(sel) : null;
+    if (hit) return hit;
+   }
+   return null;
+  },
+  querySelectorAll(sel) {
+   const out = [];
+   for (const c of children) {
+    if (sel === '[data-kub-ico]' && c.getAttribute('data-kub-ico')) out.push(c);
+    if (c.querySelectorAll) out.push(...c.querySelectorAll(sel));
+   }
+   return out;
+  },
+  get textContent() { return _text; },
+  set textContent(v) { _text = String(v); if (children.length) children.length = 0; },
+ };
+ return node;
+}
+
+const byId = {};
+const bySel = {};
+const i18nNodes = [];
+function makeDialogNode(id, iconName, lblText, i18nKey = '') {
+ const host = makeNode('div');
+ host.setAttribute('id', id);
+ if (i18nKey) { host.setAttribute('data-i18n', i18nKey); i18nNodes.push(host); }
+ const slot = makeNode('span');
+ slot.setAttribute('class', 'kub-ico-slot');
+ slot.setAttribute('data-kub-ico', iconName);
+ const lbl = makeNode('span');
+ lbl.setAttribute('class', 'kub-lbl');
+ lbl.textContent = lblText;
+ host.append(slot, lbl);
+ byId[id] = host;
+ bySel['#' + id] = host;
+ bySel['#' + id + ' .kub-lbl'] = lbl;
+ return host;
+}
+
+const document = {
+ documentElement: { lang: 'ko' },
+ createElementNS(ns, tag) { return makeNode(tag, ns); },
+ createElement(tag) { return makeNode(tag, null); },
+ getElementById(id) { return byId[id] || null; },
+ querySelector(sel) { return bySel[sel] || null; },
+ querySelectorAll(sel) {
+  if (sel === '[data-kub-ico]') {
+   const out = [];
+   for (const b of Object.values(byId)) out.push(...b.querySelectorAll('[data-kub-ico]'));
+   return out;
+  }
+  if (sel === '[data-i18n]') return i18nNodes;
+  return [];
+ },
+};
+const $ = id => document.getElementById(id);
+let lang = 'ko';
+let paused = false;
+let boardOpen = false;
+let inspectorCollapsed = true;
+let selected = '';
+let registerKind = 'service';
+let ktmReplyTo = null;
+const t = (ko, en) => (lang === 'ko' ? ko : en);
+const resolveLangToggleMeta = l => ({ label: l === 'ko' ? 'EN' : '한', ariaLabel: 'Switch language' });
+const setRegisterKind = () => {};
+const syncGithubStarUi = () => {};
+const renderMcpFormatTabLabels = () => {};
+const syncMcpCopyButton = (id, ko, en) => { setKubBtnLabel(id, t(ko, en)); };
+const renderTokenDialogMeta = () => {};
+const syncAutoReadBtnUi = () => {};
+const renderTelephonyPeerOptions = () => {};
+const renderTelephonyIfOpen = () => {};
+const renderLinkSafetyIfOpen = () => {};
+const syncThemeButton = () => {};
+const renderInstallWizard = () => {};
+const renderServiceGuideIfOpen = () => {};
+const renderOnboardingIfOpen = () => {};
+const renderMcpDialogIfOpen = () => {};
+const renderPeerUpdateIfOpen = () => {};
+const setKtmBtnLabel = () => {};
+byId.viewFilters = makeNode('nav');
+"""
+            + "\n"
+            + i18n_src
+            + "\n"
+            + factory_src
+            + "\n"
+            + lang_src
+            + r"""
+const dialogNodes = [
+ ['installAppTitle', 'mobile-install', '스마트폰 · PC 앱 설치', ''],
+ ['installApkDownloadBtn', 'download', '최신 Android 앱 (APK) 다운로드', ''],
+ ['updateDialogTitle', 'update-arrow', '앱 · 서버 버전 및 업데이트', ''],
+ ['updateServerHead', 'host', '허브 서버 업데이트', ''],
+ ['mcpDialogTitle', 'plug', '봇 연결하기', ''],
+ ['mcpCopyPicklePeerIdBtn', 'id-card', 'ID 복사 (Peer ID)', ''],
+ ['mcpCopyPickleTokenBtn', 'key', 'PW 복사 (허브 토큰)', ''],
+ ['savedTokenTitle', 'smartphone', '모바일 앱 연결용 복사', ''],
+ ['tokenSubmitBtn', 'plug', '연결 테스트 후 계속', ''],
+ ['voiceSettingsTitle', 'mic', '음성 입력 · 목소리 · 통화 설정', ''],
+ ['voiceTtsTestBtn', 'speaker', '음성 읽기 테스트', ''],
+ ['telephonySettingsTitle', 'phone', '전화·문자(010) 연동 설정', ''],
+ ['telephonyTestBtn', 'mail', '테스트 알림 보내기', ''],
+ ['registerOpenHostWizardBtn', 'host', '내 PC·서버(Host) 연결 안내', ''],
+ ['registerOpenHermesWizardBtn', 'feather', 'Hermes 3단계 연결 마법사 열기', ''],
+ ['linkSafetyTitle', 'link', '링크 안전 검사', ''],
+ ['mlbDownload', 'download', '다운로드', ''],
+ ['svcGuidePromptCopy', 'copy', '프롬프트 복사', ''],
+ ['obTitle', 'compass', 'peers-bridge 빠른 시작', 'onboarding.dialog.title'],
+ ['peerHistoryChatBtn', 'chat', '대화방 열기', ''],
+ ['gsDialogTitle', 'rocket', '시작하기', 'onboarding.gs.title'],
+ ['botAvDialogTitle', 'palette', '봇 아바타 설정', ''],
+ ['botAvRandomBtn', 'dice', '랜덤', ''],
+];
+for (const [id, ico, lbl, key] of dialogNodes) makeDialogNode(id, ico, lbl, key);
+hydrateKubaiIconSlots(document);
+
+lang = 'en';
+applyStaticLang();
+const enLabels = {};
+const enSvgOk = {};
+for (const [id] of dialogNodes) {
+ const n = byId[id];
+ const slot = n.querySelector('.kub-ico-slot');
+ enSvgOk[id] = Boolean(slot && slot.children.length === 1 && slot.children[0].tagName === 'svg' && slot.children[0].namespaceURI === SVG_NS);
+ enLabels[id] = n.querySelector('.kub-lbl').textContent;
+}
+
+lang = 'ko';
+applyStaticLang();
+const koLabels = {};
+const koSvgOk = {};
+for (const [id] of dialogNodes) {
+ const n = byId[id];
+ const slot = n.querySelector('.kub-ico-slot');
+ koSvgOk[id] = Boolean(slot && slot.children.length === 1 && slot.children[0].tagName === 'svg' && slot.children[0].namespaceURI === SVG_NS);
+ koLabels[id] = n.querySelector('.kub-lbl').textContent;
+}
+
+console.log(JSON.stringify({ enLabels, enSvgOk, koLabels, koSvgOk }));
+"""
+        )
+
+        for node_id, ok in res["enSvgOk"].items():
+            with self.subTest(dialog_en_svg=node_id):
+                self.assertTrue(ok, f"EN applyStaticLang erased Kubai SVG inside dialog #{node_id}")
+        for node_id, ok in res["koSvgOk"].items():
+            with self.subTest(dialog_ko_svg=node_id):
+                self.assertTrue(ok, f"KO applyStaticLang erased Kubai SVG inside dialog #{node_id}")
+
+        for lang_name, labels in (("en", res["enLabels"]), ("ko", res["koLabels"])):
+            for node_id, val in labels.items():
+                with self.subTest(dialog_lang=lang_name, node_id=node_id):
+                    self.assertTrue(val.strip(), f"Empty {lang_name} dialog label for #{node_id}")
+                    for emoji in FORBIDDEN_OS_EMOJIS:
+                        self.assertNotIn(emoji, val, f"{lang_name} dialog label #{node_id} restored emoji {emoji!r}")
+
+        self.assertEqual(res["enLabels"]["obTitle"], "peers-bridge Quick Start")
+        self.assertEqual(res["koLabels"]["obTitle"], "peers-bridge 빠른 시작")
+        self.assertEqual(res["enLabels"]["gsDialogTitle"], "Get started")
+        self.assertEqual(res["koLabels"]["gsDialogTitle"], "시작하기")
+        self.assertEqual(res["enLabels"]["botAvDialogTitle"], "Bot Avatar")
+        self.assertEqual(res["koLabels"]["botAvDialogTitle"], "봇 아바타 설정")
+
+    def test_no_root_settxt_or_textcontent_overwrite_on_kub_ico_slot_elements(self) -> None:
+        """Regression guard: no element containing a .kub-ico-slot may receive a root-level setTxt('#id', ...) write."""
+        clean_html = re.sub(r"<script\b[^>]*>.*?</script>", "", self.html, flags=re.S | re.I)
+        clean_html = re.sub(r"<style\b[^>]*>.*?</style>", "", clean_html, flags=re.S | re.I)
+
+        void_tags = {
+            "area", "base", "br", "col", "embed", "hr", "img",
+            "input", "link", "meta", "param", "source", "track", "wbr",
+        }
+
+        class _SlotTreeParser(HTMLParser):
+            def __init__(self) -> None:
+                super().__init__()
+                self.stack: list[list[object]] = []  # [tag, id, has_desc_slot, has_direct_slot]
+                self.ids_with_desc_slot: set[str] = set()
+                self.ids_with_direct_slot: set[str] = set()
+
+            def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+                ad = dict(attrs)
+                cls = set((ad.get("class") or "").split())
+                is_slot = "kub-ico-slot" in cls or "data-kub-ico" in ad
+                if is_slot and self.stack:
+                    self.stack[-1][3] = True
+                    for item in self.stack:
+                        item[2] = True
+                if tag.lower() in void_tags:
+                    return
+                self.stack.append([tag.lower(), ad.get("id") or "", False, False])
+
+            def handle_endtag(self, tag: str) -> None:
+                t = tag.lower()
+                for i in range(len(self.stack) - 1, -1, -1):
+                    if self.stack[i][0] == t:
+                        popped = self.stack[i:]
+                        del self.stack[i:]
+                        for item in popped:
+                            eid = str(item[1])
+                            if eid and item[2]:
+                                self.ids_with_desc_slot.add(eid)
+                            if eid and item[3]:
+                                self.ids_with_direct_slot.add(eid)
+                        break
+
+        parser = _SlotTreeParser()
+        parser.feed(clean_html)
+
+        self.assertGreaterEqual(len(parser.ids_with_direct_slot), 50)
+        self.assertIn("registerOpenHostWizardBtn", parser.ids_with_direct_slot)
+        self.assertIn("ktmOfflineSvcGuide", parser.ids_with_direct_slot)
+
+        # No root-level setTxt('#<id>', ...) may target any element containing a .kub-ico-slot
+        root_settxt_offenders: list[str] = []
+        for m in re.finditer(r"setTxt\(\s*(['\"])#([A-Za-z0-9_-]+)\1\s*,", self.html):
+            eid = m.group(2)
+            if eid in parser.ids_with_desc_slot:
+                root_settxt_offenders.append(eid)
+        self.assertEqual(
+            root_settxt_offenders,
+            [],
+            f"Root-level setTxt('#<id>', ...) wipes .kub-ico-slot SVG on: {root_settxt_offenders}",
+        )
+
+        # Explicit check for #registerOpenHostWizardBtn retargeting
+        self.assertIn("setTxt('#registerOpenHostWizardBtn .kub-lbl',", self.html)
+        self.assertNotIn("setTxt('#registerOpenHostWizardBtn',", self.html)
+
+        # No direct $('<id>').textContent = ... write on elements with a direct .kub-ico-slot child
+        direct_tc_offenders: list[str] = []
+        for eid in sorted(parser.ids_with_direct_slot):
+            if re.search(rf"\$\(\s*['\"]{re.escape(eid)}['\"]\s*\)\s*\.textContent\s*=", self.html):
+                direct_tc_offenders.append(eid)
+        self.assertEqual(
+            direct_tc_offenders,
+            [],
+            f"Direct $('<id>').textContent = wipes .kub-ico-slot SVG on: {direct_tc_offenders}",
+        )
 
 
 if __name__ == "__main__":
