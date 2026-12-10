@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -25,10 +26,12 @@ import (
 	"github.com/insightflo/peers-bridge/internal/version"
 )
 
+var errHelpShown = errors.New("help shown")
+
 var boolFlags = map[string]bool{
 	"version": true, "help": true, "h": true, "json": true, "peek": true, "no-download": true, "no-coalesce": true,
 	"self-update": true, "setup-mcp": true, "auto-approve": true, "serve": true, "openclaw": true, "once": true,
-	"force": true, "sync-skill": true, "openbot": true, "herdr": true, "grokbot": true, "hermes": true, "no-auto-register": true, "service": true, "setup-mcp-only": true, "check": true, "dangerously-skip-permissions": true, "yolo": true, "queue-ack": true,
+	"force": true, "sync-skill": true, "openbot": true, "herdr": true, "grokbot": true, "hermes": true, "no-auto-register": true, "service": true, "setup-mcp-only": true, "check": true, "dangerously-skip-permissions": true, "yolo": true, "queue-ack": true, "dry-run": true,
 }
 
 type stringSliceFlag []string
@@ -178,9 +181,58 @@ func splitCSV(s string) []string {
 	return out
 }
 
+func hasHelpToken(args []string) bool {
+	for _, a := range args {
+		if a == "--" {
+			break
+		}
+		if a == "-h" || a == "--help" || a == "-help" {
+			return true
+		}
+	}
+	return false
+}
+
+func stripHelpTokens(args []string) []string {
+	out := make([]string, 0, len(args))
+	for i, a := range args {
+		if a == "--" {
+			out = append(out, args[i:]...)
+			break
+		}
+		if a == "-h" || a == "--help" || a == "-help" {
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+func hasFlagToken(args []string, flagName string) bool {
+	for _, a := range args {
+		if a == "--" {
+			break
+		}
+		if a == flagName || a == flagName+"=true" || a == flagName+"=1" {
+			return true
+		}
+	}
+	return false
+}
+
 func main() {
 	proc.CleanupOldExecutable()
-	globalArgs, rest := extractGlobalArgs(os.Args[1:])
+	os.Exit(runCLI(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func runCLI(args []string, stdout, stderr io.Writer) int {
+	if stdout == nil {
+		stdout = os.Stdout
+	}
+	if stderr == nil {
+		stderr = os.Stderr
+	}
+	globalArgs, rest := extractGlobalArgs(args)
 	fs := flag.NewFlagSet("peers", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	envFile := fs.String("env-file", "", "env file")
@@ -192,153 +244,352 @@ func main() {
 	ver := fs.Bool("version", false, "print version")
 	help := fs.Bool("help", false, "help")
 	h := fs.Bool("h", false, "help")
-	if err := validateGlobalArgs(globalArgs); err != nil {
-		fmt.Fprintf(os.Stderr, "usage error: %v\n", err)
-		os.Exit(2)
+
+	// Handle explicit `peers help [subcommand]` before validating global args,
+	// resolving env files, or creating any local state directories.
+	if len(rest) > 0 && rest[0] == "help" {
+		return cmdHelp(stripHelpTokens(rest[1:]), stdout, stderr)
 	}
-	if err := fs.Parse(globalArgs); err != nil {
-		fatalf("%v", err)
+
+	helpRequested := hasHelpToken(globalArgs) || hasHelpToken(rest)
+	if !helpRequested {
+		if err := validateGlobalArgs(globalArgs); err != nil {
+			fmt.Fprintf(stderr, "usage error: %v\n", err)
+			return 2
+		}
 	}
-	if *ver {
-		fmt.Printf("peers %s\n", version.Version)
-		return
+	if err := fs.Parse(globalArgs); err != nil && !helpRequested {
+		fmt.Fprintf(stderr, "%v\n", err)
+		return 1
 	}
-	if *help || *h || len(rest) == 0 {
-		usage()
-		return
+	if *ver && !helpRequested {
+		fmt.Fprintf(stdout, "peers %s\n", version.Version)
+		return 0
+	}
+	if helpRequested || *help || *h {
+		cleaned := stripHelpTokens(rest)
+		if len(cleaned) == 0 {
+			usageTo(stdout)
+			return 0
+		}
+		if cleaned[0] == "help" {
+			return cmdHelp(cleaned[1:], stdout, stderr)
+		}
+		return cmdHelp(cleaned, stdout, stderr)
+	}
+	if len(rest) == 0 {
+		usageTo(stdout)
+		return 0
 	}
 	if rest[0] == "version" {
-		fmt.Printf("peers %s\n", version.Version)
-		return
+		fmt.Fprintf(stdout, "peers %s\n", version.Version)
+		return 0
 	}
 	cfg, err := config.Resolve(config.Options{EnvFile: *envFile, BrokerURL: *brokerURL, BrokerAuth: *brokerAuth, Name: *name, Summary: *summary, StateDir: *stateDir})
 	if err != nil {
-		fatalf("config: %v", err)
+		fmt.Fprintf(stderr, "config: %v\n", err)
+		return 1
 	}
-	if err := config.SecureDir(cfg.StateDir); err != nil {
-		fatalf("state dir: %v", err)
+	skipStateDir := rest[0] == "doctor" || (rest[0] == "setup-mcp" && hasFlagToken(rest[1:], "--dry-run"))
+	if !skipStateDir {
+		if err := config.SecureDir(cfg.StateDir); err != nil {
+			fmt.Fprintf(stderr, "state dir: %v\n", err)
+			return 1
+		}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	hc := hub.New(cfg)
-	code := run(ctx, hc, cfg, rest)
-	os.Exit(code)
+	return runWithIO(ctx, hc, cfg, rest, stdout, stderr)
 }
 
-func usage() {
-	fmt.Println(`peers — unified peers-bridge client
-usage: peers [global flags] <command> [args] [flags]
-commands: version connect register heartbeat peers inbox|poll send notify reply interrupt activity listen task approval doctor setup-mcp self-update`)
+func usageText() string {
+	return `peers — unified peers-bridge client
+
+Usage:
+  peers [global flags] <command> [args] [flags]
+  peers help [command]
+
+Connect & Bridges:
+  connect           Bridge a local CLI, OpenBot, Herdr, GrokBot, Hermes, or OpenAI service
+  register          Register this peer identity with the hub
+  heartbeat         Send a presence heartbeat and inspect peer status
+  peers             List currently connected peers on the hub
+
+Messaging & Rooms:
+  send              Send a message (and optional attachments) to a peer or room
+  notify            Send a proactive notification to a human operator or peer
+  reply             Reply to a specific message ID
+  inbox, poll       Fetch incoming messages from your inbox
+  listen            Stream live wake events and optionally run a hook command
+  interrupt         Send an interrupt signal to a running peer
+  activity          Update this peer's activity state and status detail
+
+Tasks & Approvals:
+  task              List, create, or update shared hub tasks (list|create|update)
+  approval          Request human approval for an action (approval request)
+
+Setup & Diagnostics:
+  doctor            Run hub, env-file, TLS, version-skew, CLI, and attachment checks
+  setup-mcp         Register peers-bridge MCP across installed CLIs (supports --dry-run)
+  self-update       Check for or install the latest peers CLI release
+  version           Print the peers CLI version
+  help              Show root usage or detailed flags for a subcommand
+
+Global Flags:
+  --env-file PATH   Path to hub.env (default: ~/.peers-bridge/hub.env)
+  --broker-url URL  Hub base URL (overrides CLAUDE_PEERS_BROKER_URL)
+  --broker-auth TOK Hub auth token (overrides CLAUDE_PEERS_BROKER_AUTH)
+  --name, --as NAME Peer display alias (overrides CLAUDE_PEERS_NAME)
+  --summary TEXT    Short peer description
+  --state-dir PATH  Local state directory
+  --version         Print version and exit
+  -h, --help        Show help for peers or a specific subcommand
+
+Quickstart Examples:
+  peers doctor --env-file ~/.peers-bridge/hub.env
+  peers connect --cli auto --env-file ~/.peers-bridge/hub.env
+  peers setup-mcp --dry-run
+`
+}
+
+func usageTo(w io.Writer) { fmt.Fprint(w, usageText()) }
+func usage()              { usageTo(os.Stdout) }
+
+func cmdHelp(args []string, stdout, stderr io.Writer) int {
+	if stdout == nil {
+		stdout = os.Stdout
+	}
+	if stderr == nil {
+		stderr = os.Stderr
+	}
+	if len(args) == 0 {
+		usageTo(stdout)
+		return 0
+	}
+	sub := args[0]
+	switch sub {
+	case "help":
+		fmt.Fprintln(stdout, "Usage: peers help [command]\n\nShow root usage or detailed flags for a specific subcommand.")
+		return 0
+	case "version":
+		fmt.Fprintln(stdout, "Usage: peers version\n\nPrint the peers CLI version and exit.")
+		return 0
+	case "register":
+		fmt.Fprintln(stdout, "Usage: peers [global flags] register\n\nRegister this peer identity with the hub and print the peer ID as JSON.")
+		return 0
+	case "heartbeat":
+		fmt.Fprintln(stdout, "Usage: peers [global flags] heartbeat\n\nSend a presence heartbeat to the hub and print status JSON.")
+		return 0
+	case "peers":
+		fmt.Fprintln(stdout, "Usage: peers [global flags] peers\n\nList currently connected peers on the hub as JSON.")
+		return 0
+	case "connect":
+		return cmdConnectWithIO(context.Background(), nil, config.Config{}, []string{"--help"}, stdout, stderr)
+	case "inbox", "poll":
+		return cmdInboxWithIO(context.Background(), nil, []string{"--help"}, stdout, stderr)
+	case "send":
+		return cmdSendWithIO(context.Background(), nil, []string{"--help"}, false, stdout, stderr)
+	case "notify":
+		return cmdSendWithIO(context.Background(), nil, []string{"--help"}, true, stdout, stderr)
+	case "reply":
+		return cmdReplyWithIO(context.Background(), nil, []string{"--help"}, stdout, stderr)
+	case "interrupt":
+		return cmdInterruptWithIO(context.Background(), nil, []string{"--help"}, stdout, stderr)
+	case "activity":
+		return cmdActivityWithIO(context.Background(), nil, []string{"--help"}, stdout, stderr)
+	case "listen":
+		return cmdListenWithIO(context.Background(), nil, config.Config{}, []string{"--help"}, stdout, stderr)
+	case "task":
+		if len(args) > 1 {
+			switch args[1] {
+			case "list", "create", "update":
+				return cmdTaskWithIO(context.Background(), nil, []string{args[1], "--help"}, stdout, stderr)
+			default:
+				fmt.Fprintf(stderr, "unknown task subcommand %q — expected list, create, or update\n", args[1])
+				return 2
+			}
+		}
+		fmt.Fprintln(stdout, "Usage: peers task <list|create|update> [flags]\n\nSubcommands:\n  list     List hub tasks (filter by --status, --assignee, --limit)\n  create   Create a new hub task\n  update   Update an existing task by ID\n\nRun 'peers help task <subcommand>' for detailed flags.")
+		return 0
+	case "approval", "approval-request":
+		return cmdApprovalWithIO(context.Background(), nil, "approval-request", []string{"--help"}, stdout, stderr)
+	case "doctor":
+		return cmdDoctorWithIO(context.Background(), config.Config{}, []string{"--help"}, stdout, stderr)
+	case "setup-mcp":
+		return cmdSetupMCPWithIO(context.Background(), nil, config.Config{}, []string{"--help"}, stdout, stderr)
+	case "self-update":
+		return cmdSelfUpdateWithIO(context.Background(), nil, []string{"--help"}, stdout, stderr)
+	default:
+		fmt.Fprintf(stderr, "unknown command %q — run 'peers help' to see available commands\n", sub)
+		return 2
+	}
 }
 
 func run(ctx context.Context, hc *hub.Client, cfg config.Config, args []string) int {
+	return runWithIO(ctx, hc, cfg, args, os.Stdout, os.Stderr)
+}
+
+func runWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, args []string, stdout, stderr io.Writer) int {
 	cmd := args[0]
 	tail := args[1:]
 	switch cmd {
+	case "help":
+		return cmdHelp(tail, stdout, stderr)
 	case "connect":
-		return cmdConnect(ctx, hc, cfg, tail)
+		return cmdConnectWithIO(ctx, hc, cfg, tail, stdout, stderr)
 	case "register":
 		id, err := hc.Register(ctx)
 		if err != nil {
-			fatalf("register: %v", err)
+			fmt.Fprintf(stderr, "register: %v\n", err)
+			return 1
 		}
-		printJSON(map[string]any{"ok": true, "id": id})
+		printJSONTo(stdout, map[string]any{"ok": true, "id": id})
 		return 0
 	case "heartbeat":
 		out, err := hc.Heartbeat(ctx, "", "", "")
 		if err != nil {
-			fatalf("heartbeat: %v", err)
+			fmt.Fprintf(stderr, "heartbeat: %v\n", err)
+			return 1
 		}
-		printJSON(out)
+		printJSONTo(stdout, out)
 		return 0
 	case "peers":
 		out, err := hc.ListPeers(ctx)
 		if err != nil {
-			fatalf("peers: %v", err)
+			fmt.Fprintf(stderr, "peers: %v\n", err)
+			return 1
 		}
-		printJSON(out)
+		printJSONTo(stdout, out)
 		return 0
 	case "inbox", "poll":
-		return cmdInbox(ctx, hc, tail)
+		return cmdInboxWithIO(ctx, hc, tail, stdout, stderr)
 	case "send":
-		return cmdSend(ctx, hc, tail, false)
+		return cmdSendWithIO(ctx, hc, tail, false, stdout, stderr)
 	case "notify":
-		return cmdSend(ctx, hc, tail, true)
+		return cmdSendWithIO(ctx, hc, tail, true, stdout, stderr)
 	case "reply":
-		return cmdReply(ctx, hc, tail)
+		return cmdReplyWithIO(ctx, hc, tail, stdout, stderr)
 	case "interrupt":
-		return cmdInterrupt(ctx, hc, tail)
+		return cmdInterruptWithIO(ctx, hc, tail, stdout, stderr)
 	case "activity":
-		return cmdActivity(ctx, hc, tail)
+		return cmdActivityWithIO(ctx, hc, tail, stdout, stderr)
 	case "listen":
-		return cmdListen(ctx, hc, cfg, tail)
+		return cmdListenWithIO(ctx, hc, cfg, tail, stdout, stderr)
 	case "task":
-		return cmdTask(ctx, hc, tail)
+		return cmdTaskWithIO(ctx, hc, tail, stdout, stderr)
 	case "approval", "approval-request":
-		return cmdApproval(ctx, hc, cmd, tail)
+		return cmdApprovalWithIO(ctx, hc, cmd, tail, stdout, stderr)
 	case "doctor":
-		return cmdDoctor(ctx, cfg, tail)
+		return cmdDoctorWithIO(ctx, cfg, tail, stdout, stderr)
 	case "setup-mcp":
-		return cmdSetupMCP(ctx, hc, cfg, tail)
+		return cmdSetupMCPWithIO(ctx, hc, cfg, tail, stdout, stderr)
 	case "self-update":
-		return cmdSelfUpdate(ctx, hc, tail)
+		return cmdSelfUpdateWithIO(ctx, hc, tail, stdout, stderr)
 	}
-	fatalf("unknown command %q", cmd)
+	fmt.Fprintf(stderr, "unknown command %q — run 'peers help' to see available commands\n", cmd)
 	return 2
 }
 
-func parseFlags(name string, args []string, defs func(*flag.FlagSet)) (*flag.FlagSet, []string) {
+func printJSONTo(w io.Writer, v any) {
+	b, _ := json.MarshalIndent(v, "", "  ")
+	fmt.Fprintln(w, string(b))
+}
+
+func parseFlagsTo(name string, args []string, stdout io.Writer, defs func(*flag.FlagSet)) (*flag.FlagSet, []string, error) {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	defs(fs)
-	if err := fs.Parse(normalizeArgsForFlagSet(args, fs)); err != nil {
-		fatalf("%v", err)
+	fs.Usage = func() {
+		out := fs.Output()
+		fmt.Fprintf(out, "Usage: peers %s [flags]\n", name)
+		hasFlags := false
+		fs.VisitAll(func(*flag.Flag) { hasFlags = true })
+		if hasFlags {
+			fmt.Fprintln(out, "\nFlags:")
+			fs.PrintDefaults()
+		}
 	}
-	return fs, fs.Args()
+	if err := fs.Parse(normalizeArgsForFlagSet(args, fs)); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			if stdout == nil {
+				stdout = os.Stdout
+			}
+			fs.SetOutput(stdout)
+			fs.Usage()
+			return fs, nil, errHelpShown
+		}
+		return fs, nil, err
+	}
+	return fs, fs.Args(), nil
+}
+
+func parseFlags(name string, args []string, defs func(*flag.FlagSet)) (*flag.FlagSet, []string, error) {
+	return parseFlagsTo(name, args, os.Stdout, defs)
 }
 
 func cmdInbox(ctx context.Context, hc *hub.Client, args []string) int {
+	return cmdInboxWithIO(ctx, hc, args, os.Stdout, os.Stderr)
+}
+
+func cmdInboxWithIO(ctx context.Context, hc *hub.Client, args []string, stdout, stderr io.Writer) int {
 	var peek, nodl, nocoal, coal, js *bool
-	_, pos := parseFlags("inbox", args, func(f *flag.FlagSet) {
+	_, pos, err := parseFlagsTo("inbox", args, stdout, func(f *flag.FlagSet) {
 		peek = f.Bool("peek", false, "peek")
 		nodl = f.Bool("no-download", false, "no download")
 		coal = f.Bool("coalesce", false, "coalesce")
 		nocoal = f.Bool("no-coalesce", false, "no coalesce")
 		js = f.Bool("json", false, "json")
 	})
+	if errors.Is(err, errHelpShown) {
+		return 0
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "%v\n", err)
+		return 1
+	}
 	_ = pos
 	coalesce := *coal && !*nocoal
 	res, err := hc.PollInbox(ctx, *peek, *nodl, coalesce)
 	if err != nil {
-		fatalf("inbox: %v", err)
+		fmt.Fprintf(stderr, "inbox: %v\n", err)
+		return 1
 	}
 	if *js {
-		printJSON(res)
+		printJSONTo(stdout, res)
 		return 0
 	}
 	if len(res.Messages) == 0 {
-		fmt.Println("NO_MESSAGES")
+		fmt.Fprintln(stdout, "NO_MESSAGES")
 		return 0
 	}
 	for _, m := range res.Messages {
 		if hub.IsInterruptText(m.Text) {
-			fmt.Printf("INTERRUPT from=%s room=%s\n", m.FromID, m.RoomID)
+			fmt.Fprintf(stdout, "INTERRUPT from=%s room=%s\n", m.FromID, m.RoomID)
 			continue
 		}
-		fmt.Printf("[id=%d] from=%s room=%s\n%s\n", m.ID, m.FromID, m.RoomID, m.Text)
+		fmt.Fprintf(stdout, "[id=%d] from=%s room=%s\n%s\n", m.ID, m.FromID, m.RoomID, m.Text)
 		if len(m.LocalFiles) > 0 {
-			fmt.Printf("files: %s\n", strings.Join(m.LocalFiles, ", "))
+			fmt.Fprintf(stdout, "files: %s\n", strings.Join(m.LocalFiles, ", "))
 		}
 	}
 	return 0
 }
 
 func cmdSend(ctx context.Context, hc *hub.Client, args []string, notify bool) int {
+	return cmdSendWithIO(ctx, hc, args, notify, os.Stdout, os.Stderr)
+}
+
+func cmdSendWithIO(ctx context.Context, hc *hub.Client, args []string, notify bool, stdout, stderr io.Writer) int {
 	var room, roomLong, toFlag *string
 	var files stringSliceFlag
 	var replyTo *int64
 	var proactive *bool
-	_, pos := parseFlags("send", args, func(f *flag.FlagSet) {
+	cmdName := "send"
+	if notify {
+		cmdName = "notify"
+	}
+	_, pos, err := parseFlagsTo(cmdName, args, stdout, func(f *flag.FlagSet) {
 		room = f.String("room", "", "room")
 		roomLong = f.String("room-id", "", "room")
 		toFlag = f.String("to", "", "recipient")
@@ -347,12 +598,20 @@ func cmdSend(ctx context.Context, hc *hub.Client, args []string, notify bool) in
 		replyTo = f.Int64("reply-to", 0, "reply to message id")
 		proactive = f.Bool("proactive", false, "proactive")
 	})
+	if errors.Is(err, errHelpShown) {
+		return 0
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "%v\n", err)
+		return 1
+	}
 	need := 2
 	if notify {
 		need = 1
 	}
 	if len(pos) < need {
-		fatalf("send usage error")
+		fmt.Fprintf(stderr, "send usage error\n")
+		return 1
 	}
 	text := stdinOr(pos[need-1])
 	to := ""
@@ -363,16 +622,16 @@ func cmdSend(ctx context.Context, hc *hub.Client, args []string, notify bool) in
 		to = pos[0]
 	}
 	var out map[string]any
-	var err error
 	if notify {
 		out, err = hc.NotifyHuman(ctx, to, text, firstv(*room, *roomLong), files)
 	} else {
 		out, err = hc.SendMessage(ctx, to, text, firstv(*room, *roomLong), *replyTo, *proactive, files)
 	}
 	if err != nil {
-		fatalf("send: %v", err)
+		fmt.Fprintf(stderr, "send: %v\n", err)
+		return 1
 	}
-	printJSON(out)
+	printJSONTo(stdout, out)
 	return 0
 }
 
@@ -400,46 +659,84 @@ func appendUnique(dst []string, values ...string) []string {
 }
 
 func cmdReply(ctx context.Context, hc *hub.Client, args []string) int {
+	return cmdReplyWithIO(ctx, hc, args, os.Stdout, os.Stderr)
+}
+
+func cmdReplyWithIO(ctx context.Context, hc *hub.Client, args []string, stdout, stderr io.Writer) int {
 	var files stringSliceFlag
-	_, pos := parseFlags("reply", args, func(f *flag.FlagSet) {
+	_, pos, err := parseFlagsTo("reply", args, stdout, func(f *flag.FlagSet) {
 		f.Var(&files, "file", "attachment (repeatable)")
 		f.Var(&files, "f", "attachment (repeatable)")
 	})
+	if errors.Is(err, errHelpShown) {
+		return 0
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "%v\n", err)
+		return 1
+	}
 	if len(pos) < 2 {
-		fatalf("usage: peers reply <id> <text>")
+		fmt.Fprintf(stderr, "usage: peers reply <id> <text>\n")
+		return 1
 	}
 	var id int64
 	if _, err := fmt.Sscan(pos[0], &id); err != nil {
-		fatalf("invalid message id")
+		fmt.Fprintf(stderr, "invalid message id\n")
+		return 1
 	}
 	out, err := hc.ReplyTo(ctx, id, stdinOr(pos[1]), files)
 	if err != nil {
-		fatalf("reply: %v", err)
+		fmt.Fprintf(stderr, "reply: %v\n", err)
+		return 1
 	}
-	printJSON(out)
+	printJSONTo(stdout, out)
 	return 0
 }
 
 func cmdInterrupt(ctx context.Context, hc *hub.Client, args []string) int {
+	return cmdInterruptWithIO(ctx, hc, args, os.Stdout, os.Stderr)
+}
+
+func cmdInterruptWithIO(ctx context.Context, hc *hub.Client, args []string, stdout, stderr io.Writer) int {
 	var room, reason *string
-	_, pos := parseFlags("interrupt", args, func(f *flag.FlagSet) { room = f.String("room", "", "room"); reason = f.String("reason", "", "reason") })
+	_, pos, err := parseFlagsTo("interrupt", args, stdout, func(f *flag.FlagSet) { room = f.String("room", "", "room"); reason = f.String("reason", "", "reason") })
+	if errors.Is(err, errHelpShown) {
+		return 0
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "%v\n", err)
+		return 1
+	}
 	if len(pos) < 1 {
-		fatalf("usage: peers interrupt <target>")
+		fmt.Fprintf(stderr, "usage: peers interrupt <target>\n")
+		return 1
 	}
 	out, err := hc.InterruptPeer(ctx, pos[0], *room, *reason)
 	if err != nil {
-		fatalf("interrupt: %v", err)
+		fmt.Fprintf(stderr, "interrupt: %v\n", err)
+		return 1
 	}
-	printJSON(out)
+	printJSONTo(stdout, out)
 	return 0
 }
 
 func cmdActivity(ctx context.Context, hc *hub.Client, args []string) int {
+	return cmdActivityWithIO(ctx, hc, args, os.Stdout, os.Stderr)
+}
+
+func cmdActivityWithIO(ctx context.Context, hc *hub.Client, args []string, stdout, stderr io.Writer) int {
 	var state, detail *string
-	_, pos := parseFlags("activity", args, func(f *flag.FlagSet) {
+	_, pos, err := parseFlagsTo("activity", args, stdout, func(f *flag.FlagSet) {
 		state = f.String("state", "", "state")
 		detail = f.String("detail", "", "detail")
 	})
+	if errors.Is(err, errHelpShown) {
+		return 0
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "%v\n", err)
+		return 1
+	}
 	if *state == "" {
 		if len(pos) > 0 {
 			*state = pos[0]
@@ -452,37 +749,51 @@ func cmdActivity(ctx context.Context, hc *hub.Client, args []string) int {
 	}
 	out, err := hc.SetActivity(ctx, *state, *detail)
 	if err != nil {
-		fatalf("activity: %v", err)
+		fmt.Fprintf(stderr, "activity: %v\n", err)
+		return 1
 	}
-	printJSON(out)
+	printJSONTo(stdout, out)
 	return 0
 }
 
 func cmdTask(ctx context.Context, hc *hub.Client, args []string) int {
+	return cmdTaskWithIO(ctx, hc, args, os.Stdout, os.Stderr)
+}
+
+func cmdTaskWithIO(ctx context.Context, hc *hub.Client, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fatalf("usage: peers task list|create|update")
+		fmt.Fprintf(stderr, "usage: peers task list|create|update\n")
+		return 1
 	}
 	sub := args[0]
 	switch sub {
 	case "list":
 		var status, assignee *string
 		var limit *int
-		_, pos := parseFlags("task list", args[1:], func(f *flag.FlagSet) {
+		_, pos, err := parseFlagsTo("task list", args[1:], stdout, func(f *flag.FlagSet) {
 			status = f.String("status", "", "status")
 			assignee = f.String("assignee", "", "assignee")
 			limit = f.Int("limit", 100, "limit")
 		})
+		if errors.Is(err, errHelpShown) {
+			return 0
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "%v\n", err)
+			return 1
+		}
 		_ = pos
 		out, err := hc.ListTasks(ctx, *status, *assignee, *limit)
 		if err != nil {
-			fatalf("task list: %v", err)
+			fmt.Fprintf(stderr, "task list: %v\n", err)
+			return 1
 		}
-		printJSON(out)
+		printJSONTo(stdout, out)
 		return 0
 	case "create":
 		var desc, descShort, assignees, status, priority, room, latest, updateAlias, titleFlag *string
 		var assigneeList stringSliceFlag
-		_, pos := parseFlags("task create", args[1:], func(f *flag.FlagSet) {
+		_, pos, err := parseFlagsTo("task create", args[1:], stdout, func(f *flag.FlagSet) {
 			titleFlag = f.String("title", "", "title")
 			desc = f.String("description", "", "description")
 			descShort = f.String("desc", "", "description")
@@ -494,10 +805,18 @@ func cmdTask(ctx context.Context, hc *hub.Client, args []string) int {
 			latest = f.String("latest-update", "", "latest")
 			updateAlias = f.String("update", "", "latest update")
 		})
+		if errors.Is(err, errHelpShown) {
+			return 0
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "%v\n", err)
+			return 1
+		}
 		title := *titleFlag
 		if title == "" {
 			if len(pos) < 1 {
-				fatalf("usage: peers task create <title>")
+				fmt.Fprintf(stderr, "usage: peers task create <title>\n")
+				return 1
 			}
 			title = pos[0]
 		}
@@ -505,14 +824,15 @@ func cmdTask(ctx context.Context, hc *hub.Client, args []string) int {
 		latestText := firstv(*latest, *updateAlias)
 		out, err := hc.CreateTask(ctx, title, firstv(*desc, *descShort), allAssignees, *status, *priority, *room, latestText)
 		if err != nil {
-			fatalf("task create: %v", err)
+			fmt.Fprintf(stderr, "task create: %v\n", err)
+			return 1
 		}
-		printJSON(out)
+		printJSONTo(stdout, out)
 		return 0
 	case "update":
 		var status, priority, latest, updateAlias, title, desc, descShort *string
 		var assigneeList stringSliceFlag
-		_, pos := parseFlags("task update", args[1:], func(f *flag.FlagSet) {
+		_, pos, err := parseFlagsTo("task update", args[1:], stdout, func(f *flag.FlagSet) {
 			status = f.String("status", "", "status")
 			priority = f.String("priority", "", "priority")
 			latest = f.String("latest-update", "", "latest")
@@ -522,43 +842,66 @@ func cmdTask(ctx context.Context, hc *hub.Client, args []string) int {
 			descShort = f.String("desc", "", "description")
 			f.Var(&assigneeList, "assignee", "assignee (repeatable)")
 		})
+		if errors.Is(err, errHelpShown) {
+			return 0
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "%v\n", err)
+			return 1
+		}
 		if len(pos) < 1 {
-			fatalf("usage: peers task update <id>")
+			fmt.Fprintf(stderr, "usage: peers task update <id>\n")
+			return 1
 		}
 		var id int64
 		if _, err := fmt.Sscan(pos[0], &id); err != nil {
-			fatalf("invalid task id")
+			fmt.Fprintf(stderr, "invalid task id\n")
+			return 1
 		}
 		out, err := hc.UpdateTaskWithAssignees(ctx, id, map[string]string{"status": *status, "priority": *priority, "latest_update": firstv(*latest, *updateAlias), "title": *title, "description": firstv(*desc, *descShort)}, assigneeList)
 		if err != nil {
-			fatalf("task update: %v", err)
+			fmt.Fprintf(stderr, "task update: %v\n", err)
+			return 1
 		}
-		printJSON(out)
+		printJSONTo(stdout, out)
 		return 0
 	}
-	fatalf("usage: peers task list|create|update")
+	fmt.Fprintf(stderr, "usage: peers task list|create|update\n")
 	return 2
 }
 
 func cmdApproval(ctx context.Context, hc *hub.Client, cmd string, args []string) int {
+	return cmdApprovalWithIO(ctx, hc, cmd, args, os.Stdout, os.Stderr)
+}
+
+func cmdApprovalWithIO(ctx context.Context, hc *hub.Client, cmd string, args []string, stdout, stderr io.Writer) int {
 	if cmd == "approval" {
 		if len(args) == 0 || args[0] != "request" {
-			fatalf("usage: peers approval request <title>")
+			fmt.Fprintf(stderr, "usage: peers approval request <title>\n")
+			return 1
 		}
 		args = args[1:]
 	}
 	var summary, room, requester, titleFlag, fromFlag *string
-	_, pos := parseFlags("approval request", args, func(f *flag.FlagSet) {
+	_, pos, err := parseFlagsTo("approval request", args, stdout, func(f *flag.FlagSet) {
 		summary = f.String("summary", "", "summary")
 		room = f.String("room", "", "room")
 		requester = f.String("requester", "", "requester")
 		titleFlag = f.String("title", "", "title")
 		fromFlag = f.String("from", "", "requester")
 	})
+	if errors.Is(err, errHelpShown) {
+		return 0
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "%v\n", err)
+		return 1
+	}
 	title := *titleFlag
 	if title == "" {
 		if len(pos) < 1 {
-			fatalf("usage: peers approval request <title>")
+			fmt.Fprintf(stderr, "usage: peers approval request <title>\n")
+			return 1
 		}
 		title = pos[0]
 	}
@@ -567,22 +910,40 @@ func cmdApproval(ctx context.Context, hc *hub.Client, cmd string, args []string)
 	}
 	out, err := hc.RequestApproval(ctx, title, *summary, *room, *requester)
 	if err != nil {
-		fatalf("approval: %v", err)
+		fmt.Fprintf(stderr, "approval: %v\n", err)
+		return 1
 	}
-	printJSON(out)
+	printJSONTo(stdout, out)
 	return 0
 }
 
 func cmdDoctor(ctx context.Context, cfg config.Config, args []string) int {
+	return cmdDoctorWithIO(ctx, cfg, args, os.Stdout, os.Stderr)
+}
+
+func cmdDoctorWithIO(ctx context.Context, cfg config.Config, args []string, stdout, stderr io.Writer) int {
 	var js *bool
 	var cdpEndpoint *string
-	_, pos := parseFlags("doctor", args, func(f *flag.FlagSet) {
-		js = f.Bool("json", false, "json")
-		cdpEndpoint = f.String("cdp", "", "cdp endpoint")
+	_, pos, err := parseFlagsTo("doctor", args, stdout, func(f *flag.FlagSet) {
+		js = f.Bool("json", false, "json output")
+		cdpEndpoint = f.String("cdp", "", "cdp endpoint (or 'off' to skip)")
 	})
+	if errors.Is(err, errHelpShown) {
+		return 0
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "%v\n", err)
+		return 1
+	}
 	_ = pos
-	out, ok := setup.Doctor(ctx, cfg.BrokerURL, cfg.BrokerAuth, *cdpEndpoint, *js)
-	fmt.Println(out)
+	out, ok := setup.DoctorWithOptions(ctx, setup.DoctorOptions{
+		BrokerURL:   cfg.BrokerURL,
+		BrokerAuth:  cfg.BrokerAuth,
+		CDPEndpoint: *cdpEndpoint,
+		EnvFile:     cfg.EnvFile,
+		JSON:        *js,
+	})
+	fmt.Fprintln(stdout, out)
 	if !ok {
 		return 1
 	}
@@ -590,58 +951,114 @@ func cmdDoctor(ctx context.Context, cfg config.Config, args []string) int {
 }
 
 func cmdSetupMCP(ctx context.Context, hc *hub.Client, cfg config.Config, args []string) int {
+	return cmdSetupMCPWithIO(ctx, hc, cfg, args, os.Stdout, os.Stderr)
+}
+
+func cmdSetupMCPWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, args []string, stdout, stderr io.Writer) int {
 	var cliTarget, target *string
-	_, pos := parseFlags("setup-mcp", args, func(f *flag.FlagSet) {
+	var dryRun, js *bool
+	_, pos, err := parseFlagsTo("setup-mcp", args, stdout, func(f *flag.FlagSet) {
 		cliTarget = f.String("cli", "", "target CLI")
 		target = f.String("target", "", "target CLI alias")
+		dryRun = f.Bool("dry-run", false, "preview planned MCP registrations without modifying files")
+		js = f.Bool("json", false, "json output")
 	})
+	if errors.Is(err, errHelpShown) {
+		return 0
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "%v\n", err)
+		return 1
+	}
 	_ = pos
 	chosen := firstv(*cliTarget, *target, "auto")
-	id, err := hc.EnsureOnline(ctx)
-	if err != nil {
-		fatalf("setup-mcp ensure online: %v", err)
+	id := ""
+	if !*dryRun {
+		var onlineErr error
+		id, onlineErr = hc.EnsureOnline(ctx)
+		if onlineErr != nil {
+			fmt.Fprintf(stderr, "setup-mcp ensure online: %v\n", onlineErr)
+			return 1
+		}
 	}
-	out, err := setup.SetupMCP(ctx, chosen, cfg.BrokerURL, cfg.BrokerAuth, id, cfg.Name)
+	alias := firstv(cfg.Name, "peer")
+	rep, err := setup.SetupMCPWithOptions(ctx, setup.MCPOptions{
+		Target: chosen,
+		Broker: cfg.BrokerURL,
+		Auth:   cfg.BrokerAuth,
+		PeerID: id,
+		Alias:  alias,
+		DryRun: *dryRun,
+	})
 	if err != nil {
-		fatalf("setup-mcp: %v", err)
+		fmt.Fprintf(stderr, "setup-mcp: %v\n", err)
+		return 1
 	}
-	printJSON(out)
+	if *js {
+		printJSONTo(stdout, rep)
+		return 0
+	}
+	fmt.Fprint(stdout, rep.String())
 	return 0
 }
 
 func cmdSelfUpdate(ctx context.Context, hc *hub.Client, args []string) int {
+	return cmdSelfUpdateWithIO(ctx, hc, args, os.Stdout, os.Stderr)
+}
+
+func cmdSelfUpdateWithIO(ctx context.Context, hc *hub.Client, args []string, stdout, stderr io.Writer) int {
 	var force, check *bool
 	var releaseURL *string
-	_, pos := parseFlags("self-update", args, func(f *flag.FlagSet) {
+	_, pos, err := parseFlagsTo("self-update", args, stdout, func(f *flag.FlagSet) {
 		force = f.Bool("force", false, "force")
 		check = f.Bool("check", false, "check only")
 		releaseURL = f.String("release-url", "", "release base or checksums URL")
 	})
+	if errors.Is(err, errHelpShown) {
+		return 0
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "%v\n", err)
+		return 1
+	}
 	_ = pos
 	if *check {
 		res, err := updater.CheckUpdate(ctx, hc, *releaseURL)
 		if err != nil {
-			fatalf("self-update check: %v", err)
+			fmt.Fprintf(stderr, "self-update check: %v\n", err)
+			return 1
 		}
-		printJSON(res)
+		printJSONTo(stdout, res)
 		return 0
 	}
 	res, err := updater.SelfUpdate(ctx, hc, *force, *releaseURL)
 	if err != nil {
-		fatalf("self-update: %v", err)
+		fmt.Fprintf(stderr, "self-update: %v\n", err)
+		return 1
 	}
-	printJSON(res)
+	printJSONTo(stdout, res)
 	return 0
 }
 
 func cmdListen(ctx context.Context, hc *hub.Client, cfg config.Config, args []string) int {
+	return cmdListenWithIO(ctx, hc, cfg, args, os.Stdout, os.Stderr)
+}
+
+func cmdListenWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, args []string, stdout, stderr io.Writer) int {
 	var execCmd, room *string
 	var interval *int
-	_, pos := parseFlags("listen", args, func(f *flag.FlagSet) {
+	_, pos, err := parseFlagsTo("listen", args, stdout, func(f *flag.FlagSet) {
 		execCmd = f.String("exec", "", "exec")
 		room = f.String("room", "", "room")
 		interval = f.Int("interval", 5, "interval")
 	})
+	if errors.Is(err, errHelpShown) {
+		return 0
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "%v\n", err)
+		return 1
+	}
 	_ = pos
 	_, _ = hc.EnsureOnline(ctx)
 	wake := make(chan struct{}, 1)
@@ -665,7 +1082,7 @@ func cmdListen(ctx context.Context, hc *hub.Client, cfg config.Config, args []st
 			if *room != "" && m.RoomID != *room {
 				continue
 			}
-			fmt.Printf("[id=%d] from=%s room=%s\n%s\n", m.ID, m.FromID, m.RoomID, m.Text)
+			fmt.Fprintf(stdout, "[id=%d] from=%s room=%s\n%s\n", m.ID, m.FromID, m.RoomID, m.Text)
 			if *execCmd != "" {
 				runListenHook(*execCmd, m)
 			}
@@ -910,13 +1327,17 @@ func newSingleHermesHubClient(hc *hub.Client) *hub.Client {
 }
 
 func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []string) int {
+	return cmdConnectWithIO(ctx, hc, cfg, args, os.Stdout, os.Stderr)
+}
+
+func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, args []string, stdout, stderr io.Writer) int {
 	var cli, mode, agent, terminal, sessionAlias, cdpEndpoint, cdpURL, endpoint, apiKey, model, systemPrompt, persona, cwd, configPath, openbotURLFlag, agentsCSV *string
 	var autoApprove, once, openbotMode, herdrMode, grokbotMode, hermesMode, serviceMode, setupMCP, setupMCPOnly *bool
 	var timeout, poll, hb *int
 	var grokTimeout *string
 	var herdrFlags herdrConnectFlags
 	hermesFlags := hermesConnectFlags{}
-	connectFS, pos := parseFlags("connect", args, func(f *flag.FlagSet) {
+	connectFS, pos, err := parseFlagsTo("connect", args, stdout, func(f *flag.FlagSet) {
 		cli = f.String("cli", "claude", "cli")
 		mode = f.String("mode", "cli", "mode")
 		agent = f.String("agent", "", "agent")
@@ -949,6 +1370,13 @@ func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []s
 		registerHerdrConnectFlags(f, &herdrFlags)
 		registerHermesConnectFlags(f, &hermesFlags)
 	})
+	if errors.Is(err, errHelpShown) {
+		return 0
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "%v\n", err)
+		return 1
+	}
 	_ = pos
 	explicitConnect := map[string]bool{}
 	connectFS.Visit(func(f *flag.Flag) { explicitConnect[f.Name] = true })
