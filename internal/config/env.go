@@ -181,11 +181,32 @@ func Resolve(opts Options) (Config, error) {
 		stateDir = strings.TrimSpace(vals["CLAUDE_PEERS_STATE_DIR"])
 	}
 	name := get(opts.Name, "CLAUDE_PEERS_NAME")
+	home := homeDir("")
+	explicitName := strings.TrimSpace(opts.Name)
+	if stateDir == "" {
+		if herdrDir, herdrAlias := resolveHerdrTerminalState(env, home); herdrDir != "" {
+			if explicitName == "" || herdrAlias == "" || strings.EqualFold(explicitName, herdrAlias) {
+				stateDir = herdrDir
+				if explicitName == "" && strings.TrimSpace(env["CLAUDE_PEERS_NAME"]) == "" && herdrAlias != "" {
+					name = herdrAlias
+				}
+			}
+		}
+	}
+	if stateDir == "" && explicitName == "" {
+		agentID := strings.TrimSpace(env["OPENBOT_AGENT_ID"])
+		if agentID == "" {
+			agentID = strings.TrimSpace(env["PEERS_BRIDGE_AGENT_ID"])
+		}
+		if agentID != "" {
+			stateDir = filepath.Join(home, ".peers-bridge", "agents", slugify(agentID))
+		}
+	}
 	if stateDir == "" && name != "" {
-		stateDir = filepath.Join(homeDir(""), ".peers-bridge", "client", slugify(name))
+		stateDir = filepath.Join(home, ".peers-bridge", "client", slugify(name))
 	}
 	if stateDir == "" {
-		stateDir = filepath.Join(homeDir(""), ".peers-bridge", "client")
+		stateDir = filepath.Join(home, ".peers-bridge", "client")
 	}
 	cfg := Config{
 		BrokerURL:  strings.TrimRight(get(opts.BrokerURL, "CLAUDE_PEERS_BROKER_URL"), "/"),
@@ -199,6 +220,48 @@ func Resolve(opts Options) (Config, error) {
 		cfg.BrokerURL = DefaultBrokerURL
 	}
 	return cfg, nil
+}
+
+func isSafeTerminalID(id string) bool {
+	if id == "" || id == "." || id == ".." {
+		return false
+	}
+	for _, r := range id {
+		ok := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '_' || r == '-'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func resolveHerdrTerminalState(env map[string]string, home string) (string, string) {
+	if strings.TrimSpace(home) == "" {
+		return "", ""
+	}
+	for _, key := range []string{"HC_TERMINAL_ID", "HERDR_TERMINAL_ID"} {
+		tid := strings.TrimSpace(env[key])
+		if !isSafeTerminalID(tid) {
+			continue
+		}
+		dir := filepath.Join(home, ".peers-bridge", "herdr-state", "children", tid)
+		statePath := filepath.Join(dir, "state.json")
+		st, err := os.Stat(statePath)
+		if err != nil || st.IsDir() {
+			continue
+		}
+		alias := ""
+		if b, err := os.ReadFile(statePath); err == nil {
+			var parsed struct {
+				Alias string `json:"alias"`
+			}
+			if json.Unmarshal(b, &parsed) == nil {
+				alias = strings.TrimSpace(parsed.Alias)
+			}
+		}
+		return dir, alias
+	}
+	return "", ""
 }
 
 func slugify(s string) string {

@@ -668,17 +668,46 @@ func (c *Client) AdoptPeerByAlias(ctx context.Context) string {
 		return ""
 	}
 	want := strings.ToLower(strings.TrimSpace(c.Name))
+	if want == "" {
+		return ""
+	}
+	wantKind := strings.ToLower(strings.TrimSpace(c.Kind))
+	var exactKindMatches []Peer
+	var compatMatches []Peer
+	seen := map[string]bool{}
 	for _, p := range peers {
+		id := strings.TrimSpace(p.ID)
+		if id == "" || seen[id] {
+			continue
+		}
 		alias := strings.ToLower(strings.TrimSpace(firstNonEmpty(p.Alias, p.LogicalName, p.DisplayName, p.AgentName)))
-		if alias != want || p.ID == "" {
+		if alias != want {
 			continue
 		}
-		if c.Kind == "openbot" && (p.HostID != c.HostID || p.AgentID != c.AgentID) {
+		peerKind := strings.ToLower(strings.TrimSpace(p.Kind))
+		if wantKind != "" && peerKind != "" && peerKind != wantKind {
 			continue
 		}
-		if hb, err := c.Heartbeat(ctx, p.ID, "", ""); err == nil && hb != nil && hb.OK && !hb.Reregister {
-			return p.ID
+		if wantKind == "openbot" && (p.HostID != c.HostID || p.AgentID != c.AgentID) {
+			continue
 		}
+		seen[id] = true
+		if wantKind != "" && peerKind == wantKind {
+			exactKindMatches = append(exactKindMatches, p)
+		} else {
+			compatMatches = append(compatMatches, p)
+		}
+	}
+	candidates := exactKindMatches
+	if len(candidates) == 0 {
+		candidates = compatMatches
+	}
+	if len(candidates) != 1 {
+		return ""
+	}
+	p := candidates[0]
+	if hb, err := c.Heartbeat(ctx, p.ID, "", ""); err == nil && hb != nil && hb.OK && !hb.Reregister {
+		return p.ID
 	}
 	return ""
 }
@@ -1213,11 +1242,11 @@ func (c *Client) NotifyHuman(ctx context.Context, to, text, roomID string, files
 	return c.SendMessage(ctx, to, text, roomID, 0, true, files)
 }
 
-func (c *Client) ReplyTo(ctx context.Context, msgID int64, text string, files []string) (map[string]any, error) {
+func (c *Client) lookupReplyRoute(msgID int64) (string, string, error) {
 	routes := c.loadRoutes()
 	rv, ok := routes[strconv.FormatInt(msgID, 10)]
 	if !ok {
-		return nil, fmt.Errorf("message ID %d not found in local inbox index; run inbox first", msgID)
+		return "", "", fmt.Errorf("message ID %d not found in local inbox index; run inbox first", msgID)
 	}
 	m, _ := rv.(map[string]any)
 	from, _ := m["from_id"].(string)
@@ -1227,10 +1256,32 @@ func (c *Client) ReplyTo(ctx context.Context, msgID int64, text string, files []
 		}
 	}
 	room, _ := m["room_id"].(string)
+	if room == "" {
+		if mm, ok2 := rv.(map[string]string); ok2 {
+			room = mm["room_id"]
+		}
+	}
 	if from == "" {
-		return nil, fmt.Errorf("message ID %d has no sender route", msgID)
+		return "", "", fmt.Errorf("message ID %d has no sender route", msgID)
+	}
+	return from, room, nil
+}
+
+func (c *Client) ReplyTo(ctx context.Context, msgID int64, text string, files []string) (map[string]any, error) {
+	from, room, err := c.lookupReplyRoute(msgID)
+	if err != nil {
+		return nil, err
 	}
 	return c.SendMessage(ctx, from, text, room, msgID, false, files)
+}
+
+func (c *Client) ReplyToAs(ctx context.Context, fromID string, msgID int64, text string, files []string) (map[string]any, error) {
+	toID, room, err := c.lookupReplyRoute(msgID)
+	if err != nil {
+		return nil, err
+	}
+	resolvedFrom := c.ResolvePeerID(ctx, fromID)
+	return c.SendMessageAsReply(ctx, resolvedFrom, toID, room, msgID, text, false, files)
 }
 
 func (c *Client) RequestApproval(ctx context.Context, title, summary, sourceRoomID, requesterID string) (map[string]any, error) {

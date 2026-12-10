@@ -581,7 +581,7 @@ func cmdSend(ctx context.Context, hc *hub.Client, args []string, notify bool) in
 }
 
 func cmdSendWithIO(ctx context.Context, hc *hub.Client, args []string, notify bool, stdout, stderr io.Writer) int {
-	var room, roomLong, toFlag *string
+	var room, roomLong, toFlag, fromFlag *string
 	var files stringSliceFlag
 	var replyTo *int64
 	var proactive *bool
@@ -593,6 +593,7 @@ func cmdSendWithIO(ctx context.Context, hc *hub.Client, args []string, notify bo
 		room = f.String("room", "", "room")
 		roomLong = f.String("room-id", "", "room")
 		toFlag = f.String("to", "", "recipient")
+		fromFlag = f.String("from", "", "sender peer ID or alias (does not modify state.json)")
 		f.Var(&files, "file", "attachment (repeatable)")
 		f.Var(&files, "f", "attachment (repeatable)")
 		replyTo = f.Int64("reply-to", 0, "reply to message id")
@@ -605,27 +606,42 @@ func cmdSendWithIO(ctx context.Context, hc *hub.Client, args []string, notify bo
 		fmt.Fprintf(stderr, "%v\n", err)
 		return 1
 	}
-	need := 2
+	var to, text string
 	if notify {
-		need = 1
-	}
-	if len(pos) < need {
-		fmt.Fprintf(stderr, "send usage error\n")
-		return 1
-	}
-	text := stdinOr(pos[need-1])
-	to := ""
-	if notify {
+		if len(pos) < 1 {
+			fmt.Fprintf(stderr, "send usage error\n")
+			return 1
+		}
 		text = stdinOr(pos[0])
-		to = *toFlag
+		to = strings.TrimSpace(*toFlag)
+	} else if strings.TrimSpace(*toFlag) != "" && len(pos) == 1 {
+		to = strings.TrimSpace(*toFlag)
+		text = stdinOr(pos[0])
 	} else {
+		if len(pos) < 2 {
+			fmt.Fprintf(stderr, "send usage error\n")
+			return 1
+		}
 		to = pos[0]
+		text = stdinOr(pos[1])
 	}
+	roomVal := firstv(*room, *roomLong)
+	fromVal := strings.TrimSpace(*fromFlag)
 	var out map[string]any
-	if notify {
-		out, err = hc.NotifyHuman(ctx, to, text, firstv(*room, *roomLong), files)
+	if fromVal != "" {
+		fromID := hc.ResolvePeerID(ctx, fromVal)
+		if notify {
+			if to == "" {
+				to = "human"
+			}
+			out, err = hc.SendMessageAsReply(ctx, fromID, to, roomVal, 0, text, true, files)
+		} else {
+			out, err = hc.SendMessageAsReply(ctx, fromID, to, roomVal, *replyTo, text, *proactive, files)
+		}
+	} else if notify {
+		out, err = hc.NotifyHuman(ctx, to, text, roomVal, files)
 	} else {
-		out, err = hc.SendMessage(ctx, to, text, firstv(*room, *roomLong), *replyTo, *proactive, files)
+		out, err = hc.SendMessage(ctx, to, text, roomVal, *replyTo, *proactive, files)
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "send: %v\n", err)
@@ -663,8 +679,10 @@ func cmdReply(ctx context.Context, hc *hub.Client, args []string) int {
 }
 
 func cmdReplyWithIO(ctx context.Context, hc *hub.Client, args []string, stdout, stderr io.Writer) int {
+	var fromFlag *string
 	var files stringSliceFlag
 	_, pos, err := parseFlagsTo("reply", args, stdout, func(f *flag.FlagSet) {
+		fromFlag = f.String("from", "", "sender peer ID or alias (does not modify state.json)")
 		f.Var(&files, "file", "attachment (repeatable)")
 		f.Var(&files, "f", "attachment (repeatable)")
 	})
@@ -684,7 +702,12 @@ func cmdReplyWithIO(ctx context.Context, hc *hub.Client, args []string, stdout, 
 		fmt.Fprintf(stderr, "invalid message id\n")
 		return 1
 	}
-	out, err := hc.ReplyTo(ctx, id, stdinOr(pos[1]), files)
+	var out map[string]any
+	if fromVal := strings.TrimSpace(*fromFlag); fromVal != "" {
+		out, err = hc.ReplyToAs(ctx, fromVal, id, stdinOr(pos[1]), files)
+	} else {
+		out, err = hc.ReplyTo(ctx, id, stdinOr(pos[1]), files)
+	}
 	if err != nil {
 		fmt.Fprintf(stderr, "reply: %v\n", err)
 		return 1
