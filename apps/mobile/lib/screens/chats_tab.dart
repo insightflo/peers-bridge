@@ -10,6 +10,8 @@ import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_sheet.dart';
 import '../widgets/bot_avatar.dart';
+import '../widgets/kubai_icon.dart';
+import '../widgets/kubai_menu.dart';
 import '../widgets/typing_dots.dart';
 import 'chat_room_screen.dart';
 
@@ -292,143 +294,103 @@ class _ChatsTabState extends State<ChatsTab> {
         : null;
     final canMute = peer != null && !peer.isHuman;
 
-    await showModalBottomSheet<void>(
+    await showAppModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            KubaiSheetHeader(
+              title: controller.roomTitle(roomId),
+              icon: roomId.startsWith('task:')
+                  ? KubaiIconName.board
+                  : KubaiIconName.chat,
+              accentColor: accentFg,
+              closeTooltip: s.t('닫기', 'Close'),
+              onClose: () => Navigator.of(ctx).pop(),
+            ),
+            const SizedBox(height: 8),
+            KubaiMenuCard(
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-                  child: Text(
-                    controller.roomTitle(roomId),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                Semantics(
-                  button: true,
-                  label: isPinned
+                KubaiMenuRow(
+                  key: ValueKey('room-action-pin-$roomId'),
+                  icon: KubaiIconName.pin,
+                  accentColor: accentFg,
+                  selected: isPinned,
+                  semanticLabel: isPinned
                       ? s.t('방 고정 해제', 'Unpin room')
                       : s.t('방 상단 고정', 'Pin room'),
-                  child: ListTile(
-                    key: ValueKey('room-action-pin-$roomId'),
-                    minTileHeight: 52,
-                    leading: Icon(
-                      isPinned
-                          ? Icons.push_pin_outlined
-                          : Icons.push_pin_rounded,
-                      color: accentFg,
-                    ),
-                    title: Text(
-                      isPinned
-                          ? s.t('고정 해제', 'Unpin room')
-                          : s.t('상단에 고정', 'Pin to top'),
-                    ),
-                    onTap: () {
-                      Navigator.of(ctx).pop();
-                      _togglePinRoom(roomId);
-                    },
-                  ),
+                  label: isPinned
+                      ? s.t('고정 해제', 'Unpin room')
+                      : s.t('상단에 고정', 'Pin to top'),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    _togglePinRoom(roomId);
+                  },
                 ),
-                Semantics(
-                  button: true,
+                KubaiMenuRow(
+                  key: ValueKey('room-action-folder-$roomId'),
+                  icon: KubaiIconName.folder,
+                  accentColor: accentFg,
+                  semanticLabel: s.t('폴더 지정', 'Assign Folder'),
                   label: s.t('폴더 지정', 'Assign Folder'),
-                  child: ListTile(
-                    key: ValueKey('room-action-folder-$roomId'),
-                    minTileHeight: 52,
-                    leading: Icon(
-                      Icons.folder_outlined,
-                      color: accentFg,
-                    ),
-                    title: Text(s.t('폴더 지정', 'Assign Folder')),
-                    subtitle: _roomFolders[roomId] != null
-                        ? Text(
-                            _roomFolders[roomId]!,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 12),
-                          )
-                        : null,
-                    onTap: () {
-                      Navigator.of(ctx).pop();
-                      _showAssignFolderDialog(context, roomId);
-                    },
-                  ),
+                  subtitle: _roomFolders[roomId],
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    _showAssignFolderDialog(context, roomId);
+                  },
                 ),
-                Semantics(
-                  button: true,
-                  label: s.t('읽음 처리', 'Mark as read'),
-                  child: ListTile(
-                    key: ValueKey('room-action-read-$roomId'),
-                    minTileHeight: 52,
-                    leading: Icon(
-                      Icons.mark_chat_read_outlined,
-                      color: isDark
-                          ? AppColors.emerald
-                          : AppColors.emeraldLightText,
-                    ),
-                    title: Text(
-                      unread > 0
-                          ? s.t('읽음 처리 ($unread건)', 'Mark as read ($unread)')
-                          : s.t('읽음 처리', 'Mark as read'),
-                    ),
-                    onTap: () {
-                      Navigator.of(ctx).pop();
-                      controller.markRoomRead(roomId);
-                    },
-                  ),
+                KubaiMenuRow(
+                  key: ValueKey('room-action-read-$roomId'),
+                  icon: KubaiIconName.check,
+                  accentColor: isDark
+                      ? AppColors.emerald
+                      : AppColors.emeraldLightText,
+                  semanticLabel: s.t('읽음 처리', 'Mark as read'),
+                  label: unread > 0
+                      ? s.t('읽음 처리 ($unread건)', 'Mark as read ($unread)')
+                      : s.t('읽음 처리', 'Mark as read'),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    controller.markRoomRead(roomId);
+                  },
                 ),
                 if (canMute)
-                  Semantics(
-                    button: true,
+                  KubaiMenuRow(
+                    key: ValueKey('room-action-mute-$roomId'),
+                    icon: peer.notifyMuted
+                        ? KubaiIconName.bell
+                        : KubaiIconName.bellOff,
+                    accentColor: AppColors.amberTextFor(
+                      Theme.of(ctx).brightness,
+                    ),
+                    semanticLabel: peer.notifyMuted
+                        ? s.t('알림 켜기', 'Unmute alerts')
+                        : s.t('알림 끄기', 'Mute alerts'),
                     label: peer.notifyMuted
                         ? s.t('알림 켜기', 'Unmute alerts')
                         : s.t('알림 끄기', 'Mute alerts'),
-                    child: ListTile(
-                      key: ValueKey('room-action-mute-$roomId'),
-                      minTileHeight: 52,
-                      leading: Icon(
-                        peer.notifyMuted
-                            ? Icons.notifications_active_outlined
-                            : Icons.notifications_off_outlined,
-                        color: AppColors.amberTextFor(
-                          Theme.of(ctx).brightness,
-                        ),
-                      ),
-                      title: Text(
-                        peer.notifyMuted
-                            ? s.t('알림 켜기', 'Unmute alerts')
-                            : s.t('알림 끄기', 'Mute alerts'),
-                      ),
-                      onTap: () {
-                        Navigator.of(ctx).pop();
-                        controller.setPeerNotifyMuted(
-                          peer.id,
-                          !peer.notifyMuted,
-                        );
-                      },
-                    ),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      controller.setPeerNotifyMuted(
+                        peer.id,
+                        !peer.notifyMuted,
+                      );
+                    },
                   ),
               ],
             ),
-          ),
+          ],
         ),
-      );
+      ),
+    );
   }
 
   Future<void> _showApprovalBatchTriageSheet(BuildContext context) async {
-    await showModalBottomSheet<void>(
+    await showAppModalBottomSheet<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
       builder: (_) => _ApprovalBatchTriageSheet(controller: controller),
     );
   }
@@ -911,7 +873,7 @@ class _ChatsTabState extends State<ChatsTab> {
       if (userPinnedRooms.isNotEmpty) ...[
         _SectionHeaderEntry(
           headerKey: const ValueKey('chats-pinned-header'),
-          title: s.t('📌 고정됨', '📌 Pinned'),
+          title: s.t('고정됨', 'Pinned'),
           count: userPinnedRooms.length,
           isAttention: false,
         ),
@@ -967,35 +929,27 @@ class _ChatsTabState extends State<ChatsTab> {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: SizedBox(
-              height: 36,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                children: [
-                  for (final f in filterOptions)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: ChoiceChip(
-                        key: ValueKey('chats-filter-${f.$1}'),
-                        visualDensity: VisualDensity.compact,
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        showCheckmark: false,
-                        shape: const StadiumBorder(),
-                        label: Text(
-                          f.$2,
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        selected: _filter == f.$1,
-                        onSelected: (_) => setState(() => _filter = f.$1),
-                      ),
-                    ),
-                ],
-              ),
+            padding: const EdgeInsets.only(top: 6, bottom: 2),
+            child: KubaiTabStrip<String>(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              minHeight: 40,
+              selectedValue: _filter,
+              onChanged: (value) => setState(() => _filter = value),
+              items: [
+                for (final f in filterOptions)
+                  KubaiTabItem<String>(
+                    itemKey: ValueKey('chats-filter-${f.$1}'),
+                    value: f.$1,
+                    label: f.$2,
+                    icon: switch (f.$1) {
+                      'needs_you' => KubaiIconName.bell,
+                      'online' => KubaiIconName.bot,
+                      'groups' => KubaiIconName.people,
+                      'tasks' => KubaiIconName.board,
+                      _ => KubaiIconName.chat,
+                    },
+                  ),
+              ],
             ),
           ),
           if (folders.isNotEmpty)
@@ -1018,7 +972,7 @@ class _ChatsTabState extends State<ChatsTab> {
                         materialTapTargetSize: MaterialTapTargetSize.padded,
                         showCheckmark: false,
                         shape: const StadiumBorder(),
-                        avatar: const Icon(Icons.folder_open_outlined, size: 16),
+                        avatar: const KubaiDuoIcon(KubaiIconName.folder, size: 15),
                         label: Text(
                           s.t('모든 폴더', 'All Folders'),
                           style: const TextStyle(
@@ -1040,7 +994,7 @@ class _ChatsTabState extends State<ChatsTab> {
                           materialTapTargetSize: MaterialTapTargetSize.padded,
                           showCheckmark: false,
                           shape: const StadiumBorder(),
-                          avatar: const Icon(Icons.folder_outlined, size: 16),
+                          avatar: const KubaiDuoIcon(KubaiIconName.folder, size: 15),
                           label: Text(
                             '$folder (${_roomFolders.values.where((v) => v == folder).length})',
                             style: const TextStyle(
@@ -1265,8 +1219,8 @@ class _ChatsTabState extends State<ChatsTab> {
                             final targetRoomId =
                                 'direct:${approval.requesterId}';
                             final bannerText = s.t(
-                              '🔔 승인 대기 ${pendingApprovals.length}건 · ${approval.requesterAlias}: ${approval.title}',
-                              '🔔 ${pendingApprovals.length} pending approval(s) · ${approval.requesterAlias}: ${approval.title}',
+                              '승인 대기 ${pendingApprovals.length}건 · ${approval.requesterAlias}: ${approval.title}',
+                              '${pendingApprovals.length} pending approval(s) · ${approval.requesterAlias}: ${approval.title}',
                             );
                             return Padding(
                               padding: const EdgeInsets.fromLTRB(12, 8, 12, 7),
@@ -1316,10 +1270,11 @@ class _ChatsTabState extends State<ChatsTab> {
                                         children: [
                                           Row(
                                             children: [
-                                              Icon(
-                                                Icons.verified_user_outlined,
+                                              KubaiDuoIcon(
+                                                KubaiIconName.shield,
                                                 size: 19,
                                                 color: amberFg,
+                                                active: true,
                                               ),
                                               const SizedBox(width: 9),
                                               Expanded(

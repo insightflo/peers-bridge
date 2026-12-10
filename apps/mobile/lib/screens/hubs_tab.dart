@@ -13,6 +13,7 @@ import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_sheet.dart';
 import '../widgets/hub_auth_sheet.dart';
+import '../widgets/kubai_icon.dart';
 import '../widgets/pure_qr_painter.dart';
 import '../widgets/telephony_settings_sheet.dart';
 import '../widgets/voice_settings_sheet.dart';
@@ -779,8 +780,10 @@ class _HubsTabState extends State<HubsTab> {
           Card(
             margin: const EdgeInsets.only(bottom: 10),
             child: ListTile(
-              leading: Icon(
-                hub.id == active?.id ? Icons.check_circle : Icons.hub_outlined,
+              leading: KubaiDuoIcon(
+                hub.id == active?.id ? KubaiIconName.check : KubaiIconName.hub,
+                size: 21,
+                active: hub.id == active?.id,
                 color: hub.id == active?.id ? cs.primary : AppColors.darkMuted,
               ),
               title: Text(
@@ -805,8 +808,10 @@ class _HubsTabState extends State<HubsTab> {
                         tapTargetSize: MaterialTapTargetSize.padded,
                       ),
                       tooltip: s.t('인증 · 재로그인', 'Auth & Re-Login'),
-                      icon: Icon(
-                        Icons.vpn_key_outlined,
+                      icon: KubaiDuoIcon(
+                        KubaiIconName.key,
+                        size: 20,
+                        active: hub.id == active?.id && controller.needsReauth,
                         color: (hub.id == active?.id && controller.needsReauth)
                             ? AppColors.amber
                             : cs.primary,
@@ -821,8 +826,9 @@ class _HubsTabState extends State<HubsTab> {
                       tapTargetSize: MaterialTapTargetSize.padded,
                     ),
                     tooltip: s.t('삭제', 'Delete'),
-                    icon: const Icon(
-                      Icons.delete_outline,
+                    icon: const KubaiDuoIcon(
+                      KubaiIconName.trash,
+                      size: 20,
                       color: AppColors.rose,
                     ),
                     onPressed: () => _confirmRemoveHub(s, hub),
@@ -861,8 +867,10 @@ class _HubsTabState extends State<HubsTab> {
                   : null,
               child: ListTile(
                 key: const ValueKey('hubs-reauth-tile'),
-                leading: Icon(
-                  Icons.lock_open_rounded,
+                leading: KubaiDuoIcon(
+                  KubaiIconName.shield,
+                  size: 21,
+                  active: controller.needsReauth,
                   color: controller.needsReauth ? AppColors.amber : cs.primary,
                 ),
                 title: Row(
@@ -935,7 +943,7 @@ class _HubsTabState extends State<HubsTab> {
                     ],
                   ],
                 ),
-                trailing: const Icon(Icons.chevron_right, size: 18),
+                trailing: const KubaiDuoIcon(KubaiIconName.chevron, size: 17),
                 onTap: () => _openHubAuthSheetFor(active),
               ),
             );
@@ -945,7 +953,11 @@ class _HubsTabState extends State<HubsTab> {
           const SizedBox(height: 6),
           Card(
             child: ListTile(
-              leading: Icon(Icons.open_in_browser, color: cs.secondary),
+              leading: KubaiDuoIcon(
+                KubaiIconName.globe,
+                size: 21,
+                color: cs.secondary,
+              ),
               title: Text(
                 s.t(
                   '웹 대시보드 열기 (/dashboard)',
@@ -953,7 +965,7 @@ class _HubsTabState extends State<HubsTab> {
                 ),
               ),
               subtitle: Text('${active.url}/dashboard'),
-              trailing: const Icon(Icons.open_in_new, size: 18),
+              trailing: const KubaiDuoIcon(KubaiIconName.export, size: 17),
               onTap: _openWebDashboard,
             ),
           ),
@@ -981,10 +993,7 @@ class _HubsTabState extends State<HubsTab> {
           child: Column(
             children: [
               SwitchListTile(
-                secondary: const Icon(
-                  Icons.notifications_active_outlined,
-                  size: 21,
-                ),
+                secondary: const KubaiDuoIcon(KubaiIconName.bell, size: 21),
                 title: Text(
                   s.t('봇 답장 · 업무 알림', 'Bot Reply & Task Alerts'),
                   style: const TextStyle(
@@ -1429,7 +1438,7 @@ class _HubsTabState extends State<HubsTab> {
               const Divider(height: 1),
               SwitchListTile(
                 key: const ValueKey('hubs-sound-switch'),
-                secondary: const Icon(Icons.volume_up_outlined, size: 21),
+                secondary: const KubaiDuoIcon(KubaiIconName.sound, size: 21),
                 title: Text(
                   s.t('알림 효과음', 'Sound Effects'),
                   style: const TextStyle(
@@ -1572,8 +1581,8 @@ class _HubsTabState extends State<HubsTab> {
               children: [
                 Row(
                   children: [
-                    Icon(
-                      Icons.settings_backup_restore_rounded,
+                    KubaiDuoIcon(
+                      KubaiIconName.history,
                       size: 18,
                       color: Theme.of(context).brightness == Brightness.dark
                           ? AppColors.teal
@@ -1624,7 +1633,7 @@ class _HubsTabState extends State<HubsTab> {
                             tapTargetSize: MaterialTapTargetSize.padded,
                           ),
                           onPressed: () => _exportUiPrefs(s),
-                          icon: const Icon(Icons.copy_all_outlined, size: 17),
+                          icon: const KubaiDuoIcon(KubaiIconName.export, size: 17),
                           label: Text(s.t('JSON 내보내기', 'Export JSON')),
                         ),
                       ),
@@ -1642,7 +1651,7 @@ class _HubsTabState extends State<HubsTab> {
                             tapTargetSize: MaterialTapTargetSize.padded,
                           ),
                           onPressed: () => _openImportUiPrefsDialog(s),
-                          icon: const Icon(Icons.download_outlined, size: 17),
+                          icon: const KubaiDuoIcon(KubaiIconName.download, size: 17),
                           label: Text(s.t('JSON 복원', 'Import JSON')),
                         ),
                       ),

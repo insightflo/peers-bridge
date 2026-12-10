@@ -10,6 +10,8 @@ import '../models/hub_models.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_sheet.dart';
+import '../widgets/kubai_icon.dart';
+import '../widgets/kubai_menu.dart';
 import 'chat_room_screen.dart';
 
 const String _kBoardViewPrefKey = 'peers_bridge.boardView';
@@ -1045,9 +1047,9 @@ class _BoardTabState extends State<BoardTab> {
 
   String _priorityLaneLabel(AppStrings s, String priority) =>
       switch (normalizeTaskPriority(priority)) {
-        'high' => s.t('🔥 높음', '🔥 High'),
-        'low' => s.t('🌿 낮음', '🌿 Low'),
-        _ => s.t('⚡ 보통', '⚡ Normal'),
+        'high' => s.t('높음', 'High'),
+        'low' => s.t('낮음', 'Low'),
+        _ => s.t('보통', 'Normal'),
       };
 
   Color _priorityLaneColor(String priority, bool isDark) =>
@@ -1058,10 +1060,10 @@ class _BoardTabState extends State<BoardTab> {
       };
 
   String _statusLabel(AppStrings s, String status) => switch (status) {
-        'queued' || 'todo' => s.t('⏳ 대기', '⏳ Queued'),
-        'in_progress' => s.t('⚡ 진행중', '⚡ In Progress'),
-        'review' => s.t('👀 확인필요', '👀 Review'),
-        'done' => s.t('✅ 완료', '✅ Done'),
+        'queued' || 'todo' => s.t('대기', 'Queued'),
+        'in_progress' => s.t('진행중', 'In Progress'),
+        'review' => s.t('확인필요', 'Review'),
+        'done' => s.t('완료', 'Done'),
         _ => status,
       };
 
@@ -1317,25 +1319,25 @@ class _BoardTabState extends State<BoardTab> {
       ),
       (
         'queued',
-        s.t('⏳ 대기 (${counts['queued'] ?? 0})', '⏳ Queued (${counts['queued'] ?? 0})'),
+        s.t('대기 (${counts['queued'] ?? 0})', 'Queued (${counts['queued'] ?? 0})'),
       ),
       (
         'in_progress',
         s.t(
-          '⚡ 진행중 (${counts['in_progress'] ?? 0})',
-          '⚡ In Progress (${counts['in_progress'] ?? 0})',
+          '진행중 (${counts['in_progress'] ?? 0})',
+          'In Progress (${counts['in_progress'] ?? 0})',
         ),
       ),
       (
         'review',
         s.t(
-          '👀 확인필요 (${counts['review'] ?? 0})',
-          '👀 Review (${counts['review'] ?? 0})',
+          '확인필요 (${counts['review'] ?? 0})',
+          'Review (${counts['review'] ?? 0})',
         ),
       ),
       (
         'done',
-        s.t('✅ 완료 (${counts['done'] ?? 0})', '✅ Done (${counts['done'] ?? 0})'),
+        s.t('완료 (${counts['done'] ?? 0})', 'Done (${counts['done'] ?? 0})'),
       ),
     ];
 
@@ -1410,12 +1412,13 @@ class _BoardTabState extends State<BoardTab> {
                       'list' => s.t('타임라인 보기', 'Timeline view'),
                       _ => s.t('보드 보기', 'Board view'),
                     },
-                    icon: Icon(
+                    icon: KubaiDuoIcon(
                       switch (_viewMode) {
-                        'board' => Icons.view_list_rounded,
-                        'list' => Icons.timeline_rounded,
-                        _ => Icons.view_agenda_outlined,
+                        'board' => KubaiIconName.list,
+                        'list' => KubaiIconName.calendar,
+                        _ => KubaiIconName.board,
                       },
+                      size: 20,
                       color: accentFg,
                     ),
                     onPressed: _toggleViewMode,
@@ -1429,6 +1432,16 @@ class _BoardTabState extends State<BoardTab> {
                   ),
                   child: PopupMenuButton<_BoardGroupBy>(
                     key: const Key('board-groupby-btn'),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                      side: BorderSide(
+                        color: isDark
+                            ? AppColors.darkBorder
+                            : AppColors.lightBorder,
+                        width: 0.9,
+                      ),
+                    ),
+                    elevation: 6,
                     tooltip: s.t(
                       '그룹화 (${_groupByLabel(s, _groupBy)})',
                       'Group by (${_groupByLabel(s, _groupBy)})',
@@ -1439,18 +1452,13 @@ class _BoardTabState extends State<BoardTab> {
                         PopupMenuItem<_BoardGroupBy>(
                           key: ValueKey('board-groupby-option-${option.name}'),
                           value: option,
-                          child: Row(
-                            children: [
-                              Icon(
-                                _groupBy == option
-                                    ? Icons.check_rounded
-                                    : Icons.view_stream_outlined,
-                                size: 17,
-                                color: _groupBy == option ? accentFg : null,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(_groupByLabel(s, option)),
-                            ],
+                          child: KubaiPopupMenuRow(
+                            icon: _groupBy == option
+                                ? KubaiIconName.check
+                                : KubaiIconName.board,
+                            active: _groupBy == option,
+                            color: _groupBy == option ? accentFg : null,
+                            label: _groupByLabel(s, option),
                           ),
                         ),
                     ],
@@ -1463,10 +1471,11 @@ class _BoardTabState extends State<BoardTab> {
                         child: Stack(
                           clipBehavior: Clip.none,
                           children: [
-                            Icon(
-                              Icons.view_stream_outlined,
-                              size: 21,
+                            KubaiDuoIcon(
+                              KubaiIconName.board,
+                              size: 20,
                               color: accentFg,
+                              active: _groupBy != _BoardGroupBy.status,
                             ),
                             if (_groupBy != _BoardGroupBy.status)
                               Positioned(
@@ -1497,6 +1506,16 @@ class _BoardTabState extends State<BoardTab> {
                   ),
                   child: PopupMenuButton<_BoardSort>(
                     key: const Key('board-sort-btn'),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                      side: BorderSide(
+                        color: isDark
+                            ? AppColors.darkBorder
+                            : AppColors.lightBorder,
+                        width: 0.9,
+                      ),
+                    ),
+                    elevation: 6,
                     tooltip: s.t(
                       '정렬 (${_sortLabel(s, _sortBy)})',
                       'Sort (${_sortLabel(s, _sortBy)})',
@@ -1510,18 +1529,13 @@ class _BoardTabState extends State<BoardTab> {
                         PopupMenuItem<_BoardSort>(
                           key: ValueKey('board-sort-option-${option.name}'),
                           value: option,
-                          child: Row(
-                            children: [
-                              Icon(
-                                _sortBy == option
-                                    ? Icons.check_rounded
-                                    : Icons.sort_rounded,
-                                size: 17,
-                                color: _sortBy == option ? accentFg : null,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(_sortLabel(s, option)),
-                            ],
+                          child: KubaiPopupMenuRow(
+                            icon: _sortBy == option
+                                ? KubaiIconName.check
+                                : KubaiIconName.tune,
+                            active: _sortBy == option,
+                            color: _sortBy == option ? accentFg : null,
+                            label: _sortLabel(s, option),
                           ),
                         ),
                     ],
@@ -1531,10 +1545,11 @@ class _BoardTabState extends State<BoardTab> {
                         minHeight: 48,
                       ),
                       child: Center(
-                        child: Icon(
-                          Icons.sort_rounded,
-                          size: 21,
+                        child: KubaiDuoIcon(
+                          KubaiIconName.tune,
+                          size: 20,
                           color: accentFg,
+                          active: _sortBy != _BoardSort.newest,
                         ),
                       ),
                     ),
@@ -1551,7 +1566,11 @@ class _BoardTabState extends State<BoardTab> {
                       visualDensity: VisualDensity.standard,
                     ),
                     tooltip: s.t('마크다운으로 내보내기', 'Export Markdown'),
-                    icon: Icon(Icons.description_outlined, color: accentFg),
+                    icon: KubaiDuoIcon(
+                      KubaiIconName.export,
+                      size: 20,
+                      color: accentFg,
+                    ),
                     onPressed: () => _exportFilteredMarkdown(s, sortedTasks),
                   ),
                 ),
@@ -1575,9 +1594,9 @@ class _BoardTabState extends State<BoardTab> {
                               '빠른 업무 추가 후 Enter…',
                               'Quick add task title…',
                             ),
-                            prefixIcon: const Icon(
-                              Icons.bolt_rounded,
-                              size: 18,
+                            prefixIcon: const Padding(
+                              padding: EdgeInsets.all(12),
+                              child: KubaiDuoIcon(KubaiIconName.bolt, size: 17),
                             ),
                             isDense: true,
                             contentPadding: const EdgeInsets.symmetric(
@@ -1623,12 +1642,13 @@ class _BoardTabState extends State<BoardTab> {
                     ],
                   ),
           ),
-          SizedBox(
-            height: 48,
-            child: ListView(
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              children: [
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+              child: Row(
+                children: [
                 Padding(
                   padding: const EdgeInsets.only(right: 6),
                   child: Semantics(
@@ -1664,7 +1684,12 @@ class _BoardTabState extends State<BoardTab> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.tune_rounded, size: 16, color: accentFg),
+                            KubaiDuoIcon(
+                              KubaiIconName.filter,
+                              size: 16,
+                              color: accentFg,
+                              active: activeMultiCount > 0,
+                            ),
                             const SizedBox(width: 6),
                             Text(
                               s.t('필터', 'Filters'),
@@ -1707,30 +1732,33 @@ class _BoardTabState extends State<BoardTab> {
                     ),
                   ),
                 ),
-                for (final f in filters)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      key: ValueKey('board-filter-status-${f.$1}'),
-                      visualDensity: VisualDensity.compact,
-                      showCheckmark: false,
-                      shape: const StadiumBorder(),
-                      label: Text(
-                        f.$2,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
+                KubaiTabStrip<String>(
+                  padding: EdgeInsets.zero,
+                  minHeight: 48,
+                  scrollable: false,
+                  selectedValue: _statusFilter,
+                  onChanged: (value) => setState(() {
+                    _statusFilter = value;
+                    _activePresetId = null;
+                  }),
+                  items: [
+                    for (final f in filters)
+                      KubaiTabItem<String>(
+                        itemKey: ValueKey('board-filter-status-${f.$1}'),
+                        value: f.$1,
+                        label: f.$2,
+                        icon: switch (f.$1) {
+                          'queued' => KubaiIconName.history,
+                          'in_progress' => KubaiIconName.bolt,
+                          'review' => KubaiIconName.eye,
+                          'done' => KubaiIconName.check,
+                          _ => KubaiIconName.board,
+                        },
                       ),
-                      selected: _statusFilter == f.$1,
-                      onSelected: (_) => setState(() {
-                        _statusFilter = f.$1;
-                        _activePresetId = null;
-                      }),
-                    ),
-                  ),
+                  ],
+                ),
               ],
+            ),
             ),
           ),
           SizedBox(
@@ -1746,8 +1774,14 @@ class _BoardTabState extends State<BoardTab> {
                     visualDensity: VisualDensity.compact,
                     showCheckmark: false,
                     shape: const StadiumBorder(),
+                    avatar: KubaiDuoIcon(
+                      KubaiIconName.flame,
+                      size: 15,
+                      color: isDark ? AppColors.rose : AppColors.roseLightText,
+                      active: urgentPresetSelected,
+                    ),
                     label: Text(
-                      s.t('🔥 긴급 프리셋', '🔥 Urgent'),
+                      s.t('긴급 프리셋', 'Urgent'),
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -1785,8 +1819,16 @@ class _BoardTabState extends State<BoardTab> {
                     visualDensity: VisualDensity.compact,
                     showCheckmark: false,
                     shape: const StadiumBorder(),
+                    avatar: KubaiDuoIcon(
+                      KubaiIconName.eye,
+                      size: 15,
+                      color: AppColors.amberTextFor(
+                        Theme.of(context).brightness,
+                      ),
+                      active: reviewPresetSelected,
+                    ),
                     label: Text(
-                      s.t('👀 검토 프리셋', '👀 Review'),
+                      s.t('검토 프리셋', 'Review'),
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -1861,8 +1903,14 @@ class _BoardTabState extends State<BoardTab> {
                     visualDensity: VisualDensity.compact,
                     showCheckmark: false,
                     shape: const StadiumBorder(),
+                      avatar: KubaiDuoIcon(
+                        KubaiIconName.flame,
+                        size: 15,
+                        color: isDark ? AppColors.rose : AppColors.roseLightText,
+                        active: _highPriorityOnly,
+                      ),
                       label: Text(
-                        s.t('🔥 긴급 ($highCount)', '🔥 High ($highCount)'),
+                        s.t('긴급 ($highCount)', 'High ($highCount)'),
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
@@ -1932,8 +1980,8 @@ class _BoardTabState extends State<BoardTab> {
                                       'No tasks match the active filters.',
                                     )
                                   : s.t(
-                                      '표시할 업무가 없습니다.\n채팅에서 📌 버튼이나 "+ 새 업무"로 등록해 보세요.',
-                                      'No tasks to display.\nUse 📌 in chat or tap "+ New Task" to add one.',
+                                      '표시할 업무가 없습니다.\n채팅에서 업무 등록 버튼이나 "+ 새 업무"로 등록해 보세요.',
+                                      'No tasks to display.\nPin a task from chat or tap "+ New Task" to add one.',
                                     ),
                               textAlign: TextAlign.center,
                               style: TextStyle(
@@ -3252,7 +3300,17 @@ class _BoardTabState extends State<BoardTab> {
                     ),
                     PopupMenuButton<String>(
                       tooltip: s.t('업무 상태 변경', 'Task actions'),
-                      iconSize: 18,
+                      icon: const KubaiDuoIcon(KubaiIconName.more, size: 18),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(AppRadius.md),
+                        side: BorderSide(
+                          color: isDark
+                              ? AppColors.darkBorder
+                              : AppColors.lightBorder,
+                          width: 0.9,
+                        ),
+                      ),
+                      elevation: 6,
                       onSelected: (value) async {
                         if (value == 'delete') {
                           await _confirmDeleteTask(task);
@@ -3266,26 +3324,48 @@ class _BoardTabState extends State<BoardTab> {
                       itemBuilder: (_) => [
                         PopupMenuItem(
                           value: 'queued',
-                          child: Text(s.t('⏳ 대기로 이동', '⏳ Move to Queued')),
+                          child: KubaiPopupMenuRow(
+                            icon: KubaiIconName.history,
+                            label: s.t('대기로 이동', 'Move to Queued'),
+                          ),
                         ),
                         PopupMenuItem(
                           value: 'in_progress',
-                          child: Text(s.t('⚡ 진행중으로 이동', '⚡ Move to In Progress')),
+                          child: KubaiPopupMenuRow(
+                            icon: KubaiIconName.bolt,
+                            color: isDark
+                                ? AppColors.cyan
+                                : AppColors.cyanLightText,
+                            label: s.t('진행중으로 이동', 'Move to In Progress'),
+                          ),
                         ),
                         PopupMenuItem(
                           value: 'review',
-                          child: Text(s.t('👀 확인필요로 이동', '👀 Move to Review')),
+                          child: KubaiPopupMenuRow(
+                            icon: KubaiIconName.eye,
+                            color: AppColors.amberTextFor(
+                              Theme.of(context).brightness,
+                            ),
+                            label: s.t('확인필요로 이동', 'Move to Review'),
+                          ),
                         ),
                         PopupMenuItem(
                           value: 'done',
-                          child: Text(s.t('✅ 완료 처리', '✅ Mark as Done')),
+                          child: KubaiPopupMenuRow(
+                            icon: KubaiIconName.check,
+                            color: isDark
+                                ? AppColors.emerald
+                                : AppColors.emeraldLightText,
+                            label: s.t('완료 처리', 'Mark as Done'),
+                          ),
                         ),
                         const PopupMenuDivider(),
                         PopupMenuItem(
                           value: 'delete',
-                          child: Text(
-                            s.t('삭제', 'Delete'),
-                            style: TextStyle(color: highColor),
+                          child: KubaiPopupMenuRow(
+                            icon: KubaiIconName.trash,
+                            destructive: true,
+                            label: s.t('삭제', 'Delete'),
                           ),
                         ),
                       ],
@@ -3339,16 +3419,32 @@ class _BoardTabState extends State<BoardTab> {
                   ExpansionTile(
                     tilePadding: EdgeInsets.zero,
                     childrenPadding: const EdgeInsets.only(bottom: 6),
-                    title: Text(
-                      s.t(
-                        '📝 진행 기록 ${task.updates.length}건',
-                        '📝 ${task.updates.length} update(s)',
-                      ),
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                        color: mutedColor,
-                      ),
+                    title: Row(
+                      children: [
+                        KubaiDuoIcon(
+                          KubaiIconName.edit,
+                          size: 14,
+                          color: mutedColor,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            s.t(
+                              '진행 기록 ${task.updates.length}건',
+                              '${task.updates.length} update(s)',
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                              color: mutedColor,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                     children: [
                       for (final u in task.updates)
@@ -4960,16 +5056,16 @@ class _BoardMultiFilterSheetState extends State<_BoardMultiFilterSheet> {
 
     final statusOptions = <(String, String)>[
       ('all', s.t('전체', 'All')),
-      ('queued', s.t('⏳ 대기', '⏳ Queued')),
-      ('in_progress', s.t('⚡ 진행중', '⚡ In Progress')),
-      ('review', s.t('👀 확인필요', '👀 Review')),
-      ('done', s.t('✅ 완료', '✅ Done')),
+      ('queued', s.t('대기', 'Queued')),
+      ('in_progress', s.t('진행중', 'In Progress')),
+      ('review', s.t('확인필요', 'Review')),
+      ('done', s.t('완료', 'Done')),
     ];
     final priorityOptions = <(String, String)>[
       ('all', s.t('전체', 'All')),
-      ('high', s.t('🔥 높음', '🔥 High')),
-      ('normal', s.t('⚡ 보통', '⚡ Normal')),
-      ('low', s.t('🌿 낮음', '🌿 Low')),
+      ('high', s.t('높음', 'High')),
+      ('normal', s.t('보통', 'Normal')),
+      ('low', s.t('낮음', 'Low')),
     ];
     final subtasksOptions = <(String, String)>[
       ('all', s.t('전체', 'All')),
@@ -4991,31 +5087,12 @@ class _BoardMultiFilterSheetState extends State<_BoardMultiFilterSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Semantics(
-                    header: true,
-                    child: Text(
-                      s.t('🎛️ 업무 다중 필터', '🎛️ Multi-Facet Filters'),
-                      style: const TextStyle(
-                        fontSize: 16.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: s.t('닫기', 'Close'),
-                  style: IconButton.styleFrom(
-                    minimumSize: const Size(48, 48),
-                    visualDensity: VisualDensity.standard,
-                    tapTargetSize: MaterialTapTargetSize.padded,
-                  ),
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-              ],
+            KubaiSheetHeader(
+              title: s.t('업무 다중 필터', 'Multi-Facet Filters'),
+              icon: KubaiIconName.filter,
+              accentColor: accent,
+              closeTooltip: s.t('닫기', 'Close'),
+              onClose: () => Navigator.of(context).pop(),
             ),
             const Divider(height: 1),
             Flexible(
