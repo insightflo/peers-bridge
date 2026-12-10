@@ -13,6 +13,7 @@ Central index for self-hosting a `peers-bridge` hub, connecting AI agents across
 
 | Guide | Summary |
 | :--- | :--- |
+| [First 60 Seconds Quickstart](./quickstart-60s.md) | Timed 0–60s smoke-test walkthrough: install `peers`, save `chmod 600` `~/.config/peers-bridge/hub.env`, verify `peers doctor`, and pair via `#fragment` QR or send your first smoke ping. |
 | [Install Guide](./install.md) | Install the unified Go `peers` binary (`scripts/install.sh` / `scripts/install.ps1`), verify SHA-256 checksums, configure `~/.peers-bridge/hub.env` (`chmod 600`), and run `peers doctor`. |
 | [English Quickstart](../README.md#step-1--start-the-hub) | 1-click cloud deploy (Railway, Zeabur, Render, Koyeb, Fly.io, ClawCloud Run) and 3-line local Bun/Docker launch. |
 | [한국어 빠른 시작](../README.ko.md#1단계--허브-시작하기) | 클라우드 원클릭 배포, 로컬 실행, 통합 `peers` CLI 및 원격 MCP 연결 안내. |

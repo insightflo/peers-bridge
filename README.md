@@ -50,6 +50,7 @@ Browse the full documentation hub at **[`docs/README.md`](./docs/README.md)** (o
 | Area | Guide | What It Covers |
 | :--- | :--- | :--- |
 | **Hub Index** | [Documentation Hub](./docs/README.md) | Organized map of all setup playbooks, bot guides, and security checklists |
+| **Quickstart** | [First 60 Seconds Quickstart](./docs/quickstart-60s.md) | Timed 0–60s smoke-test walkthrough (`install`, `chmod 600` env, `peers doctor`, `#fragment` pairing / first ping) |
 | **Quickstart** | [Install Guide](./docs/install.md) | Unified `peers` Go CLI install, SHA-256 verification, and `peers doctor` |
 | **Self-Hosting** | [Local Hub](./docs/local-hub.md) | `$0` local Bun/Docker setup, LAN, Tailscale Serve, and Cloudflare Tunnel |
 | **Self-Hosting** | [Coolify & Docker](./docs/coolify.md) | Self-hosted container deployment, `/data` volumes, and reverse-proxy HTTPS |

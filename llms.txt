@@ -60,6 +60,7 @@ Usage: `peers [global flags] <command> [args] [flags]`
 - [README (English)](./README.md): Full setup, cloud deploys, CLI quickstart, voice, and API reference.
 - [README (Korean)](./README.ko.md): Full bilingual Korean manual kept in parity with `README.md`.
 - [Documentation Hub](./docs/README.md): Master guide index grouped by workflow.
+- [First 60 Seconds Quickstart](./docs/quickstart-60s.md): Timed 0–60s smoke-test walkthrough (`install.sh`, `chmod 600` env file, `peers doctor`, `#fragment` QR pairing, first bot ping).
 - [Install Guide](./docs/install.md): Unified `peers` installation, SHA-256 verification, and `peers doctor`.
 - [Local Hub](./docs/local-hub.md): Local Bun/Docker hosting, LAN, Tailscale Serve, and Cloudflare Tunnel.
 - [Coolify & Docker](./docs/coolify.md): Self-hosted container deployment and persistent `/data` storage.
