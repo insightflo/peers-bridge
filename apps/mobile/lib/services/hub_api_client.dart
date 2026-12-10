@@ -826,6 +826,50 @@ class HubApiClient {
     }
   }
 
+  /// Permanently clears unanswered bot-reply tracking on the hub
+  /// (`POST /messages/clear-unanswered`, falling back to
+  /// `POST /api/messages/clear-unanswered` on 404/405 for compatibility).
+  ///
+  /// Returns the number of cleared message rows reported by the server.
+  Future<int> clearUnanswered({
+    List<int>? ids,
+    String? peerId,
+    String? roomId,
+    bool all = false,
+  }) async {
+    final validIds = ids == null
+        ? const <int>[]
+        : ids.where((id) => id > 0).toSet().toList();
+    final cleanPeerId = peerId?.trim() ?? '';
+    final cleanRoomId = roomId?.trim() ?? '';
+    final body = <String, dynamic>{
+      if (validIds.isNotEmpty) 'ids': validIds,
+      if (cleanPeerId.isNotEmpty) 'peer_id': cleanPeerId,
+      if (cleanRoomId.isNotEmpty) 'room_id': cleanRoomId,
+      if (all) 'all': true,
+    };
+    if (body.isEmpty) return 0;
+
+    try {
+      final data = await _requestJson(
+        'POST',
+        '/messages/clear-unanswered',
+        body: body,
+      );
+      return (data['cleared'] as num?)?.toInt() ?? 0;
+    } on HubApiException catch (e) {
+      if ((e.statusCode == 404 || e.statusCode == 405) && !e.isAuthGate) {
+        final data = await _requestJson(
+          'POST',
+          '/api/messages/clear-unanswered',
+          body: body,
+        );
+        return (data['cleared'] as num?)?.toInt() ?? 0;
+      }
+      rethrow;
+    }
+  }
+
   /// Cancels an undelivered queued message (`DELETE /api/messages/<id>`).
   ///
   /// Returns `true` on 2xx, `false` on 409 (`already_delivered`) or 404.

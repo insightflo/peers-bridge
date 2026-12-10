@@ -477,6 +477,8 @@ class HubController extends ChangeNotifier {
   final Map<String, int?> _roomNextBeforeId = {};
   final Set<String> _loadingRooms = {};
   final Set<int> _readAckInFlight = {};
+  final Set<int> _clearedUnansweredIds = {};
+  final Set<String> _clearingUnansweredRooms = {};
   Map<String, int> _readWatermarks = {};
 
   HubApiClient? _client;
@@ -1049,48 +1051,23 @@ class HubController extends ChangeNotifier {
     return msg.fromId.trim().toLowerCase() == 'system';
   }
 
-  /// Counts trailing messages from non-operator senders after the operator's
-  /// last message that have not yet been opened/read in [roomId].
-  int unansweredCountForRoom(String roomId) {
-    final normalized = normalizeRoomId(roomId);
-    if (normalized == 'all' ||
-        normalized == 'history' ||
-        normalized.startsWith('peer:')) {
-      return 0;
-    }
-    final list = _roomMessages[normalized];
-    if (list == null || list.isEmpty) return 0;
-    final seen = _readWatermarks[normalized] ?? 0;
-    var count = 0;
-    for (var i = list.length - 1; i >= 0; i--) {
-      final m = list[i];
-      if (isMySender(m.fromId) || m.fromId == 'dashboard') break;
-      if (isBotToBotMessage(m, classifiedRoomId: normalized)) continue;
-      if (m.id > seen) {
-        count++;
-      } else {
-        break;
-      }
-    }
-    return count;
+  bool _isUnansweredCleared(ChatMessage msg) {
+    if (_clearedUnansweredIds.contains(msg.id)) return true;
+    final cleared = msg.unansweredClearedAt;
+    return cleared != null && cleared.trim().isNotEmpty;
   }
 
-  /// Returns chronological message IDs in [roomId] that are unanswered.
-  ///
-  /// Primary path (matching server `UNANSWERED_THRESHOLD_MS` / Web
-  /// `UNANSWERED_UI_THRESHOLD_MS`): delivered non-system messages targeting a
-  /// non-human peer with `repliedAt == null || repliedAt!.isEmpty`, no
-  /// subsequent non-system reply from that peer in the room, and age >= 2m.
-  ///
-  /// Fallback path (demo/local messages where `repliedAt` isn't populated):
-  /// trailing non-operator unread messages matching [unansweredCountForRoom].
-  List<int> unansweredMessageIdsForRoom(String roomId, {DateTime? now}) {
-    final normalized = normalizeRoomId(roomId);
-    if (normalized == 'history' || normalized.startsWith('peer:')) {
-      return const <int>[];
-    }
+  bool isClearingUnansweredForRoom(String roomId) =>
+      _clearingUnansweredRooms.contains(normalizeRoomId(roomId));
+
+  ({List<int> primaryIds, bool anyHasRepliedAt}) _computePrimaryUnanswered(
+    String normalized, {
+    DateTime? now,
+  }) {
     final list = _roomMessages[normalized];
-    if (list == null || list.isEmpty) return const <int>[];
+    if (list == null || list.isEmpty) {
+      return (primaryIds: const <int>[], anyHasRepliedAt: false);
+    }
 
     final latestReplyIdByPeer = <String, int>{};
     var anyHasRepliedAt = false;
@@ -1112,6 +1089,7 @@ class HubController extends ChangeNotifier {
     for (final m in list) {
       if (!m.delivered) continue;
       if (_isSystemMessage(m)) continue;
+      if (_isUnansweredCleared(m)) continue;
       if (m.repliedAt != null && m.repliedAt!.trim().isNotEmpty) continue;
       final target = peerById(m.toId);
       if (target == null || target.isHuman) continue;
@@ -1123,25 +1101,109 @@ class HubController extends ChangeNotifier {
       primaryRawIds.add(m.id);
     }
 
-    if (primaryRawIds.isNotEmpty) {
-      final timeline = timelineForRoom(normalized);
-      final out = <int>[];
-      for (final item in timeline) {
-        if (primaryRawIds.contains(item.primary.id) ||
-            item.ids.any(primaryRawIds.contains)) {
-          out.add(item.primary.id);
-        }
+    if (primaryRawIds.isEmpty) {
+      return (primaryIds: const <int>[], anyHasRepliedAt: anyHasRepliedAt);
+    }
+    final timeline = timelineForRoom(normalized);
+    final out = <int>[];
+    for (final item in timeline) {
+      if (primaryRawIds.contains(item.primary.id) ||
+          item.ids.any(primaryRawIds.contains)) {
+        out.add(item.primary.id);
       }
-      return List<int>.unmodifiable(out);
+    }
+    return (
+      primaryIds: List<int>.unmodifiable(out),
+      anyHasRepliedAt: anyHasRepliedAt,
+    );
+  }
+
+  /// Counts uncleared bot-reply waits for [roomId], used for the
+  /// `봇 답장 대기 N` / `Awaiting bot N` room badge and unified with
+  /// [unansweredCountForRoom].
+  int botAwaitingCountForRoom(String roomId, {DateTime? now}) {
+    final normalized = normalizeRoomId(roomId);
+    if (normalized == 'all' ||
+        normalized == 'history' ||
+        normalized.startsWith('peer:')) {
+      return 0;
+    }
+    if (normalized.startsWith('direct:')) {
+      final peer = peerById(normalized.substring(7));
+      if (peer == null || peer.isHuman) return 0;
+      if (peer.unansweredCount > 0) return peer.unansweredCount;
+      final computed = _computePrimaryUnanswered(normalized, now: now);
+      if (computed.anyHasRepliedAt && computed.primaryIds.isNotEmpty) {
+        return computed.primaryIds.length;
+      }
+      return 0;
+    }
+    return _computePrimaryUnanswered(normalized, now: now).primaryIds.length;
+  }
+
+  /// Counts unanswered items requiring attention in [roomId]:
+  /// - Bot-reply waits ([botAwaitingCountForRoom], backed by server
+  ///   `peer.unanswered_count` and uncleared bot-targeted messages), or
+  /// - Fallback trailing non-operator unread messages (excluding cleared rows).
+  int unansweredCountForRoom(String roomId, {DateTime? now}) {
+    final normalized = normalizeRoomId(roomId);
+    if (normalized == 'all' ||
+        normalized == 'history' ||
+        normalized.startsWith('peer:')) {
+      return 0;
+    }
+    final awaiting = botAwaitingCountForRoom(normalized, now: now);
+    if (awaiting > 0) return awaiting;
+
+    final list = _roomMessages[normalized];
+    if (list == null || list.isEmpty) return 0;
+    final seen = _readWatermarks[normalized] ?? 0;
+    var count = 0;
+    for (var i = list.length - 1; i >= 0; i--) {
+      final m = list[i];
+      if (isMySender(m.fromId) || m.fromId == 'dashboard') break;
+      if (isBotToBotMessage(m, classifiedRoomId: normalized)) continue;
+      if (_isUnansweredCleared(m)) continue;
+      if (m.id > seen) {
+        count++;
+      } else {
+        break;
+      }
+    }
+    return count;
+  }
+
+  /// Returns chronological message IDs in [roomId] that are unanswered.
+  ///
+  /// Primary path (matching server `UNANSWERED_THRESHOLD_MS` / Web
+  /// `UNANSWERED_UI_THRESHOLD_MS`): delivered non-system messages targeting a
+  /// non-human peer with `repliedAt == null || repliedAt!.isEmpty`, not cleared
+  /// via `unansweredClearedAt` or local optimistic clear, no subsequent
+  /// non-system reply from that peer in the room, and age >= 2m.
+  ///
+  /// Fallback path (demo/local messages where `repliedAt` isn't populated):
+  /// trailing non-operator unread messages matching [unansweredCountForRoom].
+  List<int> unansweredMessageIdsForRoom(String roomId, {DateTime? now}) {
+    final normalized = normalizeRoomId(roomId);
+    if (normalized == 'history' || normalized.startsWith('peer:')) {
+      return const <int>[];
+    }
+    final list = _roomMessages[normalized];
+    if (list == null || list.isEmpty) return const <int>[];
+
+    final computed = _computePrimaryUnanswered(normalized, now: now);
+    if (computed.primaryIds.isNotEmpty) {
+      return computed.primaryIds;
     }
 
-    if (!anyHasRepliedAt && normalized != 'all') {
+    if (!computed.anyHasRepliedAt && normalized != 'all') {
       final seen = _readWatermarks[normalized] ?? 0;
       final trailing = <int>[];
       for (var i = list.length - 1; i >= 0; i--) {
         final m = list[i];
         if (isMySender(m.fromId) || m.fromId == 'dashboard') break;
         if (isBotToBotMessage(m, classifiedRoomId: normalized)) continue;
+        if (_isUnansweredCleared(m)) continue;
         if (m.id > seen) {
           trailing.add(m.id);
         } else {
@@ -1154,6 +1216,161 @@ class HubController extends ChangeNotifier {
     }
 
     return const <int>[];
+  }
+
+  /// Permanently dismisses unanswered bot-reply alerts for [roomId].
+  ///
+  /// Optimistically marks matching message IDs (and peer `unansweredCount`) as
+  /// cleared before calling `POST /messages/clear-unanswered` (with
+  /// `/api/messages/clear-unanswered` fallback). Refreshes snapshot and room
+  /// messages on success, and rolls back all optimistic state before rethrowing
+  /// on API failure.
+  Future<int> clearUnansweredForRoom(
+    String roomId, {
+    String? peerId,
+    List<int>? ids,
+  }) async {
+    final normalized = normalizeRoomId(roomId);
+    if (_clearingUnansweredRooms.contains(normalized)) return 0;
+    _clearingUnansweredRooms.add(normalized);
+
+    final resolvedPeerId = (peerId != null && peerId.trim().isNotEmpty)
+        ? peerId.trim()
+        : (normalized.startsWith('direct:') ? normalized.substring(7) : null);
+
+    final explicitIds = ids == null
+        ? const <int>[]
+        : ids.where((id) => id > 0).toSet().toList();
+    final optimisticIds = <int>{};
+    if (explicitIds.isNotEmpty) {
+      optimisticIds.addAll(explicitIds);
+    } else {
+      final currentIds = unansweredMessageIdsForRoom(normalized);
+      optimisticIds.addAll(currentIds);
+      if (currentIds.isNotEmpty) {
+        final currentSet = currentIds.toSet();
+        for (final item in timelineForRoom(normalized)) {
+          if (currentSet.contains(item.primary.id) ||
+              item.ids.any(currentSet.contains)) {
+            optimisticIds.add(item.primary.id);
+            optimisticIds.addAll(item.ids);
+          }
+        }
+      }
+    }
+
+    final newlyAddedIds = optimisticIds
+        .where((id) => !_clearedUnansweredIds.contains(id))
+        .toList();
+    final prevPeers = List<PeerInfo>.from(_peers);
+    final prevRoomMessages = <String, List<ChatMessage>>{};
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final clearedByPeer = <String, int>{};
+
+    _clearedUnansweredIds.addAll(newlyAddedIds);
+    if (optimisticIds.isNotEmpty) {
+      for (final entry in _roomMessages.entries) {
+        var touched = false;
+        final updated = <ChatMessage>[];
+        for (final m in entry.value) {
+          if (optimisticIds.contains(m.id) &&
+              (m.unansweredClearedAt == null ||
+                  m.unansweredClearedAt!.trim().isEmpty)) {
+            touched = true;
+            updated.add(m.copyWith(unansweredClearedAt: nowIso));
+            if (entry.key == normalized && m.toId.trim().isNotEmpty) {
+              clearedByPeer[m.toId] = (clearedByPeer[m.toId] ?? 0) + 1;
+            }
+          } else {
+            updated.add(m);
+          }
+        }
+        if (touched) {
+          prevRoomMessages[entry.key] = entry.value;
+          _roomMessages[entry.key] = updated;
+        }
+      }
+    }
+
+    if (resolvedPeerId != null && resolvedPeerId.isNotEmpty) {
+      _peers = [
+        for (final p in _peers)
+          if (p.id == resolvedPeerId && p.unansweredCount > 0)
+            p.copyWith(
+              unansweredCount: explicitIds.isNotEmpty
+                  ? (p.unansweredCount - explicitIds.length).clamp(
+                      0,
+                      p.unansweredCount,
+                    )
+                  : 0,
+            )
+          else
+            p,
+      ];
+    } else if (clearedByPeer.isNotEmpty) {
+      _peers = [
+        for (final p in _peers)
+          if ((clearedByPeer[p.id] ?? 0) > 0 && p.unansweredCount > 0)
+            p.copyWith(
+              unansweredCount: (p.unansweredCount - clearedByPeer[p.id]!)
+                  .clamp(0, p.unansweredCount),
+            )
+          else
+            p,
+      ];
+    }
+    notifyListeners();
+
+    final c = _client;
+    if (c == null) {
+      _clearingUnansweredRooms.remove(normalized);
+      return optimisticIds.length;
+    }
+
+    try {
+      final cleared = await c.clearUnanswered(
+        ids: explicitIds.isNotEmpty ? explicitIds : null,
+        peerId: explicitIds.isEmpty ? resolvedPeerId : null,
+        roomId:
+            explicitIds.isEmpty &&
+                normalized.isNotEmpty &&
+                normalized != 'history'
+            ? normalized
+            : null,
+      );
+      unawaited(refresh());
+      if (normalized.isNotEmpty && normalized != 'history') {
+        unawaited(_refreshRoomMessagesQuietly(normalized));
+      }
+      return cleared > 0 ? cleared : optimisticIds.length;
+    } catch (e) {
+      _clearedUnansweredIds.removeAll(newlyAddedIds);
+      for (final entry in prevRoomMessages.entries) {
+        _roomMessages[entry.key] = entry.value;
+      }
+      _peers = prevPeers;
+      _lastError = e is HubApiException ? e.message : e.toString();
+      notifyListeners();
+      rethrow;
+    } finally {
+      _clearingUnansweredRooms.remove(normalized);
+    }
+  }
+
+  Future<void> _refreshRoomMessagesQuietly(String roomId) async {
+    final c = _client;
+    if (c == null || _loadingRooms.contains(roomId)) return;
+    try {
+      final page = await c.fetchRoomMessages(roomId, limit: 50);
+      _ingestMessages(
+        page.messages,
+        explicitRoomId: roomId,
+        notifyOnNew: false,
+      );
+      notifyListeners();
+    } catch (_) {
+      // Best-effort refresh; optimistic state already applied.
+    }
   }
 
   /// Counts pending human approvals targeting [roomId].
@@ -1798,6 +2015,8 @@ class HubController extends ChangeNotifier {
     _roomMessages.clear();
     _roomHasMore.clear();
     _roomNextBeforeId.clear();
+    _clearedUnansweredIds.clear();
+    _clearingUnansweredRooms.clear();
     _hasSeededNotifBaseline = false;
     _resetUpdateState();
     notifyListeners();
@@ -2525,6 +2744,8 @@ class HubController extends ChangeNotifier {
     _roomMessages.clear();
     _roomHasMore.clear();
     _roomNextBeforeId.clear();
+    _clearedUnansweredIds.clear();
+    _clearingUnansweredRooms.clear();
     _hasSeededNotifBaseline = false;
     _notifiedReviewTaskIds.clear();
     _highestNotifiedMsgId = 0;

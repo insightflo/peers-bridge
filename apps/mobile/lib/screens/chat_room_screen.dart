@@ -827,6 +827,62 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     _jumpToMessageIdInRoom(unansweredIds[nextIdx]);
   }
 
+  Future<void> _handleClearUnanswered(
+    BuildContext context,
+    AppStrings s,
+  ) async {
+    if (widget.controller.isClearingUnansweredForRoom(widget.roomId)) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    try {
+      final cleared = await widget.controller.clearUnansweredForRoom(
+        widget.roomId,
+      );
+      if (!mounted) return;
+      setState(() {
+        _unansweredJumpIndex = 0;
+        _hasFocusedUnanswered = false;
+      });
+      messenger
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 3),
+            content: Text(
+              s.t(
+                '봇 답장 대기 ${cleared > 0 ? '$cleared건 ' : ''}표시를 해제했습니다.',
+                cleared > 0
+                    ? 'Cleared $cleared awaiting-bot alert(s).'
+                    : 'Cleared awaiting-bot alerts.',
+              ),
+            ),
+          ),
+        );
+    } catch (e) {
+      if (!mounted) return;
+      final detail = e is HubApiException ? e.message : e.toString();
+      messenger
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 4),
+            content: Text(
+              s.t(
+                '답장 대기 해제에 실패했습니다. 다시 시도해 주세요. ($detail)',
+                'Failed to clear awaiting-bot alerts. Please retry. ($detail)',
+              ),
+            ),
+            action: SnackBarAction(
+              label: s.t('다시 시도', 'Retry'),
+              onPressed: () {
+                if (!mounted) return;
+                unawaited(_handleClearUnanswered(context, s));
+              },
+            ),
+          ),
+        );
+    }
+  }
+
   Widget _buildUnansweredJumpBar(
     BuildContext context, {
     required AppStrings s,
@@ -846,12 +902,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         ? const Color(0xFFFBBF24)
         : const Color(0xFF92400E);
     final label = s.t(
-      '⏳ 미응답 $total건 · 이동 ($currentPos/$total)',
-      '⏳ $total unanswered · Jump ($currentPos/$total)',
+      '⏳ 봇 답장 대기 $total건 · 이동 ($currentPos/$total)',
+      '⏳ Awaiting bot ($total) · Jump ($currentPos/$total)',
     );
     final tooltip = s.t(
-      '탭하여 다음 미응답 메시지로 이동 ($currentPos/$total)',
-      'Tap to jump to next unanswered message ($currentPos/$total)',
+      '탭하여 다음 답장 대기 메시지로 이동 ($currentPos/$total)',
+      'Tap to jump to next awaiting-bot message ($currentPos/$total)',
+    );
+    final clearLabel = s.t('해제', 'Clear');
+    final clearTooltip = s.t(
+      '봇 답장 대기 $total건 영구 해제',
+      'Permanently clear $total awaiting-bot alert(s)',
     );
 
     return Material(
@@ -861,50 +922,105 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         decoration: BoxDecoration(
           border: Border(bottom: BorderSide(color: borderColor, width: 1)),
         ),
-        child: Semantics(
-          button: true,
-          label: label,
-          hint: tooltip,
-          child: Tooltip(
-            message: tooltip,
-            child: InkWell(
-              key: const Key('chat-unanswered-jump-chip'),
-              onTap: () => _cycleUnansweredJump(unansweredIds),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          label,
-                          key: const Key('chat-unanswered-jump-label'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            color: fgColor,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                button: true,
+                label: label,
+                hint: tooltip,
+                child: Tooltip(
+                  message: tooltip,
+                  child: InkWell(
+                    key: const Key('chat-unanswered-jump-chip'),
+                    onTap: () => _cycleUnansweredJump(unansweredIds),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: Padding(
+                        padding: const EdgeInsets.only(
+                          left: 12,
+                          right: 8,
+                          top: 10,
+                          bottom: 10,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                label,
+                                key: const Key('chat-unanswered-jump-label'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: fgColor,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Icon(
+                              Icons.unfold_more_rounded,
+                              size: 18,
+                              color: iconColor,
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      Icon(
-                        Icons.unfold_more_rounded,
-                        size: 18,
-                        color: iconColor,
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
+            Container(width: 1, height: 24, color: borderColor),
+            Semantics(
+              button: true,
+              label: clearTooltip,
+              child: Tooltip(
+                message: clearTooltip,
+                child: InkWell(
+                  key: const ValueKey('chat-unanswered-clear-btn'),
+                  onTap: () => _handleClearUnanswered(context, s),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          KubaiDuoIcon(
+                            KubaiIconName.check,
+                            size: 15,
+                            color: fgColor,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            clearLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: fgColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -7350,7 +7466,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             ),
           if (_zenMode)
             _buildZenIndicatorBar(context, s: s, isDark: isDark),
-          if (unansweredIds.isNotEmpty)
+          if (unansweredIds.isNotEmpty && !_isSelectionMode)
             _buildUnansweredJumpBar(
               context,
               s: s,
