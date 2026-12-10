@@ -332,7 +332,7 @@ class CliConnectGuidesTest(unittest.TestCase):
         prompt_ko = snippets_ko["cloudToken"]
         hangul = re.compile(r"[\uac00-\ud7a3\u3130-\u318f]")
 
-        # EN: Muse 4-element SSE + 15s hook custom.peers-bridge surrogate architecture (zero Hangul, zero legacy artifacts)
+        # EN: Muse 4-element 30s polling watcher + 15s hook custom.peers-bridge surrogate architecture (zero Hangul, zero legacy artifacts)
         self.assertFalse(hangul.search(prompt_en))
         for label, prompt in (("en", prompt_en), ("ko", prompt_ko)):
             with self.subTest(lang=label):
@@ -341,11 +341,9 @@ class CliConnectGuidesTest(unittest.TestCase):
                     "~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py",
                     "CONNECTOR.md",
                     "zero literal token files",
-                    "peers_sse_watch.py",
-                    "peers_api.py listen",
-                    "/events?id=",
-                    "text/event-stream",
+                    "peers_inbox_watch.py",
                     "inbox --peek",
+                    "peers_api.py ack",
                     "~/hooks/state/peers-bridge/queue.jsonl",
                     "~/hooks/state/peers-bridge/seen.json",
                     "~/hooks/state/peers-bridge/watcher.pid",
@@ -366,9 +364,10 @@ class CliConnectGuidesTest(unittest.TestCase):
                     'to_id: "human"',
                 ):
                     self.assertIn(required, prompt)
+                self.assertIn("every 30s" if label == "en" else "30초마다", prompt)
                 step2_line = next((line for line in prompt.splitlines() if "[2/5]" in line), "")
-                self.assertIn("SSE", step2_line)
-                self.assertIn("/events?id=", step2_line)
+                self.assertIn("peers_inbox_watch.py", step2_line)
+                self.assertIn("every 30s" if label == "en" else "30초마다", step2_line)
                 self.assertIn("watcher.heartbeat", step2_line)
                 self.assertIn("detached", step2_line)
                 step3_line = next((line for line in prompt.splitlines() if "[3/5]" in line), "")
@@ -384,8 +383,11 @@ class CliConnectGuidesTest(unittest.TestCase):
                     "~/.peers-bridge/client.env",
                     "tok123",
                     "peers_watch.py",
-                    "30초마다 `peers_api.py inbox --peek`",
-                    "every 30s",
+                    "/events?id=",
+                    "text/event-stream",
+                    "peers_api.py listen",
+                    "20s safety poll",
+                    "20초 safety poll",
                 ):
                     self.assertNotIn(forbidden, prompt)
 
@@ -764,14 +766,14 @@ console.log(JSON.stringify(cases.map(([name, peer, expected]) => ({
                 self.assertFalse(hangul.search(prompt))
                 self.assertIn('to_id: "human"', prompt)
                 self.assertIn(
-                    'python3 ~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py send human "[Muse] custom.peers-bridge 4-element SSE surrogate connector & 5-step verification complete! I am now online and ready."',
+                    'python3 ~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py send human "[Muse] custom.peers-bridge 4-element surrogate connector (30s polling watcher) & 5-step verification complete! Online and ready to chat."',
                     prompt,
                 )
             with self.subTest(prompt=f"ko:{key}"):
                 prompt = snippets_ko[key]
                 self.assertIn('대표님(CEO, peer_id: human, to_id: "human")', prompt)
                 self.assertIn(
-                    'python3 ~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py send human "[Muse] custom.peers-bridge 서러게이트 커넥터 4요소 SSE 및 5단계 검증 완료! 이제 온라인으로 대화할 수 있습니다."',
+                    'python3 ~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py send human "[Muse] custom.peers-bridge 서러게이트 커넥터 4요소(30초 폴링 워처) 및 5단계 검증 완료! 이제 온라인으로 대화할 수 있습니다."',
                     prompt,
                 )
         self.assertNotIn("tok123", snippets_en["cloudTokenFree"])
@@ -864,7 +866,7 @@ console.log(JSON.stringify(cases.map(([name, peer, expected]) => ({
                 self.assertIn("활성 상태", prompt)
                 self.assertIn('대표님(CEO, to_id: "human")', prompt)
 
-        # Broker cloud bootstrap prompt uses the 4-element SSE + 15s hook custom.peers-bridge surrogate architecture (no local binary/listen --exec/token env file)
+        # Broker cloud bootstrap prompt uses the 4-element 30s polling watcher + 15s hook custom.peers-bridge surrogate architecture (no local binary/listen --exec/SSE/token env file)
         cloud_bootstrap = BROKER[
             BROKER.index("function createCloudBootstrap(") : BROKER.index("let messageId: number | null = null;")
         ]
@@ -872,10 +874,9 @@ console.log(JSON.stringify(cases.map(([name, peer, expected]) => ({
         self.assertIn("custom.peers-bridge", broker_prompt)
         self.assertIn("~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py", broker_prompt)
         self.assertIn("CONNECTOR.md", broker_prompt)
-        self.assertIn("peers_sse_watch.py", broker_prompt)
-        self.assertIn("peers_api.py listen", broker_prompt)
-        self.assertIn("/events?id=${peer.id}", broker_prompt)
-        self.assertIn("text/event-stream", broker_prompt)
+        self.assertIn("peers_inbox_watch.py", broker_prompt)
+        self.assertIn("30초마다", broker_prompt)
+        self.assertIn("30초 heartbeat", broker_prompt)
         self.assertIn("[2/5]", broker_prompt)
         self.assertIn("~/hooks/state/peers-bridge/queue.jsonl", broker_prompt)
         self.assertIn("~/hooks/state/peers-bridge/seen.json", broker_prompt)
@@ -885,15 +886,17 @@ console.log(JSON.stringify(cases.map(([name, peer, expected]) => ({
         self.assertIn("start_new_session=True", broker_prompt)
         self.assertIn("sleep 2 && kill -0", broker_prompt)
         self.assertIn("15초", broker_prompt)
-        self.assertIn("20초 safety poll", broker_prompt)
         self.assertIn("권장 5~10분, 최대 30분", broker_prompt)
         self.assertIn("peers-bridge-inbox", broker_prompt)
         self.assertIn("peers-bridge-watcher", broker_prompt)
         self.assertIn("30분 폴백", broker_prompt)
-        self.assertIn("4요소 SSE", broker_prompt)
+        self.assertIn("4요소(30초 폴링 워처)", broker_prompt)
         self.assertNotIn("peers_watch.py", broker_prompt)
         self.assertNotIn("60초", broker_prompt)
-        self.assertNotIn("30초마다", broker_prompt)
+        self.assertNotIn("/events?id=", broker_prompt)
+        self.assertNotIn("text/event-stream", broker_prompt)
+        self.assertNotIn("peers_api.py listen", broker_prompt)
+        self.assertNotIn("20초 safety poll", broker_prompt)
         self.assertNotIn("| sh", broker_prompt)
         self.assertNotIn("listen --exec", broker_prompt)
         self.assertNotIn("scripts/install.sh", broker_prompt)
@@ -1169,7 +1172,7 @@ console.log(JSON.stringify({
                 self.assertFalse(hangul.search(prompt))
                 self.assertIn("custom.peers-bridge", prompt)
                 self.assertIn("peers_api.py", prompt)
-                self.assertIn("peers_sse_watch.py", prompt)
+                self.assertIn("peers_inbox_watch.py", prompt)
                 self.assertIn("queue.jsonl", prompt)
                 self.assertIn("peers-bridge-inbox", prompt)
                 self.assertIn("peers-bridge-watcher", prompt)
@@ -1190,7 +1193,7 @@ console.log(JSON.stringify({
                 self.assertNotIn("CLAUDE_PEERS_BROKER_AUTH=", prompt)
                 self.assertIn("custom.peers-bridge", prompt)
                 self.assertIn("peers_api.py", prompt)
-                self.assertIn("peers_sse_watch.py", prompt)
+                self.assertIn("peers_inbox_watch.py", prompt)
                 self.assertIn("queue.jsonl", prompt)
                 self.assertIn("peers-bridge-inbox", prompt)
                 self.assertIn("peers-bridge-watcher", prompt)

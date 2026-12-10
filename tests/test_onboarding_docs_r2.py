@@ -241,7 +241,7 @@ class OnboardingDocsR2Tests(unittest.TestCase):
             "docs/muse-setup-prompt.md",
             "custom.peers-bridge",
             "peers_api.py",
-            "peers_sse_watch.py",
+            "peers_inbox_watch.py",
             "outbound-broadcast",
             "발신 중심",
             "Windows PowerShell",
@@ -264,10 +264,10 @@ class OnboardingDocsR2Tests(unittest.TestCase):
         self.assertIn("skills/peers/SKILL.md", muse, "docs/muse-setup-prompt.md must cross-link SKILL.md")
         for needle in (
             "<CEO_PEER_ID>",
-            "peers_sse_watch.py",
+            "peers_inbox_watch.py",
             "seen.json",
             "watch.log",
-            "20초 safety poll",
+            "30초마다",
             "30초 heartbeat",
             "15초마다 실행된다",
             "peers-bridge-watcher",

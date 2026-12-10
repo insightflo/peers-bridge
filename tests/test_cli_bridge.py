@@ -690,7 +690,7 @@ print(json.dumps({
         self.assertEqual(boot["expires_in_sec"], 1800)
         self.assertIn("custom.peers-bridge", boot["prompt"])
         self.assertIn("peers_api.py", boot["prompt"])
-        self.assertIn("peers_sse_watch.py", boot["prompt"])
+        self.assertIn("peers_inbox_watch.py", boot["prompt"])
         self.assertIn("seen.json", boot["prompt"])
         self.assertIn("watch.log", boot["prompt"])
         self.assertIn("queue.jsonl", boot["prompt"])

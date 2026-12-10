@@ -1,5 +1,5 @@
 """Post-v0.8.0 Backend Track tests:
-- Muse 4-element SSE + 15s hook custom.peers-bridge surrogate bootstrap prompt & canonical doc
+- Muse 4-element 30s polling watcher + 15s hook custom.peers-bridge surrogate bootstrap prompt & canonical doc
 - Broker CLI persistent daemon host control API (host_capabilities, desired_cli_bots, SSE push, security validation)
 - cli_bridge.py collect_host_capabilities & reconcile_desired_cli_bots + SSE/heartbeat wiring
 - Go internal/connect/cli.go capabilities & reconciler build/test verification
@@ -171,7 +171,7 @@ class PostV080BrokerTests(unittest.TestCase):
         )
         prompt = boot["prompt"]
 
-        # Required 4-element SSE + 15s hook custom.peers-bridge surrogate architecture + 5-step verify + dynamic CEO report
+        # Required 4-element 30s polling watcher + 15s hook custom.peers-bridge surrogate architecture + 5-step verify + dynamic CEO report
         for needle in (
             "## 0. 토큰 (가장 먼저)",
             "보안 저장소",
@@ -181,19 +181,16 @@ class PostV080BrokerTests(unittest.TestCase):
             "CONNECTOR.md",
             "1초, 2초, 4초",
             "404/410",
-            "peers_sse_watch.py",
-            "peers_api.py listen",
-            f"/events?id={reg['id']}",
-            "text/event-stream",
-            "wake",
+            "peers_inbox_watch.py",
+            "30초마다 `peers_api.py inbox --peek`",
             "~/hooks/state/peers-bridge/queue.jsonl",
             "~/hooks/state/peers-bridge/seen.json",
             "~/hooks/state/peers-bridge/watch.log",
             "~/hooks/state/peers-bridge/watcher.pid",
             "~/hooks/state/peers-bridge/watcher.heartbeat",
-            "20초 safety poll",
             "30초 heartbeat",
             "peers_api.py heartbeat",
+            "peers_api.py ack",
             "start_new_session=True",
             "nohup",
             "sleep 2 && kill -0",
@@ -205,7 +202,7 @@ class PostV080BrokerTests(unittest.TestCase):
             f"peers_api.py ensure --peer-id={reg['id']} --name=뮤즈1",
             "peers_api.py peers",
             "peers_api.py inbox --peek",
-            "4요소 SSE",
+            "4요소(30초 폴링 워처)",
             "[1/5]",
             "[2/5]",
             "[3/5]",
@@ -221,39 +218,41 @@ class PostV080BrokerTests(unittest.TestCase):
         ):
             self.assertIn(needle, prompt, f"Missing expected Muse prompt element: {needle}")
 
-        # [1/5]..[5/5] verify Step 0 vault + ensure, SSE + seen/watch.log/20s/30s, 15s hook self-heal, single watchdog & no 30m fallback cron, dynamic CEO report
+        # [1/5]..[5/5] verify Step 0 vault + ensure, 30s watcher + seen/watch.log/30s heartbeat, 15s hook self-heal, single watchdog & no 30m fallback cron, dynamic CEO report
         step1_line = next((line for line in prompt.splitlines() if "[1/5]" in line), "")
         self.assertIn("custom.peers-bridge", step1_line)
         self.assertIn(f"ensure --peer-id={reg['id']}", step1_line)
         step2_line = next((line for line in prompt.splitlines() if "[2/5]" in line), "")
-        self.assertIn("peers_sse_watch.py", step2_line)
-        self.assertIn(f"/events?id={reg['id']}", step2_line)
-        self.assertIn("peers_api.py listen", step2_line)
-        self.assertIn("SSE", step2_line)
+        self.assertIn("peers_inbox_watch.py", step2_line)
+        self.assertIn("30초마다", step2_line)
+        self.assertIn("peers_api.py inbox --peek", step2_line)
         self.assertIn("watcher.pid", step2_line)
         self.assertIn("watcher.heartbeat", step2_line)
         self.assertIn("watch.log", step2_line)
         self.assertIn("seen.json", step2_line)
-        self.assertIn("20초 safety poll", step2_line)
+        self.assertIn("30초 heartbeat", step2_line)
         self.assertIn("detached", step2_line)
         step3_line = next((line for line in prompt.splitlines() if "[3/5]" in line), "")
         self.assertIn("15초", step3_line)
         self.assertIn("watcher.heartbeat", step3_line)
-        self.assertIn("peers_sse_watch.py", step3_line)
+        self.assertIn("peers_inbox_watch.py", step3_line)
         step4_line = next((line for line in prompt.splitlines() if "[4/5]" in line), "")
         self.assertIn("권장 5~10분, 최대 30분", step4_line)
-        self.assertIn("peers_sse_watch.py", step4_line)
+        self.assertIn("peers_inbox_watch.py", step4_line)
         self.assertIn("미생성", step4_line)
         self.assertIn("detached", step4_line)
         step5_line = next((line for line in prompt.splitlines() if "[5/5]" in line), "")
         self.assertIn(f"peer_id: {ceo_id}", step5_line)
 
-        # Must NEVER recommend old peers_watch.py, 60s hook, 5-element wording, listen --exec, local peers binary install, literal token env files, or hardcoded personal CEO ID
+        # Must NEVER recommend old peers_watch.py, SSE listener/events, 60s hook, 5-element wording, listen --exec, local peers binary install, literal token env files, or hardcoded personal CEO ID
         for forbidden in (
             "peers_watch.py",
             "60초",
             "5요소",
-            "30초마다 `peers_api.py inbox --peek`",
+            "/events?id=",
+            "text/event-stream",
+            "peers_api.py listen",
+            "20초 safety poll",
             "listen --exec",
             "scripts/install.sh",
             "client.env",
@@ -264,14 +263,14 @@ class PostV080BrokerTests(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, prompt, f"Forbidden legacy text still present in prompt: {forbidden}")
 
-        # Canonical template doc docs/muse-setup-prompt.md matches the 4-element SSE + 15s hook spec
+        # Canonical template doc docs/muse-setup-prompt.md matches the 4-element 30s polling watcher + 15s hook spec
         canonical_doc = (REPO_ROOT / "docs" / "muse-setup-prompt.md").read_text(encoding="utf-8")
         for doc_needle in (
             "<CEO_PEER_ID>",
-            "peers_sse_watch.py",
+            "peers_inbox_watch.py",
             "seen.json",
             "watch.log",
-            "20초 safety poll",
+            "30초마다",
             "30초 heartbeat",
             "15초마다 실행된다",
             "peers-bridge-watcher",
@@ -282,6 +281,7 @@ class PostV080BrokerTests(unittest.TestCase):
             self.assertIn(doc_needle, canonical_doc)
         self.assertNotIn("c3ibh36n", canonical_doc)
         self.assertNotIn("peers_watch.py", canonical_doc)
+        self.assertNotIn("20초 safety poll", canonical_doc)
 
     def test_host_capabilities_desired_bots_api_security_sse_and_migration_idempotency(self) -> None:
         # 1. Register host with host_capabilities
