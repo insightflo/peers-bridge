@@ -715,6 +715,50 @@ class HubApiClient {
     throw HubApiException(err, statusCode: resp.statusCode);
   }
 
+  /// Requests a backend connection probe (`mode: 'probe'`) or bridge process
+  /// restart (`mode: 'restart'`) for [peerId].
+  ///
+  /// Posts to the non-`/api` route (`POST /peers/<id>/reconnect`) first so
+  /// hubs behind Cloudflare Access / reverse proxies route cleanly, and falls
+  /// back to `POST /api/peers/<id>/reconnect` ONLY on HTTP 404 or 405 when
+  /// not intercepted by an auth gate.
+  Future<PeerReconnectResult> reconnectPeer(
+    String peerId, {
+    String mode = 'probe',
+  }) async {
+    final cleanId = peerId.trim();
+    final reqMode = mode == 'restart' ? 'restart' : 'probe';
+    final encodedId = Uri.encodeComponent(cleanId);
+    final body = <String, dynamic>{'mode': reqMode};
+
+    Map<String, dynamic> data;
+    try {
+      data = await _requestJson(
+        'POST',
+        '/peers/$encodedId/reconnect',
+        body: body,
+      );
+    } on HubApiException catch (e) {
+      if ((e.statusCode == 404 || e.statusCode == 405) && !e.isAuthGate) {
+        data = await _requestJson(
+          'POST',
+          '/api/peers/$encodedId/reconnect',
+          body: body,
+        );
+      } else {
+        rethrow;
+      }
+    }
+
+    final ok = data['ok'] is bool ? data['ok'] as bool : true;
+    return PeerReconnectResult.fromJson(
+      data,
+      ok: ok,
+      fallbackTargetId: cleanId,
+      fallbackMode: reqMode,
+    );
+  }
+
   Map<String, dynamic> _decodeJsonBody(Uint8List bytes) {
     final text = utf8.decode(bytes, allowMalformed: true);
     if (text.trim().isEmpty) return const {};

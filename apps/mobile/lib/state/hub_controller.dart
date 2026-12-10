@@ -429,6 +429,12 @@ class HubController extends ChangeNotifier {
   final Set<String> _updatingPeerIds = <String>{};
   Set<String> get updatingPeerIds => Set<String>.unmodifiable(_updatingPeerIds);
 
+  final Set<String> _reconnectingPeerIds = <String>{};
+  Set<String> get reconnectingPeerIds =>
+      Set<String>.unmodifiable(_reconnectingPeerIds);
+  bool isReconnectingPeer(String peerId) =>
+      _reconnectingPeerIds.contains(peerId.trim());
+
   bool _updateBannerDismissed = false;
   bool get updateBannerDismissed => _updateBannerDismissed;
 
@@ -2017,6 +2023,7 @@ class HubController extends ChangeNotifier {
     _roomNextBeforeId.clear();
     _clearedUnansweredIds.clear();
     _clearingUnansweredRooms.clear();
+    _reconnectingPeerIds.clear();
     _hasSeededNotifBaseline = false;
     _resetUpdateState();
     notifyListeners();
@@ -2029,6 +2036,7 @@ class HubController extends ChangeNotifier {
     _checkingUpdates = false;
     _triggeringServerUpdate = false;
     _updatingPeerIds.clear();
+    _reconnectingPeerIds.clear();
     _updateBannerDismissed = false;
   }
 
@@ -2651,6 +2659,72 @@ class HubController extends ChangeNotifier {
     return result;
   }
 
+  /// Requests a backend connection probe (`mode: 'probe'`) or bridge process
+  /// restart (`mode: 'restart'`) for [peerId].
+  ///
+  /// Exposes in-flight status via [isReconnectingPeer], clears the flag in
+  /// `finally` and on hub switch/reset so controls never get stuck, and
+  /// refreshes hub state after a successful request if the connection epoch
+  /// has not changed.
+  Future<PeerReconnectResult> reconnectPeer(
+    String peerId, {
+    String mode = 'probe',
+  }) async {
+    final cleanId = peerId.trim();
+    final reqMode = mode == 'restart' ? 'restart' : 'probe';
+    final c = _client;
+    if (c == null || cleanId.isEmpty) {
+      return PeerReconnectResult(
+        ok: false,
+        targetId: cleanId,
+        mode: reqMode,
+        error: strings.t('허브에 연결되지 않았습니다.', 'Not connected to a hub.'),
+      );
+    }
+    if (_reconnectingPeerIds.contains(cleanId)) {
+      return PeerReconnectResult(
+        ok: false,
+        targetId: cleanId,
+        mode: reqMode,
+        error: strings.t(
+          '이미 재연결을 진행 중입니다.',
+          'A reconnect request is already in progress.',
+        ),
+      );
+    }
+
+    final epoch = _connectionEpoch;
+    _reconnectingPeerIds.add(cleanId);
+    notifyListeners();
+    PeerReconnectResult result;
+    try {
+      result = await c.reconnectPeer(cleanId, mode: reqMode);
+      if (result.ok && epoch == _connectionEpoch) {
+        await refresh();
+      }
+    } on HubApiException catch (e) {
+      result = PeerReconnectResult(
+        ok: false,
+        targetId: cleanId,
+        mode: reqMode,
+        error: e.message,
+      );
+    } catch (e) {
+      result = PeerReconnectResult(
+        ok: false,
+        targetId: cleanId,
+        mode: reqMode,
+        error: e.toString(),
+      );
+    } finally {
+      _reconnectingPeerIds.remove(cleanId);
+      if (!_disposed) {
+        notifyListeners();
+      }
+    }
+    return result;
+  }
+
   /// Downloads the latest release APK inside the Android app (reporting live
   /// progress via [appUpdateProgress] / [appUpdateStatus]) and immediately
   /// opens Android's native installer sheet. On non-Android platforms returns
@@ -2746,6 +2820,7 @@ class HubController extends ChangeNotifier {
     _roomNextBeforeId.clear();
     _clearedUnansweredIds.clear();
     _clearingUnansweredRooms.clear();
+    _reconnectingPeerIds.clear();
     _hasSeededNotifBaseline = false;
     _notifiedReviewTaskIds.clear();
     _highestNotifiedMsgId = 0;

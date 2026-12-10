@@ -2765,10 +2765,77 @@ class _PeersTabState extends State<PeersTab> {
     return String.fromCharCode(runes.first).toUpperCase();
   }
 
+  Future<void> _handlePeerReconnect(
+    BuildContext context,
+    AppStrings s,
+    PeerInfo peer, {
+    required String mode,
+  }) async {
+    final reqMode = mode == 'restart' ? 'restart' : 'probe';
+    if (reqMode == 'restart') {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogCtx) => AlertDialog(
+          title: Text(s.t('브리지 재시작', 'Restart Bridge')),
+          content: Text(
+            s.t(
+              '${peer.label} 브리지 프로세스를 재시작할까요? 약 3초 뒤 자동 복구됩니다.',
+              'Restart the bridge process for ${peer.label}? It will recover automatically in ~3 seconds.',
+            ),
+          ),
+          actions: [
+            TextButton(
+              style: TextButton.styleFrom(
+                minimumSize: const Size(48, 48),
+                tapTargetSize: MaterialTapTargetSize.padded,
+              ),
+              onPressed: () => Navigator.of(dialogCtx).pop(false),
+              child: Text(s.t('취소', 'Cancel')),
+            ),
+            FilledButton(
+              key: const ValueKey('peer-restart-confirm-btn'),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(48, 48),
+                tapTargetSize: MaterialTapTargetSize.padded,
+              ),
+              onPressed: () => Navigator.of(dialogCtx).pop(true),
+              child: Text(s.t('재시작', 'Restart')),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !context.mounted) return;
+    }
+
+    final result = await controller.reconnectPeer(peer.id, mode: reqMode);
+    if (!context.mounted) return;
+    final via = (result.deliveredVia ?? '').trim();
+    final msg = result.ok
+        ? (reqMode == 'restart'
+                  ? s.t('브리지 재시작을 요청했습니다', 'Bridge restart requested')
+                  : s.t('연결 재점검을 요청했습니다', 'Connection probe requested')) +
+              (via.isNotEmpty ? ' ($via)' : '')
+        : ((result.error ?? '').trim().isNotEmpty
+              ? result.error!.trim()
+              : s.t('재연결 요청에 실패했습니다.', 'Reconnect request failed.'));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 3),
+          content: Text(msg),
+        ),
+      );
+  }
+
   Widget _buildPeerCard(BuildContext context, AppStrings s, PeerInfo peer) {
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isOffline = !peer.isOnline;
+    final isDegraded = peer.isBackendDegraded;
+    final degradedColor = isDark
+        ? AppColors.amber
+        : const Color(0xFF92400E);
     final offlineTextColor = isDark
         ? const Color(0xFF94A3B8)
         : AppColors.slateLightText;
@@ -2782,6 +2849,8 @@ class _PeersTabState extends State<PeersTab> {
         ? (isDark ? AppColors.rose : AppColors.roseLightText)
         : !peer.isOnline
         ? offlineTextColor
+        : isDegraded
+        ? degradedColor
         : peer.isWorking
         ? (isDark ? AppColors.cyan : AppColors.cyanLightText)
         : peer.isWaiting
@@ -2791,6 +2860,8 @@ class _PeersTabState extends State<PeersTab> {
         ? s.t('일시정지', 'PAUSED')
         : !peer.isOnline
         ? s.t('오프라인', 'OFFLINE')
+        : isDegraded
+        ? s.t('API 끊김', 'API Degraded')
         : peer.isWorking
         ? s.t('작업중', 'WORKING')
         : peer.isWaiting
@@ -2972,6 +3043,9 @@ class _PeersTabState extends State<PeersTab> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Container(
+                      key: isDegraded && !peer.muted
+                          ? ValueKey('peer-degraded-badge-${peer.id}')
+                          : null,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
                         vertical: 3,
@@ -2989,19 +3063,26 @@ class _PeersTabState extends State<PeersTab> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Container(
-                            width: 6,
-                            height: 6,
-                            decoration: BoxDecoration(
-                              color: isOffline && !peer.muted
-                                  ? Colors.transparent
-                                  : stateColor,
-                              shape: BoxShape.circle,
-                              border: isOffline && !peer.muted
-                                  ? Border.all(color: stateColor, width: 1.3)
-                                  : null,
+                          if (isDegraded && !peer.muted)
+                            KubaiDuoIcon(
+                              KubaiIconName.warning,
+                              size: 12,
+                              color: stateColor,
+                            )
+                          else
+                            Container(
+                              width: 6,
+                              height: 6,
+                              decoration: BoxDecoration(
+                                color: isOffline && !peer.muted
+                                    ? Colors.transparent
+                                    : stateColor,
+                                shape: BoxShape.circle,
+                                border: isOffline && !peer.muted
+                                    ? Border.all(color: stateColor, width: 1.3)
+                                    : null,
+                              ),
                             ),
-                          ),
                           const SizedBox(width: 4),
                           Text(
                             stateText,
@@ -3038,6 +3119,187 @@ class _PeersTabState extends State<PeersTab> {
                   color: isOffline
                       ? offlineTextColor
                       : cs.onSurface.withValues(alpha: 0.78),
+                ),
+              ),
+            ],
+            if (isDegraded) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? const Color(0xFF2B2111)
+                      : const Color(0xFFFFFBEB),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: degradedColor.withValues(alpha: 0.38),
+                    width: 0.9,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (peer.muted) ...[
+                      Row(
+                        key: ValueKey('peer-degraded-badge-${peer.id}'),
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          KubaiDuoIcon(
+                            KubaiIconName.warning,
+                            size: 13,
+                            color: degradedColor,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            s.t('API 끊김', 'API Degraded'),
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: degradedColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                    ],
+                    if ((peer.backendError ?? '').trim().isNotEmpty) ...[
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: 1),
+                            child: KubaiDuoIcon(
+                              KubaiIconName.warning,
+                              size: 14,
+                              color: degradedColor,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              peer.backendError!.trim(),
+                              key: ValueKey('peer-degraded-error-${peer.id}'),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                height: 1.35,
+                                fontWeight: FontWeight.w500,
+                                color: isDark
+                                    ? AppColors.darkText
+                                    : const Color(0xFF78350F),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    ListenableBuilder(
+                      listenable: controller,
+                      builder: (ctx, _) {
+                        final reconnecting = controller.isReconnectingPeer(
+                          peer.id,
+                        );
+                        return Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            OutlinedButton.icon(
+                              key: ValueKey('peer-probe-btn-${peer.id}'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: degradedColor,
+                                side: BorderSide(
+                                  color: degradedColor.withValues(alpha: 0.55),
+                                ),
+                                minimumSize: const Size(48, 48),
+                                tapTargetSize: MaterialTapTargetSize.padded,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              onPressed: reconnecting
+                                  ? null
+                                  : () => unawaited(
+                                      _handlePeerReconnect(
+                                        context,
+                                        s,
+                                        peer,
+                                        mode: 'probe',
+                                      ),
+                                    ),
+                              icon: reconnecting
+                                  ? SizedBox(
+                                      width: 14,
+                                      height: 14,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: degradedColor,
+                                      ),
+                                    )
+                                  : KubaiDuoIcon(
+                                      KubaiIconName.refresh,
+                                      size: 15,
+                                      color: degradedColor,
+                                    ),
+                              label: Text(
+                                s.t('연결 재점검', 'Probe'),
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            OutlinedButton.icon(
+                              key: ValueKey('peer-restart-btn-${peer.id}'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: degradedColor,
+                                side: BorderSide(
+                                  color: degradedColor.withValues(alpha: 0.55),
+                                ),
+                                minimumSize: const Size(48, 48),
+                                tapTargetSize: MaterialTapTargetSize.padded,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              onPressed: reconnecting
+                                  ? null
+                                  : () => unawaited(
+                                      _handlePeerReconnect(
+                                        context,
+                                        s,
+                                        peer,
+                                        mode: 'restart',
+                                      ),
+                                    ),
+                              icon: KubaiDuoIcon(
+                                KubaiIconName.bolt,
+                                size: 15,
+                                color: degradedColor,
+                              ),
+                              label: Text(
+                                s.t('브리지 재시작', 'Restart'),
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ],
                 ),
               ),
             ],

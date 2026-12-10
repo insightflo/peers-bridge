@@ -6004,6 +6004,248 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     );
   }
 
+  Widget _buildDegradedBanner(
+    BuildContext context, {
+    required AppStrings s,
+    required bool isDark,
+    required PeerInfo peer,
+  }) {
+    final bgColor = isDark
+        ? const Color(0xFF2B2111)
+        : const Color(0xFFFFFBEB);
+    final accentFg = isDark ? AppColors.amber : const Color(0xFF92400E);
+    final detailFg = isDark ? AppColors.darkText : const Color(0xFF78350F);
+    final borderColor = accentFg.withValues(alpha: 0.42);
+    final errorDetail = (peer.backendError ?? '').trim();
+    final isReconnecting = widget.controller.isReconnectingPeer(peer.id);
+
+    return Semantics(
+      liveRegion: true,
+      container: true,
+      child: Container(
+        key: const ValueKey('chat-degraded-banner'),
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: bgColor,
+          border: Border(bottom: BorderSide(color: borderColor, width: 0.9)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: KubaiDuoIcon(
+                    KubaiIconName.warning,
+                    size: 16,
+                    color: accentFg,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        s.t(
+                          '${peer.label} API 연결이 끊어졌습니다',
+                          '${peer.label} API connection is degraded',
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: accentFg,
+                        ),
+                      ),
+                      if (errorDetail.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          errorDetail,
+                          key: const ValueKey('chat-degraded-error-text'),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            height: 1.35,
+                            fontWeight: FontWeight.w500,
+                            color: detailFg,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                OutlinedButton.icon(
+                  key: const ValueKey('chat-degraded-probe-btn'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: accentFg,
+                    side: BorderSide(color: accentFg.withValues(alpha: 0.55)),
+                    minimumSize: const Size(48, 48),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  onPressed: isReconnecting
+                      ? null
+                      : () => unawaited(
+                          _handleDegradedReconnect(
+                            context,
+                            s,
+                            peer,
+                            mode: 'probe',
+                          ),
+                        ),
+                  icon: isReconnecting
+                      ? SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: accentFg,
+                          ),
+                        )
+                      : KubaiDuoIcon(
+                          KubaiIconName.refresh,
+                          size: 15,
+                          color: accentFg,
+                        ),
+                  label: Text(
+                    s.t('연결 재점검', 'Probe'),
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  key: const ValueKey('chat-degraded-restart-btn'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: accentFg,
+                    side: BorderSide(color: accentFg.withValues(alpha: 0.55)),
+                    minimumSize: const Size(48, 48),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  onPressed: isReconnecting
+                      ? null
+                      : () => unawaited(
+                          _handleDegradedReconnect(
+                            context,
+                            s,
+                            peer,
+                            mode: 'restart',
+                          ),
+                        ),
+                  icon: KubaiDuoIcon(
+                    KubaiIconName.bolt,
+                    size: 15,
+                    color: accentFg,
+                  ),
+                  label: Text(
+                    s.t('브리지 재시작', 'Restart'),
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleDegradedReconnect(
+    BuildContext context,
+    AppStrings s,
+    PeerInfo peer, {
+    required String mode,
+  }) async {
+    final reqMode = mode == 'restart' ? 'restart' : 'probe';
+    if (reqMode == 'restart') {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogCtx) => AlertDialog(
+          title: Text(s.t('브리지 재시작', 'Restart Bridge')),
+          content: Text(
+            s.t(
+              '${peer.label} 브리지 프로세스를 재시작할까요? 약 3초 뒤 자동 복구됩니다.',
+              'Restart the bridge process for ${peer.label}? It will recover automatically in ~3 seconds.',
+            ),
+          ),
+          actions: [
+            TextButton(
+              style: TextButton.styleFrom(
+                minimumSize: const Size(48, 48),
+                tapTargetSize: MaterialTapTargetSize.padded,
+              ),
+              onPressed: () => Navigator.of(dialogCtx).pop(false),
+              child: Text(s.t('취소', 'Cancel')),
+            ),
+            FilledButton(
+              key: const ValueKey('chat-degraded-restart-confirm-btn'),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(48, 48),
+                tapTargetSize: MaterialTapTargetSize.padded,
+              ),
+              onPressed: () => Navigator.of(dialogCtx).pop(true),
+              child: Text(s.t('재시작', 'Restart')),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+
+    final result = await widget.controller.reconnectPeer(
+      peer.id,
+      mode: reqMode,
+    );
+    if (!mounted) return;
+    final via = (result.deliveredVia ?? '').trim();
+    final msg = result.ok
+        ? (reqMode == 'restart'
+                  ? s.t('브리지 재시작을 요청했습니다', 'Bridge restart requested')
+                  : s.t('연결 재점검을 요청했습니다', 'Connection probe requested')) +
+              (via.isNotEmpty ? ' ($via)' : '')
+        : ((result.error ?? '').trim().isNotEmpty
+              ? result.error!.trim()
+              : s.t('재연결 요청에 실패했습니다.', 'Reconnect request failed.'));
+    ScaffoldMessenger.of(this.context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 3),
+          content: Text(msg),
+        ),
+      );
+  }
+
   Widget _buildSearchBar(
     BuildContext context, {
     required AppStrings s,
@@ -6655,6 +6897,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       if (directPeer.muted) {
         subtitleText = s.t('⏸ 일시정지됨', '⏸ Paused');
         subtitleColor = isDark ? AppColors.rose : const Color(0xFFBE123C);
+      } else if (directPeer.isBackendDegraded) {
+        subtitleText = s.t('API 끊김', 'API Degraded');
+        subtitleColor = isDark ? AppColors.amber : const Color(0xFF92400E);
       } else if (directPeer.isWaiting ||
           directPeer.isWorking ||
           directPeer.isOnline) {
@@ -6878,16 +7123,44 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       ],
                     ],
                   ),
-                  Text(
-                    subtitleText,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: subtitleColor,
+                  if (directPeer != null &&
+                      !directPeer.muted &&
+                      directPeer.isBackendDegraded)
+                    Row(
+                      key: const ValueKey('chat-header-degraded-subtitle'),
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        KubaiDuoIcon(
+                          KubaiIconName.warning,
+                          size: 12,
+                          color: subtitleColor,
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            subtitleText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: subtitleColor,
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  else
+                    Text(
+                      subtitleText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        color: subtitleColor,
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -7463,6 +7736,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               s: s,
               isDark: isDark,
               connState: connState,
+            ),
+          if (directPeer != null && directPeer.isBackendDegraded)
+            _buildDegradedBanner(
+              context,
+              s: s,
+              isDark: isDark,
+              peer: directPeer,
             ),
           if (_zenMode)
             _buildZenIndicatorBar(context, s: s, isDark: isDark),
