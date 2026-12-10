@@ -239,6 +239,30 @@ class DashboardUxR5StaticA11yTests(unittest.TestCase):
                 ratio = _contrast(fg, bg)
                 self.assertGreaterEqual(ratio, 4.5, f"{sel} contrast {ratio:.2f}:1 < 4.5:1")
 
+    def test_room_goal_editor_buttons_layout_prevents_shrink_and_wrap(self) -> None:
+        self.assertEqual(_extract_css_decl(self.html, ".ktm-goal-act", "flex"), "0 0 auto")
+        self.assertEqual(_extract_css_decl(self.html, ".ktm-goal-act", "display"), "inline-flex")
+        self.assertEqual(_extract_css_decl(self.html, ".ktm-goal-act", "align-items"), "center")
+        self.assertEqual(_extract_css_decl(self.html, ".ktm-goal-act", "justify-content"), "center")
+        self.assertEqual(_extract_css_decl(self.html, ".ktm-goal-act", "gap"), "4px")
+        self.assertEqual(_extract_css_decl(self.html, ".ktm-goal-act", "white-space"), "nowrap")
+        self.assertEqual(_extract_css_decl(self.html, ".ktm-goal-act", "word-break"), "keep-all")
+        self.assertEqual(_extract_css_decl(self.html, ".ktm-goal-act", "line-height"), "1.2")
+
+        self.assertEqual(_extract_css_decl(self.html, ".ktm-goal-form", "display"), "flex")
+        self.assertEqual(_extract_css_decl(self.html, ".ktm-goal-form", "align-items"), "center")
+        self.assertEqual(_extract_css_decl(self.html, ".ktm-goal-form", "gap"), "6px")
+        self.assertEqual(_extract_css_decl(self.html, ".ktm-goal-form", "min-width"), "0")
+        self.assertEqual(_extract_css_decl(self.html, ".ktm-goal-form[hidden]", "display"), "none")
+
+        self.assertEqual(_extract_css_decl(self.html, ".ktm-goal-form .ktm-goal-act", "min-height"), "28px")
+        self.assertEqual(_extract_css_decl(self.html, ".ktm-goal-form .ktm-goal-act", "padding"), "4px 12px")
+
+        self.assertEqual(_extract_css_decl(self.html, ".ktm-goal-input", "flex"), "1 1 0%")
+        self.assertEqual(_extract_css_decl(self.html, ".ktm-goal-input", "width"), "auto")
+        self.assertEqual(_extract_css_decl(self.html, ".ktm-goal-input", "min-width"), "0")
+        self.assertEqual(_extract_css_decl(self.html, ".ktm-goal-input", "min-height"), "28px")
+
 
 class DashboardUxR5PureHelperBehaviorTests(unittest.TestCase):
     @classmethod
