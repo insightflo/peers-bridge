@@ -2863,6 +2863,47 @@ function resolveApprovalTargetHuman(raw: unknown): PeerWithAlias {
   return resolvePrimaryHumanRecipient();
 }
 
+function isHumanVisibleRoom(roomId: string | null | undefined): roomId is string {
+  if (!roomId) return false;
+  return (
+    roomId === "all" ||
+    roomId.startsWith("task:") ||
+    roomId.startsWith("grp:") ||
+    roomId.startsWith("direct:")
+  );
+}
+
+function resolveRecentActiveHumanTopicOrGroupRoom(requesterId: string): string | null {
+  const cutoff = new Date(Date.now() - 15 * 60_000).toISOString();
+  const peer = getPeer(requesterId);
+  const candidateIds = [requesterId];
+  if (peer?.kind === "openbot-host") {
+    for (const child of hostChildren(requesterId)) candidateIds.push(child.id);
+  }
+  const ph = candidateIds.map(() => "?").join(", ");
+  const row = db.query(
+    `SELECT m.room_id FROM messages m
+     LEFT JOIN peers fp ON fp.id = m.from_id
+     LEFT JOIN peers tp ON tp.id = m.to_id
+     WHERE m.sent_at >= ?
+       AND (m.room_id LIKE 'task:%' OR m.room_id LIKE 'grp:%')
+       AND (
+         (m.from_id IN (${ph}) AND (m.to_id = 'dashboard' OR LOWER(COALESCE(tp.role, '')) = 'human'))
+         OR (m.to_id IN (${ph}) AND (m.from_id = 'dashboard' OR LOWER(COALESCE(fp.role, '')) = 'human'))
+       )
+     ORDER BY m.id DESC LIMIT 1`,
+  ).get(cutoff, ...candidateIds, ...candidateIds) as { room_id: string | null } | null;
+  return normalizeRoomId(row?.room_id);
+}
+
+function resolveApprovalRelayRoom(requesterId: string, sourceRoomId: string | null | undefined): string {
+  const normalizedSource = normalizeRoomId(sourceRoomId);
+  if (isHumanVisibleRoom(normalizedSource)) return normalizedSource;
+  const recentTopicOrGroup = resolveRecentActiveHumanTopicOrGroupRoom(requesterId);
+  if (recentTopicOrGroup) return recentTopicOrGroup;
+  return `direct:${requesterId}`;
+}
+
 function createHumanApprovalWithRelay(input: {
   requester: PeerWithAlias;
   targetHuman: PeerWithAlias;
@@ -2881,7 +2922,7 @@ function createHumanApprovalWithRelay(input: {
   });
   const summaryBlock = input.summary ? `${input.summary}\n` : "";
   const relayText = `[승인요청 #${initial.id}] ${input.title}\n${summaryBlock}\n[선택지]\n- ✅ 승인\n- ❌ 거절`;
-  const roomId = `direct:${input.requester.id}`;
+  const roomId = resolveApprovalRelayRoom(input.requester.id, input.sourceRoomId);
   const msgId = insertMessageRow(
     input.requester.id,
     input.targetHuman.id,
@@ -2937,7 +2978,9 @@ function handleCreateHumanApproval(body: Record<string, unknown>): { approval: H
 const GENERATED_APPROVAL_MARKER_RE = /\[\s*승인요청\s*#\s*\d+\s*\]/gi;
 const EXPLICIT_APPROVAL_MARKER_RE = /\[\s*승인요청\s*\]|\[\s*approval\s*\]/i;
 const WAITING_FOR_HUMAN_RE = /(?:대표님|CEO|사용자)\s*(?:최종\s*)?(?:확인|승인)\s*(?:중|대기|필요|후|요청|받(?:아야|고|은\s*(?:뒤|후)|기\s*전))|awaiting\s+(?:ceo|human|user|owner)\s+(?:approval|confirmation)/i;
-const COMPLETED_APPROVAL_RE = /(?:대표님|CEO|사용자)[^.!?\n]{0,30}?(?:승인|확인)\s*(?:났|완료|됨|됐|받았)|지시하신\s*건|전달(?:했어|드렸|완료)/i;
+const COMPLETED_APPROVAL_RE = /(?:대표님|CEO|사용자)[^.!?\n]{0,30}?(?:(?:승인|확인)\s*(?:났|완료|됨|됐|받았|하셨|했|주셨)|직접\s*승인|이미\s*승인)|(?:승인\s*(?:하셨|했|주셨)|확인\s*하셨|직접\s*승인|이미\s*승인)|지시하신\s*건|전달(?:했어|드렸|완료)/i;
+const CONDITIONAL_BOT_INSTRUCTION_RE = /(?:있으면|없으면|필요\s*시|경우(?:에는|에)?|걸리면|막히면|나오면|발생하면|요구\s*시)/i;
+const CONDITIONAL_FUTURE_APPROVAL_RE = /(?:대표님|CEO|사용자)\s*(?:최종\s*)?(?:확인|승인)\s*(?:(?:후|받고|받은\s*(?:뒤|후))|(?:요청|필요)\s*(?:할|하겠|합니다|해요|함))/i;
 
 function detectHumanApprovalSignal(text: string): { explicit: boolean; waiting: boolean; clause: string } {
   const withoutGenerated = text.replace(GENERATED_APPROVAL_MARKER_RE, "");
@@ -2947,7 +2990,15 @@ function detectHumanApprovalSignal(text: string): { explicit: boolean; waiting: 
   for (const rawClause of text.split(/[.!?\n]+/)) {
     const clause = rawClause.trim();
     if (!clause) continue;
-    if (WAITING_FOR_HUMAN_RE.test(clause) && !COMPLETED_APPROVAL_RE.test(clause)) {
+    if (
+      WAITING_FOR_HUMAN_RE.test(clause) &&
+      !COMPLETED_APPROVAL_RE.test(clause) &&
+      !(
+        !explicit &&
+        CONDITIONAL_BOT_INSTRUCTION_RE.test(clause) &&
+        CONDITIONAL_FUTURE_APPROVAL_RE.test(clause)
+      )
+    ) {
       waiting = true;
       matchedClause = clause;
       break;
@@ -2974,7 +3025,13 @@ function hasRecentDirectHumanMessage(requesterId: string): boolean {
      LEFT JOIN peers hp ON hp.id = m.to_id
      WHERE m.from_id = ? AND m.sent_at >= ?
        AND (m.to_id = 'dashboard' OR LOWER(COALESCE(hp.role, '')) = 'human')
-       AND (m.room_id IS NULL OR m.room_id = '' OR m.room_id LIKE 'direct:%')
+       AND (
+         m.room_id IS NULL
+         OR m.room_id = ''
+         OR m.room_id LIKE 'direct:%'
+         OR m.room_id LIKE 'task:%'
+         OR m.room_id LIKE 'grp:%'
+       )
        AND m.text NOT LIKE '[승인요청 #%'
      ORDER BY m.id DESC LIMIT 1`,
   ).get(requesterId, cutoff) as { id: number } | null;
@@ -3046,20 +3103,34 @@ function handleDecideHumanApproval(id: number, body: Record<string, unknown>, re
     decidedByRaw = body.decided_by.trim();
   }
   let decidedPeer: PeerWithAlias | null = null;
-  if (decidedByRaw && decidedByRaw.toLowerCase() !== "dashboard") {
-    decidedPeer = resolvePeer(decidedByRaw);
-    if (!decidedPeer || (decidedPeer.role ?? "").toLowerCase() !== "human") {
-      return humanOnlyApprovalResponse();
+  let hasVerifiedHumanIdentity = false;
+  if (decidedByRaw) {
+    if (decidedByRaw.toLowerCase() === "dashboard") {
+      hasVerifiedHumanIdentity = true;
+    } else {
+      decidedPeer = resolvePeer(decidedByRaw);
+      if (!decidedPeer || (decidedPeer.role ?? "").toLowerCase() !== "human") {
+        return humanOnlyApprovalResponse();
+      }
+      hasVerifiedHumanIdentity = true;
     }
   }
   for (const headerName of ["X-Peers-Id", "X-Peer-Id"]) {
     const headerValue = (req.headers.get(headerName) ?? "").trim();
     if (!headerValue) continue;
-    if (headerValue.toLowerCase() === "dashboard") continue;
+    if (headerValue.toLowerCase() === "dashboard") {
+      hasVerifiedHumanIdentity = true;
+      continue;
+    }
     const headerPeer = resolvePeer(headerValue);
     if (!headerPeer || (headerPeer.role ?? "").toLowerCase() !== "human") {
       return humanOnlyApprovalResponse();
     }
+    if (!decidedPeer) decidedPeer = headerPeer;
+    hasVerifiedHumanIdentity = true;
+  }
+  if (!hasVerifiedHumanIdentity) {
+    return humanOnlyApprovalResponse();
   }
 
   const decision = typeof body.decision === "string" ? body.decision.trim().toLowerCase() : "";
@@ -3111,6 +3182,15 @@ function handleDecideHumanApproval(id: number, body: Record<string, unknown>, re
   } else {
     replyText = `💬 [수정 지시 #${approval.id}] ${approval.title}\n${note}`;
   }
+  let replyRoomId: string | null = null;
+  if (approval.relay_message_id) {
+    const relayRow = db.query("SELECT room_id FROM messages WHERE id = ?").get(approval.relay_message_id) as { room_id: string | null } | null;
+    replyRoomId = normalizeRoomId(relayRow?.room_id);
+  }
+  if (!replyRoomId && isHumanVisibleRoom(approval.source_room_id)) {
+    replyRoomId = approval.source_room_id;
+  }
+  const finalReplyRoomId = replyRoomId ?? `direct:${approval.requester_id}`;
   const replyId = insertMessageRow(
     fromId,
     approval.requester_id,
@@ -3118,7 +3198,7 @@ function handleDecideHumanApproval(id: number, body: Record<string, unknown>, re
     fromAlias,
     fromKind,
     [],
-    `direct:${approval.requester_id}`,
+    finalReplyRoomId,
     approval.relay_message_id,
     decidedAt,
   );
@@ -4096,6 +4176,28 @@ function isInterimBotProgress(botId: string, replyText: string): boolean {
   return INTERIM_PROGRESS_RE.test(clean) && !REVIEW_OR_DONE_RE.test(clean);
 }
 
+function taskHasDedicatedTopicActivity(task: TaskRow): boolean {
+  const topicId = parseTaskRoomId(task.room_id);
+  if (topicId === null) return false;
+  const row = db.query("SELECT 1 AS has_msg FROM messages WHERE room_id = ? LIMIT 1").get(task.room_id!) as { has_msg: number } | null;
+  return Boolean(row);
+}
+
+function canAdvanceTaskFromReply(
+  task: TaskRow,
+  roomId: string | null,
+  replyToRoomId: string | null,
+): boolean {
+  const taskTopicId = parseTaskRoomId(task.room_id);
+  if (taskTopicId === null) return true;
+  const taskRoom = task.room_id!;
+  if (roomId === taskRoom || replyToRoomId === taskRoom) return true;
+  if (roomId && (roomId.startsWith("grp:") || roomId.startsWith("task:") || roomId.startsWith("peer:"))) {
+    return false;
+  }
+  return !taskHasDedicatedTopicActivity(task);
+}
+
 function advanceTasksOnBotReply(params: {
   botId: string;
   roomId: string | null;
@@ -4104,15 +4206,25 @@ function advanceTasksOnBotReply(params: {
   text: string;
 }): void {
   let match: TaskRow | null = null;
+  const replyToRoomId = params.replyToId
+    ? normalizeRoomId(
+        (db.query("SELECT room_id FROM messages WHERE id = ?").get(params.replyToId) as { room_id: string | null } | null)?.room_id,
+      )
+    : null;
   const topicTaskId = parseTaskRoomId(params.roomId);
+  const replyTopicTaskId = parseTaskRoomId(replyToRoomId);
   if (topicTaskId !== null) {
     const exactTask = getTaskById(topicTaskId);
     if (!exactTask || exactTask.status === "done") return;
     match = exactTask;
+  } else if (replyTopicTaskId !== null) {
+    const exactTask = getTaskById(replyTopicTaskId);
+    if (!exactTask || exactTask.status === "done") return;
+    match = exactTask;
   } else {
-    const candidates = db.query(
+    const candidates = (db.query(
       "SELECT * FROM tasks WHERE status IN ('queued', 'in_progress', 'review') ORDER BY updated_at DESC LIMIT 40",
-    ).all() as TaskRow[];
+    ).all() as TaskRow[]).filter((c) => canAdvanceTaskFromReply(c, params.roomId, replyToRoomId));
     if (params.replyToId) {
       match = candidates.find((c) => c.source_message_id === params.replyToId || c.latest_message_id === params.replyToId) ?? null;
     }
@@ -4781,6 +4893,34 @@ class HostValidationError extends Error {
   constructor(message: string, public extra: Record<string, unknown> = {}) {
     super(message);
   }
+}
+class PeerRoomAccessError extends Error {}
+
+function assertPeerRoomParticipant(
+  roomId: string | null | undefined,
+  senderId: string,
+  senderPeer?: { id: string; kind?: string | null; role?: string | null; host_id?: string | null } | null,
+): void {
+  if (!roomId || !roomId.startsWith("peer:")) return;
+  const parts = roomId.slice("peer:".length).split(":").map((s) => s.trim()).filter(Boolean);
+  if (parts.length !== 2) return;
+  if (senderId === "dashboard") return;
+  const peer = senderPeer ?? getPeer(senderId);
+  if ((peer?.role ?? "").toLowerCase() === "human") return;
+  const participants = new Set<string>(parts);
+  if (participants.has(senderId)) return;
+  if (peer?.id && participants.has(peer.id)) return;
+  if (peer?.host_id && participants.has(peer.host_id)) return;
+  if (peer?.kind === "openbot-host" && hostChildren(peer.id).some((child) => participants.has(child.id))) {
+    return;
+  }
+  for (const participantId of parts) {
+    const p = getPeer(participantId);
+    if (p?.host_id && (p.host_id === senderId || (peer?.id && p.host_id === peer.id))) {
+      return;
+    }
+  }
+  throw new PeerRoomAccessError(`Sender ${senderId} is not a participant of ${roomId}`);
 }
 
 const PEER_KINDS: readonly PeerKind[] = ["peer", "openbot-host", "openbot", "service"];
@@ -6376,14 +6516,17 @@ function handleListPeers(body: ListPeersRequest): PeerWithAlias[] {
 function handleSendMessage(
   body: SendMessageRequest,
 ): { ok: boolean; error?: string; message_id?: number; to_id?: string; to_alias?: string | null; room_id?: string | null } {
-  const sender = db.query("SELECT id, alias, kind, role, status FROM peers WHERE id = ?").get(body.from_id) as {
+  const sender = db.query("SELECT id, alias, kind, role, status, host_id FROM peers WHERE id = ?").get(body.from_id) as {
     id: string;
     alias: string | null;
     kind: string | null;
     role: string | null;
     status: "online" | "offline";
+    host_id: string | null;
   } | null;
   const rawBody = body as unknown as Record<string, unknown>;
+  let roomId = normalizeRoomId(rawBody.room_id);
+  assertPeerRoomParticipant(roomId, body.from_id, sender);
   const isSystemNote = rawBody.system_note === true;
   if (!isSystemNote && sender && sender.id !== "dashboard") {
     const now = new Date().toISOString();
@@ -6420,7 +6563,6 @@ function handleSendMessage(
   }
 
   const attachments = resolveAttachmentIds(body.attachments);
-  let roomId = normalizeRoomId(rawBody.room_id);
   const replyToId = normalizeReplyToId(rawBody.reply_to_id);
   const proactive = rawBody.proactive === true || rawBody.proactive === 1 || rawBody.proactive === "true";
   // Bot-to-bot ping-pong loop circuit breaker (never blocks human operators).
@@ -6507,6 +6649,7 @@ function handleSendMessage(
     const pair = [sender.id, target.id].sort();
     roomId = `peer:${pair[0]}:${pair[1]}`;
   }
+  assertPeerRoomParticipant(roomId, body.from_id, sender);
   const id = insertMessageRow(body.from_id, target.id, body.text, sender?.alias ?? null,
     sender ? "peer" : "system", attachments, roomId, replyToId);
   processHumanApprovalSignalForMessage({
@@ -12107,6 +12250,8 @@ async function route(req: Request, url: URL): Promise<Response> {
           const attachments = resolveAttachmentIds(body.attachments);
           const roomId = normalizeRoomId(body.room_id);
           const replyToId = normalizeReplyToId(body.reply_to_id);
+          const apiSenderPeer = fromKind === "peer" ? getPeer(fromId) : null;
+          assertPeerRoomParticipant(roomId, fromId, apiSenderPeer);
           if (Array.isArray(body.to_ids)) {
             if (body.to_ids.length === 0 || body.to_ids.length > 50) {
               throw new RequestValidationError("to_ids must contain 1 to 50 peer IDs");
@@ -12297,6 +12442,9 @@ async function route(req: Request, url: URL): Promise<Response> {
     }
     if (e instanceof HostValidationError) {
       return Response.json({ error: e.message, message: e.message, ...e.extra }, { status: 400 });
+    }
+    if (e instanceof PeerRoomAccessError) {
+      return Response.json({ ok: false, error: "sender_not_in_peer_room", message: e.message }, { status: 400 });
     }
     if (e instanceof PeerNotFoundError) {
       return Response.json({ error: "peer_not_found", message: e.message }, { status: 404 });
