@@ -23,8 +23,8 @@
 <title>peers-bridge · Live Signal Hub</title>
 <script>try{if(localStorage.getItem('peers_bridge.theme')==='light'){document.documentElement.dataset.theme='light';var _tc=document.getElementById('themeColorMeta');if(_tc)_tc.setAttribute('content','#ffffff');}if(localStorage.getItem('peers_bridge.reducedMotion')==='1'){document.documentElement.classList.add('reduced-motion');}var _l=localStorage.getItem('peers_bridge.lang');if(_l==='ko'||_l==='en')document.documentElement.lang=_l;else document.documentElement.lang=((navigator.language||'').toLowerCase().startsWith('ko')?'ko':'en');}catch{}</script>
 <style>
-:root{color-scheme:dark;--accent:#38bdf8;--bg:#090c12;--chrome-bg:#0b101a;--panel:#0e1420;--inspector-bg:#0c121d;--card:#131c2b;--card-grad:linear-gradient(150deg,#142031,#101723);--card-border:#233145;--card-selected-bg:#12272c;--card-selected-border:#3c7b77;--panel-card-bg:#0f1724;--panel-card-head:#111b29;--border:#263248;--border-subtle:#1b2535;--text:#e8eef8;--soft:#a9b8cf;--muted:#7c8da6;--teal:#2dd4bf;--cyan:#38bdf8;--amber:#f59e0b;--rose:#fb7185;--btn-bg:#141e2d;--btn-active-bg:#122737;--btn-active-border:#31586d;--btn-active-text:#a8e8f8;--primary-bg:#10332f;--primary-hover:#15423d;--primary-border:#28635a;--primary-text:#9bf5e5;--danger-border:#713746;--pills-bg:#0b111b;--pills-active-bg:#142936;--pills-active-border:#2c5360;--pills-active-text:#a8eee3;--pills-active-shadow:none;--input-bg:#090f19;--tab-active-bg:#13212e;--tab-active-border:#294553;--dot-glow:#2dd4bf66;--dot-warn-glow:#f59e0b44;--ok-border:#28554d;--online-border:#234b47;--warn-border:#664b24;--host-border:#31586d;--openbot-text:#c4b5fd;--openbot-border:#4c3f6b;--canvas-glow:#102c3433;--canvas-dot:#a1b3cc20;--node-shell-bg:#152235;--node-shell-stroke:#3b5870;--node-offline-bg:#101827;--node-offline-stroke:#36465d;--node-sub:#a9b8cf;--node-shadow:drop-shadow(0 4px 12px rgba(0,0,0,.5));--live-dot:#10b981;--live-pill-bg:#0d2e26;--live-pill-stroke:#10b98188;--live-pill-text:#34d399;--dead-dot:#64748b;--dead-pill-bg:#2c161e;--dead-pill-stroke:#fb718566;--dead-pill-text:#fb7185;--work-bg:#0c2d3d;--work-stroke:#38bdf888;--work-text:#38bdf8;--wait-bg:#38260e;--wait-stroke:#f59e0b88;--wait-text:#fbbf24;--status-offline-stroke:#687790;--hub-shell-bg:#0f2431;--hub-shell-stroke:#2dd4bf;--hub-inner-stroke:#2d5d6b;--hub-shadow:drop-shadow(0 0 18px rgba(45,212,191,.2));--signal-glow:#2dd4bf;--svg-halo:#090c12;--anchor-stroke:#0c121d;--packet-dot:#b2fff0;--bubble-bg:#0d1b1a;--bubble-text:#d7e5e0;--orbit-ring:#2d465e;--host-shell-bg:#131f31;--host-shell-opacity:.52;--queue-pill-bg:#382810;--queue-pill-stroke:#806025;--queue-pill-text:#f59e0b;--live-flows-bg:#0d1722cc;--live-flows-border:#233e48;--live-flow-label:#c8fff4;--flow-route-label:#dffff7;--flow-item-bg:#101b27;--flow-item-accent:#2a5b54;--send-hint-bg:#111e2c;--install-opt-bg:#0d1b1a;--install-opt-border:#28554d;--install-rec-ring:#2dd4bf22;--notice-bg:#261e10;--notice-text:#f6c87c;--error-bg:#2a1720;--error-text:#ffacba;--success-bg:#102922;--success-text:#91ead7;--dialog-bg:#0e1725;--dialog-border:#315268;--dialog-shadow:0 20px 100px #0009;--dialog-backdrop:#03070dc9;--img-outline:oklch(1 0 0 / .1);--kt-shadow:0 20px 56px rgba(0,0,0,.62),0 2px 10px rgba(0,0,0,.35);--kt-border:#2b3952;--kt-bg:#1b2029;--kt-head-bg:#141923;--kt-head-border:#263248;--kt-head-text:#edf2fa;--kt-head-sub:#8b9cb5;--kt-head-btn-bg:rgba(255,255,255,.06);--kt-head-btn-hover:rgba(255,255,255,.14);--kt-foot-bg:#141923;--kt-foot-border:#263248;--kt-date-bg:rgba(255,255,255,.09);--kt-date-text:#c4d1e5;--kt-left-bg:#2b3342;--kt-left-text:#eef3fb;--kt-left-shadow:0 1px 2px rgba(0,0,0,.3);--kt-right-bg:#fee500;--kt-right-text:#191919;--kt-right-shadow:0 1px 2px rgba(0,0,0,.34);--kt-sender-text:#b8c7dc;--kt-time-text:#8596af;--kt-unread:#fee500;--kt-unread-shadow:none;--kt-left-attach-bg:rgba(255,255,255,.06);--kt-left-attach-border:rgba(255,255,255,.14);--kt-left-attach-text:#7dd3fc;--kt-right-attach-bg:rgba(0,0,0,.08);--kt-right-attach-border:rgba(0,0,0,.18);--kt-right-attach-text:#191919;--kt-goal-bg:#111c2d;--ktm-tab-border:#263248;--ktm-tab-hover-bg:rgba(255,255,255,.08);--ktm-tab-text:#cbd5e1;--ktm-tab-active-text:#f8fafc;--ktm-tab-accent-teal:#5eead4;--ktm-tab-accent-amber:#fbbf24;--ktm-tab-accent-green:#34d399;--ktm-tab-accent-rose:#fda4af;--ktm-compose-box-bg:#0f1520;--ktm-compose-box-border:#2a374f;--ktm-compose-ico:#cbd5e1;--ktm-tools-bg:#141b29;--ktm-tools-border:rgba(148,163,184,.24);--ktm-tools-shadow:0 14px 36px rgba(0,0,0,.45);--ktm-tools-muted:#94a3b8;--ktm-switch-off-bg:#586b85;--ktm-switch-off-border:#6b7d96;--ktm-switch-off-thumb:#f8fafc;--ktm-switch-on-bg:#0d9488;--ktm-switch-on-thumb:#ffffff;--z-sticky:20;--z-drawer:40;--z-popover:60;--z-toast:9998}
-:root[data-theme="light"]{color-scheme:light;--accent:#0369a1;--bg:#f2f5fa;--chrome-bg:#ffffff;--panel:#f7f9fc;--inspector-bg:#ffffff;--card:#ffffff;--card-grad:linear-gradient(150deg,#ffffff,#f7faff);--card-border:#dbe3ee;--card-selected-bg:#ecfdf8;--card-selected-border:#0d9488;--panel-card-bg:#ffffff;--panel-card-head:#f5f8fc;--border:#d6e0ec;--border-subtle:#e6edf5;--text:#0f172a;--soft:#334155;--muted:#64748b;--teal:#0d9488;--cyan:#0284c7;--amber:#d97706;--rose:#e11d48;--btn-bg:#ffffff;--btn-active-bg:#e0f2fe;--btn-active-border:#7dd3fc;--btn-active-text:#0369a1;--primary-bg:#0f766e;--primary-hover:#0d9488;--primary-border:#0d9488;--primary-text:#ffffff;--danger-border:#fda4af;--pills-bg:#eef2f7;--pills-active-bg:#ffffff;--pills-active-border:#99d5cc;--pills-active-text:#0f766e;--pills-active-shadow:0 1px 2px rgba(15,23,42,.08);--input-bg:#ffffff;--tab-active-bg:#f0f9ff;--tab-active-border:#bae6fd;--dot-glow:#0d948844;--dot-warn-glow:#d9770644;--ok-border:#99e2d8;--online-border:#99e2d8;--warn-border:#fcd34d;--host-border:#7dd3fc;--openbot-text:#6d28d9;--openbot-border:#c4b5fd;--canvas-glow:#0d948814;--canvas-dot:#64748b1c;--orbit-ring:#b6c5d8;--host-shell-bg:#dfe9f6;--host-shell-opacity:.58;--node-shell-bg:#ffffff;--node-shell-stroke:#94a3b8;--node-offline-bg:#f8fafc;--node-offline-stroke:#94a3b8;--node-sub:#475569;--node-shadow:drop-shadow(0 3px 10px rgba(15,23,42,.12));--live-dot:#059669;--live-pill-bg:#d1fae5;--live-pill-stroke:#10b98188;--live-pill-text:#047857;--dead-dot:#94a3b8;--dead-pill-bg:#ffe4e6;--dead-pill-stroke:#f43f5e66;--dead-pill-text:#be123c;--work-bg:#e0f2fe;--work-stroke:#0284c788;--work-text:#0369a1;--wait-bg:#fef3c7;--wait-stroke:#d9770688;--wait-text:#b45309;--status-offline-stroke:#94a3b8;--hub-shell-bg:#ffffff;--hub-shell-stroke:#0d9488;--hub-inner-stroke:#99e2d8;--hub-shadow:drop-shadow(0 6px 18px rgba(13,148,136,.16));--signal-glow:#0d948888;--svg-halo:#f2f5fa;--anchor-stroke:#ffffff;--packet-dot:#0d9488;--bubble-bg:#ffffff;--bubble-text:#1e293b;--queue-pill-bg:#fef3c7;--queue-pill-stroke:#f59e0b;--queue-pill-text:#b45309;--live-flows-bg:#ffffffee;--live-flows-border:#cbd5e1;--live-flow-label:#0f172a;--flow-route-label:#0f172a;--flow-item-bg:#f8fafc;--flow-item-accent:#0d9488;--send-hint-bg:#f1f5f9;--install-opt-bg:#f0fdfa;--install-opt-border:#99e2d8;--install-rec-ring:#0d948822;--notice-bg:#fffbeb;--notice-text:#92400e;--error-bg:#fff1f2;--error-text:#be123c;--success-bg:#ecfdf5;--success-text:#065f46;--dialog-bg:#ffffff;--dialog-border:#cbd5e1;--dialog-shadow:0 20px 60px rgba(15,23,42,.22);--dialog-backdrop:#0f172a66;--img-outline:oklch(0 0 0 / .1);--kt-shadow:0 18px 48px rgba(15,23,42,.22),0 2px 8px rgba(15,23,42,.08);--kt-border:rgba(15,23,42,.12);--kt-bg:#b2c7d9;--kt-head-bg:#a9bfd2;--kt-head-border:rgba(25,35,50,.1);--kt-head-text:#191919;--kt-head-sub:#3c4f61;--kt-head-btn-bg:rgba(255,255,255,.35);--kt-head-btn-hover:rgba(255,255,255,.62);--kt-foot-bg:#ffffff;--kt-foot-border:#dde4ec;--kt-date-bg:rgba(0,0,0,.16);--kt-date-text:#ffffff;--kt-left-bg:#ffffff;--kt-left-text:#191919;--kt-left-shadow:0 1px 1.5px rgba(15,23,42,.1);--kt-right-bg:#fee500;--kt-right-text:#191919;--kt-right-shadow:0 1px 1.5px rgba(15,23,42,.12);--kt-sender-text:#263544;--kt-time-text:#44576a;--kt-unread:#ffeb33;--kt-unread-shadow:0 .5px 2px rgba(15,25,40,.6);--kt-left-attach-bg:#f4f7fa;--kt-left-attach-border:#d7e0ea;--kt-left-attach-text:#0369a1;--kt-right-attach-bg:rgba(0,0,0,.07);--kt-right-attach-border:rgba(0,0,0,.16);--kt-right-attach-text:#191919;--kt-goal-bg:#eef2ff;--ktm-tab-border:#95a9bc;--ktm-tab-hover-bg:rgba(255,255,255,.32);--ktm-tab-text:#192332;--ktm-tab-active-text:#0f172a;--ktm-tab-accent-teal:#064e3b;--ktm-tab-accent-amber:#78350f;--ktm-tab-accent-green:#064e3b;--ktm-tab-accent-rose:#881337;--ktm-compose-box-bg:#ffffff;--ktm-compose-box-border:#cbd5e1;--ktm-compose-ico:#475569;--ktm-tools-bg:#ffffff;--ktm-tools-border:#d5dfec;--ktm-tools-shadow:0 12px 32px rgba(15,23,42,.12);--ktm-tools-muted:#526074;--ktm-switch-off-bg:#788597;--ktm-switch-off-border:#64748b;--ktm-switch-off-thumb:#ffffff;--ktm-switch-on-bg:#0f766e;--ktm-switch-on-thumb:#ffffff}
+:root{color-scheme:dark;--accent:#38bdf8;--bg:#090c12;--chrome-bg:#0b101a;--panel:#0e1420;--inspector-bg:#0c121d;--card:#131c2b;--card-grad:linear-gradient(150deg,#142031,#101723);--card-border:#233145;--card-selected-bg:#12272c;--card-selected-border:#3c7b77;--panel-card-bg:#0f1724;--panel-card-head:#111b29;--border:#263248;--border-subtle:#1b2535;--text:#e8eef8;--soft:#a9b8cf;--muted:#7c8da6;--teal:#2dd4bf;--cyan:#38bdf8;--amber:#f59e0b;--rose:#fb7185;--btn-bg:#141e2d;--btn-active-bg:#122737;--btn-active-border:#31586d;--btn-active-text:#a8e8f8;--primary-bg:#10332f;--primary-hover:#15423d;--primary-border:#28635a;--primary-text:#9bf5e5;--danger-border:#713746;--pills-bg:#0b111b;--pills-active-bg:#142936;--pills-active-border:#2c5360;--pills-active-text:#a8eee3;--pills-active-shadow:none;--input-bg:#090f19;--tab-active-bg:#13212e;--tab-active-border:#294553;--dot-glow:#2dd4bf66;--dot-warn-glow:#f59e0b44;--ok-border:#28554d;--online-border:#234b47;--warn-border:#664b24;--host-border:#31586d;--openbot-text:#c4b5fd;--openbot-border:#4c3f6b;--canvas-glow:#102c3433;--canvas-dot:#a1b3cc20;--node-shell-bg:#152235;--node-shell-stroke:#3b5870;--node-offline-bg:#101827;--node-offline-stroke:#36465d;--node-sub:#a9b8cf;--node-shadow:drop-shadow(0 4px 12px rgba(0,0,0,.5));--live-dot:#10b981;--live-pill-bg:#0d2e26;--live-pill-stroke:#10b98188;--live-pill-text:#34d399;--dead-dot:#64748b;--dead-pill-bg:#2c161e;--dead-pill-stroke:#fb718566;--dead-pill-text:#fb7185;--work-bg:#0c2d3d;--work-stroke:#38bdf888;--work-text:#38bdf8;--wait-bg:#38260e;--wait-stroke:#f59e0b88;--wait-text:#fbbf24;--status-offline-stroke:#687790;--hub-shell-bg:#0f2431;--hub-shell-stroke:#2dd4bf;--hub-inner-stroke:#2d5d6b;--hub-shadow:drop-shadow(0 0 18px rgba(45,212,191,.2));--signal-glow:#2dd4bf;--svg-halo:#090c12;--anchor-stroke:#0c121d;--packet-dot:#b2fff0;--bubble-bg:#0d1b1a;--bubble-text:#d7e5e0;--orbit-ring:#2d465e;--host-shell-bg:#131f31;--host-shell-opacity:.52;--queue-pill-bg:#382810;--queue-pill-stroke:#806025;--queue-pill-text:#f59e0b;--live-flows-bg:#0d1722cc;--live-flows-border:#233e48;--live-flow-label:#c8fff4;--flow-route-label:#dffff7;--flow-item-bg:#101b27;--flow-item-accent:#2a5b54;--send-hint-bg:#111e2c;--install-opt-bg:#0d1b1a;--install-opt-border:#28554d;--install-rec-ring:#2dd4bf22;--notice-bg:#261e10;--notice-text:#f6c87c;--error-bg:#2a1720;--error-text:#ffacba;--success-bg:#102922;--success-text:#91ead7;--dialog-bg:#0e1725;--dialog-border:#315268;--dialog-shadow:0 20px 100px #0009;--dialog-backdrop:#03070dc9;--img-outline:oklch(1 0 0 / .1);--kt-shadow:0 20px 56px rgba(0,0,0,.62),0 2px 10px rgba(0,0,0,.35);--kt-border:#2b3952;--kt-bg:#1b2029;--kt-head-bg:#141923;--kt-head-border:#263248;--kt-head-text:#edf2fa;--kt-head-sub:#8b9cb5;--kt-head-btn-bg:rgba(255,255,255,.06);--kt-head-btn-hover:rgba(255,255,255,.14);--kt-foot-bg:#141923;--kt-foot-border:#263248;--kt-date-bg:rgba(255,255,255,.09);--kt-date-text:#c4d1e5;--kt-left-bg:#2b3342;--kt-left-text:#eef3fb;--kt-left-shadow:0 1px 2px rgba(0,0,0,.3);--kt-right-bg:#fee500;--kt-right-text:#191919;--kt-right-shadow:0 1px 2px rgba(0,0,0,.34);--kt-sender-text:#b8c7dc;--kt-time-text:#8596af;--kt-unread:#fee500;--kt-unread-shadow:none;--kt-left-attach-bg:rgba(255,255,255,.06);--kt-left-attach-border:rgba(255,255,255,.14);--kt-left-attach-text:#7dd3fc;--kt-right-attach-bg:rgba(0,0,0,.08);--kt-right-attach-border:rgba(0,0,0,.18);--kt-right-attach-text:#191919;--kt-goal-bg:#111c2d;--ktm-tab-border:#263248;--ktm-tab-hover-bg:rgba(255,255,255,.08);--ktm-tab-text:#cbd5e1;--ktm-tab-active-text:#f8fafc;--ktm-tab-accent-teal:#5eead4;--ktm-tab-accent-amber:#fbbf24;--ktm-tab-accent-green:#34d399;--ktm-tab-accent-rose:#fda4af;--ktm-compose-box-bg:#0f1520;--ktm-compose-box-border:#2a374f;--ktm-compose-ico:#cbd5e1;--ktm-tools-bg:#141b29;--ktm-tools-border:rgba(148,163,184,.24);--ktm-tools-shadow:0 14px 36px rgba(0,0,0,.45);--ktm-tools-muted:#94a3b8;--ktm-switch-off-bg:#586b85;--ktm-switch-off-border:#6b7d96;--ktm-switch-off-thumb:#f8fafc;--ktm-switch-on-bg:#0d9488;--ktm-switch-on-thumb:#ffffff;--kub-pop-bg:#141b29;--kub-pop-border:rgba(148,163,184,.24);--kub-pop-shadow:0 14px 36px rgba(0,0,0,.45);--kub-pop-item-bg:#182234;--kub-pop-item-hover:#1e2d44;--kub-tab-strip-bg:#0d1422;--kub-tab-active-bg:#142536;--kub-tab-active-border:#38bdf8;--kub-tab-active-fg:#f0f9ff;--kub-tab-fg:#cbd5e1;--kub-ico-fg:#cbd5e1;--z-sticky:20;--z-drawer:40;--z-popover:60;--z-toast:9998}
+:root[data-theme="light"]{color-scheme:light;--accent:#0369a1;--bg:#f2f5fa;--chrome-bg:#ffffff;--panel:#f7f9fc;--inspector-bg:#ffffff;--card:#ffffff;--card-grad:linear-gradient(150deg,#ffffff,#f7faff);--card-border:#dbe3ee;--card-selected-bg:#ecfdf8;--card-selected-border:#0d9488;--panel-card-bg:#ffffff;--panel-card-head:#f5f8fc;--border:#d6e0ec;--border-subtle:#e6edf5;--text:#0f172a;--soft:#334155;--muted:#64748b;--teal:#0d9488;--cyan:#0284c7;--amber:#d97706;--rose:#e11d48;--btn-bg:#ffffff;--btn-active-bg:#e0f2fe;--btn-active-border:#7dd3fc;--btn-active-text:#0369a1;--primary-bg:#0f766e;--primary-hover:#0d9488;--primary-border:#0d9488;--primary-text:#ffffff;--danger-border:#fda4af;--pills-bg:#eef2f7;--pills-active-bg:#ffffff;--pills-active-border:#99d5cc;--pills-active-text:#0f766e;--pills-active-shadow:0 1px 2px rgba(15,23,42,.08);--input-bg:#ffffff;--tab-active-bg:#f0f9ff;--tab-active-border:#bae6fd;--dot-glow:#0d948844;--dot-warn-glow:#d9770644;--ok-border:#99e2d8;--online-border:#99e2d8;--warn-border:#fcd34d;--host-border:#7dd3fc;--openbot-text:#6d28d9;--openbot-border:#c4b5fd;--canvas-glow:#0d948814;--canvas-dot:#64748b1c;--orbit-ring:#b6c5d8;--host-shell-bg:#dfe9f6;--host-shell-opacity:.58;--node-shell-bg:#ffffff;--node-shell-stroke:#94a3b8;--node-offline-bg:#f8fafc;--node-offline-stroke:#94a3b8;--node-sub:#475569;--node-shadow:drop-shadow(0 3px 10px rgba(15,23,42,.12));--live-dot:#059669;--live-pill-bg:#d1fae5;--live-pill-stroke:#10b98188;--live-pill-text:#047857;--dead-dot:#94a3b8;--dead-pill-bg:#ffe4e6;--dead-pill-stroke:#f43f5e66;--dead-pill-text:#be123c;--work-bg:#e0f2fe;--work-stroke:#0284c788;--work-text:#0369a1;--wait-bg:#fef3c7;--wait-stroke:#d9770688;--wait-text:#b45309;--status-offline-stroke:#94a3b8;--hub-shell-bg:#ffffff;--hub-shell-stroke:#0d9488;--hub-inner-stroke:#99e2d8;--hub-shadow:drop-shadow(0 6px 18px rgba(13,148,136,.16));--signal-glow:#0d948888;--svg-halo:#f2f5fa;--anchor-stroke:#ffffff;--packet-dot:#0d9488;--bubble-bg:#ffffff;--bubble-text:#1e293b;--queue-pill-bg:#fef3c7;--queue-pill-stroke:#f59e0b;--queue-pill-text:#b45309;--live-flows-bg:#ffffffee;--live-flows-border:#cbd5e1;--live-flow-label:#0f172a;--flow-route-label:#0f172a;--flow-item-bg:#f8fafc;--flow-item-accent:#0d9488;--send-hint-bg:#f1f5f9;--install-opt-bg:#f0fdfa;--install-opt-border:#99e2d8;--install-rec-ring:#0d948822;--notice-bg:#fffbeb;--notice-text:#92400e;--error-bg:#fff1f2;--error-text:#be123c;--success-bg:#ecfdf5;--success-text:#065f46;--dialog-bg:#ffffff;--dialog-border:#cbd5e1;--dialog-shadow:0 20px 60px rgba(15,23,42,.22);--dialog-backdrop:#0f172a66;--img-outline:oklch(0 0 0 / .1);--kt-shadow:0 18px 48px rgba(15,23,42,.22),0 2px 8px rgba(15,23,42,.08);--kt-border:rgba(15,23,42,.12);--kt-bg:#b2c7d9;--kt-head-bg:#a9bfd2;--kt-head-border:rgba(25,35,50,.1);--kt-head-text:#191919;--kt-head-sub:#3c4f61;--kt-head-btn-bg:rgba(255,255,255,.35);--kt-head-btn-hover:rgba(255,255,255,.62);--kt-foot-bg:#ffffff;--kt-foot-border:#dde4ec;--kt-date-bg:rgba(0,0,0,.16);--kt-date-text:#ffffff;--kt-left-bg:#ffffff;--kt-left-text:#191919;--kt-left-shadow:0 1px 1.5px rgba(15,23,42,.1);--kt-right-bg:#fee500;--kt-right-text:#191919;--kt-right-shadow:0 1px 1.5px rgba(15,23,42,.12);--kt-sender-text:#263544;--kt-time-text:#44576a;--kt-unread:#ffeb33;--kt-unread-shadow:0 .5px 2px rgba(15,25,40,.6);--kt-left-attach-bg:#f4f7fa;--kt-left-attach-border:#d7e0ea;--kt-left-attach-text:#0369a1;--kt-right-attach-bg:rgba(0,0,0,.07);--kt-right-attach-border:rgba(0,0,0,.16);--kt-right-attach-text:#191919;--kt-goal-bg:#eef2ff;--ktm-tab-border:#95a9bc;--ktm-tab-hover-bg:rgba(255,255,255,.32);--ktm-tab-text:#192332;--ktm-tab-active-text:#0f172a;--ktm-tab-accent-teal:#064e3b;--ktm-tab-accent-amber:#78350f;--ktm-tab-accent-green:#064e3b;--ktm-tab-accent-rose:#881337;--ktm-compose-box-bg:#ffffff;--ktm-compose-box-border:#cbd5e1;--ktm-compose-ico:#475569;--ktm-tools-bg:#ffffff;--ktm-tools-border:#d5dfec;--ktm-tools-shadow:0 12px 32px rgba(15,23,42,.12);--ktm-tools-muted:#526074;--ktm-switch-off-bg:#788597;--ktm-switch-off-border:#64748b;--ktm-switch-off-thumb:#ffffff;--ktm-switch-on-bg:#0f766e;--ktm-switch-on-thumb:#ffffff;--kub-pop-bg:#ffffff;--kub-pop-border:#d5dfec;--kub-pop-shadow:0 12px 32px rgba(15,23,42,.12);--kub-pop-item-bg:#f8fafc;--kub-pop-item-hover:#eef2f7;--kub-tab-strip-bg:#eef2f7;--kub-tab-active-bg:#ffffff;--kub-tab-active-border:#0f766e;--kub-tab-active-fg:#0f172a;--kub-tab-fg:#334155;--kub-ico-fg:#475569}
 ::view-transition-group(root){animation:none;width:100%;height:100%}
 ::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal;width:100%;height:100%;object-fit:cover}
 .theme-switching,.theme-switching *{transition:none!important}
@@ -1255,9 +1255,9 @@ dialog.global-search-dialog[open]{display:flex;flex-direction:column}
 /* W3: Task Board Export Popover */
 .board-export-wrap{position:relative;display:inline-flex}
 .board-export-btn{display:inline-flex;align-items:center;gap:5px;padding:6px 10px;font-size:12px;font-weight:600;transition:border-color 140ms ease-out,background-color 140ms ease-out}
-.board-export-menu{position:absolute;top:calc(100% + 6px);right:0;z-index:45;min-width:210px;padding:6px;border-radius:10px;border:1px solid var(--dialog-border);background:#0e1725;color:#e8eef8;box-shadow:0 12px 32px rgba(0,0,0,.42);display:grid;gap:3px}
-:root[data-theme="light"] .board-export-menu{background:#ffffff;color:#0f172a;border-color:#cbd5e1;box-shadow:0 12px 28px rgba(15,23,42,.18)}
-.board-export-item{width:100%;text-align:left;padding:7px 10px;border-radius:7px;border:1px solid transparent;background:transparent;color:inherit;font-size:12px;font-weight:500;transition:background-color 120ms ease-out,border-color 120ms ease-out}
+.board-export-menu{position:absolute;top:calc(100% + 6px);right:0;z-index:45;min-width:218px;padding:7px;border-radius:14px;border:1px solid var(--kub-pop-border);background:var(--kub-pop-bg);color:var(--text);box-shadow:var(--kub-pop-shadow);display:grid;gap:4px}
+:root[data-theme="light"] .board-export-menu{background:var(--kub-pop-bg);color:var(--text);border-color:var(--kub-pop-border);box-shadow:var(--kub-pop-shadow)}
+.board-export-item{width:100%;display:inline-flex;align-items:center;gap:8px;text-align:left;padding:7px 10px;border-radius:9px;border:1px solid transparent;background:transparent;color:inherit;font-size:12px;font-weight:500;transition:opacity 120ms ease-out,transform 120ms ease-out}
 .board-export-item:hover{background:var(--btn-active-bg);border-color:var(--btn-active-border);color:var(--btn-active-text)}
 /* W4: Message Reply-Thread Pill & Top-Layer Thread Drawer */
 .kt-thread-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;border:1px solid #31586d;background:#122737;color:#bae6fd;transition:background-color 130ms ease-out,border-color 130ms ease-out,color 130ms ease-out}
@@ -1619,10 +1619,10 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  .peer-node.topo-highlighted .card-shell{stroke:#38bdf8;stroke-width:3}
  .topo-tooltip{position:fixed;z-index:var(--z-popover);pointer-events:none;max-width:240px;padding:7px 10px;border-radius:8px;border:1px solid #355873;background:#0f1724;color:#e8eef8;font-size:11px;line-height:1.4;box-shadow:0 10px 26px rgba(0,0,0,.45)}
  :root[data-theme="light"] .topo-tooltip{border-color:#cbd5e1;background:#ffffff;color:#0f172a;box-shadow:0 10px 24px rgba(15,23,42,.16)}
- .topo-ctx-menu{position:fixed;z-index:var(--z-popover);min-width:168px;padding:6px;border-radius:10px;border:1px solid #355873;background:#0f1724;color:#e8eef8;box-shadow:0 14px 36px rgba(0,0,0,.5);display:grid;gap:3px}
- :root[data-theme="light"] .topo-ctx-menu{border-color:#cbd5e1;background:#ffffff;color:#0f172a;box-shadow:0 14px 32px rgba(15,23,42,.18)}
- .topo-ctx-item{width:100%;text-align:left;padding:6px 9px;font-size:12px;border-radius:6px;border:1px solid transparent;background:#141e2d;color:#e8eef8;transition:opacity 140ms ease,transform 140ms ease}
- :root[data-theme="light"] .topo-ctx-item{background:#f8fafc;color:#0f172a}
+ .topo-ctx-menu{position:fixed;z-index:var(--z-popover);min-width:184px;padding:7px;border-radius:14px;border:1px solid var(--kub-pop-border);background:#141b29;background:var(--kub-pop-bg);color:#e8eef8;box-shadow:var(--kub-pop-shadow);display:grid;gap:4px}
+ :root[data-theme="light"] .topo-ctx-menu{border-color:var(--kub-pop-border);background:#ffffff;background:var(--kub-pop-bg);color:#0f172a;box-shadow:var(--kub-pop-shadow)}
+ .topo-ctx-item{width:100%;display:inline-flex;align-items:center;gap:8px;text-align:left;padding:7px 10px;font-size:12px;font-weight:500;border-radius:9px;border:1px solid transparent;background:#182234;background:var(--kub-pop-item-bg);color:#e8eef8;transition:opacity 140ms ease,transform 140ms ease}
+ :root[data-theme="light"] .topo-ctx-item{background:#f8fafc;background:var(--kub-pop-item-bg);color:#0f172a}
  /* #67 Network & Latency Diagnostics Strip */
  .net-diag-strip{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 24px 8px;padding:6px 12px;border-radius:9px;border:1px solid #263248;background:#0f1724;color:#e8eef8;font-size:11px;flex-wrap:wrap}
  :root[data-theme="light"] .net-diag-strip{border-color:#cbd5e1;background:#ffffff;color:#0f172a}
@@ -1652,8 +1652,8 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  :root[data-theme="light"] .bmf-btn{border-color:#cbd5e1;background:#ffffff;color:#0f172a}
  .bmf-badge{padding:1px 6px;border-radius:999px;font-size:10px;font-weight:700;background:#0f2d2b;color:#99f6e4;font-variant-numeric:tabular-nums}
  :root[data-theme="light"] .bmf-badge{background:#ccfbf1;color:#115e59}
- .bmf-popover{position:absolute;top:calc(100% + 6px);right:0;z-index:var(--z-popover);width:min(320px,90vw);padding:12px;border-radius:11px;border:1px solid #355873;background:#0f1724;color:#e8eef8;box-shadow:0 16px 40px rgba(0,0,0,.5);display:grid;gap:9px}
- :root[data-theme="light"] .bmf-popover{border-color:#cbd5e1;background:#ffffff;color:#0f172a;box-shadow:0 16px 36px rgba(15,23,42,.18)}
+ .bmf-popover{position:absolute;top:calc(100% + 6px);right:0;z-index:var(--z-popover);width:min(320px,90vw);padding:12px 14px;border-radius:14px;border:1px solid var(--kub-pop-border);background:#141b29;background:var(--kub-pop-bg);color:#e8eef8;box-shadow:var(--kub-pop-shadow);display:grid;gap:9px}
+ :root[data-theme="light"] .bmf-popover{border-color:var(--kub-pop-border);background:#ffffff;background:var(--kub-pop-bg);color:#0f172a;box-shadow:var(--kub-pop-shadow)}
  .bmf-row{display:grid;gap:4px;font-size:11px}
  .bmf-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:2px}
  .bmf-clear-btn{padding:4px 9px;font-size:11px;font-weight:600;border-radius:7px;border:1px solid #7f2f43;background:#2f141e;color:#fda4af}
@@ -2209,30 +2209,81 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  :root[data-theme="light"] .gs-tpl-card.is-selected{border-color:#0d9488;box-shadow:0 0 0 1px #0d9488}
  .empty-state-cta:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
  :root[data-theme="light"] .empty-state-cta:focus-visible{outline-color:#0369a1}
+ /* --- Global Kubai Duotone Icons & Unified Menus/Tabs --- */
+ .kub-ico{width:15px;height:15px;display:inline-block;flex-shrink:0;vertical-align:-2px;pointer-events:none}
+ .kub-ico--sm{width:13px;height:13px}
+ .kub-ico--lg{width:17px;height:17px}
+ .kub-ico-slot{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;line-height:1;pointer-events:none}
+ .kub-lbl{display:inline;min-width:0}
+ .top-actions button,.manage-actions button,.wiz-target-pills button,.board-col-title,.board-bulk-bar button,.ba-toggle,.today-head h2,.af-head h2,.mob-sheet-head h2,.today-jump-row>span:first-child,.af-item-title,.task-cl-badge,.board-prio-pill,.badge,.peer-add-cta{display:inline-flex;align-items:center;gap:5px}
+ .cmd-palette-ico,.gs-ico,.cmd-palette-item-ico,.mob-sheet-ico{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+ .kub-pop-card{border-radius:14px;border:1px solid var(--kub-pop-border);background:var(--kub-pop-bg);color:var(--text);box-shadow:var(--kub-pop-shadow)}
+ .more-tools-menu.kub-pop-card{border-radius:14px;border-color:var(--kub-pop-border);background:var(--kub-pop-bg);box-shadow:var(--kub-pop-shadow);padding:12px}
+ .more-tools-menu.kub-pop-card .mtm-title{background:transparent;color:var(--ktm-tools-muted)}
+ .more-tools-menu.kub-pop-card button{border-radius:9px;gap:7px;transition:opacity 140ms ease-out,transform 140ms ease-out}
+ .popover.kub-pop-card{border-radius:14px;border-color:var(--kub-pop-border);box-shadow:var(--kub-pop-shadow)}
+ .mob-sheet-item{border-radius:12px;border:1px solid var(--kub-pop-border);background:var(--kub-pop-item-bg);color:var(--text);transition:opacity 140ms ease-out,transform 140ms ease-out}
+ .kub-tabset,#mcpFormatTabs{display:inline-flex;align-items:center;gap:3px;padding:3px;border-radius:11px;border:1px solid var(--border);background:var(--kub-tab-strip-bg);max-width:100%;overflow-x:auto;scrollbar-width:none}
+ .kub-tabset::-webkit-scrollbar,#mcpFormatTabs::-webkit-scrollbar{display:none}
+ .kub-tabset button,#mcpFormatTabs button{display:inline-flex;align-items:center;justify-content:center;gap:5px;border-radius:8px;white-space:nowrap;flex-shrink:0;transition:opacity 140ms ease-out,transform 140ms ease-out}
+ .kub-tabset--folder{display:flex;width:100%;border:0;border-bottom:1px solid var(--border);border-radius:0;padding:6px 14px 0;background:transparent;gap:6px}
+ .kub-tabset--folder button{border-radius:10px 10px 0 0;border:1px solid transparent;border-bottom:0;margin-bottom:-1px;padding:9px 10px;background:transparent;color:var(--kub-tab-fg)}
+ .kub-tabset--folder button[aria-selected="true"]{background:var(--kub-tab-active-bg);border-color:var(--border);color:var(--kub-tab-active-fg);box-shadow:inset 0 -2px 0 var(--kub-tab-active-border)}
+ .board-mobile-tabs.kub-tabset{display:none;width:100%;border-radius:0;border-left:0;border-right:0;padding:6px 12px}
+ .af-tabs.kub-tabset,.ktm-gallery-tabs.kub-tabset{display:flex;width:100%;border-radius:0;border-left:0;border-right:0;border-top:0;padding:8px 14px}
+ @media (max-width: 760px){
+  .board-mobile-tabs.kub-tabset{display:flex}
+  .kub-tabset,#mcpFormatTabs{max-width:100%;overflow-x:auto}
+ }
+ .kub-ico-sun,.kub-ico-compass,.kub-ico-refresh,.kub-ico-key{transform-origin:12px 12px}
+ .kub-ico-bolt,.kub-ico-rocket,.kub-ico-plus,.kub-ico-sliders,.kub-ico-down,.kub-ico-up,.kub-ico-spark{transform-box:fill-box;transform-origin:center}
+ @keyframes kubIcoSunSpin{0%{transform:rotate(0deg)}100%{transform:rotate(45deg)}}
+ @keyframes kubIcoBoltZap{0%,100%{transform:scale(1)}50%{transform:scale(1.13) translateY(-.8px)}}
+ @keyframes kubIcoRocketLift{0%,100%{transform:translate(0,0)}50%{transform:translate(1.2px,-1.4px)}}
+ @keyframes kubIcoCompassTilt{0%,100%{transform:rotate(0deg)}50%{transform:rotate(14deg)}}
+ @keyframes kubIcoPlusPop{0%,100%{transform:scale(1)}50%{transform:scale(1.14)}}
+ @keyframes kubIcoRefreshSpin{0%{transform:rotate(0deg)}100%{transform:rotate(120deg)}}
+ @keyframes kubIcoSlidersNudge{0%,100%{transform:translateX(0)}50%{transform:translateX(1.3px)}}
+ @keyframes kubIcoDownloadDrop{0%,100%{transform:translateY(0)}50%{transform:translateY(1.4px)}}
+ @keyframes kubIcoUploadLift{0%,100%{transform:translateY(0)}50%{transform:translateY(-1.4px)}}
+ @keyframes kubIcoSparkPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.78;transform:scale(1.1)}}
+ @keyframes kubIcoKeyTurn{0%,100%{transform:rotate(0deg)}50%{transform:rotate(-14deg)}}
  @media (prefers-reduced-motion: no-preference){
   @media (hover: hover){
    .ob-card-item-btn:hover,.ob-card-reopen:hover,.gs-preset-chip:hover,.token-switch-hub-btn:hover,.token-flow-err-btn:hover{transform:translateY(-1px)}
    .token-reveal-btn:hover,.install-reveal-btn:hover{border-color:var(--cyan)}
-   .ktm-head .ktm-head-acts button:hover .ktm-ico-duo,.ktm-util-btn:hover .ktm-ico-duo,.ktm-attach-btn:hover .ktm-ico-duo,.ktm-send-btn:hover:not(:disabled) .ktm-ico-duo,.ktm-fmt-btn:hover .ktm-ico-duo{fill-opacity:.22}
+   .ktm-head .ktm-head-acts button:hover .ktm-ico-duo,.ktm-util-btn:hover .ktm-ico-duo,.ktm-attach-btn:hover .ktm-ico-duo,.ktm-send-btn:hover:not(:disabled) .ktm-ico-duo,.ktm-fmt-btn:hover .ktm-ico-duo,button:hover .ktm-ico-duo,.kub-pop-card button:hover .ktm-ico-duo,.kub-tabset button:hover .ktm-ico-duo{fill-opacity:.22}
+   .kub-pop-card button:hover,.mob-sheet-item:hover{background-color:var(--kub-pop-item-hover)}
    .ktm-util-btn:hover{background-color:var(--kt-head-btn-hover);color:var(--text)}
    :root[data-theme="light"] .ktm-util-btn:hover{background-color:#eef2f7;color:#0f172a}
    .ktm-attach-btn:hover{background-color:var(--kt-head-btn-hover);color:var(--text)}
    :root[data-theme="light"] .ktm-attach-btn:hover{background-color:#f1f5f9;color:#0f172a}
    .ktm-send-btn:hover:not(:disabled){background-color:#f5dc00;border-color:#c9b200;color:#191919}
-   #ktmNotifyBtn:hover .ktm-ico-bell,#ktmSoundBtn:hover .ktm-ico-bell{animation:ktmIcoBellSwing 420ms ease-out 1}
+   #ktmNotifyBtn:hover .ktm-ico-bell,#ktmSoundBtn:hover .ktm-ico-bell,button:hover .ktm-ico-bell{animation:ktmIcoBellSwing 420ms ease-out 1}
    #ktmAutoReadBtn:hover .ktm-ico-wave{animation:ktmIcoWavePulse 420ms ease-out 1}
-   #ktmCallBtn:hover .ktm-ico-phone{animation:ktmIcoPhoneRing 420ms ease-out 1}
-   #ktmBookmarksBtn:hover .ktm-ico-star{animation:ktmIcoStarPop 300ms ease-out 1}
-   #ktmRoomSearchToggle:hover .ktm-ico-search{animation:ktmIcoSearchLean 320ms ease-out 1}
+   #ktmCallBtn:hover .ktm-ico-phone,button:hover .ktm-ico-phone{animation:ktmIcoPhoneRing 420ms ease-out 1}
+   #ktmBookmarksBtn:hover .ktm-ico-star,button:hover .ktm-ico-star{animation:ktmIcoStarPop 300ms ease-out 1}
+   #ktmRoomSearchToggle:hover .ktm-ico-search,button:hover .ktm-ico-search{animation:ktmIcoSearchLean 320ms ease-out 1}
    #ktmSplitBtn:hover .ktm-ico-pane{animation:ktmIcoSplitNudge 300ms ease-out 1}
    #ktmGalleryBtn:hover .ktm-ico-frame{animation:ktmIcoGalleryLift 300ms ease-out 1}
-   #ktmTaskBoardBtn:hover .ktm-ico-check{animation:ktmIcoCheckLift 300ms ease-out 1}
-   #ktmDeleteRoomBtn:hover .ktm-ico-lid{animation:ktmIcoTrashLid 320ms ease-out 1}
+   #ktmTaskBoardBtn:hover .ktm-ico-check,button:hover .ktm-ico-check{animation:ktmIcoCheckLift 300ms ease-out 1}
+   #ktmDeleteRoomBtn:hover .ktm-ico-lid,button:hover .ktm-ico-lid{animation:ktmIcoTrashLid 320ms ease-out 1}
    #ktmComposerToolsBtn:hover .ktm-ico-gear{animation:ktmIcoGearSpin 280ms ease-out forwards}
    #ktmAttachBtn:hover .ktm-ico-clip{animation:ktmIcoClipTilt 320ms ease-out 1}
-   #ktmVoiceBtn:hover .ktm-ico-mic{animation:ktmIcoMicPulse 320ms ease-out 1}
+   #ktmVoiceBtn:hover .ktm-ico-mic,button:hover .ktm-ico-mic{animation:ktmIcoMicPulse 320ms ease-out 1}
    #ktmSend:hover:not(:disabled) .ktm-ico-plane{animation:ktmIcoPlaneLaunch 300ms ease-out 1}
    #ktmFmtToggleBtn:hover .ktm-ico-prompt,#ktmComposerSlashQuickBtn:hover .ktm-ico-braces{animation:ktmIcoPromptNudge 280ms ease-out 1}
+   button:hover .kub-ico-sun{animation:kubIcoSunSpin 320ms ease-out 1}
+   button:hover .kub-ico-bolt{animation:kubIcoBoltZap 300ms ease-out 1}
+   button:hover .kub-ico-rocket{animation:kubIcoRocketLift 300ms ease-out 1}
+   button:hover .kub-ico-compass{animation:kubIcoCompassTilt 320ms ease-out 1}
+   button:hover .kub-ico-plus{animation:kubIcoPlusPop 260ms ease-out 1}
+   button:hover .kub-ico-refresh{animation:kubIcoRefreshSpin 360ms ease-out 1}
+   button:hover .kub-ico-sliders{animation:kubIcoSlidersNudge 280ms ease-out 1}
+   button:hover .kub-ico-down{animation:kubIcoDownloadDrop 280ms ease-out 1}
+   button:hover .kub-ico-up{animation:kubIcoUploadLift 280ms ease-out 1}
+   button:hover .kub-ico-spark{animation:kubIcoSparkPulse 300ms ease-out 1}
+   button:hover .kub-ico-key{animation:kubIcoKeyTurn 300ms ease-out 1}
   }
  }
  @media (prefers-reduced-motion: reduce){
@@ -2240,6 +2291,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
   .slime-body,.slime-eyes,.slime-pop{animation:none!important;transition:none!important}
   .ktm-tools-popover,.ktm-pill-switch,.ktm-pill-thumb,.ktm-util-btn,.ktm-attach-btn,.ktm-send-btn,.ktm-ico-gear,.ktm-ico-clip,.ktm-ico-plane{transition:none!important;animation:none!important}
   .ob-card-progress-fill,.ob-card-reopen,.ob-card-item-btn,.gs-preset-chip,.token-reveal-btn,.token-switch-hub-btn,.token-flow-err-btn,.install-reveal-btn{transition:none!important}
+  .kub-ico,.kub-pop-card,.kub-pop-card button,.kub-tabset button,#mcpFormatTabs button,.mob-sheet-item,.kub-ico-sun,.kub-ico-bolt,.kub-ico-rocket,.kub-ico-compass,.kub-ico-plus,.kub-ico-refresh,.kub-ico-sliders,.kub-ico-down,.kub-ico-up,.kub-ico-spark,.kub-ico-key{transition:none!important;animation:none!important}
  }
  </style>
 </head>
@@ -2250,62 +2302,62 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
   <div class="brand"><svg class="brandmark" viewBox="0 0 32 32" aria-hidden="true"><path d="M6 9 16 16 26 9M6 23 16 16 26 23M16 3V29" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="16" cy="16" r="4" fill="var(--bg)" stroke="currentColor"/><circle cx="6" cy="9" r="2" fill="currentColor"/><circle cx="26" cy="23" r="2" fill="currentColor"/></svg><div><b>peers-bridge</b><small>Live Signal Hub</small></div><span class="dot off" id="sseDot" role="status" aria-label="Stream disconnected"></span></div>
   <nav class="pills group" aria-label="Peer visibility" id="viewFilters"><button type="button" data-filter="all" aria-pressed="true">All</button><button type="button" data-filter="online" aria-pressed="false">Online</button><button type="button" data-filter="offline" aria-pressed="false">Offline</button><button type="button" data-filter="managed" aria-pressed="false">Managed</button></nav>
   <div class="group top-actions">
-   <button type="button" id="openMessenger" class="chat-launch mob-primary" aria-label="대화방 열기" data-tip-ko="💬 대화방" data-tip-en="💬 Chat"><span class="btn-ico" aria-hidden="true">💬</span><span id="openMessengerLabel" class="btn-lbl">대화방</span><span id="messengerUnread" class="unread-dot" hidden>0</span></button>
-   <button type="button" id="toggleBoard" class="board-launch mob-primary" aria-pressed="false" aria-label="업무 현황판 열기" title="업무 현황판 열기" data-tip-ko="📋 업무 현황판" data-tip-en="📋 Task Board"><span class="btn-ico" aria-hidden="true">📋</span><span id="toggleBoardLabel" class="btn-lbl">현황판</span><span id="boardReviewBadge" class="unread-dot" hidden>0</span></button>
-   <button type="button" id="newPeer" class="primary mob-primary" aria-label="새 봇 추가" data-tip-ko="＋ 새 봇 추가" data-tip-en="+ Add Bot"><span class="btn-ico" aria-hidden="true">＋</span><span id="newPeerLabel" class="btn-lbl">새 봇</span></button>
-   <button type="button" id="cmdPaletteBtn" class="cmd-palette-btn mob-secondary" aria-label="명령 팔레트 열기 (⌘K)" title="명령 팔레트 (⌘K / Ctrl+K)" data-tip-ko="⌘K 빠른 이동" data-tip-en="⌘K Command Palette"><span id="cmdPaletteBtnLabel">⌘K</span></button>
-   <button type="button" id="globalSearchBtn" class="global-search-btn mob-secondary" aria-label="전체 검색 열기 (⌘⇧F)" title="전체 검색 (⌘⇧F / Ctrl+Shift+F)" data-tip-ko="🔎 전체 검색" data-tip-en="🔎 Global Search"><span aria-hidden="true">🔎</span><kbd class="gs-kbd">⌘⇧F</kbd></button>
+   <button type="button" id="openMessenger" class="chat-launch mob-primary" aria-label="대화방 열기" data-tip-ko="대화방" data-tip-en="Chat"><svg class="ktm-ico kub-ico btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><g class="kub-ico-spark"><path class="ktm-ico-duo" d="M21 12a8.5 8.5 0 0 1-12.5 7.5L4 21l1.4-4.2A8.5 8.5 0 1 1 21 12z" fill="currentColor" fill-opacity="0.14"/><path d="M9 11.5h6M9 14.5h3.8"/></g></svg><span id="openMessengerLabel" class="btn-lbl kub-lbl">대화방</span><span id="messengerUnread" class="unread-dot" hidden>0</span></button>
+   <button type="button" id="toggleBoard" class="board-launch mob-primary" aria-pressed="false" aria-label="업무 현황판 열기" title="업무 현황판 열기" data-tip-ko="업무 현황판" data-tip-en="Task Board"><svg class="ktm-ico kub-ico btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><g class="ktm-ico-check"><rect class="ktm-ico-duo" x="3.5" y="4" width="17" height="16" rx="2.5" fill="currentColor" fill-opacity="0.14"/><path d="M9 4v16M15 4v16M6.2 8.5h.1M12 8.5h.1M17.8 8.5h.1"/></g></svg><span id="toggleBoardLabel" class="btn-lbl kub-lbl">현황판</span><span id="boardReviewBadge" class="unread-dot" hidden>0</span></button>
+   <button type="button" id="newPeer" class="primary mob-primary" aria-label="새 봇 추가" data-tip-ko="새 봇 추가" data-tip-en="Add Bot"><svg class="ktm-ico kub-ico btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><g class="kub-ico-plus"><circle class="ktm-ico-duo" cx="12" cy="12" r="8.5" fill="currentColor" fill-opacity="0.14"/><path d="M12 8v8M8 12h8"/></g></svg><span id="newPeerLabel" class="btn-lbl kub-lbl">새 봇</span></button>
+   <button type="button" id="cmdPaletteBtn" class="cmd-palette-btn mob-secondary" aria-label="명령 팔레트 열기 (⌘K)" title="명령 팔레트 (⌘K / Ctrl+K)" data-tip-ko="⌘K 빠른 이동" data-tip-en="⌘K Command Palette"><span id="cmdPaletteBtnLabel" class="kub-lbl">⌘K</span></button>
+   <button type="button" id="globalSearchBtn" class="global-search-btn mob-secondary" aria-label="전체 검색 열기 (⌘⇧F)" title="전체 검색 (⌘⇧F / Ctrl+Shift+F)" data-tip-ko="전체 검색" data-tip-en="Global Search"><svg class="ktm-ico kub-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><g class="ktm-ico-search"><circle class="ktm-ico-duo" cx="11" cy="11" r="6.5" fill="currentColor" fill-opacity="0.14"/><path d="m20 20-4.2-4.2"/></g></svg><kbd class="gs-kbd">⌘⇧F</kbd></button>
    <div class="more-tools-wrap mob-secondary">
-    <button type="button" id="moreToolsBtn" class="more-tools-btn mob-secondary" aria-haspopup="dialog" aria-expanded="false" aria-controls="moreToolsMenu" aria-label="도구 더보기" title="도구 더보기"><span aria-hidden="true">⋯</span><span id="moreToolsBtnLabel" class="btn-lbl">더보기</span><span id="moreToolsDot" class="more-tools-dot" hidden></span></button>
-    <div id="moreToolsMenu" class="more-tools-menu" role="dialog" aria-label="도구 더보기" hidden>
+    <button type="button" id="moreToolsBtn" class="more-tools-btn mob-secondary" aria-haspopup="dialog" aria-expanded="false" aria-controls="moreToolsMenu" aria-label="도구 더보기" title="도구 더보기"><svg class="ktm-ico kub-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><g class="kub-ico-spark"><rect class="ktm-ico-duo" x="3" y="8.5" width="18" height="7" rx="3.5" fill="currentColor" fill-opacity="0.14"/><circle cx="8" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="16" cy="12" r="1" fill="currentColor" stroke="none"/></g></svg><span id="moreToolsBtnLabel" class="btn-lbl kub-lbl">더보기</span><span id="moreToolsDot" class="more-tools-dot" hidden></span></button>
+    <div id="moreToolsMenu" class="more-tools-menu kub-pop-card" role="dialog" aria-label="도구 더보기" hidden>
      <div class="mtm-section">
       <div id="mtmTitleWorkspace" class="mtm-title">브리핑 · 시작</div>
       <div class="mtm-grid">
-       <button type="button" id="todayOverviewBtn" class="mob-secondary" aria-label="오늘 요약 보기 (g h)" aria-haspopup="dialog" aria-controls="todayOverviewDialog" title="오늘 요약 (g h)" data-tip-ko="☀️ 오늘 요약" data-tip-en="☀️ Today"><span aria-hidden="true">☀️</span><span id="todayOverviewBtnLabel" class="btn-lbl">오늘</span></button>
-       <button type="button" id="activityFeedBtn" class="activity-feed-btn mob-secondary" aria-label="워크스페이스 활동 피드 열기" aria-haspopup="dialog" aria-controls="activityFeedDialog" title="활동 피드 (메시지 · 업무 · 승인 · 봇 상태)" data-tip-ko="⚡ 활동 피드" data-tip-en="⚡ Activity Feed"><span aria-hidden="true">⚡</span><span id="activityFeedBtnLabel" class="btn-lbl">활동</span><span id="activityFeedBadge" class="unread-dot" hidden>0</span></button>
-       <button type="button" id="exportBriefingBtn" class="mob-secondary" aria-label="브리핑 마크다운 내보내기" title="실행 브리핑 복사/다운로드" data-tip-ko="📄 브리핑" data-tip-en="📄 Briefing"><span aria-hidden="true">📄</span><span id="exportBriefingBtnLabel" class="btn-lbl">브리핑</span></button>
-       <button type="button" id="getStartedBtn" class="get-started-btn mob-primary" aria-label="시작하기 3단 온보딩 열기" aria-haspopup="dialog" aria-controls="getStartedDialog" title="시작하기 (3단 온보딩 · 빠른 봇 생성 · 템플릿)" data-tip-ko="🚀 시작하기" data-tip-en="🚀 Get Started"><span class="btn-ico" aria-hidden="true">🚀</span><span id="getStartedBtnLabel" class="btn-lbl">시작하기</span></button>
-       <button type="button" id="openOnboardingBtn" class="mob-secondary" aria-label="빠른 시작 가이드 열기" title="처음 설치자 빠른 시작 가이드" data-tip-ko="🧭 시작 가이드" data-tip-en="🧭 Quick Start">🧭 시작</button>
+       <button type="button" id="todayOverviewBtn" class="mob-secondary" aria-label="오늘 요약 보기 (g h)" aria-haspopup="dialog" aria-controls="todayOverviewDialog" title="오늘 요약 (g h)" data-tip-ko="오늘 요약" data-tip-en="Today"><span class="kub-ico-slot" data-kub-ico="sun" aria-hidden="true"></span><span id="todayOverviewBtnLabel" class="btn-lbl kub-lbl">오늘</span></button>
+       <button type="button" id="activityFeedBtn" class="activity-feed-btn mob-secondary" aria-label="워크스페이스 활동 피드 열기" aria-haspopup="dialog" aria-controls="activityFeedDialog" title="활동 피드 (메시지 · 업무 · 승인 · 봇 상태)" data-tip-ko="활동 피드" data-tip-en="Activity Feed"><span class="kub-ico-slot" data-kub-ico="bolt" aria-hidden="true"></span><span id="activityFeedBtnLabel" class="btn-lbl kub-lbl">활동</span><span id="activityFeedBadge" class="unread-dot" hidden>0</span></button>
+       <button type="button" id="exportBriefingBtn" class="mob-secondary" aria-label="브리핑 마크다운 내보내기" title="실행 브리핑 복사/다운로드" data-tip-ko="브리핑" data-tip-en="Briefing"><span class="kub-ico-slot" data-kub-ico="doc" aria-hidden="true"></span><span id="exportBriefingBtnLabel" class="btn-lbl kub-lbl">브리핑</span></button>
+       <button type="button" id="getStartedBtn" class="get-started-btn mob-primary" aria-label="시작하기 3단 온보딩 열기" aria-haspopup="dialog" aria-controls="getStartedDialog" title="시작하기 (3단 온보딩 · 빠른 봇 생성 · 템플릿)" data-tip-ko="시작하기" data-tip-en="Get Started"><span class="kub-ico-slot btn-ico" data-kub-ico="rocket" aria-hidden="true"></span><span id="getStartedBtnLabel" class="btn-lbl kub-lbl">시작하기</span></button>
+       <button type="button" id="openOnboardingBtn" class="mob-secondary" aria-label="빠른 시작 가이드 열기" title="처음 설치자 빠른 시작 가이드" data-tip-ko="시작 가이드" data-tip-en="Quick Start"><span class="kub-ico-slot" data-kub-ico="compass" aria-hidden="true"></span><span class="btn-lbl kub-lbl">시작</span></button>
       </div>
      </div>
      <div class="mtm-section">
       <div id="mtmTitleView" class="mtm-title">화면 · 집중</div>
       <div class="mtm-grid">
-       <button type="button" id="toggleInstruments" class="mob-secondary" aria-pressed="true" aria-expanded="true" aria-controls="instrumentsBar" aria-label="상단 지표 바 접기" title="상단 지표 바 접기">지표 ▴</button>
-       <button type="button" id="toggleInspector" class="mob-secondary" aria-pressed="false" aria-label="우측 봇 관리 패널 열기" title="우측 봇 관리 패널 열기">봇 관리</button>
-       <button type="button" id="zenModeBtn" class="mob-secondary" aria-pressed="false" aria-label="집중 모드 전환 (⌘\)" title="집중 모드 (⌘\ / Ctrl+\)" data-tip-ko="🧘 집중 모드" data-tip-en="🧘 Zen Mode"><span aria-hidden="true">🧘</span><span id="zenModeBtnLabel" class="btn-lbl">집중</span></button>
-       <button type="button" id="pause" class="mob-secondary" aria-pressed="false" aria-label="화면 자동 새로고침 일시정지">Pause</button>
-       <button type="button" id="quietHoursBtn" class="quiet-hours-btn mob-secondary" aria-pressed="false" aria-label="방해 금지 시간 전환" title="방해 금지 시간 (22:00–07:00 알림음 끄기)" data-tip-ko="🌙 방해 금지" data-tip-en="🌙 Quiet Hours"><span aria-hidden="true">🌙</span><span id="quietHoursBtnLabel" class="btn-lbl">방해금지</span></button>
+       <button type="button" id="toggleInstruments" class="mob-secondary" aria-pressed="true" aria-expanded="true" aria-controls="instrumentsBar" aria-label="상단 지표 바 접기" title="상단 지표 바 접기"><span class="kub-ico-slot" data-kub-ico="metrics" aria-hidden="true"></span><span class="btn-lbl kub-lbl">지표 ▴</span></button>
+       <button type="button" id="toggleInspector" class="mob-secondary" aria-pressed="false" aria-label="우측 봇 관리 패널 열기" title="우측 봇 관리 패널 열기"><span class="kub-ico-slot" data-kub-ico="inspector" aria-hidden="true"></span><span class="btn-lbl kub-lbl">봇 관리</span></button>
+       <button type="button" id="zenModeBtn" class="mob-secondary" aria-pressed="false" aria-label="집중 모드 전환 (⌘\)" title="집중 모드 (⌘\ / Ctrl+\)" data-tip-ko="집중 모드" data-tip-en="Zen Mode"><span class="kub-ico-slot" data-kub-ico="zen" aria-hidden="true"></span><span id="zenModeBtnLabel" class="btn-lbl kub-lbl">집중</span></button>
+       <button type="button" id="pause" class="mob-secondary" aria-pressed="false" aria-label="화면 자동 새로고침 일시정지"><span class="kub-ico-slot" data-kub-ico="pause" aria-hidden="true"></span><span class="btn-lbl kub-lbl">Pause</span></button>
+       <button type="button" id="quietHoursBtn" class="quiet-hours-btn mob-secondary" aria-pressed="false" aria-label="방해 금지 시간 전환" title="방해 금지 시간 (22:00–07:00 알림음 끄기)" data-tip-ko="방해 금지" data-tip-en="Quiet Hours"><span class="kub-ico-slot" data-kub-ico="moon" aria-hidden="true"></span><span id="quietHoursBtnLabel" class="btn-lbl kub-lbl">방해금지</span></button>
       </div>
      </div>
      <div class="mtm-section">
       <div id="mtmTitleConnect" class="mtm-title">연동 · 알림</div>
       <div class="mtm-grid">
-       <button type="button" id="pushToggle" class="mob-primary" aria-pressed="false" aria-label="푸시 알림 설정" title="모바일·브라우저 푸시 알림 켜기" data-tip-ko="🔔 푸시 알림" data-tip-en="🔔 Push Alerts"><span class="btn-ico" aria-hidden="true">🔔</span><span id="pushToggleLabel" class="btn-lbl">알림</span></button>
-       <button type="button" id="telephonyAppBtn" class="mob-secondary" aria-label="전화·문자(010) 연동 설정" title="전화·문자(010) 연동 설정" data-tip-ko="📞 전화·문자" data-tip-en="📞 Phone · SMS"><span id="telephonyAppBtnLabel">📞 전화·문자</span><span id="telephonyActiveDot" class="unread-dot" hidden></span></button>
-       <button type="button" id="installAppBtn" class="mob-secondary" aria-label="스마트폰·PC 앱 설치" title="스마트폰·PC에 앱처럼 설치하기">📲 앱 설치</button>
-       <button type="button" id="updateAppBtn" class="mob-secondary" aria-label="앱·서버 버전 확인 및 업데이트" title="서버·모바일 앱 버전 확인 및 업데이트"><span id="updateAppBtnLabel">⬆️ 버전</span><span id="updateAppBadge" class="unread-dot" hidden>!</span></button>
-       <button type="button" id="tokenButton" class="mob-secondary" aria-label="허브 연결 설정">Token</button>
+       <button type="button" id="pushToggle" class="mob-primary" aria-pressed="false" aria-label="푸시 알림 설정" title="모바일·브라우저 푸시 알림 켜기" data-tip-ko="푸시 알림" data-tip-en="Push Alerts"><span class="kub-ico-slot btn-ico" data-kub-ico="bell" aria-hidden="true"></span><span id="pushToggleLabel" class="btn-lbl kub-lbl">알림</span></button>
+       <button type="button" id="telephonyAppBtn" class="mob-secondary" aria-label="전화·문자(010) 연동 설정" title="전화·문자(010) 연동 설정" data-tip-ko="전화·문자" data-tip-en="Phone · SMS"><span class="kub-ico-slot" data-kub-ico="phone" aria-hidden="true"></span><span id="telephonyAppBtnLabel" class="btn-lbl kub-lbl">전화·문자</span><span id="telephonyActiveDot" class="unread-dot" hidden></span></button>
+       <button type="button" id="installAppBtn" class="mob-secondary" aria-label="스마트폰·PC 앱 설치" title="스마트폰·PC에 앱처럼 설치하기"><span class="kub-ico-slot" data-kub-ico="mobile-install" aria-hidden="true"></span><span class="btn-lbl kub-lbl">앱 설치</span></button>
+       <button type="button" id="updateAppBtn" class="mob-secondary" aria-label="앱·서버 버전 확인 및 업데이트" title="서버·모바일 앱 버전 확인 및 업데이트"><span class="kub-ico-slot" data-kub-ico="update-arrow" aria-hidden="true"></span><span id="updateAppBtnLabel" class="btn-lbl kub-lbl">버전</span><span id="updateAppBadge" class="unread-dot" hidden>!</span></button>
+       <button type="button" id="tokenButton" class="mob-secondary" aria-label="허브 연결 설정"><span class="kub-ico-slot" data-kub-ico="key" aria-hidden="true"></span><span class="btn-lbl kub-lbl">Token</span></button>
       </div>
      </div>
      <div class="mtm-section">
       <div id="mtmTitlePrefs" class="mtm-title">환경설정</div>
       <div class="mtm-grid">
-       <button type="button" id="themeToggle" class="theme-btn mob-secondary" data-theme-toggle aria-label="Switch to light theme"><svg class="theme-icon theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg><svg class="theme-icon theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span id="themeLabel">Light</span></button>
-       <button type="button" id="langToggle" class="lang-btn mob-secondary" data-lang-toggle aria-label="Switch language">🌐 <span id="langLabel">EN</span></button>
-       <button type="button" id="reducedMotionBtn" class="reduced-motion-btn mob-secondary" aria-pressed="false" aria-label="동작 줄이기 켜기" title="동작 줄이기 전환 (애니메이션 최소화)" data-tip-ko="🫧 동작 줄이기" data-tip-en="🫧 Reduce Motion"><span aria-hidden="true">🫧</span><span id="reducedMotionLabel" class="btn-lbl">모션</span></button>
-       <button type="button" id="prefsExportBtn" class="mob-secondary" aria-label="UI 설정 JSON 백업 내보내기" title="로컬 UI 설정 백업 내보내기"><span aria-hidden="true">💾</span><span id="prefsExportBtnLabel" class="btn-lbl">설정 백업</span></button>
-       <button type="button" id="prefsImportBtn" class="mob-secondary" aria-label="UI 설정 JSON 백업 가져오기" title="로컬 UI 설정 백업 가져오기"><span aria-hidden="true">📥</span><span id="prefsImportBtnLabel" class="btn-lbl">설정 복원</span></button>
+       <button type="button" id="themeToggle" class="theme-btn mob-secondary" data-theme-toggle aria-label="Switch to light theme"><svg class="theme-icon theme-sun ktm-ico kub-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle class="ktm-ico-duo" cx="12" cy="12" r="4" fill="currentColor" fill-opacity="0.14"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg><svg class="theme-icon theme-moon ktm-ico kub-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="ktm-ico-duo" d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" fill="currentColor" fill-opacity="0.14"/></svg><span id="themeLabel" class="kub-lbl">Light</span></button>
+       <button type="button" id="langToggle" class="lang-btn mob-secondary" data-lang-toggle aria-label="Switch language"><span class="kub-ico-slot" data-kub-ico="globe" aria-hidden="true"></span><span id="langLabel" class="kub-lbl">EN</span></button>
+       <button type="button" id="reducedMotionBtn" class="reduced-motion-btn mob-secondary" aria-pressed="false" aria-label="동작 줄이기 켜기" title="동작 줄이기 전환 (애니메이션 최소화)" data-tip-ko="동작 줄이기" data-tip-en="Reduce Motion"><span class="kub-ico-slot" data-kub-ico="bubbles" aria-hidden="true"></span><span id="reducedMotionLabel" class="btn-lbl kub-lbl">모션</span></button>
+       <button type="button" id="prefsExportBtn" class="mob-secondary" aria-label="UI 설정 JSON 백업 내보내기" title="로컬 UI 설정 백업 내보내기"><span class="kub-ico-slot" data-kub-ico="save" aria-hidden="true"></span><span id="prefsExportBtnLabel" class="btn-lbl kub-lbl">설정 백업</span></button>
+       <button type="button" id="prefsImportBtn" class="mob-secondary" aria-label="UI 설정 JSON 백업 가져오기" title="로컬 UI 설정 백업 가져오기"><span class="kub-ico-slot" data-kub-ico="download" aria-hidden="true"></span><span id="prefsImportBtnLabel" class="btn-lbl kub-lbl">설정 복원</span></button>
        <input type="file" id="prefsImportInput" accept="application/json,.json" hidden>
       </div>
      </div>
     </div>
    </div>
-   <button type="button" id="mobileMenuBtn" class="mob-only mob-primary" aria-label="전체 메뉴 열기" data-tip-ko="☰ 전체 메뉴" data-tip-en="☰ All Menu"><span class="btn-ico" aria-hidden="true">☰</span></button>
+   <button type="button" id="mobileMenuBtn" class="mob-only mob-primary" aria-label="전체 메뉴 열기" data-tip-ko="전체 메뉴" data-tip-en="All Menu"><svg class="ktm-ico kub-ico btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><g class="kub-ico-sliders"><rect class="ktm-ico-duo" x="3.5" y="5" width="17" height="14" rx="3" fill="currentColor" fill-opacity="0.14"/><path d="M7.5 9.5h9M7.5 12h9M7.5 14.5h6"/></g></svg></button>
   </div>
  </div>
  <div class="instruments" id="instrumentsBar">
-  <div class="instruments-mob-head"><strong id="instrumentsMobTitle">📊 실시간 지표 · 표시 설정</strong><button type="button" id="mobileInstrumentsClose" class="inspector-close" aria-label="Close metrics">×</button></div>
+  <div class="instruments-mob-head"><strong id="instrumentsMobTitle"><span class="kub-ico-slot" data-kub-ico="chart" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">실시간 지표 · 표시 설정</span></strong><button type="button" id="mobileInstrumentsClose" class="inspector-close" aria-label="Close metrics">×</button></div>
   <div class="lights"><span class="light" id="onlineLight" title="온라인 봇 수"><i class="dot off" id="onlineDot"></i> <span id="onlineLightLabel">온라인</span> <strong id="onlineCount">—</strong></span><span class="light" id="workingLight" title="현재 작업중 / 승인대기 중인 봇"><i class="dot off" id="workingDot"></i> <span id="workingLightLabel">작업 중</span> <strong id="workingCount">0</strong></span><span class="light" id="offlineLight" title="오프라인 봇 수"><i class="dot off" id="offlineDot"></i> <span id="offlineLightLabel">오프라인</span> <strong id="offlineCount">—</strong></span><span class="light" id="queueLight" title="아직 전달되지 않은 대기 메시지 수"><i class="dot off" id="queueDot"></i> <span id="queueLightLabel">대기</span> <strong id="queuedCount">—</strong></span></div>
   <div class="dial"><svg viewBox="0 0 80 60" role="img" aria-label="Message velocity gauge"><path d="M10 48 A32 32 0 1 1 70 48" fill="none" stroke="var(--border)" stroke-width="5" stroke-linecap="round"/><path id="velocityArc" d="M10 48 A32 32 0 1 1 70 48" fill="none" stroke="var(--cyan)" stroke-width="5" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100"/><path id="needle" d="M40 36 L18 44" stroke="var(--text)" stroke-width="1.5"/><circle cx="40" cy="36" r="3" fill="var(--cyan)"/></svg><div><strong id="velocity">—</strong><div class="metric-label"><span id="velocityUnitLabel">분당 메시지</span> <span id="gaugeScale">/ 60</span></div></div></div>
   <div class="delivery"><div class="group"><span class="metric-label" id="deliveryMetricLabel">전달률</span><strong id="deliveryRate">—</strong></div><div class="fuel" role="meter" aria-label="Delivery rate" aria-valuemin="0" aria-valuemax="100" id="deliveryMeter"><span id="deliveryBar"></span></div></div>
@@ -2313,9 +2365,9 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    <div class="switches"><div><div class="switch-label" id="switchRoutingLabel">연결선</div><div class="pills group" id="routing"><button type="button" data-value="bezier" aria-pressed="true">곡선</button><button type="button" data-value="rounded" aria-pressed="false">직각</button></div></div><div><div class="switch-label" id="switchMotionLabel">전송 표시</div><div class="pills group" id="motion"><button type="button" data-value="packet" aria-pressed="true">패킷</button><button type="button" data-value="pulse" aria-pressed="false">펄스</button></div></div><div><div class="switch-label" id="switchPairLinksLabel">대화선</div><div class="pills group" id="pairLinks"><button type="button" data-value="on" aria-pressed="true">켜짐</button><button type="button" data-value="off" aria-pressed="false">꺼짐</button></div></div><div title="실시간 메시지 도착 시 봇 옆에 60초간 말풍선 표시"><div class="switch-label" id="switchBubblesLabel">말풍선</div><div class="pills group" id="messageBubbles"><button type="button" data-value="on" aria-pressed="true">켜짐</button><button type="button" data-value="off" aria-pressed="false">꺼짐</button></div></div></div>
  </div>
  <div class="star-banner" id="starBanner" role="region" aria-label="GitHub Star recommendation" hidden>
-  <span class="star-banner-text" id="starBannerText">⭐ peers-bridge가 도움이 되셨나요? GitHub Star 하나가 오픈소스 개발에 큰 힘이 됩니다.</span>
+  <span class="star-banner-text" id="starBannerText"><span class="kub-ico-slot" data-kub-ico="star" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">peers-bridge가 도움이 되셨나요? GitHub Star 하나가 오픈소스 개발에 큰 힘이 됩니다.</span></span>
   <div class="star-banner-actions">
-   <a id="starBannerGo" class="star-cta" href="https://github.com/insightflo/peers-bridge" target="_blank" rel="noopener noreferrer">⭐ GitHub Star</a>
+   <a id="starBannerGo" class="star-cta" href="https://github.com/insightflo/peers-bridge" target="_blank" rel="noopener noreferrer"><span class="kub-ico-slot" data-kub-ico="star" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">GitHub Star</span></a>
    <button type="button" id="starBannerAlready" class="star-ghost">이미 했어요</button>
    <button type="button" id="starBannerClose" class="star-close" aria-label="나중에 보기" title="14일간 숨기기">×</button>
   </div>
@@ -2330,11 +2382,11 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
     <span id="netDiagRtt" class="net-diag-rtt">RTT — ms</span>
     <span id="netDiagLastSync">최근 동기화: —</span>
    </div>
-   <button type="button" id="netReconnectBtn" class="net-diag-btn" aria-label="허브 수동 재연결">↻ 재연결</button>
+   <button type="button" id="netReconnectBtn" class="net-diag-btn" aria-label="허브 수동 재연결"><span class="kub-ico-slot" data-kub-ico="refresh" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">재연결</span></button>
   </div>
   <section id="onboardingChecklistCard" class="onboarding-card" aria-label="시작 체크리스트" hidden>
    <div class="ob-card-head">
-    <strong id="onboardingCardTitle">🧭 빠른 시작 체크리스트</strong>
+    <strong id="onboardingCardTitle"><span class="kub-ico-slot" data-kub-ico="compass" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">빠른 시작 체크리스트</span></strong>
     <div class="group ob-card-head-tools">
      <div id="onboardingCardProgressTrack" class="ob-card-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0" aria-label="온보딩 진행률"><div id="onboardingCardProgressFill" class="ob-card-progress-fill" style="transform:scaleX(0)"></div></div>
      <span id="onboardingProgress" class="kt-read-chip">0 / 5</span>
@@ -2345,46 +2397,46 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    <div id="onboardingCardList" class="ob-card-list"></div>
   </section>
   <div class="notice error" id="globalError" role="alert" hidden></div>
-  <div class="offline-banner" id="offlineBanner" role="status" aria-live="polite" hidden>📡 오프라인 상태입니다 · 네트워크가 복구되면 자동으로 다시 연결됩니다</div>
+  <div class="offline-banner" id="offlineBanner" role="status" aria-live="polite" hidden><span class="kub-ico-slot" data-kub-ico="wifi-off" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">오프라인 상태입니다 · 네트워크가 복구되면 자동으로 다시 연결됩니다</span></div>
   <div class="notice" id="pauseNotice" role="status" aria-live="polite" hidden>View paused. The stream stays connected; resume to see the latest state.</div>
   <svg class="topology" id="topology" viewBox="0 0 1000 760" role="group" aria-label="Broker hub and connected peers" tabindex="0"></svg>
   <aside id="topoMinimap" class="topo-minimap" aria-label="토폴로지 미니맵"><svg id="topoMinimapSvg" viewBox="0 0 140 96" aria-hidden="true"></svg></aside>
   <div id="topoTooltip" class="topo-tooltip" role="tooltip" hidden></div>
-  <div id="topoContextMenu" class="topo-ctx-menu" role="menu" aria-label="봇 빠른 작업 메뉴" hidden>
-   <button type="button" id="topoCtxChatBtn" class="topo-ctx-item" role="menuitem" aria-label="봇과 대화방 열기">💬 대화방 열기</button>
-   <button type="button" id="topoCtxTasksBtn" class="topo-ctx-item" role="menuitem" aria-label="이 봇의 업무 보기">📋 업무 보기</button>
-   <button type="button" id="topoCtxInterruptBtn" class="topo-ctx-item" role="menuitem" aria-label="봇 작업 중단 요청">⏹ 작업 중단</button>
-   <button type="button" id="topoCtxMuteBtn" class="topo-ctx-item" role="menuitem" aria-label="봇 송수신 일시정지 전환">⏸ 일시정지 전환</button>
+  <div id="topoContextMenu" class="topo-ctx-menu kub-pop-card" role="menu" aria-label="봇 빠른 작업 메뉴" hidden>
+   <button type="button" id="topoCtxChatBtn" class="topo-ctx-item" role="menuitem" aria-label="봇과 대화방 열기"><span class="kub-ico-slot" data-kub-ico="chat" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">대화방 열기</span></button>
+   <button type="button" id="topoCtxTasksBtn" class="topo-ctx-item" role="menuitem" aria-label="이 봇의 업무 보기"><span class="kub-ico-slot" data-kub-ico="board" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">업무 보기</span></button>
+   <button type="button" id="topoCtxInterruptBtn" class="topo-ctx-item" role="menuitem" aria-label="봇 작업 중단 요청"><span class="kub-ico-slot" data-kub-ico="stop" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">작업 중단</span></button>
+   <button type="button" id="topoCtxMuteBtn" class="topo-ctx-item" role="menuitem" aria-label="봇 송수신 일시정지 전환"><span class="kub-ico-slot" data-kub-ico="pause" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">일시정지 전환</span></button>
   </div>
   <div class="live-flows" id="liveFlows" hidden><div class="live-flows-title">Live flows</div><ol id="liveFlowList"></ol></div>
   <div class="canvas-foot"><div class="legend"><span><i class="dot"></i> <span id="legendOnlineText">온라인</span></span><span><i class="dot working"></i> <span id="legendWorkingText">작업 중</span></span><span><i class="dot off"></i> <span id="legendOfflineText">오프라인</span></span><span><i class="dot warn"></i> <span id="legendQueuedText">대기</span></span><span><i class="grad"></i> <span id="legendGradientText">선 끝 색 = 상대 봇 색 (화살표 = 보낸 쪽)</span></span></div><span id="visibleCount">0 peers visible</span></div>
-   <div id="pairPopover" class="popover" role="dialog" aria-modal="false" aria-labelledby="pairPopoverTitle" hidden><header class="popover-head"><div class="popover-head-info"><h3 id="pairPopoverTitle" class="kt-head-peers"></h3><small id="pairPopoverMeta"></small></div><div class="kt-head-actions"><button type="button" id="pairPopoverSwap" title="Swap left / right sides" aria-label="Swap left and right sides">⇄</button><button type="button" id="pairPopoverClose" aria-label="Close">×</button></div></header><div id="pairPopoverList" class="popover-body kt-chat"></div><footer class="popover-foot"><span class="kt-foot-hint">말풍선을 누르면 연결선에서 다시 재생됩니다</span><button type="button" id="pairPopoverFlow">Show in Live Flow</button></footer></div>
-   <div id="hostPopover" class="popover host-popover" role="dialog" aria-modal="false" aria-labelledby="hostPopoverTitle" hidden><header class="popover-head"><div class="popover-head-info"><h3 id="hostPopoverTitle" class="kt-head-peers"></h3><small id="hostPopoverMeta"></small></div><div class="kt-head-actions"><button type="button" id="hostPopoverClose" aria-label="Close">×</button></div></header><div id="hostPopoverStatus" class="inline-status" role="status" style="margin:8px 10px 0" hidden></div><div id="hostPopoverList" class="host-agent-list"></div><footer class="popover-foot"><span id="hostPopoverFoot" class="kt-foot-hint"></span><div class="group"><button type="button" id="hostPopoverCliBtn" class="hcli-launch-btn" aria-label="CLI 데몬 관리 열기" aria-haspopup="dialog" aria-controls="hostCliManagerDialog">CLI 데몬 관리</button><button type="button" id="hostPopoverInspect" aria-label="봇 관리에서 보기">봇 관리에서 보기</button></div></footer></div>
+   <div id="pairPopover" class="popover kub-pop-card" role="dialog" aria-modal="false" aria-labelledby="pairPopoverTitle" hidden><header class="popover-head"><div class="popover-head-info"><h3 id="pairPopoverTitle" class="kt-head-peers"></h3><small id="pairPopoverMeta"></small></div><div class="kt-head-actions"><button type="button" id="pairPopoverSwap" title="Swap left / right sides" aria-label="Swap left and right sides"><span class="kub-ico-slot" data-kub-ico="swap" data-kub-size="sm" aria-hidden="true"></span></button><button type="button" id="pairPopoverClose" aria-label="Close">×</button></div></header><div id="pairPopoverList" class="popover-body kt-chat"></div><footer class="popover-foot"><span class="kt-foot-hint">말풍선을 누르면 연결선에서 다시 재생됩니다</span><button type="button" id="pairPopoverFlow">Show in Live Flow</button></footer></div>
+   <div id="hostPopover" class="popover host-popover kub-pop-card" role="dialog" aria-modal="false" aria-labelledby="hostPopoverTitle" hidden><header class="popover-head"><div class="popover-head-info"><h3 id="hostPopoverTitle" class="kt-head-peers"></h3><small id="hostPopoverMeta"></small></div><div class="kt-head-actions"><button type="button" id="hostPopoverClose" aria-label="Close">×</button></div></header><div id="hostPopoverStatus" class="inline-status" role="status" style="margin:8px 10px 0" hidden></div><div id="hostPopoverList" class="host-agent-list"></div><footer class="popover-foot"><span id="hostPopoverFoot" class="kt-foot-hint"></span><div class="group"><button type="button" id="hostPopoverCliBtn" class="hcli-launch-btn" aria-label="CLI 데몬 관리 열기" aria-haspopup="dialog" aria-controls="hostCliManagerDialog">CLI 데몬 관리</button><button type="button" id="hostPopoverInspect" aria-label="봇 관리에서 보기">봇 관리에서 보기</button></div></footer></div>
  </section>
  <div id="inspectorSplitter" class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize bot manager" tabindex="0"></div>
  <div id="inspectorBackdrop" class="inspector-backdrop" aria-hidden="true"></div>
  <aside class="inspector" aria-label="Bot manager">
   <div class="inspector-title"><strong>봇 관리</strong><div class="group"><span class="eyebrow" id="peerTotal">— sessions</span><button type="button" id="collapseInspector" class="inspector-close" title="봇 관리 닫기" aria-label="Close bot manager">×</button></div></div>
-  <div class="tabs" role="tablist" aria-label="Bot manager tools"><button type="button" role="tab" id="tab-peers" data-tab="peers" aria-selected="true" aria-controls="panel-peers">봇 목록</button><button type="button" role="tab" id="tab-flow" data-tab="flow" aria-selected="false" aria-controls="panel-flow" tabindex="-1">전달 로그</button></div>
+  <div class="tabs kub-tabset kub-tabset--folder" role="tablist" aria-label="Bot manager tools"><button type="button" role="tab" id="tab-peers" data-tab="peers" aria-selected="true" aria-controls="panel-peers"><span class="kub-ico-slot" data-kub-ico="bot" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">봇 목록</span></button><button type="button" role="tab" id="tab-flow" data-tab="flow" aria-selected="false" aria-controls="panel-flow" tabindex="-1"><span class="kub-ico-slot" data-kub-ico="activity" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">전달 로그</span></button></div>
   <section class="tab-panel" id="panel-peers" role="tabpanel" aria-labelledby="tab-peers">
    <div id="peerListView">
-    <button type="button" id="inspectorAddPeer" class="primary peer-add-cta">+ 새 봇 추가 등록</button>
+    <button type="button" id="inspectorAddPeer" class="primary peer-add-cta"><span class="kub-ico-slot" data-kub-ico="plus" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">새 봇 추가 등록</span></button>
     <section class="panel-card"><header class="section-title" style="margin-bottom:0"><h2 id="peerListCardTitle">등록된 봇 목록</h2><small id="listCount">0 registered</small></header><div class="panel-card-body">
      <div id="peerList"><p class="empty">Waiting for peers…</p></div>
     </div></section>
-    <section class="panel-card" id="deletedPeersCard" hidden><header class="section-title" style="margin-bottom:0"><h2 id="deletedPeersTitle">🗑️ 삭제된 봇</h2><small id="deletedPeersCount">0</small></header><div class="panel-card-body">
+    <section class="panel-card" id="deletedPeersCard" hidden><header class="section-title" style="margin-bottom:0"><h2 id="deletedPeersTitle"><span class="kub-ico-slot" data-kub-ico="trash" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">삭제된 봇</span></h2><small id="deletedPeersCount">0</small></header><div class="panel-card-body">
      <details id="deletedPeersDetails"><summary id="deletedPeersSummary">삭제 목록 보기 · 1클릭 복구</summary><div id="deletedPeerList" style="margin-top:8px"></div></details>
     </div></section>
     <section class="panel-card"><header><h2 id="connectMachineTitle">고급 · 내 PC/서버 직접 연결</h2></header><div class="panel-card-body">
     <p id="sidebarHostExplainer" class="host-explainer-note" role="note">호스트(내 PC·서버)는 대상 기기에서 peers connect를 실행하면 자동 등록되며, 하위 봇들이 그 아래 연결됩니다.</p>
    <details id="installDetails"><summary id="installSummary">연결 마법사 열기 (단계별 안내)</summary><div class="install" id="installWizardRoot">
     <div class="wiz-target-pills" id="installTargetTabs" role="group" aria-label="Setup target">
-     <button type="button" data-target="appbot" aria-pressed="false">📱 앱봇 (피클 · 부이)</button>
-     <button type="button" data-target="cloud" aria-pressed="false">☁️ 클라우드 봇 (뮤즈 · 그록봇)</button>
-     <button type="button" data-target="herdr" aria-pressed="false">💻 내 PC·서버 봇 (OpenBot · 코딩 CLI)</button>
-     <button type="button" data-target="mcp" aria-pressed="true">💬 AI 앱 (Claude · Cursor)</button>
+     <button type="button" data-target="appbot" aria-pressed="false"><span class="kub-ico-slot" data-kub-ico="mobile-install" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">앱봇 (피클 · 부이)</span></button>
+     <button type="button" data-target="cloud" aria-pressed="false"><span class="kub-ico-slot" data-kub-ico="cloud" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">클라우드 봇 (뮤즈 · 그록봇)</span></button>
+     <button type="button" data-target="herdr" aria-pressed="false"><span class="kub-ico-slot" data-kub-ico="laptop" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">내 PC·서버 봇 (OpenBot · 코딩 CLI)</span></button>
+     <button type="button" data-target="mcp" aria-pressed="true"><span class="kub-ico-slot" data-kub-ico="chat" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">AI 앱 (Claude · Cursor)</span></button>
     </div>
-    <details id="installHermesDetails" class="sub"><summary id="installHermesSummary">고급 · Hermes</summary><button type="button" class="wiz-hermes-btn" data-target="hermes" aria-pressed="false">🪽 Hermes 연결 안내 보기</button></details>
+    <details id="installHermesDetails" class="sub"><summary id="installHermesSummary">고급 · Hermes</summary><button type="button" class="wiz-hermes-btn" data-target="hermes" aria-pressed="false"><span class="kub-ico-slot" data-kub-ico="plug" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">Hermes 연결 안내 보기</span></button></details>
     <div class="wiz-opt-bar">
      <label id="installIncludeTokenWrap" class="check"><input type="checkbox" id="installIncludeToken" checked><span id="installIncludeTokenLabel">토큰 자동 포함</span></label>
      <span id="installTokenWarnBadge" class="install-token-warn-badge" role="status" aria-live="polite" data-i18n="onboarding.install.token_warn" hidden>토큰 포함됨 — 공유 주의</span>
@@ -2411,20 +2463,20 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
      </div>
      <p class="form-note" id="editKind" hidden></p>
      <div class="manage-actions">
-      <button type="button" id="openDirectChat" class="chat-launch">💬 대화방</button>
-      <button type="button" id="inspectorAvatarBtn" class="bot-av-trigger-btn" aria-label="봇 아바타 변경" aria-haspopup="dialog" aria-controls="botAvatarDialog" title="봇 캐릭터 아바타·모양·색상 변경" hidden>🎨 아바타</button>
-      <button type="button" id="openMcpDialogBtn" title="사용 중인 AI 앱에 이 봇을 연결하는 방법을 봅니다">🔌 앱 연결 방법</button>
-      <button type="button" id="toggleMutePeer" title="이 봇의 송수신을 즉시 일시정지하거나 재개합니다">⏸ 일시정지</button>
-      <button type="button" id="toggleNotifyMutePeer" aria-pressed="false" title="이 봇의 알림만 끄거나 켭니다 (대화·작업은 계속 유지)">🔔 알림 켜짐</button>
-      <button type="button" id="wakePeerBtn" class="primary" title="잠든 호스트에 깨우기 신호를 즉시 보냅니다" hidden>⚡ 깨우기</button>
-      <button type="button" id="openPeerHistoryBtn">📜 송수신 기록 (<span id="peerMsgCount">0</span>)</button>
+      <button type="button" id="openDirectChat" class="chat-launch"><span class="kub-ico-slot" data-kub-ico="chat" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">대화방</span></button>
+      <button type="button" id="inspectorAvatarBtn" class="bot-av-trigger-btn" aria-label="봇 아바타 변경" aria-haspopup="dialog" aria-controls="botAvatarDialog" title="봇 캐릭터 아바타·모양·색상 변경" hidden><span class="kub-ico-slot" data-kub-ico="palette" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">아바타</span></button>
+      <button type="button" id="openMcpDialogBtn" title="사용 중인 AI 앱에 이 봇을 연결하는 방법을 봅니다"><span class="kub-ico-slot" data-kub-ico="plug" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">앱 연결 방법</span></button>
+      <button type="button" id="toggleMutePeer" title="이 봇의 송수신을 즉시 일시정지하거나 재개합니다"><span class="kub-ico-slot" data-kub-ico="pause" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">일시정지</span></button>
+      <button type="button" id="toggleNotifyMutePeer" aria-pressed="false" title="이 봇의 알림만 끄거나 켭니다 (대화·작업은 계속 유지)"><span class="kub-ico-slot" data-kub-ico="bell" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">알림 켜짐</span></button>
+      <button type="button" id="wakePeerBtn" class="primary" title="잠든 호스트에 깨우기 신호를 즉시 보냅니다" hidden><span class="kub-ico-slot" data-kub-ico="bolt" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">깨우기</span></button>
+      <button type="button" id="openPeerHistoryBtn"><span class="kub-ico-slot" data-kub-ico="clock" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">송수신 기록 (<span id="peerMsgCount">0</span>)</span></button>
      </div>
      <div id="wakeStatusBanner" class="svc-box" hidden>
-      <div class="svc-box-title"><span id="wakeStatusTitle">⚡ 자동 깨우기 연결됨</span><span id="wakeStatusBadge" class="badge">ready</span></div>
+      <div class="svc-box-title"><span id="wakeStatusTitle"><span class="kub-ico-slot" data-kub-ico="bolt" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">자동 깨우기 연결됨</span></span><span id="wakeStatusBadge" class="badge">ready</span></div>
       <p class="svc-inline-note" id="wakeStatusDetail"></p>
      </div>
      <div id="editServiceBanner" class="svc-box" hidden>
-      <div class="svc-box-title"><span id="editSvcBadge">Service Bot</span><div class="group"><button type="button" id="openSvcGuideBtn" class="primary" hidden>📋 연결 프롬프트</button><a id="editSvcOpenLink" class="attachment" href="#" target="_blank" rel="noopener noreferrer" hidden>🌐 사이트 열기</a><button type="button" id="testServicePeer">🔌 연결 테스트</button></div></div>
+      <div class="svc-box-title"><span id="editSvcBadge">Service Bot</span><div class="group"><button type="button" id="openSvcGuideBtn" class="primary" hidden><span class="kub-ico-slot" data-kub-ico="doc" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">연결 프롬프트</span></button><a id="editSvcOpenLink" class="attachment" href="#" target="_blank" rel="noopener noreferrer" hidden><span class="kub-ico-slot" data-kub-ico="globe" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">사이트 열기</span></a><button type="button" id="testServicePeer"><span class="kub-ico-slot" data-kub-ico="plug" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">연결 테스트</span></button></div></div>
       <p class="svc-inline-note" id="editSvcSummary"></p>
       <div class="inline-status" id="serviceTestStatus" role="status" hidden></div>
      </div>
@@ -2434,12 +2486,12 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
       <label><span id="editSummaryLabel">설명 (Summary)</span><textarea name="summary"></textarea></label>
       <label id="editCwdField"><span id="editCwdLabel">작업 디렉터리</span><input name="cwd"></label>
       <div id="editVoiceField" class="form-field-voice">
-       <label for="editPeerVoice"><span id="editVoiceLabel">🎙️ 봇 목소리 (TTS / 통화)</span></label>
+       <label for="editPeerVoice"><span id="editVoiceLabel"><span class="kub-ico-slot" data-kub-ico="mic" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">봇 목소리 (TTS / 통화)</span></span></label>
        <div class="edit-voice-row">
         <select name="voice_id" id="editPeerVoice">
          <option value="">자동 배정 (봇별 고유 목소리)</option>
         </select>
-        <button type="button" id="previewPeerVoiceBtn" class="edit-voice-preview-btn" title="선택한 목소리 미리듣기">▶ 미리듣기</button>
+        <button type="button" id="previewPeerVoiceBtn" class="edit-voice-preview-btn" title="선택한 목소리 미리듣기"><span class="kub-ico-slot" data-kub-ico="play" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">미리듣기</span></button>
        </div>
        <p class="form-note" id="editPeerVoiceHint" hidden></p>
       </div>
@@ -2464,21 +2516,21 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
 <section id="boardSpace" class="board-space" aria-label="Task Board" hidden>
  <header class="board-head">
   <div class="board-head-left">
-   <button type="button" id="boardBackBtn">← 토폴로지</button>
-   <h1><span id="boardTitleText">📋 업무 현황판</span></h1>
+   <button type="button" id="boardBackBtn"><span class="kub-ico-slot" data-kub-ico="arrow-left" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">토폴로지</span></button>
+   <h1><span id="boardTitleText"><span class="kub-ico-slot" data-kub-ico="board" aria-hidden="true"></span><span class="kub-lbl">업무 현황판</span></span></h1>
    <span id="boardSummary" class="board-summary"></span>
   </div>
   <div class="board-head-right">
-   <div id="boardViewSwitcher" class="board-view-switch" role="group" aria-label="보드 보기 전환">
-    <button type="button" id="boardViewKanbanBtn" data-view="board" aria-pressed="true" aria-label="보드 보기">📋 보드</button>
-    <button type="button" id="boardViewListBtn" data-view="list" aria-pressed="false" aria-label="리스트 보기">☰ 리스트</button>
-    <button type="button" id="boardViewTimeline" data-view="timeline" aria-pressed="false" aria-label="타임라인 보기">🗓 타임라인</button>
+   <div id="boardViewSwitcher" class="board-view-switch kub-tabset" role="group" aria-label="보드 보기 전환">
+    <button type="button" id="boardViewKanbanBtn" data-view="board" aria-pressed="true" aria-label="보드 보기"><span class="kub-ico-slot" data-kub-ico="board" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">보드</span></button>
+    <button type="button" id="boardViewListBtn" data-view="list" aria-pressed="false" aria-label="리스트 보기"><span class="kub-ico-slot" data-kub-ico="list" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">리스트</span></button>
+    <button type="button" id="boardViewTimeline" data-view="timeline" aria-pressed="false" aria-label="타임라인 보기"><span class="kub-ico-slot" data-kub-ico="calendar" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">타임라인</span></button>
    </div>
-   <label class="board-auto-toggle" title="끄면 /일, /task, 📌 접두사 또는 📌 버튼으로만 등록됩니다"><input type="checkbox" id="boardAutoToggle"><span id="boardAutoLabel">모든 대화 자동 등록 (끄면 /일·📌만)</span></label>
+   <label class="board-auto-toggle" title="끄면 /일, /task 접두사 또는 업무 등록 버튼으로만 등록됩니다"><input type="checkbox" id="boardAutoToggle"><span id="boardAutoLabel">모든 대화 자동 등록 (끄면 /일·/task만)</span></label>
    <input type="search" id="boardSearch" class="board-search" placeholder="업무 검색…" aria-label="업무 검색" autocomplete="off">
    <div id="boardMultiFilterWrap" class="bmf-wrap">
-    <button type="button" id="boardMultiFilterBtn" class="bmf-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="boardMultiFilterPopover" aria-label="다중 조건 업무 필터 열기">🎛 <span id="boardMultiFilterBtnLabel">필터</span><span id="boardMultiFilterCount" class="bmf-badge" hidden>0</span></button>
-    <div id="boardMultiFilterPopover" class="bmf-popover" role="dialog" aria-label="다중 조건 업무 필터" hidden>
+    <button type="button" id="boardMultiFilterBtn" class="bmf-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="boardMultiFilterPopover" aria-label="다중 조건 업무 필터 열기"><span class="kub-ico-slot" data-kub-ico="filter" data-kub-size="sm" aria-hidden="true"></span><span id="boardMultiFilterBtnLabel" class="kub-lbl">필터</span><span id="boardMultiFilterCount" class="bmf-badge" hidden>0</span></button>
+    <div id="boardMultiFilterPopover" class="bmf-popover kub-pop-card" role="dialog" aria-label="다중 조건 업무 필터" hidden>
      <label class="bmf-row"><span id="bmfStatusLbl">상태</span><select id="bmfStatusSelect" aria-label="상태 필터"><option value="all">전체</option><option value="queued">대기</option><option value="in_progress">진행 중</option><option value="review">확인 필요</option><option value="done">완료</option></select></label>
      <label class="bmf-row"><span id="bmfPriorityLbl">우선순위</span><select id="bmfPrioritySelect" aria-label="우선순위 필터"><option value="all">전체</option><option value="high">긴급</option><option value="normal">보통</option><option value="low">낮음</option></select></label>
      <label class="bmf-row"><span id="bmfAssigneeLbl">담당 봇</span><select id="bmfAssigneeSelect" aria-label="담당 봇 필터"><option value="all">전체</option><option value="__unassigned__">미배정</option></select></label>
@@ -2491,21 +2543,21 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
     </div>
    </div>
    <div id="boardExportWrap" class="board-export-wrap">
-    <button type="button" id="boardExportBtn" class="board-export-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="boardExportMenu" aria-label="업무 내보내기" title="필터된 업무 내보내기 (Markdown / CSV / JSON)">⬇ <span id="boardExportBtnLabel">내보내기</span></button>
-    <div id="boardExportMenu" class="board-export-menu" role="menu" aria-label="업무 내보내기 형식" hidden>
-     <button type="button" id="boardExportCopyMd" class="board-export-item" role="menuitem">📋 Copy Markdown</button>
-     <button type="button" id="boardExportDlMd" class="board-export-item" role="menuitem">📝 Download Markdown (.md)</button>
-     <button type="button" id="boardExportDlCsv" class="board-export-item" role="menuitem">📊 Download CSV (.csv)</button>
-     <button type="button" id="boardExportDlJson" class="board-export-item" role="menuitem">🧾 Download JSON (.json)</button>
+    <button type="button" id="boardExportBtn" class="board-export-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="boardExportMenu" aria-label="업무 내보내기" title="필터된 업무 내보내기 (Markdown / CSV / JSON)"><span class="kub-ico-slot" data-kub-ico="export" data-kub-size="sm" aria-hidden="true"></span><span id="boardExportBtnLabel" class="kub-lbl">내보내기</span></button>
+    <div id="boardExportMenu" class="board-export-menu kub-pop-card" role="menu" aria-label="업무 내보내기 형식" hidden>
+     <button type="button" id="boardExportCopyMd" class="board-export-item" role="menuitem"><span class="kub-ico-slot" data-kub-ico="doc" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">Copy Markdown</span></button>
+     <button type="button" id="boardExportDlMd" class="board-export-item" role="menuitem"><span class="kub-ico-slot" data-kub-ico="download" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">Download Markdown (.md)</span></button>
+     <button type="button" id="boardExportDlCsv" class="board-export-item" role="menuitem"><span class="kub-ico-slot" data-kub-ico="chart" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">Download CSV (.csv)</span></button>
+     <button type="button" id="boardExportDlJson" class="board-export-item" role="menuitem"><span class="kub-ico-slot" data-kub-ico="json" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">Download JSON (.json)</span></button>
     </div>
    </div>
-   <button type="button" id="boardNewBtn" class="primary">+ 새 업무</button>
+   <button type="button" id="boardNewBtn" class="primary"><span class="kub-ico-slot" data-kub-ico="plus" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">새 업무</span></button>
   </div>
  </header>
  <div id="boardSavedViewsBar" class="board-saved-views" role="region" aria-label="저장된 뷰"></div>
  <section id="boardAnalyticsStrip" class="board-analytics-strip" aria-label="업무 현황 분석">
   <div class="ba-head">
-   <button type="button" id="boardAnalyticsToggle" class="ba-toggle" aria-expanded="true" aria-controls="boardAnalyticsBody" aria-label="업무 분석 요약 접기 또는 펼치기">📊 <span id="boardAnalyticsToggleLabel">분석 요약</span> <span id="boardAnalyticsChev" aria-hidden="true">▴</span></button>
+   <button type="button" id="boardAnalyticsToggle" class="ba-toggle" aria-expanded="true" aria-controls="boardAnalyticsBody" aria-label="업무 분석 요약 접기 또는 펼치기"><span class="kub-ico-slot" data-kub-ico="chart" data-kub-size="sm" aria-hidden="true"></span><span id="boardAnalyticsToggleLabel" class="kub-lbl">분석 요약</span> <span id="boardAnalyticsChev" aria-hidden="true">▴</span></button>
    <span id="boardAnalyticsHeaderMeta" class="ba-head-meta"></span>
   </div>
   <div id="boardAnalyticsBody" class="ba-body">
@@ -2518,24 +2570,24 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  <div id="boardGroupBar" class="board-group-bar" role="region" aria-label="업무 그룹 기준">
   <div class="board-group-wrap">
    <span id="boardGroupLabel" class="board-group-lbl">그룹 기준</span>
-   <div id="boardGroupBy" class="board-group-switch" role="group" aria-label="업무 그룹 기준 선택">
-    <button type="button" id="boardGroupStatusBtn" data-group-by="status" aria-pressed="true" aria-label="상태별 보기">📊 상태</button>
-    <button type="button" id="boardGroupPriorityBtn" data-group-by="priority" aria-pressed="false" aria-label="우선순위별 스윔레인">🔥 우선순위</button>
-    <button type="button" id="boardGroupAssigneeBtn" data-group-by="assignee" aria-pressed="false" aria-label="담당 봇별 스윔레인">🤖 담당 봇</button>
+   <div id="boardGroupBy" class="board-group-switch kub-tabset" role="group" aria-label="업무 그룹 기준 선택">
+    <button type="button" id="boardGroupStatusBtn" data-group-by="status" aria-pressed="true" aria-label="상태별 보기"><span class="kub-ico-slot" data-kub-ico="chart" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">상태</span></button>
+    <button type="button" id="boardGroupPriorityBtn" data-group-by="priority" aria-pressed="false" aria-label="우선순위별 스윔레인"><span class="kub-ico-slot" data-kub-ico="flame" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">우선순위</span></button>
+    <button type="button" id="boardGroupAssigneeBtn" data-group-by="assignee" aria-pressed="false" aria-label="담당 봇별 스윔레인"><span class="kub-ico-slot" data-kub-ico="bot" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">담당 봇</span></button>
    </div>
   </div>
  </div>
  <form id="boardQuickAddForm" class="board-quick-add" autocomplete="off">
   <input type="text" id="boardQuickAddInput" class="board-quick-add-input" maxlength="140" placeholder="빠른 업무 추가… (제목 입력 후 Enter)" aria-label="빠른 업무 추가">
-  <button type="button" id="boardQuickAddPriority" class="board-chip board-quick-prio" aria-pressed="false" aria-label="긴급 우선순위 토글" title="긴급 우선순위 토글">🔥 긴급</button>
+  <button type="button" id="boardQuickAddPriority" class="board-chip board-quick-prio" aria-pressed="false" aria-label="긴급 우선순위 토글" title="긴급 우선순위 토글"><span class="kub-ico-slot" data-kub-ico="flame" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">긴급</span></button>
   <button type="submit" id="boardQuickAddSubmit" class="primary">+ 추가</button>
  </form>
- <div id="boardMobileTabs" class="board-mobile-tabs" role="tablist" aria-label="Task status tabs"></div>
+ <div id="boardMobileTabs" class="board-mobile-tabs kub-tabset" role="tablist" aria-label="Task status tabs"></div>
  <div id="boardColumns" class="board-columns">
-  <section class="board-col" data-status="queued"><header class="board-col-head"><span class="board-col-title" id="colTitleQueued">⏳ 대기</span><span class="board-col-cnt" id="colCntQueued">0</span></header><div class="board-col-body" id="colBodyQueued"></div></section>
-  <section class="board-col" data-status="in_progress"><header class="board-col-head"><span class="board-col-title" id="colTitleProgress">⚡ 진행 중</span><span class="board-col-cnt" id="colCntProgress">0</span></header><div class="board-col-body" id="colBodyProgress"></div></section>
-  <section class="board-col" data-status="review"><header class="board-col-head"><span class="board-col-title" id="colTitleReview">👀 확인 필요</span><span class="board-col-cnt" id="colCntReview">0</span></header><div class="board-col-body" id="colBodyReview"></div></section>
-  <section class="board-col" data-status="done"><header class="board-col-head"><span class="board-col-title" id="colTitleDone">✅ 완료</span><span class="board-col-cnt" id="colCntDone">0</span></header><div class="board-col-body" id="colBodyDone"></div></section>
+  <section class="board-col" data-status="queued"><header class="board-col-head"><span class="board-col-title" id="colTitleQueued"><span class="kub-ico-slot" data-kub-ico="clock" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">대기</span></span><span class="board-col-cnt" id="colCntQueued">0</span></header><div class="board-col-body" id="colBodyQueued"></div></section>
+  <section class="board-col" data-status="in_progress"><header class="board-col-head"><span class="board-col-title" id="colTitleProgress"><span class="kub-ico-slot" data-kub-ico="bolt" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">진행 중</span></span><span class="board-col-cnt" id="colCntProgress">0</span></header><div class="board-col-body" id="colBodyProgress"></div></section>
+  <section class="board-col" data-status="review"><header class="board-col-head"><span class="board-col-title" id="colTitleReview"><span class="kub-ico-slot" data-kub-ico="eye" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">확인 필요</span></span><span class="board-col-cnt" id="colCntReview">0</span></header><div class="board-col-body" id="colBodyReview"></div></section>
+  <section class="board-col" data-status="done"><header class="board-col-head"><span class="board-col-title" id="colTitleDone"><span class="kub-ico-slot" data-kub-ico="check" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">완료</span></span><span class="board-col-cnt" id="colCntDone">0</span></header><div class="board-col-body" id="colBodyDone"></div></section>
  </div>
  <div id="boardSwimlanes" class="board-swimlanes" aria-label="스윔레인 보드" hidden></div>
  <div id="boardListWrap" class="board-list-wrap" hidden>
@@ -2544,13 +2596,13 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  <div id="boardTimelineWrap" class="board-timeline-wrap" aria-label="업무 타임라인" hidden></div>
  <div id="boardBulkBar" class="board-bulk-bar" role="region" aria-label="선택된 업무 일괄 작업" hidden>
   <span id="boardBulkCount" class="board-bulk-count">0개 선택됨</span>
-  <button type="button" id="bulkMoveQueued" data-bulk-status="queued">⏳ 대기</button>
-  <button type="button" id="bulkMoveProgress" data-bulk-status="in_progress">⚡ 진행 중</button>
-  <button type="button" id="bulkMoveReview" data-bulk-status="review">👀 확인</button>
-  <button type="button" id="bulkMoveDone" data-bulk-status="done">✅ 완료</button>
-  <button type="button" id="bulkPrioHigh" data-bulk-prio="high">🔥 긴급</button>
+  <button type="button" id="bulkMoveQueued" data-bulk-status="queued"><span class="kub-ico-slot" data-kub-ico="clock" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">대기</span></button>
+  <button type="button" id="bulkMoveProgress" data-bulk-status="in_progress"><span class="kub-ico-slot" data-kub-ico="bolt" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">진행 중</span></button>
+  <button type="button" id="bulkMoveReview" data-bulk-status="review"><span class="kub-ico-slot" data-kub-ico="eye" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">확인</span></button>
+  <button type="button" id="bulkMoveDone" data-bulk-status="done"><span class="kub-ico-slot" data-kub-ico="check" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">완료</span></button>
+  <button type="button" id="bulkPrioHigh" data-bulk-prio="high"><span class="kub-ico-slot" data-kub-ico="flame" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">긴급</span></button>
   <button type="button" id="bulkPrioNormal" data-bulk-prio="normal">보통</button>
-  <button type="button" id="bulkDeleteBtn" class="danger">🗑️ 삭제</button>
+  <button type="button" id="bulkDeleteBtn" class="danger"><span class="kub-ico-slot" data-kub-ico="trash" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">삭제</span></button>
   <button type="button" id="bulkClearBtn" aria-label="선택 해제">✕</button>
  </div>
  <aside id="taskInspectorDrawer" class="task-inspector-drawer" aria-label="업무 상세 인스펙터" hidden>
@@ -2559,13 +2611,13 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    <button type="button" id="taskInspectorClose" aria-label="상세 패널 닫기">×</button>
   </header>
   <div class="task-inspector-body">
-   <button type="button" id="taskInspectorJumpSource" class="task-inspector-jump" hidden>💬 원본 메시지로 이동</button>
+   <button type="button" id="taskInspectorJumpSource" class="task-inspector-jump" hidden><span class="kub-ico-slot" data-kub-ico="chat" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">원본 메시지로 이동</span></button>
    <form id="taskInspectorForm" class="form" style="margin:0">
     <input type="hidden" id="taskInspectorId" value="">
     <label><span id="taskInspectorTitleLbl">제목</span><input type="text" id="taskInspectorTitle" maxlength="140" required></label>
     <label><span id="taskInspectorDescLbl">상세 내용</span><textarea id="taskInspectorDesc" rows="3" maxlength="4000"></textarea></label>
     <div class="group">
-     <label><span id="taskInspectorStatusLbl">상태</span><select id="taskInspectorStatus"><option value="queued">⏳ 대기</option><option value="in_progress">⚡ 진행 중</option><option value="review">👀 확인 필요</option><option value="done">✅ 완료</option></select></label>
+     <label><span id="taskInspectorStatusLbl">상태</span><select id="taskInspectorStatus"><option value="queued">대기</option><option value="in_progress">진행 중</option><option value="review">확인 필요</option><option value="done">완료</option></select></label>
      <label><span id="taskInspectorPrioLbl">우선순위</span><select id="taskInspectorPriority"><option value="normal">보통</option><option value="high">높음</option><option value="low">낮음</option></select></label>
     </div>
     <div>
@@ -2579,7 +2631,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    </form>
    <section id="taskInspectorChecklistSection" class="task-inspector-section task-checklist-section" aria-label="하위 체크리스트">
     <div class="task-checklist-head">
-     <h3 id="taskInspectorChecklistLbl">☑ 체크리스트</h3>
+     <h3 id="taskInspectorChecklistLbl"><span class="kub-ico-slot" data-kub-ico="check" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">체크리스트</span></h3>
      <span id="taskInspectorChecklistBadge" class="task-checklist-cnt" hidden>0/0</span>
     </div>
     <div id="taskInspectorChecklistTrack" class="task-cl-track" hidden><span id="taskInspectorChecklistFill" class="task-cl-fill"></span></div>
@@ -2590,7 +2642,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
     </form>
    </section>
    <section class="task-inspector-section">
-    <h3 id="taskInspectorFollowupLbl">↪ 후속 지시 보내기</h3>
+    <h3 id="taskInspectorFollowupLbl"><span class="kub-ico-slot" data-kub-ico="reply" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">후속 지시 보내기</span></h3>
     <p id="taskInspectorFollowupHint" class="task-inspector-hint" hidden></p>
     <form id="taskInspectorFollowupForm" class="task-inspector-followup" autocomplete="off">
      <input type="text" id="taskInspectorFollowupInput" maxlength="1000" placeholder="담당 봇에게 이어서 지시할 내용…" aria-label="후속 지시 내용">
@@ -2598,7 +2650,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
     </form>
    </section>
    <section class="task-inspector-section">
-    <h3 id="taskInspectorUpdatesLbl">📝 진행 타임라인</h3>
+    <h3 id="taskInspectorUpdatesLbl"><span class="kub-ico-slot" data-kub-ico="doc" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">진행 타임라인</span></h3>
     <div id="taskInspectorUpdates" class="task-inspector-updates"></div>
    </section>
   </div>
@@ -2609,10 +2661,10 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
 <div id="toastNotice" class="toast-notice" role="status" aria-live="polite" hidden></div>
 <div id="srLiveRegion" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 <button type="button" id="zenExitBtn" class="zen-exit-pill" aria-label="집중 모드 종료" hidden>✦ Exit Zen</button>
-<dialog id="mobileMenuDialog" class="mob-sheet" aria-labelledby="mobileMenuTitle">
+<dialog id="mobileMenuDialog" class="mob-sheet kub-pop-card" aria-labelledby="mobileMenuTitle">
  <div class="mob-sheet-handle" aria-hidden="true"></div>
  <div class="mob-sheet-head">
-  <h2 id="mobileMenuTitle">☰ 전체 메뉴</h2>
+  <h2 id="mobileMenuTitle"><span class="kub-ico-slot" data-kub-ico="menu" aria-hidden="true"></span><span class="kub-lbl">전체 메뉴</span></h2>
   <button type="button" id="mobileMenuClose" aria-label="Close">×</button>
  </div>
  <p class="form-note" id="mobileMenuHint" style="margin-bottom:10px">상단 아이콘을 길게 누르면 이름을 바로 볼 수 있습니다.</p>
@@ -3345,9 +3397,9 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  </section>
  <aside id="ktmSplitPane" class="ktm-split-pane" aria-label="분할 보조 패널" hidden>
   <header class="ktm-split-head">
-   <div class="ktm-split-tabs" role="group" aria-label="분할 패널 모드">
-    <button type="button" id="ktmSplitModeBoardBtn" class="ktm-split-tab" data-split-mode="board" aria-pressed="true" aria-label="업무 보드 분할 보기">📋 보드</button>
-    <button type="button" id="ktmSplitModeRoomBtn" class="ktm-split-tab" data-split-mode="room" aria-pressed="false" aria-label="보조 대화방 분할 보기">💬 방 비교</button>
+   <div class="ktm-split-tabs kub-tabset" role="group" aria-label="분할 패널 모드">
+    <button type="button" id="ktmSplitModeBoardBtn" class="ktm-split-tab" data-split-mode="board" aria-pressed="true" aria-label="업무 보드 분할 보기"><span class="kub-ico-slot" data-kub-ico="board" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">보드</span></button>
+    <button type="button" id="ktmSplitModeRoomBtn" class="ktm-split-tab" data-split-mode="room" aria-pressed="false" aria-label="보조 대화방 분할 보기"><span class="kub-ico-slot" data-kub-ico="chat" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">방 비교</span></button>
    </div>
    <button type="button" id="ktmSplitCloseBtn" class="ktm-split-close" aria-label="분할 패널 닫기">×</button>
   </header>
@@ -3379,7 +3431,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  <aside id="ktmThreadDrawer" class="ktm-thread-drawer" aria-label="답장 스레드" hidden>
   <header class="ktm-thread-head">
    <div class="ktm-thread-head-info">
-    <h3 id="ktmThreadTitle">💬 답장 스레드</h3>
+    <h3 id="ktmThreadTitle"><span class="kub-ico-slot" data-kub-ico="chat" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">답장 스레드</span></h3>
     <span id="ktmThreadCount" class="ktm-thread-cnt">0</span>
    </div>
    <button type="button" id="ktmThreadClose" class="ktm-thread-close" aria-label="스레드 패널 닫기">×</button>
@@ -3400,12 +3452,12 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  <aside id="ktmGalleryDrawer" class="ktm-gallery-drawer" aria-label="대화방 미디어·파일·링크" hidden>
   <header class="ktm-gallery-head">
    <div class="ktm-gallery-head-info">
-    <h3 id="ktmGalleryTitle">🗂 미디어 · 파일 · 링크</h3>
+    <h3 id="ktmGalleryTitle"><span class="kub-ico-slot" data-kub-ico="doc" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">미디어 · 파일 · 링크</span></h3>
     <span id="ktmGalleryCount" class="ktm-gallery-cnt">0</span>
    </div>
    <button type="button" id="ktmGalleryClose" class="ktm-gallery-close" aria-label="갤러리 닫기">×</button>
   </header>
-  <div id="ktmGalleryTabs" class="ktm-gallery-tabs" role="group" aria-label="갤러리 항목 필터">
+  <div id="ktmGalleryTabs" class="ktm-gallery-tabs kub-tabset" role="group" aria-label="갤러리 항목 필터">
    <button type="button" id="ktmGalleryTabAll" class="ktm-gallery-tab" data-gallery-tab="all" aria-pressed="true" aria-label="전체 항목 보기"><span class="ktm-gallery-tab-lbl">전체</span><span class="ktm-gallery-tab-cnt" data-gallery-count="all">0</span></button>
    <button type="button" id="ktmGalleryTabFiles" class="ktm-gallery-tab" data-gallery-tab="files" aria-pressed="false" aria-label="파일 및 미디어 보기"><span class="ktm-gallery-tab-lbl">파일·미디어</span><span class="ktm-gallery-tab-cnt" data-gallery-count="files">0</span></button>
    <button type="button" id="ktmGalleryTabLinks" class="ktm-gallery-tab" data-gallery-tab="links" aria-pressed="false" aria-label="링크 보기"><span class="ktm-gallery-tab-lbl">링크</span><span class="ktm-gallery-tab-cnt" data-gallery-count="links">0</span></button>
@@ -3608,7 +3660,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
 </dialog>
 <dialog id="cmdPaletteDialog" class="cmd-palette-dialog" aria-label="Command Palette">
  <div class="cmd-palette-head">
-  <span class="cmd-palette-ico" aria-hidden="true">⌘</span>
+  <span class="cmd-palette-ico kub-ico-slot" data-kub-ico="command" aria-hidden="true"></span>
   <input type="search" id="cmdPaletteInput" class="cmd-palette-input" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="cmdPaletteList" aria-autocomplete="list" aria-label="명령·대화방·업무 검색" placeholder="대화방, 봇, 업무, 명령 검색…">
   <kbd class="cmd-kbd">ESC</kbd>
  </div>
@@ -3620,14 +3672,14 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
 </dialog>
 <dialog id="shortcutCheatsheetDialog" class="shortcut-dialog" aria-labelledby="shortcutDialogTitle">
  <header class="shortcut-head">
-  <h2 id="shortcutDialogTitle">⌨️ 키보드 단축키</h2>
+  <h2 id="shortcutDialogTitle"><span class="kub-ico-slot" data-kub-ico="keyboard" aria-hidden="true"></span><span class="kub-lbl">키보드 단축키</span></h2>
   <button type="button" id="shortcutDialogClose" aria-label="닫기">×</button>
  </header>
  <div id="shortcutCheatsheetList" class="shortcut-list"></div>
 </dialog>
 <dialog id="slashTemplateDialog" class="svc-guide-dialog" aria-labelledby="slashTplDialogTitle">
  <div class="svc-guide-head">
-  <div><h2 id="slashTplDialogTitle">⚡ 슬래시 템플릿 관리</h2><p class="form-note" id="slashTplDialogDesc">채팅 입력창에서 / 로 바로 불러올 자주 쓰는 프롬프트를 추가하거나 삭제합니다.</p></div>
+  <div><h2 id="slashTplDialogTitle"><span class="kub-ico-slot" data-kub-ico="bolt" aria-hidden="true"></span><span class="kub-lbl">슬래시 템플릿 관리</span></h2><p class="form-note" id="slashTplDialogDesc">채팅 입력창에서 / 로 바로 불러올 자주 쓰는 프롬프트를 추가하거나 삭제합니다.</p></div>
   <button type="button" id="slashTplCloseX" aria-label="템플릿 관리 닫기">×</button>
  </div>
  <form id="slashTplForm" class="form" style="margin:6px 0 12px">
@@ -3646,7 +3698,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
 </dialog>
 <dialog id="globalSearchDialog" class="global-search-dialog" aria-label="전체 검색">
  <div class="gs-head">
-  <span class="gs-ico" aria-hidden="true">🔎</span>
+  <span class="gs-ico kub-ico-slot" data-kub-ico="search" aria-hidden="true"></span>
   <input type="search" id="globalSearchInput" class="gs-input" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="globalSearchList" aria-autocomplete="list" aria-label="대화방·메시지·업무·봇 전체 검색" placeholder="대화방·메시지·업무·봇 검색…">
   <kbd class="gs-kbd">ESC</kbd>
   <button type="button" id="globalSearchClose" class="gs-close" aria-label="전체 검색 닫기">×</button>
@@ -3671,12 +3723,12 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    <span id="codeArtifactLinesBadge" class="ca-lines-badge">0 lines</span>
   </div>
   <div class="ca-head-acts">
-   <div id="codeArtifactMermaidTabs" class="ca-mode-tabs" role="group" aria-label="다이어그램 보기 전환" hidden>
-    <button type="button" id="codeArtifactViewDiagramBtn" class="ca-mode-btn" aria-pressed="true" aria-label="렌더링된 다이어그램 보기">📊 다이어그램</button>
-    <button type="button" id="codeArtifactViewSourceBtn" class="ca-mode-btn" aria-pressed="false" aria-label="원본 소스 코드 보기">&lt;/&gt; 소스</button>
+   <div id="codeArtifactMermaidTabs" class="ca-mode-tabs kub-tabset" role="group" aria-label="다이어그램 보기 전환" hidden>
+    <button type="button" id="codeArtifactViewDiagramBtn" class="ca-mode-btn" aria-pressed="true" aria-label="렌더링된 다이어그램 보기"><span class="kub-ico-slot" data-kub-ico="chart" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">다이어그램</span></button>
+    <button type="button" id="codeArtifactViewSourceBtn" class="ca-mode-btn" aria-pressed="false" aria-label="원본 소스 코드 보기"><span class="kub-ico-slot" data-kub-ico="code" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">소스</span></button>
    </div>
-   <button type="button" id="codeArtifactCopyBtn" aria-label="아티팩트 코드 복사">📋 복사</button>
-   <button type="button" id="codeArtifactDownloadBtn" aria-label="아티팩트 파일 다운로드">⬇ 다운로드</button>
+   <button type="button" id="codeArtifactCopyBtn" aria-label="아티팩트 코드 복사"><span class="kub-ico-slot" data-kub-ico="doc" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">복사</span></button>
+   <button type="button" id="codeArtifactDownloadBtn" aria-label="아티팩트 파일 다운로드"><span class="kub-ico-slot" data-kub-ico="download" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">다운로드</span></button>
    <button type="button" id="codeArtifactCloseBtn" aria-label="코드 아티팩트 창 닫기">×</button>
   </div>
  </header>
@@ -3691,12 +3743,12 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
 <dialog id="activityFeedDialog" class="activity-feed-dialog" aria-labelledby="activityFeedTitle">
  <header class="af-head">
   <div class="af-head-left">
-   <h2 id="activityFeedTitle">⚡ 워크스페이스 활동 피드</h2>
+   <h2 id="activityFeedTitle"><span class="kub-ico-slot" data-kub-ico="bolt" aria-hidden="true"></span><span class="kub-lbl">워크스페이스 활동 피드</span></h2>
    <span id="activityFeedCount" class="af-cnt">0</span>
   </div>
   <button type="button" id="activityFeedCloseBtn" class="af-close" aria-label="활동 피드 닫기">×</button>
  </header>
- <div id="activityFeedTabs" class="af-tabs" role="tablist" aria-label="활동 유형 필터">
+ <div id="activityFeedTabs" class="af-tabs kub-tabset" role="tablist" aria-label="활동 유형 필터">
   <button type="button" id="afTabAll" class="af-tab" role="tab" data-af-filter="all" aria-selected="true" aria-label="전체 활동 보기">전체</button>
   <button type="button" id="afTabMessages" class="af-tab" role="tab" data-af-filter="messages" aria-selected="false" aria-label="메시지 활동 보기">메시지</button>
   <button type="button" id="afTabTasks" class="af-tab" role="tab" data-af-filter="tasks" aria-selected="false" aria-label="업무 활동 보기">업무</button>
@@ -3706,9 +3758,9 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
 </dialog>
 <dialog id="todayOverviewDialog" class="today-dialog" aria-labelledby="todayOverviewTitle">
  <header class="today-head">
-  <h2 id="todayOverviewTitle">☀️ 오늘의 워크스페이스 요약</h2>
+  <h2 id="todayOverviewTitle"><span class="kub-ico-slot" data-kub-ico="sun" aria-hidden="true"></span><span class="kub-lbl">오늘의 워크스페이스 요약</span></h2>
   <div class="group">
-   <button type="button" id="todayOverviewExportBtn" aria-label="오늘 브리핑 마크다운 복사">📄 브리핑 복사</button>
+   <button type="button" id="todayOverviewExportBtn" aria-label="오늘 브리핑 마크다운 복사"><span class="kub-ico-slot" data-kub-ico="doc" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">브리핑 복사</span></button>
    <button type="button" id="todayOverviewCloseBtn" aria-label="오늘 요약 창 닫기">×</button>
   </div>
  </header>
@@ -3973,6 +4025,134 @@ document.addEventListener('selectionchange', () => {
 const num = value => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
 function el(tag, className, content) { const node = document.createElement(tag); if (className) node.className = className; if (content != null) node.textContent = text(content); return node; }
 function svg(tag, attrs = {}, content) { const node = document.createElementNS(NS, tag); for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, text(value)); if (content != null) node.textContent = text(content); return node; }
+const KUB_SVG_NS = 'http://www.w3.org/2000/svg';
+const KUB_ICONS = {
+ chat: { anim: 'kub-ico-spark', els: [['path', { d: 'M21 12a8.5 8.5 0 0 1-12.5 7.5L4 21l1.4-4.2A8.5 8.5 0 1 1 21 12z', duo: 1 }], ['path', { d: 'M9 11.5h6M9 14.5h3.8' }]] },
+ board: { anim: 'ktm-ico-check', els: [['rect', { x: 3.5, y: 4, width: 17, height: 16, rx: 2.5, duo: 1 }], ['path', { d: 'M9 4v16M15 4v16M6.2 8.5h.1M12 8.5h.1M17.8 8.5h.1' }]] },
+ plus: { anim: 'kub-ico-plus', els: [['circle', { cx: 12, cy: 12, r: 8.5, duo: 1 }], ['path', { d: 'M12 8v8M8 12h8' }]] },
+ search: { anim: 'ktm-ico-search', els: [['circle', { cx: 11, cy: 11, r: 6.5, duo: 1 }], ['path', { d: 'm20 20-4.2-4.2' }]] },
+ more: { anim: 'kub-ico-spark', els: [['rect', { x: 3, y: 8.5, width: 18, height: 7, rx: 3.5, duo: 1 }], ['circle', { cx: 8, cy: 12, r: 1, fill: 'currentColor', stroke: 'none' }], ['circle', { cx: 12, cy: 12, r: 1, fill: 'currentColor', stroke: 'none' }], ['circle', { cx: 16, cy: 12, r: 1, fill: 'currentColor', stroke: 'none' }]] },
+ menu: { anim: 'kub-ico-sliders', els: [['rect', { x: 3.5, y: 5, width: 17, height: 14, rx: 3, duo: 1 }], ['path', { d: 'M7.5 9.5h9M7.5 12h9M7.5 14.5h6' }]] },
+ sun: { anim: 'kub-ico-sun', els: [['circle', { cx: 12, cy: 12, r: 4, duo: 1 }], ['path', { d: 'M12 2.5v2M12 19.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2.5 12h2M19.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4' }]] },
+ bolt: { anim: 'kub-ico-bolt', els: [['polygon', { points: '13 2.5 4.5 13.5 11.5 13.5 10.5 21.5 19.5 10.5 12.5 10.5 13 2.5', duo: 1 }]] },
+ doc: { anim: 'ktm-ico-check', els: [['path', { d: 'M6 3.5h8l4 4v13a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5 20.5V5A1.5 1.5 0 0 1 6.5 3.5z', duo: 1 }], ['path', { d: 'M14 3.5v4h4M8.5 12h7M8.5 15.5h5' }]] },
+ rocket: { anim: 'kub-ico-rocket', els: [['path', { d: 'M14.5 4.5c2.8-1 5-1 5-1s0 2.2-1 5c-1.1 3-3.5 5.4-6.5 6.5l-3-3c1.1-3 3.5-5.4 6.5-6.5z', duo: 1 }], ['path', { d: 'M9 12 5.5 13 4 16l3-.5M12 15l-1 3.5-3 1.5.5-3M14.5 9.5h.01' }]] },
+ compass: { anim: 'kub-ico-compass', els: [['circle', { cx: 12, cy: 12, r: 8.5, duo: 1 }], ['polygon', { points: '15.5 8.5 13.4 13.4 8.5 15.5 10.6 10.6 15.5 8.5' }]] },
+ zen: { anim: 'kub-ico-spark', els: [['circle', { cx: 12, cy: 12, r: 7.5, duo: 1 }], ['path', { d: 'M12 4.5v3M12 16.5v3M4.5 12h3M16.5 12h3' }], ['circle', { cx: 12, cy: 12, r: 2 }]] },
+ moon: { anim: 'kub-ico-compass', els: [['path', { d: 'M20.2 13.4A8.2 8.2 0 1 1 10.6 3.8a6.4 6.4 0 0 0 9.6 9.6z', duo: 1 }]] },
+ bell: { anim: 'ktm-ico-bell', els: [['path', { d: 'M18 9a6 6 0 1 0-12 0c0 5-2 6.8-2 6.8h16S18 14 18 9z', duo: 1 }], ['path', { d: 'M10 19a2 2 0 0 0 4 0' }]] },
+ 'bell-off': { anim: 'ktm-ico-bell', els: [['path', { d: 'M10.5 3.3A6 6 0 0 1 18 9c0 2.1.4 3.7.9 4.8M6.3 6.3A6 6 0 0 0 6 9c0 5-2 6.8-2 6.8h11.5', duo: 1 }], ['path', { d: 'M10 19a2 2 0 0 0 4 0M3 3l18 18' }]] },
+ phone: { anim: 'ktm-ico-phone', els: [['path', { d: 'M6.5 4h3l1.4 3.6-1.8 1.5a11.5 11.5 0 0 0 5.8 5.8l1.5-1.8L20 14.5v3a2 2 0 0 1-2.2 2A15.8 15.8 0 0 1 4.5 6.2 2 2 0 0 1 6.5 4z', duo: 1 }]] },
+ 'mobile-install': { anim: 'kub-ico-down', els: [['rect', { x: 6.5, y: 3, width: 11, height: 18, rx: 2.2, duo: 1 }], ['path', { d: 'M12 8v6M9.5 11.8 12 14.3l2.5-2.5M11 17.8h2' }]] },
+ 'update-arrow': { anim: 'kub-ico-up', els: [['circle', { cx: 12, cy: 12, r: 8.5, duo: 1 }], ['path', { d: 'M12 16V8.5M8.8 11.5 12 8.2l3.2 3.3' }]] },
+ globe: { anim: 'kub-ico-compass', els: [['circle', { cx: 12, cy: 12, r: 8.5, duo: 1 }], ['path', { d: 'M3.8 12h16.4M12 3.5a12.5 12.5 0 0 1 0 17M12 3.5a12.5 12.5 0 0 0 0 17' }]] },
+ bubbles: { anim: 'kub-ico-spark', els: [['circle', { cx: 9.5, cy: 13.5, r: 5, duo: 1 }], ['circle', { cx: 16.5, cy: 7.5, r: 3, duo: 1 }], ['circle', { cx: 16.5, cy: 16.5, r: 2 }]] },
+ save: { anim: 'kub-ico-down', els: [['path', { d: 'M5 4h11l3 3v12.5a1.5 1.5 0 0 1-1.5 1.5h-12A1.5 1.5 0 0 1 4 19.5V5.5A1.5 1.5 0 0 1 5.5 4z', duo: 1 }], ['path', { d: 'M8 4v5h7V4M8 20v-6h8v6' }]] },
+ download: { anim: 'kub-ico-down', els: [['path', { d: 'M4.5 15.5v3A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5v-3', duo: 1 }], ['path', { d: 'M12 4.5v10.5M8.5 11.5 12 15l3.5-3.5' }]] },
+ chart: { anim: 'kub-ico-up', els: [['rect', { x: 4, y: 12, width: 3.5, height: 8, rx: 1, duo: 1 }], ['rect', { x: 10.25, y: 8, width: 3.5, height: 12, rx: 1, duo: 1 }], ['rect', { x: 16.5, y: 4.5, width: 3.5, height: 15.5, rx: 1, duo: 1 }]] },
+ panel: { anim: 'ktm-ico-pane', els: [['rect', { x: 3.5, y: 4.5, width: 17, height: 15, rx: 2.5, duo: 1 }], ['path', { d: 'M14.5 4.5v15' }]] },
+ pause: { anim: 'kub-ico-spark', els: [['rect', { x: 6, y: 5, width: 4, height: 14, rx: 1.2, duo: 1 }], ['rect', { x: 14, y: 5, width: 4, height: 14, rx: 1.2, duo: 1 }]] },
+ play: { anim: 'kub-ico-spark', els: [['polygon', { points: '7 5 19 12 7 19 7 5', duo: 1 }]] },
+ stop: { anim: 'kub-ico-spark', els: [['rect', { x: 6, y: 6, width: 12, height: 12, rx: 2.2, duo: 1 }]] },
+ key: { anim: 'kub-ico-key', els: [['circle', { cx: 8.5, cy: 12, r: 4, duo: 1 }], ['path', { d: 'M12.5 12H20M17.5 12v3M15 12v2.2' }]] },
+ filter: { anim: 'kub-ico-sliders', els: [['polygon', { points: '4 5 20 5 14 12.5 14 18.5 10 16.8 10 12.5 4 5', duo: 1 }]] },
+ export: { anim: 'kub-ico-down', els: [['rect', { x: 4, y: 14, width: 16, height: 6, rx: 2, duo: 1 }], ['path', { d: 'M12 4v10M8.5 10.5 12 14l3.5-3.5' }]] },
+ trash: { anim: 'ktm-ico-lid', els: [['path', { d: 'M5.5 7h13l-1 12.5a1.5 1.5 0 0 1-1.5 1.5H8a1.5 1.5 0 0 1-1.5-1.5L5.5 7z', duo: 1 }], ['path', { d: 'M4 7h16M9.5 4h5M10 11v6M14 11v6' }]] },
+ palette: { anim: 'kub-ico-compass', els: [['path', { d: 'M12 3.5a8.5 8.5 0 1 0 0 17h1.4a2.2 2.2 0 0 0 1.6-3.7 1.8 1.8 0 0 1 1.3-3h1.2A3 3 0 0 0 20.5 10.8 8.5 8.5 0 0 0 12 3.5z', duo: 1 }], ['circle', { cx: 8.5, cy: 10.5, r: 1 }], ['circle', { cx: 12, cy: 8, r: 1 }], ['circle', { cx: 15.5, cy: 10, r: 1 }]] },
+ plug: { anim: 'kub-ico-bolt', els: [['path', { d: 'M9 3.5v4.5M15 3.5v4.5M7 8h10v3.5a5 5 0 0 1-10 0V8z', duo: 1 }], ['path', { d: 'M12 16.5V21' }]] },
+ mic: { anim: 'ktm-ico-mic', els: [['rect', { x: 9, y: 3.5, width: 6, height: 10, rx: 3, duo: 1 }], ['path', { d: 'M6 10.5a6 6 0 0 0 12 0M12 16.5v4M9 20.5h6' }]] },
+ calendar: { anim: 'kub-ico-sliders', els: [['rect', { x: 4, y: 5.5, width: 16, height: 14.5, rx: 2.5, duo: 1 }], ['path', { d: 'M8 3.5v3M16 3.5v3M4 10h16M8.5 14h3M13.5 14h2' }]] },
+ list: { anim: 'kub-ico-sliders', els: [['rect', { x: 4, y: 5, width: 16, height: 14, rx: 2.2, duo: 1 }], ['path', { d: 'M9 9.5h8M9 12h8M9 14.5h8M6.8 9.5h.1M6.8 12h.1M6.8 14.5h.1' }]] },
+ check: { anim: 'ktm-ico-check', els: [['circle', { cx: 12, cy: 12, r: 8.5, duo: 1 }], ['path', { d: 'm8.5 12.3 2.4 2.4 4.8-5' }]] },
+ eye: { anim: 'kub-ico-spark', els: [['path', { d: 'M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z', duo: 1 }], ['circle', { cx: 12, cy: 12, r: 2.6 }]] },
+ flame: { anim: 'kub-ico-bolt', els: [['path', { d: 'M12.5 3.5c.8 2.8-1 4.6-2 5.8-1.4 1.6-2.5 3-2.5 5.2a4.5 4.5 0 0 0 9 0c0-3-1.8-5.3-3.2-6.8-.2 1.2-.8 2-1.7 2.4.7-2.2 1.2-4.2.4-6.6z', duo: 1 }]] },
+ clock: { anim: 'kub-ico-compass', els: [['circle', { cx: 12, cy: 12, r: 8.5, duo: 1 }], ['path', { d: 'M12 7.5v4.8l3.2 1.9' }]] },
+ chevron: { anim: 'kub-ico-sliders', els: [['circle', { cx: 12, cy: 12, r: 8.5, duo: 1 }], ['path', { d: 'm10 8.5 4 3.5-4 3.5' }]] },
+ refresh: { anim: 'kub-ico-refresh', els: [['circle', { cx: 12, cy: 12, r: 7.5, duo: 1, stroke: 'none' }], ['path', { d: 'M19 8.5A7.5 7.5 0 0 0 6.3 6.8L4.5 8.5M4.5 4.5v4h4M5 15.5a7.5 7.5 0 0 0 12.7 1.7l1.8-1.7M19.5 19.5v-4h-4' }]] },
+ host: { anim: 'kub-ico-sliders', els: [['rect', { x: 4, y: 4.5, width: 16, height: 6, rx: 1.8, duo: 1 }], ['rect', { x: 4, y: 13.5, width: 16, height: 6, rx: 1.8, duo: 1 }], ['path', { d: 'M7.5 7.5h.1M7.5 16.5h.1M11 7.5h5.5M11 16.5h5.5' }]] },
+ bot: { anim: 'kub-ico-spark', els: [['rect', { x: 4.5, y: 7.5, width: 15, height: 11.5, rx: 3, duo: 1 }], ['path', { d: 'M12 4v3.5M9.5 12.5v1.2M14.5 12.5v1.2M9.5 16h5' }]] },
+ cloud: { anim: 'kub-ico-spark', els: [['path', { d: 'M7 18h10a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.2 8.5 3.8 3.8 0 0 0 7 18z', duo: 1 }]] },
+ laptop: { anim: 'kub-ico-sliders', els: [['rect', { x: 4.5, y: 5, width: 15, height: 10.5, rx: 1.8, duo: 1 }], ['path', { d: 'M2.5 18.5h19' }]] },
+ shield: { anim: 'kub-ico-spark', els: [['path', { d: 'M12 3.5 5 6.5v5.3c0 4.5 3 7.6 7 8.7 4-1.1 7-4.2 7-8.7V6.5l-7-3z', duo: 1 }], ['path', { d: 'm9.5 12 1.8 1.8 3.5-3.6' }]] },
+ keyboard: { anim: 'kub-ico-sliders', els: [['rect', { x: 3, y: 6, width: 18, height: 12, rx: 2.5, duo: 1 }], ['path', { d: 'M7 10h.1M10.5 10h.1M14 10h.1M17.2 10h.1M8.5 14h7' }]] },
+ pin: { anim: 'kub-ico-rocket', els: [['path', { d: 'M9 4.5h6l-1 5 2.5 2.5v1.5H7.5V12L10 9.5l-1-5z', duo: 1 }], ['path', { d: 'M12 13.5V20' }]] },
+ users: { anim: 'kub-ico-spark', els: [['circle', { cx: 9, cy: 9, r: 3, duo: 1 }], ['circle', { cx: 16, cy: 10, r: 2.4, duo: 1 }], ['path', { d: 'M4 18.5a5 5 0 0 1 10 0M14.2 18.5a4 4 0 0 1 5.8-2.2' }]] },
+ network: { anim: 'kub-ico-compass', els: [['circle', { cx: 12, cy: 12, r: 2.6, duo: 1 }], ['circle', { cx: 5.5, cy: 6.5, r: 2, duo: 1 }], ['circle', { cx: 18.5, cy: 6.5, r: 2, duo: 1 }], ['circle', { cx: 12, cy: 19, r: 2, duo: 1 }], ['path', { d: 'M7.2 7.8 10 10.2M16.8 7.8 14 10.2M12 14.6V17' }]] },
+ command: { anim: 'kub-ico-spark', els: [['rect', { x: 9, y: 9, width: 6, height: 6, rx: 1, duo: 1 }], ['path', { d: 'M9 9V6.5a2 2 0 1 0-2 2H9zm6 0V6.5a2 2 0 1 1 2 2H15zm-6 6v2.5a2 2 0 1 1-2-2H9zm6 0v2.5a2 2 0 1 0 2-2H15z' }]] },
+ swap: { anim: 'kub-ico-sliders', els: [['circle', { cx: 12, cy: 12, r: 8.5, duo: 1, stroke: 'none' }], ['path', { d: 'M7 9h10M14 6l3 3-3 3M17 15H7M10 12l-3 3 3 3' }]] },
+ code: { anim: 'ktm-ico-prompt', els: [['rect', { x: 3.5, y: 5, width: 17, height: 14, rx: 2.5, duo: 1 }], ['path', { d: 'm9.5 9.5-2.5 2.5 2.5 2.5M14.5 9.5 17 12l-2.5 2.5' }]] },
+ json: { anim: 'ktm-ico-braces', els: [['rect', { x: 4, y: 4.5, width: 16, height: 15, rx: 2.5, duo: 1 }], ['path', { d: 'M9.5 8.5c-1 0-1.5.5-1.5 1.5v1c0 .6-.4 1-1 1 .6 0 1 .4 1 1v1c0 1 .5 1.5 1.5 1.5M14.5 8.5c1 0 1.5.5 1.5 1.5v1c0 .6.4 1 1 1-.6 0-1 .4-1 1v1c0 1-.5 1.5-1.5 1.5' }]] },
+ 'arrow-left': { anim: 'kub-ico-sliders', els: [['circle', { cx: 12, cy: 12, r: 8.5, duo: 1, stroke: 'none' }], ['path', { d: 'M16.5 12h-9M11 8.5 7.5 12l3.5 3.5' }]] },
+ reply: { anim: 'kub-ico-sliders', els: [['path', { d: 'M9 8 4.5 12 9 16', duo: 1 }], ['path', { d: 'M5 12h9.5a5 5 0 0 1 5 5v1.5' }]] },
+ 'wifi-off': { anim: 'kub-ico-spark', els: [['circle', { cx: 12, cy: 18, r: 1.5, duo: 1 }], ['path', { d: 'M4 4l16 16M5.2 9.5A10.8 10.8 0 0 1 12 7.2c2 0 3.9.5 5.5 1.5M8.4 13a6.2 6.2 0 0 1 6.7-.4' }]] },
+ star: { anim: 'ktm-ico-star', els: [['polygon', { points: '12 3.5 14.6 8.8 20.5 9.6 16.2 13.7 17.2 19.5 12 16.7 6.8 19.5 7.8 13.7 3.5 9.6 9.4 8.8 12 3.5', duo: 1 }]] },
+ broadcast: { anim: 'ktm-ico-wave', els: [['circle', { cx: 12, cy: 12, r: 2.5, duo: 1 }], ['path', { d: 'M8.2 8.2a5.4 5.4 0 0 0 0 7.6M15.8 8.2a5.4 5.4 0 0 1 0 7.6M5.3 5.3a9.5 9.5 0 0 0 0 13.4M18.7 5.3a9.5 9.5 0 0 1 0 13.4' }]] },
+};
+const KUB_ICON_ALIASES = {
+ today: 'sun', activity: 'bolt', report: 'doc', onboarding: 'compass', backup: 'save',
+ restore: 'download', metrics: 'chart', inspector: 'panel', token: 'key', timeline: 'calendar',
+ history: 'clock', server: 'host', lock: 'shield', kanban: 'board', csv: 'chart',
+};
+function createKubaiIcon(name, opts = {}) {
+ const key = KUB_ICON_ALIASES[name] || name;
+ const def = KUB_ICONS[key] || KUB_ICONS.spark || KUB_ICONS.bolt;
+ const o = typeof opts === 'string' ? { animClass: opts } : (opts || {});
+ const svgEl = document.createElementNS(KUB_SVG_NS, 'svg');
+ const sizeCls = o.size === 'sm' ? ' kub-ico--sm' : (o.size === 'lg' ? ' kub-ico--lg' : '');
+ const extraCls = o.className ? (' ' + o.className) : '';
+ svgEl.setAttribute('class', 'ktm-ico kub-ico' + sizeCls + extraCls);
+ svgEl.setAttribute('viewBox', '0 0 24 24');
+ svgEl.setAttribute('fill', 'none');
+ svgEl.setAttribute('stroke', 'currentColor');
+ svgEl.setAttribute('stroke-width', '1.75');
+ svgEl.setAttribute('stroke-linecap', 'round');
+ svgEl.setAttribute('stroke-linejoin', 'round');
+ svgEl.setAttribute('aria-hidden', 'true');
+ svgEl.setAttribute('focusable', 'false');
+ const animCls = o.animClass || def.anim || '';
+ const container = animCls ? document.createElementNS(KUB_SVG_NS, 'g') : svgEl;
+ if (animCls) {
+  container.setAttribute('class', animCls);
+  svgEl.appendChild(container);
+ }
+ for (const [tag, attrs] of def.els) {
+  const node = document.createElementNS(KUB_SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) {
+   if (k === 'duo') {
+    node.setAttribute('class', 'ktm-ico-duo');
+    node.setAttribute('fill', 'currentColor');
+    node.setAttribute('fill-opacity', '0.14');
+   } else {
+    node.setAttribute(k, String(v));
+   }
+  }
+  container.appendChild(node);
+ }
+ return svgEl;
+}
+function hydrateKubaiIconSlots(root = document) {
+ if (!root || typeof root.querySelectorAll !== 'function') return;
+ for (const slot of root.querySelectorAll('[data-kub-ico]')) {
+  const name = slot.getAttribute('data-kub-ico');
+  if (!name) continue;
+  const size = slot.getAttribute('data-kub-size') || '';
+  slot.replaceChildren(createKubaiIcon(name, { size }));
+ }
+}
+function setKubSlotIcon(host, name, size = '') {
+ if (!host || typeof host.querySelector !== 'function') return;
+ const slot = host.querySelector('.kub-ico-slot');
+ if (!slot) return;
+ slot.setAttribute('data-kub-ico', name);
+ slot.replaceChildren(createKubaiIcon(name, { size: size || slot.getAttribute('data-kub-size') || '' }));
+}
+function setKubBtnLabel(elOrId, labelText) {
+ const node = typeof elOrId === 'string' ? $(elOrId) : elOrId;
+ if (!node) return;
+ const lbl = typeof node.querySelector === 'function' ? node.querySelector('.kub-lbl') : null;
+ if (lbl) lbl.textContent = labelText;
+ else node.textContent = labelText;
+}
 function status(id, message, kind = 'error') {
  const node = $(id);
  if (!node) return;
@@ -9715,7 +9895,8 @@ function refreshEditorLiveStatus() {
   muteBtn.hidden = !showMute;
   if (showMute) {
    const muted = isMuted(peer);
-   muteBtn.textContent = muted ? t('▶ 재개','▶ Resume') : t('⏸ 일시정지','⏸ Pause');
+   setKubSlotIcon(muteBtn, muted ? 'play' : 'pause', 'sm');
+   setKubBtnLabel(muteBtn, muted ? t('재개','Resume') : t('일시정지','Pause'));
    muteBtn.classList.toggle('mute-active', muted);
   }
  }
@@ -9725,7 +9906,8 @@ function refreshEditorLiveStatus() {
   notifyBtn.hidden = !showNotify;
   if (showNotify) {
    const notifyMuted = isNotifyMuted(peer);
-   notifyBtn.textContent = notifyMuted ? t('🔕 알림 꺼짐','🔕 Alerts Off') : t('🔔 알림 켜짐','🔔 Alerts On');
+   setKubSlotIcon(notifyBtn, notifyMuted ? 'bell-off' : 'bell', 'sm');
+   setKubBtnLabel(notifyBtn, notifyMuted ? t('알림 꺼짐','Alerts Off') : t('알림 켜짐','Alerts On'));
    notifyBtn.setAttribute('aria-pressed', String(notifyMuted));
    notifyBtn.classList.toggle('notify-muted', notifyMuted);
    notifyBtn.title = notifyMuted
@@ -9739,19 +9921,25 @@ function refreshEditorLiveStatus() {
  if (wakeBtn) {
   wakeBtn.hidden = !showWake;
   wakeBtn.disabled = false;
-  wakeBtn.textContent = t('⚡ 깨우기','⚡ Wake');
+  setKubSlotIcon(wakeBtn, 'bolt', 'sm');
+  setKubBtnLabel(wakeBtn, t('깨우기','Wake'));
  }
  if (wakeBox) {
   wakeBox.hidden = !showWake;
   if (showWake) {
    const cdMs = wh.cooldown_until ? Date.parse(wh.cooldown_until) : 0;
    const inCd = Number.isFinite(cdMs) && cdMs > Date.now();
-   $('wakeStatusTitle').textContent = wh.inherited_from
-    ? t('⚡ 호스트 자동 깨우기 연동됨','⚡ Host Auto-Wake Linked')
-    : t('⚡ 자동 깨우기 설정됨','⚡ Auto-Wake Configured');
+   setKubBtnLabel('wakeStatusTitle', wh.inherited_from
+    ? t('호스트 자동 깨우기 연동됨','Host Auto-Wake Linked')
+    : t('자동 깨우기 설정됨','Auto-Wake Configured'));
    const wb = $('wakeStatusBadge');
    wb.className = inCd ? 'badge warn' : (wh.last_status === 'ok' ? 'badge ok' : 'badge');
-   wb.textContent = inCd ? t('⏳ 쿨다운 중','⏳ Cooldown') : (wh.last_status || wh.kind || 'ready');
+   wb.replaceChildren();
+   if (inCd) {
+    wb.append(createKubaiIcon('clock', { size: 'sm' }), el('span', 'kub-lbl', t('쿨다운 중','Cooldown')));
+   } else {
+    wb.textContent = wh.last_status || wh.kind || 'ready';
+   }
    $('wakeStatusDetail').textContent = wh.last_detail
     || (inCd ? t('쿨다운 해제 후 자동으로 깨웁니다.','Will auto-wake after cooldown.') : t('메시지를 보내거나 깨우기 버튼을 누르면 자동으로 깨웁니다.','Wakes automatically on message or button press.'));
   }
@@ -10106,7 +10294,8 @@ function renderPeers() {
   emptyWrap.append(el('p', '', displayed ? t('표시할 봇이 없습니다. 시작하기에서 첫 봇을 연결해 보세요.', 'No peers match this view. Open Get Started to connect your first bot.') : t('봇 목록을 불러오는 중…', 'Waiting for peers…')));
   if (displayed) {
    const acts = el('div', 'empty-state-acts');
-   const cta = el('button', 'get-started-btn empty-state-cta primary', t('🚀 시작하기 열기', '🚀 Open Get Started'));
+   const cta = el('button', 'get-started-btn empty-state-cta primary');
+   cta.append(createKubaiIcon('rocket', { size: 'sm' }), el('span', 'kub-lbl', t('시작하기 열기', 'Open Get Started')));
    cta.type = 'button';
    cta.setAttribute('aria-label', t('시작하기 온보딩 열기', 'Open Get Started onboarding'));
    cta.addEventListener('click', () => { if (typeof openGetStartedDialog === 'function') openGetStartedDialog(cta); });
@@ -10137,9 +10326,14 @@ function renderPeers() {
    badges.append(el('span','badge service', sc && sc.adapter === 'web' ? (sc.cloud_connected ? t('자체 연결됨', 'direct') : t('자체 연결', 'direct setup')) : (sc && sc.adapter === 'mcp' ? (sc.provider === 'pickle' ? 'HTTP API' : 'MCP') : ('service · ' + (sc ? sc.adapter : 'api')))));
   }
   badges.append(el('span','badge',peer.role || (isHost(peer) ? 'host' : isAgent(peer) ? 'openbot' : 'peer')),el('span',online(peer) ? 'badge ok' : 'badge off',online(peer) ? 'online' : 'offline'));
-  if (isMuted(peer)) badges.append(el('span','badge warn',t('⏸ 일시정지','⏸ paused')));
+  if (isMuted(peer)) {
+   const mb = el('span','badge warn');
+   mb.append(createKubaiIcon('pause', { size: 'sm' }), el('span', 'kub-lbl', t('일시정지','paused')));
+   badges.append(mb);
+  }
   if (isNotifyMuted(peer)) {
-   const nb = el('span','badge notify-muted-badge','🔕');
+   const nb = el('span','badge notify-muted-badge');
+   nb.append(createKubaiIcon('bell-off', { size: 'sm' }));
    nb.title = t('알림 꺼짐','Alerts muted');
    nb.setAttribute('aria-label', nb.title);
    badges.append(nb);
@@ -10148,9 +10342,10 @@ function renderPeers() {
    const cdMs = peer.wake_hook.cooldown_until ? Date.parse(peer.wake_hook.cooldown_until) : 0;
    const inCd = Number.isFinite(cdMs) && cdMs > Date.now();
    const wakeLbl = inCd
-    ? ('⏳ ' + new Intl.DateTimeFormat(lang === 'ko' ? 'ko-KR' : 'en-US', { hour:'2-digit', minute:'2-digit', hour12:false }).format(new Date(cdMs)) + t(' 자동깨움',' auto-wake'))
-    : t('⚡ 깨우기 가능','⚡ wakeable');
-   const wb = el('span', inCd ? 'badge warn' : 'badge', wakeLbl);
+    ? (new Intl.DateTimeFormat(lang === 'ko' ? 'ko-KR' : 'en-US', { hour:'2-digit', minute:'2-digit', hour12:false }).format(new Date(cdMs)) + t(' 자동깨움',' auto-wake'))
+    : t('깨우기 가능','wakeable');
+   const wb = el('span', inCd ? 'badge warn' : 'badge');
+   wb.append(createKubaiIcon(inCd ? 'clock' : 'bolt', { size: 'sm' }), el('span', 'kub-lbl', wakeLbl));
    if (peer.wake_hook.last_detail) wb.title = peer.wake_hook.last_detail;
    badges.append(wb);
   }
@@ -10186,7 +10381,8 @@ function renderDeletedPeers() {
   item.append(head, el('div','peer-id', dp.id + ' · ' + relative(dp.deleted_at)));
   if (text(dp.summary).trim()) item.append(el('p','',text(dp.summary)));
   const foot = el('footer');
-  const restoreBtn = el('button','primary',t('♻️ 복구','♻️ Restore'));
+  const restoreBtn = el('button','primary');
+  restoreBtn.append(createKubaiIcon('refresh', { size: 'sm' }), el('span', 'kub-lbl', t('복구','Restore')));
   restoreBtn.type = 'button';
   restoreBtn.addEventListener('click',async () => {
    restoreBtn.disabled = true;
@@ -11595,7 +11791,7 @@ if ($('wakePeerBtn')) $('wakePeerBtn').addEventListener('click', async () => {
  if (!peer) return;
  const btn = $('wakePeerBtn');
  btn.disabled = true;
- btn.textContent = t('⚡ 깨우는 중…','⚡ Waking…');
+ setKubBtnLabel(btn, t('깨우는 중…','Waking…'));
  status('editStatus', t('잠든 호스트에 깨우기 신호 전송 중…','Sending wake signal…'), '');
  try {
   const res = await api('/api/peers/' + encodeURIComponent(peer.id) + '/wake', { method: 'POST', body: '{}' });
@@ -11606,7 +11802,7 @@ if ($('wakePeerBtn')) $('wakePeerBtn').addEventListener('click', async () => {
   status('editStatus', err.message);
  } finally {
   btn.disabled = false;
-  btn.textContent = t('⚡ 깨우기','⚡ Wake');
+  setKubBtnLabel(btn, t('깨우기','Wake'));
  }
 });
 $('ktmMuteBtn').addEventListener('click',() => {
@@ -11664,7 +11860,7 @@ $('deletePeer').addEventListener('click',() => deleteSelected(false)); $('forceD
 $('newPeer').addEventListener('click',() => openRegisterModal('service'));
 $('inspectorAddPeer').addEventListener('click',() => openRegisterModal('service'));
 $('clearSelection').addEventListener('click',() => { selectPeer('',{switchTab:false}); $('panel-peers').scrollTop = 0; });
-$('pause').addEventListener('click',() => { paused = !paused; $('pause').textContent = paused ? t('재개','Resume') : t('일시정지','Pause'); $('pause').setAttribute('aria-pressed',String(paused)); $('pause').setAttribute('aria-label', paused ? t('화면 자동 새로고침 재개','Resume live view') : t('화면 자동 새로고침 일시정지','Pause live view')); $('app').classList.toggle('paused',paused); $('pauseNotice').hidden = !paused; const root = $('topology'); if (paused && root.pauseAnimations) root.pauseAnimations(); if (!paused) { if (root.unpauseAnimations) root.unpauseAnimations(); if (latest) { displayed = latest; render(); } const pending = deferredPulses; deferredPulses = []; pending.forEach(pulse); } });
+$('pause').addEventListener('click',() => { paused = !paused; setKubSlotIcon($('pause'), paused ? 'play' : 'pause'); setKubBtnLabel('pause', paused ? t('재개','Resume') : t('일시정지','Pause')); $('pause').setAttribute('aria-pressed',String(paused)); $('pause').setAttribute('aria-label', paused ? t('화면 자동 새로고침 재개','Resume live view') : t('화면 자동 새로고침 일시정지','Pause live view')); $('app').classList.toggle('paused',paused); $('pauseNotice').hidden = !paused; const root = $('topology'); if (paused && root.pauseAnimations) root.pauseAnimations(); if (!paused) { if (root.unpauseAnimations) root.unpauseAnimations(); if (latest) { displayed = latest; render(); } const pending = deferredPulses; deferredPulses = []; pending.forEach(pulse); } });
 for (const button of document.querySelectorAll('[data-tab]')) { button.addEventListener('click',() => { const next = button.dataset.tab; if (next === 'peers' && selected) selectPeer('',{switchTab:false}); setTab(next); if (next === 'peers') $('panel-peers').scrollTop = 0; }); button.addEventListener('keydown',event => { const tabs = ['peers','flow']; if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return; event.preventDefault(); const index = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : (tabs.indexOf(tab)+1)%2; setTab(tabs[index]); $('tab-'+tabs[index]).focus(); }); }
 for (const button of $('viewFilters').querySelectorAll('button')) button.addEventListener('click',() => { filter = button.dataset.filter; for (const candidate of $('viewFilters').querySelectorAll('button')) candidate.setAttribute('aria-pressed',String(candidate === button)); renderPeers(); renderTopology(); });
 function syncPills(id, value) { for (const candidate of $(id).querySelectorAll('button')) candidate.setAttribute('aria-pressed',String(candidate.dataset.value === value)); }
@@ -11918,7 +12114,7 @@ function syncOnlineState() {
  const off = typeof navigator !== 'undefined' && navigator.onLine === false;
  const banner = $('offlineBanner');
  if (banner) {
-  banner.textContent = t('📡 오프라인 상태입니다 · 네트워크가 복구되면 자동으로 다시 연결됩니다', '📡 Offline · Will reconnect automatically when network returns');
+  setKubBtnLabel(banner, t('오프라인 상태입니다 · 네트워크가 복구되면 자동으로 다시 연결됩니다', 'Offline · Will reconnect automatically when network returns'));
   banner.hidden = !off;
  }
 }
@@ -12326,15 +12522,15 @@ function renderInstallWizard() {
  if (!root) return;
  if (installWizTarget === 'openbot-linux' || installWizTarget === 'openbot-mac') installWizTarget = 'herdr';
  const tabLabels = {
-  appbot: ['📱 앱봇 (피클 · 부이)', '📱 App Bot (Pickle · Bui)'],
-  cloud: ['☁️ 클라우드 봇 (뮤즈 · 그록봇)', '☁️ Cloud Bot (Muse · GrokBot)'],
-  herdr: ['💻 내 PC·서버 봇 (OpenBot · 코딩 CLI)', '💻 PC/Server Bot (OpenBot · Coding CLI)'],
-  mcp: ['💬 AI 앱 (Claude · Cursor)', '💬 AI App (Claude · Cursor)'],
-  hermes: ['🪽 Hermes', '🪽 Hermes'],
+  appbot: ['앱봇 (피클 · 부이)', 'App Bot (Pickle · Bui)'],
+  cloud: ['클라우드 봇 (뮤즈 · 그록봇)', 'Cloud Bot (Muse · GrokBot)'],
+  herdr: ['내 PC·서버 봇 (OpenBot · 코딩 CLI)', 'PC/Server Bot (OpenBot · Coding CLI)'],
+  mcp: ['AI 앱 (Claude · Cursor)', 'AI App (Claude · Cursor)'],
+  hermes: ['Hermes 연결 안내 보기', 'Hermes Connection Guide'],
  };
  for (const b of document.querySelectorAll('#installTargetTabs button[data-target], #installHermesDetails button[data-target]')) {
   const pair = tabLabels[b.dataset.target];
-  if (pair) b.textContent = t(pair[0], pair[1]);
+  if (pair) setKubBtnLabel(b, t(pair[0], pair[1]));
   b.setAttribute('aria-pressed', String(b.dataset.target === installWizTarget));
  }
  if ($('installTargetTabs')) $('installTargetTabs').setAttribute('aria-label', t('설치 대상 봇 선택', 'Select setup target'));
@@ -13034,21 +13230,22 @@ function applyStaticLang() {
  }
  setTxt('#openMessengerLabel', '대화방', 'Chat');
  setTxt('#toggleBoardLabel', '현황판', 'Board');
- setTxt('#boardBackBtn', '← 토폴로지', '← Topology');
- setTxt('#boardTitleText', '📋 업무 현황판', '📋 Task Board');
- setTxt('#boardAutoLabel', '모든 대화 자동 (끄면 /일·📌만)', 'Auto-track all (off: /task·📌)');
- setTxt('#boardNewBtn', '+ 새 업무', '+ New Task');
+ setTxt('#boardBackBtn .kub-lbl', '토폴로지', 'Topology');
+ setTxt('#boardTitleText .kub-lbl', '업무 현황판', 'Task Board');
+ setTxt('#boardAutoLabel', '모든 대화 자동 (끄면 /일·/task만)', 'Auto-track all (off: /task only)');
+ setTxt('#boardNewBtn .kub-lbl', '새 업무', 'New Task');
  setPh('boardSearch', '업무 검색…', 'Search tasks…');
- setTxt('#colTitleQueued', '⏳ 대기', '⏳ Queued');
- setTxt('#colTitleProgress', '⚡ 진행 중', '⚡ In Progress');
- setTxt('#colTitleReview', '👀 확인 필요', '👀 Needs Review');
- setTxt('#colTitleDone', '✅ 완료', '✅ Done');
+ setTxt('#colTitleQueued .kub-lbl', '대기', 'Queued');
+ setTxt('#colTitleProgress .kub-lbl', '진행 중', 'In Progress');
+ setTxt('#colTitleReview .kub-lbl', '확인 필요', 'Needs Review');
+ setTxt('#colTitleDone .kub-lbl', '완료', 'Done');
  setTxt('#newPeerLabel', '새 봇', 'New Bot');
- setTxt('#openOnboardingBtn', '🧭 시작', '🧭 Start');
+ setTxt('#openOnboardingBtn .kub-lbl', '시작', 'Start');
  setTitle('openOnboardingBtn', '처음 설치자 빠른 시작 가이드', 'First-time quick start onboarding guide');
- setTxt('#toggleInspector', '봇 관리', 'Bot Manager');
- setTxt('#pause', paused ? '재개' : '일시정지', paused ? 'Resume' : 'Pause');
- setTxt('#installAppBtn', '📲 앱 설치', '📲 Install App');
+ setTxt('#toggleInspector .kub-lbl', '봇 관리', 'Bot Manager');
+ setKubSlotIcon($('pause'), paused ? 'play' : 'pause');
+ setTxt('#pause .kub-lbl', paused ? '재개' : '일시정지', paused ? 'Resume' : 'Pause');
+ setTxt('#installAppBtn .kub-lbl', '앱 설치', 'Install App');
  setTxt('#installAppTitle', '📲 스마트폰 · PC 앱 설치', '📲 Install Mobile & Desktop App');
  setTxt('#installAppDesc', '안드로이드는 네이티브 앱(APK) 설치를 권장하며, iOS·PC에서는 설치 없는 브라우저 웹앱(PWA)을 바로 추가할 수 있습니다.', 'On Android we recommend the native APK app. On iOS and desktop you can add the install-free browser web app (PWA).');
  setTxt('#installApkTitle', '🤖 안드로이드 네이티브 앱 (APK · 권장)', '🤖 Android Native App (APK · Recommended)');
@@ -13067,7 +13264,7 @@ function applyStaticLang() {
  syncGithubStarUi();
  const pushOn = $('pushToggle') && $('pushToggle').getAttribute('aria-pressed') === 'true';
  setTxt('#pushToggleLabel', pushOn ? '알림 켜짐' : '알림', pushOn ? 'Alerts On' : 'Alerts');
- setTxt('#tokenButton', '연결 설정', 'Hub Access');
+ setTxt('#tokenButton .kub-lbl', '연결 설정', 'Hub Access');
  const filterLabels = {all:['전체','All'],online:['온라인','Online'],offline:['오프라인','Offline'],managed:['등록됨','Saved']};
  for (const b of $('viewFilters').querySelectorAll('button')) { const pair = filterLabels[b.dataset.filter]; if (pair) b.textContent = t(pair[0], pair[1]); }
  setTxt('#onlineLightLabel', '온라인', 'ONLINE');
@@ -13108,19 +13305,19 @@ function applyStaticLang() {
  if (typeof renderOnboardingChecklistCard === 'function') renderOnboardingChecklistCard();
  if (typeof syncMobilePairUi === 'function') syncMobilePairUi();
  setTxt('.inspector-title strong', '봇 관리', 'Bot Manager');
- setTxt('#tab-peers', '봇 목록', 'Bots');
- setTxt('#tab-flow', '전달 로그', 'Delivery Log');
+ setTxt('#tab-peers .kub-lbl', '봇 목록', 'Bots');
+ setTxt('#tab-flow .kub-lbl', '전달 로그', 'Delivery Log');
  setTxt('#peerListCardTitle', '등록된 봇 목록', 'Registered Bots');
- setTxt('#inspectorAddPeer', '+ 새 봇 추가 등록', '+ Add New Bot');
+ setTxt('#inspectorAddPeer .kub-lbl', '새 봇 추가 등록', 'Add New Bot');
  setTxt('#manageModeLabel', '봇 관리 모드', 'Bot Management');
  setTxt('#clearSelection', '← 봇 목록', '← Back to list');
  setTxt('#editAliasLabel', '봇 이름', 'Bot name');
  setTxt('#editRoleLabel', '역할 태그', 'Role tag');
  setTxt('#editSummaryLabel', '소개', 'Description');
  setTxt('#editCwdLabel', '작업 폴더', 'Working folder');
- setTxt('#editVoiceLabel', '🎙️ 봇 목소리', '🎙️ Bot Voice');
+ setTxt('#editVoiceLabel .kub-lbl', '봇 목소리', 'Bot Voice');
  if ($('previewPeerVoiceBtn') && !$('previewPeerVoiceBtn').classList.contains('playing')) {
-  setTxt('#previewPeerVoiceBtn', '▶ 미리듣기', '▶ Preview');
+  setTxt('#previewPeerVoiceBtn .kub-lbl', '미리듣기', 'Preview');
  }
  setTitle('previewPeerVoiceBtn', '선택한 목소리 미리듣기', 'Preview selected voice');
  setTxt('#savePeerBtn', '변경사항 저장', 'Save changes');
@@ -13130,19 +13327,19 @@ function applyStaticLang() {
  setTxt('#peerHistoryCloseBtn', '닫기', 'Close');
  setTxt('#connectMachineTitle', '고급 · 내 PC/서버 직접 연결', 'Advanced · Connect a PC or server');
  setTxt('#sidebarHostExplainer', '호스트(내 PC·서버)는 대상 기기에서 peers connect를 실행하면 자동 등록되며, 하위 봇들이 그 아래 연결됩니다.', 'A Host (PC/Server) registers automatically when you run peers connect on that machine; child bots attach underneath it.');
- setTxt('#deletedPeersTitle', '🗑️ 삭제된 봇', '🗑️ Removed bots');
+ setTxt('#deletedPeersTitle .kub-lbl', '삭제된 봇', 'Removed bots');
  setTxt('#installSummary', '연결 마법사 열기 (단계별 안내)', 'Open step-by-step setup wizard');
  setTxt('#installHermesDetails > summary', '고급 · Hermes', 'Advanced · Hermes');
  if ($('installTargetTabs')) $('installTargetTabs').setAttribute('aria-label', t('설치 대상 봇 선택', 'Select setup target'));
- setTxt('#flowPurposeNote', '봇 간 메시지 전달 상태(전달됨 / 전송 대기) 확인용 로그 · 대화는 화면의 봇 클릭 또는 💬 대화방에서 진행하세요.', 'Delivery status log (delivered / pending) · Tap a bot or open 💬 Chat to send messages.');
+ setTxt('#flowPurposeNote', '봇 간 메시지 전달 상태(전달됨 / 전송 대기) 확인용 로그 · 대화는 화면의 봇 클릭 또는 대화방에서 진행하세요.', 'Delivery status log (delivered / pending) · Tap a bot or open Chat to send messages.');
  setTxt('#flowPeerLabel', '대상 봇', 'Filter by bot');
  setTxt('#undeliveredOnlyLabel', '아직 전달 안 된 메시지만 보기', 'Pending (undelivered) only');
  setTxt('#flowLimitNote', '최신 순 · 최근 100건', 'Newest first · last 100');
  setTxt('#registerDialogTitle', '새 봇 추가', 'Add New Bot');
  setTxt('#registerDialogDesc', '앱봇 (피클 · 부이) · 클라우드 봇 · 내 PC/서버 봇 · AI 앱 연결을 허브에 추가합니다.', 'Add an App Bot (Pickle · Bui), cloud bot, PC/server bot, or AI app connection to the hub.');
  setTxt('#registerDialogCancel', '취소', 'Cancel');
- setTxt('#openDirectChat', '💬 대화방', '💬 Chat');
- setTxt('#openMcpDialogBtn', '🔌 앱 연결 방법', '🔌 Connect App');
+ setTxt('#openDirectChat .kub-lbl', '대화방', 'Chat');
+ setTxt('#openMcpDialogBtn .kub-lbl', '앱 연결 방법', 'Connect App');
  setTitle('openMcpDialogBtn', '사용 중인 AI 앱에 이 봇을 연결하는 방법을 봅니다', 'Connect this bot to your AI app');
  setTxt('#mcpDialogTitle', '🔌 봇 연결하기', '🔌 Connect Bot');
  setTxt('#mcpDialogDesc', '봇이 어디서 살고 있는지만 고르세요. 복사할 내용은 아래에 바로 준비됩니다.', 'Choose where your bot lives. The exact thing to copy is prepared below.');
@@ -13169,7 +13366,7 @@ function applyStaticLang() {
  const cliOnlyPillsStatic = $('mcpCliOnlyPills') || document.querySelector('#mcpCliOnlyDetails .pills.group');
  if (cliOnlyPillsStatic) cliOnlyPillsStatic.setAttribute('aria-label', t('터미널 MCP 도구 선택', 'Select terminal MCP tool'));
  renderMcpFormatTabLabels();
- setTxt('#toggleNotifyMutePeer', '🔔 알림 켜짐', '🔔 Alerts On');
+ setTxt('#toggleNotifyMutePeer .kub-lbl', '알림 켜짐', 'Alerts On');
  setTitle('toggleNotifyMutePeer', '이 봇의 알림만 끄거나 켭니다 (대화·작업은 계속 유지)', 'Mute or unmute alerts from this bot only (chat & work continue)');
  setTxt('#tokenTitle', '허브 연결', 'Connect to your hub');
  setTxt('#savedTokenTitle', '📱 모바일 앱 연결용 복사', '📱 Copy for Mobile App');
@@ -13252,7 +13449,7 @@ function applyStaticLang() {
  setTxt('#editSvcSubAgentsLabel', '하위 에이전트 (쉼표 구분)', 'Sub-agents (comma-separated)');
  setTxt('#svcWebBoxTitle', '🤖 봇 자체 대화창에서 바로 연결', '🤖 Set up directly inside the bot');
  setTxt('#svcWebBoxNote', '등록 직후 나오는 설정 프롬프트를 봇 대화창에 붙여넣기만 하면 됩니다. 별도 PC·서버 브릿지나 VNC 설정이 필요 없습니다.', 'After registering, just paste the setup prompt into the bot chat. No separate PC/server bridge or VNC needed.');
- setTxt('#openSvcGuideBtn', '📋 연결 프롬프트', '📋 Setup Prompt');
+ setTxt('#openSvcGuideBtn .kub-lbl', '연결 프롬프트', 'Setup Prompt');
  setTxt('#ktmOfflineSvcText', '이 봇은 아직 연결 설정이 완료되지 않았습니다', 'This bot is not connected yet');
  setTxt('#ktmOfflineSvcGuide', '📋 연결 프롬프트 보기', '📋 View Setup Prompt');
  setTxt('#svcGuidePromptTitle', '봇 대화창에 붙여넣어 연결하기', 'Paste into bot chat to connect');
@@ -13262,8 +13459,8 @@ function applyStaticLang() {
  setTxt('#svcGuideTestBtn', '🔌 연결 확인', '🔌 Check Status');
  setTxt('#svcGuideChatBtn', '💬 대화방 열기', '💬 Open Chat');
  setTxt('#svcGuideCloseBtn', '닫기', 'Close');
- setTxt('#editSvcOpenLink', '🌐 사이트 열기', '🌐 Open site');
- setTxt('#testServicePeer', '🔌 연결 테스트', '🔌 Test Connection');
+ setTxt('#editSvcOpenLink .kub-lbl', '사이트 열기', 'Open site');
+ setTxt('#testServicePeer .kub-lbl', '연결 테스트', 'Test Connection');
  const presetOpts = $('servicePreset') ? $('servicePreset').options : [];
  for (const o of presetOpts) {
   if (o.value === 'pickle') o.textContent = t('📱 앱봇 (피클 · 부이 — 대화창 + Vault ID/PW)', '📱 App Bot (Pickle · Bui — chat + Vault ID/PW)');
@@ -13329,7 +13526,7 @@ function applyStaticLang() {
  setTxt('#linkSafetyOpenBtn', '🔗 열기', '🔗 Open');
  setTxt('#linkSafetyCopyBtn', '📋 주소 복사', '📋 Copy URL');
  setTxt('#linkSafetyCancelBtn', '취소', 'Cancel');
- setTxt('#telephonyAppBtnLabel', '📞 전화·문자', '📞 Phone · SMS');
+ setTxt('#telephonyAppBtnLabel', '전화·문자', 'Phone · SMS');
  setTitle('telephonyAppBtn', '전화·문자(010) 연동 설정', 'Phone & SMS (010) bridge settings');
  setTxt('#openTelephonySettingsFromToken', '📞 전화·문자(010) 연동', '📞 Phone · SMS (010) Bridge');
  setTxt('#telephonySettingsTitle', '📞 전화·문자(010) 연동 설정', '📞 Phone & SMS (010) Bridge');
@@ -13385,7 +13582,7 @@ function applyStaticLang() {
  setAria('boardSearch', '업무 검색', 'Search tasks');
  setPh('boardQuickAddInput', '빠른 업무 추가… (제목 입력 후 Enter)', 'Quick-add task… (type title & press Enter)');
  setAria('boardQuickAddInput', '빠른 업무 추가', 'Quick-add task');
- setTxt('#boardQuickAddPriority', '🔥 긴급', '🔥 High');
+ setTxt('#boardQuickAddPriority .kub-lbl', '긴급', 'High');
  setAria('boardQuickAddPriority', '긴급 우선순위 토글', 'Toggle high priority');
  setTitle('boardQuickAddPriority', '긴급 우선순위 토글', 'Toggle high priority');
  setTxt('#boardQuickAddSubmit', '+ 추가', '+ Add');
@@ -13398,25 +13595,25 @@ function applyStaticLang() {
  setPh('cmdPaletteInput', '대화방, 봇, 업무, 명령 검색…', 'Search rooms, bots, tasks, actions…');
  setAria('cmdPaletteInput', '명령·대화방·업무 검색', 'Search commands, rooms, and tasks');
  setTxt('#cmdPaletteHint', '↑↓ 이동 · Enter 실행 · Esc 닫기', '↑↓ Navigate · Enter Run · Esc Close');
- setTxt('#shortcutDialogTitle', '⌨️ 키보드 단축키', '⌨️ Keyboard Shortcuts');
+ setTxt('#shortcutDialogTitle .kub-lbl', '키보드 단축키', 'Keyboard Shortcuts');
  setAria('shortcutDialogClose', '닫기', 'Close');
  setAria('boardViewSwitcher', '보드 보기 전환', 'Switch board view');
- setTxt('#boardViewKanbanBtn', '📋 보드', '📋 Board');
- setTxt('#boardViewListBtn', '☰ 리스트', '☰ List');
+ setTxt('#boardViewKanbanBtn .kub-lbl', '보드', 'Board');
+ setTxt('#boardViewListBtn .kub-lbl', '리스트', 'List');
  setAria('boardSavedViewsBar', '저장된 뷰', 'Saved views');
  setAria('boardListTable', '업무 목록 표', 'Task list table');
  setAria('boardBulkBar', '선택된 업무 일괄 작업', 'Bulk task actions');
- setTxt('#bulkMoveQueued', '⏳ 대기', '⏳ Queued');
- setTxt('#bulkMoveProgress', '⚡ 진행 중', '⚡ In Progress');
- setTxt('#bulkMoveReview', '👀 확인', '👀 Review');
- setTxt('#bulkMoveDone', '✅ 완료', '✅ Done');
- setTxt('#bulkPrioHigh', '🔥 긴급', '🔥 High');
+ setTxt('#bulkMoveQueued .kub-lbl', '대기', 'Queued');
+ setTxt('#bulkMoveProgress .kub-lbl', '진행 중', 'In Progress');
+ setTxt('#bulkMoveReview .kub-lbl', '확인', 'Review');
+ setTxt('#bulkMoveDone .kub-lbl', '완료', 'Done');
+ setTxt('#bulkPrioHigh .kub-lbl', '긴급', 'High');
  setTxt('#bulkPrioNormal', '보통', 'Normal');
- setTxt('#bulkDeleteBtn', '🗑️ 삭제', '🗑️ Delete');
+ setTxt('#bulkDeleteBtn .kub-lbl', '삭제', 'Delete');
  setAria('bulkClearBtn', '선택 해제', 'Clear selection');
  setAria('taskInspectorDrawer', '업무 상세 인스펙터', 'Task inspector drawer');
  setAria('taskInspectorClose', '상세 패널 닫기', 'Close task inspector');
- setTxt('#taskInspectorJumpSource', '💬 원본 메시지로 이동', '💬 Jump to Source Message');
+ setTxt('#taskInspectorJumpSource .kub-lbl', '원본 메시지로 이동', 'Jump to Source Message');
  setTxt('#taskInspectorTitleLbl', '제목', 'Title');
  setTxt('#taskInspectorDescLbl', '상세 내용', 'Description');
  setTxt('#taskInspectorStatusLbl', '상태', 'Status');
@@ -13424,11 +13621,11 @@ function applyStaticLang() {
  setTxt('#taskInspectorAssigneesLbl', '담당 봇', 'Assignees');
  setTxt('#taskInspectorSaveBtn', '저장', 'Save');
  setTxt('#taskInspectorDeleteBtn', '삭제', 'Delete');
- setTxt('#taskInspectorFollowupLbl', '↪ 후속 지시 보내기', '↪ Send Follow-up');
+ setTxt('#taskInspectorFollowupLbl .kub-lbl', '후속 지시 보내기', 'Send Follow-up');
  setPh('taskInspectorFollowupInput', '담당 봇에게 이어서 지시할 내용…', 'Follow-up instruction for assignees…');
  setAria('taskInspectorFollowupInput', '후속 지시 내용', 'Follow-up instruction');
  setTxt('#taskInspectorFollowupSubmit', '전송', 'Send');
- setTxt('#taskInspectorUpdatesLbl', '📝 진행 타임라인', '📝 Progress Timeline');
+ setTxt('#taskInspectorUpdatesLbl .kub-lbl', '진행 타임라인', 'Progress Timeline');
  setAria('ktmBookmarksBtn', '저장된 메시지 보기', 'View saved messages');
  setTitle('ktmBookmarksBtn', '저장된 메시지 (북마크)', 'Saved messages (bookmarks)');
  setAria('ktmBookmarksPopClose', '북마크 패널 닫기', 'Close bookmarks panel');
@@ -13485,7 +13682,7 @@ function applyStaticLang() {
  setAria('ktmMdPreviewToggle', '마크다운 미리보기 토글', 'Toggle Markdown preview');
  setTxt('#ktmMdPreviewToggle .ktm-btn-lbl', '미리보기', 'Preview');
  setTxt('#ktmMarkdownPreviewHead', '마크다운 미리보기', 'Markdown Preview');
- setTxt('#slashTplDialogTitle', '⚡ 슬래시 템플릿 관리', '⚡ Manage Slash Templates');
+ setTxt('#slashTplDialogTitle .kub-lbl', '슬래시 템플릿 관리', 'Manage Slash Templates');
  setTxt('#slashTplDialogDesc', '채팅 입력창에서 / 로 바로 불러올 자주 쓰는 프롬프트를 추가하거나 삭제합니다.', 'Add or remove reusable prompt snippets triggered by / in chat.');
  setAria('slashTplCloseX', '템플릿 관리 닫기', 'Close template manager');
  setTxt('#slashTplCmdLbl', '명령어 (/ 포함)', 'Command (with /)');
@@ -13505,15 +13702,15 @@ function applyStaticLang() {
  setTitle('boardExportBtn', '필터된 업무 내보내기 (Markdown / CSV / JSON)', 'Export filtered tasks (Markdown / CSV / JSON)');
  setTxt('#boardExportBtnLabel', '내보내기', 'Export');
  setAria('boardExportMenu', '업무 내보내기 형식', 'Task export format');
- setTxt('#boardExportCopyMd', '📋 마크다운 복사', '📋 Copy Markdown');
- setTxt('#boardExportDlMd', '📝 마크다운 다운로드 (.md)', '📝 Download Markdown (.md)');
- setTxt('#boardExportDlCsv', '📊 CSV 다운로드 (.csv)', '📊 Download CSV (.csv)');
- setTxt('#boardExportDlJson', '🧾 JSON 다운로드 (.json)', '🧾 Download JSON (.json)');
+ setTxt('#boardExportCopyMd .kub-lbl', '마크다운 복사', 'Copy Markdown');
+ setTxt('#boardExportDlMd .kub-lbl', '마크다운 다운로드 (.md)', 'Download Markdown (.md)');
+ setTxt('#boardExportDlCsv .kub-lbl', 'CSV 다운로드 (.csv)', 'Download CSV (.csv)');
+ setTxt('#boardExportDlJson .kub-lbl', 'JSON 다운로드 (.json)', 'Download JSON (.json)');
  setAria('boardAnalyticsStrip', '업무 현황 분석', 'Board analytics summary');
  setAria('boardAnalyticsToggle', '업무 분석 요약 접기 또는 펼치기', 'Toggle board analytics summary');
  setTxt('#boardAnalyticsToggleLabel', '분석 요약', 'Analytics');
  setAria('ktmThreadDrawer', '답장 스레드', 'Reply thread drawer');
- setTxt('#ktmThreadTitle', '💬 답장 스레드', '💬 Reply Thread');
+ setTxt('#ktmThreadTitle .kub-lbl', '답장 스레드', 'Reply Thread');
  setAria('ktmThreadClose', '스레드 패널 닫기', 'Close thread drawer');
  setTxt('#ktmThreadSep', '답장', 'Replies');
  setPh('ktmThreadInput', '스레드에 답장 입력… (Enter 전송)', 'Reply in thread… (Enter to send)');
@@ -13536,7 +13733,15 @@ function applyStaticLang() {
  setAria('installAppBtn', '스마트폰·PC 앱 설치', 'Install mobile or desktop app');
  setAria('updateAppBtn', '앱·서버 버전 확인 및 업데이트', 'Check app & server updates');
  setAria('tokenButton', '허브 연결 설정', 'Hub access settings');
- setTxt('#inspectorAvatarBtn', '🎨 아바타', '🎨 Avatar');
+ setTxt('#inspectorAvatarBtn .kub-lbl', '아바타', 'Avatar');
+ setTxt('#topoCtxChatBtn .kub-lbl', '대화방 열기', 'Open Chat');
+ setTxt('#topoCtxTasksBtn .kub-lbl', '업무 보기', 'View Tasks');
+ setTxt('#topoCtxInterruptBtn .kub-lbl', '작업 중단', 'Interrupt Task');
+ setTxt('#topoCtxMuteBtn .kub-lbl', '일시정지 전환', 'Toggle Pause');
+ setTxt('#todayOverviewTitle .kub-lbl', '오늘의 워크스페이스 요약', 'Today Workspace Summary');
+ setTxt('#todayOverviewExportBtn .kub-lbl', '브리핑 복사', 'Copy Briefing');
+ setTxt('#instrumentsMobTitle .kub-lbl', '실시간 지표 · 표시 설정', 'Live Metrics & View');
+ setTxt('#netReconnectBtn .kub-lbl', '재연결', 'Reconnect');
  setAria('inspectorAvatarBtn', '봇 아바타 변경', 'Customize bot avatar');
  setAria('editorAvatarBtn', '봇 아바타 변경', 'Customize bot avatar');
  setAria('ktmRoomAvatarBtn', '봇 아바타 변경', 'Customize bot avatar');
@@ -13686,8 +13891,8 @@ function buildCommandPaletteCatalog() {
   const targetRoom = text(ap.source_room_id).trim() || (reqId ? ('direct:' + reqId) : 'all');
   items.push({
    id: 'approval:' + text(ap.id),
-   group: t('🔔 승인 대기', '🔔 Pending Approvals'),
-   icon: '⏳',
+   group: t('승인 대기', 'Pending Approvals'),
+   kubIcon: 'clock',
    title: '#' + text(ap.id) + ' ' + clipText(text(ap.title || ap.summary || t('승인 요청', 'Approval request')), 56),
    subtitle: reqName ? (reqName + ' · ' + t('승인 요청 열기', 'Open approval room')) : t('승인 요청 열기', 'Open approval room'),
    meta: t('승인', 'Approval'),
@@ -13699,8 +13904,8 @@ function buildCommandPaletteCatalog() {
  const allUnread = unreadForMe(roomRawMessages(roomConfig('all'), roomIdx)).length;
  items.push({
   id: 'room:all',
-  group: t('💬 대화방 · 봇', '💬 Rooms & Bots'),
-  icon: '📢',
+  group: t('대화방 · 봇', 'Rooms & Bots'),
+  kubIcon: 'broadcast',
   title: t('전체 대화방', 'All Room'),
   subtitle: t('전체 봇 브로드캐스트 대화방', 'Broadcast room for all bots'),
   meta: allUnread > 0 ? t(allUnread + ' 안읽음', allUnread + ' unread') : t('대화방', 'Room'),
@@ -13712,8 +13917,8 @@ function buildCommandPaletteCatalog() {
   const unreadCnt = unreadForMe(roomRawMessages(cfg, roomIdx)).length;
   items.push({
    id: 'room:' + grp.id,
-   group: t('💬 대화방 · 봇', '💬 Rooms & Bots'),
-   icon: cfg.isTaskRoom ? '📋' : '👥',
+   group: t('대화방 · 봇', 'Rooms & Bots'),
+   kubIcon: cfg.isTaskRoom ? 'board' : 'users',
    title: cfg.name,
    subtitle: cfg.members.map(id => displayName(id)).join(', ') || t('그룹 대화방', 'Group room'),
    meta: unreadCnt > 0 ? t(unreadCnt + ' 안읽음', unreadCnt + ' unread') : (cfg.isTaskRoom ? t('업무방', 'Task') : t('그룹', 'Group')),
@@ -13729,8 +13934,8 @@ function buildCommandPaletteCatalog() {
   const isLive = online(bot);
   items.push({
    id: 'room:' + rid,
-   group: t('💬 대화방 · 봇', '💬 Rooms & Bots'),
-   icon: isLive ? '🟢' : '⚪',
+   group: t('대화방 · 봇', 'Rooms & Bots'),
+   kubIcon: 'bot',
    title: peerLabel(bot),
    subtitle: text(bot.role || '') + (act.state === 'waiting' ? (' · ' + t('승인대기', 'Waiting')) : (act.state === 'working' ? (' · ' + t('작업중', 'Working')) : (isLive ? (' · ' + t('온라인', 'Online')) : (' · ' + t('오프라인', 'Offline'))))),
    meta: unreadCnt > 0 ? t(unreadCnt + ' 안읽음', unreadCnt + ' unread') : '1:1',
@@ -13739,12 +13944,13 @@ function buildCommandPaletteCatalog() {
   });
  }
  // 3) Board tasks
+ const taskKubIconMap = { queued: 'clock', in_progress: 'bolt', review: 'eye', done: 'check' };
  for (const tk of boardTasks()) {
   const assigneeNames = (Array.isArray(tk.assignees) ? tk.assignees : []).map(id => displayName(id)).join(', ');
   items.push({
    id: 'task:' + text(tk.id),
-   group: t('📋 업무 현황판', '📋 Board Tasks'),
-   icon: taskStatusIcon(tk.status),
+   group: t('업무 현황판', 'Board Tasks'),
+   kubIcon: taskKubIconMap[tk.status] || 'board',
    title: '#' + text(tk.id) + ' ' + text(tk.title),
    subtitle: (assigneeNames ? assigneeNames + ' · ' : '') + taskStatusLabel(tk.status) + (tk.priority === 'high' ? (' · ' + t('긴급', 'High')) : ''),
    meta: tk.priority === 'high' ? t('긴급', 'HIGH') : taskStatusLabel(tk.status),
@@ -13759,7 +13965,7 @@ function buildCommandPaletteCatalog() {
  const quickActions = [
   {
    id: 'act:new-task',
-   icon: '📝',
+   kubIcon: 'doc',
    title: t('새 업무 등록', 'New Task'),
    subtitle: t('업무 현황판에 새 업무 만들기', 'Create a new task on the Task Board'),
    keywords: 'new task create 업무 등록 추가',
@@ -13767,7 +13973,7 @@ function buildCommandPaletteCatalog() {
   },
   {
    id: 'act:new-group',
-   icon: '👥',
+   kubIcon: 'users',
    title: t('새 그룹 대화방 만들기', 'New Group Room'),
    subtitle: t('여러 봇을 초대해 그룹 대화 시작', 'Invite multiple bots into a group chat'),
    keywords: 'new group room invite 그룹 초대 대화방',
@@ -13775,7 +13981,7 @@ function buildCommandPaletteCatalog() {
   },
   {
    id: 'act:open-messenger',
-   icon: '💬',
+   kubIcon: 'chat',
    title: t('대화방 열기', 'Open Messenger'),
    subtitle: t('읽지 않은 대화방 또는 최근 방 열기', 'Open unread or most recent chat room'),
    keywords: 'messenger chat open 대화방 메신저',
@@ -13783,7 +13989,7 @@ function buildCommandPaletteCatalog() {
   },
   {
    id: 'act:switch-board',
-   icon: '📋',
+   kubIcon: 'board',
    title: t('업무 현황판 보기', 'Switch to Task Board'),
    subtitle: t('칸반 업무 현황판으로 이동', 'Open Kanban Task Board view'),
    keywords: 'board kanban tasks 업무 현황판',
@@ -13791,7 +13997,7 @@ function buildCommandPaletteCatalog() {
   },
   {
    id: 'act:switch-map',
-   icon: '🕸️',
+   kubIcon: 'network',
    title: t('토폴로지 맵 보기', 'Switch to Topology Map'),
    subtitle: t('실시간 봇 네트워크 맵으로 돌아가기', 'Return to live bot topology map'),
    keywords: 'topology map network 토폴로지 맵 네트워크',
@@ -13799,7 +14005,7 @@ function buildCommandPaletteCatalog() {
   },
   {
    id: 'act:toggle-theme',
-   icon: theme === 'light' ? '🌙' : '☀️',
+   kubIcon: theme === 'light' ? 'moon' : 'sun',
    title: theme === 'light' ? t('다크 테마로 전환', 'Switch to Dark Theme') : t('라이트 테마로 전환', 'Switch to Light Theme'),
    subtitle: t('화면 색상 테마 전환', 'Toggle dark / light appearance'),
    keywords: 'theme dark light 테마 다크 라이트',
@@ -13811,7 +14017,7 @@ function buildCommandPaletteCatalog() {
   },
   {
    id: 'act:connect-bot',
-   icon: '🔌',
+   kubIcon: 'plug',
    title: t('새 봇 연결', 'Connect Bot'),
    subtitle: t('앱봇 · 클라우드 봇 · MCP 봇 추가 등록', 'Register and connect a new bot'),
    keywords: 'connect bot register add 봇 연결 추가 등록',
@@ -13819,7 +14025,7 @@ function buildCommandPaletteCatalog() {
   },
   {
    id: 'act:refresh',
-   icon: '🔄',
+   kubIcon: 'refresh',
    title: t('새로고침', 'Refresh'),
    subtitle: t('최신 허브 스냅샷 즉시 다시 불러오기', 'Fetch latest hub snapshot now'),
    keywords: 'refresh reload sync 새로고침 동기화',
@@ -13827,7 +14033,7 @@ function buildCommandPaletteCatalog() {
   },
   {
    id: 'act:global-search',
-   icon: '🔎',
+   kubIcon: 'search',
    title: t('전체 검색 열기', 'Open Global Search'),
    subtitle: t('모든 대화방 메시지, 업무, 봇을 한 번에 검색 (⌘⇧F)', 'Search messages, tasks, and bots across rooms (⌘⇧F)'),
    keywords: 'search global find message task bot 검색 전체',
@@ -13835,7 +14041,7 @@ function buildCommandPaletteCatalog() {
   },
   {
    id: 'act:shortcuts',
-   icon: '⌨️',
+   kubIcon: 'keyboard',
    title: t('키보드 단축키 보기', 'Keyboard Shortcuts'),
    subtitle: t('사용 가능한 키보드 단축키 안내 열기', 'Open keyboard shortcut cheatsheet'),
    keywords: 'shortcuts help keyboard 단축키 도움말',
@@ -13843,7 +14049,7 @@ function buildCommandPaletteCatalog() {
   },
  ];
  for (const qa of quickActions) {
-  items.push({ ...qa, group: t('⚡ 빠른 실행', '⚡ Quick Actions'), meta: '' });
+  items.push({ ...qa, group: t('빠른 실행', 'Quick Actions'), meta: '' });
  }
  return items;
 }
@@ -13885,20 +14091,20 @@ function renderCommandPalette() {
   const qItem = quickCmd.type === 'task'
    ? {
       id: 'qcmd:task',
-      icon: '📌',
+      kubIcon: 'pin',
       title: t('빠른 업무 생성: ' + quickCmd.title, 'Quick Task: ' + quickCmd.title),
       subtitle: t('> task: 엔터로 즉시 등록', '> task: press Enter to create'),
-      group: t('⚡ 빠른 명령', '⚡ Quick Command'),
+      group: t('빠른 명령', 'Quick Command'),
       meta: 'POST /api/tasks',
       isQuickCmd: true,
       run: () => { if (typeof runQuickPaletteCommand === 'function') runQuickPaletteCommand(quickCmd); },
      }
    : {
       id: 'qcmd:dm',
-      icon: '💬',
+      kubIcon: 'chat',
       title: t('빠른 DM @' + quickCmd.botQuery + ': ' + quickCmd.message, 'Quick DM @' + quickCmd.botQuery + ': ' + quickCmd.message),
       subtitle: t('> dm @bot: 엔터로 즉시 전송', '> dm @bot: press Enter to send'),
-      group: t('⚡ 빠른 명령', '⚡ Quick Command'),
+      group: t('빠른 명령', 'Quick Command'),
       meta: 'DM',
       isQuickCmd: true,
       run: () => { if (typeof runQuickPaletteCommand === 'function') runQuickPaletteCommand(quickCmd); },
@@ -13910,7 +14116,7 @@ function renderCommandPalette() {
   const recentItems = recentEntries
    .map(r => byId.get(r.id))
    .filter(Boolean)
-   .map(c => ({ ...c, group: t('🕒 최근 명령', '🕒 Recent'), isRecent: true }));
+   .map(c => ({ ...c, group: t('최근 명령', 'Recent'), isRecent: true }));
   if (recentItems.length) {
    const seenRecent = new Set(recentItems.map(r => r.id));
    matched = [...recentItems, ...matched.filter(c => !seenRecent.has(c.id))];
@@ -13947,8 +14153,9 @@ function renderCommandPalette() {
   btn.setAttribute('role', 'option');
   btn.setAttribute('aria-selected', String(idx === cmdPaletteActiveIdx));
   const left = el('span', 'cmd-palette-item-left');
-  const ico = el('span', 'cmd-palette-item-ico', item.icon || '›');
+  const ico = el('span', 'cmd-palette-item-ico');
   ico.setAttribute('aria-hidden', 'true');
+  ico.append(createKubaiIcon(item.kubIcon || 'chevron', { size: 'sm' }));
   const txt = el('span', 'cmd-palette-item-text');
   const titleSpan = el('span', 'cmd-palette-item-title');
   const segs = (!item.isQuickCmd && query.trim() && typeof splitHighlightSegments === 'function')
@@ -14268,7 +14475,7 @@ try {
 function syncInstrumentsToggle() {
  const btn = $('toggleInstruments');
  if (!btn) return;
- btn.textContent = instrumentsCollapsed ? t('지표 ▾','Metrics ▾') : t('지표 ▴','Metrics ▴');
+ setKubBtnLabel(btn, instrumentsCollapsed ? t('지표 ▾','Metrics ▾') : t('지표 ▴','Metrics ▴'));
  btn.setAttribute('aria-pressed', String(!instrumentsCollapsed));
  btn.setAttribute('aria-expanded', String(!instrumentsCollapsed));
  btn.title = instrumentsCollapsed ? t('상단 지표 바 펼치기','Show metrics bar') : t('상단 지표 바 접기','Hide metrics bar');
@@ -18768,10 +18975,10 @@ let inspectorReturnFocus = null;
 const expandedTaskLogs = new Set();
 let openFollowupTaskId = null;
 const BOARD_STATUSES = [
- {id:'queued', icon:'⏳', ko:'대기', en:'Queued', bodyId:'colBodyQueued', cntId:'colCntQueued'},
- {id:'in_progress', icon:'⚡', ko:'진행 중', en:'In Progress', bodyId:'colBodyProgress', cntId:'colCntProgress'},
- {id:'review', icon:'👀', ko:'확인 필요', en:'Review', bodyId:'colBodyReview', cntId:'colCntReview'},
- {id:'done', icon:'✅', ko:'완료', en:'Done', bodyId:'colBodyDone', cntId:'colCntDone'},
+ {id:'queued', icon:'⏳', kubIcon:'clock', ko:'대기', en:'Queued', bodyId:'colBodyQueued', cntId:'colCntQueued'},
+ {id:'in_progress', icon:'⚡', kubIcon:'bolt', ko:'진행 중', en:'In Progress', bodyId:'colBodyProgress', cntId:'colCntProgress'},
+ {id:'review', icon:'👀', kubIcon:'eye', ko:'확인 필요', en:'Review', bodyId:'colBodyReview', cntId:'colCntReview'},
+ {id:'done', icon:'✅', kubIcon:'check', ko:'완료', en:'Done', bodyId:'colBodyDone', cntId:'colCntDone'},
 ];
 function boardTasks() {
  return displayed && Array.isArray(displayed.tasks) ? displayed.tasks : [];
@@ -19149,8 +19356,10 @@ function renderBoardListTable(visibleTasks, peerById, allTasksLength) {
 
   const tdPrio = document.createElement('td');
   const prio = String(tk.priority || 'normal').toLowerCase();
-  const prioLbl = prio === 'high' ? t('🔥 높음', '🔥 High') : (prio === 'low' ? t('낮음', 'Low') : t('보통', 'Normal'));
-  tdPrio.append(el('span', 'board-prio-pill' + (prio === 'high' ? ' is-high' : ''), prioLbl));
+  const prioSpan = el('span', 'board-prio-pill' + (prio === 'high' ? ' is-high' : ''));
+  if (prio === 'high') prioSpan.append(createKubaiIcon('flame', { size: 'sm' }));
+  prioSpan.append(el('span', 'kub-lbl', prio === 'high' ? t('높음', 'High') : (prio === 'low' ? t('낮음', 'Low') : t('보통', 'Normal'))));
+  tdPrio.append(prioSpan);
 
   const tdAssignees = document.createElement('td');
   const assignees = Array.isArray(tk.assignees) ? tk.assignees : [];
@@ -19382,8 +19591,9 @@ function renderBoard() {
   mobTabs.hidden = isListMode || isTimelineMode || isSwimlaneMode;
   mobTabs.replaceChildren();
   for (const st of [BOARD_STATUSES[2], BOARD_STATUSES[1], BOARD_STATUSES[0], BOARD_STATUSES[3]]) {
-   const tb = el('button','',st.icon + ' ' + t(st.ko, st.en) + ' (' + grouped[st.id].length + ')');
+   const tb = el('button','');
    tb.type = 'button';
+   tb.append(createKubaiIcon(st.kubIcon || 'board', { size: 'sm' }), el('span', 'kub-lbl', t(st.ko, st.en) + ' (' + grouped[st.id].length + ')'));
    tb.setAttribute('role','tab');
    tb.setAttribute('aria-selected', String(boardMobileStatus === st.id));
    tb.addEventListener('click',() => { boardMobileStatus = st.id; boardMobilePicked = true; renderBoard(); });
@@ -19467,7 +19677,8 @@ function renderBoard() {
   if (tk.priority === 'high') metaLeft.append(el('span','task-tag high',t('높음','high')));
   const clStats = typeof parseMarkdownChecklist === 'function' ? parseMarkdownChecklist(tk.description) : { total: 0, done: 0 };
   if (clStats.total > 0) {
-   const clBadge = el('span', 'task-tag task-cl-badge' + (clStats.done === clStats.total ? ' is-complete' : ''), '☑ ' + clStats.done + '/' + clStats.total);
+   const clBadge = el('span', 'task-tag task-cl-badge' + (clStats.done === clStats.total ? ' is-complete' : ''));
+   clBadge.append(createKubaiIcon('check', { size: 'sm' }), el('span', 'kub-lbl', clStats.done + '/' + clStats.total));
    clBadge.title = t('하위 체크리스트 ' + clStats.done + '/' + clStats.total + ' 완료', 'Subtasks ' + clStats.done + '/' + clStats.total + ' completed');
    metaLeft.append(clBadge);
   }
@@ -20292,9 +20503,9 @@ function syncGithubStarUi() {
  if (banner) banner.hidden = !shouldShowGithubStarBanner();
  if ($('installStarBox')) $('installStarBox').hidden = starred;
  if ($('updateStarBox')) $('updateStarBox').hidden = starred;
- const setT = (id, ko, en) => { const n = $(id); if (n) n.textContent = t(ko, en); };
- setT('starBannerText', '⭐ peers-bridge가 도움이 되셨나요? GitHub Star 하나가 오픈소스 개발에 큰 힘이 됩니다.', '⭐ Enjoying peers-bridge? A GitHub Star helps support open-source development.');
- setT('starBannerGo', '⭐ GitHub Star', '⭐ Star on GitHub');
+ const setT = (id, ko, en) => { setKubBtnLabel(id, t(ko, en)); };
+ setT('starBannerText', 'peers-bridge가 도움이 되셨나요? GitHub Star 하나가 오픈소스 개발에 큰 힘이 됩니다.', 'Enjoying peers-bridge? A GitHub Star helps support open-source development.');
+ setT('starBannerGo', 'GitHub Star', 'Star on GitHub');
  setT('starBannerAlready', '이미 했어요', 'Already starred');
  setT('installStarTitle', '⭐ GitHub Star로 응원해 주세요', '⭐ Support with a GitHub Star');
  setT('installStarDesc', 'peers-bridge가 유용하셨다면 GitHub 저장소에 Star를 눌러주세요. 이미 누르셨다면 제외할 수 있습니다.', 'If peers-bridge is useful, consider starring it on GitHub. Already starred? Dismiss anytime.');
@@ -20322,7 +20533,7 @@ syncGithubStarUi();
 function renderMobileMenuSheet() {
  const list = $('mobileMenuList');
  if (!list) return;
- if ($('mobileMenuTitle')) $('mobileMenuTitle').textContent = t('☰ 전체 메뉴', '☰ All Menu');
+ setKubBtnLabel('mobileMenuTitle', t('전체 메뉴', 'All Menu'));
  if ($('mobileMenuHint')) $('mobileMenuHint').textContent = t('상단 아이콘을 길게 누르면 이름을 바로 볼 수 있습니다.', 'Long-press any top icon to preview its label.');
  const pushOn = $('pushToggle') && $('pushToggle').getAttribute('aria-pressed') === 'true';
  const instOpen = !document.querySelector('.chrome')?.classList.contains('instruments-collapsed');
@@ -20330,29 +20541,32 @@ function renderMobileMenuSheet() {
  const unreadTxt = !$('messengerUnread')?.hidden ? $('messengerUnread').textContent : '';
  const reviewTxt = !$('boardReviewBadge')?.hidden ? $('boardReviewBadge').textContent : '';
  const items = [
-  { ico: '⌘', label: t('명령 팔레트 (빠른 이동)', 'Command Palette'), meta: '⌘K', action: () => { openCommandPalette(); } },
-  { ico: '💬', label: t('대화방 열기', 'Open Messenger'), meta: unreadTxt ? t(`미읽음 ${unreadTxt}`, `${unreadTxt} unread`) : '', target: 'openMessenger' },
-  { ico: '📋', label: t('업무 현황판', 'Task Board'), meta: reviewTxt ? t(`확인필요 ${reviewTxt}`, `${reviewTxt} review`) : (boardOpen ? t('열림', 'Open') : ''), target: 'toggleBoard' },
-  { ico: '＋', label: t('새 봇 추가', 'Add New Bot'), meta: '', target: 'newPeer' },
-  { ico: '🧭', label: t('시작 가이드', 'Quick Start Guide'), meta: '', target: 'openOnboardingBtn' },
-  { ico: '📊', label: t('상단 지표 바', 'Top Metrics Bar'), meta: instOpen ? t('열림', 'Shown') : t('접힘', 'Hidden'), target: 'toggleInstruments' },
-  { ico: '🤖', label: t('봇 관리', 'Bot Manager'), meta: inspOpen ? t('열림', 'Open') : t('닫힘', 'Closed'), target: 'toggleInspector' },
-  { ico: '🎙️', label: t('음성 · 목소리 · 통화 설정', 'Voice & Call Settings'), meta: '', action: () => { void openVoiceSettingsDialog(); } },
-  { ico: '📞', label: t('전화·문자(010) 연동', 'Phone · SMS (010) Bridge'), meta: telephonyConfigCache?.enabled ? t('켜짐', 'ON') : t('꺼짐', 'OFF'), action: () => { void openTelephonySettingsDialog(); } },
-  ...(isStandalonePwa() ? [] : [{ ico: '📲', label: t('스마트폰·PC 앱 설치', 'Install App'), meta: deferredInstallPrompt ? t('1클릭 가능', '1-tap ready') : t('안내 보기', 'Guide'), target: 'installAppBtn' }]),
-  { ico: '⬆️', label: t('앱 · 허브 업데이트', 'App & Hub Updates'), meta: hubVersionInfo && hubVersionInfo.server_update_available ? t('새 버전 있음!', 'Update!') : (hubVersionInfo ? 'v' + hubVersionInfo.server_version : t('확인', 'Check')), target: 'updateAppBtn' },
-  { ico: '🔔', label: t('푸시 알림 설정', 'Push Notifications'), meta: pushOn ? t('켜짐', 'On') : t('꺼짐', 'Off'), target: 'pushToggle' },
-  { ico: paused ? '▶️' : '⏸️', label: paused ? t('화면 자동 새로고침 재개', 'Resume Live View') : t('화면 자동 새로고침 일시정지', 'Pause Live View'), meta: paused ? t('일시정지됨', 'Paused') : 'LIVE', target: 'pause' },
-  { ico: '🔑', label: t('허브 연결 설정', 'Hub Connection'), meta: '', target: 'tokenButton' },
-  { ico: '🌐', label: t('언어 전환', 'Switch Language'), meta: lang === 'ko' ? '한국어 → EN' : 'EN → 한국어', target: 'langToggle' },
-  { ico: theme === 'light' ? '🌙' : '☀️', label: t('화면 테마 전환', 'Switch Theme'), meta: theme === 'light' ? t('라이트', 'Light') : t('다크', 'Dark'), target: 'themeToggle' },
+  { kubIcon: 'command', label: t('명령 팔레트 (빠른 이동)', 'Command Palette'), meta: '⌘K', action: () => { openCommandPalette(); } },
+  { kubIcon: 'chat', label: t('대화방 열기', 'Open Messenger'), meta: unreadTxt ? t(`미읽음 ${unreadTxt}`, `${unreadTxt} unread`) : '', target: 'openMessenger' },
+  { kubIcon: 'board', label: t('업무 현황판', 'Task Board'), meta: reviewTxt ? t(`확인필요 ${reviewTxt}`, `${reviewTxt} review`) : (boardOpen ? t('열림', 'Open') : ''), target: 'toggleBoard' },
+  { kubIcon: 'plus', label: t('새 봇 추가', 'Add New Bot'), meta: '', target: 'newPeer' },
+  { kubIcon: 'compass', label: t('시작 가이드', 'Quick Start Guide'), meta: '', target: 'openOnboardingBtn' },
+  { kubIcon: 'chart', label: t('상단 지표 바', 'Top Metrics Bar'), meta: instOpen ? t('열림', 'Shown') : t('접힘', 'Hidden'), target: 'toggleInstruments' },
+  { kubIcon: 'bot', label: t('봇 관리', 'Bot Manager'), meta: inspOpen ? t('열림', 'Open') : t('닫힘', 'Closed'), target: 'toggleInspector' },
+  { kubIcon: 'mic', label: t('음성 · 목소리 · 통화 설정', 'Voice & Call Settings'), meta: '', action: () => { void openVoiceSettingsDialog(); } },
+  { kubIcon: 'phone', label: t('전화·문자(010) 연동', 'Phone · SMS (010) Bridge'), meta: telephonyConfigCache?.enabled ? t('켜짐', 'ON') : t('꺼짐', 'OFF'), action: () => { void openTelephonySettingsDialog(); } },
+  ...(isStandalonePwa() ? [] : [{ kubIcon: 'mobile-install', label: t('스마트폰·PC 앱 설치', 'Install App'), meta: deferredInstallPrompt ? t('1클릭 가능', '1-tap ready') : t('안내 보기', 'Guide'), target: 'installAppBtn' }]),
+  { kubIcon: 'update-arrow', label: t('앱 · 허브 업데이트', 'App & Hub Updates'), meta: hubVersionInfo && hubVersionInfo.server_update_available ? t('새 버전 있음!', 'Update!') : (hubVersionInfo ? 'v' + hubVersionInfo.server_version : t('확인', 'Check')), target: 'updateAppBtn' },
+  { kubIcon: 'bell', label: t('푸시 알림 설정', 'Push Notifications'), meta: pushOn ? t('켜짐', 'On') : t('꺼짐', 'Off'), target: 'pushToggle' },
+  { kubIcon: paused ? 'play' : 'pause', label: paused ? t('화면 자동 새로고침 재개', 'Resume Live View') : t('화면 자동 새로고침 일시정지', 'Pause Live View'), meta: paused ? t('일시정지됨', 'Paused') : 'LIVE', target: 'pause' },
+  { kubIcon: 'key', label: t('허브 연결 설정', 'Hub Connection'), meta: '', target: 'tokenButton' },
+  { kubIcon: 'globe', label: t('언어 전환', 'Switch Language'), meta: lang === 'ko' ? '한국어 → EN' : 'EN → 한국어', target: 'langToggle' },
+  { kubIcon: theme === 'light' ? 'moon' : 'sun', label: t('화면 테마 전환', 'Switch Theme'), meta: theme === 'light' ? t('라이트', 'Light') : t('다크', 'Dark'), target: 'themeToggle' },
  ];
  list.textContent = '';
  for (const item of items) {
   const b = el('button', 'mob-sheet-item');
   b.type = 'button';
   const left = el('span', 'mob-sheet-left');
-  left.append(el('span', 'mob-sheet-ico', item.ico), el('span', '', item.label));
+  const icoSpan = el('span', 'mob-sheet-ico');
+  icoSpan.setAttribute('aria-hidden', 'true');
+  icoSpan.append(createKubaiIcon(item.kubIcon));
+  left.append(icoSpan, el('span', 'kub-lbl', item.label));
   b.append(left);
   if (item.meta) b.append(el('span', 'mob-sheet-meta', item.meta));
   b.addEventListener('click', () => {
@@ -20414,7 +20628,7 @@ function renderUpdateUi() {
  const btnLbl = $('updateAppBtnLabel'), badge = $('updateAppBadge');
  if (info && btnLbl) {
   btnLbl.textContent = info.server_update_available
-   ? t('⬆️ 업데이트', '⬆️ Update')
+   ? t('업데이트', 'Update')
    : ('v' + info.server_version);
  }
  if (badge) badge.hidden = !(info && info.server_update_available);
@@ -21890,7 +22104,8 @@ function syncPeerVoicePreviewBtn(playing) {
  const btn = $('previewPeerVoiceBtn');
  if (!btn) return;
  btn.classList.toggle('playing', peerVoicePreviewPlaying);
- btn.textContent = peerVoicePreviewPlaying ? t('⏹ 중지', '⏹ Stop') : t('▶ 미리듣기', '▶ Preview');
+ setKubSlotIcon(btn, peerVoicePreviewPlaying ? 'stop' : 'play', 'sm');
+ setKubBtnLabel(btn, peerVoicePreviewPlaying ? t('중지', 'Stop') : t('미리듣기', 'Preview'));
 }
 if ($('editPeerVoice')) {
  $('editPeerVoice').addEventListener('change', () => {
@@ -23638,8 +23853,10 @@ function renderBoardSwimlanes(visible, allTasksLength, createBoardCard) {
    wireSwimlaneDropZone(col);
    const colHead = el('header', 'board-col-head');
    const stTasks = (lane.byStatus && lane.byStatus[st.id]) ? lane.byStatus[st.id] : [];
+   const colTitle = el('span', 'board-col-title');
+   colTitle.append(createKubaiIcon(st.kubIcon || 'board', { size: 'sm' }), el('span', 'kub-lbl', t(st.ko, st.en)));
    colHead.append(
-    el('span', 'board-col-title', st.icon + ' ' + t(st.ko, st.en)),
+    colTitle,
     el('span', 'board-col-cnt', String(stTasks.length))
    );
    const colBody = el('div', 'board-col-body');
@@ -24263,23 +24480,23 @@ if ($('codeArtifactDialog')) {
 }
 
 function syncR4StaticLang() {
- const setNodeTxt = (id, ko, en) => { const n = $(id); if (n) n.textContent = t(ko, en); };
+ const setNodeTxt = (id, ko, en) => { setKubBtnLabel(id, t(ko, en)); };
  const setNodeAria = (id, ko, en) => { const n = $(id); if (n) n.setAttribute('aria-label', t(ko, en)); };
  const setNodePh = (id, ko, en) => { const n = $(id); if (n) n.placeholder = t(ko, en); };
 
  setNodeAria('boardGroupBar', '업무 그룹 기준', 'Task grouping controls');
  setNodeTxt('boardGroupLabel', '그룹 기준', 'Group by');
  setNodeAria('boardGroupBy', '업무 그룹 기준 선택', 'Select task grouping mode');
- setNodeTxt('boardGroupStatusBtn', '📊 상태', '📊 Status');
+ setNodeTxt('boardGroupStatusBtn', '상태', 'Status');
  setNodeAria('boardGroupStatusBtn', '상태별 보기', 'Group by status');
- setNodeTxt('boardGroupPriorityBtn', '🔥 우선순위', '🔥 Priority');
+ setNodeTxt('boardGroupPriorityBtn', '우선순위', 'Priority');
  setNodeAria('boardGroupPriorityBtn', '우선순위별 스윔레인', 'Group by priority swimlanes');
- setNodeTxt('boardGroupAssigneeBtn', '🤖 담당 봇', '🤖 Assignee');
+ setNodeTxt('boardGroupAssigneeBtn', '담당 봇', 'Assignee');
  setNodeAria('boardGroupAssigneeBtn', '담당 봇별 스윔레인', 'Group by assignee swimlanes');
  setNodeAria('boardSwimlanes', '스윔레인 보드', 'Swimlane board');
 
  setNodeAria('taskInspectorChecklistSection', '하위 체크리스트', 'Checklist subtasks');
- setNodeTxt('taskInspectorChecklistLbl', '☑ 체크리스트', '☑ Checklist');
+ setNodeTxt('taskInspectorChecklistLbl', '체크리스트', 'Checklist');
  setNodePh('taskInspectorSubtaskInput', '+ 하위 할 일 추가…', '+ Add subtask…');
  setNodeAria('taskInspectorSubtaskInput', '하위 할 일 추가', 'Add subtask');
  setNodeTxt('taskInspectorSubtaskAdd', '+ 추가', '+ Add');
@@ -24288,7 +24505,7 @@ function syncR4StaticLang() {
  setNodeAria('ktmGalleryBtn', '미디어·파일·링크 갤러리', 'Open Media, Files & Links gallery');
  if ($('ktmGalleryBtn')) $('ktmGalleryBtn').title = t('미디어 · 파일 · 링크', 'Media, Files & Links');
  setNodeAria('ktmGalleryDrawer', '대화방 미디어·파일·링크', 'Room media, files & links gallery');
- setNodeTxt('ktmGalleryTitle', '🗂 미디어 · 파일 · 링크', '🗂 Media, Files & Links');
+ setNodeTxt('ktmGalleryTitle', '미디어 · 파일 · 링크', 'Media, Files & Links');
  setNodeAria('ktmGalleryClose', '갤러리 닫기', 'Close gallery drawer');
  setNodeAria('ktmGalleryTabs', '갤러리 항목 필터', 'Filter gallery items');
  const setGalleryTabLbl = (id, ko, en, ariaKo, ariaEn) => {
@@ -24303,9 +24520,9 @@ function syncR4StaticLang() {
  setGalleryTabLbl('ktmGalleryTabLinks', '링크', 'Links', '링크 보기', 'Show links');
 
  setNodeAria('ktmSplitPane', '분할 보조 패널', 'Split side pane');
- setNodeTxt('ktmSplitModeBoardBtn', '📋 보드', '📋 Board');
+ setNodeTxt('ktmSplitModeBoardBtn', '보드', 'Board');
  setNodeAria('ktmSplitModeBoardBtn', '업무 보드 분할 보기', 'Split view: Task Board');
- setNodeTxt('ktmSplitModeRoomBtn', '💬 방 비교', '💬 Room');
+ setNodeTxt('ktmSplitModeRoomBtn', '방 비교', 'Room');
  setNodeAria('ktmSplitModeRoomBtn', '보조 대화방 분할 보기', 'Split view: Secondary Room');
  setNodeAria('ktmSplitCloseBtn', '분할 패널 닫기', 'Close split pane');
  setNodeTxt('ktmSplitOpenBoardBtn', '전체 보드', 'Full Board');
@@ -24314,10 +24531,10 @@ function syncR4StaticLang() {
  const splitBoardOpts = $('ktmSplitBoardFilter') ? $('ktmSplitBoardFilter').options : [];
  for (const opt of splitBoardOpts) {
   if (opt.value === 'all') opt.textContent = t('전체 상태', 'All statuses');
-  else if (opt.value === 'queued') opt.textContent = t('⏳ 대기', '⏳ Queued');
-  else if (opt.value === 'in_progress') opt.textContent = t('⚡ 진행 중', '⚡ In Progress');
-  else if (opt.value === 'review') opt.textContent = t('👀 확인 필요', '👀 Review');
-  else if (opt.value === 'done') opt.textContent = t('✅ 완료', '✅ Done');
+  else if (opt.value === 'queued') opt.textContent = t('대기', 'Queued');
+  else if (opt.value === 'in_progress') opt.textContent = t('진행 중', 'In Progress');
+  else if (opt.value === 'review') opt.textContent = t('확인 필요', 'Review');
+  else if (opt.value === 'done') opt.textContent = t('완료', 'Done');
  }
  setNodePh('ktmSplitQuickAddInput', '+ 빠른 업무 추가…', '+ Quick-add task…');
  setNodeAria('ktmSplitQuickAddInput', '분할 패널에서 빠른 업무 추가', 'Quick-add task in split pane');
@@ -24327,13 +24544,13 @@ function syncR4StaticLang() {
  setNodeTxt('ktmSplitSwitchRoomBtn', '이 방으로', 'Switch to this room');
  setNodeAria('ktmSplitSwitchRoomBtn', '선택한 보조 대화방으로 전환', 'Switch to selected secondary room');
 
- setNodeTxt('codeArtifactViewDiagramBtn', '📊 다이어그램', '📊 Diagram');
+ setNodeTxt('codeArtifactViewDiagramBtn', '다이어그램', 'Diagram');
  setNodeAria('codeArtifactViewDiagramBtn', '렌더링된 다이어그램 보기', 'View rendered diagram');
- setNodeTxt('codeArtifactViewSourceBtn', '</> 소스', '</> Source');
+ setNodeTxt('codeArtifactViewSourceBtn', '소스', 'Source');
  setNodeAria('codeArtifactViewSourceBtn', '원본 소스 코드 보기', 'View source code');
- setNodeTxt('codeArtifactCopyBtn', '📋 복사', '📋 Copy');
+ setNodeTxt('codeArtifactCopyBtn', '복사', 'Copy');
  setNodeAria('codeArtifactCopyBtn', '아티팩트 코드 복사', 'Copy artifact code');
- setNodeTxt('codeArtifactDownloadBtn', '⬇ 다운로드', '⬇ Download');
+ setNodeTxt('codeArtifactDownloadBtn', '다운로드', 'Download');
  setNodeAria('codeArtifactDownloadBtn', '아티팩트 파일 다운로드', 'Download artifact file');
  setNodeAria('codeArtifactCloseBtn', '코드 아티팩트 창 닫기', 'Close code artifact inspector');
 
@@ -24462,14 +24679,16 @@ function renderActivityFeed() {
   return;
  }
  const nowMs = Date.now();
- const kindIcon = { messages: '💬', tasks: '📋', approvals: '🔔', peers: '🤖' };
+ const kindKubIcon = { messages: 'chat', tasks: 'board', approvals: 'bell', peers: 'bot' };
  for (const it of visible) {
   const btn = el('button', 'af-item');
   btn.type = 'button';
   btn.dataset.afKind = it.kind;
   const main = el('div', 'af-item-main');
   const top = el('div', 'af-item-top');
-  top.append(el('span', 'af-item-title', (kindIcon[it.kind] || '•') + ' ' + it.title));
+  const titleSpan = el('span', 'af-item-title');
+  titleSpan.append(createKubaiIcon(kindKubIcon[it.kind] || 'bolt', { size: 'sm' }), el('span', 'kub-lbl', it.title));
+  top.append(titleSpan);
   if (it.badge) top.append(el('span', 'af-item-badge' + (it.urgent ? ' is-urgent' : ''), it.badge));
   main.append(top);
   if (it.detail) main.append(el('span', 'af-item-detail', it.detail));
@@ -24742,15 +24961,15 @@ if ($('ktmNextUnreadBtn')) {
 }
 
 function syncR5StaticLang() {
- const setNodeTxt = (id, ko, en) => { const n = $(id); if (n) n.textContent = t(ko, en); };
+ const setNodeTxt = (id, ko, en) => { setKubBtnLabel(id, t(ko, en)); };
  const setNodeAria = (id, ko, en) => { const n = $(id); if (n) n.setAttribute('aria-label', t(ko, en)); };
  const setNodePh = (id, ko, en) => { const n = $(id); if (n) n.placeholder = t(ko, en); };
- setNodeTxt('boardViewTimeline', '🗓 타임라인', '🗓 Timeline');
+ setNodeTxt('boardViewTimeline', '타임라인', 'Timeline');
  setNodeAria('boardViewTimeline', '타임라인 보기', 'Timeline view');
  setNodeAria('boardTimelineWrap', '업무 타임라인', 'Task timeline');
  setNodeTxt('activityFeedBtnLabel', '활동', 'Activity');
  setNodeAria('activityFeedBtn', '워크스페이스 활동 피드 열기', 'Open workspace activity feed');
- setNodeTxt('activityFeedTitle', '⚡ 워크스페이스 활동 피드', '⚡ Workspace Activity Feed');
+ setNodeTxt('activityFeedTitle', '워크스페이스 활동 피드', 'Workspace Activity Feed');
  setNodeAria('activityFeedCloseBtn', '활동 피드 닫기', 'Close activity feed');
  setNodeTxt('afTabAll', '전체', 'All');
  setNodeTxt('afTabMessages', '메시지', 'Messages');
@@ -25091,7 +25310,7 @@ function syncR5StaticLang() {
   if (dismissed) return;
   const wsSnap = typeof buildWorkspaceOnboardingSnapshot === 'function' ? buildWorkspaceOnboardingSnapshot() : {};
   const computed = computeWorkspaceOnboardingSteps(wsSnap);
-  if ($('onboardingCardTitle')) $('onboardingCardTitle').textContent = t('🧭 빠른 시작 체크리스트', '🧭 Quick Start Checklist');
+  setKubBtnLabel('onboardingCardTitle', t('빠른 시작 체크리스트', 'Quick Start Checklist'));
   if (prog) prog.textContent = computed.completedCount + ' / ' + computed.total;
   if ($('onboardingCardProgressTrack')) {
    $('onboardingCardProgressTrack').setAttribute('aria-valuemax', String(computed.total));
@@ -25401,7 +25620,9 @@ function syncR5StaticLang() {
    const row = el('button', 'today-jump-row');
    row.type = 'button';
    row.setAttribute('aria-label', item.title + ' — ' + item.meta);
-   row.append(el('span', '', (item.kind === 'approval' ? '🔔 ' : (item.kind === 'task' ? '🔥 ' : '💬 ')) + item.title), el('span', 'kt-read-chip', item.meta));
+   const lead = el('span', '');
+   lead.append(createKubaiIcon(item.kind === 'approval' ? 'bell' : (item.kind === 'task' ? 'flame' : 'chat'), { size: 'sm' }), el('span', 'kub-lbl', item.title));
+   row.append(lead, el('span', 'kt-read-chip', item.meta));
    row.addEventListener('click', () => navigateToWorkspaceTarget(item.target));
    jumpList.append(row);
   }
@@ -26750,6 +26971,7 @@ document.addEventListener('keydown', ev => {
 });
 syncMoreToolsDot();
 
+hydrateKubaiIconSlots(document);
 setBoardMode(boardOpen, false);
 applyStaticLang();
 renderTopology(); bootstrap();
