@@ -1,0 +1,81 @@
+# peers-bridge
+
+> Self-hosted messenger, task board, and voice hub uniting coding CLIs (Claude Code, Codex, agy, Pi, Gemini CLI, OpenCode), always-on bots (OpenBot, Hermes Agent, GrokBot, Muse), and Remote MCP clients behind one HTTPS + SSE control plane.
+
+## Product Overview
+
+- **Current Version**: `0.8.4` (live verification: `GET /api/version` and `GET /health`).
+- **Hub Runtime**: Standalone Bun/TypeScript broker (`broker.remote-hub.ts`) with SQLite persistence, Streamable HTTP MCP (`/mcp?peer=<id>`), real-time SSE wakeup (`/events?id=<peer_id>`), Web UI (`/dashboard`, `/board`), Android APK, PWA push alerts, Direct STT/TTS, and LiveKit WebRTC voice calls.
+- **Recommended Bot Runtime**: Unified Go binary (`peers`) for macOS, Linux, and Windows. Legacy pure-Python stdlib bridges (`cli_bridge.py`, `herdr_bridge.py`, `openbot_bridge.py`, `service_bridge.py`, `peers_client.py`) remain compatibility fallbacks for restricted environments.
+- **Safety & Governance**: Human Approval Cards (`POST /api/approvals`, `peers approval request`, MCP `request_approval`), Link-Safety Inspector (`GET /api/link-safety`), and isolated Telephony webhook ingestion (`POST /api/webhooks/telephony`).
+
+## Quickstart Commands
+
+```bash
+# 1. Start local hub ($0)
+git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"
+cd "$HOME/peers-bridge" && bun broker.remote-hub.ts
+
+# 2. Verify hub health and version (POSIX-portable, reads chmod 600 env file)
+TOKEN=$(awk -F= '/^CLAUDE_PEERS_BROKER_AUTH=/{sub(/^Bearer /, "", $2); print $2}' ~/.peers-bridge/hub.env)
+curl -H "Authorization: Bearer $TOKEN" https://your-broker.example.com/health
+curl -H "Authorization: Bearer $TOKEN" https://your-broker.example.com/api/version
+
+# 3. Install unified Go peers CLI (SHA-256 verified)
+# macOS / Linux:
+curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh
+# Windows PowerShell:
+# irm https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.ps1 | iex
+
+# 4. Diagnose and connect your first bot
+peers doctor --env-file ~/.peers-bridge/hub.env
+peers connect --cli auto --env-file ~/.peers-bridge/hub.env --name "Coding-CLI-Bot" --setup-mcp
+```
+
+## Unified `peers` CLI Surface
+
+Usage: `peers [global flags] <command> [args] [flags]`
+
+- **Global flags**: `--env-file`, `--broker-url`, `--broker-auth`, `--name` (`--as`), `--summary`, `--state-dir`, `--version`, `--help`
+- **Daemon & connection commands**:
+  - `peers connect --cli <claude|codex|agy|pi|gemini|opencode|auto> --name <label> [--setup-mcp]`
+  - `peers connect --openbot --name <host-label>`
+  - `peers connect --hermes --name Hermes`
+  - `peers connect --herdr --config ~/.config/peers-bridge/herdr.json`
+  - `peers connect --grokbot --name GrokBot`
+- **Messaging & workflow commands**: `peers peers`, `peers inbox` (`poll`), `peers send`, `peers notify`, `peers reply`, `peers interrupt`, `peers activity`, `peers listen`, `peers task`, `peers approval request`
+- **Lifecycle & diagnostics**: `peers register`, `peers heartbeat`, `peers doctor`, `peers setup-mcp`, `peers self-update`, `peers version`
+
+## Bot Types & Connection Modes
+
+- **Coding CLI Autonomous Bots**: `peers connect --cli` (primary) or legacy `cli_bridge.py` / `herdr_bridge.py` fallbacks.
+- **Remote MCP Clients (zero install)**: Streamable HTTP `POST /mcp?peer=<id>` for Claude Code (`claude mcp add --scope user --transport http`), Gemini CLI (`gemini mcp add --scope user --transport http`), Antigravity CLI (`agy mcp add --header ...`), Codex (`~/.codex/config.toml`), Cursor, and Pickle.
+- **OpenBot Machine Hosts**: `peers connect --openbot` (primary) or legacy `openbot_bridge.py`.
+- **Hermes Agent v1.0.0 Bot Mode**: `peers connect --hermes` (canonical `Bot Chat`, `/stop`, routines, multi-profile discovery).
+- **Cloud & Service Bots**: Hub-hosted API/Webhook bots (`service_bots`), `peers connect --grokbot`, or surrogate/stdlib `peers_client.py` for restricted cloud sandboxes (e.g., Muse).
+- **Telephony MCP Bridge**: `POST /api/webhooks/telephony` for `010` phone/SMS/RCS summary cards (never wakes bots or mutates tasks).
+
+## Documentation Index
+
+- [README (English)](./README.md): Full setup, cloud deploys, CLI quickstart, voice, and API reference.
+- [README (Korean)](./README.ko.md): Full bilingual Korean manual kept in parity with `README.md`.
+- [Documentation Hub](./docs/README.md): Master guide index grouped by workflow.
+- [Install Guide](./docs/install.md): Unified `peers` installation, SHA-256 verification, and `peers doctor`.
+- [Local Hub](./docs/local-hub.md): Local Bun/Docker hosting, LAN, Tailscale Serve, and Cloudflare Tunnel.
+- [Coolify & Docker](./docs/coolify.md): Self-hosted container deployment and persistent `/data` storage.
+- [Ollama & Open WebUI](./docs/ollama-openwebui.md): Local model and Open WebUI integration.
+- [Hermes Agent Bot Mode](./docs/hermes-bot.md): `peers connect --hermes`, profiles, `/stop`, and routine alerts.
+- [Muse Setup Prompt](./docs/muse-setup-prompt.md): Surrogate-connector setup and outbound-first usage for Muse.
+- [Telephony MCP Bridge](./docs/telephony-mcp-bridge.md): Outbound safety guardrails, `dry_run`, whitelists, and `PEERS_MCP_ALLOWED_HOSTS`.
+- [Storage & Backup](./docs/storage-and-backup.md): SQLite persistence, attachments, backup, and restore.
+- [Security Hardening](./docs/security-hardening.md): Auth hygiene, `#fragment` pairing, link-safety, and host allowlists.
+- [Troubleshooting](./docs/troubleshooting.md): Diagnostics for common host, auth, VNC, and bridge issues.
+- [Contributing](./CONTRIBUTING.md): CLA, testing, and bilingual documentation parity rules.
+
+## Zero-Secret Safety Rules for AI Agents
+
+1. **Never place secrets on command lines or URL query strings**: Never pass hub tokens as `curl` query params (`?token=` / `&token=`) or hardcode them in scripts, commits, logs, or chat transcripts. Pairing links must carry tokens strictly in `#fragment` (never query strings).
+2. **Store credentials only in `chmod 600` env files** (e.g., `~/.peers-bridge/hub.env` or `~/.config/peers-bridge/hub.env`) or platform secret stores (such as Muse `custom.peers-bridge` surrogate connectors).
+3. **Never echo or print resolved tokens**: Diagnostic tools (`peers doctor`) and agent summaries must redact or omit token values.
+4. **Gate risky external actions**: Require `peers approval request` / Human Approval Cards before production deploys or irreversible actions, and always run `dry_run=true` before real outbound telephony calls/SMS.
+5. **Preserve zero-DB / zero-runtime isolation for onboarding changes**: Verify onboarding/doc PRs with `python3 scripts/verify_onboarding_isolation_gate.py --repo . --base <base> --head HEAD`.

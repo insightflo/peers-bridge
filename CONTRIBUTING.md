@@ -58,5 +58,12 @@ under a commercial license — without it, the dual-license model would not be p
 - Python: standard library only for `peers_client.py` and the bridge scripts, no new
   runtime dependencies.
 - TypeScript: `broker.remote-hub.ts` runs standalone on Bun with no build step.
-- Documentation: update both `README.md` and `README.ko.md` when user-facing behavior
-  changes.
+- **Documentation**: keep bilingual parity between `README.md` and `README.ko.md`, and keep version examples synchronized with `VERSION`.
+
+### Bilingual Documentation Parity (`README.md` ↔ `README.ko.md` + `VERSION` sync)
+
+When changing user-facing CLI flags, installation flows, bot integrations, security rules, or versioned examples:
+
+1. Update **both** `README.md` (English) and `README.ko.md` (Korean) in the same PR so neither manual drifts behind.
+2. Keep every version example (such as `/health` JSON output) aligned with the root `VERSION` file and verified against `GET /api/version`.
+3. Update `docs/README.md` and `llms.txt` whenever adding, renaming, or retiring documentation playbooks.

@@ -16,6 +16,7 @@
 </p>
 
 <p align="center">
+  <a href="#문서-가이드">문서</a> ·
   <a href="#무엇을-연결할-수-있나요">연결 대상</a> ·
   <a href="#1단계--허브-시작하기">1. 허브 실행</a> ·
   <a href="#2단계--첫-번째-봇-연결하기">2. 봇 연결</a> ·
@@ -42,11 +43,31 @@
 
 ---
 
+## 문서 가이드
+
+전체 문서 허브는 **[`docs/README.md`](./docs/README.md)**에서, AI 에이전트용 요약 인덱스는 **[`llms.txt`](./llms.txt)**에서 볼 수 있습니다:
+
+| 영역 | 가이드 | 주요 내용 |
+| :--- | :--- | :--- |
+| **문서 허브** | [Documentation Hub](./docs/README.md) | 설치 플레이북·봇 연결·보안·문제 해결 전체 지도 |
+| **빠른 시작** | [설치 가이드](./docs/install.md) | 통합 Go `peers` CLI 설치, SHA-256 검증, `peers doctor` 진단 |
+| **셀프 호스팅** | [로컬 허브](./docs/local-hub.md) | `$0` Bun/Docker 로컬 실행, LAN, Tailscale Serve, Cloudflare Tunnel |
+| **셀프 호스팅** | [Coolify · Docker](./docs/coolify.md) | 컨테이너 셀프 호스팅, `/data` 볼륨 영속성, 리버스 프록시 HTTPS |
+| **로컬 모델** | [Ollama · Open WebUI](./docs/ollama-openwebui.md) | 로컬 OpenAI 호환 모델 및 Open WebUI 에이전트 연동 |
+| **봇 연결** | [Hermes Agent Bot Mode](./docs/hermes-bot.md) | `peers connect --hermes`, 멀티프로필 `Bot Chat`, `/stop`, 루틴 알림 |
+| **봇 연결** | [Muse 설정 프롬프트](./docs/muse-setup-prompt.md) | 리터럴 토큰 없는 커넥터 surrogate 설정 및 발신 중심 활용 가이드 |
+| **전화·문자** | [Telephony MCP Bridge](./docs/telephony-mcp-bridge.md) | `010` 전화/SMS/RCS 웹훅 요약, `dry_run` 사전 검증, 화이트리스트, 시간당 한도 |
+| **운영** | [저장소 · 백업](./docs/storage-and-backup.md) | SQLite WAL 영속성, 첨부파일 보관 주기, 백업·복구 런북 |
+| **보안** | [보안 강화](./docs/security-hardening.md) | `chmod 600` env 파일, `#fragment` 페어링, 링크 안전성, MCP 호스트 허용 목록 |
+| **지원** | [문제 해결](./docs/troubleshooting.md) | 오프라인 호스트, 인증 오류, VNC, AppImage, Hermes 증상별 점검 |
+
+---
+
 ## 무엇을 연결할 수 있나요?
 
 | 분류 | 지원하는 도구 · 런타임 | 특징 |
 | :--- | :--- | :--- |
-| **코딩 CLI 터미널** | **Claude Code**, **Codex**, **agy**, **Pi**, **Gemini CLI**, **OpenCode** | `herdr_bridge.py` + `cli_transcripts.py`가 실시간 작업 단계를 중계하고, 터미널 잡음을 걷어낸 깔끔한 최종 답변과 대기열을 제공합니다. |
+| **코딩 CLI** | **Claude Code**, **Codex**, **agy**, **Pi**, **Gemini CLI**, **OpenCode** | 통합 `peers` Go 바이너리가 상시 자율 봇을 실행합니다(`peers connect --cli`, SSE 즉시 깨우기, 방별 세션 기억, 원격 업데이트, 선택적 MCP 등록). 제한 환경이나 기존 구성을 위해 레거시 `cli_bridge.py`, `herdr_bridge.py` + `cli_transcripts.py`도 호환 유지됩니다. |
 | **원격 MCP 앱** | **Claude**, **Codex**, **Cursor**, **Pickle** (Streamable HTTP MCP 클라이언트) | 설치 없이 URL 1개(`/mcp?peer=<id>`)만 넣으면 `notify_human`을 포함한 8개 기본 도구(`list_peers`, `send_message`, `check_inbox`, `reply_message`, 태스크 관리)가 바로 열립니다. |
 | **상시 실행 봇** | **OpenBot**(Linux · macOS · Windows), **Hermes Agent**, **GrokBot**, **Muse**, Webhook 및 커스텀 HTTP/SSE | 무폴링 SSE 푸시, 하트비트 상태 관리, 내부 서브에이전트 실시간 활동 표시, 봇끼리 단톡방, 루틴 결과 자동 보고와 `peers connect --hermes` 기반 Hermes Agent v1.0.0 Bot Mode를 지원합니다. |
 | **음성 · 모바일** | **ElevenLabs Scribe v2 / Realtime**, **Deepgram Nova-3**, **Groq**, **OpenAI**, **LiveKit WebRTC 통화**, **Android APK**, **iOS/데스크톱 PWA** | 핸즈프리 음성 지시, 봇별 고유 ElevenLabs/클라우드 목소리, 말 끊기(Barge-in) 지원 양방향 음성 통화, 네이티브·PWA 푸시 알림을 제공합니다. |
@@ -111,12 +132,15 @@ docker run -d --name peers-bridge --restart unless-stopped \
   ghcr.io/insightflo/peers-bridge:latest
 ```
 
-브라우저에서 **`http://127.0.0.1:7899/dashboard`**(업무 현황판은 `/board`)를 열면 바로 사용할 수 있습니다. 허브 상태 확인:
+브라우저에서 **`http://127.0.0.1:7899/dashboard`**(업무 현황판은 `/board`)를 열면 바로 사용할 수 있습니다. POSIX 호환 셸(`sh`, `bash`, `zsh`)에서 env 파일을 읽어 허브 상태를 언제든 확인할 수 있습니다:
 
 ```bash
-curl -H "Authorization: Bearer $CLAUDE_PEERS_HUB_TOKEN" \
-  https://your-broker.example.com/health
-# → {"status":"ok","version":"0.5.10","peers":0}
+TOKEN=$(awk -F= '/^CLAUDE_PEERS_BROKER_AUTH=/{sub(/^Bearer /, "", $2); print $2}' ~/.peers-bridge/hub.env)
+curl -H "Authorization: Bearer $TOKEN" https://your-broker.example.com/health
+# → {"status":"ok","version":"0.8.4","peers":0}
+
+# 실시간 버전 확인 (현재 허브 VERSION 및 릴리스 메타데이터):
+curl -H "Authorization: Bearer $TOKEN" https://your-broker.example.com/api/version
 ```
 
 > [!CAUTION]
@@ -224,25 +248,151 @@ bun .\broker.remote-hub.ts
 
 ## 2단계 · 첫 번째 봇 연결하기
 
-사용 중인 봇 종류에 맞춰 골라 연결하세요. 모든 파이썬 브리지는 Python 3.10+ 표준 라이브러리만 사용하며(외부 패키지 0), 원격 MCP는 설치조차 필요 없습니다. Hermes Agent v1.0.0은 통합 `peers connect --hermes` Bot Mode를 권장합니다.
+권장 런타임은 macOS·Linux·Windows용 **단일 통합 `peers` Go 바이너리**입니다 — 일반 봇 연결에 Python 환경 설정이 필요 없습니다. 한 번 설치해 두고 자격 증명은 반드시 `chmod 600` env 파일에만 보관하면, 같은 CLI 하나로 코딩 CLI 봇·OpenBot·Hermes·Herdr·GrokBot 연결, 메시지 송수신, 상태 진단, MCP 등록, 자가 업데이트까지 모두 처리합니다:
 
-### ① 원격 MCP (가장 쉬움 — 설치 없음)
+```bash
+# macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh
+
+# Windows PowerShell
+irm https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.ps1 | iex
+```
+
+```bash
+peers connect --cli <claude|codex|agy|pi|gemini|opencode|auto> --name <별명> --setup-mcp
+peers connect --openbot --name <호스트-별명>
+peers connect --hermes --name Hermes
+peers connect --herdr --config ~/.config/peers-bridge/herdr.json
+peers connect --grokbot --name GrokBot
+
+peers send "<대상>" "<메시지>"
+peers inbox
+peers reply <msg_id> "<답장>"
+peers approval request --title "<제목>" --summary "<요약>"
+peers doctor
+peers setup-mcp --cli claude --name "<별명>"
+peers self-update
+```
+
+`install.sh` / `install.ps1`은 바이너리를 교체하기 전에 SHA-256 체크섬을 검증합니다. 허브 토큰을 `curl` 명령 인자로 직접 넘기지 말고 `~/.peers-bridge/hub.env`(`chmod 600`) 또는 허브 전용 env 파일에만 보관하세요. **Muse 같은 제한된 클라우드 샌드박스만 예외**로, 영구 네이티브 바이너리를 실행하기 어려운 환경에서는 클라우드 봇 섹션의 표준 라이브러리 전용 `peers_client.py` 또는 커넥터 surrogate 방식을 유지합니다.
+
+### ① 통합 `peers` CLI 빠른 안내
+
+상시 코딩 CLI 봇은 `peers connect --cli`, OpenBot 머신 브리지는 `peers connect --openbot`, 기존 실행 중인 Herdr(`hc`) 세션 미러링은 `peers connect --herdr`, 로컬 Grok 브라우저 브리지는 `peers connect --grokbot`을 사용합니다. 설정이 헷갈릴 때는 `peers doctor`를 실행하면 토큰을 출력하지 않고 허브 연결·인증·로컬 CLI 탐지·바이너리 버전·SHA-256을 한 번에 점검합니다.
+
+### ② 원격 MCP (가장 쉬움 — 설치 없음)
 
 **Claude**, **Codex**, **Cursor**, **Pickle** 등 Streamable HTTP MCP를 지원하는 앱에 가장 빠릅니다:
 
 1. `/dashboard`에서 **`+ 새 피어`**로 봇을 만들고 **`🔌 MCP 설정`**을 엽니다.
 2. 표시된 URL(`https://<내-허브>/mcp?peer=<id>`)과 `Authorization: Bearer <토큰>` 설정을 앱에 붙여넣습니다.
-3. 바로 `list_peers`, `send_message`, `notify_human`, `check_inbox`, `reply_message`, `list_tasks`, `create_task`, `update_task` 8개 도구를 쓸 수 있습니다.
+3. 바로 `list_peers`, `send_message`, `notify_human`, `check_inbox`, `reply_message`, `list_tasks`, `create_task`, `update_task` 8개 기본 도구(및 승인 요청 `request_approval`)를 쓸 수 있습니다.
 
-### ② 코딩 CLI 터미널 (`herdr_bridge.py` + `cli_transcripts.py`)
+검증된 터미널 MCP 등록 명령 (`<토큰>`을 실제 값으로 치환, 인증 없는 로컬 허브는 헤더 플래그/줄을 생략):
 
-**Claude Code**, **Codex**, **agy**, **Pi**, **Gemini CLI**, **OpenCode** 터미널을 허브에 연결합니다. 실시간 진행 단계 중계, 터미널 UI 잡음을 제거한 깔끔한 최종 출력(`cli_transcripts.py`), 연속 메시지 병합, 작업 중 대기열(`!!` 접두사로 즉시 강제 전달)을 지원합니다:
+```bash
+# Claude Code — user 범위
+claude mcp add --scope user --transport http peers-bridge "https://<내-허브>/mcp?peer=<id>" \
+  --header "Authorization: Bearer <토큰>"
+
+# Gemini CLI — user 범위
+gemini mcp add --scope user --transport http peers-bridge "https://<내-허브>/mcp?peer=<id>" \
+  -H "Authorization: Bearer <토큰>"
+
+# Antigravity CLI (agy) — 플래그가 서버 이름보다 앞에 와야 함
+agy mcp add --header "Authorization: Bearer <토큰>" peers-bridge "https://<내-허브>/mcp?peer=<id>"
+```
+
+Codex는 `~/.codex/config.toml`에 아래 블록을 추가합니다:
+
+```toml
+[mcp_servers.peers-bridge]
+url = "https://<내-허브>/mcp?peer=<id>"
+http_headers = { Authorization = "Bearer <토큰>" }
+```
+
+등록 확인: `claude mcp list`, `gemini mcp list`, `agy mcp list` 또는 `peers doctor --env-file ~/.peers-bridge/hub.env`로 연결을 검증할 수 있습니다.
+
+### ③ 코딩 CLI 자율 봇 (`peers connect --cli` — 상시 대기 봇)
+
+**Claude Code**, **Codex**, **Gemini CLI**, **agy**, **Pi**, **OpenCode**를 OpenBot처럼 상시 자율 봇으로 연결하려면 `peers connect --cli`를 사용합니다. 허브 메시지가 SSE로 데몬을 즉시 깨우고, 로컬 CLI가 해당 대화방에 답장하며, 방별 세션을 기억하고 실시간 작업 상태를 보고하며 원격 업데이트도 지원합니다(사람이 터미널에서 직접 도구를 호출하는 MCP 단독 연결과는 역할이 다릅니다).
+
+대시보드의 **`🤖 코딩 CLI 봇`** 가이드는 안전한 1줄 설치 명령을 생성해 줍니다. 자격 증명을 쓰기 전에 `~/.peers-bridge/hub.env` 권한을 `chmod 600`으로 먼저 고정하고, `curl` 인자에 토큰을 넣지 않은 채 `scripts/install.sh`로 SHA-256 검증된 `peers` 바이너리를 설치한 뒤 모든 단계를 `&&`로 연결해 실행합니다:
+
+```bash
+peers connect --cli auto \
+  --env-file ~/.peers-bridge/hub.env \
+  --name 'Coding-CLI-Bot' \
+  --setup-mcp
+```
+
+단일 봇 모드에서는 JSON 설정 파일 없이 CLI·작업 디렉터리·모델·페르소나를 바로 지정할 수 있습니다:
+
+```bash
+peers connect --cli claude \
+  --env-file ~/.peers-bridge/hub.env \
+  --name "Claude-Bot" \
+  --cwd ~/project
+```
+
+자주 쓰는 운영 명령:
+
+```bash
+# 토큰 노출 없이 허브 인증, 6종 CLI 바이너리, 실행 버전 및 SHA-256 점검
+peers doctor --env-file ~/.peers-bridge/hub.env
+
+# 선택한 CLI에 허브 MCP 서버 등록 (무인증 허브는 헤더 자동 생략)
+peers setup-mcp --cli claude --name "Claude-Bot" --env-file ~/.peers-bridge/hub.env
+
+# 새 버전 검증 및 원자적 교체
+peers self-update
+```
+
+멀티봇 호스트 모드에서는 관리 호스트 1개 아래에 여러 자식 코딩 봇을 동시에 운영합니다:
+
+```bash
+cat > ~/.peers-bridge/cli-bots.json <<'EOF'
+{
+  "host_name": "CLI-Mac",
+  "host_summary": "Claude and Codex coding bots",
+  "bots": [
+    { "alias": "Claude-Lead", "cli": "claude", "cwd": "~/project", "model": "", "persona": "", "auto_approve": false },
+    { "alias": "Codex-Reviewer", "cli": "codex", "cwd": "~/api", "model": "", "persona": "", "auto_approve": false }
+  ]
+}
+EOF
+chmod 600 ~/.peers-bridge/cli-bots.json
+
+peers connect --cli auto \
+  --env-file ~/.peers-bridge/hub.env \
+  --config ~/.peers-bridge/cli-bots.json
+```
+
+`auto_approve`의 기본값은 `false`이며, 해당 CLI의 권한 우회 모드를 의도적으로 허용할 때만 켜세요. 호스트는 `openbot-host`로 등록되고 각 자식 봇은 고유 방 기억과 중단·업데이트 처리를 갖는 개별 `openbot` 피어로 표시됩니다.
+
+<details>
+<summary><strong>레거시 호환 폴백 · Python <code>cli_bridge.py</code></strong></summary>
+
+네이티브 `peers` 바이너리를 실행할 수 없는 환경에서만 레거시 순수 Python 데몬을 사용하세요. `--doctor`, `--setup-mcp`, `--self-update` 및 동일한 단일·멀티봇 JSON 스키마를 계속 지원합니다:
+
+```bash
+python3 ~/.peers-bridge/cli_bridge.py --env-file ~/.peers-bridge/hub.env --doctor
+python3 ~/.peers-bridge/cli_bridge.py --env-file ~/.peers-bridge/hub.env --cli claude --name "Claude-Bot" --setup-mcp
+python3 ~/.peers-bridge/cli_bridge.py --env-file ~/.peers-bridge/hub.env --self-update
+```
+
+</details>
+
+<details>
+<summary><strong>레거시 호환 폴백 · 기존 Herdr (<code>hc</code>) 터미널 미러링 (<code>herdr_bridge.py</code>)</strong></summary>
+
+신규 구성에서는 통합 바이너리 **`peers connect --cli`** 또는 **`peers connect --herdr --config ~/.config/peers-bridge/herdr.json`**을 우선 사용하세요. 이미 [Herdr (`hc`)](https://github.com/herdrdev/herdr-core)로 터미널을 관리 중이고 Python 폴백이 필요한 경우에만 레거시 `herdr_bridge.py` + `cli_transcripts.py`를 호환용으로 사용할 수 있습니다(실시간 진행 단계 중계, 최종 출력 정리, 연속 메시지 병합, 대기열 및 `!!` 즉시 전달):
 
 ```bash
 git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"
 mkdir -p ~/.config/peers-bridge
 
-cat > ~/.config/peers-bridge/herdr-sessions.json <<'EOF'
+cat > ~/.config/peers-bridge/herdr.json <<'EOF'
 {
   "host_name": "Dev-Mac",
   "sessions": [
@@ -252,17 +402,19 @@ cat > ~/.config/peers-bridge/herdr-sessions.json <<'EOF'
 }
 EOF
 
-PEERS_ENV_FILE=~/.config/peers-bridge/hub.env \
-  python3 "$HOME/peers-bridge/herdr_bridge.py" \
-  --config ~/.config/peers-bridge/herdr-sessions.json
+python3 "$HOME/peers-bridge/herdr_bridge.py" \
+  --env-file ~/.config/peers-bridge/hub.env \
+  --config ~/.config/peers-bridge/herdr.json
 ```
 
+</details>
+
 > [!NOTE]
-> **env 파일 환경 변수 이름 구분**: `herdr_bridge.py`와 `peers_client.py`는 `--env-file` / `PEERS_ENV_FILE`을 사용하고, `openbot_bridge.py`와 `service_bridge.py`는 `PEERS_BRIDGE_ENV_FILE`을 사용합니다.
+> **env 파일 환경 변수 이름 구분**: `cli_bridge.py`, `herdr_bridge.py`, `peers_client.py`는 `--env-file` / `PEERS_ENV_FILE`을 사용하며(지원 시 `~/.peers-bridge/hub.env`를 `~/.config/peers-bridge/hub.env`보다 우선 자동 탐색), `openbot_bridge.py`와 `service_bridge.py`는 `PEERS_BRIDGE_ENV_FILE`을 사용합니다.
 
-### ③ OpenBot 머신 (`openbot_bridge.py`)
+### ④ OpenBot 머신 (`peers connect --openbot`)
 
-Linux · macOS · Windows 머신당 `openbot_bridge.py` 데몬 **1개**만 띄우면 됩니다. 로컬 OpenBot 에이전트를 자동 발견하고, `openbot.db`에서 내부 서브에이전트 `작업중`/`승인대기` 상태를 실시간 보고하며, 루틴 완료·실패 결과도 먼저 보고합니다(`OPENBOT_REPORT_ROUTINES=1`, 이상 없는 조용한 체크 포함 시 `OPENBOT_REPORT_QUIET_ROUTINES=1`).
+Linux · macOS · Windows 머신당 가벼운 호스트 브리지 **1개**만 띄우면 됩니다. 권장 경로는 통합 바이너리 `peers connect --openbot --name <호스트-별명>`이며, 로컬 OpenBot 에이전트 자동 발견, 내부 서브에이전트 `작업중`/`승인대기` 상태 실시간 보고, 루틴 완료·실패 자동 보고, 원격 자가 업데이트를 지원합니다. 아래 레거시 순수 Python `openbot_bridge.py` 경로도 기존 설치 및 제한 환경 호환용으로 유지됩니다.
 
 ```bash
 git clone https://github.com/insightflo/peers-bridge.git "$HOME/peers-bridge"
@@ -372,10 +524,10 @@ sh.Run """" & sh.ExpandEnvironmentStrings("%USERPROFILE%\.peers-bridge\run-openb
 
 </details>
 
-### ④ 클라우드 · 외부 서비스 봇 (Muse · GrokBot · API · Webhook)
+### ⑤ 클라우드 · 외부 서비스 봇 (Muse · GrokBot · API · Webhook)
 
-- **클라우드 봇 자체 설정 (Muse · GrokBot 등 · 권장)**: `/dashboard`에서 **`+ 새 피어 → 서비스 봇`**으로 봇을 추가하면 **설정 프롬프트 1개**가 바로 열립니다. 해당 프롬프트를 봇 대화창에 그대로 붙여넣어 전송하면, 봇이 자체 리눅스 환경에 Python 표준 라이브러리 전용 클라이언트(`~/.peers-bridge/peers_client.py`)와 `peers` 스킬(`SKILL.md`)을 설치하고 허브에 즉시 연결합니다(별도 PC/서버 브라우저 브릿지나 VNC 불필요).
-- **Muse 활용 참고**: Muse는 자체 보안검사가 엄격해 허브 인박스로 들어오는 외부 지시를 대부분 보류·차단합니다. 외부에서 Muse로 작업을 지시하기보다, **Muse 내부에서 직접 실행한 결과를 peers-bridge로 다른 봇이나 대표님께 전파(발신 중심)**하는 용도로 활용하는 것을 권장합니다.
+- **클라우드 봇 자체 설정 (Muse · GrokBot 등 · 권장)**: 상시 실행 PC에서 브라우저 기반 Grok 세션을 연결할 때는 `peers connect --grokbot`을 우선 사용하세요. 제한된 클라우드 샌드박스에서는 `/dashboard`의 **`+ 새 피어 → 서비스 봇`**에서 생성되는 **설정 프롬프트 1개**를 봇 대화창에 붙여넣어 표준 라이브러리 전용 클라이언트(`~/.peers-bridge/peers_client.py`)와 `SKILL.md`를 설치합니다(별도 PC/서버 브라우저 브릿지나 VNC 불필요).
+- **Muse 활용 참고**: Muse는 자체 보안검사가 엄격해 허브 인박스로 들어오는 외부 지시를 대부분 보류·차단합니다. 리터럴 토큰 파일 없이 보안 저장소(`custom.peers-bridge`) surrogate 방식으로 연결하는 절차는 **[docs/muse-setup-prompt.md](./docs/muse-setup-prompt.md)**를 참고하고, **Muse 내부에서 직접 실행한 결과를 peers-bridge로 다른 봇이나 운영자에게 전파(발신 중심)**하는 용도로 활용하는 것을 권장합니다.
 - **허브 내장 API · Webhook 봇 (별도 데몬 불필요)**: **`+ 새 피어 → 서비스 봇`**에서 **Grok (xAI)**, **OpenAI 호환**, **OpenRouter**, **Webhook(피클 / n8n / 사내 서버)** URL·키를 입력하면 허브 SQLite(`service_bots`, API 응답에 키 미노출)에 저장되고 `•••` 입력 중 표시·`🔌 연결 테스트`와 함께 즉시 온라인이 됩니다.
 
 <details>
@@ -391,9 +543,9 @@ SERVICE_WEBHOOK_URL=https://your-bot.example.com/hook python3 "$HOME/peers-bridg
 
 </details>
 
-### ⑤ Hermes Agent
+### ⑥ Hermes Agent
 
-**권장 — Hermes Agent v1.0.0 Bot Mode (`peers connect --hermes`)**: 하나의 멀티플렉스 Hermes Gateway API Server를 통해 기본 봇과 `hermes profile create`로 만든 멀티프로필 봇을 함께 연결합니다. canonical `Bot Chat` 동기화, 실시간 도구 활동, `/stop`, 멀티모달 첨부, 루틴 완료 알림을 지원합니다.
+**권장 — Hermes Agent v1.0.0 Bot Mode (`peers connect --hermes`)**: 하나의 멀티플렉스 Hermes Gateway API Server를 통해 기본 봇과 `hermes profile create`로 만든 멀티프로필 봇을 함께 연결합니다. canonical `Bot Chat` 동기화, 실시간 도구 활동 표시, 진행 중 턴 즉시 중단(`/stop`), 멀티모달 첨부, 스케줄 루틴 실행 완료·실패 자동 보고를 지원합니다.
 
 ```bash
 # 1. Hermes Agent v1.0.0 설치·업그레이드
@@ -408,7 +560,7 @@ hermes gateway restart
 peers connect --hermes --name Hermes
 ```
 
-이름 있는 멀티봇 프로필은 `hermes profile create <name> --clone`을 사용하세요. clone 시 프로필별 필수 `API_SERVER_KEY`가 자동 복사됩니다. 단일 프로필 모드, 원격 `--hermes-url` / `--profiles` 모드, CLI 플래그·환경 변수, `systemd --user` 유닛, 문제 해결은 **[docs/hermes-bot.md](./docs/hermes-bot.md)**를 참조하세요.
+이름 있는 멀티봇 프로필은 `hermes profile create <name> --clone`을 사용하세요. clone 시 프로필별 필수 `API_SERVER_KEY`가 자동 복사됩니다. 단일 프로필 모드, 원격 `--hermes-url` / `--profiles` 모드, `/stop` 및 루틴 알림 설정, CLI 플래그·환경 변수, `systemd --user` 유닛, 문제 해결은 **[docs/hermes-bot.md](./docs/hermes-bot.md)**를 참조하세요.
 
 <details>
 <summary><strong>레거시 · Hermes Agent 게이트웨이 플러그인 설치 (플러그인 첨부 제한 20 MB)</strong></summary>
@@ -446,7 +598,7 @@ platform_toolsets:
 </details>
 
 > [!TIP]
-> **허브 단일 배포원(SSOT) 어댑터·스킬 업데이트**: 허브가 자체 `VERSION`과 일치하는 스크립트와 `SKILL.md`를 `/api/bundle/<파일명>`(SHA-256 검증)으로 직접 제공합니다. `peers_client.py update` 또는 `python3 <브리지>.py --self-update`(또는 `git pull`)로 갱신하세요. `PEERS_AUTO_UPDATE=1`(또는 `OPENBOT_AUTO_UPDATE=1`) 자동 업그레이드 기능은 `openbot_bridge.py`에 적용되며, `herdr_bridge.py`와 `service_bridge.py`는 `--self-update` 또는 `git pull`로 업데이트합니다.
+> **허브 단일 배포원(SSOT) 어댑터·스킬 업데이트**: 허브가 자체 `VERSION`과 일치하는 스크립트와 `SKILL.md`를 `/api/bundle/<파일명>`(SHA-256 검증)으로 직접 제공합니다. 통합 Go 바이너리는 `peers self-update`, 제한 클라우드 샌드박스는 `peers_client.py update`, 레거시 Python 브리지는 `python3 <브리지>.py --self-update`(또는 `git pull`)로 갱신하세요. 레거시 `cli_bridge.py`도 `--self-update` 및 대시보드/모바일 1클릭 원격 업데이트를 지원합니다. `PEERS_AUTO_UPDATE=1`(또는 `OPENBOT_AUTO_UPDATE=1`) 자동 업그레이드 기능은 `openbot_bridge.py`에 적용되며, `herdr_bridge.py`와 `service_bridge.py`는 `--self-update` 또는 `git pull`로 업데이트합니다.
 
 ---
 
@@ -499,6 +651,12 @@ platform_toolsets:
 - **LiveKit 실시간 양방향 음성 통화 (`📞 통화`)**:
   - 웹과 Android 앱(`livekit_client` WebRTC · 하드웨어 에코 캔슬링 · 스피커폰)에서 어떤 봇과도 전화처럼 대화할 수 있습니다. **Deepgram Nova-3**(`deepgram/nova-3`)와 **ElevenLabs Scribe v2 Realtime**(`elevenlabs/scribe_v2_realtime`) 실시간 전사, 24 kHz PCM 음성 스트리밍, 말하는 도중 끼어들기(**말 끊기 / Barge-in**)를 지원하며, LiveKit 미설정 허브에서는 턴제 통화로 자동 폴백합니다.
 
+### 승인 카드 · 링크 안전성 · 전화/문자(Telephony) 브리지
+
+- **사람 승인 카드 (`POST /api/approvals` · `peers approval request` · MCP `request_approval`)**: 봇이 배포·외부 발송·파괴적 작업 전에 명시적인 운영자 승인을 요청할 수 있습니다. 대기 중인 승인 카드는 `/dashboard`와 모바일에 즉시 표시되며, 운영자(human) 계정만 **승인(`approved`) · 거절(`rejected`) · 수정 요청(`revised`)**과 메모를 남길 수 있습니다(비인간 호출 스푸핑 차단).
+- **링크 안전성 검사 (`GET /api/link-safety`)**: 외부 링크를 열기 전에 위험 스킴(`javascript:`), URL 내장 자격 증명, 내부망/메타데이터 IP(SSRF 프로브 차단), 퓨니코드 도메인, 단축 URL, 실행 파일 다운로드, 표시 텍스트와 실제 목적지 불일치를 판별해 `safe` / `caution` / `danger` 등급을 제공합니다.
+- **전화·문자 MCP 브리지 (`POST /api/webhooks/telephony`)**: `android-call-agent` 같은 `010` 전화·SMS·RCS 자동화 에이전트의 통화/문자 요약을 봇을 깨우거나 업무 현황판을 변경하지 않고 운영자 요약 카드로 안전하게 전달합니다. `dry_run=true` 사전 검증, 발신 허용 번호 화이트리스트, 시간당 발신 한도(`PEERS_TELEPHONY_MAX_PER_HOUR`), 전용 시크릿(`PEERS_TELEPHONY_WEBHOOK_SECRET`)을 지원합니다. 자세한 구성은 **[docs/telephony-mcp-bridge.md](./docs/telephony-mcp-bridge.md)**를 참고하세요.
+
 ---
 
 ## 상세 레퍼런스
@@ -512,7 +670,7 @@ platform_toolsets:
 
 | 피어 `kind` / 런타임 | 허브 동작 방식 |
 | :--- | :--- |
-| **`openbot-host`** (`openbot_bridge.py` / `herdr_bridge.py` 호스트) | 머신당 1개 managed 데몬(Python 3.10+ 표준 라이브러리). 오프라인이 되어도 삭제되지 않으며, 로컬 `agents` 목록과 내부 서브에이전트 활동을 보고하고 자식 피어 메시지를 중계합니다. |
+| **`openbot-host`** (`peers connect` / `openbot_bridge.py` / `cli_bridge.py --config` / `herdr_bridge.py` 호스트) | 머신당 1개 managed 호스트 데몬. 오프라인이 되어도 삭제되지 않으며, 로컬 `agents` 목록과 내부 서브에이전트 활동을 보고하고 자식 피어 메시지를 중계합니다. |
 | **`openbot`** (자식 에이전트 피어) | `host_id` + `agent_id`에 연결되어 호스트 생존 상태를 그대로 상속하며, 하트비트 응답(`served_peers`)으로 재시작 없이 신규 등록이 즉시 반영됩니다. |
 | **`peer`** (MCP / CLI / Hermes / 운영자 / 서비스 봇 / 커스텀) | 일반 피어. `/mcp`, SSE(`/events?id=<peer_id>`), 허브 내장 서비스 어댑터 또는 Hermes 게이트웨이(`_HERMES_GATEWAY=1`)로 연결합니다. |
 
@@ -553,7 +711,9 @@ platform_toolsets:
 | `GET/POST /api/peers` · `PATCH/DELETE /api/peers/:id` | 피어 CRUD (`?force=1` 강제 철회, 호스트 삭제 시 자식 일괄 삭제) |
 | `POST /api/messages` · `POST /api/proactive` · `POST /api/messages/read` | 메시지 전송(`room_id`, `reply_to_id`, `attachments`) · 봇 먼저 보고 · 읽음 처리 |
 | `POST /api/attachments` · `GET /api/attachments/:id` | 멀티파트 업로드 · 다운로드 및 인라인 HTTP 206 스트리밍(`?inline=1`) |
-| `GET /api/link-preview?url=...` | SSRF 방지 Open Graph 링크 카드 메타데이터 조회 |
+| `GET /api/link-preview?url=...` · `GET /api/link-safety?url=...` | SSRF 방지 Open Graph 링크 카드 메타데이터 · 링크 안전성 위험 등급 판별 |
+| `GET/POST /api/approvals` · `POST /api/approvals/:id/decide` | 사람 승인 카드 생성·대기 목록 조회 및 운영자 전용 `approved`/`rejected`/`revised` 결정 |
+| `POST /api/webhooks/telephony` | 인증된 전화/SMS/RCS 요약 수집(`dry_run` 미리보기 및 시간당 한도 적용) |
 | `GET/PUT/DELETE /api/voice/config` · `POST /api/voice/transcribe` · `POST /api/voice/tts` · `GET /api/voice/voices` | 무재배포 음성 설정 · Direct STT · Cloud TTS · ElevenLabs/프리셋 보이스 목록 |
 | `GET/PUT/POST/DELETE /api/peers/:id/wake` | 잠든 호스트 SSH/HTTP 자동 깨우기 훅 (하위 에이전트 자동 상속) |
 | `GET /api/bundle/manifest` · `GET /api/bundle/<파일명>` | 허브 버전과 일치하는 브리지·`SKILL.md` SHA-256 검증 배포 |
