@@ -255,6 +255,7 @@ dialog.kt-messenger.dragging .ktm-side-head,dialog.kt-messenger.dragging .ktm-he
 .host-agent-acts button{padding:4px 9px;font-size:11px}
 .ktm-room-av .ktm-av-dot{position:absolute;right:-2px;bottom:-2px;width:10px;height:10px;border-radius:50%;border:2px solid var(--chrome-bg);background:var(--live-dot);box-shadow:0 0 6px rgba(16,185,129,.65)}
 .ktm-room-av .ktm-av-dot.off{background:var(--chrome-bg);border:2px solid var(--dead-dot);box-shadow:none}
+.ktm-room-av .ktm-av-dot.warn{background:var(--amber);border:2px solid var(--chrome-bg);box-shadow:0 0 7px var(--dot-warn-glow)}
 .ktm-room-info{flex:1;min-width:0}
 .ktm-room-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
 .ktm-room-name{font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -609,6 +610,7 @@ dialog.media-lightbox.html-mode{width:min(94vw,1240px);height:min(90dvh,860px)}
  .ktm-room-av{width:24px;height:24px;border-radius:999px;font-size:11px}
  .ktm-room-av.all-av,.ktm-room-av.hist-av,.ktm-room-av.grp-av,.ktm-room-av.task-av,.ktm-room-av.peer-av{font-size:11px}
  .ktm-room-av .ktm-av-dot{width:7px;height:7px;border-width:1.5px;right:-1px;bottom:-1px}
+ .ktm-room-av .ktm-av-dot.warn{background:var(--amber);border-color:var(--chrome-bg)}
  .ktm-room-info{display:flex;align-items:center;gap:4px;flex:0 1 auto}
  .ktm-room-top{gap:4px}
  .ktm-room-name{font-size:11.5px;max-width:110px}
@@ -2301,12 +2303,39 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    button:hover .kub-ico-key{animation:kubIcoKeyTurn 300ms ease-out 1}
   }
  }
+ /* --- Degraded API Recovery UX --- */
+ .badge.degraded-pill{background:#2a1d08;color:#fcd34d;border:1px solid #b45309;font-weight:700}
+ :root[data-theme="light"] .badge.degraded-pill{background:#fffbeb;color:#92400e;border-color:#d97706}
+ .peer-degraded-detail{margin-top:6px;padding:4px 8px;border-radius:6px;background:#2a1d08;color:#fcd34d;border:1px solid #b45309;font-size:11px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ :root[data-theme="light"] .peer-degraded-detail{background:#fffbeb;color:#92400e;border-color:#d97706}
+ .peer-reconnect-bar{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:8px}
+ .peer-reconnect-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;flex:0 0 auto;white-space:nowrap;min-height:28px;min-width:24px;padding:4px 10px;border-radius:7px;font-size:11px;font-weight:700;line-height:1.2;background:#3a2609;color:#fde68a;border:1px solid #b45309;transition:transform 140ms ease-out,opacity 140ms ease-out}
+ :root[data-theme="light"] .peer-reconnect-btn{background:#fef3c7;color:#78350f;border-color:#d97706}
+ .peer-reconnect-btn.danger{background:#3b1320;color:#fecdd3;border-color:#e11d48}
+ :root[data-theme="light"] .peer-reconnect-btn.danger{background:#fff1f2;color:#9f1239;border-color:#e11d48}
+ .inspector-reconnect-btn{flex:0 0 auto;white-space:nowrap;min-height:28px;min-width:24px;transition:transform 140ms ease-out,opacity 140ms ease-out}
+ .inspector-degraded-box{background:#2a1d08;color:#fcd34d;border-color:#b45309}
+ :root[data-theme="light"] .inspector-degraded-box{background:#fffbeb;color:#92400e;border-color:#d97706}
+ .inspector-degraded-box .svc-box-title,.inspector-degraded-box .svc-inline-note{color:inherit}
+ .ktm-degraded-badge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:4px;font-size:9.5px;font-weight:700;line-height:1.25;letter-spacing:.1px;flex-shrink:0;white-space:nowrap;background:#2a1d08;color:#fcd34d;border:1px solid #b45309;vertical-align:middle}
+ :root[data-theme="light"] .ktm-degraded-badge{background:#fffbeb;color:#92400e;border-color:#d97706}
+ .ktm-degraded-chip{background:#2a1d08;color:#fcd34d;border:1px solid #b45309;font-weight:700}
+ :root[data-theme="light"] .ktm-degraded-chip{background:#fffbeb;color:#92400e;border-color:#d97706}
+ .ktm-degraded-banner{background:#2a1d08;color:#fcd34d;border-bottom:1px solid #b45309;transition:opacity 140ms ease-out,transform 140ms ease-out}
+ :root[data-theme="light"] .ktm-degraded-banner{background:#fffbeb;color:#92400e;border-bottom-color:#d97706}
+ .ktm-degraded-banner[hidden]{display:none!important}
+ .ktm-degraded-main{display:flex;align-items:center;gap:7px;min-width:0;flex:1 1 220px;line-height:1.35}
+ .ktm-degraded-acts{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;flex-shrink:0}
+ .ktm-degraded-act{display:inline-flex;align-items:center;justify-content:center;gap:5px;flex:0 0 auto;white-space:nowrap;min-height:28px;min-width:24px;padding:4px 10px;border-radius:7px;font-size:11px;font-weight:700;line-height:1.2;background:#3a2609;color:#fde68a;border:1px solid #b45309;transition:transform 140ms ease-out,opacity 140ms ease-out}
+ :root[data-theme="light"] .ktm-degraded-act{background:#fef3c7;color:#78350f;border-color:#d97706}
+ .ktm-degraded-act.danger{background:#3b1320;color:#fecdd3;border-color:#e11d48}
+ :root[data-theme="light"] .ktm-degraded-act.danger{background:#fff1f2;color:#9f1239;border-color:#e11d48}
  @media (prefers-reduced-motion: reduce){
   .editor-avatar-btn,.bot-av-trigger-btn,.ktm-head-av-btn,.bot-av-char-tile,.bot-av-shape-btn,.bot-av-color-btn,.bot-av-motion-btn,.bot-av-action-btn,.bot-av-primary-btn,.host-explainer-btn{transition:none!important}
   .slime-body,.slime-eyes,.slime-pop{animation:none!important;transition:none!important}
   .ktm-tools-popover,.ktm-pill-switch,.ktm-pill-thumb,.ktm-util-btn,.ktm-attach-btn,.ktm-send-btn,.ktm-ico-gear,.ktm-ico-clip,.ktm-ico-plane{transition:none!important;animation:none!important}
   .ob-card-progress-fill,.ob-card-reopen,.ob-card-item-btn,.gs-preset-chip,.token-reveal-btn,.token-switch-hub-btn,.token-flow-err-btn,.install-reveal-btn{transition:none!important}
-  .kub-ico,.kub-pop-card,.kub-pop-card button,.kub-tabset button,#mcpFormatTabs button,.mob-sheet-item,.kub-ico-sun,.kub-ico-bolt,.kub-ico-rocket,.kub-ico-compass,.kub-ico-plus,.kub-ico-refresh,.kub-ico-sliders,.kub-ico-down,.kub-ico-up,.kub-ico-spark,.kub-ico-key{transition:none!important;animation:none!important}
+  .kub-ico,.kub-pop-card,.kub-pop-card button,.kub-tabset button,#mcpFormatTabs button,.mob-sheet-item,.kub-ico-sun,.kub-ico-bolt,.kub-ico-rocket,.kub-ico-compass,.kub-ico-plus,.kub-ico-refresh,.kub-ico-sliders,.kub-ico-down,.kub-ico-up,.kub-ico-spark,.kub-ico-key,.peer-reconnect-btn,.inspector-reconnect-btn,.ktm-degraded-banner,.ktm-degraded-act{transition:none!important;animation:none!important}
  }
  </style>
 </head>
@@ -2484,7 +2513,13 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
       <button type="button" id="toggleMutePeer" title="이 봇의 송수신을 즉시 일시정지하거나 재개합니다"><span class="kub-ico-slot" data-kub-ico="pause" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">일시정지</span></button>
       <button type="button" id="toggleNotifyMutePeer" aria-pressed="false" title="이 봇의 알림만 끄거나 켭니다 (대화·작업은 계속 유지)"><span class="kub-ico-slot" data-kub-ico="bell" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">알림 켜짐</span></button>
       <button type="button" id="wakePeerBtn" class="primary" title="잠든 호스트에 깨우기 신호를 즉시 보냅니다" hidden><span class="kub-ico-slot" data-kub-ico="bolt" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">깨우기</span></button>
+      <button type="button" id="inspectorReconnectProbeBtn" class="inspector-reconnect-btn" aria-label="연결 재점검" title="로컬 봇 API 연결 상태를 다시 점검합니다" hidden><span class="kub-ico-slot" data-kub-ico="refresh" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">연결 재점검</span></button>
+      <button type="button" id="inspectorReconnectRestartBtn" class="inspector-reconnect-btn danger" aria-label="브리지 재시작" title="브리지 프로세스를 재시작해 연결을 복구합니다" hidden><span class="kub-ico-slot" data-kub-ico="plug" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">브리지 재시작</span></button>
       <button type="button" id="openPeerHistoryBtn"><span class="kub-ico-slot" data-kub-ico="clock" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">송수신 기록 (<span id="peerMsgCount">0</span>)</span></button>
+     </div>
+     <div id="inspectorDegradedBanner" class="svc-box inspector-degraded-box" role="status" aria-live="polite" hidden>
+      <div class="svc-box-title"><span id="inspectorDegradedTitle"><span class="kub-ico-slot" data-kub-ico="alert" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">로컬 봇 API 연결 끊김</span></span><span id="inspectorDegradedBadge" class="badge degraded-pill">API 끊김</span></div>
+      <p class="svc-inline-note" id="inspectorDegradedDetail"></p>
      </div>
      <div id="wakeStatusBanner" class="svc-box" hidden>
       <div class="svc-box-title"><span id="wakeStatusTitle"><span class="kub-ico-slot" data-kub-ico="bolt" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">자동 깨우기 연결됨</span></span><span id="wakeStatusBadge" class="badge">ready</span></div>
@@ -3267,6 +3302,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    <button type="button" id="ktmUnansweredJumpDismissBtn" class="ktm-unanswered-jump-dismiss" aria-label="이 방의 봇 답장 대기 표시를 영구 해제" title="이 방의 봇 답장 대기 표시를 영구 해제"><span class="kub-ico-slot" data-kub-ico="check" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">해제</span></button>
   </div>
   <div id="ktmOfflineSvcBanner" class="ktm-svc-banner" hidden><span id="ktmOfflineSvcText">이 봇은 아직 연결 설정이 완료되지 않았습니다</span><button type="button" id="ktmOfflineSvcGuide" class="primary"><span class="kub-ico-slot" data-kub-ico="compass" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">설정 마법사 열기</span></button></div>
+  <div id="ktmDegradedBanner" class="ktm-svc-banner ktm-degraded-banner" role="status" aria-live="polite" hidden><span class="ktm-degraded-main"><span class="kub-ico-slot" data-kub-ico="alert" data-kub-size="sm" aria-hidden="true"></span><span id="ktmDegradedText">로컬 봇 API 연결이 끊겨 메시지를 전달할 수 없습니다</span></span><div class="group ktm-degraded-acts"><button type="button" id="ktmDegradedProbeBtn" class="ktm-degraded-act" aria-label="연결 재점검"><span class="kub-ico-slot" data-kub-ico="refresh" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">연결 재점검</span></button><button type="button" id="ktmDegradedRestartBtn" class="ktm-degraded-act danger" aria-label="브리지 재시작"><span class="kub-ico-slot" data-kub-ico="plug" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">브리지 재시작</span></button></div></div>
   <div id="ktmMutedBanner" class="ktm-svc-banner" hidden><span id="ktmMutedText"></span><button type="button" id="ktmMutedResumeBtn" class="primary"><span class="kub-ico-slot" data-kub-ico="play" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">지금 재개</span></button></div>
   <div id="ktmSummaryPanel" class="ktm-summary-panel" hidden>
    <div class="ktm-sum-head"><span id="ktmSumTitle"><span class="kub-ico-slot" data-kub-ico="board" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">그룹 의견 한 번에 정리 시키기</span></span><button type="button" id="ktmSumCancel" aria-label="Close summary panel" style="padding:2px 7px;font-size:12px">×</button></div>
@@ -4209,6 +4245,96 @@ function status(id, message, kind = 'error') {
 }
 function relative(value) { const ms = Date.parse(value); if (!Number.isFinite(ms)) return t('기록 없음', 'Never seen'); const seconds = Math.max(0, Math.floor((Date.now() - ms) / 1000)); return seconds < 60 ? t(seconds + '초 전', seconds + 's ago') : seconds < 3600 ? t(Math.floor(seconds / 60) + '분 전', Math.floor(seconds / 60) + 'm ago') : seconds < 86400 ? t(Math.floor(seconds / 3600) + '시간 전', Math.floor(seconds / 3600) + 'h ago') : t(Math.floor(seconds / 86400) + '일 전', Math.floor(seconds / 86400) + 'd ago'); }
 const online = peer => peer.status === 'online';
+const peerDegraded = peer => Boolean(peer && online(peer) && peer.backend_status === 'degraded');
+const peerBackendError = peer => String((peer && peer.backend_error) || '').trim();
+const peerSupportsReconnect = peer => Boolean(peer && (peer.kind === 'openbot-host' || peer.kind === 'openbot' || Boolean(peer.host_id) || peer.backend_status === 'degraded'));
+const DELIVERY_FAIL_PREFIXES = [
+ 'OpenBot 전달에 실패했습니다',
+ 'OpenBot 대상 에이전트를 찾을 수 없습니다',
+ 'Failed to deliver to OpenBot',
+ 'OpenBot target agent not found',
+];
+const peerReconnectInFlight = new Set();
+const roomDeliveryFailState = new Map();
+function isDeliveryFailureText(rawText) {
+ const s = String(rawText || '').trim();
+ if (!s) return false;
+ return DELIVERY_FAIL_PREFIXES.some(prefix => s.includes(prefix));
+}
+function recordRoomDeliveryFailure(roomId, detail = '', peerId = '') {
+ const rid = String(roomId || '').trim();
+ if (!rid) return;
+ roomDeliveryFailState.set(rid, {
+  detail: String(detail || '').trim(),
+  peerId: String(peerId || '').trim(),
+  at: Date.now(),
+ });
+}
+function clearRecoveredRoomDeliveryFailures(peerList) {
+ if (!Array.isArray(peerList) || !roomDeliveryFailState.size) return;
+ const byId = new Map();
+ for (const p of peerList) {
+  if (p && typeof p.id === 'string') byId.set(p.id, p);
+ }
+ for (const [rid, fail] of [...roomDeliveryFailState.entries()]) {
+  const pid = (fail && fail.peerId) || (rid.startsWith('direct:') ? rid.slice(7) : '');
+  const peer = pid ? byId.get(pid) : null;
+  if (peer && online(peer) && peer.backend_status === 'ok') {
+   roomDeliveryFailState.delete(rid);
+  }
+ }
+}
+function syncReconnectActionControls() {
+ if (typeof renderPeers === 'function') renderPeers();
+ if (typeof selected === 'string' && selected && typeof refreshEditorLiveStatus === 'function') refreshEditorLiveStatus();
+ if (typeof renderMessengerIfOpen === 'function') renderMessengerIfOpen();
+}
+async function triggerPeerReconnect(peerId, mode = 'probe', triggerBtn = null) {
+ const pid = String(peerId || '').trim();
+ if (!pid) return;
+ const reqMode = mode === 'restart' ? 'restart' : 'probe';
+ if (peerReconnectInFlight.has(pid)) return;
+ if (reqMode === 'restart') {
+  const ok = window.confirm(t(
+   '브리지 프로세스를 재시작할까요? (약 3초 뒤 자동 복구됩니다)',
+   'Restart the bridge process? It will recover automatically in ~3 seconds.'
+  ));
+  if (!ok) return;
+ }
+ peerReconnectInFlight.add(pid);
+ if (triggerBtn) {
+  triggerBtn.disabled = true;
+  triggerBtn.setAttribute('aria-busy', 'true');
+ }
+ syncReconnectActionControls();
+ try {
+  const res = await api('/api/peers/' + encodeURIComponent(pid) + '/reconnect', {
+   method: 'POST',
+   body: JSON.stringify({ mode: reqMode }),
+  });
+  const via = text(res && res.delivered_via).trim();
+  const baseMsg = reqMode === 'restart'
+   ? t('브리지 재시작을 요청했습니다', 'Bridge restart requested')
+   : t('연결 재점검을 요청했습니다', 'Connection probe requested');
+  const feedback = baseMsg + (via ? ' (' + via + ')' : '');
+  showToast(feedback, 'success');
+  if (typeof selected === 'string' && selected === pid) status('editStatus', feedback, 'ok');
+  setTimeout(() => {
+   if (typeof refresh === 'function') refresh().catch(() => {});
+  }, 1500);
+ } catch (error) {
+  const errMsg = (error && error.message) ? error.message : String(error || t('재연결 요청에 실패했습니다', 'Reconnect request failed'));
+  showToast(errMsg, 'error');
+  if (typeof selected === 'string' && selected === pid) status('editStatus', errMsg, 'error');
+ } finally {
+  peerReconnectInFlight.delete(pid);
+  if (triggerBtn && (!document || typeof document.contains !== 'function' || document.contains(triggerBtn))) {
+   triggerBtn.disabled = false;
+   triggerBtn.setAttribute('aria-busy', 'false');
+  }
+  syncReconnectActionControls();
+ }
+}
 const managed = peer => peer.managed === true || peer.managed === 1;
 const delivered = message => message.delivered === true || message.delivered === 1;
 const UNANSWERED_UI_THRESHOLD_MS = 2 * 60 * 1000;
@@ -9439,6 +9565,7 @@ function syncRecentMessagesIntoRoomCache(recent) {
 }
 function accept(data) {
  latest = normalize(data);
+ clearRecoveredRoomDeliveryFailures(latest.peers);
  const pendingIds = new Set((latest.approvals || []).filter(a => a && a.status === 'pending').map(a => String(a.id)));
  if (lastKnownPendingApprovalIds !== null) {
   let hasNewPending = false;
@@ -9593,6 +9720,12 @@ function connect(epoch) {
    if (paused) deferredPulses = [...deferredPulses.slice(-49), message];
    else {
     pulse(message); recordLiveMessageInRoomCache(message);
+    if (!isMeSender(message.from_id) && isDeliveryFailureText(message.text)) {
+     const explicitRoom = text(message.room_id).trim();
+     const failRoom = explicitRoom || (message.from_id ? ('direct:' + message.from_id) : '');
+     const failPeerId = text(message.from_id).trim();
+     if (failRoom) recordRoomDeliveryFailure(failRoom, text(message.text).trim(), failPeerId);
+    }
     const fromPeer = peers().find(p => p.id === message.from_id);
     if (shouldPlaySoundChime(soundAlertEnabled, true, isMeSender(message.from_id), isNotifyMuted(fromPeer))) playNotificationChime();
     if (displayed) { const messages = displayed.recent_messages; if (message.id == null || !messages.some(m => m.id === message.id)) displayed = {...displayed, recent_messages: [message, ...messages].slice(0,100)}; renderFlow(); renderSelectedMessages(); refreshOpenPairPopover(); renderMessengerIfOpen(); updateUnreadBadge(); }
@@ -9907,7 +10040,8 @@ function shouldShowMcpActionBtn(peer) {
 function refreshEditorLiveStatus() {
  const peer = peers().find(p => p.id === selected);
  if (!peer) return;
- $('editTitle').textContent = peerLabel(peer) + ' · ' + (isMuted(peer) ? t('일시정지됨','paused') : (online(peer) ? 'online' : 'offline'));
+ const editorLiveState = isMuted(peer) ? t('일시정지됨','paused') : (peerDegraded(peer) ? t('API 끊김','API Degraded') : (online(peer) ? 'online' : 'offline'));
+ $('editTitle').textContent = peerLabel(peer) + ' · ' + editorLiveState;
  const edAvBtn = $('editorAvatarBtn');
  const inspAvBtn = $('inspectorAvatarBtn');
  const showBotAvatar = !isHuman(peer);
@@ -10018,6 +10152,36 @@ function refreshEditorLiveStatus() {
    }
    $('wakeStatusDetail').textContent = wh.last_detail
     || (inCd ? t('쿨다운 해제 후 자동으로 깨웁니다.','Will auto-wake after cooldown.') : t('메시지를 보내거나 깨우기 버튼을 누르면 자동으로 깨웁니다.','Wakes automatically on message or button press.'));
+  }
+ }
+ const showReconnect = peerSupportsReconnect(peer) && (online(peer) || peerDegraded(peer));
+ const reconnectBusy = peerReconnectInFlight.has(peer.id);
+ const inspProbeBtn = $('inspectorReconnectProbeBtn');
+ const inspRestartBtn = $('inspectorReconnectRestartBtn');
+ if (inspProbeBtn) {
+  inspProbeBtn.hidden = !showReconnect;
+  inspProbeBtn.disabled = reconnectBusy;
+  inspProbeBtn.setAttribute('aria-busy', String(reconnectBusy));
+  setKubBtnLabel(inspProbeBtn, t('연결 재점검','Probe Connection'));
+  inspProbeBtn.setAttribute('aria-label', t('연결 재점검','Probe Connection'));
+  inspProbeBtn.title = t('로컬 봇 API 연결 상태를 다시 점검합니다','Probe local bot API connection');
+ }
+ if (inspRestartBtn) {
+  inspRestartBtn.hidden = !showReconnect;
+  inspRestartBtn.disabled = reconnectBusy;
+  inspRestartBtn.setAttribute('aria-busy', String(reconnectBusy));
+  setKubBtnLabel(inspRestartBtn, t('브리지 재시작','Restart Bridge'));
+  inspRestartBtn.setAttribute('aria-label', t('브리지 재시작','Restart Bridge'));
+  inspRestartBtn.title = t('브리지 프로세스를 재시작해 연결을 복구합니다','Restart bridge process to recover connection');
+ }
+ const inspDegBox = $('inspectorDegradedBanner');
+ if (inspDegBox) {
+  const isDeg = peerDegraded(peer);
+  inspDegBox.hidden = !isDeg;
+  if (isDeg) {
+   setKubBtnLabel('inspectorDegradedTitle', t('로컬 봇 API 연결 끊김','Local Bot API Degraded'));
+   if ($('inspectorDegradedBadge')) $('inspectorDegradedBadge').textContent = t('API 끊김','API Degraded');
+   if ($('inspectorDegradedDetail')) $('inspectorDegradedDetail').textContent = peerBackendError(peer) || t('로컬 봇 API 응답이 없습니다. 연결 재점검 또는 브리지 재시작을 시도하세요.','Local bot API is unreachable. Try probing or restarting the bridge.');
   }
  }
 
@@ -10387,9 +10551,13 @@ function renderPeers() {
  }
  for (const peer of visible) {
   const child = isAgent(peer) && !!peer.host_id;
+  const isDegraded = peerDegraded(peer);
+  const backendErr = peerBackendError(peer);
+  const reconnectBusy = peerReconnectInFlight.has(peer.id);
   const card = el('article','peer-card' + (child ? ' child' : '') + (online(peer) ? '' : ' offline') + (peer.id === selected ? ' selected' : ''));
   const label = peerLabel(peer), alias = text(peer.alias || peer.id), shown = (child ? '↳ ' : '') + label + (isAgent(peer) ? ' (' + alias + ')' : ''); const button = el('button','select-peer'); button.type = 'button'; button.setAttribute('aria-label', 'Inspect ' + shown); button.addEventListener('click',() => selectPeer(peer.id));
-  const head = el('header'), name = el('span','peer-name',shown), dot = el('i',online(peer) ? 'dot' : 'dot off');
+  const head = el('header'), name = el('span','peer-name',shown), dot = el('i', isDegraded ? 'dot warn' : (online(peer) ? 'dot' : 'dot off'));
+  if (isDegraded) dot.title = backendErr || t('API 끊김', 'API Degraded');
   const cardAv = createBotAvatarEl(peer, 'sm');
   if (cardAv) head.append(cardAv, name, dot);
   else head.append(name, dot);
@@ -10401,7 +10569,16 @@ function renderPeers() {
    const sc = peer.service_config;
    badges.append(el('span','badge service', sc && sc.adapter === 'web' ? (sc.cloud_connected ? t('자체 연결됨', 'direct') : t('자체 연결', 'direct setup')) : (sc && sc.adapter === 'mcp' ? (sc.provider === 'pickle' ? 'HTTP API' : 'MCP') : ('service · ' + (sc ? sc.adapter : 'api')))));
   }
-  badges.append(el('span','badge',peer.role || (isHost(peer) ? 'host' : isAgent(peer) ? 'openbot' : 'peer')),el('span',online(peer) ? 'badge ok' : 'badge off',online(peer) ? 'online' : 'offline'));
+  badges.append(el('span','badge',peer.role || (isHost(peer) ? 'host' : isAgent(peer) ? 'openbot' : 'peer')));
+  if (isDegraded) {
+   const degBadge = el('span','badge degraded-pill');
+   degBadge.append(createKubaiIcon('alert', { size: 'sm' }), el('span', 'kub-lbl', t('API 끊김', 'API Degraded')));
+   degBadge.title = backendErr || t('로컬 봇 API 연결이 끊겼습니다', 'Local bot API is unreachable');
+   degBadge.setAttribute('aria-label', degBadge.textContent + (backendErr ? ': ' + backendErr : ''));
+   badges.append(degBadge);
+  } else {
+   badges.append(el('span',online(peer) ? 'badge ok' : 'badge off',online(peer) ? 'online' : 'offline'));
+  }
   if (isMuted(peer)) {
    const mb = el('span','badge warn');
    mb.append(createKubaiIcon('pause', { size: 'sm' }), el('span', 'kub-lbl', t('일시정지','paused')));
@@ -10437,6 +10614,30 @@ function renderPeers() {
    badges.append(updBtn);
   }
   card.append(badges);
+  if (isDegraded && backendErr) {
+   const errDetail = el('div', 'peer-degraded-detail', backendErr);
+   errDetail.title = backendErr;
+   card.append(errDetail);
+  }
+  if (isDegraded) {
+   const recBar = el('div', 'peer-reconnect-bar');
+   const probeBtn = el('button', 'peer-reconnect-btn');
+   probeBtn.type = 'button';
+   probeBtn.disabled = reconnectBusy;
+   probeBtn.setAttribute('aria-busy', String(reconnectBusy));
+   probeBtn.setAttribute('aria-label', t('연결 재점검', 'Probe Connection') + ' · ' + shown);
+   probeBtn.append(createKubaiIcon('refresh', { size: 'sm' }), el('span', 'kub-lbl', t('연결 재점검', 'Probe Connection')));
+   probeBtn.addEventListener('click', event => { event.stopPropagation(); void triggerPeerReconnect(peer.id, 'probe', probeBtn); });
+   const restartBtn = el('button', 'peer-reconnect-btn danger');
+   restartBtn.type = 'button';
+   restartBtn.disabled = reconnectBusy;
+   restartBtn.setAttribute('aria-busy', String(reconnectBusy));
+   restartBtn.setAttribute('aria-label', t('브리지 재시작', 'Restart Bridge') + ' · ' + shown);
+   restartBtn.append(createKubaiIcon('plug', { size: 'sm' }), el('span', 'kub-lbl', t('브리지 재시작', 'Restart Bridge')));
+   restartBtn.addEventListener('click', event => { event.stopPropagation(); void triggerPeerReconnect(peer.id, 'restart', restartBtn); });
+   recBar.append(probeBtn, restartBtn);
+   card.append(recBar);
+  }
   const summary = isHost(peer) ? [text(peer.summary).trim(), t(agentCount(peer) + '개 하위 봇', agentCount(peer) + ' sub-bots')].filter(Boolean).join(' · ') : text(peer.summary).trim();
   if (summary) card.append(el('p','',summary)); if (peer.cwd) card.append(el('small','',peer.cwd));
   const seen = el('small','',t('최근 활동','Last active') + ' · ' + relative(peer.last_seen)); seen.title = text(peer.last_seen); card.append(seen); list.append(card);
@@ -11901,6 +12102,16 @@ if ($('wakePeerBtn')) $('wakePeerBtn').addEventListener('click', async () => {
   setKubBtnLabel(btn, t('깨우기','Wake'));
  }
 });
+if ($('inspectorReconnectProbeBtn')) $('inspectorReconnectProbeBtn').addEventListener('click', () => {
+ const peer = peers().find(p => p.id === selected);
+ if (!peer) return;
+ void triggerPeerReconnect(peer.id, 'probe', $('inspectorReconnectProbeBtn'));
+});
+if ($('inspectorReconnectRestartBtn')) $('inspectorReconnectRestartBtn').addEventListener('click', () => {
+ const peer = peers().find(p => p.id === selected);
+ if (!peer) return;
+ void triggerPeerReconnect(peer.id, 'restart', $('inspectorReconnectRestartBtn'));
+});
 $('ktmMuteBtn').addEventListener('click',() => {
  const cfg = roomConfig(activeRoomId);
  const peer = cfg.type === 'direct' && cfg.members.length === 1 ? peers().find(p => p.id === cfg.members[0]) : null;
@@ -11950,6 +12161,20 @@ $('ktmOfflineSvcGuide').addEventListener('click',() => {
  if (!targetId) return;
  const md = $('messengerDialog'); if (md && md.open) md.close();
  openServiceGuide(targetId);
+});
+if ($('ktmDegradedProbeBtn')) $('ktmDegradedProbeBtn').addEventListener('click', () => {
+ const btn = $('ktmDegradedProbeBtn');
+ const cfg = roomConfig(activeRoomId);
+ const targetId = btn.dataset.peerId || (cfg.type === 'direct' && cfg.members[0] ? cfg.members[0] : '');
+ if (!targetId) return;
+ void triggerPeerReconnect(targetId, 'probe', btn);
+});
+if ($('ktmDegradedRestartBtn')) $('ktmDegradedRestartBtn').addEventListener('click', () => {
+ const btn = $('ktmDegradedRestartBtn');
+ const cfg = roomConfig(activeRoomId);
+ const targetId = btn.dataset.peerId || (cfg.type === 'direct' && cfg.members[0] ? cfg.members[0] : '');
+ if (!targetId) return;
+ void triggerPeerReconnect(targetId, 'restart', btn);
 });
 async function deleteSelected(force) { const id = selected; if (!id) return; const button = force ? $('forceDelete') : $('deletePeer'); button.disabled = true; status('editStatus',''); try { await api('/api/peers/'+encodeURIComponent(id)+(force?'?force=1':''),{method:'DELETE'}); if (selected === id) selectPeer('',{switchTab:false}); await syncAfterMutation('globalError'); } catch(error) { status('editStatus',error.message); if (selected === id && error.status === 409 && error.code === 'peer_online') $('forceConfirm').hidden = false; } finally { button.disabled = false; } }
 $('deletePeer').addEventListener('click',() => deleteSelected(false)); $('forceDelete').addEventListener('click',() => deleteSelected(true)); $('cancelDelete').addEventListener('click',() => $('forceConfirm').hidden = true);
@@ -13477,6 +13702,14 @@ function applyStaticLang() {
  renderMcpFormatTabLabels();
  setTxt('#toggleNotifyMutePeer .kub-lbl', '알림 켜짐', 'Alerts On');
  setTitle('toggleNotifyMutePeer', '이 봇의 알림만 끄거나 켭니다 (대화·작업은 계속 유지)', 'Mute or unmute alerts from this bot only (chat & work continue)');
+ setTxt('#inspectorReconnectProbeBtn .kub-lbl', '연결 재점검', 'Probe Connection');
+ if ($('inspectorReconnectProbeBtn')) $('inspectorReconnectProbeBtn').setAttribute('aria-label', t('연결 재점검', 'Probe Connection'));
+ setTitle('inspectorReconnectProbeBtn', '로컬 봇 API 연결 상태를 다시 점검합니다', 'Probe local bot API connection');
+ setTxt('#inspectorReconnectRestartBtn .kub-lbl', '브리지 재시작', 'Restart Bridge');
+ if ($('inspectorReconnectRestartBtn')) $('inspectorReconnectRestartBtn').setAttribute('aria-label', t('브리지 재시작', 'Restart Bridge'));
+ setTitle('inspectorReconnectRestartBtn', '브리지 프로세스를 재시작해 연결을 복구합니다', 'Restart bridge process to recover connection');
+ setTxt('#inspectorDegradedTitle .kub-lbl', '로컬 봇 API 연결 끊김', 'Local Bot API Degraded');
+ setTxt('#inspectorDegradedBadge', 'API 끊김', 'API Degraded');
  setTxt('#tokenTitle', '허브 연결', 'Connect to your hub');
  setTxt('#savedTokenTitle .kub-lbl', '모바일 앱 연결용 복사', 'Copy for Mobile App');
  setTxt('#copyHubOrigin .kub-lbl', '허브 주소 복사', 'Copy Hub URL');
@@ -13564,6 +13797,11 @@ function applyStaticLang() {
  setTxt('#openSvcGuideBtn .kub-lbl', '연결 프롬프트', 'Setup Prompt');
  setTxt('#ktmOfflineSvcText', '이 봇은 아직 연결 설정이 완료되지 않았습니다', 'This bot is not connected yet');
  setTxt('#ktmOfflineSvcGuide .kub-lbl', '연결 프롬프트 보기', 'View Setup Prompt');
+ setTxt('#ktmDegradedText', '로컬 봇 API 연결이 끊겨 메시지를 전달할 수 없습니다', 'Local bot API is unreachable; messages cannot be delivered');
+ setTxt('#ktmDegradedProbeBtn .kub-lbl', '연결 재점검', 'Probe');
+ if ($('ktmDegradedProbeBtn')) $('ktmDegradedProbeBtn').setAttribute('aria-label', t('연결 재점검', 'Probe connection'));
+ setTxt('#ktmDegradedRestartBtn .kub-lbl', '브리지 재시작', 'Restart Bridge');
+ if ($('ktmDegradedRestartBtn')) $('ktmDegradedRestartBtn').setAttribute('aria-label', t('브리지 재시작', 'Restart Bridge'));
  setTxt('#svcGuidePromptTitle', '봇 대화창에 붙여넣어 연결하기', 'Paste into bot chat to connect');
  setTxt('#svcGuidePromptDesc', '아래 프롬프트를 복사해 봇 대화창에 그대로 전송하세요. 봇이 자체 환경에 클라이언트와 협업 스킬을 설치하고 허브에 바로 연결합니다.', 'Copy and send this prompt directly in the bot chat. The bot installs the client and collaboration skill in its own environment and connects to this hub.');
  setTxt('#svcGuidePromptCopy .kub-lbl', '프롬프트 복사', 'Copy Prompt');
@@ -15622,7 +15860,7 @@ function renderMessengerSidebar() {
   ...peerRoomIds.map(rid => rid + ':' + text(peerRoomLatest.get(rid) && peerRoomLatest.get(rid).msg && peerRoomLatest.get(rid).msg.id)),
   ...bots.map(b => {
    const a = peerActivity(b);
-   return b.id + ':' + peerLabel(b) + ':' + (online(b) ? 1 : 0) + ':' + (isMuted(b) ? 1 : 0) + ':' + (isNotifyMuted(b) ? 1 : 0) + ':' + Math.floor(Number(b.unanswered_count) || 0) + ':' + a.state + ':' + a.detail + ':' + text(b.avatar_character) + ':' + text(b.avatar_shape) + ':' + text(b.avatar_color);
+   return b.id + ':' + peerLabel(b) + ':' + (online(b) ? 1 : 0) + ':' + (b ? (b.backend_status || '') + ':' + (b.backend_error || '') : '') + ':' + (isMuted(b) ? 1 : 0) + ':' + (isNotifyMuted(b) ? 1 : 0) + ':' + Math.floor(Number(b.unanswered_count) || 0) + ':' + a.state + ':' + a.detail + ':' + text(b.avatar_character) + ':' + text(b.avatar_shape) + ':' + text(b.avatar_color);
   }),
  ].join('|');
  if (list.dataset.renderSig === sidebarSig) return;
@@ -15641,7 +15879,8 @@ function renderMessengerSidebar() {
   const av = el('div', 'ktm-room-av ' + avKind + (botAvEl ? ' has-bot-av' : ''), botAvEl ? null : avLabel);
   if (botAvEl) av.append(botAvEl);
   else if (avColor) { av.style.background = avColor; av.style.color = contrastTextForHex(avColor); }
-  if (isOnline !== null) av.append(el('i','ktm-av-dot' + (isOnline ? '' : ' off')));
+  const isDegraded = Boolean(bot && peerDegraded(bot));
+  if (isOnline !== null) av.append(el('i', isDegraded ? 'ktm-av-dot warn' : ('ktm-av-dot' + (isOnline ? '' : ' off'))));
   const info = el('div','ktm-room-info');
   const top = el('div','ktm-room-top');
   const nameWrap = el('span','ktm-room-name',cfg.name);
@@ -15670,7 +15909,13 @@ function renderMessengerSidebar() {
    apBadge.title = t('승인 대기 요청 ' + apCnt + '건', apCnt + ' pending approvals');
    nameWrap.append(document.createTextNode(' '), apBadge);
   }
-  if (activityState === 'working' || activityState === 'waiting') {
+  if (isDegraded) {
+   const degPill = el('span','ktm-degraded-badge',t('API 끊김','API Degraded'));
+   const degErr = peerBackendError(bot);
+   degPill.title = degErr || t('로컬 봇 API 연결이 끊겼습니다','Local bot API is unreachable');
+   degPill.setAttribute('aria-label', degPill.textContent + (degErr ? ': ' + degErr : ''));
+   nameWrap.append(document.createTextNode(' '), degPill);
+  } else if (activityState === 'working' || activityState === 'waiting') {
    nameWrap.append(document.createTextNode(' '),el('span','act-badge ' + activityState,activityState === 'waiting' ? t('승인대기','Waiting') : t('작업중','Working')));
   } else if (isOnline === false) {
    nameWrap.append(document.createTextNode(' '),el('span','ktm-off-badge',t('오프라인','OFF')));
@@ -16159,7 +16404,17 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
  $('ktmRenameForm').hidden = !isRenamingThis;
  chips.replaceChildren();
  for (const id of cfg.members) {
-  const peer = peers().find(p => p.id === id), isLive = peer ? online(peer) : false, muted = isMuted(peer), act = peer ? peerActivity(peer) : {state:'idle'};
+  const peer = peers().find(p => p.id === id), isLive = peer ? online(peer) : false, muted = isMuted(peer), isDeg = peerDegraded(peer), act = peer ? peerActivity(peer) : {state:'idle'};
+  if (isDeg) {
+   const degChip = el('span', 'ktm-chip ktm-degraded-chip');
+   const dot = el('i');
+   dot.style.background = 'var(--amber)';
+   const degErr = peerBackendError(peer);
+   degChip.append(dot, createKubaiIcon('alert', { size: 'sm' }), document.createTextNode(displayName(id) + ' · ' + t('API 끊김', 'API Degraded')));
+   degChip.title = degErr || t('로컬 봇 API 연결이 끊겼습니다', 'Local bot API is unreachable');
+   chips.append(degChip);
+   continue;
+  }
   const chip = el('span','ktm-chip' + (isLive && !muted ? '' : ' off'));
   const dot = el('i'); dot.style.background = muted ? 'var(--amber)' : (act.state === 'waiting' ? 'var(--amber)' : (act.state === 'working' ? 'var(--cyan)' : (isLive ? 'var(--live-dot)' : 'var(--dead-dot)')));
   chip.append(dot,document.createTextNode(displayName(id) + (muted ? t(' · ⏸ 일시정지',' · ⏸ Paused') : (act.state === 'working' ? t(' · 작업중',' · Working') : (act.state === 'waiting' ? t(' · 승인대기',' · Waiting') : '')))));
@@ -16207,6 +16462,55 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
   : 'none';
  const roomIdx = buildRoomIndex(messengerMessagePool(cfg.id));
  const raw = roomRawMessages(cfg,roomIdx);
+ if (directPeer && online(directPeer) && directPeer.backend_status === 'ok') {
+  roomDeliveryFailState.delete(cfg.id);
+ } else if (directPeer && directPeer.backend_status !== 'ok' && !roomDeliveryFailState.has(cfg.id) && Array.isArray(raw) && raw.length) {
+  let latestBotMsg = null;
+  for (let i = raw.length - 1; i >= 0; i--) {
+   const m = raw[i];
+   if (m && m.from_id === directPeer.id) { latestBotMsg = m; break; }
+  }
+  if (latestBotMsg && isDeliveryFailureText(latestBotMsg.text)) {
+   const msgTs = Date.parse(latestBotMsg.sent_at || '');
+   if (!Number.isFinite(msgTs) || (Date.now() - msgTs) < 15 * 60 * 1000) {
+    recordRoomDeliveryFailure(cfg.id, text(latestBotMsg.text).trim(), directPeer.id);
+   }
+  }
+ }
+ const degBanner = $('ktmDegradedBanner');
+ if (degBanner) {
+  const failEntry = roomDeliveryFailState.get(cfg.id) || null;
+  const degPeer = (directPeer && peerDegraded(directPeer)) ? directPeer : null;
+  const targetPeer = degPeer || directPeer || (failEntry && failEntry.peerId ? peers().find(p => p.id === failEntry.peerId) : null);
+  const showDegraded = Boolean(degPeer || failEntry);
+  degBanner.hidden = !showDegraded;
+  if (showDegraded) {
+   const detail = (degPeer && peerBackendError(degPeer)) || (failEntry && failEntry.detail) || '';
+   const baseText = t('로컬 봇 API 연결이 끊겨 메시지를 전달할 수 없습니다', 'Local bot API is unreachable; messages cannot be delivered');
+   if ($('ktmDegradedText')) $('ktmDegradedText').textContent = detail ? (baseText + ' · ' + detail) : baseText;
+   const targetId = targetPeer ? targetPeer.id : (failEntry && failEntry.peerId ? failEntry.peerId : '');
+   const canAct = Boolean(targetId && (!targetPeer || peerSupportsReconnect(targetPeer) || degPeer || failEntry));
+   const inFlight = Boolean(targetId && peerReconnectInFlight.has(targetId));
+   const probeBtn = $('ktmDegradedProbeBtn');
+   const restartBtn = $('ktmDegradedRestartBtn');
+   if (probeBtn) {
+    probeBtn.hidden = !canAct;
+    probeBtn.disabled = inFlight;
+    probeBtn.setAttribute('aria-busy', String(inFlight));
+    probeBtn.dataset.peerId = targetId;
+    setKubBtnLabel(probeBtn, t('연결 재점검', 'Probe'));
+    probeBtn.setAttribute('aria-label', t('연결 재점검', 'Probe connection'));
+   }
+   if (restartBtn) {
+    restartBtn.hidden = !canAct;
+    restartBtn.disabled = inFlight;
+    restartBtn.setAttribute('aria-busy', String(inFlight));
+    restartBtn.dataset.peerId = targetId;
+    setKubBtnLabel(restartBtn, t('브리지 재시작', 'Restart Bridge'));
+    restartBtn.setAttribute('aria-label', t('브리지 재시작', 'Restart Bridge'));
+   }
+  }
+ }
  if (!isHistory && !roomUnreadDividerSnapshotted.has(cfg.id)) {
   roomUnreadDividerSnapshotted.add(cfg.id);
   const meNow = mePeer();
@@ -19184,6 +19488,10 @@ async function dispatchOptimisticMessage(entry) {
   await api('/api/messages', { method: 'POST', body: JSON.stringify(body) });
   optimisticRemove(optimisticMessages, entry.roomId, entry.clientId);
   status('ktmStatus', '');
+  if (entry.roomId && roomDeliveryFailState.has(entry.roomId)) {
+   const sentTargetPeer = entry.sendTargets.length === 1 ? peers().find(p => p.id === entry.sendTargets[0]) : null;
+   if (!sentTargetPeer || !peerDegraded(sentTargetPeer)) roomDeliveryFailState.delete(entry.roomId);
+  }
   const fromId = me ? me.id : 'dashboard';
   for (const tid of entry.sendTargets) pulse({ from_id: fromId, to_id: tid });
   await refresh();
@@ -19200,6 +19508,10 @@ async function dispatchOptimisticMessage(entry) {
    return;
   }
   optimisticMarkFailed(optimisticMessages, entry.roomId, entry.clientId, errMsg);
+  if (entry.roomId) {
+   const failTargetId = entry.sendTargets.length === 1 ? entry.sendTargets[0] : '';
+   recordRoomDeliveryFailure(entry.roomId, errMsg, failTargetId);
+  }
   status('ktmStatus', errMsg);
   renderMessenger(false);
  }
