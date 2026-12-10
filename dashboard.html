@@ -23,8 +23,8 @@
 <title>peers-bridge · Live Signal Hub</title>
 <script>try{if(localStorage.getItem('peers_bridge.theme')==='light'){document.documentElement.dataset.theme='light';var _tc=document.getElementById('themeColorMeta');if(_tc)_tc.setAttribute('content','#ffffff');}if(localStorage.getItem('peers_bridge.reducedMotion')==='1'){document.documentElement.classList.add('reduced-motion');}var _l=localStorage.getItem('peers_bridge.lang');if(_l==='ko'||_l==='en')document.documentElement.lang=_l;else document.documentElement.lang=((navigator.language||'').toLowerCase().startsWith('ko')?'ko':'en');}catch{}</script>
 <style>
-:root{color-scheme:dark;--accent:#38bdf8;--bg:#090c12;--chrome-bg:#0b101a;--panel:#0e1420;--inspector-bg:#0c121d;--card:#131c2b;--card-grad:linear-gradient(150deg,#142031,#101723);--card-border:#233145;--card-selected-bg:#12272c;--card-selected-border:#3c7b77;--panel-card-bg:#0f1724;--panel-card-head:#111b29;--border:#263248;--border-subtle:#1b2535;--text:#e8eef8;--soft:#a9b8cf;--muted:#7c8da6;--teal:#2dd4bf;--cyan:#38bdf8;--amber:#f59e0b;--rose:#fb7185;--btn-bg:#141e2d;--btn-active-bg:#122737;--btn-active-border:#31586d;--btn-active-text:#a8e8f8;--primary-bg:#10332f;--primary-hover:#15423d;--primary-border:#28635a;--primary-text:#9bf5e5;--danger-border:#713746;--pills-bg:#0b111b;--pills-active-bg:#142936;--pills-active-border:#2c5360;--pills-active-text:#a8eee3;--pills-active-shadow:none;--input-bg:#090f19;--tab-active-bg:#13212e;--tab-active-border:#294553;--dot-glow:#2dd4bf66;--dot-warn-glow:#f59e0b44;--ok-border:#28554d;--online-border:#234b47;--warn-border:#664b24;--host-border:#31586d;--openbot-text:#c4b5fd;--openbot-border:#4c3f6b;--canvas-glow:#102c3433;--canvas-dot:#a1b3cc20;--node-shell-bg:#152235;--node-shell-stroke:#3b5870;--node-offline-bg:#101827;--node-offline-stroke:#36465d;--node-sub:#a9b8cf;--node-shadow:drop-shadow(0 4px 12px rgba(0,0,0,.5));--live-dot:#10b981;--live-pill-bg:#0d2e26;--live-pill-stroke:#10b98188;--live-pill-text:#34d399;--dead-dot:#64748b;--dead-pill-bg:#2c161e;--dead-pill-stroke:#fb718566;--dead-pill-text:#fb7185;--work-bg:#0c2d3d;--work-stroke:#38bdf888;--work-text:#38bdf8;--wait-bg:#38260e;--wait-stroke:#f59e0b88;--wait-text:#fbbf24;--status-offline-stroke:#687790;--hub-shell-bg:#0f2431;--hub-shell-stroke:#2dd4bf;--hub-inner-stroke:#2d5d6b;--hub-shadow:drop-shadow(0 0 18px rgba(45,212,191,.2));--signal-glow:#2dd4bf;--svg-halo:#090c12;--anchor-stroke:#0c121d;--packet-dot:#b2fff0;--bubble-bg:#0d1b1a;--bubble-text:#d7e5e0;--orbit-ring:#2d465e;--host-shell-bg:#131f31;--host-shell-opacity:.52;--queue-pill-bg:#382810;--queue-pill-stroke:#806025;--queue-pill-text:#f59e0b;--live-flows-bg:#0d1722cc;--live-flows-border:#233e48;--live-flow-label:#c8fff4;--flow-route-label:#dffff7;--flow-item-bg:#101b27;--flow-item-accent:#2a5b54;--send-hint-bg:#111e2c;--install-opt-bg:#0d1b1a;--install-opt-border:#28554d;--install-rec-ring:#2dd4bf22;--notice-bg:#261e10;--notice-text:#f6c87c;--error-bg:#2a1720;--error-text:#ffacba;--success-bg:#102922;--success-text:#91ead7;--dialog-bg:#0e1725;--dialog-border:#315268;--dialog-shadow:0 20px 100px #0009;--dialog-backdrop:#03070dc9;--img-outline:oklch(1 0 0 / .1);--kt-shadow:0 20px 56px rgba(0,0,0,.62),0 2px 10px rgba(0,0,0,.35);--kt-border:#2b3952;--kt-bg:#1b2029;--kt-head-bg:#141923;--kt-head-border:#263248;--kt-head-text:#edf2fa;--kt-head-sub:#8b9cb5;--kt-head-btn-bg:rgba(255,255,255,.06);--kt-head-btn-hover:rgba(255,255,255,.14);--kt-foot-bg:#141923;--kt-foot-border:#263248;--kt-date-bg:rgba(255,255,255,.09);--kt-date-text:#c4d1e5;--kt-left-bg:#2b3342;--kt-left-text:#eef3fb;--kt-left-shadow:0 1px 2px rgba(0,0,0,.3);--kt-right-bg:#fee500;--kt-right-text:#191919;--kt-right-shadow:0 1px 2px rgba(0,0,0,.34);--kt-sender-text:#b8c7dc;--kt-time-text:#8596af;--kt-unread:#fee500;--kt-unread-shadow:none;--kt-left-attach-bg:rgba(255,255,255,.06);--kt-left-attach-border:rgba(255,255,255,.14);--kt-left-attach-text:#7dd3fc;--kt-right-attach-bg:rgba(0,0,0,.08);--kt-right-attach-border:rgba(0,0,0,.18);--kt-right-attach-text:#191919;--kt-goal-bg:#111c2d;--ktm-tab-border:#263248;--ktm-tab-hover-bg:rgba(255,255,255,.08);--ktm-tab-text:#cbd5e1;--ktm-tab-active-text:#f8fafc;--ktm-tab-accent-teal:#5eead4;--ktm-tab-accent-amber:#fbbf24;--ktm-tab-accent-green:#34d399;--ktm-tab-accent-rose:#fda4af;--z-sticky:20;--z-drawer:40;--z-popover:60;--z-toast:9998}
-:root[data-theme="light"]{color-scheme:light;--accent:#0369a1;--bg:#f2f5fa;--chrome-bg:#ffffff;--panel:#f7f9fc;--inspector-bg:#ffffff;--card:#ffffff;--card-grad:linear-gradient(150deg,#ffffff,#f7faff);--card-border:#dbe3ee;--card-selected-bg:#ecfdf8;--card-selected-border:#0d9488;--panel-card-bg:#ffffff;--panel-card-head:#f5f8fc;--border:#d6e0ec;--border-subtle:#e6edf5;--text:#0f172a;--soft:#334155;--muted:#64748b;--teal:#0d9488;--cyan:#0284c7;--amber:#d97706;--rose:#e11d48;--btn-bg:#ffffff;--btn-active-bg:#e0f2fe;--btn-active-border:#7dd3fc;--btn-active-text:#0369a1;--primary-bg:#0f766e;--primary-hover:#0d9488;--primary-border:#0d9488;--primary-text:#ffffff;--danger-border:#fda4af;--pills-bg:#eef2f7;--pills-active-bg:#ffffff;--pills-active-border:#99d5cc;--pills-active-text:#0f766e;--pills-active-shadow:0 1px 2px rgba(15,23,42,.08);--input-bg:#ffffff;--tab-active-bg:#f0f9ff;--tab-active-border:#bae6fd;--dot-glow:#0d948844;--dot-warn-glow:#d9770644;--ok-border:#99e2d8;--online-border:#99e2d8;--warn-border:#fcd34d;--host-border:#7dd3fc;--openbot-text:#6d28d9;--openbot-border:#c4b5fd;--canvas-glow:#0d948814;--canvas-dot:#64748b1c;--orbit-ring:#b6c5d8;--host-shell-bg:#dfe9f6;--host-shell-opacity:.58;--node-shell-bg:#ffffff;--node-shell-stroke:#94a3b8;--node-offline-bg:#f8fafc;--node-offline-stroke:#94a3b8;--node-sub:#475569;--node-shadow:drop-shadow(0 3px 10px rgba(15,23,42,.12));--live-dot:#059669;--live-pill-bg:#d1fae5;--live-pill-stroke:#10b98188;--live-pill-text:#047857;--dead-dot:#94a3b8;--dead-pill-bg:#ffe4e6;--dead-pill-stroke:#f43f5e66;--dead-pill-text:#be123c;--work-bg:#e0f2fe;--work-stroke:#0284c788;--work-text:#0369a1;--wait-bg:#fef3c7;--wait-stroke:#d9770688;--wait-text:#b45309;--status-offline-stroke:#94a3b8;--hub-shell-bg:#ffffff;--hub-shell-stroke:#0d9488;--hub-inner-stroke:#99e2d8;--hub-shadow:drop-shadow(0 6px 18px rgba(13,148,136,.16));--signal-glow:#0d948888;--svg-halo:#f2f5fa;--anchor-stroke:#ffffff;--packet-dot:#0d9488;--bubble-bg:#ffffff;--bubble-text:#1e293b;--queue-pill-bg:#fef3c7;--queue-pill-stroke:#f59e0b;--queue-pill-text:#b45309;--live-flows-bg:#ffffffee;--live-flows-border:#cbd5e1;--live-flow-label:#0f172a;--flow-route-label:#0f172a;--flow-item-bg:#f8fafc;--flow-item-accent:#0d9488;--send-hint-bg:#f1f5f9;--install-opt-bg:#f0fdfa;--install-opt-border:#99e2d8;--install-rec-ring:#0d948822;--notice-bg:#fffbeb;--notice-text:#92400e;--error-bg:#fff1f2;--error-text:#be123c;--success-bg:#ecfdf5;--success-text:#065f46;--dialog-bg:#ffffff;--dialog-border:#cbd5e1;--dialog-shadow:0 20px 60px rgba(15,23,42,.22);--dialog-backdrop:#0f172a66;--img-outline:oklch(0 0 0 / .1);--kt-shadow:0 18px 48px rgba(15,23,42,.22),0 2px 8px rgba(15,23,42,.08);--kt-border:rgba(15,23,42,.12);--kt-bg:#b2c7d9;--kt-head-bg:#a9bfd2;--kt-head-border:rgba(25,35,50,.1);--kt-head-text:#191919;--kt-head-sub:#3c4f61;--kt-head-btn-bg:rgba(255,255,255,.35);--kt-head-btn-hover:rgba(255,255,255,.62);--kt-foot-bg:#ffffff;--kt-foot-border:#dde4ec;--kt-date-bg:rgba(0,0,0,.16);--kt-date-text:#ffffff;--kt-left-bg:#ffffff;--kt-left-text:#191919;--kt-left-shadow:0 1px 1.5px rgba(15,23,42,.1);--kt-right-bg:#fee500;--kt-right-text:#191919;--kt-right-shadow:0 1px 1.5px rgba(15,23,42,.12);--kt-sender-text:#263544;--kt-time-text:#44576a;--kt-unread:#ffeb33;--kt-unread-shadow:0 .5px 2px rgba(15,25,40,.6);--kt-left-attach-bg:#f4f7fa;--kt-left-attach-border:#d7e0ea;--kt-left-attach-text:#0369a1;--kt-right-attach-bg:rgba(0,0,0,.07);--kt-right-attach-border:rgba(0,0,0,.16);--kt-right-attach-text:#191919;--kt-goal-bg:#eef2ff;--ktm-tab-border:#95a9bc;--ktm-tab-hover-bg:rgba(255,255,255,.32);--ktm-tab-text:#192332;--ktm-tab-active-text:#0f172a;--ktm-tab-accent-teal:#064e3b;--ktm-tab-accent-amber:#78350f;--ktm-tab-accent-green:#064e3b;--ktm-tab-accent-rose:#881337}
+:root{color-scheme:dark;--accent:#38bdf8;--bg:#090c12;--chrome-bg:#0b101a;--panel:#0e1420;--inspector-bg:#0c121d;--card:#131c2b;--card-grad:linear-gradient(150deg,#142031,#101723);--card-border:#233145;--card-selected-bg:#12272c;--card-selected-border:#3c7b77;--panel-card-bg:#0f1724;--panel-card-head:#111b29;--border:#263248;--border-subtle:#1b2535;--text:#e8eef8;--soft:#a9b8cf;--muted:#7c8da6;--teal:#2dd4bf;--cyan:#38bdf8;--amber:#f59e0b;--rose:#fb7185;--btn-bg:#141e2d;--btn-active-bg:#122737;--btn-active-border:#31586d;--btn-active-text:#a8e8f8;--primary-bg:#10332f;--primary-hover:#15423d;--primary-border:#28635a;--primary-text:#9bf5e5;--danger-border:#713746;--pills-bg:#0b111b;--pills-active-bg:#142936;--pills-active-border:#2c5360;--pills-active-text:#a8eee3;--pills-active-shadow:none;--input-bg:#090f19;--tab-active-bg:#13212e;--tab-active-border:#294553;--dot-glow:#2dd4bf66;--dot-warn-glow:#f59e0b44;--ok-border:#28554d;--online-border:#234b47;--warn-border:#664b24;--host-border:#31586d;--openbot-text:#c4b5fd;--openbot-border:#4c3f6b;--canvas-glow:#102c3433;--canvas-dot:#a1b3cc20;--node-shell-bg:#152235;--node-shell-stroke:#3b5870;--node-offline-bg:#101827;--node-offline-stroke:#36465d;--node-sub:#a9b8cf;--node-shadow:drop-shadow(0 4px 12px rgba(0,0,0,.5));--live-dot:#10b981;--live-pill-bg:#0d2e26;--live-pill-stroke:#10b98188;--live-pill-text:#34d399;--dead-dot:#64748b;--dead-pill-bg:#2c161e;--dead-pill-stroke:#fb718566;--dead-pill-text:#fb7185;--work-bg:#0c2d3d;--work-stroke:#38bdf888;--work-text:#38bdf8;--wait-bg:#38260e;--wait-stroke:#f59e0b88;--wait-text:#fbbf24;--status-offline-stroke:#687790;--hub-shell-bg:#0f2431;--hub-shell-stroke:#2dd4bf;--hub-inner-stroke:#2d5d6b;--hub-shadow:drop-shadow(0 0 18px rgba(45,212,191,.2));--signal-glow:#2dd4bf;--svg-halo:#090c12;--anchor-stroke:#0c121d;--packet-dot:#b2fff0;--bubble-bg:#0d1b1a;--bubble-text:#d7e5e0;--orbit-ring:#2d465e;--host-shell-bg:#131f31;--host-shell-opacity:.52;--queue-pill-bg:#382810;--queue-pill-stroke:#806025;--queue-pill-text:#f59e0b;--live-flows-bg:#0d1722cc;--live-flows-border:#233e48;--live-flow-label:#c8fff4;--flow-route-label:#dffff7;--flow-item-bg:#101b27;--flow-item-accent:#2a5b54;--send-hint-bg:#111e2c;--install-opt-bg:#0d1b1a;--install-opt-border:#28554d;--install-rec-ring:#2dd4bf22;--notice-bg:#261e10;--notice-text:#f6c87c;--error-bg:#2a1720;--error-text:#ffacba;--success-bg:#102922;--success-text:#91ead7;--dialog-bg:#0e1725;--dialog-border:#315268;--dialog-shadow:0 20px 100px #0009;--dialog-backdrop:#03070dc9;--img-outline:oklch(1 0 0 / .1);--kt-shadow:0 20px 56px rgba(0,0,0,.62),0 2px 10px rgba(0,0,0,.35);--kt-border:#2b3952;--kt-bg:#1b2029;--kt-head-bg:#141923;--kt-head-border:#263248;--kt-head-text:#edf2fa;--kt-head-sub:#8b9cb5;--kt-head-btn-bg:rgba(255,255,255,.06);--kt-head-btn-hover:rgba(255,255,255,.14);--kt-foot-bg:#141923;--kt-foot-border:#263248;--kt-date-bg:rgba(255,255,255,.09);--kt-date-text:#c4d1e5;--kt-left-bg:#2b3342;--kt-left-text:#eef3fb;--kt-left-shadow:0 1px 2px rgba(0,0,0,.3);--kt-right-bg:#fee500;--kt-right-text:#191919;--kt-right-shadow:0 1px 2px rgba(0,0,0,.34);--kt-sender-text:#b8c7dc;--kt-time-text:#8596af;--kt-unread:#fee500;--kt-unread-shadow:none;--kt-left-attach-bg:rgba(255,255,255,.06);--kt-left-attach-border:rgba(255,255,255,.14);--kt-left-attach-text:#7dd3fc;--kt-right-attach-bg:rgba(0,0,0,.08);--kt-right-attach-border:rgba(0,0,0,.18);--kt-right-attach-text:#191919;--kt-goal-bg:#111c2d;--ktm-tab-border:#263248;--ktm-tab-hover-bg:rgba(255,255,255,.08);--ktm-tab-text:#cbd5e1;--ktm-tab-active-text:#f8fafc;--ktm-tab-accent-teal:#5eead4;--ktm-tab-accent-amber:#fbbf24;--ktm-tab-accent-green:#34d399;--ktm-tab-accent-rose:#fda4af;--ktm-compose-box-bg:#0f1520;--ktm-compose-box-border:#2a374f;--ktm-compose-ico:#cbd5e1;--ktm-tools-bg:#141b29;--ktm-tools-border:rgba(148,163,184,.24);--ktm-tools-shadow:0 14px 36px rgba(0,0,0,.45);--ktm-tools-muted:#94a3b8;--ktm-switch-off-bg:#586b85;--ktm-switch-off-border:#6b7d96;--ktm-switch-off-thumb:#f8fafc;--ktm-switch-on-bg:#0d9488;--ktm-switch-on-thumb:#ffffff;--z-sticky:20;--z-drawer:40;--z-popover:60;--z-toast:9998}
+:root[data-theme="light"]{color-scheme:light;--accent:#0369a1;--bg:#f2f5fa;--chrome-bg:#ffffff;--panel:#f7f9fc;--inspector-bg:#ffffff;--card:#ffffff;--card-grad:linear-gradient(150deg,#ffffff,#f7faff);--card-border:#dbe3ee;--card-selected-bg:#ecfdf8;--card-selected-border:#0d9488;--panel-card-bg:#ffffff;--panel-card-head:#f5f8fc;--border:#d6e0ec;--border-subtle:#e6edf5;--text:#0f172a;--soft:#334155;--muted:#64748b;--teal:#0d9488;--cyan:#0284c7;--amber:#d97706;--rose:#e11d48;--btn-bg:#ffffff;--btn-active-bg:#e0f2fe;--btn-active-border:#7dd3fc;--btn-active-text:#0369a1;--primary-bg:#0f766e;--primary-hover:#0d9488;--primary-border:#0d9488;--primary-text:#ffffff;--danger-border:#fda4af;--pills-bg:#eef2f7;--pills-active-bg:#ffffff;--pills-active-border:#99d5cc;--pills-active-text:#0f766e;--pills-active-shadow:0 1px 2px rgba(15,23,42,.08);--input-bg:#ffffff;--tab-active-bg:#f0f9ff;--tab-active-border:#bae6fd;--dot-glow:#0d948844;--dot-warn-glow:#d9770644;--ok-border:#99e2d8;--online-border:#99e2d8;--warn-border:#fcd34d;--host-border:#7dd3fc;--openbot-text:#6d28d9;--openbot-border:#c4b5fd;--canvas-glow:#0d948814;--canvas-dot:#64748b1c;--orbit-ring:#b6c5d8;--host-shell-bg:#dfe9f6;--host-shell-opacity:.58;--node-shell-bg:#ffffff;--node-shell-stroke:#94a3b8;--node-offline-bg:#f8fafc;--node-offline-stroke:#94a3b8;--node-sub:#475569;--node-shadow:drop-shadow(0 3px 10px rgba(15,23,42,.12));--live-dot:#059669;--live-pill-bg:#d1fae5;--live-pill-stroke:#10b98188;--live-pill-text:#047857;--dead-dot:#94a3b8;--dead-pill-bg:#ffe4e6;--dead-pill-stroke:#f43f5e66;--dead-pill-text:#be123c;--work-bg:#e0f2fe;--work-stroke:#0284c788;--work-text:#0369a1;--wait-bg:#fef3c7;--wait-stroke:#d9770688;--wait-text:#b45309;--status-offline-stroke:#94a3b8;--hub-shell-bg:#ffffff;--hub-shell-stroke:#0d9488;--hub-inner-stroke:#99e2d8;--hub-shadow:drop-shadow(0 6px 18px rgba(13,148,136,.16));--signal-glow:#0d948888;--svg-halo:#f2f5fa;--anchor-stroke:#ffffff;--packet-dot:#0d9488;--bubble-bg:#ffffff;--bubble-text:#1e293b;--queue-pill-bg:#fef3c7;--queue-pill-stroke:#f59e0b;--queue-pill-text:#b45309;--live-flows-bg:#ffffffee;--live-flows-border:#cbd5e1;--live-flow-label:#0f172a;--flow-route-label:#0f172a;--flow-item-bg:#f8fafc;--flow-item-accent:#0d9488;--send-hint-bg:#f1f5f9;--install-opt-bg:#f0fdfa;--install-opt-border:#99e2d8;--install-rec-ring:#0d948822;--notice-bg:#fffbeb;--notice-text:#92400e;--error-bg:#fff1f2;--error-text:#be123c;--success-bg:#ecfdf5;--success-text:#065f46;--dialog-bg:#ffffff;--dialog-border:#cbd5e1;--dialog-shadow:0 20px 60px rgba(15,23,42,.22);--dialog-backdrop:#0f172a66;--img-outline:oklch(0 0 0 / .1);--kt-shadow:0 18px 48px rgba(15,23,42,.22),0 2px 8px rgba(15,23,42,.08);--kt-border:rgba(15,23,42,.12);--kt-bg:#b2c7d9;--kt-head-bg:#a9bfd2;--kt-head-border:rgba(25,35,50,.1);--kt-head-text:#191919;--kt-head-sub:#3c4f61;--kt-head-btn-bg:rgba(255,255,255,.35);--kt-head-btn-hover:rgba(255,255,255,.62);--kt-foot-bg:#ffffff;--kt-foot-border:#dde4ec;--kt-date-bg:rgba(0,0,0,.16);--kt-date-text:#ffffff;--kt-left-bg:#ffffff;--kt-left-text:#191919;--kt-left-shadow:0 1px 1.5px rgba(15,23,42,.1);--kt-right-bg:#fee500;--kt-right-text:#191919;--kt-right-shadow:0 1px 1.5px rgba(15,23,42,.12);--kt-sender-text:#263544;--kt-time-text:#44576a;--kt-unread:#ffeb33;--kt-unread-shadow:0 .5px 2px rgba(15,25,40,.6);--kt-left-attach-bg:#f4f7fa;--kt-left-attach-border:#d7e0ea;--kt-left-attach-text:#0369a1;--kt-right-attach-bg:rgba(0,0,0,.07);--kt-right-attach-border:rgba(0,0,0,.16);--kt-right-attach-text:#191919;--kt-goal-bg:#eef2ff;--ktm-tab-border:#95a9bc;--ktm-tab-hover-bg:rgba(255,255,255,.32);--ktm-tab-text:#192332;--ktm-tab-active-text:#0f172a;--ktm-tab-accent-teal:#064e3b;--ktm-tab-accent-amber:#78350f;--ktm-tab-accent-green:#064e3b;--ktm-tab-accent-rose:#881337;--ktm-compose-box-bg:#ffffff;--ktm-compose-box-border:#cbd5e1;--ktm-compose-ico:#475569;--ktm-tools-bg:#ffffff;--ktm-tools-border:#d5dfec;--ktm-tools-shadow:0 12px 32px rgba(15,23,42,.12);--ktm-tools-muted:#526074;--ktm-switch-off-bg:#788597;--ktm-switch-off-border:#64748b;--ktm-switch-off-thumb:#ffffff;--ktm-switch-on-bg:#0f766e;--ktm-switch-on-thumb:#ffffff}
 ::view-transition-group(root){animation:none;width:100%;height:100%}
 ::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal;width:100%;height:100%;object-fit:cover}
 .theme-switching,.theme-switching *{transition:none!important}
@@ -567,9 +567,20 @@ dialog.media-lightbox.html-mode{width:min(94vw,1240px);height:min(90dvh,860px)}
 .ktm-queue-preview{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .ktm-queue-cancel{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;border:0;border-radius:50%;background:transparent;color:inherit;font-size:11px;font-weight:700;line-height:1;opacity:.78;flex-shrink:0;cursor:pointer}
 .ktm-queue-cancel:hover:not(:disabled){opacity:1;background:rgba(251,113,133,.22);color:var(--rose)}
-.ktm-input-row{display:flex;align-items:flex-end;gap:8px}
-.ktm-attach-btn{padding:8px 10px;font-size:15px;line-height:1;flex-shrink:0}
-.ktm-voice-btn.recording{background:#3b1320;border-color:var(--rose);color:#fecdd3;box-shadow:0 0 0 2px #fb718533}
+.ktm-input-row{display:flex;flex-direction:column;align-items:stretch;gap:6px}
+.ktm-compose-util-strip{display:flex;align-items:center;gap:4px;min-height:30px;padding:0 2px}
+.ktm-util-btn{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:3px;min-width:30px;height:28px;padding:0 7px;border-radius:8px;border:1px solid transparent;background-color:transparent;color:var(--ktm-compose-ico);line-height:1;flex-shrink:0;transition:background-color 140ms ease-out,border-color 140ms ease-out,color 140ms ease-out,opacity 140ms ease-out,transform 140ms ease-out}
+.ktm-util-btn .ktm-ico,.ktm-attach-btn .ktm-ico,.ktm-send-btn .ktm-ico,.ktm-composer-toolbar .ktm-ico,.ktm-tools-head .ktm-ico{width:16px;height:16px;display:block;flex-shrink:0;pointer-events:none}
+.ktm-util-btn .ktm-ico[hidden]{display:none!important}
+.ktm-util-btn:is([aria-expanded="true"],[aria-pressed="true"],.has-active){background-color:var(--btn-active-bg);border-color:var(--btn-active-border);color:var(--btn-active-text)}
+:root[data-theme="light"] .ktm-util-btn:is([aria-expanded="true"],[aria-pressed="true"],.has-active){background-color:#e8eef6;border-color:#cbd5e1;color:#0f172a}
+.ktm-tools-badge{display:inline-flex;align-items:center;justify-content:center;min-width:15px;height:15px;padding:0 4px;border-radius:999px;background-color:var(--ktm-switch-on-bg);color:#ffffff;font:700 9.5px ui-monospace,SFMono-Regular,monospace;font-variant-numeric:tabular-nums;line-height:1}
+.ktm-tools-badge[hidden]{display:none!important}
+.ktm-compose-box{display:flex;align-items:flex-end;gap:6px;padding:6px 6px 6px 8px;border-radius:16px;border:1px solid var(--ktm-compose-box-border);background-color:var(--ktm-compose-box-bg);box-shadow:0 1px 2px rgba(15,23,42,.04);transition:border-color 140ms ease-out,box-shadow 140ms ease-out,background-color 140ms ease-out}
+.ktm-compose-box:focus-within{border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 20%,transparent)}
+.ktm-attach-btn{display:inline-flex;align-items:center;justify-content:center;width:34px;height:36px;padding:0;border-radius:10px;border:1px solid transparent;background-color:transparent;color:var(--ktm-compose-ico);line-height:1;flex-shrink:0;transition:background-color 140ms ease-out,color 140ms ease-out,transform 140ms ease-out}
+.ktm-voice-btn.recording{background-color:#3b1320;border-color:var(--rose);color:#fecdd3;box-shadow:0 0 0 2px #fb718533}
+:root[data-theme="light"] .ktm-voice-btn.recording{background-color:#fff1f2;border-color:#e11d48;color:#9f1239;box-shadow:0 0 0 2px rgba(225,29,72,.18)}
 .ktm-voice-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;margin-bottom:6px;border-radius:10px;background:var(--card);border:1px solid var(--border);font-size:12px;color:var(--text)}
 .ktm-voice-bar[hidden]{display:none}
 .ktm-voice-bar .v-left{display:flex;align-items:center;gap:7px;min-width:0}
@@ -578,10 +589,10 @@ dialog.media-lightbox.html-mode{width:min(94vw,1240px);height:min(90dvh,860px)}
 .ktm-voice-bar .v-right{display:flex;align-items:center;gap:6px;flex-shrink:0}
 .ktm-voice-eng{padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;border:1px solid var(--border);background:var(--btn-bg);color:var(--soft);cursor:pointer}
 .ktm-voice-eng.lk{border-color:var(--primary-border);background:var(--primary-bg);color:var(--primary-text)}
-.ktm-input-row textarea{flex:1;min-height:38px;max-height:120px;resize:none;padding:8px 11px;font-size:13px;line-height:1.45;border-radius:10px}
-.ktm-send-btn{padding:10px 18px;background:#fee500;border-color:#e5ce00;color:#191919;font-weight:700;border-radius:10px;flex-shrink:0}
-.ktm-send-btn:hover:not(:disabled){background:#f5dc00;border-color:#d4be00;color:#191919}
-.ktm-send-btn:disabled{opacity:.45;cursor:not-allowed}
+.ktm-input-row textarea{flex:1;min-height:38px;max-height:120px;resize:none;padding:8px 6px;font-size:13px;line-height:1.45;border:0;border-radius:0;background:transparent;color:var(--text)}
+.ktm-input-row textarea:focus-visible{outline:none}
+.ktm-send-btn{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;background-color:#fee500;border:1px solid #d9c200;color:#191919;font-weight:700;border-radius:10px;flex-shrink:0;transition:background-color 140ms ease-out,border-color 140ms ease-out,opacity 140ms ease-out,transform 140ms ease-out}
+.ktm-send-btn:disabled{opacity:.42;cursor:not-allowed}
 @media(max-width:760px){
  dialog.kt-messenger[open]{position:fixed;inset:0!important;left:0!important;top:0!important;width:100vw!important;max-width:100vw!important;height:var(--ktm-vvh,100dvh)!important;max-height:var(--ktm-vvh,100dvh)!important;margin:0!important;border:0;border-radius:0;box-shadow:none;grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
  .ktm-resize-r,.ktm-resize-b,.ktm-resize-se{display:none!important}
@@ -627,10 +638,10 @@ dialog.media-lightbox.html-mode{width:min(94vw,1240px);height:min(90dvh,860px)}
  .ktm-typing-bar,.ktm-queue-bar{padding:5px 9px;gap:6px}
  .ktm-queue-chip{max-width:210px}
  .ktm-target-bar{display:none}
- .ktm-input-row{gap:6px;align-items:flex-end}
- .ktm-attach-btn{padding:6px 8px;font-size:14px}
- .ktm-input-row textarea{min-height:38px;max-height:84px;padding:7px 10px;font-size:16px;line-height:1.35}
- .ktm-send-btn{padding:8px 13px;font-size:13px}
+ .ktm-input-row{gap:5px;align-items:stretch}
+ .ktm-attach-btn{width:32px;height:36px;padding:0}
+ .ktm-input-row textarea{min-height:38px;max-height:84px;padding:7px 4px;font-size:16px;line-height:1.35}
+ .ktm-send-btn{width:36px;height:36px;padding:0}
  .ktm-history-foot{padding:7px 10px;font-size:11px}
  .ktm-drop-overlay{border-radius:0}
 }
@@ -1069,12 +1080,12 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
 :root[data-theme="light"] .ktm-slash-manage-btn{color:#0f766e;border-color:#0f766e;background:#f0fdfa}
 .ktm-composer-toolbar{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
 .ktm-composer-toolbar[hidden]{display:none!important}
-.ktm-fmt-toggle-btn{position:relative;font-size:13px;font-weight:700;line-height:1.15;color:var(--soft);background:var(--btn-bg);border-color:var(--border)}
-.ktm-fmt-toggle-btn[aria-expanded="true"]{background:var(--primary-bg);border-color:var(--primary-border);color:var(--primary-text)}
-:root[data-theme="light"] .ktm-fmt-toggle-btn{color:#334155;background:#ffffff;border-color:#cbd5e1}
-:root[data-theme="light"] .ktm-fmt-toggle-btn[aria-expanded="true"]{background:#0f766e;border-color:#0f766e;color:#ffffff}
-.ktm-fmt-toggle-btn.has-task-active::after{content:"";position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 1.5px var(--kt-foot-bg)}
-.ktm-fmt-btn{padding:3px 8px;font-size:11px;font-weight:700;line-height:1.25;border-radius:6px;border:1px solid var(--border);background:var(--btn-bg);color:var(--soft)}
+.ktm-fmt-toggle-btn{position:relative;color:var(--ktm-compose-ico);background:var(--kt-foot-bg);border-color:transparent}
+.ktm-fmt-toggle-btn[aria-expanded="true"]{background:var(--btn-active-bg);border-color:var(--btn-active-border);color:var(--btn-active-text)}
+:root[data-theme="light"] .ktm-fmt-toggle-btn{color:#475569;background:#ffffff;border-color:transparent}
+:root[data-theme="light"] .ktm-fmt-toggle-btn[aria-expanded="true"]{background:#e8eef6;border-color:#cbd5e1;color:#0f172a}
+.ktm-fmt-toggle-btn.has-task-active::after{content:"";position:absolute;top:2px;right:2px;width:7px;height:7px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 1.5px var(--kt-foot-bg)}
+.ktm-fmt-btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:3px 8px;font-size:11px;font-weight:700;line-height:1.25;border-radius:6px;border:1px solid var(--border);background:var(--btn-bg);color:var(--soft)}
 .ktm-fmt-btn:hover{border-color:var(--cyan);color:var(--text)}
 .ktm-fmt-btn[aria-pressed="true"]{background:var(--primary-bg);border-color:var(--primary-border);color:var(--primary-text)}
 :root[data-theme="light"] .ktm-fmt-btn{color:#334155;background:#ffffff;border-color:#cbd5e1}
@@ -2072,9 +2083,86 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  :root[data-theme="light"] .hermes-prereq-code{background:#e2e8f0;color:#0c4a6e;border-color:#cbd5e1}
  .hermes-prereq-note{margin:0;font-size:11px;color:inherit;opacity:.92;overflow-wrap:anywhere}
  @media (max-width: 560px){.ob-card:last-child:nth-child(odd){grid-column:auto}}
+ /* --- Track D/E: Composer Floating Toggle Card Popover & Kubai line-duo Animated Icons --- */
+ .ktm-tools-popover{position:absolute;left:14px;bottom:calc(100% + 6px);width:min(332px,calc(100% - 28px));z-index:22;border-radius:14px;border:1px solid var(--ktm-tools-border);background-color:var(--ktm-tools-bg);color:var(--text);box-shadow:var(--ktm-tools-shadow);padding:12px 14px;display:grid;gap:10px;transition:opacity 140ms ease-out,transform 140ms ease-out}
+ .ktm-tools-popover[hidden]{display:none!important}
+ :root[data-theme="light"] .ktm-tools-popover{background-color:#ffffff;border-color:#d5dfec;box-shadow:0 12px 32px rgba(15,23,42,.12)}
+ .ktm-tools-head{display:flex;align-items:center;gap:7px;padding-bottom:6px;border-bottom:1px solid var(--border-subtle)}
+ .ktm-tools-title{font-size:13px;font-weight:700;color:var(--text);line-height:1.25}
+ .ktm-tools-count{font-size:11.5px;font-weight:500;color:var(--ktm-tools-muted);font-variant-numeric:tabular-nums;margin-left:2px}
+ .ktm-tools-list{display:grid;gap:11px}
+ .ktm-tool-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}
+ .ktm-tool-meta{display:grid;gap:2px;min-width:0;flex:1}
+ .ktm-tool-name{font-size:12.5px;font-weight:600;color:var(--text);line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .ktm-tool-desc{font-size:11px;color:var(--ktm-tools-muted);line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .ktm-pill-switch{position:relative;display:inline-flex;align-items:center;width:40px;height:22px;padding:2px;border-radius:999px;border:1px solid var(--ktm-switch-off-border);background-color:var(--ktm-switch-off-bg);flex-shrink:0;cursor:pointer;transition:background-color 140ms ease-out,border-color 140ms ease-out,box-shadow 140ms ease-out}
+ .ktm-pill-switch:not(:disabled):active{transform:none}
+ .ktm-pill-switch[aria-checked="true"]{background-color:var(--ktm-switch-on-bg);border-color:var(--ktm-switch-on-bg)}
+ .ktm-pill-thumb{display:block;width:16px;height:16px;border-radius:50%;background-color:var(--ktm-switch-off-thumb);box-shadow:0 1px 2px rgba(15,23,42,.25);transform:translateX(0);transition:transform 140ms ease-out,background-color 140ms ease-out;pointer-events:none}
+ .ktm-pill-switch[aria-checked="true"] .ktm-pill-thumb{background-color:var(--ktm-switch-on-thumb);transform:translateX(18px)}
+ @media (max-width: 760px){
+  .ktm-tools-popover{left:8px;right:auto;max-width:calc(100vw - 24px);max-height:min(62vh,360px);overflow-y:auto}
+ }
+ /* Clean-room Kubai line-duo SVG depth & GPU-only semantic micro-motion */
+ .ktm-ico-duo{fill:currentColor;fill-opacity:.14;transition:opacity 140ms ease-out}
+ button:is([aria-pressed="true"],[aria-expanded="true"],.is-active,.active,.on,.auto-read-on,.is-muted,.calling,.muted-on,.mute-active,.has-active) .ktm-ico-duo{fill-opacity:.22}
+ .ktm-ico-bell{transform-origin:12px 4px}
+ .ktm-ico-wave{transform-box:fill-box;transform-origin:center}
+ .ktm-ico-phone{transform-origin:12px 12px}
+ .ktm-ico-star{transform-origin:12px 12px}
+ .ktm-ico-search{transform-origin:11px 11px}
+ .ktm-ico-pane{transform-box:fill-box;transform-origin:center}
+ .ktm-ico-frame{transform-box:fill-box;transform-origin:center}
+ .ktm-ico-check{transform-box:fill-box;transform-origin:center}
+ .ktm-ico-lid{transform-origin:5px 6px}
+ .ktm-ico-gear{transform-origin:12px 12px;transition:transform 150ms ease-out}
+ #ktmComposerToolsBtn[aria-expanded="true"] .ktm-ico-gear{transform:rotate(45deg)}
+ .ktm-ico-clip{transform-origin:12px 12px;transition:transform 140ms ease-out}
+ .ktm-ico-mic{transform-origin:12px 8.5px}
+ .ktm-ico-plane{transform-origin:12px 12px;transition:transform 140ms ease-out}
+ .ktm-ico-prompt,.ktm-ico-braces{transform-box:fill-box;transform-origin:center;transition:transform 140ms ease-out}
+ @keyframes ktmIcoBellSwing{0%,100%{transform:rotate(0deg)}25%{transform:rotate(12deg)}55%{transform:rotate(-10deg)}80%{transform:rotate(5deg)}}
+ @keyframes ktmIcoWavePulse{0%,100%{opacity:1;transform:translateX(0)}50%{opacity:.55;transform:translateX(1.2px)}}
+ @keyframes ktmIcoPhoneRing{0%,100%{transform:rotate(0deg)}20%{transform:rotate(-9deg)}45%{transform:rotate(9deg)}70%{transform:rotate(-5deg)}}
+ @keyframes ktmIcoStarPop{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
+ @keyframes ktmIcoSearchLean{0%,100%{transform:rotate(0deg) translate(0,0)}50%{transform:rotate(-10deg) translate(.6px,-.6px)}}
+ @keyframes ktmIcoSplitNudge{0%,100%{transform:translateX(0)}50%{transform:translateX(1.5px)}}
+ @keyframes ktmIcoGalleryLift{0%,100%{transform:translateY(0)}50%{transform:translateY(-1px)}}
+ @keyframes ktmIcoCheckLift{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-1.2px) scale(1.06)}}
+ @keyframes ktmIcoTrashLid{0%,100%{transform:rotate(0deg)}50%{transform:rotate(-14deg)}}
+ @keyframes ktmIcoGearSpin{0%{transform:rotate(0deg)}100%{transform:rotate(45deg)}}
+ @keyframes ktmIcoClipTilt{0%,100%{transform:rotate(0deg)}50%{transform:rotate(-12deg)}}
+ @keyframes ktmIcoMicPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
+ @keyframes ktmIcoPlaneLaunch{0%,100%{transform:translate(0,0)}50%{transform:translate(1.5px,-1.5px)}}
+ @keyframes ktmIcoPromptNudge{0%,100%{transform:translateX(0)}50%{transform:translateX(1.2px)}}
+ @media (prefers-reduced-motion: no-preference){
+  @media (hover: hover){
+   .ktm-head .ktm-head-acts button:hover .ktm-ico-duo,.ktm-util-btn:hover .ktm-ico-duo,.ktm-attach-btn:hover .ktm-ico-duo,.ktm-send-btn:hover:not(:disabled) .ktm-ico-duo,.ktm-fmt-btn:hover .ktm-ico-duo{fill-opacity:.22}
+   .ktm-util-btn:hover{background-color:var(--kt-head-btn-hover);color:var(--text)}
+   :root[data-theme="light"] .ktm-util-btn:hover{background-color:#eef2f7;color:#0f172a}
+   .ktm-attach-btn:hover{background-color:var(--kt-head-btn-hover);color:var(--text)}
+   :root[data-theme="light"] .ktm-attach-btn:hover{background-color:#f1f5f9;color:#0f172a}
+   .ktm-send-btn:hover:not(:disabled){background-color:#f5dc00;border-color:#c9b200;color:#191919}
+   #ktmNotifyBtn:hover .ktm-ico-bell,#ktmSoundBtn:hover .ktm-ico-bell{animation:ktmIcoBellSwing 420ms ease-out 1}
+   #ktmAutoReadBtn:hover .ktm-ico-wave{animation:ktmIcoWavePulse 420ms ease-out 1}
+   #ktmCallBtn:hover .ktm-ico-phone{animation:ktmIcoPhoneRing 420ms ease-out 1}
+   #ktmBookmarksBtn:hover .ktm-ico-star{animation:ktmIcoStarPop 300ms ease-out 1}
+   #ktmRoomSearchToggle:hover .ktm-ico-search{animation:ktmIcoSearchLean 320ms ease-out 1}
+   #ktmSplitBtn:hover .ktm-ico-pane{animation:ktmIcoSplitNudge 300ms ease-out 1}
+   #ktmGalleryBtn:hover .ktm-ico-frame{animation:ktmIcoGalleryLift 300ms ease-out 1}
+   #ktmTaskBoardBtn:hover .ktm-ico-check{animation:ktmIcoCheckLift 300ms ease-out 1}
+   #ktmDeleteRoomBtn:hover .ktm-ico-lid{animation:ktmIcoTrashLid 320ms ease-out 1}
+   #ktmComposerToolsBtn:hover .ktm-ico-gear{animation:ktmIcoGearSpin 280ms ease-out forwards}
+   #ktmAttachBtn:hover .ktm-ico-clip{animation:ktmIcoClipTilt 320ms ease-out 1}
+   #ktmVoiceBtn:hover .ktm-ico-mic{animation:ktmIcoMicPulse 320ms ease-out 1}
+   #ktmSend:hover:not(:disabled) .ktm-ico-plane{animation:ktmIcoPlaneLaunch 300ms ease-out 1}
+   #ktmFmtToggleBtn:hover .ktm-ico-prompt,#ktmComposerSlashQuickBtn:hover .ktm-ico-braces{animation:ktmIcoPromptNudge 280ms ease-out 1}
+  }
+ }
  @media (prefers-reduced-motion: reduce){
   .editor-avatar-btn,.bot-av-trigger-btn,.ktm-head-av-btn,.bot-av-char-tile,.bot-av-shape-btn,.bot-av-color-btn,.bot-av-motion-btn,.bot-av-action-btn,.bot-av-primary-btn,.host-explainer-btn{transition:none!important}
   .slime-body,.slime-eyes,.slime-pop{animation:none!important;transition:none!important}
+  .ktm-tools-popover,.ktm-pill-switch,.ktm-pill-thumb,.ktm-util-btn,.ktm-attach-btn,.ktm-send-btn,.ktm-ico-gear,.ktm-ico-clip,.ktm-ico-plane{transition:none!important;animation:none!important}
  }
  </style>
 </head>
@@ -2955,24 +3043,24 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
     <div id="ktmChips" class="ktm-chips"></div>
    </div>
    <div class="ktm-head-acts">
-    <button type="button" id="ktmNextUnreadBtn" class="ktm-next-unread-btn" aria-label="다음 안 읽은 또는 확인 필요 대화방으로 이동 (Alt+Shift+↓)" title="다음 확인 필요 대화방 (Alt+Shift+↓)" hidden><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg><span id="ktmNextUnreadLabel" class="ktm-btn-lbl">다음 확인</span><span id="ktmNextUnreadCount" class="ktm-next-unread-cnt ktm-btn-cnt">0</span></button>
-    <button type="button" id="ktmTaskBoardBtn" class="ktm-task-pill-btn" hidden aria-label="업무 현황판에서 이 업무 보기" title="업무 현황판에서 이 업무 보기"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4M12 16h4M8 11h.01M8 16h.01"/></svg><span class="ktm-btn-lbl">업무</span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
+    <button type="button" id="ktmNextUnreadBtn" class="ktm-next-unread-btn" aria-label="다음 안 읽은 또는 확인 필요 대화방으로 이동 (Alt+Shift+↓)" title="다음 확인 필요 대화방 (Alt+Shift+↓)" hidden><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path class="ktm-ico-duo" d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" fill="currentColor" fill-opacity="0.14"/></svg><span id="ktmNextUnreadLabel" class="ktm-btn-lbl">다음 확인</span><span id="ktmNextUnreadCount" class="ktm-next-unread-cnt ktm-btn-cnt">0</span></button>
+    <button type="button" id="ktmTaskBoardBtn" class="ktm-task-pill-btn" hidden aria-label="업무 현황판에서 이 업무 보기" title="업무 현황판에서 이 업무 보기"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect class="ktm-ico-duo" x="8" y="2" width="8" height="4" rx="1" fill="currentColor" fill-opacity="0.14"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 10h6"/><path class="ktm-ico-check" d="m9 15 2 2 4-4"/></svg><span class="ktm-btn-lbl">업무</span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
     <div id="ktmScopeWrap" class="ktm-scope-pill" role="group" aria-label="전송 대상 범위" hidden><button type="button" data-scope="online" aria-pressed="true"><span class="ktm-btn-lbl">온라인만</span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button><button type="button" data-scope="all" aria-pressed="false"><span class="ktm-btn-lbl">전체</span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button></div>
-    <button type="button" id="ktmAutoReadBtn" class="ktm-auto-read-btn" aria-pressed="false" aria-label="새 봇 메시지 자동 읽기 켜기" title="새 봇 메시지 자동 읽기 켜기"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg><span class="ktm-btn-lbl">자동읽기</span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
-    <button type="button" id="ktmNotifyBtn" class="ktm-notify-btn" hidden aria-pressed="false" aria-label="이 봇의 알림 끄기/켜기" title="이 봇의 알림 끄기/켜기"><svg class="ktm-ico ktm-ico-on" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><svg class="ktm-ico ktm-ico-off" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" hidden><path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5"/><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path d="m2 2 20 20"/></svg><span class="ktm-btn-lbl">알림</span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
-    <button type="button" id="ktmCallBtn" class="ktm-call-btn" hidden aria-pressed="false" aria-label="이 봇과 실시간 음성 통화 시작" title="이 봇과 실시간 음성 통화 시작"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg><span class="ktm-btn-lbl">통화</span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
-    <button type="button" id="ktmMuteBtn" class="ktm-mute-btn" hidden aria-pressed="false" aria-label="이 봇 송수신 일시정지" title="이 봇의 송수신을 즉시 일시정지/재개 (대기열 즉시 비움)"><svg class="ktm-ico ktm-ico-on" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg><svg class="ktm-ico ktm-ico-off" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" hidden><polygon points="6 4 20 12 6 20 6 4"/></svg><span class="ktm-btn-lbl">일시정지</span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
-    <button type="button" id="ktmSummarizeBtn" class="ktm-summarize-btn" hidden aria-expanded="false" aria-controls="ktmSummaryPanel" aria-label="의견 정리" title="이 방에 모인 에이전트 의견을 한 에이전트에게 정리 요청"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><span class="ktm-btn-lbl">의견 정리</span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
-    <button type="button" id="ktmInviteBtn" class="ktm-invite-btn" hidden aria-label="멤버 편집" title="그룹 초대 · 멤버 편집"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg><span class="ktm-btn-lbl">멤버 편집</span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
-    <button type="button" id="ktmDeleteRoomBtn" class="ktm-delete-btn" hidden aria-label="방 삭제" title="방 삭제"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg><span class="ktm-btn-lbl">방 삭제</span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
-    <button type="button" id="ktmReactionFilterBtn" class="ktm-react-filter-btn ktm-icon-tab" aria-pressed="false" aria-label="반응 있는 메시지만 보기" title="반응 있는 메시지만 필터링"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
-    <button type="button" id="ktmBookmarksBtn" class="ktm-bookmarks-btn ktm-icon-tab" aria-label="저장된 메시지 보기" aria-expanded="false" aria-controls="ktmBookmarksPopover" title="저장된 메시지 (북마크)"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg><span class="ktm-btn-cnt" hidden></span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
-    <button type="button" id="ktmGalleryBtn" class="ktm-gallery-btn ktm-icon-tab" aria-label="미디어·파일·링크 갤러리" aria-expanded="false" aria-controls="ktmGalleryDrawer" title="미디어 · 파일 · 링크"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
-    <button type="button" id="ktmSplitBtn" class="ktm-split-btn ktm-icon-tab" aria-label="분할 화면 전환" aria-pressed="false" aria-controls="ktmSplitPane" title="분할 화면 (업무 보드 / 보조 대화방)"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="12" y1="4" x2="12" y2="20"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
-    <button type="button" id="ktmDensityBtn" class="ktm-density-btn ktm-icon-tab" aria-pressed="false" aria-label="채팅 밀도 전환" title="채팅 밀도 전환 (여유/컴팩트)"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
-    <button type="button" id="ktmSoundBtn" class="ktm-sound-btn ktm-icon-tab" aria-pressed="false" aria-label="알림음 켜기" title="새 메시지·승인 알림음 켜기/끄기"><svg class="ktm-ico ktm-ico-on" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" hidden><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><svg class="ktm-ico ktm-ico-off" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5"/><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path d="m2 2 20 20"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
-    <button type="button" id="ktmRoomSearchToggle" class="ktm-search-btn ktm-icon-tab" aria-label="대화방 내 검색" aria-expanded="false" aria-controls="ktmRoomSearchBar" title="대화방 내 검색 (Ctrl+F / ⌘F)"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
-    <button type="button" id="ktmClose" class="ktm-close-btn ktm-icon-tab" aria-label="Close" title="닫기"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+    <button type="button" id="ktmAutoReadBtn" class="ktm-auto-read-btn" aria-pressed="false" aria-label="새 봇 메시지 자동 읽기 켜기" title="새 봇 메시지 자동 읽기 켜기"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path class="ktm-ico-duo" d="M11 5 6 9H2v6h4l5 4V5z" fill="currentColor" fill-opacity="0.14"/><path class="ktm-ico-wave ktm-ico-wave-1" d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path class="ktm-ico-wave ktm-ico-wave-2" d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg><span class="ktm-btn-lbl">자동읽기</span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
+    <button type="button" id="ktmNotifyBtn" class="ktm-notify-btn" hidden aria-pressed="false" aria-label="이 봇의 알림 끄기/켜기" title="이 봇의 알림 끄기/켜기"><svg class="ktm-ico ktm-ico-on" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><g class="ktm-ico-bell"><path class="ktm-ico-duo" d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" fill="currentColor" fill-opacity="0.14"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></g></svg><svg class="ktm-ico ktm-ico-off" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" hidden><g class="ktm-ico-bell"><path class="ktm-ico-duo" d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5" fill="currentColor" fill-opacity="0.14"/><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></g><path d="m2 2 20 20"/></svg><span class="ktm-btn-lbl">알림</span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
+    <button type="button" id="ktmCallBtn" class="ktm-call-btn" hidden aria-pressed="false" aria-label="이 봇과 실시간 음성 통화 시작" title="이 봇과 실시간 음성 통화 시작"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path class="ktm-ico-duo ktm-ico-phone" d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" fill="currentColor" fill-opacity="0.14"/></svg><span class="ktm-btn-lbl">통화</span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
+    <button type="button" id="ktmMuteBtn" class="ktm-mute-btn" hidden aria-pressed="false" aria-label="이 봇 송수신 일시정지" title="이 봇의 송수신을 즉시 일시정지/재개 (대기열 즉시 비움)"><svg class="ktm-ico ktm-ico-on" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect class="ktm-ico-duo" x="6" y="4" width="4" height="16" rx="1" fill="currentColor" fill-opacity="0.14"/><rect class="ktm-ico-duo" x="14" y="4" width="4" height="16" rx="1" fill="currentColor" fill-opacity="0.14"/></svg><svg class="ktm-ico ktm-ico-off" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" hidden><polygon class="ktm-ico-duo" points="6 4 20 12 6 20 6 4" fill="currentColor" fill-opacity="0.14"/></svg><span class="ktm-btn-lbl">일시정지</span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
+    <button type="button" id="ktmSummarizeBtn" class="ktm-summarize-btn" hidden aria-expanded="false" aria-controls="ktmSummaryPanel" aria-label="의견 정리" title="이 방에 모인 에이전트 의견을 한 에이전트에게 정리 요청"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path class="ktm-ico-duo" d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" fill="currentColor" fill-opacity="0.14"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><span class="ktm-btn-lbl">의견 정리</span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
+    <button type="button" id="ktmInviteBtn" class="ktm-invite-btn" hidden aria-label="멤버 편집" title="그룹 초대 · 멤버 편집"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle class="ktm-ico-duo" cx="9" cy="7" r="4" fill="currentColor" fill-opacity="0.14"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg><span class="ktm-btn-lbl">멤버 편집</span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
+    <button type="button" id="ktmDeleteRoomBtn" class="ktm-delete-btn" hidden aria-label="방 삭제" title="방 삭제"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><g class="ktm-ico-lid"><path d="M3 6h18"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></g><path class="ktm-ico-duo" d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" fill="currentColor" fill-opacity="0.14"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg><span class="ktm-btn-lbl">방 삭제</span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
+    <button type="button" id="ktmReactionFilterBtn" class="ktm-react-filter-btn ktm-icon-tab" aria-pressed="false" aria-label="반응 있는 메시지만 보기" title="반응 있는 메시지만 필터링"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle class="ktm-ico-duo" cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.14"/><path d="m9 12 2 2 4-4"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
+    <button type="button" id="ktmBookmarksBtn" class="ktm-bookmarks-btn ktm-icon-tab" aria-label="저장된 메시지 보기" aria-expanded="false" aria-controls="ktmBookmarksPopover" title="저장된 메시지 (북마크)"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon class="ktm-ico-duo ktm-ico-star" points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" fill="currentColor" fill-opacity="0.14"/></svg><span class="ktm-btn-cnt" hidden></span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
+    <button type="button" id="ktmGalleryBtn" class="ktm-gallery-btn ktm-icon-tab" aria-label="미디어·파일·링크 갤러리" aria-expanded="false" aria-controls="ktmGalleryDrawer" title="미디어 · 파일 · 링크"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path class="ktm-ico-duo ktm-ico-frame" d="M4 5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2H4V5z" fill="currentColor" fill-opacity="0.14"/><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
+    <button type="button" id="ktmSplitBtn" class="ktm-split-btn ktm-icon-tab" aria-label="분할 화면 전환" aria-pressed="false" aria-controls="ktmSplitPane" title="분할 화면 (업무 보드 / 보조 대화방)"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><rect class="ktm-ico-duo ktm-ico-pane" x="12" y="4" width="9" height="16" rx="2" fill="currentColor" fill-opacity="0.14"/><line x1="12" y1="4" x2="12" y2="20"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
+    <button type="button" id="ktmDensityBtn" class="ktm-density-btn ktm-icon-tab" aria-pressed="false" aria-label="채팅 밀도 전환" title="채팅 밀도 전환 (여유/컴팩트)"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect class="ktm-ico-duo" x="3" y="5" width="18" height="14" rx="2" fill="currentColor" fill-opacity="0.14" stroke="none"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
+    <button type="button" id="ktmSoundBtn" class="ktm-sound-btn ktm-icon-tab" aria-pressed="false" aria-label="알림음 켜기" title="새 메시지·승인 알림음 켜기/끄기"><svg class="ktm-ico ktm-ico-on" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" hidden><g class="ktm-ico-bell"><path class="ktm-ico-duo" d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" fill="currentColor" fill-opacity="0.14"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></g></svg><svg class="ktm-ico ktm-ico-off" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><g class="ktm-ico-bell"><path class="ktm-ico-duo" d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5" fill="currentColor" fill-opacity="0.14"/><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></g><path d="m2 2 20 20"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
+    <button type="button" id="ktmRoomSearchToggle" class="ktm-search-btn ktm-icon-tab" aria-label="대화방 내 검색" aria-expanded="false" aria-controls="ktmRoomSearchBar" title="대화방 내 검색 (Ctrl+F / ⌘F)"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><g class="ktm-ico-search"><circle class="ktm-ico-duo" cx="11" cy="11" r="7" fill="currentColor" fill-opacity="0.14"/><path d="m21 21-4.3-4.3"/></g></svg><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
+    <button type="button" id="ktmClose" class="ktm-close-btn ktm-icon-tab" aria-label="Close" title="닫기"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle class="ktm-ico-duo" cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.14" stroke="none"/><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
    </div>
   </header>
   <div id="ktmBookmarksPopover" class="ktm-top-popover" role="dialog" aria-label="저장된 메시지" hidden>
@@ -3070,6 +3158,43 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
   <form id="ktmForm" class="ktm-compose">
    <div id="ktmMentionMenu" class="ktm-mention-menu" role="listbox" aria-label="Mention target" hidden></div>
    <div id="ktmSlashMenu" class="ktm-slash-menu" role="listbox" aria-label="슬래시 프롬프트 템플릿" hidden></div>
+   <div id="ktmComposerToolsPopover" class="ktm-tools-popover" role="dialog" aria-label="채팅 도구" hidden>
+    <div class="ktm-tools-head">
+     <svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle class="ktm-ico-duo" cx="12" cy="12" r="3.5" fill="currentColor" fill-opacity="0.14"/><path d="M12 2.5v2.5M12 19v2.5M4.93 4.93l1.77 1.77M17.3 17.3l1.77 1.77M2.5 12H5M19 12h2.5M4.93 19.07l1.77-1.77M17.3 6.7l1.77-1.77"/></svg>
+     <strong id="ktmToolsTitle" class="ktm-tools-title">채팅 도구</strong>
+     <span id="ktmToolsActiveCount" class="ktm-tools-count" aria-live="polite">0개 활성</span>
+    </div>
+    <div class="ktm-tools-list">
+     <div class="ktm-tool-row">
+      <div class="ktm-tool-meta">
+       <span id="ktmToolLabelTask" class="ktm-tool-name">업무 현황판 등록</span>
+       <span id="ktmToolDescTask" class="ktm-tool-desc">켜고 보내면 메시지가 업무 현황판에 함께 등록됩니다</span>
+      </div>
+      <button type="button" id="ktmToolSwitchTask" class="ktm-pill-switch" role="switch" aria-checked="false" aria-labelledby="ktmToolLabelTask" aria-describedby="ktmToolDescTask"><span class="ktm-pill-thumb" aria-hidden="true"></span></button>
+     </div>
+     <div class="ktm-tool-row">
+      <div class="ktm-tool-meta">
+       <span id="ktmToolLabelPreview" class="ktm-tool-name">마크다운 미리보기</span>
+       <span id="ktmToolDescPreview" class="ktm-tool-desc">전송 전 서식·코드·표 렌더링 결과를 실시간 확인</span>
+      </div>
+      <button type="button" id="ktmToolSwitchPreview" class="ktm-pill-switch" role="switch" aria-checked="false" aria-labelledby="ktmToolLabelPreview" aria-describedby="ktmToolDescPreview"><span class="ktm-pill-thumb" aria-hidden="true"></span></button>
+     </div>
+     <div class="ktm-tool-row">
+      <div class="ktm-tool-meta">
+       <span id="ktmToolLabelAutoRead" class="ktm-tool-name">음성 자동읽기 (TTS)</span>
+       <span id="ktmToolDescAutoRead" class="ktm-tool-desc">새 봇 응답이 도착하면 음성으로 자동 낭독</span>
+      </div>
+      <button type="button" id="ktmToolSwitchAutoRead" class="ktm-pill-switch" role="switch" aria-checked="false" aria-labelledby="ktmToolLabelAutoRead" aria-describedby="ktmToolDescAutoRead"><span class="ktm-pill-thumb" aria-hidden="true"></span></button>
+     </div>
+     <div class="ktm-tool-row">
+      <div class="ktm-tool-meta">
+       <span id="ktmToolLabelSound" class="ktm-tool-name">대화방 알림 소리</span>
+       <span id="ktmToolDescSound" class="ktm-tool-desc">새 메시지·승인 요청 도착 시 알림음 재생</span>
+      </div>
+      <button type="button" id="ktmToolSwitchSound" class="ktm-pill-switch" role="switch" aria-checked="false" aria-labelledby="ktmToolLabelSound" aria-describedby="ktmToolDescSound"><span class="ktm-pill-thumb" aria-hidden="true"></span></button>
+     </div>
+    </div>
+   </div>
    <div id="ktmReplyBar" class="ktm-reply-bar" hidden><div class="ktm-reply-info"><strong id="ktmReplyWho"></strong><span id="ktmReplyPrev"></span></div><button type="button" id="ktmReplyCancel" class="ktm-reply-cancel" aria-label="Cancel reply" title="답장 취소">×</button></div>
    <div class="ktm-target-bar"><span id="ktmTargetSummary">받는 대상: —</span><span id="ktmSenderTag">보내는 사람: 나</span></div>
    <div id="ktmFileBar" class="ktm-file-bar" hidden></div>
@@ -3091,8 +3216,8 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
     <button type="button" id="ktmFmtCodeBlockBtn" class="ktm-fmt-btn" aria-label="코드 블록" title="코드 블록 (```)">{}</button>
     <button type="button" id="ktmFmtBulletBtn" class="ktm-fmt-btn" aria-label="글머리 기호 목록" title="글머리 기호 목록 (- )">•</button>
     <button type="button" id="ktmSlashTriggerBtn" class="ktm-fmt-btn" aria-label="슬래시 템플릿 열기" title="슬래시 프롬프트 템플릿 (/)">/</button>
-    <button type="button" id="ktmTaskToggle" class="ktm-fmt-btn ktm-task-fmt-btn" aria-pressed="false" title="켜고 보내면 업무 현황판에 함께 등록 (/일, 📌 접두사로도 가능)" aria-label="Register as task">📌</button>
-    <button type="button" id="ktmMdPreviewToggle" class="ktm-fmt-btn" aria-pressed="false" aria-controls="ktmMarkdownPreview" aria-label="마크다운 미리보기 토글" title="마크다운 미리보기">👁 미리보기</button>
+    <button type="button" id="ktmTaskToggle" class="ktm-fmt-btn ktm-task-fmt-btn" aria-pressed="false" title="켜고 보내면 업무 현황판에 함께 등록 (/일, 📌 접두사로도 가능)" aria-label="Register as task"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path class="ktm-ico-duo" d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" fill="currentColor" fill-opacity="0.14"/></svg></button>
+    <button type="button" id="ktmMdPreviewToggle" class="ktm-fmt-btn" aria-pressed="false" aria-controls="ktmMarkdownPreview" aria-label="마크다운 미리보기 토글" title="마크다운 미리보기"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path class="ktm-ico-duo" d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" fill="currentColor" fill-opacity="0.14"/><circle cx="12" cy="12" r="3"/></svg><span class="ktm-btn-lbl">미리보기</span></button>
    </div>
    <div id="ktmMarkdownPreview" class="ktm-md-preview" hidden>
     <div id="ktmMarkdownPreviewHead" class="ktm-md-preview-head">마크다운 미리보기</div>
@@ -3101,11 +3226,17 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    <span id="ktmCharCounter" class="ktm-char-counter" aria-live="polite" hidden></span>
    <div class="ktm-input-row">
     <input type="file" id="ktmFileInput" multiple hidden>
-    <button type="button" id="ktmAttachBtn" class="ktm-attach-btn" title="파일·이미지·영상 첨부 (최대 5개 · 각 100MB · 드래그앤드롭 / ⌘V 지원)" aria-label="Attach files">📎</button>
-    <button type="button" id="ktmFmtToggleBtn" class="ktm-attach-btn ktm-fmt-toggle-btn" aria-expanded="false" aria-controls="ktmComposerToolbar" aria-label="서식·템플릿 도구" title="서식·템플릿 도구 (B · 코드 · / · 📌 · 미리보기)">Aa</button>
-    <button type="button" id="ktmVoiceBtn" class="ktm-attach-btn ktm-voice-btn" aria-pressed="false" title="음성 입력 (클라우드 STT · 디바이스 기본 · 입력창 확인 후 전송)" aria-label="Voice input">🎙️</button>
-    <textarea id="ktmInput" rows="1" aria-label="메시지 입력" placeholder="메시지 입력… (Enter 전송 · Shift+Enter 줄바꿈)"></textarea>
-    <button type="submit" id="ktmSend" class="ktm-send-btn">전송</button>
+    <span class="ktm-compose-util-strip" role="toolbar" aria-label="빠른 입력 도구">
+     <button type="button" id="ktmFmtToggleBtn" class="ktm-util-btn ktm-fmt-toggle-btn" aria-expanded="false" aria-controls="ktmComposerToolbar" aria-label="서식·템플릿 도구" title="서식·템플릿 도구 (B · 코드 · / · 📌 · 미리보기)"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect class="ktm-ico-duo" x="3" y="4" width="18" height="16" rx="3" fill="currentColor" fill-opacity="0.14"/><g class="ktm-ico-prompt"><path d="m7 9 3 3-3 3"/><line x1="13" y1="15" x2="17" y2="15"/></g></svg></button>
+     <button type="button" id="ktmComposerToolsBtn" class="ktm-util-btn ktm-tools-btn" aria-expanded="false" aria-controls="ktmComposerToolsPopover" aria-label="채팅 도구" title="채팅 도구"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><g class="ktm-ico-gear"><circle class="ktm-ico-duo" cx="12" cy="12" r="3.5" fill="currentColor" fill-opacity="0.14"/><path d="M12 2.5v2.5M12 19v2.5M4.93 4.93l1.77 1.77M17.3 17.3l1.77 1.77M2.5 12H5M19 12h2.5M4.93 19.07l1.77-1.77M17.3 6.7l1.77-1.77"/></g></svg><span id="ktmComposerToolsBadge" class="ktm-tools-badge" hidden></span></button>
+     <button type="button" id="ktmComposerSlashQuickBtn" class="ktm-util-btn ktm-slash-quick-btn" aria-label="슬래시 프롬프트 템플릿" title="슬래시 프롬프트 템플릿 (/)"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect class="ktm-ico-duo" x="3" y="4" width="18" height="16" rx="3" fill="currentColor" fill-opacity="0.14" stroke="none"/><g class="ktm-ico-braces"><path d="M8 6c-1.5 0-2 .8-2 2v2c0 1-.6 1.7-1.5 2 .9.3 1.5 1 1.5 2v2c0 1.2.5 2 2 2"/><path d="M16 6c1.5 0 2 .8 2 2v2c0 1 .6 1.7 1.5 2-.9.3-1.5 1-1.5 2v2c0 1.2-.5 2-2 2"/><path d="m14 7-4 10"/></g></svg></button>
+     <button type="button" id="ktmVoiceBtn" class="ktm-util-btn ktm-voice-btn" aria-pressed="false" title="음성 입력 (클라우드 STT · 디바이스 기본 · 입력창 확인 후 전송)" aria-label="음성 입력 시작"><svg class="ktm-ico ktm-ico-off" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect class="ktm-ico-duo ktm-ico-mic" x="9" y="3" width="6" height="11" rx="3" fill="currentColor" fill-opacity="0.14"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg><svg class="ktm-ico ktm-ico-on" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" hidden><rect class="ktm-ico-duo" x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor" fill-opacity="0.14"/></svg></button>
+    </span>
+    <span class="ktm-compose-box">
+     <button type="button" id="ktmAttachBtn" class="ktm-attach-btn" title="파일·이미지·영상 첨부 (최대 5개 · 각 100MB · 드래그앤드롭 / ⌘V 지원)" aria-label="Attach files"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><g class="ktm-ico-clip"><path class="ktm-ico-duo" d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" fill="currentColor" fill-opacity="0.14"/></g></svg></button>
+     <textarea id="ktmInput" rows="1" aria-label="메시지 입력" placeholder="메시지 입력… (Enter 전송 · Shift+Enter 줄바꿈)"></textarea>
+     <button type="submit" id="ktmSend" class="ktm-send-btn" aria-label="전송"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><g class="ktm-ico-plane"><path d="M22 2 11 13"/><polygon class="ktm-ico-duo" points="22 2 15 22 11 13 2 9 22 2" fill="currentColor" fill-opacity="0.14"/></g></svg><span class="sr-only">전송</span></button>
+    </span>
    </div>
   </form>
   <div id="ktmHistoryFoot" class="ktm-history-foot" hidden><span id="ktmHistoryFootText" data-i18n="chat.history.footer"></span><button type="button" id="ktmGoAll" class="chat-launch" style="padding:5px 11px;font-size:11px" data-i18n="chat.history.open_all_room"></button></div>
@@ -7909,6 +8040,7 @@ function syncSoundBtnUi() {
  const lbl = soundAlertEnabled ? t('알림음 끄기', 'Mute sound chime') : t('알림음 켜기', 'Enable sound chime');
  btn.setAttribute('aria-label', lbl);
  btn.title = lbl;
+ if (typeof syncKtmComposerToolsPopover === 'function') syncKtmComposerToolsPopover();
 }
 function closeApprovalsPopover(restoreFocus = false) {
  const pop = $('ktmApprovalsPopover');
@@ -12003,7 +12135,7 @@ function applyStaticLang() {
  setTxt('#ktmDropOverlay', '📎 여기에 파일·이미지·영상을 놓아 첨부하세요', '📎 Drop files, images, or videos here to attach');
  setTitle('ktmAttachBtn', '파일·이미지·영상 첨부 (최대 5개 · 각 100MB · 드래그앤드롭 / ⌘V 지원)', 'Attach files, images, or videos (up to 5 × 100 MB · drag-and-drop / paste)');
  setTitle('ktmReplyCancel', '답장 취소', 'Cancel reply');
- setTxt('#ktmSend', '전송', 'Send');
+ setTxt('#ktmSend .sr-only', '전송', 'Send');
  setTxt('#mlbDownload', '⬇ 다운로드', '⬇ Download');
  setTxt('#registerKindLabel', '종류', 'Kind');
  setTxt('#registerHostBannerText', '호스트(내 PC·서버)는 대상 기기에서 peers connect를 실행하면 자동 등록되며, 하위 봇들이 그 아래 연결됩니다.', 'A Host (PC/Server) registers automatically when you run peers connect on that machine; child bots attach underneath it.');
@@ -12222,6 +12354,22 @@ function applyStaticLang() {
   setAria('ktmFmtToggleBtn', '서식·템플릿 도구', 'Formatting and template tools');
   setTitle('ktmFmtToggleBtn', '서식·템플릿 도구 (B · 코드 · / · 📌 · 미리보기)', 'Formatting and template tools (B · code · / · 📌 · preview)');
  }
+ setAria('ktmSend', '전송', 'Send');
+ setAria('ktmComposerToolsBtn', '채팅 도구', 'Chat Tools');
+ setTitle('ktmComposerToolsBtn', '채팅 도구', 'Chat Tools');
+ setAria('ktmComposerToolsPopover', '채팅 도구', 'Chat Tools');
+ setAria('ktmComposerSlashQuickBtn', '슬래시 프롬프트 템플릿', 'Slash prompt templates');
+ setTitle('ktmComposerSlashQuickBtn', '슬래시 프롬프트 템플릿 (/)', 'Slash prompt templates (/)');
+ setTxt('#ktmToolsTitle', '채팅 도구', 'Chat Tools');
+ setTxt('#ktmToolLabelTask', '업무 현황판 등록', 'Register on Task Board');
+ setTxt('#ktmToolDescTask', '켜고 보내면 메시지가 업무 현황판에 함께 등록됩니다', 'Also adds your sent message to the task board');
+ setTxt('#ktmToolLabelPreview', '마크다운 미리보기', 'Markdown Preview');
+ setTxt('#ktmToolDescPreview', '전송 전 서식·코드·표 렌더링 결과를 실시간 확인', 'Live-preview formatting, code, and tables before sending');
+ setTxt('#ktmToolLabelAutoRead', '음성 자동읽기 (TTS)', 'Auto-Read Voice (TTS)');
+ setTxt('#ktmToolDescAutoRead', '새 봇 응답이 도착하면 음성으로 자동 낭독', 'Automatically read incoming bot replies aloud');
+ setTxt('#ktmToolLabelSound', '대화방 알림 소리', 'Chat Alert Sound');
+ setTxt('#ktmToolDescSound', '새 메시지·승인 요청 도착 시 알림음 재생', 'Play chime on new messages and approvals');
+ if (typeof syncKtmComposerToolsPopover === 'function') syncKtmComposerToolsPopover();
  setAria('ktmUnansweredJumpBar', '미응답 메시지 이동', 'Unanswered messages jump bar');
  setAria('ktmUnansweredJumpBtn', '미응답 메시지로 이동', 'Jump to unanswered message');
  setAria('ktmUnansweredJumpDismissBtn', '미응답 이동 바 닫기', 'Dismiss unanswered jump bar');
@@ -12244,7 +12392,7 @@ function applyStaticLang() {
  setAria('ktmSlashTriggerBtn', '슬래시 템플릿 열기', 'Open slash templates');
  setTitle('ktmSlashTriggerBtn', '슬래시 프롬프트 템플릿 (/)', 'Slash prompt templates (/)');
  setAria('ktmMdPreviewToggle', '마크다운 미리보기 토글', 'Toggle Markdown preview');
- setTxt('#ktmMdPreviewToggle', '👁 미리보기', '👁 Preview');
+ setTxt('#ktmMdPreviewToggle .ktm-btn-lbl', '미리보기', 'Preview');
  setTxt('#ktmMarkdownPreviewHead', '마크다운 미리보기', 'Markdown Preview');
  setTxt('#slashTplDialogTitle', '⚡ 슬래시 템플릿 관리', '⚡ Manage Slash Templates');
  setTxt('#slashTplDialogDesc', '채팅 입력창에서 / 로 바로 불러올 자주 쓰는 프롬프트를 추가하거나 삭제합니다.', 'Add or remove reusable prompt snippets triggered by / in chat.');
@@ -16966,6 +17114,7 @@ function setComposerToolbarOpen(open) {
   const previewBtn = $('ktmMdPreviewToggle');
   if (previewBtn) previewBtn.setAttribute('aria-pressed', 'false');
   syncKtmComposerMeta();
+  if (typeof syncKtmComposerToolsPopover === 'function') syncKtmComposerToolsPopover();
  }
  return isOpen;
 }
@@ -17032,6 +17181,7 @@ function renderSlashMenu() {
  if (!menu) return;
  if (!slashState.open) { closeSlashMenu(); return; }
  closeMentionMenu();
+ if (typeof closeKtmComposerToolsPopover === 'function') closeKtmComposerToolsPopover(false);
  menu.replaceChildren();
  if (!slashState.items.length) {
   menu.append(el('p', 'form-note', t('일치하는 템플릿이 없습니다.', 'No matching slash templates.')));
@@ -17099,6 +17249,7 @@ function renderMentionMenu() {
  const menu = $('ktmMentionMenu'); if (!menu) return;
  if (!mentionState.open || !mentionState.items.length) { closeMentionMenu(); return; }
  closeSlashMenu();
+ if (typeof closeKtmComposerToolsPopover === 'function') closeKtmComposerToolsPopover(false);
  menu.replaceChildren();
  mentionState.items.forEach((item, idx) => {
   const btn = el('button','ktm-mention-item' + (idx === mentionState.index ? ' active' : '') + (!item.isAll && !item.isOnline ? ' offline' : ''));
@@ -17209,6 +17360,7 @@ if ($('ktmMdPreviewToggle')) {
   ktmMdPreviewOpen = !ktmMdPreviewOpen;
   $('ktmMdPreviewToggle').setAttribute('aria-pressed', String(ktmMdPreviewOpen));
   syncKtmComposerMeta();
+  if (typeof syncKtmComposerToolsPopover === 'function') syncKtmComposerToolsPopover();
  });
 }
 if ($('ktmFmtToggleBtn')) {
@@ -17245,6 +17397,137 @@ if ($('slashTplForm')) {
   $('slashTplBodyInput').value = '';
   renderSlashTemplateDialog();
   showToast(t('템플릿 ' + added.command + ' 추가됨', 'Added template ' + added.command), 'success');
+ });
+}
+function closeKtmComposerToolsPopover(restoreFocus = false) {
+ const pop = $('ktmComposerToolsPopover');
+ const btn = $('ktmComposerToolsBtn');
+ if (pop) pop.hidden = true;
+ if (btn) {
+  btn.setAttribute('aria-expanded', 'false');
+  if (restoreFocus && typeof btn.focus === 'function') btn.focus();
+ }
+}
+function syncKtmComposerToolsPopover() {
+ const taskBtn = $('ktmTaskToggle');
+ const previewBtn = $('ktmMdPreviewToggle');
+ const autoReadBtn = $('ktmAutoReadBtn');
+ const soundBtn = $('ktmSoundBtn');
+ const taskOn = Boolean(taskBtn && taskBtn.getAttribute('aria-pressed') === 'true');
+ const previewOn = Boolean((typeof ktmMdPreviewOpen !== 'undefined' && ktmMdPreviewOpen) || (previewBtn && previewBtn.getAttribute('aria-pressed') === 'true'));
+ const autoReadOn = Boolean((typeof autoReadTtsEnabled !== 'undefined' && autoReadTtsEnabled) || (autoReadBtn && autoReadBtn.getAttribute('aria-pressed') === 'true'));
+ const soundOn = Boolean((typeof soundAlertEnabled !== 'undefined' && soundAlertEnabled) || (soundBtn && soundBtn.getAttribute('aria-pressed') === 'true'));
+ const setSwitch = (id, on) => {
+  const sw = $(id);
+  if (sw) sw.setAttribute('aria-checked', String(Boolean(on)));
+ };
+ setSwitch('ktmToolSwitchTask', taskOn);
+ setSwitch('ktmToolSwitchPreview', previewOn);
+ setSwitch('ktmToolSwitchAutoRead', autoReadOn);
+ setSwitch('ktmToolSwitchSound', soundOn);
+ const activeCount = (taskOn ? 1 : 0) + (previewOn ? 1 : 0) + (autoReadOn ? 1 : 0) + (soundOn ? 1 : 0);
+ const cntEl = $('ktmToolsActiveCount');
+ if (cntEl) cntEl.textContent = t(activeCount + '개 활성', activeCount + ' active');
+ const badge = $('ktmComposerToolsBadge');
+ if (badge) {
+  badge.hidden = activeCount === 0;
+  badge.textContent = activeCount > 0 ? String(activeCount) : '';
+ }
+ const toolsBtn = $('ktmComposerToolsBtn');
+ if (toolsBtn && toolsBtn.classList) toolsBtn.classList.toggle('has-active', activeCount > 0);
+ return activeCount;
+}
+function setKtmComposerToolsPopoverOpen(open, restoreFocus = false) {
+ const isOpen = Boolean(open);
+ const pop = $('ktmComposerToolsPopover');
+ const btn = $('ktmComposerToolsBtn');
+ if (!isOpen) {
+  closeKtmComposerToolsPopover(restoreFocus);
+  return false;
+ }
+ if (typeof closeSlashMenu === 'function') closeSlashMenu();
+ if (typeof closeMentionMenu === 'function') closeMentionMenu();
+ syncKtmComposerToolsPopover();
+ if (pop) pop.hidden = false;
+ if (btn) btn.setAttribute('aria-expanded', 'true');
+ return true;
+}
+if ($('ktmComposerToolsBtn')) {
+ $('ktmComposerToolsBtn').addEventListener('click', () => {
+  const pop = $('ktmComposerToolsPopover');
+  setKtmComposerToolsPopoverOpen(Boolean(pop && pop.hidden), false);
+ });
+}
+if ($('ktmComposerToolsPopover')) {
+ $('ktmComposerToolsPopover').addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !$('ktmComposerToolsPopover').hidden) {
+   event.preventDefault();
+   event.stopPropagation();
+   closeKtmComposerToolsPopover(true);
+  }
+ });
+}
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+ document.addEventListener('click', event => {
+  const pop = $('ktmComposerToolsPopover');
+  if (!pop || pop.hidden) return;
+  const btn = $('ktmComposerToolsBtn');
+  const tgt = event && event.target;
+  if (tgt && ((typeof pop.contains === 'function' && pop.contains(tgt)) || (btn && typeof btn.contains === 'function' && btn.contains(tgt)))) return;
+  closeKtmComposerToolsPopover(false);
+ });
+}
+if ($('ktmComposerSlashQuickBtn')) {
+ $('ktmComposerSlashQuickBtn').addEventListener('click', () => {
+  closeKtmComposerToolsPopover(false);
+  if (slashState.open) closeSlashMenu();
+  else {
+   if ($('ktmInput') && typeof $('ktmInput').focus === 'function') $('ktmInput').focus();
+   syncSlashFromInput(true);
+  }
+ });
+}
+if ($('ktmToolSwitchTask')) {
+ $('ktmToolSwitchTask').addEventListener('click', () => {
+  const taskBtn = $('ktmTaskToggle');
+  if (taskBtn) {
+   const next = taskBtn.getAttribute('aria-pressed') !== 'true';
+   taskBtn.setAttribute('aria-pressed', String(next));
+   if (typeof syncKtmTaskToggleIndicator === 'function') syncKtmTaskToggleIndicator();
+  }
+  syncKtmComposerToolsPopover();
+ });
+}
+if ($('ktmToolSwitchPreview')) {
+ $('ktmToolSwitchPreview').addEventListener('click', () => {
+  ktmMdPreviewOpen = !ktmMdPreviewOpen;
+  if ($('ktmMdPreviewToggle')) $('ktmMdPreviewToggle').setAttribute('aria-pressed', String(ktmMdPreviewOpen));
+  if (typeof syncKtmComposerMeta === 'function') syncKtmComposerMeta();
+  syncKtmComposerToolsPopover();
+ });
+}
+if ($('ktmToolSwitchAutoRead')) {
+ $('ktmToolSwitchAutoRead').addEventListener('click', () => {
+  const btn = $('ktmAutoReadBtn');
+  if (btn && typeof btn.click === 'function') {
+   btn.click();
+  } else {
+   const next = !(typeof autoReadTtsEnabled !== 'undefined' && autoReadTtsEnabled);
+   if (typeof saveAutoReadTtsPref === 'function') saveAutoReadTtsPref(next);
+  }
+  syncKtmComposerToolsPopover();
+ });
+}
+if ($('ktmToolSwitchSound')) {
+ $('ktmToolSwitchSound').addEventListener('click', () => {
+  const btn = $('ktmSoundBtn');
+  if (btn && typeof btn.click === 'function') {
+   btn.click();
+  } else if (typeof soundAlertEnabled !== 'undefined') {
+   soundAlertEnabled = !soundAlertEnabled;
+   if (typeof syncSoundBtnUi === 'function') syncSoundBtnUi();
+  }
+  syncKtmComposerToolsPopover();
  });
 }
 async function dispatchOptimisticMessage(entry) {
@@ -17327,6 +17610,8 @@ $('ktmForm').addEventListener('submit',async event => {
  clearKtmReply();
  if ($('ktmTaskToggle')) $('ktmTaskToggle').setAttribute('aria-pressed','false');
  syncKtmTaskToggleIndicator();
+ if (typeof closeKtmComposerToolsPopover === 'function') closeKtmComposerToolsPopover(false);
+ if (typeof syncKtmComposerToolsPopover === 'function') syncKtmComposerToolsPopover();
  updateKtmTargetSummary(cfg);
  renderMessenger(true);
  input.focus();
@@ -18418,6 +18703,7 @@ $('ktmTaskToggle').addEventListener('click',() => {
  const next = btn.getAttribute('aria-pressed') !== 'true';
  btn.setAttribute('aria-pressed', String(next));
  syncKtmTaskToggleIndicator();
+ if (typeof syncKtmComposerToolsPopover === 'function') syncKtmComposerToolsPopover();
 });
 $('boardBackBtn').addEventListener('click',() => setBoardMode(false));
 $('boardNewBtn').addEventListener('click',() => openTaskDialog(null));
@@ -19175,6 +19461,7 @@ function syncAutoReadBtnUi() {
   : t('새 봇 메시지 자동 읽기 켜기', 'Enable automatic reading of new bot messages');
  btn.setAttribute('aria-label', lbl);
  btn.title = lbl;
+ if (typeof syncKtmComposerToolsPopover === 'function') syncKtmComposerToolsPopover();
 }
 function saveAutoReadTtsPref(enabled) {
  autoReadTtsEnabled = Boolean(enabled);
@@ -19530,7 +19817,9 @@ function updateVoiceUiState(statusLabel = '') {
  if (btn) {
   btn.classList.toggle('recording', voiceActive);
   btn.setAttribute('aria-pressed', String(voiceActive));
-  btn.textContent = voiceActive ? '⏹' : '🎙️';
+  setKtmBtnIconSwap(btn, voiceActive);
+  const vLbl = voiceActive ? t('음성 입력 중지', 'Stop voice input') : t('음성 입력 시작', 'Start voice input');
+  btn.setAttribute('aria-label', vLbl);
  }
  if (bar) bar.hidden = !voiceActive;
  if (st && statusLabel) st.textContent = statusLabel;
