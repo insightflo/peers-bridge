@@ -31,8 +31,10 @@ Options:
   --dest <dir>        OpenBot install directory
   --no-packages       Check required packages without installing them
   --vnc               Also install and enable x11vnc on display :99
+  --strict            Fail with exit 1 if optional post-install checks fail (e.g. missing VNC password file)
   --force-duplicate-openbot
                       Allow installing peers-openbot.service even if openbot.service exists
+  --uninstall         Stop/disable and remove only the OpenBot host user systemd units installed by this script
   --dry-run           Print all actions without side effects
   -h, --help          Show this help
 EOF
@@ -46,7 +48,9 @@ VERSION=''
 DEST="$HOME/.local/opt/openbot"
 NO_PACKAGES=0
 VNC=0
+STRICT=0
 FORCE_DUPLICATE_OPENBOT=0
+UNINSTALL=0
 DRY_RUN=0
 
 while [ $# -gt 0 ]; do
@@ -89,12 +93,62 @@ while [ $# -gt 0 ]; do
         --dest=*) DEST=${1#*=}; shift ;;
         --no-packages) NO_PACKAGES=1; shift ;;
         --vnc) VNC=1; shift ;;
+        --strict) STRICT=1; shift ;;
         --force-duplicate-openbot) FORCE_DUPLICATE_OPENBOT=1; shift ;;
+        --uninstall) UNINSTALL=1; shift ;;
         --dry-run) DRY_RUN=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) die "unknown option: $1" ;;
     esac
 done
+
+MANAGED_UNITS='peers-openbot-bridge.service peers-openbot.service peers-xvfb.service peers-x11vnc.service'
+
+if [ $UNINSTALL -eq 1 ]; then
+    if [ -z "${HOME:-}" ] || [ "$HOME" = '/' ]; then
+        die 'refusing to uninstall with an empty or root HOME directory'
+    fi
+    UNIT_DIR="$HOME/.config/systemd/user"
+    if [ $DRY_RUN -eq 1 ]; then
+        say 'dry-run: no systemd state or unit files will be changed'
+        for unit in $MANAGED_UNITS; do
+            say "would run: systemctl --user disable --now $unit"
+            unit_path="$UNIT_DIR/$unit"
+            if [ -e "$unit_path" ] || [ -L "$unit_path" ]; then
+                say "would remove unit file: $unit_path"
+            else
+                say "unit file already absent: $unit_path"
+            fi
+        done
+        say 'would run: systemctl --user daemon-reload'
+        say 'uninstall dry-run completed'
+        exit 0
+    fi
+
+    [ "$(uname -s)" = 'Linux' ] || die 'this uninstaller supports Linux; use --dry-run to inspect the plan on other systems'
+    command -v systemctl >/dev/null 2>&1 || die 'systemctl is required'
+    systemctl --user show-environment >/dev/null 2>&1 || die 'systemctl --user is unavailable; start a user session or fix systemd user support first'
+
+    removed_any=0
+    for unit in $MANAGED_UNITS; do
+        systemctl --user disable --now "$unit" >/dev/null 2>&1 || true
+        unit_path="$UNIT_DIR/$unit"
+        if [ -f "$unit_path" ] || [ -L "$unit_path" ]; then
+            rm -f "$unit_path"
+            say "removed unit file: $unit_path"
+            removed_any=1
+        else
+            say "unit file already absent: $unit_path"
+        fi
+    done
+    systemctl --user daemon-reload
+    if [ $removed_any -eq 1 ]; then
+        say 'uninstall completed (OpenBot user config and env files were left untouched)'
+    else
+        say 'uninstall completed (no managed OpenBot host unit files were present)'
+    fi
+    exit 0
+fi
 
 reject_newlines() {
     case "$1" in
@@ -696,8 +750,8 @@ if [ $VNC -eq 1 ]; then
         warn "VNC password file is missing: $VNC_PASSWD"
         warn 'Create it first, then restart peers-x11vnc:'
         warn '  mkdir -p ~/.config/openbot && x11vnc -storepasswd ~/.config/openbot/vnc.passwd'
-        if [ $DRY_RUN -eq 0 ]; then
-            exit 1
+        if [ $DRY_RUN -eq 0 ] && [ $STRICT -eq 1 ]; then
+            die 'failing because --strict was set and the VNC password file is missing'
         fi
     fi
 fi
