@@ -1,0 +1,68 @@
+# Branch protection/rulesets should require the commit status `CLA / signature`
+# (GitHub Actions source), not the `cla-check` job check. Protect the
+# `cla-signatures` branch against deletion and force-push.
+name: CLA Check
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  statuses: write
+
+jobs:
+  cla-check:
+    if: >-
+      github.event_name == 'pull_request_target' ||
+      (github.event_name == 'issue_comment' &&
+       github.event.issue.pull_request &&
+       github.event.sender.type != 'Bot' &&
+       (contains(github.event.comment.body, 'I have read the CLA Document and I hereby sign the CLA') ||
+        contains(github.event.comment.body, 'recheck') ||
+        contains(github.event.comment.body, 'Recheck') ||
+        contains(github.event.comment.body, 'RECHECK')))
+    concurrency:
+      group: cla-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout trusted CLA sources
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            CLA.md
+            .github/scripts/cla-core.mjs
+
+      - name: Verify CLA signatures
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          CLA_ALLOWLIST: "insightflo"
+          CLA_CONTACT_EMAIL: "inflo@insightflo.si"
+          CLA_SIGNATURES_BRANCH: "cla-signatures"
+          CLA_SIGNATURES_PATH: "signatures.json"
+        with:
+          script: |
+            const fs = await import('node:fs/promises');
+            const path = await import('node:path');
+            const { pathToFileURL } = await import('node:url');
+
+            const workspace = process.env.GITHUB_WORKSPACE || process.cwd();
+            const claCorePath = path.join(workspace, '.github/scripts/cla-core.mjs');
+            const claCore = await import(pathToFileURL(claCorePath).href);
+            const claText = await fs.readFile(path.join(workspace, 'CLA.md'), 'utf8');
+            const config = {
+              allowlist: process.env.CLA_ALLOWLIST || 'insightflo',
+              contactEmail: process.env.CLA_CONTACT_EMAIL || 'inflo@insightflo.si',
+              signaturesBranch: process.env.CLA_SIGNATURES_BRANCH || 'cla-signatures',
+              signaturesPath: process.env.CLA_SIGNATURES_PATH || 'signatures.json',
+            };
+
+            await claCore.runClaCheck({ github, context, core, claText, config });

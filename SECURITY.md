@@ -18,7 +18,7 @@ Instead, report vulnerabilities privately through either of the following channe
 1. **GitHub Security Advisories (Preferred):**
    Open a private report at [https://github.com/insightflo/peers-bridge/security/advisories/new](https://github.com/insightflo/peers-bridge/security/advisories/new).
 2. **Email:**
-   Send details to [insightflo@gmail.com](mailto:insightflo@gmail.com) with `[SECURITY]` in the subject line.
+   Send details to [inflo@insightflo.si](mailto:inflo@insightflo.si) with `[SECURITY]` in the subject line.
 
 Please include:
 

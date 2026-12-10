@@ -2,8 +2,8 @@
 
 Thanks for taking the time to contribute. This project is dual-licensed
 (**AGPL-3.0** for the open-source community, with a **separate commercial license**
-available from InsightFlo), so contributions need a Contributor License Agreement
-before they can be merged.
+described in [LICENSE-COMMERCIAL.md](./LICENSE-COMMERCIAL.md)), so contributions need
+a Contributor License Agreement before they can be merged.
 
 ## Before you start
 
@@ -11,19 +11,29 @@ before they can be merged.
   you from building something that does not fit the project's direction.
 - **Search existing issues and pull requests** so you are not duplicating work.
 - **Security issues** do not go in the public tracker. Email
-  [insightflo@gmail.com](mailto:insightflo@gmail.com) instead.
+  [inflo@insightflo.si](mailto:inflo@insightflo.si) instead.
 
 ## Contributor License Agreement (required)
 
-Read [CLA.md](./CLA.md). Then include this line in your first pull request description:
+Read [CLA.md](./CLA.md). Then post this exact line as a **comment on your first pull
+request** after opening it:
 
 ```text
 I have read the CLA Document and I hereby sign the CLA.
 ```
 
-A pull request without that line cannot be merged. The CLA keeps copyright with you
-while granting InsightFlo the right to distribute your work under AGPL-3.0 **and**
-under a commercial license — without it, the dual-license model would not be possible.
+The automated `CLA / signature` status check verifies the PR comment and records the
+signature by GitHub numeric user ID on the `cla-signatures` branch. Your signature
+applies to that contribution and subsequent contributions to this project. A pull
+request cannot be merged until `CLA / signature` is green. The CLA keeps copyright
+with you while granting InsightFlo the right to distribute your work under AGPL-3.0
+**and** under a commercial license — without it, the dual-license model described in
+[LICENSE-COMMERCIAL.md](./LICENSE-COMMERCIAL.md) would not be possible.
+
+Corporate or entity contributors should email [inflo@insightflo.si](mailto:inflo@insightflo.si)
+with `[CCLA]` in the subject before merging. Maintainer note: protect the
+`cla-signatures` branch against deletion and force-push so the audit ledger remains
+append-only.
 
 ## Workflow
 

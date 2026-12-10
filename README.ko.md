@@ -751,7 +751,7 @@ platform_toolsets:
 
 [GNU Affero General Public License v3.0](./LICENSE) (`AGPL-3.0`) — 상업적 사용을 포함해 자유롭게 사용·수정·셀프 호스팅할 수 있습니다(AGPL 조건 준수 시). 핵심은 **수정한 버전을 네트워크 서비스로 운영한다면 그 이용자에게 전체 소스를 제공해야 한다**는 점입니다.
 
-**상용 라이선스 별도 제공.** AGPL의 카피레프트 조건이 맞지 않는 경우 — 폐쇄소스 재배포, 제품 내장 배포, 수정분 비공개 호스팅 — InsightFlo가 별도 상용 라이선스를 제공합니다. [insightflo@gmail.com](mailto:insightflo@gmail.com)으로 문의하세요.
+**상용 라이선스 별도 제공.** AGPL의 카피레프트 조건이 맞지 않는 경우 — 폐쇄소스 재배포, 제품 내장 배포, 수정분 비공개 호스팅 — InsightFlo가 [LICENSE-COMMERCIAL.md](./LICENSE-COMMERCIAL.md)에 안내된 별도 상용 라이선스를 제공합니다. [inflo@insightflo.si](mailto:inflo@insightflo.si)로 문의하세요.
 
 Copyright 2026 InsightFlo (https://github.com/insightflo/peers-bridge)
 
