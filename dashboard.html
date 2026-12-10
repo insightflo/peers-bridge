@@ -2376,12 +2376,51 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  :root[data-theme="light"] .ktm-degraded-act{background:#fef3c7;color:#78350f;border-color:#d97706}
  .ktm-degraded-act.danger{background:#3b1320;color:#fecdd3;border-color:#e11d48}
  :root[data-theme="light"] .ktm-degraded-act.danger{background:#fff1f2;color:#9f1239;border-color:#e11d48}
+ /* --- Chat-to-Task Topic Split Modal & Notice Jump Pill --- */
+ dialog.split-topic-dialog{width:min(540px,calc(100vw - 24px));max-height:min(88dvh,760px);overflow-y:auto;padding:20px 22px}
+ .split-topic-scope-bar{display:flex;flex-wrap:wrap;gap:6px;padding:4px;border-radius:10px;border:1px solid var(--border);background:var(--panel)}
+ .split-topic-scope-btn{display:inline-flex;align-items:center;justify-content:center;flex:1 1 auto;min-height:30px;padding:5px 10px;border-radius:7px;border:1px solid transparent;background:transparent;color:var(--soft);font-size:11.5px;font-weight:600;white-space:nowrap;transition:transform 140ms ease-out,opacity 140ms ease-out}
+ .split-topic-scope-btn[aria-checked="true"]{border-color:var(--teal);background:var(--card-selected-bg);color:var(--text);font-weight:700}
+ .split-topic-preview{border:1px solid var(--border);border-radius:10px;background:var(--panel-card-head);padding:10px 12px;display:grid;gap:7px}
+ .split-topic-preview-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;font-weight:700;color:var(--text)}
+ .split-topic-preview-list{list-style:none;margin:0;padding:0;display:grid;gap:5px}
+ .split-topic-preview-item{display:flex;align-items:baseline;gap:6px;min-width:0;padding:5px 8px;border-radius:7px;border:1px solid var(--border-subtle);background:var(--panel);font-size:11.5px;line-height:1.35;color:var(--text)}
+ .split-topic-preview-item.is-empty{color:var(--soft)}
+ .split-topic-preview-sender{flex-shrink:0;font-weight:700;color:var(--text);max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .split-topic-preview-text{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--soft)}
+ .split-topic-preview-more{font-size:11px;color:var(--soft);padding-left:2px}
+ .split-topic-assignees{display:flex;flex-wrap:wrap;gap:6px}
+ .split-topic-assignee-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:9px;border:1px solid var(--border);background:var(--btn-bg);color:var(--text);font-size:12px;font-weight:600;cursor:pointer;user-select:none;transition:transform 140ms ease-out,opacity 140ms ease-out}
+ .split-topic-assignee-pill.is-checked{border-color:var(--teal);background:var(--card-selected-bg);color:var(--text)}
+ .split-topic-assignee-pill.offline{opacity:.78}
+ .split-topic-assignee-pill input{width:auto;margin:0;accent-color:var(--teal)}
+ .split-topic-assignee-dot{width:7px;height:7px;border-radius:50%;background:var(--teal);flex-shrink:0}
+ .split-topic-assignee-pill.offline .split-topic-assignee-dot{background:var(--soft);opacity:.6}
+ .split-topic-assignee-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:160px}
+ .split-topic-assignee-off{font-size:10px;font-weight:700;color:var(--soft);padding:1px 5px;border-radius:4px;border:1px solid var(--border-subtle);background:var(--panel-card-head)}
+ .split-topic-hint{color:var(--soft);font-size:11.5px;margin:-4px 0 0}
+ .split-topic-opts{display:grid;gap:4px;padding:8px 10px;border-radius:9px;border:1px solid var(--border-subtle);background:var(--panel)}
+ .split-topic-opts .check{margin:2px 0;color:var(--text);font-size:12px}
+ .kt-act-btn.kt-split-topic-btn{display:inline-flex;align-items:center;justify-content:center;gap:3px;min-height:22px;padding:2px 6px;transition:transform 140ms ease-out,opacity 140ms ease-out}
+ .kt-topic-jump-wrap{margin-top:7px;display:flex;flex-wrap:wrap;gap:6px}
+ .kt-topic-jump-btn{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:8px;border:1px solid var(--border);background:var(--btn-bg);color:var(--text);font-size:11.5px;font-weight:700;line-height:1.25;max-width:100%;transition:transform 140ms ease-out,opacity 140ms ease-out}
+ .kt-topic-jump-btn .kub-ico{flex-shrink:0;color:var(--teal)}
+ .kt-topic-jump-btn .kub-lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ @media (hover: hover){
+  .split-topic-scope-btn:hover{border-color:var(--cyan);color:var(--text)}
+  .split-topic-assignee-pill:hover{border-color:var(--cyan)}
+  .kt-topic-jump-btn:hover{border-color:var(--teal);background:var(--card-selected-bg);color:var(--text)}
+  .kt-act-btn.kt-split-topic-btn:hover{border-color:var(--teal);color:var(--text)}
+ }
+ @media (prefers-reduced-motion: no-preference){
+  .split-topic-scope-btn:not(:disabled):active,.split-topic-assignee-pill:active,.kt-topic-jump-btn:not(:disabled):active,.kt-act-btn.kt-split-topic-btn:not(:disabled):active{transform:scale(.97)}
+ }
  @media (prefers-reduced-motion: reduce){
   .editor-avatar-btn,.bot-av-trigger-btn,.ktm-head-av-btn,.bot-av-char-tile,.bot-av-shape-btn,.bot-av-color-btn,.bot-av-motion-btn,.bot-av-action-btn,.bot-av-primary-btn,.host-explainer-btn{transition:none!important}
   .slime-body,.slime-eyes,.slime-pop{animation:none!important;transition:none!important}
   .ktm-tools-popover,.ktm-pill-switch,.ktm-pill-thumb,.ktm-util-btn,.ktm-attach-btn,.ktm-send-btn,.ktm-ico-gear,.ktm-ico-clip,.ktm-ico-plane{transition:none!important;animation:none!important}
   .ob-card-progress-fill,.ob-card-reopen,.ob-card-item-btn,.gs-preset-chip,.token-reveal-btn,.token-switch-hub-btn,.token-flow-err-btn,.install-reveal-btn{transition:none!important}
-  .kub-ico,.kub-pop-card,.kub-pop-card button,.kub-tabset button,#mcpFormatTabs button,.mob-sheet-item,.kub-ico-sun,.kub-ico-bolt,.kub-ico-rocket,.kub-ico-compass,.kub-ico-plus,.kub-ico-refresh,.kub-ico-sliders,.kub-ico-down,.kub-ico-up,.kub-ico-spark,.kub-ico-key,.peer-reconnect-btn,.inspector-reconnect-btn,.ktm-degraded-banner,.ktm-degraded-act{transition:none!important;animation:none!important}
+  .kub-ico,.kub-pop-card,.kub-pop-card button,.kub-tabset button,#mcpFormatTabs button,.mob-sheet-item,.kub-ico-sun,.kub-ico-bolt,.kub-ico-rocket,.kub-ico-compass,.kub-ico-plus,.kub-ico-refresh,.kub-ico-sliders,.kub-ico-down,.kub-ico-up,.kub-ico-spark,.kub-ico-key,.peer-reconnect-btn,.inspector-reconnect-btn,.ktm-degraded-banner,.ktm-degraded-act,.split-topic-scope-btn,.split-topic-assignee-pill,.kt-topic-jump-btn,.kt-act-btn.kt-split-topic-btn{transition:none!important;animation:none!important}
  }
  </style>
 </head>
@@ -2913,6 +2952,42 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
   </div>
  </form>
 </dialog>
+<dialog id="splitTopicDialog" class="svc-guide-dialog split-topic-dialog" aria-labelledby="splitTopicDialogTitle">
+ <div class="svc-guide-head">
+  <div>
+   <h2 id="splitTopicDialogTitle"><span class="kub-ico-slot" data-kub-ico="board" aria-hidden="true"></span><span class="kub-lbl">대화 → 업무 주제로 분리</span></h2>
+   <p class="form-note" id="splitTopicDialogDesc">선택한 대화 맥락을 담아 전용 업무 주제방을 만들고 바로 이동합니다.</p>
+  </div>
+  <button type="button" id="splitTopicCloseX" aria-label="닫기">×</button>
+ </div>
+ <form id="splitTopicForm" class="form">
+  <label for="splitTopicTitleInput"><span id="splitTopicTitleLbl">주제방 업무 제목</span><input type="text" id="splitTopicTitleInput" maxlength="120" required autocomplete="off" placeholder="예: 로그인 오류 원인 정리"></label>
+  <div class="field-label"><span id="splitTopicScopeLbl">가져갈 대화 맥락</span></div>
+  <div id="splitTopicScopeBar" class="split-topic-scope-bar" role="radiogroup" aria-labelledby="splitTopicScopeLbl">
+   <button type="button" id="splitTopicScopeFromMsg" class="split-topic-scope-btn" role="radio" data-scope="from_message" aria-checked="false" hidden>이 메시지부터</button>
+   <button type="button" id="splitTopicScopeRecent5" class="split-topic-scope-btn" role="radio" data-scope="recent_5" aria-checked="false">최근 5건</button>
+   <button type="button" id="splitTopicScopeRecent10" class="split-topic-scope-btn" role="radio" data-scope="recent_10" aria-checked="true">최근 10건</button>
+   <button type="button" id="splitTopicScopeRecent20" class="split-topic-scope-btn" role="radio" data-scope="recent_20" aria-checked="false">최근 20건</button>
+   <button type="button" id="splitTopicScopeNone" class="split-topic-scope-btn" role="radio" data-scope="none" aria-checked="false">맥락 없이</button>
+  </div>
+  <div id="splitTopicPreview" class="split-topic-preview" aria-live="polite">
+   <div id="splitTopicPreviewHead" class="split-topic-preview-head">가져갈 대화 0건</div>
+   <ul id="splitTopicPreviewList" class="split-topic-preview-list"></ul>
+  </div>
+  <div class="field-label"><span id="splitTopicAssigneesLbl">담당 봇 선택</span></div>
+  <div id="splitTopicAssignees" class="split-topic-assignees" role="group" aria-labelledby="splitTopicAssigneesLbl"></div>
+  <p id="splitTopicAssigneeHint" class="form-note split-topic-hint" role="status" hidden>담당 봇을 1명 이상 선택해 주세요.</p>
+  <div class="split-topic-opts">
+   <label class="check"><input type="checkbox" id="splitTopicNotifyBots" checked><span id="splitTopicNotifyBotsLbl">새 주제방에서 담당 봇에게 바로 전달</span></label>
+   <label class="check"><input type="checkbox" id="splitTopicPostNotice" checked><span id="splitTopicPostNoticeLbl">원래 대화방에 이동 안내 남기기</span></label>
+  </div>
+  <div class="inline-status error" id="splitTopicError" role="alert" hidden></div>
+  <div class="svc-guide-foot" style="margin-top:4px;padding-top:10px">
+   <button type="button" id="splitTopicCancelBtn">취소</button>
+   <button type="submit" id="splitTopicSubmitBtn" class="primary">주제방으로 분리</button>
+  </div>
+ </form>
+</dialog>
 <dialog id="mcpDialog" class="svc-guide-dialog" aria-labelledby="mcpDialogTitle">
  <div class="svc-guide-head">
   <div>
@@ -3302,6 +3377,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
     <button type="button" id="ktmMuteBtn" class="ktm-mute-btn" hidden aria-pressed="false" aria-label="이 봇 송수신 일시정지" title="이 봇의 송수신을 즉시 일시정지/재개 (대기열 즉시 비움)"><svg class="ktm-ico ktm-ico-on" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect class="ktm-ico-duo" x="6" y="4" width="4" height="16" rx="1" fill="currentColor" fill-opacity="0.14"/><rect class="ktm-ico-duo" x="14" y="4" width="4" height="16" rx="1" fill="currentColor" fill-opacity="0.14"/></svg><svg class="ktm-ico ktm-ico-off" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" hidden><polygon class="ktm-ico-duo" points="6 4 20 12 6 20 6 4" fill="currentColor" fill-opacity="0.14"/></svg><span class="ktm-btn-lbl">일시정지</span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
     <button type="button" id="ktmSummarizeBtn" class="ktm-summarize-btn" hidden aria-expanded="false" aria-controls="ktmSummaryPanel" aria-label="의견 정리" title="이 방에 모인 에이전트 의견을 한 에이전트에게 정리 요청"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path class="ktm-ico-duo" d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" fill="currentColor" fill-opacity="0.14"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><span class="ktm-btn-lbl">의견 정리</span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
     <button type="button" id="ktmInviteBtn" class="ktm-invite-btn" hidden aria-label="멤버 편집" title="그룹 초대 · 멤버 편집"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle class="ktm-ico-duo" cx="9" cy="7" r="4" fill="currentColor" fill-opacity="0.14"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg><span class="ktm-btn-lbl">멤버 편집</span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
+    <button type="button" id="ktmSplitTopicBtn" class="ktm-split-topic-btn" hidden aria-label="업무 주제로 분리" title="업무 주제로 분리"><svg class="ktm-ico ktm-ico-check" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect class="ktm-ico-duo" x="13" y="3" width="8" height="7" rx="1.5" fill="currentColor" fill-opacity="0.14"/><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M6 8.5v7"/><path d="M6 12c0-2.5 2-4 5-4h2"/><path d="M13 18h8"/></svg><span class="ktm-btn-lbl">주제 분리</span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
     <button type="button" id="ktmDeleteRoomBtn" class="ktm-delete-btn" hidden aria-label="방 삭제" title="방 삭제"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><g class="ktm-ico-lid"><path d="M3 6h18"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></g><path class="ktm-ico-duo" d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" fill="currentColor" fill-opacity="0.14"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg><span class="ktm-btn-lbl">방 삭제</span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
     <button type="button" id="ktmReactionFilterBtn" class="ktm-react-filter-btn ktm-icon-tab" aria-pressed="false" aria-label="반응 있는 메시지만 보기" title="반응 있는 메시지만 필터링"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle class="ktm-ico-duo" cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.14"/><path d="m9 12 2 2 4-4"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
     <button type="button" id="ktmBookmarksBtn" class="ktm-bookmarks-btn ktm-icon-tab" aria-label="저장된 메시지 보기" aria-expanded="false" aria-controls="ktmBookmarksPopover" title="저장된 메시지 (북마크)"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon class="ktm-ico-duo ktm-ico-star" points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" fill="currentColor" fill-opacity="0.14"/></svg><span class="ktm-btn-cnt" hidden></span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
@@ -14165,6 +14241,28 @@ function applyStaticLang() {
  setAria('botAvCancelBtn', '아바타 변경 취소', 'Cancel avatar changes');
  setTxt('#botAvSaveBtn', '저장', 'Save');
  setAria('botAvSaveBtn', '선택한 아바타 저장', 'Save bot avatar');
+ setTxt('#ktmSplitTopicBtn .ktm-btn-lbl', '주제 분리', 'Split Topic');
+ setAria('ktmSplitTopicBtn', '업무 주제로 분리', 'Split to Topic Room');
+ setTitle('ktmSplitTopicBtn', '업무 주제로 분리', 'Split to Topic Room');
+ setTxt('#splitTopicDialogTitle .kub-lbl', '대화 → 업무 주제로 분리', 'Split Chat to Task Topic');
+ setTxt('#splitTopicDialogDesc', '선택한 대화 맥락을 담아 전용 업무 주제방을 만들고 바로 이동합니다.', 'Create a dedicated task topic room with selected chat context and open it.');
+ setAria('splitTopicCloseX', '닫기', 'Close');
+ setTxt('#splitTopicTitleLbl', '주제방 업무 제목', 'Topic room task title');
+ setPh('splitTopicTitleInput', '예: 로그인 오류 원인 정리', 'e.g. Investigate login error');
+ setTxt('#splitTopicScopeLbl', '가져갈 대화 맥락', 'Context to carry over');
+ setTxt('#splitTopicScopeFromMsg', '이 메시지부터', 'From this message');
+ setTxt('#splitTopicScopeRecent5', '최근 5건', 'Last 5');
+ setTxt('#splitTopicScopeRecent10', '최근 10건', 'Last 10');
+ setTxt('#splitTopicScopeRecent20', '최근 20건', 'Last 20');
+ setTxt('#splitTopicScopeNone', '맥락 없이', 'No context');
+ setTxt('#splitTopicPreviewHead', '가져갈 대화 0건', '0 messages to carry over');
+ setTxt('#splitTopicAssigneesLbl', '담당 봇 선택', 'Assigned bots');
+ setTxt('#splitTopicAssigneeHint', '담당 봇을 1명 이상 선택해 주세요.', 'Select at least one bot to continue.');
+ setTxt('#splitTopicNotifyBotsLbl', '새 주제방에서 담당 봇에게 바로 전달', 'Notify assigned bots in new topic room');
+ setTxt('#splitTopicPostNoticeLbl', '원래 대화방에 이동 안내 남기기', 'Post link notice in original room');
+ setTxt('#splitTopicCancelBtn', '취소', 'Cancel');
+ setTxt('#splitTopicSubmitBtn', '주제방으로 분리', 'Split to Topic Room');
+ if (typeof renderSplitTopicDialogIfOpen === 'function') renderSplitTopicDialogIfOpen();
  if (typeof renderBotAvatarDialogIfOpen === 'function') renderBotAvatarDialogIfOpen();
  if (typeof syncReducedMotionUi === 'function') syncReducedMotionUi();
  if (typeof syncGlobalSearchLang === 'function') syncGlobalSearchLang();
@@ -16370,6 +16468,16 @@ function syncMessengerHeaderActions(cfg, directPeer, isHistory, isPeerPair) {
   inviteBtn.setAttribute('aria-label', inviteTxt);
   inviteBtn.title = inviteTxt;
  }
+ const splitTopicBtn = $('ktmSplitTopicBtn');
+ if (splitTopicBtn) {
+  const showSplitTopic = Boolean(cfg && !isHistory && !cfg.isTaskRoom && (cfg.type === 'direct' || cfg.type === 'group' || cfg.type === 'all' || cfg.type === 'peer_pair'));
+  splitTopicBtn.hidden = !showSplitTopic;
+  const splitLbl = t('주제 분리', 'Split Topic');
+  const splitTitle = t('업무 주제로 분리', 'Split to Topic Room');
+  setKtmBtnLabel(splitTopicBtn, splitLbl);
+  splitTopicBtn.setAttribute('aria-label', splitTitle);
+  splitTopicBtn.title = splitTitle;
+ }
  $('ktmDeleteRoomBtn').hidden = cfg.type !== 'group' || Boolean(cfg.isTaskRoom && cfg.task);
  const autoReadBtn = $('ktmAutoReadBtn');
  if (autoReadBtn) {
@@ -16831,6 +16939,23 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
      bubble.append(bodyNode);
     }
    }
+   const splitNoticeTaskId = typeof extractTopicRoomNoticeTaskId === 'function' ? extractTopicRoomNoticeTaskId(item.text) : null;
+   if (splitNoticeTaskId) {
+    const jumpWrap = el('div', 'kt-topic-jump-wrap');
+    const jumpBtn = el('button', 'kt-topic-jump-btn');
+    jumpBtn.type = 'button';
+    jumpBtn.dataset.taskRoomId = 'task:' + splitNoticeTaskId;
+    const jumpLabel = t('업무 #' + splitNoticeTaskId + ' 주제방 열기', 'Open Task #' + splitNoticeTaskId + ' Topic Room');
+    jumpBtn.setAttribute('aria-label', jumpLabel);
+    jumpBtn.title = jumpLabel;
+    jumpBtn.append(createKubaiIcon('board', { size: 'sm' }), el('span', 'kub-lbl', jumpLabel));
+    jumpBtn.addEventListener('click', event => {
+     event.stopPropagation();
+     openMessengerRoom('task:' + splitNoticeTaskId, { explicitJump: true });
+    });
+    jumpWrap.append(jumpBtn);
+    bubble.append(jumpWrap);
+   }
    if (!item.fromMe && !isHistory && !ap && parsedChoices.choices.length) {
     const choiceBox = el('div','kt-choices');
     choiceBox.setAttribute('role','group');
@@ -17002,6 +17127,24 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
      }
     });
     acts.append(pinBtn);
+   }
+   if (!cfg.isTaskRoom && cfg.type !== 'history' && item.id != null && text(item.text).trim()) {
+    const splitBtn = el('button', 'kt-act-btn kt-split-topic-btn');
+    splitBtn.type = 'button';
+    const splitBtnLabel = t('이 메시지부터 업무 주제로 분리', 'Split to task topic from here');
+    splitBtn.title = splitBtnLabel;
+    splitBtn.setAttribute('aria-label', splitBtnLabel);
+    splitBtn.append(createKubaiIcon('board', { size: 'sm' }));
+    splitBtn.addEventListener('click', event => {
+     event.stopPropagation();
+     openSplitTopicDialog({
+      roomId: cfg.id,
+      anchorMessageId: item.id,
+      anchorText: item.text,
+      triggerEl: splitBtn,
+     });
+    });
+    acts.append(splitBtn);
    }
    wrap.append(bubble,meta,acts);
    if (item.id != null && typeof QUICK_REACTIONS !== 'undefined' && typeof msgReactionsStore !== 'undefined' && msgReactionsStore) {
@@ -17579,6 +17722,11 @@ $('ktmInviteBtn').addEventListener('click',() => {
  if (cfg.type === 'group') showGroupEditor(cfg.id, cfg.members);
  else if (cfg.type === 'direct' || cfg.type === 'peer_pair') showGroupEditor(null,cfg.members);
 });
+if ($('ktmSplitTopicBtn')) {
+ $('ktmSplitTopicBtn').addEventListener('click', () => {
+  openSplitTopicDialog({ roomId: activeRoomId, triggerEl: $('ktmSplitTopicBtn') });
+ });
+}
 $('ktmDeleteRoomBtn').addEventListener('click',async () => {
  const targetId = activeRoomId;
  customRooms = customRooms.filter(r => r.id !== targetId);
@@ -20944,6 +21092,307 @@ if ($('bulkDeleteBtn')) $('bulkDeleteBtn').addEventListener('click', () => { voi
 if ($('bulkClearBtn')) $('bulkClearBtn').addEventListener('click', () => { selectedTaskIds.clear(); renderBoard(); });
 $('taskDialogCloseX').addEventListener('click',() => $('taskDialog').close());
 $('taskDialogCancel').addEventListener('click',() => $('taskDialog').close());
+// --- Topic Split Pure Helpers ---
+function canSplitRoomToTopic(cfg) {
+ if (!cfg || cfg.isTaskRoom || cfg.type === 'history') return false;
+ return cfg.type === 'direct' || cfg.type === 'group' || cfg.type === 'all' || cfg.type === 'peer_pair';
+}
+function extractTopicRoomNoticeTaskId(rawText) {
+ const m = /\(task:(\d+)\)/.exec(String(rawText == null ? '' : rawText));
+ return m ? m[1] : null;
+}
+function selectSplitTopicContextMessages(messages, scope, anchorMessageId = null) {
+ const list = (Array.isArray(messages) ? messages : [])
+  .filter(m => m && String(m.text == null ? '' : m.text).trim().length > 0)
+  .slice()
+  .sort((a, b) => (Number(a.id) || 0) - (Number(b.id) || 0));
+ if (scope === 'none') return [];
+ if (scope === 'from_message') {
+  const anchor = Number(anchorMessageId);
+  if (!Number.isFinite(anchor) || anchor <= 0) return [];
+  return list.filter(m => Number(m.id) >= anchor).slice(0, 30);
+ }
+ const count = scope === 'recent_5' ? 5 : (scope === 'recent_20' ? 20 : 10);
+ return list.slice(-count);
+}
+function resolveDefaultSplitAssignees(cfg, availableBotIds) {
+ const allowed = new Set((Array.isArray(availableBotIds) ? availableBotIds : []).map(x => String(x || '').trim()).filter(Boolean));
+ if (!cfg || !allowed.size) return [];
+ const primary = cfg.type === 'all'
+  ? (Array.isArray(cfg.sendTargets) ? cfg.sendTargets : [])
+  : (Array.isArray(cfg.members) ? cfg.members : []);
+ const fallback = cfg.type === 'all'
+  ? (Array.isArray(cfg.members) ? cfg.members : [])
+  : (Array.isArray(cfg.sendTargets) ? cfg.sendTargets : []);
+ const picked = [...new Set(primary.map(x => String(x || '').trim()).filter(id => allowed.has(id)))];
+ if (picked.length) return picked;
+ return [...new Set(fallback.map(x => String(x || '').trim()).filter(id => allowed.has(id)))];
+}
+function buildSplitTopicPayload(opts) {
+ const o = opts || {};
+ const cleanTitle = String(o.title == null ? '' : o.title).trim().slice(0, 120);
+ const cleanAssignees = [...new Set((Array.isArray(o.assignees) ? o.assignees : []).map(x => String(x || '').trim()).filter(Boolean))];
+ const scope = String(o.scope || 'recent_10');
+ const anchor = Number(o.anchorMessageId);
+ let contextMode = 'recent';
+ let recentCount = 10;
+ if (scope === 'from_message' && Number.isFinite(anchor) && anchor > 0) {
+  contextMode = 'from_message';
+ } else if (scope === 'none') {
+  contextMode = 'none';
+  recentCount = 0;
+ } else if (scope === 'recent_5') {
+  contextMode = 'recent';
+  recentCount = 5;
+ } else if (scope === 'recent_20') {
+  contextMode = 'recent';
+  recentCount = 20;
+ } else {
+  contextMode = 'recent';
+  recentCount = 10;
+ }
+ const payload = {
+  source_room_id: String(o.sourceRoomId || '').trim(),
+  ...(cleanTitle ? { title: cleanTitle } : {}),
+  assignees: cleanAssignees,
+  priority: 'normal',
+  context_mode: contextMode,
+  notify_bots: Boolean(o.notifyBots),
+  post_source_notice: Boolean(o.postSourceNotice),
+ };
+ if (contextMode === 'recent' || contextMode === 'none') payload.recent_count = recentCount;
+ if (contextMode === 'from_message') payload.anchor_message_id = anchor;
+ if (o.fromId && String(o.fromId).trim()) payload.from_id = String(o.fromId).trim();
+ return payload;
+}
+// --- End Topic Split Pure Helpers ---
+const splitTopicState = {
+ sourceRoomId: '',
+ anchorMessageId: null,
+ scope: 'recent_10',
+ selectedAssignees: new Set(),
+ returnFocusEl: null,
+ suppressFocusRestore: false,
+ submitting: false,
+};
+function getSplitTopicSourceMessages(roomId) {
+ const cfg = roomConfig(roomId);
+ const pool = messengerMessagePool(cfg.id);
+ const roomIdx = buildRoomIndex(pool);
+ const raw = roomRawMessages(cfg, roomIdx);
+ return groupRoomTimeline(raw, cfg, roomIdx.map);
+}
+function renderSplitTopicPreview() {
+ const head = $('splitTopicPreviewHead');
+ const list = $('splitTopicPreviewList');
+ if (!head || !list) return;
+ const msgs = splitTopicState.sourceRoomId ? getSplitTopicSourceMessages(splitTopicState.sourceRoomId) : [];
+ const carried = selectSplitTopicContextMessages(msgs, splitTopicState.scope, splitTopicState.anchorMessageId);
+ const count = carried.length;
+ head.textContent = t('가져갈 대화 ' + count + '건', count + (count === 1 ? ' message to carry over' : ' messages to carry over'));
+ list.replaceChildren();
+ if (!count) {
+  list.append(el('li', 'split-topic-preview-item is-empty', t('대화 맥락 없이 새 주제방을 시작합니다.', 'Starts a fresh topic room without prior messages.')));
+  return;
+ }
+ const sample = splitTopicState.scope === 'from_message' ? carried.slice(0, 3) : carried.slice(-3);
+ for (const item of sample) {
+  const sender = item.fromMe ? t('나', 'Me') : displayName(item.fromId);
+  const singleLine = clipText(text(item.text).replace(/\s+/g, ' ').trim(), 96);
+  const li = el('li', 'split-topic-preview-item');
+  li.append(
+   el('strong', 'split-topic-preview-sender', sender + ':'),
+   el('span', 'split-topic-preview-text', singleLine)
+  );
+  list.append(li);
+ }
+ if (count > 3) {
+  const extra = count - 3;
+  list.append(el('li', 'split-topic-preview-more', t('외 ' + extra + '건 더 포함', '+' + extra + (extra === 1 ? ' more message included' : ' more messages included'))));
+ }
+}
+function syncSplitTopicSubmitState() {
+ const count = splitTopicState.selectedAssignees.size;
+ const hint = $('splitTopicAssigneeHint');
+ if (hint) hint.hidden = count > 0;
+ const submitBtn = $('splitTopicSubmitBtn');
+ if (submitBtn) {
+  submitBtn.disabled = splitTopicState.submitting || count === 0;
+  submitBtn.setAttribute('aria-busy', String(splitTopicState.submitting));
+  if (count === 0) submitBtn.setAttribute('aria-describedby', 'splitTopicAssigneeHint');
+  else submitBtn.removeAttribute('aria-describedby');
+ }
+}
+function setSplitTopicScope(scope) {
+ const bar = $('splitTopicScopeBar');
+ const allowAnchor = Boolean(splitTopicState.anchorMessageId);
+ const nextScope = (scope === 'from_message' && !allowAnchor) ? 'recent_10' : scope;
+ splitTopicState.scope = nextScope;
+ if (bar) {
+  for (const btn of bar.querySelectorAll('.split-topic-scope-btn')) {
+   const isSel = !btn.hidden && btn.dataset.scope === nextScope;
+   btn.setAttribute('aria-checked', String(isSel));
+   btn.tabIndex = isSel ? 0 : -1;
+  }
+ }
+ renderSplitTopicPreview();
+}
+function renderSplitTopicAssignees() {
+ const box = $('splitTopicAssignees');
+ if (!box) return;
+ box.replaceChildren();
+ const bots = botPeers();
+ for (const bot of bots) {
+  const isLive = online(bot);
+  const checked = splitTopicState.selectedAssignees.has(bot.id);
+  const lbl = el('label', 'split-topic-assignee-pill' + (checked ? ' is-checked' : '') + (isLive ? '' : ' offline'));
+  const cb = document.createElement('input');
+  cb.type = 'checkbox';
+  cb.value = bot.id;
+  cb.checked = checked;
+  cb.addEventListener('change', () => {
+   if (cb.checked) splitTopicState.selectedAssignees.add(bot.id);
+   else splitTopicState.selectedAssignees.delete(bot.id);
+   lbl.classList.toggle('is-checked', cb.checked);
+   syncSplitTopicSubmitState();
+  });
+  lbl.append(cb, el('i', 'split-topic-assignee-dot'), el('span', 'split-topic-assignee-name', peerLabel(bot)));
+  if (!isLive) lbl.append(el('span', 'split-topic-assignee-off', 'OFF'));
+  box.append(lbl);
+ }
+ syncSplitTopicSubmitState();
+}
+function renderSplitTopicDialogIfOpen() {
+ const dlg = $('splitTopicDialog');
+ if (!dlg || !dlg.open) return;
+ renderSplitTopicPreview();
+ renderSplitTopicAssignees();
+}
+function openSplitTopicDialog(opts = {}) {
+ const dlg = $('splitTopicDialog');
+ if (!dlg) return;
+ const cfg = roomConfig(opts.roomId || activeRoomId);
+ if (!canSplitRoomToTopic(cfg)) return;
+ const anchorId = opts.anchorMessageId != null && Number(opts.anchorMessageId) > 0 ? Number(opts.anchorMessageId) : null;
+ splitTopicState.sourceRoomId = cfg.id;
+ splitTopicState.anchorMessageId = anchorId;
+ splitTopicState.returnFocusEl = opts.triggerEl || document.activeElement || null;
+ splitTopicState.suppressFocusRestore = false;
+ splitTopicState.submitting = false;
+ const fromBtn = $('splitTopicScopeFromMsg');
+ if (fromBtn) fromBtn.hidden = !anchorId;
+ const msgs = getSplitTopicSourceMessages(cfg.id);
+ let defaultTitle = '';
+ if (opts.anchorText && text(opts.anchorText).trim()) {
+  defaultTitle = extractTaskTitleFromMessage(opts.anchorText, 80);
+ } else {
+  for (let i = msgs.length - 1; i >= 0; i--) {
+   const m = msgs[i];
+   if (m && text(m.text).trim()) {
+    defaultTitle = extractTaskTitleFromMessage(m.text, 80);
+    if (defaultTitle) break;
+   }
+  }
+ }
+ const titleInput = $('splitTopicTitleInput');
+ if (titleInput) titleInput.value = defaultTitle;
+ const bots = botPeers();
+ const prechecked = resolveDefaultSplitAssignees(cfg, bots.map(b => b.id));
+ splitTopicState.selectedAssignees = new Set(prechecked);
+ if ($('splitTopicNotifyBots')) $('splitTopicNotifyBots').checked = true;
+ if ($('splitTopicPostNotice')) $('splitTopicPostNotice').checked = true;
+ status('splitTopicError', '');
+ renderSplitTopicAssignees();
+ setSplitTopicScope(anchorId ? 'from_message' : 'recent_10');
+ if (!dlg.open) dlg.showModal();
+ if (titleInput) {
+  titleInput.focus();
+  if (typeof titleInput.select === 'function') titleInput.select();
+ }
+}
+if ($('splitTopicCloseX')) $('splitTopicCloseX').addEventListener('click', () => { if ($('splitTopicDialog')) $('splitTopicDialog').close(); });
+if ($('splitTopicCancelBtn')) $('splitTopicCancelBtn').addEventListener('click', () => { if ($('splitTopicDialog')) $('splitTopicDialog').close(); });
+if ($('splitTopicDialog')) {
+ $('splitTopicDialog').addEventListener('click', event => {
+  if (event.target === $('splitTopicDialog') && !splitTopicState.submitting) $('splitTopicDialog').close();
+ });
+ $('splitTopicDialog').addEventListener('close', () => {
+  const ret = splitTopicState.returnFocusEl;
+  const suppress = splitTopicState.suppressFocusRestore;
+  splitTopicState.returnFocusEl = null;
+  splitTopicState.suppressFocusRestore = false;
+  if (!suppress && ret && ret.isConnected && typeof ret.focus === 'function') {
+   try { ret.focus(); } catch {}
+  }
+ });
+}
+if ($('splitTopicScopeBar')) {
+ const scopeBar = $('splitTopicScopeBar');
+ for (const btn of scopeBar.querySelectorAll('.split-topic-scope-btn')) {
+  btn.addEventListener('click', () => setSplitTopicScope(btn.dataset.scope || 'recent_10'));
+  btn.addEventListener('keydown', event => {
+   if (event.key !== 'ArrowRight' && event.key !== 'ArrowDown' && event.key !== 'ArrowLeft' && event.key !== 'ArrowUp') return;
+   event.preventDefault();
+   const visible = [...scopeBar.querySelectorAll('.split-topic-scope-btn')].filter(b => !b.hidden);
+   const idx = visible.indexOf(btn);
+   if (idx < 0 || !visible.length) return;
+   const delta = (event.key === 'ArrowRight' || event.key === 'ArrowDown') ? 1 : -1;
+   const next = visible[(idx + delta + visible.length) % visible.length];
+   setSplitTopicScope(next.dataset.scope || 'recent_10');
+   next.focus();
+  });
+ }
+}
+if ($('splitTopicForm')) {
+ $('splitTopicForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (splitTopicState.submitting) return;
+  const assignees = [...splitTopicState.selectedAssignees];
+  if (!assignees.length) {
+   syncSplitTopicSubmitState();
+   status('splitTopicError', t('담당 봇을 1명 이상 선택해 주세요.', 'Select at least one bot before splitting.'));
+   return;
+  }
+  splitTopicState.submitting = true;
+  status('splitTopicError', '');
+  syncSplitTopicSubmitState();
+  try {
+   const me = mePeer();
+   const payload = buildSplitTopicPayload({
+    sourceRoomId: splitTopicState.sourceRoomId,
+    title: $('splitTopicTitleInput') ? $('splitTopicTitleInput').value : '',
+    assignees,
+    scope: splitTopicState.scope,
+    anchorMessageId: splitTopicState.anchorMessageId,
+    notifyBots: Boolean($('splitTopicNotifyBots') && $('splitTopicNotifyBots').checked),
+    postSourceNotice: Boolean($('splitTopicPostNotice') && $('splitTopicPostNotice').checked),
+    fromId: me ? me.id : '',
+   });
+   const res = await api('/api/tasks/split-from-room', { method: 'POST', body: JSON.stringify(payload) });
+   splitTopicState.suppressFocusRestore = true;
+   if ($('splitTopicDialog') && $('splitTopicDialog').open) $('splitTopicDialog').close();
+   await refresh();
+   const newRoomId = (res && res.room && res.room.id)
+    ? String(res.room.id)
+    : (res && res.task && res.task.id ? ('task:' + res.task.id) : '');
+   const createdTaskId = (res && res.task && res.task.id)
+    ? res.task.id
+    : (newRoomId ? taskIdFromRoomId(newRoomId) : null);
+   if (newRoomId) openMessengerRoom(newRoomId, { explicitJump: true });
+   showToast(
+    createdTaskId
+     ? t('업무 #' + createdTaskId + ' 전용 주제방으로 분리했습니다', 'Split into Task #' + createdTaskId + ' topic room')
+     : t('전용 주제방으로 분리했습니다', 'Split into dedicated topic room'),
+    'success'
+   );
+  } catch (error) {
+   status('splitTopicError', (error && error.message) ? error.message : t('주제방 분리에 실패했습니다', 'Failed to split topic room'));
+  } finally {
+   splitTopicState.submitting = false;
+   syncSplitTopicSubmitState();
+  }
+ });
+}
 $('taskForm').addEventListener('submit',async event => {
  event.preventDefault();
  const saveBtn = $('taskDialogSave'); saveBtn.disabled = true; status('taskDialogError','');
