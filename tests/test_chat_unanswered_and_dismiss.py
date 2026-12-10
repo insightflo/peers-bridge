@@ -148,6 +148,16 @@ class ChatUnansweredAndDismissStaticTests(unittest.TestCase):
         self.assertIn("kt-opt-btn discard", self.html)
         self.assertIn("t('✕ 삭제', '✕ Discard')", self.html)
         self.assertIn("t('전송 실패 메시지 삭제', 'Discard failed message')", self.html)
+        self.assertIn("kt-unans-clear-btn", self.html)
+        self.assertIn("clearBtn.type = 'button'", self.html)
+        self.assertIn("t('이 메시지의 봇 답장 대기 해제', 'Clear waiting-on-bot notice for this message')", self.html)
+        self.assertIn("api('/api/messages/clear-unanswered'", self.html)
+        self.assertIn("clearUnansweredMessages", self.html)
+        self.assertIn("setTxt('#ktmUnansweredJumpDismissBtn .kub-lbl', '해제', 'Clear')", self.html)
+        self.assertIn("내 승인 ", self.html)
+        self.assertIn("Your approval ", self.html)
+        self.assertIn("봇 답장 대기 ", self.html)
+        self.assertIn("Awaiting bot ", self.html)
 
         # All new static buttons must have explicit aria-labels and type="button"
         for bid in (
@@ -215,6 +225,8 @@ class ChatUnansweredAndDismissStaticTests(unittest.TestCase):
             (':root[data-theme="light"] .ktm-unanswered-jump-btn', "color", "background"),
             (".ktm-unanswered-jump-dismiss", "color", "background"),
             (':root[data-theme="light"] .ktm-unanswered-jump-dismiss', "color", "background"),
+            (".kt-unans-clear-btn", "color", "background"),
+            (':root[data-theme="light"] .kt-unans-clear-btn', "color", "background"),
             (".ktm-status-dismiss", "color", "background"),
             (':root[data-theme="light"] .ktm-status-dismiss', "color", "background"),
             (".ktm-status-row.success .ktm-status-dismiss", "color", "background"),
@@ -234,6 +246,15 @@ class ChatUnansweredAndDismissStaticTests(unittest.TestCase):
                 bg = _parse_hex(_extract_css_decl(css_block, sel, bg_p))
                 ratio = _contrast(fg, bg)
                 self.assertGreaterEqual(ratio, 4.5, f"{sel} contrast {ratio:.2f}:1 < 4.5:1")
+
+        # WCAG 2.5.8 target size >= 24x24px and <= 150ms GPU-only transitions on clear controls
+        for sel in (".kt-unans-clear-btn", ".ktm-unanswered-jump-dismiss"):
+            with self.subTest(target_size=sel):
+                self.assertEqual(_extract_css_decl(css_block, sel, "min-width"), "24px")
+                self.assertEqual(_extract_css_decl(css_block, sel, "min-height"), "24px")
+                tr_val = _extract_css_decl(css_block, sel, "transition")
+                for ms in re.finditer(r"(\d+)ms", tr_val):
+                    self.assertLessEqual(int(ms.group(1)), 150, f"{sel} transition exceeds 150ms: {tr_val!r}")
 
 
 class ChatUnansweredAndDismissLogicTests(unittest.TestCase):
@@ -276,11 +297,16 @@ const items = [
  { id: 70, kind: 'system', sent_at: '2026-12-09T12:00:00Z', recipients: [{ id: 'bot-a', delivered: true, replied_at: null, sent_at: '2026-12-09T12:00:00Z' }] },
  // Raw/flat message shape targeting non-human bot -> included (oldest at 12:00:30Z)
  { id: 5, delivered: 1, replied_at: null, to_id: 'bot-a', sent_at: '2026-12-09T12:00:30Z' },
+ // Permanently cleared top-level message -> excluded
+ { id: 80, delivered: 1, replied_at: null, unanswered_cleared_at: '2026-12-09T12:09:00Z', to_id: 'bot-a', sent_at: '2026-12-09T12:00:10Z' },
+ // Permanently cleared recipient -> excluded
+ { id: 81, sent_at: '2026-12-09T12:00:20Z', recipients: [{ id: 'bot-a', delivered: true, replied_at: null, unanswered_cleared_at: '2026-12-09T12:09:00Z', sent_at: '2026-12-09T12:00:20Z' }] },
  // Duplicate id -> deduplicated
  { id: 10, sent_at: '2026-12-09T12:02:00Z', recipients: [{ id: 'bot-b', delivered: true, replied_at: null, sent_at: '2026-12-09T12:02:00Z' }] },
 ];
 
 const collected = collectRoomUnansweredMsgIds(items, now, { peers: peerList });
+const collectedWithLocalClear = collectRoomUnansweredMsgIds(items, now, { peers: peerList, clearedIds: new Set(['10']) });
 
 // Cycling index 0 -> 1 -> 2 -> 0
 const cycleSeq = [];
@@ -322,6 +348,7 @@ const remainingOutboxIds = outbox.list().map(x => x.id);
 
 console.log(JSON.stringify({
  collected,
+ collectedWithLocalClear,
  cycleSeq,
  emptyCycle,
  singleCycle,
@@ -336,6 +363,7 @@ console.log(JSON.stringify({
 """
         )
         self.assertEqual(res["collected"], [5, 10, 20])
+        self.assertEqual(res["collectedWithLocalClear"], [5, 20])
         self.assertEqual(res["cycleSeq"], [0, 1, 2, 0, 1])
         self.assertEqual(res["emptyCycle"], -1)
         self.assertEqual(res["singleCycle"], [0, 0])
@@ -347,9 +375,170 @@ console.log(JSON.stringify({
         self.assertTrue(res["expRecent"]["found"])
         self.assertFalse(res["expRecent"]["expanded"])
         self.assertEqual(res["expRecent"]["requiredLimit"], 120)
-        self.assertEqual(res["koLbl"], "⏳ 미응답 3건 · 이동 (1/3)")
-        self.assertEqual(res["enLbl"], "⏳ 3 unanswered · Jump (2/3)")
+        self.assertEqual(res["koLbl"], "봇 답장 대기 3건 · 이동 (1/3)")
+        self.assertEqual(res["enLbl"], "Awaiting bot (3) · Jump (2/3)")
         self.assertEqual(res["remainingOutboxIds"], ["c1", "c3"])
+
+    def test_unanswered_cleared_at_exclusion_and_optimistic_clear_rollback(self) -> None:
+        helper_start = self.html.index("const UNANSWERED_UI_THRESHOLD_MS")
+        helper_end = self.html.index("// Peers without `kind`", helper_start)
+        helper_block = self.html[helper_start:helper_end]
+
+        sig_start = self.html.index("const msgSig = [")
+        sig_end = self.html.index("].join('|');", sig_start) + len("].join('|');")
+        sig_block = self.html[sig_start:sig_end]
+
+        clear_start = self.html.index("async function clearUnansweredMessages(")
+        clear_end = self.html.index("function jumpToUnansweredMessage(", clear_start)
+        clear_block = self.html[clear_start:clear_end]
+
+        res = _run_node_json(
+            r"""
+let lang = 'ko';
+let nowMs = Date.parse('2026-12-09T12:10:00Z');
+Date.now = () => nowMs;
+const text = v => v == null ? '' : String(v);
+const t = (ko, en) => lang === 'ko' ? ko : en;
+const isHuman = p => p && text(p.role).toLowerCase() === 'human';
+const delivered = m => m && (m.delivered === true || m.delivered === 1);
+const linkEndpointId = id => text(id);
+const displayName = id => id;
+const localClearedUnansweredIds = new Set();
+const document = { createElement: tag => ({ tag, textContent: '', title: '', attrs: {}, setAttribute(k, v) { this.attrs[k] = String(v); } }) };
+const el = (tag, className, content) => { const n = document.createElement(tag); n.className = className || ''; if (content != null) n.textContent = text(content); return n; };
+const peerList = [{ id: 'bot-a', role: 'bot', unanswered_count: 2, oldest_unanswered_at: '2026-12-09T12:00:00Z' }];
+const peers = () => peerList;
+const cfg = { id: 'direct:bot-a' };
+const canUseTts = () => false;
+const histTopState = 'none';
+const typingPeers = [];
+const displayed = {
+ peers: peerList,
+ approvals: [],
+ recent_messages: [
+  { id: 101, to_id: 'bot-a', delivered: 1, replied_at: null, unanswered_cleared_at: null, sent_at: '2026-12-09T12:00:00Z' },
+  { id: 102, to_id: 'bot-a', delivered: 1, replied_at: null, unanswered_cleared_at: null, sent_at: '2026-12-09T12:03:00Z' },
+ ],
+};
+const latest = displayed;
+const roomHistoryCache = new Map([['direct:bot-a', displayed.recent_messages.slice()]]);
+let ktmRoomOpenNonce = 3;
+let ktmUnansweredJumpState = { roomId: 'direct:bot-a', ids: [101, 102], index: 0, hiddenNonce: -1, forceJumpOnHistoryLoad: false };
+const jumpBar = { hidden: false };
+const $ = id => id === 'ktmUnansweredJumpBar' ? jumpBar : null;
+const toasts = [];
+const showToast = (msg, kind, action) => toasts.push({ msg, kind, hasRetry: Boolean(action && action.onClick) });
+let renderCount = 0;
+const renderMessengerSidebar = () => { renderCount += 1; };
+const renderMessengerMain = () => { renderCount += 1; };
+const render = () => { renderCount += 1; };
+let refreshCalls = 0;
+const refresh = async () => { refreshCalls += 1; };
+const apiCalls = [];
+let failNextApi = false;
+const api = async (path, opts) => {
+ apiCalls.push({ path, method: opts && opts.method, body: opts && opts.body ? JSON.parse(opts.body) : null });
+ if (failNextApi) { failNextApi = false; throw new Error('offline'); }
+ return { ok: true, cleared: 1, cleared_at: '2026-12-09T12:10:01Z' };
+};
+"""
+            + helper_block
+            + "\n"
+            + clear_block
+            + "\nfunction computeMsgSig(timeline) {\n"
+            + sig_block
+            + "\nreturn msgSig;\n}\n"
+            + r"""
+(async () => {
+ const item = {
+  id: 101,
+  ids: [101],
+  sent_at: '2026-12-09T12:00:00Z',
+  undelivered: 0,
+  unanswered_cleared_at: null,
+  recipients: [{ id: 'bot-a', msg_id: 101, delivered: true, replied_at: null, unanswered_cleared_at: null, sent_at: '2026-12-09T12:00:00Z' }],
+ };
+ const sigBefore = computeMsgSig([item]);
+ const minBefore = unansweredMinutesForMsg(item, nowMs);
+ const badgeBefore = messageUnansweredBadge(item);
+
+ // 1) Network failure -> rollback restores message, peer count, local set, and jump bar
+ failNextApi = true;
+ const btn = { disabled: false };
+ await clearUnansweredMessages({ ids: [101], scope: 'message', triggerBtn: btn });
+ const afterFail = {
+  disabled: btn.disabled,
+  localSize: localClearedUnansweredIds.size,
+  msgCleared: displayed.recent_messages[0].unanswered_cleared_at,
+  peerCount: peerList[0].unanswered_count,
+  toastKind: toasts[toasts.length - 1].kind,
+  toastRetry: toasts[toasts.length - 1].hasRetry,
+ };
+
+ // 2) Success -> persists cleared_at, decrements peer count, shows success toast, refreshes
+ await clearUnansweredMessages({ ids: [101], scope: 'message', triggerBtn: btn });
+ item.unanswered_cleared_at = displayed.recent_messages[0].unanswered_cleared_at;
+ item.recipients[0].unanswered_cleared_at = displayed.recent_messages[0].unanswered_cleared_at;
+ const sigAfter = computeMsgSig([item]);
+ const minAfter = unansweredMinutesForMsg(item, nowMs);
+ const badgeAfter = messageUnansweredBadge(item);
+ const afterSuccess = {
+  disabled: btn.disabled,
+  msgCleared: displayed.recent_messages[0].unanswered_cleared_at,
+  peerCount: peerList[0].unanswered_count,
+  toastKind: toasts[toasts.length - 1].kind,
+  toastMsg: toasts[toasts.length - 1].msg,
+  refreshCalls,
+  lastCall: apiCalls[apiCalls.length - 1],
+ };
+
+ // 3) Room-level clear hides banner and zeros direct peer count
+ await clearUnansweredMessages({ ids: [102], roomId: 'direct:bot-a', peerId: 'bot-a', scope: 'room', triggerBtn: btn });
+ const afterRoomClear = {
+  barHidden: jumpBar.hidden,
+  peerCount: peerList[0].unanswered_count,
+  lastCall: apiCalls[apiCalls.length - 1],
+ };
+
+ console.log(JSON.stringify({
+  sigChanged: sigBefore !== sigAfter,
+  minBefore,
+  minAfter,
+  badgeBeforeText: badgeBefore && badgeBefore.textContent,
+  badgeAfterNull: badgeAfter === null,
+  afterFail,
+  afterSuccess,
+  afterRoomClear,
+ }));
+})();
+"""
+        )
+        self.assertTrue(res["sigChanged"])
+        self.assertEqual(res["minBefore"], 10)
+        self.assertEqual(res["minAfter"], 0)
+        self.assertEqual(res["badgeBeforeText"], "수신됨 · 봇 답장 대기 10분")
+        self.assertTrue(res["badgeAfterNull"])
+        self.assertFalse(res["afterFail"]["disabled"])
+        self.assertEqual(res["afterFail"]["localSize"], 0)
+        self.assertIsNone(res["afterFail"]["msgCleared"])
+        self.assertEqual(res["afterFail"]["peerCount"], 2)
+        self.assertEqual(res["afterFail"]["toastKind"], "error")
+        self.assertTrue(res["afterFail"]["toastRetry"])
+        self.assertFalse(res["afterSuccess"]["disabled"])
+        self.assertEqual(res["afterSuccess"]["msgCleared"], "2026-12-09T12:10:01Z")
+        self.assertEqual(res["afterSuccess"]["peerCount"], 1)
+        self.assertEqual(res["afterSuccess"]["toastKind"], "success")
+        self.assertIn("봇 답장 대기 1건을 영구 해제했습니다", res["afterSuccess"]["toastMsg"])
+        self.assertEqual(res["afterSuccess"]["refreshCalls"], 1)
+        self.assertEqual(res["afterSuccess"]["lastCall"]["path"], "/api/messages/clear-unanswered")
+        self.assertEqual(res["afterSuccess"]["lastCall"]["method"], "POST")
+        self.assertEqual(res["afterSuccess"]["lastCall"]["body"], {"ids": [101]})
+        self.assertTrue(res["afterRoomClear"]["barHidden"])
+        self.assertEqual(res["afterRoomClear"]["peerCount"], 0)
+        self.assertEqual(
+            res["afterRoomClear"]["lastCall"]["body"],
+            {"ids": [102], "room_id": "direct:bot-a", "peer_id": "bot-a"},
+        )
 
     def test_status_row_toggle_and_dismiss_behavior(self) -> None:
         status_start = self.html.index("function status(id, message, kind = 'error')")
