@@ -349,6 +349,8 @@ class PeerInfo {
     this.muted = false,
     this.notifyMuted = false,
     this.undeliveredCount = 0,
+    this.unansweredCount = 0,
+    this.oldestUnansweredAt,
     this.lastSeen,
     this.agentNames = const {},
     this.hostAgents = const {},
@@ -393,6 +395,8 @@ class PeerInfo {
   final bool muted;
   final bool notifyMuted;
   final int undeliveredCount;
+  final int unansweredCount;
+  final String? oldestUnansweredAt;
   final String? lastSeen;
   final Map<String, String> agentNames;
   final Map<String, HostAgentMeta> hostAgents;
@@ -524,6 +528,8 @@ class PeerInfo {
       muted: muted,
       notifyMuted: notifyMuted,
       undeliveredCount: undeliveredCount,
+      unansweredCount: unansweredCount,
+      oldestUnansweredAt: oldestUnansweredAt,
       lastSeen: lastSeen,
       agentNames: agentNames,
       hostAgents: hostAgents,
@@ -570,6 +576,8 @@ class PeerInfo {
     bool? muted,
     bool? notifyMuted,
     int? undeliveredCount,
+    int? unansweredCount,
+    String? oldestUnansweredAt,
     String? lastSeen,
     Map<String, String>? agentNames,
     Map<String, HostAgentMeta>? hostAgents,
@@ -614,6 +622,8 @@ class PeerInfo {
       muted: muted ?? this.muted,
       notifyMuted: notifyMuted ?? this.notifyMuted,
       undeliveredCount: undeliveredCount ?? this.undeliveredCount,
+      unansweredCount: unansweredCount ?? this.unansweredCount,
+      oldestUnansweredAt: oldestUnansweredAt ?? this.oldestUnansweredAt,
       lastSeen: lastSeen ?? this.lastSeen,
       agentNames: agentNames ?? this.agentNames,
       hostAgents: hostAgents ?? this.hostAgents,
@@ -682,6 +692,8 @@ class PeerInfo {
       muted: json['muted'] == true || json['muted'] == 1,
       notifyMuted: json['notify_muted'] == true || json['notify_muted'] == 1,
       undeliveredCount: (json['undelivered_count'] as num?)?.toInt() ?? 0,
+      unansweredCount: (json['unanswered_count'] as num?)?.toInt() ?? 0,
+      oldestUnansweredAt: _stringOrNull(json['oldest_unanswered_at']),
       lastSeen: json['last_seen']?.toString(),
       agentNames: agentNames,
       hostAgents: hostAgents,
@@ -811,6 +823,7 @@ class ChatMessage {
     this.delivered = false,
     this.deliveredAt,
     this.repliedAt,
+    this.unansweredClearedAt,
     this.fromKind,
     this.roomId,
     this.replyToId,
@@ -831,6 +844,7 @@ class ChatMessage {
   final bool delivered;
   final String? deliveredAt;
   final String? repliedAt;
+  final String? unansweredClearedAt;
   final String? fromKind;
   final String? roomId;
   final int? replyToId;
@@ -850,6 +864,7 @@ class ChatMessage {
   ChatMessage copyWith({
     bool? delivered,
     String? repliedAt,
+    String? unansweredClearedAt,
     String? fromKind,
   }) => ChatMessage(
     id: id,
@@ -863,6 +878,7 @@ class ChatMessage {
     delivered: delivered ?? this.delivered,
     deliveredAt: deliveredAt,
     repliedAt: repliedAt ?? this.repliedAt,
+    unansweredClearedAt: unansweredClearedAt ?? this.unansweredClearedAt,
     fromKind: fromKind ?? this.fromKind,
     roomId: roomId,
     replyToId: replyToId,
@@ -901,6 +917,7 @@ class ChatMessage {
       delivered: isDelivered,
       deliveredAt: deliveredAt,
       repliedAt: _stringOrNull(json['replied_at']),
+      unansweredClearedAt: _stringOrNull(json['unanswered_cleared_at']),
       fromKind: _stringOrNull(json['from_kind']),
       roomId: json['room_id']?.toString(),
       replyToId: (json['reply_to_id'] as num?)?.toInt(),

@@ -1997,11 +1997,16 @@ class _ChatsTabState extends State<ChatsTab> {
         !isAll && !isHistory && _userPinnedRooms.contains(roomId);
     final assignedFolder = (!isAll && !isHistory) ? _roomFolders[roomId] : null;
     final pinColor = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final awaitingBotCount = (isAll || isHistory)
+        ? 0
+        : controller.botAwaitingCountForRoom(roomId);
     final semanticsParts = <String>[
       title,
       if (isUserPinned) s.t('고정됨', 'Pinned'),
       if (assignedFolder != null) s.t('폴더 $assignedFolder', 'Folder $assignedFolder'),
       ?badgeLabel,
+      if (awaitingBotCount > 0)
+        s.t('봇 답장 대기 $awaitingBotCount건', 'Awaiting bot $awaitingBotCount'),
       if (unread > 0) s.t('읽지 않은 메시지 $unread건', '$unread unread'),
       preview,
     ];
@@ -2326,29 +2331,84 @@ class _ChatsTabState extends State<ChatsTab> {
                                 ),
                               ),
                         ),
-                        if (unread > 0) ...[
+                        if (unread > 0 || awaitingBotCount > 0) ...[
                           const SizedBox(width: 8),
-                          Container(
-                            key: ValueKey('chat-unread-badge-$roomId'),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? AppColors.unreadBadgeDarkBg
-                                  : AppColors.roseLightText,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              unread > 99 ? '99+' : '$unread',
-                              style: const TextStyle(
-                                color: AppColors.unreadBadgeDarkFg,
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
-                                fontFeatures: [FontFeature.tabularFigures()],
-                              ),
-                            ),
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              if (unread > 0)
+                                Container(
+                                  key: ValueKey('chat-unread-badge-$roomId'),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isDark
+                                        ? AppColors.unreadBadgeDarkBg
+                                        : AppColors.roseLightText,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    unread > 99 ? '99+' : '$unread',
+                                    style: const TextStyle(
+                                      color: AppColors.unreadBadgeDarkFg,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              if (unread > 0 && awaitingBotCount > 0)
+                                const SizedBox(height: 4),
+                              if (awaitingBotCount > 0)
+                                ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 160,
+                                  ),
+                                  child: Container(
+                                    key: ValueKey(
+                                      'chat-awaiting-bot-badge-$roomId',
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isDark
+                                          ? const Color(0xFF2B2110)
+                                          : const Color(0xFFFFFBEB),
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(
+                                        color: isDark
+                                            ? const Color(0xFF785116)
+                                            : const Color(0xFFFDE68A),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      s.t(
+                                        '봇 답장 대기 $awaitingBotCount',
+                                        'Awaiting bot $awaitingBotCount',
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: isDark
+                                            ? const Color(0xFFFDE68A)
+                                            : const Color(0xFF92400E),
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         ],
                       ],

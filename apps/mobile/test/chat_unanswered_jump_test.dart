@@ -485,7 +485,7 @@ void main() {
         final chipFinder = find.byKey(const Key('chat-unanswered-jump-chip'));
         expect(chipFinder, findsOneWidget);
         expect(tester.getSize(chipFinder).height, greaterThanOrEqualTo(48.0));
-        expect(find.text('⏳ 미응답 3건 · 이동 (1/3)'), findsOneWidget);
+        expect(find.text('⏳ 봇 답장 대기 3건 · 이동 (1/3)'), findsOneWidget);
 
         final labelText = tester.widget<Text>(
           find.byKey(const Key('chat-unanswered-jump-label')),
@@ -508,7 +508,7 @@ void main() {
         // Tap 1 -> jumps to second unanswered (#66) and updates label to (2/3).
         await tester.tap(chipFinder);
         await tester.pumpAndSettle();
-        expect(find.text('⏳ 미응답 3건 · 이동 (2/3)'), findsOneWidget);
+        expect(find.text('⏳ 봇 답장 대기 3건 · 이동 (2/3)'), findsOneWidget);
         final msg66Finder = find.byKey(const ValueKey('msg-bubble-66'));
         expect(msg66Finder, findsOneWidget);
         final bubble66 = tester.widget<AnimatedContainer>(msg66Finder);
@@ -520,7 +520,7 @@ void main() {
         // Tap 2 -> jumps to third unanswered (#79) and updates label to (3/3).
         await tester.tap(chipFinder);
         await tester.pumpAndSettle();
-        expect(find.text('⏳ 미응답 3건 · 이동 (3/3)'), findsOneWidget);
+        expect(find.text('⏳ 봇 답장 대기 3건 · 이동 (3/3)'), findsOneWidget);
         final msg79Finder = find.byKey(const ValueKey('msg-bubble-79'));
         expect(msg79Finder, findsOneWidget);
         final bubble79 = tester.widget<AnimatedContainer>(msg79Finder);
@@ -532,7 +532,7 @@ void main() {
         // Tap 3 -> wraps back to oldest unanswered (#51) and updates label to (1/3).
         await tester.tap(chipFinder);
         await tester.pumpAndSettle();
-        expect(find.text('⏳ 미응답 3건 · 이동 (1/3)'), findsOneWidget);
+        expect(find.text('⏳ 봇 답장 대기 3건 · 이동 (1/3)'), findsOneWidget);
         expect(find.byKey(const ValueKey('msg-bubble-51')), findsOneWidget);
 
         // Highlight timer clears cleanly after 1.2s.
@@ -585,18 +585,18 @@ void main() {
         // Jump chip is still shown in EN and first tap jumps to oldest unanswered (#51).
         final chipFinder = find.byKey(const Key('chat-unanswered-jump-chip'));
         expect(chipFinder, findsOneWidget);
-        expect(find.text('⏳ 3 unanswered · Jump (1/3)'), findsOneWidget);
+        expect(find.text('⏳ Awaiting bot (3) · Jump (1/3)'), findsOneWidget);
 
         await tester.tap(chipFinder);
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('msg-bubble-51')), findsOneWidget);
-        expect(find.text('⏳ 3 unanswered · Jump (1/3)'), findsOneWidget);
+        expect(find.text('⏳ Awaiting bot (3) · Jump (1/3)'), findsOneWidget);
 
         // Next tap advances to #66 (2/3).
         await tester.tap(chipFinder);
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('msg-bubble-66')), findsOneWidget);
-        expect(find.text('⏳ 3 unanswered · Jump (2/3)'), findsOneWidget);
+        expect(find.text('⏳ Awaiting bot (3) · Jump (2/3)'), findsOneWidget);
 
         await tester.pump(const Duration(milliseconds: 1300));
         await tester.pumpWidget(const SizedBox.shrink());
@@ -655,14 +655,14 @@ void main() {
             theme: buildLightTheme(),
             lang: AppLanguage.ko,
             chipBg: const Color(0xFFFFFBEB),
-            expectedText: '⏳ 미응답 2건 · 이동 (1/2)',
+            expectedText: '⏳ 봇 답장 대기 2건 · 이동 (1/2)',
           ),
           (
             name: 'dark-en',
             theme: buildDarkTheme(),
             lang: AppLanguage.en,
             chipBg: const Color(0xFF2B2110),
-            expectedText: '⏳ 2 unanswered · Jump (1/2)',
+            expectedText: '⏳ Awaiting bot (2) · Jump (1/2)',
           ),
         ]) {
           final fake = _UnansweredFakeHub(messages: msgs);
