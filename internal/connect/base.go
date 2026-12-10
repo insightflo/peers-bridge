@@ -319,10 +319,11 @@ type Daemon struct {
 	OnWake               func(jump time.Duration)
 	SkipRegisterIfOnline bool
 	SkipUnregisterOnExit bool
-	lastInterruptSeq     int64
-	lastReconnectSeq     int64
-	lastReconnectAt      string
-	mu                   sync.Mutex
+	lastInterruptSeq        int64
+	lastReconnectSeq        int64
+	lastReconnectAt         string
+	heartbeatObserverActive bool
+	mu                      sync.Mutex
 	processes            map[int]*processEntry
 	interruptPending     bool
 	wakeCh               chan struct{}
@@ -566,6 +567,39 @@ func normalizeReconnectMode(mode string) string {
 	return "probe"
 }
 
+func (d *Daemon) attachHeartbeatObserver() func() {
+	if d.Hub == nil {
+		return func() {}
+	}
+	d.mu.Lock()
+	d.heartbeatObserverActive = true
+	d.mu.Unlock()
+	d.Hub.SetHeartbeatObserver(func(hb *hub.HeartbeatResponse) {
+		if hb != nil && hb.ReconnectRequested {
+			d.handleReconnect(hb.ReconnectSeq, hb.ReconnectMode, hb.ReconnectRequestedAt)
+		}
+	})
+	return func() {
+		d.Hub.SetHeartbeatObserver(nil)
+		d.mu.Lock()
+		d.heartbeatObserverActive = false
+		d.mu.Unlock()
+	}
+}
+
+func (d *Daemon) handleHeartbeatReconnect(hb *hub.HeartbeatResponse) {
+	if hb == nil || !hb.ReconnectRequested {
+		return
+	}
+	d.mu.Lock()
+	observed := d.heartbeatObserverActive
+	d.mu.Unlock()
+	if observed {
+		return
+	}
+	d.handleReconnect(hb.ReconnectSeq, hb.ReconnectMode, hb.ReconnectRequestedAt)
+}
+
 func (d *Daemon) handleReconnect(seq int64, mode, requestedAt string) {
 	mode = normalizeReconnectMode(mode)
 	requestedAt = strings.TrimSpace(requestedAt)
@@ -747,9 +781,7 @@ func (d *Daemon) heartbeatOnce(ctx context.Context) error {
 	if hb.UpdateRequested && d.UpdateRequest != nil {
 		d.UpdateRequest()
 	}
-	if hb.ReconnectRequested {
-		d.handleReconnect(hb.ReconnectSeq, hb.ReconnectMode, hb.ReconnectRequestedAt)
-	}
+	d.handleHeartbeatReconnect(hb)
 	return nil
 }
 
@@ -772,9 +804,11 @@ func (d *Daemon) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
 	sse := d.newSSESupervisor()
 	d.setActiveSSE(sse)
+	detachHeartbeatObserver := d.attachHeartbeatObserver()
 	defer func() {
 		cancel()
 		wg.Wait()
+		detachHeartbeatObserver()
 		d.setActiveSSE(nil)
 		if !d.shouldSkipUnregisterOnExit() {
 			_, _ = d.Hub.Unregister(context.Background(), d.Hub.PeerID())

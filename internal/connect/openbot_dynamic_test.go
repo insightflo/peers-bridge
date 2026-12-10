@@ -3,6 +3,7 @@ package connect
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -375,4 +376,251 @@ func TestDefaultCLIPathForPerOSPriority(t *testing.T) {
 	if got := defaultCLIPathFor("windows", home, exists()); got != localCLI {
 		t.Fatalf("windows absent CLI got=%q want local default %q", got, localCLI)
 	}
+}
+
+func waitForOpenBotTestCondition(t *testing.T, timeout time.Duration, what string, fn func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if fn() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+func TestDaemonHandleReconnectDedupAndBrokerRestartSeqReset(t *testing.T) {
+	d := NewDaemon(nil, nil)
+	modes := make(chan string, 4)
+	var count int32
+	d.ReconnectRequest = func(mode string) {
+		atomic.AddInt32(&count, 1)
+		modes <- mode
+	}
+	assertAccepted := func(wantMode string, wantCount int32) {
+		t.Helper()
+		select {
+		case mode := <-modes:
+			if mode != wantMode {
+				t.Fatalf("reconnect mode=%q want %q", mode, wantMode)
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("timed out waiting for reconnect callback count=%d", atomic.LoadInt32(&count))
+		}
+		if got := atomic.LoadInt32(&count); got != wantCount {
+			t.Fatalf("reconnect count=%d want %d", got, wantCount)
+		}
+	}
+	assertIgnored := func(wantCount int32) {
+		t.Helper()
+		time.Sleep(25 * time.Millisecond)
+		if got := atomic.LoadInt32(&count); got != wantCount {
+			t.Fatalf("reconnect count=%d want %d", got, wantCount)
+		}
+	}
+
+	d.handleReconnect(10, "probe", "2026-12-10T07:00:00Z")
+	assertAccepted("probe", 1)
+	d.handleReconnect(10, "probe", "2026-12-10T07:00:00Z")
+	assertIgnored(1)
+	d.handleReconnect(1, "probe", "2026-12-10T07:00:00Z")
+	assertIgnored(1)
+	d.handleReconnect(1, "probe", "")
+	assertIgnored(1)
+	d.handleReconnect(1, "probe", "2026-12-10T07:00:05Z")
+	assertAccepted("probe", 2)
+}
+
+func TestDynamicOpenBotRemoteProbeAndRestartZeroUnregister(t *testing.T) {
+	t.Run("probe via SSE and heartbeat fallback refreshes degraded backend", func(t *testing.T) {
+		var backendDown int32 = 1
+		var agentsCalls int32
+		openbotTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/v1/agents" {
+				w.WriteHeader(404)
+				return
+			}
+			atomic.AddInt32(&agentsCalls, 1)
+			if atomic.LoadInt32(&backendDown) == 1 {
+				w.WriteHeader(503)
+				fmt.Fprint(w, `{"error":"backend degraded"}`)
+				return
+			}
+			fmt.Fprint(w, `[{"id":"agent-a","name":"Alpha"}]`)
+		}))
+		defer openbotTS.Close()
+
+		var mu sync.Mutex
+		heartbeats := []map[string]any{}
+		sseConnected := make(chan struct{}, 1)
+		triggerSSEProbe := make(chan struct{})
+		var armHeartbeatProbe int32
+		var sentHeartbeatProbe int32
+		brokerTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/register":
+				fmt.Fprint(w, `{"id":"probe-host"}`)
+			case "/heartbeat":
+				var payload map[string]any
+				_ = json.NewDecoder(r.Body).Decode(&payload)
+				mu.Lock()
+				heartbeats = append(heartbeats, payload)
+				mu.Unlock()
+				if atomic.LoadInt32(&armHeartbeatProbe) == 1 && atomic.CompareAndSwapInt32(&sentHeartbeatProbe, 0, 1) {
+					fmt.Fprint(w, `{"ok":true,"reconnect_requested":true,"reconnect_mode":"probe","reconnect_seq":22,"reconnect_requested_at":"2026-12-10T07:00:10Z"}`)
+					return
+				}
+				fmt.Fprint(w, `{"ok":true}`)
+			case "/poll-messages":
+				fmt.Fprint(w, `{"messages":[]}`)
+			case "/events":
+				w.Header().Set("Content-Type", "text/event-stream")
+				select {
+				case sseConnected <- struct{}{}:
+				default:
+				}
+				select {
+				case <-triggerSSEProbe:
+					fmt.Fprint(w, "event: peer_reconnect_requested\ndata: {\"requested_peer_id\":\"probe-host\",\"mode\":\"probe\",\"seq\":21,\"requested_at\":\"2026-12-10T07:00:05Z\"}\n\n")
+					if f, ok := w.(http.Flusher); ok {
+						f.Flush()
+					}
+					<-r.Context().Done()
+				case <-r.Context().Done():
+				}
+			case "/activity", "/mark-message-delivered":
+				fmt.Fprint(w, `{"ok":true}`)
+			case "/unregister":
+				fmt.Fprint(w, `{"ok":true}`)
+			default:
+				w.WriteHeader(404)
+			}
+		}))
+		defer brokerTS.Close()
+
+		hc := hub.New(config.Config{BrokerURL: brokerTS.URL, BrokerAuth: "tok", Name: "OpenBot-Probe", StateDir: t.TempDir()})
+		ob := NewOpenBotClient("", "", t.TempDir(), "api")
+		ob.APIURL = openbotTS.URL
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			done <- RunDynamicOpenBotHost(ctx, hc, ob, 25*time.Millisecond, 25*time.Millisecond, HostHooks{})
+		}()
+
+		waitForOpenBotTestCondition(t, 2*time.Second, "SSE connection", func() bool {
+			select {
+			case <-sseConnected:
+				return true
+			default:
+				return false
+			}
+		})
+		if got := atomic.LoadInt32(&agentsCalls); got != 1 {
+			t.Fatalf("startup OpenBot agent probes=%d want 1", got)
+		}
+		atomic.StoreInt32(&backendDown, 0)
+		close(triggerSSEProbe)
+
+		waitForOpenBotTestCondition(t, 1500*time.Millisecond, "SSE probe to force OpenBot agent refresh", func() bool {
+			return atomic.LoadInt32(&agentsCalls) >= 2
+		})
+		waitForOpenBotTestCondition(t, 1500*time.Millisecond, "backend_status ok heartbeat after SSE probe", func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			for _, payload := range heartbeats {
+				if payload["backend_status"] == "ok" {
+					return true
+				}
+			}
+			return false
+		})
+
+		agentsBeforeFallback := atomic.LoadInt32(&agentsCalls)
+		mu.Lock()
+		heartbeatsBeforeFallback := len(heartbeats)
+		mu.Unlock()
+		atomic.StoreInt32(&armHeartbeatProbe, 1)
+		waitForOpenBotTestCondition(t, 1500*time.Millisecond, "heartbeat fallback probe to force OpenBot agent refresh", func() bool {
+			return atomic.LoadInt32(&agentsCalls) > agentsBeforeFallback
+		})
+		waitForOpenBotTestCondition(t, 1500*time.Millisecond, "subsequent heartbeat after heartbeat fallback probe", func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return len(heartbeats) >= heartbeatsBeforeFallback+2
+		})
+		mu.Lock()
+		lastHeartbeat := heartbeats[len(heartbeats)-1]
+		mu.Unlock()
+		if lastHeartbeat["backend_status"] != "ok" {
+			t.Fatalf("last heartbeat backend_status=%v want ok", lastHeartbeat["backend_status"])
+		}
+
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("dynamic host run err=%v", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("dynamic host did not stop")
+		}
+	})
+
+	t.Run("restart exits with restart error and zero unregister", func(t *testing.T) {
+		openbotTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v1/agents" {
+				fmt.Fprint(w, `[{"id":"agent-a","name":"Alpha"}]`)
+				return
+			}
+			w.WriteHeader(404)
+		}))
+		defer openbotTS.Close()
+
+		var unregisterCount int32
+		brokerTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/register":
+				fmt.Fprint(w, `{"id":"restart-host"}`)
+			case "/heartbeat":
+				fmt.Fprint(w, `{"ok":true,"reconnect_requested":true,"reconnect_mode":"restart","reconnect_seq":77,"reconnect_requested_at":"2026-12-10T07:00:00Z"}`)
+			case "/poll-messages":
+				fmt.Fprint(w, `{"messages":[]}`)
+			case "/events":
+				w.Header().Set("Content-Type", "text/event-stream")
+				if f, ok := w.(http.Flusher); ok {
+					f.Flush()
+				}
+				<-r.Context().Done()
+			case "/unregister":
+				atomic.AddInt32(&unregisterCount, 1)
+				fmt.Fprint(w, `{"ok":true}`)
+			case "/activity", "/mark-message-delivered":
+				fmt.Fprint(w, `{"ok":true}`)
+			default:
+				w.WriteHeader(404)
+			}
+		}))
+		defer brokerTS.Close()
+
+		hc := hub.New(config.Config{BrokerURL: brokerTS.URL, BrokerAuth: "tok", Name: "OpenBot-Restart", StateDir: t.TempDir()})
+		ob := NewOpenBotClient("", "", t.TempDir(), "api")
+		ob.APIURL = openbotTS.URL
+		done := make(chan error, 1)
+		go func() {
+			done <- RunDynamicOpenBotHost(context.Background(), hc, ob, 20*time.Millisecond, 20*time.Millisecond, HostHooks{})
+		}()
+		select {
+		case err := <-done:
+			if err == nil || !errors.Is(err, ErrBridgeRestartRequested) {
+				t.Fatalf("RunDynamicOpenBotHost err=%v want ErrBridgeRestartRequested", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("restart did not exit promptly")
+		}
+		if got := atomic.LoadInt32(&unregisterCount); got != 0 {
+			t.Fatalf("/unregister calls=%d want 0", got)
+		}
+	})
 }

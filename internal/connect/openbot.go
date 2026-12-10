@@ -1048,20 +1048,20 @@ func dynamicOpenBotHeartbeat(ctx context.Context, d *Daemon, dyn *DynamicOpenBot
 		if hb.UpdateRequested && d.UpdateRequest != nil {
 			d.UpdateRequest()
 		}
-		if hb.ReconnectRequested {
-			d.handleReconnect(hb.ReconnectSeq, hb.ReconnectMode, hb.ReconnectRequestedAt)
-		}
+		d.handleHeartbeatReconnect(hb)
 	}
 	return nil
 }
 
 func pollDynamicRoutineResults(ctx context.Context, dyn *DynamicOpenBotHost) {
-	if dyn == nil || dyn.Client == nil || !openBotRoutineDBExists(dyn.Client.automationDirSnapshot()) {
+	if dyn == nil || dyn.Client == nil {
 		return
 	}
-	dyn.Client.mu.Lock()
-	sent := dyn.PollRoutineResults(ctx)
-	dyn.Client.mu.Unlock()
+	automationDir := dyn.Client.automationDirSnapshot()
+	if !openBotRoutineDBExists(automationDir) {
+		return
+	}
+	sent := dyn.pollRoutineResults(ctx, automationDir)
 	if sent > 0 {
 		dyn.log(fmt.Sprintf("proactively reported %d OpenBot routine result(s)", sent))
 	}
@@ -1083,9 +1083,11 @@ func runDynamicOpenBotDaemon(ctx context.Context, d *Daemon, dyn *DynamicOpenBot
 	var wg sync.WaitGroup
 	sse := d.newSSESupervisor()
 	d.setActiveSSE(sse)
+	detachHeartbeatObserver := d.attachHeartbeatObserver()
 	defer func() {
 		cancel()
 		wg.Wait()
+		detachHeartbeatObserver()
 		d.setActiveSSE(nil)
 		if !d.shouldSkipUnregisterOnExit() {
 			_, _ = d.Hub.Unregister(context.Background(), d.Hub.PeerID())

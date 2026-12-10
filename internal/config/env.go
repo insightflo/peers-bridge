@@ -147,7 +147,7 @@ func Resolve(opts Options) (Config, error) {
 		return Config{}, err
 	}
 	for k, v := range vals {
-		if k == "" {
+		if k == "" || v == "" {
 			continue
 		}
 		if _, exists := os.LookupEnv(k); !exists {

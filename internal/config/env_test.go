@@ -168,3 +168,22 @@ func TestResolveDoesNotOverrideProcessEnvWithEnvFile(t *testing.T) {
 		t.Fatalf("HERMES_API_URL=%q want shell value", got)
 	}
 }
+
+func TestResolveSkipsEmptyEnvFileValuesWhenExporting(t *testing.T) {
+	unsetEnvForTest(t, "OPENBOT_AUTOMATION_DIR")
+	t.Setenv("OPENBOT_TRANSPORT", "cli")
+	envPath := filepath.Join(t.TempDir(), "hub.env")
+	text := "OPENBOT_AUTOMATION_DIR=\nOPENBOT_TRANSPORT=api\n"
+	if err := os.WriteFile(envPath, []byte(text), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Resolve(Options{EnvFile: envPath}); err != nil {
+		t.Fatal(err)
+	}
+	if value, exists := os.LookupEnv("OPENBOT_AUTOMATION_DIR"); exists {
+		t.Fatalf("empty env-file value exported OPENBOT_AUTOMATION_DIR=%q", value)
+	}
+	if got := os.Getenv("OPENBOT_TRANSPORT"); got != "cli" {
+		t.Fatalf("OPENBOT_TRANSPORT=%q want shell value", got)
+	}
+}

@@ -265,10 +265,11 @@ type Client struct {
 	Agents        []AgentSpec
 	PID           int
 	HTTP          *http.Client
-	mu            sync.RWMutex
-	peerID        string
-	backendStatus string
-	backendError  string
+	mu                sync.RWMutex
+	peerID            string
+	backendStatus     string
+	backendError      string
+	heartbeatObserver func(*HeartbeatResponse)
 }
 
 func New(cfg config.Config) *Client {
@@ -552,6 +553,12 @@ func (c *Client) BackendHealth() (string, string) {
 	return c.backendStatus, c.backendError
 }
 
+func (c *Client) SetHeartbeatObserver(fn func(*HeartbeatResponse)) {
+	c.mu.Lock()
+	c.heartbeatObserver = fn
+	c.mu.Unlock()
+}
+
 func (c *Client) SavePeerID(id string) error {
 	c.mu.Lock()
 	c.peerID = id
@@ -722,6 +729,14 @@ func (c *Client) Heartbeat(ctx context.Context, id, updateStatus, updateDetail s
 			_ = c.ClearPeerID()
 		}
 		return nil, err
+	}
+	c.mu.RLock()
+	observer := c.heartbeatObserver
+	ownPeerID := c.peerID
+	c.mu.RUnlock()
+	if observer != nil && (ownPeerID == "" || id == ownPeerID) {
+		hbCopy := out
+		observer(&hbCopy)
 	}
 	return &out, nil
 }

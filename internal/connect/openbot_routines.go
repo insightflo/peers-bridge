@@ -555,6 +555,13 @@ func routineResponseOK(res map[string]any) bool {
 }
 
 func (h *DynamicOpenBotHost) PollRoutineResults(ctx context.Context) int {
+	if h == nil || h.Client == nil {
+		return 0
+	}
+	return h.pollRoutineResults(ctx, h.Client.automationDirSnapshot())
+}
+
+func (h *DynamicOpenBotHost) pollRoutineResults(ctx context.Context, automationDir string) int {
 	if h == nil || h.Client == nil || !h.ReportRoutines {
 		return 0
 	}
@@ -564,7 +571,7 @@ func (h *DynamicOpenBotHost) PollRoutineResults(ctx context.Context) int {
 	if !h.routineStateInitialized {
 		limit = 200
 	}
-	runs := readCompletedRoutineRunsContext(ctx, h.Client.AutomationDir, limit)
+	runs := readCompletedRoutineRunsContext(ctx, automationDir, limit)
 	if h.loadOrSeedRoutineStateLocked(runs) {
 		return 0
 	}
